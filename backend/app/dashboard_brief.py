@@ -102,8 +102,11 @@ def _queries(
     with connect() as conn:
         inbox = technical_query_inbox.describe(conn, rows, may_open)
     about = technical_query_about.lines(rows, may_open)
-    pairs = [(row, inbox[row["id"]]) for row in rows]
-    owed = [(r, i) for r, i in pairs if i["status"] not in technical_query_inbox.DONE]
+    every = [(row, inbox[row["id"]]) for row in rows]
+    pairs = [p for p in every if not p[1]["test"]]  # nobody waits for a record made to try the app
+    recorded = [p for p in pairs if p[1]["status"] == technical_query_inbox.ON_RECORD]
+    not_owed = (*technical_query_inbox.DONE, technical_query_inbox.ON_RECORD)
+    owed = [(r, i) for r, i in pairs if i["status"] not in not_owed]
     dated = sorted(
         ((r, i) for r, i in owed if i["days_left"] is not None),
         key=lambda p: (p[1]["days_left"], p[0]["id"]),
@@ -146,6 +149,11 @@ def _queries(
             "count": len(approved),
             "rows": [_query_line(r, i, about) for r, i in approved[:SHOWN]],
         },
+        "recorded": {
+            "count": len(recorded),
+            "not_held": sum(1 for _, i in recorded if not i["on_record"]["held"]),
+        },
+        "tests": len(every) - len(pairs),
         "due": due,
         "due_later": sum(1 for _, i in dated if i["days_left"] >= DAYS),
         "weeks": _weeks(pairs, today),

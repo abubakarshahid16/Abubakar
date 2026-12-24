@@ -111,8 +111,8 @@ export const firstSort = (need: RegisterNeedId | null): Order =>
 export const BEST: Order = { sort: "best", direction: "asc" };
 
 /** The line over the list: exactly which papers it holds ("12 contracts, of the 395 files that share a document number"). */
-export function listWords(page: RegisterPage, button: string, need: RegisterNeedId | null, q: string): string {
-  const kind = page.buttons.find((b) => b.id === button)?.label ?? "";
+export function listWords(page: RegisterPage, button: string, need: RegisterNeedId | null, q: string, type?: string): string {
+  const kind = type || (page.buttons.find((b) => b.id === button)?.label ?? "");
   const needed = need ? page.needs?.find((x) => x.id === need) : undefined;
   const found = q.trim() ? ` with \u201c${q.trim()}\u201d in the number, title or file name` : "";
   const papers = page.total === 1 ? "paper" : "papers";
@@ -120,7 +120,7 @@ export function listWords(page: RegisterPage, button: string, need: RegisterNeed
     return button === "all" ? `${n(page.total)} ${page.total === 1 ? NEED_WORDS[need].one : NEED_WORDS[need].many}${found}`
       : `${n(page.total)} under ${kind}, of the ${n(needed.count)} ${NEED_WORDS[need].of}${found}`;
   }
-  return button === "all" ? `${n(page.total)} ${papers}${found}` : `${n(page.total)} ${papers} under ${kind}${found}`;
+  return button === "all" && !type ? `${n(page.total)} ${papers}${found}` : `${n(page.total)} ${papers} under ${kind}${found}`;
 }
 
 /** A row's standing in one word or two, with the full sentence: what a person recorded first, then what still needs a person. */

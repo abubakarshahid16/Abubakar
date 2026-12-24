@@ -215,7 +215,7 @@ export function RegisterTable({
       </Row>
       <Small>{page.boundary} Each number is the number of documents its list shows.</Small></>}
       {scope ? null : <Row gap={3} label="Find and sort">
-        <TextField id="register-find" label="Find" placeholder="Any words: title, kind, number or equipment tag" value={q}
+        <TextField id="register-find" label="Find" placeholder="Any words: title, type, number or equipment tag" value={q}
           onChange={(e) => { setQ(e.target.value); setOffset(0); }} />
         <SelectField id="register-sort" label="Sort by" value={sort} onChange={(e) => { setSort(e.target.value as RegisterSort); setOffset(0); }}>
           {FILTER_COLUMNS.map((c) => <option key={c} value={c}>{COLUMN_WORDS[c]}</option>)}

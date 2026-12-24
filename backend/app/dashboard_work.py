@@ -1,6 +1,6 @@
 """EVERY KIND OF CONTRACTOR WORK ON ONE BOARD (owner, 24 Dec 2026, 22:04 PKT: the Dashboard must show "all kinds of things which a
 contractor asks", not only technical queries and CFCs). For each kind: how many there are, where each one stands (in work, waits for an
-engineer, approved and to be sent, done), what is late, and the first few to open.
+engineer, approved and to be sent, answered outside the app, done), what is late, and the first few to open.
 
 THE KINDS COME FROM THE DATA. A question's kind is its own type (`ref_type`), a paper's the register's type, so a new kind has a line here
 the day the first one arrives; only its plain name may still have to be written in `WORDS`. A kind a contractor is known to send and the
@@ -18,6 +18,7 @@ from __future__ import annotations
 from collections import Counter
 from datetime import date, timedelta
 from typing import Any
+from urllib.parse import quote
 
 from . import technical_query_inbox as I
 from .db import connect
@@ -27,9 +28,9 @@ WEEKS = 8
 SHOWN = 5
 #: Due within a week: what a person can still finish in time.
 SOON = 7
-IN_WORK, ENGINEER, SEND, DONE = "app", "engineer", "send", "done"
-STAGES = (IN_WORK, ENGINEER, SEND, DONE)
-_STAGE_OF_REPLY = {I.AWAITING: ENGINEER, I.APPROVED: SEND, I.SENT: DONE, I.CLOSED: DONE}
+IN_WORK, ENGINEER, SEND, RECORD, DONE = "app", "engineer", "send", "record", "done"
+STAGES = (IN_WORK, ENGINEER, SEND, RECORD, DONE)
+_STAGE_OF_REPLY = {I.AWAITING: ENGINEER, I.APPROVED: SEND, I.ON_RECORD: RECORD, I.SENT: DONE, I.CLOSED: DONE}
 _STAGE_OF_DELIVERABLE = {"submitted": ENGINEER, "under_review": ENGINEER, "approved": DONE}
 
 #: Plain names of the kinds met so far: (heading, one, many, sign). A kind that is not here is shown by its own word.
@@ -52,7 +53,7 @@ _QUESTION_PAPERS = frozenset({"tq", "cfc", "iq"})
 
 def _kind(kid: str, page: str, items: list[dict], *, total: int, stages: Counter | None, search: str | None = None,
           late: int = 0, late_to_send: int = 0, dated: int = 0, stopped: int = 0, soon: dict | None = None, since: date | None = None,
-          not_timed: int = 0, word: str | None = None) -> dict:
+          not_timed: int = 0, word: str | None = None, **more: int) -> dict:
     name = word or kid
     label, one, many, sign = WORDS.get(kid, (name, name, name, "other"))
     return {
@@ -63,7 +64,7 @@ def _kind(kid: str, page: str, items: list[dict], *, total: int, stages: Counter
         "soon": soon,
         # the day the longest waiting one came (a question) or was reviewed (a paper); `not_timed`: those whose day the app does not know
         "since": since.isoformat() if since else None, "not_timed": not_timed,
-        "page": page, "search": search, "items": items[:SHOWN],
+        "page": page, "search": search, "items": items[:SHOWN], **more,
     }  # fmt: skip
 
 
@@ -90,7 +91,8 @@ def _questions(pairs: list[tuple[dict, dict]], about: dict, loaded: set[str], to
     out = []
     for kid, rows in of.items():
         stage = {r["id"]: _STAGE_OF_REPLY.get(i["status"], IN_WORK) for r, i in rows}
-        owed = [(r, i) for r, i in rows if stage[r["id"]] != DONE]
+        owed = [(r, i) for r, i in rows if stage[r["id"]] not in (RECORD, DONE)]
+        recorded = [i for r, i in rows if stage[r["id"]] == RECORD]
         dated = [p for p in owed if p[1]["days_left"] is not None]
         late = [p for p in dated if p[1]["days_left"] < 0]
         timed = [day for r, i in owed if r["id"] not in loaded and (day := I.saudi_day(i["received_at"]))]
@@ -106,10 +108,11 @@ def _questions(pairs: list[tuple[dict, dict]], about: dict, loaded: set[str], to
                       "about": about.get(r["id"]), "deadline": i["deadline"], "days_left": i["days_left"], "status": i["status"], "next_action": i["next_action"]},
         } for r, i in order[:SHOWN]]  # fmt: skip
         out.append(_kind(
-            kid, "technicalQueries", items, total=len(rows), stages=Counter(stage.values()), search=f"?kind={kid}" if kid in ("TQ", "CFC") else "?kind=other",
+            kid, "technicalQueries", items, total=len(rows), stages=Counter(stage.values()), search="?kind=other" if kid == "question" else f"?kind={kid}",
             late=len(late), late_to_send=sum(1 for p in late if stage[p[0]["id"]] == SEND), dated=len(dated),
             soon=_soon([(stage[r["id"]], i["days_left"]) for r, i in soon], today), since=min(timed, default=None), not_timed=len(owed) - len(timed),
             stopped=sum(1 for _, i in owed if i["status"] == I.FAILED),
+            late_with_text=sum(1 for _, i in late if i["on_record"]), record_not_held=sum(1 for i in recorded if not i["on_record"]["held"]),
         ))  # fmt: skip
     return out
 
@@ -117,9 +120,9 @@ def _questions(pairs: list[tuple[dict, dict]], about: dict, loaded: set[str], to
 # ----------------------------------------------------------------------------------------------------------------------- reviews
 
 
-def _reviews(allowed: frozenset[str], rows: list[dict]) -> list[dict]:
+def _reviews(allowed: frozenset[str], rows: list[dict]) -> tuple[list[dict], set[str]]:
     """The contractor's submittals, reviewed or not, and the reviews of every other paper. A review waits exactly when the review page
-    lists it as not signed (`Newest.awaiting`)."""
+    lists it as not signed (`Newest.awaiting`): those papers are the second answer."""
     from . import aim_review_dashboard, aim_review_runs, submittal_review
 
     conn = connect()
@@ -140,7 +143,7 @@ def _reviews(allowed: frozenset[str], rows: list[dict]) -> list[dict]:
     paper = {r["document_id"]: r for r in rows}
 
     def items(ids: list[str]) -> list[dict]:
-        shown = sorted(ids, key=lambda d: (STAGES.index(stage(d)) == 3, str((paper.get(d) or {}).get("uploaded_at") or ""), d))[:SHOWN]
+        shown = sorted(ids, key=lambda d: (stage(d) == DONE, str((paper.get(d) or {}).get("uploaded_at") or ""), d))[:SHOWN]
         general = [face[d][1] for d in shown if d in face and face[d][0] == "general"]
         aim_review_runs.fill_counts(conn, general)
         out = []
@@ -165,10 +168,10 @@ def _reviews(allowed: frozenset[str], rows: list[dict]) -> list[dict]:
         return [day for run in runs if (day := I.saudi_day(run.get("completed_at") or run.get("created_at")))]
 
     return [
-        _kind(kid, "review", items(ids), total=len(ids), stages=Counter(map(stage, ids)), search="?show=unsigned", since=min(finished(ids), default=None))
+        _kind(kid, "review", items(ids), total=len(ids), stages=Counter(map(stage, ids)), since=min(finished(ids), default=None))
         for kid, ids in (("submittal", submittals), ("review", others))
         if ids or kid in EXPECTED
-    ]
+    ], waits
 
 
 def _signed_day(conn, run: dict) -> str | None:
@@ -182,7 +185,7 @@ def _signed_day(conn, run: dict) -> str | None:
 # ------------------------------------------------------------------------------------------------------ deliverables and letters
 
 
-def _deliverables(allowed: frozenset[str], today: date) -> list[dict]:
+def _deliverables(allowed: frozenset[str], today: date, waiting: set[str]) -> list[dict]:
     from . import deliverables
 
     rows = [r for r in deliverables.list_items(allowed_document_ids=allowed) if r["status"] != "superseded"]
@@ -198,7 +201,8 @@ def _deliverables(allowed: frozenset[str], today: date) -> list[dict]:
     order = sorted((r for r in rows if stage[r["id"]] != DONE), key=lambda r: (left.get(r["id"]) is None, left.get(r["id"], 0), r["title"]))
     items = [_item(r["id"], r["wbs_code"] or r["title"], stage[r["id"]], r["title"], days_left=left.get(r["id"])) for r in order[:SHOWN]]
     return [_kind("deliverable", "deliverables", items, total=len(rows), stages=Counter(stage.values()), late=sum(1 for v in left.values() if v < 0),
-                  soon=_soon([(stage[k], v) for k, v in left.items() if 0 <= v <= SOON], today), dated=len(left))]
+                  soon=_soon([(stage[k], v) for k, v in left.items() if 0 <= v <= SOON], today), dated=len(left),
+                  twice=sum(1 for r in rows if stage[r["id"]] == ENGINEER and r["document_id"] in waiting))]  # one paper waits once
 
 
 def _papers(rows: list[dict]) -> list[dict]:
@@ -213,7 +217,7 @@ def _papers(rows: list[dict]) -> list[dict]:
     for tid, papers in of.items():
         last = sorted(papers, key=lambda r: str(r["uploaded_at"] or ""), reverse=True)
         items = [_item(r["document_id"], r["title"] or r["name"], IN_WORK, r["number"]) for r in last[:SHOWN]]
-        out.append(_kind(tid, "documents", items, total=len(papers), stages=None, search="?kind=correspondence", word=(R.label_of(tid) or tid).split(": ")[-1].capitalize()))
+        out.append(_kind(tid, "documents", items, total=len(papers), stages=None, search=f"?kind=correspondence&type={quote(papers[0]['type_words'])}", word=(R.label_of(tid) or tid).split(": ")[-1].capitalize()))
     return out
 
 
@@ -246,7 +250,8 @@ def _weeks(pairs: list[tuple[dict, dict]], rows: list[dict], kinds: list[dict], 
 def work(allowed: frozenset[str], pairs: list[tuple[dict, dict]], rows: list[dict], about: dict, loaded: set[str], today: date) -> dict[str, Any]:
     """`pairs`: the visible questions with their inbox lines; `rows`: the Documents page's rows the caller may open; `loaded`: the
     questions opened from a paper of the library."""
-    kinds = [*_questions(pairs, about, loaded, today), *_reviews(allowed, rows), *_deliverables(allowed, today), *_papers(rows)]
+    reviews, waiting = _reviews(allowed, rows)
+    kinds = [*_questions(pairs, about, loaded, today), *reviews, *_deliverables(allowed, today, waiting), *_papers(rows)]
     have = {k["id"] for k in kinds}
     kinds += [_kind(k, "documents", [], total=0, stages=Counter()) for k in EXPECTED if k not in have]
     order = list(WORDS)  # one order whatever came first today, so a kind keeps its colour in the weekly chart

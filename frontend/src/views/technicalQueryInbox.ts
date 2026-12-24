@@ -23,10 +23,10 @@ export function inboxOf(q: Partial<Row>): QueryInbox {
 }
 
 /** The filters, by the name each has in the address (`?show=today`). */
-export type QuickView = "today" | "yesterday" | "week" | "due" | "overdue" | "waiting" | "approved" | "sent" | "confirm" | "progress" | "draft" | "stopped" | "closed" | "person";
+export type QuickView = "today" | "yesterday" | "week" | "due" | "overdue" | "waiting" | "approved" | "sent" | "record" | "confirm" | "progress" | "draft" | "stopped" | "closed" | "person";
 
 const OF_STATUS: Partial<Record<QuickView, InboxStatus>> = {
-  progress: "In progress", draft: "Draft", waiting: "Awaiting approval", approved: "Approved", sent: "Sent", stopped: "Failed", closed: "Closed",
+  progress: "In progress", draft: "Draft", waiting: "Awaiting approval", approved: "Approved", record: "Reply on record", sent: "Sent", stopped: "Failed", closed: "Closed",
 };
 
 /** The chips above the list, in the owner's order and words. */
@@ -35,7 +35,7 @@ export const CHIPS: ReadonlyArray<{ view: QuickView; words: string }> = [
   { view: "due", words: "Due Today" }, { view: "overdue", words: "Overdue" }, { view: "waiting", words: "Awaiting Review" },
   { view: "approved", words: "Approved and Ready to Send" }, { view: "sent", words: "Sent" },
 ];
-export const QUICK_VIEWS: readonly QuickView[] = [...CHIPS.map((c) => c.view), "confirm", "progress", "draft", "stopped", "closed", "person"];
+export const QUICK_VIEWS: readonly QuickView[] = [...CHIPS.map((c) => c.view), "record", "confirm", "progress", "draft", "stopped", "closed", "person"];
 
 /** `day` ("2026-12-23") moved by whole days. */
 export function dayPlus(day: string, days: number): string {
@@ -47,6 +47,7 @@ export function dayPlus(day: string, days: number): string {
 /** Whether a query belongs to a filter; `today` is the Saudi day the server read the list on. */
 export function quickMatch(view: QuickView, q: Partial<Row>, today: string): boolean {
   const line = inboxOf(q);
+  if (line.test && view !== "person") return false; // a record made to try the app is in the list, never in a figure of work
   switch (view) {
     case "today": return line.day === today;
     case "yesterday": return line.day === dayPlus(today, -1);
@@ -66,11 +67,18 @@ export function asksDeadline(line: QueryInbox): boolean {
 
 /** The count line: every query is in exactly one status, so the parts add up to the total. `ofThem` is a problem some of them have, said
  *  apart and never added (owner's live walk, 27 Nov 2026). */
-export function countLine(items: Array<Partial<Row>>): { total: number; parts: Array<{ view: QuickView; n: number; words: string }>; ofThem: { view: QuickView; n: number; words: string } | null } {
+export function countLine(items: Array<Partial<Row>>): { total: number; parts: Array<{ view: QuickView; n: number; words: string }>; ofThem: { view: QuickView; n: number; words: string } | null; tests: number } {
   const parts = (Object.entries(OF_STATUS) as Array<[QuickView, InboxStatus]>)
-    .map(([view, status]) => ({ view, n: items.filter((q) => inboxOf(q).status === status).length, words: status.toLowerCase() }));
+    .map(([view, status]) => ({ view, n: items.filter((q) => quickMatch(view, q, "")).length, words: status.toLowerCase() }));
   const person = items.filter((q) => quickMatch("person", q, "")).length;
-  return { total: items.length, parts: parts.filter((p) => p.n > 0), ofThem: person ? { view: "person", n: person, words: person === 1 ? "needs a query number" : "need a query number" } : null };
+  const tests = items.filter((q) => inboxOf(q).test).length;
+  return { tests, total: items.length - tests, parts: parts.filter((p) => p.n > 0), ofThem: person ? { view: "person", n: person, words: person === 1 ? "needs a query number" : "need a query number" } : null };
+}
+
+/** Who says that a reply exists, and what is not known of it. */
+export function recordWords(r: NonNullable<QueryInbox["on_record"]>): string {
+  if (r.state === "company_text") return "COMPANY\u2019s text is in the form, unsigned";
+  return `Replied ${formatDay(r.replied_on!)}, by the ${r.source}${r.held ? "" : ". The app does not hold the reply"}`;
 }
 
 /** Days left in words, with the kit's tone of it: red only when overdue, blue on the day itself. */

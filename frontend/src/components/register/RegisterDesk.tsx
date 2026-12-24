@@ -24,8 +24,8 @@ import { BEST, NEED_WORDS, READ_BY_APP, TO_DECIDE, decideTile, emptyWords, first
 const PAGE = 50;
 const ORDERS: ReadonlyArray<readonly [string, string]> = [["uploaded_at-desc", "Newest added"], ["date-desc", "Newest issued"], ["title-asc", "Title, A to Z"], ["number-asc", "Number"], ["type-asc", "Type"]];
 type Shown = "desk" | "columns";
-interface Answer { page: RegisterPage; button: string; need: RegisterNeedId | null; q: string }
-interface View { shown: Shown; need: RegisterNeedId | null; button: string; q: string; open: string | null }
+interface Answer { page: RegisterPage; button: string; need: RegisterNeedId | null; q: string; type?: string }
+interface View { shown: Shown; need: RegisterNeedId | null; button: string; q: string; open: string | null; /** Only papers of this type, by its words (the Dashboard opens the letters with it). */ type?: string }
 
 export function viewFrom(search: string): View {
   const p = new URLSearchParams(search);
@@ -33,13 +33,14 @@ export function viewFrom(search: string): View {
   return {
     shown: shown === "columns" ? shown : "desk",
     need: (REGISTER_NEEDS as readonly string[]).includes(need ?? "") ? (need as RegisterNeedId) : null,
-    button: p.get("kind") || "all", q: p.get("find") ?? "", open: p.get("open"),
+    button: p.get("kind") || "all", q: p.get("find") ?? "", open: p.get("open"), ...(p.get("type") ? { type: p.get("type")! } : {}),
   };
 }
 export function searchOf(v: View): string {
   const p = new URLSearchParams();
   if (v.need) p.set("needs", v.need);
   if (v.button !== "all") p.set("kind", v.button);
+  if (v.type) p.set("type", v.type);
   if (v.q.trim()) p.set("find", v.q.trim());
   if (v.shown !== "desk") p.set("view", v.shown);
   if (v.open) p.set("open", v.open);
@@ -95,20 +96,20 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
     window.history.replaceState(window.history.state, "", window.location.pathname + searchOf(view));
   }, [view]);
 
-  const { need, button, q, shown, open } = view;
+  const { need, button, q, shown, open, type } = view;
   const searching = q.trim() !== "" && need !== "same_number"; // the files of one number stay together, searched or not
   const { sort, direction } = searching ? searched : order; // strings, so a new object never asks the server again
   // what is asked for now, and what the list shown answers: while they differ the page says that it is loading
-  const asking = JSON.stringify([button, need, q, sort, direction, offset]);
+  const asking = JSON.stringify([button, need, q, type, sort, direction, offset]);
   const [answered, setAnswered] = useState<string | null>(null);
   const read = useCallback(async () => {
     const mine = ++seq.current;
-    const r = await registerPage({ button, needs: need, q, sort, direction, offset, limit: PAGE });
+    const r = await registerPage({ button, needs: need, q, sort, direction, offset, limit: PAGE, filters: type ? { type } : undefined });
     if (mine !== seq.current) return;
     if (r.ok) {
       setFailed(null);
       if (r.data.total > 0 && r.data.rows.length === 0 && offset > 0) { setOffset(Math.floor((r.data.total - 1) / PAGE) * PAGE); return; } // the last page was cleared
-      setAnswer({ page: r.data, button, need, q }); setAnswered(asking);
+      setAnswer({ page: r.data, button, need, q, type }); setAnswered(asking);
       if (!told.current) { told.current = true; onAvailable(true); }
     } else if (!told.current && button !== "all" && r.error.code === "invalid_parameter") {
       setView((v) => ({ ...v, button: "all" })); // an address naming a type this server does not know
@@ -116,7 +117,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
       told.current = true;
       onAvailable(false);
     } else setFailed(r.error.message);
-  }, [button, need, q, sort, direction, offset, asking, onAvailable]);
+  }, [button, need, q, type, sort, direction, offset, asking, onAvailable]);
   const started = useRef(false);
   useEffect(() => {
     const timer = window.setTimeout(() => { started.current = true; void read(); }, started.current ? 200 : 0);
@@ -164,7 +165,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
   const change = (next: Partial<View>) => { setView((v) => ({ ...v, open: null, ...next })); setOffset(0); setHeld(null); setColumns(null); };
   const chooseNeed = (id: RegisterNeedId) => {
     const next = need === id ? null : id;
-    change({ need: next, button: "all", shown }); // every kind, so the list holds the tile's own figure
+    change({ need: next, button: "all", shown, type: undefined }); // every kind, so the list holds the tile's own figure
     setOrder(firstSort(next));
   };
   const choose = (id: string) => { setView((v) => ({ ...v, open: id })); setAsked((x) => x + 1); };
@@ -189,7 +190,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
       <Band titleId="documents-title" title="Documents"
         lead={page ? undefined : "Reading the register"}
         actions={<>
-          <BandSearch id="desk-find" label="Find a paper" placeholder="Any words: title, kind, number or equipment tag" value={q} onChange={(v) => { change({ q: v }); if (v.trim() === "") setSearched(BEST); }} />
+          <BandSearch id="desk-find" label="Find a paper" placeholder="Any words: title, type, number or equipment tag" value={q} onChange={(v) => { change({ q: v }); if (v.trim() === "") setSearched(BEST); }} />
           <Button variant="primary" aria-expanded={addOpen} onClick={() => setAddOpen((x) => !x)}>{addOpen ? "Close adding" : "Add papers"}</Button>
         </>}>
         {toDecide.length > 0 ? (
@@ -199,18 +200,18 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
       <Stack gap={4}>
         {addOpen ? adding : null}
         {notice}
-        {!listed ? null : <TypeGroups buttons={listed.page.buttons} chosen={button} onChoose={(id) => change({ button: id })} />}
+        {!listed ? null : <TypeGroups buttons={listed.page.buttons} chosen={button} onChoose={(id) => change({ button: id, type: undefined })} />}
         <ListBar label="Show the documents as" views={([["desk", "List and record"], ["columns", "All columns"]] as const).map(([id, words]) => (
           <Button key={id} size="sm" aria-pressed={shown === id} onClick={() => change({ shown: id })}>{words}</Button>
         ))}>
-          {listed ? <strong data-testid="desk-list-words">{listWords(listed.page, listed.button, listed.need, listed.q)}</strong> : null}
+          {listed ? <strong data-testid="desk-list-words">{listWords(listed.page, listed.button, listed.need, listed.q, listed.type)}</strong> : null}
           {shown === "desk" ? (
             <SelectField id="desk-order" label="Order" value={`${sort}-${direction}`} onChange={(e) => { const [by, way] = e.target.value.split("-") as [RegisterSort, "asc" | "desc"]; putInOrder({ sort: by, direction: way }); setOffset(0); }}>
               {orders.map(([value, words]) => <option key={value} value={value}>{words}</option>)}
               {orders.some(([value]) => value === `${sort}-${direction}`) ? null : <option value={`${sort}-${direction}`}>By the column pressed</option>}
             </SelectField>
           ) : null}
-          {need ? <LinkButton tone="action" onClick={() => chooseNeed(need)}>Show every paper</LinkButton> : null}
+          {need ? <LinkButton tone="action" onClick={() => chooseNeed(need)}>Show every paper</LinkButton> : type ? <LinkButton tone="action" onClick={() => change({ type: undefined })}>Show every type here</LinkButton> : null}
         </ListBar>
         {need ? <Small>{NEED_WORDS[need].about}</Small> : null}
         {listed?.page.partial_match && listed.q.trim() !== "" ? <Small>No paper has all of these words. These have all but one.</Small> : null}

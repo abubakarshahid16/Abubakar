@@ -1,7 +1,7 @@
 /* Every kind of contractor work on one board (KitWork.tsx). On the dark band; one meaning a colour: blue waits for an engineer, violet
-   waits to be sent, green is done, grey is still with the app. Red is only for late. */
+   waits to be sent, pale green has a reply on record outside the app, green is done, grey is still with the app. Red is only for late. */
 :root {
-  --kit-portion-app: #7487a3; --kit-portion-engineer: #8dbbff; --kit-portion-send: #c3aeff; --kit-portion-done: #5fd0ab; --kit-portion-fg: #0b1626;
+  --kit-portion-app: #7487a3; --kit-portion-engineer: #8dbbff; --kit-portion-send: #c3aeff; --kit-portion-record: #a9d8c8; --kit-portion-done: #5fd0ab; --kit-portion-fg: #0b1626;
   --kit-hue-1: #2a66c8; --kit-hue-2: #a82a80; --kit-hue-3: #12a589; --kit-hue-4: #c77700; --kit-hue-5: #7a4be0; --kit-hue-6: #6b7788;
 }
 :root[data-theme="dark"] {
@@ -12,6 +12,7 @@
   & .kit-portion--app { background: var(--kit-portion-app); }
   & .kit-portion--engineer { background: var(--kit-portion-engineer); }
   & .kit-portion--send { background: var(--kit-portion-send); }
+  & .kit-portion--record { background: var(--kit-portion-record); }
   & .kit-portion--done { background: var(--kit-portion-done); }
   & .kit-hue--1 { background: var(--kit-hue-1); }
   & .kit-hue--2 { background: var(--kit-hue-2); }
@@ -73,6 +74,7 @@
   & .kit-first__note--late { color: var(--kit-panel-late); }
   & .kit-first button.kit-first__go { margin-top: 4px; font-size: var(--size-note); font-weight: var(--weight-strong); color: var(--kit-panel-accent); text-decoration: underline; text-underline-offset: 3px; }
 
+  & .kit-stack { max-height: 340px; }
   & .kit-stack .kit-stack__track { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; min-height: 0; }
   & .kit-stack__track > span { display: block; min-height: 4px; }
   & .kit-stack__track > span:first-child { border-radius: 4px 4px 0 0; }

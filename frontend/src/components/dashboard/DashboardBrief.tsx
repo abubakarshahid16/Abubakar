@@ -72,7 +72,7 @@ export function DashboardBrief({ delivery, isAdmin, onRetry, onOpen, actions }: 
     return (
       <>
         <Band titleId="dashboard-title" title={workHeadline(work)} eyebrow={readAt(brief)} actions={actions} lead={isAdmin ? undefined : OWN_FIGURES}>
-          <WorkPart work={work} today={brief.today} onOpen={onOpen} />
+          <WorkPart brief={brief} work={work} today={brief.today} onOpen={onOpen} />
           <BandPair>
             {brief.queries ? <Deadlines queries={brief.queries} onOpen={onOpen} ahead /> : null}
             <Changed brief={brief} onOpen={onOpen} />
@@ -106,7 +106,7 @@ export function DashboardBrief({ delivery, isAdmin, onRetry, onOpen, actions }: 
   );
 }
 
-const STAGES: Record<WorkStage, string> = { app: "In work", engineer: "Waits for an engineer", send: "Approved, to be sent", done: "Done" };
+const STAGES: Record<WorkStage, string> = { app: "In work", engineer: "Waits for an engineer", send: "Approved, to be sent", record: "Reply on record, to close", done: "Done" };
 const ROWS_SHOWN = 5;
 const shortDay = (day: string) => { const p = dayParts(day.slice(0, 10)); return `${p.date} ${p.month.slice(0, 3)}`; };
 const longDay = (day: string) => { const p = dayParts(day.slice(0, 10)); return `${p.name} ${p.date} ${p.month}`; };
@@ -115,11 +115,11 @@ const openItem = (k: WorkKind, i: WorkItem): Target => (k.page === "deliverables
   : k.page === "review" && !i.reviewed_run ? { view: "review", search: `?document=${encodeURIComponent(i.document_id ?? i.id)}` } : { view: k.page, id: i.id });
 
 /** Every kind of work a contractor sends or asks for, and beside it what to do first. */
-function WorkPart({ work, today, onOpen }: { work: Work; today: string; onOpen: (to: Target) => void }) {
+function WorkPart({ brief, work, today, onOpen }: { brief: Brief; work: Work; today: string; onOpen: (to: Target) => void }) {
   const things = firstThings(work, today, longDay);
   return (
     <BandPair>
-      <WorkBoard id="work-title" title="All contractor work" stages={STAGES} foot={waitNote(work)}
+      <WorkBoard id="work-title" title="All contractor work" stages={STAGES} foot={[waitNote(work), brief.queries?.tests ? `${brief.queries.tests} test ${plural(brief.queries.tests, "record is", "records are")} left out.` : ""].filter(Boolean).join(" ") || undefined}
         rows={inOrder(work.kinds).map((k) => ({ id: k.id, name: k.label, sign: <PaperSign type={k.sign} family={familyOf(k.sign)} />, parts: k.stages ?? {}, words: wordsOf(k), late: k.late, wait: waitOf(k, today),
           onOpen: k.total > 0 ? () => onOpen(openKind(k)) : undefined }))} />
       {things.length > 0 ? <FirstThings id="first-title" title="What to do first" things={things.map((t) => ({
@@ -216,7 +216,7 @@ function Reviewed({ work, onOpen }: { work: Work; onOpen: (to: Target) => void }
   return (
     <Insight testId="work-steps" title={`${waiting + signed === k.total && k.total > 1 ? `All ${k.total}` : `${waiting + signed} of ${k.total}`} ${plural(k.total, k.one, k.many)} ${plural(waiting + signed, "is", "are")} reviewed, ${signed === 0 ? "none is signed" : `${signed} signed`}`} note={rows.length < k.total ? `${rows.length} of ${k.total} are shown, the longest waiting first.` : "The longest waiting first."}>
       <Steps label="Submittals and their steps" names={["Came in", "Reviewed", "Signed"]} rows={rows.map((i) => ({ key: i.id, name: i.name, note: i.comments != null ? `${i.comments} comments to check` : undefined,
-        days: [i.added ? shortDay(i.added) : null, i.reviewed ? shortDay(i.reviewed) : null, i.signed ? shortDay(i.signed) : null], next: i.reviewed ? "waits for an engineer" : "waits for its review", onOpen: () => onOpen({ view: "review", id: i.id }) }))} />
+        days: [i.added ? shortDay(i.added) : null, i.reviewed ? shortDay(i.reviewed) : null, i.signed ? shortDay(i.signed) : null], next: i.reviewed ? "waits for an engineer" : "waits for its review", onOpen: () => onOpen(openItem(k, i)) }))} />
     </Insight>
   );
 }

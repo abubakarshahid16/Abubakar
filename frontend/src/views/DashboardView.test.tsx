@@ -335,7 +335,7 @@ describe("when the backend goes away", () => {
       }),
     );
     await openDashboard();
-    expect(await screen.findByText(/The backend is not running/i)).toBeInTheDocument();
+    expect(await screen.findByText(/server does not answer/)).toBeInTheDocument();
     // not one figure on screen, rather than a screen of zeroes
     expect(screen.queryByText("Corpus")).toBeNull();
     expect(screen.queryByText(/pages\/s/)).toBeNull();
@@ -367,7 +367,7 @@ describe("when the backend goes away", () => {
       }),
     );
     await openDashboard();
-    await screen.findByText(/The backend is not running/i);
+    await screen.findByText(/server does not answer/);
     expect(rendered.length).toBeGreaterThan(0);
     expect(screen.queryByText(/not measured yet/i)).toBeNull();
   });

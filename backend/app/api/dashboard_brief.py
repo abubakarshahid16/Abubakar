@@ -53,6 +53,11 @@ class BriefWeekOut(BaseModel):
     approved: int
 
 
+class RecordedOut(BaseModel):
+    count: int = 0
+    not_held: int = 0
+
+
 class BriefQueriesOut(BaseModel):
     #: Queries an answer is still owed on.
     open: int
@@ -63,6 +68,10 @@ class BriefQueriesOut(BaseModel):
     waiting: WaitingRepliesOut
     #: Approved by an engineer, not sent yet.
     approved: LateQueriesOut
+    #: A reply is recorded outside the app: a person looks at it and closes the question. Not in any other figure here.
+    recorded: RecordedOut = Field(default_factory=RecordedOut)
+    #: Records made to try the app, left out of every figure.
+    tests: int = 0
     due: list[DueDayOut]
     due_later: int
     weeks: list[BriefWeekOut]
@@ -113,6 +122,8 @@ class WorkStagesOut(BaseModel):
     app: int
     engineer: int
     send: int
+    #: A reply is recorded outside the app; a person has to look at it and close the question.
+    record: int = 0
     done: int
 
 
@@ -155,6 +166,11 @@ class WorkKindOut(BaseModel):
     late_to_send: int
     dated: int
     stopped: int
+    #: Of the late ones: COMPANY's text stands in the form, unsigned; of those with a reply on record: the app does not hold it.
+    late_with_text: int = 0
+    record_not_held: int = 0
+    #: Of those that wait for an engineer: the same paper already waits as a submittal or a review.
+    twice: int = 0
     #: Due in the next seven days (null: nothing).
     soon: WorkSoonOut | None = None
     #: The day the longest waiting one came or was reviewed; `not_timed`: open ones whose day the app does not know.

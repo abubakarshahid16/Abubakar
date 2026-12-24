@@ -2,7 +2,7 @@
  *  kind it finds in the data is here without a change of this file. */
 import type { BriefQuery } from "./dashboardBrief";
 
-export type WorkStage = "app" | "engineer" | "send" | "done";
+export type WorkStage = "app" | "engineer" | "send" | "record" | "done";
 export interface WorkItem {
   id: string;
   name: string;
@@ -35,6 +35,12 @@ export interface WorkKind {
   /** Of the late ones: approved, only the sending is left. */
   late_to_send: number;
   dated: number;
+  /** Of the late ones: COMPANY's text stands in the form, unsigned. */
+  late_with_text?: number;
+  /** Of those with a reply on record: the app does not hold it. */
+  record_not_held?: number;
+  /** Of those that wait for an engineer: the same paper already waits as a submittal or a review. */
+  twice?: number;
   stopped: number;
   /** Due in the next seven days, the late ones left out. */
   soon: { app: number; engineer: number; send: number; first: string } | null;

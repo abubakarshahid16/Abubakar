@@ -23,6 +23,8 @@ export interface BriefQueries {
   open: number;
   dated: number;
   undated: number;
+  /** Records made to try the app, left out of every figure. Absent on an older server. */
+  tests?: number;
   late: { count: number; rows: BriefQuery[] };
   waiting: { count: number; by_kind: Record<string, number>; rows: BriefQuery[] };
   /** Approved by an engineer and not sent yet. A server from before 24 Dec 2026 does not send it. */

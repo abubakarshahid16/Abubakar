@@ -128,7 +128,7 @@ export interface TechnicalQuery {
   cross_refs?: Array<{ reference: string; held: boolean; query_id: string | null; status: string | null; subject: string | null }>;
 }
 
-export type InboxStatus = "In progress" | "Draft" | "Awaiting approval" | "Approved" | "Sent" | "Failed" | "Closed";
+export type InboxStatus = "In progress" | "Draft" | "Awaiting approval" | "Approved" | "Reply on record" | "Sent" | "Failed" | "Closed";
 
 /** One query in the correspondence inbox (`technical_query_inbox.py`). Times are UTC as stored; every day is a Saudi day. */
 export interface QueryInbox {
@@ -148,6 +148,10 @@ export interface QueryInbox {
   /** Below 0: overdue. Null: no certain date, or nothing is owed any more. */
   days_left: number | null;
   next_action: string;
+  /** A reply known from outside the app: a register or an e-mail records one, or COMPANY's text stands unsigned in the form. */
+  on_record?: { state: "replied" | "company_text"; replied_on: string | null; held: boolean; source: string } | null;
+  /** Made to try the app: in no figure of work. */
+  test?: boolean;
 }
 
 export interface TechnicalQueryFilters {

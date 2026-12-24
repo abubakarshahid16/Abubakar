@@ -24,6 +24,8 @@ describe("familyOf", () => {
     expect(familyOf(row({ document_number: "SAES-A-105" }))).toBe("SAES");
     expect(familyOf(row({ filename: "API_610_2021.pdf" }))).toBe("API");
     expect(familyOf(row({ filename: "x.pdf", title: "ASME B31.3 piping" }))).toBe("ASME");
+    expect(familyOf(row({ filename: "BPVC Sec VIII Div 1.pdf", title: "Invented (ASME)" }))).toBe("ASME"); // "Sec" alone is a section, not a directive
+    expect(familyOf(row({ filename: "SEC-01 Invented.pdf" }))).toBe("HCIS");
     // the number outranks the title and the file name; the earliest word in one text wins
     expect(familyOf(row({ document_number: "ISO 9001", title: "Quality, see API 610", filename: "api.pdf" }))).toBe("ISO");
     expect(familyOf(row({ title: "ISO 9001 (see API 610)" }))).toBe("ISO");

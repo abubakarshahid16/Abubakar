@@ -8,8 +8,8 @@ import type { CSSProperties, ReactNode } from "react";
 import "./kitWork.css";
 
 /** Where one piece of work stands. The order is the order of the bar. */
-export type WorkStage = "app" | "engineer" | "send" | "done";
-const STAGES = ["app", "engineer", "send", "done"] as const;
+export type WorkStage = "app" | "engineer" | "send" | "record" | "done";
+const STAGES = ["app", "engineer", "send", "record", "done"] as const;
 export interface WorkRow {
   id: string; name: string; sign: ReactNode;
   parts: Partial<Record<WorkStage, number>>;

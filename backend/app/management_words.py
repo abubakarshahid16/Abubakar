@@ -546,6 +546,9 @@ def change_words(change: dict) -> str:
     ref = tag_of(change) or change["ref"]
     return {
         "papers_added": f"{n(k)} {plural(k, 'paper was', 'papers were')} added to the library.",
+        "submittals_added": f"{n(k)} {plural(k, 'submittal', 'submittals')} came in.",
+        "papers_reviewed": f"{n(k)} {plural(k, 'paper was', 'papers were')} reviewed by the app.",
+        "reviews_signed": f"{n(k)} {plural(k, 'review was', 'reviews were')} signed by an engineer.",
         "values_corrected": f"{n(k)} register {plural(k, 'value was', 'values were')} corrected by a person.",
         "query_received": f"{ref or 'A query'} came in.",
         "follow_up_received": f"A follow-up came in on {ref or 'a query'}.",

@@ -3,10 +3,15 @@ page lists, a kind nobody has sent yet is said to be empty, and only what the ca
 
 from __future__ import annotations
 
+import json
+from datetime import date
+
+import pytest
 from fastapi.testclient import TestClient
 
-from app import access, dashboard_brief, dashboard_work, db, deliverables, submittal_review
+from app import access, dashboard_brief, dashboard_work, db, deliverables, submittal_review, technical_query_records
 from app import document_register_list as L
+from app.config import settings
 from app.main import app
 from tests.test_dashboard_brief import TODAY, _brief, _draft, _paper, _query, fixed_day, store  # noqa: F401 - fixtures
 
@@ -34,13 +39,76 @@ def test_questions_stand_where_their_own_page_puts_them():
     _query(4, "02 Mar 2026", "resolved")
     brief = _brief()
     cfc = _kinds(brief)["CFC"]
-    assert cfc["stages"] == {"app": 1, "engineer": 1, "send": 1, "done": 1} and cfc["total"] == 4
+    assert cfc["stages"] == {"app": 1, "engineer": 1, "send": 1, "record": 0, "done": 1} and cfc["total"] == 4
     assert (cfc["late"], cfc["late_to_send"], cfc["dated"]) == (1, 1, 2)
     assert cfc["soon"] == {"app": 0, "engineer": 1, "send": 0, "first": "2026-03-12"}
     assert [i["id"] for i in cfc["items"]][:2] == [late, waits]
     assert cfc["items"][0]["came"] == cfc["since"] == "2026-03-01"
     assert cfc["late"] == brief["queries"]["late"]["count"] and cfc["stages"]["engineer"] == brief["queries"]["waiting"]["count"]
     assert cfc["search"] == "?kind=CFC"
+
+
+@pytest.fixture()
+def record_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+
+    def write(*records: dict) -> None:
+        (tmp_path / technical_query_records.FILE_NAME).write_text(json.dumps({"records": list(records)}))
+
+    return write
+
+
+def test_a_reply_recorded_outside_the_app_is_to_be_closed_and_is_neither_waiting_nor_late(record_file):
+    """The list check of 24 Dec 2026: 47 questions stood as waiting although a register records their reply."""
+    answered = _query(1, "05 Mar 2026", "awaiting_review")
+    _draft(answered, "2026-03-02T08:00:00Z")
+    unsigned = _query(2, "05 Mar 2026", "approved")
+    closed = _query(3, "05 Mar 2026", "resolved")
+    replied = {"state": "replied", "replied_on": "2026-03-04", "held": False, "source": "invented log of 6 Mar"}
+    before = _brief()
+    record_file({"number": "CFC-901", **replied}, {"number": "CFC-0903", **replied}, {"number": "cfc 902", "state": "company_text", "held": True, "source": "the form itself"})
+    brief = _brief()
+    assert (before["queries"]["late"]["count"], before["queries"]["waiting"]["count"]) == (2, 1)  # without the file nothing is known
+    cfc = _kinds(brief)["CFC"]
+    assert cfc["stages"] == {"app": 0, "engineer": 0, "send": 1, "record": 1, "done": 1}
+    assert (cfc["late"], cfc["late_with_text"], cfc["record_not_held"]) == (1, 1, 1)
+    q = brief["queries"]
+    assert (q["open"], q["late"]["count"], q["waiting"]["count"], q["recorded"]) == (1, 1, 0, {"count": 1, "not_held": 1})
+    lines = {r["id"]: r["inbox"] for r in TestClient(app).get("/api/technical-queries").json()["items"]}
+    assert lines[answered]["status"] == "Reply on record" and lines[answered]["days_left"] is None and lines[answered]["next_action"].endswith("close it")
+    assert lines[unsigned]["status"] == "Approved" and lines[unsigned]["next_action"] == "Say whether the reply in the form went out"
+    assert lines[closed]["status"] == "Closed" and lines[closed]["on_record"] is None
+
+
+def test_an_outside_reply_older_than_the_contractors_next_mail_or_not_readable_is_not_said(record_file):
+    row = {"ref_type": "TQ", "ref_number": "00012"}
+    record_file({"number": "TQ-12", "state": "replied", "replied_on": "2026-03-04", "held": True, "source": "log"})
+    assert technical_query_records.of(row, date(2026, 3, 4))["replied_on"] == "2026-03-04"
+    assert technical_query_records.of(row, date(2026, 3, 5)) is None
+    record_file({"number": "TQ-12", "state": "replied", "replied_on": "soon", "source": "log"}, {"number": "TQ-12", "state": "replied", "source": "log"}, "x", {"state": "replied"})
+    assert technical_query_records.of(row, None) is None
+    (settings.data_dir / technical_query_records.FILE_NAME).write_text("{")
+    assert technical_query_records.of(row, None) is None
+
+
+def test_a_record_made_to_try_the_app_is_in_no_figure():
+    _query(1, None)
+    test = _query(2, None, "awaiting_review")
+    with db.connect() as c:
+        c.execute("UPDATE technical_queries SET discipline_code = 'TEST' WHERE id = ?", (test,))
+    brief = _brief()
+    assert (brief["queries"]["open"], brief["queries"]["tests"], _kinds(brief)["CFC"]["total"]) == (1, 1, 1)
+
+
+def test_the_press_of_a_letter_opens_exactly_the_letters():
+    for doc, kind in (("one", "letter"), ("two", "transmittal"), ("three", "cfc")):
+        _paper(doc)
+        _type(doc, kind)
+    client = TestClient(app)
+    kinds = _kinds()
+    for kid in ("letter", "transmittal"):
+        asked = dict(p.split("=") for p in kinds[kid]["search"][1:].split("&"))
+        assert client.get("/api/register", params={"button": asked["kind"], "type": asked["type"]}).json()["total"] == kinds[kid]["total"] == 1
 
 
 def test_a_question_opened_from_a_loaded_paper_has_no_day_and_stands_after_the_timed_ones():
@@ -56,7 +124,7 @@ def test_a_kind_nobody_knew_yet_has_its_own_line():
     row = {"id": "x", "ref_type": "RFI", "subject": "Invented", "ref_display": None}
     line = {"status": "In progress", "days_left": None, "deadline": None, "next_action": "", "received_at": "2026-03-01T08:00:00Z"}
     [kind] = dashboard_work._questions([(row, line)], {}, set(), TODAY)
-    assert (kind["id"], kind["label"], kind["total"], kind["search"]) == ("RFI", "RFI", 1, "?kind=other")
+    assert (kind["id"], kind["label"], kind["total"], kind["search"]) == ("RFI", "RFI", 1, "?kind=RFI")
 
 
 def test_a_submittal_without_a_review_is_in_work_and_letters_have_no_steps():
@@ -65,7 +133,7 @@ def test_a_submittal_without_a_review_is_in_work_and_letters_have_no_steps():
     _type("let", "letter")
     brief = _brief()
     kinds = _kinds(brief)
-    assert kinds["submittal"]["stages"] == {"app": 1, "engineer": 0, "send": 0, "done": 0}
+    assert kinds["submittal"]["stages"] == {"app": 1, "engineer": 0, "send": 0, "record": 0, "done": 0}
     assert kinds["submittal"]["items"][0]["document_id"] == "sub" and not kinds["submittal"]["items"][0]["reviewed_run"]
     assert kinds["letter"]["total"] == 1 and kinds["letter"]["stages"] is None
     assert brief["work"]["weeks"][-1] == {"from": "2026-03-08", "counts": {"submittal": 1}}
@@ -76,7 +144,7 @@ def test_a_deliverable_marked_submitted_with_no_paper_behind_it_waits_for_nobody
     for title, paper in (("Invented plan", "plan"), ("Invented line", None)):
         made = deliverables.create({"wbs_code": "INV-1", "title": title, "deliverable_type": "plan", "revision": title, "document_id": paper, "status": "submitted"}, created_by=None)
         assert made["status"] == "submitted"
-    assert _kinds()["deliverable"]["stages"] == {"app": 1, "engineer": 1, "send": 0, "done": 0}
+    assert _kinds()["deliverable"]["stages"] == {"app": 1, "engineer": 1, "send": 0, "record": 0, "done": 0}
 
 
 def test_only_what_the_caller_may_open_is_on_the_board():

@@ -9,7 +9,7 @@ import { api, classification, type ClassificationCoverage } from "../api/client"
 import { MetricWarningRow } from "../components/dashboard/MetricWarning";
 import { systemFindings } from "../components/dashboard/needsYou";
 import { InfoFold } from "../components/look/LookParts";
-import { DisconnectedState, ErrorState, Spinner } from "../components/states";
+import { Spinner } from "../components/states";
 import { usePoll } from "../hooks/usePoll";
 import { NEW_LOOK } from "../look";
 import type { ApiError, Metrics } from "../types/api";
@@ -235,7 +235,10 @@ export function AppHealthSection({ isAdmin }: { isAdmin: boolean }) {
   return (
     <section aria-labelledby="app-health-heading" data-testid="app-health">
       <h2 id="app-health-heading" className="text-lg font-semibold text-slateish-100">How the app is running</h2>
-      {error?.disconnected ? <DisconnectedState onRetry={() => void load()} /> : error ? <ErrorState error={error.error} onRetry={() => void load()} /> : metrics ? <AppHealth metrics={metrics} coverage={coverage} isAdmin={isAdmin} /> : <Spinner label="Reading the figures" />}
+      {error ? (
+        <p role="alert" className="text-sm text-slateish-300">{error.disconnected ? "These figures could not be read: the app’s server does not answer." : error.error.message}{" "}
+          <button type="button" className="font-semibold underline underline-offset-2" onClick={() => void load()}>Try again</button></p>
+      ) : metrics ? <>{NEW_LOOK ? null : <FiguresBoundary metrics={metrics} />}<AppHealth metrics={metrics} coverage={coverage} isAdmin={isAdmin} /></> : <Spinner label="Reading the figures" />}
     </section>
   );
 }

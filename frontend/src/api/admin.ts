@@ -16,7 +16,7 @@ import type {
   EscalationRule,
 } from "../types/api";
 
-import { request, hasArrayField } from "./core";
+import { request, hasArrayField, type ShapeCheck } from "./core";
 export const auth = {
   login: (email: string, password: string) =>
     request<LoginResult>("/auth/login", {
@@ -50,13 +50,19 @@ export const management = {
     }),
 };
 
+/** The parts every figure is read from; an answer without them is "could not be read", never a half-drawn page. */
+const isMetrics: ShapeCheck = (b) => {
+  const m = b as Metrics | null;
+  return !!m && typeof m === "object" && Array.isArray(m.warnings) && !!m.corpus?.by_status && !!m.throughput;
+};
+
 export const systemApi = {
   health: () => request<Health>("/health"),
   /** Administrator only (a 404 for anyone else): ask Ollama to unload every
    *  resident model. The next question pays a cold load. */
   freeModelMemory: () =>
     request<ModelsFreed>("/admin/models/unload", { method: "POST" }, hasArrayField("freed")),
-  metrics: () => request<Metrics>("/metrics"),
+  metrics: () => request<Metrics>("/metrics", undefined, isMetrics),
   /** Whether the watched folder is running, and what it last picked up.
    *  Guarded like the other list-bearing reads: a body without `recent`
    *  becomes an ordinary ApiError instead of a crash at the map. */
