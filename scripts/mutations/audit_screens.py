@@ -14,7 +14,9 @@ _ROUTING = FRONTEND_SRC / "routing.ts"
 _STD = FRONTEND_SRC / "views" / "StandardsView.tsx"
 _PANEL = FRONTEND_SRC / "components" / "review" / "ReviewDashboardPanel.tsx"
 _DELIV = FRONTEND_SRC / "views" / "DeliverablesView.tsx"
-_DASH = FRONTEND_SRC / "views" / "DashboardViewContent.tsx"
+_DASH = FRONTEND_SRC / "views" / "ClassicDashboard.tsx"
+#: The app's own figures stand on the Administration page since 24 Dec 2026; the classic Dashboard draws the same part.
+_HEALTH = FRONTEND_SRC / "views" / "AppHealth.tsx"
 _PROV = FRONTEND_SRC / "components" / "chat" / "Provenance.tsx"
 _CLIENT = FRONTEND_SRC / "api" / "client.ts"
 #: Order 79b split client.ts: the page-image code now lives in core.ts, the CRS
@@ -98,14 +100,14 @@ MUTATIONS: tuple[Mutation, ...] = (
              tags=("honesty", "ui")),
     Mutation(id="M1512", phase=1512, runner="vitest",
              description="two Dashboard tiles are both called Needs attention",
-             path=_DASH,
+             path=_HEALTH,
              anchor='          label="System warnings"',
              replacement='          label="Needs attention"',
              target=_T_DASH, keyword="warnings tile for what it counts",
              tags=("honesty", "ui")),
     Mutation(id="M1513", phase=1513, runner="vitest",
              description="the corpus-wide banner claims the scope-limited review counts too",
-             path=_DASH,
+             path=_HEALTH,
              anchor="              them because you hold the admin capability. The AI Submittal\n"
                     "              Review counts are not library-wide: they cover only the\n"
                     "              documents you can open, and say so on their own block.",

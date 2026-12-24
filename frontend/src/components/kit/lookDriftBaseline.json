@@ -604,6 +604,11 @@
   "card": 3,
   "notice": 2
  },
+ "views/ClassicDashboard.tsx": {
+  "table": 0,
+  "card": 1,
+  "notice": 0
+ },
  "views/DashboardPrimitives.tsx": {
   "table": 0,
   "card": 4,
@@ -613,11 +618,6 @@
   "table": 0,
   "card": 4,
   "notice": 2
- },
- "views/DashboardViewContent.tsx": {
-  "table": 0,
-  "card": 1,
-  "notice": 0
  },
  "views/DeliverablesView.tsx": {
   "table": 0,

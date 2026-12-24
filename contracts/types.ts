@@ -352,6 +352,8 @@ export interface StandardSummary {
   awaiting_verification: number;
   /** true while it waits for an administrator to confirm it. */
   held_for_confirmation?: boolean | null;
+  /** What the paper itself is, in the Documents page's own words: a paper used as a standard can be a company procedure. */
+  kind?: string | null;
 }
 
 export interface StandardExtraction {

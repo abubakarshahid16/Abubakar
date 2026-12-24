@@ -465,7 +465,7 @@ describe("WorkspaceLanding v2.2: Simple | Detailed, Open CRS, counts, help", () 
 
   it("v2.2 round 2: the list title is not the page title again, and the list leaves room for the floating search button", () => {
     renderLanding();
-    expect(screen.getByRole("heading", { name: "Your submittals" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Reviews" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Documents from contractors" })).toBeNull();
     expect(screen.getByTestId("landing-list").className).toMatch(/\bpb-20\b/);
   });
@@ -499,11 +499,26 @@ it("opened from the Dashboard it lists the papers the server counts as not signe
   expect(list).toHaveTextContent("Pump datasheet rev B.pdf");
   expect(list).not.toHaveTextContent("Valve list.pdf");
   await userEvent.click(within(list).getByRole("button", { name: "Show every submittal" }));
-  expect(within(list).getByRole("heading", { level: 2 })).toHaveTextContent("Your submittals");
+  expect(within(list).getByRole("heading", { level: 2 })).toHaveTextContent(/^Reviews$/);
   expect(list).toHaveTextContent("Valve list.pdf");
 });
 
 it("while it is not known which reviews wait, every paper is listed under its usual name", () => {
   render(<WorkspaceLanding documents={DOCS} runs={RUNS} submittalsTotal={4} toSign={null} onOpenRun={vi.fn()} onReload={vi.fn()} loadReadyCounts={async () => ({})} />);
-  expect(within(screen.getByTestId("landing-list")).getByRole("heading", { level: 2 })).toHaveTextContent("Your submittals");
+  expect(within(screen.getByTestId("landing-list")).getByRole("heading", { level: 2 })).toHaveTextContent(/^Reviews$/);
+});
+
+it("the contractor's submittals stand first, then the other reviewed papers, and the papers nobody asked to review are folded (owner, 24 Dec 2026)", async () => {
+  const paper = (id: string, filename: string) => ({ ...doc(id, filename, "2026-12-01T08:00:00Z"), document_role: null }) as DocumentRecord;
+  const runs = [run({ review_run_id: "run-1", submittal_document_id: "doc-1" }), run({ review_run_id: "run-9", submittal_document_id: "doc-9", submittal_filename: "Invented contract part.pdf" })];
+  render(<WorkspaceLanding documents={[...DOCS, paper("lib-1", "Library paper.pdf")]} runs={runs} submittalsTotal={5} onOpenRun={vi.fn()} onReload={vi.fn()} loadReadyCounts={async () => ({})} />);
+  const names = (testId: string) => within(screen.getByTestId(testId)).getAllByTestId("landing-row").map((r) => r.querySelector("p")?.textContent);
+  expect(within(screen.getByTestId("landing-list")).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Submittals from contractors (4)", "Other papers with a review (1)"]);
+  expect(names("landing-submittals")).toHaveLength(4);
+  expect(names("landing-reviewed")).toEqual(["Invented contract part.pdf"]);
+  const fold = screen.getByTestId("landing-library");
+  expect(fold).not.toHaveAttribute("open");
+  expect(names("landing-library")).toEqual(["Library paper.pdf"]);
+  await userEvent.type(screen.getByLabelText("Search by file name"), "library"); // a search looks through all of them
+  expect(screen.getAllByTestId("landing-row")).toHaveLength(1);
 });

@@ -25,6 +25,8 @@ export interface LandingRow {
   activityAt: string | null;
   /** The paper has no role recorded (a null role, never a default): the page says how it will be reviewed. */
   noRole?: boolean;
+  /** The contractor sent it for review (its recorded role): these stand first. */
+  submittal?: boolean;
 }
 
 /** One plain line for a paper with no role recorded. Nothing sets the role: the review treats it as a contractor paper. */
@@ -59,6 +61,7 @@ export function landingRowsOf(documents: DocumentRecord[], runs: ReviewRunSummar
       documentId: doc.id, filename: doc.filename, latest: null, runs: [],
       state: inboxStateOf(undefined), activityAt: newest([doc.uploaded_at, doc.indexed_at]),
       noRole: !doc.document_role,
+      submittal: doc.document_role === "CONTRACTOR_SUBMITTAL",
     });
   }
   for (const group of groupRunsByDocument(runs)) {
@@ -72,9 +75,17 @@ export function landingRowsOf(documents: DocumentRecord[], runs: ReviewRunSummar
       state: inboxStateOf(group.latest),
       activityAt: newest([existing?.activityAt, ...all.map(runActivityAt)]),
       noRole: existing?.noRole,
+      submittal: existing?.submittal,
     });
   }
   return [...byId.values()].sort(byActivity);
+}
+
+export type LandingGroupId = "submittals" | "reviewed" | "library";
+/** What the contractor sent, then every other paper that has a review (or whose start failed), then the papers nobody asked to review. */
+export function groupsOf(rows: readonly LandingRow[], startFailed: (documentId: string) => boolean): Array<{ id: LandingGroupId; rows: LandingRow[] }> {
+  const groupOf = (row: LandingRow): LandingGroupId => (row.submittal ? "submittals" : row.latest || startFailed(row.documentId) ? "reviewed" : "library");
+  return (["submittals", "reviewed", "library"] as const).map((id) => ({ id, rows: rows.filter((row) => groupOf(row) === id) }));
 }
 
 function byActivity(a: LandingRow, b: LandingRow): number {

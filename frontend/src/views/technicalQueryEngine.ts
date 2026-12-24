@@ -68,14 +68,20 @@ export function appAway(engines: Engines): boolean {
 export type StepState = "done" | "working" | "todo" | "stale" | "warn";
 export interface Step { label: string; state: StepState }
 
+/** The server's reason when a question is marked as answered after its reply was approved (`confirm-resolution`). */
+export const AFTER_APPROVAL = "contractor or authorised internal confirmation";
+
 /** Three steps and the approval, each with its own mark (owner: instead of the dense status sentence). */
 export function querySteps(q: {
   status: string;
+  resolution_reason?: string | null;
   drafts?: Array<{ citations_json?: string | null }> | null;
   evidence?: { for_current_question?: boolean | null }[] | null;
   ready?: { evidence?: string | null; draft?: string | null; draft_fresh?: boolean | null; draft_old?: boolean | null; marks?: string[] | null } | null;
 }, askText: string): Step[] {
-  const approved = ["approved", "send_pending", "sent", "awaiting_confirmation", "resolved"].includes(q.status);
+  const approved = ["approved", "send_pending", "sent", "awaiting_confirmation"].includes(q.status);
+  // closed by a person after its approved reply went out, or because a reply existed elsewhere: only the first was approved here
+  const closed = q.status === "resolved", closedApproved = closed && q.resolution_reason === AFTER_APPROVAL;
   const sources = currentSources(q.evidence).length;
   return [
     { label: "Question found", state: askText.trim() ? "done" : "todo" },
@@ -91,7 +97,7 @@ export function querySteps(q: {
       // a reply that leaves numbered requests unanswered is written, but never ticked as done (the server's own mark says which)
       : (q.ready?.marks ?? []).some((m) => UNANSWERED.test(m)) ? { label: "Reply written: check by hand that every request is answered", state: "warn" }
       : { label: "Reply written", state: "done" },
-    { label: "Approved", state: approved ? "done" : "todo" },
+    closed && !closedApproved ? { label: /^(a reply is on record|an approved COMPANY reply)/.test(q.resolution_reason ?? "") ? "Answered outside the app" : "Closed without an approval here", state: "done" } : { label: "Approved", state: approved || closedApproved ? "done" : "todo" },
   ];
 }
 

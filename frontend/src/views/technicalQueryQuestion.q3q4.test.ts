@@ -51,4 +51,11 @@ describe("approving a reply whose sources nobody confirmed", () => {
     expect(noneConfirmed([], cites)).toBe(false);
     expect(noneConfirmed([row("a", "unknown")], "no json")).toBe(false);
   });
+  it("a question closed because a reply existed elsewhere never shows a tick beside Approved (24 Dec 2026)", () => {
+    const last = (resolution_reason: string | null) => querySteps({ status: "resolved", resolution_reason, drafts: [], evidence: [], ready: null }, "Q?")[3];
+    expect(last("a reply is on record: invented log, 2026-03-04")).toEqual({ label: "Answered outside the app", state: "done" });
+    expect(last("an approved COMPANY reply to this number is held in the library").label).toBe("Answered outside the app");
+    expect(last("This e-mail brought several forms. Each has its own query now.").label).toBe("Closed without an approval here");
+    expect(last("contractor or authorised internal confirmation")).toEqual({ label: "Approved", state: "done" });
+  });
 });

@@ -79,9 +79,15 @@ class Newest:
 
 
 def newest(
-    conn, allowed: frozenset[str], old_latest: list[dict], old_total: int
+    conn,
+    allowed: frozenset[str],
+    old_latest: list[dict],
+    old_total: int,
+    *,
+    counts: bool = True,
 ) -> Newest:
-    """Join the earlier method's latest run of each paper (`old_latest`, newest first) with each paper's newest general run."""
+    """Join the earlier method's latest run of each paper (`old_latest`, newest first) with each paper's newest general run.
+    `counts` False: each general row's counts are left to `aim_review_runs.fill_counts` (reading them builds the run's whole page)."""
     best: dict[str, tuple[str, str, dict]] = {}
     for run in old_latest:
         best[run["submittal_document_id"]] = (
@@ -89,7 +95,9 @@ def newest(
             str(run.get("created_at") or ""),
             run,
         )
-    for entry in aim_review_runs.entries(conn, allowed, newest_only=True):
+    for entry in aim_review_runs.entries(
+        conn, allowed, newest_only=True, defer_counts=not counts
+    ):
         entry["general_signoff"] = (
             signoff_state(conn, entry["review_run_id"])
             if entry["status"] == "completed"

@@ -57,8 +57,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "5 contractor questions are open, none known to be late",
@@ -198,8 +197,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "5 contractor questions are late and 1 reply waits for approval",
@@ -435,8 +433,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "6 contractor questions are late and 6 replies wait for approval",
@@ -578,8 +575,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "1 contractor question is late",
@@ -589,15 +585,15 @@
      "id": "late",
      "count": 1,
      "what": "contractor question is past its deadline",
-     "title": "It has an approved reply that is not sent",
-     "why": "A late reply can hold up the contractor’s work.",
-     "decide": "Who sends the approved replies today?",
+     "title": "It has an approved reply with no sending recorded",
+     "why": "A late reply can hold up the contractor’s work. The app does not send replies to contractors and may not know that one already went out, so check first.",
+     "decide": "Who checks and sends the approved replies today?",
      "foot": null,
      "rows": [
       {
        "name": "TQ-00001",
        "text": "Invented lining",
-       "note": "1 day overdue, approved, not sent"
+       "note": "1 day overdue, approved, no sending recorded"
       }
      ]
     }
@@ -687,8 +683,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "2 contractor questions are late",
@@ -789,8 +784,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "1 contractor question is late",
@@ -946,8 +940,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "6 contractor questions are late",
@@ -1058,8 +1051,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "No known deadline has passed, and 1 reply waits for approval",
@@ -1167,8 +1159,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "2 replies wait for approval",
@@ -1307,8 +1298,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "1,300 replies wait for approval",
@@ -1435,8 +1425,7 @@
       "days_overdue": 12
      }
     ]
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "2 deliverables are late and 1 reply waits for approval",
@@ -1839,8 +1828,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "5 contractor questions are open, none known to be late",
@@ -1980,8 +1968,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "5 contractor questions are open, none known to be late",
@@ -2074,8 +2061,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "5 contractor questions are open, none known to be late",
@@ -2173,8 +2159,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "5 contractor questions are open, none known to be late",
@@ -2262,40 +2247,12 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": [
-    {
-     "code": "a",
-     "severity": "warning",
-     "message": "m"
-    },
-    {
-     "code": "a",
-     "severity": "warning",
-     "message": "m"
-    },
-    {
-     "code": "b",
-     "severity": "info",
-     "message": "m"
-    }
-   ]
+   }
   },
   "says": {
    "headline": "5 contractor questions are open, none known to be late",
    "missing": [],
-   "needs": [
-    {
-     "id": "system",
-     "count": 1,
-     "what": "part of the app needs a technical check",
-     "title": "The app found something about itself to look at",
-     "why": "These are about the app and how it reads papers, not about a reply. Each one is listed under “System details” at the bottom of the Dashboard.",
-     "decide": null,
-     "foot": null,
-     "rows": []
-    }
-   ]
+   "needs": []
   }
  },
  {
@@ -2339,8 +2296,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "Nothing needs you right now",
@@ -2360,8 +2316,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "Today’s figures could not be read",
@@ -2426,8 +2381,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "5 contractor questions are open, none known to be late",
@@ -2558,8 +2512,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "4 contractor questions are late and 1 reply waits for approval",
@@ -2569,30 +2522,30 @@
      "id": "late",
      "count": 4,
      "what": "contractor questions are past their deadline",
-     "title": "All of them have an approved reply that is not sent",
-     "why": "A late reply can hold up the contractor’s work.",
-     "decide": "Who sends the approved replies today?",
+     "title": "All of them have an approved reply with no sending recorded",
+     "why": "A late reply can hold up the contractor’s work. The app does not send replies to contractors and may not know that one already went out, so check first.",
+     "decide": "Who checks and sends the approved replies today?",
      "foot": null,
      "rows": [
       {
        "name": "TQ-12",
        "text": "TQ-120 follow up to",
-       "note": "9 days overdue, approved, not sent"
+       "note": "9 days overdue, approved, no sending recorded"
       },
       {
        "name": "TQ-12",
        "text": "Clarification",
-       "note": "9 days overdue, approved, not sent"
+       "note": "9 days overdue, approved, no sending recorded"
       },
       {
        "name": "TQ-12",
        "text": "Pump Rev2",
-       "note": "9 days overdue, approved, not sent"
+       "note": "9 days overdue, approved, no sending recorded"
       },
       {
        "name": "TQ-00012",
        "text": "90000-ABC Seal gas",
-       "note": "9 days overdue, approved, not sent"
+       "note": "9 days overdue, approved, no sending recorded"
       }
      ]
     },
@@ -2735,8 +2688,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "4 contractor questions are late and 1 reply waits for approval",
@@ -2746,30 +2698,30 @@
      "id": "late",
      "count": 4,
      "what": "contractor questions are past their deadline",
-     "title": "All of them have an approved reply that is not sent",
-     "why": "A late reply can hold up the contractor’s work.",
-     "decide": "Who sends the approved replies today?",
+     "title": "All of them have an approved reply with no sending recorded",
+     "why": "A late reply can hold up the contractor’s work. The app does not send replies to contractors and may not know that one already went out, so check first.",
+     "decide": "Who checks and sends the approved replies today?",
      "foot": null,
      "rows": [
       {
        "name": "TQ-00012",
        "text": "Re: pump seal",
-       "note": "9 days overdue, approved, not sent"
+       "note": "9 days overdue, approved, no sending recorded"
       },
       {
        "name": "CFC-7",
        "text": "Hot Oil Pump Rev2",
-       "note": "9 days overdue, approved, not sent"
+       "note": "9 days overdue, approved, no sending recorded"
       },
       {
        "name": "CFC-7",
        "text": "CFC-007",
-       "note": "9 days overdue, approved, not sent"
+       "note": "9 days overdue, approved, no sending recorded"
       },
       {
        "name": "IQ-A-3",
        "text": "Seal gas panel P-101",
-       "note": "9 days overdue, approved, not sent"
+       "note": "9 days overdue, approved, no sending recorded"
       }
      ]
     },
@@ -2912,8 +2864,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "4 contractor questions are late and 1 reply waits for approval",
@@ -2923,30 +2874,30 @@
      "id": "late",
      "count": 4,
      "what": "contractor questions are past their deadline",
-     "title": "All of them have an approved reply that is not sent",
-     "why": "A late reply can hold up the contractor’s work.",
-     "decide": "Who sends the approved replies today?",
+     "title": "All of them have an approved reply with no sending recorded",
+     "why": "A late reply can hold up the contractor’s work. The app does not send replies to contractors and may not know that one already went out, so check first.",
+     "decide": "Who checks and sends the approved replies today?",
      "foot": null,
      "rows": [
       {
        "name": "TQ-12",
        "text": "(TQ-12)",
-       "note": "9 days overdue, approved, not sent"
+       "note": "9 days overdue, approved, no sending recorded"
       },
       {
        "name": "TQ-5",
        "text": "Tank_level note",
-       "note": "9 days overdue, approved, not sent"
+       "note": "9 days overdue, approved, no sending recorded"
       },
       {
        "name": "",
        "text": "No subject",
-       "note": "9 days overdue, approved, not sent"
+       "note": "9 days overdue, approved, no sending recorded"
       },
       {
        "name": "TQ-12",
        "text": "Nozzle loads.",
-       "note": "9 days overdue, approved, not sent"
+       "note": "9 days overdue, approved, no sending recorded"
       }
      ]
     },
@@ -3090,8 +3041,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "6 contractor questions are open, none known to be late",
@@ -3100,9 +3050,9 @@
     {
      "id": "approved",
      "count": 6,
-     "what": "approved replies are not sent yet",
-     "title": "Only the sending is left",
-     "why": "An engineer has approved these replies. The app never sends a reply to a contractor by itself: a person sends it, then marks it as sent.",
+     "what": "approved replies have no sending recorded",
+     "title": "Check whether they went out, then send them",
+     "why": "An engineer has approved these replies. A person sends them, then marks the questions as answered. The app does not send replies to contractors and may not know that one already went out, so check first.",
      "decide": "Who sends them to the contractor?",
      "foot": "The first 4 of 6 are shown.",
      "rows": [
@@ -3125,6 +3075,104 @@
        "name": "TQ-73",
        "text": "Invented lining",
        "note": "No clear deadline"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "one approved, not sent",
+  "figures": {
+   "brief": {
+    "as_of": "2026-03-10T09:00:00Z",
+    "today": "2026-03-10",
+    "changes": [],
+    "queries": {
+     "open": 6,
+     "dated": 2,
+     "undated": 4,
+     "due_later": 0,
+     "late": {
+      "count": 0,
+      "rows": []
+     },
+     "waiting": {
+      "count": 0,
+      "by_kind": {},
+      "rows": []
+     },
+     "due": [],
+     "approved": {
+      "count": 1,
+      "rows": [
+       {
+        "id": "ap0",
+        "ref": "TQ-70",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": 1,
+        "status": "Approved",
+        "next_action": ""
+       }
+      ]
+     }
+    },
+    "documents": {
+     "total": 10,
+     "ready": 8,
+     "reading": 1,
+     "not_searchable": 1,
+     "kinds": [],
+     "added": [],
+     "boundary": "Invented boundary.",
+     "needs": [
+      {
+       "id": "role",
+       "count": 0,
+       "of": 10,
+       "numbers": null
+      },
+      {
+       "id": "same_number",
+       "count": 0,
+       "of": 9,
+       "numbers": 0
+      }
+     ],
+     "same_number": []
+    }
+   },
+   "reviews": {
+    "reviews_awaiting_decision": 0,
+    "recent": []
+   },
+   "missing": [],
+   "delivery": {
+    "deliverables_total": 3,
+    "alerts": []
+   }
+  },
+  "says": {
+   "headline": "6 contractor questions are open, none known to be late",
+   "missing": [],
+   "needs": [
+    {
+     "id": "approved",
+     "count": 1,
+     "what": "approved reply has no sending recorded",
+     "title": "Check whether it went out, then send it",
+     "why": "An engineer has approved this reply. A person sends it, then marks the question as answered. The app does not send replies to contractors and may not know that one already went out, so check first.",
+     "decide": "Who sends it to the contractor?",
+     "foot": null,
+     "rows": [
+      {
+       "name": "TQ-70",
+       "text": "Invented lining",
+       "note": "1 day left"
       }
      ]
     }
