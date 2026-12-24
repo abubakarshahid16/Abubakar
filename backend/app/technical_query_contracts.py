@@ -51,6 +51,12 @@ def contract_ids(allowed: frozenset[str]) -> list[str]:
     return [r["document_id"] for r in rows]
 
 
+def contracts_in_use(allowed: frozenset[str]) -> list[str]:
+    """`contract_ids` less the copies of a paper held twice (`document_copies`): what is searched, listed and taken as a new source."""
+    with connect() as conn:
+        return contract_ids(document_copies.without_copies(conn, [str(d) for d in allowed if d]))
+
+
 #: The held standards are searched TOGETHER (one search over all of them; the owner, 26 Nov 2026: technical-query evidence includes
 #: company standards and the standards we hold): at most this many of their passages join the fair-share pool.
 STANDARD_HITS = 12

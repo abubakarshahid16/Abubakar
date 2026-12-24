@@ -398,6 +398,11 @@ def test_a_passage_set_aside_in_the_copy_of_a_paper_does_not_come_back_from_the_
         conn.execute("UPDATE query_evidence SET evidence_state='rejected'")
     assert document_copies.set_aside(db.connect(), "c2", "c1", difference="", actor=(None, "t"))
     assert "No source passage" in _load(_good(evaluation=NAMED))["words"]
+    found = {"document_id": "c1", "page_start": 2, "page_end": 2, "text": CLAUSE, "one_page": True}
+    with db.connect() as conn:
+        turned_down = conn.execute("SELECT id, quote_hash FROM query_evidence").fetchone()
+        again = tq._store_row(conn, query, found, CLAUSE, turned_down["quote_hash"], {"count": 1, "terms": "", "matches": True}, None, "x", True)
+        assert again["turned_down"] and again["evidence_id"] == turned_down["id"] and conn.execute("SELECT COUNT(*) FROM query_evidence").fetchone()[0] == 1
     document_copies.take_back(db.connect(), "c2", actor=(None, "t"))
     assert "1 source passage is linked" in _load(_good(evaluation=(*NAMED, "A word more.")))["words"]
 

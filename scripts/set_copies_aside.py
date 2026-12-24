@@ -58,7 +58,32 @@ def _paper(conn, document_id: str) -> dict:
            FROM documents d LEFT JOIN document_classification c ON c.document_id = d.id WHERE d.id = ?""",
         (document_id,),
     ).fetchone()
-    return dict(row) if row else {"status": "not in the library"}
+    if row is None:
+        return {"status": "not in the library"}
+    from app import document_copies as copies
+
+    names = {"filename": row["file"], "document_number": row["number"]}
+    return dict(row) | {"numbers_read": copies.numbers_of(names)}
+
+
+def _by_eye(conn, copy: str) -> dict:
+    """What code cannot tell of a pair: said, for a person to look at."""
+    from app import document_copies as copies
+    from app.aim_review.library import usable
+
+    paper = copies._papers(conn, {copy})[copy]
+    notes = (
+        [
+            "a scope a person verified belongs to one file: check that the kept file has its own"
+        ]
+        if usable(paper)
+        else []
+    )
+    if usable(paper) and not copies.numbers_of(paper):
+        notes.append(
+            "no standard number is read in the copy's name: check that both files are found under the same name"
+        )
+    return {"look_at": notes} if notes else {}
 
 
 def _bad_list(pairs) -> list[str]:
@@ -126,6 +151,7 @@ def _run(conn, pairs: list[dict], mode: str) -> tuple[list[dict], bool]:
             row["result"] = f"refused: {refused[p['copy']]}"
         elif mode == "dry_run":
             row["result"] = "would be set aside"
+            row |= _by_eye(conn, p["copy"])
         else:
             row["result"] = (
                 "not written: another pair is refused"

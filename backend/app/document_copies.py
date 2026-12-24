@@ -5,7 +5,7 @@ the counts and the lists, and no new review chooses it (`kept_out_books.kept_out
 differ and an audit row, and taken back with `take_back`.
 
 A copy is aside ONLY WHILE the kept paper can stand in for it (`_conditions`, the one list): it is read as far, serves the same role,
-has its rules, is not replaced, not waiting for confirmation, not a copy itself, and every role that may open the copy
+is found under the same number, has its rules, is not replaced, not waiting for confirmation, not a copy itself, and every role that may open the copy
 may open it too. Otherwise the copy is simply in use again: nobody loses a paper or a rule. `back_in_use` names those for a person.
 """
 
@@ -14,7 +14,9 @@ from __future__ import annotations
 import json
 import sqlite3
 from datetime import UTC, datetime
+from functools import lru_cache
 
+SUBMITTAL_ROLE = "CONTRACTOR_SUBMITTAL"
 SET_ASIDE, TAKEN_BACK = "document_copy.set_aside", "document_copy.taken_back"
 
 
@@ -106,7 +108,8 @@ def _why_not(conn, document_id: str, kept_id: str) -> str | None:
             [document_id, kept_id, *params],
         ).fetchone():
             return why
-    return None
+    papers = _papers(conn, {document_id, kept_id})
+    return NOT_FOUND if _not_found(papers[document_id], papers[kept_id]) else None
 
 
 def aside(conn) -> dict[str, str]:
@@ -124,7 +127,10 @@ def aside(conn) -> dict[str, str]:
         f"SELECT c.document_id, c.kept_id FROM document_copies c WHERE {where}",
         [p for _, _, ps in tests for p in ps],
     ).fetchall()
-    return {str(r[0]): str(r[1]) for r in rows}
+    papers = _papers(conn, {i for r in rows for i in (r[0], r[1])})
+    return {
+        str(r[0]): str(r[1]) for r in rows if not _not_found(papers[r[0]], papers[r[1]])
+    }
 
 
 def back_in_use(conn) -> dict[str, str]:
@@ -198,31 +204,73 @@ def refusal(conn, document_id: str, kept_id: str) -> str | None:
     ).fetchone()
     if now is not None and now[0] != kept_id:
         return "it is set aside as a copy of another paper already"
-    return _why_not(conn, document_id, kept_id) or _loses(conn, document_id, kept_id)
+    if _papers(conn, {document_id})[document_id]["document_role"] == SUBMITTAL_ROLE:
+        return (
+            "this is for standards and contract papers, not for what a contractor sent"
+        )
+    why = _why_not(conn, document_id, kept_id)
+    if why or now is not None:
+        return why  # a pair on record is not asked for its rules again
+    return _loses_rules(conn, document_id, kept_id)
 
 
-def _loses(conn, document_id: str, kept_id: str) -> str | None:
-    """What reviews would lose, asked when the pair is made: a standard is found by its number, and its rules are the review. Stricter
-    here (nine in ten rules) than in `_conditions` (half), so a new reading of the kept paper does not bring the copy back and forth."""
-    from . import applicability
-    from .standards import COMPANY_STANDARD
-
-    papers = {
+def _papers(conn, ids) -> dict[str, dict]:
+    return {
         r["id"]: dict(r)
         for r in conn.execute(
-            "SELECT d.id AS id, d.filename AS filename, c.document_number AS document_number, c.document_role AS role FROM documents d"
-            " LEFT JOIN document_classification c ON c.document_id = d.id WHERE d.id IN (?, ?)",
-            (document_id, kept_id),
+            "SELECT d.id AS id, d.filename AS filename, c.document_number AS document_number, c.document_role AS document_role"
+            " FROM documents d LEFT JOIN document_classification c ON c.document_id = d.id"
+            " WHERE d.id IN (SELECT value FROM json_each(?))",
+            (json.dumps(sorted(ids)),),
         )
     }
-    copy = papers[document_id]
-    if copy["role"] != COMPANY_STANDARD:
-        return None
-    number = copy["document_number"] or applicability.library_identifier(
-        copy["filename"] or ""
+
+
+def numbers_of(paper: dict) -> list[str]:
+    """The standard numbers a paper is cited by: the recorded one, and those its file name carries."""
+    from . import applicability, standard_ids
+
+    name = paper["filename"] or ""
+    read = [
+        paper["document_number"],
+        applicability.library_identifier(name),
+        applicability._file_identifier(name),
+        *(c[0] for c in standard_ids.find_citations(name)),
+    ]
+    return list(dict.fromkeys(n for n in read if n))
+
+
+@lru_cache(maxsize=2048)
+def _answers_to(copy: tuple, kept: tuple) -> bool:
+    """Is the kept standard found under every number its copy is cited by? (number, file name) of each."""
+    from . import applicability
+
+    keys = ("document_number", "filename")
+    library = [dict(zip(keys, kept, strict=True))]
+    return all(
+        applicability.find_standard(library, number)
+        for number in numbers_of(dict(zip(keys, copy, strict=True)))
     )
-    if number and applicability.find_standard([papers[kept_id]], number) is None:
-        return "a paper that cites the copy's number would not find the paper to keep"
+
+
+def _not_found(copy: dict, kept: dict) -> bool:
+    """A review that cites the copy's number would not find the paper to keep. Asked of rule books only."""
+    from .aim_review.library import usable
+
+    if not usable(copy):
+        return False
+    return not _answers_to(
+        (copy["document_number"], copy["filename"]),
+        (kept["document_number"], kept["filename"]),
+    )
+
+
+NOT_FOUND = "a paper that cites the copy's number would not find the paper to keep"
+
+
+def _loses_rules(conn, document_id: str, kept_id: str) -> str | None:
+    """Asked when the pair is made: nine in ten of the copy's rules. `_conditions` asks for half, so a new reading of the kept paper does
+    not bring the copy back and forth."""
     if not _has_table(conn, "standard_requirements"):
         return None
     rules = [
@@ -235,6 +283,21 @@ def _loses(conn, document_id: str, kept_id: str) -> str | None:
     if rules[0] * 10 < rules[1] * 9:
         return f"the paper to keep has {rules[0]} rules and the copy {rules[1]}"
     return None
+
+
+def turned_down_in_a_copy(
+    conn, query_id: str, document_id: str, quote_hash: str
+) -> str | None:
+    """The evidence row of this query in which a person turned the same words down in a copy of this paper, or None."""
+    copies = [c for c, kept in aside(conn).items() if kept == document_id]
+    if not copies:
+        return None
+    row = conn.execute(
+        "SELECT id FROM query_evidence WHERE query_id = ? AND quote_hash = ? AND evidence_state = 'rejected'"
+        " AND document_id IN (SELECT value FROM json_each(?))",
+        (query_id, quote_hash, json.dumps(copies)),
+    ).fetchone()
+    return row[0] if row else None
 
 
 def set_aside(

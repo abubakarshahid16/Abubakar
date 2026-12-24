@@ -275,6 +275,43 @@ def test_the_kept_file_must_be_found_under_the_copys_number(two):
     assert _set(conn) is True
 
 
+@pytest.mark.parametrize("role", ["COMPANY_STANDARD", None])
+def test_a_standard_is_not_lost_when_only_its_file_name_carries_the_number(two, role):
+    conn, _ids = two
+    conn.execute("UPDATE document_classification SET document_role = ?", (role,))
+    conn.execute("UPDATE documents SET filename = 'API 610.pdf' WHERE id = 'copy'")
+    conn.execute("UPDATE documents SET filename = 'scan 14.pdf' WHERE id = 'kept'")
+    with pytest.raises(document_copies.NotACopy, match="would not find"):
+        _set(conn)
+    conn.execute("UPDATE documents SET filename = 'API 610 (1).pdf' WHERE id = 'kept'")
+    assert _set(conn) is True and document_copies.aside(conn) == {"copy": "kept"}
+    conn.execute(
+        "UPDATE documents SET filename = 'API 611.pdf' WHERE id = 'kept'"
+    )  # a later change: the copy is in use again
+    assert document_copies.aside(conn) == {}
+    assert document_copies.back_in_use(conn) == {"copy": document_copies.NOT_FOUND}
+
+
+def test_what_a_contractor_sent_is_refused_and_a_pair_on_record_is_not_asked_for_its_rules_again(
+    two,
+):
+    conn, _ids = two
+    for i in range(10):
+        _rule(conn, "copy", i)
+        _rule(conn, "kept", i)
+    _set(conn)
+    conn.execute(
+        "DELETE FROM standard_requirements WHERE id IN ('rule-kept-0', 'rule-kept-1', 'rule-kept-2')"
+    )
+    assert document_copies.refusal(conn, "copy", "kept") is None
+    conn.execute(
+        "UPDATE document_classification SET document_role = 'CONTRACTOR_SUBMITTAL'"
+    )
+    assert "not for what a contractor sent" in document_copies.refusal(
+        conn, "third", "kept"
+    )
+
+
 def test_a_contract_held_twice_is_searched_and_counted_once(two, monkeypatch):
     conn, ids = two
     conn.execute(
@@ -291,6 +328,7 @@ def test_a_contract_held_twice_is_searched_and_counted_once(two, monkeypatch):
     technical_query_contracts.search_all("Which paint?", ids)
     assert searched == [{"kept", "third"}]
     assert set(technical_query_contracts.contract_ids(ids)) == ids
+    assert technical_query_contracts.contracts_in_use(ids) == ["kept", "third"]
 
 
 def test_the_history_of_a_standard_still_shows_the_copy_that_was_asked_for(two):
@@ -399,6 +437,7 @@ def test_the_script_says_first_and_writes_only_when_told(two, tmp_path, capsys):
         "role": "COMPANY_STANDARD",
         "rules": 0,
         "rules_a_person_confirmed": 0,
+        "numbers_read": [],
         "findings": 0,
     }
     assert (

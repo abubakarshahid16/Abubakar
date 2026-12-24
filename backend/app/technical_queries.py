@@ -15,6 +15,7 @@ from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import Any
 
+from . import document_copies
 from . import technical_query_direction as _direction
 from .db import connect
 from .number_pictures import without
@@ -1983,7 +1984,7 @@ def prepare_evidence(
                 # A contractor's attachment is context, not an authority for any answer.
                 continue
             stored = store_found(conn, query_id, passage, terms=terms, found_for=found_for)
-            if stored is None:
+            if stored is None or stored.get("turned_down"):
                 continue
             listed += 1
             scores.append(stored["score"])
@@ -2093,6 +2094,8 @@ def _store_row(conn, query_id: str, passage: dict[str, Any], quote: str, quote_h
         "AND page_end IS ?",
         (query_id, passage["document_id"], quote_hash, passage.get("page_start"), passage.get("page_end")),
     ).fetchone()
+    if not known and (turned_down := document_copies.turned_down_in_a_copy(conn, query_id, passage["document_id"], quote_hash)):
+        return {"evidence_id": turned_down, "score": sc, "quote": quote, "turned_down": True}  # a person turned the same words down in the paper's other file
     if known and not refresh:
         return {"evidence_id": known["id"], "score": sc, "quote": quote}
     if known:

@@ -610,14 +610,14 @@ class Investigation(agentic_rag.Loop):
         alone is not)."""
         from . import technical_query_auto
         from . import technical_query_bid_answers as B
-        from .technical_query_contracts import contract_ids
+        from .technical_query_contracts import contracts_in_use
         from .technical_query_items import lead_of
 
         refs: list[str] = []
         try:
             items = technical_query_auto.items_of_question(self.question)
             with connect() as conn:
-                for passage in B.nearest(conn, contract_ids(self.readable), self.title, lead_of(self.question), items or [self.question]):
+                for passage in B.nearest(conn, contracts_in_use(self.readable), self.title, lead_of(self.question), items or [self.question]):
                     if (ref := self.add(conn, passage)) is not None and ref[0] == "S":
                         refs.append(ref)
         except Exception as exc:  # noqa: BLE001
@@ -630,10 +630,10 @@ class Investigation(agentic_rag.Loop):
         """The plans and procedures the held contract names (`technical_query_routes`), declared with every request; "" when it cannot be
         read (logged by its class: a help, never a reason to lose the look-through)."""
         from . import technical_query_routes as R
-        from .technical_query_contracts import contract_ids
+        from .technical_query_contracts import contracts_in_use
 
         try:
-            entries = R.named(contract_ids(self.readable))
+            entries = R.named(contracts_in_use(self.readable))
         except Exception as exc:  # noqa: BLE001
             log.info("technical query: the contract's plans were not listed (%s)", type(exc).__name__)
             return ""
