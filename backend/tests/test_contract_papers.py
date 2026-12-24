@@ -30,6 +30,8 @@ Annexure 1 to Att. V \u2013 Sample Guarantee"""
     ("08c - SCHEDULE A - Att II - Manpower - Rev 04.pdf", "", "Schedule A, Attachment II"),
     ("10a - SCHEDULE C - Att I _ II - Proposal Form.pdf", "", "Schedule C, Attachment I & II"),
     ("09a - SCHEDULE B - Att I A - Offices.pdf", "", "Schedule B, Attachment I A"), ("X - SCHEDULE B - Attachment IA.pdf", "", "Schedule B, Attachment I A"),
+    ("SCHEDULE K - ATTACHMENT III C-Rev 01.pdf", "", "Schedule K, Attachment III C"), ("SCHEDULE K - ATTACHMENT III C- Rates.pdf", "", "Schedule K, Attachment III C"),
+    ("SCHEDULE K - Attachment II-Boats.pdf", "", "Schedule K, Attachment II"),
     ("SCHEDULE K - ATTCHMENT IV.pdf", "", "Schedule K, Attachment IV"), ("SCHEDULE M - Attachment V Exhibit III.pdf", "", "Schedule M, Attachment V, Exhibit III"),
     ("SCHEDULE A - APPENDIX 1.pdf", "", "Schedule A, Appendix 1"), ("Schedule E - Choice of Law.pdf", "", "Schedule E"),
     ("Widget Project.pdf", 'Widget Project\nTender No. AB001CD99\nSCHEDULE "C"\nATTACHMENT III C\nRates', "Schedule C, Attachment III C"),

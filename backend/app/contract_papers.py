@@ -22,7 +22,7 @@ _NUM = "|".join(sorted(_ROMAN, key=len, reverse=True))
 #: A label's own number: "III", "3", "No. 3", "1.2" or a capital letter.
 _NO = r"(?:no\.?\s*)?"
 _ID = rf"(?:{_NUM}|\d{{1,2}}(?:\.\d{{1,2}})*|(?-i:[A-Z]))"
-_ATT_NO = rf"{_NO}(?P<att>{_ID})(?:(?P<near>(?-i:[A-H]))|(?:\s+|-)(?P<sub>(?-i:[A-H]))(?![\w-])|\s*(?:&|and|\s)\s*(?P<second>{_NUM}))?\b(?!\.\d)"
+_ATT_NO = rf"{_NO}(?P<att>{_ID})(?:(?P<near>(?-i:[A-H]))|\s+(?P<sub>(?-i:[A-H]))|-(?P<dashed>(?-i:[A-H]))(?![\w-])|\s*(?:&|and|\s)\s*(?P<second>{_NUM}))?\b(?!\.\d)"
 _SCHEDULE = re.compile(r"\bschedule\s*-?\s*(?P<letter>(?-i:[A-Z]))\b(?![-']\w)", re.IGNORECASE)
 _ATTACHMENT = re.compile(rf"\bATT(?:A?CHMENT|\.)?\s*-?\s*{_ATT_NO}", re.IGNORECASE)
 _EXHIBIT = re.compile(rf"\bexhibit\s*-?\s*{_NO}(?P<n>{_ID})\b", re.IGNORECASE)
@@ -35,7 +35,7 @@ _TOGETHER = (
 #: A label whose number could not be read: which paper it is stays open.
 _UNREAD = re.compile(r"\b(?:att(?:a?chments?)?|exhibits?|appendi(?:x|ces)|annex(?:ure)?s?)\b", re.IGNORECASE)
 #: A piece of a part, or a change to it: a paper of its own, never the part itself nor another revision of it.
-_PIECE = re.compile(rf"\b(?P<what>part|section|enclosure|book|sheet|volume|vol\.?|amendment|addendum|annex|supplement)\s*-?\s*(?:no\.?\s*)?(?P<n>\d{{1,3}}(?:\.\d{{1,2}})*|{_NUM}|(?-i:[A-Z]))\b|\b(?P<alone>amendment|addendum)\b", re.IGNORECASE)
+_PIECE = re.compile(rf"\b(?P<what>part|section|enclosure|book|volume|vol\.?|amendment|addendum|annex|supplement)\s*-?\s*(?:no\.?\s*)?(?P<n>\d{{1,3}}(?:\.\d{{1,2}})*|{_NUM}|(?-i:[A-Z]))\b|\b(?P<alone>amendment|addendum)\b", re.IGNORECASE)
 _LABELS = (_SCHEDULE, _ATTACHMENT, _EXHIBIT, _APPENDIX, _PIECE)
 #: The head of a page: a running title, the contract's number and the part's label.
 _HEAD = 300
@@ -86,7 +86,7 @@ def _roman(n: str) -> str:
 
 def _attachment(m: re.Match) -> str:
     first = _roman(m["att"])
-    if sub := m["near"] or m["sub"]:
+    if sub := m["near"] or m["sub"] or m["dashed"]:
         return f"{first} {sub.upper()}"
     return f"{first} & {m['second'].upper()}" if m["second"] else first
 
