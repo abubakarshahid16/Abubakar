@@ -56,6 +56,13 @@ def upload(client, name="s.pdf", pages=2) -> str:
     return r.json()["document"]["id"]
 
 
+def waited_long() -> None:
+    """The papers waiting now came in long ago (a paper that came in this second is not a standstill)."""
+    conn = db.connect()
+    with conn:
+        conn.execute("UPDATE documents SET uploaded_at = '2026-01-01T00:00:00Z'")
+
+
 # ------------------------------------------------------------------- BUG 1
 
 
@@ -138,6 +145,7 @@ def test_an_alive_worker_ignoring_a_full_queue_reports_stalled():
     """The exact defect: alive, looping, doing nothing, reporting healthy."""
     client = TestClient(app)
     upload(client)
+    waited_long()
 
     w = IngestionWorker()
     # Simulate the worker being alive and heartbeating but making no progress.

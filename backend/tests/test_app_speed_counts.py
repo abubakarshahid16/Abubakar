@@ -175,28 +175,53 @@ def test_work_that_came_in_after_a_quiet_time_is_not_a_standstill(
     assert any("no_progress" in r for r in reasons) is stalled
 
 
+class _WriteAfterTheCount:
+    """The connection, with one write of another process landing right after the count of every row."""
+
+    def __init__(self, conn, write):
+        self.conn, self.write, self.done = conn, write, False
+
+    def execute(self, sql, *args):
+        rows = self.conn.execute(sql, *args).fetchall()
+        if ("GROUP BY" in sql) == self.after_count and not self.done:
+            self.done = True
+            self.write()
+        return _Rows(rows)
+
+    after_count = True
+
+
+class _WriteAfterTheState(_WriteAfterTheCount):
+    after_count = False
+
+
+class _Rows(list):
+    def fetchone(self):
+        return self[0] if self else None
+
+    def fetchall(self):
+        return list(self)
+
+
 @pytest.mark.parametrize("size", [3, 5])
 def test_a_paper_written_while_the_rows_are_counted_is_seen_by_the_next_count(
-    conn, monkeypatch, size
+    conn, size
 ):
     _write(conn, "a", 2)
     _write(conn, "last", 3)
-    real, done = fts_index._passage_at, []
 
-    class Counting:
-        """The connection, with another paper written right after the count of every row."""
+    def replaced():
+        _drop(conn, "last")
+        _write(conn, "new", size)
 
-        def execute(self, sql, *args):
-            rows = conn.execute(sql, *args).fetchall()
-            if "GROUP BY" in sql and not done:
-                done.append(1)
-                _drop(conn, "last")
-                _write(conn, "new", size)
-            return iter(rows)
-
-    monkeypatch.setattr(
-        fts_index, "_index_state", lambda _c, f=fts_index._index_state: f(conn)
-    )
-    monkeypatch.setattr(fts_index, "_passage_at", lambda _c, row: real(conn, row))
-    assert fts_index.counts_by_document(Counting()) == {"a": 2, "last": 3}
+    meanwhile = _WriteAfterTheCount(conn, replaced)
+    assert fts_index.counts_by_document(meanwhile) == {"a": 2, "last": 3}
     assert fts_index.counts_by_document(conn) == {"a": 2, "new": size}
+
+
+def test_a_paper_that_came_and_went_during_a_count_is_not_remembered(conn):
+    _write(conn, "a", 2)
+    meanwhile = _WriteAfterTheState(conn, lambda: _write(conn, "b", 3))
+    assert fts_index.counts_by_document(meanwhile) == {"a": 2, "b": 3}
+    _drop(conn, "b")
+    assert fts_index.counts_by_document(conn) == {"a": 2}

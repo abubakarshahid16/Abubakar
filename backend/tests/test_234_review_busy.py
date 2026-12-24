@@ -17,13 +17,14 @@ from app import dashboard_pool, ingest, job_queue, review_jobs
 from app.ingest import NO_PROGRESS_SECONDS, STALL_AFTER_SECONDS, IngestionWorker
 from app.main import app
 from app.worker_review import REVIEW_SILENCE_SECONDS
-from tests.test_worker_health import temp_storage, upload  # noqa: F401
+from tests.test_worker_health import temp_storage, upload, waited_long  # noqa: F401
 
 
 def _alive_worker_with_a_backlog(monkeypatch):
     """An alive worker, a document waiting, nothing finished for a long time."""
     TestClient(app)
     upload(TestClient(app))
+    waited_long()
     w = IngestionWorker()
     w._thread = type("T", (), {"is_alive": staticmethod(lambda: True)})()
     w._review_thread = type("T", (), {"is_alive": staticmethod(lambda: True)})()  # update 7: the review lane's own thread
