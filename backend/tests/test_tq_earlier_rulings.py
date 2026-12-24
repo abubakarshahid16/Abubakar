@@ -911,3 +911,9 @@ def test_a_changed_sign_is_the_engineer_s_own_and_the_notes_never_go(monkeypatch
     then = "The lid is \u2264 20 mm thick.\n\n**Notes for the engineer (not sent)**\n- An invented private remark for the team."
     found = _find(_corrected("The lid is \u2265 20 mm thick.", then), frozenset({"d-other"}))
     assert found.records[0]["own"] == ["The lid is \u2264 20 mm thick."] and "private remark" not in R.context_text(found)
+
+
+def test_a_minus_sign_is_kept_and_seen(monkeypatch):
+    on(monkeypatch)
+    found = _find(_corrected("The least temperature is 29 C here.\n- 5 C applies to the lid.", "The least temperature is -29 C here.\n- -5 C applies to the lid."), frozenset({"d-other"}))
+    assert found.records[0]["own"] == ["The least temperature is -29 C here.", "-5 C applies to the lid."]

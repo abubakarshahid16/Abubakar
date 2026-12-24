@@ -460,7 +460,7 @@ def _engineers_own(conn, query_id: str, draft_id: str) -> list[str]:
         return bool(str(d["model"] or "").strip()) and not is_import(d)
 
     def words(text: str) -> str:
-        return f" {' '.join(re.findall(r'[a-z0-9]+|[<>\u2264\u2265]', text.casefold()))} "
+        return f" {' '.join(re.findall(r'(?<![\w.])[-\u2212](?=\d)|[a-z0-9]+|[<>\u2264\u2265]', text.casefold()))} "
 
     at = next((n for n, d in enumerate(drafts) if d["id"] == draft_id), None)
     before = next((d for d in reversed(drafts[:at]) if by_ai(d)), None) if at is not None and not by_ai(drafts[at]) else None
@@ -468,7 +468,8 @@ def _engineers_own(conn, query_id: str, draft_id: str) -> list[str]:
         return []
     marks = re.compile(r"[ \t]*\[S\d+[^\]]*\]")
     there = words(marks.sub("", before["answer"] or ""))
-    own = [" ".join(t.split()).strip("*#- ") for line in marks.sub("", letter_part(drafts[at]["answer"])).splitlines() for t in sentences_of(line)]
+    lines = (re.sub(r"^\s*(?:[-*\u2022#]+\s+)?", "", line) for line in marks.sub("", letter_part(drafts[at]["answer"])).splitlines())
+    own = [" ".join(t.split()).strip("* ") for line in lines for t in sentences_of(line)]  # a minus sign is no bullet
     own = [t for t in own if len(words(t).split()) > 3 and words(t) not in there]
     return [t if len(t) <= OWN_CHARS else t[:OWN_CHARS].rsplit(" ", 1)[0] + " ..." for t in own[:MAX_OWN]]
 
