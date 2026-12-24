@@ -79,6 +79,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
   const [query, readQuery] = useOpenQuery(open ? queryId : null);
   const [asides, setAsides] = useState<Aside[]>([]);
   const [looking, setLooking] = useState(false);
+  const insideFor = useRef<string | null>(null);
   const busy = Boolean(writing) || looking;
   const fresh = messages.length === 0 && !writing && asides.length === 0;
   const brief = useAssistantBrief(open && technicalQueries && fresh && !queryId);
@@ -106,12 +107,18 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
     setText("");
     const page = pageMeant(asked);
     if (page) { if (page === "chat" && thread.id) onOpenChat(thread.id); else onOpen(`/${page}`); return; }
-    const beside = (answer: { query: AssistantQuery } | { found: FoundPapers }) => setAsides((all) => [...all, { key: all.length, after: messages.length, question: asked, ...answer }]);
-    const words = !paper && !inside && paperMeant(asked);
+    if (inside) insideFor.current = asked; // given back after a failure and asked again, it still goes inside
+    const beside = (answer: { query: AssistantQuery } | { found: FoundPapers }) => {
+      thread.forgetFailure(); // an earlier question's, not this one's
+      setAsides((all) => [...all, { key: all.length, after: messages.length, question: asked, ...answer }]);
+    };
+    const words = !paper && insideFor.current !== asked && paperMeant(asked);
     if (words || (queryId && cardAnswers(asked))) {
       setLooking(true);
-      const found = words ? await findPapers(words) : null;
-      const now = words ? null : await readQuery();
+      let found: FoundPapers | null = null, now: AssistantQuery | null = null;
+      try {
+        if (words) found = await findPapers(words); else now = await readQuery();
+      } catch { /* not answered here: the engine is asked */ }
       setLooking(false);
       if (found) { beside({ found }); return; }
       if (now) { beside({ query: now }); return; }

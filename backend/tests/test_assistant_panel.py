@@ -21,7 +21,6 @@ from app import (
     chat_queries,
     db,
     technical_queries,
-    technical_query_auto,
 )
 from app.config import settings
 from app.main import app
@@ -109,17 +108,16 @@ def test_an_older_version_of_a_reply_is_not_counted():
     assert "source" not in got(readable=None)
 
 
-def test_the_open_query_is_explained_from_its_record(monkeypatch):
+def test_the_open_query_is_explained_from_its_record():
     with db.connect() as conn:
         conn.execute("UPDATE technical_queries SET proposed_question=? WHERE id='q03'", ("May the invented pipe be thinner? " * 30,))
     client = TestClient(app, base_url="http://127.0.0.1")
     one = client.get("/api/assistant/queries/q03").json()
     assert one["ref"].endswith("9053") and one["late"] and one["asks"].endswith(" ...") and one["asks_cut"] and one["reply"] == "secret reply words" and not one["reply_cut"]
-    assert any("Nobody has confirmed the question" in m for m in one["missing"]) and one["missing"][-1] == "An engineer has not approved the reply."
-    monkeypatch.setattr(technical_query_auto, "ready", lambda item: {"marks": ["check this by hand"]})
-    waits, done, gone = (client.get(f"/api/assistant/queries/{q}").json()["missing"] for q in ("q03", "q04", "q05"))
-    assert waits[-2:] == ["Its page lists points an engineer must check by hand.", "An engineer has not approved the reply."]
-    assert done[-1] == "It is approved, but its page still lists points to check by hand." and not any("check" in m for m in gone)
+    assert any("Nobody has confirmed the question" in m for m in one["missing"]) and one["missing"][-1] == "An engineer has not approved the reply. Its page lists any points to check first."
+    done, gone = (client.get(f"/api/assistant/queries/{q}").json()["missing"] for q in ("q04", "q05"))
+    assert done[-1] == "Its page may still list points to check by hand: look there before the reply is used."  # never "nothing" beside a page that asks
+    assert not any("check by hand" in m for m in gone)
     none = client.get("/api/assistant/queries/q09").json()
     assert none["reply"] is None and "No reply has been written yet." in none["missing"]
     assert client.get("/api/assistant/queries/nothing").status_code == 404

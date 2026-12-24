@@ -579,3 +579,8 @@ def test_a_reply_on_record_is_neither_open_nor_late_and_every_count_names_it(tmp
     assert "stands in its form without a signature (invented form): nobody has said yet whether it went out." in form and "Next step: Say whether the reply in the form went out." in form
     assert note in ask("how many TQs")["answer"] and ask("how many TQs")["answer"].startswith("**6 TQs**")
     assert note in chat_queries.brief(user_id="u1")["note"]
+
+
+@pytest.mark.parametrize(("typed", "same"), (("how many contractor questions do we have", "how many queries do we have"), ("which contractor questions need approval", "which queries need approval"), ("how many contractors' questions are overdue", "how many queries are overdue")))
+def test_the_app_understands_the_words_it_uses_itself(typed, same):
+    assert ask(typed)["answer"] == ask(same)["answer"]

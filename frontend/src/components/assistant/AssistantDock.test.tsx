@@ -121,8 +121,25 @@ describe("the assistant beside every page", () => {
     await waitFor(() => expect(askStream.mock.calls[0][1]).toMatchObject({ question: "find the fire water pump datasheet" }));
   });
 
+  it("goes inside again after a failure, and shows no old failure under a new answer", async () => {
+    registerPage.mockReturnValue(ok({ total: 1, rows: [{ document_id: "d1", name: "x.pdf", title: "Invented pump datasheet", number: null, revision: null, type_words: "Datasheet" }] }));
+    askStream.mockResolvedValue({ kind: "failed", disconnected: true, error: { code: "internal", message: "Network request failed." } });
+    render(dock());
+    openIt();
+    type("find the pump datasheet");
+    fireEvent.click(await screen.findByRole("button", { name: "Look inside the papers instead" }));
+    await waitFor(() => expect(screen.getByLabelText("Your question")).toHaveValue("find the pump datasheet"));
+    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+    await waitFor(() => expect(askStream).toHaveBeenCalledTimes(2));
+    expect(registerPage).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(/Network request failed/)).toBeInTheDocument();
+    type("find the valve datasheet");
+    await waitFor(() => expect(screen.getAllByRole("region", { name: "Papers found" })).toHaveLength(2));
+    expect(screen.queryByText(/Network request failed/)).toBeNull();
+  });
+
   it("asks the engine when the Documents search finds nothing or does not answer", async () => {
-    registerPage.mockReturnValueOnce(ok({ total: 0, rows: [] })).mockReturnValueOnce(Promise.resolve({ ok: false, error: { code: "internal", message: "no" } }));
+    registerPage.mockReturnValueOnce(ok({ total: 0, rows: [] })).mockRejectedValueOnce(new Error("the file is gone"));
     render(dock());
     openIt();
     type("find the invented hazop report");

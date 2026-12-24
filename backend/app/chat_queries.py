@@ -87,6 +87,7 @@ _REWORDED = (
     (re.compile(r"\b(?:did|have|has)\s+we\s+(?:already\s+)?(?:answer(?:ed)?|repl(?:y|ied)\s+to|responded\s+to)\s+(?=(?:tq|cfc|iq)\s*\d|this\b|it\b)"), "answered "),
     (re.compile(r"\b(?:did|has|have)\s+(?:the\s+|any\s+)?contractors?\s+(?:sen[dt]|raised?)\s+(?:to\s+)?(?:us\s+)?(?:anything|something)\b"), "what came"),
     (re.compile(r"\b(?:the\s+)?contractors?\s+(?:s\s+)?questions?\b(?=\s+(?:(?:is|are|which|that)\s+)*(?:late|overdue|due|open|pending|waiting|awaiting)\b)"), "queries"),
+    (re.compile(r"\b(?:the\s+)?(?:contractors?(?:\s+s)?|contractor's|contractors')\s+questions\b"), "queries"),
     (re.compile(r"\bquestions?\s+(?=(?:(?:is|are)\s+)?(?:late|overdue|awaiting|waiting\s+for\s+approval)\b)"), "queries "),
     (re.compile(r"^(?=(?:contractor|discipline|status|month)\s+wise(?:\s+(?:count|list|total))?$)"), "queries "),
     (re.compile(r"^how\s+old\s+(?:is|are)\s+(?=(?:the\s+|our\s+)?(?:oldest|latest|newest|last)\b)"), "show "),
@@ -1525,16 +1526,13 @@ def explain(item: dict[str, Any], *, user_id: str | None, is_admin: bool, readab
         missing.append("Nobody has confirmed the question yet: the app read it from the e-mail.")
     if not reply and r.owed:
         missing.append(str(item.get("draft_note") or "").strip() or "No reply has been written yet.")
-    marks = (item.get("ready") or technical_query_auto.ready(item)).get("marks") if reply and r.status not in inbox.DONE else None
-    if r.status == inbox.APPROVED and marks:  # the page still lists them after an approval: it must never say less here
-        missing.append("It is approved, but its page still lists points to check by hand.")
-    elif reply and r.owed and r.status != inbox.APPROVED:
+    if reply and r.owed and r.status != inbox.APPROVED:
         held = len((item.get("reply_holds") or {}).get("points") or technical_query_checked.points(draft))
         if held:
             missing.append(f"{held} sentence{'' if held == 1 else 's'} of the reply must be checked by an engineer before approval.")
-        elif marks:
-            missing.append("Its page lists points an engineer must check by hand.")
-        missing.append("An engineer has not approved the reply.")
+        missing.append("An engineer has not approved the reply. Its page lists any points to check first.")
+    elif reply and r.status not in inbox.DONE:  # approved, or a reply on record: the page gathers its points from more than the record holds
+        missing.append("Its page may still list points to check by hand: look there before the reply is used.")
     return {"id": r.row["id"], "ref": _ref(r), "title": _titles([r])[r.row["id"]], "status": r.status, "deadline": _when(r) or None,
             "late": r.owed and (line["days_left"] or 0) < 0, "asks": asks, "asks_cut": asks_cut, "reply": reply, "reply_cut": reply_cut,
             "missing": missing, "next": _next_step(r)}  # fmt: skip
