@@ -514,7 +514,7 @@ class _ReadOnlyChecklists:
         return ""
 
 
-def _method(conn, job_id, run_id, paper_id, books, progress, model, local: bool):
+def _method(conn, job_id, run_id, paper_id, books, progress, model, local: bool, names=frozenset()):  # fmt: skip
     """The method on the run's model. A local run is barred from Claude here too, whatever the stored bar says: no step of it
     can open the Claude lane."""
     from contextlib import nullcontext
@@ -540,6 +540,7 @@ def _method(conn, job_id, run_id, paper_id, books, progress, model, local: bool)
             run_id=run_id,
             paper_id=paper_id,
             allowed_books=books,
+            name_books=names,
             store=_ReadOnlyChecklists(store) if local else store,
             max_usd=aim_review_gate.max_usd(),
             progress=progress,
@@ -681,7 +682,10 @@ def run(job_id: str, worker_id: str, heartbeat=None, *, model=None) -> str:
                         (at, words, _now(), _now(), job_id),
                     )
 
-        result = _method(conn, job_id, run_id, paper_id, books, progress, model, local)
+        from .aim_review import library
+
+        names = frozenset(library.kept_out(conn)) & frozenset(scope)  # named on the plan, never used
+        result = _method(conn, job_id, run_id, paper_id, books, progress, model, local, names)  # fmt: skip
         from .aim_review.updates import u8
 
         if u8():  # update 8 switched off: no cross-document lines, as main

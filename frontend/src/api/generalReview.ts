@@ -231,6 +231,9 @@ export interface GeneralReview {
   /** The documents listed before the start (besides the paper) and how many the run used; null for a run with no stored list. */
   documents_listed?: { listed: number; used: number; gave?: number; sentence: string } | null;
   not_held: { name: string; why: string }[];
+  /** Books the paper needs that the library holds and keeps out of reviews. `reason` (waiting for confirmation, or replaced) only for a
+   *  reader who may open the book. Absent on an older answer. */
+  books_kept_out?: { name: string; why: string; reason: string | null }[];
   /** Project document numbers and cut-off fragments the paper cites: not rule books, listed apart (absent on an older answer). */
   project_documents_cited?: { name: string; why: string; kind: "project_document" | "cut_off" | "described" | "form" | "material" }[];
   /** The parts of the contract package a contract review read (a Schedule), and what was done with each; absent for other papers. */

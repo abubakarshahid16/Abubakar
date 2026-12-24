@@ -283,6 +283,7 @@ def cited_points(not_held: list[dict]) -> list[dict]:
         where = f" (page {page})" if page else ""
         # a bare family word stays a standard name (the first sheet's "named without a number" line, W37); its point says so
         kind = FAMILY_ONLY if family_only(nh["name"]) else reference_kind(nh["name"])
+        kind = STANDARD if kept else kind  # the library holds it: a rule book, whatever its name looks like
         # every reference that is no rule book says what it is (independent assessor, 22 Dec 2026: project document numbers and
         # material grades were said as "the book is not held")
         said = (
@@ -290,8 +291,8 @@ def cited_points(not_held: list[dict]) -> list[dict]:
             if kind in (FAMILY_ONLY, FORM, MATERIAL)
             else f"Cited by the paper{where}; {KIND_WORDS[kind]}: not a rule book; it is not held in the library, so nothing was"
             " checked against it (ask for it if it is needed)."
-            if kind in KIND_WORDS and not kept
-            else f"Cited by the paper{where}; the {'book' if kind == STANDARD else 'paper'} is {L.NOT_AVAILABLE if kept else 'not held'}, so its requirements were not checked."
+            if kind in KIND_WORDS
+            else f"Cited by the paper{where}; the book is {L.NOT_AVAILABLE if kept else 'not held'}, so its requirements were not checked."
         )
         topic = "Cited standard" if kind == STANDARD else "Cited reference"
         out.append({"item_id": f"CNH{n:02d}", "label": "Question", "field": nh["name"], "page": page, "quote": nh.get("quote") or "",
@@ -532,7 +533,7 @@ def split_not_held(not_held: list[dict]) -> tuple[list[dict], list[dict]]:
     stored before this rule is split the same way. Each second row carries its `kind`."""
     books, apart = [], []
     for n in not_held or []:
-        kind = reference_kind(n.get("name")) if isinstance(n, dict) else STANDARD
+        kind = reference_kind(n.get("name")) if isinstance(n, dict) and not L.is_kept_out(n) else STANDARD  # fmt: skip
         (books if kind == STANDARD else apart).append(
             n if kind == STANDARD else {**n, "kind": kind}
         )

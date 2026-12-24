@@ -216,6 +216,7 @@ def _package_ids(conn, paper_id: str) -> list[str]:
         if "standard_requirements" in tables
         else set()
     )
+    books |= set(L.kept_out(conn))  # a replaced part, whichever list it came from, is no part of the package
     return [d for d in dict.fromkeys(out) if d != str(paper_id) and d not in books]
 
 

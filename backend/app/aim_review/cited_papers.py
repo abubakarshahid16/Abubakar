@@ -76,22 +76,24 @@ class Held:
             (str(paper_id),),
         ).fetchall()
         self._by: dict[str, list[str]] = {}
-        out_of_use = L.kept_out(
-            conn
-        )  # waiting for confirmation or replaced: never offered, and said as such (`library.say_kept_out`)
+        # waiting for confirmation or replaced: never offered. A kept-out company standard gets its own line (`library.say_kept_out`);
+        # a replaced project document still counts as held, so nobody is asked for a paper the library has
+        self._out_of_use = L.kept_out(conn)
         for r in rows:
-            if (r["role"] or "") == L.SUBMITTAL_ROLE or r["id"] in out_of_use:
+            if (r["role"] or "") == L.SUBMITTAL_ROLE:
+                continue
+            if r["id"] in self._out_of_use and r["role"] == L.STANDARD_ROLE:
                 continue
             for n in _names(r["title"], r["filename"]):
                 self._by.setdefault(n, []).append(str(r["id"]))
 
     def ids(self, name: str) -> list[str]:
-        """The held documents whose whole name IS the cited name (see the module), each once."""
+        """The held documents whose whole name IS the cited name (see the module) and that may be offered, each once."""
         key = norm(name)
-        return list(dict.fromkeys(self._by.get(key, []))) if key else []
+        return [i for i in dict.fromkeys(self._by.get(key, [])) if i not in self._out_of_use] if key else []  # fmt: skip
 
     def __call__(self, name: str) -> bool:
-        return bool(self.ids(name))
+        return bool(self._by.get(norm(name)))
 
 
 def bare(name) -> bool:

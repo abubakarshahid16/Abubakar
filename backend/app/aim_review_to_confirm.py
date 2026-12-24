@@ -26,7 +26,7 @@ from __future__ import annotations
 from collections import Counter
 
 from . import aim_review
-from .aim_review import book_names
+from .aim_review import book_names, library
 from .aim_review.fail_words import CALCULATION
 from .aim_review_card import (
     ADVICE_SOURCES,
@@ -130,22 +130,33 @@ def reason_waiting(view: dict) -> str:
     return words
 
 
-def not_held_of(run: dict, decided: dict | None = None, scope=None) -> list[dict]:
+def not_held_of(run: dict, decided: dict | None = None) -> list[dict]:
     """The rule books not held, each standard said ONCE (the page and the team file read this one list; a run stored before the
     engine de-duplicated them is read the same way: `book_names.unique_not_held`, the first of each key stays). Moved here from
     `aim_review_view` unchanged. With the reading-quality rule's decisions (`split_lines`), a name read off a page reading that may
-    be garbled is said as not readable (`aim_review_held_quality.rename_not_held`); None: as stored. `scope`: the viewer, who is told
-    why a book the library holds was kept out only when they may open it (`library.shown_kept_out`)."""
-    from .aim_review import library
+    be garbled is said as not readable (`aim_review_held_quality.rename_not_held`); None: as stored. A book the library holds but
+    keeps out of reviews is not in this list: `kept_out_of`."""
     from .aim_review_held_quality import rename_not_held
 
-    books = library.shown_kept_out(
-        _split_run(run)[0], scope.may_read if scope is not None else lambda _id: False
-    )
+    books = [b for b in _split_run(run)[0] if not library.is_kept_out(b)]
     return [
         _plain(d)
         for d in (books if decided is None else rename_not_held(books, decided))
     ]
+
+
+def kept_out_of(conn, run: dict, decided: dict | None, scope) -> list[dict]:
+    """[{name, why, reason}] of the books a review names that the library holds and keeps out (waiting for confirmation, or replaced).
+    `reason` only for a viewer who may open the book (`library.shown_kept_out`); a name read off a garbled reading is said as such."""
+    from .aim_review_held_quality import rename_not_held
+
+    books = [b for b in _split_run(run)[0] if library.is_kept_out(b)]
+    may_read = scope.may_read if scope is not None else lambda _id: False  # no named reader: no reason is told
+    shown = library.shown_kept_out(conn, str(run.get("paper_document_id") or ""), books, may_read)  # fmt: skip
+    if decided is None:
+        return shown
+    named = rename_not_held(books, decided)
+    return [{**s, "name": str(n.get("name") or "")} for s, n in zip(shown, named, strict=True)]  # fmt: skip
 
 
 def split_lines(
@@ -242,7 +253,8 @@ def cited_list(placeholders: list[dict]) -> list[dict]:
     out = []
     for p in sorted(placeholders, key=lambda x: x["n"]):
         name = cited_name(p.get("standard") or p.get("field"))
-        kind = book_names.reference_kind(name)
+        kept = p.get("source") == book_names.SOURCE_KEPT_OUT  # held, not used: always its own line, whatever its name looks like
+        kind = book_names.STANDARD if kept else book_names.reference_kind(name)
         out.append(
             {
                 "n": p["n"],
@@ -251,12 +263,9 @@ def cited_list(placeholders: list[dict]) -> list[dict]:
                 "kind": kind,
                 # a name with no number: said once on `BARE_WORDS` (an empty name keeps its own line, as before); a project
                 # document number or a cut-off fragment is no rule book: said once on its own line (`cited_lines`)
-                "words": (
-                    KEPT_OUT_WORDS
-                    if p.get("source") == book_names.SOURCE_KEPT_OUT
-                    else CITED_WORDS
-                ).format(name=name)
-                if kind == book_names.STANDARD and (numbered(name) or not name)
+                "words": (KEPT_OUT_WORDS if kept else CITED_WORDS).format(name=name)
+                if kept
+                or (kind == book_names.STANDARD and (numbered(name) or not name))
                 else None,
             }
         )

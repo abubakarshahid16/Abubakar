@@ -190,46 +190,88 @@ def kept_out(conn) -> dict[str, str]:
     return {r["id"]: REPLACED if r["later"] else WAITING for r in rows}
 
 
-def say_kept_out(
-    conn, paper_id: str, not_held: list[dict], readable=frozenset()
-) -> list[dict]:
-    """The rows "not held", corrected where the library does hold the named book and keeps it out (`kept_out`): such a book is never
-    called "not held". The reason is told only to a reader who may open the book (`readable`, `shown_kept_out`); any other reader, and
-    the stored run, get `NOT_AVAILABLE` (rule 5). A waiting copy counts before a replaced one."""
+def _kept_out_books(conn, paper_id: str) -> tuple[list[dict], dict[str, str]]:
+    """(the kept-out books that can be named, those waiting first, {id: why})."""
     out_of_use = kept_out(conn)
-    if not out_of_use or not not_held:
-        return not_held
+    if not out_of_use:
+        return [], {}
     books = [
         e
         for e in named_books(conn, frozenset({str(paper_id)}))
         if e["id"] in out_of_use
     ]
+    return sorted(books, key=lambda e: out_of_use[e["id"]] != WAITING), out_of_use
+
+
+def _named_by(books: list[dict], out_of_use: dict[str, str], name) -> dict | None:
+    """The kept-out book `name` names; a waiting copy counts before a replaced one."""
+    from .cited_papers import _names, norm
+
+    name = str(name or "")
     waiting = [e for e in books if out_of_use[e["id"]] == WAITING]
+    found = resolve(waiting, name) or resolve(books, name)
+    if found is not None or not norm(name):
+        return found
+    # its whole title or file name (`cited_papers.Held`'s rule), or its number with more words; several copies are all kept out
+    return next((e for e in books if norm(name) in _names(e["title"], e["filename"]) or _starts_with_identifier(name, identifier_of(e))), None)  # fmt: skip
+
+
+def is_kept_out(row) -> bool:
+    """Is this row of a "not held" list a book the library holds and keeps out (`say_kept_out`)?"""
+    return isinstance(row, dict) and str(row.get("why") or "").endswith(NOT_AVAILABLE)
+
+
+def say_kept_out(conn, paper_id: str, not_held: list[dict]) -> list[dict]:
+    """The rows "not held" as a run stores them, corrected where the library does hold the named book and keeps it out: such a book is
+    never called "not held". ONLY the neutral words are stored: no id and no reason, for a run is read by people who may not open the
+    book, its access gate reads every id a run holds as a book it used, and so does the delete (`readable_refs`, `sealed_delete`)."""
+    books, out_of_use = _kept_out_books(conn, paper_id) if not_held else ([], {})
+    if not books:
+        return not_held
     done = []
     for row in not_held:
-        name = str(row.get("name") or "")
-        found = resolve(waiting, name) or resolve(books, name)
-        if found is not None:
-            why = re.sub(r"; not held$", "", str(row.get("why") or "")).strip()
-            row = {**row, "why": f"{why}; {NOT_AVAILABLE}" if why else NOT_AVAILABLE,
-                   "kept_out": {"id": found["id"], "words": out_of_use[found["id"]]}}  # fmt: skip
+        if _named_by(books, out_of_use, row.get("name")) is not None:
+            row = {**row, "why": _neutral(row)}
         done.append(row)
-    return shown_kept_out(done, lambda book: book in readable)
+    return done
 
 
-def shown_kept_out(rows: list[dict], may_read) -> list[dict]:
-    """`say_kept_out`'s rows for one reader: the reason a book is kept out, where `may_read` says they may open it."""
+def _neutral(row: dict) -> str:
+    why = re.sub(r"; not held$", "", str(row.get("why") or "")).strip()
+    return f"{why}; {NOT_AVAILABLE}" if why else NOT_AVAILABLE
+
+
+def plan_kept_out(conn, paper_id: str, not_held: list[dict], allowed) -> tuple[list[dict], int]:  # fmt: skip
+    """(the plan's rows, how many more books are counted only): a kept-out book the caller may open carries its `reason`; one they may
+    not open is counted with the other unreadable books, never named (rule 5), as it was before books were kept out."""
+    books, out_of_use = _kept_out_books(conn, paper_id) if not_held else ([], {})
+    if not books:
+        return not_held, 0
+    rows, hidden = [], 0
+    for row in not_held:
+        name = row.get("name")
+        mine = _named_by([e for e in books if e["id"] in allowed], out_of_use, name)
+        if mine is not None:
+            row = {**row, "why": _neutral(row), "reason": out_of_use[mine["id"]]}
+        elif _named_by(books, out_of_use, name) is not None:
+            hidden += 1
+            continue
+        rows.append(row)
+    return rows, hidden
+
+
+def shown_kept_out(conn, paper_id: str, rows: list[dict], may_read) -> list[dict]:
+    """A run's kept-out rows (`is_kept_out`) for one reader: {name, why, reason}. The reason is looked up now, by name, among the kept-out
+    books this reader may open; None for a book they may not open, and for one that is no longer kept out."""
+    rows = [r for r in rows if is_kept_out(r)]
+    if not rows:
+        return []
+    books, out_of_use = _kept_out_books(conn, paper_id)
+    books = [e for e in books if may_read(e["id"])]
     out = []
     for row in rows:
-        kept = row.get("kept_out")
-        if isinstance(kept, dict) and may_read(str(kept.get("id") or "")):
-            row = {
-                **row,
-                "why": str(row.get("why") or "").replace(
-                    NOT_AVAILABLE, str(kept.get("words") or NOT_AVAILABLE)
-                ),
-            }
-        out.append(row)
+        found = _named_by(books, out_of_use, row.get("name"))
+        out.append({"name": str(row.get("name") or ""), "why": str(row.get("why") or ""), "reason": out_of_use[found["id"]] if found else None})  # fmt: skip
     return out
 
 
@@ -776,13 +818,14 @@ def candidates(
     readable = [(d, w) for d, w in order if d in allowed]
     unreadable = sum(1 for d, _w in order if d not in allowed)
     books = [{"id": d, "why": w} for d, w in readable[:MAX_CANDIDATES]]
+    not_held, hidden = plan_kept_out(conn, paper_id, _unique(not_held), allowed)
     return Candidates(
         kind=kind,
         equipment_type=type_id,
         kind_source=source,
         books=book_owner.mark_plan(conn, paper_id, books, by_id, allowed),
-        not_held=say_kept_out(conn, paper_id, _unique(not_held), allowed),
-        unreadable=unreadable,
+        not_held=not_held,
+        unreadable=unreadable + hidden,
         checklist_key=key,
         checklist_saved=saved is not None,
         left_out=left,

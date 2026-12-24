@@ -620,6 +620,15 @@ def _books_part(ws: Worksheet, model: dict, row: int) -> int:
     if not model["not_held"]:
         _put(ws, row, 1, "none")
         row += 1
+    kept = model.get("books_kept_out") or []
+    if kept:  # held by the library, not used: the file says no reason (it is read by people who may not open the book)
+        row += 1
+        _put(ws, row, 1, "Rule books not available to this review").font = Font(bold=True)  # fmt: skip
+        row += 1
+        for b in kept:
+            _put(ws, row, 1, b["name"])
+            _put(ws, row, 2, b["why"])
+            row += 1
     apart = model.get("project_documents_cited") or []
     if apart:
         row += 1

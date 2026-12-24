@@ -211,12 +211,13 @@ def _finish(out: dict) -> dict:
     # a standard not held is said ONCE (one number spelled with or without a dash, "Pt-2" and "Part II", a table name and the AI's
     # longer name): the same key as the review's own not-held list (`book_names.unique_not_held`); a document that is held and not sent
     # for another reason is never touched
-    from .aim_review import book_names
+    from .aim_review import book_names, library
 
-    held_not = [n for n in out["not_sent"] if n.get("reason") == NOT_HELD]
-    keep = {id(n) for n in book_names.unique_not_held(held_not)}
+    by_name = (NOT_HELD, library.WAITING, library.REPLACED)  # rows known by a name only
+    named = [n for n in out["not_sent"] if n.get("reason") in by_name]
+    keep = {id(n) for n in book_names.unique_not_held(named)}
     out["not_sent"] = [
-        n for n in out["not_sent"] if n.get("reason") != NOT_HELD or id(n) in keep
+        n for n in out["not_sent"] if n.get("reason") not in by_name or id(n) in keep
     ]
     out["count"] = {
         "leaving": len(out["leaving"]),
@@ -522,7 +523,7 @@ def _general_fill(
                 "name": str(n.get("name") or ""),
                 "kind": RULE_BOOK,
                 "why": str(n.get("why") or ""),
-                "reason": NOT_HELD,
+                "reason": str(n.get("reason") or NOT_HELD),
             }
         )
 

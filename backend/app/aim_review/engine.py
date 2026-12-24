@@ -259,9 +259,12 @@ def run(
     cancelled=None,
     model=None,
     cited_books=None,
+    name_books: frozenset[str] = frozenset(),
 ):
     """The general review of one paper. `cited_books`: the ids of the held company books the paper cites (the job may pass
-    them; ids only); None: read by code from the stored paper (`library.cited_company`). Never writes the database itself (the checklist is saved through `store`), never raises
+    them; ids only); None: read by code from the stored paper (`library.cited_company`). `name_books`: books the requester may open that
+    are kept out of reviews (`library.kept_out`): only their number families are read in the paper, so a citation of one is said as on
+    the plan; they are never used. Never writes the database itself (the checklist is saved through `store`), never raises
     for a model failure: a stopped run keeps the lines it judged and the rest as Question "not judged (<code>)"."""
     from . import Result, book_names, faults, listed_papers, updates
 
@@ -282,7 +285,7 @@ def run(
                 log.debug("general review %s: progress callback failed", run_id)
 
     try:  # budget.of: smaller pieces per call on the local model; faults.during_run: ledger, papers it may send, failed steps
-        with budget.of(inner), faults.during_run(str(run_id), meter.calls, cancelled), book_names.readable_books(allowed_books):  # fmt: skip
+        with budget.of(inner), faults.during_run(str(run_id), meter.calls, cancelled), book_names.readable_books(allowed_books | frozenset(name_books)):  # fmt: skip
             _steps(conn, state, mdl, allowed_books, store, say, cancelled)
     except StepFailed as exc:
         state.stop(str(exc))
@@ -661,6 +664,7 @@ def _checklist(
             conn, state.paper_id, CL.type_identity(ident), allowed_books, state.cited
         )
         # the saved AI "needed" names sorted again: a held book now on the list means build again; held, not listed: unlisted
+        kept_out_of_use = set(L.saved_books(saved)) & set(L.kept_out(conn))
         use, unlisted, still = BN.resort_saved(conn, state.paper_id, saved.get("not_held"), allowed_books, ident.get("kind"), gate_checker())  # fmt: skip
         # a book this run requires (governing, method, cited by the paper) that the saved checklist does not rest on: build again
         use += BN.new_required(conn, state.paper_id, saved, want["listed"], state.cited, allowed_books, ident.get("kind"), gate_checker(),
@@ -670,6 +674,7 @@ def _checklist(
             == L.wanted_not_held(want["not_held"])
             and SB.saved_fits_scope(conn, saved, ident, state.cited or frozenset())
             and not use
+            and not kept_out_of_use  # it rests on a book now waiting for confirmation or replaced: built again without it, once
         ):
             state.reused = True
             state.sha = str(saved.get("sha256") or "")
