@@ -93,7 +93,7 @@ def test_a_page_whose_text_is_drawn_as_lines_is_recognised_outside_and_read_with
 
     monkeypatch.setattr(G, "raw_page", without_text)
     monkeypatch.setattr(G, "MIN_VECTOR_ITEMS", 1)
-    for answer in ([], None, [(100.0, 100.0, 140.0, 110.0, "PSV-101")]):
+    for answer in ([], None, [(100.0, 100.0, 140.0, 110.0, "TEXT")]):
         asked: list[int] = []
 
         def ocr_words(page_no, answer=answer, asked=asked):
