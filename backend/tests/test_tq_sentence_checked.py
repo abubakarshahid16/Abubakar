@@ -158,6 +158,14 @@ def test_an_edit_of_another_sentence_clears_no_point_nobody_settled():
     assert A.approval_reasons(edited) == [] and C.CHECKED + cost in json.loads(edited["unresolved_json"])  # what was checked stays checked
 
 
+def test_the_mark_of_words_not_found_stays_until_a_person_checked_the_sentence():
+    item = _query(f"The lid is accepted (cited words: only if the maker tests it) {QUERY_NO_SOURCE_LABEL}. The hinge is grey [S1].")
+    edited = _edit(item, item["drafts"][-1]["answer"].replace("grey", "blue"))
+    assert "(cited words: only" in edited["drafts"][-1]["answer"] and A.approval_reasons(edited["drafts"][-1])
+    latest = _press(edited, 1)["drafts"][-1]
+    assert latest["answer"].startswith("The lid is accepted (only if the maker tests it).") and A.approval_reasons(latest) == []
+
+
 def test_the_apps_own_records_cannot_be_typed_in():
     cost = "This has no cost or schedule impact to COMPANY."
     item = _query(f"The lid is accepted [S1].\n{cost}")

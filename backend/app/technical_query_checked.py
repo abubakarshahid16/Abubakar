@@ -53,8 +53,13 @@ def _patterns() -> dict[str, Any]:
 _NO_POSITION_SOURCE = re.compile(r"\(\s*position\s+with\s+no\s+source\s+cited\b[^()\n]{0,40}\)", re.IGNORECASE)
 
 
+#: What `answer._needed_words` puts before words of a quotation that was not found: a mark of the app too, until a person checked the sentence.
+_CITED_WORDS = re.compile(r"\(cited words: ")
+
+
 def _without_labels(text: str) -> str:
     """The sentence with the app's own check labels out, those a person may clear, and every other character as it was."""
+    text = _CITED_WORDS.sub("(", text)
     from .technical_query_letter import _RECOMMENDATION
 
     for kind, pattern in _patterns().items():

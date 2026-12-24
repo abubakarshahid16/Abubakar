@@ -341,6 +341,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
       if (noneConfirmed(shown?.evidence, shown?.drafts?.at(-1)?.citations_json)) {
         const now = await technicalQueriesApi.get(id);
         if (!now.ok) return now;
+        if (now.data.drafts?.at(-1)?.id !== draftId) { setApproveRefused({ queryId: id, message: "This reply changed a moment ago. Read the new version, then approve." }); return now; }
         if (noneConfirmed(now.data.evidence, now.data.drafts?.at(-1)?.citations_json)) { setApproveRefused({ queryId: id, message: NONE_CONFIRMED }); return now; }
       }
       for (const e of split.keep) { const r = await technicalQueriesApi.classifyEvidence(id, e.id, "verified", e.supersession_state); if (!r.ok) return r; }
