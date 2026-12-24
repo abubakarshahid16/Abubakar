@@ -196,16 +196,19 @@ def test_a_clause_found_in_one_named_part_is_not_missing_in_the_other_and_a_refu
     rows = [{"clause": "4.1", "part": "Schedule K", "state": "not_found"}, {"clause": "4.1", "part": "Schedule L", "state": "found", "document_id": "spec"}]
     monkeypatch.setattr(D.technical_query_clause_exists, "safe_check", lambda what, allowed: asked.append(allowed) or rows)
     gate = D._Gate(item["id"], "u1")
-    assert D._cited(item, "q", "", readable, gate) == rows[1:] and not gate.given
+    assert [r["holds"] for r in D._cited(item, "Clause 4.1 of Schedule L and 5.2 of Schedule K.", "", readable, gate)] == [False, False]
+    assert [r["holds"] for r in D._cited(item, "Clause 4.1 of Schedule K. And clause 4.1 of Schedule L.", "", readable, gate)] == [True, False]
+    assert "spec" in gate.given  # named by its page: in the consent record first
     assert asked[0]
     monkeypatch.setattr(D._Gate, "_refusal", lambda self, ids: "no" if ids & asked[0] else None)
-    D._cited(item, "q", "", readable, gate)
-    assert not asked[1]
+    assert not any(r.get("document_id") for r in D._cited(item, "q", "", readable, gate))
+    assert not asked[-1]
 
 
-@pytest.mark.parametrize("head", ["Papers contradict:", "**Papers contradict:**", "* Papers contradict:", "1. Papers contradict:", "\u2022 Papers contradict:", "[S1] Papers contradict:", "Papers contradict [S1]:"])
+@pytest.mark.parametrize("head", ["Papers contradict:", "**Papers contradict:**", "* Papers contradict:", "1. Papers contradict:", "\u2022 Papers contradict:", "[S1] Papers contradict:", "Papers contradict [S1]:", "The papers contradict:", "Two design papers contradict -"])
 def test_every_way_to_write_it_holds(head):
     assert D._CONTRADICT.match(f"- {head} one says 10, one 20")
+    assert not D._CONTRADICT.match("- The papers contradict nothing: all say 10")
 
 
 def test_papers_that_contradict_wait_for_the_engineer(library):
@@ -218,10 +221,10 @@ def test_papers_that_contradict_wait_for_the_engineer(library):
 
 
 @pytest.mark.parametrize(("says", "held"), [
-    ("", True), ("Clause 11.9.9 governs. ", True), ("Clause 1.11.9.9 is not used. ", True),
-    ("Under clause 11.9.9 CONTRACTOR shall not claim extra cost. ", True), ("Clause 11.9.9 governs; no extra cost is due. ", True), ("COMPANY does not accept clause 11.9.9. ", True),
-    ("Clause 11.9.9 was not found in the contract documents held (Schedule K). ", False), ("Clause 11.9.9 wasn't found in Schedule K. ", False),
-    ("Schedule K does not contain clause 11.9.9. ", False), ("There is no clause 11.9.9 in Schedule K. ", False),
+    *[(x, True) for x in ("", "Clause 11.9.9 governs. ", "Clause 1.11.9.9 of Schedule K was not found in the contract. ", "Under clause 11.9.9 CONTRACTOR shall not claim extra cost. ",
+                          "Clause 11.9.9 governs; no extra cost is due. ", "Clause 11.9.9 asks for a report, which was not found in the submittal. ", "CONTRACTOR does not have a claim under clause 11.9.9. ")],
+    *[(x, False) for x in ("Clause 11.9.9 of Schedule K was not found in the contract documents held. ", "Clause 11.9.9 was not found in the contract documents held (Schedule K). ",
+                           "**Clause 11.9.9** of Schedule K was not found in the contract documents held [S1]. ")],
 ])  # fmt: skip
 def test_a_cited_clause_that_is_not_there_is_said_in_the_letter_or_holds(library, monkeypatch, says, held):
     item, readable = library

@@ -38,7 +38,7 @@ Before you decide:
 - Two papers that seem to differ: say first whether both can be met, or whether the contract's own rule settles which one governs. If so there is no conflict: apply the rule, say so, and give both values with their pages in the notes. Where it asks for the stricter requirement, take that one, also between two of the contractor's own papers; never accept the easier value.
 - Two design papers that really give different values or requirements for the same thing: the letter names both, each with its paper, applies the stricter one, and tells the contractor which paper to correct. COMPANY gives nothing away on its own reading: where the easier value is right only if a printed requirement is a mistake or means something else, the printed stricter one stands until the paper's author corrects it in writing, and the contractor asks for that. The first note for the engineer then begins with "Papers contradict:" and gives both values with their pages, what speaks for each, and what the engineer has to decide.
 - A standard binds as far as its own scope and the contract's applicability words say; ask for a waiver or deviation only where it really applies and is not met.
-- Answer every clause number, item and party the query names. A cited clause that is not found in the paper it is cited from, or that is about something else, is always corrected in the letter itself in one short sentence, with the clause that does govern: "Clause X was not found in the contract documents held (Schedule Y)", never that it does not exist. Where a licensor, vendor or another project holds the facts or the design duty, give them their part in settling it.
+- Answer every clause number, item and party the query names. A cited clause that is not found in the paper it is cited from, or that is about something else, is always corrected in the letter itself in one short sentence, with the clause that does govern. For one that is not found write exactly "Clause X of Schedule Y was not found in the contract documents held.", never that it does not exist. Where a licensor, vendor or another project holds the facts or the design duty, give them their part in settling it.
 - Before you say that a paper is not held, ask find_documents for its number alone. Not finding a page is no proof that nothing decides the point.
 - Decide cost and time from the contract's own clauses on them: open those clauses for every query, the ones on design responsibility, conflicting papers, changes and notice among them.
 - A standard held in more than one edition: the contract says which edition applies. Open that clause, read the edition it gives, and name the edition in the letter. Deal with every exemption in the standard's scope that could fit the item.
@@ -79,7 +79,7 @@ _STOP_THEN_MARK = re.compile(r"([.;])[ \t]*((?:\[S\d{1,3}\][ \t]*)*\[S\d{1,3}\])
 _ONLY_NUMBERS = re.compile(r"S?\s?\d{1,3}(?:\s*(?:,|;|&|and|to|-|\u2013|\u2014)\s*S?\s?\d{1,3})*\s*", re.IGNORECASE)
 _RANGE = re.compile(r"(\d{1,3})\s*(?:-|\u2013|\u2014|to)\s*S?\s?(\d{1,3})", re.IGNORECASE)
 #: How the session says that two design papers contradict each other: the engineer decides, so the note holds approval.
-_CONTRADICT = re.compile(r"^- ((?:[\s*_\u2022-]|\d{1,2}[.)]|\[S\d{1,3}\])*)papers contradict\b([^:\n]{0,40}):[*_]{0,3}\s*", re.IGNORECASE)
+_CONTRADICT = re.compile(r"^- [^A-Za-z\n]{0,12}(?:S\d{1,3}\][\s*:]{0,4})?(?:(?:the|these|two|design)\s+){0,3}papers contradict\b(?! (?:nothing|no)\b)", re.IGNORECASE)
 #: The fewest words of a quote that can prove anything ("shall be" stands on every page).
 QUOTE_WORDS = 4
 _SAME = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u2014": "-", "\u2212": "-", "\u00a0": " "})
@@ -136,7 +136,7 @@ def plain_quotes(line: str) -> str:
     round a letter or two of a name ("J"). Every other quotation stays and faces the quote check of every reply."""
     line = re.sub(r'(?<!\w)["\u201c]([A-Z]{1,2})["\u201d](?!\w)', r"\1", line)
     marks = [m.start() for m in re.finditer(r'["\u201c\u201d]', line)]
-    if marks and all(line[at] == '"' and at and line[at - 1].isdigit() for at in marks):
+    if marks and all(line[at] == '"' and at and line[at - 1].isdigit() and not line[at + 1 : at + 2].isalnum() for at in marks):
         return line.replace('"', " inch")
     return line
 
@@ -393,33 +393,36 @@ def written(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
 
 def _cited(item: dict[str, Any], question: str, material: str, readable: frozenset[str], gate) -> list[dict[str, Any]]:
     """Whether each clause the contractor cites is in the held contract, found by code. Only the words the session is given are read (COMPANY's
-    boxes are already out of them) and only the contracts the gate lets out. The check tries every clause of a sentence with every part it
-    names, so a number found in one of them is never said to be missing in another."""
+    boxes are already out of them) and only the contracts the gate lets out; one that is named by its page goes into the consent record first.
+    `holds`: the clause was not found, and the letter has to say so. The check tries every clause of a sentence with every part it names, so
+    one that is found in another named part holds only when the words tie it to this part."""
     from .technical_query_contracts import contract_ids
 
+    subject = item.get("subject") or ""
     found = technical_query_clause_exists.safe_check(
-        {"subject": item.get("subject"), "extracted_question": question, "attachment_context": [{"text": material}]}, gate.lets_out(frozenset(contract_ids(readable))))  # fmt: skip
-    there = {r["clause"] for r in found if r["state"] == "found"}
-    return [r for r in found if r["state"] != "not_found" or r["clause"] not in there]
+        {"subject": subject, "extracted_question": question, "attachment_context": [{"text": material}]}, gate.lets_out(frozenset(contract_ids(readable))))  # fmt: skip
+    named = frozenset(r["document_id"] for r in found if r.get("document_id"))
+    given = gate(named) if named else named
+    words = " ".join(f"{subject} {question} {material}".casefold().split())
 
+    def tied(r: dict) -> bool:
+        clause, part = re.escape(r["clause"]), re.escape(str(r["part"]).casefold())
+        return bool(re.search(rf"(?<![\d.]){clause}(?!\.?\d),? (?:of|in|under) (?:the )?{part}\b|\b{part}[ ,:-]{{1,3}}(?:sub-?)?(?:clause|section|article)? ?{clause}(?!\.?\d)", words))
 
-#: How a sentence says that a clause ({n}) is not in a contract paper. "Clause 9.7 does not allow it" says no such thing.
-_WHERE = r"(?:in|part of|included in|contained in)\s+(?:the\s+|this\s+)?(?:held\s+)?(?:contract|schedule|appendix|annex|attachment|exhibit)"
-_NOT_THERE = (r"{n}(?![\d]|\.\d)[^;\n]{{0,80}}?\b(?:(?:is|was|has|can|could|does|did)\s*(?:not|n[\u2019']t)|cannot|can[\u2019']t)\s+(?:be(?:en)?\s+)?(?:found|exist|appear|located|" + _WHERE + ")"
-              r"|\bno\s+(?:sub-?)?clause\s+{n}(?![\d]|\.\d)|\b(?:not|cannot|n[\u2019']t|no)\s+(?:find|found|contain|include|have)\b[^;\n]{{0,60}}(?<![\d.]){n}(?![\d]|\.\d)")
+    elsewhere = {r["clause"] for r in found if r["state"] == "found" and r.get("part")}
+    return [{**r, "holds": r["state"] == "not_found" and (r["clause"] not in elsewhere or tied(r))}
+            for r in found if not r.get("document_id") or r["document_id"] in given]  # fmt: skip
 
 
 def _unsaid(clauses: list[dict[str, Any]], letter: str) -> list[str]:
-    """A note, which holds approval, for each cited clause that code did not find in the contract and the letter does not say so about."""
+    """A note, which holds approval, for each cited clause that code did not find in the contract, unless the letter says so in the plain
+    words the brief asks for. Any other wording holds: an engineer reads it (two tries at reading free wording let real gaps through)."""
     from .technical_query_decide import HELD
 
-    sentences = [s for s in re.split(r"(?<=[.;!?])\s+(?=[A-Z\[])|\n", letter) if s.strip()]
-    out = []
-    for r in clauses:
-        says = re.compile(_NOT_THERE.format(n=rf"(?<![\d.]){re.escape(r['clause'])}"), re.IGNORECASE)
-        if r["state"] == "not_found" and not any(says.search(s) for s in sentences):
-            out.append(f"- {HELD}clause {r['clause']} of {r['part']}, which the contractor cites, was not found in the contract documents held.")
-    return out
+    said = " ".join(re.sub(r"[*_]", "", _MARK.sub("", letter)).casefold().split())
+    return [f"- {HELD}clause {r['clause']} of {r['part']}, which the contractor cites, was not found in the contract documents held."
+            for r in clauses if r["holds"] and not re.search(
+                rf"\b(?:clause|section|article) {re.escape(r['clause'])}(?: (?:of|in) (?:the )?{re.escape(str(r['part']).casefold())})? (?:was|is) not found in\b", said)]  # fmt: skip
 
 
 def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[dict[str, Any]] = ()) -> dict[str, Any]:
@@ -484,7 +487,7 @@ def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[d
         out += [head_basis, *listed, ""]
     if notes := [marked(line.strip()) for line in parts["notes"] if line.strip()]:
         notes = [x if x.startswith("- ") else f"- {x}" for x in notes]
-        notes = [_CONTRADICT.sub(lambda m: f"- {CONFLICT_OPEN}" + "".join(f"{k} " for k in re.findall(r"\[S\d{1,3}\]", m.group(1) + m.group(2))), x) for x in notes]
+        notes = [f"- {CONFLICT_OPEN}" + re.sub(r"^[*_]{0,3}papers contradict[*_]{0,3}:[*_]{0,3}\s*", "", x[2:], flags=re.IGNORECASE) if _CONTRADICT.match(x) else x for x in notes]
     if notes := [*_unsaid(clauses, "\n".join(letter_lines)), *notes]:
         out += [NOTES_HEADING, *notes]
     loose_notes = any(_LATE_NOTES.match(line) for line in letter_lines)
