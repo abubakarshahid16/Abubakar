@@ -1,4 +1,4 @@
-"""What a paper governs, leaves out, its tables, and the paper that rules a kind of request (`app/paper_governs.py`). Invented papers."""
+"""The scope clause of a paper, its tables, and the paper that rules a kind of request (`app/paper_governs.py`). Invented papers."""
 
 from __future__ import annotations
 
@@ -24,34 +24,40 @@ b) Pumps on wheels, see SAES-Z-997.
 1.3 The index is worked out each year."""
 
 
-def test_the_items_and_what_is_left_out_come_in_the_paper_s_own_words():
-    governs, excludes = G.items_of(CLAUSE)
-    assert governs == ["made-up pumps"]
-    assert [(x["item"].split(" that")[0], x["see"]) for x in excludes] == [
-        ("sunken pumps", ["SAES-Z-998"]), ("Pumps for toys", []), ("Pumps on wheels, see SAES-Z-997", ["SAES-Z-997"])]  # fmt: skip
-
-
-def test_a_list_of_what_is_left_out_ends_where_its_points_change_shape():
-    clause = "This procedure is not applicable to:\n1.4.1 Yards still being built.\n1.4.2 Yards for toys.\n2.1 A way to find gaps in the yards."
-    assert [x["item"] for x in G.items_of(clause)[1]] == ["Yards still being built", "Yards for toys"]
-
-
-@pytest.mark.parametrize("sentence, governs, excludes", [
-    ("Buried ducts are not covered by this standard.", [], ["Buried ducts"]),
-    ("This document covers painted gates except where stricter rules are given elsewhere.", ["painted gates"], []),
-    ("This directive provides Yard Keepers (YK) with the general requirements for painted gates.", ["painted gates"], []),
-    ("Not included in the scope of this standard.", [], []),
-    ("The weather is fine in the invented city.", [], []),
-])  # fmt: skip
-def test_conditions_and_the_paper_itself_are_no_items(sentence, governs, excludes):
-    got = G.items_of(sentence)
-    assert (got[0], [x["item"] for x in got[1]]) == (governs, excludes)
-
-
 def test_the_scope_clause_ends_at_the_next_heading_and_runs_over_the_page():
     lines = ["1 Scope", "This standard covers painted gates.", "It does not cover", "Page foot"]
     assert G.scope_clause(lines[:3], 0, ["toy gates.", "2", "Conflicts and Deviations", "Any conflict ..."]) == (
-        "This standard covers painted gates.\nIt does not cover\n\f\ntoy gates.")  # fmt: skip
+        "This standard covers painted gates.\nIt does not cover\n\f\ntoy gates.", False)  # fmt: skip
+
+
+def test_numbered_points_of_a_list_do_not_end_the_clause():
+    """Cut there, "It does not apply to:" would stand alone and what is left out would be lost unsaid."""
+    lines = ["1 Scope", "It does not apply to:", "1. Toy pumps", "2. Wheel pumps", "2 Fire Pumps", "3 Paint Rules"]
+    assert G.scope_clause(lines, 0) == ("It does not apply to:\n1. Toy pumps\n2. Wheel pumps", False)
+
+
+def test_the_references_end_the_clause_though_their_number_follows_a_point():
+    lines = ["1 Scope", "It does not apply to:", "1. Toy pumps", "2 References", "SAES-Z-998"]
+    assert G.scope_clause(lines, 0) == ("It does not apply to:\n1. Toy pumps", False)
+
+
+def test_a_clause_whose_end_was_not_found_or_is_too_long_is_marked():
+    assert G.scope_clause(["Scope", "This standard covers iron gates, but not:"], 0)[1] is True
+    text, is_cut = G.scope_clause(["Scope", *["words of the invented yard"] * 400, "2 References"], 0)
+    assert (len(text), is_cut) == (G.CLAUSE_CHARS, True)
+    text, is_cut = G.scope_clause(["Scope", *["x" * (G.CLAUSE_CHARS // 2)] * 2, "2 References"], 0)
+    assert (len(text), is_cut) == (G.CLAUSE_CHARS, True)
+
+
+def test_a_paper_does_not_point_to_itself_and_a_short_number_is_read_with_its_family(conn):  # noqa: F811
+    _paper("w", "QWEP-41.pdf", ["x"])
+    _company("w", "QWEP-41")
+    _paper("a", "SAES-Z-999.pdf", ["1 Scope\nThis standard SAES-Z-999 covers iron gates of the yard, see QWEP-41, but not"])
+    P.read(conn, "w")
+    _read(conn, "a")
+    got = G.scopes(["a"], allowed={"w", "a"})["a"]
+    assert {x["number"]: x["document_ids"] for x in got["points_to"]} == {"SAES-Z-999": [], "QWEP-41": ["w"]}
+    assert got["cut"] is True  # the paper ends there: more may follow
 
 
 def test_tables_are_the_captions_and_not_the_lists_mentions_or_change_notes():
@@ -67,17 +73,17 @@ def test_tables_are_the_captions_and_not_the_lists_mentions_or_change_notes():
 
 
 def test_the_facts_are_given_with_the_held_papers_they_point_to(conn):  # noqa: F811
-    _paper("a", "SAES-Z-999.pdf", ["1 Scope\n" + CLAUSE, "Table 1 - Invented pump sizes"])
+    _paper("a", "SAES-Z-999.pdf", ["1 Scope\n" + CLAUSE + "\n2 References", "Table 1 - Invented pump sizes"])
     _paper("b", "SAES-Z-998.pdf", ["1 Scope\nThis standard covers the invented sunken pumps of the made-up yard and their paint."])
     _paper("c", "New.pdf", ["x"])
     for doc in ("a", "b"):
         _role(doc, "COMPANY_STANDARD")
         P.read(conn, doc)
-    got = G.governs(["a", "c"], allowed={"a", "b", "c"})
-    assert (got["a"]["governs"], got["a"]["page"], got["a"]["guessed"]) == ([{"item": "made-up pumps", "page": 1}], 1, False)
-    assert got["a"]["excludes"][0]["see"] == [{"number": "SAES-Z-998", "document_ids": ["b"]}]
+    got = G.scopes(["a", "c"], allowed={"a", "b", "c"})
+    assert (got["a"]["clause"], got["a"]["guessed"]) == ([{"page": 1, "text": CLAUSE}], False)
+    assert got["a"]["points_to"] == [{"number": "SAES-Z-998", "document_ids": ["b"]}, {"number": "SAES-Z-997", "document_ids": []}]
     assert got["a"]["tables"] == [{"table": "Table 1", "title": "Invented pump sizes", "page": 2, "guessed": False}]
-    assert got["c"]["read"] is False and got["c"]["governs"] is None and got["c"]["tables"] is None
+    assert got["c"]["read"] is False and got["c"]["clause"] is None and got["c"]["tables"] is None
 
 
 def test_a_paper_the_caller_may_not_open_is_not_named(conn):  # noqa: F811
@@ -86,8 +92,8 @@ def test_a_paper_the_caller_may_not_open_is_not_named(conn):  # noqa: F811
     for doc in ("a", "b"):
         _role(doc, "COMPANY_STANDARD")
         P.read(conn, doc)
-    assert G.governs(["a", "b"], allowed={"a"})["a"]["excludes"][0]["see"] == [{"number": "SAES-Z-998", "document_ids": []}]
-    assert "b" not in G.governs(["a", "b"], allowed={"a"})
+    assert G.scopes(["a", "b"], allowed={"a"})["a"]["points_to"][0] == {"number": "SAES-Z-998", "document_ids": []}
+    assert "b" not in G.scopes(["a", "b"], allowed={"a"})
 
 
 def test_the_paper_that_rules_a_kind_of_request(conn):  # noqa: F811
@@ -127,7 +133,7 @@ def test_the_switch_off_gives_nothing(conn, monkeypatch):  # noqa: F811
     _paper("a", "SAES-Z-999.pdf", ["1 Scope\n" + CLAUSE])
     P.read(conn, "a")
     monkeypatch.setattr(settings, "paper_covers_enabled", False)
-    assert G.governs(["a"], allowed={"a"})["a"]["governs"] is None
+    assert G.scopes(["a"], allowed={"a"})["a"]["clause"] is None
     assert G.procedures_for("waiver", allowed={"a"}) == []
 
 
@@ -145,55 +151,8 @@ def test_a_short_family_among_papers_the_reader_may_not_open_is_not_hinted_at(co
     for doc in (*mine, "h"):
         P.read(conn, doc)
     assert G.procedures_for("waiver", allowed=mine) == []
-    assert G.governs(["s0"], allowed=mine)["s0"]["excludes"][0]["see"] == []
+    assert G.scopes(["s0"], allowed=mine)["s0"]["points_to"] == []
     assert [r["document_id"] for r in G.procedures_for("waiver", allowed=mine | {"h"})] == ["w"]
-
-
-@pytest.mark.parametrize("sentence, governs, excludes", [
-    ("Nor does it cover wheel gates.", [], ["wheel gates"]),
-    ("Neither this standard nor its annex covers toy gates.", [], ["toy gates"]),
-    ("This standard no longer covers toy gates.", [], ["toy gates"]),
-    ("This standard never applies to toy gates.", [], ["toy gates"]),
-    ("This standard covers no toy gates.", [], ["toy gates"]),
-    ("This standard covers iron gates with the exception of toy gates.", ["iron gates"], ["toy gates"]),
-    ("This standard covers iron gates but not toy gates.", ["iron gates"], ["toy gates"]),
-    ("This standard covers iron gates, including but not limited to toy gates.", ["iron gates, including but not limited to toy gates"], []),
-    ("It does not apply to the following: \u2022 Toy pumps. \u2022 Wheel pumps. The following services are included in the scope: \u2022 Fire pumps.", [], ["Toy pumps", "Wheel pumps"]),
-    ("It does not apply to: \u2022 Toy pumps. Pumps are described in SAES-Z-998. \u2022 Wheel pumps, nor does it cover their paint.", [], ["Toy pumps", "Wheel pumps", "their paint"]),
-    ("This standard doesn't cover toy gates.", [], ["toy gates"]),
-    ("This standard does not specifically cover toy gates.", [], ["toy gates"]),
-    ("This standard does not directly address toy gates.", [], ["toy gates"]),
-    ("This standard does not, however, apply to toy gates.", [], ["toy gates"]),
-    ("This standard does not govern toy gates.", [], ["toy gates"]),
-    ("This standard is not meant to cover toy gates.", [], ["toy gates"]),
-    ("This standard in no way covers toy gates.", [], ["toy gates"]),
-    ("Nothing in this standard covers toy gates.", [], ["toy gates"]),
-    ("This standard cannot in any sense be said to cover toy gates.", [], []),
-    ("This standard not only covers toy gates.", ["toy gates"], []),
-    ("This standard covers pumps that are neither portable nor toy, and covers their motors.", ["pumps that are neither portable nor toy, and covers their motors"], []),
-    ("It does not apply to: a) Toy pumps. b) It also covers fire pumps.", ["fire pumps"], ["Toy pumps"]),
-    ("It does not apply to: a) Toy pumps. b) The standard applies to fire pumps.", ["fire pumps"], ["Toy pumps"]),
-    ("This standard covers iron gates, wheel gates excluded.", ["iron gates"], ["wheel gates"]),
-    ("Toy gates are excluded from this standard.", [], ["Toy gates"]),
-    ("Toy gates are exempted from this standard.", [], ["Toy gates"]),
-    ("An evaluation can be used to exempt repairs of gates.", [], []),
-    ("While toy gates are not covered in this standard, they may be painted.", [], ["toy gates"]),
-    ("This standard covers the following: a) Fire pumps. b) Toy pumps are not covered. c) Iron pumps.", ["Fire pumps", "Iron pumps"], ["Toy pumps"]),
-    ("This standard covers the following: a) Fire pumps. b) Toy pumps excluded. c) Iron pumps.", ["Fire pumps", "Iron pumps"], ["Toy pumps"]),
-    ("Toy gates are outside the scope of this standard.", [], ["Toy gates"]),
-    ("This standard covers painted gates and is applicable to all yards.", ["painted gates"], []),
-    ("It does not apply to: a) Toy gates, these are covered by SAES-Z-998.", [], ["Toy gates"]),
-    ("This standard covers IS instruments.", ["IS instruments"], []),
-    ("This standard covers can lids.", ["can lids"], []),
-    ("This standard covers No. 2 fuel oil tanks.", ["No. 2 fuel oil tanks"], []),
-    ("This standard covers the following: a) Iron gates, except toy gates. b) Brass gates.", ["Iron gates", "Brass gates"], ["toy gates"]),
-    ("This standard covers iron gates, excluding: a) Toy gates. b) Wheel gates.", ["iron gates"], ["Toy gates", "Wheel gates"]),
-    ("This standard also covers fire pumps excluded from SAES-Z-998.", ["fire pumps"], []),
-    ("This standard covers iron gates except notes to the smith are given in Section 5.4.", ["iron gates"], []),
-])  # fmt: skip
-def test_what_is_left_out_is_never_told_as_governed_nor_the_reverse(sentence, governs, excludes):
-    got = G.items_of(sentence)
-    assert (got[0], [x["item"] for x in got[1]]) == (governs, excludes)
 
 
 def _read(conn, *docs, role="COMPANY_STANDARD"):
@@ -207,20 +166,19 @@ def test_the_scope_clause_is_read_and_not_an_introduction_before_it(conn):  # no
                                    "Scope\nThis standard covers the painted gates of the made-up yard and nothing more."])  # fmt: skip
     _paper("b", "SAES-Z-998.pdf", ["Scope: This procedure covers painted fences of the made-up yard, old and new.\nIt does not apply to toy fences."])
     _read(conn, "a", "b")
-    got = G.governs(["a", "b"], allowed={"a", "b"})
-    assert [x["item"] for x in got["a"]["governs"]] == ["painted gates of the made-up yard and nothing more"]
-    assert [x["item"] for x in got["b"]["governs"]] == ["painted fences of the made-up yard, old and new"]
-    assert [x["item"] for x in got["b"]["excludes"]] == ["toy fences"]
+    got = G.scopes(["a", "b"], allowed={"a", "b"})
+    assert [x["text"] for x in got["a"]["clause"]] == ["This standard covers the painted gates of the made-up yard and nothing more."]
+    assert [x["text"] for x in got["b"]["clause"]] == ["This procedure covers painted fences of the made-up yard, old and new.\nIt does not apply to toy fences."]
 
 
-def test_an_item_has_the_page_it_stands_on_and_no_page_head(conn):  # noqa: F811
+def test_each_part_of_the_clause_has_its_page_and_no_page_head(conn):  # noqa: F811
     head = "Invented Yard Book\nMay 2020 Page {} of 9\n"
     _paper("a", "SAES-Z-999.pdf", ["Cover", head.format(2) + "Scope\nThis standard covers painted gates of the yard.\nIt does not cover:\na) Iron gates.",
                                    head.format(3) + "b) Toy gates.\n2 References", head.format(4) + "x"])  # fmt: skip
     _read(conn, "a")
-    got = G.governs(["a"], allowed={"a"})["a"]
-    assert [(x["item"], x["page"]) for x in got["governs"] + got["excludes"]] == [("painted gates of the yard", 2), ("Iron gates", 2), ("Toy gates", 3)]
-    assert got["page"] == 2
+    got = G.scopes(["a"], allowed={"a"})["a"]
+    assert got["clause"] == [{"page": 2, "text": "This standard covers painted gates of the yard.\nIt does not cover:\na) Iron gates."}, {"page": 3, "text": "b) Toy gates."}]
+    assert got["cut"] is False
 
 
 def test_what_was_read_from_a_scan_or_is_no_plain_scope_is_guessed(conn):  # noqa: F811
@@ -232,7 +190,7 @@ def test_what_was_read_from_a_scan_or_is_no_plain_scope_is_guessed(conn):  # noq
                       " VALUES ('a', ?, ?, ?, 'x', 'x', 1, 1, 0, 'now', 1)", (n, text, len(text)))  # fmt: skip
     _paper("b", "SAES-Z-998.pdf", ["Introduction\nThis standard describes the painted gates of the invented harbour."])
     _read(conn, "a", "b")
-    got = G.governs(["a", "b"], allowed={"a", "b"})
+    got = G.scopes(["a", "b"], allowed={"a", "b"})
     assert (got["a"]["guessed"], got["a"]["tables"][0]["guessed"], got["b"]["guessed"]) == (True, True, True)
     assert '"guessed": true' in conn.execute("SELECT follows_json FROM paper_governs WHERE document_id = 'a'").fetchone()[0]
 
@@ -248,7 +206,7 @@ def test_the_lines_of_a_changed_file_are_not_given(conn):  # noqa: F811
     assert (row["document_id"], row["page"], [(x["document_id"], x["page"]) for x in row["named_at"]]) == ("w", None, [("s0", 2), ("s1", 2), ("s2", 2)])
     with connect() as c:
         c.execute("UPDATE documents SET sha256 = 'new' || id WHERE id IN ('a', 's1')")
-    assert G.governs(["a"], allowed=ids)["a"]["read"] is False
+    assert G.scopes(["a"], allowed=ids)["a"]["read"] is False
     assert G.procedures_for("deviation", allowed=ids) == []
 
 
@@ -339,13 +297,13 @@ def test_a_table_of_an_older_shape_is_made_again(conn):  # noqa: F811
     _paper("a", "SAES-Z-999.pdf", ["1 Scope\n" + CLAUSE])
     with connect() as c:
         c.execute("CREATE TABLE paper_governs (document_id TEXT PRIMARY KEY, clause TEXT)")
-    assert G.governs(["a"], allowed={"a"})["a"]["read"] is False
+    assert G.scopes(["a"], allowed={"a"})["a"]["read"] is False
     _read(conn, "a")
-    assert G.governs(["a"], allowed={"a"})["a"]["read"] is True
+    assert G.scopes(["a"], allowed={"a"})["a"]["read"] is True
 
 
-def test_a_page_number_line_printed_once_is_no_part_of_an_item():
-    assert G.scope_clause(["Scope", "This standard covers painted", "Yard Book Page 3 of 9", "gates."], 0) == "This standard covers painted\ngates."
+def test_a_page_number_line_printed_once_is_no_part_of_the_clause():
+    assert G.scope_clause(["Scope", "This standard covers painted", "Yard Book Page 3 of 9", "gates."], 0)[0] == "This standard covers painted\ngates."
 
 
 def test_a_paper_that_names_itself_is_not_one_of_those_that_send_there(conn):  # noqa: F811

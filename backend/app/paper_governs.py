@@ -1,9 +1,10 @@
-"""WHAT A PAPER GOVERNS, WHAT IT LEAVES OUT, ITS TABLES, AND WHICH PAPER RULES A KIND OF REQUEST (24 Dec 2026).
+"""THE WHOLE SCOPE CLAUSE OF A PAPER, ITS TABLES, AND WHICH PAPER RULES A KIND OF REQUEST (24 Dec 2026).
 
 `paper_covers` gives one scope line per paper. Choosing the right standard for a question needs more of it as facts:
 
-  governs   the items its scope clause names, in the paper's own words ("made-up pumps"), each with its page
-  excludes  what the scope leaves out, with the numbers the same words point to ("sunken pumps", ABCD-41)
+  clause    its scope clause word for word, page by page: the reader sees for itself what is covered and what is left out. Code does not
+            say which is which: free wording ("Toy pumps are not covered") was told the wrong way round three times in review
+  points_to the numbers the clause names, with the held papers of that number
   tables    the titles of its tables with their pages: a limit or a selection often stands only there
   procedures_for(request)   the plan or procedure for a kind of request (a deviation, an interface, a clarification ...)
 
@@ -23,10 +24,10 @@ from .document_register import number_key
 
 TABLE = """CREATE TABLE IF NOT EXISTS paper_governs (
     document_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
-    clause TEXT, page INTEGER, guessed INTEGER NOT NULL DEFAULT 0, tables_json TEXT NOT NULL, follows_json TEXT NOT NULL, clauses_json TEXT NOT NULL)"""
+    clause TEXT, cut INTEGER NOT NULL DEFAULT 0, page INTEGER, guessed INTEGER NOT NULL DEFAULT 0, tables_json TEXT NOT NULL, follows_json TEXT NOT NULL, clauses_json TEXT NOT NULL)"""
 
-#: How much of the scope clause is read, and the longest item kept.
-CLAUSE_CHARS, ITEM_CHARS = 2600, 220
+#: How much of the scope clause is kept; a longer one is marked `cut`.
+CLAUSE_CHARS = 6000
 
 # --- the scope clause -------------------------------------------------------------------------------------------------------------
 #: The next main heading ends the clause. "Scope" itself may follow "Purpose": both belong to it.
@@ -34,61 +35,8 @@ _NEXT = re.compile(
     r"^(?:\d{1,2}(?:\.0)?\.?\s+)?(?:CONFLICTS?\b.{0,40}|REFERENCES?(?: DOCUMENTS?)?|(?:APPLICABLE|REFERENCE|RELATED) (?:DOCUMENTS?|CODES?|STANDARDS?).{0,40}|"
     r"DEFINITIONS?\b.{0,60}|(?:TERMS|ACRONYMS|ABBREVIATIONS)\b.{0,60}|RESPONSIBILIT(?:Y|IES)|GENERAL(?: REQUIREMENTS)?|MANDATES?)\s*:?$", re.I)
 _NEW_PART = re.compile(r"^\d{1,2}(?:\.0)?\.?\s+[A-Z][A-Za-z ,&/()-]{3,70}$")
-_V = r"(?:appl(?:y|ies|icable)|cover(?:s|ed)?|includ(?:e|es|ed)|address(?:es|ed)?|governs?|intended|required|extends?)"
-#: What may stand between "not" and the verb: "not, however, apply", "not meant to cover".
-_BETWEEN = r"(?:,? (?:\w+ly|however|therefore|itself|(?:meant|intended|designed) to|extend to),?){0,2}"
-_NOT = re.compile(
-    rf"\b(?:neither (?:this|the|it)\b.{{0,80}}?\bnor\b[^,;]{{0,60}}?\b{_V}|nor (?:does|do|shall|is|are|will) (?:it|they|(?:this|these) \w+) {_V}|"
-    rf"(?:(?:does|do|shall|is|are|will|has|can) )?(?:(?:not(?! only)|never|no longer|(?:does|do|is|are)n['\u2019]t){_BETWEEN}|in no way|nothing in (?:this|the) \w+(?: shall)?) {_V}|"
-    r"cover(?:s|ing)? no\b(?!\.? ?\d)|"
-    r"exclud(?:e|es|ed|ing)|exempt(?:ed)?(?= from)|exclusions?|with the exception of|but not(?! limited)|except(?:ing)?(?: for)?|other than|outside the scope)\b", re.I)
-#: A negative word before the covering verb: whatever the sentence says, it does not say that the thing is covered.
-_NEGATIVE = re.compile(r"\b(?:not(?! only)|never|nor|neither|nothing|none|cannot|no(?!\.? ?\d))\b|n['\u2019]t\b", re.I)
-#: A point of a list that is a statement of its own: "It also covers ...".
-_OWN = re.compile(r"^(?:it|they|(?:this|the|these) (?:\w+ )?(?:standards?|scope|procedure|document|specification|directive))\b(?:\s+\w+){0,3}?\s+(?:covers?|appl(?:y|ies)|includes?|address(?:es)?|governs?)\b", re.I)
-_VERB = r"(?:is|are|was|were|shall|will|must|may|can|has|have)"
-#: A full sentence, not a thing: a verb with no "that" or "which" before it. "IS instruments" and "can lids" have none.
-_FINITE = re.compile(rf"^(?:(?!\b(?:that|which|who|whose|where|when|if)\b).)+?\b{_VERB}\b")
-#: Where a second statement on the thing begins: "painted gates and is applicable to ...", "toy gates, these are covered by ...".
-_AND_IS = re.compile(rf"(?:\s*,\s*|\s+(?:and|but)\s+)(?:(?:these|they|it|this|all|and|but)\s+)?{_VERB}\b.*$", re.S)
 #: A line of the page's own frame.
 _PAGE_LINE = re.compile(r"\bpage\s+\d+(?:\s+of\s+\d+)?\b", re.I)
-_ITEM_NO = re.compile(r"^(?:\d{1,2}(?:\.\d{1,2}){0,3}\.?|[a-z][.)]|[ivx]{1,4}[.)]|[\u2022\u25aa\uf0b7\uf0a7\u25cf-])\s+", re.I)
-_COVERS = re.compile(
-    r"\b(?:cover(?:s|ing)?|defin(?:es|ing)|describ(?:es|ing)|establish(?:es|ing)?|specif(?:ies|ying)|provid(?:es|ing)|prescrib(?:es|ing)|outlin(?:es|ing)|"
-    r"address(?:es|ing)?|presents?|details?|governs?|appl(?:y|ies|icable) to|(?:is|are) to (?:\w+))\s+(?P<rest>.+)$", re.I | re.S)
-#: Words that say "the rules for" before the item itself.
-_RULES = re.compile(
-    r"^(?:(?:the|a|an|all|its|general|specific|basic|additional|supplemental|minimum|mandatory|technical|functional|administrative|safety|security|and|,)\s+)*"
-    r"(?:requirements?|rules?|guid(?:elines?|ance)|instructions?|criteria|limitations?|procedures?|provisions?|methods?|measures?)\b"
-    r"(?:\s+(?:and|,)\s+\w+)?\s*(?:governing|for|of|on|to|regarding|concerning|that apply to|in)?\s+", re.I)
-_ACT = (r"(?:design|procurement|supply|manufactur\w*|fabrication|material(?:s)?(?: selection)?|selection|construction|installation|inspection|testing|test|shipment|"
-        r"transportation|preparation|presentation|commissioning|operation|maintenance|repair|engineering|specification|configuration|application|use|qualification|"
-        r"performance|assembly|coating|delivery|storage|examination|approval|development|implementation|sizing|evaluation|factory|shop|field|mechanical|proper)")  # fmt: skip
-#: "design, fabrication and testing of": what is done to the item.
-_DONE_TO = re.compile(rf"^(?:the\s+)?{_ACT}(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+|\s*/\s*|\s+){_ACT})*\s+(?:of|for)\s+", re.I)
-#: Where the item ends and a remark on it starts.
-_TAIL = re.compile(r"\s*,?\s*\b(?:in accordance with|as (?:defined|per|described|specified)|(?:and )?(?:is|are) in addition to|with reference to)\b.*$", re.I | re.S)
-#: "Yard keepers with the requirements for ...": whom it tells, before what it is about.
-_TO_WHOM = re.compile(r"^.{0,60}?\bwith\s+(?=(?:\w+\s+){0,4}(?:requirements?|guid(?:elines?|ance)|instructions?|rules?)\b)", re.I)
-#: No item: a condition, or the paper speaking of itself.
-_NO_ITEM = re.compile(
-    r"^(?:(?:as|where|when|if|to|that|unless|by|in|under|herein|otherwise|only)\b|but not limited\b|including\b|of the requirements\b|"
-    r"(?:by|from|in|of|to)?\s*(?:the scope of )?(?:this|the) (?:\w+ )?(?:standard|procedure|document|specification|directive|guideline|scope|section)\s*$|(?:the )?following$)", re.I)
-
-
-def _sentences(clause: str) -> list[str]:
-    """The sentences and numbered points of a clause; a point of a list is one of its own."""
-    text = re.sub(r"\s+", " ", clause).strip()
-    parts = re.split(r"(?<=[.;:?])(?<!\bNo\.)\s+(?=(?:[A-Z\u201c\"(\u2022\u25aa\uf0b7\uf0a7\u25cf]|\d{1,2}[.)\s]|[a-z][.)]\s|[ivx]{1,4}[.)]\s))|\s+(?=[\u2022\u25aa\uf0b7\uf0a7\u25cf]\s*)", text)
-    out: list[str] = []
-    for p in parts:
-        p = p.strip()
-        if out and re.fullmatch(r"(?:\d{1,2}(?:\.\d{1,2}){0,3}\.?|[a-z][.)]|[ivx]{1,4}[.)])", out[-1], re.I):
-            out[-1] += " " + p
-        elif p:
-            out.append(p)
-    return out
 
 
 def frame_of(pages: list[tuple[int, str]]) -> frozenset[str]:
@@ -111,13 +59,16 @@ def _plain(line: str) -> str:
 _PAGE_BREAK = "\f"
 
 
-def scope_clause(lines: list[str], at: int, after: list[str] = (), *, frame: frozenset[str] = frozenset()) -> str:
-    """The words of the scope clause whose heading is line `at` of a page, on into the next page's lines `after` (behind `_PAGE_BREAK`), up
-    to the next heading. Words on the heading's own line come first; the page's head and foot (`frame_of`) are left out."""
+def scope_clause(lines: list[str], at: int, after: list[str] = (), *, frame: frozenset[str] = frozenset()) -> tuple[str, bool]:
+    """(the words, whether they stop before its end) of the scope clause whose heading is line `at` of a page, on into the next page's lines `after` (behind `_PAGE_BREAK`), up
+    to the next heading. Words on the heading's own line come first; the page's head and foot (`frame_of`) are left out. A numbered
+    point of a list ("does not apply to: 1. Toy pumps") is no next heading."""
     from .paper_covers import _INLINE
 
     inline = _INLINE.match(lines[at])
     out: list[str] = [inline["rest"]] if inline else []
+    point = 0  # the number of the last point of a numbered list
+    ended = False
     for ln in [*lines[at + 1 :], _PAGE_BREAK, *after]:
         if ln == _PAGE_BREAK:
             out.append(ln)
@@ -125,7 +76,12 @@ def scope_clause(lines: list[str], at: int, after: list[str] = (), *, frame: fro
         if _plain(ln) in frame or (_PAGE_LINE.search(ln) and len(ln.split()) <= 12):
             continue
         plain = re.sub(r"\s*:$", "", ln)
-        if _NEXT.match(plain) or (_NEW_PART.match(plain) and not re.search(r"\b(?:scope|purpose|applicability)\b", plain, re.I) and len(plain.split()) <= 9):
+        number = int(m[1]) if (m := re.match(r"(\d{1,2})\.?\s", plain)) else 0
+        opened = next((x for x in reversed(out) if x != _PAGE_BREAK), "").rstrip().endswith(":")
+        if number and not _NEXT.match(plain) and number == (1 if opened else point and point + 1):
+            point = number
+        elif _NEXT.match(plain) or (_NEW_PART.match(plain) and not re.search(r"\b(?:scope|purpose|applicability)\b", plain, re.I) and len(plain.split()) <= 9):
+            ended = True
             break
         if re.fullmatch(r"(?:\d{1,2}(?:\.0)?\.?\s+)?(?:SCOPE|PURPOSE|APPLICABILITY)", plain, re.I):
             continue
@@ -134,27 +90,8 @@ def scope_clause(lines: list[str], at: int, after: list[str] = (), *, frame: fro
             break
     while out and (out[-1] == _PAGE_BREAK or re.fullmatch(r"\d{1,2}(?:\.0?)?", out[-1])):  # the number of the next heading, printed on a line of its own
         out.pop()
-    return "\n".join(out)[:CLAUSE_CHARS]
-
-
-def _shape(point: str) -> str:
-    """The kind of mark a point begins with: a bullet, "a)", "iv." or a number with so many parts."""
-    m = _ITEM_NO.match(point)
-    mark = m[0].strip().rstrip(".)").lower() if m else ""
-    return str(mark.count(".") + 1) if mark[:1].isdigit() else "letter" if mark.isalpha() else mark
-
-
-def _item(words: str, short: frozenset[str] = frozenset()) -> str | None:
-    words = re.sub(r"^(?:the following|following)\b[^:]*:\s*", "", words.strip(), flags=re.I)
-    words = re.sub(r"(?<=[.;]) \d{1,2}$", "", words).strip(" .;:,\u2212-")
-    words = re.sub(r"^(?:\d{1,2}(?:\.\d{1,2}){1,3}\s+)?(?:this|the) \w+ (?:does|shall) not (?:apply to|cover|include|address)\s+", "", words, flags=re.I)
-    if _NO_ITEM.match(words) or re.search(r"\b(?:which|that|the|of|and|or)$", words) or not 3 <= len(words) or len(re.findall(r"[A-Za-z]", words)) < 3:
-        return None
-    if _FINITE.match(words):
-        words = _AND_IS.sub("", words)
-    if _FINITE.match(words) or not re.search(r"[A-Za-z]{3}", _without_numbers(words, short)):
-        return None  # a sentence of its own, or only the number of a paper
-    return words if len(words) <= ITEM_CHARS else words[:ITEM_CHARS].rsplit(" ", 1)[0] + " ..."
+    text = "\n".join(out)
+    return text[:CLAUSE_CHARS], not ended or len(text) > CLAUSE_CHARS
 
 
 def _names_in(text: str, short: frozenset[str]) -> list[str]:
@@ -169,91 +106,8 @@ def _numbers_in(text: str, short: frozenset[str] = frozenset()) -> list[str]:
     return list({number_key(n): " ".join(n.split()) for n in _names_in(text, short)}.values())
 
 
-def _without_numbers(text: str, short: frozenset[str]) -> str:
-    for name in _names_in(text, short):
-        text = text.replace(name, " ")
-    return text
-
-
-def items_of(clause: str, short: frozenset[str] = frozenset()) -> tuple[list[str], list[dict]]:
-    """(what the clause says it governs, [{"item", "see"}] what it leaves out and the numbers those words point to), in its own words."""
-    governs: list[str] = []
-    excludes: list[dict] = []
-    listing = None  # the list a "... the following:" opened, and the shape of its points: a point of another shape is not in it
-    shape = None
-    for raw in _sentences(clause):
-        point = bool(_ITEM_NO.match(raw))
-        s = _ITEM_NO.sub("", raw).strip()
-        mark = _shape(raw)
-        if listing and not point and (s.endswith(":") or _NOT.search(s) or _COVERS.search(s) or re.search(r"\bincluded\b", s, re.I)):
-            listing = None  # a new statement ends the list; a remark on a point does not
-        if listing and point:
-            shape = shape or mark
-            if mark != shape:
-                listing = None
-        if _OWN.match(s):
-            listing = None
-        said = _NOT.search(s)
-        if said:
-            before, rest = s[: said.start()].strip(" ,("), s[said.end() :]
-            if listing == "excludes" and point and (first := _item(before, short)):  # "b) Toy gates, nor does it cover their paint."
-                excludes.append({"item": first, "see": _numbers_in(before, short)})
-            if re.search(r"(?:appl\w+|extends?)$", said[0], re.I):
-                rest = re.sub(r"^\s*(?:to|for)\s+(?=\S)", " ", rest, flags=re.I)
-            if listing == "governs" and point and re.match(r"excluding|except|other than|but not|with the exception", said[0], re.I):  # "b) Iron gates, except toy gates."
-                governs += [first] if (first := _item(before, short)) else []
-            item = _item(rest, short) if len(rest.split()) > 1 else None
-            is_out = re.search(r"\b(?<!that )(?<!which )(?:is|are|shall be)$", before, re.I)  # "Toy gates are excluded from this standard"
-            if (is_out and re.match(r"exclu|exempt|outside", said[0], re.I)) or re.search(r"\b(?:is|are) not\b", said[0], re.I) or len(rest.split()) <= 1:
-                thing = before[: is_out.start()].strip(" ,") if is_out else before
-                if _COVERS.search(thing + " "):  # "covers iron gates, wheel gates excluded": the last part only
-                    before, _, thing = thing.rpartition(",") if "," in thing else (thing, "", "")
-                    thing = re.sub(r"^\s*(?:but|and|while)\s+", "", thing)
-                thing = re.sub(r"^\s*(?:while|although|though)\s+", "", thing, flags=re.I)
-                if len(thing.split()) >= 2 or is_out:
-                    item, rest = (own, thing) if (own := _item(thing, short)) else (item, rest)  # "This standard is not meant to cover X": X
-            opened = s[said.end() :].rstrip().endswith(":")
-            if opened:  # what is left out stands in the points below; these words only introduce them
-                listing, shape, item = "excludes", None, None
-            elif item and not (said[0].lower() in ("excluded", "exempt", "exempted") and re.match(r"\s*(?:from|in|by)\b", rest)):  # "excluded from ABCD-41" is not left out here
-                excludes.append({"item": re.sub(r"^(?:to|from|by|for|are|is)\s+(?:this (?:\w+) (?:are|is)\s+)?", "", item, flags=re.I), "see": _numbers_in(rest, short)})
-                listing = listing if point else None
-            if listing and point:
-                continue
-            s = before
-            if opened and _COVERS.search(s + " "):
-                governs += items_of(s + ".", short)[0]
-                continue
-            if not _COVERS.search(s + " "):
-                continue
-        elif point and listing and not re.search(r"\bthis (?:standard|procedure|document|specification|directive)\b", s, re.I):
-            item = _item(s, short)
-            if item and listing == "excludes":
-                excludes.append({"item": item, "see": _numbers_in(s, short)})
-            elif item:
-                governs.append(item)
-            continue
-        m = _COVERS.search(s)
-        if not m or not re.search(r"\b(?:this|these|the|it|scope|purpose|document|standard|specification|procedure|directive)\b", s[: m.start() + 1], re.I):
-            continue
-        if _NEGATIVE.search(s[: m.start()]):
-            continue
-        whole = _TO_WHOM.sub("", m["rest"].strip(), count=1)
-        rest = _RULES.sub("", whole, count=1)
-        if re.match(r"(?:at|in|by|when|during|with)\b", rest, re.I):  # "security requirements at X": the rules are part of the item
-            rest = whole
-        rest = _DONE_TO.sub("", re.sub(r"^for\s+", "", rest, flags=re.I), count=1)
-        rest = re.sub(r"^(?:the|a|an|new|all|any)\s+", "", rest, flags=re.I)
-        cut = _TAIL.sub("", rest)
-        item = _item(cut if len(cut) >= 8 else rest, short)
-        listing, shape = ("governs" if s.rstrip().endswith(":") else None), None
-        if item and not re.fullmatch(r"(?:the )?following|this \w+", item, re.I):
-            governs.append(item)
-    if not governs:  # "This procedure for obtaining a waiver ...", "... purpose of this procedure is to explain ..."
-        m = re.search(r"\bthis (?:\w+ )?(?:standard|procedure|document|specification|directive|plan) (?:is )?(?:for|to|on)\s+(?P<t>[^.;]{8,})", " ".join(clause.split()), re.I)
-        m = m or re.search(r"\b(?:purpose|objective|intent)\b[^.;]{0,80}?\bis (?:intended )?to\s+(?P<t>[^.;]{8,})", " ".join(clause.split()), re.I)
-        governs = [item] if m and (item := _item(m["t"], short)) else []
-    return list(dict.fromkeys(governs))[:12], excludes[:12]
+#: A full sentence, not a title: a verb with no "that" or "which" before it.
+_FINITE = re.compile(r"^(?:(?!\b(?:that|which|who|whose|where|when|if)\b).)+?\b(?:is|are|was|were|shall|will|must|may|can|has|have)\b")
 
 
 # --- tables ------------------------------------------------------------------------------------------------------------------------
@@ -365,32 +219,26 @@ def store(conn, document_id: str, pages: list[tuple[int, str]], scans: frozenset
     """Keep the facts of one paper, in the caller's transaction (`paper_covers.read`)."""
     from . import paper_covers as covers
 
-    clause = None
+    clause, is_cut = None, False
     if scope:
         by_page = dict(pages)
         lines = covers._lines(by_page.get(scope[1]))
         after = covers._lines(by_page.get(scope[1] + 1))
-        clause = scope_clause(lines, scope[3], after, frame=frame_of(pages))
+        clause, is_cut = scope_clause(lines, scope[3], after, frame=frame_of(pages))
     page = scope[1] if scope else None
     tables = [{**t, "guessed": t["guessed"] or t["page"] in scans} for t in tables_of(pages)]
     follows = [{**f, "guessed": f["page"] in scans} for f in follows_of(pages, short)]
     clauses = clauses_on(covers._contents(conn, document_id))  # of every paper: its role may be set or corrected later
-    conn.execute("INSERT OR REPLACE INTO paper_governs VALUES (?, ?, ?, ?, ?, ?, ?)",
-                 (document_id, clause, page, int(bool(scope and (scope[2] or page in scans))), json.dumps(tables), json.dumps(follows), json.dumps(clauses)))  # fmt: skip
+    conn.execute("INSERT OR REPLACE INTO paper_governs VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                 (document_id, clause, int(is_cut), page, int(bool(scope and (scope[2] or page in scans))), json.dumps(tables), json.dumps(follows), json.dumps(clauses)))  # fmt: skip
 
 
-def _page_of(item: str, row) -> int | None:
-    """The page an item begins on: the clause may run on into the next one."""
-    words = item.removesuffix(" ...")
-    here, _, on = (" ".join(part.split()) for part in (row["clause"] or "").partition(_PAGE_BREAK))
-    return row["page"] + 1 if words not in here and words in on else row["page"]
-
-
-def governs(document_ids, *, allowed) -> dict[str, dict]:
-    """{document id: {"read", "governs", "excludes", "tables", "page", "guessed"}} for the asked papers the caller may read. `read` False
-    (not read yet, or the switch is off) has None for each list: not known is never said as none. An empty `governs` or `excludes` means code
-    found no such words in the scope clause, not that there are none: the scope line of `paper_covers.about` still stands. An excluded item's "see" is
-    [{"number", "document_ids"}], the held papers of that number the caller may read. Each item has the page it begins on; "page" is the clause's."""
+def scopes(document_ids, *, allowed) -> dict[str, dict]:
+    """{document id: {"read", "clause", "cut", "guessed", "points_to", "tables"}} for the asked papers the caller may read. "clause" is
+    [{"page", "text"}], the scope clause word for word; [] when code found none, which does not say that the paper has none. `cut`: the
+    end of the clause was not found or it is too long, so read the page before saying that something is not left out. "points_to" is
+    [{"number", "document_ids"}], the held papers of that number the caller may read; the clause may name one as what does NOT belong
+    here. `read` False (not read yet, or the switch is off) has None for each list: not known is never said as none."""
     from . import paper_covers as covers
     from .db import connect
 
@@ -405,11 +253,12 @@ def governs(document_ids, *, allowed) -> dict[str, dict]:
     for doc in asked:
         r = conn.execute("SELECT * FROM paper_governs WHERE document_id = ?", (doc,)).fetchone() if doc in current else None
         if r is None:
-            out[doc] = {"read": False, "governs": None, "excludes": None, "tables": None, "page": None, "guessed": False}
+            out[doc] = {"read": False, "clause": None, "cut": False, "guessed": False, "points_to": None, "tables": None}
             continue
-        items, left = items_of(r["clause"] or "", short)
-        see = [{"item": x["item"], "page": _page_of(x["item"], r), "see": [{"number": n, "document_ids": [d for d in by_key.get(number_key(n), []) if d != doc]} for n in x["see"]]} for x in left]
-        out[doc] = {"read": True, "governs": [{"item": i, "page": _page_of(i, r)} for i in items], "excludes": see, "tables": json.loads(r["tables_json"]), "page": r["page"], "guessed": bool(r["guessed"])}
+        words = r["clause"] or ""
+        parts = [{"page": r["page"] + n, "text": text} for n, part in enumerate(words.split(_PAGE_BREAK)) if (text := part.strip())]
+        points = [{"number": n, "document_ids": [d for d in by_key.get(number_key(n), []) if d != doc]} for n in _numbers_in(words, short)]
+        out[doc] = {"read": True, "clause": parts, "cut": bool(r["cut"]), "guessed": bool(r["guessed"]), "points_to": points, "tables": json.loads(r["tables_json"])}
     return out
 
 

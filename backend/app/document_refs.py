@@ -94,7 +94,7 @@ REGISTRY: dict[tuple[str, str], tuple[str, str]] = {
     ),
     ("document_classification", "document_id"): (FK_CASCADE, "metadata about this document"),
     ("paper_covers", "document_id"): (FK_CASCADE, "the paper's own scope line and its page (`paper_covers`)"),
-    ("paper_governs", "document_id"): (FK_CASCADE, "what the paper's scope clause names and leaves out, its table titles and the papers it sends requests to (`paper_governs`)"),
+    ("paper_governs", "document_id"): (FK_CASCADE, "the paper's scope clause, its table titles and the papers it sends requests to (`paper_governs`)"),
     ("paper_refers", "document_id"): (FK_CASCADE, "the numbers the paper names, as printed, with the page (`paper_covers`)"),
     ("document_kinds", "document_id"): (FK_CASCADE, "the document-type router's suggestion or a person's confirmed kind"),
     ("document_role_access", "document_id"): (FK_CASCADE, "grants on a document that is gone"),
