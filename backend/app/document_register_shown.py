@@ -207,6 +207,21 @@ _ORDINAL = re.compile(r"(?<=\d)(?:st|nd|rd|th)\b")
 _OTHER_ISSUE = re.compile(r"^(?:previous|next)\b[^0-9]*$", re.I)
 
 
+_KIND_AND_DATE = re.compile(
+    r"^(?:Engineering (?:Standard|Procedure|Report)|Materials System Specification|Best Practice)\s+(?P<date>\S.{5,24})$", re.I)
+
+
+def _of_another_issue(cover: list[str], at: int) -> bool:
+    """The date on this line belongs to the edition before or after: such a label stands under it, or above it with nothing but labels and
+    dates between."""
+    if at + 1 < len(cover) and _OTHER_ISSUE.match(cover[at + 1]):
+        return True
+    up = at - 1
+    while up >= 0 and _DATE.match(cover[up]):
+        up -= 1
+    return up >= 0 and bool(_OTHER_ISSUE.match(cover[up]))
+
+
 def _cover_date(number: str | None, pages: list[tuple[int, str]]) -> str | None:
     """The one date standing alone right beside a standard's own number on its cover (a design paper prints a table of dates there)."""
     from .agent_edition import as_iso_date
@@ -217,7 +232,9 @@ def _cover_date(number: str | None, pages: list[tuple[int, str]]) -> str | None:
     for i, ln in enumerate(cover):
         if _is(number, ln):
             beside = {d for j in (i - 1, i + 1) if 0 <= j < len(cover) and _DATE.match(cover[j]) and (d := as_iso_date(cover[j]))
-                      and not any(_OTHER_ISSUE.match(ln) for ln in cover[max(0, j - 1) : j + 2])}
+                      and not _of_another_issue(cover, j)}
+            if len(beside) != 1:  # "Engineering Standard 05 April 2023": the date on the line that says what kind of paper it is
+                beside = {d for j in range(max(0, i - 2), i + 3) if j < len(cover) and (m := _KIND_AND_DATE.match(cover[j])) and (d := as_iso_date(m["date"]))}
             return beside.pop() if len(beside) == 1 else None
     return None
 
