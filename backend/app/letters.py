@@ -61,7 +61,7 @@ CREATE TABLE IF NOT EXISTS letter_history (
 );
 """
 #: Raised when the reader changes what it reads: every file is then read again.
-READER = 1
+READER = 2
 
 
 def ensure(conn) -> None:

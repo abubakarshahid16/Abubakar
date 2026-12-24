@@ -3,8 +3,9 @@
 Pure reading of the letter's own words: no database, no AI, nothing sent, no app state. It is separate from the TQ/CFC number reader on
 purpose (`technical_query_subject`): a letter that names a TQ in its subject must never join that query.
 
-The kind is a SUGGESTION a person can correct. `needs_person` is the safe side: only a letter with a technical sign and with no sign of
-contract, money or law is "technical"; every other letter, and every doubt, goes to a person.
+The kind is a SUGGESTION a person can correct, and it says what the letter is ABOUT: its subject decides, and only words that claim or refuse
+something in the letter itself outweigh it. A word such as "payment" in passing makes no payment letter. `needs_person` is the safe side and
+apart from the kind: only a technical letter without a single sign of contract, money or law needs none; every other goes to a person.
 """
 
 from __future__ import annotations
@@ -13,7 +14,16 @@ import re
 from dataclasses import dataclass
 from datetime import date
 
-KINDS = ("contract", "staff", "vendor_list", "admin", "technical", "unsure")
+KINDS = (
+    "contract",
+    "subcontractor",
+    "staff",
+    "vendor_list",
+    "access",
+    "admin",
+    "technical",
+    "unsure",
+)
 
 # "<project>-<contractor>-<company>-L-<number>", with a two-figure year at the end on some letters ("-L-0014-26").
 _NUMBER = re.compile(
@@ -125,7 +135,43 @@ _CONTRACT = tuple(
         ("confidentiality", r"\bconfidentiality\b|\bnon[-\s]?disclosure\b"),
     )
 )
-_SUBJECT_KIND = (  # read from the subject only: a body names people, meetings and vendors in every kind of letter
+#: Of these, the ones that make a letter a contract letter whatever its subject says: somebody claims, refuses or threatens something.
+_STRONG = {
+    "reserves its rights",
+    "without prejudice",
+    "entitlement",
+    "claim",
+    "dispute",
+    "extension of time",
+    "delay",
+    "liability",
+    "breach or stop",
+}
+_SUBJECT_KIND = (  # read from the subject only, the first that fits: a body names people, meetings and vendors in every kind of letter
+    (
+        "contract",
+        re.compile(
+            r"\b(?:change|variation)\s+(?:orders?|requests?|proposals?)\b|\bclaims?\b|\bpayments?\b|\binvoices?\b|\bbank\b|\bbonds?\b|\btax(?:es|ation)?\b|"
+            r"\bmilestones?\b|\bcontractual\b|\bamendments?\b|\bextension\s+of\s+time\b|\bpenalt(?:y|ies)\b|\binsurance\b|\bnotice\s+of\b|"
+            r"\bnon[-\s]?complian\w+|\bconfidentiality\b|\bwaiver\b|\bimpacts?\s+of\b|\bcosts?\b|\bdelays?\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "access",
+        re.compile(
+            r"\baccess\b|\buser\s+accounts?\b|\bpermits?\b|\bptw\b|\bgate\s+pass\w*|\bvisas?\b|\bsecurity\b|\bportal\b|\bsoftware\b|"
+            r"\b(?:it|network|service)\s+(?:disruption|outage)\b|\baccommodation\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "subcontractor",
+        re.compile(
+            r"\bsub[-\s]?contract(?:s|ing|ors?)?\b|\bnon[-\s]?objection\b|\bnol\b",
+            re.IGNORECASE,
+        ),
+    ),
     (
         "vendor_list",
         re.compile(
@@ -143,14 +189,15 @@ _SUBJECT_KIND = (  # read from the subject only: a body names people, meetings a
     (
         "admin",
         re.compile(
-            r"\bmeetings?\b|\bminutes\b|\binvitation\b|\bworkshops?\b|\bsite\s+(?:access|visits?)\b|\baccess\b|\bgate\s+pass\w*|\buser\s+accounts?\b|\bvisas?\b|\bportal\b|\baccommodation\b",
+            r"\bmeetings?\b|\bminutes\b|\binvitation\b|\bworkshops?\b|\bvisits?\b|\bgovernance\b|\bmou\b|\bmemorandum\b|\bcoordination\b",
             re.IGNORECASE,
         ),
     ),
 )
 _TECHNICAL = re.compile(
-    r"\b(?:drawings?|data\s?sheets?|specifications?|p&ids?|technical|calculations?|tag\s+numbers?|numbering|procedures?|documents?|documentation|standards?|"
-    r"design|engineering|equipment|materials?|inspection|test(?:ing|s)?|survey|deliverables?|schedule|feed)\b",
+    r"\b(?:drawings?|data\s?sheets?|specifications?|p&ids?|technical|calculations?|(?:tag|sequence)\s+numbers?|numbering|procedures?|documents?|"
+    r"documentation|standards?|design|engineering|equipment|materials?|inspection|test(?:ing|s)?|survey|mapping|study|deliverables?|schedule|feed|"
+    r"(?:plant|fluid)\s+codes?|area\s+breakdown|satips?|saics?|satrs?|saes)\b",
     re.IGNORECASE,
 )
 
@@ -173,7 +220,7 @@ class Letter:
     reply_soon: bool  # "at the earliest": wanted soon, no day given
     kind: str
     needs_person: bool
-    signs: tuple[str, ...]  # the words that decided the kind
+    signs: tuple[str, ...]  # what in the letter speaks of contract, money or law
 
 
 def _joined(text: str) -> str:
@@ -256,18 +303,18 @@ def _letter_only(text: str) -> str:
 
 
 def kind_of(subject: str | None, body: str | None) -> tuple[str, tuple[str, ...]]:
-    """The kind and the words that decided it. Contract, money or law anywhere in the letter goes first."""
+    """What the letter is about, and every sign of contract, money or law in it."""
     whole = " ".join(f"{subject or ''}\n{body or ''}".split())
     signs = tuple(word for word, pattern in _CONTRACT if pattern.search(whole))
-    if signs:
+    if _STRONG & set(signs):
         return "contract", signs
     title = " ".join((subject or "").split())
     for kind, pattern in _SUBJECT_KIND:
-        m = pattern.search(title)
-        if m:
-            return kind, (m.group(0).lower(),)
-    m = _TECHNICAL.search(title)
-    return ("technical", (m.group(0).lower(),)) if m else ("unsure", ())
+        if pattern.search(title):
+            return kind, signs
+    if _TECHNICAL.search(title):
+        return "technical", signs
+    return ("contract" if signs else "unsure"), signs
 
 
 def read(text: str | None, filename: str | None = None) -> Letter:
@@ -321,6 +368,6 @@ def read(text: str | None, filename: str | None = None) -> Letter:
         reply_by_said=by or None,
         reply_soon=bool(_SOON.search(by)),
         kind=kind,
-        needs_person=kind != "technical",
+        needs_person=kind != "technical" or bool(signs),
         signs=signs,
     )

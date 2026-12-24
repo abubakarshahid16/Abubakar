@@ -8,10 +8,12 @@ export const NO_REPLY = "No reply yet", CONFIRM = "Reply found, to confirm", WRI
 interface KindWords { name: string; /** The task, after its count: "Answer 9 letters ..." */ about: string; advice: string; type: string; family: PaperFamily }
 export const KINDS: Record<LetterKind, KindWords> = {
   contract: { name: "Contract, money or claim", about: "on contract, money or claims", advice: "Give these first to the person who may decide on money and time.", type: "contract", family: "contract" },
+  subcontractor: { name: "Subcontractor", about: "asking to accept a subcontractor", advice: "Check each one against the contract\u2019s rules for subcontractors, then accept or refuse it.", type: "company", family: "contract" },
   staff: { name: "Staff approval", about: "asking to approve staff", advice: "Answer them together: each name is a yes, a no or a question.", type: "list", family: "written" },
   vendor_list: { name: "Vendor list", about: "with vendor lists", advice: "Answer them in one round, with the approved vendor list open.", type: "requisition", family: "data" },
+  access: { name: "Access and permits", about: "on access and permits", advice: "Settle these early: they stop people from working.", type: "procedure", family: "rules" },
   technical: { name: "Technical", about: "on technical matters", advice: "Give each one to the engineer of its discipline.", type: "drawing", family: "drawing" },
-  admin: { name: "Administration", about: "on meetings and administration", advice: "Settle them together in the next weekly meeting.", type: "correspondence", family: "rules" },
+  admin: { name: "Administration", about: "on meetings and administration", advice: "Settle them together in the next weekly meeting.", type: "correspondence", family: "unclear" },
   unsure: { name: "Not clear yet", about: "the app could not sort", advice: "Read each one once and set its kind.", type: "other", family: "unclear" },
 };
 export const KIND_ORDER = Object.keys(KINDS) as LetterKind[];
@@ -69,13 +71,15 @@ export const dueDoubt = (x: Letter) => !!x.due && !!x.dated && x.due < x.dated;
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 export interface Task { kind: LetterKind; letters: Letter[]; late: number; oldest: Letter; who?: string }
-/** What still needs a reply, by kind: contract and money first, then the kind with the most late letters. */
+/** What still needs a reply, by kind: contract and money first, then the kind of the letter that waits longest, then the most late ones. */
 export function tasks(rows: Letter[]): Task[] {
+  const longest = [...rows].filter((x) => shows("late", x) && shows("open", x)).sort(byUrgency)[0]?.kind;
+  const first = (t: Task) => (t.kind === "contract" ? 2 : t.kind === longest ? 1 : 0);
   return KIND_ORDER.map((kind) => {
     const letters = rows.filter((x) => x.kind === kind && shows("open", x)).sort(byUrgency);
     const people = new Set(letters.map((x) => x.person));
     return { kind, letters, late: letters.filter((x) => x.days_late > 0).length, oldest: letters[0], who: people.size === 1 ? letters[0].person ?? "Nobody yet" : undefined };
-  }).filter((t) => t.letters.length > 0).sort((a, b) => Number(b.kind === "contract") - Number(a.kind === "contract") || b.late - a.late || b.letters.length - a.letters.length);
+  }).filter((t) => t.letters.length > 0).sort((a, b) => first(b) - first(a) || b.late - a.late || b.letters.length - a.letters.length);
 }
 
 export interface Week { key: string; name: string; came: number; went: number }

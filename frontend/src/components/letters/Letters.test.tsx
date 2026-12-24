@@ -49,9 +49,9 @@ it("a thing to do first opens exactly the letters it counts", async () => {
   expect(subjects()).toEqual(["Matter 20"]);
 });
 
-it("contract letters come first, then the kind with the most late ones", () => {
-  const rows = [letter(1, { kind: "staff", days_late: 9 }), letter(2, { kind: "vendor_list", days_late: 1 }), letter(3, { kind: "vendor_list", days_late: 1 }), letter(4, { kind: "contract" }), letter(5, { state: "Answered" })];
-  expect(tasks(rows).map((t) => [t.kind, t.letters.length, t.late])).toEqual([["contract", 1, 0], ["vendor_list", 2, 2], ["staff", 1, 1]]);
+it("contract letters come first, then the letter that waits longest, then the most late ones", () => {
+  const rows = [letter(1, { kind: "staff", days_late: 9 }), letter(2, { kind: "vendor_list", days_late: 1 }), letter(3, { kind: "vendor_list", days_late: 1 }), letter(4, { kind: "contract" }), letter(6, { kind: "access", days_late: 30 }), letter(5, { state: "Answered" })];
+  expect(tasks(rows).map((t) => [t.kind, t.letters.length, t.late])).toEqual([["contract", 1, 0], ["access", 1, 1], ["vendor_list", 2, 2], ["staff", 1, 1]]);
 });
 
 it("puts letters in the week of their own date, theirs and ours apart", () => {

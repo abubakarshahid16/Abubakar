@@ -119,17 +119,28 @@ def test_a_wrong_printed_year_is_shown_as_a_doubt():
 
 @pytest.mark.parametrize("body", [
     "Contractor reserves all its rights under the Contract.", "This is sent without prejudice.", "Contractor is entitled to more time.",
-    "A Change Order is needed.", "This has an impact on the project schedule.", "Extra cost will follow.", "Please pay the invoice.",
-    "Contractor shall not be liable.", "An Amendment is requested.", "Contractor hereby notifies COMPANY.", "Critical Milestone 4 is met in part.",
+    "Contractor shall not be liable.", "This is a claim.", "The Work is suspended: a suspension of ten days.",
 ])
-def test_contract_money_and_law_go_to_a_person_even_under_a_technical_subject(body):
+def test_a_letter_that_claims_or_refuses_is_a_contract_letter_whatever_its_subject(body):
     got = lr.read(_in(body=body))
     assert (got.kind, got.needs_person) == ("contract", True) and got.signs
 
 
+@pytest.mark.parametrize("body", [
+    "A Change Order is needed.", "This has an impact on the project schedule.", "Extra cost will follow.", "Please pay the invoice.",
+    "An Amendment is requested.", "Contractor hereby notifies COMPANY.", "Critical Milestone 4 is met in part.",
+])
+def test_a_word_in_passing_keeps_the_kind_of_the_subject_and_still_calls_a_person(body):
+    got = lr.read(_in(body=body))
+    assert (got.kind, got.needs_person) == ("technical", True) and got.signs
+    assert lr.read(_in(subject="GOOD WISHES", body=body)).kind == "contract"
+
+
 @pytest.mark.parametrize("subject, kind", [
     ("BIDDER LIST FOR PUMPS", "vendor_list"), ("SAFETY MANAGER CV", "staff"), ("INVITATION TO PUMP WORKSHOP", "admin"),
-    ("PUMP TAG NUMBERS", "technical"), ("GOOD WISHES", "unsure"),
+    ("PUMP TAG NUMBERS", "technical"), ("GOOD WISHES", "unsure"), ("ACCESS TO THE STORES SYSTEM AND USER TRAINING", "access"),
+    ("ACCESS TO THE SITE FOR A SUBCONTRACTOR", "access"), ("SITE SECURITY CONTACTS", "access"), ("APPROVAL OF SUBCONTRACTORS FOR A SURVEY", "subcontractor"),
+    ("ADVANCE PAYMENT INVOICE", "contract"), ("CHANGE REQUEST - PUMP RELOCATION", "contract"), ("SOCIAL SECURITY AND TAX REPRESENTATIVE", "contract"),
 ])
 def test_kinds(subject, kind):
     got = lr.read(_in(subject=subject, body="Please see attached."))

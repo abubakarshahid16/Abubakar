@@ -1,11 +1,11 @@
 /** The project's letters: the list, the loading of files and of the Excel log, and what a person decides (`/api/letters`). Nothing here writes or sends a reply. */
 import { request, type ShapeCheck } from "./client";
 
-export type LetterKind = "contract" | "staff" | "vendor_list" | "admin" | "technical" | "unsure";
+export type LetterKind = "contract" | "subcontractor" | "staff" | "vendor_list" | "access" | "admin" | "technical" | "unsure";
 export interface LetterReply { letter: string; reference: string; link: "proposed" | "confirmed"; /** What still has to happen to this reply before it answers anything. */ step: string | null; document_id: string | null }
 export interface Letter {
   letter: string; reference: string; /** in: to the company; out: from it; null: the numbers do not say. */ side: "in" | "out" | null;
-  subject: string | null; dated: string | null; date_doubt: boolean; kind: LetterKind; kind_by_person: boolean; signs: string[]; person: string | null;
+  subject: string | null; dated: string | null; date_doubt: boolean; kind: LetterKind; kind_by_person: boolean; /** What in the letter speaks of contract, money or law: then a person reads it, whatever its kind. */ signs: string[]; person: string | null;
   state: string | null; soon: boolean; due: string | null; due_from: string | null; days_late: number; replies: LetterReply[];
   document_id: string | null; attachments: number; in_log: boolean; log_status: string | null;
 }

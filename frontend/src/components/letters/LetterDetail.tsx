@@ -31,7 +31,7 @@ export function LetterDetail({ letter: x, mayChange, onChange, onClose }: { lett
         ...(theirs ? [{ key: "due", name: "Reply asked for", value: `${dueDay(x)}${x.days_late > 0 ? `, ${daysLate(x)}` : ""}`, missing: !x.due, from: x.due_from ?? undefined }] : []),
         ...(x.document_id ? [] : [{ key: "file", name: "The letter itself", value: "Not in the app", missing: true }]),
       ]} />
-      {theirs && x.kind !== "technical" ? <Notice tone="quiet" title="A person decides this letter">{x.signs.length > 0 ? `The app saw: ${x.signs.join(", ")}. ` : ""}The app writes no reply to it.</Notice> : null}
+      {theirs && (x.kind !== "technical" || x.signs.length > 0) ? <Notice tone="quiet" title="A person decides this letter">{x.signs.length > 0 ? `It speaks of: ${x.signs.join(", ")}. ` : ""}The app writes no reply to it.</Notice> : null}
       {x.replies.length > 0 ? <RecordPart title="Replies"><Stack gap={3}>{x.replies.map((r) => <Reply key={r.letter} r={r} busy={busy} mayChange={mayChange} onSay={(yes) => void save(lettersApi.reply(x.letter, r.letter, yes))} />)}</Stack></RecordPart> : null}
       {mayChange && theirs ? <RecordPart title="Change">
         <Stack gap={3}>
