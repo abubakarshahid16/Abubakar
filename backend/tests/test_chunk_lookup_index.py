@@ -9,6 +9,7 @@ from app.ingest import _NOT_CURRENT
 
 
 def _plan(sql: str) -> str:
+    db.init_db()
     with db.connect() as conn:
         return " | ".join(
             str(r["detail"])
@@ -30,8 +31,14 @@ def _plan(sql: str) -> str:
     ],
 )
 def test_a_papers_text_is_found_by_the_paper(sql):
-    db.init_db()
     plan = _plan(sql)
-    assert "idx_chunks_retrievable" not in plan and "SCAN c" not in plan.replace(
+    assert "idx_chunks_retrievable (" not in plan and "SCAN c" not in plan.replace(
         "SCAN ch", "SCAN c"
     ), plan
+
+
+def test_a_read_by_paper_alone_keeps_its_reading_order():
+    """An index that starts with the paper would hand such a read the hidden pieces first, and the first heading found decides a review's scope."""
+    assert "idx_chunks_document (" in _plan(
+        "SELECT section FROM chunks WHERE document_id = ?"
+    )

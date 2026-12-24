@@ -1575,7 +1575,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
         "idx_chunks_retrievable ON chunks(retrievable)",
         # one paper's searchable text, asked by the start, the reading of papers and chat: with the two single indexes only, SQLite walked every
         # searchable piece of the library for each paper (24 Dec 2026: over three minutes at a start with 1,382 papers)
-        "idx_chunks_document_retrievable ON chunks(document_id, retrievable)",
+        # "retrievable" first on purpose: a read by paper alone keeps its own index, and with it the reading order of the rows
+        "idx_chunks_retrievable_document ON chunks(retrievable, document_id)",
         "idx_chunks_parent ON chunks(parent_id, ordinal)",
     ):
         conn.execute("CREATE INDEX IF NOT EXISTS " + _index)
