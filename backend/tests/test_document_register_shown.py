@@ -3,6 +3,8 @@ of them (owner, 24 Dec 2026). INVENTED numbers and titles only, of the client's 
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from app import access, db
@@ -212,9 +214,11 @@ def test_each_needs_count_is_the_list_it_opens():
     _doc("read", "scan0002.pdf", role=SUB)
     _doc("letter", "Widget letter.pdf", role="SUPPORTING_DOCUMENT")
     with connect() as c:
+        c.execute("UPDATE document_classification SET document_role = NULL WHERE document_id = 'letter'")
         c.execute("UPDATE documents SET status = 'queued' WHERE id = 'blank'")
         c.execute("UPDATE documents SET status = 'failed' WHERE id = 'read'")
-        c.execute("UPDATE document_classification SET register_kind = 'tq' WHERE document_id = 'letter'")
+        c.execute("UPDATE document_classification SET register_kind = 'tq', register_evidence = ? WHERE document_id = 'letter'",
+                  (json.dumps({R.FIELDS["type"]: {"where": "file name"}}),))
     ids = frozenset({"old", "new", "std", "blank", "read", "letter"})
     scope = access.AccessScope(user_id=None, allowed_document_ids=ids)
     for on in ({}, {"q": "scan"}, {"filters": {"number": "z-999"}}):
@@ -230,16 +234,64 @@ def test_each_needs_count_is_the_list_it_opens():
     def opened_ids(need):
         return {r["document_id"] for r in L.listing(scope, needs=need)["rows"]}
 
-    assert opened_ids("role") == {"blank"}
+    assert opened_ids("role") == {"blank"}  # a query is known by its kind: no role is missing
     assert opened_ids("number") == {"blank", "read", "letter"}
     assert opened_ids("revision") == {"std", "blank", "read"}  # a letter has no revision
     assert opened_ids("same_number") == {"old", "new"}
     assert opened_ids("not_read_yet") == {"blank", "read"}  # waiting or failed; a read contract with an empty field is not here
     by_id = {n["id"]: n for n in L.listing(scope)["needs"]}
-    assert (by_id["revision"]["of"], by_id["role"]["of"], by_id["same_number"]["of"]) == (5, 6, 3)
+    assert (by_id["revision"]["of"], by_id["role"]["of"], by_id["same_number"]["of"]) == (5, 5, 3)
     assert (by_id["same_number"]["numbers"], by_id["title"]["numbers"]) == (1, None)
     narrow = L.listing(access.AccessScope(user_id=None, allowed_document_ids=frozenset({"new"})))["needs"]
     assert next(n for n in narrow if n["id"] == "same_number") == {"id": "same_number", "count": 0, "of": 1, "numbers": 0}  # rule 5
+
+
+def _need(scope_ids, need):
+    scope = access.AccessScope(user_id=None, allowed_document_ids=frozenset(scope_ids))
+    return next(n for n in L.listing(scope)["needs"] if n["id"] == need)
+
+
+def test_a_file_stored_without_reading_is_not_waiting_to_be_read():
+    _doc("book", "Widget form.xlsx", role=SUB)
+    _doc("wait", "Widget sheet.pdf", role=SUB)
+    with connect() as c:
+        c.execute("UPDATE documents SET status = 'stored_not_indexed' WHERE id = 'book'")
+        c.execute("UPDATE documents SET status = 'queued' WHERE id = 'wait'")
+    assert (_need(("book", "wait"), "not_read_yet")["count"], _need(("book", "wait"), "not_read_yet")["of"]) == (1, 1)
+
+
+def test_linked_revisions_and_a_placeholder_are_not_a_shared_number_to_look_at():
+    for doc_id, number in (("r1", FEED), ("r2", FEED), ("n1", "N/A"), ("n2", "N/A")):
+        _doc(doc_id, f"{doc_id}.pdf", role=SUB)
+        with connect() as c:
+            c.execute("UPDATE document_classification SET document_number = ? WHERE document_id = ?", (number, doc_id))
+    ids = ("r1", "r2", "n1", "n2")
+    assert (_need(ids, "same_number")["count"], _need(ids, "same_number")["numbers"]) == (2, 1)
+    with connect() as c:
+        c.execute("UPDATE document_classification SET superseded_by = 'r2' WHERE document_id = 'r1'")
+    assert (_need(ids, "same_number")["count"], _need(ids, "same_number")["numbers"]) == (0, 0)
+    rows = _rows(*ids)
+    assert [o["document_id"] for o in rows["r2"]["same_number"]] == ["r1"]  # still named on the row
+    for doc_id in ("r3", "r4"):  # the same number again under another role, linked in itself: two papers are current
+        _doc(doc_id, f"{doc_id}.pdf", role="SUPPORTING_DOCUMENT")
+        with connect() as c:
+            c.execute("UPDATE document_classification SET document_number = ?, superseded_by = ? WHERE document_id = ?",
+                      (FEED, "r4" if doc_id == "r3" else None, doc_id))
+    assert _need((*ids, "r3", "r4"), "same_number")["count"] == 4
+    assert rows["n1"]["same_number"] == []
+
+
+@pytest.mark.parametrize(("where", "asked"), [
+    ("file name", False), ("file name and first page (correspondence form)", False), ("set by hand", False),
+    ("first page", True), (None, True)])
+def test_only_a_paper_that_is_itself_a_query_needs_no_role_or_revision(where, asked):
+    _doc("d", "Widget data sheet.pdf")
+    with connect() as c:
+        c.execute("INSERT OR REPLACE INTO document_classification (document_id, register_kind, register_evidence, suggested_by) VALUES ('d', 'tq', ?, 'test')",
+                  (json.dumps({R.FIELDS["type"]: {"where": where}} if where else {}),))
+    for need in ("role", "revision"):
+        got = _need(("d",), need)
+        assert (got["count"], got["of"]) == ((1, 1) if asked else (0, 0)), need
 
 
 def test_the_route_takes_needs_and_refuses_an_unknown_one():
