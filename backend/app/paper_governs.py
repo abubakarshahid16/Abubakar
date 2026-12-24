@@ -200,7 +200,7 @@ def items_of(clause: str, short: frozenset[str] = frozenset()) -> tuple[list[str
                 excludes.append({"item": first, "see": _numbers_in(before, short)})
             if re.search(r"(?:appl\w+|extends?)$", said[0], re.I):
                 rest = re.sub(r"^\s*(?:to|for)\s+(?=\S)", " ", rest, flags=re.I)
-            if listing == "governs" and point:  # "b) Iron gates, except toy gates."
+            if listing == "governs" and point and re.match(r"excluding|except|other than|but not|with the exception", said[0], re.I):  # "b) Iron gates, except toy gates."
                 governs += [first] if (first := _item(before, short)) else []
             item = _item(rest, short) if len(rest.split()) > 1 else None
             is_out = re.search(r"\b(?<!that )(?<!which )(?:is|are|shall be)$", before, re.I)  # "Toy gates are excluded from this standard"

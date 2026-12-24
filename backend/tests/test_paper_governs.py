@@ -178,6 +178,8 @@ def test_a_short_family_among_papers_the_reader_may_not_open_is_not_hinted_at(co
     ("Toy gates are exempted from this standard.", [], ["Toy gates"]),
     ("An evaluation can be used to exempt repairs of gates.", [], []),
     ("While toy gates are not covered in this standard, they may be painted.", [], ["toy gates"]),
+    ("This standard covers the following: a) Fire pumps. b) Toy pumps are not covered. c) Iron pumps.", ["Fire pumps", "Iron pumps"], ["Toy pumps"]),
+    ("This standard covers the following: a) Fire pumps. b) Toy pumps excluded. c) Iron pumps.", ["Fire pumps", "Iron pumps"], ["Toy pumps"]),
     ("Toy gates are outside the scope of this standard.", [], ["Toy gates"]),
     ("This standard covers painted gates and is applicable to all yards.", ["painted gates"], []),
     ("It does not apply to: a) Toy gates, these are covered by SAES-Z-998.", [], ["Toy gates"]),
