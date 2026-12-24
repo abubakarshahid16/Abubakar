@@ -106,3 +106,9 @@ def test_a_subject_that_is_only_the_projects_code_is_no_title():
     row = {"id": "q", "subject": "FW: 90000-ABC-XYZ-PKG-3-CFC-00008", "proposed_question": "Please confirm the lid colour."}
     assert about.line(row) == "Confirm the lid colour"
     assert about.line({**row, "subject": "TQ-00012 - 600 class valve"}) is None
+
+
+@pytest.mark.parametrize("name", ("Technical query", "Conflict Finding Clarification form", "New TQ from the contractor", "Request for information 12"))
+def test_the_name_of_the_form_itself_is_no_title(name):
+    asked = f"About {name}, the contractor asks for the following: What is the minimum coating thickness for the tank?"
+    assert "coating thickness" in about.line({"subject": "TQ-00012", "proposed_question": asked})

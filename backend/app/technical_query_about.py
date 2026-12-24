@@ -29,6 +29,8 @@ _POLITE = re.compile(
 )
 _LABEL = re.compile(r"^about .{0,300}?, the contractor asks for the following:?\s*$|^the contractor asks for the following:?\s*$", re.IGNORECASE)
 _LEAD = re.compile(r"\s*about\s+(.{1,300}?),\s+the contractor asks for the following", re.IGNORECASE)
+#: The name of the form or the mail, not of what it asks ("Technical query", "Conflict Finding Clarification form").
+_KIND = re.compile(r"(?:\W|\d|_|\b(?:the|a|for|of|new|technical|quer(?:y|ies)|questions?|conflicts?|finding|clarifications?|requests?|information|forms?|tq|cfc|rfi|iq|from|contractor)\b)*", re.IGNORECASE)
 #: A project's code alone: a number and short all-capital parts.
 _CODE = re.compile(r"[\W_]*\d{3,}(?:[-_][A-Z0-9]{1,5})*[\W_]*")
 #: A page's own heading that ran into the text ("AB001CD24 90000-PRM-0002 Page 2 of 2 Company General Use"): at a line's start, or with its mark.
@@ -123,7 +125,7 @@ def _own_name(question: str | None) -> str | None:
     """The form's own title, kept in the lead-in of its question ("About Pump seal size, the contractor asks for the following:")."""
     found = _LEAD.match(str(question or ""))
     name = _FILE_END.sub(" ", _MAIL.sub("", found[1])).replace("_", " ").strip() if found else ""
-    if not name or _bare(name):
+    if not name or _bare(name) or _KIND.fullmatch(name):
         return None
     if " " not in name:  # a file's name ("Pump-seal-size")
         name = name.replace("-", " ")
