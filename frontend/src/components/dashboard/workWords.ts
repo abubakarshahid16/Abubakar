@@ -52,10 +52,10 @@ export function openQuestions(work: Work): { app: number; engineer: number; send
   return { app, engineer, send, all: app + engineer + send };
 }
 
-/** One sentence of what is sure: how many replies wait for our approval; an approved one may have gone out already, so it is never in this count. */
+/** One sentence of what is sure: how many of our replies are written and wait for an engineer's check; an approved one may have gone out already, so it is never in this count. */
 export function managerHeadline(work: Work): string {
   const { engineer } = openQuestions(work);
-  if (engineer > 0) return `${n(engineer)} contractor ${one(engineer, "reply waits", "replies wait")} for our approval`;
+  if (engineer > 0) return `${n(engineer)} ${one(engineer, "reply", "replies")} to the contractor ${one(engineer, "is written. An engineer must check it.", "are written. An engineer must check them.")}`;
   // an approved late reply may have gone out: it is not called late here, and then no deadline is called kept either
   return work.kinds.some((k) => k.late_to_send > 0) ? workHeadline({ ...work, kinds: work.kinds.map((k) => ({ ...k, late: k.late - k.late_to_send, dated: 0 })) }) : workHeadline(work);
 }
@@ -81,7 +81,7 @@ export function doorWords(k: WorkKind): string {
   if (k.stages === null) return "in the app, answers not recorded";
   if (k.late > 0) return k.late === k.late_to_send ? `${n(k.late)} past ${one(k.late, "its", "their")} date` : `${n(k.late)} late`;
   const s = k.stages;
-  if (s.engineer > 0) return isReview(k) || !isQuestion(k) ? `${n(s.engineer)} to sign` : `${n(s.engineer)} to approve`;
+  if (s.engineer > 0) return isReview(k) || !isQuestion(k) ? `${n(s.engineer)} to sign` : `${n(s.engineer)} for an engineer to check`;
   if (s.send > 0) return `${n(s.send)} approved, sending not recorded`;
   return s.app > 0 ? `${n(s.app)} in work` : s.record > 0 ? `${n(s.record)} to close` : "all done";
 }
@@ -149,10 +149,10 @@ export function firstThings(work: Work, today: string, day: (iso: string) => str
   for (const k of kinds.filter((x) => x.soon)) {
     const { engineer, send, app, first } = k.soon!;
     const left = daysBetween(today, first);
-    const parts = [engineer ? `${n(engineer)} to approve` : "", send ? `${n(send)} approved, not recorded as sent` : "", app ? `${n(app)} in work` : ""].filter(Boolean);
+    const parts = [engineer ? `${n(engineer)} written, an engineer must check ${one(engineer, "it", "them")}` : "", send ? `${n(send)} approved, not recorded as sent` : "", app ? `${n(app)} in work` : ""].filter(Boolean);
     const all = engineer + send + app;
-    out.push({ key: `soon-${k.id}`, kind: k, search: filtered(k, "soon"), title: `${n(all)} ${nameOf(k, all)} ${one(all, "is", "are")} due within a week`, why: `${listed(parts)}. The first is due ${left === 0 ? "today" : left === 1 ? "tomorrow" : `on ${day(first)}`}.`,
-      ask: `${n(all)} ${nameOf(k, all)} ${one(all, "is", "are")} due within a week`, stake: `${parts.join("; ")}.`, when: left === 0 ? "First today" : left === 1 ? "First tomorrow" : `First in ${n(left)} days`, advice: engineer ? `approve ${engineer === 1 ? "the 1 that still waits" : `the ${n(engineer)} that still wait`} first.` : app ? "finish the ones in work first." : "check which went out. Send the others after an engineer has read them, before their date.", go: `Open the ${n(all)} ${nameOf(k, all)}` });
+    out.push({ key: `soon-${k.id}`, kind: k, search: filtered(k, "soon"), title: `${n(all)} ${nameOf(k, all)} ${one(all, "is", "are")} due within a week`, why: `${parts.join("; ")}. The first is due ${left === 0 ? "today" : left === 1 ? "tomorrow" : `on ${day(first)}`}.`,
+      ask: `${n(all)} ${nameOf(k, all)} ${one(all, "is", "are")} due within a week`, stake: `${parts.join("; ")}.`, when: left === 0 ? "First today" : left === 1 ? "First tomorrow" : `First in ${n(left)} days`, advice: engineer ? `have the ${engineer === 1 ? "written one" : `${n(engineer)} written ones`} checked first.` : app ? "finish the ones in work first." : "check which went out. Send the others after an engineer has read them, before their date.", go: `Open the ${n(all)} ${nameOf(k, all)}` });
   }
   for (const k of kinds.filter((x) => x.stopped > 0)) {
     out.push({ key: `stopped-${k.id}`, kind: k, title: `See why ${n(k.stopped)} ${nameOf(k, k.stopped)} stopped`, why: `The app could not finish ${one(k.stopped, "it", "them")}. Nothing moves until a person looks.`, search: filtered(k, "stopped"),
@@ -162,12 +162,13 @@ export function firstThings(work: Work, today: string, day: (iso: string) => str
   // the biggest pile that no line above names in full stands before the signatures (the longest list a person can shorten), the smaller ones after them
   const piles = kinds.filter((x) => !isReview(x) && mine(x) > (x.soon?.engineer ?? 0)).sort((a, b) => mine(b) - mine(a));
   const pile = (k: WorkKind) => {
-    const c = mine(k), ready = isQuestion(k) ? one(c, "Its reply is written", "The replies are written") : `${one(c, "It waits", "They wait")} for an engineer`;
+    const ask = `Have ${n(mine(k))} ${isQuestion(k) ? `${k.one} ${one(mine(k), "reply", "replies")}` : nameOf(k, mine(k))} checked by an engineer`;
+    const c = mine(k), ready = isQuestion(k) ? one(c, "Our reply is written. The contractor gets it only after an engineer has checked it", "Our replies are written. The contractor gets them only after an engineer has checked them") : `${one(c, "It waits", "They wait")} for an engineer`;
     const oldest = k.items.filter((i) => i.stage === "engineer" && i.came).slice(0, OLDEST);
     // `since` is the oldest of every open one, also of those in work or approved: it is this pile's age only when nothing else is open
     const from = (k.dated === 0 ? oldest[0]?.came : null) ?? ((k.stages?.app ?? 0) + toSend(k) === 0 ? k.since : null), d = from ? daysBetween(from, today) : null;
-    out.push({ key: `order-${k.id}`, kind: k, title: `Approve ${n(c)} ${nameOf(k, c)}, the oldest first`, why: `${ready}${k.dated === 0 ? `, and nothing reminds anybody: ${one(c, "it has", "they have")} no deadline` : ""}.${d ? ` The oldest came ${n(d)} ${one(d, "day", "days")} ago.` : ""}`,
-      ask: `Approve ${n(c)} ${nameOf(k, c)}${c === 1 ? "" : ", the oldest first"}`, stake: `${ready}.${k.dated === 0 ? ` With no deadline, nothing reminds anybody of ${one(c, "it", "them")}.` : ""}`, when: d ? `Oldest ${n(d)} ${one(d, "day", "days")}` : undefined, advice: c === 1 ? "give it a name and a day." : "share them out by name and day, the oldest first.",
+    out.push({ key: `order-${k.id}`, kind: k, title: ask, why: `${ready}${k.dated === 0 ? `, and nothing reminds anybody: ${one(c, "it has", "they have")} no deadline` : ""}.${d ? ` The oldest came ${n(d)} ${one(d, "day", "days")} ago.` : ""}`,
+      ask, stake: `${ready}.`, when: d ? `Oldest ${n(d)} ${one(d, "day", "days")}` : undefined, advice: c === 1 ? "give it to an engineer by name." : "give each one to an engineer by name, the oldest first.",
       go: isQuestion(k) ? `Read the ${c === 1 ? "reply" : `${n(c)} replies`}` : `Open the ${c === 1 ? "" : `${n(c)} `}${nameOf(k, c)}`,
       search: filtered(k, "waiting"), items: oldest });
   };

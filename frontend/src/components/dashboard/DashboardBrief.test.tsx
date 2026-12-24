@@ -41,10 +41,10 @@ describe("the list of what needs a person", () => {
     const f = figures(brief({ late: [q("1", -3), q("2", -1, READY)], waiting: [q("2", -1, READY)], shared: 4, role: 2 }));
     const list = needs(f);
     expect(list.map((x) => [x.id, x.count])).toEqual([["late", 2], ["waiting", 1], ["same_number", 4], ["role", 2]]);
-    expect(headline(f, list)).toBe("2 contractor questions are late and 1 reply waits for approval");
-    expect(list[0].title).toBe("1 of them has a reply to approve");
-    expect(list[0].why).toContain("Start with TQ-002: only an engineer\u2019s reading and approval is left.");
-    expect(list[0].decide).toBe("Who reads and approves the replies today?");
+    expect(headline(f, list)).toBe("2 contractor questions are late and 1 written reply waits for an engineer to check it");
+    expect(list[0].title).toBe("1 of them has a written reply for an engineer to check");
+    expect(list[0].why).toContain("Start with TQ-002: only an engineer\u2019s check is left.");
+    expect(list[0].decide).toBe("Which engineer checks the replies today?");
     expect(list[0].action?.to).toEqual({ view: "technicalQueries", search: "?show=overdue" });
   });
 
@@ -67,11 +67,11 @@ describe("the list of what needs a person", () => {
     const late = { deliverables_total: 9, alerts: [{ deliverable_id: "x", title: "Invented", days_overdue: 4 }] } as never;
     const say = (b: Brief, over: Partial<Figures> = {}) => { const f = figures(b, over); return headline(f, needs(f)); };
     const waiting = brief({ waiting: [q("2", 2, READY)] });
-    expect(say(waiting, { delivery: late })).toBe("1 deliverable is late and 1 reply waits for approval");
-    expect(say(waiting)).toBe("1 reply waits for approval"); // one open question has no deadline, so nobody can say none is late
+    expect(say(waiting, { delivery: late })).toBe("1 deliverable is late and 1 written reply waits for an engineer to check it");
+    expect(say(waiting)).toBe("1 written reply waits for an engineer to check it"); // one open question has no deadline, so nobody can say none is late
     const dated = { ...waiting, queries: { ...waiting.queries!, undated: 0 } };
-    expect(say(dated)).toBe("No known deadline has passed, and 1 reply waits for approval");
-    expect(say(dated, { delivery: null })).toBe("1 reply waits for approval");
+    expect(say(dated)).toBe("No known deadline has passed, and 1 written reply waits for an engineer to check it");
+    expect(say(dated, { delivery: null })).toBe("1 written reply waits for an engineer to check it");
   });
 
   it("never says that nothing needs you while a figure is still on its way", () => {
@@ -84,7 +84,7 @@ describe("the list of what needs a person", () => {
 
   it("the late rows stand worst first, and each reply that only waits for approval says so", () => {
     const [late] = needs(figures(brief({ late: [q("1", -9, "Approved"), q("2", -8), q("3", -7), q("4", -6), q("5", -5, READY)] })));
-    expect(late.title).toBe("1 of them has a reply to approve");
+    expect(late.title).toBe("1 of them has a written reply for an engineer to check");
     expect(late.rows.map((r) => r.key)).toEqual(["1", "2", "3", "4"]);
     expect(late.foot).toBe("The 4 longest overdue of 5 are shown.");
     const [two] = needs(figures(brief({ late: [q("1", -9), q("2", -3, READY)] })));
@@ -148,9 +148,9 @@ describe("the page", () => {
     answer = brief({ late: [q("1", -3)], waiting: [q("2", 2, READY)] });
     const open = vi.fn();
     render(<DashboardBrief delivery={undefined} isAdmin={false} onRetry={() => undefined} onOpen={open} />);
-    expect(await screen.findByRole("heading", { level: 1, name: "1 contractor question is late and 1 reply waits for approval" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "1 contractor question is late and 1 written reply waits for an engineer to check it" })).toBeInTheDocument();
     const board = screen.getByRole("group", { name: "What needs a person, most urgent first" });
-    fireEvent.click(within(board).getByRole("button", { name: /reply is ready for approval/ }));
+    fireEvent.click(within(board).getByRole("button", { name: /reply is written, for an engineer to check/ }));
     fireEvent.click(screen.getByRole("button", { name: "Read the replies" }));
     expect(open).toHaveBeenLastCalledWith({ view: "technicalQueries", search: "?show=waiting" });
     fireEvent.click(screen.getByRole("button", { name: "A new reply was written for TQ-009." }));

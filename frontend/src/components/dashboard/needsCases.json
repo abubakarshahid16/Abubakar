@@ -200,16 +200,16 @@
    }
   },
   "says": {
-   "headline": "5 contractor questions are late and 1 reply waits for approval",
+   "headline": "5 contractor questions are late and 1 written reply waits for an engineer to check it",
    "missing": [],
    "needs": [
     {
      "id": "late",
      "count": 5,
      "what": "contractor questions are past their deadline",
-     "title": "1 of them has a reply to approve",
-     "why": "A late reply can hold up the contractor’s work. Start with CFC-00005: only an engineer’s reading and approval is left.",
-     "decide": "Who reads and approves the replies today?",
+     "title": "1 of them has a written reply for an engineer to check",
+     "why": "A late reply can hold up the contractor’s work. Start with CFC-00005: only an engineer’s check is left.",
+     "decide": "Which engineer checks the replies today?",
      "foot": "The 4 longest overdue of 5 are shown.",
      "rows": [
       {
@@ -237,10 +237,10 @@
     {
      "id": "waiting",
      "count": 1,
-     "what": "reply is ready for approval",
+     "what": "reply is written, for an engineer to check",
      "title": "Read CFC-00005 first: it is overdue",
-     "why": "The app has written these replies. Nothing goes to a contractor until an engineer has read a reply and approved it.",
-     "decide": "Who reads and approves them?",
+     "why": "The app has written these replies. Nothing goes to a contractor until an engineer has checked it.",
+     "decide": "Which engineer checks them?",
      "foot": null,
      "rows": [
       {
@@ -436,16 +436,16 @@
    }
   },
   "says": {
-   "headline": "6 contractor questions are late and 6 replies wait for approval",
+   "headline": "6 contractor questions are late and 6 written replies wait for an engineer to check them",
    "missing": [],
    "needs": [
     {
      "id": "late",
      "count": 6,
      "what": "contractor questions are past their deadline",
-     "title": "All of them have a reply to approve",
-     "why": "A late reply can hold up the contractor’s work. Start with those: only an engineer’s reading and approval is left.",
-     "decide": "Who reads and approves the replies today?",
+     "title": "All of them have a written reply for an engineer to check",
+     "why": "A late reply can hold up the contractor’s work. Start with those: only an engineer’s check is left.",
+     "decide": "Which engineer checks the replies today?",
      "foot": "The 4 longest overdue of 6 are shown.",
      "rows": [
       {
@@ -473,10 +473,10 @@
     {
      "id": "waiting",
      "count": 6,
-     "what": "replies are ready for approval",
+     "what": "replies are written, for an engineer to check",
      "title": "Read TQ-00009 first: it is overdue",
-     "why": "The app has written these replies. Nothing goes to a contractor until an engineer has read a reply and approved it.",
-     "decide": "Who reads and approves them?",
+     "why": "The app has written these replies. Nothing goes to a contractor until an engineer has checked it.",
+     "decide": "Which engineer checks them?",
      "foot": "The first 4 of 6 are shown.",
      "rows": [
       {
@@ -1054,16 +1054,16 @@
    }
   },
   "says": {
-   "headline": "No known deadline has passed, and 1 reply waits for approval",
+   "headline": "No known deadline has passed, and 1 written reply waits for an engineer to check it",
    "missing": [],
    "needs": [
     {
      "id": "waiting",
      "count": 1,
-     "what": "reply is ready for approval",
+     "what": "reply is written, for an engineer to check",
      "title": "Read TQ-00001 first: it is due today",
-     "why": "The app has written these replies. Nothing goes to a contractor until an engineer has read a reply and approved it.",
-     "decide": "Who reads and approves them?",
+     "why": "The app has written these replies. Nothing goes to a contractor until an engineer has checked it.",
+     "decide": "Which engineer checks them?",
      "foot": null,
      "rows": [
       {
@@ -1162,16 +1162,16 @@
    }
   },
   "says": {
-   "headline": "2 replies wait for approval",
+   "headline": "2 written replies wait for an engineer to check them",
    "missing": [],
    "needs": [
     {
      "id": "waiting",
      "count": 2,
-     "what": "replies are ready for approval",
+     "what": "replies are written, for an engineer to check",
      "title": "None of them has a clear deadline",
-     "why": "The app has written these replies. Nothing goes to a contractor until an engineer has read a reply and approved it.",
-     "decide": "Who reads and approves them?",
+     "why": "The app has written these replies. Nothing goes to a contractor until an engineer has checked it.",
+     "decide": "Which engineer checks them?",
      "foot": null,
      "rows": [
       {
@@ -1301,16 +1301,16 @@
    }
   },
   "says": {
-   "headline": "1,300 replies wait for approval",
+   "headline": "1,300 written replies wait for an engineer to check them",
    "missing": [],
    "needs": [
     {
      "id": "waiting",
      "count": 1300,
-     "what": "replies are ready for approval",
+     "what": "replies are written, for an engineer to check",
      "title": "Read TQ-00001 first: it is due soonest",
-     "why": "The app has written these replies. Nothing goes to a contractor until an engineer has read a reply and approved it.",
-     "decide": "Who reads and approves them?",
+     "why": "The app has written these replies. Nothing goes to a contractor until an engineer has checked it.",
+     "decide": "Which engineer checks them?",
      "foot": "The first 4 of 1,300 are shown.",
      "rows": [
       {
@@ -1428,16 +1428,16 @@
    }
   },
   "says": {
-   "headline": "2 deliverables are late and 1 reply waits for approval",
+   "headline": "2 deliverables are late and 1 written reply waits for an engineer to check it",
    "missing": [],
    "needs": [
     {
      "id": "waiting",
      "count": 1,
-     "what": "reply is ready for approval",
+     "what": "reply is written, for an engineer to check",
      "title": "Read TQ-00001 first: it is due soonest",
-     "why": "The app has written these replies. Nothing goes to a contractor until an engineer has read a reply and approved it.",
-     "decide": "Who reads and approves them?",
+     "why": "The app has written these replies. Nothing goes to a contractor until an engineer has checked it.",
+     "decide": "Which engineer checks them?",
      "foot": null,
      "rows": [
       {
@@ -2515,7 +2515,7 @@
    }
   },
   "says": {
-   "headline": "4 contractor questions are late and 1 reply waits for approval",
+   "headline": "4 contractor questions are late and 1 written reply waits for an engineer to check it",
    "missing": [],
    "needs": [
     {
@@ -2552,10 +2552,10 @@
     {
      "id": "waiting",
      "count": 1,
-     "what": "reply is ready for approval",
+     "what": "reply is written, for an engineer to check",
      "title": "Read CFC-00005 first: it is overdue",
-     "why": "The app has written these replies. Nothing goes to a contractor until an engineer has read a reply and approved it.",
-     "decide": "Who reads and approves them?",
+     "why": "The app has written these replies. Nothing goes to a contractor until an engineer has checked it.",
+     "decide": "Which engineer checks them?",
      "foot": null,
      "rows": [
       {
@@ -2691,7 +2691,7 @@
    }
   },
   "says": {
-   "headline": "4 contractor questions are late and 1 reply waits for approval",
+   "headline": "4 contractor questions are late and 1 written reply waits for an engineer to check it",
    "missing": [],
    "needs": [
     {
@@ -2728,10 +2728,10 @@
     {
      "id": "waiting",
      "count": 1,
-     "what": "reply is ready for approval",
+     "what": "reply is written, for an engineer to check",
      "title": "Read CFC-00005 first: it is overdue",
-     "why": "The app has written these replies. Nothing goes to a contractor until an engineer has read a reply and approved it.",
-     "decide": "Who reads and approves them?",
+     "why": "The app has written these replies. Nothing goes to a contractor until an engineer has checked it.",
+     "decide": "Which engineer checks them?",
      "foot": null,
      "rows": [
       {
@@ -2867,7 +2867,7 @@
    }
   },
   "says": {
-   "headline": "4 contractor questions are late and 1 reply waits for approval",
+   "headline": "4 contractor questions are late and 1 written reply waits for an engineer to check it",
    "missing": [],
    "needs": [
     {
@@ -2904,10 +2904,10 @@
     {
      "id": "waiting",
      "count": 1,
-     "what": "reply is ready for approval",
+     "what": "reply is written, for an engineer to check",
      "title": "Read CFC-00005 first: it is overdue",
-     "why": "The app has written these replies. Nothing goes to a contractor until an engineer has read a reply and approved it.",
-     "decide": "Who reads and approves them?",
+     "why": "The app has written these replies. Nothing goes to a contractor until an engineer has checked it.",
+     "decide": "Which engineer checks them?",
      "foot": null,
      "rows": [
       {

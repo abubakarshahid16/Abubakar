@@ -21,7 +21,7 @@ import { longDay, openItem, openKind } from "./workTargets";
 import { doorWords, firstThings, inOrder, managerHeadline, managerLead, openQuestions, outsideNote, trackOrder, waitNote, waitOf, wordsOf } from "./workWords";
 
 type Open = (to: Target) => void;
-const STAGES: Record<WorkStage, string> = { app: "In work", engineer: "Waits for an engineer", send: "Approved, not recorded as sent", record: "Reply on record, to close", done: "Done" };
+const STAGES: Record<WorkStage, string> = { app: "In work", engineer: "Written, an engineer must check it", send: "Approved, not recorded as sent", record: "Reply on record, to close", done: "Done" };
 const DECISIONS = 3;
 const NEW_SHOWN = 3;
 const NOBODY = "nobody named yet";
@@ -39,7 +39,7 @@ export function ManagerBand({ work, eyebrow, note, children }: { work: Work; eye
           {note ? <p className="kit-band__updated">{note}</p> : null}
         </div>
         {q.all > 0 ? <OpenBar id="open-title" title={q.all === 1 ? "Where the 1 open contractor question stands" : `Where the ${q.all.toLocaleString("en-US")} open contractor questions stand`} shares={[
-          { key: "app", value: q.app, words: "In work" }, { key: "engineer", value: q.engineer, words: "Wait for our approval" }, { key: "send", value: q.send, words: "Approved", note: "check whether they went out" },
+          { key: "app", value: q.app, words: "In work" }, { key: "engineer", value: q.engineer, words: "Reply written", note: "an engineer must check it" }, { key: "send", value: q.send, words: "Approved", note: "check whether they went out" },
         ]} /> : null}
       </div>
       {children}
