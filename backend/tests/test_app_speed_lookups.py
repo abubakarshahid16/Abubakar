@@ -333,6 +333,7 @@ def test_a_paper_whose_names_cannot_be_kept_is_still_listed(papers):
     standards_inventory._cited_in("p2", ("m",), frozenset())
     assert papers.in_transaction
     papers.rollback()
+    assert papers.execute("SELECT filename FROM documents WHERE id = 'p1'").fetchone()[0] == "p1.pdf"
     rows = papers.execute("SELECT document_id FROM paper_citations").fetchall()
     assert [r[0] for r in rows] == ["p1"]
 
@@ -373,13 +374,15 @@ def test_every_module_that_decides_what_a_paper_names_is_in_the_readers_mark():
     assert entered <= set(standards_inventory.CITATION_READER)
 
 
-def test_a_busy_database_costs_a_page_almost_nothing(papers, monkeypatch):
+@pytest.mark.parametrize("made", [True, False])
+def test_a_busy_database_costs_a_page_almost_nothing(papers, monkeypatch, made):
     import sqlite3
     import time
 
     from app.config import settings
 
-    standards_inventory.ensure_citations_schema()
+    if made:  # else the first use after an install: the table itself cannot be made
+        standards_inventory.ensure_citations_schema()
     other = sqlite3.connect(settings.db_path, isolation_level=None)
     other.execute("BEGIN IMMEDIATE")
     try:
@@ -390,7 +393,8 @@ def test_a_busy_database_costs_a_page_almost_nothing(papers, monkeypatch):
         other.execute("ROLLBACK")
         other.close()
     assert papers.execute("PRAGMA busy_timeout").fetchone()[0] == 30000
-    assert papers.execute("SELECT COUNT(*) FROM paper_citations").fetchone()[0] == 0
+    if made:
+        assert papers.execute("SELECT COUNT(*) FROM paper_citations").fetchone()[0] == 0
 
     def no_table() -> None:
         raise sqlite3.OperationalError("database is locked")
@@ -398,3 +402,11 @@ def test_a_busy_database_costs_a_page_almost_nothing(papers, monkeypatch):
     monkeypatch.setattr(standards_inventory, "ensure_citations_schema", no_table)
     _restart()
     assert len(_names({"p1", "p2"})) == 3
+
+
+def test_the_first_use_after_an_install_never_commits_a_callers_unfinished_work(papers):
+    papers.execute("BEGIN")
+    papers.execute("UPDATE documents SET filename = 'half done' WHERE id = 'p1'")
+    assert standards_inventory._cited_in("p2", ("m",), frozenset())[0] == ["ASME B16.5"]
+    papers.rollback()
+    assert papers.execute("SELECT filename FROM documents WHERE id = 'p1'").fetchone()[0] == "p1.pdf"

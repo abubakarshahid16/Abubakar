@@ -582,11 +582,10 @@ def _stored_mark(mark: tuple) -> str:
 def _stored_citations(document_id: str, mark: tuple, families: frozenset[str]) -> list[str] | None:
     """What the database remembers of this paper, only when its text, the families and the reader are the same; else None."""
     try:
-        ensure_citations_schema()
         row = connect().execute(
             "SELECT names FROM paper_citations WHERE document_id = ? AND families = ? AND mark = ?",
             (document_id, json.dumps(sorted(families)), _stored_mark(mark))).fetchone()
-    except sqlite3.Error:  # the table cannot be made or read just now: the paper itself is read
+    except sqlite3.Error:  # no table yet (`_store_citations` makes it), or it cannot be read just now: the paper itself is read
         return None
     return json.loads(row["names"]) if row is not None else None
 
@@ -600,6 +599,7 @@ def _store_citations(document_id: str, mark: tuple, families: frozenset[str], na
     waits = conn.execute("PRAGMA busy_timeout").fetchone()[0]
     try:
         conn.execute(f"PRAGMA busy_timeout = {STORE_WAIT_MS}")
+        ensure_citations_schema()
         with conn:
             conn.execute(
                 "INSERT OR REPLACE INTO paper_citations (document_id, families, mark, names, read_at) VALUES (?, ?, ?, ?, ?)",
