@@ -150,6 +150,7 @@ export function sixSteps(review: GeneralReview): Step[] {
   const namedRaw = [id.kind?.replace(/_/g, " "), id.equipment_type?.replace(/_/g, " ")].filter(Boolean).join(", ");
   const named = namedRaw ? namedRaw.charAt(0).toUpperCase() + namedRaw.slice(1) : "";
   const missing = review.not_held.length;
+  const keptOut = (review.books_kept_out ?? []).length;
   const byCode = review.counts.decided_by_code?.count ?? null;
   const secondCalls = (review.calls ?? []).filter((c) => SECOND_LOOK_STEPS.includes(c.step) && c.ok !== false).length;
   const secondFailed = (review.steps_not_applied ?? []).filter((x) => SECOND_LOOK_STEPS.includes(x.step));
@@ -166,7 +167,7 @@ export function sixSteps(review: GeneralReview): Step[] {
     { key: "named", title: "Named the paper", line: named || "What the paper is was not recorded", chip: named ? "Done" : "Not recorded" },
     {
       key: "books", title: "Picked the rule books",
-      line: `${review.books.length} used${review.books_not_readable ? `, and ${review.books_not_readable} you may not open` : ""}${missing > 0 ? `, ${missing} needed but not in the library` : ""}`,
+      line: `${review.books.length} used${review.books_not_readable ? `, and ${review.books_not_readable} you may not open` : ""}${missing > 0 ? `, ${missing} needed but not in the library` : ""}${keptOut > 0 ? `, ${keptOut} needed but not available to this review` : ""}`,
       chip: missing > 0 ? "Not held" : "Done", chipWhy: missing > 0 ? `${plural(missing, "rule book")} this paper needs ${missing === 1 ? "is" : "are"} not in the library` : undefined,
     },
     {
@@ -442,6 +443,16 @@ function PanelBooks({ review }: { review: GeneralReview }) {
         )}
         {review.unlisted_books.sentence && <p data-testid="general-unlisted">{review.unlisted_books.sentence}</p>}
       </Part>
+      {(review.books_kept_out ?? []).length > 0 && (
+        <Part title={`Needed but not available to this review: ${review.books_kept_out!.length}`}>
+          <ul className="space-y-1" data-testid="how-kept-out">
+            {review.books_kept_out!.map((b) => (
+              <li key={b.name}><span className="text-slateish-100">{b.name}</span>
+                <span className="block text-xs text-slateish-300">{b.reason ? `Not used: ${b.reason}` : "Not used, so its requirements were not checked"}</span></li>
+            ))}
+          </ul>
+        </Part>
+      )}
       {(review.project_documents_cited ?? []).length > 0 && (
         <Part title={`Project documents cited, not held in the library: ask for them (${review.project_documents_cited!.length})`}>
           <ul className="space-y-1" data-testid="how-project-documents">
@@ -638,10 +649,12 @@ export function HowReviewMade({ review, onOpenTab }: {
   const by = review.counts.by_shown_label ?? {};
   const notApplied = (review.steps_not_applied ?? []).length;
   const missing = review.not_held.length;
+  const keptOut = (review.books_kept_out ?? []).length;
   const notRead = (review.pages_not_read ?? []).length;
   const notes = [
     notApplied > 0 ? `${plural(notApplied, "checking step")} did not run: ${notApplied === 1 ? "it is" : "they are"} listed under step 5.` : "",
     missing > 0 ? `${plural(missing, "rule book")} this paper needs ${missing === 1 ? "is" : "are"} not in the library.` : "",
+    keptOut > 0 ? `${plural(keptOut, "rule book")} this paper needs ${keptOut === 1 ? "was" : "were"} not available to this review.` : "",
     notRead > 0 ? `${plural(notRead, "part")} of this paper ${notRead === 1 ? "was" : "were"} not read.` : "",
   ].filter(Boolean).join(" ");
   const openChecks = (g: TrustGroup) => { setGroup(g); setOpen("checks"); };

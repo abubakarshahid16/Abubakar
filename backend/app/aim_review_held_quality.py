@@ -744,8 +744,8 @@ def rename_cited(
     before the cited list) stays None."""
     if cited is None:
         return cited
-    from .aim_review.book_names import STANDARD
-    from .aim_review_to_confirm import CITED_WORDS
+    from .aim_review.book_names import SOURCE_KEPT_OUT, STANDARD
+    from .aim_review_to_confirm import CITED_WORDS, KEPT_OUT_WORDS
 
     out = []
     for c in cited:
@@ -763,7 +763,7 @@ def rename_cited(
                 **c,
                 "name": name,
                 "kind": STANDARD,
-                "words": CITED_WORDS.format(name=name),
+                "words": (KEPT_OUT_WORDS if row.get("source") == SOURCE_KEPT_OUT else CITED_WORDS).format(name=name),  # fmt: skip
             }
         out.append(c)
     return out
