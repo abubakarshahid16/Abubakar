@@ -127,6 +127,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
     if (visited.current.initialSearch === initialSearch && visited.current.visit === visit) return;
     visited.current = { initialSearch, visit };
     const next = viewFrom(initialSearch);
+    place.current = null; // a new visit begins with the whole list
     setView(next); setOrder(firstSort(next.need)); setOffset(0); setHeld(null);
   }, [initialSearch, visit]);
 

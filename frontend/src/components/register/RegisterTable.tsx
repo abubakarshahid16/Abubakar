@@ -20,7 +20,7 @@ import {
   type RegisterSort,
 } from "../../api/register";
 import { formatDay } from "../../format/when";
-import { Button, Fold, Notice, Row, SelectField, Small, Stack, StatusChip, Table, Tag, TextField } from "../kit/Kit";
+import { Button, Fold, LinkButton, Notice, Row, SelectField, Small, Stack, StatusChip, Table, Tag, TextField } from "../kit/Kit";
 import { RecordTable, RowNote, TypeLabel } from "../kit/KitInsight";
 import { PaperSign } from "../kit/PaperSign";
 import { emptyWords, fromFileName, kindWords, standing, titleLine } from "./needWords";
@@ -190,7 +190,7 @@ export function RegisterTable({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `page` only decides the first read's delay
   }, [read, refreshKey]);
 
-  if (!page) return failed ? <Notice tone="problem">{failed}</Notice> : <Small>Loading your papers…</Small>;
+  if (!page) return failed ? <Notice tone="problem">{failed} <LinkButton tone="inherit" onClick={() => { setFailed(null); void read(); }}>Try again</LinkButton></Notice> : <Small>Loading your papers…</Small>;
 
   const choose = (id: string) => { setButton(id); setOffset(0); };
   const toggleTeam = (t: string) => { setTeams((now) => (now.includes(t) ? now.filter((x) => x !== t) : [...now, t])); setOffset(0); };

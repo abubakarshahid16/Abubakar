@@ -442,4 +442,7 @@ it("says so when \u201cAll columns\u201d cannot be read, and offers a file's too
   fireEvent.click(screen.getByRole("button", { name: "All columns" }));
   expect(await screen.findByText("Not found.")).toBeInTheDocument();
   expect(screen.queryByText("Loading your papers\u2026")).toBeNull();
+  status = 200;
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(listed()).toBe(3));
 });
