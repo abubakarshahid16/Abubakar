@@ -584,6 +584,12 @@ def kinds(allowed_document_ids) -> dict[str, str]:
     return _kinds(connect(), library_ids(allowed_document_ids), allowed_document_ids)
 
 
+def kinds_among(document_ids, allowed_document_ids) -> dict[str, str]:
+    """`kinds` of these documents alone, for a page that lists a few of them. An id the person may not open is not in the answer."""
+    allowed = frozenset(allowed_document_ids or ())
+    return _kinds(connect(), library_ids(frozenset(document_ids) & allowed), allowed)
+
+
 def kind_of(document_id: str, allowed_document_ids) -> str | None:
     """One document's kind, or None when the person may not open it (or it is a merged file kept as the original)."""
     allowed = frozenset(allowed_document_ids or ())

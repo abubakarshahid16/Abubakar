@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { displayName, familyOf, groupByFamily, searchStandards } from "./standardsLibrary";
+import { displayName, familyAbout, familyOf, groupByFamily, kindsLine, searchStandards } from "./standardsLibrary";
 import type { StandardSummary } from "../types/api";
 
 const row = (over: Partial<StandardSummary>): StandardSummary => ({
@@ -30,6 +30,12 @@ describe("familyOf", () => {
     expect(familyOf(row({ filename: "ISO-9001.pdf" }))).toBe("ISO");
     expect(familyOf(row({ filename: "NACE MR0175.pdf" }))).toBe("NACE");
   });
+  it("knows the company's other families and the smaller publishers (walk of 24 Dec 2026: 577 of 980 stood under Other)", () => {
+    const of = (document_number: string) => familyOf(row({ document_number }));
+    expect(["32-SAMSS-900", "SAEP-900", "00-SAIP-90", "ASTM A900", "EN 90204", "GI 0002.900"].map(of)).toEqual(["SAMSS", "SAEP", "SAIP", "ASTM", "EN", "GI"]);
+    expect([familyAbout("SAEP"), familyAbout("API")]).toEqual(["engineering procedures", ""]);
+    expect(familyOf(row({ filename: "2019-en-90.pdf" }))).toBe("Other"); // two small letters in a file name are no publisher
+  });
   it("is Other when nothing says, and does not match a word that only contains a family name", () => {
     expect(familyOf(row({ filename: "123.pdf" }))).toBe("Other");
     expect(familyOf(row({ filename: "rapid_steel.pdf" }))).toBe("Other");
@@ -51,6 +57,12 @@ describe("searchStandards", () => {
     expect(searchStandards(rows, "api").map((r) => r.id)).toEqual(["2"]);
     expect(searchStandards(rows, "nothing here")).toEqual([]);
   });
+});
+
+it("says what the papers used as standards are, only when they are of more than one kind", () => {
+  const some = (kind: string, count: number) => Array.from({ length: count }, (_, i) => row({ id: `${kind}${i}`, kind }));
+  expect(kindsLine([...some("Standard", 3), ...some("Company procedures and regulations", 2)])).toBe("On the Documents page they stand under: 3 standard, 2 company procedures and regulations.");
+  expect(kindsLine(some("Standard", 3))).toBeNull();
 });
 
 describe("groupByFamily", () => {

@@ -3,8 +3,11 @@ page lists, a kind nobody has sent yet is said to be empty, and only what the ca
 
 from __future__ import annotations
 
+from fastapi.testclient import TestClient
+
 from app import access, dashboard_brief, dashboard_work, db
 from app import document_register_list as L
+from app.main import app
 from tests.test_dashboard_brief import TODAY, _brief, _draft, _paper, _query, fixed_day, store  # noqa: F401 - fixtures
 
 
@@ -86,3 +89,16 @@ def test_a_library_paper_marked_issued_for_review_is_a_list_of_its_own_and_never
     rows = [r["document_id"] for r in L.all_rows(access.unrestricted_scope()) if L.in_need(r, "for_review")]
     assert marked["count"] == 1 and rows == ["ifr"]
     assert _kinds(brief)["submittal"]["total"] == 1
+
+
+def test_the_standards_library_says_what_each_of_its_papers_is():
+    """980 papers in the library, 897 under "Standard" on the Documents page (walk of 24 Dec 2026): the library's own list says why."""
+    for doc in ("SAES-X-900 Invented", "Invented Company Procedure"):
+        _paper(doc, role="COMPANY_STANDARD")
+        _type(doc, "standard")
+    client = TestClient(app)
+    said = {r["id"]: r["kind"] for r in client.get("/api/standards").json()}
+    page = client.get("/api/register", params={"limit": 200}).json()
+    words = {b["id"]: b["label"] for b in page["buttons"]}
+    assert said["SAES-X-900 Invented"] == "Standard"
+    assert said == {r["document_id"]: words[r["button"]] for r in page["rows"]}

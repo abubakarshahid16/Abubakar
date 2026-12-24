@@ -5,16 +5,22 @@
  */
 import type { StandardSummary } from "../types/api";
 
-export const FAMILIES = ["SAES", "API", "ASME", "ISO", "NACE", "Other"] as const;
-export type Family = (typeof FAMILIES)[number];
+/** Each family by the code that opens its numbers, in the page's order: the company's own first, then the public ones. `about` is what the
+ *  code stands for, in plain words, only where the code alone says nothing to a manager. */
+const FAMILY_CODES = [
+  ["SAES", "engineering standards"], ["SAMSS", "materials specifications"], ["SAEP", "engineering procedures"], ["SAIP", "inspection procedures"],
+  ["SAIC", "inspection checklists"], ["SATIP", "typical inspection plans"], ["SATR", "test reports"], ["SAER", "engineering reports"], ["SABP", "best practices"],
+  ["AASD", "standard drawings"], ["GI", "general instructions"], ["KJO", ""],
+  ["API", ""], ["ASME", ""], ["ASTM", ""], ["ISO", ""], ["NACE", ""], ["AWS", ""], ["IEC", ""], ["IEEE", ""], ["NFPA", ""], ["ISA", ""], ["MSS", ""], ["EN", ""], ["BS", ""],
+] as const;
+export type Family = (typeof FAMILY_CODES)[number][0] | "Other";
+export const FAMILIES: readonly Family[] = [...FAMILY_CODES.map(([code]) => code), "Other"];
+export const familyAbout = (family: Family): string => FAMILY_CODES.find(([code]) => code === family)?.[1] ?? "";
 
-const FAMILY_WORDS: ReadonlyArray<readonly [Family, RegExp]> = [
-  ["SAES", /(^|[^a-z])saes([^a-z]|$)/i],
-  ["API", /(^|[^a-z])api([^a-z]|$)/i],
-  ["ASME", /(^|[^a-z])asme([^a-z]|$)/i],
-  ["ISO", /(^|[^a-z])iso([^a-z]|$)/i],
-  ["NACE", /(^|[^a-z])nace([^a-z]|$)/i],
-];
+// a two-letter code is also an ordinary part of a file name ("en", "gi"): it counts only in capitals and before a number
+const FAMILY_WORDS: ReadonlyArray<readonly [Family, RegExp]> = FAMILY_CODES.map(([code]) => [
+  code, code.length === 2 ? new RegExp(`(^|[^A-Za-z])${code}[ _-]?\\d`) : new RegExp(`(^|[^a-z])${code}([^a-z]|$)`, "i"),
+]);
 
 /** The family whose word stands EARLIEST in one text ("ISO 9001 (see API 610)" is ISO), or null. */
 function familyIn(text: string): Family | null {
@@ -52,6 +58,16 @@ export function searchStandards(rows: readonly StandardSummary[], query: string)
     ].filter(Boolean).join(" ").toLowerCase();
     return words.every((w) => hay.includes(w));
   });
+}
+
+/** What the papers used as standards are, said once so that this page and the Documents page do not seem to disagree (980 here, 897 under
+ *  "Standard" there). Nothing when they are all one kind or the server does not say. */
+export function kindsLine(rows: readonly StandardSummary[]): string | null {
+  const by = new Map<string, number>();
+  for (const { kind } of rows) if (kind) by.set(kind, (by.get(kind) ?? 0) + 1);
+  if (by.size < 2) return null;
+  const parts = [...by].sort((a, b) => b[1] - a[1]).map(([kind, count]) => `${count.toLocaleString("en-US")} ${kind.toLowerCase()}`);
+  return `On the Documents page they stand under: ${parts.join(", ")}.`;
 }
 
 export interface FamilyGroup { family: Family; rows: StandardSummary[] }

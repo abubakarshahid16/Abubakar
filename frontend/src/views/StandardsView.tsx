@@ -25,7 +25,7 @@
 import { NEW_LOOK } from "../look";
 import { Button, Notice, PageHeader, ShowMore, StatusChip, Tag } from "../components/kit/Kit";
 import { formatWhen } from "../format/when";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api } from "../api/client";
 import { DocumentPreview } from "../components/DocumentPreview";
@@ -33,7 +33,7 @@ import { ClauseCheckDrafts } from "../components/standards/ClauseCheckDrafts";
 import { MissingStandards } from "../components/standards/MissingStandards";
 import { StructuredReading } from "../components/standards/StructuredReading";
 import { EmptyState, ErrorState, Spinner } from "../components/states";
-import { displayName, groupByFamily, searchStandards } from "./standardsLibrary";
+import { displayName, familyAbout, groupByFamily, kindsLine, searchStandards } from "./standardsLibrary";
 import type {
   ApiError, DocumentRecord, StandardRequirement, StandardSummary,
 } from "../types/api";
@@ -89,6 +89,14 @@ export function StandardsView({ isAdmin = false }: { isAdmin?: boolean }) {
   const groups = groupByFamily(matches);
   const familyTotals = new Map(groupByFamily(load.standards).map((g) => [g.family, g.rows.length]));
 
+  // it opens under the row that was pressed (walk of 24 Dec 2026: it opened below the whole library, so a press seemed to do nothing);
+  // a row that a search has taken away leaves its standard open above the list
+  const detail = current ? (
+    <StandardDetail key={current.id} standard={current} isAdmin={isAdmin} onClose={() => setSelected(null)} onChanged={() => void refresh()} />
+  ) : null;
+  const limitOf = (group: { family: string; rows: readonly StandardSummary[] }) => (query.trim() !== "" ? group.rows.length : (shownOf.get(group.family) ?? GROUP_PREVIEW));
+  const inSight = current !== null && groups.some((group) => group.rows.slice(0, limitOf(group)).some((s) => s.id === current.id));
+
   return (
     <div className="flex flex-col gap-4">
       {NEW_LOOK ? (
@@ -140,17 +148,18 @@ export function StandardsView({ isAdmin = false }: { isAdmin?: boolean }) {
                 ? `${load.standards.length.toLocaleString()} in your library`
                 : `${matches.length.toLocaleString()} of ${load.standards.length.toLocaleString()} in your library match`}
             </p>
+            {NEW_LOOK && kindsLine(load.standards) && <p className="text-xs text-slateish-400" data-testid="standards-kinds">{kindsLine(load.standards)}</p>}
           </div>
+          {!inSight && detail}
           {matches.length === 0 && (
             <p className="text-sm text-slateish-300">No standard matches your search.</p>
           )}
           {groups.map((group) => {
-            const limit = query.trim() !== "" ? group.rows.length : (shownOf.get(group.family) ?? GROUP_PREVIEW);
-            const shown = group.rows.slice(0, limit);
+            const shown = group.rows.slice(0, limitOf(group));
             return (
               <section key={group.family} aria-label={`${group.family} standards`} className="flex flex-col gap-2">
                 <h3 className="text-sm font-medium opacity-80">
-                  {group.family}{" "}
+                  {group.family}{familyAbout(group.family) ? `, ${familyAbout(group.family)}` : ""}{" "}
                   <span className="font-normal opacity-70">
                     ({query.trim() !== ""
                       ? `${group.rows.length.toLocaleString()} of ${(familyTotals.get(group.family) ?? group.rows.length).toLocaleString()} match`
@@ -160,7 +169,8 @@ export function StandardsView({ isAdmin = false }: { isAdmin?: boolean }) {
                 <ul className="flex flex-col gap-2">
                   {shown.map((standard) => (
                     <li key={standard.id}>
-                      <StandardRow standard={standard} onOpen={() => setSelected(standard)} />
+                      <StandardRow standard={standard} open={current?.id === standard.id} onOpen={() => setSelected(current?.id === standard.id ? null : standard)} />
+                      {current?.id === standard.id ? detail : null}
                     </li>
                   ))}
                 </ul>
@@ -177,27 +187,19 @@ export function StandardsView({ isAdmin = false }: { isAdmin?: boolean }) {
 
       <ClauseCheckDrafts isAdmin={isAdmin} />
 
-      {current && (
-        <StandardDetail
-          key={current.id}
-          standard={current}
-          isAdmin={isAdmin}
-          onClose={() => setSelected(null)}
-          onChanged={() => void refresh()}
-        />
-      )}
     </div>
   );
 }
 
 /** One row of the library. */
 function StandardRow({
-  standard, onOpen,
-}: { standard: StandardSummary; onOpen: () => void }) {
+  standard, open, onOpen,
+}: { standard: StandardSummary; open: boolean; onOpen: () => void }) {
   return (
     <button
       type="button"
       onClick={onOpen}
+      aria-expanded={open}
       // the kit's full-width row in the new look (H's audit 73: boxed in dark, plain in light; the row keeps its own element)
       className={NEW_LOOK ? "kit-row-btn" : "w-full rounded border border-white/10 bg-white/[0.02] p-3 text-left"}
     >
@@ -289,11 +291,14 @@ function StandardDetail({
   onChanged: () => void;
 }) {
   const [tab, setTab] = useState<Tab>("requirements");
+  const top = useRef<HTMLElement>(null);
+  useEffect(() => { top.current?.scrollIntoView?.({ block: "nearest" }); }, []);
 
   return (
     <section
+      ref={top}
       aria-label={`Standard ${standard.document_number || standard.filename}`}
-      className="rounded border border-white/15 p-3"
+      className={NEW_LOOK ? "mt-2 scroll-mt-4 rounded-[var(--radius-md)] border border-ink-600 bg-ink-850 p-4" : "rounded border border-white/15 p-3"}
     >
       <header className="flex items-center justify-between gap-3">
         <h3 className="text-sm font-medium">
