@@ -1033,9 +1033,9 @@ def test_a1_a_dense_sheet_is_read_in_under_two_seconds():
     doc = pymupdf.open()
     page = doc.new_page(width=2384, height=1684)
     dense_sheet(page)
-    began = time.perf_counter()
+    began = time.process_time()
     graph = G.read_page(page)
-    took = time.perf_counter() - began
+    took = time.process_time() - began
     raw = G.raw_page(page)
     assert (
         raw["items"] >= 9_000 and len(raw["words"]) == 3000
@@ -1063,16 +1063,21 @@ def _dense_cad_sheet(page, n=64_000, region=(20, 700, 2360, 1660)):
     _text(page, 636, 288, "XV-201")
 
 
-def test_a3_a_dense_sheet_past_60000_items_is_read_tile_by_tile_and_a_line_crossing_a_tile_border_joins():
+def test_a3_a_dense_sheet_past_60000_items_is_read_tile_by_tile_and_a_line_crossing_a_tile_border_joins(
+    monkeypatch,
+):
     import time
+
+    # this test is about the tiles and the join; a busy test machine must not end the read
+    monkeypatch.setattr(G, "GRAPH_SECONDS", 60.0)
 
     doc = pymupdf.open()
     page = doc.new_page(width=2384, height=1684)
     _dense_cad_sheet(page)
-    began = time.perf_counter()
+    began = time.process_time()
     raw = G.raw_page(page)
     graph = G.graph_of(raw)
-    took = time.perf_counter() - began
+    took = time.process_time() - began
     assert (
         raw["items"] > 60_000 and raw["dense_tiles"] == 0
     )  # past the old hard cap; no part over its budget
@@ -1081,6 +1086,16 @@ def test_a3_a_dense_sheet_past_60000_items_is_read_tile_by_tile_and_a_line_cross
         (G.PROCESS, frozenset({"P-101", "XV-201"}), ())
     }  # joined across the tile border
     assert took < 10.0, f"{took:.2f} s"  # bounded
+
+
+def test_a3_a_page_past_its_time_is_too_many_lines_not_a_part_read(monkeypatch):
+    doc = pymupdf.open()
+    page = doc.new_page(width=2384, height=1684)
+    _dense_cad_sheet(page, n=2_000)
+    raw = G.raw_page(page)
+    assert G.graph_of(raw).state == G.READ
+    monkeypatch.setattr(G, "GRAPH_SECONDS", -1.0)
+    assert G.graph_of(raw).state == "too_many_lines"
 
 
 def test_a3_a_part_of_a_sheet_past_its_budget_is_left_out_and_said_and_the_rest_is_read(

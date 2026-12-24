@@ -57,9 +57,9 @@ def test_q4_citation_patterns_are_fast_on_long_runs():
     for blob in blobs:
         for run in (lambda b: answer._QUOTED_CITATION.search(b), answer.lift_quote_before_marker,
                     lambda b: answer._ONLY_CITATIONS.match(b), lambda b: answer._ONLY_CITATIONS_PUNCT.match(b)):
-            t = time.perf_counter()
+            t = time.process_time()
             run(blob)
-            assert time.perf_counter() - t < 0.05
+            assert time.process_time() - t < 0.05
 
 
 def test_q5_a_quote_across_a_sentence_break_is_lifted_whole_or_not_at_all():

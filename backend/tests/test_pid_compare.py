@@ -241,12 +241,12 @@ def test_c8_regexes_on_document_text_are_fast_on_50000_characters():
         "1-" * 25000 + " ",
         '"' * 50000 + "x",
     ):
-        t0 = time.perf_counter()
+        t0 = time.process_time()
         R.instrument_parts(text)
         R.line_size(text)
         R.norm(text)
         IX._value(text)
-        assert time.perf_counter() - t0 < 0.1
+        assert time.process_time() - t0 < 0.1
 
 
 def test_c9_the_kept_cache_survives_threads_inserting_and_evicting(monkeypatch):
