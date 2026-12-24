@@ -61,7 +61,9 @@ def test_every_shard_runs_its_own_part_of_the_suite(jobs):
     assert shard["strategy"]["fail-fast"] is False
     run = next(r for r in _runs(shard) if "python -m pytest" in r)
     assert "-n auto" in run
-    assert "--splits 12 --group ${{ matrix.group }}" in run
+    assert "-p ci_shard_files" in run
+    step = next(s for s in shard["steps"] if s.get("name") == "Run this shard of the suite")
+    assert step["env"]["CI_SHARD"] == "${{ matrix.group }}/12"
 
 
 def test_benchmarks_lint_and_anchors_still_gate_the_required_check(jobs):
@@ -257,7 +259,7 @@ def test_shards_split_by_measured_duration(jobs):
     names = [s.get("name") for s in shard["steps"]]
     assert names.index(restore["name"]) < names.index("Run this shard of the suite")
     run = next(s for s in shard["steps"] if s.get("name") == "Run this shard of the suite")
-    assert "--splitting-algorithm duration_based_chunks" in run["run"]
+    assert "-p ci_shard_files" in run["run"]
 
 
 def test_durations_are_stored_only_on_the_nightly_and_on_demand_runs(jobs):

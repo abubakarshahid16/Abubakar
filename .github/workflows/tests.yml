@@ -17,7 +17,7 @@
 
 #
 # SPEED (owner decision 2026-10-08, #584). The backend suite runs in three
-# parallel shards (three then, twelve since 23 Dec 2026; pytest-split by measured duration, each with -n auto) beside one job for lint,
+# parallel shards (three then, twelve since 23 Dec 2026; whole files by measured duration, each with -n auto) beside one job for lint,
 # mutation anchors and benchmarks. `backend (pytest)` - the name `main`
 # requires - is now an AGGREGATE job that passes only if every shard and that
 # job pass, so branch protection still gates on the whole suite. The installed
@@ -205,9 +205,7 @@ jobs:
         run: python scripts/fetch_models.py --verify-only
 
       # Durations measured on these runners split the suite by TIME, not by
-      # count (backend/.test_durations, committed), in CONTIGUOUS chunks
-      # (duration_based_chunks) so a file's shared fixtures are set up in one
-      # shard, not paid again in each shard a dealt-out file would land in. The nightly run refreshes
+      # count (backend/.test_durations, committed). The nightly run refreshes
       # them through the cache - main's ruleset forbids a bot commit - and a PR
       # run restores the newest refresh over the committed file. All twelve
       # shards must split from the same file; the audit in `backend (pytest)`
@@ -219,20 +217,23 @@ jobs:
           key: test-durations-${{ github.run_id }}
           restore-keys: test-durations-
 
-      # pytest-split gives every collected test to exactly one of the twelve
-      # groups; pytest.ini's default `-m "not slow and not benchmark"` applies.
+      # scripts/ci_shard_files.py gives every test FILE to exactly one of the twelve
+      # groups, so a shard does not spend 45 s collecting the whole suite first;
+      # pytest.ini's default `-m "not slow and not benchmark"` applies.
       # scripts/ci_test_ids.py records the node id of every test that RAN, so
       # the aggregate job can prove none was dropped or run twice. On the
       # nightly and on-demand runs each shard also stores its durations.
       - name: Run this shard of the suite
         working-directory: backend
         env:
-          PYTHONPATH: ../scripts
+          # tests: a few test files import another test file by its bare name
+          PYTHONPATH: ../scripts:tests
+          CI_SHARD: ${{ matrix.group }}/12
           CI_TEST_IDS_OUT: ${{ github.workspace }}/test-ids/shard-${{ matrix.group }}.txt
           STORE_DURATIONS: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '--store-durations' || '' }}
         run: |
           mkdir -p ../test-ids
-          python -m pytest -q -n auto -p ci_test_ids --splits 12 --group ${{ matrix.group }} --splitting-algorithm duration_based_chunks $STORE_DURATIONS --durations=10
+          python -m pytest -q -n auto -p ci_test_ids -p ci_shard_files $STORE_DURATIONS --durations=10
 
       - name: Keep this shard's durations (nightly / on demand)
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
