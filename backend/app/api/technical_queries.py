@@ -43,6 +43,7 @@ from .. import (
     technical_query_inbox,
     technical_query_jobs,
     technical_query_records,
+    technical_query_remark,
     technical_query_return,
     technical_query_send,
     technical_query_unfinished,
@@ -225,6 +226,8 @@ class GenerateDraftIn(BaseModel):
     #: the page's own press: put on the Claude app's line and answered at once. A press answered only when its reply was written held one of
     #: the few connections a browser has for the app: after six of them no page of the app opened any more (23 Dec 2026)
     in_line: bool = False
+    #: what COMPANY's engineer wants changed in the reply that stands now: Claude writes it again with it (`technical_query_remark`)
+    remark: str | None = Field(default=None, max_length=technical_query_remark.MAX_CHARS)
 
 
 class ManualOut(_Open):
@@ -1525,6 +1528,14 @@ def _generated(query_id: str, scope: access.AccessScope, body: GenerateDraftIn |
     if engine == "local" and claude_host.lane_on(claude_host.TECHNICAL_QUERY):
         raise _refuse(409, technical_query_app_draft.CLAUDE_ONLY_WORDS)
     claude_only = engine == "claude" and claude_host.lane_on(claude_host.TECHNICAL_QUERY)
+    if body and (body.remark or "").strip():  # kept first: a press that waits on the line is written with it too
+        spoken_of = technical_queries.get(query_id, *_visible(scope))
+        if spoken_of is None:
+            raise HTTPException(status_code=404, detail="technical query not found")
+        if not (claude_only and technical_query_direct.enabled() and not body.document_ids and technical_query_remark.may(spoken_of)) or not _safe_item(spoken_of, scope).get("drafts"):
+            raise _refuse(409, "a remark is for a reply Claude wrote that is not approved yet; change any other reply yourself")
+        with connect() as conn:
+            technical_query_remark.keep(conn, spoken_of, body.remark or "", scope.user_id)
 
     def wait_for_app():
         """The app is away or answering a review step: a person's press waits on the app's line (written when the app can take it);

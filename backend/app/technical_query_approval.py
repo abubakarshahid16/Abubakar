@@ -204,6 +204,16 @@ def ai_written(draft: dict[str, Any] | None) -> bool:
     return bool(draft and str(draft.get("model") or "").strip())
 
 
+def small_ai(draft: dict[str, Any] | None) -> bool:
+    """The reply was written by the earlier small AI on this computer although Claude writes the replies here: nine of these answered another
+    question than the one asked (25 Dec 2026), so none is ready for approval. Never a person's own words nor a corrected Word file."""
+    from . import claude_host
+    from .technical_query_word_import import is_import
+
+    model = str((draft or {}).get("model") or "").strip().lower()
+    return bool(model) and "claude" not in model and not is_import(draft) and claude_host.lane_on(claude_host.TECHNICAL_QUERY)
+
+
 def _on_record(item: dict[str, Any]) -> bool:
     from . import technical_query_inbox
     from .db import connect

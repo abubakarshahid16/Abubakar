@@ -20,7 +20,7 @@ import threading
 import time
 from typing import Any
 
-from . import claude_host, claude_session, library_reader, numparse, technical_query_clause_exists
+from . import claude_host, claude_session, library_reader, numparse, technical_query_clause_exists, technical_query_remark
 from .db import connect
 
 log = logging.getLogger(__name__)
@@ -384,9 +384,10 @@ def written(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
     with connect() as conn:
         names = in_force(conn, scope.readable, reader, gate)
     opened = may_open & reader.ids
+    remark = technical_query_remark.task(item, lambda ids: gate(ids) if ids <= scope.readable | may_open else frozenset())
     clauses = _cited(item, question, material, scope.readable, gate)
     task = "\n\n".join(p for p in (FORM, OPEN.format(ids=", ".join(sorted(opened))) if opened else "", IN_FORCE.format(names=names) if names else "",
-                                   f"THE REQUEST AS THE APP READ IT (the form's own words win where they differ):\n{question}", material, technical_query_clause_exists.prompt_text(clauses)) if p)  # fmt: skip
+                                   f"THE REQUEST AS THE APP READ IT (the form's own words win where they differ):\n{question}", material, technical_query_clause_exists.prompt_text(clauses), remark) if p)  # fmt: skip
     stop = threading.Event()
     shown, heard = _progress(query_id, stop, time.monotonic())
     with shown():

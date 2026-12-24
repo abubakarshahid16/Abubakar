@@ -363,8 +363,8 @@ export const technicalQueriesApi = {
     request(`/technical-queries/routing-rules/${encodeURIComponent(id)}`, { method: "DELETE" }),
   prepareEvidence: (id: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/prepare-evidence`, { method: "POST" }),
   /** `engine: "claude"` sends only `documentIds` (the contract documents the engineer chose for this one query) and is refused while the server's draft engine is local. */
-  generateDraft: (id: string, engine: "local" | "claude" = "local", documentIds: string[] = []): Promise<Result<TechnicalQuery>> =>
-    request(`/technical-queries/${encodeURIComponent(id)}/generate-draft`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ engine, document_ids: documentIds, in_line: engine === "claude" && !documentIds.length }) }),
+  generateDraft: (id: string, engine: "local" | "claude" = "local", documentIds: string[] = [], remark?: string): Promise<Result<TechnicalQuery>> =>
+    request(`/technical-queries/${encodeURIComponent(id)}/generate-draft`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ engine, document_ids: documentIds, in_line: engine === "claude" && !documentIds.length, ...(remark ? { remark } : {}) }) }),
   /** Stop the Claude app's investigation of a query now: the reply is written from what it found (`technical_query_agent`). */
   /** How far the Claude app's look-through of a query has got (counts only); `running` false when none runs. */
   investigation: (id: string): Promise<Result<{ running: boolean; requests: number; sources: number; seconds: number; reply_version?: number }>> =>

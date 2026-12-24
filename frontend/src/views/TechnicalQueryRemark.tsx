@@ -1,0 +1,22 @@
+import { useState } from "react";
+import { Button } from "../components/kit/Kit";
+
+/** "Ask Claude to correct it": the engineer says what is wrong, and Claude writes the whole reply again with that remark (25 Dec 2026).
+ * The new reply waits for approval like every other; the present one stays among the earlier replies. */
+export function TechnicalQueryRemark({ busy, onWrite }: { busy: boolean; onWrite: (remark: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [remark, setRemark] = useState("");
+  if (!open) return <div className="mt-3"><Button size="sm" data-testid="remark-open" disabled={busy} onClick={() => setOpen(true)}>Ask Claude to correct this reply</Button></div>;
+  return (
+    <div className="mt-3 max-w-prose" data-testid="remark">
+      <label htmlFor="reply-remark" className="block text-sm font-semibold text-slateish-100">What should be different?</label>
+      <textarea id="reply-remark" value={remark} maxLength={2000} rows={4} onChange={(event) => setRemark(event.target.value)}
+        className="mt-1 w-full rounded border border-ink-500 p-3 text-sm leading-6 text-slateish-100" />
+      <p className="mt-1 text-xs text-slateish-400">Claude writes the whole reply again with your remark and checks it on the pages. It takes a few minutes. The new reply waits for approval; this one is kept. Nothing is sent to the contractor.</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <Button variant="primary" size="sm" data-testid="remark-write" disabled={busy || !remark.trim()} onClick={() => { onWrite(remark.trim()); setOpen(false); setRemark(""); }}>Write it again with my remark</Button>
+        <Button size="sm" onClick={() => setOpen(false)}>Cancel</Button>
+      </div>
+    </div>
+  );
+}

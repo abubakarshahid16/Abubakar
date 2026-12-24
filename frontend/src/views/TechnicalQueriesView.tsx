@@ -16,6 +16,7 @@ import { DeadlineLine } from "./TechnicalQueryDeadline";
 import { QUICK_VIEWS, inboxOf, quickMatch, recordWords, type QuickView } from "./technicalQueryInbox";
 import { Button, ButtonLink, Fold, LinkButton, Notice, StatusChip } from "../components/kit/Kit";
 import { OnItsWay } from "../components/kit/KitInsight";
+import { TechnicalQueryRemark } from "./TechnicalQueryRemark";
 import { TechnicalQueryReopenNotice } from "./TechnicalQueryReopenNotice";
 import { askAgain } from "../hooks/askAgain";
 import { LookThrough } from "./TechnicalQueryLookThrough";
@@ -483,10 +484,10 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
   // reply replaces the old one in place, even when the long request itself ended without an answer.
   const [writing, setWriting] = useState<{ id: string; from: number; since: number }[]>([]);
   const claudeWriting = writing.find((one) => one.id === selected?.id) ?? null;
-  const writeWithClaude = (documentIds: string[] = []) => {
+  const writeWithClaude = (documentIds: string[] = [], remark?: string) => {
     if (!selected) return;
     if (selected.draft_engines?.claude?.via === "mcp" && !appAway(selected.draft_engines)) { const asked = { id: selected.id, from: selected.drafts?.at(-1)?.version ?? 0, since: Date.now() }; setWriting((now) => [...now.filter((one) => one.id !== asked.id), asked]); setSelected((now) => now && now.id === asked.id && now.ready ? { ...now, ready: { ...now.ready, draft_note: null } } : now); /* an earlier failure's note never ends this wait */ } // away: the reply waits (said by the ready line)
-    act(() => technicalQueriesApi.generateDraft(selected.id, "claude", documentIds), undefined, true);
+    act(() => remark ? technicalQueriesApi.generateDraft(selected.id, "claude", documentIds, remark) : technicalQueriesApi.generateDraft(selected.id, "claude", documentIds), undefined, true);
   };
   useEffect(() => {
     if (!writing.length) return;
@@ -952,6 +953,8 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
           {!selected.drafts?.length && !searching && selected.ready?.draft !== "waiting_app" && <div className="mt-3" data-testid="first-reply"><Button variant="secondary" disabled={busy} onClick={() => writeWithClaude()}>{appAway(selected.draft_engines) ? "Retry: write the reply" : "Write the reply"}</Button><p className="mt-1 text-sm text-slateish-300">{appAway(selected.draft_engines) ? APP_AWAY : "Claude writes the reply through the Claude app on this computer, from the best sources found, at no extra cost."}</p></div>}
           {/* the Claude app's look-through, beside the reply it is writing (never only inside the closed Redo fold) */}
           {claudeWriting?.id === selected.id && <LookThrough key={selected.id} queryId={selected.id} />}
+          {current?.letter && /claude/i.test(current.model ?? "") && EDITABLE.includes(selected.status) && !selected.ready?.draft_old && !current.for_earlier_wording && !replyBeingRewritten(selected.ready) && claudeWriting?.id !== selected.id
+            && <TechnicalQueryRemark key={current.id} busy={busy} onWrite={(remark) => writeWithClaude([], remark)} />}
           {/* WHAT IT RESTS ON, AND WHAT IS STILL OPEN: the references, then every point a person must settle before approval, all in plain sight
               (reviewer B, 1 Dec 2026: the marks a decision depends on are never only inside a closed fold) */}
           {replySources}
