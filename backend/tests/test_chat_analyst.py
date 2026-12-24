@@ -1,0 +1,481 @@
+"""The assistant as an analyst (`chat_analyst`; owner, 25 Dec 2026). Invented queries and papers; the Claude session is a stand-in.
+
+  A1 the session gets every question the person may see, and of one with a file they may not open the number and standing only;
+  A2 a quote is shown as found only where its words stand: on its page, or in the question it names; a paper outside the rights proves nothing;
+  A3 a count is held to the questions it names, a chart is counted here, and a number that stands nowhere is named;
+  A4 a question with a reply on record is marked by code; one that does not exist is left out;
+  A5 no answer (switch off, no program, an ended session, another form) gives None, so Chat's own ways answer; a stop is a stop;
+  A6 the papers behind the answer are kept with it, so a right taken away later withholds it;
+  A7 in Chat only a question asked in the panel, that code did not count, goes there.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+
+import pytest
+
+from app import (
+    chat,
+    chat_analyst,
+    chat_continuation,
+    claude_approved,
+    claude_host,
+    claude_session,
+    db,
+)
+from app.config import settings
+from tests.test_chat_queries import (
+    storage,  # noqa: F401 - the seeded queries are its fixture
+)
+from tests.test_wp009_tq_agent import _doc
+
+REAL_GATE = claude_approved.refusal
+QUOTE = "The off-gas header shall be alloy steel in all sour service areas."
+SAID = {
+    "headline": "Two questions wait for one material decision.",
+    "cards": [{"title": "Off-gas pipe", "text": "The contract asks for alloy steel.", "tag": "2 questions", "tone": "risk", "questions": ["TQ-9052", "CFC-7"], "sources": [1]}],
+    "why": "It fixes what is bought.", "decide": {"what": "Fix the material.", "who": "Materials lead"}, "against": "The licensor may ask for more.", "limits": "", "chart": None,
+    "counts": [{"number": 2, "questions": ["TQ-9052", "CFC-7"]}],
+    "evidence": [{"n": 1, "document_id": "spec", "page": 1, "clause": "7.2", "quote": QUOTE}],
+}  # fmt: skip
+
+
+@pytest.fixture(autouse=True)
+def ready(storage, monkeypatch):  # noqa: F811
+    _doc("spec", "INV-SPEC-100.pdf", f"7.2 Material. {QUOTE} It is 12 inch.", role="CONTRACT_DOCUMENT", number="INV-SPEC-100")
+    _doc("secret", "INV-SPEC-999.pdf", f"7.2 Material. {QUOTE}", role="CONTRACT_DOCUMENT", number="INV-SPEC-999")
+    monkeypatch.setattr(settings, "assistant_analyst_enabled", True)
+    monkeypatch.setattr(claude_host, "lane_on", lambda feature: True)
+    monkeypatch.setattr(claude_session, "program", lambda: "claude")
+    monkeypatch.setattr("app.claude_approved.refusal", lambda *a, **k: None)
+
+
+class OnRecord:
+    """A row whose reply is on record."""
+
+    status = chat_analyst.inbox.ON_RECORD
+
+    def __init__(self, row):
+        self.row = row.row
+
+
+def attach(query, doc):
+    with db.connect() as conn:
+        conn.execute("INSERT INTO query_attachments(id,message_id,document_id,filename,media_type,size_bytes,created_at) SELECT ?, id, ?, 'invented.pdf', 'application/pdf', 1, 'x' FROM query_messages WHERE query_id=?", (f"a-{query}", doc, query))
+
+
+def ask(said=None, *, answer=None, ended=claude_session.FINISHED, seen=None, opens=(("read_pages", {"document_id": "spec", "first_page": 1}),), text=None, **over):
+    def run(system, task, reader, **kw):
+        if seen is not None:
+            seen.append(task)
+        for name, arguments in opens:
+            reader.call(name, arguments)
+        return claude_session.Answer(text=text if text is not None else json.dumps(SAID | (said or {})), ended=ended, model="claude-invented", requests=1, calls=len(opens), seconds=2.0)
+
+    return (answer or chat_analyst.answer)("What hurts us most?", **({"user_id": "u1", "is_admin": False, "allowed": frozenset({"spec"}), "run": run} | over))
+
+
+def test_a1_every_question_the_person_may_see_and_no_other():
+    seen = []
+    out = ask(seen=seen)
+    assert out["analysis"]["questions"] == 10 and "TQ-9052 |" in seen[0] and "CFC-7 |" in seen[0]
+    assert "TQ-9099" not in seen[0] and "Hidden Contractor" not in seen[0]
+
+
+def test_a1_a_question_with_a_file_outside_the_rights_gives_its_number_and_standing_only():
+    attach("q02", "secret")
+    seen = []
+    out = ask(seen=seen)
+    line = next(x for x in seen[0].split("\n") if x.startswith("TQ-9052 |"))
+    assert "may not be used here" in line and "Invented title 9052" not in seen[0]
+    assert out["analysis"]["closed"] == 1 and "secret" not in out["context_document_ids"]
+
+
+def test_a1_a_question_the_send_gate_holds_back_keeps_its_words_here(monkeypatch):
+    attach("q02", "spec")
+    monkeypatch.setattr(chat_analyst, "_refused", lambda ids, attachments=False: attachments)
+    seen = []
+    ask(seen=seen)
+    assert "Invented title 9052" not in seen[0] and "Invented title 9051" in seen[0]
+
+
+def test_a1_an_approved_reply_is_not_called_a_draft():
+    records = chat_analyst.listed("u1", False, frozenset({"spec"}))
+    assert "OUR APPROVED REPLY:" in chat_analyst._read_question(records, "TQ-9054") and "OUR DRAFT:" in chat_analyst._read_question(records, "TQ-9052")
+
+
+def test_a2_a_quote_is_found_only_where_it_stands():
+    got = ask()["analysis"]
+    assert got["evidence"][0] | {"name": ""} == {"n": 1, "document_id": "spec", "page": 1, "clause": "7.2", "quote": QUOTE, "found": True, "name": ""}
+    assert got["cards"][0]["proven"] is True
+    wrong = ask({"evidence": [{"n": 1, "document_id": "spec", "page": 1, "clause": "7.2", "quote": "The off-gas header shall be carbon steel in all areas."}]})["analysis"]
+    assert wrong["evidence"][0]["found"] is False and wrong["cards"][0]["proven"] is False
+    outside = ask({"evidence": [{"n": 1, "document_id": "secret", "page": 1, "clause": "", "quote": QUOTE}]})["analysis"]
+    assert outside["evidence"] == [] and outside["cards"][0]["proven"] is False
+
+
+def test_a2_a_quote_from_a_question_stands_in_that_question():
+    got = ask({"evidence": [{"n": 1, "question": "TQ-09052", "quote": "status: Awaiting approval | came 2026-12-23 (days ago: 1)"}, {"n": 2, "question": "TQ-9051", "quote": "nobody ever wrote these seven words here"}]})
+    first, second = got["analysis"]["evidence"]
+    assert first["found"] and first["question"] == {"id": "q02", "ref": "TQ-9052", "status": "Awaiting approval"} and not second["found"]
+
+
+def draft(query, answer, *, citations=(), earlier=None):
+    with db.connect() as conn:
+        conn.execute("UPDATE query_drafts SET answer=?, citations_json=?, earlier_rulings_json=? WHERE query_id=?", (answer, json.dumps(list(citations)), json.dumps(earlier or {}), query))
+
+
+def test_a2_our_own_draft_or_a_status_line_proves_nothing():
+    draft("q02", "The pipe wall may be reduced to half by our reading [to be checked].")
+    for quote, where in (("The pipe wall may be reduced to half", "draft"), ("status: Awaiting approval | came 2026-12-23", "record")):
+        got = ask({"evidence": [{"n": 1, "question": "TQ-9052", "quote": quote}]})["analysis"]
+        assert got["evidence"][0]["found"] and got["evidence"][0]["where"] == where and got["cards"][0]["proven"] is False
+
+
+@pytest.mark.parametrize("clause, shown", (("7.2", "7.2"), ("99.9", ""), ("Annex Z", ""), ("Material", "Material")))
+def test_a2_a_clause_is_shown_only_where_it_stands(clause, shown):
+    got = ask({"evidence": [{"n": 1, "document_id": "spec", "page": 1, "clause": clause, "quote": QUOTE}]})["analysis"]
+    assert got["evidence"][0]["clause"] == shown
+    lost = ask({"evidence": [{"n": 1, "document_id": "spec", "page": 1, "clause": clause, "quote": "nobody ever wrote these seven words here"}]})["analysis"]
+    assert lost["evidence"][0]["clause"] == ""
+
+
+@pytest.mark.parametrize("rests", ({"citations": [{"document_id": "secret"}]}, {"earlier": {"documents": ["secret"]}}, {"earlier": {"queries": ["q11"]}}, {"earlier": ["odd"]}))
+def test_a1_a_draft_resting_on_what_the_person_may_not_see_stays_out(rests):
+    draft("q02", "MARKER words of a hidden paper.", **rests)
+    seen = []
+    out = ask(seen=seen)
+    assert "MARKER" not in seen[0] and "Invented title 9052" in seen[0] and out["analysis"]["drafts_out"] == 1
+    assert "secret" not in out["context_document_ids"]
+
+
+def test_a1_a_document_answer_earlier_in_the_chat_closes_no_draft(monkeypatch):
+    monkeypatch.setattr("app.claude_approved.refusal", REAL_GATE)
+    _doc("old", "INV-OLD.pdf", "x")
+    draft("q02", "MARKER words.", citations=[{"document_id": "spec"}])
+    for earlier in (False, True):
+        seen = []
+        with chat_continuation.app_turn(frozenset({"spec", "old"}), 0) as turn:
+            if earlier:
+                turn.declare(["old"])
+            out = ask(seen=seen, allowed=frozenset({"spec", "old"}))
+        assert "MARKER" in seen[0] and out["analysis"]["drafts_out"] == 0
+
+
+def test_a1_a_draft_resting_on_a_paper_blocked_since_stays_out(monkeypatch):
+    draft("q02", "MARKER words.", citations=[{"document_id": "spec"}])
+    seen = []
+    assert "spec" in ask(seen=seen, opens=())["context_document_ids"] and "MARKER" in seen[0]
+    monkeypatch.setattr(chat_analyst, "_refused", lambda ids, attachments=False: "spec" in ids)
+    seen.clear()
+    ask(seen=seen, opens=())
+    assert "MARKER" not in seen[0]
+
+
+def test_a1_a_long_draft_is_given_whole_and_a_very_long_list_is_cut_the_same_for_all(monkeypatch):
+    draft("q02", "word " * 800 + "LASTWORD")
+    seen = []
+    ask(seen=seen)
+    assert "LASTWORD" in seen[0]
+    monkeypatch.setattr(chat_analyst, "LIST_MAX", 3000)
+    seen.clear()
+    ask(seen=seen)
+    assert "LASTWORD" not in seen[0] and " ..." in seen[0]
+    got = ask({"evidence": [{"n": 1, "question": "TQ-9052", "quote": "word word word word word LASTWORD"}]}, opens=(("read_question", {"number": "TQ-09052"}), ("read_question", {"number": "TQ-9099"})))
+    assert got["analysis"]["evidence"][0]["found"]  # held to the whole draft, not to what the list had room for
+
+
+def test_a1_a_cut_question_can_be_opened_whole_and_no_other(monkeypatch):
+    draft("q02", "word " * 800 + "LASTWORD")
+    records = chat_analyst.listed("u1", False, frozenset({"spec"}))
+    reader = chat_analyst.library_reader.Reader((), more=((chat_analyst.READ_QUESTION, lambda number: chat_analyst._read_question(records, number)),))
+    assert "LASTWORD" in reader.call("read_question", {"number": "TQ-9052"})[0][0]["text"]
+    assert "not on the list" in reader.call("read_question", {"number": "TQ-9099"})[0][0]["text"]
+    assert chat_analyst.READ_QUESTION["name"] in [t["name"] for t in reader.tools]
+
+
+def test_a3_counts_and_numbers_are_checked():
+    assert ask()["analysis"]["unchecked"] == []
+    got = ask({"headline": "17 questions wait and 450 bar is asked.", "counts": [{"number": 17, "questions": ["TQ-9052"]}]})["analysis"]
+    assert got["unchecked"] == ["450"] and got["uncounted"] == ["17"]
+    assert ask({"headline": "5 questions wait.", "counts": [{"number": 5, "questions": ["TQ-9052"]}]})["analysis"]["uncounted"] == ["5"]
+    chart = ask({"chart": {"title": "By subject", "parts": [{"label": "Pipe", "questions": ["TQ-9051", "TQ-9052", "TQ-1"], "count": 99}, {"label": "Civil", "questions": ["TQ-9053"]}]}})["analysis"]["chart"]
+    assert [p["count"] for p in chart["parts"]] == [2, 1]
+
+
+@pytest.mark.parametrize("words, missed", (("9 questions wait for one decision.", ["9"]), ("Six open pipe questions wait.", ["Six"]), ("Two questions wait.", []), ("The limit is 7 years.", []), ("Two decisions settle nine questions.", ["nine"]), ("14 of the CFCs wait.", ["14"]), ("It is asked in six questions.", ["six"]),
+    ("KJO has 30 days to reply.", []), ("It takes 14 days for replies.", []), ("Clause 7 covers both questions.", []), ("A 12 inch pipe question.", []), ("Since 2024 no replies came.", []),
+    ("Revision 3 changes the replies.", []), ("See page 40 of our drafts.", []), ("Three papers and two questions.", []), ("TQ-14 and CFC-7: other questions.", [])))
+def test_a3_a_number_of_questions_needs_the_questions_it_counts(words, missed):
+    assert ask({"headline": words})["analysis"]["uncounted"] == missed
+
+
+def test_a4_a_reply_on_record_is_marked_and_an_unknown_question_left_out(monkeypatch):
+    real = chat_analyst.listed
+
+    def on_record(*a, **k):
+        out = real(*a, **k)
+        out.rows["CFC-7"] = OnRecord(out.rows["CFC-7"])
+        return out
+
+    monkeypatch.setattr(chat_analyst, "listed", on_record)
+    card = ask({"cards": [SAID["cards"][0] | {"questions": ["CFC-7", "CFC-99", "TQ-9052"]}]})["analysis"]["cards"][0]
+    assert [q["ref"] for q in card["questions"]] == ["CFC-7", "TQ-9052"] and card["on_record"] == 1
+
+
+@pytest.mark.parametrize("over", ({"ended": claude_session.FAILED}, {"text": "I could not."}, {"text": '{"cards": []}'}, {"text": '{"headline": 5}'}, {"text": '{"headline": ["x"]}'}, {"text": "[]"}))
+def test_a5_no_usable_answer_is_none(over):
+    assert ask(**over) is None and ask() is not None  # and the next question is not blocked
+
+
+def test_a5_a_fault_never_ends_the_turn(monkeypatch):
+    assert ask({"evidence": [{"n": 1, "document_id": "spec", "page": 10**20, "clause": "", "quote": QUOTE}]})["analysis"]["evidence"][0]["found"] is False
+    json.dumps(ask({"headline": "Half a pair \ud800 here"}), ensure_ascii=False).encode("utf-8")
+    monkeypatch.setattr(chat_analyst, "listed", lambda *a, **k: 1 / 0)
+    assert ask() is None
+
+
+def test_a5_what_a_second_search_would_not_mend_is_said_at_once(monkeypatch):
+    late = ask(ended=claude_session.TOO_LONG)
+    assert late["answer_type"] == "guidance" and "8 minutes" in late["answer"]
+    monkeypatch.setattr(chat_analyst, "WAIT", 0.01)
+    with chat_analyst._ONE:
+        assert ask()["answer"] == chat_analyst.BUSY
+
+
+def test_a5_switch_program_and_stop(monkeypatch):
+    stopped = ask(ended=claude_session.STOPPED)
+    assert stopped["answer_type"] == "cancelled" and stopped["answer"] is None and "analysis" not in stopped
+    monkeypatch.setattr(claude_session, "program", lambda: None)
+    assert ask() is None
+    monkeypatch.setattr(claude_session, "program", lambda: "claude")
+    monkeypatch.setattr(settings, "assistant_analyst_enabled", False)
+    assert ask() is None
+
+
+@pytest.mark.parametrize("said", ({"cards": "x", "evidence": 3, "counts": [1], "decide": [], "chart": [], "why": None}, {"cards": [{"title": "A", "questions": "TQ-9052", "sources": 1, "tone": "loud"}]},
+                                  {"evidence": [{"n": "1", "quote": QUOTE}, {"n": 1, "document_id": ["spec"], "quote": QUOTE}], "chart": {"parts": None}}))  # fmt: skip
+def test_a5_odd_parts_are_left_out_never_a_fault(said):
+    assert ask(said)["analysis"]["headline"] == SAID["headline"]
+
+
+def test_a6_the_papers_behind_the_answer_go_with_it():
+    attach("q02", "spec")
+    out = ask(opens=(), before_papers=frozenset({"earlier"}))
+    assert out["context_document_ids"] == ["earlier", "spec"]
+    assert {"analysis"} <= set(chat._PAYLOAD_KEYS) & set(chat._LIFTED)
+
+
+def opened(conversation, *, user="u1", allowed=("spec",), files=("loose",)):
+    readable = frozenset({*allowed, *files})
+    return chat.get_messages(conversation, allowed_document_ids=frozenset(allowed), analysis_open=lambda p: chat_analyst.still_open(p, user_id=user, is_admin=False, readable=readable))
+
+
+def test_a6_it_reopens_with_a_questions_own_file_and_closes_with_the_right_to_the_question(monkeypatch):
+    _doc("loose", "invented form.pdf", "x")
+    attach("q02", "loose")
+    out = ask(allowed=frozenset({"spec"}), attachments=frozenset({"loose"}))
+    assert "loose" in out["context_document_ids"]
+    made = chat.create_conversation(owner_user_id="u1")
+    with db.connect() as conn:
+        for n, (role, text, payload) in enumerate((("user", "What hurts us most?", None), ("assistant", out["answer"], out)), 1):
+            conn.execute("INSERT INTO messages(id,conversation_id,ordinal,role,text,payload,created_at) VALUES (?,?,?,?,?,?,'x')", (f"m{n}", made["id"], n, role, text, payload and json.dumps(payload)))
+    assert opened(made["id"])[1]["analysis"]["headline"] == SAID["headline"]
+    seen = []
+    ask(seen=seen, attachments=frozenset({"loose"}), conversation_id=made["id"])
+    assert "YOU ANSWERED: **" + SAID["headline"] in seen[0]  # "why?" can be asked
+    assert chat_continuation.hidden_turns(made["id"], frozenset({"spec"})) == 0  # nothing says that it was kept from the AI
+    assert opened(made["id"], files=())[1]["payload"] == {"withheld": True}
+    assert chat.get_messages(made["id"], allowed_document_ids=frozenset({"spec"}))[1]["payload"] == {"withheld": True}  # any other history
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET owner_user_id='u2', assignee_user_id=NULL")
+    assert opened(made["id"])[1]["payload"] == {"withheld": True}
+
+
+@pytest.mark.parametrize("question, panel, goes", (("Which decision would settle most of our open work?", True, True), ("Which decision would settle most of our open work?", False, False),
+                                                   ("How many TQs are overdue?", True, False)))  # fmt: skip
+def test_a7_in_chat_only_the_panels_open_questions_go_there(monkeypatch, question, panel, goes):
+    asked, stack = [], contextlib.ExitStack()
+
+    def analyst(typed, **kw):
+        asked.append(kw)
+        return chat_analyst._chat(typed, chat_analyst.checked(json.dumps(SAID | {"evidence": []}), chat_analyst.Listed(), chat_analyst.library_reader.Reader(()), ""),
+                                  claude_session.Answer(text="", ended=claude_session.FINISHED, model="m", requests=1, calls=0, seconds=1.0), "generated") | {"context_document_ids": []}
+
+    turn = chat_continuation.AppTurn(frozenset({"spec"}), 0, stack)
+    monkeypatch.setattr(chat_continuation, "current_app_turn", lambda: turn)
+    monkeypatch.setattr(chat_analyst, "answer", analyst)
+    if not panel:
+        monkeypatch.setattr("app.intent.is_collection_summary", lambda *a, **k: 1 / 0)  # the next way reached: this test ends there
+    made = chat.create_conversation(owner_user_id="u1")
+    with stack, contextlib.suppress(*(() if panel else (ZeroDivisionError,))):
+        message = chat.ask(made["id"], question, tier="generated", model="claude", allowed_document_ids=frozenset({"spec"}), analyst=panel)["assistant_message"]
+    assert bool(asked) is goes
+    if goes:
+        assert asked[0]["allowed"] == {"spec"} and asked[0]["user_id"] == "u1"
+        assert message["analysis"]["headline"] == SAID["headline"] and message["answer_type"] == "generated"
+
+
+def _kept(out, user="u1"):
+    made = chat.create_conversation(owner_user_id=user)["id"]
+    with db.connect() as conn:
+        for n, (role, text, payload) in enumerate((("user", "What hurts us most?", None), ("assistant", out["answer"], out)), 1):
+            conn.execute("INSERT INTO messages(id,conversation_id,ordinal,role,text,payload,created_at) VALUES (?,?,?,?,?,?,'x')", (f"k{n}", made, n, role, text, payload and json.dumps(payload)))
+    return made
+
+
+@pytest.mark.parametrize("tool", (("find_words", {"words": "alloy steel"}), ("list_contents", {"document_id": "spec"}), ("find_documents", {"words": "INV-SPEC-100"})))
+def test_a6_a_paper_only_searched_or_quoted_closes_the_answer_too(tool):
+    out = ask(opens=(tool,))
+    assert out["analysis"]["evidence"][0]["found"] and out["context_document_ids"] == ["spec"]
+    made = _kept(out)
+    assert opened(made)[1]["analysis"] and opened(made, allowed=())[1]["payload"] == {"withheld": True}
+    seen = []
+    ask(seen=seen, allowed=frozenset(), conversation_id=made)
+    assert QUOTE not in seen[0]
+
+
+def test_a6_a_quoted_paper_counts_even_if_the_list_of_papers_missed_it():
+    out = ask() | {"context_document_ids": []}
+    assert not chat_analyst.still_open(out, user_id="u1", is_admin=False, readable=frozenset())
+
+
+def test_a4_each_question_says_where_it_stands():
+    card = ask({"cards": [{"title": "Not approved yet", "questions": ["TQ-9052", "TQ-9054"], "sources": []}]})["analysis"]["cards"][0]
+    assert {q["ref"]: q["status"] for q in card["questions"]} == {"TQ-9052": "Awaiting approval", "TQ-9054": "Approved"}
+    assert "2 questions: 1 awaiting approval, 1 approved" in chat_analyst.as_text(ask({"cards": [{"title": "Not approved yet", "questions": ["TQ-9052", "TQ-9054"], "sources": []}]})["analysis"])
+
+
+def test_a4_a_closed_question_is_not_said_to_be_approved():
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET status='cancelled' WHERE id='q02'")
+    assert "OUR APPROVED REPLY" not in chat_analyst._read_question(chat_analyst.listed("u1", False, frozenset({"spec"})), "TQ-9052")
+
+
+@pytest.mark.parametrize("what, stands", (("Approve and send TQ-9052 today.", True), ("Release the reply.", True), ("Fix the material.", False)))
+def test_a3_advice_to_approve_or_send_never_stands_alone(what, stands):
+    assert bool(ask({"decide": {"what": what, "who": ""}})["analysis"]["check_first"]) is stands
+
+
+def test_a3_a_part_of_a_count_is_held_to_the_questions_too():
+    assert "5" in ask({"headline": "5 of 10 questions are late."})["analysis"]["uncounted"]
+    assert "Thirteen" in ask({"headline": "Thirteen questions wait."})["analysis"]["uncounted"]
+
+
+def test_a_page_that_was_not_given_is_not_page_0():
+    one = ask({"evidence": [{"n": 1, "document_id": "spec", "quote": "These words stand on no page of it at all."}]})["analysis"]["evidence"][0]
+    assert one["page"] is None and "page 0" not in one["name"] and not one["found"]
+
+
+def test_a_paper_titled_with_a_bare_word_is_named_by_its_file():
+    assert chat_analyst._paper_name("CFC, page 1", "INV-CFC-9.pdf") == "INV-CFC-9.pdf, page 1"
+    assert chat_analyst._paper_name("INV-SPEC-100, clause 7, page 1", "x.pdf") == "INV-SPEC-100, clause 7, page 1"
+
+
+@pytest.mark.parametrize("question", ("How many contracts are loaded?", "List the company standards"))
+def test_a7_what_the_library_can_count_is_not_asked(monkeypatch, question):
+    asked = _panel(monkeypatch, question)
+    assert not asked
+
+
+@pytest.mark.parametrize("question", ("Why?", "Explain", "make it shorter"))
+def test_a7_a_short_follow_up_is_about_the_analysts_answer(monkeypatch, question):
+    assert _panel(monkeypatch, question, after=_kept(ask()))
+
+
+@pytest.mark.parametrize("question", ("thanks", "hello"))
+def test_a7_a_greeting_stays_small_talk(monkeypatch, question):
+    assert not _panel(monkeypatch, question, after=_kept(ask()))
+
+
+def _panel(monkeypatch, question, after=None):
+    asked, stack = [], contextlib.ExitStack()
+    monkeypatch.setattr(chat_continuation, "current_app_turn", lambda: chat_continuation.AppTurn(frozenset({"spec"}), 0, stack))
+    monkeypatch.setattr(chat_analyst, "answer", lambda typed, **kw: asked.append(typed) or chat_analyst._says(typed, "x"))
+    with stack:
+        chat.ask(after or chat.create_conversation(owner_user_id="u1")["id"], question, tier="generated", model="claude", allowed_document_ids=frozenset({"spec"}), analyst=True)
+    return asked
+
+
+def test_a4_an_approved_question_is_never_left_under_open():
+    parts = [{"label": "Pipe", "questions": ["TQ-9052", "TQ-9054"]}, {"label": "Civil", "questions": ["CFC-7"]}]
+    out = ask({"headline": "Two open questions wait.", "chart": {"title": "Open questions by subject", "parts": parts}, "counts": [{"number": 2, "questions": ["TQ-9052", "TQ-9054"]}]})["analysis"]
+    assert out["settled"] == ["TQ-9054"] and out["chart"]["parts"][0]["stand"] == "1 awaiting approval, 1 approved"
+    assert "1 of the 3 questions named here is not open any more: TQ-9054" in chat_analyst.as_text(out) and "2 Pipe (1 awaiting approval, 1 approved)" in chat_analyst.as_text(out)
+
+
+@pytest.mark.parametrize("said", ({"headline": "TQ-9054 is unresolved and holds up the pipe."}, {"headline": "Two replies still await approval.", "counts": [{"number": 2, "questions": ["TQ-9052", "TQ-9054"]}]},
+                                  {"cards": [{"title": "TQ-9054", "text": "No answer yet."}]}))  # fmt: skip
+def test_a4_an_approved_question_is_named_as_such_however_it_is_spoken_of(said):
+    assert ask({"cards": [], "counts": []} | said)["analysis"]["settled"] == ["TQ-9054"]
+
+
+@pytest.mark.parametrize("said", ("The TQ-9052 and CFC-7 drafts contradict each other.", "Our TQ-73 and TQ-39 replies disagree.", "Clause 7.2 questions the pipe.", "The CFC-101 replies need a second look.",
+                                  "In 2026 the questions grew.", "The 24 December replies differ.", "Until 30 January 2027 our replies can cost money.",
+                                  "The contractor has 30 days, so questions wait.", "Schedule A page 6 settles both questions."))  # fmt: skip
+def test_a3_a_number_that_counts_nothing_raises_no_alarm(said):
+    assert ask({"headline": said})["analysis"]["uncounted"] == []
+
+
+@pytest.mark.parametrize("said, wrong", (("5 of the 10 questions are late.", "5"), ("5 out of 10 questions", "5"), ("5 of our 10 questions", "5"), ("5/10 questions", "5"),
+                                         ("Of 10 questions, 5 are late.", "5"), ("Twenty-five questions wait.", "Twenty-five"), ("Of the 10 questions, seven wait.", "seven"), ("1200 questions wait.", "1200")))
+def test_a3_every_way_to_say_a_count_is_held_to_the_questions(said, wrong):
+    assert ask({"headline": said})["analysis"]["uncounted"] == [wrong]
+
+
+@pytest.mark.parametrize("question", ("hmm", "???", "/quote steel"))
+def test_a7_no_long_search_for_a_sound_or_a_command(monkeypatch, question):
+    assert not _panel(monkeypatch, question, after=_kept(ask()))
+
+
+@pytest.mark.parametrize("question", ("What should I decide today?", "what should i decide today and why"))
+def test_a7_a_decision_is_asked_of_the_analyst_and_counted_only_when_it_cannot_answer(monkeypatch, question):
+    def count(*a, **k):
+        raise AssertionError("counted first")
+
+    monkeypatch.setattr("app.chat_queries.answer", count)
+    assert _panel(monkeypatch, question)
+    monkeypatch.setattr("app.chat_queries.answer", lambda q, **k: chat_analyst._says(q, "counted"))
+    monkeypatch.setattr(chat_continuation, "current_app_turn", lambda: chat_continuation.AppTurn(frozenset({"spec"}), 0, contextlib.ExitStack()))
+    monkeypatch.setattr(chat_analyst, "answer", lambda *a, **k: None)
+    made = chat.create_conversation(owner_user_id="u1")["id"]
+    assert chat.ask(made, question, tier="generated", model="claude", allowed_document_ids=frozenset({"spec"}), analyst=True)["assistant_message"]["text"] == "counted"
+
+
+def test_a4_a_question_stands_in_a_group_only_by_its_own_words():
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET proposed_question='The invented case is not covered by the invented standard.' WHERE id='q02'")
+    said = [{"q": "TQ-9052", "words": "not covered by the invented standard"}, {"q": "CFC-7", "words": "asks for something easier than the rule"}, {"q": "TQ-9051"}]
+    card = ask({"cards": [{"title": "Cases without a rule", "questions": said, "sources": []}]})["analysis"]["cards"][0]
+    assert [q["ref"] for q in card["questions"]] == ["TQ-9052"]
+
+
+def test_a7_a_count_that_cannot_read_the_whole_question_leaves_it_to_the_analyst(monkeypatch):
+    question = "Which discipline or subject causes most of the questions, and why?"
+    partly = {**chat_analyst._says(question, "I could not work out this part"), "part_unread": True}
+    monkeypatch.setattr("app.chat_queries.answer", lambda *a, **k: partly)
+    assert _panel(monkeypatch, question)
+    monkeypatch.setattr(chat_analyst, "answer", lambda *a, **k: None)
+    monkeypatch.setattr(chat_continuation, "current_app_turn", lambda: chat_continuation.AppTurn(frozenset({"spec"}), 0, contextlib.ExitStack()))
+    made = chat.create_conversation(owner_user_id="u1")["id"]
+    said = chat.ask(made, question, tier="generated", model="claude", allowed_document_ids=frozenset({"spec"}), analyst=True)["assistant_message"]["text"]
+    assert "I could not work out this part" in said  # Claude away: what code can say
+
+
+def test_the_questions_a_sentence_names():
+    assert chat_analyst.named_in("TQ-9052/CFC-7, CFC 8/1d2c, TQs 5, 6 and 7; TQ-9 and 30 days") == ["TQ-9052", "CFC-7", "CFC-8/1D2C", "TQ-5", "TQ-6", "TQ-7", "TQ-9"]
+    assert ask({"headline": "The CFC-8/1d2c and TQ 9052 drafts disagree on 5 m² questions."})["analysis"]["uncounted"] == []
+
+
+@pytest.mark.parametrize("said, named", (("TQ-9051/9052", {"TQ-9051", "TQ-9052"}), ("TQs 9051/9052", {"TQ-9051", "TQ-9052"}), ("TQ No. 9052", {"TQ-9052"}), ("TQ\u20119052", {"TQ-9052"}), ("CFC-8/1d2c", {"CFC-8/1D2C"})))
+def test_the_ways_a_question_is_named(said, named):
+    assert named <= set(chat_analyst.named_in(said)) and "CFC-8" not in chat_analyst.named_in(said)
+
+
+def test_a4_a_group_by_standing_and_words_with_a_gap_hold():
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET proposed_question='The invented case is not covered by the invented standard.' WHERE id='q02'")
+    for words in ("Awaiting approval", "invented case ... invented standard"):
+        assert ask({"cards": [{"title": "A", "questions": [{"q": "TQ-9052", "words": words}]}]})["analysis"]["cards"][0]["questions"]

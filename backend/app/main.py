@@ -16,6 +16,7 @@ from . import sealed_access as sealed_access_mod, source_page
 from . import document_names as document_names_mod
 from . import review_model_setting as review_model_setting_mod
 from . import chat as chat_mod
+from . import chat_analyst
 from . import aim_review_runs as aim_review_runs_mod
 from . import citations_ahead as citations_ahead_mod
 from . import document_names
@@ -2336,8 +2337,8 @@ def get_conversation(conversation_id: str, request: Request,
     reject_unknown_params(request, set())
     conversation = _require_owned_conversation(conversation_id, scope)
     return {"conversation": conversation, "messages": chat_mod.get_messages(
-        conversation_id, allowed_document_ids=scope.allowed_document_ids,
-        user_key=scope.user_id or "")}
+        conversation_id, allowed_document_ids=scope.allowed_document_ids, user_key=scope.user_id or "",
+        analysis_open=lambda payload: chat_analyst.still_open(payload, user_id=scope.user_id, is_admin=scope.is_admin, readable=scope.readable_with_attachments))}
 
 
 @app.delete("/api/conversations/{conversation_id}", response_model=schemas.DeletedConversation,
@@ -2422,7 +2423,7 @@ def ask(conversation_id: str, body: schemas.AskRequest,
                     progress_id=body.progress_id, model=body.model, include_unowned_records=scope.is_admin,
                     document_ids=_picked_documents(body, scope), web=body.web,
                     query_attachment_ids=scope.query_attachment_ids,
-                    asker_user_id=scope.user_id, asker_unrestricted=scope.unrestricted, query_id=body.query_id,
+                    asker_user_id=scope.user_id, asker_unrestricted=scope.unrestricted, query_id=body.query_id, analyst=body.analyst,
                 )  # fmt: skip
         finally:
             progress_mod.finish(body.progress_id)
@@ -2604,7 +2605,7 @@ async def ask_stream(conversation_id: str, body: schemas.AskRequest, request: Re
                 allowed_document_ids=scope.allowed_document_ids, progress_id=turn.id,
                 model=body.model, include_unowned_records=scope.is_admin,
                 document_ids=picked, web=body.web, query_attachment_ids=scope.query_attachment_ids,
-                asker_user_id=scope.user_id, asker_unrestricted=scope.unrestricted, query_id=body.query_id)
+                asker_user_id=scope.user_id, asker_unrestricted=scope.unrestricted, query_id=body.query_id, analyst=body.analyst)
             final = schemas.AskResult.model_validate(result).model_dump(mode="json")
             if final.get("sources"):
                 turn.emit("sources", {"sources": final["sources"]})

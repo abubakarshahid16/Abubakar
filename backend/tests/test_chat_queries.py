@@ -268,6 +268,7 @@ def test_one_firm_spelled_two_ways_is_one_and_a_plain_word_is_no_firm():
         seed(conn, "q14", "u1", "TQ", 9062, "received", "2026-12-24", None, "General Piping Services", "PIPING", False)
     assert number("how many TQs from Sample Steel Co") == 4 and number("how many piping TQs") == 4
     assert "I could not work out" in ask("how many tqs in general")["answer"]
+    assert ask("how many tqs in general")["part_unread"]  # the side panel asks its analyst instead
     assert ask("how many TQs by contractor")["answer"].lower().count("sample steel co") == 1
 
 
