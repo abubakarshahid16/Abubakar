@@ -52,6 +52,19 @@ describe("the thinking answer", () => {
     expect(screen.getByText(/1 question has a file that may not be used/)).toBeInTheDocument();
   });
 
+  it("shows where the questions stand, so an approved one is never taken for open", () => {
+    const questions = ["Approved", "Approved", "Awaiting approval"].map((status, n) => ({ id: `s${n}`, ref: `TQ-${n + 20}`, status }));
+    show({ payload: { analysis: { ...analysis, cards: [{ ...analysis.cards[0], title: "One", questions }, { ...analysis.cards[0], title: "One", questions: questions.slice(0, 1) }] } } } as unknown as Partial<Message>);
+    expect(screen.getByText("3 questions: 2 approved, 1 awaiting approval")).toBeInTheDocument();
+    expect(screen.getByText("approved")).toBeInTheDocument();
+  });
+
+  it("says so when no doubt was named, and puts the app's rule beside advice to approve", () => {
+    show({ payload: { analysis: { ...analysis, against: "", check_first: "Check first." } } } as unknown as Partial<Message>);
+    expect(screen.getByText(/Claude named nothing/)).toBeInTheDocument();
+    expect(screen.getByText("Check first.").closest("details")).toBeNull();
+  });
+
   it("is not shown once the answer is withheld", () => {
     show({ payload: { analysis, withheld: true } } as unknown as Partial<Message>);
     expect(screen.queryByText(analysis.headline)).toBeNull();

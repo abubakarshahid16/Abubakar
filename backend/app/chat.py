@@ -1049,6 +1049,11 @@ def ask(
                 route_kind = intent_mod.DOCUMENT
             elif reference and reference.get("clarify"):
                 route_kind = intent_mod.GENERAL
+        # The side panel's own thinking answer came last: "why?" and "make it shorter" are about THAT answer, which its analyst reads again
+        # (`chat_analyst._earlier`); never about an older document answer, and never small talk.
+        of_analysis = analyst and app_turn is not None and not in_scope and not routed.get("command") and chat_analyst.came_last(conversation_id)
+        if of_analysis and routed.get("small_talk") == "not_a_question":
+            routed = {**routed, "small_talk": None}
         # W19 CONTINUATION: the previous answer was a document turn the person may still read -> ONE intent step on this turn's own
         # engine reads whether this message works on it (`chat_continuation.decide`); code validates the answer and keeps access.
         # Slash commands, small talk, the web, records, an action on the answer and the whole-contract sweep keep their own routes.
@@ -1063,7 +1068,7 @@ def ask(
         if (anchor is None and chat_continuation.enabled() and (short or set(routed["styles"]) & set(chat_continuation.VISUAL_FORMATS))
                 and not routed.get("command")):
             anchor = last_document_answer(conversation_id, allowed_document_ids=history_allowed)
-        if (of_open_query is None and chat_continuation.enabled() and anchor is not None and (not routed.get("small_talk") or short)
+        if (of_open_query is None and not of_analysis and chat_continuation.enabled() and anchor is not None and (not routed.get("small_talk") or short)
                 and not routed.get("command") and route_kind not in (intent_mod.WEB, intent_mod.RECORDS, intent_mod.ACTION)
                 and (not in_scope or set(routed["styles"]) & set(chat_continuation.VISUAL_FORMATS))
                 and not (reference and reference.get("clarify")) and not _sweep_asked(original, model, claude_document_selection,
@@ -1270,7 +1275,8 @@ def ask(
         counted = chat_library_counts.answer(original, allowed_document_ids=allowed_document_ids)
         if counted is None and corpus_mod.inventory_question(original) is None and ((reader and reader.unread) or chat_query_reader.app_away(model)):
             counted = chat_queries.not_read(original)  # "tq cnt" with Claude away: said at once, no search
-    if counted is None and asks_the_app and analyst and app_turn is not None and not routed.get("small_talk") and chat_analyst.enabled():
+    if (counted is None and asks_the_app and analyst and app_turn is not None and not routed.get("small_talk") and chat_analyst.enabled()
+            and corpus_mod.inventory_question(original) is None):  # "how many contracts are loaded" is counted by code below
         # the side panel: what the records and the papers mean together (`chat_analyst`); None: the ways below answer as before
         from . import chat_stream
 

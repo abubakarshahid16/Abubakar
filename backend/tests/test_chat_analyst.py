@@ -119,7 +119,7 @@ def test_a2_a_quote_is_found_only_where_it_stands():
 def test_a2_a_quote_from_a_question_stands_in_that_question():
     got = ask({"evidence": [{"n": 1, "question": "TQ-09052", "quote": "status: Awaiting approval | came 2026-12-23 (days ago: 1)"}, {"n": 2, "question": "TQ-9051", "quote": "nobody ever wrote these seven words here"}]})
     first, second = got["analysis"]["evidence"]
-    assert first["found"] and first["question"] == {"id": "q02", "ref": "TQ-9052"} and not second["found"]
+    assert first["found"] and first["question"] == {"id": "q02", "ref": "TQ-9052", "status": "Awaiting approval"} and not second["found"]
 
 
 def draft(query, answer, *, citations=(), earlier=None):
@@ -316,3 +316,84 @@ def test_a7_in_chat_only_the_panels_open_questions_go_there(monkeypatch, questio
     if goes:
         assert asked[0]["allowed"] == {"spec"} and asked[0]["user_id"] == "u1"
         assert message["analysis"]["headline"] == SAID["headline"] and message["answer_type"] == "generated"
+
+
+def _kept(out, user="u1"):
+    made = chat.create_conversation(owner_user_id=user)["id"]
+    with db.connect() as conn:
+        for n, (role, text, payload) in enumerate((("user", "What hurts us most?", None), ("assistant", out["answer"], out)), 1):
+            conn.execute("INSERT INTO messages(id,conversation_id,ordinal,role,text,payload,created_at) VALUES (?,?,?,?,?,?,'x')", (f"k{n}", made, n, role, text, payload and json.dumps(payload)))
+    return made
+
+
+@pytest.mark.parametrize("tool", (("find_words", {"words": "alloy steel"}), ("list_contents", {"document_id": "spec"}), ("find_documents", {"words": "INV-SPEC-100"})))
+def test_a6_a_paper_only_searched_or_quoted_closes_the_answer_too(tool):
+    out = ask(opens=(tool,))
+    assert out["analysis"]["evidence"][0]["found"] and out["context_document_ids"] == ["spec"]
+    made = _kept(out)
+    assert opened(made)[1]["analysis"] and opened(made, allowed=())[1]["payload"] == {"withheld": True}
+    seen = []
+    ask(seen=seen, allowed=frozenset(), conversation_id=made)
+    assert QUOTE not in seen[0]
+
+
+def test_a6_a_quoted_paper_counts_even_if_the_list_of_papers_missed_it():
+    out = ask() | {"context_document_ids": []}
+    assert not chat_analyst.still_open(out, user_id="u1", is_admin=False, readable=frozenset())
+
+
+def test_a4_each_question_says_where_it_stands():
+    card = ask({"cards": [{"title": "Not approved yet", "questions": ["TQ-9052", "TQ-9054"], "sources": []}]})["analysis"]["cards"][0]
+    assert {q["ref"]: q["status"] for q in card["questions"]} == {"TQ-9052": "Awaiting approval", "TQ-9054": "Approved"}
+    assert "2 questions: 1 awaiting approval, 1 approved" in chat_analyst.as_text(ask({"cards": [{"title": "Not approved yet", "questions": ["TQ-9052", "TQ-9054"], "sources": []}]})["analysis"])
+
+
+def test_a4_a_closed_question_is_not_said_to_be_approved():
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET status='cancelled' WHERE id='q02'")
+    assert "OUR APPROVED REPLY" not in chat_analyst._read_question(chat_analyst.listed("u1", False, frozenset({"spec"})), "TQ-9052")
+
+
+@pytest.mark.parametrize("what, stands", (("Approve and send TQ-9052 today.", True), ("Fix the material.", False), ("Read the three replies awaiting approval first.", False)))
+def test_a3_advice_to_approve_or_send_never_stands_alone(what, stands):
+    assert bool(ask({"decide": {"what": what, "who": ""}})["analysis"]["check_first"]) is stands
+
+
+def test_a3_a_part_of_a_count_is_held_to_the_questions_too():
+    assert "5" in ask({"headline": "5 of 10 questions are late."})["analysis"]["uncounted"]
+    assert "Thirteen" in ask({"headline": "Thirteen questions wait."})["analysis"]["uncounted"]
+
+
+def test_a_page_that_was_not_given_is_not_page_0():
+    one = ask({"evidence": [{"n": 1, "document_id": "spec", "quote": "These words stand on no page of it at all."}]})["analysis"]["evidence"][0]
+    assert one["page"] is None and "page 0" not in one["name"] and not one["found"]
+
+
+def test_a_paper_titled_with_a_bare_word_is_named_by_its_file():
+    assert chat_analyst._paper_name("CFC, page 1", "INV-CFC-9.pdf") == "INV-CFC-9.pdf, page 1"
+    assert chat_analyst._paper_name("INV-SPEC-100, clause 7, page 1", "x.pdf") == "INV-SPEC-100, clause 7, page 1"
+
+
+@pytest.mark.parametrize("question", ("How many contracts are loaded?", "List the company standards"))
+def test_a7_what_the_library_can_count_is_not_asked(monkeypatch, question):
+    asked = _panel(monkeypatch, question)
+    assert not asked
+
+
+@pytest.mark.parametrize("question", ("Why?", "Explain", "make it shorter"))
+def test_a7_a_short_follow_up_is_about_the_analysts_answer(monkeypatch, question):
+    assert _panel(monkeypatch, question, after=_kept(ask()))
+
+
+@pytest.mark.parametrize("question", ("thanks", "hello"))
+def test_a7_a_greeting_stays_small_talk(monkeypatch, question):
+    assert not _panel(monkeypatch, question, after=_kept(ask()))
+
+
+def _panel(monkeypatch, question, after=None):
+    asked, stack = [], contextlib.ExitStack()
+    monkeypatch.setattr(chat_continuation, "current_app_turn", lambda: chat_continuation.AppTurn(frozenset({"spec"}), 0, stack))
+    monkeypatch.setattr(chat_analyst, "answer", lambda typed, **kw: asked.append(typed) or chat_analyst._says(typed, "x"))
+    with stack:
+        chat.ask(after or chat.create_conversation(owner_user_id="u1")["id"], question, tier="generated", model="claude", allowed_document_ids=frozenset({"spec"}), analyst=True)
+    return asked

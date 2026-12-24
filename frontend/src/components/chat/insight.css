@@ -43,4 +43,4 @@
 @container (min-width: 460px) { .insight .insight__head, .insight .insight__head p { font-size: var(--size-head, 22px); } }
 @container (min-width: 680px) { .insight .insight__cards { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); } }
 /* such an answer gets more of a wide screen; the page beside it stays in use */
-@media (min-width: 1500px) { :root:has(.assistant-dock:not([hidden]) .insight[data-wide]) { --assistant-width: 560px; } }
+@media (min-width: 1760px) { :root:has(.assistant-dock:not([hidden]) .insight[data-wide]) { --assistant-width: 560px; } }

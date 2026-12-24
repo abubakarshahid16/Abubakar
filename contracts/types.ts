@@ -3372,11 +3372,11 @@ export interface AssistantBrief {
   boundary: string | null;
 }
 
-export interface AnalysisEvidence { n: number; name: string; quote: string; found: boolean; document_id?: string; page?: number; clause?: string; question?: { id: string; ref: string }; /** which words of a contractor question: only "asks" proves anything */ where?: "" | "asks" | "draft" | "record" }
+export interface AnalysisEvidence { n: number; name: string; quote: string; found: boolean; document_id?: string; page?: number | null; clause?: string; question?: { id: string; ref: string }; /** which words of a contractor question: only "asks" proves anything */ where?: "" | "asks" | "draft" | "record" }
 
 export interface Analysis {
   headline: string;
-  cards: { title: string; text: string; tag: string; tone: "risk" | "info" | "quiet"; questions: { id: string; ref: string }[]; proven: boolean; on_record: number }[];
+  cards: { title: string; text: string; tag: string; tone: "risk" | "info" | "quiet"; questions: { id: string; ref: string; /** where it stands, by the app's own rows */ status?: string }[]; proven: boolean; on_record: number }[];
   why: string;
   decide: { what: string; who: string };
   against: string;
@@ -3387,6 +3387,8 @@ export interface Analysis {
   unchecked: string[];
   /** stated numbers of questions that match no list of questions the answer names */
   uncounted?: string[];
+  /** the app's own rule, shown when the answer speaks of approving or sending */
+  check_first?: string | null;
   seconds: number; papers: number; pages: number; questions: number; closed: number; drafts_out?: number;
 }
 

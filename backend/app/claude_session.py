@@ -282,7 +282,7 @@ def run(system: str, task: str, reader: library_reader.Reader, *, step: str, fea
     answer.seconds = round(time.monotonic() - began, 1)
     claude_host._usage({"at": round(time.time(), 3), "feature": feature, "step": step, "ok": answer.ended == FINISHED, "seconds": answer.seconds,
                         "prompt_chars": len(system) + len(task), "answer_chars": len(answer.text), "model": answer.model, "requests": answer.requests,
-                        "tool_calls": answer.calls, "kept_back": answer.kept_back, "documents": sorted({d for d, _page in set(reader.opened)} | reader.given)})  # fmt: skip
+                        "tool_calls": answer.calls, "kept_back": answer.kept_back, "documents": sorted({d for d, _page in set(reader.opened)} | reader.given | reader.handed)})  # fmt: skip
     return answer
 
 

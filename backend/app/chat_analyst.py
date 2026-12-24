@@ -23,10 +23,11 @@ import json
 import logging
 import re
 import threading
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import claude_host, claude_session, library_reader
+from . import claude_host, claude_session, library_reader, management_words
 from . import technical_query_inbox as inbox
 from .db import connect
 
@@ -61,6 +62,7 @@ How to work:
 - Try to refute your own answer before you give it. What speaks against it goes in "against". When that doubt could change the decision, the headline itself says so ("may", "if the contractor's figure is right"): a reader who sees only the headline must not be surer than you are.
 - Name a question under a finding only when its own words, or our reply to it, touch that finding.
 - Use each question's status as the list gives it. A reply that is approved is neither open nor a draft: say "our approved reply". Count open questions without the approved ones.
+- A total that depends on how you sort the questions comes out different each time you are asked. So give no such total in the headline, why, decide, against or a tag: say "most", "several", or "about as many as", and name the questions under the card or chart part; the app counts them and shows how many are approved. State a number only when a date or a status in the list decides it, or a paper gives it. When two groups are close in size, say that they are about equal.
 - A question that was loaded from the library has no known arrival date: never say how long it waits.
 - Never invent a cost, a delay in days, a name of a person or a paper. Say plainly what cannot be known from what you have.
 - The app does not know every letter that went out. Never say that a reply only needs sending.
@@ -72,16 +74,22 @@ How to write: plain English for a reader who is not an engineer and may read Eng
 
 Your last message is ONE JSON object and nothing else:
 {"headline": "the answer in one or two short sentences, at most 30 words",
- "cards": [at most 3, the most important first: {"title": "at most 6 words, or one question's number", "text": "at most 22 words", "tag": "at most 5 words: a date, a count or a mark", "tone": "risk", "info" or "quiet", "questions": ["CFC-8", ...], "sources": [1]}],
+ "cards": [at most 3, the most important first: {"title": "at most 6 words, or one question's number", "text": "at most 22 words", "tag": "at most 5 words: a date or a mark", "tone": "risk", "info" or "quiet", "questions": ["CFC-8", ...], "sources": [1]}],
  "why": "why it matters for the project, at most 40 words, or empty",
  "decide": {"what": "the decision to make, at most 30 words, or empty", "who": "the role that decides"},
- "against": "what speaks against this answer, at most 45 words",
+ "against": "what speaks against this answer, at most 45 words, never empty when you name a card or a decision",
  "limits": "what you could not check, at most 30 words, or empty",
- "chart": null, or {"title": "...", "parts": [{"label": "...", "questions": ["TQ-1", ...]}]} with 2 to 5 parts when groups of questions say more than words,
+ "chart": null, or {"title": "...", "parts": [{"label": "at most 4 words", "questions": ["TQ-1", ...]}]} with 2 to 5 parts when groups of questions say more than words,
  "counts": [{"number": 6, "questions": [the questions it counts]}] for EVERY number of questions, drafts or replies you state,
  "evidence": [at most 8: {"n": 1, "document_id": "...", "page": 12, "clause": "2.2", "quote": "..."} for a page you opened, or {"n": 2, "question": "CFC-14", "quote": "..."} for the list]}
 A card's sources point to a page you opened or to the contractor's own words. Our draft is no proof of anything but itself.
 A quote is copied word for word, one unbroken passage of 6 to 60 words. A question is named by its short number as in the list. Leave cards empty when one sentence says it all."""
+
+#: How our words to a question are given: what an engineer approved, or a closed question of which the app does not know that.
+OURS = {inbox.APPROVED: "OUR APPROVED REPLY", inbox.SENT: "OUR APPROVED REPLY", inbox.CLOSED: "OUR LAST REPLY (the question is closed; not known here whether it was approved)"}
+#: Words that a reader could take for "sign it" or "send it": the rule of the whole app stands beside them.
+_ADVISES = re.compile(r"(?i)(?<!awaiting )(?<!before you )\b(?:approve|sign|send)\b")
+CHECK_FIRST = f"An engineer reads a reply and its sources before approving it. {management_words.CHECK_FIRST}"
 
 LABEL = "Claude's reading of the records and papers. An engineer checks it before anyone acts on it."
 
@@ -243,7 +251,7 @@ def listed(user_id: str | None, is_admin: bool, readable: frozenset[str]) -> Lis
             said.append("A KJO REPLY IS ON RECORD: our draft no longer counts")
         if q in drafts and q in hidden and open_:
             said.append("our draft may not be used here")
-        out.words[short] = Words(" | ".join(str(p) for p in said if p), ours="OUR APPROVED REPLY" if r.status in (inbox.APPROVED, inbox.SENT, inbox.CLOSED) else "OUR DRAFT")
+        out.words[short] = Words(" | ".join(str(p) for p in said if p), ours=OURS.get(r.status, "OUR DRAFT"))
         whole[short] = (technical_query_auto.working(r.row)[0] or "", letter(q) if q not in hidden else "") if open_ else ("", "")
     asks_most, draft_most = ASKS_MAX, REPLY_MAX
     while sum(min(len(a), asks_most) + min(len(d), draft_most) for a, d in whole.values()) > LIST_MAX and draft_most > 200:
@@ -262,10 +270,26 @@ def still_open(payload: dict[str, Any], *, user_id: str | None, is_admin: bool, 
     each question it was given?"""
     from . import technical_queries
 
-    if not frozenset(payload.get("context_document_ids") or ()) <= readable:
+    if not _papers(payload) <= readable:
         return False
     given = set((payload.get("analysis") or {}).get("given") or ())
     return not given or given <= {r["id"] for r in technical_queries.list_queries(user_id, is_admin, False)}
+
+
+def _papers(payload: dict[str, Any]) -> frozenset[str]:
+    """Every paper a stored answer rests on or quotes."""
+    from . import chat
+
+    return frozenset(payload.get("context_document_ids") or ()) | chat.referenced_document_ids(payload)
+
+
+def came_last(conversation_id: str) -> bool:
+    """Is the newest answer of this conversation one of the analyst's?"""
+    if not enabled():
+        return False
+    with connect() as conn:
+        last = conn.execute("SELECT payload FROM messages WHERE conversation_id=? AND role='assistant' ORDER BY ordinal DESC LIMIT 1", (conversation_id,)).fetchone()
+    return bool(last and last["payload"] and json.loads(last["payload"]).get("analysis"))
 
 
 def _earlier(conversation_id: str | None, before: str, records: Listed, *, user_id: str | None, is_admin: bool, readable: frozenset[str]) -> tuple[str, frozenset[str]]:
@@ -279,7 +303,7 @@ def _earlier(conversation_id: str | None, before: str, records: Listed, *, user_
     said, papers = [], set()
     for n, m in enumerate(messages):
         payload = m.get("payload") or {}
-        ids = frozenset(payload.get("context_document_ids") or ())
+        ids = _papers(payload)
         if not payload.get("analysis") or payload["analysis"]["headline"] in before or _refused(ids - records.papers):
             continue
         asked = messages[n - 1]["text"] if n and messages[n - 1]["role"] == "user" else ""
@@ -353,7 +377,7 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
     analysis |= {"seconds": round(got.seconds), "papers": len({d for d, _p in reader.opened}), "pages": len(reader.opened), "questions": len(records.rows),
                  "closed": records.closed, "drafts_out": records.drafts_out, "given": sorted(r.row["id"] for r in records.rows.values())}  # fmt: skip
     out = _chat(question, analysis, got, "generated")
-    out["context_document_ids"] = sorted(behind | {d for d, _p in reader.opened})
+    out["context_document_ids"] = sorted(behind | reader.handed | {d for d, _p in reader.opened})
     return out
 
 
@@ -416,7 +440,7 @@ def _clause_there(conn, source: dict[str, Any]) -> bool:
     return bool(re.match(r"\d", source["clause"])) or bool(re.search(rf"(?<!\w){re.escape(source['clause'].lower())}(?!\w)", near))
 
 
-_WORD_NUMBERS = {w: n for n, w in enumerate(["two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"], 2)}
+_WORD_NUMBERS = {w: n for n, w in enumerate(["two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"], 2)}
 _COUNTED = frozenset(["questions", "queries", "drafts", "replies", "tqs", "cfcs"])
 #: Between a count and what it counts stand only describing words ("six open pipe questions", "14 of the CFCs"): past one of these the
 #: number belongs to something else ("30 days to reply", "clause 7 covers both questions").
@@ -436,6 +460,8 @@ def _claims(text: str) -> list[tuple[str, int]]:
             if one.isdigit() or one in _WORD_NUMBERS:
                 if not (back and words[back - 1].lower() in _NAMES_A_PLACE):
                     found.append((words[back], _WORD_NUMBERS.get(one) or int(one)))
+                    if back > 1 and words[back - 1].lower() == "of" and (part := words[back - 2].lower()) and (part.isdigit() or part in _WORD_NUMBERS):
+                        found.append((words[back - 2], _WORD_NUMBERS.get(part) or int(part)))  # "5 of 10 questions"
                 break
             if one in _APART or not one[0].isalpha():
                 break
@@ -465,7 +491,7 @@ def checked(text: str, records: Listed, reader, task: str) -> dict[str, Any] | N
                 source = D.checked_source(conn, source, reader)
                 if not _clause_there(conn, source):
                     source["clause"] = ""  # a clause that does not stand near the words is not shown
-                evidence.append({"n": n, "document_id": source["document_id"], "page": source["page"], "clause": source["clause"], "name": D._name(conn, source),
+                evidence.append({"n": n, "document_id": source["document_id"], "page": source["page"] or None, "clause": source["clause"], "name": _paper_name(D._name(conn, source), reader.line(source["document_id"]).split(" | ")[1]),
                                  "quote": source["words"] or quote, "found": source["words"] is not None})  # fmt: skip
             else:
                 continue
@@ -486,7 +512,7 @@ def checked(text: str, records: Listed, reader, task: str) -> dict[str, Any] | N
 
     chart = None
     if isinstance(raw.get("chart"), dict):
-        parts = [{"label": _said(p.get("label"), 40), "count": len(_questions(p.get("questions"), records))} for p in _dicts(raw["chart"].get("parts"), 5)]
+        parts = [{"label": _said(p.get("label"), 80), "count": len(_questions(p.get("questions"), records))} for p in _dicts(raw["chart"].get("parts"), 5)]
         parts = [p for p in parts if p["label"] and p["count"]]  # counted here, never taken from the answer
         chart = {"title": _said(raw["chart"].get("title"), 80), "parts": parts} if len(parts) > 1 else None
 
@@ -502,12 +528,27 @@ def checked(text: str, records: Listed, reader, task: str) -> dict[str, Any] | N
     unproven = D.lone_numbers(told, " ".join([task, *texts, " ".join(map(str, counts))]))
     counts |= {len(c["questions"]) for c in cards} | {p["count"] for p in (chart or {"parts": []})["parts"]}
     out["uncounted"] = list(dict.fromkeys(raw for raw, n in _claims(told) if n not in counts))[:8]
+    out["check_first"] = CHECK_FIRST if _ADVISES.search(told) else None
     out["unchecked"] = list(dict.fromkeys(unproven))[:8]
     return out
 
 
 def _link(short: str, records: Listed) -> dict[str, str]:
-    return {"id": records.rows[short].row["id"], "ref": short}
+    """A question as the screen names it, with where it stands by the app's own rows: an approved one is never taken for an open one."""
+    return {"id": records.rows[short].row["id"], "ref": short, "status": records.rows[short].status}
+
+
+def _paper_name(name: str, file: str) -> str:
+    """A paper's name as a reader knows it: a bare "CFC", as many forms are titled, gets its file's name; a page that was not given is not named."""
+    name = name.removesuffix(", page 0")
+    title = name.split(", ")[0]
+    return f"{file}{name[len(title):]}" if len(title) < 8 else name
+
+
+def _stand(questions: list[dict[str, str]]) -> str:
+    """"12 questions: 7 awaiting approval, 5 approved", counted from the app's rows."""
+    by = Counter(q["status"] for q in questions)
+    return f"{len(questions)} question{'' if len(questions) == 1 else 's'}: " + ", ".join(f"{n} {s[0].lower()}{s[1:]}" for s, n in by.most_common())
 
 
 def as_text(a: dict[str, Any]) -> str:
@@ -515,13 +556,19 @@ def as_text(a: dict[str, Any]) -> str:
     lines = [f"**{a['headline']}**"]
     for c in a["cards"]:
         named = ", ".join(q["ref"] for q in c["questions"] if q["ref"] != c["title"])
-        lines.append(f"- **{c['title']}**: {c['text']}" + (f" ({named})" if named else "") + (" Not proven by a quote." if not c["proven"] and not c["questions"] else ""))
+        lines.append(f"- **{c['title']}**: {c['text']}" + (f" ({named})" if named else "") + (f" [{_stand(c['questions'])}]" if c["questions"] else "") + ("" if c["proven"] else " Not proven by a quote."))
     if a["why"]:
         lines.append(f"\nWhy it matters: {a['why']}")
     if a["decide"]["what"]:
         lines.append(f"\nDecide: {a['decide']['what']}" + (f" ({a['decide']['who']})" if a["decide"]["who"] else ""))
     if a["against"]:
         lines.append(f"\nWhat speaks against this: {a['against']}")
+    if doubtful := [*a["unchecked"], *a["uncounted"]]:
+        lines.append(f"\nNumbers that could not be checked: {', '.join(doubtful)}")
+    if a["check_first"]:
+        lines.append(f"\n{a['check_first']}")
+    if a["limits"]:
+        lines.append(f"\nWhat could not be checked: {a['limits']}")
     if a["evidence"]:
         lines.append("\nEvidence:")
         lines += [f"- {e['name']}: \"{e['quote']}\"" + ("" if e["found"] else " (these words were not found there)") + (" (our own draft)" if e.get("where") == "draft" else "") for e in a["evidence"]]

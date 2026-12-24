@@ -6,8 +6,8 @@ export function InsightBar({ title, parts }: { title: string; parts: { label: st
   return (
     <div>
       {title && <p className="insight__label">{title}</p>}
-      <div className="insight__bar" aria-hidden="true">{parts.map((p, n) => <i key={p.label} style={{ ...colour(n), flex: p.count }} />)}</div>
-      <ul className="insight__key" aria-label={title || "Parts"}>{parts.map((p, n) => <li key={p.label}><i aria-hidden="true" style={colour(n)} />{p.count} {p.label}</li>)}</ul>
+      <div className="insight__bar" aria-hidden="true">{parts.map((p, n) => <i key={n} style={{ ...colour(n), flex: p.count }} />)}</div>
+      <ul className="insight__key" aria-label={title || "Parts"}>{parts.map((p, n) => <li key={n}><i aria-hidden="true" style={colour(n)} />{p.count} {p.label}</li>)}</ul>
     </div>
   );
 }

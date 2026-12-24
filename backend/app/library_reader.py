@@ -94,6 +94,7 @@ class Reader:
         self.pictured: set[tuple[str, int]] = set()  # the ones seen as a picture
         self.withheld: set[str] = set()
         self.given: set[str] = set()  # papers whose words the task itself holds: for the usage line
+        self.handed: set[str] = set()  # papers any tool named or quoted, opened or not: what the session saw rests on them
         self.calls = 0
         self._lock = threading.Lock()  # the counts above
         self._heavy = threading.Lock()  # one search or page picture at a time: the models and the PDF reader are shared
@@ -120,6 +121,7 @@ class Reader:
         given = frozenset(self._hand_over(wanted)) & wanted if wanted else frozenset()
         with self._lock:
             self.withheld |= wanted - given
+            self.handed |= given
         return given
 
     def _open(self, document_id: Any) -> dict:
