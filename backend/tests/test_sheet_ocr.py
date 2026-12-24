@@ -160,6 +160,46 @@ def test_a_digit_the_edge_spoiled_does_not_stop_the_join(one, other, both):
     ) == [both]
 
 
+@pytest.mark.parametrize(
+    ("one", "other"),
+    [("EL 1000", "000 MM"), ("10000", "0000 KG"), ("NO 111", "1111 A")],
+)
+def test_halves_that_fit_at_more_places_than_one_are_read_again_in_one_piece(
+    one, other
+):
+    """ "EL 100000 MM" was told as "EL 1000 MM", and as sure: the zeros lay on each other one place further on."""
+    halves = [_line(one, 700, 1000, cut=True), _line(other, 900, 1200, cut=True)]
+    assert len(_texts(*halves)) == 2  # nobody to ask: both stay, none is made up
+    asked = []
+
+    def again(box, turned):
+        asked.append((box, turned))
+        return _line("THE WHOLE LINE", 700, 1200)
+
+    assert [k.text for k in sheet_ocr._once(halves, again)] == ["THE WHOLE LINE"]
+    assert asked == [((700, 0, 1200, 20), False)]
+    assert len(sheet_ocr._once(halves, lambda *_: None)) == 2
+
+
+def test_one_piece_is_put_together_from_the_parts_and_told_in_the_places_of_the_page():
+    import numpy as np
+
+    left, right = np.full((100, 100), 10, np.uint8), np.full((100, 100), 20, np.uint8)
+    seen = []
+
+    def engine(picture):
+        seen.append(picture)
+        high, wide = picture.shape[:2]
+        box = [(0, 0), (wide, 0), (wide, high), (0, high)]
+        return SimpleNamespace(boxes=[box], txts=["1000000"], scores=[0.99])
+
+    parts = [(left, (0, 0)), (right, (80, 0))]
+    got = sheet_ocr._in_one_piece(engine, parts, (20, 40, 160, 60), False)
+    assert got.text == "1000000" and got.box == (14, 34, 167, 67) and not got.cut
+    assert set(np.unique(seen[0])) == {10, 20}
+    assert sheet_ocr._in_one_piece(engine, parts, (0, 0, 4000, 20), False) is None
+
+
 def test_a_misread_extra_letter_on_the_same_place_goes():
     assert _texts(
         _line("P-101A", 850, 950, score=0.99), _line("P-1011A", 851, 952, score=0.80)

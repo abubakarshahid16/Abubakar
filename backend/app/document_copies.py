@@ -340,15 +340,17 @@ def _loses_rules(conn, document_id: str, kept_id: str) -> str | None:
 def kept_from_a_copy(conn, query_id: str, document_id: str, quote_hash: str):
     """This query's evidence row with the same words from a copy of this paper, or None: one passage is one source, whichever file it was
     read in, and what a person turned down stays turned down. A row in use counts only when everyone who may open this paper may open
-    the copy too: a source its reader cannot open is no source."""
+    the copy too, and while the copy is not marked as replaced: a source its reader cannot open, or may not cite, is no source."""
     copies = [c for c, kept in aside(conn).items() if kept == document_id]
     if not copies:
         return None
     return conn.execute(
         "SELECT id, supersession_state, evidence_state, document_id FROM query_evidence WHERE query_id = ? AND quote_hash = ?"
-        " AND document_id IN (SELECT value FROM json_each(?)) AND (evidence_state = 'rejected' OR NOT EXISTS (SELECT 1 FROM"
+        " AND document_id IN (SELECT value FROM json_each(?)) AND (evidence_state = 'rejected' OR (NOT EXISTS (SELECT 1 FROM"
         " document_role_access a WHERE a.document_id = ? AND NOT EXISTS (SELECT 1 FROM document_role_access b WHERE"
-        " b.document_id = query_evidence.document_id AND b.role_id = a.role_id AND b.permission = a.permission))) ORDER BY evidence_state = 'rejected' DESC, created_at",
+        " b.document_id = query_evidence.document_id AND b.role_id = a.role_id AND b.permission = a.permission))"
+        " AND supersession_state <> 'superseded' AND NOT EXISTS (SELECT 1 FROM document_classification s WHERE"
+        " s.document_id = query_evidence.document_id AND s.superseded_by IS NOT NULL))) ORDER BY evidence_state = 'rejected' DESC, created_at",
         (query_id, quote_hash, json.dumps(copies), document_id),
     ).fetchone()
 

@@ -420,6 +420,21 @@ def test_one_passage_is_one_source_whichever_file_of_the_paper_it_was_read_in(qu
     assert row["found_for"] == A.key("Is the lining of the tank needed?")
 
 
+def test_a_source_of_a_copy_that_is_marked_as_replaced_is_kept_from_the_paper_itself(query):
+    from app import document_copies
+
+    _held_twice(query)
+    with db.connect() as conn:
+        assert document_copies.set_aside(conn, "c2", "c1", difference="", actor=(None, "t"))
+        said = conn.execute("SELECT quote_hash FROM query_evidence").fetchone()[0]
+        assert document_copies.kept_from_a_copy(conn, query, "c1", said)
+        conn.execute("UPDATE document_classification SET superseded_by='c1' WHERE document_id='c2'")
+        assert document_copies.kept_from_a_copy(conn, query, "c1", said) is None
+        conn.execute("UPDATE document_classification SET superseded_by=NULL")
+        conn.execute("UPDATE query_evidence SET supersession_state='superseded'")
+        assert document_copies.kept_from_a_copy(conn, query, "c1", said) is None
+
+
 def test_a_source_the_reader_cannot_open_in_the_copy_is_kept_from_the_paper_itself(query):
     """One role may open the kept paper and not its copy: the copy's row would be no source for that reader."""
     from app import document_copies

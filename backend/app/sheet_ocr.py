@@ -48,6 +48,8 @@ SURE = 0.60
 INSIDE = 0.80
 #: Letters two halves of a cut line must both have read, and how many beside them the edge may have spoiled.
 BOTH_READ, SPOILED = 3, 4
+#: The longest place (dots) that is read again in one piece.
+LONGEST = 3000
 #: Two halves of one line stand side by side this far.
 BESIDE = 0.70
 #: A text-layer word this many times as high as the line is a watermark across the sheet, not the line.
@@ -170,20 +172,39 @@ def _other_digit(a: str, b: str) -> bool:
     )
 
 
-def _joined(one: Line, other: Line) -> Line | None:
-    """Two halves of a line that a part's edge cut, as one line; None when they are not that, or do not agree on the shared letters."""
+def _halves(one: Line, other: Line) -> bool:
+    """The two stand where two halves of one line would: side by side, the second beginning in the first and going on past it."""
     if one.turned != other.turned:
+        return False
+    a, b = sorted((_along(one), _along(other)))
+    side = min(a[3], b[3]) - max(a[2], b[2])
+    return b[0] < a[1] < b[1] and side >= BESIDE * min(a[3] - a[2], b[3] - b[2])
+
+
+def _fits_twice(shared: str) -> bool:
+    """The shared letters could also lie one or more places further on: "0000" of a long number. Joined there, zeros would be lost."""
+    return any(shared[n:] == shared[:-n] for n in range(1, len(shared)))
+
+
+def _union(one: Line, other: Line) -> tuple[float, float, float, float]:
+    (x0, y0, x1, y1), (u0, v0, u1, v1) = one.box, other.box
+    return (min(x0, u0), min(y0, v0), max(x1, u1), max(y1, v1))
+
+
+def _joined(one: Line, other: Line) -> Line | None:
+    """Two halves of a line that a part's edge cut, as one line; None when they are not that, or do not agree on the shared letters, or
+    agree at more places than one."""
+    if not _halves(one, other):
         return None
     first, last = sorted((one, other), key=_along)
     a, b = _along(first), _along(last)
-    side = min(a[3], b[3]) - max(a[2], b[2])
-    if b[0] >= a[1] or b[1] <= a[1] or side < BESIDE * min(a[3] - a[2], b[3] - b[2]):
-        return None
     same = SequenceMatcher(
         None, first.text, last.text, autojunk=False
     ).find_longest_match()
     head, tail = last.text[: same.b], first.text[same.a + same.size :]
     if same.size < BOTH_READ or len(head) > SPOILED or len(tail) > SPOILED:
+        return None
+    if _fits_twice(last.text[same.b : same.b + same.size]):
         return None
     letter = (a[1] - a[0]) / len(first.text)
     if same.size * letter > (a[1] - b[0]) + 3 * letter:
@@ -193,17 +214,17 @@ def _joined(one: Line, other: Line) -> Line | None:
         head[1:][::-1], first.text[: same.a][::-1]
     ):
         return None
-    (x0, y0, x1, y1), (u0, v0, u1, v1) = first.box, last.box
-    box = (min(x0, u0), min(y0, v0), max(x1, u1), max(y1, v1))
     return Line(
         first.text[: same.a] + last.text[same.b :],
         min(first.score, last.score),
-        box,
+        _union(first, last),
         first.turned,
     )
 
 
-def _join_cut(found: list[Line]) -> list[Line]:
+def _join_cut(found: list[Line], again=None) -> list[Line]:
+    """The halves of each cut line as one line. `again(box, turned)` reads a place in one piece: asked where two halves stand and their
+    letters do not say how they belong together. Without an answer both halves stay."""
     whole, cut = (
         [f for f in found if not f.cut],
         sorted((f for f in found if f.cut), key=_along),
@@ -214,6 +235,8 @@ def _join_cut(found: list[Line]) -> list[Line]:
     ) in cut:  # in reading direction, so a line over three parts grows from its start
         for i, before in enumerate(done):
             both = _joined(before, one)
+            if both is None and again is not None and _halves(before, one):
+                both = again(_union(before, one), one.turned)
             if both:
                 done[i] = both
                 break
@@ -222,10 +245,10 @@ def _join_cut(found: list[Line]) -> list[Line]:
     return whole + done
 
 
-def _once(found: list[Line]) -> list[Line]:
+def _once(found: list[Line], again=None) -> list[Line]:
     """Each line once: cut halves joined, then the reading no edge cuts before the cut one, and the surer one first."""
     kept: list[Line] = []
-    for one in sorted(_join_cut(found), key=lambda f: (f.cut, -f.score)):
+    for one in sorted(_join_cut(found, again), key=lambda f: (f.cut, -f.score)):
         if not any(_says_no_more(one, k) for k in kept):
             kept.append(one)
     return kept
@@ -269,6 +292,29 @@ def _read_part(
                 )
             )
     return out
+
+
+def _in_one_piece(engine, parts: list[tuple], box: tuple, turned: bool) -> Line | None:
+    """The line at `box`, read from a picture put together from the parts, so that no edge cuts it. None when it is too long for that, or
+    the recogniser does not find one line over the whole place."""
+    import numpy as np
+
+    border = 0.3 * min(box[2] - box[0], box[3] - box[1])
+    x0, y0 = (max(0, int(v - border)) for v in box[:2])
+    x1, y1 = (int(v + border) + 1 for v in box[2:])
+    if max(x1 - x0, y1 - y0) > LONGEST:
+        return None
+    picture = np.full((y1 - y0, x1 - x0), 255, np.uint8)
+    for part, (left, top) in parts:
+        high, wide = part.shape[:2]
+        a0, b0, a1, b1 = max(x0, left), max(y0, top), min(x1, left + wide), min(y1, top + high)  # fmt: skip
+        if a0 < a1 and b0 < b1:
+            picture[b0 - y0 : b1 - y0, a0 - x0 : a1 - x0] = part[b0 - top : b1 - top, a0 - left : a1 - left]  # fmt: skip
+    # nothing is cut here: `whole` is the picture's own size
+    read = _read_part(engine, picture, (0, 0), (x1 - x0, y1 - y0))
+    read = [r._replace(box=(r.box[0] + x0, r.box[1] + y0, r.box[2] + x0, r.box[3] + y0)) for r in read if r.turned == turned]  # fmt: skip
+    over = [r for r in read if _inside(box, r.box) >= INSIDE]
+    return max(over, key=lambda r: r.score, default=None)
 
 
 def _parts(page, scale: float) -> list[tuple]:
@@ -318,7 +364,7 @@ def lines(stored_path: str, page_no: int, engine=None) -> list[Line] | None:
             return None
         whole = (page.rect.width * scale, page.rect.height * scale)
         if len(_starts(whole[0])) * len(_starts(whole[1])) > MOST_PARTS:
-            return None
+            return errors.fell_back("sheet_ocr: more parts than any sheet needs; the page is read whole", ValueError(f"page {page_no}"), None)  # fmt: skip
         turn = page.rotation_matrix
         text_layer = [tuple(_rect(w, turn, scale)) for w in page.get_text("words")]
         parts = _parts(page, scale)
@@ -326,7 +372,10 @@ def lines(stored_path: str, page_no: int, engine=None) -> list[Line] | None:
     found = [
         line for picture, at in parts for line in _read_part(engine, picture, at, whole)
     ]
-    read = [one._replace(said=_on_text(one.box, text_layer)) for one in _once(found)]
+    joined = _once(
+        found, lambda box, turned: _in_one_piece(engine, parts, box, turned)
+    )
+    read = [one._replace(said=_on_text(one.box, text_layer)) for one in joined]
     return _in_order(read, whole[0])
 
 
