@@ -3,7 +3,7 @@ import type { ViewId } from "../Shell";
 
 export interface PageHelp { name: string; ask: readonly string[] }
 
-const QUERIES = ["What needs my approval today?", "What is due next week?", "Latest CFC"] as const;
+const QUERIES = ["Which replies must an engineer check?", "What is due next week?", "Latest CFC"] as const;
 const LIBRARY = ["How many standards do we have?", "How many contracts do we have?", "How many documents do we have?"] as const;
 
 /** The page's name as the menu says it, and questions that need no typing there. */

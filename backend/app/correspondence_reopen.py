@@ -14,7 +14,7 @@ import re
 from types import SimpleNamespace
 
 from . import correspondence_queue as queue
-from . import technical_queries
+from . import technical_queries, technical_query_records
 from .correspondence_store import RECOGNISER_VERSION
 from .db import connect
 
@@ -23,7 +23,7 @@ ACTIONS = ("answered_in_library", "closed_answered")
 EVENT = "reopened"
 EVENT_DETAIL = "reopened for review (earlier signed-reply rule)"
 #: the exact reason `correspondence_queue._close_answered` wrote: a query closed by anything else (a person) is never reopened here
-CLOSED_REASON = "an approved COMPANY reply to this number is held in the library"
+CLOSED_REASON = technical_query_records.HELD
 _OFFER = (
     "FROM correspondence_items c WHERE c.queue_action IN ('answered_in_library','closed_answered') AND c.state <> 'approved'"
     " AND c.reference IS NOT NULL"

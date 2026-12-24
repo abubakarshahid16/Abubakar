@@ -55,7 +55,7 @@ describe("the thinking answer", () => {
   it("shows where the questions stand, so an approved one is never taken for open", () => {
     const questions = ["Approved", "Approved", "Awaiting approval"].map((status, n) => ({ id: `s${n}`, ref: `TQ-${n + 20}`, status }));
     show({ payload: { analysis: { ...analysis, cards: [{ ...analysis.cards[0], title: "One", questions }, { ...analysis.cards[0], title: "One", questions: questions.slice(0, 1) }] } } } as unknown as Partial<Message>);
-    expect(screen.getByText("3 questions: 2 approved, 1 awaiting approval")).toBeInTheDocument();
+    expect(screen.getByText("3 questions: 2 approved, 1 for an engineer to check")).toBeInTheDocument();
     expect(screen.getByText("approved")).toBeInTheDocument();
   });
 
@@ -63,7 +63,7 @@ describe("the thinking answer", () => {
     show({ payload: { analysis: { ...analysis, against: "", check_first: "Check first.", settled: ["TQ-1"], named: 3, chart: { title: "Open", parts: [{ label: "Pipe", count: 2, stand: "1 approved, 1 awaiting approval" }] } } } } as unknown as Partial<Message>);
     expect(screen.getByText(/Claude named nothing/)).toBeInTheDocument();
     expect(screen.getByText("Check first.").closest("details")).toBeNull();
-    expect(screen.getByText("1 of the 3 questions named here is not open any more").parentElement).toHaveTextContent("KJO reply is on record): TQ-1.");
+    expect(screen.getByText("1 of the 3 questions named or counted here is not open any more").parentElement).toHaveTextContent("KJO reply is on record): TQ-1.");
     expect(screen.getByText(/2 Pipe/)).toHaveTextContent("2 Pipe (1 approved, 1 awaiting approval)");
   });
 

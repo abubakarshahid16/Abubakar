@@ -25,6 +25,10 @@ log = logging.getLogger(__name__)
 FILE_NAME = "query_records.json"
 #: replied: a register or an e-mail records a reply; company_text: COMPANY's text is typed in the form, with no signature or record.
 REPLIED, COMPANY_TEXT = "replied", "company_text"
+#: How the reason of a closed query begins when a reply of KJO outside the app closed it: a person's closing (`technical_queries.decide`),
+#: or the reply held in the library (`correspondence_queue`).
+RECORDED, HELD = "a reply is on record: ", "an approved COMPANY reply to this number is held in the library"
+CLOSED_BY = (RECORDED, HELD)
 _REFERENCE = re.compile(r"^\s*(TQ|CFC|IQ)\s*-?\s*0*(\d+)\s*$", re.IGNORECASE)
 _TEST = re.compile(
     r"^\W*(?:(?:fw|fwd|re)\s*:\s*)*test(?:\s+(?:record|query|e?\W?mail|tq|cfc))?\s*\d*\W*(?:please\s+)?(?:ignore\W*)?$",
