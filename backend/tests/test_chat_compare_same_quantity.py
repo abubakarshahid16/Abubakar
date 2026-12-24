@@ -182,11 +182,11 @@ def test_q5_a_counting_unit_is_not_a_measurement_and_the_unit_check_is_linear():
         "16 bar" + " " * 50_000 + "x",
         "16 bar (" + " " * 50_000 + "x",
     ):
-        started = time.perf_counter()
+        started = time.process_time()
         cdc._measure(text)
         cdc._measured_unit(text)
         cdc.is_identifier("doc " + "zq " * 20_000, set())
-        assert time.perf_counter() - started < 0.1
+        assert time.process_time() - started < 0.1
 
 
 def test_q5_a_plain_number_after_a_counting_unit_is_never_compared():

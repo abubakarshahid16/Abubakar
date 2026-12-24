@@ -37,7 +37,7 @@ def test_form_falls_through_to_other_class():
 
 
 def test_regex_is_fast_on_spaces():
-    t0 = time.perf_counter()
+    t0 = time.process_time()
     classification.body_reads_as_pid_drawing(" " * 50000 + "x")
     classification.body_reads_as_pid_drawing("a " * 3000)
-    assert time.perf_counter() - t0 < 0.1
+    assert time.process_time() - t0 < 0.1
