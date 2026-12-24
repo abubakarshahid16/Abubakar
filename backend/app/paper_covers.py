@@ -30,7 +30,7 @@ from .document_register import number_key
 
 log = logging.getLogger(__name__)
 
-VERSION = "covers-4"
+VERSION = "covers-6"
 #: A page with fewer characters than this in its own text layer is a scan: its recognised words (`page_ocr`) are read instead.
 SCAN_CHARS = 40
 #: Pages looked at for the scope clause, and how much of it is kept.
@@ -78,17 +78,19 @@ def enabled() -> bool:
 
 def ensure(conn) -> None:
     """The two tables, made once. Never ends a transaction the caller has open."""
+    from .paper_governs import TABLE
+
     if not _made(conn):
-        for table in ("paper_refers", "paper_covers"):  # none, or of an older shape: made again, every line in them is read again
+        for table in ("paper_refers", "paper_covers", "paper_governs"):  # none, or of an older shape: made again, every line in them is read again
             conn.execute(f"DROP TABLE IF EXISTS {table}")
-        for statement in TABLES.split(";"):  # one by one: `executescript` would commit what the caller has open
+        for statement in (*TABLES.split(";"), TABLE):  # one by one: `executescript` would commit what the caller has open
             if statement.strip():
                 conn.execute(statement)
 
 
 def _made(conn) -> bool:
-    columns = {r[1] for table in ("paper_covers", "paper_refers") for r in conn.execute(f"PRAGMA table_info({table})")}
-    return {"blank", "scanned"} <= columns
+    columns = {r[1] for table in ("paper_covers", "paper_refers", "paper_governs") for r in conn.execute(f"PRAGMA table_info({table})")}
+    return {"blank", "scanned", "clauses_json", "cut"} <= columns
 
 
 def _lines(text: str | None) -> list[str]:
@@ -109,7 +111,13 @@ def _cut(body: str) -> str:
 def scope_of(pages: list[tuple[int, str]]) -> tuple[str, int, bool] | None:
     """(the paper's own words on what it covers, page, guessed) from its Scope or Purpose clause; else, `guessed`, from its Introduction.
     A contents line is no clause. None when the paper has neither: nothing is made up."""
-    later: tuple[str, int, bool] | None = None
+    found = _scope_at(pages)
+    return found and found[:3]
+
+
+def _scope_at(pages: list[tuple[int, str]]) -> tuple[str, int, bool, int] | None:
+    """`scope_of`, and the line of that page (`_lines`) its heading stands on."""
+    later: tuple[str, int, bool, int] | None = None
     for page, text in pages[:SCOPE_PAGES]:
         lines = _lines(text)
         if sum(bool(_LEADER.search(ln)) for ln in lines) >= 4:
@@ -124,13 +132,13 @@ def scope_of(pages: list[tuple[int, str]]) -> tuple[str, int, bool] | None:
             if len(body) < 40 or not _SAYS.search(body[:400]):
                 continue
             if _EDIT_NOTE.match(_CLAUSE_NO.sub("", body)) or _CHANGES.search(text or ""):
-                later = later or (_cut(body), page, True)
+                later = later or (_cut(body), page, True, i)
                 continue
             words = heading["h"].upper() if heading else "SCOPE"
             if words.startswith(("INTRODUCTION", "OBJECTIVE")):
-                later = later or (_cut(body), page, True)
+                later = later or (_cut(body), page, True, i)
                 continue
-            return _cut(body), page, False
+            return _cut(body), page, False, i
     return later
 
 
@@ -171,8 +179,8 @@ def refers_of(pages: list[tuple[int, str]], own: str, short: frozenset[str] = fr
     return found
 
 
-#: The recognised pages of a document: words recognised later are read then.
-_SEEN = "(SELECT COUNT(*) FROM page_ocr o WHERE o.document_id = d.id AND o.error IS NULL)"
+#: The recognised pages of a document and when the last was recognised: words recognised later, or again, are read then.
+_SEEN = "(SELECT COUNT(*) || ' ' || COALESCE(MAX(o.recognised_at), '') FROM page_ocr o WHERE o.document_id = d.id AND o.error IS NULL)"
 
 
 def _stamp(row) -> str:
@@ -191,10 +199,13 @@ def read(conn, document_id: str) -> bool:
     from . import document_register_shown as shown
 
     pages, scans = _pages(conn, document_id)
-    got = scope_of(pages)
+    got = _scope_at(pages)
     short = families(conn)
     refers = refers_of(pages, number_key(shown.name_number(row["filename"])), short)
+    from . import paper_governs
+
     with _own_changes(conn):
+        paper_governs.store(conn, document_id, pages, scans, got, short)
         conn.execute("DELETE FROM paper_refers WHERE document_id = ?", (document_id,))
         conn.executemany("INSERT INTO paper_refers VALUES (?, ?, ?, ?, ?, ?)", [(document_id, k, *v, int(v[1] in scans)) for k, v in refers.items()])
         conn.execute("INSERT OR REPLACE INTO paper_covers VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -416,24 +427,18 @@ def about(document_ids, *, allowed, links: int = 40) -> dict[str, dict]:
     by_key, key_of, readable = _numbers(conn, allowed) if on else ({}, {}, frozenset())
     all_read = on and _all_read(conn, allowed, current)
     known = families(conn, allowed) if on else frozenset()
-
-    def told(printed: str) -> bool:
-        """A short number read only because of a family among papers the reader may not open is not told."""
-        m = _SHORT.match(re.sub(r"\s+", "", printed.upper()))
-        return m is None or m[1] in known or bool(standard_ids.find_citations(printed))
-
     out: dict[str, dict] = {}
     for doc in asked:
         row, key = current.get(doc), key_of.get(doc)
         to = [
             {"document_id": d, "number": r["printed"], "page": r["page"], "pages": r["times"], "guessed": bool(r["scanned"])}
             for r in conn.execute("SELECT * FROM paper_refers WHERE document_id = ? ORDER BY times DESC, page, number_key", (doc,))
-            for d in by_key.get(r["number_key"], ()) if d != doc and r["number_key"] != key and told(r["printed"])
+            for d in by_key.get(r["number_key"], ()) if d != doc and r["number_key"] != key and _told(r["printed"], known)
         ] if row else []  # fmt: skip
         by = [
             {"document_id": r["document_id"], "number": r["printed"], "page": r["page"], "pages": r["times"], "guessed": bool(r["scanned"])}
             for r in conn.execute("SELECT * FROM paper_refers WHERE number_key = ? ORDER BY times DESC, document_id", (key,))
-            if r["document_id"] in current and key_of.get(r["document_id"]) != key and told(r["printed"])
+            if r["document_id"] in current and key_of.get(r["document_id"]) != key and _told(r["printed"], known)
         ] if key else []  # fmt: skip
         out[doc] = {"scope": row and row["scope"], "page": row and row["page"], "guessed": bool(row and row["guessed"]), "read": row is not None,
                     "refers_to": to[:links], "referred_by": by[:links], "refers_to_count": len(to) if row and (to or not row["blank"]) else None,
@@ -453,6 +458,12 @@ def _all_read(conn, allowed, current: dict) -> bool:
     ready = {r[0] for r in conn.execute(f"SELECT id FROM documents WHERE status IN ({','.join('?' * len(READY))})", READY)} & allowed
     known = families(conn, allowed)
     return ready <= current.keys() and all(known <= set(r["stamp"].rpartition("|")[2].split(",")) for d, r in current.items())
+
+
+def _told(printed: str, known: frozenset[str]) -> bool:
+    """May a reader be told of this number? Not of a short one read only because of a family among papers they may not open."""
+    m = _SHORT.match(re.sub(r"\s+", "", printed.upper()))
+    return m is None or m[1] in known or bool(standard_ids.find_citations(printed))
 
 
 def _numbers(conn, allowed) -> tuple[dict[str, list[str]], dict[str, str], frozenset[str]]:
