@@ -4,6 +4,7 @@ recorded as finished with points still open, and one reply refused a design on a
 One check, made once the app has given its points and before anything is decided. Code goes through the sources those points rest on:
   * a clause that decides "except as required by this standard", "unless otherwise specified": the same paper is searched for what the exception means;
   * a clause that sends the reader to another clause of its paper that was not read: that clause is read;
+  * a source that starts in the second half of something: the end of the page before is read;
   * a look-up the app asked for that was not run;
   * a point that is still open, with the app's own reason for it.
 What was found is put among the sources and handed back with the challenge that every look-through gets anyway, so no request is added for it. A point that
@@ -25,6 +26,8 @@ MOST_LOOKUPS = 8
 #: The passages one search for an exception brings: all of a technical standard's (the clause that decided one query came eighth), few of a contract's
 #: general terms, which made every request longer and told no more (measured on 8 queries, 23 Dec 2026).
 HITS, GENERAL_HITS = 8, 3
+#: The pages before that are given for sources that start under no number of their own page; no search is made for them, so they are not among the look-ups above.
+MOST_PAGES_BEFORE = 4
 
 #: Why a point is open, as the app says it. The first four are honest ends; the last two are this search's own.
 CONTRACTOR, NOT_HELD, NOT_SET, NO_REPLY, NOT_FOUND, NOT_LOOKED = (
@@ -212,6 +215,8 @@ class Followed:
         self.found: list[tuple[str, list[str]]] = []
         self.nothing: list[str] = []
         self.over = 0
+        self.placed: set[tuple] = set()
+        self.pages = 0
 
 
 def follow_up(run: Any, conn, numbers: list[int], subject: str) -> Followed:
@@ -248,7 +253,33 @@ def follow_up(run: Any, conn, numbers: list[int], subject: str) -> Followed:
             out.found.append((what, refs))
         else:
             out.nothing.append(what)
+    from . import errors
+
+    try:
+        _pages_before(run, conn, numbers, out)
+    except Exception as exc:  # noqa: BLE001 - logged by its kind: what the look-ups above found is never lost for it
+        errors.fell_back("technical_query_complete: the pages before were not read", exc, None)
     return out
+
+
+def _pages_before(run: Any, conn, numbers: list[int], out: Followed) -> None:
+    """The end of the page before each source that starts in the second half of something, as a source by itself; a page a source already gives is not given twice."""
+    from .technical_query_cited import page_before
+
+    for n in numbers:
+        if out.pages >= MOST_PAGES_BEFORE or run._over(run.cancel):
+            return
+        source = run.sources[n - 1]
+        place = (source["document_id"], source.get("page_start"), source["text"][:200])  # two sources of one page may start in two clauses
+        if place in out.placed or source["document_id"] not in run.readable:
+            continue
+        out.placed.add(place)
+        found = page_before(conn, source)
+        if found is None or any(s["document_id"] == found["document_id"] and " ".join(found["text"].split())[-200:] in " ".join(s["text"].split()) for s in run.sources):
+            continue
+        if (ref := run.add(conn, found)) is not None:
+            out.pages += 1
+            out.found.append((f"[S{n}] starts under no clause number of its page, so it may go on from page {found['page_start']}", [ref]))
 
 
 def _search(run: Any, conn, doc: str, query: str, hits: int = HITS) -> list[str]:
