@@ -78,6 +78,13 @@ describe("PaperPicker", () => {
     expect(screen.getByRole("button", { name: /Cooling pump datasheet/ })).toBeInTheDocument(); // "impeller" is only in its title
   });
 
+  it("the title stands first and the file under it", async () => {
+    render(<PaperPicker chosen="" onChoose={vi.fn()} />);
+    await screen.findByText("7 documents you may open");
+    await userEvent.click(screen.getByRole("button", { name: "Drawings (2)" }));
+    expect(screen.getByRole("button", { name: /General layout/ })).toHaveTextContent(/^General layout\s*File: Layout sheet\.pdf$/);
+  });
+
   it("chooses a paper, says which, and a second press clears it", async () => {
     const onChoose = vi.fn();
     const { rerender } = render(<PaperPicker chosen="" onChoose={onChoose} />);

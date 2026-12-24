@@ -27,9 +27,21 @@ function fact(row: RegisterRow, field: RegisterField) {
   const flag = row.flags[field];
   if (value && field === "type" && !row.type) return { key: field, name: COLUMN_WORDS.type, value: value.replace(" (read from the paper)", ""), from: "Read by the app; nobody has confirmed it yet" };
   if (value) return { key: field, name: COLUMN_WORDS[field], value, from: row.where[field] ? readFrom(row.where[field]) : undefined };
-  if (flag?.state === "not_applicable") return { key: field, name: COLUMN_WORDS[field], value: "Not on this kind of paper" };
-  const words = emptyWords(flag);
-  return { key: field, name: COLUMN_WORDS[field], value: words, missing: true, from: flag && flag.state !== "not_yet" ? (flag.seen ? `${flag.why} (seen: ${flag.seen})` : flag.why) : undefined };
+  if (!flag?.seen) return null;
+  return { key: field, name: COLUMN_WORDS[field], value: emptyWords(flag), missing: true, from: `${flag.why} (seen: ${flag.seen})` };
+}
+
+/** The fields without a value, in one line a reason: five rows of "None found" told a manager nothing (owner, 25 Dec 2026). What this kind
+ *  of paper never carries is not said at all. */
+function gapLines(row: RegisterRow): string[] {
+  const gone = FACTS.filter((f) => !fact(row, f));
+  const names = (state: (s: string | undefined) => boolean) => gone.filter((f) => state(row.flags[f]?.state)).map((f) => COLUMN_WORDS[f].toLowerCase()).join(", ");
+  const waits = names((s) => s === "waiting"), later = names((s) => !s || s === "not_yet"), none = names((s) => s === "not_found" || s === "not_read");
+  return [
+    waits ? `The paper itself is not read yet, so these are still to come: ${waits}.` : "",
+    later ? `The app has not looked for these yet: ${later}.` : "",
+    none ? `Not seen in the file name or on the first pages: ${none}. If you know one, add it below.` : "",
+  ].filter(Boolean);
 }
 
 export interface DeskRecordProps {
@@ -109,7 +121,8 @@ export function RegisterDeskRecord({ row, isAdmin, asked, onOpen, onReview, onDe
       </RecordPart>
 
       <RecordPart title="What the paper says about itself">
-        <Facts rows={FACTS.map((f) => fact(row, f))} />
+        <Facts rows={FACTS.flatMap((f) => fact(row, f) ?? [])} />
+        {gapLines(row).map((line) => <Small key={line}>{line}</Small>)}
         <Row gap={2}>
           <Button size="sm" onClick={() => onDetails(row.document_id)}>Correct a value or see its history</Button>
           {isAdmin ? <Button size="sm" onClick={() => onFile(row.document_id)}>More for this file</Button> : null}

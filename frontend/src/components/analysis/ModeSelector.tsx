@@ -69,7 +69,7 @@ export function ModeSelector({
   const togglesDisabled = disabled || mode === "quote";
 
   return (
-    <div className="grid gap-3 lg:grid-cols-[1.15fr_0.85fr]">
+    <div className="grid gap-3">
       <fieldset
         disabled={disabled}
         className="rounded-[var(--radius-md)] border border-ink-600 bg-ink-850 p-4 disabled:opacity-60"
@@ -77,8 +77,8 @@ export function ModeSelector({
         <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-slateish-400">
           Kind of answer
         </legend>
-        {/* one option per line at every width: three side by side were squeezed beside the menu at 800 (H, 27 Nov 2026) */}
-        <div className="mt-2 grid gap-2">
+        {/* side by side only where each has 15rem: three were squeezed beside the menu at 800 (H, 27 Nov 2026) */}
+        <div className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-2">
           {MODES.map((m) => {
             const inputId = `${id}-mode-${m.value}`;
             const descId = `${inputId}-desc`;
@@ -129,7 +129,7 @@ export function ModeSelector({
             add these.
           </p>
         )}
-        <div className="mt-2 space-y-2">
+        <div className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-2">
           {TOGGLES.map((t) => {
             const inputId = `${id}-toggle-${t.key}`;
             const hintId = `${inputId}-hint`;

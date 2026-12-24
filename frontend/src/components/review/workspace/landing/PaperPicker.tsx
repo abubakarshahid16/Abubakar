@@ -24,8 +24,13 @@ export function matches(item: PickerItem, query: string): boolean {
   return words.every((w) => hay.includes(w));
 }
 
+/** The title first, as in every list (owner, 24 Dec 2026); a name a person gave the file stands before it, and a paper without either keeps
+ *  its file name. */
+const renamed = (item: PickerItem) => Boolean(item.file_name && item.file_name !== item.name);
+const firstLine = (item: PickerItem): string => (renamed(item) ? item.name : item.title || item.name);
 function secondLine(item: PickerItem): string | undefined {
-  const parts = [item.number, item.title && item.title !== item.name ? item.title : null].filter(Boolean);
+  const file = item.file_name ?? item.name;
+  const parts = [item.number, renamed(item) && item.title !== item.name ? item.title : null, file !== firstLine(item) ? `File: ${file}` : null].filter(Boolean);
   return parts.length > 0 ? parts.join(" · ") : undefined;
 }
 
@@ -141,7 +146,7 @@ export function PaperPicker({ chosen, onChoose, onLoaded }: {
                   <Stack gap={2} label={group.name}>
                     {group.name === "Submittals" && <Small>{SUBMITTALS_NOTE}</Small>}
                     {items.slice(0, limit).map((item) => (
-                      <RowButton key={item.id} selected={item.id === chosen} first={item.name} second={secondLine(item)}
+                      <RowButton key={item.id} selected={item.id === chosen} first={firstLine(item)} second={secondLine(item)}
                         onClick={() => onChoose(item.id === chosen ? null : item)} />
                     ))}
                     <ShowMore shown={Math.min(limit, items.length)} total={items.length} step={PICKER_PAGE}
@@ -153,7 +158,7 @@ export function PaperPicker({ chosen, onChoose, onLoaded }: {
           })}
         </Stack>
       </div>
-      {chosenItem && <Small>Chosen: {chosenItem.name}</Small>}
+      {chosenItem && <Small>Chosen: {firstLine(chosenItem)}</Small>}
     </Stack>
   );
 }

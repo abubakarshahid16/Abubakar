@@ -420,7 +420,7 @@ it("\u201cAll columns\u201d: a row opens the paper's record, an empty value is s
   expect(screen.queryByRole("button", { name: "Cards" })).toBeNull();
   expect(screen.queryByRole("checkbox")).toBeNull(); // nothing to tick for who cannot use it
   const line = screen.getByRole("button", { name: /Invented pump list/ }).closest("tr")!;
-  expect(line).toHaveTextContent("None found");
+  expect(line).toHaveTextContent("Not found");
   expect(within(line).getAllByRole("button")).toHaveLength(1);
   fireEvent.click(screen.getByRole("button", { name: /^Issued/ }));
   await waitFor(() => expect(calls.at(-1)!.searchParams.get("sort")).toBe("date"));

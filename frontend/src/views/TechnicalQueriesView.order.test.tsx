@@ -53,8 +53,9 @@ describe("the opened query in the owner's order", () => {
     const original = within(screen.getByTestId("original-documents")).getByRole("link", { name: "invented form.docx" });
     expect(original).toHaveAttribute("href", "/api/technical-queries/q1/attachments/a1/original");
     const email = screen.getByRole("button", { name: "Prepare email" });
-    const parts = [heading("TQ-0099: Invented lid"), heading("Contractor\u2019s question"), original, heading(/^Proposed COMPANY response/), heading("Contractual basis"),
-      screen.getByTestId("reply-source"), screen.getByTestId("revision-line"), screen.getByTestId("decision-marks"), heading("Actions"),
+    const parts = [heading("TQ-0099: Invented lid"), heading("Contractor\u2019s question"), original, heading(/^Proposed COMPANY response/),
+      // what is still open stands straight under the reply (owner, 25 Dec 2026: "fix all"): whoever approves reads it before the sources
+      screen.getByTestId("revision-line"), screen.getByTestId("decision-marks"), heading("Contractual basis"), screen.getByTestId("reply-source"), heading("Actions"),
       screen.getByRole("button", { name: "Open form" }), download, heading("Engineering approval"), screen.getByRole("button", { name: "Approve the reply" }), email, screen.getByTestId("query-more")];
     expect(inOrder(parts)).toBe(true);
     for (const part of parts.slice(0, -1)) expect((part as HTMLElement).closest("details")).toBeNull();

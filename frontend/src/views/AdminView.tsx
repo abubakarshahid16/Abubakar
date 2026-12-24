@@ -67,7 +67,7 @@ export function summarise(
   }
   if (unseen > 0) {
     lines.push(
-      `${unseen} document${unseen === 1 ? "" : "s"} ${unseen === 1 ? "is" : "are"} visible to nobody.`,
+      `${unseen.toLocaleString("en-US")} document${unseen === 1 ? "" : "s"} ${unseen === 1 ? "is" : "are"} visible to nobody.`,
     );
   }
 

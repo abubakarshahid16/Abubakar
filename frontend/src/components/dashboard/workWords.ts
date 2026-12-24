@@ -133,6 +133,15 @@ export function firstThings(work: Work, today: string, day: (iso: string) => str
   return out.slice(0, MOST);
 }
 
+/** The weeks in which something came in, newest first; null when most weeks were busy, so that a chart says more than a list. */
+export function busyWeeks(work: Work): { rows: Array<{ from: string; now: boolean; total: number; words: string }>; empty: number } | null {
+  const rows = work.weeks.map((w, i) => {
+    const came = work.kinds.filter((k) => (w.counts[k.id] ?? 0) > 0);
+    return { from: w.from, now: i === work.weeks.length - 1, total: came.reduce((s, k) => s + w.counts[k.id], 0), words: listed(came.map((k) => `${n(w.counts[k.id])} ${nameOf(k, w.counts[k.id])}`)) };
+  }).filter((w) => w.total > 0).reverse();
+  return rows.length > work.weeks.length / 2 ? null : { rows, empty: work.weeks.length - rows.length };
+}
+
 export function weeksWords(work: Work): { title: string; note: string } {
   const sum = (id: string) => work.weeks.reduce((s, w) => s + (w.counts[id] ?? 0), 0);
   const seen = work.kinds.filter((k) => sum(k.id) > 0).sort((a, b) => sum(b.id) - sum(a.id));

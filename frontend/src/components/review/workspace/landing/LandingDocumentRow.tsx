@@ -93,6 +93,7 @@ export function LandingDocumentRow({ row, counts, allRuns, mayStart, onOpenRun, 
             {row.latest?.newer_note && <span data-testid="row-newer" className="kit-chip kit-chip--check kit-chip--note">{row.latest.newer_note}</span>}
             {row.latest?.last_signed_at && dayWords(row.latest.last_signed_at) && <span data-testid="row-last-signed">Last signed: {dayWords(row.latest.last_signed_at)}</span>}
             {detail && <span data-testid="row-counts">{detail}</span>}
+            {row.alike && <span data-testid="row-alike">One of {row.alike} papers with this title{dayWords(row.addedAt) ? `, added ${dayWords(row.addedAt)}` : ""}</span>}
             {row.noRole && <span data-testid="row-no-role">{NO_ROLE_LINE}</span>}
             {shownWhen && <span data-testid="row-date">{shownWhen}</span>}
           </p>

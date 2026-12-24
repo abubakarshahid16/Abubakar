@@ -235,7 +235,7 @@ export function Composer({
             </div>
           )}
         </div>
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <div className="relative flex min-w-0 flex-wrap items-center gap-2">
           <span
             id="chat-question-count"
             aria-live="polite"

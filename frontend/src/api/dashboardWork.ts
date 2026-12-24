@@ -20,6 +20,8 @@ export interface WorkItem {
   reviewed?: string | null;
   signed?: string | null;
   comments?: number | null;
+  /** What tells it apart from another paper of the same title. */
+  apart?: string | null;
 }
 export interface WorkKind {
   id: string;

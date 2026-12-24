@@ -486,9 +486,11 @@ def listing(
         "types": R.types(),
         # exactly what the counts cover (review A of #2094): the readable set leaves out documents held out of search and query
         # attachments not filed in the library, for an administrator too
-        "boundary": ("Counts cover every library document you can open; documents held out of search and query attachments not "
-                     "filed in the library are not counted." if scope.is_admin else "Counts cover the library documents you can open.")
-        + _kept_words(len(set(scope.allowed_document_ids)) - len(library_ids(scope.allowed_document_ids))),
+        "boundary": " ".join(filter(None, (
+            "Counts cover the library documents you can open."
+            + _kept_words(len(set(scope.allowed_document_ids)) - len(library_ids(scope.allowed_document_ids))),
+            left_out_words(scope),
+        ))),
         # over the same rows as the buttons, before the button and the need themselves narrow them
         "needs": needs_counts([r for r in found if not on_teams or set(r["teams"]) & set(on_teams)]),
         "not_read": {name: sum(1 for r in base if r["flags"].get(name, {}).get("state") == "not_read") for name in R.FIELDS},
@@ -618,6 +620,20 @@ def picker_group_of(kind: str | None, role: str | None) -> str:
     if role == "COMPANY_STANDARD":
         return "Standards"  # used as a standard, whatever its type: the Standards Library lists it too, so both say one number
     return _GROUP_OF_KIND.get(kind or "") or _GROUP_OF_KIND.get(_TYPE_ECHOES_ROLE.get(role or "", ""), "Other")
+
+
+def left_out_words(scope: access.AccessScope) -> str:
+    """The files this computer holds that a count of the library's papers leaves out, in plain words: the owner saw 2,017 papers on one
+    screen and 2,144 on another (25 Dec 2026). Counted, never named; what is held out of search is said to administrators only."""
+    held_ids = access.held_out_ids() if scope.is_admin else frozenset()
+    count = lambda ids: connect().execute("SELECT COUNT(*) FROM documents WHERE id IN (SELECT value FROM json_each(?))", (json.dumps(sorted(ids)),)).fetchone()[0]
+    came, held = count(scope.query_attachment_ids - held_ids), count(held_ids)
+    parts = [
+        f"{came:,} {'file that came with a question and is' if came == 1 else 'files that came with questions and are'} not filed in the library" if came else "",
+        f"{held:,} {'paper' if held == 1 else 'papers'} kept out of search on purpose" if held else "",
+    ]
+    parts = [p for p in parts if p]
+    return f"Not in this number: {', and '.join(parts)}." if parts else ""
 
 
 def boundary_words(kept: int) -> str:

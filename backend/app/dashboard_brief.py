@@ -24,6 +24,12 @@ from .db import connect
 DAYS = 14
 #: How many rows of a list the brief names; the page it links to holds them all.
 SHOWN = 4
+#: Why a paper cannot be searched, by where its reading ended.
+UNSEARCHABLE = {
+    states.NO_SEARCHABLE_CONTENT: "A scan whose words could not be read: a clearer copy helps",
+    states.STORED_NOT_INDEXED: "Kept to open only, such as a workbook",
+    states.SPLIT_INTO_PARTS: "Split into parts, and the parts can be searched",
+}
 #: How many weeks the page draws of questions received and replies approved.
 WEEKS = 8
 
@@ -260,9 +266,34 @@ def _documents(scope: access.AccessScope, rows: list[dict], today) -> dict[str, 
         ],
         "needs": L.needs_counts(rows),
         "same_number": _same_number(rows),
-        "boundary": L.boundary_words(
-            len(set(scope.allowed_document_ids))
-            - len(L.library_ids(scope.allowed_document_ids))
+        "unsearchable": [
+            {
+                "document_id": r["document_id"],
+                "name": r["title"] or r["name"],
+                "number": r["number"],
+                "why": UNSEARCHABLE.get(
+                    status.get(r["document_id"]), "Its reading stopped"
+                ),
+            }
+            for r in sorted(
+                (r for r in rows if stage(r) == "not_searchable"),
+                key=lambda r: (
+                    status.get(r["document_id"]) == states.STORED_NOT_INDEXED,
+                    str(r["title"] or r["name"]).casefold(),
+                ),
+            )[:SHOWN]
+        ],
+        "boundary": " ".join(
+            filter(
+                None,
+                (
+                    L.boundary_words(
+                        len(set(scope.allowed_document_ids))
+                        - len(L.library_ids(scope.allowed_document_ids))
+                    ),
+                    L.left_out_words(scope),
+                ),
+            )
         ),
     }
 

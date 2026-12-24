@@ -103,7 +103,7 @@ export function StackBars({ label, kinds, weeks }: {
 
 /** Papers and the steps each has passed, one line a paper: a step done is filled and carries its day, the next one says who it waits for. */
 export function Steps({ label, names, rows }: {
-  label: string; names: string[]; rows: Array<{ key: string; name: string; note?: string; days: Array<string | null>; next: string; onOpen?: () => void }>;
+  label: string; names: string[]; rows: Array<{ key: string; name: string; /** What tells it apart from another of the same name. */ about?: string; note?: string; days: Array<string | null>; next: string; onOpen?: () => void }>;
 }) {
   return (
     <ul className="kit-steps" aria-label={label}>
@@ -112,7 +112,7 @@ export function Steps({ label, names, rows }: {
         const at = passed < 0 ? r.days.length : passed;
         return (
           <li key={r.key}>
-            <span className="kit-steps__head">{r.onOpen ? <button type="button" className="kit-open kit-steps__name" onClick={r.onOpen}>{r.name}</button> : <span className="kit-steps__name">{r.name}</span>}{r.note ? <span className="kit-steps__note">{r.note}</span> : null}</span>
+            <span className="kit-steps__head">{r.onOpen ? <button type="button" className="kit-open kit-steps__name" onClick={r.onOpen}>{r.name}</button> : <span className="kit-steps__name">{r.name}</span>}{r.note ? <span className="kit-steps__note">{r.note}</span> : null}{r.about ? <span className="kit-steps__about">{r.about}</span> : null}</span>
             <ol className="kit-steps__line">
               {names.map((name, i) => (
                 <li key={name} className={i < at ? "kit-step kit-step--past" : i === at ? "kit-step kit-step--next" : "kit-step"}>
