@@ -472,7 +472,7 @@ def listing(
         "enabled": True,
         "buttons": buttons,
         "button": button or "all",
-        "partial_match": partial,  # no paper has every word that was typed: these miss one of them
+        "partial_match": partial and bool(listed),  # no paper has every word that was typed: these miss one of them
         "total": len(listed),
         "offset": offset,
         "limit": limit,

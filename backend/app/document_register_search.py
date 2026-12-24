@@ -5,9 +5,10 @@ Each word is looked for by itself, in any order, in what the register shows of a
 equipment tags (recorded, or printed on the drawing). Best match first: `rank`.
 
   * "firewater" and "fire water", "data sheet" and "datasheet", "pump" and "pumps" are the same words; dashes and leading zeros
-    in a number do not count ("TQ-46" is TQ-00046).
+    in a number do not count ("TQ-46" is TQ-00046, "SAES-Z-4" is SAES-Z-004).
   * Every word must be found. When no paper has them all, the papers that miss exactly one are given and the answer says so (`partial`);
     a word with a digit in it (a number, a tag) is never the one that may be missing.
+  * A word is looked for from the start of a printed word, or inside one printed word; never across two ("heat" is not in "the atrium").
 
 Pure over the rows it is given (the papers the reader may open); it only narrows them (CLAUDE.md rule 5). No model, no request.
 """
@@ -17,126 +18,142 @@ from __future__ import annotations
 import itertools
 import json
 import re
-import sqlite3
+import unicodedata
 from functools import lru_cache
 from typing import NamedTuple
 
-_WORD = re.compile(r"[^\W_]+")
+from . import drawing_tags
+from .config import settings
+
+#: The parts of a text: a run of letters or a run of digits ("P-1001" and "P1001" have the same two).
+_PART = re.compile(r"[^\W\d_]+|\d+")
 _PID = re.compile(r"\bp\s?&\s?id(s?)\b", re.IGNORECASE)
 #: Words that say nothing about a paper; left out unless nothing else was typed.
 _FILLER = frozenset(
-    [
-        "a",
-        "about",
-        "all",
-        "an",
-        "and",
-        "any",
-        "at",
-        "by",
-        "for",
-        "from",
-        "in",
-        "is",
-        "of",
-        "on",
-        "or",
-        "the",
-        "to",
-        "with",
-    ]
-)
+    ["a", "about", "all", "an", "and", "any", "at", "by", "for", "from", "in", "is", "of", "on", "or", "the", "to", "with"]
+)  # fmt: skip
+#: A pasted page is no search: the first words decide.
+_MOST_WORDS = 12
 #: How much a place counts. What the paper IS counts most: a query about a datasheet is no datasheet.
 _WEIGHT = {"kind": 5, "number": 5, "title": 4, "tags": 4, "name": 2}
 _WHOLE, _START, _INSIDE = 3, 2, 1
 _PHRASE = 6
 
 
-class Word(NamedTuple):
-    """One typed word: its letters and digits as typed, and in the form words are compared in (`_stem`)."""
+class Text(NamedTuple):
+    """A text without its spaces and dashes, and where its parts start and end in it. Two numbers side by side keep a dash between
+    them: "12-34" is not "1234"."""
 
     run: str
-    stem: str
+    starts: frozenset[int]
+    ends: frozenset[int]
+
+
+class Word(NamedTuple):
+    typed: str  #: as typed, spaces and dashes left out
+    same: str  #: the form words are compared in (`_stem`)
+    extra: bool = False  #: a letter beside a number ("saes a 004"): it helps to order the papers and is never missed
 
 
 def _plain(text: str) -> str:
-    return _PID.sub(r"pid\1", str(text or "")).casefold()
+    marks = unicodedata.normalize("NFKD", _PID.sub(r"pid\1", str(text or "")))
+    return "".join(c for c in marks if not unicodedata.combining(c)).casefold()
 
 
-def _stem(word: str) -> str:
-    if word.isdigit():
-        return word.lstrip("0") or "0"
-    if len(word) > 4 and word.endswith("ies"):
-        return word[:-3] + "y"
-    return (
-        word[:-1]
-        if len(word) > 3 and word.endswith("s") and not word.endswith("ss")
-        else word
-    )
+def _stem(part: str) -> str:
+    if part.isdigit():
+        return part.lstrip("0") or "0"
+    if len(part) > 4 and part.endswith("ies"):
+        return part[:-3] + "y"
+    if len(part) > 4 and part.endswith(("ches", "shes", "sses", "xes", "zes")):
+        return part[:-2]
+    plural = len(part) > 3 and part.endswith("s") and not part.endswith("ss")
+    return part[:-1] if plural else part
 
 
-@lru_cache(maxsize=20000)
-def _read(text: str) -> tuple[frozenset[str], str]:
-    """(the words of a text and each two neighbours written as one, the text with nothing but its letters and digits)."""
-    words = _WORD.findall(_plain(text))
-    stems = [_stem(w) for w in words]
-    return frozenset(stems) | {
-        a + b for a, b in zip(words, stems[1:], strict=False)
-    }, "".join(words)
+def _joined(parts: list[str]) -> Text:
+    run, starts, ends, number = "", [], [], False
+    for part in parts:
+        if number and part.isdigit():
+            run += "-"
+        starts.append(len(run))
+        run += part
+        ends.append(len(run))
+        number = part.isdigit()
+    return Text(run, frozenset(starts), frozenset(ends))
 
 
-def _level(word: Word, text: str) -> int:
-    """How well a typed word is found in a text: as a whole word (or the whole text), as the start of one, inside one, or not (0).
-    Three letters stand inside too many words ("fic" in "specification")."""
-    words, run = _read(text)
-    if word.stem in words or word.run == run:
-        return _WHOLE
-    if any(w.startswith(word.run) for w in words):
-        return _START
-    enough = len(word.run) >= (3 if _has_digit(word.run) else 4)
-    return _INSIDE if enough and word.run in run else 0
+@lru_cache(maxsize=60000)
+def _read(text: str) -> tuple[Text, Text, tuple[str, ...]]:
+    """(the text as printed, the text in the form words are compared in, its parts)."""
+    parts = _PART.findall(_plain(text))
+    return _joined(parts), _joined([_stem(p) for p in parts]), tuple(parts)
 
 
-def words_of(q: str) -> list[Word]:
-    """The typed words, dashes left out ("2003-PDS" is one word: "2003pds"), less the filler words. "a" stays beside a number: it may
-    be a part of it ("saes a 004")."""
-    typed: dict[str, Word] = {}
-    for piece in _plain(q).split():
-        if parts := _WORD.findall(piece):
-            run = "".join(parts)
-            typed[run] = Word(run, "".join(parts[:-1]) + _stem(parts[-1]))
-    number = any(_has_digit(w) for w in typed)
-    kept = [
-        w
-        for run, w in typed.items()
-        if run not in _FILLER or (number and len(run) == 1)
-    ]
-    return kept or list(typed.values())
+def _at_a_start(word: str, text: Text, *, whole: bool) -> bool:
+    at = text.run.find(word)
+    while at >= 0:
+        if at in text.starts and (not whole or at + len(word) in text.ends):
+            return True
+        at = text.run.find(word, at + 1)
+    return False
 
 
 def _has_digit(word: str) -> bool:
     return any(c.isdigit() for c in word)
 
 
-def _tag_hits(conn, units: set[str]) -> dict[str, dict[str, int]]:
-    """{unit: {document id: level}} from the tags printed on the drawings, of the file as it is held now."""
-    out: dict[str, dict[str, int]] = {}
-    for unit in units:
-        if not (_has_digit(unit) and re.search(r"[a-z]", unit) and unit.isascii()):
-            continue
-        norm = unit.upper()
-        hits: dict[str, int] = {}
-        try:
-            for doc, tag in conn.execute(
-                "SELECT DISTINCT t.document_id, t.norm FROM drawing_tags t JOIN documents d ON d.id = t.document_id"
-                " AND d.sha256 = t.file_sha256 WHERE t.norm = ? OR (? AND t.norm > ? AND t.norm < ?)",
-                (norm, len(norm) >= 4, norm, norm + "~"),
-            ):
-                hits[doc] = max(hits.get(doc, 0), _WHOLE if tag == norm else _START)
-        except sqlite3.OperationalError:
-            return {}  # drawings were never read here: no table
-        out[unit] = hits
-    return out
+def _level(word: Word, text: str) -> int:
+    """How well a typed word is found in a text: as whole words, as the start of one, inside one, or not (0). Three letters stand inside
+    too many words ("fic" in "specification")."""
+    printed, same, parts = _read(text)
+    if _at_a_start(word.same, same, whole=True):
+        return _WHOLE
+    if _at_a_start(word.typed, printed, whole=False):
+        return _START
+    enough = len(word.typed) >= (3 if _has_digit(word.typed) else 4)
+    return _INSIDE if enough and any(word.typed in p for p in parts) else 0
+
+
+def _word(text: str, *, extra: bool = False) -> Word:
+    printed, same, _parts = _read(text)
+    return Word(printed.run, same.run, extra)
+
+
+def words_of(q: str) -> list[Word]:
+    """The typed words, less the filler words. "a" stays before a number: it may be a part of it."""
+    pieces = [p for p in _plain(q).split() if _PART.search(p)]
+    kept: list[Word] = []
+    for piece, after in itertools.zip_longest(pieces, pieces[1:], fillvalue=""):
+        extra = piece in _FILLER
+        if not extra or (len(piece) == 1 and after[:1].isdigit()):
+            kept.append(_word(piece, extra=extra))
+    if all(w.extra for w in kept):
+        kept = [_word(p) for p in pieces]
+    return list(dict.fromkeys(kept))[:_MOST_WORDS]
+
+
+def _tag_hits(conn, units: set[str]) -> dict[str, set[str]]:
+    """{typed tag: document ids} from the tags printed on the drawings, of the file as it is held now: the whole tag, never a longer
+    number (`drawing_tags.find`)."""
+    asked = [u for u in units if _has_digit(u) and re.search("[a-z]", u)]
+    if not asked or not settings.drawing_tags_enabled:
+        return {}
+    if not conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'drawing_tags'"
+    ).fetchone():
+        return {}  # drawings were never read here
+    return {
+        unit: {
+            r[0]
+            for r in conn.execute(
+                "SELECT DISTINCT t.document_id FROM drawing_tags t JOIN documents d ON d.id = t.document_id"
+                " AND d.sha256 = t.file_sha256 WHERE t.norm = ?",
+                (drawing_tags.norm(unit),),
+            )
+        }
+        for unit in asked
+    }
 
 
 def _recorded_tags(conn) -> dict[str, list[str]]:
@@ -149,10 +166,16 @@ def _recorded_tags(conn) -> dict[str, list[str]]:
             listed = json.loads(tags or "[]")
         except ValueError:
             listed = []
-        out[doc] = [
-            str(t) for t in (*(listed if isinstance(listed, list) else []), kind) if t
-        ]
+        listed = listed if isinstance(listed, list) else []
+        out[doc] = [str(t) for t in (*listed, kind) if t]
     return out
+
+
+def _as_typed(row: dict, raw: str) -> bool:
+    """The text as it was typed stands in the file name, the number or the title: always found."""
+    return any(
+        raw in str(row.get(c) or "").casefold() for c in ("name", "number", "title")
+    )
 
 
 def rank(
@@ -160,42 +183,29 @@ def rank(
 ) -> tuple[dict[str, float], bool]:
     """({document id: how well it matches} for the papers found, whether they miss one of the words). `kind_words`: the words of each
     type button."""
-    words = words_of(q)
-    if not words:  # only marks such as "&" were typed: the text itself, as it stands
-        raw = str(q or "").strip().casefold()
-        return {
-            r["document_id"]: 1.0
-            for r in rows
-            if any(
-                raw in str(r.get(c) or "").casefold()
-                for c in ("name", "number", "title")
-            )
-        }, False
-    pairs = [Word(a.run + b.run, a.run + b.stem) for a, b in itertools.pairwise(words)]
-    tag_hits = _tag_hits(conn, {w.run for w in (*words, *pairs)})
+    words, raw = words_of(q), str(q or "").strip().casefold()
+    if not words:  # only marks such as "&" were typed
+        return {r["document_id"]: 1.0 for r in rows if _as_typed(r, raw)}, False
+    pairs = [_word(f"{a.typed} {b.typed}") for a, b in itertools.pairwise(words)]
+    phrase = _word(" ".join(w.typed for w in words)).same
+    tag_hits = _tag_hits(conn, {w.typed for w in (*words, *pairs)})
     recorded = _recorded_tags(conn)
-    raw, run = str(q).strip().casefold(), "".join(w.run for w in words)
     full: dict[str, float] = {}
     nearly: dict[str, float] = {}
     for row in rows:
         doc = row["document_id"]
-        places = [
-            (
-                _WEIGHT["kind"],
-                f"{row.get('type_words') or ''} / {kind_words.get(row.get('button') or '', '')}",
-            ),
-            *(
-                (_WEIGHT[c], str(row[c]))
-                for c in ("number", "title", "name")
-                if row.get(c)
-            ),
-            *((_WEIGHT["tags"], tag) for tag in recorded.get(doc, ())),
+        kind = f"{row.get('type_words') or ''} / {kind_words.get(row.get('button') or '', '')}"
+        places = [(_WEIGHT["kind"], kind)]
+        places += [
+            (_WEIGHT[c], str(row[c])) for c in ("number", "title", "name") if row.get(c)
         ]
+        places += [(_WEIGHT["tags"], tag) for tag in recorded.get(doc, ())]
 
         def best(unit: Word, places=places, doc=doc) -> int:
-            on_paper = max(weight * _level(unit, text) for weight, text in places)
+            drawn = _WHOLE if doc in tag_hits.get(unit.typed, ()) else 0
             return max(
-                on_paper, _WEIGHT["tags"] * tag_hits.get(unit.run, {}).get(doc, 0)
+                _WEIGHT["tags"] * drawn,
+                *(weight * _level(unit, text) for weight, text in places),
             )
 
         got = [best(w) for w in words]
@@ -203,16 +213,15 @@ def rank(
             together = best(pair)
             if together >= _START * _WEIGHT["name"]:
                 got[i], got[i + 1] = max(got[i], together), max(got[i + 1], together)
-        missing = [w for w, g in zip(words, got, strict=True) if not g]
+        missing = [w for w, g in zip(words, got, strict=True) if not g and not w.extra]
         score = float(sum(got))
         if len(words) > 1 and any(
-            run in _read(str(row.get(c) or ""))[1] for c in ("title", "number")
+            _at_a_start(phrase, _read(str(row.get(c) or ""))[1], whole=False)
+            for c in ("title", "number")
         ):
             score += _PHRASE
-        if not missing or any(
-            raw in str(row.get(c) or "").casefold() for c in ("name", "number", "title")
-        ):
+        if not missing or _as_typed(row, raw):
             full[doc] = score
-        elif len(words) >= 3 and len(missing) == 1 and not _has_digit(missing[0].run):
+        elif len(words) >= 3 and len(missing) == 1 and not _has_digit(missing[0].typed):
             nearly[doc] = score
     return (full, False) if full or not nearly else (nearly, True)

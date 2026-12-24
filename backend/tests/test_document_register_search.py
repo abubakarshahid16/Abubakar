@@ -71,6 +71,10 @@ def test_ordinary_words_in_any_order_find_the_paper_and_what_it_is_counts_most(q
         ("tq 46", "query"),
         ("tq 00046", "query"),
         ("saes z 004", "std"),
+        ("SAES-Z-4", "std"),
+        ("saes z 4", "std"),
+        ("xyz-tq-46", "query"),
+        ("TQ00046", "query"),
         ("0001-0782", "two"),
         ("999999x 1234 sp 0002", "oil"),
     ],
@@ -90,8 +94,44 @@ def test_when_no_paper_has_every_word_the_nearest_are_given_and_it_is_said():
         assert (page["total"], page["partial_match"]) == (0, False), q
 
 
+def test_a_small_word_never_decides_and_an_emptied_list_says_nothing_of_near_ones():
+    _paper("pump", "999999X-1234-SP-0003-0001", "MECHANICAL DATASHEET\nPUMP 101")
+    _paper("parts", "999999X-1234-SP-0003-0002", "DATASHEET\nPUMP 101 ACCESSORIES")
+    ids = (*ALL, "pump", "parts")
+    assert set(_find("datasheet for a pump 101", *ids)) == {"pump", "parts"}
+    assert _find("datasheet for a pump 101", "pump") == ["pump"]  # and not "partial"
+    assert _find("a 101 pump datasheet", "pump") == ["pump"]
+    scope = access.AccessScope(user_id=None, allowed_document_ids=frozenset(ids))
+    page = L.listing(scope, q="hot oil turbine datasheet", button="standard")
+    assert (page["total"], page["partial_match"]) == (0, False)
+
+
+@pytest.mark.parametrize(
+    ("typed", "title", "found"),
+    [
+        ("seal", "Propose alternatives", False),
+        ("heat", "Notes on the atrium", False),
+        ("switches", "Pressure switch list", True),
+        ("boxes", "Junction box list", True),
+        ("process", "Processes", True),
+        ("resume", "Résumé of the works", True),
+        ("water", "Firewater ring", True),
+        ("valv", "Gate valve", True),
+        ("P&ID", "Piping: P&IDs", True),
+        ("0782", "AB-1207-8200", False),
+        ("1234", "AB-12-34", False),
+    ],
+)
+def test_a_word_is_found_in_a_word_and_never_across_two(typed, title, found):
+    row = {"document_id": "x", "title": title}
+    assert bool(search.rank(connect(), [row], typed, {})[0]) is found
+
+
 def test_a_paper_the_reader_may_not_open_is_not_found_and_leaves_no_trace():
     assert _find("fire water pump datasheet", "two", "oil") == ["two"]
+    scope = access.AccessScope(user_id=None, allowed_document_ids=frozenset({"two"}))
+    page = L.listing(scope, q="diesel fire pump datasheet")
+    assert (page["total"], page["partial_match"]) == (1, True), "one has every word"
 
 
 def _tag(doc: str, tag: str, sha: str | None = None) -> None:
@@ -113,7 +153,7 @@ def test_an_equipment_tag_finds_its_datasheet_and_the_drawings_that_print_it():
     drawing_tags.ensure(connect())
     _tag("calc", "ZZ-9901")
     _tag("std", "ZZ-9901", sha="an earlier file of this paper")
-    _tag("one", "ZZ-99")
+    _tag("one", "ZZ-99012")
     for q in ("ZZ-9901", "zz 9901", "zz9901"):
         assert set(_find(q)) == {"oil", "calc"}, q
     assert _find("ZZ-9901", "oil", "one") == ["oil"]
