@@ -79,10 +79,25 @@ def is_drawn_sheet(page) -> bool:
 
     if not _sheet_size(page) or drawing_sheet._drawing_bytes(page) < DRAWN_BYTES:
         return False
-    if drawing_sheet._picture_share(page) < SCAN_SHARE:
-        return True
-    seen = drawing_sheet.measure(page)
+    try:
+        if _picture_share(page) < SCAN_SHARE:
+            return True
+        seen = drawing_sheet.measure(page)
+    except Exception as exc:  # noqa: BLE001 - one unreadable picture never ends the reading of a paper
+        return errors.fell_back("sheet_ocr: no picture sizes, logged; read as drawn", exc, True)
     return bool(seen.note) or seen.items >= drawing_sheet.DRAWN_ITEMS
+
+
+def _picture_share(page) -> float:
+    """How much of the page its pictures cover, each place once (up to 400 pictures), in the page as it is stored (a turned page too); no picture is unpacked."""
+    from . import ocr
+
+    base = (page.rect * page.derotation_matrix).normalize()
+    seen = [
+        ocr._clip(tuple(i["bbox"]), tuple(base))
+        for i in page.get_image_info(hashes=False, xrefs=False)
+    ]
+    return ocr._union_area(seen) / max(1.0, base.width * base.height)
 
 
 def is_thin(page, chars: int) -> bool:
@@ -136,15 +151,16 @@ def _letters(text: str) -> int:
 
 
 def _says_no_more(one: Line, kept: Line) -> bool:
-    """`one` lies in `kept`, has no more letters, and `kept` is a line of about its height: a large false box takes no small tag with it
-    (a slice that an edge cut may be as thin as it likes)."""
+    """`one` lies in `kept` and `kept` is a line of about its height: a large false box takes no small tag with it (a slice that an edge
+    cut may be as thin as it likes). More letters are more only when the line also goes on past `kept`, by most of a letter: "P-1011A"
+    on the very place of a surer "P-101A" is a misreading."""
     a, b = _along(one), _along(kept)
     if not one.cut and one.turned == kept.turned and b[3] - b[2] > 2 * (a[3] - a[2]):
         return False
-    return (
-        _letters(one.text) <= _letters(kept.text)
-        and _inside(one.box, kept.box) >= INSIDE
-    )
+    past = max(b[0] - a[0], a[1] - b[1]) >= 0.6 * (a[1] - a[0]) / len(one.text)
+    if past and _letters(one.text) > _letters(kept.text):
+        return False
+    return _inside(one.box, kept.box) >= INSIDE
 
 
 def _other_digit(a: str, b: str) -> bool:
@@ -172,8 +188,9 @@ def _joined(one: Line, other: Line) -> Line | None:
     letter = (a[1] - a[0]) / len(first.text)
     if same.size * letter > (a[1] - b[0]) + 3 * letter:
         return None  # more alike than the strip they share is long: a value that is repeated along the line
-    if _other_digit(tail, last.text[same.b + same.size :]) or _other_digit(
-        head[::-1], first.text[: same.a][::-1]
+    # the one letter that stands on the edge may be spoiled by it: there the half that is whole at that place is right
+    if _other_digit(tail[:-1], last.text[same.b + same.size :]) or _other_digit(
+        head[1:][::-1], first.text[: same.a][::-1]
     ):
         return None
     (x0, y0, x1, y1), (u0, v0, u1, v1) = first.box, last.box

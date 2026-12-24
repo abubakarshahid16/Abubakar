@@ -135,8 +135,8 @@ def test_a_value_repeated_along_a_line_is_not_swallowed():
 @pytest.mark.parametrize(
     ("one", "other"),
     [
-        ("38 P-1017", "P-1011 SPARE"),
-        ("VALVE V-1001", "V-1002 CLOSED"),
+        ("38 P-1071", "P-1011 SPARE"),
+        ("VALVE V-1031", "V-1021 CLOSED"),
         ("ALL TO 151", "TO 251 AND ON"),
     ],
 )
@@ -145,6 +145,25 @@ def test_halves_that_differ_in_a_digit_both_stay(one, other):
         len(_texts(_line(one, 700, 1000, cut=True), _line(other, 800, 1200, cut=True)))
         == 2
     )
+
+
+@pytest.mark.parametrize(
+    ("one", "other", "both"),
+    [
+        ("ROUTE UP P-1007", "P-1001 TO HEADER", "ROUTE UP P-1001 TO HEADER"),
+        ("VALVE V-3001 A", "8001 A TO HEADER", "VALVE V-3001 A TO HEADER"),
+    ],
+)
+def test_a_digit_the_edge_spoiled_does_not_stop_the_join(one, other, both):
+    assert _texts(
+        _line(one, 700, 1000, cut=True), _line(other, 800, 1180, cut=True)
+    ) == [both]
+
+
+def test_a_misread_extra_letter_on_the_same_place_goes():
+    assert _texts(
+        _line("P-101A", 850, 950, score=0.99), _line("P-1011A", 851, 952, score=0.80)
+    ) == ["P-101A"]
 
 
 def test_a_shorter_surer_reading_does_not_take_the_end_of_a_longer_one():
@@ -262,6 +281,54 @@ def test_a_scan_with_a_hidden_text_layer_is_no_drawn_sheet(tmp_path):
     assert drawing_sheet._drawing_bytes(
         page
     ) > sheet_ocr.DRAWN_BYTES and not sheet_ocr.is_drawn_sheet(page)
+
+
+def test_a_scan_stored_upright_and_turned_is_no_drawn_sheet(tmp_path):
+    page = pymupdf.open().new_page(width=842, height=1191)
+    small = pymupdf.open(_sheet(tmp_path, size=A4))[0].get_pixmap(dpi=60)
+    page.insert_image(
+        pymupdf.Rect(20, 20, 822, 1171),
+        stream=small.tobytes("png"),
+        keep_proportion=False,
+    )
+    for i in range(120):
+        page.insert_text(
+            (30, 30 + 9 * i), f"hidden line {i} of the scan", render_mode=3
+        )
+    page.set_rotation(90)
+    assert drawing_sheet._drawing_bytes(page) > sheet_ocr.DRAWN_BYTES
+    assert sheet_ocr._picture_share(page) > 0.9 and not sheet_ocr.is_drawn_sheet(page)
+
+
+def test_pictures_one_on_the_other_count_once(tmp_path):
+    page = pymupdf.open(_sheet(tmp_path))[0]
+    small = pymupdf.open(_sheet(tmp_path, size=A4))[0].get_pixmap(dpi=40).tobytes("png")
+    for _ in range(3):
+        page.insert_image(
+            pymupdf.Rect(0, 0, 1348, 2384), stream=small, keep_proportion=False
+        )
+    assert 0.38 < sheet_ocr._picture_share(page) < 0.42
+    assert sheet_ocr.is_drawn_sheet(page)
+
+
+def test_a_damaged_picture_does_not_end_the_reading(tmp_path, monkeypatch):
+    path = _sheet(tmp_path, words=[("P-101A", (900, 900), False)])
+    doc = pymupdf.open(path)
+    picture = doc[0].get_images()[0][0]
+    doc.update_stream(picture, b"not a picture", compress=False)
+    doc.xref_set_key(picture, "Filter", "/DCTDecode")
+    doc.save(tmp_path / "damaged.pdf")
+    assert _route(str(tmp_path / "damaged.pdf")).code == "thin_sheet"
+
+    def broken(*_a, **_k):
+        raise RuntimeError("cannot unpack")
+
+    page = pymupdf.open(path)[0]
+    monkeypatch.setattr(sheet_ocr, "_picture_share", broken)
+    assert sheet_ocr.is_drawn_sheet(page)
+    monkeypatch.setattr(sheet_ocr, "_picture_share", lambda _page: 1.0)
+    monkeypatch.setattr(drawing_sheet, "measure", broken)
+    assert sheet_ocr.is_drawn_sheet(page)
 
 
 def test_a_page_with_too_many_parts_is_read_whole(tmp_path):
