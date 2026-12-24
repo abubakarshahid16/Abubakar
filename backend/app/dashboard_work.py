@@ -206,12 +206,13 @@ def _deliverables(allowed: frozenset[str], today: date, waiting: set[str]) -> li
 
 
 def _papers(rows: list[dict]) -> list[dict]:
-    """The letters, transmittals and other papers of correspondence that are not a question's own form, by their register type."""
+    """The letters, transmittals and other papers of correspondence that are not a question's own form, by their register type; one that was also filed as a
+    submittal is counted here too, as its list on the Documents page does."""
     from . import document_register as R
 
     of: dict[str, list[dict]] = {}
     for row in rows:
-        if row["button"] == "correspondence" and row["role"] != "CONTRACTOR_SUBMITTAL" and row["type"] not in _QUESTION_PAPERS:
+        if row["button"] == "correspondence" and row["type"] not in _QUESTION_PAPERS:
             of.setdefault(row["type"] or "mail", []).append(row)
     out = []
     for tid, papers in of.items():

@@ -204,6 +204,14 @@ def ai_written(draft: dict[str, Any] | None) -> bool:
     return bool(draft and str(draft.get("model") or "").strip())
 
 
+def _on_record(item: dict[str, Any]) -> bool:
+    from . import technical_query_inbox
+    from .db import connect
+
+    with connect() as conn:
+        return bool((technical_query_inbox.describe(conn, [item], read=False).get(item["id"]) or {}).get("on_record"))
+
+
 def warnings(item: dict[str, Any]) -> list[str]:
     """Open warnings on the reply waiting for approval, in plain words: a bulk approval leaves such a row out unless the person asks
     for it. Never a substitute for the approval checks themselves (`technical_queries.approval_problem`)."""
@@ -213,6 +221,8 @@ def warnings(item: dict[str, Any]) -> list[str]:
     drafts = item.get("drafts") or []
     latest = drafts[-1] if drafts else None
     out: list[str] = []
+    if _on_record(item):
+        out.append("A reply to this question is already on record outside the app.")
     if latest and unfinished(latest):
         out.append("The search or the Claude app stopped before it finished when this reply was written.")
     model = str((latest or {}).get("model") or "").lower()

@@ -5,7 +5,7 @@ THE LIST is a file on this computer, `<data_dir>/query_records.json` (outside gi
 list that was checked against the papers). No file: nothing is known, and nothing changes. Taking the file away is the way back.
 
 ONE RULE, one place: `technical_query_inbox.describe` asks here, so the list, the Dashboard, the report and the assistant say the same.
-A record never closes a query and never says which text governs: a person looks at the reply and closes it.
+A record never closes a query (a person does, `technical_queries.decide`) and never says which text governs: a person looks at the reply and closes it.
 """
 
 from __future__ import annotations
@@ -25,15 +25,12 @@ FILE_NAME = "query_records.json"
 #: replied: a register or an e-mail records a reply; company_text: COMPANY's text is typed in the form, with no signature or record.
 REPLIED, COMPANY_TEXT = "replied", "company_text"
 _NUMBER = re.compile(r"^\s*(TQ|CFC|IQ)\s*-?\s*0*(\d+)\s*$", re.IGNORECASE)
-_TEST = re.compile(
-    r"^\W*(?:(?:fw|fwd|re)\s*:\s*)*test(?:ing)?(?:\s+(?:record|query|e?\W?mail|tq|cfc))?\s*\d*\W*(?:please\s+)?(?:ignore\W*)?$|^\s*[\[(]\s*test\s*[\])]",
-    re.IGNORECASE,
-)
+_TEST = re.compile(r"^\W*(?:(?:fw|fwd|re)\s*:\s*)*test(?:\s+(?:record|e?\W?mail))?\s*\d*\W*(?:please\s+)?(?:ignore\W*)?$", re.IGNORECASE)
 _read: tuple[tuple[str, int, int] | None, dict[str, dict]] = (None, {})
 
 
 def is_test(row: dict[str, Any]) -> bool:
-    """A record someone made to try the app: nobody waits for it, so no figure counts it."""
+    """A record someone made to try the app: nobody waits for it, so no figure counts it. Only a subject that says nothing but "test"."""
     return str(row.get("discipline_code") or "").upper() == "TEST" or bool(_TEST.search(str(row.get("title_short") or row.get("subject") or "")))
 
 
@@ -75,9 +72,9 @@ def records() -> dict[str, dict]:
         return {}
 
 
-def of(row: dict[str, Any], follow_up: date | None) -> dict | None:
+def of(row: dict[str, Any], last_mail: date | None) -> dict | None:
     """What is recorded of this query. A reply older than a later e-mail of the contractor answered an earlier question: it is not said."""
     found = records().get(key_of(f"{row.get('ref_type')}-{row.get('ref_number')}") or "")
-    if found and found["replied_on"] and follow_up and follow_up > date.fromisoformat(found["replied_on"]):
+    if found and found["replied_on"] and last_mail and last_mail > date.fromisoformat(found["replied_on"]):
         return None
     return found

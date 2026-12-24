@@ -143,7 +143,7 @@ export function WorkspaceLanding({
   const shownRows = signRows.filter((row) => matchesName(row.filename, query));
   const shownItems = allItems.filter((item) => matchesName(item.filename, query));
   // the page's own order: what the contractor sent, the other reviewed papers, the rest folded; a search looks through all of them at once
-  const groups = NEW_LOOK && !unsigned && !query.trim() ? groupsOf(rows, (id) => startFailureOf(id) !== null) : null;
+  const groups = NEW_LOOK && !query.trim() ? groupsOf(signRows, (id) => startFailureOf(id) !== null) : null;
   const limitOf = (id: LandingGroupId) => limits[id] ?? LANDING_PAGE;
   const pageRows = groups ? groups.flatMap((g) => g.rows.slice(0, limitOf(g.id))) : shownRows.slice(0, limit);
   const pageItems = shownItems.slice(0, limit);

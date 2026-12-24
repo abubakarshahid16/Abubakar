@@ -23,7 +23,7 @@ export function inboxOf(q: Partial<Row>): QueryInbox {
 }
 
 /** The filters, by the name each has in the address (`?show=today`). */
-export type QuickView = "today" | "yesterday" | "week" | "due" | "overdue" | "waiting" | "approved" | "sent" | "record" | "confirm" | "progress" | "draft" | "stopped" | "closed" | "person";
+export type QuickView = "today" | "yesterday" | "week" | "due" | "overdue" | "waiting" | "approved" | "sent" | "record" | "soon" | "confirm" | "progress" | "draft" | "stopped" | "closed" | "person";
 
 const OF_STATUS: Partial<Record<QuickView, InboxStatus>> = {
   progress: "In progress", draft: "Draft", waiting: "Awaiting approval", approved: "Approved", record: "Reply on record", sent: "Sent", stopped: "Failed", closed: "Closed",
@@ -35,7 +35,7 @@ export const CHIPS: ReadonlyArray<{ view: QuickView; words: string }> = [
   { view: "due", words: "Due Today" }, { view: "overdue", words: "Overdue" }, { view: "waiting", words: "Awaiting Review" },
   { view: "approved", words: "Approved and Ready to Send" }, { view: "sent", words: "Sent" },
 ];
-export const QUICK_VIEWS: readonly QuickView[] = [...CHIPS.map((c) => c.view), "record", "confirm", "progress", "draft", "stopped", "closed", "person"];
+export const QUICK_VIEWS: readonly QuickView[] = [...CHIPS.map((c) => c.view), "record", "soon", "confirm", "progress", "draft", "stopped", "closed", "person"];
 
 /** `day` ("2026-12-23") moved by whole days. */
 export function dayPlus(day: string, days: number): string {
@@ -53,6 +53,7 @@ export function quickMatch(view: QuickView, q: Partial<Row>, today: string): boo
     case "yesterday": return line.day === dayPlus(today, -1);
     case "week": return line.day !== null && line.day > dayPlus(today, -7) && line.day <= today;
     case "due": return line.days_left === 0;
+    case "soon": return line.days_left !== null && line.days_left >= 0 && line.days_left <= 7; // the Dashboard's "due within a week"
     case "overdue": return line.days_left !== null && line.days_left < 0;
     case "confirm": return asksDeadline(line);
     case "person": return Boolean(q.needs_person) || !q.ref_type;
@@ -62,7 +63,7 @@ export function quickMatch(view: QuickView, q: Partial<Row>, today: string): boo
 
 /** A person is asked about the deadline, while an answer is still owed. */
 export function asksDeadline(line: QueryInbox): boolean {
-  return line.deadline_state === "uncertain" && line.status !== "Sent" && line.status !== "Closed";
+  return line.deadline_state === "uncertain" && !["Sent", "Closed", "Reply on record"].includes(line.status);
 }
 
 /** The count line: every query is in exactly one status, so the parts add up to the total. `ofThem` is a problem some of them have, said

@@ -10,21 +10,28 @@ this computer, never in git.
 from __future__ import annotations
 
 import json
+import re
 import sys
 from collections import Counter
 from datetime import date, datetime
 from pathlib import Path
 
 
+def _source(evidence: object) -> str:
+    """Who says so, in words. A file's name is never given: everybody who may see the query reads this."""
+    said = str(evidence or "").split(":")[0].strip()
+    return "register" if not said or len(said) > 80 or re.search(r"\.\w{3,4}\b|[/\\]", said) else said
+
+
 def records(rows: list[dict]) -> list[dict]:
     out = []
     for row in rows:
-        result, evidence = str(row.get("Result") or "").lower(), str(row.get("Evidence") or "").split(":")[0].strip()
+        result, evidence = str(row.get("Result") or "").lower(), _source(row.get("Evidence"))
         day = row.get("Reply date on record")
         day = day.date() if isinstance(day, datetime) else day
         day = day.isoformat() if isinstance(day, date) else str(day)[:10] if day else None
         if result.startswith("answered") and day:
-            out.append({"number": row["Number"], "state": "replied", "replied_on": day, "held": "not held" not in result, "source": evidence or "register"})
+            out.append({"number": row["Number"], "state": "replied", "replied_on": day, "held": "not held" not in result, "source": evidence})
         elif result.startswith("maybe answered"):
             out.append({"number": row["Number"], "state": "company_text", "replied_on": None, "held": True, "source": "the form itself"})
     return out

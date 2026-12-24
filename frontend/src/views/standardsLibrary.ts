@@ -11,7 +11,7 @@ const FAMILY_LIST = [
   { family: "SAES", about: "engineering standards" }, { family: "SAMSS", about: "materials specifications" },
   { family: "SAEP", about: "engineering procedures" }, { family: "SAIP", about: "inspection procedures" },
   { family: "KJO", about: "" }, { family: "TMD", about: "" }, { family: "CBD", about: "" }, { family: "Marine instructions", about: "", words: "marine[ _-]+instructions?" },
-  { family: "HCIS", about: "safety and security directives", words: "hcis|(?:saf|sec)[ _-]*\\d{2}" },
+  { family: "HCIS", about: "safety and security directives", words: "hcis|saf[ _-]*\\d{2}|sec[-_]\\d{2}" },
   { family: "Environmental regulations", about: "", words: "executive[ _-]+regulations?|kepa|ncec" },
   { family: "API", about: "" }, { family: "ASME", about: "" }, { family: "ASTM", about: "" }, { family: "ISO", about: "" }, { family: "NACE", about: "" },
   { family: "AWS", about: "" }, { family: "IEC", about: "" }, { family: "IEEE", about: "" }, { family: "NFPA", about: "" },

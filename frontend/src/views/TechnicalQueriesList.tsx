@@ -149,6 +149,7 @@ export function TechnicalQueriesList(props: {
         </div> : null}
         {items.length > 0 ? <Filters label="Inbox filters">
           {CHIPS.map(({ view, words }) => <Button key={view} size="sm" aria-pressed={quick === view} onClick={() => toggle(view)}>{words} {count(view)}</Button>)}
+          {quick === "soon" ? <Button size="sm" aria-pressed onClick={() => toggle("soon")}>Due within a week {count("soon")}</Button> : null}
           {count("record") > 0 || quick === "record" ? <Button size="sm" aria-pressed={quick === "record"} onClick={() => toggle("record")}>Reply on record {count("record")}</Button> : null}
           {count("confirm") > 0 || quick === "confirm" ? <Button size="sm" data-tone="check" aria-pressed={quick === "confirm"} onClick={() => toggle("confirm")}>Deadline to confirm {count("confirm")}</Button> : null}
         </Filters> : null}

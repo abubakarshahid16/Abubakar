@@ -217,7 +217,7 @@ export function AppHealth({ metrics, coverage, isAdmin }: { metrics: Metrics; co
 }
 
 /** The parts every figure is read from; an answer without them is "could not be read", never a half-drawn page. */
-const readable = (m: Metrics | null) => !!m && Array.isArray(m.warnings) && !!m.corpus?.by_status && !!m.throughput;
+const readable = (m: Metrics | null) => !!m && Array.isArray(m.warnings) && m.warnings.every(Boolean) && !!m.corpus?.by_status && [m.throughput, m.models, m.jobs, m.worker].every((x) => !!x && typeof x === "object");
 
 /** The same on the Administration page, reading its own figures. */
 export function AppHealthSection({ isAdmin }: { isAdmin: boolean }) {

@@ -179,6 +179,19 @@ describe("the query list page", () => {
     window.history.replaceState(null, "", "/");
   });
 
+  it("a question whose reply is on record says so and is marked as answered with one press, by a reviewer (24 Dec 2026)", async () => {
+    const on_record = { state: "replied", replied_on: "2026-12-04", held: false, source: "invented log" };
+    const item = { ...rows[0], can_review: true, inbox: { received_at: null, follow_up_at: null, latest_at: null, day: null, status: "Reply on record", deadline: null, deadline_state: "none", deadline_note: null, days_left: null, next_action: "", on_record } };
+    api.get.mockResolvedValue({ ok: true, data: item });
+    const confirm = vi.fn().mockResolvedValue({ ok: true, data: item });
+    Object.assign(api, { confirmResolution: confirm });
+    render(<TechnicalQueriesView queryId={item.id} />);
+    const box = await screen.findByTestId("on-record");
+    expect(box).toHaveTextContent("Replied 4 Dec 2026, by the invented log. The app does not hold the reply. If it answers the question, mark it as answered.");
+    fireEvent.click(within(box).getByRole("button", { name: "Mark as answered" }));
+    await waitFor(() => expect(confirm).toHaveBeenCalledWith(item.id));
+  });
+
   it("opens the first match when the open query is not among a filter's matches (F's walk, 27 Nov 2026)", async () => {
     api.get.mockImplementation((id: string) => Promise.resolve({ ok: true, data: rows.find((r) => r.id === id) }));
     render(<TechnicalQueriesView queryId="q1" />);

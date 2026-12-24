@@ -149,7 +149,7 @@ def next_action(query_row: dict[str, Any], status: str, deadline_state: str) -> 
 
 #: What a person does with a reply that is recorded outside the app.
 _RECORD_ACTION = {
-    technical_query_records.REPLIED: "Look at the reply on record, then close it",
+    technical_query_records.REPLIED: "Look at the reply on record, then mark it as answered",
     technical_query_records.COMPANY_TEXT: "Say whether the reply in the form went out",
 }
 
@@ -570,7 +570,7 @@ def describe(conn, rows: list[dict[str, Any]], readable: frozenset[str] | None =
         if first is None and (at := when(row.get("received_at"))):
             first = last = (at, str(row["received_at"]))
         status = delivery_status(row, drafts.get(key), sends[key])
-        known = technical_query_records.of(row, saudi_day(last[1]) if first and last[0] > first[0] else None) if status not in DONE else None
+        known = technical_query_records.of(row, saudi_day(last[1]) if last and any(m["provider"] != "library" for m in mails[key]) else None) if status not in DONE else None
         if known and known["state"] == technical_query_records.REPLIED:
             status = ON_RECORD
         deadline = _deadline(row, files[key], confirmed.get(key), waiting=key in waiting, hidden=key in hidden)

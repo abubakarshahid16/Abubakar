@@ -89,7 +89,7 @@ export function firstThings(work: Work, today: string, day: (iso: string) => str
     const left = daysBetween(today, first);
     const parts = [engineer ? `${n(engineer)} to approve` : "", send ? `${n(send)} to send` : "", app ? `${n(app)} still being written` : ""].filter(Boolean);
     const all = engineer + send + app;
-    out.push({ key: `soon-${k.id}`, kind: k, title: `${n(all)} ${nameOf(k, all)} ${one(all, "is", "are")} due within a week`, why: `${listed(parts)}. The first is due ${left === 0 ? "today" : left === 1 ? "tomorrow" : `on ${day(first)}`}.` });
+    out.push({ key: `soon-${k.id}`, kind: k, search: filtered(k, "soon"), title: `${n(all)} ${nameOf(k, all)} ${one(all, "is", "are")} due within a week`, why: `${listed(parts)}. The first is due ${left === 0 ? "today" : left === 1 ? "tomorrow" : `on ${day(first)}`}.` });
   }
   for (const k of kinds.filter((x) => x.stopped > 0)) {
     out.push({ key: `stopped-${k.id}`, kind: k, title: `See why ${n(k.stopped)} ${nameOf(k, k.stopped)} stopped`, why: `The app could not finish ${one(k.stopped, "it", "them")}. Nothing moves until a person looks.`, search: filtered(k, "stopped") });
@@ -115,7 +115,7 @@ export function firstThings(work: Work, today: string, day: (iso: string) => str
   if (known.length > 0) {
     const c = known.reduce((a, k) => a + recorded(k), 0), gone = known.reduce((a, k) => a + (k.record_not_held ?? 0), 0);
     out.push({ key: "record", kind: known[0], title: `Close ${n(c)} ${known.length === 1 ? nameOf(known[0], c) : "questions"} that already ${one(c, "has", "have")} a reply`, search: known.length === 1 ? filtered(known[0], "record") : "?show=record",
-      why: `A register or an e-mail records the reply, but the app never sent one. Look at it, then close the question.${gone ? ` The app does not hold ${n(gone)} of the replies.` : ""}` });
+      why: `A register or an e-mail records the reply, but the app never sent one. Look at it, then mark the question as answered.${gone ? ` The app does not hold ${n(gone)} of the replies.` : ""}` });
   }
   reviewed.filter((k) => k.id !== "submittal").forEach(sign);
   for (const k of kinds.filter((x) => isQuestion(x) && toSend(x) > x.late_to_send + (x.soon?.send ?? 0))) {

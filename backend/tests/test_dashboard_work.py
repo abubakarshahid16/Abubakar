@@ -9,7 +9,7 @@ from datetime import date
 import pytest
 from fastapi.testclient import TestClient
 
-from app import access, dashboard_brief, dashboard_work, db, deliverables, submittal_review, technical_query_records
+from app import access, dashboard_brief, dashboard_work, db, deliverables, submittal_review, technical_queries, technical_query_records
 from app import document_register_list as L
 from app.config import settings
 from app.main import app
@@ -75,9 +75,38 @@ def test_a_reply_recorded_outside_the_app_is_to_be_closed_and_is_neither_waiting
     q = brief["queries"]
     assert (q["open"], q["late"]["count"], q["waiting"]["count"], q["recorded"]) == (1, 1, 0, {"count": 1, "not_held": 1})
     lines = {r["id"]: r["inbox"] for r in TestClient(app).get("/api/technical-queries").json()["items"]}
-    assert lines[answered]["status"] == "Reply on record" and lines[answered]["days_left"] is None and lines[answered]["next_action"].endswith("close it")
+    assert lines[answered]["status"] == "Reply on record" and lines[answered]["days_left"] is None and lines[answered]["next_action"].endswith("mark it as answered")
     assert lines[unsigned]["status"] == "Approved" and lines[unsigned]["next_action"] == "Say whether the reply in the form went out"
     assert lines[closed]["status"] == "Closed" and lines[closed]["on_record"] is None
+
+
+def test_a_person_marks_a_question_with_a_reply_on_record_as_answered_without_approving_another_reply(record_file):
+    waits, plain = _query(1, None, "awaiting_review"), _query(2, None, "awaiting_review")
+    _draft(waits, "2026-03-02T08:00:00Z")
+    record_file({"number": "CFC-901", "state": "replied", "replied_on": "2026-03-04", "held": True, "source": "invented log"})
+
+    def close(query_id: str, reviewer: bool = True) -> dict:
+        return technical_queries.decide(query_id, "close", None, "note", None, None, True, True, reviewer=reviewer)
+
+    with pytest.raises(ValueError, match="not allowed"):
+        close(plain)  # nothing is known of this one: the usual way stays
+    assert close(waits)["status"] == "resolved"
+    with db.connect() as c:
+        decision, comment = c.execute("SELECT decision, comment FROM query_decisions WHERE query_id = ?", (waits,)).fetchone()
+        assert (decision, comment) == ("close", "a reply is on record: invented log, 2026-03-04")
+        assert c.execute("SELECT COUNT(*) FROM query_decisions WHERE decision = 'approve'").fetchone()[0] == 0
+    assert _kinds()["CFC"]["stages"] == {"app": 0, "engineer": 0, "send": 0, "record": 0, "done": 1} | {"app": 1}
+
+
+def test_the_contractors_only_mail_came_after_the_reply_on_record_so_the_question_is_open(record_file):
+    _query(1, "05 Mar 2026")  # its mail came on 1 March
+    record_file({"number": "CFC-901", "state": "replied", "replied_on": "2026-02-10", "held": True, "source": "invented log"})
+    assert (_kinds()["CFC"]["late"], _kinds()["CFC"]["stages"]["record"]) == (1, 0)
+
+
+def test_only_a_subject_that_says_nothing_but_test_is_a_test():
+    said = {s: technical_query_records.is_test({"subject": s}) for s in ("Test", "FW: test e-mail 2", "TEST record - please ignore", "[Test] Hydro pressure", "Testing", "Test pressure of spool")}
+    assert [s for s, v in said.items() if v] == ["Test", "FW: test e-mail 2", "TEST record - please ignore"]
 
 
 def test_an_outside_reply_older_than_the_contractors_next_mail_or_not_readable_is_not_said(record_file):
