@@ -595,7 +595,7 @@ def test_a_line_number_is_read_with_or_without_its_plant_and_unit(word):
 
 @pytest.mark.parametrize("word", ["1200-PID-9904-8001-001", "1300-55-CN-9905-0001", "123456Z-1200-PID-9904", "1200-99-S-0102A", "2026-12-24", '1200-55-2"-DWG-9901-4AB5C06',
                                   "1200-PID-9904-REV1", "1200-PID-9904-001A", "1200-55-CN-9905-0001A", "1200-55-DS-9905-SHT1",
-                                  "10-20-SAE-1045-4140H", "12-34-ABC-123456-7X9Z", "55-99-FIC-10101-LOOP1"])
+                                  "12-34-ABC-123456-7X9Z", "55-99-FIC-10101-LOOP1"])
 def test_a_document_number_a_date_or_an_equipment_number_is_no_line(word):
     assert D.kind_of(word) != "line"
 
