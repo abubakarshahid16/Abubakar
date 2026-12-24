@@ -441,6 +441,48 @@ def run_on(conn, passage: dict) -> dict:
     return {**passage, "text": f"{text} {rest}", "page_end": last} if rest and (last > end or words.endswith(":")) else passage
 
 
+#: The most characters of a page before that are given with a source that starts in the second half of something.
+MOST_BEFORE = 2400
+
+
+def page_before(conn, source: dict) -> dict | None:
+    """The end of the page BEFORE a source that starts under no clause number of its own page, as a passage by itself; None when there is nothing to give
+    (24 Dec 2026: of a rate in three steps only the third was ever read, the first two and their clause's opening stood on the page before).
+    Which clause the two pages share is NOT decided here: page headers, tables and new parts between them made every such rule wrong somewhere, so the page
+    is given as what it is, under its own number. It begins at the clause its last number belongs to, when that opens on the same page."""
+    text, doc, start = str(source.get("text") or "").strip(), source.get("document_id"), source.get("page_start")
+    words = " ".join(text.split())
+    if not doc or not isinstance(start, int) or source.get("ai_reading") or "|" in text or len(words) < 40:
+        return None
+    pages = {no: (said or "").splitlines() for no, said in _part_pages(conn, doc) if start - 1 <= no <= start}
+    lines, before = pages.get(start, []), pages.get(start - 1, [])
+    flat, begins = "", None
+    for i, line in enumerate(lines):  # the line on which the source starts
+        flat = f"{flat} {' '.join(line.split())}".strip()
+        if words[:40] in flat:
+            begins = i
+            break
+    if begins is None or any(i <= begins for i in _numbered_lines(lines)):
+        return None
+    opens = _numbered_lines(before)
+    if not opens:
+        return None
+    last = opens[max(opens)]
+    parent = last.rsplit(".", 1)[0] if last.count(".") > 1 else last  # 4.3.1.3 belongs to 4.3.1; 4.3 is a clause by itself
+    family = [i for i, n in opens.items() if n == parent or n == last or n.startswith(f"{parent}.")]
+    kept = [x for x in before[min(family) :] if x.strip()]
+    while len(kept) > 1 and len("\n".join(kept)) > MOST_BEFORE:
+        kept.pop(0)
+    return {"document_id": doc, "page_start": start - 1, "page_end": start - 1, "text": "\n".join(kept), "locator": None}
+
+
+def _numbered_lines(lines: list[str]) -> dict[int, str]:
+    """{line: number} of the lines that open a clause, titled or not."""
+    from .technical_query_match import _headings
+
+    return {i: n for i, h in _headings(lines) if (n := _number_of(h)) and not (i and _REFERS.search(lines[i - 1]))} | dict(_opening_lines(lines))
+
+
 def _clause_by_number(pages: list[tuple[int, str]], number: str, max_chars: int) -> dict | None:
     """The clause whose first line is a sentence, not a title ("10.2 All below grade ..."), which the heading reader does not take (23 Dec
     2026: about one clause in four of the held books). Taken only when the clause before it, the one after it or its first sub-clause
