@@ -526,17 +526,25 @@ def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[d
     return {"result": result, "evidence_ids": [r["id"] for r in rows], "beside": beside, "texts": texts, "named": frozenset(papers), "opened": frozenset(d for d, _p in reader.opened) | own}
 
 
+def _heading(conn, document_id: str, said: str) -> str | None:
+    """`said`, when it is word for word one, two or three whole lines at the top of the paper's first page; else None."""
+    row = conn.execute("SELECT p.text AS t, o.text AS seen FROM pages p LEFT JOIN page_ocr o ON o.document_id = p.document_id AND o.page_no = p.page_no "
+                       "AND o.error IS NULL WHERE p.document_id = ? AND p.page_no = 1", (document_id,)).fetchone()  # fmt: skip
+    wanted = re.findall(r"\w+", said.casefold())
+    if row is None or len(wanted) < 2:
+        return None
+    top = [w for line in ((row["t"] or "").strip() or row["seen"] or "").split("\n") if (w := re.findall(r"\w+", line.casefold()))][:8]
+    return said if any(sum(top[at : at + n], []) == wanted for at in range(len(top)) for n in (1, 2, 3)) else None
+
+
 def _name(conn, source: dict) -> str:
     """"<title or file name> (<number>), clause 7.1.9, page 12", written by code from the register, never by the session."""
     from .merged_names import is_fallback
     from .technical_query_contracts import source_of
 
     kind, name = source_of(conn, source["document_id"])
-    if is_fallback(f"{name.removesuffix('.pdf')}.pdf"):  # the app's own name of a part tells an outside reader nothing: the printed title, when each word of it stands on the first pages
-        printed = set(re.findall(r"\w+", _page_text(conn, source["document_id"], 1, 3).casefold()))
-        words = re.findall(r"\w+", source["paper"].casefold())
-        if len(words) > 1 and set(words) <= printed:
-            name = source["paper"]
+    if is_fallback(f"{name.removesuffix('.pdf')}.pdf"):  # the app's own name of a part tells an outside reader nothing: its printed title, when it is the heading of its first page
+        name = _heading(conn, source["document_id"], source["paper"]) or name
     clause = source["clause"]
     if re.match(r"\d", clause):
         clause = f"clause {clause}"

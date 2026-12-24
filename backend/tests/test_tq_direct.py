@@ -351,11 +351,12 @@ def test_the_waiting_line_leaves_a_reply_that_another_press_is_writing(library, 
     assert AD.write(item["id"], {}) == "skipped" and noted == [None]
 
 
-@pytest.mark.parametrize(("paper", "shown"), [("INVENTED PIPING SCHEDULE K", "Invented piping schedule K"), ("Schedule Z of another paper", "merged pages"), ("", "merged pages")])
+@pytest.mark.parametrize(("paper", "shown"), [("INVENTED PIPING SCHEDULE K", "INVENTED PIPING SCHEDULE K"), ("Schedule Z of another paper", "merged pages"), ("", "merged pages"),
+                                                 ("INV-900 welding of pipes", "merged pages"), ("Piping schedule", "merged pages"), ("Part two valves", "Part two valves")])
 def test_a_part_the_app_named_itself_is_called_by_its_printed_title(library, paper, shown):
     item, readable = library
-    _doc("part", "Part 3 - merged pages 10-20.pdf", "Invented piping schedule K\nThe blue valve shall stay closed at all times.", role="CONTRACT_DOCUMENT")
-    source = {"n": 1, "document_id": "part", "page": 1, "paper": paper.capitalize().replace(" k", " K"), "clause": "", "quote": "The blue valve shall stay closed at all times."}
+    _doc("part", "Part 3 - merged pages 10-20.pdf", "Invented piping schedule K\nPart two\nValves\nSee also INV-900 welding of pipes.\nThe blue valve shall stay closed at all times.", role="CONTRACT_DOCUMENT")
+    source = {"n": 1, "document_id": "part", "page": 1, "paper": paper, "clause": "", "quote": "The blue valve shall stay closed at all times."}
     made = draft(item, readable | {"part"}, played(letter([source], evaluation="The valve stays closed [S1]."), opens=(("read_pages", {"document_id": "part", "first_page": 1}),)))
     assert shown in made["result"]["answer"].split("**Basis**")[1].split("Notes")[0]
 
@@ -700,6 +701,14 @@ def test_d8_a_remark_goes_to_claude_with_the_present_reply_and_the_new_one_stays
     # it was for that reply: the next press does not repeat it
     api.generate_query_draft(item["id"], AccessScope("u1", readable, capabilities=REVIEWER), api.GenerateDraftIn(engine="claude"))
     assert "REMARK" not in told[1]
+
+
+def test_d8_an_old_letter_with_working_notes_is_no_pattern_for_the_new_one():
+    old = {"id": "d1", "model": "claude-x", "answer": "Refused (cited words: shall not be used).", "citations_json": '[{"document_id": "std"}]', "earlier_rulings_json": '{"queries": []}'}
+    for draft_, goes in ((old, False), ({**old, "answer": "Refused."}, True)):
+        item = {"id": "q", "status": "awaiting_review", "drafts": [draft_], "events": [{"event": technical_query_remark.EVENT, "detail": "draft=d1; Shorter.", "actor_user_id": "u1"}]}
+        said, papers, _replies = technical_query_remark.task(item, lambda ids: ids, "u1")
+        assert "Shorter." in said and ("Refused" in said) is goes and bool(papers) is goes
 
 
 def test_d8_a_failed_try_keeps_the_remark_for_the_next(library, monkeypatch):

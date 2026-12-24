@@ -93,7 +93,10 @@ def task(item: dict[str, Any], gate, user_id: str | None = None) -> tuple[str, f
     none: frozenset[str] = frozenset()
     if not may(item) or (remark := of(item)) is None:
         return "", none, none
-    papers = rests_on(latest := _latest(item))
+    from .technical_query_approval import working_notes
+
+    latest = _latest(item)
+    papers = None if working_notes(latest) else rests_on(latest)  # an old letter with working notes in it is no pattern for the new one
     if papers is None or gate(papers[0]) != papers[0]:
         own = of(item, user_id) if user_id else None
         return (ALONE.format(remark=own) if own else ""), none, none
