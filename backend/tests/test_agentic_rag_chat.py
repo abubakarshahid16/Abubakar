@@ -809,13 +809,21 @@ def test_no_change_leaves_the_answer(none):
     assert chat_agentic.changed("One.", none) == ("One.", 0)
 
 
-def test_the_words_that_the_answer_stands_never_replace_it_but_a_new_honest_answer_does():
+@pytest.mark.parametrize("held", [GOOD, "The documents do not say which plan applies."])
+@pytest.mark.parametrize("remark", ["The answer stands as it is.", "My answer is correct as written.", "No changes.", "No further change is needed.", "The previous answer is unchanged."])
+def test_the_words_that_the_answer_stands_never_replace_it(held, remark):
+    run = _run()
+    run.on_finish({"answer": held, "points": []})
+    run.on_finish({"answer": remark, "points": []})
+    assert run.answer_text == held
+
+
+@pytest.mark.parametrize("new", ["The documents do not say whether the plan is unchanged in the later issue.", "No changes to the pump are described in the documents."])
+def test_a_new_honest_answer_without_a_citation_does_replace_it(new):
     run = _run()
     run.on_finish({"answer": GOOD, "points": []})
-    run.on_finish({"answer": "The answer stands as it is; no changes.", "points": []})
-    assert run.answer_text == GOOD
-    run.on_finish({"answer": "The documents do not say which plan applies.", "points": []})
-    assert run.answer_text == "The documents do not say which plan applies."
+    run.on_finish({"answer": new, "points": []})
+    assert run.answer_text == new
 
 
 def test_the_correction_shows_the_answer_with_its_changes():
@@ -829,13 +837,24 @@ def test_the_correction_shows_the_answer_with_its_changes():
     assert "YOUR ANSWER AS IT NOW STANDS" not in plain.seen[-1]["transcript"]
 
 
-def test_a_whole_answer_given_as_text_after_a_misplaced_change_is_used():
+@pytest.mark.parametrize(
+    ("reply", "shown"),
+    [
+        (GOOD.replace("asks for", "names"), "The contract names flush Plan 53B"),
+        ("The answer stands as it is.", "The contract asks for flush Plan 53B"),
+        ("I am sorry, I cannot place the change. My answer is correct.", "The contract asks for flush Plan 53B"),
+        ('{"text": "", "tool_calls": [{"name": "finish", "input": {"answer": "The con', "The contract asks for flush Plan 53B"),
+        ('{"tool_calls": [{"name": "finish", "input": {"answer": "Seals [S1 "x"]"}}]}', "The contract asks for flush Plan 53B"),
+    ],
+)
+def test_after_a_misplaced_change_only_a_cited_answer_in_plain_text_replaces_the_held_one(reply, shown):
     class Text(App):
         def reason(self, packet, cancel=None):
             got = super().reason(packet, cancel)
             if len(self.seen) == 5:
-                got.text, got.content_blocks = GOOD.replace("asks for", "names"), ()
+                got.text, got.content_blocks = reply, ()
             return got
 
     app = Text([*_twice({"points": [], "changes": [{"old": "gone", "new": "x"}]}), []])
-    assert "The contract names flush Plan 53B" in ask(app)["answer"]
+    answer = ask(app)["answer"]
+    assert shown in answer and "tool_calls" not in answer and "sorry" not in answer

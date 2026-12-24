@@ -176,11 +176,20 @@ def changed(text: str, changes) -> tuple[str, int]:
 
 
 #: "The answer stands as it is", written where a whole new answer goes: it replaces nothing.
-_STANDS = re.compile(r"\b(?:stands|unchanged|no (?:further )?changes?|keep(?:ing)? (?:the|my) answer)\b", re.IGNORECASE)
+_STANDS = re.compile(
+    r"\s*(?:(?:the|my|this)\s+(?:(?:last|previous|first|whole|current)\s+)?answer\s+(?:still\s+|now\s+)?(?:stands|remains\s+(?:unchanged|as)|is\s+(?:unchanged|correct|kept))"
+    r"|(?:(?:it|this)\s+stands(?:\s+as\s+it\s+is)?|unchanged|no\s+(?:further\s+)?changes?(?:\s+(?:is|are))?(?:\s+(?:needed|required|necessary))?)\W*$)",
+    re.IGNORECASE,
+)
 
 
-def _only_says_it_stands(new: str, held: str) -> bool:
-    return bool(held) and len(new) <= 200 and "[S" in held and "[S" not in new and _STANDS.search(new) is not None
+def _only_says_it_stands(new: str) -> bool:
+    return len(new) <= 200 and "[S" not in new and _STANDS.match(new) is not None
+
+
+def _an_answer(text: str) -> bool:
+    """A cited answer in plain text: not a remark about one, nor a reply whose JSON could not be read."""
+    return "[S" in text and not text.startswith(("{", "[{", "`"))
 
 
 #: Said with the grammar in the investigation's system prompt: where a visual goes on this path.
@@ -661,7 +670,7 @@ class ChatInvestigation(agentic_rag.Loop):
         if not self.result.points:  # only changes were given: the points of the answer stand
             self.result.points = held
         whole = inp["answer"].strip() if isinstance(inp.get("answer"), str) else ""
-        if _only_says_it_stands(whole, self.written):
+        if self.written and _only_says_it_stands(whole):
             whole = ""
         given = inp.get("visuals") if isinstance(inp.get("visuals"), list) else None  # none given: those of the first answer stay
         self.not_placed = 0
@@ -1016,7 +1025,8 @@ def _investigate(
                 "passages": run.shown_passages(), "steps": _steps(run), "cited": [], "claims": [], "cost_usd": 0.0,
                 "candidates_considered": len(run.sources), "seconds": round(time.time() - started, 3)}  # fmt: skip
     # its changes could not be placed and the whole answer came as plain text, not by `finish`: that is the newer one
-    text = (run.last_text.strip() if run.not_placed else "") or run.answer_text or run.last_text.strip()
+    late = run.last_text.strip()
+    text = late if run.not_placed and _an_answer(late) else run.answer_text or late
     if not text:
         log.info(
             "chat investigation: no answer (%s; %s request(s))",
