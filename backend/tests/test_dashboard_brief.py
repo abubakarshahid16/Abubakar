@@ -13,7 +13,12 @@ from app import document_register_list as L
 from app import technical_query_inbox as I
 from app.config import settings
 from app.main import app
-from tests.test_tq_inbox import _form, _mail, _set, store  # noqa: F401 - `store` is the fixture
+from tests.test_tq_inbox import (  # noqa: F401 - `store` is the fixture
+    _form,
+    _mail,
+    _set,
+    store,
+)
 
 TODAY = date(2026, 3, 10)
 
