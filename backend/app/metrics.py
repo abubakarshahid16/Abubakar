@@ -10,6 +10,7 @@ a dashboard is read as a fact.
 
 from __future__ import annotations
 
+import json
 import logging
 import shutil
 import sqlite3
@@ -23,6 +24,7 @@ from . import (
     ai_task_runner,
     answer_model_choice,
     answer_model_notice,
+    document_copies,
     fts_index,
     merged_state,
     model_transport,
@@ -118,8 +120,11 @@ def corpus(allowed: Allowed = None) -> dict:
     kept = conn.execute(
         "SELECT COUNT(*) FROM documents" + _and(base_doc, f"id IN {apart}"), doc_args
     ).fetchone()[0]
-    doc_where = _and(base_doc, f"id NOT IN {apart}")
-    chunk_where = _and(base_chunk, f"document_id NOT IN {apart}")
+    # A paper held twice counts once: a copy set aside is left out in the same way, where the reader may see the paper kept for it.
+    copies = json.dumps([c for c, k in document_copies.aside(conn).items() if allowed is None or (c in allowed and k in allowed)])
+    doc_where = _and(base_doc, f"id NOT IN {apart} AND id NOT IN (SELECT value FROM json_each(?))")
+    chunk_where = _and(base_chunk, f"document_id NOT IN {apart} AND document_id NOT IN (SELECT value FROM json_each(?))")
+    doc_args, chunk_args = [*doc_args, copies], [*chunk_args, copies]
     docs = conn.execute(
         """SELECT COUNT(*) AS documents,
                   COALESCE(SUM(page_count), 0) AS pages_declared,
@@ -150,6 +155,7 @@ def corpus(allowed: Allowed = None) -> dict:
     return {
         "documents": docs["documents"],
         "merged_files_kept": kept,
+        "copies_set_aside": len(json.loads(copies)),
         "by_status": {**by_status, **({"split_into_parts": kept} if kept else {})},
         # Declared by the PDF manifest vs actually extracted. They differ while
         # a document is still processing, and showing only one would hide that.

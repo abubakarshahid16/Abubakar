@@ -26,14 +26,21 @@ def _why_not(conn, document_id: str, kept_id: str) -> str | None:
     from . import states
     from .company_standard_confirm import held_clause
 
-    kept = conn.execute("SELECT status FROM documents WHERE id = ?", (kept_id,)).fetchone()
+    kept = conn.execute(
+        "SELECT status FROM documents WHERE id = ?", (kept_id,)
+    ).fetchone()
     if kept is None:
         return "the paper to keep is not in the library"
     if kept[0] not in states.ANSWERABLE_STATES:
         return "the paper to keep cannot be searched yet"
-    if conn.execute("SELECT 1 FROM document_copies WHERE document_id = ?", (kept_id,)).fetchone():
+    if conn.execute(
+        "SELECT 1 FROM document_copies WHERE document_id = ?", (kept_id,)
+    ).fetchone():
         return "the paper to keep is itself set aside as a copy"
-    if conn.execute("SELECT 1 FROM document_classification WHERE document_id = ? AND superseded_by IS NOT NULL", (kept_id,)).fetchone():
+    if conn.execute(
+        "SELECT 1 FROM document_classification WHERE document_id = ? AND superseded_by IS NOT NULL",
+        (kept_id,),
+    ).fetchone():
         return "the paper to keep is marked as replaced"
     held, params = held_clause("d.id")
     if conn.execute(
@@ -54,8 +61,12 @@ def _why_not(conn, document_id: str, kept_id: str) -> str | None:
 def aside(conn) -> dict[str, str]:
     """{copy: the paper that stands in for it now}. The one reading every search, count, list and review goes by."""
     try:
-        rows = conn.execute("SELECT document_id, kept_id FROM document_copies").fetchall()
-    except sqlite3.OperationalError:  # a database made before this table: nothing is set aside
+        rows = conn.execute(
+            "SELECT document_id, kept_id FROM document_copies"
+        ).fetchall()
+    except (
+        sqlite3.OperationalError
+    ):  # a database made before this table: nothing is set aside
         return {}
     return {str(r[0]): str(r[1]) for r in rows if _why_not(conn, r[0], r[1]) is None}
 
@@ -78,34 +89,70 @@ def copies_of(conn, kept_id: str, allowed) -> list[dict]:
     return [{k: r[k] for k in ("id", "filename", "difference", "set_at")} for r in rows]
 
 
-def _audit(conn, action: str, document_id: str, actor: tuple[str | None, str], detail: dict) -> None:
+def _audit(
+    conn, action: str, document_id: str, actor: tuple[str | None, str], detail: dict
+) -> None:
     conn.execute(
         "INSERT INTO audit_events (at, actor_user_id, actor_username, action, resource_type, resource_id, outcome, detail)"
         " VALUES (?, ?, ?, ?, 'document', ?, 'ok', ?)",
-        (datetime.now(UTC).isoformat(timespec="seconds"), *actor, action, document_id, json.dumps(detail)),
+        (
+            datetime.now(UTC).isoformat(timespec="seconds"),
+            *actor,
+            action,
+            document_id,
+            json.dumps(detail),
+        ),
     )
 
 
-def set_aside(conn, document_id: str, kept_id: str, *, difference: str, actor: tuple[str | None, str]) -> bool:
-    """Set one paper aside as the copy of another. `difference`: the words that differ, "" when none. False when it was so already."""
+def refusal(conn, document_id: str, kept_id: str) -> str | None:
+    """Why `document_id` may not be set aside as a copy of `kept_id`, or None."""
     if document_id == kept_id:
-        raise NotACopy("a paper is not its own copy")
-    if conn.execute("SELECT 1 FROM documents WHERE id = ?", (document_id,)).fetchone() is None:
-        raise NotACopy("the copy is not in the library")
-    if conn.execute("SELECT 1 FROM document_copies WHERE kept_id = ?", (document_id,)).fetchone():
-        raise NotACopy("another paper is set aside as a copy of this one")
-    now = conn.execute("SELECT kept_id FROM document_copies WHERE document_id = ?", (document_id,)).fetchone()
-    if now is not None:
-        if now[0] == kept_id:
-            return False
-        raise NotACopy("it is set aside as a copy of another paper already")
-    why = _why_not(conn, document_id, kept_id)
+        return "a paper is not its own copy"
+    if (
+        conn.execute("SELECT 1 FROM documents WHERE id = ?", (document_id,)).fetchone()
+        is None
+    ):
+        return "the copy is not in the library"
+    if conn.execute(
+        "SELECT 1 FROM document_copies WHERE kept_id = ?", (document_id,)
+    ).fetchone():
+        return "another paper is set aside as a copy of this one"
+    now = conn.execute(
+        "SELECT kept_id FROM document_copies WHERE document_id = ?", (document_id,)
+    ).fetchone()
+    if now is not None and now[0] != kept_id:
+        return "it is set aside as a copy of another paper already"
+    return _why_not(conn, document_id, kept_id)
+
+
+def set_aside(
+    conn,
+    document_id: str,
+    kept_id: str,
+    *,
+    difference: str,
+    actor: tuple[str | None, str],
+) -> bool:
+    """Set one paper aside as the copy of another. `difference`: the words that differ, "" when none. False when it was so already."""
+    if conn.execute(
+        "SELECT 1 FROM document_copies WHERE document_id = ? AND kept_id = ?",
+        (document_id, kept_id),
+    ).fetchone():
+        return False
+    why = refusal(conn, document_id, kept_id)
     if why:
         raise NotACopy(why)
     with conn:
         conn.execute(
             "INSERT INTO document_copies (document_id, kept_id, difference, set_by_name, set_at) VALUES (?, ?, ?, ?, ?)",
-            (document_id, kept_id, difference, actor[1], datetime.now(UTC).isoformat(timespec="seconds")),
+            (
+                document_id,
+                kept_id,
+                difference,
+                actor[1],
+                datetime.now(UTC).isoformat(timespec="seconds"),
+            ),
         )
         _audit(conn, SET_ASIDE, document_id, actor, {"kept": kept_id})
     return True
@@ -114,7 +161,12 @@ def set_aside(conn, document_id: str, kept_id: str, *, difference: str, actor: t
 def take_back(conn, document_id: str, *, actor: tuple[str | None, str]) -> bool:
     """The paper is in use again. False when it was not set aside."""
     with conn:
-        if conn.execute("DELETE FROM document_copies WHERE document_id = ?", (document_id,)).rowcount == 0:
+        if (
+            conn.execute(
+                "DELETE FROM document_copies WHERE document_id = ?", (document_id,)
+            ).rowcount
+            == 0
+        ):
             return False
         _audit(conn, TAKEN_BACK, document_id, actor, {})
     return True

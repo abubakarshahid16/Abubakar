@@ -4174,6 +4174,8 @@ class CorpusMetrics(BaseModel):
     #: WP008: merged PDFs split into their documents, kept as the original and never read in themselves; not in
     #: `documents` nor in `pages_declared` (their parts are).
     merged_files_kept: int = 0
+    #: A paper held twice counts once: its copies, kept and set aside (`document_copies`); not in any number here.
+    copies_set_aside: int = 0
     by_status: dict[str, int]
     pages_declared: int = Field(description="from the PDF manifest")
     pages_extracted: int = Field(description="actually extracted; differs while processing")
