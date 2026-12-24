@@ -321,11 +321,11 @@ export function changeWords(c: DashboardBrief["changes"][number]): string {
  *  reader comes before the loading of papers. */
 export function groupChanges(changes: DashboardBrief["changes"], dayOf: (iso: string) => string | null): Array<{ key: string; at: string; words: string; query_id: string | null }> {
   const many: Record<string, (k: number) => string> = {
-    query_received: (k) => `${n(k)} questions came in.`, follow_up_received: (k) => `Follow-ups came in on ${n(k)} questions.`, reply_written: (k) => `New replies were written for ${n(k)} questions.`,
+    query_received: (k) => `${n(k)} questions came in.`, follow_up_received: (k) => `Follow-ups came in on ${n(k)} questions.`, reply_written: (k) => `${n(k)} questions got a new reply.`,
     reply_approved: (k) => `${n(k)} replies were approved.`, approval_overtaken: (k) => `${n(k)} approved replies were written again and are not approved yet.`,
   };
   const groups = new Map<string, DashboardBrief["changes"]>();
   for (const c of changes) { const key = `${dayOf(c.at)}-${c.what}`; groups.set(key, [...(groups.get(key) ?? []), c]); }
-  return [...groups].map(([key, of]) => ({ key, at: of.map((c) => c.at).sort().at(-1)!, words: of.length > 1 && many[of[0].what] ? many[of[0].what](of.length) : changeWords(of[0]), query_id: of.length > 1 ? null : of[0].query_id }))
+  return [...groups].map(([key, of]) => ({ key, at: of.map((c) => c.at).sort().at(-1)!, words: of.length > 1 && many[of[0].what] ? many[of[0].what](of.length) : changeWords(of[0].count === null ? of[0] : { ...of[0], count: of.reduce((s, c) => s + (c.count ?? 0), 0) }), query_id: of.length > 1 ? null : of[0].query_id }))
     .filter((c) => c.words).sort((a, b) => b.at.localeCompare(a.at));
 }

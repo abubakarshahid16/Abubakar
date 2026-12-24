@@ -191,7 +191,7 @@ describe("the page", () => {
     const line = (id: string, label: string, page: string, over: object) => ({
       id, label, one: label, many: label, sign: "other", total: 1, stages: { app: 0, engineer: 1, send: 0, done: 0 }, late: 0, late_to_send: 0, dated: 0, stopped: 0, soon: null, since: null, not_timed: 0, page, search: null, items: [], ...over });
     const b = brief({ late: [q("1", -3)], waiting: [q("2", 2, READY)] });
-    answer = { ...b, documents: { ...b.documents, needs: [...b.documents.needs, { id: "for_review", count: 143, of: 200, numbers: null }] }, work: {
+    answer = { ...b, documents: { ...b.documents, kinds: [...b.documents.kinds, { id: "standard", label: "Standard", total: 6, ready: 6, reading: 0, not_searchable: 0 }], needs: [...b.documents.needs, { id: "for_review", count: 143, of: 200, numbers: null }] }, work: {
       kinds: [
         line("TQ", "Technical queries", "technicalQueries", { search: "?kind=TQ" }),
         line("submittal", "Submittals", "review", { items: [{ id: "run-1", name: "Invented pump sheet", text: null, days_left: null, stage: "engineer", document_id: "d1", reviewed_run: true, added: "2026-03-01", reviewed: "2026-03-02", signed: null, comments: 4 }] }),
@@ -202,15 +202,25 @@ describe("the page", () => {
     } } as unknown as Brief;
     const open = vi.fn();
     render(<DashboardBrief delivery={undefined} isAdmin onRetry={() => undefined} onOpen={open} />);
-    const board = await screen.findByRole("region", { name: "All contractor work" });
-    fireEvent.click(within(board).getByRole("button", { name: /Technical queries/ }));
+    const doors = await screen.findByRole("region", { name: "All contractor work and papers" });
+    const list = within(doors).getAllByRole("list")[0]!;
+    fireEvent.click(within(list).getByRole("button", { name: /Technical queries/ }));
     expect(open).toHaveBeenLastCalledWith({ view: "technicalQueries", search: "?kind=TQ" });
-    fireEvent.click(within(board).getByRole("button", { name: /Submittals/ }));
+    fireEvent.click(within(list).getByRole("button", { name: /Submittals/ }));
     expect(open).toHaveBeenLastCalledWith({ view: "review", search: "?of=submittal" }); // the row's own papers, not every review
+    fireEvent.click(within(list).getByRole("button", { name: /Standards/ }));
+    expect(open).toHaveBeenLastCalledWith({ view: "documents", search: "?kind=standard" });
+    fireEvent.click(within(list).getByRole("button", { name: /All documents/ }));
+    expect(open).toHaveBeenLastCalledWith({ view: "documents" });
+    expect(within(list).getByText("in the app, answers not recorded")).toBeInTheDocument();
+    expect(within(list).queryByRole("button", { name: /Transmittals/ })).toBeNull(); // nothing to open
+    // the board of every step is kept, one press away
+    fireEvent.click(within(doors).getByText("Show every step of every kind of work"));
+    const board = within(doors).getByRole("region", { name: "Every step of every kind of work" });
     expect(within(board).getByText("14 kept, answers not recorded")).toBeInTheDocument();
-    expect(within(board).queryByRole("button", { name: /Transmittals/ })).toBeNull(); // nothing to open
+    expect(screen.getByRole("heading", { name: "What changed since yesterday" })).toBeInTheDocument();
     const days = screen.getByRole("list", { name: "Open questions by deadline" });
-    expect(within(days).queryByRole("button", { name: /late/ })).toBeNull(); // what is late is said once, beside the board
+    expect(within(days).queryByRole("button", { name: /late/ })).toBeNull(); // what is late is said once, above
     fireEvent.click(screen.getByRole("button", { name: /143 library papers carry the mark/ }));
     expect(open).toHaveBeenLastCalledWith({ view: "documents", search: "?needs=for_review" });
     expect(screen.queryByText(/System details/)).toBeNull();

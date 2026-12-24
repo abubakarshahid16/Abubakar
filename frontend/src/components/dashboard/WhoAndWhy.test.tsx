@@ -1,11 +1,13 @@
 /** Who has the work, came in against answered, and the standards they name (owner, 24 Dec 2026, step 2). Invented figures and names. */
+import { useEffect, useState } from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import type { DashboardBrief } from "../../api/dashboardBrief";
-import type { Insight } from "../../api/dashboardInsight";
+import { dashboardInsight, type Insight } from "../../api/dashboardInsight";
 import type { WorkKind } from "../../api/dashboardWork";
 import { loads, peopleTitle, standardsTitle, trendTitle } from "./insightWords";
+import type { Target } from "./needsYou";
 import { WhoAndWhy } from "./WhoAndWhy";
 
 const kind = (id: string, label: string, app: number, engineer = 0, record = 0) => ({ id, label, stages: { app, engineer, send: 0, record, done: 9 } }) as unknown as WorkKind;
@@ -22,6 +24,12 @@ const serve = (answer: (url: string) => { status: number; body: unknown }) => vi
   const a = answer(String(url));
   return new Response(JSON.stringify(a.body), { status: a.status, headers: { "Content-Type": "application/json" } });
 }));
+/** The page holds the figures, because the decisions above name the same people. */
+function Page({ brief: b, onOpen, naming }: { brief: DashboardBrief; onOpen: (to: Target) => void; naming?: string }) {
+  const [figures, setFigures] = useState<Insight | null>(null);
+  useEffect(() => { void dashboardInsight().then((r) => { if (r.ok) setFigures(r.data); }); }, []);
+  return <WhoAndWhy brief={b} figures={figures} onFigures={setFigures} naming={naming} onOpen={onOpen} />;
+}
 afterEach(() => { vi.unstubAllGlobals(); calls.length = 0; });
 
 it("says for which open work nobody is named, and in plain words when all have a person", () => {
@@ -42,7 +50,7 @@ it("says what came in and what was answered, each figure with its own word", () 
 
 it("an administrator names a person, and the page says it gives no access", async () => {
   serve((url) => ({ status: 200, body: url.includes("people") ? { ...FIGURES, people: { TQ: "A. Example", CFC: "B. Example" } } : FIGURES }));
-  render(<WhoAndWhy brief={brief()} onOpen={() => undefined} />);
+  render(<Page brief={brief()} onOpen={() => undefined} />);
   fireEvent.click(await screen.findByRole("button", { name: "name a person for CFCs" }));
   expect(screen.getByText(/It gives nobody more access/)).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Who is responsible for CFCs?"), { target: { value: "B. Example" } });
@@ -51,9 +59,15 @@ it("an administrator names a person, and the page says it gives no access", asyn
   expect(JSON.parse(calls.at(-1)!.body!)).toEqual({ kind: "CFC", name: "B. Example" });
 });
 
+it("asked for from a decision, the form stands open for that very work", async () => {
+  serve(() => ({ status: 200, body: FIGURES }));
+  render(<Page brief={brief()} onOpen={() => undefined} naming="CFC" />);
+  expect(await screen.findByLabelText("Who is responsible for CFCs?")).toBeInTheDocument();
+});
+
 it("a name that was not saved is said, and the form stays open", async () => {
   serve((url) => (url.includes("people") ? { status: 500, body: {} } : { status: 200, body: FIGURES }));
-  render(<WhoAndWhy brief={brief()} onOpen={() => undefined} />);
+  render(<Page brief={brief()} onOpen={() => undefined} />);
   fireEvent.click(await screen.findByRole("button", { name: "name a person for CFCs" }));
   fireEvent.change(screen.getByLabelText("Who is responsible for CFCs?"), { target: { value: "B" } });
   fireEvent.click(screen.getByRole("button", { name: "Save the name" }));
@@ -62,7 +76,7 @@ it("a name that was not saved is said, and the form stays open", async () => {
 
 it("who is no administrator reads the names and has nothing to press", async () => {
   serve(() => ({ status: 200, body: { ...FIGURES, may_name: false } }));
-  render(<WhoAndWhy brief={brief()} onOpen={() => undefined} />);
+  render(<Page brief={brief()} onOpen={() => undefined} />);
   const people = await screen.findByTestId("people");
   expect(people).toHaveTextContent("4 open, nobody yet");
   expect(within(people).queryByRole("button")).toBeNull();
@@ -71,7 +85,7 @@ it("who is no administrator reads the names and has nothing to press", async () 
 it("a standard opens the very questions it counts", async () => {
   serve(() => ({ status: 200, body: FIGURES }));
   const onOpen = vi.fn();
-  render(<WhoAndWhy brief={brief()} onOpen={onOpen} />);
+  render(<Page brief={brief()} onOpen={onOpen} />);
   const part = await screen.findByTestId("named-standards");
   expect(part).toHaveTextContent("3 of the 7 open questions read name a standard.");
   expect(part).toHaveTextContent("The app holds no copy of API 610, so it cannot check an answer against it.");
@@ -82,7 +96,7 @@ it("a standard opens the very questions it counts", async () => {
 
 it("says how many questions have no readable form, and calls no standard absent when the server does not say so", async () => {
   serve(() => ({ status: 200, body: { ...FIGURES, standards: { ...FIGURES.standards!, unread: 2, rows: FIGURES.standards!.rows.map((r) => ({ ...r, held: null })) } } }));
-  render(<WhoAndWhy brief={brief()} onOpen={() => undefined} />);
+  render(<Page brief={brief()} onOpen={() => undefined} />);
   const part = await screen.findByTestId("named-standards");
   expect(part).toHaveTextContent("2 more have no form the app could read.");
   expect(part).not.toHaveTextContent("holds no copy");
@@ -90,7 +104,7 @@ it("says how many questions have no readable form, and calls no standard absent 
 
 it("without the server's answer, or from an older server, the parts stay away and nothing reads 0", async () => {
   serve(() => ({ status: 404, body: {} }));
-  const { container } = render(<WhoAndWhy brief={brief([{ from: "2026-03-08", received: 3, approved: 0 } as never])} onOpen={() => undefined} />);
+  const { container } = render(<Page brief={brief([{ from: "2026-03-08", received: 3, approved: 0 } as never])} onOpen={() => undefined} />);
   await waitFor(() => expect(calls.length).toBe(1));
   expect(container).toBeEmptyDOMElement();
 });
