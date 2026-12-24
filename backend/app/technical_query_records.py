@@ -79,6 +79,8 @@ def records() -> dict[str, dict]:
         return _read[1]
     except FileNotFoundError:
         _readable = True  # no list: nothing is known, the documented way back
+        _read = (None, {})
+        _damaged.clear()
         return {}
     except (OSError, ValueError, KeyError, TypeError):
         _readable = False
