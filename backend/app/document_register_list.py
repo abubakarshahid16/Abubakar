@@ -349,9 +349,11 @@ _READ_STATES = states.ANSWERABLE_STATES | {states.NO_SEARCHABLE_CONTENT, states.
 
 def _applies(row: dict, need: str) -> bool:
     """Can this need stand on this paper at all? A letter, a technical query or a CFC has no revision, and is known
-    by its kind, so it needs no role either; only a numbered paper can share."""
+    by its kind, so it needs no role either - when its own file name or a person says it is one: a data sheet that only CITES a query on
+    its first page is typed as one too, and must stay on the list. Only a numbered paper can share."""
     if need in ("role", "revision"):
-        return row["button"] != "correspondence"
+        own = str(row["where"].get("type") or "").startswith((R.WHERE_FILE_NAME, R.WHERE_BY_HAND))
+        return not (row["button"] == "correspondence" and own)
     if need == "not_read_yet":
         return row["read"] is not None  # a file stored on purpose without reading waits for nothing
     return bool(row["number"]) if need == "same_number" else True

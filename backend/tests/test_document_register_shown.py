@@ -3,6 +3,8 @@ of them (owner, 24 Dec 2026). INVENTED numbers and titles only, of the client's 
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from app import access, db
@@ -215,7 +217,8 @@ def test_each_needs_count_is_the_list_it_opens():
         c.execute("UPDATE document_classification SET document_role = NULL WHERE document_id = 'letter'")
         c.execute("UPDATE documents SET status = 'queued' WHERE id = 'blank'")
         c.execute("UPDATE documents SET status = 'failed' WHERE id = 'read'")
-        c.execute("UPDATE document_classification SET register_kind = 'tq' WHERE document_id = 'letter'")
+        c.execute("UPDATE document_classification SET register_kind = 'tq', register_evidence = ? WHERE document_id = 'letter'",
+                  (json.dumps({R.FIELDS["type"]: {"where": "file name"}}),))
     ids = frozenset({"old", "new", "std", "blank", "read", "letter"})
     scope = access.AccessScope(user_id=None, allowed_document_ids=ids)
     for on in ({}, {"q": "scan"}, {"filters": {"number": "z-999"}}):
@@ -276,6 +279,19 @@ def test_linked_revisions_and_a_placeholder_are_not_a_shared_number_to_look_at()
                       (FEED, "r4" if doc_id == "r3" else None, doc_id))
     assert _need((*ids, "r3", "r4"), "same_number")["count"] == 4
     assert rows["n1"]["same_number"] == []
+
+
+@pytest.mark.parametrize(("where", "asked"), [
+    ("file name", False), ("file name and first page (correspondence form)", False), ("set by hand", False),
+    ("first page", True), (None, True)])
+def test_only_a_paper_that_is_itself_a_query_needs_no_role_or_revision(where, asked):
+    _doc("d", "Widget data sheet.pdf")
+    with connect() as c:
+        c.execute("INSERT OR REPLACE INTO document_classification (document_id, register_kind, register_evidence, suggested_by) VALUES ('d', 'tq', ?, 'test')",
+                  (json.dumps({R.FIELDS["type"]: {"where": where}} if where else {}),))
+    for need in ("role", "revision"):
+        got = _need(("d",), need)
+        assert (got["count"], got["of"]) == ((1, 1) if asked else (0, 0)), need
 
 
 def test_the_route_takes_needs_and_refuses_an_unknown_one():
