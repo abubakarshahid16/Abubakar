@@ -337,6 +337,9 @@ def test_a_session_opened_in_the_repository_gets_both_checks(tmp_path):
         return root, root / ".git" / "hooks"
 
     bare, hooks = clone("no gitleaks")
+    script = bare / "scripts" / "session_hooks.sh"  # this computer may have gitleaks
+    text = script.read_text().replace("/opt/homebrew/bin/", "/none/")
+    script.write_text(text.replace("/usr/local/bin/", "/none/"))
     assert "NOT installed" in open_session(bare)
     assert [h.name for h in hooks.iterdir()] == ["pre-push"]
 
@@ -346,6 +349,30 @@ def test_a_session_opened_in_the_repository_gets_both_checks(tmp_path):
     assert open_session(fresh) == ""
     assert sorted(h.name for h in hooks.iterdir()) == ["pre-commit", "pre-push"]
     assert all(os.access(h, os.X_OK) for h in hooks.iterdir())
+
+    assert guard.hook_problem(fresh) is None
+
+    # the client list sits beside the real check, and is read from there
+    (fresh / ".githooks" / "client-identifiers.local").write_text("INVENTEDCLIENT\n")
+    (fresh / "note.txt").write_text("a line about INVENTEDCLIENT\n")
+    git = ["git", "-C", str(fresh), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run([*git, "switch", "-q", "-c", "work"], check=True, env=env)
+    subprocess.run([*git, "add", "note.txt"], check=True, env=env)
+    said = [*git, "commit", "-m", "x"]
+    done = subprocess.run(said, env=env, capture_output=True, text=True)
+    assert done.returncode != 0 and "BLOCKED" in done.stdout + done.stderr
+    (fresh / "note.txt").write_text("a line about nobody\n")
+    subprocess.run([*git, "add", "note.txt"], check=True, env=env)
+    subprocess.run(said, check=True, env=env, capture_output=True)
+
+    linked = tmp_path / "linked"  # a worktree has no list of its own
+    add = [*git, "worktree", "add", "-q", "-b", "other", str(linked)]
+    subprocess.run(add, check=True, env=env)
+    (linked / "note.txt").write_text("a line about INVENTEDCLIENT\n")
+    said[2] = git[2] = str(linked)
+    subprocess.run([*git, "add", "note.txt"], check=True, env=env)
+    done = subprocess.run(said, env=env, capture_output=True, text=True)
+    assert done.returncode != 0 and "BLOCKED" in done.stdout + done.stderr
 
     own, hooks = clone("own")  # what somebody chose is kept
     hooks.mkdir()

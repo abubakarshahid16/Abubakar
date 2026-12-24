@@ -168,8 +168,12 @@ def hook_problem(root: Path = REPO) -> str | None:
         return f"NOT WIRED: no {hook}. Fix: {fix}"
     if not os.access(hook, os.X_OK):
         return f"NOT WIRED: {hook} is not executable. Fix: chmod +x {hook}"
-    if not runs_guard(hook.read_text(encoding="utf-8", errors="replace")):
-        return f"NOT WIRED: {hook} does not run scripts/pre_push_guard.py. Fix: {fix}"
+    text = hook.read_text(encoding="utf-8", errors="replace")
+    ours = root / ".githooks" / "pre-push"
+    if '/.githooks/pre-push" "$@"' in text and ours.is_file():
+        text = ours.read_text(encoding="utf-8", errors="replace")  # a pointer to it
+    if not runs_guard(text):
+        return f"NOT WIRED: {hook} does not run scripts/pre_push_guard.py. Move it away, then: {fix}"
     return None
 
 
