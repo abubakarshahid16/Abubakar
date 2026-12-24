@@ -30,7 +30,7 @@ from .document_register import number_key
 
 log = logging.getLogger(__name__)
 
-VERSION = "covers-3"
+VERSION = "covers-4"
 #: A page with fewer characters than this in its own text layer is a scan: its recognised words (`page_ocr`) are read instead.
 SCAN_CHARS = 40
 #: Pages looked at for the scope clause, and how much of it is kept.
@@ -77,14 +77,16 @@ def enabled() -> bool:
 
 def ensure(conn) -> None:
     """The two tables, made once. Never ends a transaction the caller has open."""
+    from .paper_governs import TABLE
+
     if not _made(conn):
-        for statement in TABLES.split(";"):  # one by one: `executescript` would commit what the caller has open
+        for statement in (*TABLES.split(";"), TABLE):  # one by one: `executescript` would commit what the caller has open
             if statement.strip():
                 conn.execute(statement)
 
 
 def _made(conn) -> bool:
-    return conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_paper_refers_key'").fetchone() is not None
+    return conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'paper_governs'").fetchone() is not None
 
 
 def _lines(text: str | None) -> list[str]:
@@ -138,6 +140,16 @@ def _pages(conn, document_id: str) -> tuple[list[tuple[int, str]], frozenset[int
     return [(int(r["page_no"]), (r["seen"] if int(r["page_no"]) in scans else r["text"]) or "") for r in rows], frozenset(scans)
 
 
+def scope_line(lines: list[str]) -> int | None:
+    """The line of a page whose heading opens the scope clause `scope_of` took."""
+    for i, line in enumerate(lines):
+        inline, heading = _INLINE.match(line), _HEADING.match(line)
+        body = " ".join([inline["rest"], *lines[i + 1 : i + 9]] if inline else lines[i + 1 : i + 9])
+        if (inline or heading) and len(body) >= 40 and _SAYS.search(body[:400]):
+            return i
+    return None
+
+
 def families(conn) -> frozenset[str]:
     """The words of the short company numbers the library holds ("ABCD" of ABCD-12): recorded, or the start of the file's name."""
     from . import document_register_shown as shown
@@ -184,7 +196,10 @@ def read(conn, document_id: str) -> bool:
     got = scope_of(pages)
     short = families(conn)
     refers = refers_of(pages, number_key(shown.name_number(row["filename"])), short)
+    from . import paper_governs
+
     with _own_changes(conn):
+        paper_governs.store(conn, document_id, pages, scans, got, short)
         conn.execute("DELETE FROM paper_refers WHERE document_id = ?", (document_id,))
         conn.executemany("INSERT INTO paper_refers VALUES (?, ?, ?, ?, ?, ?)", [(document_id, k, *v, int(v[1] in scans)) for k, v in refers.items()])
         conn.execute("INSERT OR REPLACE INTO paper_covers VALUES (?, ?, ?, ?, ?, ?)",
