@@ -1684,6 +1684,8 @@ def ask(
             chat_project_facts.merge(facts_turn, computed, refused)
             owner_dates = facts_turn.dates()
         told_facts = chat_project_facts.notices(facts_turn, result.get("answer") if isinstance(result.get("answer"), str) else "")
+        if result.get("query_records"):
+            told_facts = []  # code answered from the queries' own records: no AI was given, or refused, a fact
         if told_facts:
             result["notices"] = [*(result.get("notices") or []), *told_facts]
         result["project_facts"] = chat_project_facts.record(facts_turn)

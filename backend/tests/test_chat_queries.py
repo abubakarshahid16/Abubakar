@@ -358,8 +358,68 @@ def test_what_a_count_cannot_know_is_said():
     assert "more are approved and not sent yet" in ask("how many queries were answered")["answer"]
     with db.connect() as conn:
         seed(conn, "q12", "u1", "TQ", 9060, "received", "2026-12-24", None, None, "ELEC", False, provider="library")
-    assert "opened by the app from a library paper" in ask("how many TQs did we receive today")["answer"]
+    got = ask("how many TQs did we receive today")["answer"]
+    assert got.startswith("**1 TQ** came by e-mail on 24 Dec 2026.\nThe app also opened 1 from library papers"), got
+    assert "7 TQs" in ask("how many TQs did we receive")["answer"] and "6 came by e-mail and 1 was opened by the app" in ask("how many TQs did we receive")["answer"]
+    assert "- December 2026: 5 (1 opened by the app from library papers)" in ask("how many TQs per month")["answer"]
     assert "opened it from a library paper" in ask("status of TQ-9060")["answer"]
+
+
+def test_a_zero_that_is_not_known_is_not_said_as_all_is_well():
+    assert ask("how many CFCs are due next week")["answer"].startswith("**0 CFCs** due ") and "among the 2 with a confirmed deadline" in ask("how many CFCs are due next week")["answer"]
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET due_at=NULL")
+    got = ask("how many TQs are overdue")["answer"]
+    assert got.startswith("**Not known**: none of the 4 open ones has a confirmed deadline") and "**0" not in got, got
+
+
+def test_a_record_made_to_try_the_app_is_left_out_and_named():
+    with db.connect() as conn:
+        seed(conn, "t1", "u1", "TQ", 99999, "awaiting_review", "2026-12-24", "2026-12-01", None, "TEST", True)
+        seed(conn, "t2", "u1", "TQ", 9070, "awaiting_review", "2026-12-24", None, None, "ELEC", True)
+        conn.execute("UPDATE technical_queries SET title_short='Test pressure of the hydrotest' WHERE id='t2'")
+    got = ask("how many TQs")["answer"]
+    assert got.startswith("**7 TQs**") and "Not counted: 1 test record (INV-ABC-XYZ-TQ-99999)." in got
+    assert "t1" not in named("what needs my approval") and "t2" in named("what needs my approval") and named("which TQs are overdue") == ["q03"]
+    assert named("status of TQ-99999") == ["t1"]
+
+
+def test_the_late_ones_whose_reply_is_ready_are_said_first():
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET due_at='2026-12-20' WHERE id='q04'")
+    assert ask("which TQs are overdue")["answer"].splitlines()[1] == "1 of these 2 is approved already and only needs sending."
+    got = ask("what should I do first today?")["answer"]
+    assert "Quickest first step: 1 of the 3 overdue is approved already and only needs sending." in got
+
+
+def test_a_reply_opened_again_after_its_approval_is_explained():
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET status='awaiting_review' WHERE id='q04'")
+    assert "approved on 22 Dec 2026, then opened again: the reply as it is now is not approved." in ask("status of TQ-9054")["answer"]
+    assert "1 of these was opened again since and is not approved now." in ask("how many TQs did we approve this month")["answer"]
+
+
+def test_a_title_says_what_it_is_about():
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET title_short='FW: Invented_pump_seal.pdf' WHERE id='q07'")
+        conn.execute("UPDATE technical_queries SET title_short='90000-ABC-CFC-00008.pdf', subject='90000-ABC-CFC-00008', extracted_question='Please confirm the invented flange rating.' WHERE id='q08'")
+        conn.execute("UPDATE technical_queries SET title_short='CFC-00009', subject='CFC-00009' WHERE id='q09'")
+    titles = {row["id"]: row["title"] for row in ask("which CFCs came in this month")["query_records"]["rows"]}
+    assert titles["q07"] == "Invented pump seal" and "flange rating" in titles["q08"] and titles["q09"] == ""
+
+
+def test_the_kind_itself_is_no_discipline():
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET discipline_code='TQ' WHERE id='q01'")
+    got = ask("how many TQs per discipline")["answer"]
+    assert "- TQ:" not in got and "- Not recorded: 1" in got
+
+
+def test_everyday_ways_to_ask():
+    got = ask("how old is the oldest open CFC?")
+    assert [r["id"] for r in got["query_records"]["rows"]] == ["q10"] and "It came 70 days ago, on 15 Oct 2026." in got["answer"]
+    assert named("how many replies are ready to send") == named("how many queries are approved but not sent") and number("how many replies are ready to send") == 2
+    assert "The highest number is INV-ABC-XYZ-CFC-00010, which came before it, on 15 Oct 2026." in ask("latest cfc")["answer"]
 
 
 def test_with_technical_queries_off_it_is_not_asked(monkeypatch):

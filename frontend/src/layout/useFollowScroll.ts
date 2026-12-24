@@ -4,11 +4,15 @@
  * The reader's position is kept: new content pulls the thread down only while the reader is within FOLLOW_THRESHOLD_PX of the
  * bottom. Scrolled up, the thread stays still and a "Jump to latest" button appears. Growth that is not a new message (a chart that
  * finishes drawing, an image) is followed the same way through a ResizeObserver, so the layout does not jump.
+ * An answer marked SCROLL_START that ends the thread is shown from its first line, because its number stands there.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isNearBottom } from "./layoutPrefs";
 
-export function useFollowScroll(changeKey: unknown, forceFollow: boolean, conversationKey: unknown = null) {
+/** The attribute of an answer that is read from its top. */
+export const SCROLL_START = "data-scroll-start";
+
+export function useFollowScroll(changeKey: unknown, forceFollow: boolean, conversationKey: unknown = null, fromTop = false) {
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const following = useRef(true);
@@ -16,8 +20,11 @@ export function useFollowScroll(changeKey: unknown, forceFollow: boolean, conver
 
   const toBottom = useCallback(() => {
     const el = scroller.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [scroller]);
+    if (!el) return;
+    const start = fromTop && !forceFollow ? [...el.querySelectorAll(`[${SCROLL_START}]`)].at(-1) : undefined;
+    const top = start ? el.scrollTop + start.getBoundingClientRect().top - el.getBoundingClientRect().top - 12 : Infinity;
+    el.scrollTop = Math.min(el.scrollHeight, top);
+  }, [scroller, fromTop, forceFollow]);
 
   // The reader's own upward gesture ends following at once, before the scroll event, so a streamed chunk cannot snap them back down.
   const touchY = useRef<number | null>(null);
@@ -62,8 +69,8 @@ export function useFollowScroll(changeKey: unknown, forceFollow: boolean, conver
   const jump = useCallback(() => {
     following.current = true;
     setAway(false);
-    toBottom();
-  }, [toBottom]);
+    if (scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight;
+  }, [scroller]);
 
   return { scroller, content, onScroll, onWheel, onTouchStart, onTouchMove, away, jump };
 }

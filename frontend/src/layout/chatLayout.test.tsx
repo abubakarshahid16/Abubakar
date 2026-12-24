@@ -16,7 +16,7 @@ import { VisualBlock } from "../components/chat/visual/VisualBlock";
 import { VisualFitContext } from "../components/chat/visual/fit";
 import { blockTitle } from "../components/chat/blockTitle";
 import CASE from "../components/chat/visual/ganttServerCase.json";
-import { useFollowScroll } from "./useFollowScroll";
+import { SCROLL_START, useFollowScroll } from "./useFollowScroll";
 
 const online: Connection = { state: "connecting" };
 const shell = (view: "chat" | "documents") => render(
@@ -68,6 +68,19 @@ describe("scroll-follow rule", () => {
     fireEvent.click(screen.getByText("jump"));
     expect(s.scrollTop).toBe(2000);
     expect(screen.queryByText("jump")).toBeNull();
+  });
+
+  it("an answer that is read from its first line is shown from there, not from its end", () => {
+    function Answered({ k, fromTop }: { k: number; fromTop: boolean }) {
+      const f = useFollowScroll(k, false, 1, fromTop);
+      return <div ref={f.scroller} data-testid="s"><div ref={f.content}><p {...{ [SCROLL_START]: "" }} data-testid="a" /></div></div>;
+    }
+    const { rerender } = render(<Answered k={1} fromTop={false} />);
+    const s = screen.getByTestId("s");
+    geometry(s, 100);
+    screen.getByTestId("a").getBoundingClientRect = () => ({ top: 712 - s.scrollTop }) as DOMRect;
+    rerender(<Answered k={2} fromTop />);
+    expect(s.scrollTop).toBe(700);
   });
 
   it("a wheel-up gesture ends following at once, before any scroll event", () => {

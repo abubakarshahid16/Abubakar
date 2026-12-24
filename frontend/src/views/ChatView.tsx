@@ -300,7 +300,10 @@ export function ChatView({
   }, [progressId]);
 
   // Scroll only the transcript pane (never the page), and only while the reader is near the bottom: see useFollowScroll.
-  const follow = useFollowScroll(`${messages.length}|${pending?.text ?? ""}|${pending?.steps?.length ?? 0}`, waitingHere, current);
+  // The last answer was counted by code from the queries' records: it is read from its first line, and no AI is named under it.
+  const lastMessage = messages.at(-1);
+  const countedByCode = Boolean(lastMessage && (lastMessage.query_records ?? lastMessage.payload?.query_records));
+  const follow = useFollowScroll(`${messages.length}|${pending?.text ?? ""}|${pending?.steps?.length ?? 0}`, waitingHere, current, countedByCode);
 
   // --------------------------------------------------------------- asking
   const send = useCallback(
@@ -589,8 +592,8 @@ export function ChatView({
         : null;
   const footer = (
     <p className="tight-targets-xs mt-0.5 text-center text-xs leading-4 text-slateish-500" data-testid="chat-footer">
-      AI answer, check the source pages
-      {footerDetail && <InfoTip label="Who answers and what is sent">{footerDetail}</InfoTip>}
+      {countedByCode ? "Counted by the app from its own records. No AI was used." : "AI answer, check the source pages"}
+      {!countedByCode && footerDetail && <InfoTip label="Who answers and what is sent">{footerDetail}</InfoTip>}
     </p>
   );
 

@@ -74,6 +74,13 @@ _NOUN = re.compile(
 #: "TQs and CFCs", "tq or cfc": one named thing.
 _NOUNS = re.compile("(?:{0})(?:\\s+(?:and|or|&)\\s+(?:{0}))*".format(re.sub(r"\?P<[A-Z]+>", "?:", _NOUN.pattern)))
 _ONE = re.compile(r"\b(?P<kind>tq|cfc|iq)\s*(?:no|number|nr)?\s*0*(?P<num>\d{1,9})\b(?!\s+(?:days?|weeks?|months?|hours?)\b)")
+#: The same questions in other words, put into the words read below.
+_REWORDED = (
+    (re.compile(r"\brepl(?:y|ies)\s+(?=(?:(?:is|are)\s+)?(?:approved|ready\s+to\s+(?:be\s+)?sen[dt])\b)"), "queries "),
+    (re.compile(r"^how\s+old\s+(?:is|are)\s+(?=(?:the\s+|our\s+)?(?:oldest|latest|newest|last)\b)"), "show "),
+)
+#: A record someone made to try the app: its discipline code or its whole title is the word "test" ("hydrotest", "Test pressure" are not).
+_TEST_TITLE = re.compile(r"^\W*test(?:ing)?(?:\s+(?:record|query|e?\W?mail|tq|cfc))?\s*\d*\W*$|[\[(]\s*test\s*[\])]", re.IGNORECASE)
 _FULL = re.compile(r"(?<![A-Za-z0-9])(?:[A-Za-z0-9._]+-){1,5}(?:TQ|CFC|IQ)(?:-[A-Za-z])?-\d{1,9}(?!\d)", re.IGNORECASE)
 _COUNT = re.compile(r"\b(?:how\s+many|(?:number|no|nos)\s+of|count(?:\s+of)?|total(?:\s+number)?(?:\s+of)?|how\s+much)\b")
 _LIST = re.compile(r"\b(?:which|what|list|show(?:\s+(?:me|us))?|give(?:\s+(?:me|us))?|tell(?:\s+(?:me|us))?|are\s+there|is\s+there|do\s+we\s+have|any)\b")
@@ -87,6 +94,7 @@ _TODO = re.compile(
     r"\s+(?:needs?\s+(?:me|us|my\s+attention|my\s+(?:approval|review)|attention|approval|approving)|waiting\s+(?:for\s+(?:me|us|my\s+approval|approval)|on\s+(?:me|us))"
     r"|awaiting\s+(?:my\s+)?approval|to\s+approve|overdue|late|due|urgent)"
     r"(?:\s+(?:today|tomorrow|next\s+week|this\s+month|now|first|next|this\s+week|please|right|at|the|moment))*$"
+    r"|^(?:(?:so|ok|please|hi|hello)\s+)*what\s+(?:should|must|shall|do|can)\s+(?:i|we)\s+(?:(?:need|have)\s+to\s+)?do\s+(?:first|today|now|next|this\s+morning)(?:\s+(?:today|first|now|this\s+morning|please))*$"
 )
 #: Words that narrow nothing, wherever they stand. A word that can carry a condition (until, by, or, not, they, i, reply, today ...) is never
 #: here: it is read where its part is known (`_period`, `_STATUS_WORDS`, `_PLAIN`) and otherwise said back as not understood.
@@ -175,7 +183,10 @@ def _spelled(text: str) -> str:
             near = difflib.get_close_matches(word, _SPELLED, n=1, cutoff=0.8)
             word = near[0] if near else word
         out.append(word)
-    return " ".join(out)
+    said = " ".join(out)
+    for pattern, words in _REWORDED:
+        said = pattern.sub(words, said)
+    return said
 
 
 def _month(year: int, month: int) -> tuple[date, date]:
@@ -460,7 +471,7 @@ def asked(question: str, rows: list[dict] | None = None, today: date | None = No
             left.append(f"{words[next(w for w in got.statuses if w in _NOW)]} {got.period.words}")
     rest = [w for w in _LIST.sub(" ", text).split() if w not in _NEUTRAL and w not in ("list", "names", "name", "show")]
     if rows and rest:
-        codes = {str(r["discipline_code"]).lower(): r["discipline_code"] for r in rows if r.get("discipline_code")}
+        codes = {str(r["discipline_code"]).lower(): r["discipline_code"] for r in rows if r.get("discipline_code") and str(r["discipline_code"]).upper() not in KINDS}
         if (hit := [w for w in rest if w in codes]) and len(hit) == 1:
             got.discipline, rest = codes[hit[0]], [w for w in rest if w not in (hit[0], "discipline")]
     if rest and not got.count and not left and set(rest) <= {"status", "summary", "overview", "report"} and set(rest) != {"report"}:
@@ -512,6 +523,18 @@ class _Row:
     came: date | None
     #: only papers of the library stand behind it: its day is the day the app opened it
     loaded: bool
+    #: the files the person may open (None: all)
+    readable: frozenset[str] | None = None
+
+    @property
+    def test(self) -> bool:
+        return str(self.row.get("discipline_code") or "").upper() == "TEST" or bool(_TEST_TITLE.search(str(self.row.get("title_short") or "")))
+
+    @property
+    def discipline(self) -> str | None:
+        """Its discipline code; the kind itself ("TQ"), read from an unusual number, is none."""
+        code = self.row.get("discipline_code")
+        return None if str(code or "").upper() in KINDS else code
 
     @property
     def status(self) -> str:
@@ -529,7 +552,7 @@ def _rows(user_id: str | None, is_admin: bool, readable: frozenset[str] | None) 
     conn = connect()
     lines = inbox.describe(conn, rows, readable)
     mailed = {r[0] for r in conn.execute("SELECT DISTINCT query_id FROM query_messages WHERE is_inbound=1 AND provider<>'library'")}
-    return [_Row(r, lines[r["id"]], inbox.saudi_day(lines[r["id"]]["received_at"]), r["id"] not in mailed) for r in rows]
+    return [_Row(r, lines[r["id"]], inbox.saudi_day(lines[r["id"]]["received_at"]), r["id"] not in mailed, readable) for r in rows]
 
 
 def _in(day: date | None, period: Period) -> bool:
@@ -582,10 +605,18 @@ def _by_kind(rows: list[_Row], kinds: tuple[str, ...]) -> str:
     return f" ({', '.join([*parts, *([f'{other} with no query number'] if other else [])])})"
 
 
-def _title(r: _Row) -> str:
+def _titles(rows: list[_Row]) -> dict[str, str]:
+    """{query id: what it is about}, as the page says it: the request itself where the subject is only a number or a file name."""
+    from . import technical_query_about as about
     from .technical_query_subject import parse
 
-    return str(r.row.get("title_short") or (parse(r.row["subject"]) or {}).get("title") or r.row["subject"] or "").strip()
+    said = about.lines([r.row for r in rows], rows[0].readable) if rows else {}
+    for r in rows:
+        if r.row["id"] not in said:
+            raw = str(r.row.get("title_short") or (parse(r.row["subject"]) or {}).get("title") or r.row["subject"] or "")
+            words = " ".join(about._FILE_END.sub(" ", about._MAIL.sub("", raw)).replace("_", " ").split())
+            said[r.row["id"]] = "" if about.only_a_number(raw) else words
+    return said
 
 
 def _ref(r: _Row) -> str:
@@ -607,8 +638,8 @@ def _when(r: _Row) -> str:
     return "the form is being read" if line["deadline_state"] == "reading" else "no deadline known"
 
 
-def _record(r: _Row) -> dict[str, Any]:
-    return {"id": r.row["id"], "ref": _ref(r), "title": _title(r), "received": _date(r.came) if r.came else None, "status": r.status,
+def _record(r: _Row, title: str) -> dict[str, Any]:
+    return {"id": r.row["id"], "ref": _ref(r), "title": title, "received": _date(r.came) if r.came else None, "status": r.status,
             "deadline": _when(r) or None, "late": (r.line["days_left"] or 0) < 0, "next_action": r.line["next_action"]}  # fmt: skip
 
 
@@ -618,7 +649,9 @@ def _line(one: dict[str, Any]) -> str:
 
 def _result(question: str, lines: list[str], named: list[_Row] = (), *, view: str | None = None, view_count: int | None = None) -> dict:
     """`answer`: the whole reply as text (what a copy or a report holds). `query_records`: the same queries for the screen's links."""
-    shown = [_record(r) for r in list(named)[:SHOWN]]
+    first = list(named)[:SHOWN]
+    titles = _titles(first)
+    shown = [_record(r, titles[r.row["id"]]) for r in first]
     more = len(named) - len(shown)
     body = [*(f"- {_line(one)}" for one in shown), *([f"- and {more} more on {PAGE}"] if more else [])]
     text = "\n".join(lines) + ("\n\n" + "\n".join(body) if body else "")
@@ -627,6 +660,21 @@ def _result(question: str, lines: list[str], named: list[_Row] = (), *, view: st
         "answer_type": "metadata", "answer": text, "reason": REASON, "input_kind": "records_question", "examples": [], "passages": [],
         "seconds": 0.0, "query_records": {"summary": "\n".join(lines), "rows": shown, "more": more, "view": view, "view_count": view_count},
     }  # fmt: skip
+
+
+def _tests(rows: list[_Row]) -> list[str]:
+    """The note that names what was left out as a test."""
+    named = [_ref(r) for r in rows if r.test]
+    return [f"Not counted: {len(named)} test record{'' if len(named) == 1 else 's'} ({', '.join(named[:3])}{' ...' if len(named) > 3 else ''})."] if named else []
+
+
+def _only_to_send(rows: list[_Row]) -> list[str]:
+    """What is late although its reply is ready: the quickest thing a manager can put right."""
+    ready = sum(1 for r in rows if r.status == inbox.APPROVED)
+    if not ready:
+        return []
+    of = "It is" if len(rows) == 1 else "All of them are" if ready == len(rows) else f"{ready} of these {len(rows)} {'is' if ready == 1 else 'are'}"
+    return [f"{of} approved already and only {'needs' if ready == 1 else 'need'} sending."]
 
 
 def _boundary(is_admin: bool) -> str:
@@ -650,7 +698,7 @@ def answer(question: str, *, user_id: str | None = None, is_admin: bool = False,
     if chat_records.kind_of(question) == chat_records.WAITING_EVIDENCE:
         return None  # Chat's own records answer (its switch is on) keeps this question
     rows = _rows(user_id, is_admin, readable)
-    got = asked(question, [r.row for r in rows], today)
+    got = asked(question, [r.row for r in rows if not r.test], today)
     if got is None:
         return None
     if got.todo:
@@ -665,7 +713,8 @@ def _soonest(r: _Row) -> tuple:
     return (left is None, left or 0, r.came or date.max, r.row["id"])
 
 
-def _todo(question: str, rows: list[_Row], is_admin: bool) -> dict:
+def _todo(question: str, every: list[_Row], is_admin: bool) -> dict:
+    rows = [r for r in every if not r.test]
     late = sorted((r for r in rows if _has(OVERDUE, r)), key=_soonest)
     waiting = sorted((r for r in rows if r.status == inbox.AWAITING), key=_soonest)
     today = [r for r in rows if r.line["days_left"] == 0]
@@ -684,8 +733,11 @@ def _todo(question: str, rows: list[_Row], is_admin: bool) -> dict:
         first = waiting
     elif sum(n for n, _ in parts) > len(first):
         lines.append("One query can be in more than one of these groups.")
+    if late and (ready := sum(1 for r in late if r.status == inbox.APPROVED)):
+        lines.append(f"Quickest first step: {ready} of the {len(late)} overdue {'is' if ready == 1 else 'are'} approved already and only {'needs' if ready == 1 else 'need'} sending.")
+    lines += _tests(every)
     lines.append(f"This covers the technical queries only, not reviews. {_boundary(is_admin)}")
-    return _result(question, lines, first, view="waiting" if waiting else None, view_count=len(waiting) if waiting else None)
+    return _result(question, lines, first, view="waiting" if waiting else None, view_count=sum(1 for r in every if r.status == inbox.AWAITING) if waiting else None)
 
 
 def _one(question: str, got: Asked, rows: list[_Row]) -> dict:
@@ -714,14 +766,16 @@ def _one(question: str, got: Asked, rows: list[_Row]) -> dict:
         lines.append(f"Deadline: {_when(r)}.{note}")
     done = [f"{word} on {_date(max(days))}" for status, word in ((inbox.APPROVED, "approved"), (inbox.SENT, "sent"), (inbox.CLOSED, "closed")) if (days := _event_days(status).get(r.row["id"]))]
     if done:
-        lines.append(f"It was {', '.join(done)}.")
+        again = r.owed and r.status != inbox.APPROVED and any(d.startswith("approved") for d in done)
+        lines.append(f"It was {', '.join(done)}{', then opened again: the reply as it is now is not approved' if again else ''}.")
     lines.append(f"Next step: {line['next_action']}.")
     return _result(question, lines, found)
 
 
 def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, is_admin: bool, today: date) -> dict:
     kinds = got.kinds
-    rows = [r for r in every if not kinds or str(r.row.get("ref_type") or "").upper() in kinds]
+    of_kind = [r for r in every if not kinds or str(r.row.get("ref_type") or "").upper() in kinds]
+    rows = [r for r in of_kind if not r.test]
     if got.left:
         return _result(question, [
             f"I could not work out this part of your question: \u201c{' '.join(got.left)}\u201d, so I give no number for it.",
@@ -736,7 +790,7 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
         rows = [r for r in rows if _same_firm(r.row, got.contractor)]
         where.append(f"from {got.contractor}")
     if got.discipline:
-        rows = [r for r in rows if r.row.get("discipline_code") == got.discipline]
+        rows = [r for r in rows if r.discipline == got.discipline]
         where.append(f"of discipline {got.discipline}")
     scoped = rows  # before any time or status: what the notes below are said of
     notes: list[str] = []
@@ -763,6 +817,8 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
         where.append(f"{_EVENTS[event]} {past}")
         if not got.ever:
             notes.append("Counted by the day it was done, not the day the query came.")
+        if event == inbox.APPROVED and (again := sum(1 for r in rows if r.owed and r.status != inbox.APPROVED)):
+            notes.append(f"{again} of these {'was' if again == 1 else 'were'} opened again since and {'is' if again == 1 else 'are'} not approved now.")
         if not got.ever and (unknown := sum(1 for r in scoped if r.status == event and r.row["id"] not in happened)):
             notes.append(f"{unknown} more {'has' if unknown == 1 else 'have'} this status with no day recorded.")
     elif period:
@@ -771,11 +827,11 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
         older = [r for r in scoped if r not in rows and r.line["follow_up_at"] and _in(inbox.saudi_day(r.line["follow_up_at"]), period)]
         if older and not statuses:
             notes.append(f"{len(older)} older {'one' if len(older) == 1 else 'ones'} also had a new e-mail in that time.")
-        if loaded := sum(1 for r in rows if r.loaded):
+        if (loaded := sum(1 for r in rows if r.loaded)) and (statuses or got.by):
             notes.append(f"{loaded} of these {'was' if loaded == 1 else 'were'} opened by the app from a library paper, not an e-mail, so {'its' if loaded == 1 else 'their'} date is the day the app opened {'it' if loaded == 1 else 'them'}.")
         if undated := sum(1 for r in scoped if r.came is None):
             notes.append(f"{undated} {'has' if undated == 1 else 'have'} no readable date and {'is' if undated == 1 else 'are'} not counted.")
-    before = rows
+    before, unsure = rows, ""
     if len(statuses) > 1:  # "overdue, waiting for approval": both must hold (two plain statuses were refused)
         rows = [r for r in rows if all(_has(s, r) for s in statuses)]
         where.append(" and ".join(_SAID.get(s, "with a deadline") for s in statuses))
@@ -784,7 +840,14 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
         where.append(_SAID.get(statuses[0], "with a deadline"))
     if set(statuses) & {OVERDUE, DUE} or "due" in " ".join(where):
         unknown = sum(1 for r in scoped if _has(UNDATED, r))
-        if unknown and UNDATED not in statuses:
+        if unknown and not rows and UNDATED not in statuses:
+            open_ones = sum(1 for r in scoped if _has(OPEN, r))
+            if unknown == open_ones:  # a bare 0 reads as "all is well"
+                unsure = f"**Not known**: {'the one open query has' if open_ones == 1 else f'none of the {open_ones} open ones has a'}{' no' if open_ones == 1 else ''} confirmed deadline, so I cannot say."
+            else:
+                where.append(f"among the {open_ones - unknown} with a confirmed deadline")
+                notes.append(f"For the other {unknown} open {'one' if unknown == 1 else 'ones'} it is not known.")
+        elif unknown and UNDATED not in statuses:
             notes.append(f"{unknown} open {'one has' if unknown == 1 else 'ones have'} no confirmed deadline, so {'it is' if unknown == 1 else 'they are'} not in this count.")
     if inbox.SENT in (*statuses, event) and (ready := sum(1 for r in scoped if r.status == inbox.APPROVED)):
         notes.append(f"{ready} more {'is' if ready == 1 else 'are'} approved and not sent yet.")
@@ -797,6 +860,18 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
     ):
         notes.append(f"{nameless} {'query has' if nameless == 1 else 'queries have'} no contractor name recorded{', so it may be missing here' if got.contractor and nameless == 1 else ', so some may be missing here' if got.contractor else ' (its number may give a code)' if nameless == 1 else ' (their numbers may give a code)'}.")
     lines = [f"**{_n(len(rows), kinds)}** {', '.join(where) or 'in all'}{_by_kind(rows, kinds)}."]
+    mailed = [r for r in rows if not r.loaded]
+    if len(mailed) < len(rows) and not (got.statuses or got.by or got.pick) and (got.received or period or not where):
+        opened = len(rows) - len(mailed)  # a paper found in the library is not a query someone sent us that day
+        if period:
+            lines = [f"**{_n(len(mailed), kinds)}** came by e-mail {', '.join(where).replace('received ', '', 1)}{_by_kind(mailed, kinds)}.",
+                     f"The app also opened {opened} from library papers in that time. The day {'it' if opened == 1 else 'they'} really came is not known."]  # fmt: skip
+        else:
+            lines.append(f"{len(mailed)} came by e-mail and {opened} {'was' if opened == 1 else 'were'} opened by the app from library papers.")
+    if unsure:
+        lines = [unsure]
+    if statuses == [OVERDUE] and rows:
+        lines += _only_to_send(rows)
     if got.unnamed:
         lines.append("I read this as a question about the technical queries (TQs and CFCs).")
     if got.by:
@@ -805,9 +880,9 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
         counts = Counter(r.status for r in rows)
         if rows and not got.pick:
             lines.append("By status: " + ", ".join(f"{n} {s.lower()}" for s, n in counts.most_common()) + ".")
-    lines += [*notes, _boundary(is_admin)]
+    lines += [*notes, *_tests(of_kind), _boundary(is_admin)]
     order = _soonest if set(got.statuses) & {OVERDUE, DUE, OPEN, inbox.AWAITING, UNDATED, CONFIRM, UNAPPROVED} else lambda r: (-(r.came or date.min).toordinal(), r.row["id"])
-    named = sorted(rows, key=order) if (got.listing and not got.by) or (where and len(rows) <= FEW and not got.by) else []
+    named = sorted(rows, key=lambda r: (r.loaded and got.received, order(r))) if (got.listing and not got.by) or (where and len(rows) <= FEW and not got.by) else []
     if got.pick:
         def on(r: _Row) -> str:
             return str(max(happened.get(r.row["id"], {None}), key=str) or "") if event else str(r.line["received_at"] or "")
@@ -817,8 +892,27 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
         if named:
             many = f"{len(named)} {got.pick[0]}" if len(named) > 1 else got.pick[0]
             lines[0] = f"The **{many}** by the day {'they' if len(named) > 1 else 'it'} {('were ' if len(named) > 1 else 'was ') + _EVENTS[event].split()[-1] if event else 'came'}, of {_n(len(rows), kinds)} {', '.join(where) or 'in all'}:"
+            if len(named) == 1 and not event:
+                lines[1:1] = _age(named[0], rows, got.pick[0], kinds, today)
     view, view_count = _view(got, statuses, every, today) if event is None else (None, None)
     return _result(question, lines, named, view=view, view_count=view_count)
+
+
+def _age(r: _Row, rows: list[_Row], which: str, kinds: tuple[str, ...], today: date) -> list[str]:
+    """How long ago the one newest or oldest came, and what its number may hide."""
+    if r.came is None:
+        return []
+    days = (today - r.came).days
+    ago = "today" if days == 0 else "yesterday" if days == 1 else f"{days} days ago"
+    out = [f"The app opened it from a library paper {ago}, on {_date(r.came)}; the day it really came is not known." if r.loaded else f"It came {ago}, on {_date(r.came)}."]
+    if which == "newest" and len(kinds) == 1:
+        def number(q: _Row) -> int:
+            return int(q.row["ref_number"]) if str(q.row.get("ref_number") or "").isdigit() else 0
+
+        top = max(rows, key=number)
+        if number(top) > number(r) and top.came:
+            out.append(f"The highest number is {_ref(top)}, which came before it, on {_date(top.came)}.")
+    return out
 
 
 def _table(rows: list[_Row], by: str, done: dict[str, date | None] | None = None) -> list[str]:
@@ -830,7 +924,7 @@ def _table(rows: list[_Row], by: str, done: dict[str, date | None] | None = None
             name = r.row.get("contractor_name") or r.row.get("contractor_code") or "Not recorded"
             return spelled.setdefault(_firm(name), name)
         if by == "discipline":
-            return r.row.get("discipline_code") or "Not recorded"
+            return r.discipline or "Not recorded"
         if by == "status":
             return r.status
         if by == "month":
@@ -841,7 +935,8 @@ def _table(rows: list[_Row], by: str, done: dict[str, date | None] | None = None
     counts = Counter(key(r) for r in rows)
     ordered = sorted(counts.items(), reverse=True) if by == "month" else counts.most_common()
     said = {k: f"{calendar.month_name[int(k[5:])]} {k[:4]}" if by == "month" and k[:2] == "20" else k for k in counts}
-    return [f"- {said[k]}: {n}" for k, n in ordered]
+    papers = Counter(key(r) for r in rows if r.loaded) if by == "month" and done is None else Counter()
+    return [f"- {said[k]}: {n}{f' ({papers[k]} opened by the app from library papers)' if papers[k] else ''}" for k, n in ordered]
 
 
 def _view(got: Asked, statuses: list[str], every: list[_Row], today: date) -> tuple[str | None, int | None]:

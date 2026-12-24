@@ -227,7 +227,15 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
   // The conversation open on the Chat screen, held here because two places
   // choose it: the chat itself (a new conversation) and the recent-chats list
   // in the navigation.
-  const [chatId, setChatId] = useState<string | null>(null);
+  // Kept with the browser's own history entry too, so Back (or a reload) from a query opened out of an answer shows that conversation.
+  const [chatId, setChatId] = useState<string | null>(() => {
+    const kept: unknown = (window.history.state as { chatId?: unknown } | null)?.chatId;
+    return import.meta.env.MODE !== "test" && typeof kept === "string" ? kept : null;
+  });
+  useEffect(() => {
+    if (view !== "chat" || import.meta.env.MODE === "test") return;
+    window.history.replaceState({ ...(window.history.state ?? {}), chatId }, "");
+  }, [chatId, view]);
   const [chatVersion, setChatVersion] = useState(0);
   const bumpChats = useCallback(() => setChatVersion((v) => v + 1), []);
   const [session, setSession] = useState<Session>({ s: "checking" });
@@ -359,6 +367,7 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
     // The reader chose to sign out (and was asked first if anything was
     // unsaved): their decision drafts in this tab go too.
     clearDecisionDrafts();
+    setChatId(null);  // nor the conversation that was open
     setSession({ s: "required", me: null });
   }, [signedInAs]);
   const guardedSignOut = useCallback(() => { guard("signout", signOut); }, [guard, signOut]);

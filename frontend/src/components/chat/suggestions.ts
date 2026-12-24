@@ -26,7 +26,9 @@ const bare = (name: string) => cleanSubject(name.replace(/\.(pdf|docx?|xlsx?)$/i
 const usable = (name: string | null | undefined): string => {
   if (!name) return "";
   const n = bare(name);
-  return n && !looksUnreadable(n) && !isTestRecord({ name: n, title: n }) ? shortTitle(n, 48) : "";
+  // a name that is only a document number or codes says nothing to the reader
+  const words = n.split(/\s+/).filter((w) => !/\d/.test(w)).join(" ");
+  return n && /\p{L}{4,}/u.test(words) && !looksUnreadable(n) && !isTestRecord({ name: n, title: n }) ? shortTitle(n, 48) : "";
 };
 
 const fold = (name: string) => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");

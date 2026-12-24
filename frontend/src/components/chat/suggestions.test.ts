@@ -65,4 +65,9 @@ describe("real documents whose names start with a test word are offered", () => 
     const got = buildSuggestions({ documents: names.map((n) => ({ filename: `${n}.pdf`, status: "ready" })) });
     expect(got.map((s) => s.ask)).toEqual(names.map((n) => `Summarise ${n} in plain English`));
   });
+
+  it("offers no question about a name that is only a number", () => {
+    const docs = [{ filename: "90000-ABC-DEF-TQ-00012.pdf", status: "ready" }, { filename: "Invented pump datasheet.pdf", status: "ready" }];
+    expect(buildSuggestions({ documents: docs }).map((s) => s.ask)).toEqual(["Summarise Invented pump datasheet in plain English"]);
+  });
 });

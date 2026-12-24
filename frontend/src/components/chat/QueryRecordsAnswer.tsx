@@ -5,19 +5,20 @@
  */
 import type { QueryRecords } from "../../types/api";
 import { CHIPS } from "../../views/technicalQueryInbox";
+import { SCROLL_START } from "../../layout/useFollowScroll";
 import { Markdown } from "./Markdown";
 
 const PAGE = "/technicalQueries";
 const VIEW_WORDS: Record<string, string> = {
   ...Object.fromEntries(CHIPS.map((c) => [c.view, c.words])),
-  confirm: "Deadline to confirm", progress: "In progress", draft: "Draft", stopped: "Failed", closed: "Closed",
+  confirm: "Deadline to confirm", progress: "In progress", draft: "Draft", stopped: "Failed", closed: "Closed", waiting: "Awaiting approval",
 };
 const LINK = "font-medium text-signal-300 underline decoration-signal-500/40 underline-offset-2";
 
 export function QueryRecordsAnswer({ records }: { records: QueryRecords }) {
   const { summary, rows, more, view, view_count: held } = records;
   return (
-    <section aria-label="Technical queries" className="surface-card rounded-[var(--radius-md)] border border-ink-700 p-4">
+    <section aria-label="Technical queries" {...{ [SCROLL_START]: "" }} className="surface-card rounded-[var(--radius-md)] border border-ink-700 p-4">
       <Markdown className="text-sm text-slateish-200" text={summary} />
       {rows.length > 0 && (
         <ul aria-label="Queries in this answer" className="mt-3 divide-y divide-ink-700 border-y border-ink-700">
