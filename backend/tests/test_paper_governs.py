@@ -40,6 +40,7 @@ def test_a_list_of_what_is_left_out_ends_where_its_points_change_shape():
     ("Buried ducts are not covered by this standard.", [], ["Buried ducts"]),
     ("This document covers painted gates except where stricter rules are given elsewhere.", ["painted gates"], []),
     ("This directive provides Facility Operators (FO) with the general requirements for painted gates.", ["painted gates"], []),
+    ("Not included in the scope of this standard.", [], []),
     ("The weather is fine in the invented city.", [], []),
 ])  # fmt: skip
 def test_conditions_and_the_paper_itself_are_no_items(sentence, governs, excludes):
@@ -99,13 +100,16 @@ def test_the_paper_that_rules_a_kind_of_request(conn):  # noqa: F811
     _role("i", "CONTRACT_DOCUMENT", "Interface Management Plan")
     _paper("m", "Harbour.pdf", ["x"])
     _role("m", "COMPANY_STANDARD", "Yards with Marine Interface")
-    ids = {"w", "s0", "s1", "s2", "i", "m"}
+    _paper("p", "Sheet.pdf", ["x"])
+    _role("p", "CONTRACT_DOCUMENT", "Yard interface points")  # a drawing's title: no plan or procedure
+    ids = {"p", "w", "s0", "s1", "s2", "i", "m"}
     for doc in ids:
         P.read(conn, doc)
     (first,) = G.procedures_for("waiver", allowed=ids)
     assert (first["document_id"], first["why"], first["named_by"], first["request"]) == ("w", "named", 3, "deviation")
     assert [r["document_id"] for r in G.procedures_for("interface", allowed=ids)] == ["i"]
     assert G.procedures_for("waiver", allowed=ids - {"w"}) == []
+    assert G.procedures_for("waiver", allowed=ids - {"s0"}) == []  # two papers only: a rule of their own
     assert G.procedures_for("weather", allowed=ids) == []
 
 

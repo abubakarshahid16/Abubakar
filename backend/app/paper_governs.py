@@ -57,7 +57,7 @@ _TO_WHOM = re.compile(r"^.{0,60}?\bwith\s+(?=(?:\w+\s+){0,4}(?:requirements?|gui
 #: No item: a condition, or the paper speaking of itself.
 _NO_ITEM = re.compile(
     r"^(?:(?:as|where|when|if|to|that|unless|by|in|under|herein|otherwise|only)\b|but not limited\b|including\b|of the requirements\b|"
-    r"(?:by|from|in|of|to)?\s*(?:this|the) (?:\w+ )?(?:standard|procedure|document|specification|directive|guideline|scope|section|sharing)\s*$|(?:the )?following$)", re.I)
+    r"(?:by|from|in|of|to)?\s*(?:the scope of )?(?:this|the) (?:\w+ )?(?:standard|procedure|document|specification|directive|guideline|scope|section|sharing)\s*$|(?:the )?following$)", re.I)
 
 
 def _sentences(clause: str) -> list[str]:
@@ -219,6 +219,7 @@ REQUESTS = {
 }
 _REQUEST = {k: re.compile(rf"\b(?:{v})\b", re.I) for k, v in REQUESTS.items()}
 #: Words that as often name a part of the plant or a test as a request: a sentence on them says nothing on requests.
+NAMED_BY = 3  # a paper rules a request when this many papers send it there; one sentence in one paper is a rule of its own part
 _ALSO_THINGS = {"interface", "inspection"}
 _RULES_ONE = re.compile(r"\b(?:procedures?|plans?|instructions?|process|management|schedules?|manual|guidelines?|obtaining)\b", re.I)
 _FOLLOW = re.compile(r"\b(?:shall follow|follow(?:ing)?|in accordance with|as per|per|according to|refer to|governed by|using|through)\b", re.I)
@@ -309,7 +310,7 @@ def governs(document_ids, *, allowed) -> dict[str, dict]:
 
 def procedures_for(request: str, *, allowed, limit: int = 8) -> list[dict]:
     """[{"document_id", "request", "why", "page", "guessed", "named_by"}]: the held plans and procedures for a kind of request, the best
-    shown first. `why` "title" (the paper's own title says it), "named" (other papers send that request to it, `named_by` of them) or
+    shown first. `why` "title" (the paper's own title says it), "named" (at least `NAMED_BY` papers send that request to it, `named_by` of them) or
     "clause" (a contract paper has a clause headed so, with its page). Empty for a request of no known kind: that is not "there is none"."""
     from . import document_register_shown as shown
     from . import paper_covers as covers
@@ -342,8 +343,9 @@ def procedures_for(request: str, *, allowed, limit: int = 8) -> list[dict]:
                         named.setdefault(d, []).append(f["guessed"])
     for doc, r in papers.items():
         title = " ".join((r["title"] or (titles.get(doc, {}).get("title") or ("",))[0] or re.sub(r"\.\w{2,4}$", "", r["filename"]).replace("_", " ")).split())
-        says = rx.search(title) and (_RULES_ONE.search(title) or r["role"] == "CONTRACT_DOCUMENT")
+        says = rx.search(title) and _RULES_ONE.search(f"{title} {r['filename'].replace('_', ' ')}")
         count = len(named.get(doc, ()))
+        count = count if count >= NAMED_BY else 0
         row = {"document_id": doc, "request": kind, "why": None, "page": 1, "guessed": True, "named_by": count}
         if says:
             found[doc] = {**row, "why": "title", "guessed": r["title"] is None}
