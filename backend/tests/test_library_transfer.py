@@ -387,3 +387,15 @@ def test_a_paper_replaced_by_one_that_stays_behind_does_not_arrive_with_a_link_t
     assert _run(both, "--write") == 2
     assert both["new"][0] in capsys.readouterr().out
     assert connect().execute("SELECT COUNT(*) FROM documents").fetchone()[0] == 1
+
+
+@pytest.mark.parametrize("fault", ["links", "index"])
+def test_a_library_that_is_not_ready_to_take_papers_is_refused(both, fault, monkeypatch, capsys):
+    """Links between rows must be checked by the database, and the keyword index must know its papers."""
+    if fault == "links":
+        connect().execute("PRAGMA foreign_keys = OFF")
+    else:
+        monkeypatch.setattr(fts_index, "_owners_known", lambda conn: False)
+    assert _run(both, "--write") == 2
+    assert {"links": "does not check that rows point", "index": "keyword index is not up to date"}[fault] in capsys.readouterr().out
+    assert connect().execute("SELECT COUNT(*) FROM documents").fetchone()[0] == 1
