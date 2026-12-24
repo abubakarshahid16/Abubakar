@@ -92,14 +92,16 @@ def _queries(
     )
     late = [p for p in dated if p[1]["days_left"] < 0]
     waiting = [p for p in owed if p[1]["status"] == technical_query_inbox.AWAITING]
+    approved = [p for p in owed if p[1]["status"] == technical_query_inbox.APPROVED]
     # the one due first is read first; one without a date comes last, the oldest first
-    waiting.sort(
-        key=lambda p: (
-            p[1]["days_left"] is None,
-            p[1]["days_left"] or 0,
-            str(p[1]["received_at"] or ""),
+    for part in (waiting, approved):
+        part.sort(
+            key=lambda p: (
+                p[1]["days_left"] is None,
+                p[1]["days_left"] or 0,
+                str(p[1]["received_at"] or ""),
+            )
         )
-    )
     due = [
         {
             "day": (today + timedelta(days=n)).isoformat(),
@@ -121,6 +123,10 @@ def _queries(
             "count": len(waiting),
             "by_kind": dict(Counter(r.get("ref_type") or "other" for r, _ in waiting)),
             "rows": [_query_line(r, i, about) for r, i in waiting[:SHOWN]],
+        },
+        "approved": {
+            "count": len(approved),
+            "rows": [_query_line(r, i, about) for r, i in approved[:SHOWN]],
         },
         "due": due,
         "due_later": sum(1 for _, i in dated if i["days_left"] >= DAYS),

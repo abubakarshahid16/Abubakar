@@ -350,7 +350,7 @@ it("a row says its title first, then its number and what still asks for a look",
   extra = [row("a", { title: "Invented welding procedure", role: null, needs: ["role"], date: "2026-03-02", type_words: "Procedure", type: "procedure" })];
   show();
   const line = within(await screen.findByRole("table")).getAllByRole("row")[1];
-  expect(line.textContent).toMatch(/^Invented welding procedure INV-a Say what it is forProcedure12 Mar 2026$/);
+  expect(line.textContent).toMatch(/^Invented welding procedure INV-a, revision 1 Say what it is forProcedure12 Mar 2026$/);
 });
 
 it("a choice not yet saved is never replaced by a suggestion that arrives in the background", async () => {

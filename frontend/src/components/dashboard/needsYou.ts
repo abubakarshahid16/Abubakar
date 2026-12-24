@@ -10,7 +10,7 @@ import { plainWarningFor } from "./MetricWarning";
 import { listSubject, queryTag } from "../../views/technicalQueryQuestion";
 import type { RegisterNeedId } from "../../api/register";
 
-export type NeedId = "late" | "waiting" | "same_number" | "missing" | "reviews" | "role" | "deliverables" | "system";
+export type NeedId = "late" | "waiting" | "approved" | "same_number" | "missing" | "reviews" | "role" | "deliverables" | "system";
 export type Target = { view: "technicalQueries" | "documents" | "standards" | "review" | "deliverables"; id?: string; search?: string };
 export interface Need {
   id: NeedId; count: number; late?: boolean; what: string; where: string;
@@ -100,6 +100,17 @@ export function needs(f: Figures): Need[] {
       foot: count > rows.length ? `The first ${n(rows.length)} of ${n(count)} are shown.` : undefined,
     });
   }
+  if (q?.approved && q.approved.count > 0) {
+    const { count, rows } = q.approved;
+    out.push({
+      id: "approved", count, what: plural(count, "approved reply is not sent yet", "approved replies are not sent yet"), where: "Technical Queries and CFCs",
+      title: "Only the sending is left",
+      why: "An engineer has approved these replies. The app never sends a reply to a contractor by itself: a person sends it, then marks it as sent.",
+      decide: "Who sends them to the contractor?",
+      rows: rows.slice(0, ROWS).map(queryRow), action: { words: "Open the approved replies", to: { view: "technicalQueries", search: "?show=approved" } },
+      foot: count > ROWS ? `The first ${ROWS} of ${n(count)} are shown.` : undefined,
+    });
+  }
   // the server's list holds the ones due today too: those are not late yet (the same rule as `deliverablesRow`)
   const alerts = (f.delivery?.alerts ?? []).filter((a) => a.days_overdue > 0).sort((a, b) => b.days_overdue - a.days_overdue);
   const late = alerts.length;
@@ -148,12 +159,12 @@ export function needs(f: Figures): Need[] {
       title: "An engineer signs before anything goes to the contractor",
       why: "The app wrote the comments and marked them \u201cAI, to be checked\u201d. An engineer keeps, changes or drops each one, then signs.",
       decide: "Which engineer checks and signs them?",
-      foot: unsigned > Math.min(ROWS, open.length) ? `${open.length ? `The newest ${n(Math.min(ROWS, open.length))} of ${n(unsigned)} are shown. ` : ""}The review page lists them all.` : undefined,
+      foot: unsigned > Math.min(ROWS, open.length) ? `${open.length ? `The newest ${n(Math.min(ROWS, open.length))} of ${n(unsigned)} are shown. ` : ""}The list holds them all.` : undefined,
       rows: open.slice(0, ROWS).map((r) => {
         const comments = (r.general_counts as { comments?: number } | null | undefined)?.comments;
         return { key: r.review_run_id, text: r.submittal_filename ?? "A paper", note: typeof comments === "number" ? `${n(comments)} ${plural(comments, "comment", "comments")}` : undefined, open: { view: "review" as const, id: r.review_run_id } };
       }),
-      action: { words: "Open the reviews", to: { view: "review" } },
+      action: { words: "Open the reviews to sign", to: { view: "review", search: "?show=unsigned" } },
     });
   }
   const role = needOf(f.brief, "role");

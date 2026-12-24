@@ -219,7 +219,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
                     const stand = standing(r);
                     return {
                       key: r.document_id, chosen: r.document_id === chosenId, onChoose: () => choose(r.document_id),
-                      sign: <PaperSign type={signOf(r)} family={familyOf(signOf(r))} />, first: titleLine(r), second: <>{r.number ?? "No number found"}{fromFileName(r) ? ", title from file name" : ""}{stand ? <RowNote why={stand.why}>{stand.word}</RowNote> : null}</>,
+                      sign: <PaperSign type={signOf(r)} family={familyOf(signOf(r))} />, first: titleLine(r), second: <>{r.number ?? "No number found"}{fromFileName(r) ? ", title from file name" : ""}</>, tight: r.revision ? `revision ${r.revision}` : undefined, note: stand ? <RowNote why={stand.why}>{stand.word}</RowNote> : undefined,
                       cells: [
                         <TypeLabel key="t" family={familyOf(signOf(r))}>{kindWords(r, typeCell(r))}</TypeLabel>,
                         // an empty value says why in two words; the record beside the list says it in full

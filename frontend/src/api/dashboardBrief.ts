@@ -24,6 +24,8 @@ export interface BriefQueries {
   undated: number;
   late: { count: number; rows: BriefQuery[] };
   waiting: { count: number; by_kind: Record<string, number>; rows: BriefQuery[] };
+  /** Approved by an engineer and not sent yet. A server from before 24 Dec 2026 does not send it. */
+  approved?: { count: number; rows: BriefQuery[] };
   due: Array<{ day: string; queries: BriefQuery[] }>;
   due_later: number;
   /** The last eight weeks, Sunday to Saturday, the present one last; an approval is one given in the app. A server from before 24 Dec 2026 does not send it. */

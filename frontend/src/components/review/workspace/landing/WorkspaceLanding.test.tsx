@@ -487,3 +487,21 @@ describe("Claude only: no batch start on the local model", () => {
     expect(document.body.textContent).not.toMatch(/on this computer only/i);
   });
 });
+
+it("opened from the Dashboard it lists the papers whose newest review is finished and not signed off, and one press shows every paper", async () => {
+  const runs = [
+    run({ review_run_id: "r1", submittal_document_id: "doc-1", general_signoff: "not_signed" }),
+    run({ review_run_id: "r1-old", submittal_document_id: "doc-1", created_at: "2026-09-01T08:00:00Z", general_signoff: "signed" }),
+    run({ review_run_id: "r2", submittal_document_id: "doc-2", general_signoff: "signed" }),
+    run({ review_run_id: "r3", submittal_document_id: "doc-3", status: "failed" }),
+    run({ review_run_id: "r4", submittal_document_id: "doc-4", engineer_final_code: "A" }),
+  ];
+  render(<WorkspaceLanding documents={DOCS} runs={runs} submittalsTotal={4} unsignedOnly onOpenRun={vi.fn()} onReload={vi.fn()} loadReadyCounts={async () => ({})} />);
+  const list = screen.getByTestId("landing-list");
+  expect(within(list).getByRole("heading", { level: 2 })).toHaveTextContent("Reviews not signed off (1)");
+  expect(list).toHaveTextContent("Pump datasheet rev B.pdf");
+  expect(list).not.toHaveTextContent("Valve list.pdf");
+  await userEvent.click(within(list).getByRole("button", { name: "Show every submittal" }));
+  expect(within(list).getByRole("heading", { level: 2 })).toHaveTextContent("Your submittals");
+  expect(list).toHaveTextContent("Valve list.pdf");
+});

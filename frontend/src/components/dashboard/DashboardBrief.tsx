@@ -105,7 +105,7 @@ function Deadlines({ queries: q, onOpen }: { queries: NonNullable<Brief["queries
     ...(late.length > 0 ? [{ key: "late", name: "Late", date: `${q.late.count} in all`, tone: "late" as const, marks: late.map(mark(lateBy, true)) }] : []),
     ...q.due.map((x) => {
       const p = dayParts(x.day), today = x.day === first, slim = p.weekend && !today && x.queries.length === 0;
-      return { key: x.day, name: today ? "Today" : slim ? p.short.slice(0, 2) : p.short, date: slim ? String(p.date) : `${p.date} ${p.month.slice(0, 3)}`, tone: today ? "today" as const : undefined, slim,
+      return { key: x.day, name: today ? "Today" : slim ? p.short.slice(0, 2) : p.short, date: slim ? String(p.date) : `${p.date} ${p.month.slice(0, 3)}`, short: String(p.date), tone: today ? "today" as const : undefined, slim,
         marks: x.queries.map(mark(() => `Due ${today ? "today" : `${p.name} ${p.date} ${p.month}`}`)) };
     }),
   ];
@@ -117,10 +117,12 @@ function Deadlines({ queries: q, onOpen }: { queries: NonNullable<Brief["queries
   ];
   // nothing is late or due: said in words, an empty chart would not say it; what has no deadline is still named
   if (list.length === 0) return q.open > 0 ? <BandPart id="deadlines-title" testId="due-days" title={dueTitle(q.due)} note={dueNote(q)} /> : null;
+  // "ready" says what is left to do: a signature, the sending, or both among these
+  const left = (isLate: boolean) => { const s = new Set((isLate ? late : q.due.flatMap((d) => d.queries)).filter(isReady).map((x) => x.status)); return s.size > 1 ? "reply written" : s.has("Approved") ? "reply approved, not sent" : "reply to approve"; };
   const has = (isLate: boolean, ready: boolean) => (isLate ? late : q.due.flatMap((d) => d.queries)).some((x) => isReady(x) === ready);
   const legend = [
-    { key: "a", look: "kit-mark--late kit-mark--ready", words: "Late, reply ready", used: has(true, true) }, { key: "b", look: "kit-mark--late", words: "Late, no reply ready", used: has(true, false) },
-    { key: "c", look: "kit-mark--ready", words: "Coming, reply ready", used: has(false, true) }, { key: "d", look: "", words: "Coming, no reply ready", used: has(false, false) },
+    { key: "a", look: "kit-mark--late kit-mark--ready", words: `Late, ${left(true)}`, used: has(true, true) }, { key: "b", look: "kit-mark--late", words: "Late, no reply ready", used: has(true, false) },
+    { key: "c", look: "kit-mark--ready", words: `Coming, ${left(false)}`, used: has(false, true) }, { key: "d", look: "", words: "Coming, no reply ready", used: has(false, false) },
   ].filter((x) => x.used);
   return (
     <BandPart id="deadlines-title" testId="due-days" title={dueTitle(q.due)} note={dueNote(q)} panel={asList}
@@ -146,7 +148,7 @@ function Findings({ brief, missing, onOpen }: { brief: Brief; missing: MissingSt
             weeks={flow.map((w, i) => { const p = dayParts(w.from); const name = i === flow.length - 1 ? "Now" : `${p.date} ${p.month.slice(0, 3)}`;
               return { key: w.from, name, about: `Week from ${p.date} ${p.month}: ${w.received} received, ${w.approved} approved`, values: [w.received, w.approved] }; })} />
         </Insight> : null}
-        <Insight testId="reading" title={readingTitle(d)} note={readingNote(d)}>
+        <Insight tall testId="reading" title={readingTitle(d)} note={readingNote(d)}>
           <ProgressRows most={Math.max(1, ...kinds.map((k) => k.total))} legend={{ done: "Can be searched", doing: "Still being read", left: "Cannot be searched" }}
             rows={kinds.map((k) => ({ key: k.id, name: k.label, sign: <PaperSign type={k.id} family={familyOf(k.id)} size="small" />, tone: familyOf(k.id), words: k.ready === k.total ? `${k.total.toLocaleString("en-US")}, all ready` : `${k.ready.toLocaleString("en-US")} of ${k.total.toLocaleString("en-US")} ready`, done: k.ready, doing: k.reading, left: k.not_searchable }))} />
         </Insight>

@@ -148,6 +148,7 @@ def needs(f: dict[str, Any]) -> list[dict]:
     found = [
         _late(queries),
         _waiting(queries),
+        _approved(queries),
         _deliverables(f.get("delivery")),
         _same_number(brief),
         _missing(f.get("missing")),
@@ -267,6 +268,27 @@ def _waiting(q: dict | None) -> dict | None:
     }
 
 
+def _approved(q: dict | None) -> dict | None:
+    part = (q or {}).get("approved")
+    if not part or not part["count"]:
+        return None
+    count, rows = part["count"], part["rows"][:ROWS]
+    return {
+        "id": "approved",
+        "count": count,
+        "what": plural(
+            count, "approved reply is not sent yet", "approved replies are not sent yet"
+        ),
+        "title": "Only the sending is left",
+        "why": "An engineer has approved these replies. The app never sends a reply to a contractor by itself: a person sends it, then marks it as sent.",
+        "decide": "Who sends them to the contractor?",
+        "rows": [_query_row(r) for r in rows],
+        "foot": f"The first {n(len(rows))} of {n(count)} are shown."
+        if count > len(rows)
+        else None,
+    }
+
+
 def _deliverables(delivery: dict | None) -> dict | None:
     rows = late_deliverables(delivery)
     if not delivery or not rows:
@@ -378,7 +400,7 @@ def _reviews(reviews: dict | None) -> dict | None:
         "why": "The app wrote the comments and marked them \u201cAI, to be checked\u201d. An engineer keeps, changes or drops each one, then signs.",
         "decide": "Which engineer checks and signs them?",
         "rows": rows,
-        "foot": f"{shown}The review page lists them all."
+        "foot": f"{shown}The list holds them all."
         if count > len(rows)
         else None,
     }

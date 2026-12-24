@@ -83,9 +83,9 @@ export function Columns({ children }: { children: ReactNode }) {
 }
 
 /** One finding of a page: its title says what was found, the line under it what it is counted over. */
-export function Insight({ title, note, children, testId }: { title: string; note?: ReactNode; children: ReactNode; testId?: string }) {
+export function Insight({ title, note, children, testId, tall }: { /** Long by nature: beside it stand two shorter ones. */ tall?: boolean; title: string; note?: ReactNode; children: ReactNode; testId?: string }) {
   return (
-    <section className="kit-insight" data-testid={testId}>
+    <section className={tall ? "kit-insight kit-insight--tall" : "kit-insight"} data-testid={testId}>
       <h2 className="kit-insight__title">{title}</h2>
       {note ? <p className="kit-insight__note">{note}</p> : null}
       <div className="kit-insight__body">{children}</div>
@@ -153,7 +153,7 @@ export function BandPart({ id, title, note, action, panel, testId, children }: {
 }
 
 export interface HorizonMark { key: string; label: string; /** Said while it is pointed at, and to a screen reader. */ about: string; late?: boolean; /** Only an approval is left. */ ready?: boolean; onOpen: () => void }
-export interface HorizonDay { key: string; name: string; date: string; tone?: "late" | "today"; /** A day off with nothing due: drawn narrow. */ slim?: boolean; marks: HorizonMark[] }
+export interface HorizonDay { key: string; name: string; date: string; tone?: "late" | "today"; /** A day off with nothing due: drawn narrow. */ slim?: boolean; /** Its place among the month, for a day with nothing due: the number alone. */ short?: string; marks: HorizonMark[] }
 
 /** How many marks stand on one another before the next column begins (what is late) or the rest is a number (a day). */
 const TALL = 5;
@@ -169,15 +169,15 @@ export function Horizon({ label, days, legend, hint, onMore }: {
   const [said, setSaid] = useState<string | null>(null);
   const wide = (d: HorizonDay) => (d.tone === "late" ? Math.min(WIDEST, Math.max(1, Math.ceil(d.marks.length / TALL))) : 1);
   const room = (d: HorizonDay) => TALL * wide(d);
-  const columns = days.map((d) => (d.slim ? "minmax(26px, 0.4fr)" : `minmax(${72 * wide(d)}px, ${wide(d)}fr)`)).join(" ");
+  const columns = days.map((d) => (d.slim ? "minmax(26px, 0.4fr)" : d.marks.length === 0 ? "minmax(38px, 0.7fr)" : `minmax(${72 * wide(d)}px, ${wide(d)}fr)`)).join(" ");
   return (
     <div className="kit-horizon">
-      <ol className="kit-horizon__days" aria-label={label} style={{ gridTemplateColumns: columns }} onPointerLeave={() => setSaid(null)}>
+      <ol className="kit-horizon__days" aria-label={label} style={{ "--kit-days": columns } as CSSProperties} onPointerLeave={() => setSaid(null)}>
         {days.map((d, at) => {
           const shown = d.marks.length > room(d) ? d.marks.slice(0, room(d) - 1) : d.marks;
           const more = d.marks.length - shown.length;
           return (
-            <li key={d.key} className={`kit-horizon__day${d.tone ? ` kit-horizon__day--${d.tone}` : ""}${d.slim ? " kit-horizon__day--slim" : ""}`}>
+            <li key={d.key} className={`kit-horizon__day${d.tone ? ` kit-horizon__day--${d.tone}` : ""}${d.slim ? " kit-horizon__day--slim" : ""}${d.marks.length === 0 ? " kit-horizon__day--empty" : ""}`}>
               <span className="kit-horizon__stack" style={{ gridTemplateColumns: `repeat(${wide(d)}, minmax(0, 1fr))` }}>
                 {more > 0 ? <button type="button" className="kit-part kit-mark kit-mark--more" onClick={onMore} aria-label={`${more} more, ${d.name} ${d.date}`}>+{more}</button> : null}
                 {shown.map((m, i) => (
@@ -185,11 +185,12 @@ export function Horizon({ label, days, legend, hint, onMore }: {
                     style={{ "--kit-at": at + i } as CSSProperties} onClick={m.onOpen} onPointerEnter={() => setSaid(m.about)} onFocus={() => setSaid(m.about)} onBlur={() => setSaid(null)}>{m.label}</button>
                 ))}
               </span>
-              <span className="kit-horizon__name"><strong>{d.name}</strong> {d.date}</span>
+              <span className="kit-horizon__name"><strong>{d.name}</strong> {d.marks.length === 0 && d.short ? d.short : d.date}</span>
             </li>
           );
         })}
       </ol>
+      <p className="kit-horizon__only">Only days with something due are drawn here.</p>
       <div className="kit-horizon__foot">
         <p className={said ? "kit-horizon__said" : "kit-horizon__said kit-horizon__said--hint"}>{said ?? hint}</p>
         <p className="kit-legend">{legend.map((l) => <span key={l.key}><i className={`kit-mark ${l.look}`} aria-hidden="true" />{l.words}</span>)}</p>
@@ -321,7 +322,7 @@ export function ListAndRecord({ list, record, label, busy }: { list: ReactNode; 
 /** A table whose rows open a record: the chosen row is marked, its first cell is the button; a press anywhere on the row opens it too. */
 export function RecordTable({ caption, columns, rows }: {
   caption: string; columns: Array<{ key: string; label: string; sort?: "ascending" | "descending" | null; onSort?: () => void }>;
-  rows: Array<{ key: string; chosen: boolean; onChoose: () => void; /** The sign of what it is. */ sign?: ReactNode; /** The title. */ first: ReactNode; /** The number and what else tells the row apart. */ second: ReactNode; cells: ReactNode[] }>;
+  rows: Array<{ key: string; chosen: boolean; onChoose: () => void; /** The sign of what it is. */ sign?: ReactNode; /** The title. */ first: ReactNode; /** The number and what else tells the row apart. */ second: ReactNode; /** Said in the second line where the third column has no room. */ tight?: ReactNode; /** What is still to settle, last in the line. */ note?: ReactNode; cells: ReactNode[] }>;
 }) {
   return (
     <div className="kit-record-wrap">
@@ -336,7 +337,7 @@ export function RecordTable({ caption, columns, rows }: {
           <tr key={r.key} data-chosen={r.chosen || undefined} onClick={(e) => { if (!(e.target as Element).closest("button, a, input, label")) r.onChoose(); }}>
             <td>
               <button type="button" className={`kit-part kit-record-open${r.sign ? " kit-record-open--sign" : ""}`} aria-current={r.chosen ? "true" : undefined} onClick={r.onChoose}>
-                {r.sign}<span className="kit-record-open__first">{r.first}</span>{" "}<span className="kit-record-open__second">{r.second}</span>
+                {r.sign}<span className="kit-record-open__first">{r.first}</span>{" "}<span className="kit-record-open__second">{r.second}{r.tight ? <span className="kit-record-open__tight">, {r.tight}</span> : null}{r.note}</span>
               </button>
             </td>
             {r.cells.map((cell, i) => <td key={i} data-label={columns[i + 1]?.label}>{cell}</td>)}

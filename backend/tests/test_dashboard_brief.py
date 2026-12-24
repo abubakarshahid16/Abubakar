@@ -280,3 +280,16 @@ def test_an_approval_of_a_reply_written_again_since_does_not_read_as_done():
     assert [c["what"] for c in got[again]] == ["approval_overtaken"]
     assert sorted(c["what"] for c in got[stands]) == ["reply_approved", "reply_written"]
     assert management_words.change_words(got[again][0]).endswith("approved, then written again. The new one is not approved yet.")
+
+
+def test_approved_replies_wait_for_the_sending_and_are_never_counted_as_waiting_for_approval():
+    from app import technical_query_inbox as I
+
+    far, near = _query(31, None, "approved"), _query(32, "10 Mar 2026", "approved")
+    waiting = _query(33, None, "awaiting_review")
+    _draft(waiting, "2026-03-02T08:00:00Z")
+    q = _brief()["queries"]
+    assert q["approved"]["count"] == 2
+    assert [r["id"] for r in q["approved"]["rows"]] == [near, far]
+    assert {r["status"] for r in q["approved"]["rows"]} == {I.APPROVED}
+    assert [r["id"] for r in q["waiting"]["rows"]] == [waiting]

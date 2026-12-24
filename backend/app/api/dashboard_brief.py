@@ -61,6 +61,8 @@ class BriefQueriesOut(BaseModel):
     undated: int
     late: LateQueriesOut
     waiting: WaitingRepliesOut
+    #: Approved by an engineer, not sent yet.
+    approved: LateQueriesOut
     due: list[DueDayOut]
     due_later: int
     weeks: list[BriefWeekOut]

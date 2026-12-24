@@ -84,11 +84,12 @@
   & .kit-reason__why { margin: 0; max-width: 64ch; font-size: var(--size-text); line-height: 1.55; }
   & .kit-reason__decide { margin: 0; padding: 10px 14px; border-radius: 8px; background: var(--kit-record-bg); font-size: var(--size-text); line-height: 1.5; color: var(--color-slateish-100); }
   & .kit-reason__rows { margin: 0; padding: 0; list-style: none; }
-  & .kit-reason__rows > li { display: grid; grid-template-columns: 116px minmax(0, 1fr) auto; gap: 2px 16px; align-items: baseline; padding: 11px 0; border-top: 1px solid var(--color-ink-700); font-size: var(--size-list); line-height: 1.45; }
+  & .kit-reason__rows > li { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 2px 16px; align-items: baseline; padding: 11px 0; border-top: 1px solid var(--color-ink-700); font-size: var(--size-list); line-height: 1.45; }
   & .kit-reason__rows > li:not(:has(.kit-reason__name)) { grid-template-columns: minmax(0, 1fr) auto; }
   & .kit-reason__name { font-weight: var(--weight-head); color: var(--color-slateish-100); overflow-wrap: anywhere; }
   & .kit-reason__text { min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
   & .kit-reason__note { font-size: var(--size-note); font-weight: var(--weight-strong); text-align: right; color: var(--color-slateish-300); }
+  & .kit-reason__rows > li:has(.kit-reason__name) .kit-reason__note { grid-column: 2; text-align: left; } /* under its text: beside it the text had no room */
   & .kit-reason__note.kit-late { color: var(--kit-panel-late); }
   & .kit-reason__note.kit-check { color: var(--kit-check-fg); }
   & .kit-reason__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: auto; padding-top: 4px; }
@@ -98,8 +99,10 @@
   & .kit-band + .kit-stack { margin-top: 24px; }
   & .kit-stack.kit-gap-12 { gap: 24px; }
   & .kit-band > .kit-notice { margin-top: 20px; }
-  & .kit-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 20px; }
-  & .kit-columns > .kit-insight:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  & .kit-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(420px, 40%)), 1fr)); gap: 20px; }
+  & .kit-columns > .kit-insight--tall { grid-row: span 2; }
+  & .kit-insight--tall .kit-progress { flex: 1 1 auto; justify-content: space-between; }
+  & .kit-columns:not(:has(> .kit-insight--tall)) > .kit-insight:last-child:nth-child(odd), & .kit-columns:has(> .kit-insight--tall) > .kit-insight:last-child:nth-child(even) { grid-column: 1 / -1; }
   & .kit-insight { min-width: 0; display: flex; flex-direction: column; padding: 24px 26px 26px; border-radius: 16px; background: var(--kit-card); box-shadow: var(--kit-card-edge); }
   & .kit-insight h2.kit-insight__title { margin: 0; font-size: var(--size-head); line-height: 1.3; font-weight: var(--weight-head); letter-spacing: -0.012em; text-wrap-style: balance; color: var(--color-slateish-100); }
   & .kit-insight__note { margin: 4px 0 0; max-width: 72ch; font-size: var(--size-list); line-height: 1.5; color: var(--color-slateish-300); }
@@ -216,10 +219,18 @@
   & .kit-files { margin: 0; padding: 0; list-style: none; }
   & .kit-files > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 10px 0; border-top: 1px solid var(--kit-record-line); font-size: var(--size-list); }
 
+  & .kit-record-open__tight { display: none; }
+  @container (width < 40rem) { /* the title keeps its room: the revision moves into the line under it */
+    & .kit-record-table th:nth-child(1) { width: 58%; }
+    & .kit-record-table th:nth-child(2) { width: 22%; }
+    & .kit-record-table :is(th, td):nth-child(3) { display: none; }
+    & .kit-record-table td:nth-child(4) { white-space: normal; }
+    & .kit-record-open__first { -webkit-line-clamp: 3; line-clamp: 3; }
+    & .kit-record-open__tight { display: inline; }
+  }
   @media (width < 80rem) {
     /* no room for three columns: the note stands under its text */
     & .kit-reason__rows > li:has(.kit-reason__name) { grid-template-columns: 104px minmax(0, 1fr); }
-    & .kit-reason__rows > li:has(.kit-reason__name) .kit-reason__note { grid-column: 2; text-align: left; }
     & .kit-desk { grid-template-columns: minmax(0, 1fr) minmax(300px, 0.72fr); gap: 20px; }
   }
   @media (width < 72rem) { /* the list and the record no longer fit side by side; RegisterDesk's `wide` says the same width */

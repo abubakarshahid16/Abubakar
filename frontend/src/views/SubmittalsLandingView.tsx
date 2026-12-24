@@ -54,10 +54,12 @@ const PURPOSE =
   "Each review checks one contractor document against the standards that apply. Each comment shows the standard, clause, page " +
   "and quote. An engineer checks and signs the comments before the contractor sees them.";
 
-export function SubmittalsLandingView({ onOpenRun, onOpenRunTab, inbox = INBOX_IS_DEFAULT, onOpenInbox, onOpenList, workspace = false, isAdmin, openDocumentId = null }: {
+export function SubmittalsLandingView({ onOpenRun, onOpenRunTab, inbox = INBOX_IS_DEFAULT, onOpenInbox, onOpenList, workspace = false, isAdmin, openDocumentId = null, unsignedOnly = false }: {
   onOpenRun: (runId: string) => void;
   /** `/review?document=<id>`: once the list has loaded, open that paper as its row's Review button does (its newest review, else the pre-start step). */
   openDocumentId?: string | null;
+  /** `/review?show=unsigned`: open on the papers whose newest review is finished and not signed off. */
+  unsignedOnly?: boolean;
   /** v2.2: open a review straight on one tab ("Preview CRS"). Left out, no such button. */
   onOpenRunTab?: (runId: string, tab: WorkspaceTab) => void;
   /** Whether the reader is an administrator; New review refuses a
@@ -248,7 +250,7 @@ export function SubmittalsLandingView({ onOpenRun, onOpenRunTab, inbox = INBOX_I
           documents={documents} runs={runs} submittalsTotal={submittalsTotal}
           documentsFailed={documentsFailed} isAdmin={isAdmin} generalReviewOn={generalOn}
           onOpenRun={onOpenRun} onOpenRunTab={onOpenRunTab} onReload={reload}
-          loadReadyCounts={loadReadyCounts}
+          loadReadyCounts={loadReadyCounts} unsignedOnly={unsignedOnly}
         />
       )}
       {phase.kind === "ready" && !workspace && !inbox && (

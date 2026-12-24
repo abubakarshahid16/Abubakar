@@ -2152,7 +2152,7 @@
      "title": "An engineer signs before anything goes to the contractor",
      "why": "The app wrote the comments and marked them “AI, to be checked”. An engineer keeps, changes or drops each one, then signs.",
      "decide": "Which engineer checks and signs them?",
-     "foot": "The newest 2 of 6 are shown. The review page lists them all.",
+     "foot": "The newest 2 of 6 are shown. The list holds them all.",
      "rows": [
       {
        "name": "",
@@ -2928,6 +2928,168 @@
        "name": "CFC-00005",
        "text": "Invented lining",
        "note": "1 day overdue"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "approved, not sent",
+  "figures": {
+   "brief": {
+    "as_of": "2026-03-10T09:00:00Z",
+    "today": "2026-03-10",
+    "changes": [],
+    "queries": {
+     "open": 6,
+     "dated": 2,
+     "undated": 4,
+     "due_later": 0,
+     "late": {
+      "count": 0,
+      "rows": []
+     },
+     "waiting": {
+      "count": 0,
+      "by_kind": {},
+      "rows": []
+     },
+     "due": [],
+     "approved": {
+      "count": 6,
+      "rows": [
+       {
+        "id": "ap0",
+        "ref": "TQ-70",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": 1,
+        "status": "Approved",
+        "next_action": ""
+       },
+       {
+        "id": "ap1",
+        "ref": "TQ-71",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": 3,
+        "status": "Approved",
+        "next_action": ""
+       },
+       {
+        "id": "ap2",
+        "ref": "TQ-72",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": null,
+        "status": "Approved",
+        "next_action": ""
+       },
+       {
+        "id": "ap3",
+        "ref": "TQ-73",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": null,
+        "status": "Approved",
+        "next_action": ""
+       },
+       {
+        "id": "ap4",
+        "ref": "TQ-74",
+        "kind": "TQ",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": null,
+        "status": "Approved",
+        "next_action": ""
+       }
+      ]
+     }
+    },
+    "documents": {
+     "total": 10,
+     "ready": 8,
+     "reading": 1,
+     "not_searchable": 1,
+     "kinds": [],
+     "added": [],
+     "boundary": "Invented boundary.",
+     "needs": [
+      {
+       "id": "role",
+       "count": 0,
+       "of": 10,
+       "numbers": null
+      },
+      {
+       "id": "same_number",
+       "count": 0,
+       "of": 9,
+       "numbers": 0
+      }
+     ],
+     "same_number": []
+    }
+   },
+   "reviews": {
+    "reviews_awaiting_decision": 0,
+    "recent": []
+   },
+   "missing": [],
+   "delivery": {
+    "deliverables_total": 3,
+    "alerts": []
+   },
+   "warnings": []
+  },
+  "says": {
+   "headline": "6 contractor questions are open, none known to be late",
+   "missing": [],
+   "needs": [
+    {
+     "id": "approved",
+     "count": 6,
+     "what": "approved replies are not sent yet",
+     "title": "Only the sending is left",
+     "why": "An engineer has approved these replies. The app never sends a reply to a contractor by itself: a person sends it, then marks it as sent.",
+     "decide": "Who sends them to the contractor?",
+     "foot": "The first 4 of 6 are shown.",
+     "rows": [
+      {
+       "name": "TQ-70",
+       "text": "Invented lining",
+       "note": "1 day left"
+      },
+      {
+       "name": "TQ-71",
+       "text": "Invented lining",
+       "note": "3 days left"
+      },
+      {
+       "name": "TQ-72",
+       "text": "Invented lining",
+       "note": "No clear deadline"
+      },
+      {
+       "name": "TQ-73",
+       "text": "Invented lining",
+       "note": "No clear deadline"
       }
      ]
     }

@@ -49,6 +49,7 @@
   & .kit-progress > li:has(.kit-sign) { display: grid; grid-template-columns: 24px minmax(0, 1fr); column-gap: 12px; align-items: center; }
   & .kit-progress > li > .kit-sign { grid-row: 1 / span 2; }
   & li[class*="kit-tone--"] .kit-fill--done { background: var(--kit-tone); }
+  & .kit-insight__body:has(li[class*="kit-tone--"]) .kit-legend .kit-fill--done { background: linear-gradient(90deg, var(--kit-data) 0 34%, var(--kit-contract) 34% 67%, var(--kit-rules) 67%); }
   & li[class*="kit-tone--"] .kit-fill--doing { background: color-mix(in oklab, var(--kit-tone) 45%, var(--kit-card)); }
 
   /* ---- every dated question on its day (always on the dark band) ---- */
@@ -60,8 +61,9 @@
   & .kit-band-part__panel { margin-top: 14px; padding: 8px 24px 16px; border-radius: 14px; background: var(--kit-panel-bg); }
   & .kit-band-part__panel .kit-due__row:first-child { border-top: 0; }
   & .kit-band-part__panel .kit-due__row:last-child { border-bottom: 0; }
-  & .kit-horizon { margin-top: 12px; }
-  & .kit-horizon__days { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; overflow-x: auto; }
+  & .kit-horizon { margin-top: 12px; container-type: inline-size; }
+  & .kit-horizon__only { display: none; }
+  & .kit-horizon__days { display: grid; grid-template-columns: var(--kit-days); gap: 4px; margin: 0; padding: 0; list-style: none; overflow-x: auto; }
   & .kit-horizon__day { display: flex; flex-direction: column; min-width: 0; }
   & .kit-horizon__stack { flex: 1 1 auto; display: grid; grid-auto-rows: 26px; gap: 3px; align-content: end; min-height: 98px; padding: 4px; border-radius: 9px; background: rgba(255, 255, 255, 0.075); }
   & .kit-horizon__day--late .kit-horizon__stack { background: color-mix(in oklab, var(--kit-band-late) 18%, var(--kit-band-bg)); }
@@ -72,6 +74,12 @@
   & .kit-horizon__day--late .kit-horizon__name strong { color: var(--kit-band-late); }
   & .kit-horizon__day--today .kit-horizon__name strong { color: var(--kit-band-accent); }
   & .kit-horizon__day--slim .kit-horizon__name strong { font-weight: 400; color: var(--kit-band-soft); }
+  @container (width < 860px) { /* no room for a fortnight in one row: the days with something due, as many rows as they need */
+    & .kit-horizon__days { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); row-gap: 14px; overflow-x: visible; }
+    & .kit-horizon__day--empty { display: none; }
+    & .kit-horizon__day--late { grid-column: span 2; }
+    & .kit-horizon__only { display: block; margin: 10px 0 0; font-size: var(--size-note); color: var(--kit-band-soft); }
+  }
   /* a light mark waits only for an approval, a deep one has no reply yet; red is late, blue is coming */
   & .kit-mark { --kit-mark: #3462a8; --kit-mark-fg: #ffffff; background: var(--kit-mark); color: var(--kit-mark-fg); }
   & .kit-mark--ready { --kit-mark: #9cc4ff; --kit-mark-fg: #0b1626; }
