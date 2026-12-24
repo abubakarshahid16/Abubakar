@@ -1,4 +1,4 @@
-"""The contract's clauses on design work, cost and notice are among the sources of a query on a difference or a change. Invented text only."""
+"""The contract's clauses on design work, cost and notice are among the sources of every query. Invented text only."""
 
 from __future__ import annotations
 
@@ -8,6 +8,9 @@ import pytest
 
 from app import technical_query_cost as K
 from app import technical_query_cost_sources as S
+from tests.test_tq_g_feature_off import (
+    storage,  # noqa: F401 - the autouse database fixture
+)
 
 
 @pytest.fixture(autouse=True)
@@ -15,7 +18,7 @@ def _empty(monkeypatch):
     monkeypatch.setattr(S, "_kept", {})
 
 
-def _run(asked: list, readable=("terms", "scope", "letter")):
+def _run(asked: list, readable):
     def search(query, within):
         asked.append((query, within))
         return [{"document_id": d, "page_start": 1, "chunk_id": f"{d}-{n}", "text": f"Invented clause {n}."} for d in sorted(within) for n in (1, 2)]
@@ -23,22 +26,30 @@ def _run(asked: list, readable=("terms", "scope", "letter")):
     return SimpleNamespace(readable=frozenset(readable), _search=search)
 
 
-def test_the_contract_is_asked_and_the_start_of_the_work_everywhere_and_the_answers_are_kept():
+@pytest.fixture
+def held(monkeypatch):
+    from app import db
+    from app import technical_query_revisions as V
+
+    names = {"terms": "Terms Rev 2.pdf", "terms1": "Terms Rev 1.pdf", "offer": "Contractor Proposal.pdf", "letter": "Letter 10.pdf", "list": "Lid list.pdf"}
+    with db.connect() as conn:
+        for doc, name in names.items():
+            conn.execute("INSERT INTO documents(id,filename,sha256,size_bytes,stored_path,status,uploaded_at) VALUES (?,?,?,1,?,'ready','x')", (doc, name, doc.encode().hex().ljust(64, "0")[:64], name))
+    monkeypatch.setattr(V, "told_older", lambda conn, rows, allowed: [{**r, **({"revision_note": "older"} if r["document_id"] == "terms1" else {})} for r in rows])
+    return frozenset(names)
+
+
+def test_the_contract_in_force_is_asked_and_the_start_of_the_work_in_the_letters_and_the_answers_are_kept(held):
     asked: list = []
-    got = S.passages(_run(asked), frozenset({"terms", "scope"}))
-    assert len(got) == len({p["chunk_id"] for p in got}) == 4  # two of the contract, two of the letter, each once
-    assert {within for q, within in asked if q in S.OF_THE_CONTRACT} == {frozenset({"terms", "scope"})}
-    assert [within for q, within in asked if q in S.OF_ALL] == [frozenset({"terms", "scope", "letter"})]
-    S.passages(_run(asked), frozenset({"terms", "scope"}))
-    assert len(asked) == len(S.OF_THE_CONTRACT) + len(S.OF_ALL)
-    S.passages(_run(asked, ("terms",)), frozenset({"terms"}))  # another person's papers: asked again, never the kept ones
-    assert len(asked) == 2 * (len(S.OF_THE_CONTRACT) + len(S.OF_ALL))
-
-
-@pytest.mark.parametrize(("question", "wanted"), [
-    ("The two papers conflict on the lid.", True), ("CONTRACTOR requests a deviation.", True), ("Which one has cost impact?", True), ("Please send the lid list.", False), ("", False)])  # fmt: skip
-def test_only_a_query_on_a_difference_a_change_or_cost_needs_them(question, wanted):
-    assert S.wanted(question) is wanted
+    contracts = frozenset({"terms", "terms1", "offer"})
+    got = S.passages(_run(asked, held), contracts)
+    assert [p["chunk_id"] for p in got] == ["terms-1", "terms-2", "letter-1", "letter-2"]
+    assert {within for q, within in asked if q in S.OF_THE_CONTRACT} == {frozenset({"terms"})}
+    assert [within for q, within in asked if q in S.OF_LETTERS] == [frozenset({"letter"})]
+    S.passages(_run(asked, held), contracts)
+    assert len(asked) == len(S.OF_THE_CONTRACT) + len(S.OF_LETTERS)
+    S.passages(_run(asked, held - {"letter"}), contracts)  # another person's papers: asked again, never the kept ones
+    assert asked[-1][1] == frozenset() and len(asked) == 2 * (len(S.OF_THE_CONTRACT) + len(S.OF_LETTERS))
 
 
 def test_the_look_through_gets_them_as_sources_and_a_failure_loses_nothing(monkeypatch):

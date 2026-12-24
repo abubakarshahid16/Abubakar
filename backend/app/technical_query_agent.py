@@ -604,13 +604,11 @@ class Investigation(agentic_rag.Loop):
         return self._head_text()
 
     def _cost_clauses(self) -> tuple[str, ...]:
-        """The contract's clauses on design work, cost and notice (`technical_query_cost_sources`), numbered as sources, for a query on a difference, a change or cost; () when they
+        """The contract's clauses on design work, cost and notice (`technical_query_cost_sources`), numbered as sources; () when they
         cannot be read (logged by its class: a help, never a reason to lose the look-through)."""
         from . import technical_query_cost_sources as K
         from .technical_query_contracts import contract_ids
 
-        if not K.wanted(self.question):
-            return ()
         try:
             found = K.passages(self, frozenset(contract_ids(self.readable)))
             with connect() as conn:

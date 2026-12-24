@@ -55,6 +55,8 @@ def _doc(doc: str, filename: str, text: str, *, role: str | None = None, number:
 def library(monkeypatch):
     """A query and an invented library: a spec (contract), the standard it names, an earlier approved reply, a document the person
     may not read and one held out. The search is a plain word search over the pages (the real one needs the local models)."""
+    # the sources of these tests are numbered from the first one read; the clauses on cost every query gets are pinned in test_tq_cost_sources.py
+    monkeypatch.setattr("app.technical_query_cost_sources.passages", lambda run, contracts: [])
     item, _scope = draft_ready(monkeypatch, docs=("d1",))
     _doc("spec", "INV-SPEC-100.pdf", SPEC, role="CONTRACT_DOCUMENT", number="INV-SPEC-100")
     _doc("std", "INV-STD-200.pdf", STANDARD, role="COMPANY_STANDARD", number="INV-STD-200")
