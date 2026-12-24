@@ -188,20 +188,6 @@ def is_public(entry: dict | None) -> bool:
     return bool(entry) and is_public_name(identifier_of(entry))
 
 
-#: The owner company's best practices, by the family its own documents are numbered in: guidance, never a mandatory standard.
-_GUIDANCE = re.compile(r"\s*SABP(?![A-Za-z])", re.IGNORECASE)
-
-
-def is_guidance(entry: dict | None) -> bool:
-    """Is this held document a best practice (24 Dec 2026)? By its recorded number, else by how its file name starts. It may support
-    what a reply says; it is no requirement by itself (only what the contract makes of it)."""
-    return bool(entry) and bool(
-        _GUIDANCE.match(
-            str(entry.get("document_number") or entry.get("filename") or "")
-        )
-    )
-
-
 def is_own(entry: dict | None) -> bool:
     """A held book is one of the CLIENT'S OWN standards when its RECORDED role is a company standard (the owner's choice at upload).
     The client is a joint operation of its owner companies, so their standards are all its own (owner, 18 Nov 2026). The

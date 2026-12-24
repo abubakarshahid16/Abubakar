@@ -16,7 +16,7 @@ from RECORDED facts only, never from its words:
     not be read) -> correspondence_unapproved. A record with no known kind is no correspondence record and decides nothing;
   * no role: a technical query's INBOUND attachment (the contractor's own mail) -> contractor_proposal;
   * no role: a public standard by its identifier (`aim_review.library.is_public`) -> engineering_standard;
-  * a company or public standard that is a best practice (`aim_review.library.is_guidance`) -> best_practice, guidance only;
+  * a company or public standard that is a best practice (`is_guidance`) -> best_practice, guidance only;
   * anything else -> unknown, never guessed.
 
 What it is used for:
@@ -111,9 +111,18 @@ _CONTRACT_ROLE, _STANDARD_ROLE, _SUBMITTAL_ROLE = (
 )
 #: Roles that say nothing of authority: the correspondence record and the rest decide.
 _OPEN_ROLES = frozenset({"", "SUPPORTING_DOCUMENT"})
+#: The owner company's best practices, by the family its own documents are numbered in: guidance, never a mandatory standard.
+_GUIDANCE_NUMBER = re.compile(r"\s*SABP(?![A-Za-z])", re.IGNORECASE)
 _QUERY_FORMS = frozenset({"TQ", "CFC"})
 #: The correspondence kinds a record must carry to count (`correspondence.KINDS`); kept here so this module reads no other.
 _CORRESPONDENCE_KINDS = frozenset({"TQ", "CFC", "IQ", "LETTER"})
+
+
+def is_guidance(entry: dict) -> bool:
+    """Is this document a best practice (24 Dec 2026)? By its recorded number, else by how its file name starts. It may support
+    what a reply says; it is no requirement by itself (only what the contract makes of it)."""
+    named = str(entry.get("document_number") or entry.get("filename") or "")
+    return bool(_GUIDANCE_NUMBER.match(named))
 
 
 def classify(facts: dict | None) -> str:
@@ -181,7 +190,7 @@ def facts_of(conn, document_ids: Iterable[str]) -> dict[str, dict]:
         role = str(r[2] or "")
         out[r[0]].update(
             role=role,
-            guidance=L.is_guidance({"filename": r[1], "document_number": r[3]}),
+            guidance=is_guidance({"filename": r[1], "document_number": r[3]}),
             public_standard=not role
             and L.is_public({"filename": r[1], "document_number": r[3]}),
         )
