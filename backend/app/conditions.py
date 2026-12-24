@@ -950,12 +950,25 @@ def unread_condition(requirement: dict | None) -> str | None:
                         or (requirement or {}).get("requirement_text") or "").split())
     if not text:
         return None
-    found = _LEADING_CONDITION.match(text)
+    from . import requirements_3b
+
+    found = _LEADING_CONDITION.match(requirements_3b.without_mark(text))
     if found:
         return found.group("clause").strip()
     if len(_LIMIT_FOR_A_CASE.findall(text)) >= 2:
         return "the limit differs by case (several limits, each for a different case)"
     return None
+
+
+def _condition_of(requirement: dict) -> str | None:
+    """The rule's condition. A rule stored while a clause number in front of its sentence hid the condition ("6.1 For ..., the limit
+    is X") has none in its column; the sentence is read again then, so it is judged as the same sentence without a number is."""
+    from . import requirements_3b
+
+    if _fold(requirement.get("condition")):
+        return requirement.get("condition")
+    text = str(requirement.get("source_text") or requirement.get("requirement_text") or "")
+    return requirements_3b.parse_condition(text) if requirements_3b.without_mark(text) != text else None
 
 
 def _evaluate_v1(requirement, facts, about=None) -> dict | None:
@@ -980,7 +993,7 @@ def _evaluate_v1(requirement, facts, about=None) -> dict | None:
     """
     if (requirement or {}).get("requirement_type") != GATED_TYPE:
         return None
-    condition = (requirement or {}).get("condition")
+    condition = _condition_of(requirement)
     if not _fold(condition):
         return None
     reading = read_condition(condition)

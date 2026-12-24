@@ -263,6 +263,19 @@ _CONDITION = re.compile(
     r"\b(?P<kw>for|where|when|if|unless|in\s+the\s+case\s+of|applicable\s+to)\b\s+"
     r"(?P<rest>.+)", re.IGNORECASE | re.DOTALL)
 
+#: A clause number or list mark printed in front of a sentence: "6.1", "C.5.2", "a.", "(iv)", "3)", "6.1 a.". A number that is a value
+#: ("5.5 mm", "10 MPa") is not one: after a mark comes a capital, or the word a circumstance opens with.
+_LEAD_MARK = re.compile(
+    r"^\s*(?:(?:(?:[A-Z]\.)?\d{1,3}(?:\.\d{1,3})+\.?|\d{1,3}[.)]?|\([0-9A-Za-z]{1,4}\)|[A-Za-z][.)]|[ivx]{1,4}[.)])\s+){1,3}"
+    r"(?=[\"'(]*(?!(?:MPa|Pa|Hz|HP|V|W|N|K)\b)[A-Z]|(?:for|where|when|if|unless|under|provided|applicable|in\s+the)\b)")
+
+
+def without_mark(sentence: str | None) -> str:
+    """The sentence without the clause number or list mark in front of it. What a sentence says does not depend on its number, so a
+    reader that looks at how a sentence BEGINS reads this."""
+    return _LEAD_MARK.sub("", sentence or "", count=1)
+
+
 #: Where the main clause begins: an obligation phrase.
 _MAIN_CLAUSE = re.compile(
     r"\b(?:shall|must|should|(?:is|are)\s+(?:required|to\s+be|not\s+permitted|"
@@ -1231,7 +1244,7 @@ def parse_condition(sentence: str) -> str | None:
     the safe direction. "unless" is kept as the first word of the condition,
     never dropped: dropping it would invert the meaning.
     """
-    text = " ".join((sentence or "").split()).rstrip(".;").strip()
+    text = without_mark(" ".join((sentence or "").split())).rstrip(".;").strip()
     match = _CONDITION.match(text)
     if not match:
         return None

@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import pytest
 
-from app import comparison, conditions
+from app import comparison, conditions, requirements_3b
 
 
 def _requirement(text, **fields):
@@ -140,3 +140,44 @@ def test_pressures_of_the_same_sign_are_compared_as_before():
 
 def test_a_negative_temperature_is_a_real_value_and_is_still_compared():
     assert comparison.compare(_requirement(PLAIN), _fact("-20"))["status"] == comparison.COMPLIANT
+
+
+# ---------------------------------------- a clause number in front of the sentence
+
+TOXIC = "If the fluid is toxic, the operating temperature shall not exceed 80 °C."
+
+
+@pytest.mark.parametrize("mark", ["6.1 ", "6.1. ", "C.5.2 ", "a. ", "a) ", "(iv) ", "(3) ", "3) ", "3 ", "6.1 a. "])
+@pytest.mark.parametrize("value", ["30", "95"])
+def test_a_numbered_sentence_keeps_its_condition(mark, value):
+    """Found in the app's own rules: "If ..., the limit is X" was asked of the engineer, "6.1 If ..., the limit is X" was decided."""
+    out = comparison.compare(_requirement(mark + TOXIC), _fact(value))
+    assert out["status"] == comparison.NEEDS_ENGINEER_REVIEW
+    assert "the fluid is toxic" in out["rationale"]
+    assert requirements_3b.parse_condition(mark + TOXIC) == requirements_3b.parse_condition(TOXIC) == "the fluid is toxic"
+
+
+@pytest.mark.parametrize("material", ["carbon steel", "stainless steel", "N/A"])
+@pytest.mark.parametrize("value", ["30", "95"])
+def test_a_stored_rule_whose_condition_the_number_hid_is_judged_as_if_it_had_been_read(value, material):
+    text = "For carbon steel, the operating temperature shall not exceed 80 °C."
+    facts = [{**_fact(name="shell material"), "field_value": material, "raw_value": material, "raw_unit": None}]
+    read = comparison.compare(_requirement(text, condition="carbon steel"), _fact(value), submittal_facts=facts)
+    hidden = comparison.compare(_requirement("13.8.6 " + text), _fact(value), submittal_facts=facts)
+    assert (hidden["status"], hidden["condition"]["state"]) == (read["status"], read["condition"]["state"])
+    assert read["condition"]["state"] == {"carbon steel": conditions.SATISFIED, "stainless steel": conditions.NOT_SATISFIED,
+                                          "N/A": conditions.UNKNOWN}[material]
+
+
+def test_a_numbered_plain_limit_is_still_decided():
+    text = "6.1 The operating temperature shall not exceed 80 °C."
+    assert comparison.compare(_requirement(text), _fact("30"))["status"] == comparison.COMPLIANT
+    assert comparison.compare(_requirement(text), _fact("95"))["status"] == comparison.NON_COMPLIANT
+
+
+@pytest.mark.parametrize("text", [
+    "5.5 mm shall be the smallest thickness.", "5.5 MPa for one hour shall be held.", "10 bar if the vessel is new.",
+    "In general, gates shall open.", "Section 6.1 If a gate is open, it shall be locked.", "",
+])  # fmt: skip
+def test_a_value_or_a_word_in_front_is_not_a_mark(text):
+    assert requirements_3b.without_mark(text) == text
