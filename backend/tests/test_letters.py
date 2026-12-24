@@ -500,3 +500,45 @@ def test_the_tq_and_cfc_list_does_not_change(monkeypatch):
         x for x in after if ("technical_quer" in x or "query_" in x) and x not in before
     ]
     assert tq.list_queries(None, True, True) == []
+
+
+def test_an_administrator_without_the_letter_itself_is_not_shown_it_through_its_annex():
+    _paper("d31", f"{MINE}00031.pdf", _in())
+    letters.read_files()
+    _paper("annex", f"{MINE}00031 annex.pdf", "A table of pumps")
+    letters.read_files()
+    some = access.AccessScope(user_id="u9", allowed_document_ids=frozenset({"annex"}))
+    assert letters.overview(some, TODAY)["rows"] == []
+
+
+def test_the_documents_page_says_the_letters_own_number_subject_and_date_and_never_over_a_recorded_value():
+    from app import document_register_list as register
+
+    _paper("d31", f"{MINE}00031.pdf", _in())
+    letters.read_files()
+    scope = access.AccessScope(user_id="u1", allowed_document_ids=frozenset({"d31"}))
+    letter = next(r for r in letters.overview(scope, TODAY)["rows"])
+    row = register.all_rows(scope)[0]
+    assert (row["number"], row["title"], row["date"]) == (letter["reference"], letter["subject"], letter["dated"])
+    with db.connect() as conn:
+        conn.execute("INSERT INTO document_classification(document_id, title, suggested_by) VALUES ('d31','A title an engineer wrote','u1')")
+    assert register.all_rows(scope)[0]["title"] == "A title an engineer wrote"
+
+
+def test_a_table_made_before_the_files_own_name_was_kept_gets_its_columns():
+    with db.connect() as conn:
+        conn.execute("DROP TABLE IF EXISTS letter_files")
+        conn.execute(
+            "CREATE TABLE letter_files (document_id TEXT PRIMARY KEY, letter TEXT, is_letter INTEGER NOT NULL DEFAULT 0, facts TEXT,"
+            " reader INTEGER NOT NULL, read_at TEXT NOT NULL)"
+        )
+        letters.ensure(conn)
+        assert {"name", "pictures"} <= {r["name"] for r in conn.execute("PRAGMA table_info(letter_files)")}
+
+
+def test_a_letter_whose_file_failed_to_load_is_still_in_the_list():
+    _paper("d31", f"{MINE}00031.pdf", "")
+    with db.connect() as conn:
+        conn.execute("UPDATE documents SET status='failed' WHERE id='d31'")
+    letters.read_files()
+    assert [r["letter"] for r in letters.overview(access.unrestricted_scope(), TODAY)["rows"]] == [A + "31"]

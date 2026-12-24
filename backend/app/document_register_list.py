@@ -19,7 +19,14 @@ import logging
 import re
 import sqlite3
 
-from . import access, document_issuer_list, document_names, merged_state, states
+from . import (
+    access,
+    document_issuer_list,
+    document_names,
+    letters,
+    merged_state,
+    states,
+)
 from . import document_register as R
 from . import document_register_search as search
 from . import document_register_shown as shown_only
@@ -237,6 +244,8 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
     dups = _duplicates(conn, set(docs))
     kind = _kinds(conn, set(docs), scope.allowed_document_ids)  # THE one answer to "what kind is this document" (below)
     from_query = _query_record_fields(conn, {d for d in docs if kind[d] == "correspondence"}, scope)
+    for d, said in letters.for_register(conn, set(docs)).items():  # what the letter itself says comes before the day its e-mail came
+        from_query[d] = from_query.get(d, {}) | said
     # a contract's or a standard's own fields are never written by the reader: what its name and title block say is SHOWN instead
     open_ids = set(scope.allowed_document_ids)  # a contract list the person may open may name a paper (rule 5)
     blank = shown_only.for_documents(conn, {

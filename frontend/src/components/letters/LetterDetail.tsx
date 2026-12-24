@@ -22,14 +22,14 @@ export function LetterDetail({ letter: x, mayChange, onChange, onClose }: { lett
   return (
     <>
       <RecordHead number={x.reference} title={calmTitle(x.subject)} titleRef={title} sign={<PaperSign type={theirs ? type : "correspondence"} family={theirs ? family : "unclear"} size="large" />}
-        actions={<>{x.document_id ? <ButtonLink size="sm" variant="primary" href={paper(x.document_id)}>Open the letter</ButtonLink> : null}<Button size="sm" onClick={onClose}>Close</Button></>} />
+        actions={<>{x.document_id ? <ButtonLink size="sm" variant="primary" href={paper(x.document_id)}>{x.unread ? "Open the file" : "Open the letter"}</ButtonLink> : null}<Button size="sm" onClick={onClose}>Close</Button></>} />
       {error ? <Notice tone="problem">{error}</Notice> : null}
       {x.due_doubt ? <Notice tone="warn" title="Check the dates">The reply is asked for before the letter&rsquo;s own date. One of the two is wrong, so it is not counted as late. If it is the log, correct it there and load the log again.</Notice> : null}
       <Facts rows={[
         ...(x.state && theirs ? [{ key: "state", name: "Status", value: <StatusChip word={x.state} /> }] : []),
         { key: "dated", name: "Dated", value: x.dated ? formatDay(x.dated) : "No date read", missing: !x.dated, from: x.date_doubt ? "check it on the letter" : undefined },
         ...(theirs ? [{ key: "due", name: "Reply asked for", value: `${dueDay(x)}${x.days_late > 0 ? `, ${daysLate(x)}` : ""}`, missing: !x.due, from: x.due_from ?? undefined }] : []),
-        ...(x.document_id ? [] : [{ key: "file", name: "The letter itself", value: x.unread ? "Its file is here, but no letter could be read in it yet" : "Not in the app", missing: true }]),
+        ...(x.document_id && !x.unread ? [] : [{ key: "file", name: "The letter itself", value: x.unread ? "Its file is here, but no letter could be read in it yet" : "Not in the app", missing: true }]),
       ]} />
       {theirs && (x.kind !== "technical" || x.signs.length > 0) ? <Notice tone="quiet" title="A person decides this letter">{x.signs.length > 0 ? `It speaks of: ${x.signs.join(", ")}. ` : ""}The app writes no reply to it.</Notice> : null}
       {x.replies.length > 0 ? <RecordPart title="Replies"><Stack gap={3}>{x.replies.map((r) => <Reply key={r.letter} r={r} busy={busy} mayChange={mayChange} onSay={(yes) => void save(lettersApi.reply(x.letter, r.letter, yes))} />)}</Stack></RecordPart> : null}

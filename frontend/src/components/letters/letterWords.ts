@@ -92,11 +92,13 @@ export function whoHas(t: Task): string {
 }
 
 export interface Week { key: string; name: string; came: number; went: number; /** Of ours: written, but not signed and sent. */ unsent: number }
+/** A letter whose own date cannot be right (read two ways, or still to come) stands in no week. */
+export const dateDoubtful = (x: Letter, today = new Date().toISOString().slice(0, 10)) => !!x.dated && (x.date_doubt || x.dated.slice(0, 10) > today);
 /** Letters by the week of their own date (weeks start on Sunday), the last `count` weeks up to the newest letter. */
 export function weeks(rows: Letter[], count = 8): Week[] {
   const by = new Map<string, Week>();
   for (const x of rows) {
-    if (!x.dated || !x.side) continue;
+    if (!x.dated || !x.side || dateDoubtful(x)) continue;
     const day = new Date(`${x.dated.slice(0, 10)}T00:00:00Z`);
     day.setUTCDate(day.getUTCDate() - day.getUTCDay());
     const key = day.toISOString().slice(0, 10);

@@ -4,7 +4,7 @@ import { Small } from "../kit/Kit";
 import { Band, Insight, PairBars, ProgressRows } from "../kit/KitInsight";
 import { Decisions, OpenBar, Pair } from "../kit/KitManager";
 import { PaperSign } from "../kit/PaperSign";
-import { calmTitle, KIND_ORDER, KINDS, letterWord, plural, shortNumber, shows, tasks, trend, weeks, whoHas, type LetterFilter, type Task } from "./letterWords";
+import { calmTitle, dateDoubtful, KIND_ORDER, KINDS, letterWord, plural, shortNumber, shows, tasks, trend, weeks, whoHas, type LetterFilter, type Task } from "./letterWords";
 
 const of = (rows: Letter[], f: LetterFilter) => rows.filter((x) => shows(f, x)).length;
 
@@ -18,14 +18,14 @@ function writtenWords(rows: Letter[]): string {
 export function LettersBand({ rows, eyebrow }: { rows: Letter[]; eyebrow: string }) {
   const open = of(rows, "open"), late = rows.filter((x) => shows("late", x)), written = rows.filter((x) => shows("written", x)), oldest = Math.max(0, ...late.map((x) => x.days_late));
   const theirs = rows.filter((x) => x.side !== "out"), word = letterWord(theirs), toConfirm = late.filter((x) => shows("confirm", x)).length;
-  const undated = theirs.filter((x) => shows("open", x) && !x.due).length;
+  const undated = theirs.filter((x) => (shows("open", x) || shows("confirm", x)) && (!x.due || x.due_doubt)).length;
   return (
     <Band titleId="letters-title" eyebrow={eyebrow} title={open > 0 ? `${plural(open, word)} still need${open === 1 ? "s" : ""} a reply` : `No ${word} waits for us to write a reply`}
       lead={<>{late.length > 0 ? <><span className="kit-band__late">{late.length} {late.length === 1 ? "is" : "are"} late</span>, the oldest by {plural(oldest, "day")}{toConfirm > 0 ? `, ${toConfirm} of them with a found reply to confirm` : ""}.</>
-        : undated === 0 ? "None is past its date." : `No known date has passed. For ${plural(undated, "letter")} no reply date is known.`}
+        : undated === 0 ? "None is past its date." : `No known date has passed. For ${plural(undated, "letter")} no sure reply date is known.`}
         {word === "letter" ? " For some, the numbers do not say who wrote them: load the letters of both sides, or your log." : null}
         {written.length > 0 ? <> <span data-testid="letters-written-line">{writtenWords(written)}</span></> : null}</>}
-      beside={<OpenBar id="letters-bar" title={theirs.length === 1 ? `Where the ${word} stands` : `Where the ${plural(theirs.length, word)} stand`} shares={[
+      beside={theirs.length === 0 ? undefined : <OpenBar id="letters-bar" title={theirs.length === 1 ? `Where the ${word} stands` : `Where the ${plural(theirs.length, word)} stand`} shares={[
         { key: "engineer", value: open, words: "Need a reply" }, { key: "send", value: of(rows, "confirm"), words: "Reply to confirm" },
         { key: "app", value: written.length, words: "Reply written", note: "not signed and sent" }, { key: "done", value: of(rows, "done"), words: "Finished" }]} />} />
   );
@@ -57,13 +57,13 @@ export function LettersFirst({ rows, mayName, onKind, onFilter, onOpen }: { rows
 
 export function LettersPictures({ rows }: { rows: Letter[] }) {
   const line = weeks(rows), came = line.reduce((n, w) => n + w.came, 0), went = line.reduce((n, w) => n + w.went, 0), unsent = line.reduce((n, w) => n + w.unsent, 0);
-  const theirs = rows.filter((x) => x.side !== "out");
+  const theirs = rows.filter((x) => x.side !== "out"), doubtful = rows.filter((x) => x.side && dateDoubtful(x)).length;
   const kinds = KIND_ORDER.map((k) => { const of_ = theirs.filter((x) => x.kind === k); return { k, all: of_.length, open: of(of_, "open"), written: of(of_, "written") + of(of_, "confirm"), done: of(of_, "done") }; })
     .filter((k) => k.all > 0).sort((a, b) => b.open - a.open || b.all - a.all);
   if (kinds.length === 0) return null;
   return (
     <Pair>
-      {line.length === 0 ? null : <Insight title={trend(line)} note={`${came} came in and ${went} of ours were written in the ${plural(line.length, "week")} shown, by the date on each letter.${unsent > 0 ? ` Written is not sent: ${unsent} of ours still ${unsent === 1 ? "has" : "have"} to be signed and sent.` : ""}`}>
+      {line.length === 0 ? null : <Insight title={trend(line)} note={`${came} came in and ${went} of ours were written in the ${plural(line.length, "week")} shown, by the date on each letter.${unsent > 0 ? ` Written is not sent: ${unsent} of ours still ${unsent === 1 ? "has" : "have"} to be signed and sent.` : ""}${doubtful > 0 ? ` Left out: ${plural(doubtful, "letter")} whose own date cannot be right.` : ""}`}>
         <PairBars label="Letters by week" names={["Came in", "Written by us"]} weeks={line.map((w) => ({ key: w.key, name: w.name, about: `Week from ${w.name}: ${w.came} came in, ${w.went} written by us`, values: [w.came, w.went] }))} />
       </Insight>}
       <Insight title={kinds[0].open > 0 ? kinds[1]?.open === kinds[0].open ? "Open letters by what they are about" : `Most open letters: ${KINDS[kinds[0].k].name.toLowerCase()}` : "No kind of letter waits for a reply"} note={`Every ${letterWord(theirs)} by what it is about.`}>

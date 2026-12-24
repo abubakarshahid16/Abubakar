@@ -87,5 +87,12 @@
   & .kit-board-card { container: kit-work-band / inline-size; padding: 4px 6px; }
   & .kit-own-lines { white-space: pre-line; overflow-wrap: anywhere; }
   & .kit-facts .kit-chip { white-space: normal; }
+  /* a week's name of one line keeps the room of two, so every bar stands on one floor (as on a phone, kitInsight) */
+  & .kit-pair > .kit-bar__name { box-sizing: content-box; min-height: 2lh; }
+  /* nothing chosen: the list takes the whole width, no empty half beside it */
+  & .kit-wrap-last .kit-desk:not(:has(> .kit-desk__record)) { grid-template-columns: minmax(0, 1fr); }
+  /* a list whose last column says a name or a status in words: it wraps, it is never cut */
+  & .kit-wrap-last .kit-record-table th:nth-child(3) { width: 24%; }
+  & .kit-wrap-last .kit-record-table td:nth-child(3), & .kit-wrap-last .kit-record-table td .kit-chip { white-space: normal; overflow-wrap: anywhere; }
   & .kit-page-switch { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 0; }
 }

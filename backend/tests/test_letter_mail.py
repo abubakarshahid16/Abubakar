@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import httpx
 import pytest
 
 from app import access, db, letters
@@ -59,9 +60,9 @@ def test_a_letter_by_mail_is_a_letter_and_never_a_question(zipped, prepared):  #
 
 
 def test_the_mails_own_words_stand_beside_the_letter_and_a_file_not_read_is_named():
-    _bring(_mail({f"{LETTER}.pdf": _pdf(["Subject: PUMPS"]), "list.xlsx": b"x"}, f"{LETTER} Pumps", body="Which pressure applies?"))
+    _bring(_mail({f"{LETTER}.pdf": _pdf(["Subject: PUMPS"]), "list.xlsx": b"x"}, f"{LETTER} Pumps", body="Please find our letter. Kindly confirm receipt."))
     mail = _row()["mails"][0]
-    assert (mail["body"], mail["left_out"]) == ("Which pressure applies?", ["list.xlsx"])
+    assert (mail["body"], mail["left_out"]) == ("Please find our letter. Kindly confirm receipt.", ["list.xlsx"])
 
 
 def test_a_mail_with_no_paper_stays_with_the_questions_even_about_a_letter_the_app_knows():
@@ -70,7 +71,7 @@ def test_a_mail_with_no_paper_stays_with_the_questions_even_about_a_letter_the_a
     assert _count("technical_queries") == 1 and len(_row()["mails"]) == 1
 
 
-def test_a_fault_while_taking_a_letter_costs_no_question(monkeypatch):
+def test_a_fault_while_taking_a_letter_costs_no_question():
     client = _mail({"papers.zip": _zip({f"{LETTER}.pdf": _pdf(["A letter"])})}, "A question")
     client.message.attachments[0]["size_bytes"] += 1  # the size does not match, at every try
     with pytest.raises(ValueError, match="size"):
@@ -84,7 +85,7 @@ def test_the_same_file_known_under_another_name_is_linked_and_a_questions_attach
     ok, words = LM.store(f"{LETTER}.pdf", paper, None, "u1")
     with db.connect() as conn:
         assert conn.execute("SELECT filed_at FROM query_attachments").fetchone()[0]
-    assert ok and "already" in words and _row()["document_id"] is None and _row()["unread"] and _count("documents") == 1
+    assert ok and "already" in words and _row()["document_id"] and _row()["unread"] and _count("documents") == 1
 
 
 @pytest.mark.parametrize(
@@ -100,6 +101,12 @@ def test_the_same_file_known_under_another_name_is_linked_and_a_questions_attach
         ({f"{LETTER}.pdf": _pdf(["A letter"]), "annex.pdf": _pdf(["Which pipe?"])}, f"{LETTER} Pumps"),
         ({f"{LETTER}.pdf": _pdf(["A letter"])}, f"Question on {LETTER}"),
         ({f"RFI-00012 {LETTER}.pdf": _pdf(["A letter"])}, "Papers"),
+        ({f"{LETTER}.pdf": _form("TQ-00004", "Please confirm the pipe.")}, "Papers"),
+        ({f"{LETTER}.pdf": _pdf(["Our letter", "CONFLICT FINDING CLARIFICATION\nCFC No.: CFC-00004\nPlease confirm."])}, "Papers"),
+        ({f"{LETTER}.pdf": _pdf(["A letter"])}, "TQ00004 pumps"),
+        ({f"{LETTER}.pdf": _pdf(["A letter"])}, "T.Q. 4 pumps"),
+        ({f"{LETTER}.pdf": _pdf(["A letter"])}, "Clarification on the pumps"),
+        ({f"{LETTER}.pdf": _pdf(["A letter"])}, "Enquiry about the pumps"),
     ],
 )  # fmt: skip
 def test_a_mail_that_may_hold_a_question_stays_with_the_questions(files, subject):
@@ -107,9 +114,46 @@ def test_a_mail_that_may_hold_a_question_stays_with_the_questions(files, subject
     assert done["query_id"] and _count("letter_mail") == 0 and _count("technical_queries") >= 1
 
 
-def test_a_question_written_in_the_mail_itself_keeps_it_with_the_questions():
-    done = _bring(_mail({f"{LETTER}.pdf": _pdf(["A letter"])}, "Papers", body=f"Please also answer {PRE}TQ-00005: which pressure?"))
+@pytest.mark.parametrize(
+    "body",
+    [
+        f"Please also answer {PRE}TQ-00005",
+        "Which pressure applies?",
+        "Attached. Please advise the wall thickness.",
+        "Kindly confirm receipt and confirm the pipe size.",
+        "Please clarify the flange rating.",
+        "Our letter is attached. Let us know the design pressure.",
+    ],
+)
+def test_a_question_written_in_the_mail_itself_keeps_it_with_the_questions(body):
+    done = _bring(_mail({f"{LETTER}.pdf": _pdf(["A letter"])}, "Papers", body=body))
     assert done["query_id"] and _count("letter_mail") == 0
+
+
+@pytest.mark.parametrize(
+    "body",
+    ["Please find attached our letter.\nShould you need any clarification, do not hesitate to contact us.", "Please acknowledge receipt. https://x.test/?a=1", None],
+)
+def test_a_covering_mail_is_no_question(body):
+    assert _bring(_mail({f"{LETTER}.pdf": _pdf(["A letter"])}, "Our letter", body=body))["letter"] == A + "31"
+
+
+def test_our_own_letter_by_mail_stands_under_its_own_number_not_under_the_one_it_answers():
+    ours = "XYZ-AB-PKG9-L-0014-31"
+    done = _bring(_mail({f"{ours}.pdf": _pdf(["Reply"])}, f"RE: {LETTER} Pumps"))
+    assert done["letter"] == letters.key(ours)
+
+
+def test_google_not_answering_twice_leaves_the_mail_with_the_questions(monkeypatch):
+    def gone(*_a, **_k):
+        raise httpx.ConnectTimeout("no answer")
+
+    monkeypatch.setattr(LM, "take", gone)
+    client = _mail({f"{LETTER}.pdf": _pdf(["A letter"])}, "A question", provider_message_id="g77")
+    with pytest.raises(httpx.ConnectTimeout):
+        _bring(client)
+    assert _count("technical_queries") == 0
+    assert _bring(client)["query_id"] and _count("technical_queries") == 1
 
 
 def test_a_thread_that_is_a_question_stays_one_and_a_mail_held_before_is_not_moved():

@@ -1,6 +1,6 @@
 /** The letters list (owner, 25 Dec 2026). Invented letters; the server is mocked. */
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Letter, Letters } from "../../api/letters";
 
 const api = vi.hoisted(() => ({ list: vi.fn(), read: vi.fn(), load: vi.fn(), choose: vi.fn(), reply: vi.fn() }));
@@ -24,7 +24,8 @@ const list = () => screen.getByRole("table", { name: "Letters" });
 const subjects = () => within(list()).getAllByRole("button").map((b) => /Matter \d+/.exec(b.textContent ?? "")?.[0]);
 const choose = (n: number) => fireEvent.click(within(list()).getByRole("button", { name: new RegExp(`Matter ${n}`) }));
 
-beforeEach(() => { Object.values(api).forEach((f) => f.mockReset()); api.list.mockImplementation(() => ok(DATA)); api.read.mockImplementation(() => ok(DATA)); });
+afterEach(() => { vi.useRealTimers(); });
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: new Date("2032-01-05T08:00:00Z") }); Object.values(api).forEach((f) => f.mockReset()); api.list.mockImplementation(() => ok(DATA)); api.read.mockImplementation(() => ok(DATA)); });
 
 it("says what needs a reply first, keeps a written reply that is not sent apart, and every count equals its list", async () => {
   render(<LettersList />);
@@ -102,7 +103,7 @@ it("a reply date before the letter's own date is asked about, never called late"
   api.list.mockImplementation(() => ok({ ...DATA, rows: [letter(15, { due: "2031-11-20", due_from: "your log", due_doubt: true })] }));
   render(<LettersList />);
   expect(within(await screen.findByRole("table", { name: "Letters" })).getByText("Check the date")).toBeTruthy();
-  expect(screen.getByText("None is past its date.", { exact: false })).toBeTruthy();
+  expect(screen.getByText(/For 1 letter no sure reply date is known/)).toBeTruthy();
   choose(15);
   expect(screen.getByText("Check the dates")).toBeTruthy();
 });
@@ -173,7 +174,7 @@ it("claims nothing it does not know: no side, no date, no letter that may be ope
   api.list.mockImplementation(() => ok({ ...DATA, rows: [letter(15, { side: null }), letter(16, { side: null })] }));
   const first = render(<LettersList />);
   expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("2 letters still need a reply");
-  expect(screen.getByText(/For 2 letters no reply date is known\..*the numbers do not say who wrote them/)).toBeTruthy();
+  expect(screen.getByText(/For 2 letters no sure reply date is known\..*the numbers do not say who wrote them/)).toBeTruthy();
   expect(screen.queryByText(/contractor letter|None late|No letter has a date/)).toBeNull();
   first.unmount();
   api.list.mockImplementation(() => ok({ ...DATA, rows: [], hidden: 5, may_change: false }));
@@ -199,4 +200,20 @@ it("keeps the report of the first load when the first letters come in", async ()
 
 it("a week without a letter keeps its place", () => {
   expect(weeks([letter(1, { dated: "2031-11-09" }), letter(2, { dated: "2031-11-30" })]).map((w) => [w.name, w.came])).toEqual([["9 Nov", 1], ["16 Nov", 0], ["23 Nov", 0], ["30 Nov", 1]]);
+});
+
+it("a letter dated in the future stands in no week, and the words say so", async () => {
+  expect(weeks([letter(1, { dated: "2031-12-07" }), letter(2, { dated: "2033-12-13" }), letter(3, { dated: "2031-12-08", date_doubt: true })]).map((w) => w.came)).toEqual([1]);
+  api.list.mockImplementation(() => ok({ ...DATA, rows: [...DATA.rows, letter(21, { dated: "2033-01-01" })] }));
+  render(<LettersList />);
+  expect(await screen.findByText(/Left out: 1 letter whose own date cannot be right/)).toBeTruthy();
+});
+
+it("a file no letter was read in yet can be opened, and the row says so", async () => {
+  api.list.mockImplementation(() => ok({ ...DATA, rows: [letter(15, { unread: true })] }));
+  render(<LettersList />);
+  await screen.findByRole("table", { name: "Letters" });
+  expect(list().textContent).toContain("Its file is not read yet");
+  choose(15);
+  expect(await screen.findByRole("link", { name: "Open the file" })).toBeTruthy();
 });

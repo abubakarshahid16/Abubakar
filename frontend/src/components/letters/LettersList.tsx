@@ -41,6 +41,7 @@ export function LettersList() {
   const close = (letter: string) => { // the keyboard goes back to the row it came from
     setOpen(null);
     listRef.current?.querySelector<HTMLElement>(`[data-letter="${CSS.escape(letter)}"]`)?.closest("button")?.focus();
+    if (document.activeElement === document.body) listRef.current?.querySelector<HTMLElement>("button")?.focus(); // its row left this list
   };
   const picked = data.rows.find((x) => x.letter === open);
   const rows = data.rows.filter((x) => shows(filter, x) && (!kind || x.kind === kind) && finds(words, x)).sort(byUrgency);
@@ -51,14 +52,14 @@ export function LettersList() {
   const problems = (Object.keys(PROBLEM_WORDS) as Array<keyof typeof PROBLEM_WORDS>).filter((k) => data.problems[k]?.length);
   return (
     <>
-      {none ? <Band titleId="letters-title" title={data.hidden > 0 ? "No letter that you may open" : "No letters yet"} lead={data.hidden > 0 ? `The app holds ${plural(data.hidden, "letter")} you may not open. Ask an administrator.`
+      {none ? <Band titleId="letters-title" title={data.hidden > 0 ? "No letter that you may open" : "No letters yet"} lead={data.hidden > 0 ? `The app holds ${plural(data.hidden, "letter")} you may not open.${data.may_change ? "" : " Ask an administrator."}`
         : data.may_change ? "Load the letters and your Excel log. The app reads each letter's number, date and subject by itself." : "An administrator loads the letters."} />
         : <LettersBand rows={data.rows} eyebrow={data.log_loaded_at ? `Letters. Your log was loaded on ${formatDay(data.log_loaded_at)}` : "Letters"} />}
       <div className="kit-manager">
         {error ? <Notice tone="problem">{error}</Notice> : null}
         {none ? null : <><LettersFirst rows={data.rows} mayName={data.may_change} onKind={(k) => goToList("open", k)} onFilter={goToList} onOpen={openOne} />
         <LettersPictures rows={data.rows} />
-        <div ref={listRef}>
+        <div ref={listRef} className="kit-wrap-last">
           <Stack gap={4} label="Every letter">
             <SectionTitle>Every letter</SectionTitle>
             <ChipGroups label="Which letters" groups={[{ name: "Ours to do", chips: chips(["open", "late", "confirm"]) }, { name: "Under way and finished", chips: chips(["written", "done"]) }, { name: "Other lists", chips: chips(["ours", "all"]) }]} />
@@ -92,7 +93,7 @@ function row(x: Letter, withPerson: boolean, chosen: boolean, onChoose: () => vo
   const ours = x.side === "out";
   return {
     key: x.letter, chosen, onChoose, sign: <PaperSign type={ours ? "correspondence" : type} family={ours ? "unclear" : family} />, first: calmTitle(x.subject), tight: withPerson ? x.person ?? "nobody has it yet" : x.state ?? undefined,
-    second: <><span data-letter={x.letter}>{x.reference}</span>{x.dated ? `, ${formatDay(x.dated)}` : ", no date read"}{ours ? null : <>{" · "}<TypeLabel family={family}>{name}</TypeLabel></>}{x.document_id ? null : x.unread ? " \u00b7 Its file is not read yet" : " \u00b7 The letter itself is not in the app"}</>,
+    second: <><span data-letter={x.letter}>{x.reference}</span>{x.dated ? `, ${formatDay(x.dated)}` : ", no date read"}{ours ? null : <>{" · "}<TypeLabel family={family}>{name}</TypeLabel></>}{x.unread ? " \u00b7 Its file is not read yet" : x.document_id ? null : " \u00b7 The letter itself is not in the app"}</>,
     cells: [
       ours ? "" : <span key="due"><span className="kit-nowrap">{dueDay(x)}</span>{x.days_late > 0 ? <><br /><span className="kit-nowrap kit-late">{daysLate(x)}</span></> : x.due_doubt ? <><br /><span className="kit-nowrap">Check the date</span></> : null}</span>,
       withPerson ? x.person ?? "Nobody yet" : x.state ? <StatusChip key="state" word={x.state} /> : ours ? "Our letter" : "",

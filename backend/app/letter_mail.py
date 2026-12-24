@@ -1,21 +1,25 @@
 """A letter that comes by e-mail goes to the letters list, never among the contractor's questions (owner, 25 Dec 2026: "there will be new
-letters"). The rule leans to the questions: only an e-mail whose every paper carries a letter's number is taken. One that names a TQ,
-CFC, IQ or RFI anywhere (subject, text, file names), has no paper, belongs to a question's thread or was held as a question before stays with
-the questions exactly as it was; so does one whose files the app may not take. The e-mail's words stand beside the letter, for an
-administrator, so nothing written in it is out of sight. Nothing is answered or sent.
+letters"). The rule leans to the questions: an e-mail is taken only when every paper carries a letter's number, none is a question's
+form inside, and neither subject, text nor file names ask anything. Every other one (also in a question's thread, held as a question before,
+without a paper, or with files the app may not take) goes the way it always did. The e-mail's words stand beside the letter, for an
+administrator. Nothing is answered or sent.
 """
 
 from __future__ import annotations
 
+import html
 import json
 import re
+import zipfile
 from collections.abc import Callable
 from io import BytesIO
 
 from . import (
     attachment_safety,
+    correspondence,
     letter_reader,
     letters,
+    pdf_guard,
     technical_query_subject,
     technical_query_zip,
 )
@@ -24,22 +28,60 @@ from .db import connect
 
 #: Why the import does not count it among the questions.
 IN_LETTERS = "kept in the letters list"
-_KINDS = (
-    r"(?<![A-Za-z0-9])(?:TQs?|CFCs?|IQs?|RFIs?)(?![A-Za-z0-9])|technical\s+quer|conflict\s+finding|clarification\s+request"
-    r"|request\s+for\s+(?:information|clarification)"
+#: The names of the question forms, however written ("TQ00004", "T.Q. 4", "RFI-12").
+_FORMS = (
+    r"(?<![A-Za-z0-9])(?:T\.?\s?Q|CFC|I\.?Q|RFI)s?(?:\.|\d+)?(?![A-Za-z])|technical\s+quer|conflict\s+finding"
+    r"|\bclarif\w*|\bquer(?:y|ies)\b|\bquestions?\b|\b[ei]nquir\w*|\brequests?\s+for\s+information|\?"
 )
-#: What makes an e-mail a question: in its text only the names of the forms, in its subject and file names also the plain words.
-_QUESTION_TEXT = re.compile(_KINDS, re.IGNORECASE)
-_QUESTION = re.compile(rf"{_KINDS}|\bquer(?:y|ies)\b|\bquestions?\b", re.IGNORECASE)
+_QUESTION = re.compile(_FORMS, re.IGNORECASE)
+#: What the text of a mail says when it wants an answer of its own, beside the letter it brings.
+_REQUEST = re.compile(
+    rf"{_FORMS}|\b(?:confirm|advise|explain|which|what|whether|how|inform\s+us|let\s+us\s+know|answer|respond|response|urgent\w*)\b"
+    r"|\bplease\s+(?:provide|send|give|reply|tell|state|specify)\b",
+    re.IGNORECASE,
+)
+#: The title of a question's form, on a line of its own.
+_FORM_TITLE = re.compile(
+    r"^\s*(?:technical\s+query|conflict\s+finding\s+clarification|information\s+query|request\s+for\s+(?:information|clarification))"
+    r"(?:\s+form)?\s*(?:\([^)\n]{1,12}\))?\s*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+#: What every covering mail says, and a link: neither asks anything.
+_POLITE = re.compile(
+    r"https?://\S+|\b(?:confirm|acknowledge)\s+(?:the\s+|its\s+|your\s+|safe\s+)?receipt\b"
+    r"|\b(?:should|if)\s+you\s+(?:have|need|require)\s+any[^.\n?]*|\b(?:do\s+not|don.t)\s+hesitate[^.\n?]*",
+    re.IGNORECASE,
+)
 
 
 def _numbers(text: str | None) -> tuple[str, ...]:
     return letter_reader.numbers((text or "").replace("_", " "))
 
 
-def _asks(text: str | None, words: re.Pattern[str] = _QUESTION) -> bool:
+def _asks(text: str | None) -> bool:
     said = (text or "").replace("_", " ")
-    return bool(technical_query_subject.REF.search(said) or words.search(said))
+    return bool(technical_query_subject.REF.search(said) or _QUESTION.search(said))
+
+
+def _wants_an_answer(body: str | None) -> bool:
+    said = _POLITE.sub(" ", body or "")
+    return _asks(said) or bool(_REQUEST.search(said))
+
+
+def _is_form(name: str, data: bytes) -> bool:
+    """The paper itself is a TQ, CFC or IQ form, whatever its file is called (`correspondence.recognise`, the one judge of that)."""
+    if name.lower().endswith(".pdf"):
+        with pdf_guard.open_pdf(stream=data, filetype="pdf") as doc:
+            pages = [doc[n].get_text() for n in range(min(len(doc), 3))]
+    else:
+        with zipfile.ZipFile(BytesIO(data)) as book:
+            xml = book.read("word/document.xml").decode("utf-8", "replace")
+        pages = [html.unescape(re.sub(r"<[^>]+>", "", re.sub(r"</w:p>|<w:br/>", "\n", xml)))]
+    return any(
+        _FORM_TITLE.search(pages[n])
+        or correspondence.recognise("", pages[n:]).kind in ("TQ", "CFC", "IQ")
+        for n in range(len(pages))
+    )
 
 
 def _held(conn, message, mailbox_id: str) -> tuple[bool, str | None]:
@@ -72,7 +114,9 @@ def store(
         )
     except upload_mod.UploadError as exc:
         return False, exc.message
-    letters.note_file(row["id"], name, actor)
+    other = letters.note_file(row["id"], name, actor)
+    if other:
+        return True, f"the app already holds this file as letter {other}"
     return (
         True,
         "the app already holds this file" if known else "loaded; the app reads it now",
@@ -113,8 +157,8 @@ def take(
 ) -> dict | None:
     """The e-mail kept with its letter, or None: it is not surely about a letter, and goes the way of every other e-mail."""
     names = [a["filename"] for a in message.attachments if not a.get("inline_picture")]
-    if any(_asks(t) for t in (message.subject, *names)) or _asks(
-        message.body, _QUESTION_TEXT
+    if any(_asks(t) for t in (message.subject, *names)) or _wants_an_answer(
+        message.body
     ):
         return None
     with connect() as conn:
@@ -132,9 +176,12 @@ def take(
         not papers
         or not all(_numbers(name) for name, _ in papers)
         or any(_asks(name) for name, _ in files)
+        or any(_is_form(name, data) for name, data in papers)
     ):
         return None
-    about = (*_numbers(message.subject), *_numbers(papers[0][0]))[0]
+    # the letter it brings, not one it only answers: a number of the subject counts when a paper carries it
+    brought = [n for name, _ in papers for n in _numbers(name)]
+    about = next((n for n in _numbers(message.subject) if n in brought), brought[0])
     left = [name for name, data in files if data is None]
     refused = [
         name for name, data in papers if not store(name, data, admin_role, actor)[0]

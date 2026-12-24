@@ -76,6 +76,10 @@ _NAMED = " OR ".join(f"n LIKE '%-{word}-%'" for word in ("L", "LTR", "LET"))
 
 def ensure(conn) -> None:
     conn.executescript(_SCHEMA)
+    held = {r["name"] for r in conn.execute("PRAGMA table_info(letter_files)")}
+    if "pictures" not in held:  # a table made before the file's own name was kept
+        conn.execute("ALTER TABLE letter_files ADD COLUMN name TEXT")
+        conn.execute("ALTER TABLE letter_files ADD COLUMN pictures INTEGER NOT NULL DEFAULT 0")
 
 
 def now() -> str:
@@ -120,12 +124,17 @@ def _facts(found: letter_reader.Letter) -> dict[str, Any]:
     }
 
 
-def note_file(document_id: str, name: str, actor: str | None) -> None:
+#: How much of a paper the app has read so far: more of it is a reason to look again.
+_PAGES = "((SELECT COUNT(*) FROM pages p WHERE p.document_id = d.id) + (SELECT COUNT(*) FROM page_ocr o WHERE o.document_id = d.id))"
+
+
+def note_file(document_id: str, name: str, actor: str | None) -> str | None:
     """A letter's file is in the library: it stands in the list from now on, under the name it came with (the library may hold the same file
-    under another), whether or not it can be read later. A file so far known only as a question's attachment becomes a library paper."""
+    under another), whether or not it can be read later. A file so far known only as a question's attachment becomes a library paper.
+    Returns another letter's number when the file already stands under that one."""
     named = letter_reader.numbers(name.replace("_", " "))
     if not named:
-        return
+        return None
     technical_queries.ensure_ready()
     with connect() as conn:
         ensure(conn)
@@ -135,6 +144,26 @@ def note_file(document_id: str, name: str, actor: str | None) -> None:
             " ON CONFLICT(document_id) DO UPDATE SET letter=excluded.letter, reader=0, name=excluded.name WHERE letter_files.letter IS NULL",
             (document_id, key(named[0]), now(), name),
         )
+        held = conn.execute(
+            "SELECT letter FROM letter_files WHERE document_id=?", (document_id,)
+        ).fetchone()["letter"]
+    return None if held == key(named[0]) else held
+
+
+def for_register(conn, ids: set[str]) -> dict[str, dict[str, tuple[str, str]]]:
+    """{document id: {field: (value, where)}}: a letter's own number, subject and date, for the Documents page, so both pages say the same.
+    Reads only; the caller passes the papers the person may open and never puts these over a value a person or the register holds."""
+    if not ids or not _tables(conn):
+        return {}
+    out = {}
+    for r in conn.execute("SELECT document_id, facts FROM letter_files WHERE is_letter = 1"):
+        if r["document_id"] not in ids:
+            continue
+        said = json.loads(r["facts"])
+        dated = None if said["date_doubt"] else said["dated"]
+        fields = {"number": said["reference"], "title": said["subject"], "date": dated}
+        out[r["document_id"]] = {k: (v, "the letter itself (shown only, not stored)") for k, v in fields.items() if v}
+    return out
 
 
 def read_files() -> int:
@@ -143,11 +172,11 @@ def read_files() -> int:
     with connect() as conn:
         ensure(conn)
         todo = conn.execute(
-            "SELECT d.id, COALESCE(f.name, d.filename) AS n, (SELECT COUNT(*) FROM page_ocr o WHERE o.document_id = d.id) AS pictures"
-            " FROM documents d LEFT JOIN letter_files f ON f.document_id = d.id WHERE d.status IN ('ready','no_searchable_content')"
+            f"SELECT d.id, COALESCE(f.name, d.filename) AS n, {_PAGES} AS pictures"
+            " FROM documents d LEFT JOIN letter_files f ON f.document_id = d.id WHERE d.status IN ('ready','no_searchable_content','failed')"
             f" AND ({_NAMED.replace('n LIKE', 'COALESCE(f.name, d.filename) LIKE')})"
             " AND (f.document_id IS NULL OR f.reader <> ? OR (f.is_letter = 0 AND f.pictures <>"
-            " (SELECT COUNT(*) FROM page_ocr o WHERE o.document_id = d.id)))",
+            f" {_PAGES}))",
             (READER,),
         ).fetchall()
     for doc in todo:
@@ -405,7 +434,8 @@ def _read_all(conn, scope: access.AccessScope):
     named = {r["letter"] for r, _ in rows}
     # the log and the e-mails were granted to nobody: an administrator reads them, others only the line of a letter they may open. A
     # letter whose file somebody may not open is shut to them, log or no log
-    shut = {x for x in named if x not in opened and not papers.get(x)}
+    own = {r["letter"] for r, _ in rows if r["is_letter"]}
+    shut = {x for x in named if x not in opened and (x in own or not papers.get(x))}
     return files, papers, log, twice, opened, named, shut
 
 
@@ -551,7 +581,7 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
                 "days_late": max(late, 0),
                 "replies": replies,
                 "document_id": next(iter(papers.get(x, [])), None)
-                if x in opened
+                if x in seen
                 else None,
                 "attachments": len(papers.get(x, [])) - (x in opened),
                 "in_log": x in log,

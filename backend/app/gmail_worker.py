@@ -156,6 +156,10 @@ def _content(client, message, source: dict[str, Any]) -> bytes | None:
     return content
 
 
+#: The e-mails whose papers Google did not hand over once, while the app looked for a letter.
+_WAITED: set[tuple[str, str]] = set()
+
+
 def _process_message(
     client: GmailApiClient,
     message_id: str,
@@ -192,8 +196,9 @@ def _process_message(
 
     try:  # a letter is no question: it goes to the letters list
         letter = letter_mail.take(message, mailbox_id, actor_user_id, admin_role, content_of, lambda: _store_raw_email(client.raw_message(message_id)))
-    except Exception as exc:  # noqa: BLE001 - a fault there never costs a question: the e-mail goes the way it always did
-        if is_transient(exc):
+    except Exception as exc:  # noqa: BLE001 - whatever fails there, the e-mail goes the way it always did
+        if is_transient(exc) and (mailbox_id, message_id) not in _WAITED:
+            _WAITED.add((mailbox_id, message_id))  # Google did not answer: one more try, then it is stored among the questions, never left out
             raise
         log.warning("letter mail: not taken as a letter (%s)", type(exc).__name__)
         letter = None
