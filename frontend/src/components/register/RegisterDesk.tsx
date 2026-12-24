@@ -62,14 +62,12 @@ export interface RegisterDeskProps {
   refreshKey: number;
   /** Adding papers: shown when asked for. */
   adding: ReactNode;
-  /** The offers of a role, shown with the papers that have none. */
-  offers: ReactNode;
   cards: ReactNode;
   /** What the last action on a paper did. */
   notice?: ReactNode;
 }
 
-export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, onOpen, onDetails, onReview, onRole, refreshKey, adding, offers, cards, notice }: RegisterDeskProps) {
+export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, onOpen, onDetails, onReview, onRole, refreshKey, adding, cards, notice }: RegisterDeskProps) {
   const [view, setView] = useState<View>(() => viewFrom(initialSearch));
   const [order, setOrder] = useState(() => firstSort(viewFrom(initialSearch).need));
   const [offset, setOffset] = useState(0);
@@ -182,7 +180,6 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
       <Stack gap={4}>
         {addOpen ? adding : null}
         {notice}
-        {need === "role" && shown !== "cards" ? offers : null}
         {shown === "cards" || !listed ? null : <TypeGroups buttons={listed.page.buttons} chosen={button} onChoose={(id) => change({ button: id })} />}
         <ListBar label="Show the documents as" views={([["desk", "List and record"], ["columns", "All columns"], ["cards", "Cards"]] as const).map(([id, words]) => (
           <Button key={id} size="sm" aria-pressed={shown === id} onClick={() => change({ shown: id })}>{words}</Button>

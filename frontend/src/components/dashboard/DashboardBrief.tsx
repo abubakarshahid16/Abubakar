@@ -8,7 +8,6 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 
 import { dashboardBrief, type BriefQuery, type DashboardBrief as Brief } from "../../api/dashboardBrief";
 import { documentsApi, reviews as reviewsApi } from "../../api/client";
-import { pendingRoleSuggestions, type PendingRoleSuggestions } from "../../api/roleSuggestion";
 import { formatSaudi, saudiDay } from "../../format/when";
 import { usePoll } from "../../hooks/usePoll";
 import type { ManagementSummary, MetricWarning, MissingStandard, ReviewDashboard } from "../../types/api";
@@ -52,21 +51,19 @@ export interface DashboardBriefProps {
 export function DashboardBrief({ delivery, warnings, isAdmin, onRetry, onOpen, actions }: DashboardBriefProps) {
   const [brief, setBrief] = useState<Brief | null | undefined>(undefined);
   const [reviews, setReviews] = useState<ReviewDashboard | null | undefined>(undefined);
-  const [roles, setRoles] = useState<PendingRoleSuggestions | null | undefined>(undefined);
   const [missing, setMissing] = useState<MissingStandard[] | null | undefined>(undefined);
   const [chosen, setChosen] = useState<string | null>(null);
 
   const load = useCallback(() => Promise.all([
     dashboardBrief().then((r) => setBrief(r.ok ? r.data : null)),
     reviewsApi.dashboard().then((r) => setReviews(r.ok ? r.data : null)),
-    pendingRoleSuggestions().then(setRoles),
   ]), []);
   usePoll(load, false);
   // the list of missing standards reads every citation: once per visit is enough
   const loadMissing = useCallback(() => documentsApi.missingStandards().then((r) => setMissing(r.ok ? r.data : null)), []);
   useEffect(() => { void loadMissing(); }, [loadMissing]);
 
-  const figures = { brief, reviews, roles, missing, delivery, warnings, isAdmin };
+  const figures = { brief, reviews, missing, delivery, warnings, isAdmin };
   const list = needs(figures).filter((x) => x.id !== "system"); // the app's own checks stand under "System details", for the person who looks after it
   const current = list.find((x) => x.id === chosen) ?? list[0];
   const gone = missingFigures(figures);
@@ -101,6 +98,7 @@ function Findings({ brief, missing, onOpen }: { brief: Brief; missing: MissingSt
       return x.queries.length === 0 ? [] : [{ key: x.day, day: `${p.name} ${p.date} ${p.month}`, when: i === 0 ? "Today" : i === 1 ? "Tomorrow" : `In ${i} days`, tone: i === 0 ? "today" as const : undefined, ...row(x.queries) }];
     }),
   ] : [];
+  const spread = d.added.filter((x) => x.count > 0).length > 2; // papers of one or two days are a line of "What changed", not a chart
   const kinds = [...d.kinds].sort((a, b) => b.total - a.total);
   const gaps = missing ? missingFirst(missing) : [];
   const changes = brief.changes.map((c) => ({ ...c, words: changeWords(c) })).filter((c) => c.words);
@@ -120,11 +118,9 @@ function Findings({ brief, missing, onOpen }: { brief: Brief; missing: MissingSt
           <ProgressRows most={Math.max(1, ...kinds.map((k) => k.total))} legend={{ done: "Can be searched", doing: "Still being read", left: "Cannot be searched" }}
             rows={kinds.map((k) => ({ key: k.id, name: k.label, words: k.ready === k.total ? `${k.total.toLocaleString("en-US")}, all ready` : `${k.ready.toLocaleString("en-US")} of ${k.total.toLocaleString("en-US")} ready`, done: k.ready, doing: k.reading, left: k.not_searchable }))} />
         </Insight>
-        <Insight testId="added" title={addedTitle(d.added)} note={`Papers added each day, the last ${d.added.length} days: ${d.added.reduce((s, x) => s + x.count, 0).toLocaleString("en-US")} in all.`}>
-          {d.added.filter((x) => x.count > 0).length > 2 ? <DayBars label="Papers added each day" days={d.added.map((x, i) => ({ key: x.day, name: String(dayParts(x.day).date), value: x.count, strong: i >= d.added.length - 2 }))} /> : null}
-        </Insight>
-      </Columns>
-      <Columns>
+        {spread ? <Insight testId="added" title={addedTitle(d.added)} note={`Papers added each day, the last ${d.added.length} days: ${d.added.reduce((s, x) => s + x.count, 0).toLocaleString("en-US")} in all.`}>
+          <DayBars label="Papers added each day" days={d.added.map((x, i) => ({ key: x.day, name: String(dayParts(x.day).date), value: x.count, strong: i >= d.added.length - 2 }))} />
+        </Insight> : null}
         <Insight testId="missing-standards" title={missing === undefined ? "Missing standards" : missing === null ? "The missing standards could not be read" : missingTitle(gaps, missing.length)} note={missingNote(gaps, missing?.length ?? 0)}>
           {missing === undefined ? <Small>Reading which standards our papers cite</Small> : (
             <Stack gap={4}>

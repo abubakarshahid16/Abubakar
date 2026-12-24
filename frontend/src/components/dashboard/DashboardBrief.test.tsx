@@ -33,7 +33,7 @@ function brief(over: { late?: BriefQuery[]; waiting?: BriefQuery[]; shared?: num
 }
 const NO_REVIEWS = { reviews_awaiting_decision: 0, recent: [] } as never;
 const NOTHING_LATE = { deliverables_total: 9, alerts: [] } as never;
-const figures = (b: Brief | null | undefined, over: Partial<Figures> = {}): Figures => ({ brief: b, reviews: NO_REVIEWS, missing: [], roles: { total: 0, groups: [] } as never, delivery: NOTHING_LATE, warnings: [], ...over });
+const figures = (b: Brief | null | undefined, over: Partial<Figures> = {}): Figures => ({ brief: b, reviews: NO_REVIEWS, missing: [], delivery: NOTHING_LATE, warnings: [], ...over });
 
 describe("the list of what needs a person", () => {
   it("puts late queries first, then replies waiting, then the papers, and leaves out what is at 0", () => {
@@ -89,12 +89,9 @@ describe("the list of what needs a person", () => {
     expect(two.rows.map((r) => r.note)).toEqual(["9 days overdue", "3 days overdue, reply ready"]);
   });
 
-  it("claims no more than was read: suggestions still missing, a stopped reply, a reader with no papers", () => {
+  it("claims no more than was read: a stopped reply, a reader with no papers", () => {
     const papers = figures(brief({ role: 5 }));
-    const title = (roles: Figures["roles"]) => needs({ ...papers, roles }).find((x) => x.id === "role")!.title;
-    expect(title(undefined)).toBe("Say what each paper is for");
-    expect(title({ total: 0, groups: [] } as never)).toBe("Say what each paper is for");
-    expect(missingFigures({ ...papers, roles: null })).toContain("suggested uses of papers");
+    expect(needs(papers).find((x) => x.id === "role")!.title).toBe("Say what each paper is for");
     expect(needs(figures(brief({ late: [q("1", -3, "Failed")] })))[0].title).toBe("It has stopped and needs a look");
     const none = { ...brief().documents, total: 0, ready: 0, reading: 0, not_searchable: 0 };
     expect([readingTitle(none), readingNote(none)]).toEqual(["There are no papers you can open yet", undefined]);

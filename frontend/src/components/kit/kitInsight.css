@@ -112,7 +112,7 @@
   & .kit-due__items { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 2px 28px; min-width: 0; }
   & button.kit-due__item { display: grid; grid-template-columns: 10ch minmax(0, 1fr); gap: 8px; min-height: 32px; align-items: baseline; padding: 4px 0; border: 0; background: none; color: var(--color-slateish-200); font-size: var(--size-list); line-height: 1.45; text-align: left; cursor: pointer; box-shadow: none; }
   & .kit-due__item strong { font-weight: var(--weight-strong); color: var(--color-slateish-100); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  & .kit-due__item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  & .kit-due__item span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
   & button.kit-due__item:hover { text-decoration: underline; }
   & .kit-due__more { padding-block: 4px; font-size: var(--size-note); color: var(--color-slateish-300); }
 
@@ -179,8 +179,8 @@
   & .kit-desk__record { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; min-width: 0; padding: 22px 24px; border-radius: 14px; background: var(--kit-record-bg); display: flex; flex-direction: column; gap: 20px; }
   & .kit-record-wrap { overflow-x: auto; container-type: inline-size; }
   & .kit-record-table { font-size: var(--size-list); }
-  & .kit-record-table th { padding: 8px 10px; background: none; position: static; white-space: nowrap; border-bottom: 1px solid var(--color-ink-500); font-size: var(--size-note); font-weight: 500; color: var(--color-slateish-300); }
-  & .kit-record-table td { padding: 7px 10px 8px; vertical-align: top; line-height: 1.45; border-bottom: 1px solid var(--color-ink-700); font-variant-numeric: tabular-nums; }
+  & .kit-record-table th { padding: 8px 8px; background: none; position: static; white-space: nowrap; border-bottom: 1px solid var(--color-ink-500); font-size: var(--size-note); font-weight: 500; color: var(--color-slateish-300); }
+  & .kit-record-table td { padding: 7px 8px 8px; vertical-align: top; line-height: 1.45; border-bottom: 1px solid var(--color-ink-700); font-variant-numeric: tabular-nums; }
   & .kit-record-table tbody tr:nth-child(even) td { background: none; }
   & .kit-record-table tbody tr { cursor: pointer; }
   & .kit-record-table tbody tr:hover td { background: var(--color-ink-850); }
@@ -188,9 +188,9 @@
   & .kit-record-table tbody tr[data-chosen] td:first-child { box-shadow: inset 3px 0 0 var(--kit-panel-accent); }
   /* fixed shares: a long type never pushes the number aside or the date out of the list */
   & .kit-record-table { table-layout: fixed; }
-  & .kit-record-table th:nth-child(1) { width: 47%; }
-  & .kit-record-table th:nth-child(2) { width: 19%; }
-  & .kit-record-table th:nth-child(3) { width: 16%; }
+  & .kit-record-table th:nth-child(1) { width: 44%; }
+  & .kit-record-table th:nth-child(2) { width: 22%; }
+  & .kit-record-table th:nth-child(3) { width: 15%; }
   & .kit-record-table :is(td:nth-child(3), td:nth-child(4)) { white-space: nowrap; }
   & .kit-record-note { margin-left: 10px; font-weight: 500; color: var(--kit-check-fg); white-space: nowrap; }
   & button.kit-record-open { display: block; width: 100%; min-height: 0; padding: 0 0 0 4px; border: 0; background: none; box-shadow: none; text-align: left; font-size: var(--size-list); line-height: 1.45; color: var(--color-slateish-200); cursor: pointer; }

@@ -50,7 +50,7 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 function show(over: Partial<RegisterDeskProps> = {}) {
-  const props: RegisterDeskProps = { isAdmin: true, onAvailable: vi.fn(), onOpen: vi.fn(), onDetails: vi.fn(), onReview: vi.fn(), onRole: vi.fn(), refreshKey: 0, adding: <p>adding</p>, offers: <p>offers</p>, cards: <p>cards</p>, ...over };
+  const props: RegisterDeskProps = { isAdmin: true, onAvailable: vi.fn(), onOpen: vi.fn(), onDetails: vi.fn(), onReview: vi.fn(), onRole: vi.fn(), refreshKey: 0, adding: <p>adding</p>, cards: <p>cards</p>, ...over };
   render(<RegisterDesk {...props} />);
   return props;
 }
@@ -75,7 +75,6 @@ it("opens on the list its address names, and the address says what is shown", as
   show({ initialSearch: "?needs=role&open=c" });
   await waitFor(() => expect(listed()).toBe(1));
   expect(calls[0].searchParams.get("needs")).toBe("role");
-  expect(screen.getByText("offers")).toBeInTheDocument();
   const v = { shown: "columns" as const, need: "role" as const, button: "drawing", q: "pump 1", open: "c" };
   expect(viewFrom(searchOf(v))).toEqual(v);
   expect(viewFrom("?needs=nonsense")).toMatchObject({ need: null, shown: "desk", button: "all" });
@@ -119,7 +118,7 @@ it("marks a row only from what a person recorded or the server's own lists", () 
 
 it("clearing the last page of a list goes back to the page before it, never to an empty list", async () => {
   extra = Array.from({ length: 51 }, (_, i) => row(`p${i}`));
-  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, adding: null, offers: null, cards: null };
+  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, adding: null, cards: null };
   const { rerender } = render(<RegisterDesk {...props} refreshKey={0} />);
   await waitFor(() => expect(listed()).toBe(50));
   fireEvent.click(screen.getByRole("button", { name: "Next" }));
@@ -131,7 +130,7 @@ it("clearing the last page of a list goes back to the page before it, never to a
 });
 
 it("a new visit to the page opens the list its address names", async () => {
-  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, refreshKey: 0, adding: null, offers: null, cards: null };
+  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, refreshKey: 0, adding: null, cards: null };
   const { rerender } = render(<RegisterDesk {...props} initialSearch="" visit={1} />);
   fireEvent.click(await screen.findByTestId("need-role"));
   await waitFor(() => expect(listed()).toBe(1));
@@ -156,7 +155,7 @@ it("an address naming an unknown type shows every paper, not the earlier page", 
 });
 
 it("a role picked and not yet saved stays when a newer paper arrives, also after another type was pressed", async () => {
-  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, adding: null, offers: null, cards: null };
+  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, adding: null, cards: null };
   extra = [row("m", { role: null, needs: ["role"] })];
   const { rerender } = render(<RegisterDesk {...props} refreshKey={0} />);
   fireEvent.click(await screen.findByTestId("register-button-contract"));
@@ -187,7 +186,7 @@ it("a first read that fails for another reason does not drop the type its addres
 
 it("\u201cAll columns\u201d goes back a page too when its last page is cleared", async () => {
   extra = Array.from({ length: 101 }, (_, i) => row(`p${i}`));
-  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, adding: null, offers: null, cards: null };
+  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, adding: null, cards: null };
   const { rerender } = render(<RegisterDesk {...props} initialSearch="?view=columns" refreshKey={0} />);
   fireEvent.click(await screen.findByRole("button", { name: /^Next/ }));
   await waitFor(() => expect(calls.at(-1)!.searchParams.get("offset")).toBe("100"));
@@ -198,7 +197,7 @@ it("\u201cAll columns\u201d goes back a page too when its last page is cleared",
 });
 
 it("a role picked for the last paper of the page stays when a newer paper pushes it to the next page", async () => {
-  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, adding: null, offers: null, cards: null };
+  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, adding: null, cards: null };
   extra = Array.from({ length: 50 }, (_, i) => row(`p${i}`, { role: null, needs: ["role"] }));
   const { rerender } = render(<RegisterDesk {...props} refreshKey={0} />);
   fireEvent.click(await screen.findByRole("button", { name: /INV-p49/ }));
@@ -210,7 +209,7 @@ it("a role picked for the last paper of the page stays when a newer paper pushes
 });
 
 it.each([[404, false], [500, true]])("a chosen paper that left the list and cannot be read (%i) says so; its old record stays only when it may still exist", async (code, stays) => {
-  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, adding: null, offers: null, cards: null };
+  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, adding: null, cards: null };
   extra = [row("a"), row("b")];
   const { rerender } = render(<RegisterDesk {...props} refreshKey={0} />);
   fireEvent.click(await screen.findByRole("button", { name: /INV-b/ }));
@@ -222,7 +221,7 @@ it.each([[404, false], [500, true]])("a chosen paper that left the list and cann
 });
 
 it("one paper's problem is never said of the next: a role typed there stays", async () => {
-  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, adding: null, offers: null, cards: null };
+  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, adding: null, cards: null };
   extra = [row("a", { role: null }), row("b")];
   const { rerender } = render(<RegisterDesk {...props} refreshKey={0} />);
   fireEvent.click(await screen.findByRole("button", { name: /INV-b/ }));
@@ -308,7 +307,7 @@ it("a row says its title first, then its number and what still asks for a look",
 });
 
 it("a choice not yet saved is never replaced by a suggestion that arrives in the background", async () => {
-  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, adding: null, offers: null, cards: null };
+  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, adding: null, cards: null };
   const suggest = (role: string) => row("s", { role: null, needs: ["role"], role_suggestion: { role, label: role, reason: "an invented reason" } });
   extra = [row("s", { role: null, needs: ["role"] })];
   const { rerender } = render(<RegisterDesk {...props} refreshKey={0} />);

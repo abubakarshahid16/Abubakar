@@ -234,6 +234,7 @@ _TITLE_KIND = tuple((kind, re.compile(words, re.I)) for kind, words in (
     ("pid", R._PID.pattern),
     ("calculation", r"\bcalculations?\b|\bsizing\b"),
     ("specification", r"\bspecifications?\b|\bphilosophy\b|\bbasis\b|\bcriteria\b|\bdesign data\b|\brequirements?\b"),
+    ("procedure", r"\bprocedures?\b"),  # "Procedure for the study" is the procedure, not the study
     ("study", r"\breports?\b|\bstudy\b|\bassessment\b|\banalysis\b|\bhazop\b|\bhazid\b"),
     ("specification", r"\bprocess description\b"),
     ("study", r"\btechnical note\b"),

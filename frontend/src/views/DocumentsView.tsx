@@ -896,7 +896,7 @@ export function DocumentsView({
       {desk && (
         <RegisterDesk initialSearch={initialSearch} visit={visit} isAdmin={isAdmin} onAvailable={onRegisterAvailable} onOpen={openFromRegister}
           onDetails={setRegisterDetails} onReview={onReviewDocument} onRole={(id, role) => roleSet([id], role)} refreshKey={registerRefresh}
-          notice={noticeLine} offers={offers} adding={<>{uploader}<InfoFold title="What is being read now">{workerPanel}</InfoFold></>}
+          notice={noticeLine} adding={<>{uploader}<InfoFold title="What is being read now">{workerPanel}</InfoFold></>}
           cards={<>{finder}{bulkBar}{cards}</>} />
       )}
       {!desk && register !== "off" && (

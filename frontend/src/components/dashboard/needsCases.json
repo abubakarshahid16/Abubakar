@@ -54,10 +54,6 @@
     "recent": []
    },
    "missing": [],
-   "roles": {
-    "total": 0,
-    "groups": []
-   },
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
@@ -199,10 +195,6 @@
     "recent": []
    },
    "missing": [],
-   "roles": {
-    "total": 0,
-    "groups": []
-   },
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
@@ -440,10 +432,6 @@
     "recent": []
    },
    "missing": [],
-   "roles": {
-    "total": 0,
-    "groups": []
-   },
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
@@ -587,10 +575,6 @@
     "recent": []
    },
    "missing": [],
-   "roles": {
-    "total": 0,
-    "groups": []
-   },
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
@@ -700,10 +684,6 @@
     "recent": []
    },
    "missing": [],
-   "roles": {
-    "total": 0,
-    "groups": []
-   },
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
@@ -806,10 +786,6 @@
     "recent": []
    },
    "missing": [],
-   "roles": {
-    "total": 0,
-    "groups": []
-   },
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
@@ -967,10 +943,6 @@
     "recent": []
    },
    "missing": [],
-   "roles": {
-    "total": 0,
-    "groups": []
-   },
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
@@ -1083,10 +1055,6 @@
     "recent": []
    },
    "missing": [],
-   "roles": {
-    "total": 0,
-    "groups": []
-   },
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
@@ -1196,10 +1164,6 @@
     "recent": []
    },
    "missing": [],
-   "roles": {
-    "total": 0,
-    "groups": []
-   },
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
@@ -1340,10 +1304,6 @@
     "recent": []
    },
    "missing": [],
-   "roles": {
-    "total": 0,
-    "groups": []
-   },
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
@@ -1456,10 +1416,6 @@
     "recent": []
    },
    "missing": [],
-   "roles": {
-    "total": 0,
-    "groups": []
-   },
    "delivery": {
     "deliverables_total": 8,
     "alerts": [
@@ -1850,23 +1806,6 @@
      ]
     }
    ],
-   "roles": {
-    "total": 9,
-    "groups": [
-     {
-      "role": "SPECIFICATION",
-      "kind": "x",
-      "count": 2,
-      "parent_id": null
-     },
-     {
-      "role": "ODD",
-      "kind": "y",
-      "count": 7,
-      "parent_id": null
-     }
-    ]
-   },
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
@@ -1928,22 +1867,11 @@
      "id": "role",
      "count": 5,
      "what": "papers still need a person to say what they are for",
-     "title": "The app has a suggestion for each of them",
+     "title": "Say what each paper is for",
      "why": "Each paper is the contract, a standard, or something to review. This tells the app whether to check other papers against it, or to check it.",
      "decide": "What is each paper for: the contract, a standard, or something to review?",
-     "foot": "Nothing is saved until a person confirms it.",
-     "rows": [
-      {
-       "name": "7 papers",
-       "text": "Suggested: ODD",
-       "note": ""
-      },
-      {
-       "name": "2 papers",
-       "text": "Suggested: specification",
-       "note": ""
-      }
-     ]
+     "foot": null,
+     "rows": []
     }
    ]
   }
@@ -2014,7 +1942,6 @@
      ]
     }
    ],
-   "roles": null,
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
@@ -2023,9 +1950,7 @@
   },
   "says": {
    "headline": "1 cited standard is missing and not asked for yet",
-   "missing": [
-    "suggested uses of papers"
-   ],
+   "missing": [],
    "needs": [
     {
      "id": "missing",
@@ -2111,10 +2036,6 @@
     "recent": []
    },
    "missing": [],
-   "roles": {
-    "total": 0,
-    "groups": []
-   },
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
@@ -2214,10 +2135,6 @@
     ]
    },
    "missing": [],
-   "roles": {
-    "total": 0,
-    "groups": []
-   },
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
@@ -2307,10 +2224,6 @@
     "recent": []
    },
    "missing": [],
-   "roles": {
-    "total": 0,
-    "groups": []
-   },
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
@@ -2388,10 +2301,6 @@
     "recent": []
    },
    "missing": [],
-   "roles": {
-    "total": 0,
-    "groups": []
-   },
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
@@ -2413,10 +2322,6 @@
     "recent": []
    },
    "missing": [],
-   "roles": {
-    "total": 0,
-    "groups": []
-   },
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
@@ -2483,10 +2388,6 @@
    },
    "reviews": null,
    "missing": null,
-   "roles": {
-    "total": 0,
-    "groups": []
-   },
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
@@ -2619,10 +2520,6 @@
     "recent": []
    },
    "missing": [],
-   "roles": {
-    "total": 0,
-    "groups": []
-   },
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
@@ -2800,10 +2697,6 @@
     "recent": []
    },
    "missing": [],
-   "roles": {
-    "total": 0,
-    "groups": []
-   },
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
@@ -2981,10 +2874,6 @@
     "recent": []
    },
    "missing": [],
-   "roles": {
-    "total": 0,
-    "groups": []
-   },
    "delivery": {
     "deliverables_total": 3,
     "alerts": []

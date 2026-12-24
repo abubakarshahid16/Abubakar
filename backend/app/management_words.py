@@ -17,15 +17,6 @@ from itertools import pairwise
 from typing import Any
 
 ROWS = 4
-#: the words of `ROLE_WORDS` in frontend/src/api/roleSuggestion.ts
-ROLE_WORDS = {
-    "CONTRACTOR_SUBMITTAL": "contractor submittal",
-    "COMPANY_STANDARD": "company standard",
-    "CONTRACT_DOCUMENT": "contract document",
-    "SPECIFICATION": "specification",
-    "SUPPORTING_DOCUMENT": "supporting document",
-    "CRS_TEMPLATE": "CRS template",
-}
 _TAG = re.compile(r"(?:TQ|CFC|IQ)(?:-[A-Za-z])?-[0-9]+\Z", re.IGNORECASE)
 _FILE_END = re.compile(
     r"\.(pdf|docx?|xlsx?|pptx?|txt|msg|eml|png|jpe?g|tiff?|zip)\s*$", re.IGNORECASE
@@ -161,7 +152,7 @@ def needs(f: dict[str, Any]) -> list[dict]:
         _same_number(brief),
         _missing(f.get("missing")),
         _reviews(f.get("reviews")),
-        _role(brief, f.get("roles")),
+        _role(brief),
         _system(f.get("warnings")),
     ]
     return [x for x in found if x]
@@ -393,20 +384,18 @@ def _reviews(reviews: dict | None) -> dict | None:
     }
 
 
-def _role(brief: dict | None, roles: dict | None) -> dict | None:
+def _role(brief: dict | None) -> dict | None:
     role = need_of(brief, "role")
     if not role or not role["count"]:
         return None
     count = role["count"]
-    # two sources that can name the same paper: never added up
-    ready = max(min((roles or {}).get("total") or 0, count), min(role.get("suggested") or 0, count))
-    groups = sorted((roles or {}).get("groups") or [], key=lambda g: -g["count"])
+    ready = min(role.get("suggested") or 0, count)  # the register's own suggestions, the ones its list shows
     if ready == 0:
         title = "Say what each paper is for"
     elif ready == count:
         title = f"The app has a suggestion for {plural(count, 'it', 'each of them')}"
     else:
-        title = f"The app has a suggestion for at least {n(ready)} of the {n(count)}"
+        title = f"The app has a suggestion for {n(ready)} of the {n(count)}"
     return {
         "id": "role",
         "count": count,
@@ -418,14 +407,7 @@ def _role(brief: dict | None, roles: dict | None) -> dict | None:
         "title": title,
         "why": "Each paper is the contract, a standard, or something to review. This tells the app whether to check other papers against it, or to check it.",
         "decide": "What is each paper for: the contract, a standard, or something to review?",
-        "rows": [
-            {
-                "name": f"{n(g['count'])} {plural(g['count'], 'paper', 'papers')}",
-                "text": f"Suggested: {ROLE_WORDS.get(g['role'], g['role'])}",
-                "note": "",
-            }
-            for g in groups[:ROWS]
-        ],
+        "rows": [],
         "foot": "Nothing is saved until a person confirms it." if ready > 0 else None,
     }
 
@@ -487,7 +469,6 @@ def missing_figures(f: dict[str, Any]) -> list[str]:
         ("missing standards", "missing"),
         ("deliverables", "delivery"),
         ("system checks", "warnings"),
-        ("suggested uses of papers", "roles"),
     )
     return [words for words, key in parts if f.get(key) is None]
 

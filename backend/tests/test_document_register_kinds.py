@@ -64,7 +64,7 @@ def _title_page(code: str, title: str) -> str:
     ("CN", "WIDGET DESIGN CRITERIA & PHILOSOPHY", "specification"),
     ("RT", "WIDGET SIZING REPORT", "calculation"), ("RT", "WIDGET REGISTER", "list"), ("RT", "WIDGET REPORT", "study"),
     ("PP", "WIDGET EXECUTION PLAN", "procedure"), ("PP", "GEOTECHNICAL PROJECT EXECUTION PLAN", "procedure"),
-    ("PP", "GEOTECHNICAL WIDGET REPORT", "study"), ("PP", "TOPOGRAPHIC WIDGET DETECTION", "study"),
+    ("PP", "WIDGET STUDY PROCEDURE", "procedure"), ("PP", "GEOTECHNICAL WIDGET REPORT", "study"), ("PP", "TOPOGRAPHIC WIDGET DETECTION", "study"),
     ("JSD", "WIDGET MANAGEMENT PLAN", "procedure"),
     ("NM", "CAUSE & EFFECT DIAGRAM", "drawing"), ("NM", "WIDGET CABLE SCHEDULE", "list"),
 ])

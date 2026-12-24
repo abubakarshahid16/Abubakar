@@ -77,7 +77,7 @@ def test_a_part_that_could_not_be_read_is_named_and_never_counted_as_zero():
     assert "papers can be searched" not in text and "No missing standard" not in text
 
 
-W_PARTS = ("brief", "reviews", "missing", "roles", "delivery", "warnings")
+W_PARTS = ("brief", "reviews", "missing", "delivery", "warnings")
 
 
 def test_long_words_and_long_lists_are_printed_whole_and_inside_the_page():

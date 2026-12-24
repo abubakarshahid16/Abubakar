@@ -1,7 +1,7 @@
 """The figures of the management report, read from the SAME functions the Dashboard's own requests use (no second calculation).
 
 Each part is what its own route answers: the brief (/api/dashboard/brief), reviews (/api/reviews/dashboard), missing standards
-(/api/standards/missing), suggested roles (/api/document-kinds/role-suggestions/pending), deliverables (/api/management/summary) and the
+(/api/standards/missing), deliverables (/api/management/summary) and the
 system's warnings (/api/metrics). A part that could not be read is None and the report names it; it is never printed as 0. Every part is
 counted over what the caller may open.
 """
@@ -20,7 +20,6 @@ log = logging.getLogger(__name__)
 def collect(scope: access.AccessScope) -> dict[str, Any]:
     from . import dashboard_brief, main, metrics, standards_acquisition
     from .api import deliverables as deliverables_api
-    from .api import upload_role_suggestion
 
     allowed = scope.allowed_document_ids
     parts: dict[str, Callable[[], Any]] = {
@@ -29,7 +28,6 @@ def collect(scope: access.AccessScope) -> dict[str, Any]:
         "missing": lambda: standards_acquisition.missing_standards(
             allowed_document_ids=allowed
         ),
-        "roles": lambda: upload_role_suggestion.pending_role_suggestions(scope),
         "delivery": lambda: deliverables_api.management_summary(scope),
         "warnings": lambda: metrics.all_warnings(*main.metrics_scope(scope)),
     }

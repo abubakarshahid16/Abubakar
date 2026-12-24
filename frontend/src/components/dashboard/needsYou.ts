@@ -4,12 +4,10 @@
  * missing (`unknown`), never taken as 0.
  */
 import type { BriefQuery, DashboardBrief } from "../../api/dashboardBrief";
-import type { PendingRoleSuggestions } from "../../api/roleSuggestion";
 import type { ManagementSummary, MetricWarning, MissingStandard, ReviewDashboard } from "../../types/api";
 import { daysWords } from "../../views/technicalQueryInbox";
 import { plainWarningFor } from "./MetricWarning";
 import { listSubject, queryTag } from "../../views/technicalQueryQuestion";
-import { ROLE_WORDS } from "../../api/roleSuggestion";
 import type { RegisterNeedId } from "../../api/register";
 
 export type NeedId = "late" | "waiting" | "same_number" | "missing" | "reviews" | "role" | "deliverables" | "system";
@@ -27,7 +25,6 @@ export interface Figures {
   brief: DashboardBrief | null | undefined;
   reviews: ReviewDashboard | null | undefined;
   missing: MissingStandard[] | null | undefined;
-  roles: PendingRoleSuggestions | null | undefined;
   delivery: ManagementSummary | null | undefined;
   warnings: MetricWarning[] | null | undefined;
   isAdmin?: boolean;
@@ -161,15 +158,13 @@ export function needs(f: Figures): Need[] {
   }
   const role = needOf(f.brief, "role");
   if (role && role.count > 0) {
-    const listed = Math.min(f.roles?.total ?? 0, role.count);
-    const ready = Math.max(listed, Math.min(role.suggested ?? 0, role.count)); // two sources that can name the same paper: never added up
-    const groups = [...(f.roles?.groups ?? [])].sort((a, b) => b.count - a.count);
+    const ready = Math.min(role.suggested ?? 0, role.count); // the register's own suggestions, the ones its list shows
     out.push({
       id: "role", count: role.count, what: plural(role.count, "paper still needs a person to say what it is for", "papers still need a person to say what they are for"), where: "Documents",
-      title: ready === 0 ? "Say what each paper is for" : ready === role.count ? `The app has a suggestion for ${plural(role.count, "it", "each of them")}` : `The app has a suggestion for at least ${n(ready)} of the ${n(role.count)}`,
+      title: ready === 0 ? "Say what each paper is for" : ready === role.count ? `The app has a suggestion for ${plural(role.count, "it", "each of them")}` : `The app has a suggestion for ${n(ready)} of the ${n(role.count)}`,
       why: "Each paper is the contract, a standard, or something to review. This tells the app whether to check other papers against it, or to check it.",
       decide: "What is each paper for: the contract, a standard, or something to review?",
-      rows: groups.slice(0, ROWS).map((g, i) => ({ key: `${g.role}-${g.kind}-${g.parent_id ?? i}`, name: `${n(g.count)} ${plural(g.count, "paper", "papers")}`, text: `Suggested: ${ROLE_WORDS[g.role] ?? g.role}` })),
+      rows: [],
       action: { words: "Say what they are for", to: { view: "documents", search: "?needs=role" } }, foot: ready > 0 ? "Nothing is saved until a person confirms it." : undefined,
     });
   }
@@ -209,7 +204,7 @@ export function headline(f: Figures, list: Need[]): string {
 
 /** The parts of the list that could not be read, in words. */
 export function missingFigures(f: Figures): string[] {
-  return ([["queries and papers", f.brief], ["reviews", f.reviews], ["missing standards", f.missing], ["deliverables", f.delivery], ["system checks", f.warnings], ["suggested uses of papers", f.roles]] as const)
+  return ([["queries and papers", f.brief], ["reviews", f.reviews], ["missing standards", f.missing], ["deliverables", f.delivery], ["system checks", f.warnings]] as const)
     .filter(([, value]) => value === null).map(([words]) => words);
 }
 
