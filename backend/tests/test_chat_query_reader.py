@@ -292,3 +292,53 @@ def test_a_whole_new_question_after_an_ask_back_needs_no_engine():
     engine = Engine(about="unclear")
     out = chat_queries.answer("How many TQs are overdue?", user_id="u1", readable=frozenset(), replying=True, reader=lambda q, beside: reader_.read(q, today=TODAY, beside=beside, provider=engine))
     assert out == ask("How many TQs are overdue?") and not engine.packets
+
+
+@pytest.mark.parametrize("said, expected", (
+    ({"statuses": ["overdue"], "days_of": "approved"}, {"statuses": ["overdue", "approved_not_sent"]}),
+    ({"statuses": ["no_deadline"], "days_of": "approved"}, {"statuses": ["no_deadline", "approved_not_sent"]}),
+))  # fmt: skip
+def test_approved_beside_another_condition_is_how_it_stands(said, expected):
+    assert by(Engine(want="list", **said), ODD, about="q03") == by(Engine(want="list", **expected), ODD, about="q03")
+
+
+def test_days_and_a_standing_are_counted_together():
+    due = by(Engine(want="list", statuses=["approved_not_sent"], days_of="deadline", to="2026-12-30"), ODD, about="q03")
+    came = by(Engine(want="list", statuses=["approved_not_sent"], days_of="came", **{"from": "2026-12-01", "to": "2026-12-31"}), ODD, about="q03")
+    assert ids(due) == ["q04"] and ids(came) == ["q04"]
+    assert ids(by(Engine(want="list", statuses=["no_deadline", "approved_not_sent"]), ODD, about="q03")) == ["q10"]
+
+
+def test_a_discipline_is_found_by_its_longer_or_shorter_name():
+    assert ids(by(Engine(want="list", discipline="electrical"), ODD, about="q03")) == ["q06", "q08"]
+    assert "I give no number" in by(Engine(want="list", discipline="HVAC"), ODD, about="q03")["answer"]  # only another person's query has it
+
+
+def test_discipline_wise_means_the_queries():
+    assert ask("discipline wise")["answer"] == ask("queries discipline wise")["answer"]
+    assert ask("documents discipline wise") is None
+
+
+def test_an_app_that_gives_no_form_is_not_waited_for_a_second_time(monkeypatch):
+    from app import chat, claude_host
+
+    class Silent:
+        def reason(self, packet, cancel=None):
+            raise RuntimeError("no answer in time")
+
+    monkeypatch.setattr(reader_, "_app", Silent)
+    monkeypatch.setattr(claude_host, "state", lambda feature: "ready")  # still believed to be there
+    whole = reader_.for_turn
+    monkeypatch.setattr(reader_, "for_turn", lambda before, app: whole(before, True))
+    convo = chat.create_conversation()["id"]
+    assert chat.ask(convo, "latst tq", allowed_document_ids=frozenset(), include_unowned_records=True)["answer"] == chat_queries.NOT_READ
+
+
+def test_the_count_beside_papers_leaves_the_test_record_out_too():
+    from app import chat_counts, db
+
+    with db.connect() as conn:
+        before = chat_counts._queries(conn, "u1", False, "TQ")
+        conn.execute("UPDATE technical_queries SET title_short='Test', subject='Test' WHERE id='q01'")
+        after = chat_counts._queries(conn, "u1", False, "TQ")
+    assert before.startswith("6 TQs") and after.startswith("5 TQs")

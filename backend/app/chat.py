@@ -1257,7 +1257,7 @@ def ask(
     if counted is None and asks_the_app:
         # goal 8: "documents by kind / by role" (a chart of it, a breakdown) is counted by code, on every engine, with its chart
         counted = chat_library_counts.answer(original, allowed_document_ids=allowed_document_ids)
-        if counted is None and corpus_mod.inventory_question(original) is None and chat_query_reader.app_away(model):
+        if counted is None and corpus_mod.inventory_question(original) is None and ((reader and reader.unread) or chat_query_reader.app_away(model)):
             counted = chat_queries.not_read(original)  # "tq cnt" with Claude not connected: said at once, no search
     collection_result = continuation_result if continuation_result is not None else counted
     # the investigation's turn (decided below for a document question; for a whole-library summary here): its notices go with the answer

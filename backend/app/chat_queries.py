@@ -84,6 +84,7 @@ _REWORDED = (
     (re.compile(r"\b(which\s+(?:contractor|discipline)s?)\s+(?:asks?|asked|raises?|sends?)\s+(?:us\s+)?((?:the\s+)?(?:most|maximum|highest|more))\b(?:\s+(?:questions?|requests?|queries))?"), r"\1 has \2 queries"),
     (re.compile(r"\b(?:did|have|has)\s+we\s+(?:already\s+)?(?:answer(?:ed)?|repl(?:y|ied)\s+to|responded\s+to)\s+(?=(?:tq|cfc|iq)\s*\d|this\b|it\b)"), "answered "),
     (re.compile(r"\b(?:did|has|have)\s+(?:the\s+|any\s+)?contractors?\s+(?:sen[dt]|raised?)\s+(?:to\s+)?(?:us\s+)?(?:anything|something)\b"), "what came"),
+    (re.compile(r"^(?=(?:contractor|discipline|status|month)\s+wise(?:\s+(?:count|list|total))?$)"), "queries "),
     (re.compile(r"^how\s+old\s+(?:is|are)\s+(?=(?:the\s+|our\s+)?(?:oldest|latest|newest|last)\b)"), "show "),
 )
 #: A record someone made to try the app: its discipline code or its whole title is the word "test" ("hydrotest", "Test pressure" are not).
@@ -585,6 +586,11 @@ _DOCUMENT_WORDS = frozenset(
 _NO_DISCIPLINE = ("TO", "AND", "FOR", "RE", "ON", "OF", "THE", "FROM", "NO")
 
 
+def is_test(row: dict) -> bool:
+    """A record someone made to try the app: counted nowhere in an answer."""
+    return str(row.get("discipline_code") or "").upper() == "TEST" or bool(_TEST_TITLE.search(str(row.get("title_short") or row.get("subject") or "")))
+
+
 @dataclass
 class _Row:
     row: dict
@@ -600,7 +606,7 @@ class _Row:
 
     @property
     def test(self) -> bool:
-        return str(self.row.get("discipline_code") or "").upper() == "TEST" or bool(_TEST_TITLE.search(str(self.row.get("title_short") or self.row.get("subject") or "")))
+        return is_test(self.row)
 
     @property
     def discipline(self) -> str | None:
@@ -916,7 +922,7 @@ def _by_rules(question: str, text: str, today: date, user_id: str | None, is_adm
 
 #: Words that make a question worth reading as one about the queries, once the rules could not place all of it.
 _OURS_PERHAPS = re.compile(
-    r"\b(?:how\s+many|contractors?|repl(?:y|ies)|answered|questions?|letters?|pending|waiting|late|overdue|due|new|today|yesterday|tomorrow|week|month|approv\w*|sen[dt]|came|received)\b"
+    r"\b(?:how\s+many|contractors?|repl(?:y|ies)|answered|questions?|letters?|pending|waiting|late|overdue|due|new|today|yesterday|tomorrow|week|month|approv\w*|sen[dt]|came|received|wise)\b"
 )
 
 
@@ -1004,11 +1010,13 @@ def _from_form(question: str, form, user_id: str | None, is_admin: bool, readabl
     left = [form.not_held] if form.not_held else []
     statuses = [value for name, value in _FORM_STATUS.items() if name in form.statuses]
     event = {"approved": inbox.APPROVED, "sent": inbox.SENT, "closed": inbox.CLOSED}.get(form.days_of)
+    if event == inbox.APPROVED and not (form.first or form.last) and statuses:
+        event, statuses = None, [inbox.APPROVED, *statuses]  # "approved and late": how it stands, no day of approval was named
     if form.want == "what_first" and not statuses and not event:
         statuses = [OPEN]  # what is sent or closed needs nobody
     if form.want == "per_month" and not event and set(statuses) & set(_EVENTS):
         left.append(f"{' and '.join(_SAID.get(x, x.lower()) for x in statuses)}, per month")  # the month it came, or the month it was done?
-    if form.days_of:
+    if form.days_of and (event or form.first or form.last):
         got.ever = not (form.first or form.last)  # "approved so far": every day up to today
         first, last = form.first or date.min, today if got.ever else form.last
         got.period = Period(first, last, _said(first, last))
@@ -1035,8 +1043,10 @@ def _from_form(question: str, form, user_id: str | None, is_admin: bool, readabl
     if form.discipline.lower() == "none":
         got.blank = True
     elif form.discipline:
-        codes = {str(r.discipline).upper(): r.discipline for r in rows if r.discipline}
-        got.discipline = codes.get(form.discipline.upper())
+        codes = {str(r.discipline).upper(): r.discipline for r in rows if r.discipline and not r.test}
+        said = form.discipline.upper()
+        near = [c for c in codes if min(len(c), len(said)) >= 3 and (said.startswith(c) or c.startswith(said))]  # "HVAC" of HVA, "process" of PRO
+        got.discipline = codes.get(said) or (codes[near[0]] if len(near) == 1 else None)
         if got.discipline is None:
             left.append(f"of discipline {form.discipline}")
     got.statuses, got.left = tuple(dict.fromkeys(statuses)), tuple(left)

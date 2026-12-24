@@ -69,7 +69,10 @@ your form. Reply with ONE JSON object and nothing else:
    "awaiting_approval" (reply written, waits for approval; also "pending", "waiting" alone), "approved_not_sent" (ready to send), "sent"
    (answered), "closed", "overdue" (late), "no_deadline", "deadline_to_confirm", "draft", "in_progress", "failed",
  "days_of": what the days below are of: "came" (received), "deadline" (due), "approved", "sent", "closed"; "" when no time is named. Only "approved",
-   "sent" and "closed" may stand without days: ever, or per month. With "approved" give no status, unless one is asked for besides,
+   "sent" and "closed" may stand without days: ever, or per month. With "approved" give no status, unless one is asked for besides. Statuses
+   stand beside days: "due before 30 December and approved" is "deadline" with status "approved_not_sent". "Approved" joined to another
+   condition with no day of its own ("approved and late", "approved, no deadline", "came in May and approved") is that status, never
+   "days_of" and never "not_held",
  "from", "to": first and last day as YYYY-MM-DD, both counted; "" for an open end. A week runs from Sunday to Saturday. "Waiting more
    than 30 days" is "came" with "to" 31 days before today. "This week" of something that happened ends today at the latest,
  "contractor": the contractor's name or code as typed, or "" ("the contractor" names none),
@@ -188,17 +191,25 @@ def _app():
 Reader = Callable[[str, bool], Read | None]
 
 
-def for_turn(before: tuple[str, str] | None, app: bool) -> Reader | None:
+class TurnReader:
+    """The reader of one chat turn. `unread`: the app was asked and gave no form, so it is away or busy although it seems connected."""
+
+    def __init__(self, before: tuple[str, str] | None) -> None:
+        self.before = before
+        self.unread = False
+
+    def __call__(self, question: str, beside: bool) -> Read | None:
+        from . import technical_query_inbox
+
+        form = read(question, today=technical_query_inbox.today(), beside=beside, before=self.before)
+        self.unread = form is None
+        return form
+
+
+def for_turn(before: tuple[str, str] | None, app: bool) -> TurnReader | None:
     """The reader of this chat turn: only through the connected Claude app (`app`: the turn is bound to it). None: the word rules alone.
     `before`: `asked_back`, read before this turn's own message is stored."""
-    if not app:
-        return None
-    from . import technical_query_inbox
-
-    def reader(question: str, beside: bool) -> Read | None:
-        return read(question, today=technical_query_inbox.today(), beside=beside, before=before)
-
-    return reader
+    return TurnReader(before) if app else None
 
 
 def app_away(model: str) -> bool:

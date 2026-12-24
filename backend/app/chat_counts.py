@@ -298,20 +298,20 @@ def _by_kind(kinds: dict[str, str], lib, kind: str, awaiting: int, where) -> _Co
 
 
 def _queries(conn, user_id: str | None, is_admin: bool, only: str | None) -> str:
-    from . import technical_queries, technical_query_subject
+    from . import chat_queries, technical_queries, technical_query_subject
 
     if not technical_queries.enabled():
         return "Technical queries are switched off in this app, so none are recorded to count."
     where, args = technical_queries._visible_where(user_id, is_admin, False)
     try:
         rows = conn.execute(
-            f"SELECT ref_type FROM technical_queries{where}", args
+            f"SELECT ref_type, discipline_code, title_short, subject FROM technical_queries{where}", args
         ).fetchall()
     except (
         sqlite3.OperationalError
     ):  # the feature never ran here: no table, nothing recorded
         rows = []
-    kinds = [str(r[0] or "").upper() for r in rows]
+    kinds = [str(r["ref_type"] or "").upper() for r in rows if not chat_queries.is_test(dict(r))]  # as every other answer counts them
     counts = {kind: kinds.count(kind) for kind in technical_query_subject.TYPES}  # TQ, CFC, IQ
     other = len(kinds) - sum(counts.values())
     boundary = "you may see (your own or assigned to you; an administrator sees all)"
