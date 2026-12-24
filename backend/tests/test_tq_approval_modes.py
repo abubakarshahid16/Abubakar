@@ -205,6 +205,19 @@ def test_bulk_approves_n_replies_with_n_audit_rows_of_one_batch():
         assert conn.execute("SELECT COUNT(*) FROM query_decisions WHERE decision='approve'").fetchone()[0] == 3
 
 
+def test_outside_bulk_mode_no_waiting_query_is_opened(monkeypatch):
+    item = waiting(1)
+    from app.api import technical_query_approval as routes
+
+    real, opened = routes._open, []
+    monkeypatch.setattr(routes, "_open", lambda q, scope: opened.append(q) or real(q, scope))
+    for mode in approval.MODES:
+        set_mode(mode)
+        opened.clear()
+        out = as_(REV).get("/api/technical-query-approval/waiting").json()
+        assert out["mode"] == mode and (opened, len(out["rows"])) == (([item["id"]], 1) if mode == approval.BULK else ([], 0))
+
+
 def test_bulk_leaves_out_rows_with_warnings_unless_asked():
     set_mode("bulk")
     plain = waiting(1)
