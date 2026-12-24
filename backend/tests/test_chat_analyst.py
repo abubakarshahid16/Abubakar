@@ -66,7 +66,7 @@ def attach(query, doc):
         conn.execute("INSERT INTO query_attachments(id,message_id,document_id,filename,media_type,size_bytes,created_at) SELECT ?, id, ?, 'invented.pdf', 'application/pdf', 1, 'x' FROM query_messages WHERE query_id=?", (f"a-{query}", doc, query))
 
 
-def ask(said=None, *, ended=claude_session.FINISHED, seen=None, opens=(("read_pages", {"document_id": "spec", "first_page": 1}),), text=None, **over):
+def ask(said=None, *, answer=None, ended=claude_session.FINISHED, seen=None, opens=(("read_pages", {"document_id": "spec", "first_page": 1}),), text=None, **over):
     def run(system, task, reader, **kw):
         if seen is not None:
             seen.append(task)
@@ -74,7 +74,7 @@ def ask(said=None, *, ended=claude_session.FINISHED, seen=None, opens=(("read_pa
             reader.call(name, arguments)
         return claude_session.Answer(text=text if text is not None else json.dumps(SAID | (said or {})), ended=ended, model="claude-invented", requests=1, calls=len(opens), seconds=2.0)
 
-    return chat_analyst.answer("What hurts us most?", **({"user_id": "u1", "is_admin": False, "allowed": frozenset({"spec"}), "run": run} | over))
+    return (answer or chat_analyst.answer)("What hurts us most?", **({"user_id": "u1", "is_admin": False, "allowed": frozenset({"spec"}), "run": run} | over))
 
 
 def test_a1_every_question_the_person_may_see_and_no_other():
