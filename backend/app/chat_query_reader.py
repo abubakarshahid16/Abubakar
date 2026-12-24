@@ -76,7 +76,7 @@ your form. Reply with ONE JSON object and nothing else:
  "from", "to": first and last day as YYYY-MM-DD, both counted; "" for an open end. A week runs from Sunday to Saturday. "Waiting more
    than 30 days" is "came" with "to" 31 days before today. "This week" of something that happened ends today at the latest,
  "contractor": the contractor's name or code as typed, or "" ("the contractor" names none),
- "discipline": a discipline as typed ("MET", "piping"), "none" for queries with none recorded, or "",
+ "discipline": ONE discipline as typed ("MET", "piping"); two or more go in "not_held"; "none" for queries with none recorded, or "",
  "mine": true only for "assigned to me", "on my desk", "mine",
  "detail": for "one": "status", "deadline", "who_approved", "who_sent", "can_send" (may it go now) or "sender" (who asked); else "status",
  "not_held": a condition of the question that none of these fields can hold, in its own words ("about valves", "expensive"), or "",

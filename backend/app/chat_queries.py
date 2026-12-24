@@ -84,6 +84,8 @@ _REWORDED = (
     (re.compile(r"\b(which\s+(?:contractor|discipline)s?)\s+(?:asks?|asked|raises?|sends?)\s+(?:us\s+)?((?:the\s+)?(?:most|maximum|highest|more))\b(?:\s+(?:questions?|requests?|queries))?"), r"\1 has \2 queries"),
     (re.compile(r"\b(?:did|have|has)\s+we\s+(?:already\s+)?(?:answer(?:ed)?|repl(?:y|ied)\s+to|responded\s+to)\s+(?=(?:tq|cfc|iq)\s*\d|this\b|it\b)"), "answered "),
     (re.compile(r"\b(?:did|has|have)\s+(?:the\s+|any\s+)?contractors?\s+(?:sen[dt]|raised?)\s+(?:to\s+)?(?:us\s+)?(?:anything|something)\b"), "what came"),
+    (re.compile(r"\b(?:the\s+)?contractors?\s+(?:s\s+)?questions?\b(?=\s+(?:(?:is|are|which|that)\s+)*(?:late|overdue|due|open|pending|waiting|awaiting)\b)"), "queries"),
+    (re.compile(r"\bquestions?\s+(?=(?:(?:is|are)\s+)?(?:late|overdue|awaiting|waiting\s+for\s+approval)\b)"), "queries "),
     (re.compile(r"^(?=(?:contractor|discipline|status|month)\s+wise(?:\s+(?:count|list|total))?$)"), "queries "),
     (re.compile(r"^how\s+old\s+(?:is|are)\s+(?=(?:the\s+|our\s+)?(?:oldest|latest|newest|last)\b)"), "show "),
 )
@@ -185,6 +187,8 @@ class Asked:
     #: a contractor's name or code, or a discipline code, as the rows hold it
     contractor: str | None = None
     discipline: str | None = None
+    #: how a name was matched to what the records hold, said in the answer
+    read_as: str = ""
     #: only those with no discipline recorded
     blank: bool = False
     todo: bool = False
@@ -897,8 +901,50 @@ def answer(question: str, *, user_id: str | None = None, is_admin: bool = False,
     return told[0]
 
 
+#: "... and which comes first", "... and which should we answer first" after a question that lists: the same list, the first one named.
+_WHICH_FIRST = re.compile(
+    r"\s+(?:(?:and|then|so)\s+)*(?:which|what)(?:\s+(?:one|ones|of\s+(?:them|these|those)))?\s+(?:comes?|goes|is|should|must|do|shall|needs?|has|to)\b(?:\s+(?!first\b)\w+){0,4}\s+first\b"
+    r"(?:\s+(?:today|now|please|pls))*$"
+)
+#: Who must act: a person, not a query, is asked for.
+_WHO_ACTS = re.compile(
+    r"^(?:(?:so|ok|and|then|please|pls|tell\s+me)\s+)*who\s+(?:(?:must|should|shall|has\s+to|have\s+to|needs?\s+to|will)\s+(?:act|do\s+something|work|reply|answer|move)|is\s+(?:responsible|in\s+charge|late))\b"
+    r"(?:\s+(?:first|today|now|next|this|week|on|for|of|the|these|those|them|late|overdue|waiting|open|tqs?|cfcs?|and|queries|query|ones?|please|pls))*$"
+)
+_WHAT_DAY = re.compile(r"^(?:what|which)\s+(?:is\s+)?(?:(?:the\s+)?(?:date|day)\s+(?:is\s+)?(?:it\s+)?(?:today|now)|(?:the\s+)?today(?:\s+s)?\s+(?:date|day)|(?:date|day)\s+is\s+it)$")
+
+
+def _who_acts(question: str, every: list[_Row], is_admin: bool, late_only: bool) -> dict:
+    """Who must act: the person a query is assigned to, where the app holds one; nobody is guessed."""
+    rows = [r for r in every if not r.test and (_has(OVERDUE, r) if late_only else r.owed and (_has(OVERDUE, r) or r.line["days_left"] == 0 or r.status == inbox.AWAITING))]
+    rows.sort(key=_soonest)
+    what = "overdue" if late_only else "overdue, due today or awaiting approval"
+    if not rows:
+        return _result(question, [f"Nothing is {what} now, so nobody has to act on that.", _boundary(is_admin)])
+    names = {i: name for i, name in connect().execute("SELECT id, display_name FROM users") if name}
+    held = Counter(names[r.row["assignee_user_id"]] for r in rows if r.row.get("assignee_user_id") in names)
+    without = len(rows) - sum(held.values())
+    lines = [f"**{_n(len(rows), ())}** {what}{_by_kind(rows, ())}."]
+    lines += [f"- {name}: {n} assigned" for name, n in held.most_common()]
+    if without:
+        which = "None of them has a" if not held else f"{without} of them {'has' if without == 1 else 'have'} no"
+        lines.append(f"{which} responsible person recorded, so I cannot say who must act{' on those' if held else ''}. The most urgent stand first.")
+    return _result(question, [*lines, *_tests(every), _boundary(is_admin)], rows, start=START if len(rows) > START else 0)
+
+
 def _by_rules(question: str, text: str, today: date, user_id: str | None, is_admin: bool, readable: frozenset[str] | None, about: str | None) -> tuple[dict, bool] | None:
     """(the answer read by the word rules, whether every word of the question has its place)."""
+    if _WHAT_DAY.match(text):
+        return _result(question, [f"Today is {today:%A}, {_date(today)} (Saudi time)."]), True
+    if _WHO_ACTS.match(text):
+        return _who_acts(question, _rows(user_id, is_admin, readable), is_admin, bool(re.search(r"\b(?:late|overdue)\b", text))), True
+    if (tail := _WHICH_FIRST.search(text)) and tail.start():
+        found = _by_rules(text[: tail.start()], text[: tail.start()], today, user_id, is_admin, readable, None)
+        if found and (shown := found[0]["query_records"]["rows"]) and found[1]:
+            top = shown[0]
+            first = f"Start with **{top['ref']}**: {top['status'].lower()}{', ' + top['deadline'] if top['deadline'] else ''}. {top['next_action']}."
+            said = found[0] | {"question": question, "answer": f"{first}\n{found[0]['answer']}"}
+            return said | {"query_records": said["query_records"] | {"summary": f"{first}\n{said['query_records']['summary']}"}}, True
     if about and _stands(question) and (points_here(question) or asked(question, None, today) is None):
         rows = _rows(user_id, is_admin, readable)
         if here := [r for r in rows if r.row["id"] == about]:
@@ -926,9 +972,10 @@ _OURS_PERHAPS = re.compile(
 )
 
 
+_PAPERS_TOO = frozenset(["agreement", "annex", "appendix", "exhibit", "spec", "specs", "code", "codes", "saes", "samss", "iso", "api", "asme", "nace", "astm", "iec", "nfpa", "ieee"])
 NOT_READ = (
-    "I could not read this as a count or a list, and Claude, which reads the rest, is not connected to this computer now. "
-    "Try a full sentence, such as \u201cHow many CFCs are waiting for approval?\u201d, or ask again when Claude is connected."
+    "I could not read this as a count or a list, and Claude, which reads the rest, cannot be asked now. "
+    "Try a full sentence, such as \u201cHow many CFCs are waiting for approval?\u201d, or ask again a little later."
 )
 
 
@@ -940,7 +987,7 @@ def not_read(question: str) -> dict | None:
 
     text = _spelled(_norm(question))
     words = text.split()
-    if not technical_queries.enabled() or len(words) > 3 or set(words) & (_DOCUMENT_WORDS | {"agreement", "annex", "appendix", "exhibit"}) or not _NOUN.search(text) or re.search(r"\d", question):
+    if not technical_queries.enabled() or len(words) > 3 or set(words) & (_DOCUMENT_WORDS | _PAPERS_TOO) or not _NOUN.search(text) or re.search(r"\d", question):
         return None
     if standard_ids.cited_standards(question):
         return None
@@ -976,6 +1023,10 @@ def _cannot_both(statuses: Iterable[str]) -> str:
     if said & {OVERDUE, DUE} and said & {UNDATED, CONFIRM}:
         clash |= said & {OVERDUE, DUE, UNDATED, CONFIRM}
     return " and also ".join(_SAID.get(x, "with a deadline") for x in sorted(clash))
+
+
+#: One discipline's name and the code the records hold for it both begin it ("process" and PRO); two names together are no name.
+_DISCIPLINES = ("ARCHITECTURAL", "CIVIL", "ELECTRICAL", "HVAC", "INSTRUMENTATION", "MECHANICAL", "METALLURGY", "PIPING", "PROCESS", "SAFETY", "STRUCTURAL", "TELECOMMUNICATION")
 
 
 def _asks_back(question: str, words: str) -> dict:
@@ -1045,8 +1096,10 @@ def _from_form(question: str, form, user_id: str | None, is_admin: bool, readabl
     elif form.discipline:
         codes = {str(r.discipline).upper(): r.discipline for r in rows if r.discipline and not r.test}
         said = form.discipline.upper()
-        near = [c for c in codes if min(len(c), len(said)) >= 3 and (said.startswith(c) or c.startswith(said))]  # "HVAC" of HVA, "process" of PRO
+        near = [c for c in codes if min(len(c), len(said)) >= 3 and any(name.startswith(said) and name.startswith(c) for name in _DISCIPLINES)]
         got.discipline = codes.get(said) or (codes[near[0]] if len(near) == 1 else None)
+        if got.discipline and said not in codes:
+            got.read_as = f"I read \u201c{form.discipline}\u201d as discipline {got.discipline}."
         if got.discipline is None:
             left.append(f"of discipline {form.discipline}")
     got.statuses, got.left = tuple(dict.fromkeys(statuses)), tuple(left)
@@ -1275,6 +1328,8 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
     if statuses == [OVERDUE] and rows:
         lines += _only_to_send(rows)
     lines += _not_used(got.unused)
+    if got.read_as:
+        lines.append(got.read_as)
     if got.unnamed:
         lines.append("I read this as a question about the technical queries (TQs and CFCs).")
     if got.by:

@@ -265,7 +265,7 @@ def test_with_claude_away_a_few_words_about_the_queries_are_answered_at_once(mon
 
     for question in ("tq cnt", "cfc approvl pendng", "latst cfc"):
         assert chat_queries.not_read(question)["answer"] == chat_queries.NOT_READ and ask(question) is None
-    for question in ("what is a gate valve", "what does the contract say about TQs", "summarise this document", "which spec applies to TQ-9053", "is TQ-9053 covered by the agreement", "TQ response time in the agreement", "TQ about API 610", "TQs API 610", "agreement TQ time", "What is a TQ"):
+    for question in ("what is a gate valve", "what does the contract say about TQs", "summarise this document", "which spec applies to TQ-9053", "is TQ-9053 covered by the agreement", "TQ response time in the agreement", "TQ about API 610", "TQs API 610", "agreement TQ time", "What is a TQ", "TQ SAES", "tq specs"):
         assert chat_queries.not_read(question) is None
     monkeypatch.setattr(claude_host, "state", lambda feature: "not_connected")
     convo = chat.create_conversation()["id"]
@@ -312,6 +312,9 @@ def test_days_and_a_standing_are_counted_together():
 def test_a_discipline_is_found_by_its_longer_or_shorter_name():
     assert ids(by(Engine(want="list", discipline="electrical"), ODD, about="q03")) == ["q06", "q08"]
     assert "I give no number" in by(Engine(want="list", discipline="HVAC"), ODD, about="q03")["answer"]  # only another person's query has it
+    assert "I read \u201celectrical\u201d as discipline ELEC." in by(Engine(discipline="electrical"), ODD, about="q03")["answer"]
+    for several in ("electrical and civil", "ELEC/CIVIL", "ELEC and CIVIL", "electrical except piping", "pipeline", "civilian"):
+        assert "I give no number" in by(Engine(discipline=several), ODD, about="q03")["answer"]
 
 
 def test_discipline_wise_means_the_queries():
@@ -341,4 +344,36 @@ def test_the_count_beside_papers_leaves_the_test_record_out_too():
         before = chat_counts._queries(conn, "u1", False, "TQ")
         conn.execute("UPDATE technical_queries SET title_short='Test', subject='Test' WHERE id='q01'")
         after = chat_counts._queries(conn, "u1", False, "TQ")
-    assert before.startswith("6 TQs") and after.startswith("5 TQs")
+    assert before.startswith("6 TQs") and after.startswith("5 TQs") and after.endswith("Not counted: 1 test record.")
+
+
+@pytest.mark.parametrize("question", (
+    "Which questions are late and which comes first?", "which contractor questions are late, and which one should I do first?", "what is late and what comes first",
+    "which tqs and cfcs are overdue and which should we answer first", "Which contractor questions are late today and which must be answered first?", "What is overdue, and what should come first?",
+))  # fmt: skip
+def test_late_and_which_comes_first_is_the_dashboards_own_list(question):
+    from app import access, dashboard_brief
+
+    out = ask(question)
+    late = dashboard_brief.brief(access.scope_for_user("u1"))["queries"]["late"]
+    assert [r["id"] for r in out["query_records"]["rows"]] == [r["id"] for r in late["rows"]] == ["q03", "q07"]
+    assert out["answer"].startswith("Start with **INV-ABC-XYZ-TQ-09053**: awaiting approval, 4 days overdue (20 Dec 2026).")
+    assert "Counted on 24 Dec 2026" in out["answer"] and out["query_records"]["summary"].startswith("Start with")
+
+
+def test_who_must_act_names_only_a_recorded_person():
+    from app import db
+
+    some = ask("who must act today?")
+    assert "- u1: 2 assigned" in some["answer"] and "2 of them have no responsible person recorded" in some["answer"]
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET assignee_user_id=NULL")
+    for question in ("who must act today?", "who should act first", "who is responsible for the late questions?", "who has to act on the late ones?"):
+        out = ask(question)
+        assert "None of them has a responsible person recorded, so I cannot say who must act" in out["answer"] and out["query_records"]["rows"][0]["id"] == "q03"
+    assert ask("who must sign the welding procedure") is None and ask("who is responsible for hydrotest") is None
+
+
+def test_the_day_is_known():
+    for question in ("what is today's date", "what date is it today", "which day is today"):
+        assert ask(question)["answer"].startswith("Today is Thursday, 24 Dec 2026")

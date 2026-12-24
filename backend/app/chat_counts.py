@@ -312,15 +312,17 @@ def _queries(conn, user_id: str | None, is_admin: bool, only: str | None) -> str
     ):  # the feature never ran here: no table, nothing recorded
         rows = []
     kinds = [str(r["ref_type"] or "").upper() for r in rows if not chat_queries.is_test(dict(r))]  # as every other answer counts them
+    left_out = len(rows) - len(kinds)
+    tests = f" Not counted: {_plural(left_out, 'test record', 'test records')}." if left_out else ""
     counts = {kind: kinds.count(kind) for kind in technical_query_subject.TYPES}  # TQ, CFC, IQ
     other = len(kinds) - sum(counts.values())
     boundary = "you may see (your own or assigned to you; an administrator sees all)"
     if only in counts:
-        return f"{_plural(counts[only], only, only + 's')} {boundary}, of {_plural(len(kinds), 'technical query', 'technical queries')}."
+        return f"{_plural(counts[only], only, only + 's')} {boundary}, of {_plural(len(kinds), 'technical query', 'technical queries')}.{tests}"
     shown = ", ".join(f"{n} {kind}{'' if n == 1 else 's'}" for kind, n in counts.items())
     line = f"{_plural(len(kinds), 'technical query', 'technical queries')} {boundary}: {shown}"
     names = list(counts)
-    return line + (f" and {other} not marked {', '.join(names[:-1])} or {names[-1]}." if other else ".")
+    return line + (f" and {other} not marked {', '.join(names[:-1])} or {names[-1]}." if other else ".") + tests
 
 
 def _reviews(conn, allowed, signed_only: bool) -> str:
