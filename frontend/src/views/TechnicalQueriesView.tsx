@@ -1,7 +1,7 @@
 import { cleanPageWords, firstPageOf, plainMarkdown, usefulLocator } from "./technicalQueryPlain";
 import { InfoFold } from "../components/look/LookParts";
 import { APP_AWAY, TOP_SOURCES, appAway, draftAuthor, draftEngine, querySteps, sourceWhy, writtenLocally } from "./technicalQueryEngine";
-import { LIST_FOUND, itemSourcesLine, splitDrafts, statusNote, groupByItem, leadParagraphs, matchWords, pageHeaderSplit, replyBeingRewritten, mailboxChip, problemChips, approvalHold, askWords, boldSplit, decisionFor, fromSubjectHint, historyWords, markedPieces, shortQuote, wordReplyWhyNot, plainMark, citedSplit, currentSources, honestMarks, plainStatus, queryHeadline, evenTag, numberWidth, listSubject, queryTag, sharedSource, notInText, readableLines, readyLine, notWritten, staleSources, startingText, withRequest } from "./technicalQueryQuestion";
+import { LIST_FOUND, itemSourcesLine, splitDrafts, statusNote, groupByItem, leadParagraphs, matchWords, pageHeaderSplit, replyBeingRewritten, mailboxChip, problemChips, approvalHold, askWords, boldSplit, decisionFor, fromSubjectHint, historyWords, markedPieces, shortQuote, wordReplyWhyNot, plainMark, citedSplit, NONE_CONFIRMED, noneConfirmed, currentSources, honestMarks, plainStatus, queryHeadline, evenTag, numberWidth, listSubject, queryTag, sharedSource, notInText, readableLines, readyLine, notWritten, staleSources, startingText, withRequest } from "./technicalQueryQuestion";
 import { classification } from "../api/client";
 import { confirmBody } from "../components/classification/metadataBody";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -335,7 +335,15 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
     const split = citedSplit(selected?.evidence, selected?.drafts?.at(-1)?.citations_json);
     const id = selected!.id;
     const draftId = selected?.drafts?.at(-1)?.id;
+    const shown = selected;
     act(async () => {
+      // asked again before anything is saved: an administrator may have confirmed the document since this page was read
+      if (noneConfirmed(shown?.evidence, shown?.drafts?.at(-1)?.citations_json)) {
+        const now = await technicalQueriesApi.get(id);
+        if (!now.ok) return now;
+        if (now.data.drafts?.at(-1)?.id !== draftId) { setApproveRefused({ queryId: id, message: "This reply changed a moment ago. Read the new version, then approve." }); return now; }
+        if (noneConfirmed(now.data.evidence, now.data.drafts?.at(-1)?.citations_json)) { setApproveRefused({ queryId: id, message: NONE_CONFIRMED }); return now; }
+      }
       for (const e of split.keep) { const r = await technicalQueriesApi.classifyEvidence(id, e.id, "verified", e.supersession_state); if (!r.ok) return r; }
       for (const e of split.reject) { const r = await technicalQueriesApi.classifyEvidence(id, e.id, "rejected", e.supersession_state); if (!r.ok) return r; }
       if (split.keep.length + split.reject.length) setBulkNote({ queryId: id, kept: split.keep.length, rejected: split.reject.length });

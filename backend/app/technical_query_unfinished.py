@@ -138,8 +138,10 @@ def first(unresolved: list[str], *notes: str | None) -> list[str]:
 
 
 def stored(draft: dict[str, Any] | None) -> list[str]:
-    """The disclosure lines a model's draft was written with, in their stored order; [] for an engineer's own reply or none."""
-    if not draft or not draft.get("model"):
+    """The disclosure lines a model's draft was written with, in their stored order, on an engineer's edit of it too; [] for none."""
+    from .technical_query_checked import edited
+
+    if not draft or not (draft.get("model") or edited(draft)):
         return []
     try:
         kept = json.loads(draft.get("unresolved_json") or "[]")

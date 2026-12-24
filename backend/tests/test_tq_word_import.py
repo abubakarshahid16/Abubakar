@@ -695,3 +695,20 @@ def test_a_letter_sent_on_above_the_review_mail_is_no_review_mail(under):
             assert not W.is_review_mail({"body": " ".join(f"{own} {earlier}".split()), "sent_at": at.isoformat()}, recorded)
     assert W.is_review_mail({"body": f"For engineering check by the engineer.\n\n{earlier}", "sent_at": at.isoformat()}, recorded)
     assert not W.is_review_mail({"body": "For engineering check by the engineer.", "sent_at": (at + timedelta(hours=1)).isoformat()}, recorded)
+
+
+def test_the_same_file_loaded_again_looks_for_a_source_the_first_search_missed(query, monkeypatch):
+    """Live, 24 Dec 2026: the search had learned to find a quote, and the reply that needed it could not reach it: one source was linked, so nothing was looked for."""
+    from app import technical_query_word_sources as S
+
+    _contract(query)
+    file = _good(evaluation=(*NAMED, "The site keeps \u201cCars are washed weekly by the driver\u201d."))
+    real = S._Papers.quoted
+    monkeypatch.setattr(S._Papers, "quoted", lambda *a, **k: None)
+    _load(file)
+    first = json.loads(_item(query)["drafts"][-1]["citations_json"])
+    assert len(first) == 1 and _load(file)["state"] == "same"  # nothing more to find: no new version
+    monkeypatch.setattr(S._Papers, "quoted", real)
+    assert _load(file)["state"] == "loaded" and _load(file)["state"] == "same"
+    drafts = _item(query)["drafts"]
+    assert len(drafts) == 2 and len(json.loads(drafts[-1]["citations_json"])) == 2 and drafts[0]["answer"] == drafts[1]["answer"]

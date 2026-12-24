@@ -411,6 +411,7 @@ def assemble(text: str, direction: dict | None = None) -> str:
     its own heading (the clean letter shows it as such). Raises `Unreadable` when there is no object, or it has no evaluation."""
     from . import technical_query_direction as D
     from .aim_review.prompts import parse_json
+    from .technical_query_cost import open_beside
 
     obj = parse_json(text or "", KEYS)
     if not isinstance(obj, dict):
@@ -437,6 +438,7 @@ def assemble(text: str, direction: dict | None = None) -> str:
         resolution, step, proposal = ([held_paragraph(x, _INFO_ONLY, True) for x in part] for part in (resolution, step, proposal))
     if resolution or step or proposal:
         out += [head_res, *(_bullet(r) for r in resolution), *proposal]
+        out = open_beside(out)
         out += [s if s.lower().startswith("next step:") else f"Next step: {s}" for s in step]
         out.append("")
     # the information the asking party must give before its proposal can be judged: requests, never verdicts; numbered by code

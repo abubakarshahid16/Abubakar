@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import { querySteps } from "./technicalQueryEngine";
-import { citedSplit } from "./technicalQueryQuestion";
+import { citedSplit, noneConfirmed } from "./technicalQueryQuestion";
 
 const src = (id: string, state = "proposed") => ({ id, evidence_state: state, supersession_state: "unknown", for_current_question: true });
 const twelve = Array.from({ length: 12 }, (_, i) => src(`e${i}`));
@@ -37,5 +37,18 @@ describe("the Reply written step (Q4)", () => {
     expect(querySteps({ ...base, ready: { evidence: "ready", draft: "ready", draft_fresh: true } }, "Q?")[2].state).toBe("done");
     expect(querySteps({ ...base, ready: { evidence: "ready", draft: "ready", draft_fresh: false } }, "Q?")[2].state).toBe("stale");
     expect(querySteps({ ...base, drafts: [], ready: null }, "Q?")[2].state).toBe("todo");
+  });
+});
+
+describe("approving a reply whose sources nobody confirmed", () => {
+  const row = (id: string, supersession_state: string, evidence_state = "proposed") => ({ id, supersession_state, evidence_state }) as never;
+  const cites = JSON.stringify([{ evidence_id: "a" }, { evidence_id: "b" }]);
+  it("is refused before anything is saved, and one confirmed source is enough", () => {
+    expect(noneConfirmed([row("a", "unknown"), row("b", "unknown"), row("c", "current")], cites)).toBe(true);
+    expect(noneConfirmed([row("a", "unknown"), row("b", "current")], cites)).toBe(false);
+    expect(noneConfirmed([row("a", "unknown"), row("b", "current", "rejected")], cites)).toBe(true);
+    expect(noneConfirmed([row("a", "superseded")], cites)).toBe(false); // the server says why in its own words
+    expect(noneConfirmed([], cites)).toBe(false);
+    expect(noneConfirmed([row("a", "unknown")], "no json")).toBe(false);
   });
 });

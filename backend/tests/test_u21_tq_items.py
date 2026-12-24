@@ -342,3 +342,8 @@ def test_an_item_answered_in_prose_without_its_number_is_not_marked_unanswered()
         "1. COMPANY confirms the flange class [S1].\n2. The gasket type is stated [S2].",
         q,
     ) == ("The reply does not answer question 3. Check it by hand.")
+
+
+def test_a_word_broken_at_its_hyphen_does_not_make_a_second_question():
+    assert Q._unit_key("1. Is the non- essential lid needed?") == Q._unit_key("Is the non-essential lid needed?")
+    assert Q._unit_key("Is the lid - 20 mm?") != Q._unit_key("Is the lid -20 mm?")

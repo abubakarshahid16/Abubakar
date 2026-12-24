@@ -268,6 +268,17 @@ export function citedSplit(
   return { keep: open.filter((e) => cited.has(e.id) && !suggested.has(e.id)), ask, reject: open.filter((e) => !cited.has(e.id)), citesNone: false };
 }
 
+/** Said before anything is saved (the server says the same at the end): approving a reply none of whose sources stands in a document confirmed as
+ *  the revision in use had first saved every source, one by one, and only then refused (24 Dec 2026: 198 saved, a minute). */
+export const NONE_CONFIRMED = "No source of this reply is confirmed as the revision in use. An administrator presses \u201cConfirm source document\u201d beside one of them, then approve.";
+
+export function noneConfirmed(evidence: SourceRow[] | null | undefined, citationsJson: string | null | undefined): boolean {
+  let cited: Set<string | undefined>;
+  try { cited = new Set((JSON.parse(citationsJson || "[]") as { evidence_id?: string }[]).map((c) => c.evidence_id)); } catch { return false; }
+  const rows = (evidence ?? []).filter((e) => cited.has(e.id) && e.evidence_state !== "rejected");
+  return rows.length > 0 && rows.every((e) => e.supersession_state === "unknown");
+}
+
 // ---------------------------------------------------------------------- the page read in ten seconds (owner, 26 Nov 2026 22:41)
 
 /** A mail-subject slug in words (owner, 17 Dec 2026): hyphen-joined capitalised words become spaced words, a capitalised word in lower

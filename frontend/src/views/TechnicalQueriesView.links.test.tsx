@@ -33,7 +33,7 @@ const query = {
 const FORM = { kind: "word", approved: false, label: "AI draft, to be checked by an engineer", filename: "f.docx", sentence: "Written into: table 1.", placed: "in_form", fallback: null, attachment_id: "a1",
   choices: [], email_enabled: true, email_ready: false, email_why_not: "After approval.", email_how: "", reply_text: null, email_to: null, email_to_from: "", email_cc: [], email_caution: null };
 const api = vi.hoisted(() => ({
-  list: vi.fn(), get: vi.fn(), metrics: vi.fn(), mailboxes: vi.fn(), assignees: vi.fn(), routingRules: vi.fn(), reopenOffers: vi.fn(), returnedDocument: vi.fn(), returnedDocumentView: vi.fn(), createDraft: vi.fn(),
+  list: vi.fn(), get: vi.fn(), metrics: vi.fn(), mailboxes: vi.fn(), assignees: vi.fn(), routingRules: vi.fn(), reopenOffers: vi.fn(), returnedDocument: vi.fn(), returnedDocumentView: vi.fn(), createDraft: vi.fn(), classifyEvidence: vi.fn(), decide: vi.fn(),
 }));
 vi.mock("../api/client", () => ({ technicalQueriesApi: api, classification: {}, returnedFileHref: (id: string, _a: string, kind: string) => `/invented/${id}/${kind}` }));
 
@@ -171,6 +171,22 @@ describe("the opened query: references, preview, editor", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save my reply for approval" }));
     expect(api.createDraft).toHaveBeenCalledWith("q1", "The square lid is accepted.");
     await waitFor(() => expect(box).not.toBeVisible());
+  });
+
+  it("approving with no confirmed source is refused before anything is saved, and asks the server afresh each time", async () => {
+    const evidence = query.evidence.map((e) => ({ ...e, supersession_state: "unknown" }));
+    const ready = { ...query.ready, approval_hold: null };
+    await open({ evidence, ready, reply_holds: null });
+    fireEvent.click(screen.getByRole("button", { name: "Approve the reply" }));
+    await waitFor(() => expect(screen.getByTestId("approve-refused").textContent).toContain("Confirm source document"));
+    expect(api.classifyEvidence).not.toHaveBeenCalled();
+    // an administrator confirmed the document on another computer: the same press goes through, without a reload
+    const confirmed = { ...query, ready, reply_holds: null };
+    api.get.mockResolvedValue({ ok: true, data: { ...confirmed } });
+    api.classifyEvidence.mockResolvedValue({ ok: true, data: confirmed });
+    api.decide.mockResolvedValue({ ok: true, data: { ...confirmed, status: "approved" } });
+    fireEvent.click(screen.getByRole("button", { name: "Approve the reply" }));
+    await waitFor(() => expect(api.decide).toHaveBeenCalledWith("q1", "approve", "r1"));
   });
 
   it("an approved reply offers no edit until its approval is taken back", async () => {
