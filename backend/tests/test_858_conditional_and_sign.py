@@ -216,6 +216,12 @@ def _sheet(**fields):
     ("Unless the shell is stainless steel", {"shell_material": "carbon steel"}),
     ("Unless the shell is stainless steel", {"shell_material": "stainless steel"}),
     ("Where valve spindles pass through the floor", {"equipment_type": "centrifugal pump"}),
+    ("For nozzles connected to piping", {"equipment_type": "pressure vessel"}),
+    ("Where the shell is supplied with a heater", {"equipment_type": "pressure vessel"}),
+    ("If the discharge line has a relief valve", {"equipment_type": "pump"}),
+    ("Where the driver is a motor", {"equipment_type": "centrifugal pump"}),
+    ("If the valve is closed", {"equipment_type": "pressure vessel"}),
+    ("Unless a tank has a molded liner", {"equipment_type": "pump"}),
     ("For motor control center rooms", {"equipment_type": "compressor"}),
 ])  # fmt: skip
 def test_a_rule_is_not_excused_by_a_base_metal_an_exception_or_a_part_of_something(mark, opening, sheet):
@@ -230,8 +236,19 @@ def test_a_rule_is_not_excused_by_a_base_metal_an_exception_or_a_part_of_somethi
 @pytest.mark.parametrize("condition, sheet", [
     ("carbon steel", {"shell_material": "duplex"}), ("a pump", {"equipment_type": "storage tank"}),
     ("each pump with a driver", {"equipment_type": "storage tank"}), ("zone 1", {"area_class": "zone 2"}),
+    ("equipment in zone 1 areas", {"area_class": "zone 2"}),
 ])  # fmt: skip
 def test_a_stated_other_kind_still_excuses_a_rule(condition, sheet):
     out = comparison.compare(_requirement("The operating temperature shall not exceed 80 °C.", condition=condition), _fact("95"),
                              submittal_facts=_sheet(**sheet))
     assert out["status"] == comparison.NOT_APPLICABLE
+
+
+@pytest.mark.parametrize("words, thin, thick", [
+    ("no more than", conditions.SATISFIED, conditions.NOT_SATISFIED), ("not more than", conditions.SATISFIED, conditions.NOT_SATISFIED),
+    ("no less than", conditions.NOT_SATISFIED, conditions.SATISFIED), ("more than", conditions.NOT_SATISFIED, conditions.SATISFIED),
+])  # fmt: skip
+def test_no_more_than_is_not_more_than(words, thin, thick):
+    rule = _requirement(f"6.1 For wall thickness of {words} 10 mm, the operating temperature shall not exceed 80 °C.")
+    for value, state in (("5", thin), ("20", thick)):
+        assert conditions.evaluate(rule, [_fact(value, "mm", "wall thickness")])["state"] == state

@@ -154,13 +154,19 @@ _EQUIPMENT = frozenset(_EXCLUSIVE_FAMILIES[SHAPE_CLASS][-1])
 #: What may follow an equipment word that the condition is ABOUT: "pumps with ...", "vessels in ...". In "valve spindles" and "motor
 #: control center" the word only describes something else, which a pump may well have.
 _ABOUT_IT = re.compile(
-    r"(?:s|es)?\s*(?:$|[,;.()]|\b(?:and|or|with|without|having|that|which|whose|where|when|is|are|was|has|have|of|in|on|at|to|for|from|by|"
+    r"(?:s|es)?\s*(?:$|[,;.()]|\b(?:and|or|with|without|having|that|which|whose|where|when|of|in|on|at|to|for|from|by|"
     r"above|below|over|under|up|larger|smaller|greater|less|more|exceeding|handling|operating|operated|designed|used|installed|located|"
     r"constructed|fabricated|made|built|driven|containing|requiring|rated|sized|intended|subject|not)\b)")
 
 
+#: Before the word, these say that the condition is about something else: "nozzles connected TO piping", "the driver IS a motor".
+_SOMETHING_ELSE_FIRST = re.compile(
+    r"\b(?:to|with|has|have|having|is|are|was|were|by|of|in|on|at|from|for|near|inside|outside|under|over|through|between|as)\b")
+
+
 def _is_about(condition: str, term: str) -> bool:
-    return any(_ABOUT_IT.match(condition, m.end()) for m in re.finditer(r"(?<!\w)" + re.escape(term), condition))
+    return any(_ABOUT_IT.match(condition, m.end()) and not _SOMETHING_ELSE_FIRST.search(condition, 0, m.start())
+               for m in re.finditer(r"(?<!\w)" + re.escape(term), condition))
 
 
 def _names_another_of_the_family(value: str, terms: list[str], shape: str) -> str | None:
@@ -178,7 +184,7 @@ def _names_another_of_the_family(value: str, terms: list[str], shape: str) -> st
 
 _NUMERIC_CONDITION = re.compile(
     r"(?P<cmp>greater than or equal to|less than or equal to|not less than|"
-    r"not more than|at least|at most|greater than|less than|more than|"
+    r"not more than|no less than|no more than|at least|at most|greater than|less than|more than|"
     r"exceeding|exceeds|exceed|above|below|over|under|up to)\s*"
     r"(?P<value>\d+(?:\.\d+)?)\s*"
     r"(?P<unit>[A-Za-z%°/]+(?:\s?[A-Za-z0-9/]+)?)?",
@@ -984,9 +990,10 @@ def _condition_of(requirement: dict) -> str | None:
     if _fold(requirement.get("condition")):
         return requirement.get("condition")
     text = " ".join(str(requirement.get("source_text") or requirement.get("requirement_text") or "").split())
-    if len(_LIMIT_FOR_A_CASE.findall(text)) >= 2:
-        return None  # several limits, each for its own case: `unread_condition` asks the engineer
-    return requirements_3b.parse_condition(text) if requirements_3b.without_mark(text) != text else None
+    several = len(_LIMIT_FOR_A_CASE.findall(text)) > 1  # each for its own case: `unread_condition` asks the engineer
+    if several or requirements_3b.without_mark(text) == text:
+        return None
+    return requirements_3b.parse_condition(text)
 
 
 def _evaluate_v1(requirement, facts, about=None) -> dict | None:
