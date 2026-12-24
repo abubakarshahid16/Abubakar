@@ -91,11 +91,7 @@ def after_preparation(query_id: str, caller: dict) -> bool:
     writes it, the way back). A new query is queued; an existing one gets `NOT_AUTOMATIC` unless it already has a reply."""
     if not claude_only():
         return False
-    from . import technical_query_files
-
-    if _new(query_id) and technical_query_files.given_answer(query_id):  # COMPANY's own answer is in the form: shown instead
-        _note(query_id, ANSWERED_NOTE)
-        return True
+    # a form that already holds COMPANY's words gets our own reply too (owner, 24 Dec 2026): the writer never sees those words, the page shows them beside the reply
     if caller.get("user_id") and _new(query_id):
         enqueue(query_id, caller)
         return True

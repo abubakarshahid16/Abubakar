@@ -1123,6 +1123,10 @@ def get(
             )
         except ValueError:
             result["attachment_context"] = []
+        from . import technical_query_company_words
+
+        # an older query's pages were stored with COMPANY's own words: nothing that works on the query reads them
+        result["attachment_context"] = technical_query_company_words.context(result["attachment_context"], result.get("ref_key"))
         for name, empty in (("proposed_questions", []), ("evidence_coverage", None), ("attachment_reading", [])):
             try:
                 result[name] = json.loads(result.get(name) or "null") or empty
@@ -1832,8 +1836,12 @@ def prepare_evidence(
                 "every e-mail received after the query's first one.",
             }
         )
-    from . import technical_query_questions
+    from . import technical_query_company_words, technical_query_questions
 
+    # COMPANY's own words leave here, once: the question, the sources and the reply are all worked out from what the contractor wrote
+    context = technical_query_company_words.context(context, current.get("ref_key"), page_docs)
+    page_docs = [d for c, d in zip(context, page_docs, strict=True) if c["text"].strip()]
+    context = [c for c in context if c["text"].strip()]
     pages_sent = technical_query_questions.asking([{**c, "document_id": d} for c, d in zip(context, page_docs, strict=True)], current.get("ref_key"))
     asked_in = technical_query_questions.asking(context, current.get("ref_key"))  # the same pages, as they are stored
     stored = None

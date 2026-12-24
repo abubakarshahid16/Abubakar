@@ -19,7 +19,7 @@ A file that was not read (a list, an old .doc) is named on every new query; one 
 The e-mail's query keeps its own form when it has one. When none is left it is closed, with a sentence that names the new queries; its
 e-mail, its files and any reply written for it stay there. Nothing is deleted and nothing is sent.
 
-A form COMPANY HAS ALREADY ANSWERED (`given_answer`) gets no new reply by itself: the page shows COMPANY's own words instead.
+A form COMPANY HAS ALREADY ANSWERED (`given_answer`) gets the app's own reply too (owner, 24 Dec 2026): the page shows COMPANY's own words beside it.
 
 Each stored e-mail is looked at once (`query_messages.files_checked_at`, set last, so a stop half way is taken up again). The way back:
 TECHNICAL_QUERY_BUNDLE_SPLIT_ENABLED=false."""
@@ -518,10 +518,10 @@ def given_answer(query_id: str) -> str | None:
 
 
 def with_answer(item: dict[str, Any]) -> dict[str, Any]:
-    """The query as ONE viewer is shown it: the words COMPANY has written in the form already (`company_text`), beside the app's own reply when there is one, only
+    """The query as ONE viewer is shown it: the words COMPANY has written in the form already (`company_text`), beside the app's own reply once there is one, only
     when that viewer may read the query's files (`attachment_text_hidden`; rule 5: the words are never stored with the query)."""
     noted = item.get("draft_note") == ANSWERED_NOTE
-    if item.get("attachment_text_hidden") or not (noted or item.get("drafts")):
+    if item.get("attachment_text_hidden") or not item.get("id"):
         return item
     said = given_answer(item["id"])
     if not said:

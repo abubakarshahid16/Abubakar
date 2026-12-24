@@ -164,7 +164,7 @@ def test_no_answer_place_appends_a_headed_section_and_never_guesses():
     form = tbl(tr(tc(p("Query")), tc(p("Is a lighter grade allowed?"))))
     src = docx(form)
     out, done = R.fill_word(src, ANSWER, draft=False)
-    assert done["placed"] == "appended" and done["why"] == "no answer box was found on the form with certainty"
+    assert done["placed"] == "appended" and done["why"] == "no empty answer box was found on the form with certainty, and words that stand in a box are never replaced"
     before, after = doc_xml(src), doc_xml(out)
     cut = before.index("<w:sectPr>")
     assert after.startswith(before[:cut]) and after.endswith(before[cut:])  # the form itself is untouched
