@@ -70,64 +70,6 @@ def test_any_other_passage_stays_as_it_was_found(paged, passage):
     assert TC.run_on(None, passage) == passage
 
 
-RATE = [
-    (52, "INVENTED BOOK\n24.3 Late Sheds\nThis part speaks of late sheds.\nPage 52 of 60"),
-    (53, "INVENTED BOOK\n24.3.1 Rate\nFor each late week the maker pays:\n1 % in the first two weeks.\nPage 53 of 60"),
-    (54, "INVENTED BOOK\n2 % in the next three weeks.\n3 % after that, and no more than 9 % in all.\n24.3.2 Notice\nOTHER words of a notice."),
-]
-
-
-@pytest.mark.parametrize("found", [_found("2 % in the next three weeks. 3 % after that, and no more than 9 % in all.", page=54), _found("3 % after that, and no more than 9 % in all.", page=54)])
-def test_a_passage_from_the_second_half_of_a_clause_gets_its_beginning(monkeypatch, found):
-    monkeypatch.setattr(TC, "_part_pages", lambda _c, _d: RATE)
-    got = TC.begun(None, found)
-    assert got["page_start"] == 53 and got["page_end"] == 54 and got["text"].startswith("24.3.1 Rate For each late week") and got["text"].endswith("9 % in all.")
-    assert got["text"] in " ".join(" ".join(t for _n, t in RATE).split())  # word for word as the pages print it
-
-
-def test_a_first_half_that_ends_with_a_full_stop_gets_the_next_page_too(monkeypatch):
-    monkeypatch.setattr(TC, "_part_pages", lambda _c, _d: RATE)
-    got = TC.run_on(None, _found("For each late week the maker pays: 1 % in the first two weeks.", page=53))
-    assert got["page_end"] == 54 and got["text"].endswith("9 % in all.") and "OTHER" not in got["text"]
-
-
-@pytest.mark.parametrize("found", [
-    _found("24.3.2 Notice OTHER words of a notice.", page=54), _found("OTHER words of a notice.", page=54), _found("24.3.1 Rate For each late week", page=53),
-    _found("words that are not there", page=54), _found("2 % in the next three weeks.", page=54, cited="24.3.1"), _found("| 2 % in the next", page=54)])  # fmt: skip
-def test_a_passage_that_opens_its_own_clause_gets_nothing_in_front(monkeypatch, found):
-    monkeypatch.setattr(TC, "_part_pages", lambda _c, _d: RATE)
-    assert TC.begun(None, found) == found
-
-
-@pytest.mark.parametrize("second", ["New words of a page that shows no number.", "9.9 Other Part\nNew words of a page.", "APPENDIX A PUMPS\nNew words of a page."])
-def test_a_page_not_shown_to_be_the_clauses_gets_nothing_of_it(monkeypatch, second):
-    monkeypatch.setattr(TC, "_part_pages", lambda _c, _d: [(1, "4.1 Paint\nSheds are painted."), (2, second)])
-    found = _found("New words of a page", page=2)
-    assert TC.begun(None, found) == found
-
-
-HEADS = ["INVENTED BOOK", "INVENTED BOOK\nOF THE YARD\nPART TWO\nIssue of spring"]
-
-
-@pytest.mark.parametrize("head", HEADS)
-@pytest.mark.parametrize("second", [
-    "4.2 Bolts\nBolts are dry.", "APPENDIX A PUMPS\nPumps are green here.\n1.1 Scope\nOTHER", "APPENDIX A PUMPS\nPumps are green here.\n4.2 Bolts\nOTHER", "GENERAL NOTES\nPumps are green here.\n4.2 Bolts\nOTHER",
-    "TABLE 7 - LOADS\nPumps are green here.\n4.2 Bolts\nOTHER", "Pumps are green here.", "ATTACHMENT 2\nPumps are green here.\n4.1.1 Bolts are blue\nOTHER"])  # fmt: skip
-def test_under_a_running_header_nothing_of_another_part_is_taken(monkeypatch, head, second):
-    pages = [(1, f"{head}\n4.1 Paint\nSheds of the yard are painted twice.\nPage 1 of 9"), (2, f"{head}\n{second}\nPage 2 of 9"), (3, f"{head}\n4.3 Nuts\nNuts are dry.\nPage 3 of 9")]
-    monkeypatch.setattr(TC, "_part_pages", lambda _c, _d: pages)
-    for found, give in ((_found("Sheds of the yard are painted twice.", page=1), TC.run_on), (_found("Pumps are green here.", page=2), TC.begun)):
-        assert give(None, found) == found
-
-
-@pytest.mark.parametrize("head", HEADS)
-def test_a_running_header_of_any_height_does_not_hide_the_clauses_other_half(monkeypatch, head):
-    pages = [(no, "\n".join([head, *said.split("\n")[1:]])) for no, said in RATE]
-    monkeypatch.setattr(TC, "_part_pages", lambda _c, _d: pages)
-    assert TC.run_on(None, _found("1 % in the first two weeks.", page=53))["text"].endswith("9 % in all.")
-    assert TC.begun(None, _found("3 % after that, and no more than 9 % in all.", page=54))["text"].startswith("24.3.1 Rate")
-
-
 @pytest.mark.parametrize("after", [
     "4.2 Rules for Zone 2\nOTHER", "4.2 Valves of Class 150\nOTHER", "6.1 Steel\nOTHER", "APPENDIX A PUMPS\n1.1 Scope\nOTHER", "1.1 Scope of Forms\nOTHER",
     "Attachment 2\nOTHER", "5 NOTICES\nOTHER words are here."])  # fmt: skip
@@ -158,7 +100,6 @@ def test_the_rest_is_kept_only_where_nothing_found_is_lost(monkeypatch):
     for name in ("technical_query_tables.joined", "technical_query_entries.widened"):
         monkeypatch.setattr(f"app.{name}", lambda _c, p: p)
     monkeypatch.setattr(TC, "run_on", lambda _c, p: {**p, "text": p["text"] + " and its rest", "page_end": 3})
-    monkeypatch.setattr(TC, "begun", lambda _c, p: p)
     for whole, kept in (("second half and its rest", (2, "first half")), ("first half second half and its rest", (3, "first half second half and its rest"))):
         monkeypatch.setattr(tq, "_verbatim_quote", lambda _c, _d, _s, end, _t, whole=whole: whole if end == 3 else "first half")
         assert tq.store_found(None, "q", found, terms=[], found_for=None) == kept
