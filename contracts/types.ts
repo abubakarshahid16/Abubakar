@@ -350,6 +350,8 @@ export interface StandardSummary {
    *  renders as readiness. */
   requirement_count: number;
   awaiting_verification: number;
+  /** true while it waits for an administrator: reviews leave it out until then. */
+  held_for_confirmation?: boolean | null;
 }
 
 export interface StandardExtraction {

@@ -282,3 +282,18 @@ def test_the_admin_list_and_confirm_release_a_held_standard():
     with pytest.raises(HTTPException) as err:
         admin_api.admin_confirm_company_standard("sub", actor=actor)
     assert err.value.status_code == 422
+
+
+def test_the_library_says_which_standards_reviews_do_not_use_yet():
+    """The list and what a review leaves out come from one rule, so the page's figure is the review's own."""
+    from fastapi import Response
+    from starlette.requests import Request
+
+    from app import access
+    from app.api import standards as standards_api
+
+    waits, used = _standard("std-eng", uploader="u-eng"), _standard("std-adm", uploader="u-admin", role="admin")
+    scope = access.AccessScope(user_id="u-eng", allowed_document_ids=frozenset({waits, used}))
+    request = Request({"type": "http", "query_string": b"", "headers": []})
+    rows = standards_api.list_standards(request, Response(), True, None, 0, scope)
+    assert {r["id"]: r["held_for_confirmation"] for r in rows} == {waits: True, used: False}

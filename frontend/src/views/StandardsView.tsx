@@ -23,7 +23,7 @@
  * unbuilt one.
  */
 import { NEW_LOOK } from "../look";
-import { Button, PageHeader, ShowMore, StatusChip, Tag } from "../components/kit/Kit";
+import { Button, Notice, PageHeader, ShowMore, StatusChip, Tag } from "../components/kit/Kit";
 import { formatWhen } from "../format/when";
 import { useCallback, useEffect, useState } from "react";
 
@@ -85,6 +85,7 @@ export function StandardsView({ isAdmin = false }: { isAdmin?: boolean }) {
     : null;
 
   const matches = searchStandards(load.standards, query);
+  const waiting = load.standards.filter((s) => s.held_for_confirmation).length;
   const groups = groupByFamily(matches);
   const familyTotals = new Map(groupByFamily(load.standards).map((g) => [g.family, g.rows.length]));
 
@@ -106,6 +107,12 @@ export function StandardsView({ isAdmin = false }: { isAdmin?: boolean }) {
       </header>
       )}
 
+      {NEW_LOOK && waiting > 0 && (
+        <Notice title={`${waiting.toLocaleString("en-US")} ${waiting === 1 ? "standard waits" : "standards wait"} for an administrator`}>
+          <span data-testid="standards-waiting">Reviews do not use {waiting === 1 ? "it" : "them"} until an administrator confirms {waiting === 1 ? "it" : "them"}. {isAdmin ? <a className="kit-link kit-link--action" href="/admin">Open Administration to look at them</a> : "Everyone can still read and search them."}</span>
+        </Notice>
+      )}
+
       {load.standards.length === 0 ? (
         <EmptyState
           title="No standards yet"
@@ -123,7 +130,7 @@ export function StandardsView({ isAdmin = false }: { isAdmin?: boolean }) {
               // the kit's input (H's audit 22: no visible border in the new look)
               className={NEW_LOOK ? "kit-input w-full max-w-md" : "w-full max-w-md rounded border border-white/10 bg-white/[0.02] px-3 py-1.5 text-sm"}
             />
-            {NEW_LOOK && <p className="text-xs text-slateish-400" data-testid="standards-in-force">Standards here are current unless marked Superseded.</p>}
+            {NEW_LOOK && <p className="text-xs text-slateish-400" data-testid="standards-in-force">Superseded: replaced by a newer one. Two rows with one number can be two editions; the app does not say which one governs.</p>}
             {NEW_LOOK && <p className="text-xs text-slateish-400" data-testid="standards-to-confirm-note">To confirm: not yet confirmed by an engineer.</p>}
             {/* the kit's toggle (H's audit 24) sits with the search it narrows, not at the top of the page where it read as the page's
                 main action (C's walk, 27 Nov 2026); pressed while superseded standards are listed */}
@@ -203,6 +210,7 @@ function StandardRow({
         )}
         {/* SAID ONCE, NOT ON EVERY ROW (owner, 27 Nov 2026 10:25): "Active" was on all 272 rows; the list says once that a book is in
             force unless marked, and only a superseded book carries a chip */}
+        {NEW_LOOK && standard.held_for_confirmation ? <Tag>Reviews do not use it yet</Tag> : null}
         {NEW_LOOK ? (standard.superseded ? <StatusChip word="Superseded" /> : null) : standard.superseded ? (
           <span className="rounded bg-warn-500/20 px-2 py-0.5 text-xs text-warn-500">
             Superseded

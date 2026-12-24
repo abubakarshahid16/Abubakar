@@ -161,12 +161,25 @@ describe("the library list", () => {
     expect(await screen.findByRole("tablist", { name: "Standard detail" })).toBeTruthy();
   });
 
+  it.runIf(NEW_LOOK)("says how many standards wait for an administrator, and sends an administrator there; nothing is said when none waits", async () => {
+    mockApi({ standards: [{ ...base, held_for_confirmation: true }, { ...base, id: "doc_b", held_for_confirmation: true }, { ...base, id: "doc_c", held_for_confirmation: false }] });
+    const { unmount } = render(<StandardsView isAdmin />);
+    expect(await screen.findByText("2 standards wait for an administrator")).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Open Administration/ })).toHaveAttribute("href", "/admin");
+    expect(screen.getAllByText("Reviews do not use it yet")).toHaveLength(2);
+    unmount();
+    mockApi();
+    render(<StandardsView isAdmin />);
+    await screen.findByTestId("standards-in-force");
+    expect(screen.queryByTestId("standards-waiting")).toBeNull();
+  });
+
   it("shows an active standard as active", async () => {
     mockApi();
     render(<StandardsView />);
     if (NEW_LOOK) {
       // said once above the list, not on every row (owner, 27 Nov 2026): no "Active" chip, and the in-force line is there
-      expect(await screen.findByTestId("standards-in-force")).toHaveTextContent("Standards here are current unless marked Superseded.");
+      expect(await screen.findByTestId("standards-in-force")).toHaveTextContent("the app does not say which one governs");
       expect(screen.queryByText("Active")).toBeNull();
     } else {
       expect(await screen.findByText("Active")).toBeTruthy();

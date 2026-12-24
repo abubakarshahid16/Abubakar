@@ -26,13 +26,13 @@ ROLE_WORDS = {
     "SUPPORTING_DOCUMENT": "supporting document",
     "CRS_TEMPLATE": "CRS template",
 }
-_TAG = re.compile(r"(?:TQ|CFC|IQ)(?:-[A-Za-z])?-\d+$", re.IGNORECASE)
+_TAG = re.compile(r"(?:TQ|CFC|IQ)(?:-[A-Za-z])?-[0-9]+\Z", re.IGNORECASE)
 _FILE_END = re.compile(
     r"\.(pdf|docx?|xlsx?|pptx?|txt|msg|eml|png|jpe?g|tiff?|zip)\s*$", re.IGNORECASE
 )
 
 _LEADING_NUMBER = re.compile(
-    r"^(?:TQ|CFC|IQ)\s*[-\u2013]?\s*\d+\s*[-\u2013:]?\s*", re.IGNORECASE
+    r"^(?:TQ|CFC|IQ)\s*[-\u2013]?\s*[0-9]+\s*[-\u2013:]?\s*", re.IGNORECASE
 )
 
 
@@ -52,7 +52,7 @@ def tag_of(query: dict) -> str:
 def _without_own_number(subject: str, tag: str) -> str:
     """`withoutOwnNumber` of frontend/src/views/technicalQueryQuestion.ts, rule for rule: only the exact own number goes, with the one
     joining sign beside it, and a subject that would be left with nothing is kept whole."""
-    parts = re.fullmatch(r"(TQ|CFC|IQ)(-[A-Z])?-(\d+)", tag, re.IGNORECASE)
+    parts = re.fullmatch(r"(TQ|CFC|IQ)(-[A-Z])?-([0-9]+)", tag, re.IGNORECASE)
     if not parts:
         return subject
     series = rf"[-\s]?{parts[2][1:]}" if parts[2] else ""

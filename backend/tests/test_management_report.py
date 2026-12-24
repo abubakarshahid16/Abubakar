@@ -175,5 +175,5 @@ def test_the_reviews_add_up_and_a_sign_that_prints_nothing_cuts_no_title():
         "alerts": [{"deliverable_id": "1", "wbs_code": "INV-1", "title": "Before \x00\x07 after", "days_overdue": 3}],
     }
     text = _flat(_read(management_report.render(figures))[0])
-    assert "5 others stopped, failed or were closed" in text
+    assert "5 others have not started, stopped, failed or ended" in text
     assert "Before after" in text

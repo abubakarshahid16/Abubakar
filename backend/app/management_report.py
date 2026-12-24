@@ -400,7 +400,7 @@ def _reviews(s: _Sheet, reviews: dict | None) -> None:
         return
     r = reviews
     others = r["papers_with_a_review"] - r["reviews_signed"] - r["reviews_awaiting_decision"] - r["reviews_running"]
-    rest = f" {W.n(others)} {W.plural(others, 'other', 'others')} stopped, failed or {W.plural(others, 'was', 'were')} closed with an engineer\u2019s code under the earlier method." if others > 0 else ""
+    rest = f" {W.n(others)} {W.plural(others, 'other has', 'others have')} not started, stopped, failed or ended with an engineer\u2019s code under the earlier method." if others > 0 else ""
     s.section(
         f"{W.n(r['reviews_signed'])} of {W.n(r['papers_with_a_review'])} reviewed papers {W.plural(r['reviews_signed'], 'is', 'are')} signed by an engineer",
         f"Counted by the newest review of each paper. {W.n(r['reviews_awaiting_decision'])} {W.plural(r['reviews_awaiting_decision'], 'waits', 'wait')} for a signature and {W.n(r['reviews_running'])} {W.plural(r['reviews_running'], 'is', 'are')} running now.{rest}",
@@ -427,7 +427,7 @@ def _how_to_read(s: _Sheet, figures: dict[str, Any], found: list[dict]) -> None:
     s.section("How to read this report", keep=40)
     lines = [
         TEAM_COPY,
-        "It counts only the papers and questions that the person who made it may open.",
+        "It counts only the papers and questions that the person who made it may open. For an administrator, the system checks cover the whole app.",
         "The figures are the Dashboard\u2019s own, at the time printed on the first page. Days and times are Saudi time.",
         "The app holds no cost figures, so no cost is given or guessed.",
     ]
