@@ -21,6 +21,7 @@ export const KIND_ORDER = Object.keys(KINDS) as LetterKind[];
 export const PROBLEM_WORDS = {
   no_file: "In the log, but the letter itself is not in the app", not_in_log: "In the app, but not in the log",
   number_missing: "Numbers missing in the row", used_twice: "One number on two different letters",
+  not_read: "A file is here, but no letter could be read in it yet: it may still be read, or be a scan or only an attachment",
   due_before_dated: "Reply asked for before the letter\u2019s own date: correct the date in your log and load it again",
 } as const;
 
@@ -67,6 +68,8 @@ export const byUrgency = (a: Letter, b: Letter) => b.days_late - a.days_late || 
 
 export const dueDay = (x: Letter) => x.due ? formatDay(x.due) : x.soon ? "Soon, no day given" : "No date given";
 export const daysLate = (x: Letter) => `${x.days_late} day${x.days_late === 1 ? "" : "s"} late`;
+/** Letters whose side the numbers do not tell are never called the contractor's. */
+export const letterWord = (rows: Letter[]) => (rows.some((x) => x.side === null) ? "letter" : "contractor letter");
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 export interface Task { kind: LetterKind; letters: Letter[]; late: number; oldest: Letter; /** Everybody named for them. */ people: string[]; /** Those nobody is named for. */ nameless: Letter[] }
@@ -89,7 +92,7 @@ export function whoHas(t: Task): string {
 }
 
 export interface Week { key: string; name: string; came: number; went: number; /** Of ours: written, but not signed and sent. */ unsent: number }
-/** Letters by the week of their own date (weeks start on Sunday), the last `count` weeks that hold one. */
+/** Letters by the week of their own date (weeks start on Sunday), the last `count` weeks up to the newest letter. */
 export function weeks(rows: Letter[], count = 8): Week[] {
   const by = new Map<string, Week>();
   for (const x of rows) {
@@ -102,13 +105,21 @@ export function weeks(rows: Letter[], count = 8): Week[] {
     if (x.side === "out" && x.state === WRITTEN) week.unsent += 1;
     by.set(key, week);
   }
-  return [...by.values()].sort((a, b) => a.key.localeCompare(b.key)).slice(-count);
+  const keys = [...by.keys()].sort(), last = keys.at(-1);
+  if (!last) return [];
+  // the weeks one after another, the ones in which nothing was written too
+  const out: Week[] = [];
+  for (const day = new Date(`${last}T00:00:00Z`); out.length < count && day.toISOString().slice(0, 10) >= keys[0]; day.setUTCDate(day.getUTCDate() - 7)) {
+    const key = day.toISOString().slice(0, 10);
+    out.unshift(by.get(key) ?? { key, name: formatDay(key).replace(/ \d{4}$/, ""), came: 0, went: 0, unsent: 0 });
+  }
+  return out;
 }
 
 /** What the newest three weeks say, not the whole graph: an old backlog must not hide that things turned. */
 export function trend(line: Week[]): string {
   const last = line.slice(-3), came = last.reduce((n, w) => n + w.came, 0), went = last.reduce((n, w) => n + w.went, 0);
   if (last.length === 0) return "No letter has a date yet";
-  if (came === went) return `Since ${last[0].name}, as many written as came in: ${came}`;
-  return `${went > came ? "We are catching up" : "Letters come in faster than we write"}: ${came} came in, ${went} written since ${last[0].name}`;
+  if (came === went) return `As many written as came in since ${last[0].name}: ${came}`;
+  return `${went > came ? "More written than came in" : "Letters come in faster than we write"}: ${came} came in, ${went} written since ${last[0].name}`;
 }

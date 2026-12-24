@@ -326,10 +326,115 @@ def test_a_letter_the_caller_may_not_open_is_counted_and_never_named():
     )
     got = letters.overview(access.AccessScope("u2", frozenset({"d1"})), TODAY)
     assert [r["letter"] for r in got["rows"]] == [A + "15"]
-    assert (
-        got["rows"][0]["replies"] == [] and got["hidden"] == 2 and got["problems"] == {}
+    reply = got["rows"][0]["replies"][0]  # that there is one is said, which one is not
+    assert (reply["reference"], reply["document_id"]) == (
+        "A reply you may not open",
+        None,
     )
+    assert got["hidden"] == 2 and got["problems"] == {}
     assert "SECRET" not in str(got) and B not in str(got)
+
+
+def test_where_a_letter_stands_is_the_same_for_everybody_who_may_open_it():
+    _paper("d1", f"{MINE}00015.pdf", _in())
+    _paper("d2", "XYZ-AB-PKG9-L-0014-31.pdf", _out())
+    letters.read_files()
+    letters.link(A + "15", B + "14-31", True, "u1")
+    for scope in (ALL(), access.AccessScope("u2", frozenset({"d1"}))):
+        row = letters.overview(scope, TODAY)["rows"][-1]
+        assert (row["letter"], row["state"], row["days_late"], row["side"]) == (
+            A + "15",
+            "Answered",
+            0,
+            "in",
+        )
+
+
+def test_an_administrator_reads_nothing_in_the_log_of_a_letter_whose_file_is_shut():
+    _paper("d1", f"{MINE}00015.pdf", _in())
+    letters.read_files()
+    line = (MINE + "00015", None, None, "SECRET", "Yes", None, None, None, None, "Open")
+    letters.load_log(letter_log.read(_log(line))[0], "u1")
+    scope = access.AccessScope("u3", frozenset(), capabilities=frozenset({"admin"}))
+    got = letters.overview(scope, TODAY)
+    assert got["rows"] == [] and got["hidden"] == 1 and got["problems"]["no_file"] == []
+
+
+@pytest.mark.parametrize(
+    ("sent_on", "state"),
+    [(date(2031, 12, 5), "Answered"), (None, "Reply found, to confirm")],
+)
+def test_a_reply_only_the_log_names_is_not_forgotten(sent_on, state):
+    line = (MINE + "00015", None, None, "PUMPS", "Yes", date(2031, 11, 20), None)
+    letters.load_log(
+        letter_log.read(_log((*line, B + "0014-31", sent_on, "Open")))[0], "u1"
+    )
+    row = _row(A + "15")
+    assert row["state"] == state and row["replies"][0]["reference"] == B + "14-31"
+
+
+def test_a_file_nobody_could_read_yet_is_in_the_list_and_read_again_once_its_pictures_are(
+    monkeypatch,
+):
+    on(monkeypatch)
+    _paper("d1", f"{MINE}00015.pdf", "")
+    _paper("d2", f"{MINE}00016.pdf", "", status="failed")
+    letters.note_file("d2", f"{MINE}00016.pdf", "u1")
+    letters.read_files()
+    got = letters.overview(ALL(), TODAY)
+    assert got["problems"]["not_read"] == [A + "15", A + "16"]
+    assert letters.read_files() == 0  # not tried again at every round
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO page_ocr(document_id,page_no,text,char_count,engine,model,dpi,box_count,seconds,recognised_at,batch_no)"
+            " VALUES ('d1',1,?,1,'x','x',1,1,1,'x',0)",
+            (_in(),),
+        )
+    assert letters.read_files() == 1 and not _row(A + "15")["unread"]
+
+
+def test_one_letter_that_breaks_the_reader_stops_no_other(monkeypatch):
+    _paper("d1", f"{MINE}00015.pdf", _in())
+    _paper("d2", f"{A}LTR-00016.pdf".replace("L-LTR", "LTR"), "BREAKS")
+    real = letters.letter_reader.read
+    monkeypatch.setattr(
+        letters.letter_reader,
+        "read",
+        lambda text, name: 1 / 0 if text == "BREAKS" else real(text, name),
+    )
+    assert letters.read_files() == 2 and letters.read_files() == 0
+    assert _row(A + "15")["subject"] and _row(A + "16")["unread"]
+
+
+def test_a_letter_with_a_doubtful_date_is_never_late():
+    _paper("d1", f"{MINE}00015.pdf", _in())
+    letters.read_files()
+    with db.connect() as conn:
+        conn.execute(
+            """UPDATE letter_files SET facts=json_set(facts,'$.date_doubt',json('true'),'$.reply_by','2030-12-01')"""
+        )
+    row = _row(A + "15")
+    assert row["due_doubt"] and row["days_late"] == 0
+
+
+def test_two_log_lines_of_one_letter_lose_nothing():
+    first = (MINE + "00015", None, None, "PUMPS", "Yes", date(2031, 12, 1), "AB")
+    again = (MINE + "00015", None, None, None, None, None, None)
+    letters.load_log(
+        letter_log.read(
+            _log(
+                (*first, B + "0014-31", None, "Open"),
+                (*again, B + "0015-31", None, "Closed"),
+            )
+        )[0],
+        "u1",
+    )
+    row = _row(A + "15")
+    assert (row["subject"], row["log_status"], len(row["replies"])) == (
+        "PUMPS",
+        "Closed",
+        2,
+    )
 
 
 def test_only_an_administrator_changes_anything_and_the_switch_closes_the_page(

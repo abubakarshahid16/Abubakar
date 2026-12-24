@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Result } from "../../api/client";
 import { lettersApi, type Letter, type LetterKind, type Letters } from "../../api/letters";
 import { formatDay } from "../../format/when";
-import { Fold, LinkButton, Notice, ShowMore, Small, Stack, StatusChip, TextField } from "../kit/Kit";
+import { Fold, LinkButton, Notice, ShowMore, SectionTitle, Small, Stack, StatusChip, TextField } from "../kit/Kit";
 import { Band, ChipGroups, CountChip, ListAndRecord, ListBar, RecordTable, TypeLabel } from "../kit/KitInsight";
 import { PaperSign } from "../kit/PaperSign";
 import { LetterDetail } from "./LetterDetail";
@@ -31,17 +31,17 @@ export function LettersList() {
   useEffect(() => { void lettersApi.list().then(take); }, [take]);
 
   if (!data) return error ? <Notice tone="problem" title="The letters could not be read">{error}</Notice> : <p role="status">Reading the letters.</p>;
-  const files = data.may_change ? <LetterFiles onDone={() => void lettersApi.read().then(take)} open={data.rows.length === 0} /> : null;
-  if (data.rows.length === 0) return (
-    <>
-      <Band titleId="letters-title" title="No letters yet" lead={data.may_change ? "Load the letters and your Excel log. The app reads each letter's number, date and subject by itself." : "An administrator loads the letters."} />
-      <div className="kit-manager">{error ? <Notice tone="problem">{error}</Notice> : null}{files}</div>
-    </>
-  );
+  const none = data.rows.length === 0;
+  // one place on the page for good: what became of each file must outlive the first letters coming in
+  const files = data.may_change ? <LetterFiles key="files" onDone={() => void lettersApi.read().then(take)} open={none} /> : null;
 
   const go = (to: LetterFilter, of: LetterKind | null = null) => { setFilter(to); setKind(of); setWords(""); setShown(STEP); setOpen(null); };
   const goToList = (to: LetterFilter, of: LetterKind | null = null) => { go(to, of); listRef.current?.scrollIntoView?.({ block: "start", behavior: "smooth" }); };
   const openOne = (letter: string) => { goToList("open"); setOpen(letter); };
+  const close = (letter: string) => { // the keyboard goes back to the row it came from
+    setOpen(null);
+    listRef.current?.querySelector<HTMLElement>(`[data-letter="${CSS.escape(letter)}"]`)?.closest("button")?.focus();
+  };
   const picked = data.rows.find((x) => x.letter === open);
   const rows = data.rows.filter((x) => shows(filter, x) && (!kind || x.kind === kind) && finds(words, x)).sort(byUrgency);
   const count = (f: LetterFilter) => data.rows.filter((x) => shows(f, x)).length;
@@ -51,33 +51,36 @@ export function LettersList() {
   const problems = (Object.keys(PROBLEM_WORDS) as Array<keyof typeof PROBLEM_WORDS>).filter((k) => data.problems[k]?.length);
   return (
     <>
-      <LettersBand rows={data.rows} eyebrow={data.log_loaded_at ? `Letters. Your log is from ${formatDay(data.log_loaded_at)}` : "Letters"} />
+      {none ? <Band titleId="letters-title" title={data.hidden > 0 ? "No letter that you may open" : "No letters yet"} lead={data.hidden > 0 ? `The app holds ${plural(data.hidden, "letter")} you may not open. Ask an administrator.`
+        : data.may_change ? "Load the letters and your Excel log. The app reads each letter's number, date and subject by itself." : "An administrator loads the letters."} />
+        : <LettersBand rows={data.rows} eyebrow={data.log_loaded_at ? `Letters. Your log was loaded on ${formatDay(data.log_loaded_at)}` : "Letters"} />}
       <div className="kit-manager">
         {error ? <Notice tone="problem">{error}</Notice> : null}
-        <LettersFirst rows={data.rows} mayName={data.may_change} onKind={(k) => goToList("open", k)} onFilter={goToList} onOpen={openOne} />
+        {none ? null : <><LettersFirst rows={data.rows} mayName={data.may_change} onKind={(k) => goToList("open", k)} onFilter={goToList} onOpen={openOne} />
         <LettersPictures rows={data.rows} />
         <div ref={listRef}>
           <Stack gap={4} label="Every letter">
+            <SectionTitle>Every letter</SectionTitle>
             <ChipGroups label="Which letters" groups={[{ name: "Ours to do", chips: chips(["open", "late", "confirm"]) }, { name: "Under way and finished", chips: chips(["written", "done"]) }, { name: "Other lists", chips: chips(["ours", "all"]) }]} />
             <ListBar label="Find a letter" views={<TextField id="letters-find" label="Find" value={words} placeholder="Number, subject or person" onChange={(e) => { setWords(e.target.value); setShown(STEP); }} />}>
               <strong data-testid="letters-count">{plural(rows.length, "letter")}</strong>
               {kind ? <span>{KINDS[kind].name}. <LinkButton tone="action" onClick={() => setKind(null)}>Show every kind</LinkButton></span> : null}
             </ListBar>
             <ListAndRecord label="The chosen letter"
-              record={picked ? <LetterDetail key={picked.letter} letter={picked} mayChange={data.may_change} onChange={take} onClose={() => setOpen(null)} /> : null}
+              record={picked ? <LetterDetail key={picked.letter} letter={picked} mayChange={data.may_change} onChange={take} onClose={() => close(picked.letter)} /> : null}
               list={rows.length > 0 ? <Stack gap={3}>
                 <RecordTable caption="Letters" columns={[{ key: "letter", label: "Letter" }, { key: "due", label: filter === "ours" ? "" : "Reply asked for" }, { key: "status", label: ours ? "Who has it" : "Status" }]}
                   rows={rows.slice(0, shown).map((x) => row(x, ours, x.letter === open, () => setOpen(x.letter)))} />
                 <ShowMore shown={Math.min(shown, rows.length)} total={rows.length} step={STEP} onMore={() => setShown((n) => n + STEP)} />
               </Stack> : <p>No letter fits this choice.</p>} />
           </Stack>
-        </div>
+        </div></>}
         <Stack gap={3}>
           {files}
           {problems.length > 0 ? <Fold title={`What does not fit between the numbers, the log and the files (${problems.reduce((n, k) => n + data.problems[k]!.length, 0)})`} testId="letters-problems">
             {problems.map((k) => <Stack key={k} gap={2}><strong>{PROBLEM_WORDS[k]} ({data.problems[k]!.length})</strong><p>{data.problems[k]!.join(", ")}</p></Stack>)}
           </Fold> : null}
-          {data.hidden > 0 ? <Small>{plural(data.hidden, "more letter")} you may not open {data.hidden === 1 ? "is" : "are"} not shown.</Small> : null}
+          {data.hidden > 0 && !none ? <Small>{plural(data.hidden, "more letter")} you may not open {data.hidden === 1 ? "is" : "are"} not shown.</Small> : null}
         </Stack>
       </div>
     </>
@@ -88,8 +91,8 @@ function row(x: Letter, withPerson: boolean, chosen: boolean, onChoose: () => vo
   const { name, type, family } = KINDS[x.kind];
   const ours = x.side === "out";
   return {
-    key: x.letter, chosen, onChoose, sign: <PaperSign type={ours ? "correspondence" : type} family={ours ? "unclear" : family} />, first: calmTitle(x.subject),
-    second: <>{x.reference}{x.dated ? `, ${formatDay(x.dated)}` : ", no date read"}{ours ? null : <>{" · "}<TypeLabel family={family}>{name}</TypeLabel></>}{x.document_id ? null : " \u00b7 The letter itself is not in the app"}</>,
+    key: x.letter, chosen, onChoose, sign: <PaperSign type={ours ? "correspondence" : type} family={ours ? "unclear" : family} />, first: calmTitle(x.subject), tight: withPerson ? x.person ?? "nobody has it yet" : x.state ?? undefined,
+    second: <><span data-letter={x.letter}>{x.reference}</span>{x.dated ? `, ${formatDay(x.dated)}` : ", no date read"}{ours ? null : <>{" · "}<TypeLabel family={family}>{name}</TypeLabel></>}{x.document_id ? null : x.unread ? " \u00b7 Its file is not read yet" : " \u00b7 The letter itself is not in the app"}</>,
     cells: [
       ours ? "" : <span key="due"><span className="kit-nowrap">{dueDay(x)}</span>{x.days_late > 0 ? <><br /><span className="kit-nowrap kit-late">{daysLate(x)}</span></> : x.due_doubt ? <><br /><span className="kit-nowrap">Check the date</span></> : null}</span>,
       withPerson ? x.person ?? "Nobody yet" : x.state ? <StatusChip key="state" word={x.state} /> : ours ? "Our letter" : "",

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Result } from "../../api/client";
 import { lettersApi, type Letter, type LetterKind, type LetterReply, type Letters } from "../../api/letters";
 import { formatDay, formatSaudi } from "../../format/when";
-import { Button, ButtonLink, Notice, Row, SelectField, Small, Stack, StatusChip, TextField } from "../kit/Kit";
+import { Button, ButtonLink, Fold, Notice, Row, SelectField, Small, Stack, StatusChip, TextField } from "../kit/Kit";
 import { Facts, RecordHead, RecordPart } from "../kit/KitInsight";
 import { PaperSign } from "../kit/PaperSign";
 import { calmTitle, daysLate, dueDay, KIND_ORDER, KINDS } from "./letterWords";
@@ -29,12 +29,13 @@ export function LetterDetail({ letter: x, mayChange, onChange, onClose }: { lett
         ...(x.state && theirs ? [{ key: "state", name: "Status", value: <StatusChip word={x.state} /> }] : []),
         { key: "dated", name: "Dated", value: x.dated ? formatDay(x.dated) : "No date read", missing: !x.dated, from: x.date_doubt ? "check it on the letter" : undefined },
         ...(theirs ? [{ key: "due", name: "Reply asked for", value: `${dueDay(x)}${x.days_late > 0 ? `, ${daysLate(x)}` : ""}`, missing: !x.due, from: x.due_from ?? undefined }] : []),
-        ...(x.document_id ? [] : [{ key: "file", name: "The letter itself", value: "Not in the app", missing: true }]),
+        ...(x.document_id ? [] : [{ key: "file", name: "The letter itself", value: x.unread ? "Its file is here, but no letter could be read in it yet" : "Not in the app", missing: true }]),
       ]} />
       {theirs && (x.kind !== "technical" || x.signs.length > 0) ? <Notice tone="quiet" title="A person decides this letter">{x.signs.length > 0 ? `It speaks of: ${x.signs.join(", ")}. ` : ""}The app writes no reply to it.</Notice> : null}
       {x.replies.length > 0 ? <RecordPart title="Replies"><Stack gap={3}>{x.replies.map((r) => <Reply key={r.letter} r={r} busy={busy} mayChange={mayChange} onSay={(yes) => void save(lettersApi.reply(x.letter, r.letter, yes))} />)}</Stack></RecordPart> : null}
-      {x.mails.length > 0 ? <RecordPart title="Came by e-mail"><Stack gap={2}>{x.mails.map((m, i) => <div key={`${m.at}-${i}`}>
+      {x.mails.length > 0 ? <RecordPart title="Came by e-mail"><Stack gap={3}>{x.mails.map((m, i) => <div key={`${m.at}-${i}`}>
         <span>{formatSaudi(m.at)}: {m.subject || "no subject"}</span>
+        {m.body?.trim() ? <Fold title="What the e-mail says"><p className="kit-own-lines">{m.body.trim()}</p></Fold> : null}
         {m.left_out.length > 0 ? <><br /><Small>Not in the app: {m.left_out.join(", ")}. Open the e-mail to read {m.left_out.length === 1 ? "it" : "them"}.</Small></> : null}
       </div>)}</Stack></RecordPart> : null}
       {mayChange && theirs ? <RecordPart title="Change">
@@ -57,7 +58,7 @@ function Reply({ r, busy, mayChange, onSay }: { r: LetterReply; busy: boolean; m
     <Stack gap={2}>
       <span>{r.document_id ? <a className="kit-link" href={paper(r.document_id)}>{r.reference}</a> : r.reference}</span>
       <Small>{r.link === "proposed" ? "It names this letter. Does it answer it?" : r.step ?? "Confirmed"}</Small>
-      {mayChange ? <Row>
+      {mayChange && !r.letter.startsWith("hidden-") ? <Row>
         {r.link === "proposed" ? <Button size="sm" variant="primary" disabled={busy} onClick={() => onSay(true)}>Yes, it answers it</Button> : null}
         <Button size="sm" disabled={busy} onClick={() => onSay(false)}>{r.link === "proposed" ? "No" : "Not the reply"}</Button>
       </Row> : null}

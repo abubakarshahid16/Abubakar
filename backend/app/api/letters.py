@@ -35,6 +35,7 @@ class LetterReplyOut(BaseModel):
 class LetterMailOut(BaseModel):
     at: str | None = None
     subject: str | None = None
+    body: str | None = None
     #: Files of the e-mail that are not in the app.
     left_out: list[str]
 
@@ -47,6 +48,8 @@ class LetterOut(BaseModel):
     subject: str | None = None
     dated: str | None = None
     date_doubt: bool
+    #: A file with this number is held, but no letter could be read in it (yet).
+    unread: bool
     kind: str
     kind_by_person: bool
     signs: list[str]

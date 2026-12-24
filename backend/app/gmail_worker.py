@@ -190,8 +190,13 @@ def _process_message(
             fetched[id(source)] = _content(client, message, source)
         return fetched[id(source)]
 
-    # a letter is no question: it goes to the letters list
-    letter = letter_mail.take(message, mailbox_id, actor_user_id, admin_role, content_of, lambda: _store_raw_email(client.raw_message(message_id)))
+    try:  # a letter is no question: it goes to the letters list
+        letter = letter_mail.take(message, mailbox_id, actor_user_id, admin_role, content_of, lambda: _store_raw_email(client.raw_message(message_id)))
+    except Exception as exc:  # noqa: BLE001 - a fault there never costs a question: the e-mail goes the way it always did
+        if is_transient(exc):
+            raise
+        log.warning("letter mail: not taken as a letter (%s)", type(exc).__name__)
+        letter = None
     if letter:
         return {"message_id": message_id, **letter}
     raw_hash, raw_ref = _store_raw_email(client.raw_message(message_id))

@@ -43,5 +43,5 @@ export function LetterFiles({ onDone, open }: { onDone: () => void; open?: boole
       {[...refused, ...results.filter((r) => r.state !== "refused")].map((r, i) => <li key={i} className={r.state === "refused" ? "text-danger-500" : ""}><strong className="[overflow-wrap:anywhere]">{r.filename}</strong>: {r.words}</li>)}</ul></Fold>}
     {left === 0 && results.some((r) => r.state === "loaded") && <Button size="sm" onClick={onDone}>Show the letters read by now</Button>}
   </div>;
-  return open ? body : <Fold title="Load letters or a newer log" testId="letters-load">{body}</Fold>;
+  return open || results.length > 0 ? body : <Fold title="Load letters or a newer log" testId="letters-load">{body}</Fold>;
 }

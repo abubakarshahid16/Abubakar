@@ -20,14 +20,17 @@ counted. Nothing is deleted: a link a person refuses is kept as refused.
 from __future__ import annotations
 
 import json
+import logging
 import re
 from collections import defaultdict
 from datetime import UTC, date, datetime
 from itertools import pairwise
 from typing import Any
 
-from . import access, correspondence_store, letter_reader
+from . import access, correspondence_store, letter_reader, technical_queries
 from .db import connect
+
+log_ = logging.getLogger(__name__)
 
 IN, OUT = "in", "out"
 OPEN, WRITTEN, CONFIRM, ANSWERED, CLOSED, NOTHING_ASKED = (
@@ -47,7 +50,8 @@ NAME_MAX = 80
 _GAP = 25
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS letter_files (
-    document_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE, letter TEXT, is_letter INTEGER NOT NULL DEFAULT 0, facts TEXT, reader INTEGER NOT NULL, read_at TEXT NOT NULL
+    document_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE, letter TEXT, is_letter INTEGER NOT NULL DEFAULT 0, facts TEXT, reader INTEGER NOT NULL, read_at TEXT NOT NULL,
+    name TEXT, pictures INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_letter_files_letter ON letter_files(letter);
 CREATE TABLE IF NOT EXISTS letter_log (letter TEXT PRIMARY KEY, facts TEXT NOT NULL, loaded_by TEXT, loaded_at TEXT NOT NULL);
@@ -61,11 +65,13 @@ CREATE TABLE IF NOT EXISTS letter_history (
 );
 CREATE TABLE IF NOT EXISTS letter_mail (
     mailbox_id TEXT NOT NULL, provider_message_id TEXT NOT NULL, thread_id TEXT, letter TEXT NOT NULL, subject TEXT, received_at TEXT,
-    left_out TEXT NOT NULL, raw_hash TEXT NOT NULL, raw_ref TEXT NOT NULL, kept_at TEXT NOT NULL, PRIMARY KEY (mailbox_id, provider_message_id)
+    reference TEXT NOT NULL, body TEXT, left_out TEXT NOT NULL, raw_hash TEXT NOT NULL, raw_ref TEXT NOT NULL, kept_at TEXT NOT NULL, PRIMARY KEY (mailbox_id, provider_message_id)
 );
 """
 #: Raised when the reader changes what it reads: every file is then read again.
 READER = 2
+#: What a file's name must hold to be looked at; the reader then decides.
+_NAMED = " OR ".join(f"n LIKE '%-{word}-%'" for word in ("L", "LTR", "LET"))
 
 
 def ensure(conn) -> None:
@@ -114,31 +120,53 @@ def _facts(found: letter_reader.Letter) -> dict[str, Any]:
     }
 
 
+def note_file(document_id: str, name: str, actor: str | None) -> None:
+    """A letter's file is in the library: it stands in the list from now on, under the name it came with (the library may hold the same file
+    under another), whether or not it can be read later. A file so far known only as a question's attachment becomes a library paper."""
+    named = letter_reader.numbers(name.replace("_", " "))
+    if not named:
+        return
+    technical_queries.ensure_ready()
+    with connect() as conn:
+        ensure(conn)
+        technical_queries.mark_filed(conn, document_id, actor)
+        conn.execute(
+            "INSERT INTO letter_files(document_id,letter,is_letter,facts,reader,read_at,name) VALUES (?,?,0,NULL,0,?,?)"
+            " ON CONFLICT(document_id) DO UPDATE SET letter=excluded.letter, reader=0, name=excluded.name WHERE letter_files.letter IS NULL",
+            (document_id, key(named[0]), now(), name),
+        )
+
+
 def read_files() -> int:
-    """Read the ready papers not read yet whose name carries a letter's number. Returns how many were read."""
+    """Read the ready papers whose name carries a letter's number: those not read yet, and those that said nothing before the app had read
+    their scanned pages. Returns how many were read; one that cannot be read is marked and never stops the others."""
     with connect() as conn:
         ensure(conn)
         todo = conn.execute(
-            "SELECT d.id, d.filename FROM documents d LEFT JOIN letter_files f ON f.document_id = d.id AND f.reader = ?"
-            " WHERE f.document_id IS NULL AND d.status IN ('ready','no_searchable_content') AND d.filename LIKE '%-L-%'",
+            "SELECT d.id, COALESCE(f.name, d.filename) AS n, (SELECT COUNT(*) FROM page_ocr o WHERE o.document_id = d.id) AS pictures"
+            " FROM documents d LEFT JOIN letter_files f ON f.document_id = d.id WHERE d.status IN ('ready','no_searchable_content')"
+            f" AND ({_NAMED.replace('n LIKE', 'COALESCE(f.name, d.filename) LIKE')})"
+            " AND (f.document_id IS NULL OR f.reader <> ? OR (f.is_letter = 0 AND f.pictures <>"
+            " (SELECT COUNT(*) FROM page_ocr o WHERE o.document_id = d.id)))",
             (READER,),
         ).fetchall()
-        for doc in todo:
-            named = letter_reader.numbers(doc["filename"].replace("_", " "))
-            found = (
-                letter_reader.read(
-                    "\n\f".join(correspondence_store.page_texts(conn, doc["id"], 6)),
-                    doc["filename"],
-                )
-                if named
-                else None
-            )
+    for doc in todo:
+        named = letter_reader.numbers(doc["n"].replace("_", " "))
+        with connect() as conn:
+            found = None
+            if named:
+                try:
+                    pages = correspondence_store.page_texts(conn, doc["id"], 6)
+                    found = letter_reader.read("\n\f".join(pages), doc["n"])
+                except Exception as exc:  # noqa: BLE001 - this one is listed as not read; the others go on
+                    log_.warning("a letter could not be read (%s)", type(exc).__name__)
             # an attachment carries its letter's number in its name but has none of its own on the page
             own = bool(found and found.reference and found.subject)
             letter = found.reference if own else named[0] if named else None
             conn.execute(
-                "INSERT INTO letter_files(document_id,letter,is_letter,facts,reader,read_at) VALUES (?,?,?,?,?,?) ON CONFLICT(document_id) DO UPDATE"
-                " SET letter=excluded.letter, is_letter=excluded.is_letter, facts=excluded.facts, reader=excluded.reader, read_at=excluded.read_at",
+                "INSERT INTO letter_files(document_id,letter,is_letter,facts,reader,read_at,pictures) VALUES (?,?,?,?,?,?,?) ON CONFLICT(document_id)"
+                " DO UPDATE SET letter=excluded.letter, is_letter=excluded.is_letter, facts=excluded.facts, reader=excluded.reader,"
+                " read_at=excluded.read_at, pictures=excluded.pictures",
                 (
                     doc["id"],
                     key(letter) if letter else None,
@@ -146,6 +174,7 @@ def read_files() -> int:
                     json.dumps(_facts(found)) if own else None,
                     READER,
                     now(),
+                    doc["pictures"],
                 ),
             )
     return len(todo)
@@ -155,6 +184,7 @@ def load_log(rows: list, actor: str | None) -> int:
     """Keep the log's rows; a newer log replaces the line of the same letter, and a line it no longer has stays."""
     with connect() as conn:
         ensure(conn)
+        lines: dict[str, dict] = {}
         for row in rows:
             facts = {
                 "reference": row.reference,
@@ -168,12 +198,22 @@ def load_log(rows: list, actor: str | None) -> int:
                 "replied_on": row.replied_on.isoformat() if row.replied_on else None,
                 "status": row.status,
             }
+            # a letter with two lines: the later one goes before, but never empties what the first one says
+            old = lines.get(key(row.reference), {})
+            lines[key(row.reference)] = {
+                **facts,
+                **{k: v for k, v in old.items() if facts[k] in (None, [])},
+                "replies": list(
+                    dict.fromkeys([*old.get("replies", []), *facts["replies"]])
+                ),
+            }
+        for letter, facts in lines.items():
             conn.execute(
                 "INSERT INTO letter_log(letter,facts,loaded_by,loaded_at) VALUES (?,?,?,?) ON CONFLICT(letter) DO UPDATE"
                 " SET facts=excluded.facts, loaded_by=excluded.loaded_by, loaded_at=excluded.loaded_at",
-                (key(row.reference), json.dumps(facts), actor, now()),
+                (letter, json.dumps(facts), actor, now()),
             )
-    return len({key(r.reference) for r in rows})
+    return len(lines)
 
 
 # ------------------------------------------------------------------------------------------------------------- what a person decides
@@ -263,6 +303,11 @@ def sides(letters) -> dict[str, str]:
     return out
 
 
+def _named_only(line: dict) -> str | None:
+    """A reply only the log names, with no line or file of its own: with its date it went out; without one a person looks."""
+    return None if line.get("replied_on") else "In your log without a date"
+
+
 def _step(status: str | None) -> str | None:
     """A reply's own line in the log says it waits for a signature or is signed and not sent: it answers nothing yet."""
     return WRITTEN if "sign" in (status or "").lower() else None
@@ -303,7 +348,7 @@ def _state(facts: dict, line: dict, replies: list[dict]) -> str:
         return ANSWERED
     if closed:
         return CLOSED
-    if any(r["step"] and r["link"] == CONFIRMED for r in replies):
+    if any(r["step"] == WRITTEN and r["link"] == CONFIRMED for r in replies):
         return WRITTEN
     if replies:
         return CONFIRM
@@ -326,54 +371,59 @@ def _due(facts: dict, line: dict) -> tuple[str | None, str | None]:
 
 
 def _read_all(conn, scope: access.AccessScope):
-    """(files by letter, their document, the log, the choices, the links, how many letters the caller may not see)."""
+    """Everything the project holds, whoever asks: where a letter stands is one truth for all. Beside it, which letters the caller may see
+    (`seen`), and which files. Only `overview` turns this into what is shown."""
     files: dict[str, dict] = {}
     papers: dict[str, list[str]] = defaultdict(list)
     twice: set[str] = set()
-    hidden: set[str] = set()
-    for r in conn.execute(
-        "SELECT document_id, letter, is_letter, facts FROM letter_files WHERE letter IS NOT NULL ORDER BY read_at, document_id"
-    ):
-        if not (scope.unrestricted or scope.may_read(r["document_id"])):
-            hidden.add(r["letter"])
-            continue
+    opened: set[str] = set()
+    rows = [
+        (r, scope.unrestricted or scope.may_read(r["document_id"]))
+        for r in conn.execute(
+            "SELECT document_id, letter, is_letter, facts FROM letter_files WHERE letter IS NOT NULL ORDER BY read_at, document_id"
+        )
+    ]
+    for r, mine in sorted(rows, key=lambda x: not x[1]):  # the caller's own files first
+        x = r["letter"]
+        if mine:
+            opened.add(x) if r["is_letter"] else None
+            papers[x].insert(0 if r["is_letter"] else len(papers[x]), r["document_id"])
         if not r["is_letter"]:
-            papers[r["letter"]].append(r["document_id"])
             continue
         facts = json.loads(r["facts"])
-        old = files.get(r["letter"])
-        if old and _same(old["subject"]) != _same(facts["subject"]):
-            twice.add(r["letter"])
-        files.setdefault(r["letter"], facts)
-        papers[r["letter"]].insert(0, r["document_id"])
+        if (
+            x in files
+            and mine
+            and _same(files[x]["subject"]) != _same(facts["subject"])
+        ):
+            twice.add(x)
+        files.setdefault(x, facts)
     log = {
         r["letter"]: json.loads(r["facts"])
         for r in conn.execute("SELECT letter, facts FROM letter_log")
     }
-    if not scope.is_admin:  # the log is not a paper anybody was granted: its words go only with a letter the caller may open
-        hidden |= set(log) - set(files)
-        log = {k: v for k, v in log.items() if k in files}
-    return files, papers, log, twice, hidden - set(files)
+    named = {r["letter"] for r, _ in rows}
+    # the log and the e-mails were granted to nobody: an administrator reads them, others only the line of a letter they may open. A
+    # letter whose file somebody may not open is shut to them, log or no log
+    shut = {x for x in named if x not in opened and not papers.get(x)}
+    return files, papers, log, twice, opened, named, shut
 
 
-def _mails(conn, scope: access.AccessScope, files: dict) -> dict[str, list[dict]]:
-    """The e-mails kept with each letter, the newest first; like the log, their words go only with a letter the caller may open."""
-    if not conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='letter_mail'"
-    ).fetchone():
-        return {}
+def _mails(conn) -> dict[str, list[dict]]:
+    """The e-mails kept with each letter, the newest first."""
     out: dict[str, list[dict]] = defaultdict(list)
     for r in conn.execute(
-        "SELECT letter, subject, received_at, left_out FROM letter_mail ORDER BY received_at DESC"
+        "SELECT letter, reference, subject, received_at, body, left_out FROM letter_mail ORDER BY received_at DESC"
     ):
-        if scope.is_admin or r["letter"] in files:
-            out[r["letter"]].append(
-                {
-                    "at": r["received_at"],
-                    "subject": r["subject"],
-                    "left_out": json.loads(r["left_out"]),
-                }
-            )
+        out[r["letter"]].append(
+            {
+                "reference": r["reference"],
+                "at": r["received_at"],
+                "subject": r["subject"],
+                "body": r["body"],
+                "left_out": json.loads(r["left_out"]),
+            }
+        )
     return dict(out)
 
 
@@ -381,7 +431,7 @@ def _same(subject: str | None) -> str:
     return re.sub(r"[^a-z0-9]", "", (subject or "").lower())[:40]
 
 
-def _missing(letters, log: dict, files: dict) -> dict[str, list[str]]:
+def _missing(letters, seen: set, log: dict, named: set) -> dict[str, list[str]]:
     """What does not fit between the numbers, the log and the files; each list names letters, never a guess of why."""
     by_series: dict[str, list[int]] = defaultdict(list)
     for x in letters:
@@ -395,8 +445,10 @@ def _missing(letters, log: dict, files: dict) -> dict[str, list[str]]:
                 gaps += [f"{series}-L-{n}" for n in range(a + 1, b)]
     return {
         "number_missing": gaps,
-        "no_file": sorted((x for x in log if x not in files), key=_parts),
-        "not_in_log": sorted((x for x in files if x not in log), key=_parts)
+        "no_file": sorted((x for x in log if x in seen and x not in named), key=_parts),
+        "not_in_log": sorted(
+            (x for x in named if x in seen and x not in log), key=_parts
+        )
         if log
         else [],
     }
@@ -414,8 +466,8 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
                 "problems": {},
                 "log_loaded_at": None,
             }
-        files, papers, log, twice, hidden = _read_all(conn, scope)
-        mails = _mails(conn, scope, files)
+        files, papers, log, twice, opened, named, shut = _read_all(conn, scope)
+        mails = _mails(conn)
         choices = {
             r["letter"]: r
             for r in conn.execute("SELECT letter, kind, person FROM letter_choices")
@@ -429,30 +481,34 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
             if scope.is_admin
             else None
         )
-    letters = set(files) | set(log) | set(mails)
+    letters = named | set(log) | set(mails)
+    seen = {x for x in letters if x in opened or (scope.is_admin and x not in shut)}
     side, linked = sides(letters), _links(files, log, decided)
     shown = {
-        x: (files.get(x) or log.get(x) or {}).get("reference") or x for x in letters
+        x: (files.get(x) or log.get(x) or {}).get("reference")
+        or (mails[x][0]["reference"] if x in mails else x)
+        for x in letters
     }
     rows = []
-    for x in letters:
+    for x in seen:
         facts, choice, mail = files.get(x, {}), choices.get(x), mails.get(x, [])
-        # a letter known only by its e-mail (its file is still being read, or could not be) stands in the list from the first minute
-        first = mail[-1] if mail else {}
-        line = log.get(x) or {
-            "subject": first.get("subject"),
-            "dated": str(first.get("at") or "")[:10] or None,
-        }
+        line = log.get(x, {})
         replies = [
             {
-                "letter": r,
-                "reference": shown[r],
+                "letter": r if r in seen or r not in letters else f"hidden-{n}",
+                # that an answer exists is said to everybody who may open the letter; which one, only to who may open that too
+                "reference": shown.get(r, r)
+                if r in seen or r not in letters
+                else "A reply you may not open",
                 "link": state,
-                "step": _step(log.get(r, {}).get("status")),
-                "document_id": next(iter(papers.get(r, [])), None),
+                "step": _step(log.get(r, {}).get("status"))
+                if r in letters
+                else _named_only(line),
+                "document_id": next(iter(papers.get(r, [])), None)
+                if r in seen
+                else None,
             }
-            for r, state in sorted(linked.get(x, {}).items())
-            if r in letters
+            for n, (r, state) in enumerate(sorted(linked.get(x, {}).items()))
         ]
         where = side.get(_parts(x)[0])
         state = (
@@ -461,7 +517,11 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
         due, due_from = _due(facts, line)
         dated = facts.get("dated") or line.get("dated")
         # a reply can't be asked for before the letter was written: one date is wrong, so nothing is late by it until a person settles it
-        due_doubt = bool(due and dated and due < dated and where != OUT)
+        due_doubt = bool(
+            due
+            and where != OUT
+            and ((dated and due < dated) or facts.get("date_doubt"))
+        )
         late = (
             (today - date.fromisoformat(due)).days
             if due and not due_doubt and state in (*WAITING, WRITTEN) and where != OUT
@@ -473,7 +533,10 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
                 "letter": x,
                 "reference": shown[x],
                 "side": where,
-                "subject": facts.get("subject") or line.get("subject"),
+                "subject": facts.get("subject")
+                or line.get("subject")
+                or (mail[-1]["subject"] if mail else None),
+                "unread": x in named and x not in files,
                 "dated": dated,
                 "date_doubt": bool(facts.get("date_doubt")),
                 "kind": (choice["kind"] if choice else None) or read_kind,
@@ -488,12 +551,12 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
                 "days_late": max(late, 0),
                 "replies": replies,
                 "document_id": next(iter(papers.get(x, [])), None)
-                if x in files
+                if x in opened
                 else None,
-                "attachments": len(papers.get(x, [])) - (x in files),
+                "attachments": len(papers.get(x, [])) - (x in opened),
                 "in_log": x in log,
                 "log_status": line.get("status"),
-                "mails": mail,
+                "mails": mail if scope.is_admin else [],
             }
         )
     rows.sort(key=lambda r: (r["dated"] or "", _parts(r["letter"])), reverse=True)
@@ -505,12 +568,14 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
         "rows": rows,
         "counts": dict(counts),
         "late": sum(1 for r in came if r["days_late"] and r["state"] in WAITING),
-        "hidden": len(hidden),
+        "hidden": len(letters - seen),
         "problems": {
-            **_missing(letters, log, files),
+            **_missing(letters, seen, log, named),
+            "not_read": sorted((r["letter"] for r in rows if r["unread"]), key=_parts),
             "used_twice": sorted(twice, key=_parts),
             "due_before_dated": sorted(
-                (r["letter"] for r in rows if r["due_doubt"]), key=_parts
+                (r["letter"] for r in rows if r["due_doubt"] and not r["date_doubt"]),
+                key=_parts,
             ),
         }
         if scope.is_admin

@@ -15,8 +15,8 @@ export function QuestionsAndLetters({ queryId, search, isAdmin, onShow, onSearch
   const letters = !queryId && new URLSearchParams(search).get("kind")?.toUpperCase() === "LETTER";
   return (
     <>
-      {queryId ? null : <PageSwitch label="Questions or letters" choices={[
-        { name: "TQs and CFCs", chosen: !letters, onChoose: () => onSearch("") }, { name: "Letters", chosen: letters, onChoose: () => onSearch(LETTERS) }]} />}
+      {queryId && queryId !== "gmail-return" ? null : <PageSwitch label="Questions or letters" choices={[
+        { name: "TQs and CFCs", chosen: !letters, onChoose: () => { if (letters) onSearch(""); } }, { name: "Letters", chosen: letters, onChoose: () => { if (!letters) onSearch(LETTERS); } }]} />}
       {letters ? <Suspense fallback={<p role="status">Reading the letters.</p>}><LettersList /></Suspense>
         : <TechnicalQueriesView queryId={queryId} isAdmin={isAdmin} onShow={onShow} />}
     </>

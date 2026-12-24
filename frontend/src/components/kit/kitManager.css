@@ -85,5 +85,7 @@
   & .kit-on-card .kit-horizon__day--slim .kit-horizon__stack { background: color-mix(in oklab, var(--color-ink-700) 45%, transparent); }
   & .kit-on-card .kit-band-part__panel { padding-inline: 0; }
   & .kit-board-card { container: kit-work-band / inline-size; padding: 4px 6px; }
+  & .kit-own-lines { white-space: pre-line; overflow-wrap: anywhere; }
+  & .kit-facts .kit-chip { white-space: normal; }
   & .kit-page-switch { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 0; }
 }

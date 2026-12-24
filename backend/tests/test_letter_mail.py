@@ -58,26 +58,33 @@ def test_a_letter_by_mail_is_a_letter_and_never_a_question(zipped, prepared):  #
     assert _bring(client)["duplicate"] and _count("letter_mail") == 1 and _count("documents") == 1
 
 
-def test_files_without_a_number_are_filed_under_their_letter_and_an_unread_one_is_named():
-    _bring(_mail({f"{LETTER}.pdf": _pdf(["Subject: PUMPS"]), "annex.pdf": _pdf(["Annex"]), "list.xlsx": b"x"}, f"{LETTER} Pumps"))
-    with db.connect() as conn:
-        names = {r[0] for r in conn.execute("SELECT filename FROM documents")}
-    assert names == {f"{LETTER}.pdf", f"{LETTER} annex.pdf"} and _row()["mails"][0]["left_out"] == ["list.xlsx"]
+def test_the_mails_own_words_stand_beside_the_letter_and_a_file_not_read_is_named():
+    _bring(_mail({f"{LETTER}.pdf": _pdf(["Subject: PUMPS"]), "list.xlsx": b"x"}, f"{LETTER} Pumps", body="Which pressure applies?"))
+    mail = _row()["mails"][0]
+    assert (mail["body"], mail["left_out"]) == ("Which pressure applies?", ["list.xlsx"])
 
 
-def test_a_later_mail_of_the_same_thread_stays_with_its_letter():
+def test_a_mail_with_no_paper_stays_with_the_questions_even_about_a_letter_the_app_knows():
     _bring(_mail({f"{LETTER}.pdf": _pdf(["Subject: PUMPS"])}, f"{LETTER} Pumps"))
-    _bring(_mail({}, "RE: Pumps, a reminder", body_only=True, provider_message_id="g2", received_at="2026-12-24T08:00:00Z"))
-    assert [m["subject"] for m in _row()["mails"]] == ["RE: Pumps, a reminder", f"{LETTER} Pumps"] and _count("technical_queries") == 0
+    _bring(_mail({}, f"RE: {LETTER} Pumps", body_only=True, provider_message_id="g2"))
+    assert _count("technical_queries") == 1 and len(_row()["mails"]) == 1
 
 
-def test_a_mail_about_a_letter_the_app_knows_is_kept_with_it_and_an_unknown_one_stays_a_question():
-    _bring(_mail({}, f"Reminder {LETTER}", body_only=True))
-    assert _count("technical_queries") == 1 and _count("letter_mail") == 0
-    _paper("d15", f"{MINE}00015.pdf", _in())
-    letters.read_files()
-    _bring(_mail({}, f"Reminder {MINE}00015", body_only=True, provider_message_id="g2", thread_id="t2"))
-    assert _count("technical_queries") == 1 and _row(A + "15")["mails"]
+def test_a_fault_while_taking_a_letter_costs_no_question(monkeypatch):
+    client = _mail({"papers.zip": _zip({f"{LETTER}.pdf": _pdf(["A letter"])})}, "A question")
+    client.message.attachments[0]["size_bytes"] += 1  # the size does not match, at every try
+    with pytest.raises(ValueError, match="size"):
+        _bring(client)
+    assert _count("technical_queries") == 1  # as before this change: the question stands, its file is missing
+
+
+def test_the_same_file_known_under_another_name_is_linked_and_a_questions_attachment_becomes_a_library_paper():
+    paper = _pdf(["Subject: PUMPS"])
+    _bring(_mail({"scan1.pdf": paper}, "Papers"))
+    ok, words = LM.store(f"{LETTER}.pdf", paper, None, "u1")
+    with db.connect() as conn:
+        assert conn.execute("SELECT filed_at FROM query_attachments").fetchone()[0]
+    assert ok and "already" in words and _row()["document_id"] is None and _row()["unread"] and _count("documents") == 1
 
 
 @pytest.mark.parametrize(
@@ -90,11 +97,19 @@ def test_a_mail_about_a_letter_the_app_knows_is_kept_with_it_and_an_unknown_one_
         ({f"{LETTER}.pdf": _pdf(["A letter"]), "form.pdf": _form("TQ-00004", "Please confirm the pipe.")}, "Papers"),
         ({"papers.zip": _zip({f"{LETTER}.pdf": _pdf(["A letter"]), f"{PRE}TQ-00004.pdf": _form("TQ-00004", "Please confirm.")})}, "Papers"),
         ({"question.pdf": _pdf(["Which pipe?"])}, "A question"),
+        ({f"{LETTER}.pdf": _pdf(["A letter"]), "annex.pdf": _pdf(["Which pipe?"])}, f"{LETTER} Pumps"),
+        ({f"{LETTER}.pdf": _pdf(["A letter"])}, f"Question on {LETTER}"),
+        ({f"RFI-00012 {LETTER}.pdf": _pdf(["A letter"])}, "Papers"),
     ],
 )  # fmt: skip
 def test_a_mail_that_may_hold_a_question_stays_with_the_questions(files, subject):
     done = _bring(_mail(files, subject))
     assert done["query_id"] and _count("letter_mail") == 0 and _count("technical_queries") >= 1
+
+
+def test_a_question_written_in_the_mail_itself_keeps_it_with_the_questions():
+    done = _bring(_mail({f"{LETTER}.pdf": _pdf(["A letter"])}, "Papers", body=f"Please also answer {PRE}TQ-00005: which pressure?"))
+    assert done["query_id"] and _count("letter_mail") == 0
 
 
 def test_a_thread_that_is_a_question_stays_one_and_a_mail_held_before_is_not_moved():
