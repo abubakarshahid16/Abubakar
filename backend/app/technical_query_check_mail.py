@@ -121,10 +121,11 @@ OTHER_PAPER, REGISTER = "other paper", "register"
 def left_out(conn, query_id: str) -> str | None:
     """Why this reply is never mailed, or None. When in doubt it stays in the app, and the administrator sees how many."""
     from .claude_approved import is_register_name
+    from .technical_query_records import is_test
     from .technical_query_subject import _REPLY, REF
 
-    row = conn.execute("SELECT upper(ref_type) AS kind, subject FROM technical_queries WHERE id=?", (query_id,)).fetchone()
-    if row is None or row["kind"] not in KINDS:
+    row = conn.execute("SELECT upper(ref_type) AS kind, * FROM technical_queries WHERE id=?", (query_id,)).fetchone()
+    if row is None or row["kind"] not in KINDS or is_test(dict(row)):  # a record someone made to try the app is no question of a contractor
         return OTHER_PAPER
     newest = conn.execute("SELECT subject FROM query_messages WHERE query_id=? AND is_inbound=1 ORDER BY COALESCE(sent_at,received_at) DESC LIMIT 1", (query_id,)).fetchone()
     subjects = [_REPLY.sub("", str(t or "")) for t in (row["subject"], newest["subject"] if newest else "")]
@@ -254,7 +255,8 @@ def _notes(draft: dict[str, Any]) -> list[str]:
 #: The kinds of held sentence that are only a look.
 _SMALL = frozenset({"cost", "clause", "abbreviation"})
 #: Marks beside the reply that are a step inside the app, no question for the engineer.
-IN_THE_APP = ("The AI suggested this question.", "An engineer changed this question.", "The AI wrote this reply from the sources it found.", "The revision of ", "These sources came from an older search.")
+IN_THE_APP = ("The AI suggested this question.", "An engineer changed this question.", "The AI wrote this reply from the sources it found.", "The revision of ", "These sources came from an older search.",
+              "The question names ")  # the question itself stands in the mail
 
 
 def _by_note() -> dict[str, tuple[str, str]]:
@@ -281,6 +283,25 @@ def _said(point: dict[str, Any]) -> str:
 def _mark(mark: str) -> str:
     """A mark of the page in the mail: without the step that is done on the page."""
     return re.sub(r", then approve(?=[.:])", "", _plain(mark))
+
+
+_SOURCE_MARK = re.compile(r"\bS(\d{1,3})(?=[^\[\]\n]{0,200}\])")
+
+
+def _sources(item: dict[str, Any], lines: list[str]) -> list[str]:
+    """The papers behind the source marks that stand in these lines: the engineer has no page to press them on."""
+    used = {f"S{n}" for x in lines for n in _SOURCE_MARK.findall(x)}
+    named = {e.get("id"): e for e in item.get("evidence") or []}
+    out = {}
+    for c in json.loads(item["drafts"][-1].get("citations_json") or "[]"):
+        if not isinstance(c, dict) or (mark := str(c.get("label") or "")) not in used:
+            continue
+        paper = named.get(c.get("evidence_id")) or {}
+        name, place, page = str(paper.get("source_name") or ""), str(paper.get("locator") or ""), str(c.get("pages") or (f"page {c['page']}" if c.get("page") else ""))
+        where = [x for x in (name, f"clause {place}" if place[:1].isdigit() else place, "" if "unknown" in page else page) if x]
+        if name:
+            out[mark] = f"[{mark}] {_plain(', '.join(where))}"
+    return [out[m] for m in sorted(out, key=lambda m: int(m[1:]))]
 
 
 def _deciding_marks() -> tuple[str, ...]:
@@ -320,6 +341,7 @@ def open_points(item: dict[str, Any]) -> tuple[list[str], list[str]]:
     by_note = _by_note()
     by_sentence = {A.QUOTE_REASON: ("quote", "Words quoted in this reply were not found in the source."), A.NO_SOURCE_REASON: ("no_source", "A figure, code or position in this reply has no source."),
                    A.UNCONFIRMED_REASON: ("unconfirmed", "A sentence of this reply was not confirmed in the sources."),
+                   A.WORKING_NOTES_REASON: ("", "Working notes stand inside this letter."),
                    A.POSITION_LABEL_REASON: ("no_position", "This reply accepts a proposal without a source."), A.RECOMMENDATION_REASON: ("recommendation", "This reply holds a recommendation of the AI."),
                    A.MARKED_REASON: ("marked", "A sentence of this reply is marked to be checked."), A.PART_REASON: ("part", "A part of this reply has statements with no source of their own."),
                    A.CLAUSE_REASON: ("clause", "A clause number in this reply was not checked."), A.COST_REASON: ("cost", "This reply takes a position on cost or time."),
@@ -395,6 +417,8 @@ def sections(item: dict[str, Any], made: dict[str, Any], points: list[str], chec
     out.append((f"The reply (version {latest['version']})", [t for p in made["paras"] if (t := p.text().strip())], False))
     if notes := [n for n in _notes(latest) if n not in points and n not in check]:
         out.append(("Notes for you, not for the contractor", notes, True))
+    if papers := _sources(item, [x for _heading, lines, _numbered in out for x in lines]):
+        out.append(("The papers behind the marks", papers, False))
     return out
 
 
@@ -509,7 +533,7 @@ def waiting() -> list[tuple[str, bool]]:
             line = lines.get(item["id"]) or {}
             if draft is None or left_out(conn, item["id"]) or line.get("on_record") or technical_query_jobs.is_drafting(item["id"]) or _spent(conn, dict(draft)):
                 continue
-            if technical_query_approval.small_ai(dict(draft)) or technical_query_unfinished.stored(dict(draft)):
+            if technical_query_approval.old_reply(dict(draft)) or technical_query_unfinished.stored(dict(draft)):
                 continue
             left = line.get("days_left")
             order = (0, left) if left is not None and left >= 0 else (1, -left) if left is not None else (2, 0)

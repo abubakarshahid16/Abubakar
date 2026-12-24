@@ -1640,7 +1640,7 @@ def _word_text_html(data: bytes) -> str:
 
 
 #: Counted up when the pages of the same file are drawn another way (2: the header's logo stays off the number).
-DRAWN_AS = 2
+DRAWN_AS = 3
 
 
 def view(result: dict[str, Any]) -> dict[str, Any]:

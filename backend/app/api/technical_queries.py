@@ -340,7 +340,7 @@ LIST_COLUMNS = (
     "received_at", "due_at", "routing_source", "confirmed_question_at",
     "ref_type", "ref_number", "discipline_code", "title_short", "needs_person", "contractor_code",
     "waiting_on_person", "ref_display",
-    "reply_by",  # who wrote the latest reply: "claude", "local" (a model on this computer), "person"; None without a reply
+    "reply_by",  # who wrote the latest reply: "claude", "local" (a model on this computer), "old" (Claude, the earlier way, with working notes in the letter), "person"; None without a reply
     "about",  # one line of the request, only for a caller who may read every attachment of the query (technical_query_about.lines)
 )  # fmt: skip
 
