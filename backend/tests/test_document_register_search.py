@@ -89,7 +89,12 @@ def test_when_no_paper_has_every_word_the_nearest_are_given_and_it_is_said():
     assert [r["document_id"] for r in page["rows"]] == ["oil"]
     assert page["partial_match"] is True
     # a number is never the word left out, and one word of two is too little to go by
-    for q in ("hot oil datasheet 7777", "turbine datasheet", "fic pump"):
+    for q in (
+        "hot oil datasheet 7777",
+        "turbine datasheet",
+        "fic pump",
+        "turbine a 101",
+    ):
         page = L.listing(scope, q=q, sort="best")
         assert (page["total"], page["partial_match"]) == (0, False), q
 
@@ -111,6 +116,14 @@ def test_a_small_word_never_decides_and_an_emptied_list_says_nothing_of_near_one
     [
         ("seal", "Propose alternatives", False),
         ("heat", "Notes on the atrium", False),
+        ("API", "Area A Piping Layout", False),
+        ("ASME", "Thickness as measured", False),
+        ("seat", "Sea temperature report", False),
+        ("firewat", "Firewater ring", True),
+        ("SAES-Z-00", "SAES-Z-004", True),
+        ("valves and piping", "Piping/valves", True),
+        ("piping, valves", "Valves on piping", True),
+        ("show me the oil pump", "Oil pumps", True),
         ("switches", "Pressure switch list", True),
         ("boxes", "Junction box list", True),
         ("process", "Processes", True),

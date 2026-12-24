@@ -8,7 +8,8 @@ equipment tags (recorded, or printed on the drawing). Best match first: `rank`.
     in a number do not count ("TQ-46" is TQ-00046, "SAES-Z-4" is SAES-Z-004).
   * Every word must be found. When no paper has them all, the papers that miss exactly one are given and the answer says so (`partial`);
     a word with a digit in it (a number, a tag) is never the one that may be missing.
-  * A word is looked for from the start of a printed word, or inside one printed word; never across two ("heat" is not in "the atrium").
+  * A word is looked for from the start of a printed word, or inside one printed word; never on into the middle of the next one
+    ("heat" is not in "the atrium", "api" not in "area a piping").
 
 Pure over the rows it is given (the papers the reader may open); it only narrows them (CLAUDE.md rule 5). No model, no request.
 """
@@ -28,9 +29,11 @@ from .config import settings
 #: The parts of a text: a run of letters or a run of digits ("P-1001" and "P1001" have the same two).
 _PART = re.compile(r"[^\W\d_]+|\d+")
 _PID = re.compile(r"\bp\s?&\s?id(s?)\b", re.IGNORECASE)
+#: What stands between two typed words.
+_BETWEEN = re.compile(r"[\s,;/]+")
 #: Words that say nothing about a paper; left out unless nothing else was typed.
 _FILLER = frozenset(
-    ["a", "about", "all", "an", "and", "any", "at", "by", "for", "from", "in", "is", "of", "on", "or", "the", "to", "with"]
+    ["a", "about", "are", "find", "give", "me", "please", "show", "what", "where", "which", "all", "an", "and", "any", "at", "by", "for", "from", "in", "is", "of", "on", "or", "the", "to", "with"]
 )  # fmt: skip
 #: A pasted page is no search: the first words decide.
 _MOST_WORDS = 12
@@ -90,17 +93,24 @@ def _read(text: str) -> tuple[Text, Text, tuple[str, ...]]:
     return _joined(parts), _joined([_stem(p) for p in parts]), tuple(parts)
 
 
+def _has_digit(word: str) -> bool:
+    return any(c.isdigit() for c in word)
+
+
 def _at_a_start(word: str, text: Text, *, whole: bool) -> bool:
+    """Does the word stand in the text from the start of a printed part: up to the end of a part (`whole`), or as the beginning of one?
+    Letters that run on into the next printed word must reach its end: "api" is not in "area a piping", "seat" not in "sea trial"."""
+    number = _has_digit(word)
     at = text.run.find(word)
     while at >= 0:
-        if at in text.starts and (not whole or at + len(word) in text.ends):
+        end = at + len(word)
+        if at in text.starts and (
+            end in text.ends
+            or (not whole and (number or not any(at < s < end for s in text.starts)))
+        ):
             return True
         at = text.run.find(word, at + 1)
     return False
-
-
-def _has_digit(word: str) -> bool:
-    return any(c.isdigit() for c in word)
 
 
 def _level(word: Word, text: str) -> int:
@@ -122,7 +132,7 @@ def _word(text: str, *, extra: bool = False) -> Word:
 
 def words_of(q: str) -> list[Word]:
     """The typed words, less the filler words. "a" stays before a number: it may be a part of it."""
-    pieces = [p for p in _plain(q).split() if _PART.search(p)]
+    pieces = [p for p in _BETWEEN.split(_plain(q)) if _PART.search(p)]
     kept: list[Word] = []
     for piece, after in itertools.zip_longest(pieces, pieces[1:], fillvalue=""):
         extra = piece in _FILLER
@@ -222,6 +232,10 @@ def rank(
             score += _PHRASE
         if not missing or _as_typed(row, raw):
             full[doc] = score
-        elif len(words) >= 3 and len(missing) == 1 and not _has_digit(missing[0].typed):
+        elif (
+            sum(not w.extra for w in words) >= 3
+            and len(missing) == 1
+            and not _has_digit(missing[0].typed)
+        ):
             nearly[doc] = score
     return (full, False) if full or not nearly else (nearly, True)
