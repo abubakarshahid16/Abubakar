@@ -45,6 +45,8 @@ def cross_refs(
 ) -> list[dict[str, Any]]:
     """The other queries this query's request names: `[{"reference", "held", "query_id", "status", "subject"}]`. `held` False = no such
     query is held here; a held one outside the caller's view keeps query_id, status and subject None."""
+    from . import technical_query_company_words
+
     own = (item.get("ref_key") or "").upper()
     texts = [
         item.get("confirmed_question") or "",
@@ -52,7 +54,7 @@ def cross_refs(
         item.get("proposed_question") or "",
     ]
     texts += [
-        m.get("body_main") or m.get("body") or ""
+        technical_query_company_words.mail(m.get("body_main") or m.get("body"))
         for m in item.get("messages") or []
         if m.get("is_inbound", 1)
     ]

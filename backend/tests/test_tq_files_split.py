@@ -202,12 +202,13 @@ def asked(monkeypatch):
     return out
 
 
-def test_a_form_company_answered_shows_that_answer_and_no_reply_is_asked_for(asked):
+def test_a_form_company_answered_gets_our_own_reply_and_shows_that_answer_beside_it(asked):
     F.split_query(_mail("Response", {"x.pdf": _form("CFC-00907", "Which lining?", ANSWER), "y.pdf": _form("CFC-00908", "Which roof?")}))
     new, done = _queries()[f"{PRE}CFC-908"], _queries()[f"{PRE}CFC-907"]
     for q in (new, done):
         assert D.after_preparation(q, {"user_id": "u1"})
-    assert asked == [new] and F.given_answer(new) is None and _note(done) == F.ANSWERED_NOTE  # its words are never stored with the query
+    assert asked == [new, done] and F.given_answer(new) is None and F.given_answer(done)
+    D._note(done, F.ANSWERED_NOTE)  # a query noted before this change still shows the words
     item = {"id": done, "draft_note": _note(done), "ready": {"draft_note": _note(done)}}
     shown = F.with_answer(item)
     assert "painted lining is not required for the tank and the drawing stands" in shown["company_text"] and shown["ready"]["draft_note"] == shown["draft_note"] != F.ANSWERED_NOTE
@@ -229,7 +230,7 @@ def test_a_scanned_form_is_judged_by_the_apps_own_reading_of_it(asked):
         conn.execute("DELETE FROM pages WHERE document_id=?", (doc,))
         conn.execute("INSERT INTO pages(document_id, page_no, text, char_count, batch_no) VALUES (?, 1, ?, 99, 1)", (doc, f"Which lining?\n{EVAL}\n{ANSWER}\nQuery Closed: Yes / No"))
     assert "painted lining is not required" in F.given_answer(done)
-    assert D.after_preparation(done, {"user_id": "u1"}) and asked == []
+    assert D.after_preparation(done, {"user_id": "u1"}) and asked == [done]
 
 
 def test_a_word_form_with_an_empty_company_box_is_not_answered():

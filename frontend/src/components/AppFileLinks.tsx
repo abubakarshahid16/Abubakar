@@ -100,7 +100,7 @@ function PageDialog({ open, onClose, onSave, problem }: { open: OpenPage; onClos
         <blockquote data-testid="quoted-words" className="mb-3 max-w-prose border-l-2 border-ink-500 pl-3 text-base text-slateish-100">
           <p className="text-sm font-semibold">The words the reply quotes from it</p><p className="whitespace-pre-wrap">{open.quote}</p>
         </blockquote>)}
-      {!image.failed && <DrawingViewer image={image} page={page} serverBoxed={onMarked ? marked.located : null} alt={`Page ${page} of ${open.name}`} />}
+      {!image.failed && <DrawingViewer image={image} page={page} serverBoxed={onMarked ? marked.located : null} alt={`Page ${page} of ${open.name}`} wholePage />}
     </FullscreenDialog>
   );
 }

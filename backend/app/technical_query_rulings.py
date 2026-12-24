@@ -94,8 +94,8 @@ class Found:
 
 def _texts(conn, item: dict[str, Any]) -> list[str]:
     """The request's own words: its wording, the contractor's e-mails (in a benchmark, never an e-mail after the first) and its
-    attachments' pages as read for it."""
-    from . import technical_query_material
+    attachments' pages as read for it, without what COMPANY has written in its own boxes."""
+    from . import technical_query_company_words, technical_query_material
 
     held = (
         technical_query_material.held_out_message_ids(conn, item["id"])
@@ -107,7 +107,7 @@ def _texts(conn, item: dict[str, Any]) -> list[str]:
         item.get("edited_question") or "",
         item.get("proposed_question") or "",
     ]
-    texts += [m.get("body_main") or m.get("body") or "" for m in item.get("messages") or []
+    texts += [technical_query_company_words.mail(m.get("body_main") or m.get("body")) for m in item.get("messages") or []
               if m.get("is_inbound", 1) and str(m.get("id")) not in held]  # fmt: skip
     # the query's own attachments as read for it (a form often cites the earlier ruling: 1 live query's form names 11 others); the
     # evidence job reads them afresh, with a benchmark's later e-mails' attachments already left out

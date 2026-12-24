@@ -670,7 +670,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
     honestMarks(selected, questionDraft).evidence.filter((mark) => !(noSource && /^No source found for this question yet/.test(mark))).forEach((mark) => teamNotes.push({ key: `e-${mark}`, node: <p data-testid="evidence-mark">{mark}</p> }));
     if (itemLine) teamNotes.push({ key: "items", node: <p data-testid="item-sources">{itemLine}</p> });
     if (selected.evidence_coverage?.line) teamNotes.push({ key: "coverage", node: <p data-testid="evidence-coverage">{selected.evidence_coverage.line}</p> });
-    selected.attachment_reading?.forEach((part) => teamNotes.push({ key: `read-${part.filename}`, node: <p data-testid="attachment-reading">{part.line}</p> }));
+    selected.attachment_reading?.forEach((part) => teamNotes.push({ key: `read-${part.line}`, node: <p data-testid="attachment-reading">{part.line}</p> }));
     if (selected.attachment_text_hidden) teamNotes.push({ key: "hidden", node: <p className="text-warn-500">The attached file&rsquo;s text is hidden: you cannot open that file.</p> });
     // THE MODEL NAMED ONCE (owner, 22 Dec 2026): when the reply shows who wrote it (the line beside it, or the letter's own header),
     // the fold does not say it again; otherwise (an old or earlier-wording reply) it is said here, one click away

@@ -19,7 +19,7 @@ A file that was not read (a list, an old .doc) is named on every new query; one 
 The e-mail's query keeps its own form when it has one. When none is left it is closed, with a sentence that names the new queries; its
 e-mail, its files and any reply written for it stay there. Nothing is deleted and nothing is sent.
 
-A form COMPANY HAS ALREADY ANSWERED (`given_answer`) gets no new reply by itself: the page shows COMPANY's own words instead.
+A form COMPANY HAS ALREADY ANSWERED (`given_answer`) gets the app's own reply too (owner, 24 Dec 2026) when COMPANY's words can be told apart for certain: the page shows COMPANY's own words beside it.
 
 Each stored e-mail is looked at once (`query_messages.files_checked_at`, set last, so a stop half way is taken up again). The way back:
 TECHNICAL_QUERY_BUNDLE_SPLIT_ENABLED=false."""
@@ -116,7 +116,9 @@ def pages_of(document_id: str) -> list[str]:
         except FormError:  # it draws too much to be read here: what the app read when the file came in
             pages = []
         if any(p.strip() for p in pages):
-            return pages
+            with connect() as conn:  # a scan with only a stamp of its own text: the app's reading of the page, as every other step reads it
+                read = {r["page_no"]: r["ocr_text"] for r in tq._source_pages(conn, document_id, 1, len(pages)) if r["needs_ocr"] and (r["ocr_text"] or "").strip()}
+            return [read.get(n, p) for n, p in enumerate(pages, start=1)]
         with connect() as conn:
             return [tq._page_text(p) for p in tq._source_pages(conn, document_id, 1, tq.ATTACHMENT_PAGES_READ)]
     except Exception as exc:  # noqa: BLE001 - logged by its class; the file name still gives a number
@@ -168,24 +170,26 @@ def same_number(form: str | None, own: str | None) -> bool:
 _STILL_THE_FORM = frozenset("form rev revision signed scan scanned copy final word pdf part page pages draft".split())
 
 
+def named_bare(name: str) -> bool:
+    """The file's name is a query's number and nothing that names an enclosure of it."""
+    from . import technical_query_subject as S
+
+    stem = Path(name).stem.strip()
+    found = S.REF.match(stem)
+    rest = re.findall(r"[^\W\d_]{3,}", stem[found.end() :]) if found else ["other"]
+    return all(word.casefold() in _STILL_THE_FORM for word in rest)
+
+
 def own_forms(own: str | None, files: list[tuple[str, list[str]]]) -> list[int]:
     """The places in `files` [(file name, its pages' text)] of the query's own form: the files whose first page prints the query's number, then those whose name
     is that number (a scan prints none). An enclosure named "<number> Attachment_1" is no form, unless nothing better is there; [] when no file has the number."""
     from . import technical_query_bundle as B
-    from . import technical_query_subject as S
 
     if not own:
         return []
-
-    def bare(name: str) -> bool:
-        stem = Path(name).stem.strip()
-        found = S.REF.match(stem)
-        rest = re.findall(r"[^\W\d_]{3,}", stem[found.end() :]) if found else ["other"]
-        return all(word.casefold() in _STILL_THE_FORM for word in rest)
-
     printed = [n for n, (_name, pages) in enumerate(files) if any(same_number(key, own) for key, _said in B.own_numbers(pages[0] if pages else ""))]
     named = [n for n, (name, _pages) in enumerate(files) if n not in printed and (found := _named(name)) and same_number(found[0], own)]
-    return [*printed, *(n for n in named if bare(files[n][0]))] or named
+    return [*printed, *(n for n in named if named_bare(files[n][0]))] or named
 
 
 def _files(rows) -> list[File]:
@@ -518,10 +522,10 @@ def given_answer(query_id: str) -> str | None:
 
 
 def with_answer(item: dict[str, Any]) -> dict[str, Any]:
-    """The query as ONE viewer is shown it: the words COMPANY has written in the form already (`company_text`), beside the app's own reply when there is one, only
+    """The query as ONE viewer is shown it: the words COMPANY has written in the form already (`company_text`), beside the app's own reply once there is one, only
     when that viewer may read the query's files (`attachment_text_hidden`; rule 5: the words are never stored with the query)."""
     noted = item.get("draft_note") == ANSWERED_NOTE
-    if item.get("attachment_text_hidden") or not (noted or item.get("drafts")):
+    if item.get("attachment_text_hidden") or not item.get("id"):
         return item
     said = given_answer(item["id"])
     if not said:
