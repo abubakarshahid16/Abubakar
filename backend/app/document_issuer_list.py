@@ -66,10 +66,8 @@ def key(text: str) -> str:
     return re.sub(r"[^A-Z0-9]", "", text.upper())
 
 
-def _short_drawing(filename: str) -> str:
-    """ "A999999001X00.pdf" as "AA-999999-001"; any other name as it is."""
-    m = _SHORT.match(key(re.sub(r"\.\w{1,5}$", "", filename)))
-    return f"{m[1] * 2}-{m[2][:6]}-{m[2][6:]}" if m else filename
+def _short(filename: str) -> re.Match | None:
+    return _SHORT.match(key(re.sub(r"\.\w{1,5}$", "", filename)))
 
 
 def _names(filename: str) -> list[str]:
@@ -77,7 +75,6 @@ def _names(filename: str) -> list[str]:
     stem = re.sub(r"\.\w{1,5}$", "", filename).strip()
     plain = _COPY_MARK.sub("", stem)
     keys = [key(stem), key(plain), key("PIP" + plain)]
-    keys.append(key(_short_drawing(plain)))
     if m := _FORM.match(plain):
         keys.append(f"IR{m[1]}")
     if m := _DRAWING.match(plain):
@@ -111,8 +108,23 @@ def held() -> tuple[str, dict[str, Entry]]:
     return _read(str(path), stamp)
 
 
-def of(filename: str, papers: dict[str, Entry]) -> Entry | None:
-    return next((papers[k] for k in _names(filename) if k in papers), None)
+def of(
+    filename: str, papers: dict[str, Entry], printed: str | None = None
+) -> Entry | None:
+    """The list's entry of a paper: by the number it prints, then by its file name. A short drawing name lacks one letter: the entry is
+    taken when only one has all the rest."""
+    for k in ([key(printed)] if printed else []) + _names(filename):
+        if k in papers:
+            return papers[k]
+    m = _short(filename)
+    if not m:
+        return None
+    fits = [
+        e
+        for k, e in papers.items()
+        if k[:1] == m[1] and k[1:2].isalpha() and k[2:] == m[2]
+    ]
+    return fits[0] if len(fits) == 1 else None
 
 
 def from_list(where: str | None) -> bool:
@@ -121,7 +133,7 @@ def from_list(where: str | None) -> bool:
 
 
 def is_drawing(filename: str) -> bool:
-    return bool(_DRAWING.match(_short_drawing(filename)))
+    return bool(_DRAWING.match(filename) or _short(filename))
 
 
 def _says_more(listed: str, title: str, where: str, same_edition: bool) -> bool:
@@ -129,13 +141,10 @@ def _says_more(listed: str, title: str, where: str, same_edition: bool) -> bool:
     goes on from ("FOOTING DETAILS", "Footing Details - Perimeter Fencing"), in the same edition only."""
     from .document_register_shown import WHERE_FORM, WHERE_NAME
 
-    if where in (WHERE_NAME, WHERE_FORM.format(n=1)):
+    if where == WHERE_NAME:
         return True
-    return (
-        same_edition
-        and key(title) in key(listed)
-        and len(key(listed)) > len(key(title))
-    )
+    longer = key(title) in key(listed) and len(key(listed)) > len(key(title))
+    return same_edition and (where == WHERE_FORM.format(n=1) or longer)
 
 
 def add(shown: dict[str, tuple[str, str]], filename: str) -> dict[str, tuple[str, str]]:
@@ -144,9 +153,9 @@ def add(shown: dict[str, tuple[str, str]], filename: str) -> dict[str, tuple[str
     from .document_register_shown import WHERE_NAME
 
     name, papers = held()
-    entry = of(filename, papers) if papers else None
+    entry = of(filename, papers, shown.get("number", (None,))[0]) if papers else None
     if entry is None:
-        drawing = _DRAWING.match(_short_drawing(filename))
+        drawing = _DRAWING.match(filename)
         if not papers or not drawing or "number" in shown:
             return shown
         return shown | {

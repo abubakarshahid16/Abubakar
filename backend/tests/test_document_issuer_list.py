@@ -20,6 +20,9 @@ PAPERS = [
         "Civil",
         "2020-01-31",
     ],
+    ["ZY-000005-001", "Gate Details", "SASD-Standard Drawings", "Civil", "2020-01-31"],
+    ["ZY-000006-001", "Latch", "SASD-Standard Drawings", "Civil", "2020-01-31"],
+    ["ZX-000006-001", "Hinge", "SASD-Standard Drawings", "Civil", "2020-01-31"],
     ["PIP QQQXX001", "Practice of Posts", "Process Industry Practices", "", ""],
     [
         "IR990100",
@@ -55,7 +58,12 @@ def listed(tmp_path, monkeypatch):
             "ZZ-000001-003.pdf",
             "ZZ-000001-003",
         ),  # not in the list: its own file name says it
-        ("Z000001003V00.pdf", "ZZ-000001-003"),
+        (
+            "Z000001003V00.pdf",
+            None,
+        ),  # one letter of the number is missing: never guessed
+        ("Z000005001X00.pdf", "ZY-000005-001"),  # the only entry with all the rest
+        ("Z000006001X00.pdf", None),  # two entries have it
         ("ZZ-000001-0021.pdf", None),
         ("QQQXX0011.PDF", None),
         ("9901000.pdf", None),
@@ -97,6 +105,12 @@ def test_the_list_says_what_the_paper_does_not_print_and_the_register_says_who_s
     )  # "SAES-Standards" is what the register says already
 
 
+def test_a_misnamed_drawing_goes_by_the_number_it_prints(listed):
+    row = "STD. DWG.\n990\nM\nZY-000005 001 04\nABC\n"
+    got = I.add(S.read("ZZ-000001-002.pdf", [(1, row)]), "ZZ-000001-002.pdf")
+    assert (got["number"][0], got["title"][0]) == ("ZY-000005-001", "Gate Details")
+
+
 def test_a_drawing_block_with_its_number_in_one_row_gives_the_revision():
     row = "NOTES\nSTD. DWG.\n990\nM\nZZ-000001 002 04 \nABC\n11/30/21\nVECTOR\n"
     assert S.drawing_block([(1, row)]) == {"number": "ZZ-000001-002", "revision": "04"}
@@ -132,7 +146,14 @@ def test_an_inspection_form_says_its_code_and_scope_itself(listed):
         S.form_lines([(1, "SCOPE: x\nTEST AND INSPECTION PER y")]) is None
         and S.form_lines([]) is None
     )
-    in_list = page.replace("IR990200", "IR990100")
+    in_list = page.replace("IR990200", "IR990100").replace("04/27/2021", "02/03/2021")
+    older = page.replace(
+        "IR990200", "IR990100"
+    )  # the form prints another edition's date: its own words stay
+    assert (
+        I.add(S.read("990100.pdf", [(1, older)]), "990100.pdf")["title"][0]
+        == "Posts and fences"
+    )
     assert (
         I.add(S.read("990100.pdf", [(1, in_list)]), "990100.pdf")["title"][0]
         == "Inspection of Posts"
