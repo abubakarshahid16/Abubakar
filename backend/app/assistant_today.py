@@ -105,7 +105,7 @@ def shown(scope: AccessScope) -> dict[str, Any]:
     names = analysis.get("names") or {}
     changed = {ref for ref, i in names.items() if i not in now or now[i] != stood.get(i)}
 
-    cards = [c for c in analysis["cards"] if not changed & {*c["names"], *(q["ref"] for q in c["questions"])}]
+    cards = [c for c in analysis["cards"] if not changed & {*c.get("names", names), *(q["ref"] for q in c["questions"])}]
     whole = not changed
     doubtful = [*analysis["unchecked"], *analysis["uncounted"]]
     settled = [s for s in analysis["settled"] if s not in changed]

@@ -447,6 +447,18 @@ def named_in(text: str) -> list[str]:
     return out
 
 
+def _spoken_of(value: Any, records: Listed) -> list[str]:
+    """Every question any text of a part of the answer names, those without a number by the name the list gives them."""
+    def texts(v: Any) -> list[str]:
+        if isinstance(v, dict | list):
+            return [t for one in (v.values() if isinstance(v, dict) else v) for t in texts(one)]
+        return [str(v)]
+
+    said = " \n ".join(texts(value))
+    also = [f"{m[1]}-{n}" for m in re.finditer(r"(?i)\b(TQ|CFC|IQ)[\s-]*\d+((?:\s*(?:,|and|or|&)+\s*\d+)+)", said) for n in re.findall(r"\d+", m[2])]  # "TQ-7 and 9"
+    return [*named_in(said), *also, *(s for s in records.rows if re.search(rf"(?<!\w){re.escape(s)}(?!\w)", said, re.IGNORECASE))]
+
+
 def _in_its_words(v: dict[str, Any], known: dict[str, str], records: Listed) -> bool:
     """Does the question itself (or our reply, or its title) hold the words said to put it in this group? If not, it is not named there."""
     held = records.words.get(known.get(_short(v.get("q")), ""))
@@ -576,7 +588,7 @@ def checked(text: str, records: Listed, reader, task: str) -> dict[str, Any] | N
             continue
         sources = [n for n in c.get("sources") or [] if _whole(n) is not None] if isinstance(c.get("sources"), list) else []
         behind = [e["name"] for e in evidence if e.get("question") and e["n"] in sources]
-        cards.append({"names": _questions([*named_in(json.dumps(c, ensure_ascii=False)), *behind], records), "title": title, "text": _said(c.get("text"), 260), "tag": _said(c.get("tag"), 48), "tone": c.get("tone") if c.get("tone") in ("risk", "info", "quiet") else "info",
+        cards.append({"names": _questions([*_spoken_of(c, records), *behind], records), "title": title, "text": _said(c.get("text"), 260), "tag": _said(c.get("tag"), 48), "tone": c.get("tone") if c.get("tone") in ("risk", "info", "quiet") else "info",
                       "questions": [_link(s, records) for s in named], "proven": bool(proven & set(sources)),
                       "on_record": sum(records.rows[s].status == inbox.ON_RECORD for s in named)})  # fmt: skip
 
@@ -605,7 +617,7 @@ def checked(text: str, records: Listed, reader, task: str) -> dict[str, Any] | N
     out["uncounted"] = list(dict.fromkeys(raw for raw, n in _claims(_NAMED.sub("it", told)) if n not in counts))[:8]
     named_all |= set(_questions(named_in(f"{told} {out['limits']} {out['decide']['who']}"), records))
     # whatever the answer said of a question, shown or not: when one changes, the reading is no longer whole (`assistant_today`)
-    out["names"] = {s: records.rows[s].row["id"] for s in sorted(named_all | set(_questions(named_in(json.dumps(raw, ensure_ascii=False)), records)))}
+    out["names"] = {s: records.rows[s].row["id"] for s in sorted(named_all | set(_questions(_spoken_of(raw, records), records)))}
     out["settled"] = sorted(s for s in named_all if records.rows[s].status in SETTLED)
     out["named"] = len(named_all)
     out["check_first"] = CHECK_FIRST if _ADVISES.search(told) else None

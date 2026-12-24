@@ -171,3 +171,16 @@ def test_t4_an_approval_taken_back_is_not_said_to_stand(monkeypatch, client):
     with db.connect() as conn:
         conn.execute("UPDATE technical_queries SET status='awaiting_review' WHERE id='q04'")
     assert "TQ-9054" not in client.get("/api/assistant/today").json()["note"]
+
+
+@pytest.mark.parametrize("headline", ("NO-NUMBER-q02 waits.", "First:\nTQ-9052 waits.", "TQ-9051 and 9052 wait."))
+def test_t4_a_question_without_a_number_or_after_another_counts_too(monkeypatch, client, headline):
+    with db.connect() as conn:
+        if "NO-NUMBER" in headline:
+            conn.execute("UPDATE technical_queries SET ref_key=NULL, ref_type=NULL, ref_number=NULL, title_short=NULL, subject='Invented letter' WHERE id='q02'")
+    says(monkeypatch, SAID | {"headline": headline, "cards": [], "evidence": [], "counts": []})
+    press(client)
+    assert client.get("/api/assistant/today").json()["headline"]
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET status='approved' WHERE id='q02'")
+    assert client.get("/api/assistant/today").json()["headline"] is None
