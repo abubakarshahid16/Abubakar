@@ -634,7 +634,7 @@ def test_d7_with_the_way_back_switch_off_no_session_starts(library, monkeypatch)
         _press(monkeypatch, item, readable, lambda *a, **k: pytest.fail("no session is started"))
 
 
-def test_d6_the_end_of_the_sign_in_is_asked_once_an_hour_and_nothing_else_is_kept(tmp_path, monkeypatch):
+def test_d6_the_end_of_the_sign_in_is_asked_on_the_side_and_nothing_else_is_kept(tmp_path, monkeypatch):
     calls = tmp_path / "calls"
     fake = tmp_path / "claude"
     fake.write_text(f"#!/bin/sh\necho x >> {calls}\necho '{{\"loggedIn\": true, \"email\": \"a@b.test\", \"loginExpiresAt\": \"2030-02-03T10:00:00Z\"}}'\n")
@@ -657,7 +657,7 @@ def test_d6_the_end_of_the_sign_in_is_asked_once_an_hour_and_nothing_else_is_kep
         assert asked() == ends
 
 
-@pytest.mark.parametrize("note", ["Decide first - x", "Decide first. x", "Decide first (COMPANY): x", "[S1] Decide first: x", "a) Decide first: x", "Note: Decide first: x",
+@pytest.mark.parametrize("note", ["Decide first - x", "Decide-first: x", "Decide first. x", "Decide first (COMPANY): x", "[S1] Decide first: x", "a) Decide first: x", "Note: Decide first: x",
                                   "Clause 5 applies. Decide first: x", "Decide  first: x", "Decide\u00a0first: x", "**Decide first**", "**Decide this** first before it goes"])
 def test_d7_a_point_to_decide_first_holds_however_it_is_written(library, note):
     item, readable = library

@@ -19,7 +19,6 @@ import hashlib
 import json
 import logging
 import re
-import unicodedata
 from typing import Any
 
 from . import technical_query_reply_checks as RC
@@ -703,8 +702,10 @@ def approval_reasons(draft: dict[str, Any] | None, item: dict[str, Any] | None =
     if CONFLICT_OPEN.strip().lower() in told:
         out.append(CONFLICT_REASON)
     # any "decide first" left, however it is written: the brief sends COMPANY's open points there, so a missed one would look settled
-    bare = " ".join(re.sub(r"[*_`]", "", unicodedata.normalize("NFKC", whole)).lower().split()).replace(CONFLICT_OPEN.strip().lower(), " ")
-    if re.search(r"\bdecide (?:this )?first\b", bare):
+    from .word_fold import fold_compat
+
+    bare = " ".join(re.sub(r"[*_`]", "", fold_compat(whole)).lower().split()).replace(CONFLICT_OPEN.strip().lower(), " ")
+    if re.search(r"\bdecide(?: this)?[ ,-]{1,2}first\b", bare):
         out.append(SETTLE_REASON)
     if NOT_SHOWN.strip().lower() in told:
         out.append(RULE_REASON)

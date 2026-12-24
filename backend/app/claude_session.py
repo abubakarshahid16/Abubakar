@@ -132,7 +132,16 @@ def sign_in_ends() -> str | None:
     if (claude := program()) is None:
         return None
     if (not _sign_in[0] or time.monotonic() - _sign_in[0] > 600) and _asking.acquire(blocking=False):
-        threading.Thread(target=_ask_sign_in, args=(claude,), daemon=True, name="claude-sign-in").start()
+        def ask() -> None:
+            try:
+                _ask_sign_in(claude)
+            finally:
+                _asking.release()
+
+        try:
+            threading.Thread(target=ask, daemon=True, name="claude-sign-in").start()
+        except RuntimeError:  # no thread to spare: asked again at the next page
+            _asking.release()
     return _sign_in[1]
 
 
@@ -144,7 +153,6 @@ def _ask_sign_in(claude: str) -> None:
         told = json.loads(said.stdout)
         ends = SIGNED_OUT if told.get("loggedIn") is False else date.fromisoformat(str(told.get("loginExpiresAt"))[:10]).isoformat()
     _sign_in = (time.monotonic(), ends)
-    _asking.release()
 
 
 def _write(path: Path, body) -> None:

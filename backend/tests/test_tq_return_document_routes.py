@@ -344,6 +344,8 @@ def test_a_damaged_list_holds_and_a_missing_one_does_not(tmp_path, client, monke
     _numbered()
     _on_record(tmp_path, monkeypatch, number="TQ-7")
     assert client.get("/api/technical-queries/q1/returned-document").json()["email_ready"]
+    _on_record(tmp_path, monkeypatch, replied_on="30/11/2026")  # this query's own line is damaged
+    assert not client.get("/api/technical-queries/q1/returned-document").json()["email_ready"]
     (tmp_path / "query_records.json").write_text("{", "utf-8")
     assert not client.get("/api/technical-queries/q1/returned-document").json()["email_ready"]
     (tmp_path / "query_records.json").unlink()

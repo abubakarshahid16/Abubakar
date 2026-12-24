@@ -31,6 +31,7 @@ _TEST = re.compile(
     re.IGNORECASE,
 )
 _readable = True
+_damaged: set[str] = set()
 _read: tuple[tuple[str, int, int] | None, dict[str, dict]] = (None, {})
 
 
@@ -67,7 +68,12 @@ def records() -> dict[str, dict]:
         s = path.stat()
         stamp = (str(path), s.st_mtime_ns, s.st_size)
         if _read[0] != stamp:
-            found = [x for one in json.loads(path.read_text("utf-8"))["records"] if (x := _line(one))]
+            listed = json.loads(path.read_text("utf-8"))["records"]
+            if not isinstance(listed, list):
+                raise ValueError("no list of records")
+            found = [x for one in listed if (x := _line(one))]
+            _damaged.clear()  # a line that cannot be trusted is not shown as a reply, but it holds the e-mail of its query
+            _damaged.update(key for one in listed if isinstance(one, dict) and not _line(one) and (key := key_of(one.get("number"))))
             _read = (stamp, dict(found))
         _readable = True
         return _read[1]
@@ -93,8 +99,9 @@ HOLD = {
 def for_email(row: dict[str, Any]) -> dict | None:
     """The record that holds the e-mail: whatever the query's status (one marked as answered was answered by THAT reply) and whatever mail
     came later (a reminder is no new question): a person looks. A list that is there and cannot be read holds too."""
-    found = records().get(key_of(f"{row.get('ref_type')}-{row.get('ref_number')}") or "")
-    if found is None and not _readable:
+    key = key_of(f"{row.get('ref_type')}-{row.get('ref_number')}") or ""
+    found = records().get(key)
+    if found is None and (not _readable or key in _damaged):
         return {"state": UNREADABLE, "replied_on": None, "source": ""}
     return found
 
