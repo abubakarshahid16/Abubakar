@@ -12,6 +12,7 @@ from app import document_register as R
 from app import document_register_list as L
 from app import document_register_shown as shown
 from app import document_register_store as S
+from app import document_same_number as N
 from app.config import settings
 from app.db import connect
 
@@ -316,7 +317,7 @@ def test_revisions_that_are_linked_are_never_called_not_linked():
             c.execute(f"UPDATE document_classification SET {R.FIELDS['number']} = 'SAES-Z-901', {R.FIELDS['revision']} = ?, superseded_by = ? WHERE document_id = ?",
                       (rev, later, doc_id))
     rows = _rows("old", "new")
-    assert [(r["same_number_open"], r["same_number_why"]) for r in rows.values()] == [(False, None)] * 2
+    assert [(r["same_number_open"], r["same_number_why"]) for r in rows.values()] == [(False, N.LINKED)] * 2
 
 
 def test_an_issue_date_stands_in_for_a_revision():

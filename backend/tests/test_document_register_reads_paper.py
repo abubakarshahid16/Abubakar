@@ -3,7 +3,7 @@ editions and real questions apart. Invented names and numbers."""
 
 from __future__ import annotations
 
-from collections import Counter
+import time
 
 import pytest
 
@@ -101,6 +101,11 @@ def test_a_standards_running_head_gives_its_title(page, title):
 @pytest.mark.parametrize(("pages", "date"), [
     (["Previous Issue: 1 May 2014\nNext Revision: 2 May 2029\nSAES-Z-999\n05 April 2023\nWidgets"], "2023-04-05"),
     (["SAES-Z-999\nMarch 10th, 2024\nWidgets"], "2024-03-10"),
+    (["Previous Issue:\n1 May 2014\nSAES-Z-999\nWidgets", "Issue Date: 5 April 2023"], "2023-04-05"),
+    (["SAES-Z-999\n5 May 2029\nNext Revision\nWidgets", "Issue Date: 5 April 2023"], "2023-04-05"),
+    # a new cover over an inside heading left from the edition before: the cover is what was issued
+    (["Previous Issue Date: 1 October 2020\nSAES-Z-999\n17 September 2023\nWidgets", "SAES-Z-999\nIssue Date: 1 October 2020"], "2023-09-17"),
+    (["SAES-Z-999\n17 September 2023\nWidgets", "Issue Date: 1 October 2020", "Issue Date: 2 October 2020"], "2023-09-17"),
     (["x\nIssue Date: 14 December 2021", "Issue Date: 14 December 2021"], "2021-12-14"),
     (["Issue Date: 14 December 2021", "Issue Date: 15 December 2022"], None),  # two dates: no guess
     (["Previous Issue: 1 May 2014\nNext Revision: 2 May 2029\nSAES-Z-999\nWidgets"], None),
@@ -112,6 +117,17 @@ def test_the_issue_date_is_the_papers_own(pages, date):
     assert (got[0] if got else None) == date
 
 
+def test_a_cover_and_an_inside_heading_that_differ_are_both_said():
+    got = shown.read("SAES-Z-999.pdf", [(1, "SAES-Z-999\n17 September 2023\nWidgets"), (2, "Issue Date: 1 October 2020")])
+    assert got["date"][0] == "2023-09-17" and "page 2 says 2020-10-01" in got["date"][1]
+
+
+def test_a_very_long_line_does_not_hold_the_page_up():
+    start = time.monotonic()
+    assert shown.printed_issue("SAES-Z-999", [(1, "issued" + " " * 60_000 + "x")]) is None
+    assert time.monotonic() - start < 1
+
+
 def test_a_revision_line_counts_only_when_every_page_says_the_same():
     assert shown.page_revision([(1, "a\nRev. No. 02\nb"), (2, "Rev. 02")]) == ("02", 1)
     assert shown.page_revision([(1, "Rev 00\nRev 01")]) is None and shown.page_revision([(1, "see Rev 02 of it")]) is None
@@ -120,7 +136,7 @@ def test_a_revision_line_counts_only_when_every_page_says_the_same():
 
 
 def _paper(text: str, ext: str = "pdf", **more) -> dict:
-    return {"ext": ext, "words": Counter(text.split()), "print": text, "revision": None, "date": None, "name": "p", **more}
+    return {**N.paper(text.split()), "ext": ext, "revision": None, "date": None, "name": "p", **more}
 
 
 BASE = " ".join(f"w{chr(97 + i % 26)}{chr(97 + i // 26)}" for i in range(300))
@@ -130,11 +146,33 @@ BASE = " ".join(f"w{chr(97 + i % 26)}{chr(97 + i // 26)}" for i in range(300))
     ([_paper(BASE), _paper(BASE)], "same_text"),
     ([_paper(BASE, "docx"), _paper(BASE + " head foot")], "word_pdf"),
     ([_paper(BASE, "docx"), _paper(" ".join(BASE.split()[:200]) + " other" * 100)], "look"),
-    ([_paper(BASE + " coordinator", date="2021"), _paper(BASE + " manager", date="2021")], "near_text"),
+    ([_paper(BASE + " contact jane coordinator", date="2021"), _paper(BASE + " contact john manager", date="2021")], "near_text"),
+    ([_paper(BASE + " normally open"), _paper(BASE + " normally closed")], "look"),
+    ([_paper(BASE + " contact jane " + "x " * 30 + "carbon"), _paper(BASE + " contact jane " + "x " * 30 + "stainless")], "look"),
+    # a paper that prints no revision joins one issue, never two
+    ([_paper(BASE), _paper(BASE, revision="00"), _paper(BASE, revision="01")], "revisions"),
+    ([_paper(BASE), _paper(BASE, date="2021"), _paper(BASE, date="2024")], "editions"),
+    ([_paper(BASE, "docx"), _paper(BASE + " head", revision="00"), _paper(BASE + " head", revision="01")], "revisions"),
+    ([_paper(BASE, "docx"), _paper(BASE + " head", revision="00"), _paper(BASE + " foot", revision="00")], "word_pdf"),
+    ([_paper(BASE + " it shall be used", "docx"), _paper(BASE + " it shall not be used")], "look"),
+    ([_paper(BASE + " inlet at 40 outlet at 45", "docx"), _paper(BASE + " inlet at 45 outlet at 40")], "look"),
+    ([_paper(BASE + " limit 40 then limit 40", "docx"), _paper(BASE + " limit 40 then limit 45")], "look"),
     ([_paper(BASE + " 40"), _paper(BASE + " 45")], "look"),  # a number changed: a person looks
     ([_paper(BASE + " coordinator", date="2021"), _paper(BASE + " manager", date="2024")], "editions"),
     ([_paper(BASE, revision="00"), _paper(BASE + " x" * 90, revision="01")], "revisions"),
     ([_paper(BASE), _paper("attached words", name="p Attachment_1.pdf")], "attachment"),
+    # different issues, a changed value, a turned round requirement, swapped values: never a harmless copy
+    ([_paper(BASE, revision="00"), _paper(BASE, revision="01")], "revisions"),
+    ([_paper(BASE + " rev a", revision="A"), _paper(BASE + " rev b", revision="B")], "revisions"),
+    ([_paper(BASE, "docx", revision="00"), _paper(BASE, revision="01")], "revisions"),
+    ([_paper(BASE, "docx", date="2021"), _paper(BASE, date="2022")], "editions"),
+    ([_paper(BASE + " limit 40", "docx"), _paper(BASE + " limit 45")], "look"),
+    ([_paper(BASE + " inlet 40 outlet 45", "docx"), _paper(BASE + " inlet 45 outlet 40")], "look"),
+    ([_paper(BASE + " inlet 40 outlet 45"), _paper(BASE + " inlet 45 outlet 40")], "look"),
+    ([_paper(BASE + " it shall be used"), _paper(BASE + " it shall not be used")], "look"),
+    ([_paper(BASE + " it shall not be used", "docx"), _paper(BASE + " it shall be used")], "look"),
+    ([_paper(BASE, date="2021"), _paper(" ".join("z" + w for w in BASE.split()), date="2022")], "look"),  # another paper
+    ([_paper("6 may 2021"), _paper("6 may 2021")], "look"),  # a scan with a date line says nothing about its pages
     ([_paper(BASE), _paper("")], "look"), ([_paper(""), _paper("")], "look"),
 ])
 def test_why_papers_share_a_number(papers, how):
@@ -142,8 +180,8 @@ def test_why_papers_share_a_number(papers, how):
 
 
 def test_only_a_shared_number_that_needs_a_person_stays_on_the_list():
-    for i, (name, page) in enumerate([("SAES-Z-901.pdf", "same words"), ("SAES-Z-901 _1_.pdf", "same words"),
-                                      ("SAES-Z-902.pdf", "limit is 40"), ("SAES-Z-902 _1_.pdf", "limit is 45")]):
+    for i, (name, page) in enumerate([("SAES-Z-901.pdf", BASE), ("SAES-Z-901 _1_.pdf", BASE),
+                                      ("SAES-Z-902.pdf", BASE + " limit is 40"), ("SAES-Z-902 _1_.pdf", BASE + " limit is 45")]):
         _doc(f"d{i}", name, STD, page)
     rows = _rows("d0", "d1", "d2", "d3")
     assert [rows[f"d{i}"]["same_number_open"] for i in range(4)] == [False, False, True, True]
@@ -163,3 +201,87 @@ def test_a_field_not_on_a_read_paper_says_so():
     _doc("d", "SAES-Z-999.pdf", STD, "words")
     flag = _rows("d")["d"]["flags"]["title"]
     assert (flag["state"], flag["words"]) == ("not_found", "not found on the paper")
+
+
+def _listed():
+    _doc("list", "SCHEDULE Z.pdf", CON, "", LIST_PAGE)
+    _doc("p", _n("SP", 1) + "_00.pdf", CON, status="queued")
+
+
+def test_a_title_from_a_list_never_reaches_a_person_who_may_not_open_the_list(monkeypatch):
+    _listed()
+    assert _rows("p", "list")["p"]["title"] == "WIDGET DATASHEET PART 1 FOR STATION Z"
+    assert _rows("p")["p"]["title"] is None and L.kinds(frozenset({"p"}))["p"] != "datasheet"  # the kept reading is not theirs
+
+    class Busy(dict):
+        """Another person's request writes its own reading in the moment between this one's write and its answer."""
+
+        def __setitem__(self, k, v):
+            super().__setitem__(k, (*v[:2], ("SECRET LIST TITLE", "list", 1), {"title": ("SECRET LIST TITLE", ""), "contract_kind": ("datasheet", "")}))
+
+    monkeypatch.setattr(shown, "_READ", Busy())
+    assert _rows("p")["p"]["title"] is None
+    monkeypatch.setattr(shown, "_READ", Busy())
+    assert L.kinds(frozenset({"p"}))["p"] != "datasheet"
+
+
+def test_a_paper_read_again_shows_its_new_words():
+    _doc("s", "SAES-Z-999.pdf", STD, "SAES-Z-999\n05 April 2023\nWidgets")
+    assert _rows("s")["s"]["date"] == "2023-04-05"
+    with connect() as c:
+        c.execute("UPDATE pages SET text = 'SAES-Z-999\n06 May 2024\nWidgets' WHERE document_id = 's'")
+        c.execute("UPDATE documents SET indexed_at = '2026-02-02T00:00:00Z' WHERE id = 's'")
+    assert _rows("s")["s"]["date"] == "2024-05-06"
+
+
+@pytest.mark.parametrize("heading", [
+    "References\n", "Document Number\nTitle\n", "Doc. No.\nRev.\nDescription\n", "WIDGET PROJECT\nPAPERS\n",
+    "Deliverable Number\nDeliverable Title\nWidgets\nall\n", "Document Reference\nTitle\nWidgets\nall\n",
+    "Doc No\nRev\nStatus\nTitle\nWidgets\nall\n", "Title\nDocument No.\nDescription\n",
+])
+@pytest.mark.parametrize("gap", [None, 3, 7])
+def test_a_list_written_number_first_never_gives_a_paper_its_neighbours_title(heading, gap):
+    page = heading + "".join(f"{_n('SP', i)}\n" + ("" if i == gap else f"TITLE OF WIDGET {chr(65 + i)}\n") for i in range(8))
+    assert X.merge([("a", 1, page)]) == {}
+
+
+@pytest.mark.parametrize("end", ["", "Widget Co footer\n", "THE FIRST LINE OF THE NEXT\n"])
+def test_a_title_first_list_is_read_on_its_later_pages_too(end):
+    def page(a, b):
+        return "".join(f"TITLE OF WIDGET {chr(65 + i)}\n{_n('SP', i)}\n" for i in range(a, b)) + end
+
+    got = X.merge([("a", 1, "Title\nDocument No.\n" + page(0, 6)), ("a", 2, page(6, 12)), ("b", 1, page(12, 18))])
+    assert {k[-4:] for k in got} == {f"{i:04d}" for i in range(12)}  # the second paper's list has no heading: nothing
+    assert got[X.key(_n("SP", 7))][0] == "TITLE OF WIDGET H"
+
+
+@pytest.mark.parametrize(("one", "other"), [("design at -29 degrees", "design at 29 degrees"), ("pressure \u2264 40 bar", "pressure \u2265 40 bar")])
+def test_a_sign_belongs_to_its_value(one, other):
+    _doc("a", "SAES-Z-904.pdf", STD, BASE + " " + one)
+    _doc("b", "SAES-Z-904 _1_.pdf", STD, BASE + " " + other)
+    assert _rows("a", "b")["a"]["same_number_open"]
+
+
+def test_two_long_papers_are_compared_in_a_moment():
+    long = "the valve and the pipe of the plant " * 12_000
+    start = time.monotonic()
+    assert N.relation([_paper(long + " contact jane"), _paper(long + " contact john")])[0] == "near_text"
+    assert time.monotonic() - start < 2
+
+
+def test_linked_revisions_are_not_called_unlinked():
+    _doc("r0", "SAES-Z-903.pdf", STD, BASE)
+    _doc("r1", "SAES-Z-903 _1_.pdf", STD, BASE + " more 12")
+    with connect() as c:
+        c.execute("UPDATE document_classification SET superseded_by = 'r1' WHERE document_id = 'r0'")
+    rows = _rows("r0", "r1")
+    assert not rows["r0"]["same_number_open"] and rows["r0"]["same_number_why"] == N.LINKED
+
+
+def test_a_list_kept_only_as_a_merged_original_still_names_the_papers(monkeypatch):
+    """The person may open the list, but it is no row of its own (its parts are): the title and the kind both still come from it."""
+    _listed()
+    real = L.library_ids
+    monkeypatch.setattr(L, "library_ids", lambda allowed: real(allowed) - {"list"})
+    row = _rows("p", "list")["p"]
+    assert row["title"] == "WIDGET DATASHEET PART 1 FOR STATION Z" and row["button"] == "datasheet"
