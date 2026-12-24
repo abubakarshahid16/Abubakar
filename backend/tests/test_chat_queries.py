@@ -154,6 +154,11 @@ COUNTS = (
     ("as of today how many TQs are open", 4),
     ("total TQs till today", 6),
     ("how many CFCs awaiting approval today", 1),
+    # the app's own words for it, typed back
+    ("how many CFCs are for an engineer to check", 1),
+    ("how many CFCs are waiting for an engineer to check", 1),
+    ("how many CFCs need an engineer to check", 1),
+    ("how many CFCs with a reply for an engineer to check", 1),
     ("how many tqs received up to 10 december", 4),
     ("how many tqs received before december", 2),
     ("how many tqs after 10 december", 2),
@@ -196,6 +201,7 @@ LISTS = (
     ("list the queries that are overdue", ["q03", "q07"]),
     ("what is overdue?", ["q03", "q07"]),
     ("show me the CFCs awaiting approval", ["q07"]),
+    ("which CFCs are for an engineer to check", ["q07"]),
     ("which queries are due today", ["q04"]),
     ("TQs received since 20 December", ["q01", "q02"]),
     ("which CFCs came in this month", ["q07", "q08", "q09"]),
@@ -217,17 +223,25 @@ def test_a_list_names_exactly_the_queries_it_counts(question, expected):
 def test_what_needs_me_puts_the_late_ones_first_and_leaves_out_what_the_app_is_doing():
     got = ask("what needs my approval today")
     ids = [row["id"] for row in got["query_records"]["rows"]]
-    assert ids == ["q03", "q07", "q02"] and got["answer"].startswith("**3 contractor questions** awaiting approval") and "3 more need a person" in got["answer"]
+    assert ids == ["q03", "q07", "q02"] and got["answer"].startswith("**3 contractor questions** have replies for an engineer to check") and "3 more need a person" in got["answer"]
     got = ask("what needs my attention")
     ids = [row["id"] for row in got["query_records"]["rows"]]
     assert ids[:4] == ["q03", "q07", "q04", "q02"]
     assert "q01" not in ids and "q05" not in ids  # the app is preparing it; it was sent
-    assert "2 overdue" in got["answer"] and "3 awaiting approval" in got["answer"] and "not reviews" in got["answer"]
+    assert "2 overdue" in got["answer"] and "3 for an engineer to check" in got["answer"] and "not reviews" in got["answer"]
+
+
+def test_the_engineer_question_is_the_approval_question_in_the_words_of_the_page():
+    old = ask("what needs my approval today")["query_records"]["rows"]
+    for question in ("Which replies must an engineer check?", "What replies must an engineer check today?", "which replies does the engineer need to check", "which replies do the engineers have to check", "Which replies are for an engineer to check?"):
+        assert ask(question)["query_records"]["rows"] == old, question
+    for other in ("What must an engineer check?", "Which replies must an engineer check against the pump standard?"):  # the documents may answer it
+        assert not getattr(chat_queries.asked(other), "todo", False), other
 
 
 def test_one_query_says_where_it_stands():
     text = ask("where does TQ-9052 stand?")["answer"]
-    assert "awaiting approval" in text and "23 Dec 2026" in text and "2 days left (26 Dec 2026)" in text and "Read the reply and check it" in text
+    assert "is **for an engineer to check**" in text and "23 Dec 2026" in text and "2 days left (26 Dec 2026)" in text and "Read the reply and check it" in text
     assert "There is no TQ-1234" in ask("status of TQ-1234")["answer"]
 
 
@@ -474,7 +488,7 @@ def test_a_query_typed_in_is_not_called_an_e_mail():
 def test_nothing_awaits_approval_is_said():
     with db.connect() as conn:
         conn.execute("UPDATE technical_queries SET status='received' WHERE status='awaiting_review'")
-    assert ask("what needs my approval")["answer"].splitlines()[0 if "Send first" not in ask("what needs my approval")["answer"] else 1].startswith("Nothing awaits approval now")
+    assert ask("what needs my approval")["answer"].splitlines()[0 if "Send first" not in ask("what needs my approval")["answer"] else 1].startswith("No written reply waits for an engineer now")
 
 
 @pytest.mark.parametrize("question", ("is the reply approved", "the reply is ready to send", "what should I do next", "what do I do now"))

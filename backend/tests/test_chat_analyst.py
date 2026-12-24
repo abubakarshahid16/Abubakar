@@ -106,6 +106,54 @@ def test_a1_an_approved_reply_is_not_called_a_draft():
     assert "OUR APPROVED REPLY:" in chat_analyst._read_question(records, "TQ-9054") and "OUR DRAFT:" in chat_analyst._read_question(records, "TQ-9052")
 
 
+def _q06(*statements):
+    with db.connect() as conn:
+        for statement in statements:
+            conn.execute(statement)
+    records = chat_analyst.listed("u1", False, frozenset({"spec"}))
+    return records.stands["TQ-9056"], chat_analyst._read_question(records, "TQ-9056")
+
+
+SENT = "INSERT INTO query_sends(id,query_id,draft_id,idempotency_key,to_addresses,cc_addresses,state,created_at,is_test) VALUES ('s9','q06',{},'k9','[]','[]','sent','2026-11-27T09:00:00Z',{})"
+SHELL = "UPDATE technical_queries SET resolution_reason='The form this e-mail brought has its own query now: INV-9.' WHERE id='q06'"
+APPROVED = "INSERT INTO query_decisions(id,query_id,draft_id,actor_user_id,decision,created_at) VALUES ('d9','q06','{}','u1','approve','2026-11-27T09:00:00Z')"
+
+
+@pytest.mark.parametrize("known", ([], [SENT.format("'d-q06'", 1)], [SHELL], ["UPDATE technical_queries SET status='duplicate' WHERE id='q06'"]))
+def test_a1_a_closed_question_nobody_answered_is_no_reply(known):
+    """Closing a record approves nothing, nor does a test copy or the approval of another version: its draft must not be held against another reply."""
+    stands, given = _q06("DELETE FROM query_decisions WHERE query_id='q06'", "DELETE FROM query_sends WHERE query_id='q06'", *known)
+    assert stands == chat_analyst.NO_REPLY and f"status: {chat_analyst.NO_REPLY}" in given and chat_analyst.NEVER_SENT in given and "APPROVED REPLY" not in given
+    got = ask({"cards": [SAID["cards"][0] | {"questions": [{"q": "TQ-9056", "words": chat_analyst.NO_REPLY}]}]})["analysis"]
+    assert got["cards"][0]["questions"] == [{"id": "q06", "ref": "TQ-9056", "status": chat_analyst.NO_REPLY}]
+    assert "1 closed without a known reply" in chat_analyst.as_text(got) and got["settled"] == ["TQ-9056"]
+
+
+@pytest.mark.parametrize("known,said", (
+    ([APPROVED.format("d-q06")], "OUR APPROVED REPLY:"), ([SENT.format("'d-q06'", 0)], "OUR APPROVED REPLY:"), ([SENT.format("'d-old'", 0)], "not known that it had these words"),
+    ([APPROVED.format("d-old")], "not known that it had these words"),
+))  # fmt: skip
+def test_a1_a_closed_question_keeps_the_reply_that_was_approved_or_sent(known, said):
+    if "d-old" in known[0]:
+        known = ["INSERT INTO query_drafts(id,query_id,version,answer,created_at) VALUES ('d-old','q06',0,'An earlier invented reply.','x')", *known]
+    stands, given = _q06("DELETE FROM query_decisions WHERE query_id='q06'", "DELETE FROM query_sends WHERE query_id='q06'", *known)
+    assert stands == "Closed" and said in given and chat_analyst.NEVER_SENT not in given
+
+
+@pytest.mark.parametrize("how", ("a person closed it", "held in the library", "the list of replies"))
+def test_a1_a_question_closed_by_a_reply_of_kjo_says_so(monkeypatch, how):
+    """A reply outside the app closes a question without any approval here: it is known, and our draft does not count beside it."""
+    from app import technical_query_records as R
+
+    reason = {"a person closed it": R.RECORDED + "an invented register, 2026-11-20", "held in the library": R.HELD}.get(how, "")
+    if not reason:
+        monkeypatch.setattr(R, "of", lambda row, last: {"state": R.REPLIED} if row["id"] == "q06" else None)
+    stands, given = _q06("DELETE FROM query_decisions WHERE query_id='q06'", f"UPDATE technical_queries SET resolution_reason='{reason}' WHERE id='q06'")
+    assert stands == chat_analyst.KJO_REPLIED and "A KJO REPLY IS ON RECORD" in given and "OUR DRAFT (KJO's own reply counts" in given
+    got = ask({"cards": [SAID["cards"][0] | {"questions": [{"q": "TQ-9056", "words": chat_analyst.KJO_REPLIED}]}]})["analysis"]
+    assert got["cards"][0]["on_record"] == 1
+
+
 def test_a2_a_quote_is_found_only_where_it_stands():
     got = ask()["analysis"]
     assert got["evidence"][0] | {"name": ""} == {"n": 1, "document_id": "spec", "page": 1, "clause": "7.2", "quote": QUOTE, "found": True, "name": ""}
@@ -345,7 +393,7 @@ def test_a6_a_quoted_paper_counts_even_if_the_list_of_papers_missed_it():
 def test_a4_each_question_says_where_it_stands():
     card = ask({"cards": [{"title": "Not approved yet", "questions": ["TQ-9052", "TQ-9054"], "sources": []}]})["analysis"]["cards"][0]
     assert {q["ref"]: q["status"] for q in card["questions"]} == {"TQ-9052": "Awaiting approval", "TQ-9054": "Approved"}
-    assert "2 questions: 1 awaiting approval, 1 approved" in chat_analyst.as_text(ask({"cards": [{"title": "Not approved yet", "questions": ["TQ-9052", "TQ-9054"], "sources": []}]})["analysis"])
+    assert "2 questions: 1 for an engineer to check, 1 approved" in chat_analyst.as_text(ask({"cards": [{"title": "Not approved yet", "questions": ["TQ-9052", "TQ-9054"], "sources": []}]})["analysis"])
 
 
 def test_a4_a_closed_question_is_not_said_to_be_approved():
@@ -402,8 +450,8 @@ def _panel(monkeypatch, question, after=None):
 def test_a4_an_approved_question_is_never_left_under_open():
     parts = [{"label": "Pipe", "questions": ["TQ-9052", "TQ-9054"]}, {"label": "Civil", "questions": ["CFC-7"]}]
     out = ask({"headline": "Two open questions wait.", "chart": {"title": "Open questions by subject", "parts": parts}, "counts": [{"number": 2, "questions": ["TQ-9052", "TQ-9054"]}]})["analysis"]
-    assert out["settled"] == ["TQ-9054"] and out["chart"]["parts"][0]["stand"] == "1 awaiting approval, 1 approved"
-    assert "1 of the 3 questions named here is not open any more: TQ-9054" in chat_analyst.as_text(out) and "2 Pipe (1 awaiting approval, 1 approved)" in chat_analyst.as_text(out)
+    assert out["settled"] == ["TQ-9054"] and out["chart"]["parts"][0]["stand"] == "1 for an engineer to check, 1 approved"
+    assert "1 of the 3 questions named or counted here is not open any more: TQ-9054" in chat_analyst.as_text(out) and "2 Pipe (1 for an engineer to check, 1 approved)" in chat_analyst.as_text(out)
 
 
 @pytest.mark.parametrize("said", ({"headline": "TQ-9054 is unresolved and holds up the pipe."}, {"headline": "Two replies still await approval.", "counts": [{"number": 2, "questions": ["TQ-9052", "TQ-9054"]}]},

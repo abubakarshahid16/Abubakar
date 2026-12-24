@@ -101,7 +101,8 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
   useEffect(() => { if (failure) roll(fresh ? "top" : "foot"); }, [failure, fresh]);
   useEffect(() => { if (writing) roll("foot"); }, [Boolean(writing)]); // eslint-disable-line react-hooks/exhaustive-deps
   // a new step keeps Stop in sight, but never pulls down a person who went up to read
-  useEffect(() => { const el = body.current; if (writing && el && el.scrollHeight - el.scrollTop - el.clientHeight < 160) roll("foot"); }, [writing?.steps.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const step = writing?.steps[writing.steps.length - 1];
+  useEffect(() => { const el = body.current; if (writing && el && el.scrollHeight - el.scrollTop - el.clientHeight < 160) roll("foot"); }, [writing?.steps.length, step]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** `inside`: asked again after the papers' names were not what the person meant */
   const send = async (raw: string, paper = reading, inside = false) => {
@@ -144,7 +145,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
   const seconds = useSeconds(Boolean(writing));
   // with no engine connected, a question the counts do not place ends in a bare fault: said with what does work
   const failed = failure && (thread.engineOff && /could not be completed/i.test(failure.message)
-    ? <p className="assistant-unread" role="alert">I could not read this as a count or a list, and Claude, which reads the rest, is not connected now. Try a full sentence, such as &ldquo;How many CFCs are waiting for approval?&rdquo;</p>
+    ? <p className="assistant-unread" role="alert">I could not read this as a count or a list, and Claude, which reads the rest, is not connected now. Try a full sentence, such as &ldquo;How many CFCs are for an engineer to check?&rdquo;</p>
     : <ErrorState error={failure} />);
   const inChat = () => onOpenChat(thread.id);
   const startNew = () => { insideFor.current = null; setAsides([]); thread.startNew(); };
