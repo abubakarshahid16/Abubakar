@@ -53,6 +53,7 @@ PAUSE_SECONDS = 600.0
 #: Rows this close to the last place are compared again exactly, so rounding never decides who is in.
 _NEAR = 1e-5
 _BLOCK = 4096
+_READ = 8 * 2**20
 #: Files of an unfinished table that nobody wrote to for this long were left by a run that was killed.
 LEFT_SECONDS = 300.0
 
@@ -227,6 +228,18 @@ def current() -> Table | None:
                     break
             _live[key] = found
         return _live[key]
+
+
+def read_ahead() -> int:
+    """After a start: bring the table's file into the machine's file cache, so the first question does not wait for the disk. Returns
+    the bytes read; they are not kept in the app, and reading a file lets the pages go on."""
+    table, read = current(), 0
+    if table is not None:
+        for path in (folder() / f"{table.name}.f32", folder() / f"{table.name}.ids.npy"):
+            with path.open("rb", buffering=0) as file:
+                while block := file.read(_READ):
+                    read += len(block)
+    return read
 
 
 def usable(table: Table, wanted: dict[str, int | None]) -> list[str]:

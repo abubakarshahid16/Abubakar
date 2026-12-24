@@ -7,7 +7,7 @@ import os
 import numpy as np
 import pytest
 
-from app import db, live_guard, vector_store, vector_table
+from app import db, live_guard, vector_store, vector_table, warmup
 from app.config import settings
 from app.db import connect
 from tests.test_vector_store import _add_document, _reference, _run, _unit
@@ -215,3 +215,10 @@ def test_a_table_that_fails_while_asked_costs_no_answer(papers, monkeypatch):
     monkeypatch.setattr(vector_table, "find", lambda *a: 1 / 0)
     assert _run(papers["doc02"][0], set(papers))[0]["chunk_id"] == "doc02:c0"
     assert vector_table.current() is None and vector_table.is_behind({"doc02": (1, 5)}), "not asked again; a new one is due"
+
+
+def test_a_start_reads_the_table_ahead_and_a_library_without_one_is_no_fault(papers):
+    assert vector_table.read_ahead() == 0
+    table = _write_table()
+    assert vector_table.read_ahead() > table.matrix.nbytes
+    assert "search_table" in [name for name, _ in warmup.STEPS]
