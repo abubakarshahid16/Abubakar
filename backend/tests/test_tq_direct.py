@@ -111,6 +111,14 @@ def test_a_paper_asked_for_by_its_number_comes_first_and_a_cut_list_says_so(libr
     assert "more:" not in said(reader.call("find_documents", {"words": "INV-STD-200"}))
 
 
+def test_a_ready_paper_whose_later_update_was_refused_stays_readable(library):
+    with db.connect() as conn:
+        conn.execute("UPDATE documents SET error_code = 'update_refused' WHERE id = 'std'")
+    reader = library_reader.Reader({"std"})
+    assert said(reader.call("find_documents", {"words": "INV-STD-200"})).startswith("std |")
+    assert "synthetic oil" in said(reader.call("read_pages", {"document_id": "std", "first_page": 1}))
+
+
 def test_a_wrong_call_is_answered_in_plain_words_and_never_ends_the_session(library, monkeypatch):
     reader = library_reader.Reader({"spec"})
     assert reader.call("delete_everything", {}) == ([{"type": "text", "text": "This tool is not offered."}], True)

@@ -94,7 +94,7 @@ class Reader:
             for row in conn.execute(
                 "SELECT d.id, d.filename, d.display_name, d.page_count, d.sha256, d.stored_path, k.title, k.document_number, k.revision, k.document_role, "
                 "k.superseded_by FROM documents d LEFT JOIN document_classification k ON k.document_id = d.id "
-                "WHERE d.status = 'ready' AND d.error_code IS NULL AND d.id IN (SELECT value FROM json_each(?))", (json.dumps(wanted),)):  # fmt: skip
+                "WHERE d.status = 'ready' AND d.id IN (SELECT value FROM json_each(?))", (json.dumps(wanted),)):  # fmt: skip
                 self._documents[row["id"]] = dict(row)
         self.ids = frozenset(self._documents)
 
