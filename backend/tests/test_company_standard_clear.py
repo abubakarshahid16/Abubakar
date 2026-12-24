@@ -1,23 +1,24 @@
 """A new standard with a clear number and edition comes into use by itself (`app/company_standard_clear.py`). Invented numbers only."""
 
 import json
+from datetime import UTC, datetime
 
 import pytest
+
+from app import company_standard_clear as C
+from app import company_standard_confirm as csc
+from app import db, document_copies, document_register_shown, standards_lane
+from app.config import settings
 from tests.test_620_company_standard_confirm import (  # noqa: F401 - the same small library
     _selectable,
     _standard,
     temp_storage,
 )
 
-from app import company_standard_clear as C
-from app import company_standard_confirm as csc
-from app import db, document_copies
-from app.config import settings
-
 
 @pytest.fixture(autouse=True)
 def nothing_looked_at():
-    C._LEFT.clear()
+    C._STATE.update(left=None, next=0.0)
 
 
 def _held(
@@ -113,3 +114,77 @@ def test_the_way_back_and_a_failed_look_leave_them_held(monkeypatch):
     monkeypatch.setattr(settings, "company_standard_clear_by_itself", True)
     monkeypatch.setattr(C, "look", lambda conn=None: 1 / 0)
     assert not C.step() and not _selectable("a")
+
+
+def test_a_date_only_the_publishers_list_gives_is_no_edition_but_its_number_counts(
+    monkeypatch,
+):
+    _held("a", number=None, revision=None)
+    given = {
+        "number": (
+            "ZZ-000001-002",
+            "publisher's list of 1 Jan 2030 (shown only, not stored)",
+        ),
+        "date": ("2029-12-31", "publisher's list of 1 Jan 2030"),
+    }
+    monkeypatch.setattr(
+        document_register_shown, "for_documents", lambda *a, **k: {"a": given}
+    )
+    assert C.look()["a"] == {
+        "clear": False,
+        "why": "it shows no revision and no issue date",
+        "number": "ZZ-000001-002",
+        "edition": None,
+    }
+    given["date"] = ("2029-12-31", "printed on page 1")
+    assert C.look()["a"]["clear"]
+
+
+def test_a_paper_that_becomes_clear_later_is_looked_at_again_after_a_while():
+    _held("a", words=False)
+    assert not C.step()
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO chunks (id, document_id, filename, ordinal, page_start, page_end, text, token_count, content_hash) VALUES ('k', 'a', 'x', 0, 1, 1, 'words', 1, 'h')"
+        )
+    assert not C.step()
+    C._STATE["next"] = 0.0
+    assert C.step() and _selectable("a") == {"a"}
+
+
+def test_a_failed_look_is_not_repeated_at_once(monkeypatch):
+    _held("a")
+    looks = []
+    monkeypatch.setattr(C, "look", lambda conn=None: looks.append(1) or 1 / 0)
+    assert not any(C.step() for _ in range(5)) and len(looks) == 1
+
+
+def test_a_standard_of_today_waits_for_its_other_edition():
+    _held("a")
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE documents SET uploaded_at=? WHERE id='a'",
+            (datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),),
+        )
+    assert not C.step() and C.look()["a"]["why"] == "it came in less than a day ago"
+
+
+def test_a_replaced_file_is_no_second_file():
+    _held("new")
+    _held("old", revision="02")
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE document_classification SET superseded_by='new' WHERE document_id='old'"
+        )
+    assert C.step() and _selectable("new", "old") == {"new"}
+
+
+def test_its_text_does_not_leave_the_mac_by_the_app_s_own_confirmation():
+    _held("a")
+    assert C.step()
+    with db.connect() as conn:
+        assert standards_lane._held_for_confirmation(conn, "a")
+        conn.execute(
+            "UPDATE company_standard_confirmations SET confirmed_by_name='an administrator'"
+        )
+        assert not standards_lane._held_for_confirmation(conn, "a")

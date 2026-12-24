@@ -150,12 +150,12 @@ def test_a_standard_held_for_an_administrators_confirmation_is_refused(monkeypat
     c.executescript("""
         CREATE TABLE document_role_access (document_id TEXT, granted_by TEXT, granted_at TEXT);
         CREATE TABLE user_roles (user_id TEXT, role_id TEXT); CREATE TABLE roles (id TEXT, name TEXT);
-        CREATE TABLE company_standard_confirmations (document_id TEXT);
+        CREATE TABLE company_standard_confirmations (document_id TEXT, confirmed_by_name TEXT);
         INSERT INTO roles VALUES ('r1', 'engineer'); INSERT INTO user_roles VALUES ('u1', 'r1');
         INSERT INTO document_role_access VALUES ('std', 'u1', '2026-11-25T10:00:00');""")
     with pytest.raises(standards_lane.NotStandardsLane):
         standards_lane.check(c, ["std"])
-    c.execute("INSERT INTO company_standard_confirmations VALUES ('std')")
+    c.execute("INSERT INTO company_standard_confirmations VALUES ('std', 'an administrator')")
     assert standards_lane.check(c, ["std"]) == {"std"}
 
 

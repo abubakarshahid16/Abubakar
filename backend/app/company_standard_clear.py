@@ -3,12 +3,15 @@ that an administrator confirms each one; an unclear one is still asked about).
 
 A standard that `company_standard_confirm` holds is CLEAR when all of this is so:
   * its number is known: recorded, printed on it, in its file name, or in the publisher's list (`document_register_shown`);
-  * its edition is known: a revision or an issue date from the same places;
+  * its edition is known: a revision or an issue date the paper itself shows. The publisher's list does not count here: it says which
+    edition was issued, not which one this file is;
   * no other standard in the library carries that number. With two files somebody has to say which one governs, so neither moves. A file
-    set aside as the copy of another (`document_copies`) is no second file;
-  * it is read to its end and has words to search.
+    set aside as the copy of another (`document_copies`), or marked as replaced, is no second file;
+  * it is read to its end, has words to search, and came in at least `SETTLED_HOURS` ago: a load brings two editions hours apart, and
+    the first one must not come into use because it was read first.
 It is then confirmed with the words of `NAME` and the reason, once, in the audit log. Nothing else changes: an administrator still marks a
-standard as replaced, and what an administrator confirmed stays. Way back: COMPANY_STANDARD_CLEAR_BY_ITSELF=false.
+standard as replaced, and what an administrator confirmed stays. A confirmation of the app's own opens reviews only: the lane that
+sends rule text to Claude (`standards_lane`) still asks for a person's. Way back: COMPANY_STANDARD_CLEAR_BY_ITSELF=false.
 """
 
 from __future__ import annotations
@@ -17,8 +20,16 @@ import json
 import logging
 import re
 import threading
+import time
+from datetime import UTC, datetime, timedelta
 
-from . import company_standard_confirm, document_copies, document_register_shown, errors
+from . import (
+    company_standard_confirm,
+    document_copies,
+    document_issuer_list,
+    document_register_shown,
+    errors,
+)
 from . import document_register as R
 from .config import settings
 from .db import connect
@@ -27,8 +38,12 @@ log = logging.getLogger(__name__)
 
 #: Who confirmed it, where an administrator's name would stand.
 NAME = "the app: number and edition are clear"
-#: The held standards the last look left held: while nothing new is held there is nothing to do.
-_LEFT: set[frozenset[str]] = set()
+#: A standard younger than this waits: its other edition may still be on the way.
+SETTLED_HOURS = 24
+#: A look is made when the held standards are others than after the last one, and else after this long: a paper gets its words or its
+#: number later. After a failed look nothing is tried before this time either.
+AGAIN_SECONDS = 600
+_STATE: dict = {"left": None, "next": 0.0}
 _LOCK = threading.Lock()
 
 
@@ -46,19 +61,28 @@ def look(conn=None) -> dict[str, dict]:
     if not held:
         return {}
     rows = {r["id"]: dict(r) for r in conn.execute(
-        "SELECT d.id, d.filename, d.status, c.document_number AS number, c.revision, c.document_date AS date,"
+        "SELECT d.id, d.filename, d.status, d.uploaded_at, c.superseded_by, c.document_number AS number, c.revision, c.document_date AS date,"
         " EXISTS (SELECT 1 FROM chunks k WHERE k.document_id = d.id) AS words FROM documents d"
         " JOIN document_classification c ON c.document_id = d.id WHERE c.document_role = ?", (COMPANY_STANDARD,))}  # fmt: skip
     shown = document_register_shown.for_documents(
         conn, {d: r["filename"] for d, r in rows.items()}
     )
+    settled = (datetime.now(UTC) - timedelta(hours=SETTLED_HOURS)).isoformat(
+        timespec="seconds"
+    )
     for doc_id, row in rows.items():
         for field in ("number", "revision", "date"):
-            row[field] = row[field] or shown.get(doc_id, {}).get(field, (None,))[0]
+            value, where = shown.get(doc_id, {}).get(field, (None, ""))
+            if field == "number" or not document_issuer_list.from_list(where):
+                row[field] = row[field] or value
     copies = document_copies.aside(conn)
     files: dict[str, int] = {}
     for doc_id, row in rows.items():
-        if (key := _key(row["number"])) and doc_id not in copies:
+        if (
+            (key := _key(row["number"]))
+            and doc_id not in copies
+            and not row["superseded_by"]
+        ):
             files[key] = files.get(key, 0) + 1
     out = {}
     for doc_id in held & rows.keys():
@@ -72,6 +96,8 @@ def look(conn=None) -> dict[str, dict]:
             why = "it shows no revision and no issue date"
         elif row["status"] != "ready" or not row["words"]:
             why = "it is not read, or has no words to search"
+        elif str(row["uploaded_at"]) > settled:
+            why = "it came in less than a day ago"
         else:
             why = ""
         out[doc_id] = {
@@ -104,18 +130,19 @@ def confirm_clear(conn=None) -> int:
 
 
 def step() -> bool:
-    """The reading worker's idle step: True when a standard came into use. A look costs a second, so it is made only when the set of
-    held standards is another than after the last look."""
+    """The reading worker's idle step: True when a standard came into use. When a look is made: `AGAIN_SECONDS`."""
     if not settings.company_standard_clear_by_itself:
         return False
     with _LOCK:
+        now, failed = time.monotonic(), _STATE["left"] is None
         try:
-            held = company_standard_confirm.held_everywhere()
-            if not held or held in _LEFT:
+            if now < _STATE["next"] and (
+                failed or company_standard_confirm.held_everywhere() == _STATE["left"]
+            ):
                 return False
+            _STATE.update(left=None, next=now + AGAIN_SECONDS)
             done = confirm_clear()
-            _LEFT.clear()
-            _LEFT.add(company_standard_confirm.held_everywhere())
+            _STATE["left"] = company_standard_confirm.held_everywhere()
         except Exception as exc:  # noqa: BLE001 - never stops the reading of papers; the standards stay held
             return errors.fell_back(
                 "company_standard_clear: a look failed, logged; the standards stay held",
