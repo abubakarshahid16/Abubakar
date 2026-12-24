@@ -11,7 +11,7 @@ import { dashboardBrief, type BriefQuery, type DashboardBrief as Brief } from ".
 import { documentsApi, reviews as reviewsApi } from "../../api/client";
 import { formatSaudi, saudiDay } from "../../format/when";
 import { usePoll } from "../../hooks/usePoll";
-import type { ManagementSummary, MetricWarning, MissingStandard, ReviewDashboard } from "../../types/api";
+import type { ManagementSummary, MissingStandard, ReviewDashboard } from "../../types/api";
 import { Button, LinkButton, Notice, OpenButton, Small, Stack } from "../kit/Kit";
 import { Band, BandPart, Columns, DayBars, DueList, Feed, Horizon, Insight, NeedsBoard, PairBars, ProgressRows, RankBars, Reason, type DueRow, type HorizonDay, type HorizonMark } from "../kit/KitInsight";
 import { BandPair, FirstThings, StackBars, Steps, WorkBoard, type WorkStage } from "../kit/KitWork";
@@ -42,16 +42,15 @@ const changedAt = (iso: string, today: string) => (saudiDay(iso) === today ? clo
 export interface DashboardBriefProps {
   /** The Dashboard's own figures, read by the page: undefined while loading, null when they could not be read. */
   delivery: ManagementSummary | null | undefined;
-  warnings: MetricWarning[] | null | undefined;
   isAdmin: boolean;
-  /** Read the page's own figures (deliverables, system checks) again. */
+  /** Read the page's own figures (deliverables) again. */
   onRetry: () => void;
   onOpen: (to: Target) => void;
   /** The page's own actions, in the band. */
   actions?: ReactNode;
 }
 
-export function DashboardBrief({ delivery, warnings, isAdmin, onRetry, onOpen, actions }: DashboardBriefProps) {
+export function DashboardBrief({ delivery, isAdmin, onRetry, onOpen, actions }: DashboardBriefProps) {
   const [brief, setBrief] = useState<Brief | null | undefined>(undefined);
   const [reviews, setReviews] = useState<ReviewDashboard | null | undefined>(undefined);
   const [missing, setMissing] = useState<MissingStandard[] | null | undefined>(undefined);
@@ -66,7 +65,7 @@ export function DashboardBrief({ delivery, warnings, isAdmin, onRetry, onOpen, a
   const loadMissing = useCallback(() => documentsApi.missingStandards().then((r) => setMissing(r.ok ? r.data : null)), []);
   useEffect(() => { void loadMissing(); }, [loadMissing]);
 
-  const figures = { brief, reviews, missing, delivery, warnings, isAdmin };
+  const figures = { brief, reviews, missing, delivery, isAdmin };
   const work = brief?.work;
   if (brief && work) {
     const list = needs(figures);
@@ -83,7 +82,7 @@ export function DashboardBrief({ delivery, warnings, isAdmin, onRetry, onOpen, a
       </>
     );
   }
-  const list = needs(figures).filter((x) => x.id !== "system"); // the app's own checks stand under "System details", for the person who looks after it
+  const list = needs(figures);
   const current = list.find((x) => x.id === chosen) ?? list[0];
   const gone = missingFigures(figures);
 

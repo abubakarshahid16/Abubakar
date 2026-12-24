@@ -433,14 +433,12 @@ def _how_to_read(s: _Sheet, figures: dict[str, Any], found: list[dict]) -> None:
     s.section("How to read this report", keep=40)
     lines = [
         TEAM_COPY,
-        "It counts only the papers and questions that the person who made it may open. For an administrator, the system checks cover the whole app.",
+        "It counts only the papers and questions that the person who made it may open.",
         "The figures are the Dashboard\u2019s own, at the time printed on the first page. Days and times are Saudi time.",
         "The app holds no cost figures, so no cost is given or guessed.",
     ]
     if brief and brief["documents"].get("boundary"):
         lines.append(brief["documents"]["boundary"])
-    if any(x["id"] == "system" for x in found):
-        lines.append("The app also has checks about itself that need a look. They are listed on the Dashboard for the person who keeps it.")
     for line in lines:
         s.lines(LEFT, RIGHT - LEFT, line, 9.5, colour=SOFT)
         s.y += 3

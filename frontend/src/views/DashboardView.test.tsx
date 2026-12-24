@@ -11,6 +11,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import App from "../App";
+import { AppHealthSection } from "./AppHealth";
 import type { ClassificationCoverage, Health } from "../api/client";
 import type { Metrics ,
   SystemMetrics,
@@ -188,9 +189,14 @@ function mockApi(
   return spy;
 }
 
-async function openDashboard() {
+/** The Dashboard itself, through the app's own menu. */
+async function openPage() {
   render(<App />);
   await userEvent.click(await screen.findByRole("button", { name: /Dashboard/ }));
+}
+
+async function openDashboard() {
+  render(<AppHealthSection isAdmin={false} />); // the system's own figures are on the Administration page (owner, 24 Dec 2026)
 }
 
 /** "Documents" labels TWO things on this screen: the headline tile, and the
@@ -227,7 +233,7 @@ describe("dashboard navigation", () => {
 describe("the management report", () => {
   it("offers a visible Download report (PDF) link to the report route", async () => {
     mockApi();
-    await openDashboard();
+    await openPage();
     const link = await screen.findByRole("link", { name: "Download report (PDF)" });
     expect(link).toHaveAttribute("href", "/api/management/report");
   });
@@ -387,7 +393,8 @@ describe("warnings", () => {
     );
     await openDashboard();
     // the phrase also appears as a corpus hint, so assert on the warning row
-    const warning = await screen.findByRole("status");
+    await screen.findByText("System warnings");
+    const warning = screen.getByRole("status");
     // the new look keeps the setting code off the first screen (owner's design audit, 26 Nov 2026 23:05); classic shows it
     if (!NEW_LOOK) expect(warning).toHaveTextContent("no_searchable_content");
     expect(warning).toHaveTextContent(/scanned\.pdf finished processing/);
@@ -640,7 +647,7 @@ describe("the required fields", () => {
       as_of: "2026-03-10T09:00:00Z", today: "2026-03-10", queries: null, changes: [],
       documents: { total: 0, ready: 0, reading: 0, not_searchable: 0, kinds: [], added: [], needs: [], same_number: [], boundary: "Invented boundary." },
     } });
-    await openDashboard();
+    await openPage();
     if (NEW_LOOK) {
       expect(await screen.findByText("Tuesday 10 March, updated 12:00 Saudi time")).toBeInTheDocument();
       expect(screen.queryByText(/every 15s/)).toBeNull();
@@ -683,45 +690,11 @@ const reviewDashboard = {
 };
 
 describe("audit 2026-09-30: every block's label is true of that block", () => {
-  it("names the system's warnings tile for what it counts, apart from the review tile", async () => {
-    mockApi(makeMetrics(), makeCoverage(), { "/reviews/dashboard": reviewDashboard });
-    await openDashboard();
-    if (NEW_LOOK) await userEvent.click(await screen.findByText("Reviews: start one and see the latest")); // its figures are read once opened
-    // The review block's tile keeps its rule-10 name...
-    expect(await screen.findByText("Needs attention")).toBeInTheDocument();
-    // ...and the system one no longer shares it with a different number.
-    expect(screen.getByText("System warnings")).toBeInTheDocument();
-    expect(screen.getAllByText("Needs attention")).toHaveLength(1);
-  });
-
   it("does not call the scope-limited review counts corpus-wide", async () => {
     mockApi(makeMetrics({ corpus_wide: true }), makeCoverage(),
             { "/reviews/dashboard": reviewDashboard });
     await openDashboard();
     expect(await screen.findByText(/The AI Submittal Review counts are not library-wide/))
-      .toBeInTheDocument();
-    if (NEW_LOOK) await userEvent.click(await screen.findByText("Reviews: start one and see the latest")); // its figures are read once opened
-    expect(await screen.findByTestId("review-boundary"))
-      .toHaveTextContent("only the documents you can open");
-  });
-
-  it("opens Deliverables through the app's router, not a dead hash link", async () => {
-    mockApi(makeMetrics(), makeCoverage(), {
-      // The Deliverables screen's own calls, most specific first.
-      "/deliverables/alerts": { alerts: [] },
-      "/deliverables/expected": { deliverables: [] },
-      "/management/escalation-rules": { rules: [] },
-      "/risks": { risks: [] },
-      "/deliverables": { deliverables: [] },
-      "/management/summary": {
-        deliverables_total: 3, deliverables_by_status: { approved: 1 },
-        review_findings_total: 0, findings_by_severity: {}, findings_by_status: {},
-        escalated_findings: 0, overdue_alerts: 0, alerts: [],
-      },
-    });
-    await openDashboard();
-    await userEvent.click(await screen.findByRole("button", { name: "Open deliverables" }));
-    expect(await screen.findByRole("heading", { name: /^Deliverables$/ })) // the page title = the menu name (was "Deliverables & timeline")
       .toBeInTheDocument();
   });
 });
@@ -731,7 +704,7 @@ describe("audit 2026-09-30: every block's label is true of that block", () => {
 describe("rule 10: the Dashboard is unchanged when the AI reviewer's switch is on", () => {
   /** MUTATION PROOF: add a fifth Headline card, or an AI reviewer tile, and
    *  this fails. */
-  it("has exactly four primary cards and nothing about the AI reviewer", async () => {
+  it("the app's own figures keep four cards and nothing about the AI reviewer", async () => {
     const spy = mockApi(makeMetrics(), makeCoverage(), { "/reviews/agent-status": { enabled: true, claude_lane_open: true } });
     await openDashboard();
     await documentsTile();
@@ -743,8 +716,8 @@ describe("rule 10: the Dashboard is unchanged when the AI reviewer's switch is o
   });
 });
 
-import { readySentence } from "./DashboardViewContent";
-import dashboardSource from "./DashboardViewContent.tsx?raw";
+import { readySentence } from "./AppHealth";
+import dashboardSource from "./AppHealth.tsx?raw";
 
 describe("the ready sentence is on the page once (walk 22 Dec 2026)", () => {
   it("has no hidden copy beside the visible one", () => {

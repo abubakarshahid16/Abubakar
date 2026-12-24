@@ -352,6 +352,8 @@ export interface AdminViewProps {
   qualitySection?: React.ReactNode;
   /** The Library health section (out-of-date search vectors, kinds waiting for an engineer, classification gaps), passed in already built. */
   libraryHealthSection?: React.ReactNode;
+  /** How the app itself is doing: searchable parts, its warnings, the AI models, this computer. */
+  appHealthSection?: React.ReactNode;
   /** Who holds the technical-query reviewer role (owner, 26 Nov 2026), passed in already built; absent when not wanted. */
   technicalQueryReviewersSection?: React.ReactNode;
   /** Project facts (owner order W19 section 9), passed in already built. */
@@ -757,6 +759,8 @@ export function AdminView(props: AdminViewProps) {
       {props.technicalQueryReviewersSection}
 
       {props.projectFactsSection}
+
+      {props.appHealthSection}
 
       {NEW_LOOK ? <InfoFold title="Database (technical)">{props.databaseSection}</InfoFold> : props.databaseSection}
 

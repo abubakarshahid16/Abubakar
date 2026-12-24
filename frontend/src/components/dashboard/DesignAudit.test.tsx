@@ -3,7 +3,7 @@
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { answersLine } from "../../views/DashboardViewContent";
+import { answersLine } from "../../views/AppHealth";
 import { type GlanceRow } from "./AtAGlance";
 import { GlanceTiles } from "./GlanceTiles";
 import { plainWarning, plainWarningFor } from "./MetricWarning";

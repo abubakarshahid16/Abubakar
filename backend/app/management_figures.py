@@ -1,8 +1,8 @@
 """The figures of the management report, read from the SAME functions the Dashboard's own requests use (no second calculation).
 
 Each part is what its own route answers: the brief (/api/dashboard/brief), reviews (/api/reviews/dashboard), missing standards
-(/api/standards/missing), deliverables (/api/management/summary) and the
-system's warnings (/api/metrics). A part that could not be read is None and the report names it; it is never printed as 0. Every part is
+(/api/standards/missing) and deliverables (/api/management/summary). The system's own checks are left out: they are on the Administration
+page, for the person who looks after the app. A part that could not be read is None and the report names it; it is never printed as 0. Every part is
 counted over what the caller may open.
 """
 
@@ -18,7 +18,7 @@ log = logging.getLogger(__name__)
 
 
 def collect(scope: access.AccessScope) -> dict[str, Any]:
-    from . import dashboard_brief, main, metrics, standards_acquisition
+    from . import dashboard_brief, main, standards_acquisition
     from .api import deliverables as deliverables_api
 
     allowed = scope.allowed_document_ids
@@ -29,7 +29,6 @@ def collect(scope: access.AccessScope) -> dict[str, Any]:
             allowed_document_ids=allowed
         ),
         "delivery": lambda: deliverables_api.management_summary(scope),
-        "warnings": lambda: metrics.all_warnings(*main.metrics_scope(scope)),
     }
     # said on page one: a manager must not take a part for the whole project (only an administrator opens every question)
     out: dict[str, Any] = {"own_only": not scope.is_admin}
