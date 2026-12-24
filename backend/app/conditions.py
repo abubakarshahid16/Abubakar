@@ -161,7 +161,9 @@ _ABOUT_IT = re.compile(
 
 #: Before the word, these say that the condition is about something else: "nozzles connected TO piping", "the driver IS a motor".
 _SOMETHING_ELSE_FIRST = re.compile(
-    r"\b(?:to|with|has|have|having|is|are|was|were|by|of|in|on|at|from|for|near|inside|outside|under|over|through|between|as)\b")
+    r"\b(?:to|with|has|have|having|is|are|was|were|by|of|in|on|at|from|for|near|inside|outside|under|over|through|between|as)\b"
+    # ... or an article after another word: "nozzles adjoin A vessel", "a relief valve protects THE pump"
+    r"|(?<!\bfor)(?<!\bif)(?<!\bin)(?<!\bwhen)(?<!\bwhere)(?<=\w)\s+(?:a|an|the|any|each|every|all)\s")
 
 
 def _is_about(condition: str, term: str) -> bool:
@@ -381,6 +383,8 @@ def _evaluate_numeric(condition: str, facts: list[dict]) -> dict:
     if not match:
         return _result(UNKNOWN, SHAPE_NUMERIC, condition,
                        "the threshold could not be parsed")
+    if re.search(r"\bby\s*$", match.string[: match.start()], re.IGNORECASE):  # "exceeds the limit BY no more than 10": no threshold
+        return _result(UNKNOWN, SHAPE_NUMERIC, condition, "the number is a difference, not a threshold")
     unit = (unit_case.unit_in_match(match) or "").strip()
     if not unit:
         return _result(UNKNOWN, SHAPE_NUMERIC, condition,
@@ -977,13 +981,17 @@ def unread_condition(requirement: dict | None) -> str | None:
     found = _LEADING_CONDITION.match(requirements_3b.without_mark(text))
     if found:
         return found.group("clause").strip()
-    if len(_LIMIT_FOR_A_CASE.findall(text)) >= 2:
+    if _has_a_limit_for_each_case(text):
         return "the limit differs by case (several limits, each for a different case)"
     return None
 
 
+#: "... 80 °C and for stainless steel 100 °C": the next case stands before its limit.
+_AND_FOR_ANOTHER_CASE = re.compile(r"\d[^;.]{0,30}\b(?:and|but|or)\s+for\s+[A-Za-z][^;.()]{0,50}?\d", re.IGNORECASE)
+
+
 def _has_a_limit_for_each_case(text: str) -> bool:
-    return len(_LIMIT_FOR_A_CASE.findall(text)) > 1
+    return len(_LIMIT_FOR_A_CASE.findall(text)) > 1 or _AND_FOR_ANOTHER_CASE.search(text) is not None
 
 
 def _condition_of(requirement: dict) -> str | None:
@@ -1049,8 +1057,11 @@ def _evaluate_v1(requirement, facts, about=None) -> dict | None:
 def evaluate(requirement, facts, about=None) -> dict | None:
     """`_evaluate_v1`; an UNKNOWN is settled by a stated or ruled-out field (#899). A sentence that gives a limit for each of several
     cases ("For carbon steel, 80 °C for grade A, and 60 °C for grade B") is not settled by the condition it opens with."""
-    out = condition_stated.refine(_evaluate_v1(requirement, facts, about), facts, about)
-    if out is not None and out["state"] == SATISFIED:
+    out = _evaluate_v1(requirement, facts, about)
+    if out is None or _fold(out["condition"]).startswith("unless "):
+        return out  # an exception is the engineer's: a stated "heater: no" would settle it the wrong way round
+    out = condition_stated.refine(out, facts, about)
+    if out is not None and out["state"] != UNKNOWN:
         text = " ".join(str(requirement.get("source_text") or requirement.get("requirement_text") or "").split())
         if _has_a_limit_for_each_case(text):
             return _result(UNKNOWN, out["shape"], out["condition"], "the rule gives several limits, each for a different case, and "

@@ -222,6 +222,8 @@ def _sheet(**fields):
     ("For vessels connected to a pump", {"equipment_type": "pressure vessel"}),
     ("Where the drain is routed to a tank", {"equipment_type": "centrifugal pump"}),
     ("When mounted on a vessel", {"equipment_type": "centrifugal pump"}),
+    ("Where nozzles adjoin a vessel", {"equipment_type": "centrifugal pump"}),
+    ("Where a relief valve protects a vessel", {"equipment_type": "centrifugal pump"}),
     ("For nozzles connected to piping", {"equipment_type": "pressure vessel"}),
     ("Where the shell is supplied with a heater", {"equipment_type": "pressure vessel"}),
     ("If the discharge line has a relief valve", {"equipment_type": "pump"}),
@@ -265,3 +267,27 @@ def test_a_badly_read_page_of_marks_costs_no_time(mark):
     started = time.perf_counter()
     requirements_3b.without_mark(mark * 3000)
     assert time.perf_counter() - started < 0.5
+
+
+@pytest.mark.parametrize("stored", [False, True])
+@pytest.mark.parametrize("said", ["No", "Yes", "None"])
+@pytest.mark.parametrize("exception, name", [("a heater is provided", "heater"), ("insulation is specified", "insulation")])
+def test_an_exception_is_never_settled_by_what_the_sheet_states(exception, name, said, stored):
+    rule = _requirement(f"6.1 Unless {exception}, the operating temperature shall not exceed 80 °C.", condition=f"unless {exception}" if stored else None)
+    facts = [{**_fact(name=name), "field_value": said, "raw_value": said, "raw_unit": None}]
+    assert comparison.compare(rule, _fact("95"), submittal_facts=facts)["status"] == comparison.NEEDS_ENGINEER_REVIEW
+
+
+@pytest.mark.parametrize("stored", [None, "carbon steel"])
+@pytest.mark.parametrize("cases", ["80 °C for grade A, and 100 °C for stainless steel", "80 °C and for stainless steel 100 °C"])
+def test_a_sentence_that_names_the_sheets_own_case_later_does_not_excuse_it(cases, stored):
+    facts = [{**_fact(name="shell material"), "field_value": "stainless steel", "raw_value": "stainless steel", "raw_unit": None}]
+    rule = _requirement(f"6.1 For carbon steel, the operating temperature shall not exceed {cases}.", condition=stored)
+    assert comparison.compare(rule, _fact("120"), submittal_facts=facts)["status"] == comparison.NEEDS_ENGINEER_REVIEW
+
+
+@pytest.mark.parametrize("name", ["hardness", "hardness limit", "maximum hardness reading"])
+def test_a_limit_exceeded_by_a_number_is_a_difference_not_a_threshold(name):
+    rule = _requirement("6.1 If any reading exceeds the specified hardness limit by no more than 10 BHN, the temperature shall not exceed 80 °C.")
+    out = conditions.evaluate(rule, [_fact("200", "BHN", name)])
+    assert out is None or out["state"] == conditions.UNKNOWN
