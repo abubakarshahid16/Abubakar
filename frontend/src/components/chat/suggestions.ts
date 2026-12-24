@@ -17,7 +17,7 @@ export const GENERAL_STARTERS: readonly Suggestion[] = [
 /** Questions the app answers from its own records of the technical queries, by code (`chat_queries.py`). */
 export const QUERY_STARTERS: readonly Suggestion[] = [
   { ask: "Which contractor questions are late?", kind: "Contractor questions" },
-  { ask: "What needs my approval today?", kind: "Contractor questions" },
+  { ask: "Which replies must an engineer check?", kind: "Contractor questions" },
   { ask: "What came in this week?", kind: "Contractor questions" },
 ];
 /** The questions offered: the three about the contractor's questions first, where the app has them, and four in all. */

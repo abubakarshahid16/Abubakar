@@ -4,7 +4,7 @@
  * IT holds, so a different number there is explained before anyone clicks.
  */
 import type { QueryRecords } from "../../types/api";
-import { CHIPS } from "../../views/technicalQueryInbox";
+import { CHIPS, statusWords } from "../../views/technicalQueryInbox";
 import { SCROLL_START } from "../../layout/useFollowScroll";
 import { InsightBar } from "./InsightBar";
 import { Markdown } from "./Markdown";
@@ -13,7 +13,7 @@ import "./insight.css";
 const PAGE = "/technicalQueries";
 const VIEW_WORDS: Record<string, string> = {
   ...Object.fromEntries(CHIPS.map((c) => [c.view, c.words])),
-  record: "Reply on record", confirm: "Deadline to confirm", progress: "In progress", draft: "Draft", stopped: "Failed", closed: "Closed", waiting: "Awaiting approval",
+  record: "Reply on record", confirm: "Deadline to confirm", progress: "In progress", draft: "Draft", stopped: "Failed", closed: "Closed",
 };
 
 type Row = QueryRecords["rows"][number];
@@ -31,10 +31,10 @@ function Cards({ rows, label }: { rows: Row[]; label: string }) {
         <li key={row.id} className="insight__card" data-tone={row.late ? "risk" : row.deadline ? "info" : "quiet"}>
           <div className="insight__top">
             <h3 className="insight__title"><a href={address(row)} title={row.ref}>{row.short ?? row.ref}</a></h3>
-            <span className="insight__pill" data-tone={row.late ? "risk" : row.deadline || row.why ? "info" : "quiet"}>{row.why ?? row.deadline ?? row.status}</span>
+            <span className="insight__pill" data-tone={row.late ? "risk" : row.deadline || row.why ? "info" : "quiet"}>{row.why ?? row.deadline ?? statusWords(row.status)}</span>
           </div>
           {row.title && <p className="insight__clamp" title={row.title}>{row.title}</p>}
-          {(row.why || row.deadline) && <p className="insight__small">{row.status}</p>}
+          {(row.why || row.deadline) && <p className="insight__small">{statusWords(row.status)}</p>}
         </li>
       ))}
     </ul>
@@ -48,7 +48,7 @@ function Rows({ rows, label }: { rows: Row[]; label: string }) {
         <li key={row.id}>
           <a href={address(row)} title={row.ref}>{row.short ?? row.ref}</a>
           {row.title && <span> {row.title}</span>}
-          <span className="insight__small"> &middot; {row.why ?? row.status}{!row.why && row.deadline && <> &middot; {row.late ? <strong>{row.deadline}</strong> : row.deadline}</>}</span>
+          <span className="insight__small"> &middot; {row.why ?? statusWords(row.status)}{!row.why && row.deadline && <> &middot; {row.late ? <strong>{row.deadline}</strong> : row.deadline}</>}</span>
         </li>
       ))}
     </ul>
@@ -80,7 +80,7 @@ export function QueryRecordsAnswer({ records }: { records: QueryRecords }) {
       {caution.length > 0 && <Markdown className="insight__call" text={caution.join("\n\n")} />}
       {how.length > 0 && <details><summary>How this was counted</summary><Markdown className="insight__text" text={how.join("\n\n")} /></details>}
       <p className="insight__foot">
-        <a href={view ? `${PAGE}?show=${view}` : PAGE}>{view ? `Open the ${VIEW_WORDS[view] ?? view} list` : "Open Technical Queries and CFCs"}</a>
+        <a href={view ? `${PAGE}?show=${view}` : PAGE}>{view === "waiting" ? "Open the list of replies for an engineer to check" : view ? `Open the ${VIEW_WORDS[view] ?? view} list` : "Open Technical Queries and CFCs"}</a>
         {view && held !== null ? ` (${held}, TQs and CFCs together)` : ""}
         {more > 0 ? `. ${more} of this answer ${more === 1 ? "is" : "are"} only shown there.` : ""}
         {over && <span className="insight__small">{more > 0 || view ? " " : ". "}{over}</span>}

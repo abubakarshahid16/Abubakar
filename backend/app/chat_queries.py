@@ -43,6 +43,7 @@ OPEN, OVERDUE, DUE, UNDATED, CONFIRM, UNAPPROVED = "open", "overdue", "due", "un
 _STATUS_WORDS: tuple[tuple[str, str], ...] = (
     (r"approved\s+(?:but|and)\s+(?:is\s+|are\s+)?not\s+(?:yet\s+)?(?:been\s+)?sent(?:\s+yet)?|(?:ready\s+)?to\s+(?:be\s+)?sen[dt]", inbox.APPROVED),
     (r"(?:awaiting|waiting(?:\s+for)?|waits?\s+for|needs?|needing|pending|ready\s+for|for)\s+(?:my\s+|our\s+|an?\s+|the\s+|your\s+|engineers?\s+)?(?:approval|review|approving|approve)"
+     r"|(?:awaiting\s+|waiting\s+)?(?:with\s+(?:a\s+)?repl(?:y|ies)\s+)?(?:for|needs?|needing)\s+(?:an?\s+|the\s+|our\s+)?engineers?\s+to\s+(?:check|review|approve)"
      r"|to\s+be\s+approved|(?:left\s+|need\s+|have\s+)?to\s+approve", inbox.AWAITING),
     (r"(?:not|isn t|aren t|haven t|hasn t|weren t|wasn t|never)\s+(?:yet\s+)?(?:been\s+)?approved(?:\s+yet)?|unapproved", UNAPPROVED),
     (r"(?:not|isn t|aren t|haven t|hasn t|weren t|wasn t|never)\s+(?:yet\s+)?(?:been\s+)?(?:answered|replied|closed|sent|finished|completed)(?:\s+yet)?|unanswered|unclosed|(?:awaiting|waiting(?:\s+for)?)\s+(?:an?\s+|our\s+|the\s+)?(?:reply|answer|response)|(?:have\s+|need\s+|still\s+|left\s+)*to\s+(?:be\s+)?(?:answer(?:ed)?|repl(?:y|ied)|respond(?:ed)?)(?:\s+to)?|outstanding|pending|still\s+open|open|opened|owed", OPEN),
@@ -64,8 +65,15 @@ _STATUS = tuple((re.compile(rf"\b(?:{words})\b"), status) for words, status in _
 _VIEW = {OVERDUE: "overdue", inbox.AWAITING: "waiting", inbox.APPROVED: "approved", inbox.SENT: "sent", inbox.CLOSED: "closed",
          inbox.FAILED: "stopped", inbox.ON_RECORD: "record", inbox.DRAFT: "draft", inbox.IN_PROGRESS: "progress", CONFIRM: "confirm"}  # fmt: skip
 _SAID = {OPEN: "still open", UNAPPROVED: "still open and not approved yet", OVERDUE: "overdue", UNDATED: "open with no deadline known", CONFIRM: "with a deadline to confirm",
-         inbox.AWAITING: "awaiting approval", inbox.APPROVED: "approved, with no sending recorded", inbox.SENT: "with our reply sent", inbox.CLOSED: "closed",
+         inbox.AWAITING: "with a reply for an engineer to check", inbox.APPROVED: "approved, with no sending recorded", inbox.SENT: "with our reply sent", inbox.CLOSED: "closed",
          inbox.FAILED: "stopped with a fault", inbox.ON_RECORD: "with a reply on record that the app did not send", inbox.DRAFT: "in draft", inbox.IN_PROGRESS: "in progress"}  # fmt: skip
+
+
+def _status_words(status: str) -> str:
+    """A status as the page says it: "Awaiting approval" was read as the reader's own approval; an engineer checks the reply."""
+    return "For an engineer to check" if status == inbox.AWAITING else status
+
+
 #: The statuses that are an EVENT when a time is asked with them ("approved this week"): counted by the day it happened.
 _EVENTS = {inbox.APPROVED: "approved", inbox.SENT: "with our reply sent", inbox.CLOSED: "closed"}
 #: A query has one of these at a time.
@@ -112,6 +120,7 @@ _TODO = re.compile(
     r"\s+(?:needs?\s+(?:me|us|my\s+attention|my\s+(?:approval|review)|attention|approval|approving)|(?:waiting|pending)\s+(?:for\s+(?:me|us|my\s+approval|approval)|(?:on|with)\s+(?:me|us))"
     r"|awaiting\s+(?:my\s+)?approval|to\s+approve|overdue|late|due|urgent)"
     r"(?:\s+(?:today|tomorrow|next\s+week|this\s+month|now|first|next|this\s+week|please|right|at|the|moment))*$"
+    r"|^(?:which|what)\s+replies\s+(?:(?:must|should|does|do|has|can)\s+(?:(?:an|the|our)\s+)?engineers?\s+(?:(?:need|have)\s+to\s+)?|(?:are\s+)?(?:waiting\s+)?for\s+(?:an|the|our)\s+engineers?\s+to\s+)check(?:\s+(?:today|now|first))*$"
     r"|^(?:(?:so|ok|please|hi|hello)\s+)*what\s+(?:should|must|shall|do|can)\s+(?:i|we)\s+(?:(?:need|have)\s+to\s+)?do\s+(?:first|today|this\s+morning)(?:\s+(?:today|first|now|this\s+morning|please))*$"
 )
 #: Words that narrow nothing, wherever they stand. A word that can carry a condition (until, by, or, not, they, i, reply, today ...) is never
@@ -750,7 +759,7 @@ def _record(r: _Row, title: str) -> dict[str, Any]:
 
 
 def _line(one: dict[str, Any]) -> str:
-    return " · ".join(p for p in (f"**{one['ref']}**", one["title"], one["status"], one["deadline"]) if p)
+    return " · ".join(p for p in (f"**{one['ref']}**", one["title"], _status_words(one["status"]), one["deadline"]) if p)
 
 
 def _why(r: _Row) -> str:
@@ -956,7 +965,7 @@ def _people() -> dict[str, str]:
 
 def _start_with(out: dict, r: _Row) -> dict:
     """The answer with the one to begin with said first."""
-    first = f"Start with **{_ref(r)}**: {r.status.lower()}{', ' + when if (when := _when(r)) else ''}. {_next_step(r)}."
+    first = f"Start with **{_ref(r)}**: {_status_words(r.status).lower()}{', ' + when if (when := _when(r)) else ''}. {_next_step(r)}."
     return out | {"answer": f"{first}\n{out['answer']}", "query_records": out["query_records"] | {"summary": f"{first}\n{out['query_records']['summary']}"}}
 
 
@@ -969,9 +978,9 @@ def _who_acts(question: str, text: str, every: list[_Row], is_admin: bool) -> di
     elif re.search(r"\bopen\b", text):
         what, rows = "still open", pool
     elif re.search(r"\bwaiting\b", text):
-        what, rows = "awaiting approval", [r for r in pool if r.status == inbox.AWAITING]
+        what, rows = "for an engineer to check", [r for r in pool if r.status == inbox.AWAITING]
     else:
-        what, rows = "overdue, due today or awaiting approval", [r for r in pool if _has(OVERDUE, r) or r.line["days_left"] == 0 or r.status == inbox.AWAITING]
+        what, rows = "overdue, due today or for an engineer to check", [r for r in pool if _has(OVERDUE, r) or r.line["days_left"] == 0 or r.status == inbox.AWAITING]
     rows.sort(key=_soonest)
     if not rows:
         return _result(question, [f"{'No ' + ' or '.join(kinds) if kinds else 'No contractor question'} is {what} now, so nobody has to act on that.", _boundary(is_admin)])
@@ -1043,7 +1052,7 @@ _OURS_PERHAPS = re.compile(
 _PAPERS_TOO = frozenset(["agreement", "annex", "appendix", "exhibit", "spec", "specs", "code", "codes", "saes", "samss", "iso", "api", "asme", "nace", "astm", "iec", "nfpa", "ieee"])
 NOT_READ = (
     "I could not read this as a count or a list, and Claude, which reads the rest, cannot be asked now. "
-    "Try a full sentence, such as \u201cHow many CFCs are waiting for approval?\u201d, or ask again a little later."
+    "Try a full sentence, such as \u201cHow many CFCs are for an engineer to check?\u201d, or ask again a little later."
 )
 
 
@@ -1214,15 +1223,15 @@ def _todo(question: str, every: list[_Row], is_admin: bool, unused: str = "", fo
     first = sorted({r.row["id"]: r for r in [*late, *today, *waiting, *person]}.values(), key=_first)
     if not first:
         return _result(question, ["No contractor question needs you now.", _boundary(is_admin)])
-    parts = [(len(late), "overdue"), (len(today), "due today"), (len(waiting), "awaiting approval"), (len(person), "to finish or check")]
+    parts = [(len(late), "overdue"), (len(today), "due today"), (len(waiting), "for an engineer to check"), (len(person), "to finish or check")]
     said = ", ".join(f"{n} {words}" for n, words in parts if n)
     lines = [f"{_n(len(first), ())} need{'s' if len(first) == 1 else ''} a person: {said}. The most urgent come first."]
-    if not waiting and re.search(r"\bapprov", _norm(question)):
-        lines = ["Nothing awaits approval now.", f"{_n(len(first), ())} {'needs' if len(first) == 1 else 'need'} a person for another reason: {said}."]
-    elif waiting and re.search(r"\bapprov", _norm(question)):
+    if not waiting and re.search(r"\bapprov|\bengineer", _norm(question)):
+        lines = ["No written reply waits for an engineer now.", f"{_n(len(first), ())} {'needs' if len(first) == 1 else 'need'} a person for another reason: {said}."]
+    elif waiting and re.search(r"\bapprov|\bengineer", _norm(question)):
         others = len(first) - len(waiting)
         first = waiting
-        lines = [f"**{_n(len(waiting), ())}** awaiting approval{_by_kind(waiting, ())}, the most urgent first."]
+        lines = [f"**{_n(len(waiting), ())}** {'has a reply' if len(waiting) == 1 else 'have replies'} for an engineer to check{_by_kind(waiting, ())}, the most urgent first."]
         if due := sum(1 for r in waiting if _has(OVERDUE, r)):
             lines.append(f"{'It is' if due == len(waiting) == 1 else 'All of them are' if due == len(waiting) else f'{due} of them ' + ('is' if due == 1 else 'are')} overdue.")
         if others:
@@ -1263,7 +1272,7 @@ def _one(question: str, got: Asked, rows: list[_Row], here: list[_Row] = ()) -> 
     came = f"The app opened it from a library paper on {_date(r.came)}." if r.loaded else f"It came on {_date(r.came)}." if r.came else "The day it came is not recorded."
     if line["follow_up_at"]:
         came += f" The latest follow-up came on {_date(inbox.saudi_day(line['follow_up_at']))}."
-    lines = [f"{name} is **{r.status.lower()}**. {came}", *([words] if (words := _record_words(r)) else [])]
+    lines = [f"{name} is **{_status_words(r.status).lower()}**. {came}", *([words] if (words := _record_words(r)) else [])]
     if r.owed and not line["next_action"].startswith("Wait") and re.search(r"\b(?:can|may|could|should|ready)\b.*\bsend\b|\bready\b", _spelled(_norm(question))):
         lines.insert(0, f"The reply is approved, so it can be sent. {_MAY_NOT_KNOW}" if r.status == inbox.APPROVED else "Not yet: an engineer has not approved the reply.")
     if r.owed:
@@ -1422,7 +1431,7 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
             lines.append("By the month they came:")
         lines += _table(rows, got.by, days)
     elif not where:
-        counts = Counter(r.status for r in rows)
+        counts = Counter(_status_words(r.status) for r in rows)
         if rows and not got.pick:
             lines.append("By status: " + ", ".join(f"{n} {s.lower()}" for s, n in counts.most_common()) + ".")
     lines += [*notes, *_tests([r for r in of_kind if r.test and (not period or DUE in got.statuses or event or _in(r.came, period))
@@ -1454,7 +1463,7 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
 _BRIEF = (
     ("overdue", "Overdue", "What is overdue?"),
     ("ready", "Approved, sending not recorded", "Which queries are approved but not sent?"),
-    ("waiting", "Waiting for approval", "What needs my approval?"),
+    ("waiting", "An engineer must check", "Which replies must an engineer check?"),
     ("came", "Came in this week", "Which queries came in this week?"),
 )
 
@@ -1571,7 +1580,7 @@ def _table(rows: list[_Row], by: str, done: dict[str, date | None] | None = None
         if by == "discipline":
             return r.discipline or "Not recorded"
         if by == "status":
-            return r.status
+            return _status_words(r.status)
         if by == "month":
             day = done.get(r.row["id"]) if done is not None else r.came
             return f"{day:%Y-%m}" if day else "No date"
