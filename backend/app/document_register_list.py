@@ -303,7 +303,7 @@ def _same_number(rows: list[dict], library) -> None:
     """Each row's `same_number`: the OTHER papers among these rows (only what the person may open) that carry the same document number
     (case, dashes and spaces aside), by revision then name. It never says which one governs: that is a person's decision. A "number"
     with no digit ("N/A") is none, and a file kept apart as the original of its parts is not a second paper. `same_number_open`: at
-    least one paper of the number has no revision link, so somebody still has to look."""
+    least one paper of the number has no revision link, or two are current, so somebody still has to look."""
     groups: dict[str, list[dict]] = {}
     for row in rows:
         row["same_number"], row["same_number_open"] = [], False
@@ -313,7 +313,7 @@ def _same_number(rows: list[dict], library) -> None:
     for group in groups.values():
         if len(group) > 1:
             group.sort(key=lambda r: (str(r["revision"] or ""), r["name"].casefold(), r["document_id"]))
-            still_open = any(r["state"] is None for r in group)
+            still_open = any(r["state"] is None for r in group) or sum(r["state"] == "current" for r in group) > 1
             for row in group:
                 row["same_number_open"] = still_open
                 row["same_number"] = [

@@ -268,6 +268,12 @@ def test_linked_revisions_and_a_placeholder_are_not_a_shared_number_to_look_at()
     assert (_need(ids, "same_number")["count"], _need(ids, "same_number")["numbers"]) == (0, 0)
     rows = _rows(*ids)
     assert [o["document_id"] for o in rows["r2"]["same_number"]] == ["r1"]  # still named on the row
+    for doc_id in ("r3", "r4"):  # the same number again under another role, linked in itself: two papers are current
+        _doc(doc_id, f"{doc_id}.pdf", role="SUPPORTING_DOCUMENT")
+        with connect() as c:
+            c.execute("UPDATE document_classification SET document_number = ?, superseded_by = ? WHERE document_id = ?",
+                      (FEED, "r4" if doc_id == "r3" else None, doc_id))
+    assert _need((*ids, "r3", "r4"), "same_number")["count"] == 4
     assert rows["n1"]["same_number"] == []
 
 
