@@ -197,3 +197,11 @@ def test_a_change_order_to_ask_for_stays_when_company_bears_it():
     sheet = _sheet("company", 'The other lid is settled by a Change Order [S3 "the difference is settled by a Change Order"].')
     sheet["requests"] = [{**SHEET["requests"][0], "to_do": ["Request a Change Order before the work starts."]}]
     assert D.without_claims(D.settled(sheet, SOURCES))["requests"][0]["to_do"] == ["Request a Change Order before the work starts."]
+
+
+def test_the_words_beside_a_held_cost_never_say_a_named_clause_is_missing():
+    from app import technical_query_checked as C
+
+    why = dict(C._WHY)["cost"]
+    assert "without a source" not in why and "no source" not in T.COST_REASON
+    assert "clause it names" in why and "clause it names" in T.COST_REASON
