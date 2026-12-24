@@ -1536,6 +1536,8 @@ export interface ChatPresentation {
   paper_coverage?: { selected: number; read: number | null; processing: number | null; not_read: string[]; sentence: string } | null;
   /** The in-app assistant: a question about the technical queries themselves, counted by code (`chat_queries`), with what each link needs. */
   query_records?: QueryRecords | null;
+  /** The side panel's analyst (`chat_analyst`): what the records and papers mean together; quotes, counts and numbers checked by code. */
+  analysis?: Analysis | null;
   /** "Review these": the real Review offered for each selected paper (never a chat summary in its place). */
   review_offer?: { document_id: string; title: string; status: string }[];
   /** The papers this turn was asked with ("@ a document"): a reopened chat picks them again, so a follow-up keeps that scope. */
@@ -2579,6 +2581,8 @@ export interface AskRequest {
   document_ids?: string[] | null;
   /** The technical query open beside the assistant: what "it" and "this" mean. */
   query_id?: string | null;
+  /** asked in the side panel: what code cannot count is answered by the analyst (`chat_analyst`) */
+  analyst?: boolean;
   /** chat redesign PR 6: the Web switch. Only ever OFFERS a search. */
   web?: boolean;
 }
@@ -3353,9 +3357,29 @@ export interface AssistantBrief {
   boundary: string | null;
 }
 
+export interface AnalysisEvidence { n: number; name: string; quote: string; found: boolean; document_id?: string; page?: number; clause?: string; question?: { id: string; ref: string } }
+
+export interface Analysis {
+  headline: string;
+  cards: { title: string; text: string; tag: string; tone: "risk" | "info" | "quiet"; questions: { id: string; ref: string }[]; proven: boolean; on_record: number }[];
+  why: string;
+  decide: { what: string; who: string };
+  against: string;
+  limits: string;
+  chart: { title: string; parts: { label: string; count: number }[] } | null;
+  evidence: AnalysisEvidence[];
+  /** numbers in the answer that code found nowhere */
+  unchecked: string[];
+  seconds: number; papers: number; pages: number; questions: number; closed: number;
+}
+
 export interface QueryRecords {
   summary: string;
-  rows: { id: string; ref: string; title: string; received: string | null; status: string; deadline: string | null; late: boolean; next_action: string; why?: string }[];
+  rows: { id: string; ref: string; title: string; received: string | null; status: string; deadline: string | null; late: boolean; next_action: string; why?: string; short?: string }[];
+  /** the sentences of the summary a reader must see before acting (absent in older answers) */
+  caution?: string[];
+  /** how many of each kind the answer names, counted by code */
+  kinds?: { kind: string; count: number }[];
   /** how many of the first rows are shown open, each with why it comes first; 0: all of them (absent in older answers) */
   start?: number;
   more: number;

@@ -126,6 +126,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
     const from = here.current;
     const answered = await thread.ask(asked, { documentIds: paper ? [paper.id] : [], queryId });
     const rows = answered && (answered.query_records ?? answered.payload?.query_records)?.rows;
+    if (answered) insideFor.current = null;
     if (!answered) setText((now) => now || asked); // the question is given back when no answer came
     else if (asksToOpen(asked) && rows?.length === 1 && here.current === from) onOpen(`/technicalQueries/${encodeURIComponent(rows[0].id)}`);
   };
@@ -143,7 +144,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
     ? <p className="assistant-unread" role="alert">I could not read this as a count or a list, and Claude, which reads the rest, is not connected now. Try a full sentence, such as &ldquo;How many CFCs are waiting for approval?&rdquo;</p>
     : <ErrorState error={failure} />);
   const inChat = () => onOpenChat(thread.id);
-  const startNew = () => { setAsides([]); thread.startNew(); };
+  const startNew = () => { insideFor.current = null; setAsides([]); thread.startNew(); };
   const last = asides[asides.length - 1];
   const asidesAfter = (n: number) => asides.filter((a) => a.after === n).map((a) => (
     <div key={`beside-${a.key}`} className="assistant-aside" ref={a === last && a.after === messages.length ? turn : undefined}>

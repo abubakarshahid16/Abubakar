@@ -42,7 +42,7 @@ export function useAssistantThread(on: boolean) {
         setId(conversation);
       }
       const body = {
-        question, tier: known?.default === "claude" ? "generated" as const : "extract" as const,
+        question, analyst: true, tier: known?.default === "claude" ? "generated" as const : "extract" as const,
         ...(known ? { model: known.default } : {}), ...(about.documentIds?.length ? { document_ids: about.documentIds } : {}), ...(about.queryId ? { query_id: about.queryId } : {}),
       };
       const controller = new AbortController();

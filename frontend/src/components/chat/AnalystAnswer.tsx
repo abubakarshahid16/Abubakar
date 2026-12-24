@@ -1,0 +1,69 @@
+/**
+ * The assistant's thinking answer (`chat_analyst.py`): what the contractor questions, our replies, the contract and the standards mean
+ * together. One sentence first, then at most three cards, what to decide, and one press away the exact words it rests on and what speaks
+ * against it. Code checked every quote, count and number; what it could not find is said here, never hidden.
+ */
+import type { Analysis, AnalysisEvidence } from "../../types/api";
+import { PageLink } from "../../views/TechnicalQuerySourceLinks";
+import { InsightBar } from "./InsightBar";
+import "./insight.css";
+
+const query = (id: string) => `/technicalQueries/${encodeURIComponent(id)}`;
+
+function Refs({ of }: { of: { id: string; ref: string }[] }) {
+  return <>{of.map((q, n) => <span key={q.id}>{n > 0 && ", "}<a href={query(q.id)}>{q.ref}</a></span>)}</>;
+}
+
+function Card({ card }: { card: Analysis["cards"][number] }) {
+  const one = card.questions.length === 1 && card.questions[0].ref === card.title ? card.questions[0] : null;
+  const many = card.questions.length;
+  return (
+    <li className="insight__card" data-tone={card.tone}>
+      {card.on_record > 0 && <span className="insight__pill" data-tone="done">{many === 1 ? "KJO reply on record: compare it first" : `${card.on_record} of ${many} have a KJO reply on record: compare first`}</span>}
+      <div className="insight__top">
+        <h3 className="insight__title">{one ? <a href={query(one.id)}>{card.title}</a> : card.title}</h3>
+        {card.tag && <span className="insight__pill" data-tone={card.tone}>{card.tag}</span>}
+      </div>
+      {card.text && <p>{card.text}</p>}
+      {!one && many > 0 && (many > 4
+        ? <details className="insight__refs"><summary>{many} questions</summary><p><Refs of={card.questions} /></p></details>
+        : <p className="insight__refs"><Refs of={card.questions} /></p>)}
+      {!card.proven && <p className="insight__small">No quote proves this yet: read it as a hint.</p>}
+    </li>
+  );
+}
+
+function Evidence({ of }: { of: AnalysisEvidence }) {
+  return (
+    <li>
+      {of.question ? <>The contractor question <a href={query(of.question.id)}>{of.name}</a> and our draft</>
+        : <PageLink source={{ name: of.name, documentId: of.document_id!, page: of.page ?? null, quote: of.found ? of.quote : undefined }}>{of.name}</PageLink>}
+      <blockquote>&ldquo;{of.quote}&rdquo;</blockquote>
+      {!of.found && <p className="insight__small"><strong>These words were not found there.</strong> Do not rely on them.</p>}
+    </li>
+  );
+}
+
+export function AnalystAnswer({ analysis: a }: { analysis: Analysis }) {
+  const missing = a.evidence.filter((e) => !e.found).length;
+  return (
+    <section aria-label="Answer from the records and papers" className="insight" data-wide="">
+      <h2 className="insight__head">{a.headline}</h2>
+      {a.cards.length > 0 && <ul className="insight__cards">{a.cards.map((c) => <Card key={c.title} card={c} />)}</ul>}
+      {a.chart && <InsightBar title={a.chart.title} parts={a.chart.parts} />}
+      {a.why && <p className="insight__call" data-tone="care"><strong>Why it matters: </strong>{a.why}</p>}
+      {a.decide.what && <p className="insight__call"><strong>Decide: </strong>{a.decide.what}{a.decide.who && <> <span className="insight__small">({a.decide.who})</span></>}</p>}
+      {a.unchecked.length > 0 && <p className="insight__call" data-tone="risk">Not proven: <strong>{a.unchecked.join(", ")}</strong>. The records and opened pages do not show {a.unchecked.length === 1 ? "this number" : "these numbers"}. Check before using.</p>}
+      {a.evidence.length > 0 && (
+        <details><summary>Evidence: the exact words{missing > 0 ? ` (${missing} not found)` : ""}</summary><ul className="insight__list">{a.evidence.map((e) => <Evidence key={e.n} of={e} />)}</ul></details>
+      )}
+      {a.against && <details><summary>What speaks against this</summary><p className="insight__text">{a.against}</p></details>}
+      {(a.limits || a.closed > 0) && (
+        <details><summary>What I could not check</summary>
+          {a.limits && <p className="insight__text">{a.limits}</p>}
+          {a.closed > 0 && <p className="insight__text">{a.closed} {a.closed === 1 ? "question has" : "questions have"} a file that may not be used for this answer. Only the number and status were read.</p>}
+        </details>
+      )}
+    </section>
+  );
+}

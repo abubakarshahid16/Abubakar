@@ -38,7 +38,7 @@ from . import answer as answer_mod
 from . import analysis as analysis_mod
 from . import chat_answers, chat_original_pages, chat_reference
 from . import chat_db_tools, chat_records
-from . import chat_agentic, chat_comparison, chat_continuation, chat_counts, chat_documents_compare, chat_library_counts, chat_queries, chat_query_reader
+from . import chat_agentic, chat_analyst, chat_comparison, chat_continuation, chat_counts, chat_documents_compare, chat_library_counts, chat_queries, chat_query_reader
 from . import chat_project_facts
 from . import family_search
 from . import chat_model
@@ -746,6 +746,8 @@ _PAYLOAD_KEYS = (
     "library_counted",
     # the in-app assistant: the queries an answer names, for the screen's links (`chat_queries`); never read by a model
     "query_records",
+    # ... and what its analyst found, for the screen's cards (`chat_analyst`): its papers are `context_document_ids`, so a revoked grant withholds it
+    "analysis",
 )
 
 #: Payload keys lifted to the top of a message, so the Chat screen reads one
@@ -754,7 +756,7 @@ _LIFTED = ("answer_kind", "used_line", "sources", "verification", "steps",
            "suggestions", "draft", "notices", "model", "provider", "seconds", "cost_usd",
            "requested_provider", "provider_note", "paper_coverage", "review_offer", "document_comparison", "picked") + (
     "visual_checks", "unverified_points", "unverified_more", "page_pictures", "reference", "contract_coverage", "contract_job",
-    "weak_match", "engine", "query_records")  # the server's number check of each chart/diagram block (chat_visual_blocks)
+    "weak_match", "engine", "query_records", "analysis")  # the server's number check of each chart/diagram block (chat_visual_blocks)
 
 
 def picked_papers(conn, document_ids, allowed_document_ids: frozenset[str]) -> list[dict]:
@@ -883,11 +885,15 @@ def ask(
     asker_user_id: str | None = None,
     asker_unrestricted: bool = False,
     query_id: str | None = None,
+    analyst: bool = False,
 ) -> dict:
     """Answer a question inside a conversation and persist both turns.
 
     `query_id`: the technical query open beside the assistant. "Is it approved" is answered from its record; any other question that
     points at it is asked with the query named, its attachments' words only where this turn's engine may have them.
+
+    `analyst`: asked in the side panel. What code cannot count there is answered by `chat_analyst`, from every contractor question the person
+    may see and the papers it opens.
 
     `explain_of` is the Tier 2 path: it upgrades an existing extract answer
     rather than asking a new question, so the conversation does not grow a
@@ -1259,6 +1265,16 @@ def ask(
         counted = chat_library_counts.answer(original, allowed_document_ids=allowed_document_ids)
         if counted is None and corpus_mod.inventory_question(original) is None and ((reader and reader.unread) or chat_query_reader.app_away(model)):
             counted = chat_queries.not_read(original)  # "tq cnt" with Claude away: said at once, no search
+    if counted is None and asks_the_app and analyst and app_turn is not None and not routed.get("small_talk") and chat_analyst.enabled():
+        # the side panel: what the records and the papers mean together (`chat_analyst`); None: the ways below answer as before
+        from . import chat_stream
+
+        live = chat_stream.current()
+        counted = chat_analyst.answer(
+            typed, user_id=conversation.get("owner_user_id"), is_admin=include_unowned_records, allowed=allowed_document_ids & app_turn.readable,
+            attachments=query_attachment_ids, beside=query_id, before=app_turn.transcript or "", before_papers=frozenset(app_turn.ids or ()),
+            stop=live.cancel if live is not None else None,
+            tell=(lambda words: live.emit("step", {"label": words, "count": None, "done": False})) if live is not None else None)
     collection_result = continuation_result if continuation_result is not None else counted
     # the investigation's turn (decided below for a document question; for a whole-library summary here): its notices go with the answer
     agentic = chat_agentic.Turn()

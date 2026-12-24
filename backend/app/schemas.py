@@ -3878,6 +3878,9 @@ class ChatPresentation(BaseModel):
     query_records: dict | None = Field(
         None, description="a question about the technical queries themselves (`chat_queries`): {summary, rows (id, number, title, status, "
         "deadline of each query named), more, view (the page's own filter), view_count (how many queries that filter holds)}")
+    analysis: dict | None = Field(
+        None, description="the side panel's analyst (`chat_analyst`): {headline, cards, why, decide, against, limits, chart, evidence, unchecked, ...}; "
+        "quotes, counts and numbers checked by code, the rest an AI reading to be checked")
     review_offer: list[dict] = Field(
         [], description="'review / check these': the selected papers to start the real Review on (the comment sheet)")
     picked: list[dict] = Field(
@@ -4079,6 +4082,9 @@ class AskRequest(BaseModel):
         None, max_length=64,
         description="the technical query open beside the assistant: what \"it\" and \"this\" mean in the question "
         "(`chat_queries.points_here`). A query the caller may not see changes nothing")
+    analyst: bool = Field(
+        False, description="asked in the side panel: what code cannot count is answered by one Claude session that reads every contractor question "
+        "the caller may see and opens the papers itself (`chat_analyst`); it widens nothing the caller may read")
 
 
 class ChatFeedbackRequest(BaseModel):
