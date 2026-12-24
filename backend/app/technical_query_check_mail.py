@@ -573,6 +573,7 @@ def send(query_id: str, *, older: bool = False, client_for=None) -> str:
         raw, kind = compose(item, made, to=to, code=code)
     except Exception as exc:  # noqa: BLE001 - a paper this person may not open any more, a form that cannot be made: written down, tried again later, the next reply goes on
         why = f"the file could not be made ({type(exc).__name__})"
+        log.warning("check mail: the file of a reply could not be made (%s)", type(exc).__name__)
     with connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
         if _spent(conn, draft):
@@ -597,6 +598,7 @@ def send(query_id: str, *, older: bool = False, client_for=None) -> str:
             gmail_auth.forget_send_permission(box["id"])
     except Exception as exc:  # noqa: BLE001 - a cut line or an unreadable answer: Google may have the message, so it is never repeated by itself
         state, error = UNCERTAIN, type(exc).__name__
+        log.warning("check mail: a send ended without a clear answer (%s)", type(exc).__name__)
     if state != SENT:
         log.warning("check mail: not sent (%s)", state)
     with connect() as conn:
