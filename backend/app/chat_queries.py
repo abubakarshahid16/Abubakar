@@ -859,10 +859,10 @@ def _only_number(words: str) -> bool:
     return about.only_a_number(words)
 
 
-def answer(question: str, *, user_id: str | None = None, is_admin: bool = False, readable: frozenset[str] | None = None, about: str | None = None, reader: Reader | None = None, replying: bool = False, away: bool = False) -> dict | None:
+def answer(question: str, *, user_id: str | None = None, is_admin: bool = False, readable: frozenset[str] | None = None, about: str | None = None, reader: Reader | None = None, replying: bool = False) -> dict | None:
     """The chat answer to a question about the technical queries themselves (None: not one). `readable`: the files the person may open,
     their query attachments included; a deadline from any other file is not told. `about`: the query open beside the assistant, which
-    "it" and "this" mean. `replying`: the app's last turn asked something back. `away`: the chosen engine is not connected now. `reader`: Claude reads a question the word rules cannot place whole (`chat_query_reader`); code still counts."""
+    "it" and "this" mean. `replying`: the app's last turn asked something back. `reader`: Claude reads a question the word rules cannot place whole (`chat_query_reader`); code still counts."""
     from . import chat_stream, technical_queries
 
     text = _spelled(_norm(question))
@@ -872,7 +872,8 @@ def answer(question: str, *, user_id: str | None = None, is_admin: bool = False,
     guessed: list[tuple[str, str]] = []
     _spelled(_norm(question), guessed)
     told = _by_rules(question, text, today, user_id, is_admin, readable, about)
-    replying = replying and reader is not None  # to what the app asked back: read together with it, or "the overdue ones" loses its "CFCs"
+    # an answer to what the app asked back is read together with it, or "the overdue ones" loses its "CFCs"; a whole new question is not one
+    replying = replying and reader is not None and not (told is not None and told[1] and _NOUN.search(text) and len(text.split()) > 3)
     if told is not None and told[1] and not guessed and not replying:
         return told[0]  # every word is one the rules know
     if reader is not None and (replying or _may_be_ours(question, text, about)):
@@ -881,8 +882,6 @@ def answer(question: str, *, user_id: str | None = None, is_admin: bool = False,
             return _from_form(question, form, user_id, is_admin, readable, about, today)
         if chat_stream.cancelled():
             return {**_result(question, []), "query_records": None, "answer_type": "cancelled", "answer": None, "reason": "stopped by the reader", "cancelled": True}
-    if told is None and away and _short_about_queries(question, text):
-        return _asks_back(question, NOT_READ)
     if told is None:
         return None
     if guessed:  # nobody confirmed the guess: it is said
@@ -927,10 +926,16 @@ NOT_READ = (
 )
 
 
-def _short_about_queries(question: str, text: str) -> bool:
-    """A few words that name the queries and no paper: nobody should wait on a search for "tq cnt"."""
+def not_read(question: str) -> dict | None:
+    """What is said at once for a few words that name the queries, no number and no paper ("tq cnt"), when no count could place them and
+    Claude is not connected: nobody should wait on a search for that. None: the question goes on as before."""
+    from . import chat_records, technical_queries
+
+    text = _spelled(_norm(question))
     words = text.split()
-    return len(words) <= 8 and not set(words) & _DOCUMENT_WORDS and bool(_NOUN.search(text) or _ONE.search(text) or _FULL.search(question or ""))
+    if not technical_queries.enabled() or len(words) > 6 or set(words) & _DOCUMENT_WORDS or not _NOUN.search(text) or _ONE.search(text) or _FULL.search(question or ""):
+        return None
+    return None if chat_records.kind_of(question) is not None else _asks_back(question, NOT_READ)
 
 
 def _may_be_ours(question: str, text: str, about: str | None) -> bool:
@@ -951,7 +956,8 @@ _FORM_DETAIL = {"who_approved": "who approved it", "who_sent": "who sent it", "c
 
 
 def _cannot_both(statuses: Iterable[str]) -> str:
-    """Conditions no query can meet together, in words ("" when they can all hold): a 0 for them would say nothing true."""
+    """Conditions the one status and the deadline kept of a query cannot show together, in words ("" when they can): "sent and not closed"
+    may well exist, so neither a 0 nor "there is none" would be true."""
     said = set(statuses)
     clash = said & _PLAIN_STATUS if len(said & _PLAIN_STATUS) > 1 else set()
     if (done := said & set(inbox.DONE)) and said & _OF_OPEN_ONES:
@@ -1143,7 +1149,7 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
     rows = [r for r in of_kind if not r.test]
     if not got.left and (clash := _cannot_both(got.statuses)):
         return _result(question, [
-            f"No query can be {clash}, so I give no number for the two together. Ask for each on its own, or for \u201cqueries by status\u201d.",
+            f"I keep one status for each query, so I cannot count \u201c{clash}\u201d together and I give no number for it. Ask for each on its own, or for \u201cqueries by status\u201d.",
             f"In all there are {_n(len(rows), kinds)}{_by_kind(rows, kinds)}. {_boundary(is_admin)}",
         ])  # fmt: skip
     if got.left:
@@ -1262,7 +1268,7 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
         days = {k: max((d for d in v if _in(d, period)), default=None) for k, v in happened.items()} if event else None
         if DUE in got.statuses:  # due per month: the month of the deadline
             days = {r.row["id"]: date.fromisoformat(r.line["deadline"]) if r.line["deadline"] else None for r in rows}
-        elif got.by == "month" and got.statuses and not event:
+        elif got.by == "month" and got.statuses and not event and rows:
             lines.append("By the month they came:")
         lines += _table(rows, got.by, days)
     elif not where:

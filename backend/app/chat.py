@@ -958,8 +958,7 @@ def ask(
     # a question the word rules cannot place whole is read by the connected Claude app into a closed form; code counts either way
     asked_back = chat_query_reader.asked_back(conversation_id)
     reader = chat_query_reader.for_turn(asked_back, app_turn is not None)
-    engine_away = chat_query_reader.app_away(model)
-    of_open_query = chat_queries.answer(question, **beside, about=open_query, reader=reader, replying=asked_back is not None, away=engine_away) if open_query else None
+    of_open_query = chat_queries.answer(question, **beside, about=open_query, reader=reader, replying=asked_back is not None) if open_query else None
     named: chat_queries.Named | None = None
     conn = connect()
     understood: dict | None = None
@@ -1240,7 +1239,6 @@ def ask(
             readable=allowed_document_ids | query_attachment_ids,
             reader=reader,
             replying=asked_back is not None,
-            away=engine_away,
         )
         if asks_the_app and not open_query  # beside an open query it was asked above
         else None
@@ -1259,6 +1257,8 @@ def ask(
     if counted is None and asks_the_app:
         # goal 8: "documents by kind / by role" (a chart of it, a breakdown) is counted by code, on every engine, with its chart
         counted = chat_library_counts.answer(original, allowed_document_ids=allowed_document_ids)
+        if counted is None and corpus_mod.inventory_question(original) is None and chat_query_reader.app_away(model):
+            counted = chat_queries.not_read(original)  # "tq cnt" with Claude not connected: said at once, no search
     collection_result = continuation_result if continuation_result is not None else counted
     # the investigation's turn (decided below for a document question; for a whole-library summary here): its notices go with the answer
     agentic = chat_agentic.Turn()

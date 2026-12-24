@@ -215,6 +215,6 @@ def asked_back(conversation_id: str) -> tuple[str, str] | None:
     rows = connect().execute("SELECT role, text, answer_type, payload FROM messages WHERE conversation_id=? ORDER BY ordinal DESC LIMIT 2", (conversation_id,)).fetchall()
     if len(rows) < 2 or rows[0]["role"] != "assistant" or rows[1]["role"] != "user" or rows[0]["answer_type"] != "guidance":
         return None
-    if '"records_question"' not in str(rows[0]["payload"] or ""):
+    if '"records_question"' not in str(rows[0]["payload"] or "") or not str(rows[0]["text"] or "").strip().endswith("?"):
         return None
     return str(rows[1]["text"] or "")[:300], str(rows[0]["text"] or "")[:ASK_BACK_MAX]

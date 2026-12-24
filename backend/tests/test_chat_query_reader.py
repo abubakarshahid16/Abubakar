@@ -263,15 +263,32 @@ def test_a_short_reply_through_chat_is_read_with_what_was_asked_back(monkeypatch
 def test_with_claude_away_a_few_words_about_the_queries_are_answered_at_once(monkeypatch):
     from app import chat, chat_model, claude_host
 
-    away = {"user_id": "u1", "readable": frozenset(), "away": True}
     for question in ("tq cnt", "contractor asked wich cfcs"):
-        out = chat_queries.answer(question, **away)
-        assert out["answer"] == chat_queries.NOT_READ and out["query_records"] is None
-        assert ask(question) is None  # connected, or on the local engine: as before
-    for question in ("what is a gate valve", "what does the contract say about TQs", "summarise this document"):
-        assert chat_queries.answer(question, **away) is None
-    assert chat_queries.answer("How many TQs are overdue?", **away) == ask("How many TQs are overdue?")
+        assert chat_queries.not_read(question)["answer"] == chat_queries.NOT_READ and ask(question) is None
+    for question in ("what is a gate valve", "what does the contract say about TQs", "summarise this document", "which spec applies to TQ-9053", "is TQ-9053 covered by the agreement"):
+        assert chat_queries.not_read(question) is None
+    monkeypatch.setattr(claude_host, "state", lambda feature: "not_connected")
+    convo = chat.create_conversation()["id"]
+
+    def said(question):
+        return chat.ask(convo, question, allowed_document_ids=frozenset(), model=chat_model.CLAUDE, include_unowned_records=True)["answer"]
+
+    assert said("tq cnt") == chat_queries.NOT_READ
+    assert reader_.asked_back(convo) is None  # it asked nothing back
+    for counted in ("How many TQs are overdue?", "how many specs and TQs do we have"):  # code counts these without Claude
+        assert said(counted) != chat_queries.NOT_READ
     for state, gone in (("not_connected", True), ("ready", False), ("busy", False), ("switched_off", False)):
         monkeypatch.setattr(claude_host, "state", lambda feature, state=state: state)
         assert reader_.app_away(chat_model.CLAUDE) is gone and not reader_.app_away(chat_model.LOCAL)
-    assert reader_.asked_back(chat.create_conversation()["id"]) is None
+
+
+@pytest.mark.parametrize("question", ("How many TQs were sent but not closed", "How many TQs are closed but not sent", "closed but never answered TQs"))
+def test_a_pair_the_status_cannot_show_is_not_said_to_be_impossible(question):
+    out = ask(question)["answer"]
+    assert "I give no number" in out and "No query" not in out
+
+
+def test_a_whole_new_question_after_an_ask_back_needs_no_engine():
+    engine = Engine(about="unclear")
+    out = chat_queries.answer("How many TQs are overdue?", user_id="u1", readable=frozenset(), replying=True, reader=lambda q, beside: reader_.read(q, today=TODAY, beside=beside, provider=engine))
+    assert out == ask("How many TQs are overdue?") and not engine.packets
