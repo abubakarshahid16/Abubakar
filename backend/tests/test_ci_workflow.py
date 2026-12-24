@@ -60,7 +60,7 @@ def test_every_shard_runs_its_own_part_of_the_suite(jobs):
     assert shard["strategy"]["matrix"]["group"] == list(range(1, 13))
     assert shard["strategy"]["fail-fast"] is False
     run = next(r for r in _runs(shard) if "python -m pytest" in r)
-    assert "-n logical" in run, "auto uses 2 of the 4 cores"
+    assert "-n auto" in run
     assert "-p ci_shard_files" in run
     step = next(s for s in shard["steps"] if s.get("name") == "Run this shard of the suite")
     assert step["env"]["CI_SHARD"] == "${{ matrix.group }}/12"
@@ -103,7 +103,7 @@ def test_slow_tests_run_nightly_and_on_demand_only(jobs):
 
 def test_each_shard_records_and_uploads_the_tests_it_ran(jobs):
     shard = jobs["backend-shard"]
-    run_step = next(s for s in shard["steps"] if "python -m pytest -q -n logical" in s.get("run", ""))
+    run_step = next(s for s in shard["steps"] if "python -m pytest -q -n auto" in s.get("run", ""))
     assert "-p ci_test_ids" in run_step["run"]
     assert run_step["env"]["CI_TEST_IDS_OUT"].endswith("shard-${{ matrix.group }}.txt")
     upload = next(s for s in shard["steps"] if str(s.get("uses", "")).startswith("actions/upload-artifact"))

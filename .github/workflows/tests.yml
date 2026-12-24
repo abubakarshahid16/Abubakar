@@ -17,7 +17,7 @@
 
 #
 # SPEED (owner decision 2026-10-08, #584). The backend suite runs in three
-# parallel shards (three then, twelve since 23 Dec 2026; whole files by measured duration, each with -n logical) beside one job for lint,
+# parallel shards (three then, twelve since 23 Dec 2026; whole files by measured duration, each with -n auto) beside one job for lint,
 # mutation anchors and benchmarks. `backend (pytest)` - the name `main`
 # requires - is now an AGGREGATE job that passes only if every shard and that
 # job pass, so branch protection still gates on the whole suite. The installed
@@ -220,8 +220,8 @@ jobs:
       # scripts/ci_shard_files.py gives every test FILE to exactly one of the twelve
       # groups, so a shard does not spend 45 s collecting the whole suite first;
       # pytest.ini's default `-m "not slow and not benchmark"` applies.
-      # `-n logical`, not `auto`: with psutil installed `auto` counts physical cores,
-      # which is 2 of these runners' 4.
+      # `-n auto` counts physical cores (psutil is installed): 2 of these runners' 4.
+      # `-n logical` was 40% faster, but tests with a time limit then failed at random.
       # scripts/ci_test_ids.py records the node id of every test that RAN, so
       # the aggregate job can prove none was dropped or run twice. On the
       # nightly and on-demand runs each shard also stores its durations.
@@ -235,7 +235,7 @@ jobs:
           STORE_DURATIONS: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '--store-durations' || '' }}
         run: |
           mkdir -p ../test-ids
-          python -m pytest -q -n logical -p ci_test_ids -p ci_shard_files $STORE_DURATIONS --durations=10
+          python -m pytest -q -n auto -p ci_test_ids -p ci_shard_files $STORE_DURATIONS --durations=10
 
       - name: Keep this shard's durations (nightly / on demand)
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
