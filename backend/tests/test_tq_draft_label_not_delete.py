@@ -135,9 +135,7 @@ def test_the_label_is_never_doubled_and_bold_closes_after_it():
 def test_a5_each_hold_has_its_own_reason_in_the_refusal_and_on_the_item():
     def reasons(answer: str) -> list[str]:
         out = auto.approval_reasons({"answer": answer})
-        if "to be checked" in answer.lower():  # any "to be checked" also says so plainly, last
-            assert out[-1] == auto.MARKED_REASON
-            out = out[:-1]
+        assert auto.MARKED_REASON not in out  # a label with its own reason is not counted a second time (24 Dec 2026)
         return out
 
     assert reasons(f"Text {Q}.") == [auto.QUOTE_REASON] and auto.QUOTE_REASON == auto.FALSE_QUOTE_MARK
@@ -164,7 +162,7 @@ def test_a5_the_approval_refusal_names_the_real_reasons(monkeypatch):
         tq.decide("q1", "approve", "u1", None, "d1", "u1", False, False, reviewer=True)
     said = str(err.value)
     assert auto.NO_SOURCE_REASON in said and auto.RECOMMENDATION_REASON in said and auto.QUOTE_REASON not in said
-    assert "A point is still marked to be checked." in said
+    assert "A point is still marked to be checked." not in said
 
 
 def test_the_team_marks_list_every_kept_sentence_and_the_open_recommendation():
@@ -260,4 +258,13 @@ def test_a5_the_screen_hold_and_the_refusal_say_the_same_words(monkeypatch):
     with pytest.raises(ValueError) as err:
         tq.decide("q1", "approve", "u1", None, "d1", "u1", False, False, reviewer=True)
     assert shown == str(err.value) == auto.approval_refusal(draft, item)
-    assert auto.NO_SOURCE_REASON in shown and auto.MARKED_REASON in shown
+    assert auto.NO_SOURCE_REASON in shown and auto.MARKED_REASON not in shown
+
+
+def test_a_label_with_its_own_hold_is_not_counted_twice():
+    from app import answer as A
+
+    for label, reason in ((A.QUERY_NO_SOURCE_LABEL, auto.NO_SOURCE_REASON), (A.QUERY_UNCONFIRMED, auto.UNCONFIRMED_REASON),
+                          (A.QUERY_POSITION_LABEL, auto.POSITION_LABEL_REASON)):
+        assert auto.approval_reasons({"answer": f"The invented lid is blue {label}."}) == [reason]
+        assert auto.approval_reasons({"answer": f"The invented lid is blue {label}. The rim is to be checked."}) == [reason, auto.MARKED_REASON]
