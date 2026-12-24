@@ -13,7 +13,7 @@ import "./insight.css";
 const PAGE = "/technicalQueries";
 const VIEW_WORDS: Record<string, string> = {
   ...Object.fromEntries(CHIPS.map((c) => [c.view, c.words])),
-  record: "Reply on record", confirm: "Deadline to confirm", progress: "In progress", draft: "Draft", stopped: "Failed", closed: "Closed", waiting: "replies for an engineer to check",
+  record: "Reply on record", confirm: "Deadline to confirm", progress: "In progress", draft: "Draft", stopped: "Failed", closed: "Closed",
 };
 
 type Row = QueryRecords["rows"][number];
@@ -80,7 +80,7 @@ export function QueryRecordsAnswer({ records }: { records: QueryRecords }) {
       {caution.length > 0 && <Markdown className="insight__call" text={caution.join("\n\n")} />}
       {how.length > 0 && <details><summary>How this was counted</summary><Markdown className="insight__text" text={how.join("\n\n")} /></details>}
       <p className="insight__foot">
-        <a href={view ? `${PAGE}?show=${view}` : PAGE}>{view ? `Open the ${VIEW_WORDS[view] ?? view} list` : "Open Technical Queries and CFCs"}</a>
+        <a href={view ? `${PAGE}?show=${view}` : PAGE}>{view === "waiting" ? "Open the list of replies for an engineer to check" : view ? `Open the ${VIEW_WORDS[view] ?? view} list` : "Open Technical Queries and CFCs"}</a>
         {view && held !== null ? ` (${held}, TQs and CFCs together)` : ""}
         {more > 0 ? `. ${more} of this answer ${more === 1 ? "is" : "are"} only shown there.` : ""}
         {over && <span className="insight__small">{more > 0 || view ? " " : ". "}{over}</span>}

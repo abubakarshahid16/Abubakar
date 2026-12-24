@@ -227,14 +227,15 @@ def test_what_needs_me_puts_the_late_ones_first_and_leaves_out_what_the_app_is_d
 
 def test_the_engineer_question_is_the_approval_question_in_the_words_of_the_page():
     old = ask("what needs my approval today")["query_records"]["rows"]
-    for question in ("Which replies must an engineer check?", "What must an engineer check today?", "which replies does the engineer need to check"):
+    for question in ("Which replies must an engineer check?", "What replies must an engineer check today?", "which replies does the engineer need to check"):
         assert ask(question)["query_records"]["rows"] == old, question
-    assert chat_queries.asked("Which replies must an engineer check against the pump standard?") is None or not chat_queries.asked("Which replies must an engineer check against the pump standard?").todo
+    for other in ("What must an engineer check?", "Which replies must an engineer check against the pump standard?"):  # the documents may answer it
+        assert not getattr(chat_queries.asked(other), "todo", False), other
 
 
 def test_one_query_says_where_it_stands():
     text = ask("where does TQ-9052 stand?")["answer"]
-    assert "awaiting approval" in text and "23 Dec 2026" in text and "2 days left (26 Dec 2026)" in text and "Read the reply and check it" in text
+    assert "is **for an engineer to check**" in text and "23 Dec 2026" in text and "2 days left (26 Dec 2026)" in text and "Read the reply and check it" in text
     assert "There is no TQ-1234" in ask("status of TQ-1234")["answer"]
 
 

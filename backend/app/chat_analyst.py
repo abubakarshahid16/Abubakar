@@ -662,7 +662,7 @@ def as_text(a: dict[str, Any]) -> str:
     if doubtful := [*a["unchecked"], *a["uncounted"]]:
         lines.append(f"\nNumbers that could not be checked: {', '.join(doubtful)}")
     if a["settled"]:
-        lines.append(f"\n{len(a['settled'])} of the {a['named']} {'question' if a['named'] == 1 else 'questions'} named or counted here {'is' if len(a['settled']) == 1 else 'are'} not open any more: {', '.join(a['settled'])} (approved, sent, closed, or a KJO reply is on record).")
+        lines.append(f"\n{('The one question' if a['named'] == 1 else f"All {a['named']} questions") if len(a['settled']) == a['named'] else f"{len(a['settled'])} of the {a['named']} questions"} named or counted here {'is' if len(a['settled']) == 1 else 'are'} not open any more: {', '.join(a['settled'])} (approved, sent, closed, or a KJO reply is on record).")
     if a["check_first"]:
         lines.append(f"\n{a['check_first']}")
     if a["limits"]:
