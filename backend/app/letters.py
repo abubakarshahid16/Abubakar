@@ -46,7 +46,7 @@ NAME_MAX = 80
 _GAP = 25
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS letter_files (
-    document_id TEXT PRIMARY KEY, letter TEXT, is_letter INTEGER NOT NULL DEFAULT 0, facts TEXT, reader INTEGER NOT NULL, read_at TEXT NOT NULL
+    document_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE, letter TEXT, is_letter INTEGER NOT NULL DEFAULT 0, facts TEXT, reader INTEGER NOT NULL, read_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_letter_files_letter ON letter_files(letter);
 CREATE TABLE IF NOT EXISTS letter_log (letter TEXT PRIMARY KEY, facts TEXT NOT NULL, loaded_by TEXT, loaded_at TEXT NOT NULL);
