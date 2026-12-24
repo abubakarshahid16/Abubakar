@@ -76,11 +76,20 @@ _NOUNS = re.compile("(?:{0})(?:\\s+(?:and|or|&)\\s+(?:{0}))*".format(re.sub(r"\?
 _ONE = re.compile(r"\b(?P<kind>tq|cfc|iq)\s*(?:no|number|nr)?\s*0*(?P<num>\d{1,9})\b(?!\s+(?:days?|weeks?|months?|hours?)\b)")
 #: The same questions in other words, put into the words read below.
 _REWORDED = (
-    (re.compile(r"\brepl(?:y|ies)\s+(?=(?:(?:is|are)\s+)?(?:approved|ready\s+to\s+(?:be\s+)?sen[dt])\b)"), "queries "),
+    (re.compile(r"\breplies\s+(?=(?:(?:is|are)\s+)?(?:approved|ready\s+to\s+(?:be\s+)?sen[dt])\b)"), "queries "),
     (re.compile(r"^how\s+old\s+(?:is|are)\s+(?=(?:the\s+|our\s+)?(?:oldest|latest|newest|last)\b)"), "show "),
 )
 #: A record someone made to try the app: its discipline code or its whole title is the word "test" ("hydrotest", "Test pressure" are not).
-_TEST_TITLE = re.compile(r"^\W*test(?:ing)?(?:\s+(?:record|query|e?\W?mail|tq|cfc))?\s*\d*\W*$|[\[(]\s*test\s*[\])]", re.IGNORECASE)
+_TEST_TITLE = re.compile(
+    r"^\W*(?:(?:fw|fwd|re)\s*:\s*)*test(?:ing)?(?:\s+(?:record|query|e?\W?mail|tq|cfc))?\s*\d*\W*(?:please\s+)?(?:ignore\W*)?$|^\s*[\[(]\s*test\s*[\])]", re.IGNORECASE
+)
+#: The labels of a form's own sign-off table: a line holding one is people's names, not what the query is about.
+_BY_WHOM = r"\b(?:prepared|checked|reviewed|approved|issued|submitted|raised|requested|signed|originated)\s+by\b"
+_SIGN_OFF = re.compile(
+    rf"{_BY_WHOM}\s*:|{_BY_WHOM}.*{_BY_WHOM}|\b(?:signature|initials|designation|originator|initiator|job\s+title)\b"
+    r"|\b(?:name|position|attention|attn|to|from|cc)\s*:|(?-i:\b(?:Mr|Mrs|Ms|Eng|Engr)\.?\s+[A-Z][a-z])", re.IGNORECASE
+)
+_PAGE_OF = re.compile(r"^\W*page\s+\d+\s+(?:of|/)\s+\d+\W*", re.IGNORECASE)
 _FULL = re.compile(r"(?<![A-Za-z0-9])(?:[A-Za-z0-9._]+-){1,5}(?:TQ|CFC|IQ)(?:-[A-Za-z])?-\d{1,9}(?!\d)", re.IGNORECASE)
 _COUNT = re.compile(r"\b(?:how\s+many|(?:number|no|nos)\s+of|count(?:\s+of)?|total(?:\s+number)?(?:\s+of)?|how\s+much)\b")
 _LIST = re.compile(r"\b(?:which|what|list|show(?:\s+(?:me|us))?|give(?:\s+(?:me|us))?|tell(?:\s+(?:me|us))?|are\s+there|is\s+there|do\s+we\s+have|any)\b")
@@ -94,7 +103,7 @@ _TODO = re.compile(
     r"\s+(?:needs?\s+(?:me|us|my\s+attention|my\s+(?:approval|review)|attention|approval|approving)|waiting\s+(?:for\s+(?:me|us|my\s+approval|approval)|on\s+(?:me|us))"
     r"|awaiting\s+(?:my\s+)?approval|to\s+approve|overdue|late|due|urgent)"
     r"(?:\s+(?:today|tomorrow|next\s+week|this\s+month|now|first|next|this\s+week|please|right|at|the|moment))*$"
-    r"|^(?:(?:so|ok|please|hi|hello)\s+)*what\s+(?:should|must|shall|do|can)\s+(?:i|we)\s+(?:(?:need|have)\s+to\s+)?do\s+(?:first|today|now|next|this\s+morning)(?:\s+(?:today|first|now|this\s+morning|please))*$"
+    r"|^(?:(?:so|ok|please|hi|hello)\s+)*what\s+(?:should|must|shall|do|can)\s+(?:i|we)\s+(?:(?:need|have)\s+to\s+)?do\s+(?:first|today|this\s+morning)(?:\s+(?:today|first|now|this\s+morning|please))*$"
 )
 #: Words that narrow nothing, wherever they stand. A word that can carry a condition (until, by, or, not, they, i, reply, today ...) is never
 #: here: it is read where its part is known (`_period`, `_STATUS_WORDS`, `_PLAIN`) and otherwise said back as not understood.
@@ -523,12 +532,14 @@ class _Row:
     came: date | None
     #: only papers of the library stand behind it: its day is the day the app opened it
     loaded: bool
+    #: someone typed it in: no e-mail stands behind it
+    typed: bool = False
     #: the files the person may open (None: all)
     readable: frozenset[str] | None = None
 
     @property
     def test(self) -> bool:
-        return str(self.row.get("discipline_code") or "").upper() == "TEST" or bool(_TEST_TITLE.search(str(self.row.get("title_short") or "")))
+        return str(self.row.get("discipline_code") or "").upper() == "TEST" or bool(_TEST_TITLE.search(str(self.row.get("title_short") or self.row.get("subject") or "")))
 
     @property
     def discipline(self) -> str | None:
@@ -551,8 +562,10 @@ def _rows(user_id: str | None, is_admin: bool, readable: frozenset[str] | None) 
     rows = technical_queries.list_queries(user_id, is_admin, False)
     conn = connect()
     lines = inbox.describe(conn, rows, readable)
-    mailed = {r[0] for r in conn.execute("SELECT DISTINCT query_id FROM query_messages WHERE is_inbound=1 AND provider<>'library'")}
-    return [_Row(r, lines[r["id"]], inbox.saudi_day(lines[r["id"]]["received_at"]), r["id"] not in mailed, readable) for r in rows]
+    by: dict[str, set[str]] = {}
+    for query_id, provider in conn.execute("SELECT DISTINCT query_id, provider FROM query_messages WHERE is_inbound=1"):
+        by.setdefault(query_id, set()).add(provider)
+    return [_Row(r, lines[r["id"]], inbox.saudi_day(lines[r["id"]]["received_at"]), not by.get(r["id"], set()) - {"library"}, by.get(r["id"]) == {"manual"}, readable) for r in rows]
 
 
 def _in(day: date | None, period: Period) -> bool:
@@ -611,12 +624,14 @@ def _titles(rows: list[_Row]) -> dict[str, str]:
     from .technical_query_subject import parse
 
     said = about.lines([r.row for r in rows], rows[0].readable) if rows else {}
+    out: dict[str, str] = {}
     for r in rows:
-        if r.row["id"] not in said:
-            raw = str(r.row.get("title_short") or (parse(r.row["subject"]) or {}).get("title") or r.row["subject"] or "")
-            words = " ".join(about._FILE_END.sub(" ", about._MAIL.sub("", raw)).replace("_", " ").split())
-            said[r.row["id"]] = "" if about.only_a_number(raw) else words
-    return said
+        asks = _PAGE_OF.sub("", said.get(r.row["id"], ""))
+        own = (r.row.get("title_short"), (parse(r.row["subject"]) or {}).get("title"), r.row["subject"])
+        raw = next((str(t) for t in own if t and not about.only_a_number(str(t))), "")
+        words = " ".join(about._FILE_END.sub(" ", about._MAIL.sub("", raw)).replace("_", " ").split())
+        out[r.row["id"]] = next((t for t in (asks, words) if t and not _SIGN_OFF.search(t)), "")
+    return out
 
 
 def _ref(r: _Row) -> str:
@@ -665,7 +680,7 @@ def _result(question: str, lines: list[str], named: list[_Row] = (), *, view: st
 def _tests(rows: list[_Row]) -> list[str]:
     """The note that names what was left out as a test."""
     named = [_ref(r) for r in rows if r.test]
-    return [f"Not counted: {len(named)} test record{'' if len(named) == 1 else 's'} ({', '.join(named[:3])}{' ...' if len(named) > 3 else ''})."] if named else []
+    return [f"Not counted: {len(named)} test record{'' if len(named) == 1 else 's'} ({', '.join(named[:3])}{' ...' if len(named) > 3 else ''}). The page still lists {'it' if len(named) == 1 else 'them'}."] if named else []
 
 
 def _only_to_send(rows: list[_Row]) -> list[str]:
@@ -715,7 +730,7 @@ def _soonest(r: _Row) -> tuple:
 
 def _todo(question: str, every: list[_Row], is_admin: bool) -> dict:
     rows = [r for r in every if not r.test]
-    late = sorted((r for r in rows if _has(OVERDUE, r)), key=_soonest)
+    late = sorted((r for r in rows if _has(OVERDUE, r)), key=lambda r: (r.status != inbox.APPROVED, _soonest(r)))  # the ones only to send stand first
     waiting = sorted((r for r in rows if r.status == inbox.AWAITING), key=_soonest)
     today = [r for r in rows if r.line["days_left"] == 0]
     person = [r for r in rows if r.status not in (*inbox.DONE, inbox.AWAITING) and not r.line["next_action"].startswith("Wait")]
@@ -725,16 +740,18 @@ def _todo(question: str, every: list[_Row], is_admin: bool) -> dict:
     parts = [(len(late), "overdue"), (len(today), "due today"), (len(waiting), "awaiting approval"), (len(person), "to finish or check")]
     said = ", ".join(f"{n} {words}" for n, words in parts if n)
     lines = [f"{_n(len(first), ())} need{'s' if len(first) == 1 else ''} a person: {said}. The most urgent come first."]
-    if waiting and re.search(r"\bapprov", _norm(question)):
+    if not waiting and re.search(r"\bapprov", _norm(question)):
+        lines = ["Nothing awaits approval now.", f"{_n(len(first), ())} {'needs' if len(first) == 1 else 'need'} a person for another reason: {said}."]
+    elif waiting and re.search(r"\bapprov", _norm(question)):
         others = len(first) - len(waiting)
-        lines = [f"**{_n(len(waiting), ())}** awaiting approval, the most urgent first."]
+        first = waiting
+        lines = [f"**{_n(len(waiting), ())}** awaiting approval{_by_kind(waiting, ())}, the most urgent first."]
         if others:
             lines.append(f"{others} more {'needs' if others == 1 else 'need'} a person for another reason: ask \u201cwhat needs my attention\u201d.")
-        first = waiting
     elif sum(n for n, _ in parts) > len(first):
         lines.append("One query can be in more than one of these groups.")
-    if late and (ready := sum(1 for r in late if r.status == inbox.APPROVED)):
-        lines.append(f"Quickest first step: {ready} of the {len(late)} overdue {'is' if ready == 1 else 'are'} approved already and only {'needs' if ready == 1 else 'need'} sending.")
+    if (ready := sum(1 for r in late if r.status == inbox.APPROVED)) and first[0] is late[0]:
+        lines.insert(0, f"**Send first:** {ready} overdue {'reply is' if ready == 1 else 'replies are'} approved already and only {'needs' if ready == 1 else 'need'} sending.")
     lines += _tests(every)
     lines.append(f"This covers the technical queries only, not reviews. {_boundary(is_admin)}")
     return _result(question, lines, first, view="waiting" if waiting else None, view_count=sum(1 for r in every if r.status == inbox.AWAITING) if waiting else None)
@@ -827,8 +844,6 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
         older = [r for r in scoped if r not in rows and r.line["follow_up_at"] and _in(inbox.saudi_day(r.line["follow_up_at"]), period)]
         if older and not statuses:
             notes.append(f"{len(older)} older {'one' if len(older) == 1 else 'ones'} also had a new e-mail in that time.")
-        if (loaded := sum(1 for r in rows if r.loaded)) and (statuses or got.by):
-            notes.append(f"{loaded} of these {'was' if loaded == 1 else 'were'} opened by the app from a library paper, not an e-mail, so {'its' if loaded == 1 else 'their'} date is the day the app opened {'it' if loaded == 1 else 'them'}.")
         if undated := sum(1 for r in scoped if r.came is None):
             notes.append(f"{undated} {'has' if undated == 1 else 'have'} no readable date and {'is' if undated == 1 else 'are'} not counted.")
     before, unsure = rows, ""
@@ -838,15 +853,18 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
     elif statuses:
         rows = [r for r in rows if _has(statuses[0], r)]
         where.append(_SAID.get(statuses[0], "with a deadline"))
-    if set(statuses) & {OVERDUE, DUE} or "due" in " ".join(where):
-        unknown = sum(1 for r in scoped if _has(UNDATED, r))
+    if period and event is None and DUE not in got.statuses and (statuses or got.by) and (loaded := sum(1 for r in rows if r.loaded)):
+        notes.append(f"{loaded} of these {'was' if loaded == 1 else 'were'} opened by the app from a library paper, not an e-mail, so {'its' if loaded == 1 else 'their'} date is the day the app opened {'it' if loaded == 1 else 'them'}.")
+    if set(got.statuses) & {OVERDUE, DUE}:
+        among = scoped if DUE in got.statuses and period else before
+        unknown = sum(1 for r in among if _has(UNDATED, r))
         if unknown and not rows and UNDATED not in statuses:
-            open_ones = sum(1 for r in scoped if _has(OPEN, r))
+            open_ones = sum(1 for r in among if _has(OPEN, r))
             if unknown == open_ones:  # a bare 0 reads as "all is well"
                 unsure = f"**Not known**: {'the one open query has' if open_ones == 1 else f'none of the {open_ones} open ones has a'}{' no' if open_ones == 1 else ''} confirmed deadline, so I cannot say."
             else:
                 where.append(f"among the {open_ones - unknown} with a confirmed deadline")
-                notes.append(f"For the other {unknown} open {'one' if unknown == 1 else 'ones'} it is not known.")
+                notes.append(f"For the other open {'one' if unknown == 1 else unknown} it is not known.")
         elif unknown and UNDATED not in statuses:
             notes.append(f"{unknown} open {'one has' if unknown == 1 else 'ones have'} no confirmed deadline, so {'it is' if unknown == 1 else 'they are'} not in this count.")
     if inbox.SENT in (*statuses, event) and (ready := sum(1 for r in scoped if r.status == inbox.APPROVED)):
@@ -856,18 +874,19 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
         if gone := sum(1 for r in before if r not in rows and r.status in inbox.DONE and r.row["id"] in done):
             notes.append(f"{gone} more {'was' if gone == 1 else 'were'} {_EVENTS[statuses[0]].split()[-1]} earlier and {'is' if gone == 1 else 'are'} already {'sent or closed' if statuses[0] == inbox.APPROVED else 'closed'}.")
     if (got.contractor or got.by == "contractor") and (
-        nameless := sum(1 for r in every if not r.row.get("contractor_name") and not (got.contractor and _same_firm(r.row, got.contractor)) and (not kinds or str(r.row.get("ref_type") or "").upper() in kinds))
+        nameless := sum(1 for r in every if not r.test and not r.row.get("contractor_name") and not (got.contractor and _same_firm(r.row, got.contractor)) and (not kinds or str(r.row.get("ref_type") or "").upper() in kinds))
     ):
         notes.append(f"{nameless} {'query has' if nameless == 1 else 'queries have'} no contractor name recorded{', so it may be missing here' if got.contractor and nameless == 1 else ', so some may be missing here' if got.contractor else ' (its number may give a code)' if nameless == 1 else ' (their numbers may give a code)'}.")
     lines = [f"**{_n(len(rows), kinds)}** {', '.join(where) or 'in all'}{_by_kind(rows, kinds)}."]
     mailed = [r for r in rows if not r.loaded]
+    how = "came by e-mail or were entered by hand" if any(r.typed for r in mailed) else "came by e-mail"
     if len(mailed) < len(rows) and not (got.statuses or got.by or got.pick) and (got.received or period or not where):
         opened = len(rows) - len(mailed)  # a paper found in the library is not a query someone sent us that day
         if period:
-            lines = [f"**{_n(len(mailed), kinds)}** came by e-mail {', '.join(where).replace('received ', '', 1)}{_by_kind(mailed, kinds)}.",
+            lines = [f"**{_n(len(mailed), kinds)}** {how} {', '.join(where).replace('received ', '', 1)}{_by_kind(mailed, kinds)}.",
                      f"The app also opened {opened} from library papers in that time. The day {'it' if opened == 1 else 'they'} really came is not known."]  # fmt: skip
         else:
-            lines.append(f"{len(mailed)} came by e-mail and {opened} {'was' if opened == 1 else 'were'} opened by the app from library papers.")
+            lines.append(f"{len(mailed)} {how} and {opened} {'was' if opened == 1 else 'were'} opened by the app from library papers.")
     if unsure:
         lines = [unsure]
     if statuses == [OVERDUE] and rows:
@@ -880,7 +899,9 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
         counts = Counter(r.status for r in rows)
         if rows and not got.pick:
             lines.append("By status: " + ", ".join(f"{n} {s.lower()}" for s, n in counts.most_common()) + ".")
-    lines += [*notes, *_tests(of_kind), _boundary(is_admin)]
+    lines += [*notes, *_tests([r for r in of_kind if r.test and (not period or DUE in got.statuses or event or _in(r.came, period))
+                               and (not got.mine or r.row.get("assignee_user_id") == user_id) and (not got.contractor or _same_firm(r.row, got.contractor))
+                               and (not got.discipline or r.discipline == got.discipline)]), _boundary(is_admin)]
     order = _soonest if set(got.statuses) & {OVERDUE, DUE, OPEN, inbox.AWAITING, UNDATED, CONFIRM, UNAPPROVED} else lambda r: (-(r.came or date.min).toordinal(), r.row["id"])
     named = sorted(rows, key=lambda r: (r.loaded and got.received, order(r))) if (got.listing and not got.by) or (where and len(rows) <= FEW and not got.by) else []
     if got.pick:
@@ -892,6 +913,8 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
         if named:
             many = f"{len(named)} {got.pick[0]}" if len(named) > 1 else got.pick[0]
             lines[0] = f"The **{many}** by the day {'they' if len(named) > 1 else 'it'} {('were ' if len(named) > 1 else 'was ') + _EVENTS[event].split()[-1] if event else 'came'}, of {_n(len(rows), kinds)} {', '.join(where) or 'in all'}:"
+            if len(named) > 1 and not event and (papers := sum(1 for r in named if r.loaded)):
+                lines[1:1] = [f"{papers} of these {'was' if papers == 1 else 'were'} opened by the app from library papers: the day is the day it opened {'it' if papers == 1 else 'them'}."]
             if len(named) == 1 and not event:
                 lines[1:1] = _age(named[0], rows, got.pick[0], kinds, today)
     view, view_count = _view(got, statuses, every, today) if event is None else (None, None)
@@ -905,12 +928,14 @@ def _age(r: _Row, rows: list[_Row], which: str, kinds: tuple[str, ...], today: d
     days = (today - r.came).days
     ago = "today" if days == 0 else "yesterday" if days == 1 else f"{days} days ago"
     out = [f"The app opened it from a library paper {ago}, on {_date(r.came)}; the day it really came is not known." if r.loaded else f"It came {ago}, on {_date(r.came)}."]
+    if same := sum(1 for q in rows if q is not r and q.came == r.came):
+        out.append(f"{same} other{'' if same == 1 else 's'} came the same day.")
     if which == "newest" and len(kinds) == 1:
         def number(q: _Row) -> int:
             return int(q.row["ref_number"]) if str(q.row.get("ref_number") or "").isdigit() else 0
 
         top = max(rows, key=number)
-        if number(top) > number(r) and top.came:
+        if number(top) > number(r) and top.came and top.came < r.came and not (top.loaded or r.loaded):
             out.append(f"The highest number is {_ref(top)}, which came before it, on {_date(top.came)}.")
     return out
 

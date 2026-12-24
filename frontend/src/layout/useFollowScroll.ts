@@ -18,13 +18,16 @@ export function useFollowScroll(changeKey: unknown, forceFollow: boolean, conver
   const following = useRef(true);
   const [away, setAway] = useState(false);
 
+  // read when it runs, so a finished answer does not count as another conversation
+  const topRef = useRef(false);
+  topRef.current = fromTop && !forceFollow;
   const toBottom = useCallback(() => {
     const el = scroller.current;
     if (!el) return;
-    const start = fromTop && !forceFollow ? [...el.querySelectorAll(`[${SCROLL_START}]`)].at(-1) : undefined;
+    const start = topRef.current ? [...el.querySelectorAll(`[${SCROLL_START}]`)].at(-1) : undefined;
     const top = start ? el.scrollTop + start.getBoundingClientRect().top - el.getBoundingClientRect().top - 12 : Infinity;
     el.scrollTop = Math.min(el.scrollHeight, top);
-  }, [scroller, fromTop, forceFollow]);
+  }, [scroller]);
 
   // The reader's own upward gesture ends following at once, before the scroll event, so a streamed chunk cannot snap them back down.
   const touchY = useRef<number | null>(null);
@@ -72,5 +75,5 @@ export function useFollowScroll(changeKey: unknown, forceFollow: boolean, conver
     if (scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight;
   }, [scroller]);
 
-  return { scroller, content, onScroll, onWheel, onTouchStart, onTouchMove, away, jump };
+  return { scroller, content, onScroll, onWheel, onTouchStart, onTouchMove, away: away && !(fromTop && !forceFollow), jump };
 }

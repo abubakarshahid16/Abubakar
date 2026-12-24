@@ -227,21 +227,27 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
   // The conversation open on the Chat screen, held here because two places
   // choose it: the chat itself (a new conversation) and the recent-chats list
   // in the navigation.
-  // Kept with the browser's own history entry too, so Back (or a reload) from a query opened out of an answer shows that conversation.
-  const [chatId, setChatId] = useState<string | null>(() => {
-    const kept: unknown = (window.history.state as { chatId?: unknown } | null)?.chatId;
-    return import.meta.env.MODE !== "test" && typeof kept === "string" ? kept : null;
-  });
-  useEffect(() => {
-    if (view !== "chat" || import.meta.env.MODE === "test") return;
-    window.history.replaceState({ ...(window.history.state ?? {}), chatId }, "");
-  }, [chatId, view]);
+  // Kept with the browser's own history entry too, with whose it is, so Back (or a reload) from a query opened out of an answer shows that
+  // conversation, and never one of the person who was signed in before.
+  const [kept] = useState<{ chatId?: unknown; chatFor?: unknown }>(() => (import.meta.env.MODE === "test" ? null : window.history.state) ?? {});
+  const [chatId, setChatId] = useState<string | null>(typeof kept.chatId === "string" ? kept.chatId : null);
+  const chatFor = useRef<unknown>(kept.chatFor);
   const [chatVersion, setChatVersion] = useState(0);
   const bumpChats = useCallback(() => setChatVersion((v) => v + 1), []);
   const [session, setSession] = useState<Session>({ s: "checking" });
   // Whether the server has the technical-query feature switched on (`/api/auth/me`): the menu entry follows it. Read at every check AND right after
   // a sign-in (the login answer does not carry it, so without this the entry stayed hidden until the next reload).
   const [technicalQueries, setTechnicalQueries] = useState(false);
+  const person = session.s === "required" ? session.me?.id : session.s === "disabled" ? "" : undefined;
+  useEffect(() => {
+    if (person === undefined) return;
+    if (chatFor.current !== undefined && chatFor.current !== person) setChatId(null);
+    chatFor.current = person;
+  }, [person]);
+  useEffect(() => {
+    if (view !== "chat" || person === undefined || import.meta.env.MODE === "test") return;
+    window.history.replaceState({ ...(window.history.state ?? {}), chatId, chatFor: person }, "");
+  }, [chatId, view, person]);
 
   // The bearer token, when there is one, mirrored here ONLY so the admin
   // screen can be handed one. A browser login by cookie (the default, order

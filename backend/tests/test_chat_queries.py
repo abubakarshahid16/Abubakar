@@ -389,7 +389,7 @@ def test_the_late_ones_whose_reply_is_ready_are_said_first():
         conn.execute("UPDATE technical_queries SET due_at='2026-12-20' WHERE id='q04'")
     assert ask("which TQs are overdue")["answer"].splitlines()[1] == "1 of these 2 is approved already and only needs sending."
     got = ask("what should I do first today?")["answer"]
-    assert "Quickest first step: 1 of the 3 overdue is approved already and only needs sending." in got
+    assert got.startswith("**Send first:** 1 overdue reply is approved already and only needs sending.") and named("what should I do first today?")[0] == "q04"
 
 
 def test_a_reply_opened_again_after_its_approval_is_explained():
@@ -406,6 +406,51 @@ def test_a_title_says_what_it_is_about():
         conn.execute("UPDATE technical_queries SET title_short='CFC-00009', subject='CFC-00009' WHERE id='q09'")
     titles = {row["id"]: row["title"] for row in ask("which CFCs came in this month")["query_records"]["rows"]}
     assert titles["q07"] == "Invented pump seal" and "flange rating" in titles["q08"] and titles["q09"] == ""
+
+
+def test_a_title_never_shows_the_people_of_a_sign_off_table():
+    with db.connect() as conn:
+        for title in ("Prepared by Invented Person Checked by Another Person", "Signature Invented Person", "Attention: Mr. Invented"):
+            conn.execute("UPDATE technical_queries SET title_short=? WHERE id='q07'", (title,))
+            assert ask("status of CFC-7")["query_records"]["rows"][0]["title"] == "" or "Person" not in ask("status of CFC-7")["answer"]
+        conn.execute("UPDATE technical_queries SET title_short='Page 2 of 2 MS pipe drawing approved by COMPANY' WHERE id='q07'")
+    assert ask("status of CFC-7")["query_records"]["rows"][0]["title"].endswith("MS pipe drawing approved by COMPANY")
+
+
+def test_unknown_is_counted_among_the_ones_asked_about():
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET due_at=NULL")
+        conn.execute("UPDATE technical_queries SET contractor_name='Residue Treatment' WHERE id='q01'")
+    assert number("how many TQs received in november are overdue") == 0 and "Not known" not in ask("how many TQs received in november are overdue")["answer"]
+    assert number("how many TQs from Residue Treatment are closed") == 0
+    assert "not in this count" not in ask("how many TQs from Residue Treatment")["answer"]
+
+
+def test_a_real_title_that_holds_the_word_test_is_a_real_query():
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET title_short='Hydrostatic leak (test) acceptance' WHERE id='q03'")
+        conn.execute("UPDATE technical_queries SET title_short='FW: Test query - please ignore' WHERE id='q01'")
+    got = ask("which TQs are overdue")
+    assert [r["id"] for r in got["query_records"]["rows"]] == ["q03"] and number("how many TQs") == 5
+    assert "Not counted" not in ask("how many TQs did we receive in november")["answer"]
+
+
+def test_a_query_typed_in_is_not_called_an_e_mail():
+    with db.connect() as conn:
+        seed(conn, "h1", "u1", "TQ", 9080, "received", "2026-12-24", None, None, "ELEC", False, provider="manual")
+        seed(conn, "h2", "u1", "TQ", 9081, "received", "2026-12-24", None, None, "ELEC", False, provider="library")
+    assert ask("how many TQs did we receive today")["answer"].startswith("**2 TQs** came by e-mail or were entered by hand on 24 Dec 2026.")
+
+
+def test_nothing_awaits_approval_is_said():
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET status='received' WHERE status='awaiting_review'")
+    assert ask("what needs my approval")["answer"].splitlines()[0 if "Send first" not in ask("what needs my approval")["answer"] else 1].startswith("Nothing awaits approval now")
+
+
+@pytest.mark.parametrize("question", ("is the reply approved", "the reply is ready to send", "what should I do next", "what do I do now"))
+def test_a_follow_up_about_something_else_is_not_taken(question):
+    assert ask(question) is None
 
 
 def test_the_kind_itself_is_no_discipline():
