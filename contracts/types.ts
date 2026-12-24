@@ -3304,6 +3304,16 @@ export interface DocumentNameResult {
 
 /** The queries a chat answer counted and names (`chat_queries.py`). `view`: the TQ and CFC page's own filter nearest to the question, and
  *  `view_count` how many queries that filter holds (every kind together), which can differ from the answer's number. */
+/** GET /api/assistant/brief: the assistant's first screen. `on` false: the app keeps no technical queries. */
+export interface AssistantBrief {
+  on: boolean;
+  figures: { key: string; name: string; count: number; detail: string; ask: string }[];
+  first: string | null;
+  first_ask: string | null;
+  note: string | null;
+  boundary: string | null;
+}
+
 export interface QueryRecords {
   summary: string;
   rows: { id: string; ref: string; title: string; received: string | null; status: string; deadline: string | null; late: boolean; next_action: string }[];

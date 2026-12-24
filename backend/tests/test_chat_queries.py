@@ -491,3 +491,33 @@ def test_in_chat_no_model_is_asked_or_reads_it_later(model, monkeypatch):
     assert [row["id"] for row in last["query_records"]["rows"]] == ["q11", "q03"] and last["query_records"]["view"] == "overdue"
     assert "secret" not in json.dumps(last)
     assert chat_model.previous_text(last) is None and chat_model.previous_text(last, app_lane=True) is None
+
+
+# ----------------------------------------------------------------------------------------------------- the assistant's first screen
+
+
+def test_every_figure_of_the_first_screen_is_the_answer_to_its_own_question():
+    with db.connect() as conn:
+        seed(conn, "t1", "u1", "TQ", 99999, "awaiting_review", "2026-12-24", "2026-12-01", None, "TEST", True)
+        seed(conn, "l1", "u1", "TQ", 9081, "received", "2026-12-24", None, None, "ELEC", False, provider="library")
+        conn.execute("UPDATE technical_queries SET due_at='2026-12-20' WHERE id='q04'")
+    got = chat_queries.brief(user_id="u1", readable=frozenset())
+    assert {f["key"]: f["count"] for f in got["figures"]} == {"overdue": 3, "ready": 2, "waiting": 3, "came": 3}
+    for f in got["figures"]:
+        assert number(f["ask"]) == f["count"], (f, ask(f["ask"])["answer"])
+    assert got["first"] == "Send 1 overdue reply first: it is approved already." and ask(got["first_ask"])["answer"].startswith("**Send first:** 1 overdue reply")
+    assert "Hidden" not in json.dumps(got) and chat_queries.brief(user_id=None, readable=frozenset())["figures"][0]["count"] == 0
+
+
+def test_the_first_screen_has_its_route_and_says_when_it_is_off(monkeypatch):
+    client = TestClient(app, base_url="http://127.0.0.1")
+    got = client.get("/api/assistant/brief")
+    assert got.status_code == 200 and got.json()["on"] and len(got.json()["figures"]) == 4
+    monkeypatch.setattr(settings, "technical_queries_enabled", False)
+    assert client.get("/api/assistant/brief").json() == {"on": False, "figures": [], "first": None, "first_ask": None, "note": None, "boundary": None}
+
+
+@pytest.mark.parametrize("question", ("How many TQs and CFCs did we receive this month?", "What is due next week?", "Latest CFC", "How old is the oldest open CFC?", "Queries per contractor"))
+def test_the_ready_questions_are_answered_by_the_records(question):
+    got = ask(question)
+    assert got and "I could not work out" not in got["answer"], got

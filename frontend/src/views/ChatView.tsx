@@ -23,6 +23,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, askStream, reports as reportsApi, reviews as reviewsApi, structuredSearch, type StreamOutcome } from "../api/client";
 import { sourcesOf, viewFromMessage, type UpgradeFailure } from "../components/chat/AnswerCard";
 import { AssistantAnswer, StreamingAnswer } from "../components/chat/AssistantAnswer";
+import { AssistantQuestions, AssistantToday, useAssistantBrief } from "../components/assistant/AssistantToday";
 import { ChatEmptyHeading, ChatStarters } from "../components/chat/ChatEmptyState";
 import { InfoTip } from "../components/look/LookParts";
 import { type Suggestion, buildSuggestions, withQueries } from "../components/chat/suggestions";
@@ -91,6 +92,8 @@ interface SendOptions {
   tier?: AnswerTier;
   explainOf?: string;
 }
+
+const NO_STARTERS: readonly Suggestion[] = [];
 
 export function ChatView({
   connection,
@@ -664,6 +667,12 @@ export function ChatView({
     </div>
   );
 
+  const empty = messages.length === 0 && !waitingHere && current === null;
+  const brief = useAssistantBrief(technicalQueries && empty && !offline);
+  // no engine can answer: say what still works instead of what is broken
+  const offNote = technicalQueries && models && models.models.length > 0 && !models.models.some((m) => m.available)
+    ? "Counts and lists work now. Questions about what a document says need Claude, which is off." : undefined;
+
   const composer = (hero: boolean) => (
     <>
       <Composer
@@ -693,6 +702,7 @@ export function ChatView({
         onPickerOpen={setPickerOpen}
         web={webOn}
         onWeb={setWebOn}
+        offNote={offNote}
         onUpload={onNavigate ? () => onNavigate("documents") : undefined}
       />
       {!claude && isReviewRequest(question) && (
@@ -717,7 +727,6 @@ export function ChatView({
     </>
   );
 
-  const empty = messages.length === 0 && !waitingHere && current === null;
 
   const thread = (
     <>
@@ -884,12 +893,12 @@ export function ChatView({
           onTouchMove={empty ? undefined : follow.onTouchMove}
           className={
             empty
-              ? "mx-auto flex w-full max-w-[820px] flex-col justify-end px-2 pt-10 sm:flex-1"
+              ? "mx-auto flex w-full max-w-[900px] flex-col justify-end px-2 pt-10 sm:flex-1"
               : "min-h-0 flex-1 overflow-y-auto overscroll-contain"
           }
         >
           {empty ? (
-            <ChatEmptyHeading />
+            brief ? <><h1 className="sr-only">Chat</h1><AssistantToday brief={brief} onAsk={(t) => void send(t)} disabled={offline || asking} /></> : <ChatEmptyHeading />
           ) : (
             <div ref={follow.content} className="mx-auto w-full max-w-[1100px] space-y-6 px-1 py-4">
               {messages.length === 0 && !waitingHere && (
@@ -909,16 +918,17 @@ export function ChatView({
         <div
           className={
             empty
-              ? "mx-auto w-full max-w-[820px] shrink-0 px-2"
+              ? "mx-auto w-full max-w-[900px] shrink-0 px-2"
               : "mx-auto w-full max-w-[1100px] shrink-0 pt-1"
           }
         >
           {composer(empty)}
         </div>
         {empty && (
-          <div className="mx-auto w-full max-w-[820px] px-2 pb-10 sm:flex-1">
+          <div className="mx-auto w-full max-w-[900px] px-2 pb-10 sm:flex-1">
+            {brief && <AssistantQuestions brief={brief} onAsk={(t) => void send(t)} disabled={offline || asking} />}
             <ChatStarters
-              suggestions={withQueries(suggestions, technicalQueries)}
+              suggestions={brief ? NO_STARTERS : withQueries(suggestions, technicalQueries)}
               onAsk={(t) => void send(t)}
               recent={recent}
               onOpen={(id) => {

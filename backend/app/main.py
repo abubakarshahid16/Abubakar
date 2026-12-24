@@ -418,6 +418,9 @@ for _r in (api_aim_method, api_aim_history, api_aim_review):
 from .api import claude_connection as api_claude_connection  # noqa: E402
 
 app.include_router(api_claude_connection.router)
+from .api import assistant as api_assistant  # noqa: E402
+
+app.include_router(api_assistant.router)
 
 
 #: The interactive API description. A map of every route, every parameter and

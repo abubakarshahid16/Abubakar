@@ -662,18 +662,31 @@ def _line(one: dict[str, Any]) -> str:
     return " · ".join(p for p in (f"**{one['ref']}**", one["title"], one["status"], one["deadline"]) if p)
 
 
-def _result(question: str, lines: list[str], named: list[_Row] = (), *, view: str | None = None, view_count: int | None = None) -> dict:
-    """`answer`: the whole reply as text (what a copy or a report holds). `query_records`: the same queries for the screen's links."""
+def _why(r: _Row) -> str:
+    """Why this one stands near the top of a "what first" list, in one short sentence."""
+    left = r.line["days_left"]
+    ready = "Approved already, it only needs sending. " if r.status == inbox.APPROVED else ""
+    if r.owed and left is not None:
+        many = "1 day" if abs(left) == 1 else f"{abs(left)} days"
+        return ready + (f"{many} overdue." if left < 0 else "Due today." if left == 0 else f"Due in {many}.")
+    age = (inbox.today() - r.came).days if r.came and not r.loaded else None
+    since = "" if age is None else " It came today." if age == 0 else f" It has waited {age} day{'' if age == 1 else 's'}."
+    return f"{ready}{'Its deadline must be confirmed.' if r.line['deadline_state'] == 'uncertain' else 'No deadline is known.'}{since}"
+
+
+def _result(question: str, lines: list[str], named: list[_Row] = (), *, view: str | None = None, view_count: int | None = None, start: int = 0) -> dict:
+    """`answer`: the whole reply as text (what a copy or a report holds). `query_records`: the same queries for the screen's links.
+    `start`: how many of the first ones the screen shows open, each with why it comes first; the rest wait behind one press."""
     first = list(named)[:SHOWN]
     titles = _titles(first)
-    shown = [_record(r, titles[r.row["id"]]) for r in first]
+    shown = [_record(r, titles[r.row["id"]]) | ({"why": _why(r)} if n < start else {}) for n, r in enumerate(first)]
     more = len(named) - len(shown)
     body = [*(f"- {_line(one)}" for one in shown), *([f"- and {more} more on {PAGE}"] if more else [])]
     text = "\n".join(lines) + ("\n\n" + "\n".join(body) if body else "")
     return {
         "question": question, "retrieval_mode": "metadata", "reranked": False, "timings": {}, "candidates_considered": 0,
         "answer_type": "metadata", "answer": text, "reason": REASON, "input_kind": "records_question", "examples": [], "passages": [],
-        "seconds": 0.0, "query_records": {"summary": "\n".join(lines), "rows": shown, "more": more, "view": view, "view_count": view_count},
+        "seconds": 0.0, "query_records": {"summary": "\n".join(lines), "rows": shown, "more": more, "view": view, "view_count": view_count, "start": min(start, len(shown))},
     }  # fmt: skip
 
 
@@ -728,6 +741,10 @@ def _soonest(r: _Row) -> tuple:
     return (left is None, left or 0, r.came or date.max, r.row["id"])
 
 
+#: How many a "what first" answer names before the rest (owner, 24 Dec 2026: the long approval list told nobody where to begin).
+START = 3
+
+
 def _todo(question: str, every: list[_Row], is_admin: bool) -> dict:
     rows = [r for r in every if not r.test]
     late = sorted((r for r in rows if _has(OVERDUE, r)), key=lambda r: (r.status != inbox.APPROVED, _soonest(r)))  # the ones only to send stand first
@@ -746,6 +763,8 @@ def _todo(question: str, every: list[_Row], is_admin: bool) -> dict:
         others = len(first) - len(waiting)
         first = waiting
         lines = [f"**{_n(len(waiting), ())}** awaiting approval{_by_kind(waiting, ())}, the most urgent first."]
+        if due := sum(1 for r in waiting if _has(OVERDUE, r)):
+            lines.append(f"{'It is' if due == len(waiting) == 1 else 'All of them are' if due == len(waiting) else f'{due} of them ' + ('is' if due == 1 else 'are')} overdue.")
         if others:
             lines.append(f"{others} more {'needs' if others == 1 else 'need'} a person for another reason: ask \u201cwhat needs my attention\u201d.")
     elif sum(n for n, _ in parts) > len(first):
@@ -754,7 +773,8 @@ def _todo(question: str, every: list[_Row], is_admin: bool) -> dict:
         lines.insert(0, f"**Send first:** {ready} overdue {'reply is' if ready == 1 else 'replies are'} approved already and only {'needs' if ready == 1 else 'need'} sending.")
     lines += _tests(every)
     lines.append(f"This covers the technical queries only, not reviews. {_boundary(is_admin)}")
-    return _result(question, lines, first, view="waiting" if waiting else None, view_count=sum(1 for r in every if r.status == inbox.AWAITING) if waiting else None)
+    return _result(question, lines, first, view="waiting" if waiting else None, view_count=sum(1 for r in every if r.status == inbox.AWAITING) if waiting else None,
+                   start=START if len(first) > START else 0)
 
 
 def _one(question: str, got: Asked, rows: list[_Row]) -> dict:
@@ -919,6 +939,94 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
                 lines[1:1] = _age(named[0], rows, got.pick[0], kinds, today)
     view, view_count = _view(got, statuses, every, today) if event is None else (None, None)
     return _result(question, lines, named, view=view, view_count=view_count)
+
+
+#: The assistant's four figures: (key, its name, the question that opens it). Each number is the one its question answers.
+_BRIEF = (
+    ("overdue", "Overdue", "What is overdue?"),
+    ("ready", "Ready to send", "Which queries are approved but not sent?"),
+    ("waiting", "Waiting for approval", "What needs my approval?"),
+    ("came", "Came by e-mail this week", "Which queries came in this week?"),
+)
+
+
+def brief(*, user_id: str | None = None, is_admin: bool = False, readable: frozenset[str] | None = None) -> dict[str, Any] | None:
+    """What the assistant shows before anyone asks (None: the app keeps no technical queries): four figures and what to do first."""
+    from . import technical_queries
+
+    if not technical_queries.enabled():
+        return None
+    today = inbox.today()
+    rows = [r for r in _rows(user_id, is_admin, readable) if not r.test]
+    week = _period("this week", today)[0]
+    groups = {
+        "overdue": [r for r in rows if _has(OVERDUE, r)],
+        "ready": [r for r in rows if r.status == inbox.APPROVED],
+        "waiting": [r for r in rows if r.status == inbox.AWAITING],
+        "came": [r for r in rows if not r.loaded and week and _in(r.came, week)],
+    }
+    late, ready = groups["overdue"], sum(1 for r in groups["overdue"] if r.status == inbox.APPROVED)
+    soon = sum(1 for r in rows if r.owed and r.line["days_left"] == 0)
+    if ready:
+        first, ask = f"Send {ready} overdue {'reply' if ready == 1 else 'replies'} first: {'it is' if ready == 1 else 'they are'} approved already.", "What should I do first today?"
+    elif late:
+        first, ask = f"{len(late)} {'query is' if len(late) == 1 else 'queries are'} overdue. Start there.", "What is overdue?"
+    elif soon:
+        first, ask = f"{soon} {'query is' if soon == 1 else 'queries are'} due today.", "Which queries are due today?"
+    else:
+        first, ask = None, None
+    unknown = sum(1 for r in rows if _has(UNDATED, r))
+    return {
+        "figures": [{"key": key, "name": name, "count": len(groups[key]), "detail": _by_kind(groups[key], ()).strip(" ()"), "ask": ask_} for key, name, ask_ in _BRIEF],
+        "first": first, "first_ask": ask,
+        "note": f"{unknown} open {'one has' if unknown == 1 else 'ones have'} no confirmed deadline, so {'it' if unknown == 1 else 'they'} cannot show as overdue." if unknown else None,
+        "boundary": _boundary(is_admin),
+    }  # fmt: skip
+
+
+#: How much of a question and of a reply the side panel shows; the page holds the whole of both.
+_EXCERPT = 420
+
+
+def _excerpt(text: str) -> tuple[str | None, bool]:
+    """(the first whole words of a text, whether more follows)."""
+    words = " ".join(text.split())
+    if len(words) <= _EXCERPT:
+        return words or None, False
+    return words[:_EXCERPT].rsplit(" ", 1)[0] + " ...", True
+
+
+def explain(item: dict[str, Any], *, user_id: str | None, is_admin: bool, readable: frozenset[str] | None) -> dict[str, Any] | None:
+    """The open query for the person beside it. `item`: the query as its page gives it to this person (what they may not open is out)."""
+    from . import technical_query_auto, technical_query_checked, technical_query_letter
+
+    r = next((r for r in _rows(user_id, is_admin, readable) if r.row["id"] == item["id"]), None)
+    if r is None:
+        return None
+    asked_, source = technical_query_auto.working(item)
+    asks, asks_cut = _excerpt(asked_)
+    draft = (item.get("drafts") or [None])[-1]
+    written = str((draft or {}).get("answer") or "")
+    reply, reply_cut = _excerpt(" ".join(technical_query_letter.letter_words(line)[0].replace("*", "").lstrip("# ") for line in written.splitlines()))
+    line, missing = r.line, []
+    if r.owed and line["days_left"] is None:
+        missing.append("The deadline must be confirmed." if line["deadline_state"] == "uncertain" else "The form is still being read for its deadline." if line["deadline_state"] == "reading" else "No reply date is known.")
+    if item.get("attachment_text_hidden"):
+        missing.append("It has an attachment you may not open, so its question is not shown here.")
+    elif not asked_:
+        missing.append("The question has not been read from the e-mail yet.")
+    elif source == "proposed" and r.owed:
+        missing.append("Nobody has confirmed the question yet: the app read it from the e-mail.")
+    if not reply and r.owed:
+        missing.append(str(item.get("draft_note") or "").strip() or "No reply has been written yet.")
+    if reply and r.owed and r.status != inbox.APPROVED:
+        held = len((item.get("reply_holds") or {}).get("points") or technical_query_checked.points(draft))
+        if held:
+            missing.append(f"{held} sentence{'' if held == 1 else 's'} of the reply must be checked by an engineer before approval.")
+        missing.append("An engineer has not approved the reply.")
+    return {"id": r.row["id"], "ref": _ref(r), "title": _titles([r])[r.row["id"]], "status": r.status, "deadline": _when(r) or None,
+            "late": r.owed and (line["days_left"] or 0) < 0, "asks": asks, "asks_cut": asks_cut, "reply": reply, "reply_cut": reply_cut,
+            "missing": missing, "next": line["next_action"]}  # fmt: skip
 
 
 def _age(r: _Row, rows: list[_Row], which: str, kinds: tuple[str, ...], today: date) -> list[str]:
