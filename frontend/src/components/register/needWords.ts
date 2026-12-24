@@ -114,7 +114,7 @@ export const BEST: Order = { sort: "best", direction: "asc" };
 export function listWords(page: RegisterPage, button: string, need: RegisterNeedId | null, q: string, type?: string): string {
   const kind = type || (page.buttons.find((b) => b.id === button)?.label ?? "");
   const needed = need ? page.needs?.find((x) => x.id === need) : undefined;
-  const found = q.trim() ? ` with \u201c${q.trim()}\u201d in the number, title or file name` : "";
+  const found = q.trim() ? ` found for \u201c${q.trim()}\u201d` : "";
   const papers = page.total === 1 ? "paper" : "papers";
   if (needed && need) {
     return button === "all" ? `${n(page.total)} ${page.total === 1 ? NEED_WORDS[need].one : NEED_WORDS[need].many}${found}`

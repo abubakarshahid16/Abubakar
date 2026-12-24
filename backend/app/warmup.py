@@ -64,10 +64,17 @@ def _acronyms() -> None:
     acronyms.warm_all()
 
 
+def _deliverables() -> None:
+    from . import deliverables
+
+    deliverables.read_ahead()
+
+
 #: Order matters only for what the first question needs soonest.
 STEPS: tuple[tuple[str, object], ...] = (
     ("embedder", _embedder),
     ("reranker", _reranker),
+    ("deliverables", _deliverables),  # seconds; the abbreviations can take minutes on a big library
     ("acronyms", _acronyms),
 )
 

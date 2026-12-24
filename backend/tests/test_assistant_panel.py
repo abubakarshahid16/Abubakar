@@ -314,7 +314,7 @@ def test_who_did_it_is_told_or_said_not_to_be_known():
 
 def test_can_it_be_sent_is_answered_first():
     assert chat_queries.answer("can I send this now?", **SEEN, about="q03")["answer"].startswith("Not yet")
-    assert chat_queries.answer("is it ready to send?", **SEEN, about="q04")["answer"].startswith("The reply is approved, so it can be sent, but check first whether")
+    assert chat_queries.answer("is it ready to send?", **SEEN, about="q04")["answer"].startswith("The reply is approved, so it can be sent. The app does not send replies")
 
 
 @pytest.mark.parametrize("typed, meant", (

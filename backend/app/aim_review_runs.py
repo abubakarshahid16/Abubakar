@@ -77,7 +77,7 @@ def _rows(conn, allowed: frozenset[str], document_id: str | None = None, scope=N
 #: In the live server an older count of an unchanged run is shown at once and counted again beside the pages, in the look-up process
 #: (`_count_again`): every opening of the list after a quiet half minute waited about 3 seconds for its page of runs (24 Dec 2026).
 #: So a change OUTSIDE the run's own rows (a comment rejected on an earlier review, a book now held) shows at the next opening. The
-#: review's own page and every file count by themselves, never from here.
+#: review's own page and its files count by themselves, never from here; the management report's "N comments" note does come from here.
 COUNTS_KEPT_SECONDS = 30.0
 _counts_kept: dict[tuple, tuple[float, tuple, dict | None]] = {}
 _counts_lock = threading.Lock()

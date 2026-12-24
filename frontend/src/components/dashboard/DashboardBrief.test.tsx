@@ -79,7 +79,7 @@ describe("the list of what needs a person", () => {
   });
 
   it("an approved late reply is said to be approved, not missing", () => {
-    expect(needs(figures(brief({ late: [q("1", -3, "Approved")] })))[0].title).toBe("It has an approved reply that is not sent");
+    expect(needs(figures(brief({ late: [q("1", -3, "Approved")] })))[0].title).toBe("It has an approved reply with no sending recorded");
   });
 
   it("the late rows stand worst first, and each reply that only waits for approval says so", () => {
@@ -184,7 +184,7 @@ describe("the page", () => {
     first.unmount();
     answer = brief({ late: [q("1", -3, "Approved")] });
     show();
-    expect(await screen.findByRole("button", { name: /3 days late, reply approved, not sent yet/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /3 days late, reply approved, no sending recorded/ })).toBeInTheDocument();
   });
 
   it("shows every kind of contractor work, leads to each kind's own list, and names the papers only marked for review (owner, 24 Dec 2026)", async () => {

@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
 
+from . import management_words
 from . import technical_query_inbox as inbox
 from .chat_query_reader import Reader
 from .db import connect
@@ -785,9 +786,10 @@ def _tests(rows: list[_Row]) -> list[str]:
     return [f"Not counted: {len(named)} test record{'' if len(named) == 1 else 's'} ({', '.join(named[:3])}{' ...' if len(named) > 3 else ''}). The page still lists {'it' if len(named) == 1 else 'them'}."] if named else []
 
 
-#: The app knows only the replies it sent itself. One may have gone out by another way, and a second reply does harm.
+#: A person sends a reply outside the app. One may have gone out already, and a second reply does harm.
 CHECK_FIRST = "check first whether a reply already went out"
-_ONLY_ITS_OWN = f"The app knows only the replies it sent itself, so {CHECK_FIRST}."
+#: The whole sentence, the same on the Dashboard and in the report.
+_MAY_NOT_KNOW = management_words.CHECK_FIRST
 
 
 def _on_record(rows: list[_Row]) -> list[str]:
@@ -822,7 +824,7 @@ def _may_have_gone(rows: list[_Row]) -> list[str]:
         return []
     of = "It is" if len(rows) == 1 else "All of them are" if ready == len(rows) else f"{ready} of these {len(rows)} {'is' if ready == 1 else 'are'}"
     said = [f"{of} approved, with no sending recorded."] if ready else []
-    return [*said, _ONLY_ITS_OWN]
+    return [*said, _MAY_NOT_KNOW]
 
 
 def _boundary(is_admin: bool) -> str:
@@ -978,7 +980,7 @@ def _who_acts(question: str, text: str, every: list[_Row], is_admin: bool) -> di
         which = "None of them has a" if not held else f"{without} of them {'has' if without == 1 else 'have'} no"
         lines.append(f"{which} responsible person recorded, so I cannot say who must act{' on those' if held else ''}. The most urgent stand first.")
     if any(_has(OVERDUE, r) or r.status == inbox.APPROVED for r in rows):
-        lines.append(_ONLY_ITS_OWN)
+        lines.append(_MAY_NOT_KNOW)
     lines += _on_record([r for r in every if not r.test and (not kinds or str(r.row.get("ref_type") or "").upper() in kinds)])
     return _result(question, [*lines, *_tests(every), _boundary(is_admin)], rows, start=START if len(rows) > START else 0)
 
@@ -1224,7 +1226,7 @@ def _todo(question: str, every: list[_Row], is_admin: bool, unused: str = "", fo
     elif sum(n for n, _ in parts) > len(first):
         lines.append("One query can be in more than one of these groups.")
     if any(r.status == inbox.APPROVED or _has(OVERDUE, r) for r in first):
-        lines.append(_ONLY_ITS_OWN)
+        lines.append(_MAY_NOT_KNOW)
     lines += [*_not_used(unused), *_tests(every)]
     if found is not None:
         found += first
@@ -1259,7 +1261,7 @@ def _one(question: str, got: Asked, rows: list[_Row], here: list[_Row] = ()) -> 
         came += f" The latest follow-up came on {_date(inbox.saudi_day(line['follow_up_at']))}."
     lines = [f"{name} is **{r.status.lower()}**. {came}", *([words] if (words := _record_words(r)) else [])]
     if r.owed and not line["next_action"].startswith("Wait") and re.search(r"\b(?:can|may|could|should|ready)\b.*\bsend\b|\bready\b", _spelled(_norm(question))):
-        lines.insert(0, f"The reply is approved, so it can be sent, but {CHECK_FIRST}: the app knows only the ones it sent itself." if r.status == inbox.APPROVED else "Not yet: an engineer has not approved the reply.")
+        lines.insert(0, f"The reply is approved, so it can be sent. {_MAY_NOT_KNOW}" if r.status == inbox.APPROVED else "Not yet: an engineer has not approved the reply.")
     if r.owed:
         note = f" {line['deadline_note'].rstrip('.')}." if line["deadline_note"] else ""
         lines.append(f"Deadline: {_when(r)}.{note}")
@@ -1402,7 +1404,7 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
     if statuses == [OVERDUE]:
         lines += _may_have_gone(rows)
     elif rows and event is None and {OVERDUE, inbox.APPROVED} & set(statuses):
-        lines.append(_ONLY_ITS_OWN)
+        lines.append(_MAY_NOT_KNOW)
     lines += _not_used(got.unused)
     if got.read_as:
         lines.append(got.read_as)

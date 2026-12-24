@@ -387,11 +387,11 @@ def test_a_record_made_to_try_the_app_is_left_out_and_named():
 def test_an_approved_reply_is_never_advised_for_sending_before_the_check():
     with db.connect() as conn:
         conn.execute("UPDATE technical_queries SET due_at='2026-12-20' WHERE id='q04'")
-    check = "The app knows only the replies it sent itself, so check first whether a reply already went out."
+    check = "The app does not send replies to contractors and may not know that one already went out, so check first."
     assert ask("which TQs are overdue")["answer"].splitlines()[1:3] == ["1 of these 2 is approved, with no sending recorded.", check]
     for question in ("which TQs are overdue", "what should I do first today?", "which queries are approved but not sent?", "who must act today?", "which queries are late and which comes first?", "status of TQ-9054", "can TQ-9054 be sent?"):
         said = ask(question)["answer"]
-        assert "check first whether a reply already went out" in said.lower() and "only need" not in said.lower(), question
+        assert "check first" in said.lower() and "only need" not in said.lower(), question
     got = ask("what should I do first today?")["answer"]
     assert check in got and "Send first" not in got and named("what should I do first today?")[:3] == ["q03", "q04", "q07"]  # the longest late first, as on the Dashboard
 

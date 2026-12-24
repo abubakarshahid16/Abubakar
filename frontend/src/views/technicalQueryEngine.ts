@@ -97,7 +97,7 @@ export function querySteps(q: {
       // a reply that leaves numbered requests unanswered is written, but never ticked as done (the server's own mark says which)
       : (q.ready?.marks ?? []).some((m) => UNANSWERED.test(m)) ? { label: "Reply written: check by hand that every request is answered", state: "warn" }
       : { label: "Reply written", state: "done" },
-    closed && !closedApproved ? { label: q.resolution_reason?.startsWith("a reply is on record") ? "Answered outside the app" : "Closed without an approval here", state: "done" } : { label: "Approved", state: approved || closedApproved ? "done" : "todo" },
+    closed && !closedApproved ? { label: /^(a reply is on record|an approved COMPANY reply)/.test(q.resolution_reason ?? "") ? "Answered outside the app" : "Closed without an approval here", state: "done" } : { label: "Approved", state: approved || closedApproved ? "done" : "todo" },
   ];
 }
 
