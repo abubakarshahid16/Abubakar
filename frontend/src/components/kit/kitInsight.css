@@ -201,6 +201,16 @@
   & td.kit-record-pick { display: flex; align-items: flex-start; gap: 4px; }
   & .kit-record-pick label { display: inline-flex; padding: 6px; margin: -3px 0 0 -4px; cursor: pointer; }
   & .kit-record-pick input { width: 17px; height: 17px; accent-color: var(--kit-panel-accent); }
+  & button.kit-record-more { min-height: 0; margin: 3px 0 0 4px; padding: 1px 0; border: 0; background: none; box-shadow: none; font-size: var(--size-note); font-weight: 500; color: var(--kit-panel-accent); cursor: pointer; }
+  & button.kit-record-more::before { content: "\25B8"; display: inline-block; margin-right: 5px; }
+  & button.kit-record-more[aria-expanded="true"]::before { transform: rotate(90deg); }
+  & button.kit-record-more:hover { text-decoration: underline; }
+  & button.kit-record-more:focus-visible { outline: 2px solid var(--kit-panel-accent); outline-offset: 2px; border-radius: 3px; }
+  & .kit-record-open--sign + .kit-record-more { margin-left: 44px; }
+  & td.kit-record-pick:has(.kit-record-more) { flex-wrap: wrap; }
+  & td.kit-record-pick .kit-record-open { flex: 1 1 60%; }
+  & td.kit-record-pick .kit-record-more { flex: 0 0 auto; margin-left: 74px; }
+  & tr[data-under] td:first-child { padding-left: 34px; }
   & .kit-record-note { margin-left: 6px; font-weight: 500; color: var(--kit-check-fg); white-space: nowrap; }
   & button.kit-record-open { display: block; width: 100%; min-height: 0; padding: 0 0 0 4px; border: 0; background: none; box-shadow: none; text-align: left; font-size: var(--size-list); line-height: 1.45; color: var(--color-slateish-200); cursor: pointer; }
   & .kit-record-open__first { display: block; overflow-wrap: anywhere; font-size: var(--size-text); line-height: 1.4; font-weight: var(--weight-strong); letter-spacing: -0.006em; color: var(--color-slateish-100); }

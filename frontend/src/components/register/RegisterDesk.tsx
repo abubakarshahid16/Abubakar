@@ -17,10 +17,11 @@ import { Band, BandSearch, ListAndRecord, ListBar, NeedTiles, ReadTiles, RecordT
 import { PaperSign } from "../kit/PaperSign";
 import { familyOf, signOf } from "./typeFamily";
 import { RegisterDeskRecord } from "./RegisterDeskRecord";
+import { useFolded } from "./foldedRows";
 import { RegisterTable, typeCell, type Place } from "./RegisterTable";
 import { TypeGroups } from "./TypeGroups";
 import { NavLink } from "../NavLink";
-import { BEST, NEED_WORDS, READ_BY_APP, TO_DECIDE, decideTile, emptyWords, firstSort, fromFileName, kindWords, listWords, missingWords, readTile, standing, titleLine, type Order } from "./needWords";
+import { BEST, NEED_WORDS, READ_BY_APP, TO_DECIDE, decideTile, emptyWords, firstSort, fromFileName, kindWords, listWords, missingWords, readTile, numberWords, standing, titleLine, type Order } from "./needWords";
 
 const PAGE = 50;
 const ORDERS: ReadonlyArray<readonly [string, string]> = [["uploaded_at-desc", "Newest added"], ["date-desc", "Newest issued"], ["title-asc", "Title, A to Z"], ["number-asc", "Number"], ["type-asc", "Type"]];
@@ -152,6 +153,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
   const first = rows.some((r) => r.document_id === held) ? held : rows[0]?.document_id ?? null;
   const beside = useSyncExternalStore(onPanel, wide);
   const chosenId = open ?? (beside ? first : null);
+  const folded = useFolded(rows, { all: need !== null, chosen: chosenId });
   if (held !== first) setHeld(first); // during the draw, not after it: a newer paper can arrive before an effect has run
   const listed = shown === "columns" ? columns ?? answer : answer; // what the tiles, the types and the heading speak of
   const onColumns = useCallback((p: RegisterPage) => setColumns({ page: p, button, need, q }), [button, need, q]);
@@ -186,7 +188,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
   const column = (label: string, by: RegisterSort) => ({
     key: by, label, onSort: () => sortBy(by), sort: sort === by ? (direction === "asc" ? "ascending" as const : "descending" as const) : null,
   });
-  const orders = searching ? [[`${BEST.sort}-${BEST.direction}`, "Best match"] as const, ...ORDERS] : ORDERS;
+  const orders = searching ? [[`${BEST.sort}-${BEST.direction}`, "Best match"] as const, ...ORDERS] : button === "contract" ? ORDERS.map(([value, words]) => [value, value === "title-asc" ? "The contract's own order" : words] as const) : ORDERS;
 
   const pressed = (id: RegisterNeedId) => need === id;
   const needsNow = listed?.page.needs ?? [];
@@ -239,11 +241,11 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
               <Stack gap={4}>
                 <RecordTable caption={answer ? listWords(page, answer.button, answer.need, answer.q) : "Papers"}
                   columns={[column("Title and number", "title"), column("Type", "type"), column("Revision", "revision"), column("Issued", "date")]}
-                  rows={rows.map((r) => {
-                    const stand = standing(r);
+                  rows={folded.list.map(({ row: r, under, more }) => {
+                    const stand = more && standing(r)?.word === "Same part" ? null : standing(r);
                     return {
-                      key: r.document_id, chosen: r.document_id === chosenId, onChoose: () => choose(r.document_id),
-                      sign: <PaperSign type={signOf(r)} family={familyOf(signOf(r))} />, first: titleLine(r), second: <>{r.number ?? "No number found"}{fromFileName(r) ? ", title from file name" : ""}</>, tight: r.revision ? `revision ${r.revision}` : undefined, note: stand ? <RowNote why={stand.why}>{stand.word}</RowNote> : undefined,
+                      key: r.document_id, chosen: r.document_id === chosenId, under, more, onChoose: () => choose(r.document_id),
+                      sign: <PaperSign type={signOf(r)} family={familyOf(signOf(r))} />, first: titleLine(r), second: <>{numberWords(r)}{fromFileName(r) ? ", title from file name" : ""}</>, tight: r.revision ? `revision ${r.revision}` : undefined, note: stand ? <RowNote why={stand.why}>{stand.word}</RowNote> : undefined,
                       cells: [
                         <TypeLabel key="t" family={familyOf(signOf(r))}>{kindWords(r, typeCell(r))}</TypeLabel>,
                         // an empty value says why in two words; the record beside the list says it in full
@@ -253,7 +255,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
                     };
                   })} />
                 <Row gap={3} label="Pages">
-                  <Small>{(page.offset + 1).toLocaleString("en-US")} to {last.toLocaleString("en-US")} of {page.total.toLocaleString("en-US")}</Small>
+                  <Small>{(page.offset + 1).toLocaleString("en-US")} to {last.toLocaleString("en-US")} of {page.total.toLocaleString("en-US")}{folded.words}</Small>
                   <Button size="sm" disabled={page.offset === 0} onClick={() => { setView((v) => ({ ...v, open: null })); setOffset(Math.max(0, page.offset - PAGE)); }}>Previous</Button>
                   <Button size="sm" disabled={last >= page.total} onClick={() => { setView((v) => ({ ...v, open: null })); setOffset(page.offset + PAGE); }}>Next</Button>
                 </Row>

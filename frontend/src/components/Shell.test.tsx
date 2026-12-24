@@ -117,8 +117,8 @@ describe("connection state", () => {
     mockFetch(() => Promise.reject(new TypeError("Failed to fetch")));
     render(<App />);
 
-    expect(await screen.findByText(/backend is not running/i)).toBeInTheDocument();
-    expect(screen.getByText(/Backend offline/i)).toBeInTheDocument();
+    expect(await screen.findByText(/app is not answering/i)).toBeInTheDocument();
+    expect(screen.getByText(/^Not answering$/)).toBeInTheDocument();
   });
 
   it("does not present stale numbers as live after the backend goes away", async () => {
@@ -136,7 +136,7 @@ describe("connection state", () => {
     online = false;
     // the poller re-checks; the badge must flip and the warning must appear
     await waitFor(
-      () => expect(screen.getByText(/backend is not running/i)).toBeInTheDocument(),
+      () => expect(screen.getByText(/app is not answering/i)).toBeInTheDocument(),
       { timeout: 8000 },
     );
     expect(screen.getByText(/may be out of date/i)).toBeInTheDocument();
@@ -167,9 +167,9 @@ describe("connection state", () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await screen.findByText(/backend is not running/i);
+    await screen.findByText(/app is not answering/i);
     const before = attempts;
-    await user.click(screen.getByRole("button", { name: /retry connection/i }));
+    await user.click(screen.getByRole("button", { name: /try now/i }));
     await waitFor(() => expect(attempts).toBeGreaterThan(before));
   });
 });
@@ -191,8 +191,8 @@ describe("connection stability", () => {
     // failure treated as an outage, the banner is on screen at this moment
     // and the view beneath it has been unmounted.
     await waitFor(() => expect(polls).toBeGreaterThan(failOn), { timeout: 9000 });
-    expect(screen.queryByText(/backend is not running/i)).toBeNull();
-    expect(screen.queryByText(/Backend offline/i)).toBeNull();
+    expect(screen.queryByText(/app is not answering/i)).toBeNull();
+    expect(screen.queryByText(/^Not answering$/)).toBeNull();
   }, 15000);
 
   it("does not say the backend is not running when health ANSWERS with an error", async () => {
@@ -214,7 +214,7 @@ describe("connection stability", () => {
     const from = polls;
     await waitFor(() => expect(polls).toBeGreaterThan(from + 1), { timeout: 12000 });
     await new Promise((r) => setTimeout(r, 50));
-    expect(screen.queryByText(/backend is not running/i)).toBeNull();
+    expect(screen.queryByText(/app is not answering/i)).toBeNull();
   }, 20000);
 });
 

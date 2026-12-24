@@ -138,6 +138,9 @@ export function missingWords(page: RegisterPage): string {
   return `No paper has all of these words. Missing: ${missing.map((m) => `"${m.word}" in ${n(m.papers)}`).join(", ")}.`;
 }
 
+/** The number in the second line; a part of the contract has none of its own, and nobody has to look for it. */
+export const numberWords = (row: Pick<RegisterRow, "number" | "part">) => row.number ?? (row.part ? "Part of the contract" : "No number found");
+
 /** A row's standing in one word or two, with the full sentence: what a person recorded first, then what still needs a person. */
 export function standing(row: RegisterRow): { word: string; why: string } | null {
   const others = row.same_number?.length ?? 0;

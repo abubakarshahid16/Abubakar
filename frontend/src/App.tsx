@@ -396,7 +396,7 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
   const resetPassword = useCallback(async (resetToken: string, password: string) => {
     const result = await auth.resetPassword(resetToken, password);
     if (result.ok) return { ok: true as const };
-    if (result.disconnected) return { ok: false as const, message: "The backend is not running." };
+    if (result.disconnected) return { ok: false as const, message: "The app is not answering at the moment." };
     return { ok: false as const, message: result.error.message };
   }, []);
 

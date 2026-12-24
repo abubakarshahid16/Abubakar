@@ -183,7 +183,7 @@ describe("AnalysisModeScreen: four states, four renderings", () => {
     routes({ "/analysis/summary": () => Promise.reject(new TypeError("Failed to fetch")) });
     render(<AnalysisModeScreen />);
     await ask(user);
-    expect(await screen.findByText("The backend is not running")).toBeInTheDocument();
+    expect(await screen.findByText("The app is not answering at the moment")).toBeInTheDocument();
     // The distinction this project has an existing defect record about.
     expect(screen.queryByText("Something went wrong")).toBeNull();
     expect(screen.queryByText("That did not work")).toBeNull();
@@ -202,7 +202,7 @@ describe("AnalysisModeScreen: four states, four renderings", () => {
     expect(await screen.findByText("Waiting for the Claude app")).toBeInTheDocument();
     expect(screen.getByText(/the local answer model could not be reached/)).toBeInTheDocument();
     // The other half of the same distinction.
-    expect(screen.queryByText("The backend is not running")).toBeNull();
+    expect(screen.queryByText("The app is not answering at the moment")).toBeNull();
   });
 
   it("distinguishes a 503 gateway (nothing served it) from a served error", async () => {
@@ -212,7 +212,7 @@ describe("AnalysisModeScreen: four states, four renderings", () => {
     await ask(user);
     // A gateway status means nothing answered on the port - the client maps it
     // to disconnected, and the screen must follow it there.
-    expect(await screen.findByText("The backend is not running")).toBeInTheDocument();
+    expect(await screen.findByText("The app is not answering at the moment")).toBeInTheDocument();
   });
 
   it("shows an EMPTY RESULT as empty, not as a failure and not as a spinner that never stops", async () => {
@@ -233,7 +233,7 @@ describe("AnalysisModeScreen: four states, four renderings", () => {
     render(<AnalysisModeScreen />);
     await ask(user);
     expect(await screen.findByText("No answer could be written for this question.")).toBeInTheDocument();
-    expect(screen.queryByText("The backend is not running")).toBeNull();
+    expect(screen.queryByText("The app is not answering at the moment")).toBeNull();
     expect(screen.queryByText(/Writing the answer/)).toBeNull();
   });
 });

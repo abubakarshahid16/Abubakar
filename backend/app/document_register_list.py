@@ -332,9 +332,11 @@ def _contract_parts(conn, rows: list[dict], open_ids: set[str], files: dict[str,
     for i in range(0, len(ids), 500):
         part = ids[i : i + 500]
         for r in conn.execute(
-            f"SELECT document_id, page_no, text FROM pages WHERE document_id IN ({','.join('?' * len(part))}) AND page_no <= ? ORDER BY document_id, page_no",
+            "SELECT p.document_id, p.text, o.text FROM pages p"  # a scanned page has its words in `page_ocr`
+            " LEFT JOIN page_ocr o ON o.document_id = p.document_id AND o.page_no = p.page_no AND o.error IS NULL"
+            f" WHERE p.document_id IN ({','.join('?' * len(part))}) AND p.page_no <= ? ORDER BY p.document_id, p.page_no",
             (*part, contract_papers.INDEX_PAGES)):
-            pages.setdefault(r[0], []).append(r[2] or "")
+            pages.setdefault(r[0], []).append((r[1] or "").strip() or r[2] or "")
     # the contract's own index, one the person may open (the fullest, when two are held)
     index, names = max(((i, contract_papers.index_names(pages.get(i, []))) for i in sorted(ids) if i in open_ids), key=lambda x: len(x[1]), default=(None, {}))
     first = {i: (pages.get(i) or [""])[0] for i in ids}
@@ -497,6 +499,8 @@ def listing(
     blank = [r for r in listed if _shown(r, column) == ""]
     filled.sort(key=lambda r: (key(r), r["document_id"]), reverse=direction == "desc")
     blank.sort(key=lambda r: r["name"].casefold())
+    if button == "contract" and column == "title" and direction != "desc":  # the contract's own parts first, then what stands beside it
+        filled.sort(key=lambda r: not r.get("contract_order"))
     ordered = filled + blank  # an empty value sorts last either way: it is not "smallest"
     if sort == BEST and matches is not None:
         by_title = _sort_key("title")

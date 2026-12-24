@@ -272,7 +272,7 @@ export function ConnectionBadge({ connection }: { connection: Connection }) {
         aria-live="assertive"
       >
         <span aria-hidden className="h-2 w-2 rounded-full bg-warn-500" />
-        Backend offline
+        Not answering
       </span>
     );
   }

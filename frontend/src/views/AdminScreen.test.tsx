@@ -115,7 +115,7 @@ describe("offline is not a failed request", () => {
   it("renders the disconnected state, not an error card", async () => {
     render(<AdminScreen client={client({ users: vi.fn(async () => offline()) })} />);
     await waitFor(() =>
-      expect(screen.getByText("The backend is not running")).toBeInTheDocument(),
+      expect(screen.getByText("The app is not answering at the moment")).toBeInTheDocument(),
     );
   });
 });

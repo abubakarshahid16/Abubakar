@@ -121,8 +121,8 @@ export function ErrorState({ error, onRetry }: { error: ApiError; onRetry?: () =
 }
 
 /**
- * Shown whenever the API cannot be reached. Deliberately blunt: an operator
- * must never mistake a dead backend for a quiet one.
+ * Shown whenever the API cannot be reached: nobody may mistake it for a quiet app. A manager reads what it means and that the page
+ * comes back by itself (the shell asks again every few seconds); the commands stand folded, for the person who keeps the app running.
  */
 export function DisconnectedState({ onRetry }: { onRetry?: () => void }) {
   return (
@@ -130,23 +130,28 @@ export function DisconnectedState({ onRetry }: { onRetry?: () => void }) {
       role="alert"
       className="rounded-lg border border-warn-500/50 bg-warn-500/10 p-5 text-sm"
     >
-      <p className="font-medium text-warn-500">The backend is not running</p>
+      <p className="font-medium text-warn-500">The app is not answering at the moment</p>
       <p className="mt-2 text-slateish-300">
-        Nothing on this screen is live. Any figures shown elsewhere are the last
-        values received and may be out of date.
+        It may be getting an update, which takes a few minutes. You do not have to do anything: this page comes back by
+        itself. Figures you saw before may be out of date.
       </p>
-      <pre className="mt-3 overflow-x-auto rounded bg-ink-900 p-3 font-mono text-xs text-slateish-300">
-{START_BACKEND_COMMAND}
-      </pre>
+      <p className="mt-2 text-slateish-300">Still here after 15 minutes? Tell the person who keeps the app running.</p>
       {onRetry && (
         <button
           type="button"
           onClick={onRetry}
           className="mt-3 rounded border border-warn-500/60 px-3 py-1 text-warn-500 hover:bg-warn-500/15"
         >
-          Retry connection
+          Try now
         </button>
       )}
+      <details className="mt-3 text-slateish-300">
+        <summary className="cursor-pointer">For the person who keeps the app running</summary>
+        <p className="mt-2">Start it again on its computer:</p>
+        <pre className="mt-2 overflow-x-auto rounded bg-ink-900 p-3 font-mono text-xs text-slateish-300">
+{START_BACKEND_COMMAND}
+        </pre>
+      </details>
     </div>
   );
 }

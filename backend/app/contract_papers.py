@@ -178,8 +178,7 @@ def mark(rows: list[dict], parts: dict[str, Part | None], names: dict[Part, str]
             if newer:
                 best = max(newer, key=lambda o: (rev[o["document_id"]], o["document_id"]))
                 row["older_than"] = {"document_id": best["document_id"], "revision": best["revision"] or revisions.get(best["document_id"])}
-            else:
-                row["also_held"] = [o["document_id"] for o in alike if mine is not None and rev[o["document_id"]] == mine]
+            row["also_held"] = [o["document_id"] for o in alike if mine is not None and rev[o["document_id"]] == mine]
             row["contract_order"] = f"{part.order}{99 - (mine if mine is not None else -1):03d}"
             # a paper with a number of its own is titled by its own title block; every other part by the contract's index, else its own words
             if (row["title"] is None and row["document_id"] not in cleared) or (not row["number"] and row["where"].get("title", "").startswith("file name")):

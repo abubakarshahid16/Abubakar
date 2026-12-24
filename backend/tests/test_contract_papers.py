@@ -90,6 +90,25 @@ def test_a_search_never_puts_the_older_revision_first_and_finds_a_part_by_its_na
     assert [r["document_id"] for r in _page(contract, q="insurance", sort="best")["rows"]] == ["a1"]
 
 
+def test_the_contracts_parts_stand_before_the_papers_beside_it(contract):
+    _doc("minutes", "Boat minutes.pdf", "", role=CON)
+    ids = [r["document_id"] for r in _page([*contract, "minutes"])["rows"]]
+    assert ids[0] == "a1" and set(ids[-2:]) == {"minutes", "index"}
+
+
+def test_two_files_of_an_older_revision_are_one_paper_too(contract):
+    _doc("b6x", "SCHEDULE B JOB SPECIFICATION - Rev 06.pdf", "", role=CON)
+    rows = _rows([*contract, "b6x"])
+    assert rows["b6"]["also_held"] == ["b6x"] and rows["b6x"]["also_held"] == ["b6"] and rows["b6x"]["older_than"]["revision"] == "07"
+
+
+def test_a_scanned_page_is_read_from_its_recognised_words(contract):
+    _doc("scan", "Widget Project.pdf", "", role=CON)
+    with L.connect() as c:
+        c.execute("INSERT INTO page_ocr (document_id, page_no, text, char_count, engine, model, dpi, box_count, seconds, recognised_at, batch_no) VALUES ('scan',1,?,1,'e','m',150,1,1.0,'x',0)", ('SCHEDULE "C"\nATTACHMENT III C\nRates',))
+    assert _rows([*contract, "scan"])["scan"]["part"] == "Schedule C, Attachment III C"
+
+
 def test_a_paper_the_person_may_not_open_neither_marks_nor_names(contract):
     rows = _rows(["b6", "a1"])
     assert rows["b6"]["older_than"] is None and rows["a1"]["title"] == "Schedule A, Appendix 1"
