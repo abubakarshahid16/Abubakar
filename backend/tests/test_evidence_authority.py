@@ -71,7 +71,7 @@ def test_every_class_has_plain_words_and_unknown_is_shown_only_where_asked():
     assert (
         EA.shown_words(EA.UNKNOWN) == "" and EA.prompt_label(EA.UNKNOWN) == ""
     )  # chips, sheet cells and prompts: nothing
-    assert set(EA.RESTS_ON) == set(EA.WEAK) == {EA.CONTRACTOR, EA.CORRESPONDENCE, EA.AI}
+    assert set(EA.RESTS_ON) == set(EA.WEAK) == {EA.CONTRACTOR, EA.CORRESPONDENCE, EA.AI, EA.GUIDANCE}
 
 
 # ------------------------------------------------------------------------------------------------ the facts from the database
@@ -844,3 +844,21 @@ def test_the_page_groups_carry_the_class_and_notes_of_their_own_lines():
         ),
         (None, None),  # a group with no line of the page says nothing
     ]
+
+
+def test_a_best_practice_is_guidance_whatever_its_role_and_never_a_requirement_by_itself():
+    _doc("g1", filename="SABP-X-901 invented pump advice.pdf", role="COMPANY_STANDARD")
+    _doc("g2", filename="sabp_x_902.pdf", role="COMPANY_STANDARD")
+    _doc("s9", filename="SAES-X-901 invented, compared with SABP-X-901.pdf", role="COMPANY_STANDARD")
+    _doc("c9", filename="SABP-X-903 in the contract.pdf", role="CONTRACT_DOCUMENT")
+    with db.connect() as conn:
+        kinds = EA.classes_of(conn, ["g1", "g2", "s9", "c9"])
+    assert kinds == {"g1": EA.GUIDANCE, "g2": EA.GUIDANCE, "s9": EA.STANDARD, "c9": EA.CONTRACT}
+    assert EA.prompt_label(EA.GUIDANCE) == "; best practice: guidance, not a requirement"
+    said = "The pump shall have two seals [S1]."
+    assert EA.weak_marks(said, [EA.GUIDANCE]) and not EA.weak_marks("The pump shall have two seals [S1][S2].", [EA.GUIDANCE, EA.STANDARD])
+    assert not EA.weak_marks("The best practice recommends two seals [S1].", [EA.GUIDANCE])
+    points = [{"n": 1, "book_document_id": "g1", "comment": "Two seals are required.", "source": "held standard"}]
+    with db.connect() as conn:
+        EA.label_points(conn, points)
+    assert points[0]["authority"] == EA.GUIDANCE and points[0]["authority_note"] == EA.RESTS_ON[EA.GUIDANCE]

@@ -263,7 +263,7 @@ def sources_for(item: dict[str, Any], answer: str, *, user_id: str | None, visib
     papers, wording = _Papers(may_read, answer), key(working(item)[0]) or "word-import"
     usable = ("proposed", "verified")
     solid = [r for r in item.get("evidence") or [] if r["evidence_state"] in usable and may_read(r["document_id"]) and r["supersession_state"] != "superseded"
-             and r.get("authority") in (EA.CONTRACT, EA.STANDARD, EA.COMPANY_APPROVED)]  # fmt: skip
+             and r.get("authority") in (EA.CONTRACT, EA.STANDARD, EA.COMPANY_APPROVED, EA.GUIDANCE)]  # fmt: skip
     chosen: list[str] = []
     by_number: set[str] = set()
 
