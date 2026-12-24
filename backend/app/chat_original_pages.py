@@ -17,6 +17,7 @@ import logging
 import re
 
 from .config import settings
+from .number_pictures import readings
 
 log = logging.getLogger(__name__)
 
@@ -71,13 +72,13 @@ def _quoted_page(conn, doc: str, start: int, end, quotes: list[str]) -> tuple[in
         last = start
     if last <= start:
         return start, False
-    texts = {int(r[0]): _squash(str(r[1] or "")) for r in conn.execute(
+    texts = {int(r[0]): [_squash(t) for t in readings(str(r[1] or ""))] for r in conn.execute(
         "SELECT page_no, text FROM pages WHERE document_id = ? AND page_no BETWEEN ? AND ?", (doc, start, last))}
     for q in quotes:
         needle = _squash(q)
         if len(needle.split()) < MIN_QUOTE_WORDS:
             continue  # a short quote can sit on several pages by chance: it never picks a page
-        found = [pg for pg, t in texts.items() if needle and needle in t]
+        found = [pg for pg, t in texts.items() if needle and any(needle in one for one in t)]
         if len(found) == 1:
             return found[0], False
     return start, True

@@ -2948,7 +2948,7 @@ def _load_pages(conn, doc_id: str):
         "PRAGMA table_info(pages)")}
     page_rows = conn.execute(
         f"""SELECT p.page_no,
-                  COALESCE(NULLIF(o.text, ''), p.text) AS text,
+                  COALESCE(NULLIF(o.text, ''), REPLACE(p.text, char(8194), ' ')) AS text,  -- `number_pictures.MARK`
                   CASE WHEN o.page_no IS NULL OR o.text = '' THEN 0 ELSE 1 END
                       AS recognised,
                   o.min_conf AS min_conf,

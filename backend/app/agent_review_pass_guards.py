@@ -29,6 +29,7 @@ from typing import Any
 from . import agent_bind
 from . import agent_review_absence as absence
 from . import agent_review_verdict as verdict
+from .number_pictures import without
 from .reader_api import _fold
 
 CODE_FIELD_UNKNOWN = "pass_field_unknown"
@@ -379,6 +380,10 @@ class Book:
             self._plain[n] = _fold(self.pages.get(n, ""))
         return self._plain[n]
 
+    def bare(self, n: int) -> str:
+        """The page as the PDF itself holds it, without the clause numbers placed in it (`number_pictures`)."""
+        return _fold(without(self.pages.get(n, "")))
+
     def hyph(self, n: int) -> str:
         if n not in self._hyph:
             self._hyph[n] = _fold(_joined(self.pages.get(n, "")))
@@ -389,7 +394,11 @@ class Book:
 
 
 def _on_page(plain: str, hyph: str, book: Book, n: int) -> bool:
-    return plain in book.plain(n) or (hyph != "" and hyph in book.hyph(n))
+    return (
+        plain in book.plain(n)
+        or (hyph != "" and hyph in book.hyph(n))
+        or plain in book.bare(n)
+    )
 
 
 def _over_break(plain: str, hyph: str, book: Book, n: int) -> bool:
@@ -399,6 +408,7 @@ def _over_break(plain: str, hyph: str, book: Book, n: int) -> bool:
     for q, first, second in (
         (plain, book.plain(n), book.plain(n + 1)),
         (hyph, book.hyph(n), book.hyph(n + 1)),
+        (plain, book.bare(n), book.bare(n + 1)),
     ):
         at = f"{first} {second}".find(q) if q else -1
         if 0 <= at < len(first) < at + len(q):

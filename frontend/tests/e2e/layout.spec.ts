@@ -130,6 +130,38 @@ test("the pages stay whole beside the open assistant", async ({ page }) => {
   }
 });
 
+const work = (id: string, label: string, parts: number[], search: string | null) => ({
+  id, label, one: label, many: label, sign: "contract", total: parts.reduce((a, b) => a + b, 0), page: "technicalQueries", search, late: 7, late_to_send: 7, dated: 15, stopped: 0, soon: null, since: "2026-11-17", not_timed: 7, items: [],
+  stages: { app: parts[0], engineer: parts[1], send: parts[2], done: parts[3], record: parts[4] },
+});
+
+test("the Dashboard's bars show every figure at any width, beside the assistant too", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.route(/\/api\/dashboard\/brief(\?.*)?$/, async (route) => {
+    const answer = await route.fetch();
+    const got = await answer.json();
+    return route.fulfill({ json: { ...got, work: { ...got.work, kinds: [work("CFC", "CFCs", [15, 10, 20, 13, 26], "?kind=CFC"), work("TQ", "Technical queries", [0, 144, 0, 0, 21], "?kind=TQ")] } } });
+  });
+  await page.setViewportSize({ width: 1290, height: 740 });
+  await page.goto("/dashboard");
+  await expect(page.locator(".kit-work__bar .kit-portion")).toHaveCount(7, { timeout: 20_000 });
+  const cut = () => page.locator(".kit-work__bar").evaluateAll((bars) => bars.flatMap((bar) => {
+    const end = bar.getBoundingClientRect().right;
+    return [...bar.querySelectorAll<HTMLElement>(".kit-portion")].filter((e) => e.scrollWidth > e.clientWidth || e.getBoundingClientRect().right > end + 1).map((e) => e.textContent);
+  }));
+  const at = async (width: number, panel: string | null) => {
+    await page.setViewportSize({ width, height: 740 });
+    await page.evaluate((w) => { if (w) document.documentElement.style.setProperty("--assistant-width", w); }, panel);
+    await page.waitForTimeout(900);
+    expect.soft(await cut(), `figures cut at ${width}, panel ${panel}`).toEqual([]);
+    if (width >= 768) expect.soft(await faults(page), `${width}, panel ${panel}`).toEqual([]);
+  };
+  for (const width of [390, 800, 1032, 1240, 1290, 1694]) await at(width, null);
+  await page.getByRole("button", { name: "Ask the assistant" }).click();
+  for (const width of [1286, 1600, 1920]) await at(width, null);
+  for (const width of [1500, 1600, 1920]) await at(width, "560px"); // the wider panel of a long answer
+});
+
 test("the measure sees the fault it was written for", async ({ page }) => {
   await page.setViewportSize({ width: 1290, height: 740 });
   await page.goto("/dashboard");

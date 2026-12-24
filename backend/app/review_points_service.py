@@ -26,6 +26,7 @@ from . import (
 )
 from .config import settings
 from .db import connect
+from .number_pictures import readings
 
 DONE = ("complete", "completed")
 
@@ -151,7 +152,7 @@ def _on_page(document_id: str | None, page, text, scope) -> bool:
         )
         .fetchone()
     )
-    return bool(row) and quote in _fold(row["text"])
+    return bool(row) and any(quote in _fold(t) for t in readings(row["text"]))
 
 
 def _sides(finding: dict, scope) -> dict:
