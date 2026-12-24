@@ -118,7 +118,7 @@ describe("a link to one of the app's own files", () => {
     expect(say(404, "page 9 is out of range (document has 1)")).toBe("The file has 1 page, so it has no page 9.");
     expect(say(404, "no document with that id")).toBe(say(403, "")); // a hidden paper reads as one that is not there
     expect(say(404, "this kind of file has no printed pages to show")).toMatch(/no fixed pages/);
-    expect(say(404, "the stored original is no longer on disk")).toMatch(/no longer stored/);
+    expect(say(404, "the stored original is no longer on disk")).toMatch(/not on this computer/);
     expect(say(404, "this Word file's page cannot be drawn: it took too long")).toBe("This Word file's page cannot be drawn: it took too long.");
     expect(say(401, "x")).toMatch(/signed out/);
     expect(say(502, "x")).toMatch(/did not answer/);

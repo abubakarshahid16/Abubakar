@@ -120,7 +120,7 @@ export function DashboardView({
       onRetry={() => { void load(); void loadDelivery(); }} onOpen={onOpenTarget ?? (() => undefined)}
       actions={<>
         {onOpenReview ? <Button onClick={() => onOpenReview()}>Start a review</Button> : null}
-        <ButtonLink href="/api/management/report" download="epc-management-report.pdf" data-testid="download-management-report"
+        <ButtonLink href="/api/management/report" download="management-report.pdf" data-testid="download-management-report"
           title="Team copy: AI, to be checked. Counts only documents you can open.">Download report (PDF)</ButtonLink>
       </>} />
   ) : null;
@@ -343,7 +343,7 @@ export function DashboardView({
       <AtAGlance />
       {/* THE MANAGEMENT REPORT (goal 17): the same figures as above, with their boundary, a time stamp and page numbers, as a PDF for the team */}
       <p className="mt-2 text-xs">
-        <a className="font-medium text-signal-400 hover:underline" href="/api/management/report" download="epc-management-report.pdf" data-testid="download-management-report">Download report (PDF)</a>
+        <a className="font-medium text-signal-400 hover:underline" href="/api/management/report" download="management-report.pdf" data-testid="download-management-report">Download report (PDF)</a>
         <span className="ml-2 text-slateish-500">Team copy: AI, to be checked. Counts only documents you can open.</span>
       </p>
 

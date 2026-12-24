@@ -99,7 +99,7 @@ describe("the list of what needs a person", () => {
   });
 
   it("a standard that was asked for is still not held", () => {
-    expect(missingTitle([], 0)).toBe("Every standard our papers cite is in the library");
+    expect(missingTitle([], 0)).toBe("No missing standard is cited in the papers read so far");
     expect(missingTitle([], 2)).toBe("All 2 missing standards have been asked for");
     const gap = (identifier: string, cited: number) => ({ identifier, standard_family: "Invented", cited_by: Array.from({ length: cited }, (_, i) => `p${i}`), status: "MISSING" }) as never;
     const two = [gap("INV 1", 2), gap("INV 2", 2)];

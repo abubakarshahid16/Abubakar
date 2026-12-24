@@ -509,7 +509,9 @@ def history(item_id: str) -> list[dict]:
 
 def alerts(*, allowed_document_ids: frozenset[str] | None = None) -> list[dict]:
     """Return deterministic reminder/escalation facts; sending is separate."""
-    today = datetime.now(UTC).date()
+    from .technical_query_inbox import SAUDI
+
+    today = datetime.now(SAUDI).date()  # the day of the people who wait for it, as on every other list
     rows = list_items(allowed_document_ids=allowed_document_ids)
     result: list[dict] = []
     for row in rows:

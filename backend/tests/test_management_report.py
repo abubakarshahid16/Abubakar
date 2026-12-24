@@ -74,7 +74,7 @@ def test_a_part_that_could_not_be_read_is_named_and_never_counted_as_zero():
     text = _flat(_read(management_report.render(dict.fromkeys(W_PARTS)))[0])
     assert "figures could not be read" in text
     assert "This is not a count of zero." in text
-    assert "papers can be searched" not in text and "Every standard" not in text
+    assert "papers can be searched" not in text and "No missing standard" not in text
 
 
 W_PARTS = ("brief", "reviews", "missing", "roles", "delivery", "warnings")
@@ -132,7 +132,7 @@ def test_each_figure_is_the_one_its_own_page_reads(monkeypatch):
     assert got.headers["cache-control"] == "private, no-store"
 
     def broken(*_a, **_k):
-        raise ValueError("x")
+        raise RuntimeError("invented fault")  # any kind of fault costs its own part only
 
     from app import main
 
@@ -151,3 +151,29 @@ def test_a_reader_with_no_grants_gets_no_name_and_no_number_of_another_ones_pape
 def test_the_file_goes_to_the_data_folder():
     path = management_report.render(_figures("nothing at all"))
     assert path.parent == settings.data_dir / "management_reports"
+
+
+def test_an_administrator_without_grants_gets_the_dashboards_own_system_checks(monkeypatch):
+    from app import main, metrics
+
+    asked = []
+    monkeypatch.setattr(metrics, "all_warnings", lambda allowed, host: asked.append((allowed, host)) or [])
+    admin = access.AccessScope(user_id="a", allowed_document_ids=frozenset(), capabilities=frozenset({"admin"}))
+    management_figures.collect(admin)
+    management_figures.collect(access.empty_scope("nobody"))
+    assert asked == [(None, True), ([], False)]
+    assert asked[0] == main.metrics_scope(admin)
+
+
+def test_the_reviews_add_up_and_a_sign_that_prints_nothing_cuts_no_title():
+    figures = _figures("nothing at all")
+    figures["reviews"] = {
+        **_figures("reviews")["reviews"], "papers_with_a_review": 6, "reviews_signed": 0, "reviews_awaiting_decision": 1, "reviews_running": 0,
+    }
+    figures["delivery"] = {
+        "deliverables_total": 1,
+        "alerts": [{"deliverable_id": "1", "wbs_code": "INV-1", "title": "Before \x00\x07 after", "days_overdue": 3}],
+    }
+    text = _flat(_read(management_report.render(figures))[0])
+    assert "5 others stopped, failed or were closed" in text
+    assert "Before after" in text

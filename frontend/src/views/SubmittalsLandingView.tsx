@@ -178,13 +178,13 @@ export function SubmittalsLandingView({ onOpenRun, onOpenRunTab, inbox = INBOX_I
     <section className={NEW_LOOK ? "w-full space-y-6" : "mx-auto w-full max-w-7xl space-y-6"} aria-labelledby="submittals-landing-title">
       {NEW_LOOK ? (
         // the new look (owner): the page title is the menu's name; the purpose is one fold away, the work comes first
-        <header>
+        <div>
           <PageHeader title="AI Submittal Review" titleId="submittals-landing-title" lead="Check one contractor document against the standards that apply. An engineer signs before the contractor sees anything." />
           <InfoFold title="What a review does" className="mt-2">
             <p>{PURPOSE}</p>
             <p className="mt-1">{REVIEW_EACH_LINE}</p>
           </InfoFold>
-        </header>
+        </div>
       ) : (
       <header>
         <p className="text-sm font-semibold uppercase tracking-[0.16em] text-signal-400">

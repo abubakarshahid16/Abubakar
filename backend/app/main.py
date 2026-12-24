@@ -654,6 +654,14 @@ def metrics(request: Request,
     open is only defensible if the screen says so out loud.
     """
     reject_unknown_params(request, set())
+    allowed, host = metrics_scope(scope)
+    return metrics_mod.snapshot(
+        ingest_mod.get_worker().status(), allowed, allowed is None, host)
+
+
+def metrics_scope(scope: access.AccessScope) -> tuple[list[str] | None, bool]:
+    """Whose papers the figures count (None: all) and whether the machine's own facts may be told. The ONE home, read by the route above
+    and by the management report, so the two never count over different papers."""
     # Corpus-wide aggregate counts are a deliberate administrator capability;
     # host telemetry is narrower and must never be admitted merely because the
     # auth mode treats an anonymous caller as unrestricted for document reads.
@@ -670,9 +678,7 @@ def metrics(request: Request,
     # unrestricted development read scope. Host telemetry is not a document
     # read, so use the actual capability set here and keep the two boundaries
     # separate.
-    return metrics_mod.snapshot(
-        ingest_mod.get_worker().status(), allowed, corpus_wide,
-        "admin" in scope.capabilities)
+    return allowed, "admin" in scope.capabilities
 
 
 # --------------------------------------------------------------- documents

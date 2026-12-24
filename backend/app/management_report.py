@@ -12,6 +12,7 @@ team copy.
 from __future__ import annotations
 
 import html
+import re
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -22,7 +23,7 @@ import pymupdf
 from . import management_words as W
 from . import pdf_guard
 from .config import settings
-from .technical_query_inbox import SAUDI
+from .technical_query_inbox import SAUDI, when
 
 WIDE, HIGH, LEFT, RIGHT = 595.0, 842.0, 44.0, 551.0
 TOP, BOTTOM = 58.0, 780.0
@@ -41,6 +42,9 @@ RED, GREY_BAR, PALE = _rgb("a3201a"), _rgb("aab4c1"), _rgb("e9edf2")
 TEAM_COPY = "Team copy: AI, to be checked. Not for the contractor."
 #: Rows of a long list printed in full; the rest are counted in a sentence and stay in the app.
 LONG_LIST = 30
+
+#: Signs that print nothing; one of them would end the line where it stands.
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
 class _Sheet:
@@ -66,7 +70,7 @@ class _Sheet:
         """`text` in lines no wider than `width`; a word longer than a line is carried over, never cut off."""
         font = self.bold if bold else self.plain
         lines, line = [], ""
-        for word in str(text).split():
+        for word in _CONTROL.sub(" ", str(text)).split():
             trial = f"{line} {word}" if line else word
             if font.text_length(trial, size) <= width:
                 line = trial
@@ -395,9 +399,11 @@ def _reviews(s: _Sheet, reviews: dict | None) -> None:
     if not reviews or not reviews.get("papers_with_a_review"):
         return
     r = reviews
+    others = r["papers_with_a_review"] - r["reviews_signed"] - r["reviews_awaiting_decision"] - r["reviews_running"]
+    rest = f" {W.n(others)} {W.plural(others, 'other', 'others')} stopped, failed or {W.plural(others, 'was', 'were')} closed with an engineer\u2019s code under the earlier method." if others > 0 else ""
     s.section(
         f"{W.n(r['reviews_signed'])} of {W.n(r['papers_with_a_review'])} reviewed papers {W.plural(r['reviews_signed'], 'is', 'are')} signed by an engineer",
-        f"Counted by the newest review of each paper. {W.n(r['reviews_awaiting_decision'])} {W.plural(r['reviews_awaiting_decision'], 'waits', 'wait')} for a signature and {W.n(r['reviews_running'])} {W.plural(r['reviews_running'], 'is', 'are')} running now.",
+        f"Counted by the newest review of each paper. {W.n(r['reviews_awaiting_decision'])} {W.plural(r['reviews_awaiting_decision'], 'waits', 'wait')} for a signature and {W.n(r['reviews_running'])} {W.plural(r['reviews_running'], 'is', 'are')} running now.{rest}",
         keep=0,
     )
 
@@ -410,7 +416,7 @@ def _changes(s: _Sheet, brief: dict) -> None:
         return
     rows = []
     for c, words in changes[:LONG_LIST]:
-        at = datetime.fromisoformat(c["at"].replace("Z", "+00:00")).astimezone(SAUDI)
+        at = when(c["at"]).astimezone(SAUDI)
         rows.append([f"{'Today' if at.date().isoformat() == brief['today'] else 'Yesterday'}, {at:%H:%M}", words])
     s.table([("When", 110), ("What", 397)], rows)
     _left_out(s, len(rows), len(changes), "the pages")

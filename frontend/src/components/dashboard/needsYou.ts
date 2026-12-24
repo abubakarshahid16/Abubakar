@@ -52,7 +52,7 @@ const queryRow = (q: BriefQuery) => {
 };
 
 export const missingFirst = (rows: MissingStandard[]) =>
-  rows.filter((r) => r.status === "MISSING_LOCALLY").sort((a, b) => b.cited_by.length - a.cited_by.length || a.identifier.localeCompare(b.identifier));
+  rows.filter((r) => r.status === "MISSING_LOCALLY").sort((a, b) => b.cited_by.length - a.cited_by.length || (a.identifier < b.identifier ? -1 : 1));
 
 export const needOf = (brief: DashboardBrief | null | undefined, id: RegisterNeedId) => brief?.documents.needs.find((x) => x.id === id);
 
@@ -251,7 +251,7 @@ export function addedTitle(added: Array<{ count: number }>): string {
 export function missingTitle(rows: MissingStandard[], cited: number): string {
   const [first, second] = rows;
   if (!first && cited > 0) return `All ${n(cited)} missing standards have been asked for`.replace("All 1 missing standards have", "The one missing standard has");
-  if (!first) return "Every standard our papers cite is in the library";
+  if (!first) return "No missing standard is cited in the papers read so far";
   const asked = cited > rows.length; // some are already asked for: then this list is not every missing standard
   if (!second || first.cited_by.length > second.cited_by.length) return asked ? `${first.identifier} is the one to ask for first` : `${first.identifier} is the missing standard cited most`;
   return asked ? `${n(rows.length)} missing standards have not been asked for yet` : `${n(rows.length)} cited standards are not in the library`;

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import re
 from datetime import date
+from itertools import pairwise
 from typing import Any
 
 ROWS = 4
@@ -30,6 +31,10 @@ _FILE_END = re.compile(
     r"\.(pdf|docx?|xlsx?|pptx?|txt|msg|eml|png|jpe?g|tiff?|zip)\s*$", re.IGNORECASE
 )
 
+_LEADING_NUMBER = re.compile(
+    r"^(?:TQ|CFC|IQ)\s*[-\u2013]?\s*\d+\s*[-\u2013:]?\s*", re.IGNORECASE
+)
+
 
 def n(value: int) -> str:
     return f"{value:,}"
@@ -44,21 +49,72 @@ def tag_of(query: dict) -> str:
     return found.group(0).upper() if found else ""
 
 
+def _without_own_number(subject: str, tag: str) -> str:
+    """`withoutOwnNumber` of frontend/src/views/technicalQueryQuestion.ts, rule for rule: only the exact own number goes, with the one
+    joining sign beside it, and a subject that would be left with nothing is kept whole."""
+    parts = re.fullmatch(r"(TQ|CFC|IQ)(-[A-Z])?-(\d+)", tag, re.IGNORECASE)
+    if not parts:
+        return subject
+    series = rf"[-\s]?{parts[2][1:]}" if parts[2] else ""
+    own = re.compile(
+        rf"{parts[1]}{series}[-\s]?0*{int(parts[3])}(?![0-9A-Za-z])", re.IGNORECASE
+    )
+    out = subject
+    for hit in reversed(list(own.finditer(subject))):
+        start, end = hit.span()
+        before = subject[start - 1] if start else ""
+        after = subject[end : end + 1]
+        if re.match(r"[0-9A-Za-z]", before):
+            continue  # inside another word or number ("XTQ-80")
+        join = " "
+        if before and before in "([" and after and after in ")]":
+            start, end = start - 1, end + 1
+        elif before == "-" and after == "-":
+            end, join = end + 1, ""
+        elif before == "-":
+            start -= 1
+        elif separator := re.match(r"\s*[-\u2013:](?=\s|$)", subject[end:]):
+            end += separator.end()
+        out = f"{out[:start]}{join}{out[end:]}"
+    out = re.sub(r"\s+", " ", out)
+    out = re.sub(r"\s+([.,;:!?)\]])", r"\1", out).strip()
+    return out if re.search(r"[0-9A-Za-z]", out) else subject
+
+
+def _slug_words(topic: str) -> str:
+    """`slugWords` of the same file: a file-name-like subject ("Seal-Gas-Panel") in words, codes and tags kept as they are."""
+    if not re.fullmatch(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+", topic.strip()):
+        return topic
+    parts = topic.strip().split("-")
+
+    def code(part: str) -> bool:
+        return bool(re.search(r"[0-9]", part)) or len(part) == 1 or part.upper() == part
+
+    if not all(re.match(r"[A-Z0-9]", p) for p in parts) or all(map(code, parts)):
+        return topic
+    out = parts[0]
+    for previous, part in pairwise(parts):
+        both = code(part) and code(previous)
+        out += ("-" if both else " ") + (part if code(part) else part.lower())
+    return out
+
+
 def subject_of(query: dict) -> str:
-    """What the query is about: its stored line, else its short title or subject without its own number and file ending."""
+    """What the query is about, as every list shows it (`listSubject` of the same file): its stored line, else its short title or subject
+    without its own number; a subject that is only a file name gives the file name's words."""
+    tag = tag_of(query)
     if query.get("about"):
         words = str(query["about"])
     else:
-        words = str(query.get("title_short") or query.get("subject") or "").strip()
-        words = _FILE_END.sub("", words).replace("_", " ")
-        ref, tag = str(query.get("ref") or ""), tag_of(query)
-        for own in (ref, tag):
-            if own:
-                words = re.sub(re.escape(own), "", words, flags=re.IGNORECASE)
-        words = re.sub(r"\s+", " ", words).strip(" -\u2013:")
-    if not re.search(r"[A-Za-z]{2,}", words):
-        words = tag or "No subject"
-    return words[0].upper() + words[1:]
+        title = query.get("title_short")
+        words = str(title if title is not None else query.get("subject") or "").strip()
+        if _FILE_END.search(words):
+            words = _LEADING_NUMBER.sub("", _FILE_END.sub("", words))
+            words = re.sub(r"\s+", " ", words.replace("_", " ")).strip()
+        words = _slug_words(_without_own_number(words, tag))
+        if not re.search(r"[A-Za-z]{2,}", words):
+            words = tag or "No subject"
+    return words[:1].upper() + words[1:]
 
 
 def days_words(left: int | None) -> str:
@@ -476,7 +532,7 @@ def missing_title(rows: list[dict], cited: int) -> str:
     """`rows`: those nobody has asked for yet; `cited`: every cited standard that is not held, asked for or not."""
     if not rows:
         if cited == 0:
-            return "Every standard our papers cite is in the library"
+            return "No missing standard is cited in the papers read so far"
         return (
             "The one missing standard has been asked for"
             if cited == 1

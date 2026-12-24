@@ -447,7 +447,7 @@ export function AdminView(props: AdminViewProps) {
 
   return (
     <div className="space-y-8">
-      <header>
+      <div>
         {NEW_LOOK ? (
           <>
             <PageHeader title="Administration" lead={<span data-testid="admin-summary">Who may use the app and which documents each team may see. The review settings are further down.</span>} />
@@ -464,7 +464,7 @@ export function AdminView(props: AdminViewProps) {
             team's documents.
           </p>
         </>)}
-      </header>
+      </div>
 
       {summary.length > 0 && (
         <section

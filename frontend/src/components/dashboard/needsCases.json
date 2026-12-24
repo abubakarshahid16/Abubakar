@@ -2501,5 +2501,548 @@
    ],
    "needs": []
   }
+ },
+ {
+  "name": "subjects with their own number, 1",
+  "figures": {
+   "brief": {
+    "as_of": "2026-03-10T09:00:00Z",
+    "today": "2026-03-10",
+    "changes": [],
+    "queries": {
+     "open": 5,
+     "dated": 4,
+     "undated": 1,
+     "due_later": 0,
+     "late": {
+      "count": 4,
+      "rows": [
+       {
+        "id": "s0",
+        "ref": "TQ-12",
+        "kind": "TQ",
+        "subject": "TQ-120 follow up to TQ-12",
+        "title_short": null,
+        "about": null,
+        "deadline": null,
+        "days_left": -9,
+        "status": "Approved",
+        "next_action": ""
+       },
+       {
+        "id": "s1",
+        "ref": "TQ-12",
+        "kind": "TQ",
+        "subject": "TQ-00012 (TQ-12) clarification",
+        "title_short": null,
+        "about": null,
+        "deadline": null,
+        "days_left": -9,
+        "status": "Approved",
+        "next_action": ""
+       },
+       {
+        "id": "s2",
+        "ref": "TQ-12",
+        "kind": "TQ",
+        "subject": "Pump-TQ-12-Rev2",
+        "title_short": null,
+        "about": null,
+        "deadline": null,
+        "days_left": -9,
+        "status": "Approved",
+        "next_action": ""
+       },
+       {
+        "id": "s3",
+        "ref": "90000-ABC-TQ-00012",
+        "kind": "TQ",
+        "subject": "90000-ABC-TQ-00012 Seal gas",
+        "title_short": null,
+        "about": null,
+        "deadline": null,
+        "days_left": -9,
+        "status": "Approved",
+        "next_action": ""
+       }
+      ]
+     },
+     "waiting": {
+      "count": 1,
+      "by_kind": {
+       "CFC": 1
+      },
+      "rows": [
+       {
+        "id": "5",
+        "ref": "INV-ACME-CFC-00005",
+        "kind": "CFC",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": -1,
+        "status": "Awaiting approval",
+        "next_action": ""
+       }
+      ]
+     },
+     "due": []
+    },
+    "documents": {
+     "total": 10,
+     "ready": 8,
+     "reading": 1,
+     "not_searchable": 1,
+     "kinds": [],
+     "added": [],
+     "boundary": "Invented boundary.",
+     "needs": [
+      {
+       "id": "role",
+       "count": 0,
+       "of": 10,
+       "numbers": null
+      },
+      {
+       "id": "same_number",
+       "count": 0,
+       "of": 9,
+       "numbers": 0
+      }
+     ],
+     "same_number": []
+    }
+   },
+   "reviews": {
+    "reviews_awaiting_decision": 0,
+    "recent": []
+   },
+   "missing": [],
+   "roles": {
+    "total": 0,
+    "groups": []
+   },
+   "delivery": {
+    "deliverables_total": 3,
+    "alerts": []
+   },
+   "warnings": []
+  },
+  "says": {
+   "headline": "4 contractor questions are late and 1 reply waits for approval",
+   "missing": [],
+   "needs": [
+    {
+     "id": "late",
+     "count": 4,
+     "what": "contractor questions are past their deadline",
+     "title": "All 4 late questions have an approved reply that is not sent",
+     "why": "A late reply can hold up the contractor’s work. The app holds no cost figures, so it does not guess what a delay costs.",
+     "decide": "Who sends the approved replies today?",
+     "foot": null,
+     "rows": [
+      {
+       "name": "TQ-12",
+       "text": "TQ-120 follow up to",
+       "note": "9 days overdue"
+      },
+      {
+       "name": "TQ-12",
+       "text": "Clarification",
+       "note": "9 days overdue"
+      },
+      {
+       "name": "TQ-12",
+       "text": "Pump Rev2",
+       "note": "9 days overdue"
+      },
+      {
+       "name": "TQ-00012",
+       "text": "90000-ABC Seal gas",
+       "note": "9 days overdue"
+      }
+     ]
+    },
+    {
+     "id": "waiting",
+     "count": 1,
+     "what": "reply is ready for approval",
+     "title": "Read CFC-00005 first: it is overdue",
+     "why": "The app has written these replies. Nothing goes to a contractor until an engineer has read a reply and approved it.",
+     "decide": "Who reads and approves them?",
+     "foot": null,
+     "rows": [
+      {
+       "name": "CFC-00005",
+       "text": "Invented lining",
+       "note": "1 day overdue"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "subjects with their own number, 2",
+  "figures": {
+   "brief": {
+    "as_of": "2026-03-10T09:00:00Z",
+    "today": "2026-03-10",
+    "changes": [],
+    "queries": {
+     "open": 5,
+     "dated": 4,
+     "undated": 1,
+     "due_later": 0,
+     "late": {
+      "count": 4,
+      "rows": [
+       {
+        "id": "s4",
+        "ref": "90000-ABC-TQ-00012",
+        "kind": "TQ",
+        "subject": "Re: TQ-12 pump seal",
+        "title_short": null,
+        "about": null,
+        "deadline": null,
+        "days_left": -9,
+        "status": "Approved",
+        "next_action": ""
+       },
+       {
+        "id": "s5",
+        "ref": "CFC-7",
+        "kind": "TQ",
+        "subject": "CFC-7: Hot_Oil_Pump_Rev2.pdf",
+        "title_short": null,
+        "about": null,
+        "deadline": null,
+        "days_left": -9,
+        "status": "Approved",
+        "next_action": ""
+       },
+       {
+        "id": "s6",
+        "ref": "CFC-7",
+        "kind": "TQ",
+        "subject": "CFC-007",
+        "title_short": null,
+        "about": null,
+        "deadline": null,
+        "days_left": -9,
+        "status": "Approved",
+        "next_action": ""
+       },
+       {
+        "id": "s7",
+        "ref": "IQ-A-3",
+        "kind": "TQ",
+        "subject": "Seal-Gas-Panel-P-101",
+        "title_short": null,
+        "about": null,
+        "deadline": null,
+        "days_left": -9,
+        "status": "Approved",
+        "next_action": ""
+       }
+      ]
+     },
+     "waiting": {
+      "count": 1,
+      "by_kind": {
+       "CFC": 1
+      },
+      "rows": [
+       {
+        "id": "5",
+        "ref": "INV-ACME-CFC-00005",
+        "kind": "CFC",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": -1,
+        "status": "Awaiting approval",
+        "next_action": ""
+       }
+      ]
+     },
+     "due": []
+    },
+    "documents": {
+     "total": 10,
+     "ready": 8,
+     "reading": 1,
+     "not_searchable": 1,
+     "kinds": [],
+     "added": [],
+     "boundary": "Invented boundary.",
+     "needs": [
+      {
+       "id": "role",
+       "count": 0,
+       "of": 10,
+       "numbers": null
+      },
+      {
+       "id": "same_number",
+       "count": 0,
+       "of": 9,
+       "numbers": 0
+      }
+     ],
+     "same_number": []
+    }
+   },
+   "reviews": {
+    "reviews_awaiting_decision": 0,
+    "recent": []
+   },
+   "missing": [],
+   "roles": {
+    "total": 0,
+    "groups": []
+   },
+   "delivery": {
+    "deliverables_total": 3,
+    "alerts": []
+   },
+   "warnings": []
+  },
+  "says": {
+   "headline": "4 contractor questions are late and 1 reply waits for approval",
+   "missing": [],
+   "needs": [
+    {
+     "id": "late",
+     "count": 4,
+     "what": "contractor questions are past their deadline",
+     "title": "All 4 late questions have an approved reply that is not sent",
+     "why": "A late reply can hold up the contractor’s work. The app holds no cost figures, so it does not guess what a delay costs.",
+     "decide": "Who sends the approved replies today?",
+     "foot": null,
+     "rows": [
+      {
+       "name": "TQ-00012",
+       "text": "Re: pump seal",
+       "note": "9 days overdue"
+      },
+      {
+       "name": "CFC-7",
+       "text": "Hot Oil Pump Rev2",
+       "note": "9 days overdue"
+      },
+      {
+       "name": "CFC-7",
+       "text": "CFC-007",
+       "note": "9 days overdue"
+      },
+      {
+       "name": "IQ-A-3",
+       "text": "Seal gas panel P-101",
+       "note": "9 days overdue"
+      }
+     ]
+    },
+    {
+     "id": "waiting",
+     "count": 1,
+     "what": "reply is ready for approval",
+     "title": "Read CFC-00005 first: it is overdue",
+     "why": "The app has written these replies. Nothing goes to a contractor until an engineer has read a reply and approved it.",
+     "decide": "Who reads and approves them?",
+     "foot": null,
+     "rows": [
+      {
+       "name": "CFC-00005",
+       "text": "Invented lining",
+       "note": "1 day overdue"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "subjects with their own number, 3",
+  "figures": {
+   "brief": {
+    "as_of": "2026-03-10T09:00:00Z",
+    "today": "2026-03-10",
+    "changes": [],
+    "queries": {
+     "open": 5,
+     "dated": 4,
+     "undated": 1,
+     "due_later": 0,
+     "late": {
+      "count": 4,
+      "rows": [
+       {
+        "id": "s8",
+        "ref": "TQ-12",
+        "kind": "TQ",
+        "subject": "(TQ-12)",
+        "title_short": null,
+        "about": null,
+        "deadline": null,
+        "days_left": -9,
+        "status": "Approved",
+        "next_action": ""
+       },
+       {
+        "id": "s9",
+        "ref": "TQ-5",
+        "kind": "TQ",
+        "subject": "tank_level note",
+        "title_short": null,
+        "about": null,
+        "deadline": null,
+        "days_left": -9,
+        "status": "Approved",
+        "next_action": ""
+       },
+       {
+        "id": "s10",
+        "ref": null,
+        "kind": "TQ",
+        "subject": "12",
+        "title_short": null,
+        "about": null,
+        "deadline": null,
+        "days_left": -9,
+        "status": "Approved",
+        "next_action": ""
+       },
+       {
+        "id": "s11",
+        "ref": "TQ-12",
+        "kind": "TQ",
+        "subject": "TQ 12 - Nozzle loads.",
+        "title_short": null,
+        "about": null,
+        "deadline": null,
+        "days_left": -9,
+        "status": "Approved",
+        "next_action": ""
+       }
+      ]
+     },
+     "waiting": {
+      "count": 1,
+      "by_kind": {
+       "CFC": 1
+      },
+      "rows": [
+       {
+        "id": "5",
+        "ref": "INV-ACME-CFC-00005",
+        "kind": "CFC",
+        "subject": "s",
+        "title_short": null,
+        "about": "Invented lining",
+        "deadline": null,
+        "days_left": -1,
+        "status": "Awaiting approval",
+        "next_action": ""
+       }
+      ]
+     },
+     "due": []
+    },
+    "documents": {
+     "total": 10,
+     "ready": 8,
+     "reading": 1,
+     "not_searchable": 1,
+     "kinds": [],
+     "added": [],
+     "boundary": "Invented boundary.",
+     "needs": [
+      {
+       "id": "role",
+       "count": 0,
+       "of": 10,
+       "numbers": null
+      },
+      {
+       "id": "same_number",
+       "count": 0,
+       "of": 9,
+       "numbers": 0
+      }
+     ],
+     "same_number": []
+    }
+   },
+   "reviews": {
+    "reviews_awaiting_decision": 0,
+    "recent": []
+   },
+   "missing": [],
+   "roles": {
+    "total": 0,
+    "groups": []
+   },
+   "delivery": {
+    "deliverables_total": 3,
+    "alerts": []
+   },
+   "warnings": []
+  },
+  "says": {
+   "headline": "4 contractor questions are late and 1 reply waits for approval",
+   "missing": [],
+   "needs": [
+    {
+     "id": "late",
+     "count": 4,
+     "what": "contractor questions are past their deadline",
+     "title": "All 4 late questions have an approved reply that is not sent",
+     "why": "A late reply can hold up the contractor’s work. The app holds no cost figures, so it does not guess what a delay costs.",
+     "decide": "Who sends the approved replies today?",
+     "foot": null,
+     "rows": [
+      {
+       "name": "TQ-12",
+       "text": "(TQ-12)",
+       "note": "9 days overdue"
+      },
+      {
+       "name": "TQ-5",
+       "text": "Tank_level note",
+       "note": "9 days overdue"
+      },
+      {
+       "name": "",
+       "text": "No subject",
+       "note": "9 days overdue"
+      },
+      {
+       "name": "TQ-12",
+       "text": "Nozzle loads.",
+       "note": "9 days overdue"
+      }
+     ]
+    },
+    {
+     "id": "waiting",
+     "count": 1,
+     "what": "reply is ready for approval",
+     "title": "Read CFC-00005 first: it is overdue",
+     "why": "The app has written these replies. Nothing goes to a contractor until an engineer has read a reply and approved it.",
+     "decide": "Who reads and approves them?",
+     "foot": null,
+     "rows": [
+      {
+       "name": "CFC-00005",
+       "text": "Invented lining",
+       "note": "1 day overdue"
+      }
+     ]
+    }
+   ]
+  }
  }
 ]

@@ -9,16 +9,12 @@ counted over what the caller may open.
 from __future__ import annotations
 
 import logging
-import sqlite3
 from collections.abc import Callable
 from typing import Any
-
-from fastapi import HTTPException
 
 from . import access
 
 log = logging.getLogger(__name__)
-_UNREADABLE = (KeyError, TypeError, ValueError, OSError, sqlite3.Error, HTTPException)
 
 
 def collect(scope: access.AccessScope) -> dict[str, Any]:
@@ -35,13 +31,13 @@ def collect(scope: access.AccessScope) -> dict[str, Any]:
         ),
         "roles": lambda: upload_role_suggestion.pending_role_suggestions(scope),
         "delivery": lambda: deliverables_api.management_summary(scope),
-        "warnings": lambda: metrics.all_warnings(allowed, scope.is_admin),
+        "warnings": lambda: metrics.all_warnings(*main.metrics_scope(scope)),
     }
     out: dict[str, Any] = {}
     for name, read in parts.items():
         try:
             out[name] = read()
-        except _UNREADABLE as exc:  # said in the report, never shown as 0
+        except Exception as exc:  # noqa: BLE001 - any fault in one part: said in the report, never shown as 0, and the rest is still printed
             log.warning(
                 "management report: %s could not be read (%s)",
                 name,
