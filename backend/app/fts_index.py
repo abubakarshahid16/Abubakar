@@ -510,17 +510,44 @@ def indexed_count(
         # for them. The gate treats 0 as "abstain", which is the safe
         # direction - it never becomes a claim that a term is absent.
         return 0
-    scope_sql, scope_params = _scope_predicate(allowed_document_ids)
-    params: list[object] = []
-    where = "1 = 1"
+    counts = counts_by_document(conn)
     if document_id is not None:
-        where += " AND document_id = ?"
-        params.append(document_id)
-    where += scope_sql
-    params.extend(scope_params)
-    return conn.execute(
-        f"SELECT COUNT(*) FROM chunks_fts WHERE {where}", params
-    ).fetchone()[0]
+        return counts.get(document_id, 0) if document_id in allowed_document_ids else 0
+    return sum(n for d, n in counts.items() if d in allowed_document_ids)
+
+
+#: database -> (the index's rows, its newest row, that row's passage, document -> its passages in the index)
+_counts: dict[str, tuple[int, int, str | None, dict[str, int]]] = {}
+
+
+def _passage_at(conn: sqlite3.Connection, row_id: int) -> str | None:
+    row = conn.execute("SELECT chunk_id FROM chunks_fts WHERE rowid = ?", (row_id,)).fetchone()
+    return row[0] if row else None
+
+
+def counts_by_document(conn: sqlite3.Connection) -> dict[str, int]:
+    """How many passages of each document the keyword index holds. Internal: a caller filters by the scope it was given.
+
+    The index table has no index on the document, so every count read ALL of it (seconds on a large library, at every Dashboard and
+    at every question; 24 Dec 2026). The counts are kept until the index changes. A document is always written whole
+    (`_write_table`: its rows go, the new ones are appended), so after a change only the newer rows are read. Everything is counted
+    again when the row that was the newest is no longer the same passage (its number was given out again), or when the result does
+    not add up to the index's own number of rows (a document left it)."""
+    from .config import settings
+
+    key = str(settings.db_path)
+    rows, newest = _index_state(conn)
+    known = _counts.get(key)
+    counts: dict[str, int] = {}
+    if known is not None and newest >= known[1] and _passage_at(conn, known[1]) == known[2]:
+        if (rows, newest) == known[:2]:
+            return known[3]
+        newer = conn.execute("SELECT document_id, COUNT(*) FROM chunks_fts WHERE rowid > ? GROUP BY document_id", (known[1],))
+        counts = {**known[3], **{r[0]: r[1] for r in newer}}
+    if sum(counts.values()) != rows:
+        counts = {r[0]: r[1] for r in conn.execute("SELECT document_id, COUNT(*) FROM chunks_fts GROUP BY document_id")}
+    _counts[key] = (rows, newest, _passage_at(conn, newest), counts)
+    return counts
 
 
 

@@ -23,6 +23,7 @@ from . import (
     ai_task_runner,
     answer_model_choice,
     answer_model_notice,
+    fts_index,
     merged_state,
     model_transport,
     states,
@@ -136,8 +137,10 @@ def corpus(allowed: Allowed = None) -> dict:
         "SELECT COUNT(*) FROM chunks" + _and(chunk_where, "retrievable = 2"), chunk_args).fetchone()[0]
     vectors = conn.execute(
         "SELECT COUNT(*) FROM chunk_vectors" + chunk_where, chunk_args).fetchone()[0]
-    indexed = conn.execute(
-        "SELECT COUNT(*) FROM chunks_fts" + chunk_where, chunk_args).fetchone()[0]
+    # the index's own counts per document, narrowed to the same documents as every number here
+    in_index = fts_index.counts_by_document(conn)
+    counted = {r[0] for r in conn.execute("SELECT id FROM documents" + doc_where, doc_args)}
+    indexed = sum(n for d, n in in_index.items() if d in counted)
     by_status = {
         r["status"]: r["n"]
         for r in conn.execute(
@@ -269,7 +272,20 @@ def system() -> dict:
     }
 
 
+#: How long the size of the data folder is believed: finding it walks every file (page pictures: thousands).
+DIRECTORY_SIZE_TTL_SECONDS = 300.0
+_directory_sizes: dict[str, tuple[float, int]] = {}
+
+
 def _directory_size() -> int:
+    key, now = str(settings.data_dir), time.monotonic()
+    known = _directory_sizes.get(key)
+    if known is None or now - known[0] > DIRECTORY_SIZE_TTL_SECONDS:
+        known = _directory_sizes[key] = (now, _walk_directory_size())
+    return known[1]
+
+
+def _walk_directory_size() -> int:
     total = 0
     if not settings.data_dir.exists():
         return 0
