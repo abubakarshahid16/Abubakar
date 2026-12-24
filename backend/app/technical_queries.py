@@ -2331,8 +2331,10 @@ def decide(
         _evidence_decided(current)
     may_from = set(_ALLOWED[decision])
     if decision == "close" and current is not None and current["status"] not in may_from and (known := _recorded(current)):
+        from . import technical_query_records
+
         may_from.add(current["status"])  # a reply exists outside the app: a person closes the question without approving another one
-        comment = f"a reply is on record: {known['source']}{', ' + known['replied_on'] if known['replied_on'] else ''}"
+        comment = f"{technical_query_records.RECORDED}{known['source']}{', ' + known['replied_on'] if known['replied_on'] else ''}"
     if current is not None and current["status"] not in may_from:
         raise ValueError(
             f"decision {decision} is not allowed in state {current['status']}"
