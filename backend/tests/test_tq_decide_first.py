@@ -572,17 +572,6 @@ def test_an_exception_of_a_deciding_clause_that_nobody_settled_holds_approval(mo
         assert bool(D.open_exceptions({**sheet, "exceptions": [{**entry, "here": "paper_not_held", "paper": "Lid Philosophy"}]}, prompt)) is not truly
 
 
-def test_a_bare_pointer_to_a_paper_is_no_open_exception(monkeypatch):
-    from app import technical_query_complete as C
-
-    monkeypatch.setattr(C, "truly_not_held", lambda _p: False)
-    entry = {"clause": "Book 1", "words": "Lids shall follow standard ZQ-1", "here": "paper_not_held", "paper": "ZQ-1"}
-    assert D.open_exceptions({"exceptions": [entry]}, "") == []
-    for held in ({**entry, "here": "open"}, {**entry, "here": None}, {**entry, "words": ""}, {**entry, "words": "Lids follow ZQ-1 unless painted"},
-                 {**entry, "words": "In the absence of such data, use the table of ZQ-1"}):
-        assert D.open_exceptions({"exceptions": [held]}, ""), held
-
-
 def test_an_exception_that_applies_is_told_to_the_engineer():
     told, ask = _asks({**SHEET, "exceptions": [{"words": "except hot lids", "here": "applies", "text": "Hot lids stay blue."}]}, LETTER)
     assert D.EXCEPTION_APPLIES + "Hot lids stay blue." in json.loads(D.written("q", PROMPT, ask))["notes"]

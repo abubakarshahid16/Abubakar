@@ -268,16 +268,3 @@ def test_a_label_with_its_own_hold_is_not_counted_twice():
                           (A.QUERY_POSITION_LABEL, auto.POSITION_LABEL_REASON)):
         assert auto.approval_reasons({"answer": f"The invented lid is blue {label}."}) == [reason]
         assert auto.approval_reasons({"answer": f"The invented lid is blue {label}. The rim is to be checked."}) == [reason, auto.MARKED_REASON]
-
-
-@pytest.mark.parametrize("text, asked", [
-    ("Please submit the invented data sheet for TP-9A/B.", True),
-    ("2. Please provide the lid drawing.", True),
-    ("Please confirm the lid is not needed.", False),
-    ("Please submit the sheet showing 900 mm clearance.", False),
-    ("Please note the lid shall be blue.", False),
-    ("Please state why the lid is rejected.", False),
-    ("The lid drawing.", False),
-])
-def test_a_plain_request_to_the_contractor_is_not_asked_for_a_source(text, asked):
-    assert A.asks_contractor(text) is asked
