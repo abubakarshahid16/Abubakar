@@ -235,12 +235,13 @@ def _cited(conn, paper_id: str, pages: dict[int, str], lib: list[dict]) -> list[
     """The sources the paper cites (records and the paper's own text, by code)."""
     from app import standard_ids
 
+    from . import cited_sheets
     from . import library as L
     from . import references as R
 
     text = "\n".join(t for _n, t in sorted(pages.items()))
-    sheets = L.numbers_in_sheets(lib)
-    out = [e["id"] for e in lib if L.named_in(e, text, sheets)]
+    sheets = cited_sheets.numbers_in_sheets(lib)
+    out = [e["id"] for e in lib if cited_sheets.named_in(e, text, sheets)]
     for name in standard_ids.cited_standards(text):
         hit = L.resolve(lib, name)
         out += [hit["id"]] if hit else []
