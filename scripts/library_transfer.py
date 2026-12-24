@@ -10,10 +10,14 @@ Thousands of papers are read in a copy, so that nobody's search changes while th
 
 The rules it keeps:
   * Only papers ADDED in the copy move, only when their reading is finished, and only when the library does not hold the same file. A
-    paper the library already has, or deleted since the copy was made, is never touched and never comes back.
+    paper the library already has is not touched, and one it deleted never comes back. A paper nobody may read stays behind.
+  * A merged PDF and the papers it was split into move together or not at all.
+  * Every paper that does not move is counted, with the reason (`HELD_BACK`).
   * It only adds: no row and no file of the library is changed or removed.
   * It refuses when a table of the copy holds rows of these papers that this file does not name (`MOVED`, `LEFT`): nothing is lost unsaid.
-  * A live library is written only after `live_guard.prepare_live_write`: a verified backup and a restore drill. Stop the app first.
+  * Files are copied first and proven by their hash. After a failure they stay: their name is their hash, no row names them, the next run
+    uses them, and a paper that came in by itself meanwhile may already do so.
+  * A live library is written only after `live_guard.prepare_live_write`: a verified backup and a restore drill. The app must be stopped.
 
 Every id of a paper comes from its file's own hash, so it is the same in both. Counters (`id INTEGER`) are given anew.
 """
@@ -21,18 +25,21 @@ Every id of a paper comes from its file's own hash, so it is the same in both. C
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
 import shutil
+import socket
 import sqlite3
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 
 BASE = "copy-base.json"
-READY = ("ready", "ready_partial", "no_searchable_content")
+READY = ("ready", "ready_partial", "no_searchable_content", "split_into_parts")
 
 #: The tables whose rows of a paper move, and the column that names the paper. `documents` goes first: the others point to it.
 MOVED = {
@@ -71,6 +78,16 @@ LEFT = {
     "paper_covers": "read again by the app from the stored words",
     "paper_refers": "the same",
     "paper_governs": "the same",
+    "audit_events": "what the copy's reader did; the library gets one line of its own for the whole transfer",
+}
+#: Why a paper of the copy does not move.
+HELD_BACK = {
+    "in the library": "the library has it already",
+    "deleted": "it was deleted in the library",
+    "not finished": "its reading is not finished",
+    "nobody": "nobody would be allowed to read it",
+    "family": "it belongs to a merged PDF of which another part does not move",
+    "not asked": "not on the list given with --only",
 }
 
 
@@ -100,22 +117,53 @@ def mark(copy_dir: Path) -> int:
     return len(ids)
 
 
-def plan(conn, copy_dir: Path) -> dict:
-    """What would move. `conn` is the library; the copy is attached to it as `copy`, for reading only."""
+def _whole_families(conn, move: set[str], held: set[str]) -> set[str]:
+    """`move` without the merged PDFs, and the papers split from them, that would come over in pieces."""
+    if "merged_pdf_parts" not in _tables(conn, "copy"):
+        return move
+    links = conn.execute("SELECT parent_id, child_id, duplicate_of, revision_of FROM copy.merged_pdf_parts").fetchall()
+    while True:
+        out = set()
+        for parent, child, *others in links:
+            if parent in move and any(d and d not in move and d not in held for d in (child, *others)):
+                out.add(parent)
+            if child in move and parent not in move:
+                out.add(child)
+        if not out:
+            return move
+        move = move - out
+
+
+def plan(conn, copy_dir: Path, only: set[str] | None = None) -> dict:
+    """{"move": ids in order, "held_back": {reason of `HELD_BACK`: ids}}. `conn` is the library; the copy is attached to it as `copy`,
+    for reading only. `only`: the ids asked for; one the copy does not have as a new paper is refused."""
     base = set(json.loads((copy_dir / BASE).read_text(encoding="utf-8")))
     held = {r[0] for r in conn.execute("SELECT id FROM main.documents")}
     hashes = {r[0] for r in conn.execute("SELECT sha256 FROM main.documents")}
-    move, held_already, not_ready = [], 0, []
-    for doc, sha, status in conn.execute("SELECT id, sha256, status FROM copy.documents ORDER BY uploaded_at, id"):
-        if doc in base:
-            continue
+    deleted = {r[0] for r in conn.execute("SELECT resource_id FROM main.audit_events WHERE action = 'document.deleted'")}
+    readable = {r[0] for r in conn.execute("SELECT DISTINCT document_id FROM copy.document_role_access")}
+    new = [r for r in conn.execute("SELECT id, sha256, status FROM copy.documents ORDER BY uploaded_at, id") if r[0] not in base]
+    if only is not None and (unknown := only - {r[0] for r in new}):
+        raise Refused(f"{len(unknown)} papers of the list are no new papers of the copy, for example {sorted(unknown)[0]}")
+    why: dict[str, str] = {}
+    for doc, sha, status in new:
         if doc in held or sha in hashes:
-            held_already += 1
+            why[doc] = "in the library"
+        elif doc in deleted:
+            why[doc] = "deleted"
         elif status not in READY:
-            not_ready.append(doc)
-        else:
-            move.append(doc)
-    return {"move": move, "held_already": held_already, "not_ready": not_ready}
+            why[doc] = "not finished"
+        elif doc not in readable:
+            why[doc] = "nobody"
+        elif only is not None and doc not in only:
+            why[doc] = "not asked"
+    free = {r[0] for r in new} - set(why)
+    move = _whole_families(conn, free, held)
+    why.update(dict.fromkeys(free - move, "family"))
+    held_back: dict[str, list[str]] = {}
+    for doc, reason in why.items():
+        held_back.setdefault(reason, []).append(doc)
+    return {"move": [r[0] for r in new if r[0] in move], "held_back": held_back}
 
 
 def _check(conn, ids: list[str]) -> None:
@@ -124,10 +172,9 @@ def _check(conn, ids: list[str]) -> None:
 
     named = {(t, c) for (t, c) in document_refs.REGISTRY if t not in LEFT and MOVED.get(t) != c}
     here, there = _tables(conn, "main"), _tables(conn, "copy")
-    for table in sorted(there):
-        cols = _columns(conn, "copy", table)
-        if "document_id" in cols and table not in MOVED and table not in LEFT and not table.startswith("chunks_fts"):
-            named.add((table, "document_id"))
+    for table in there:  # whatever its column is called
+        if table not in MOVED and table not in LEFT and not table.startswith(("chunks_fts", "sqlite_")):
+            named |= {(table, column) for column in _columns(conn, "copy", table)}
     conn.execute("CREATE TEMP TABLE IF NOT EXISTS moving (id TEXT PRIMARY KEY)")
     conn.execute("DELETE FROM moving")
     conn.executemany("INSERT INTO moving VALUES (?)", [(d,) for d in ids])
@@ -137,6 +184,12 @@ def _check(conn, ids: list[str]) -> None:
             continue
         if conn.execute(f'SELECT 1 FROM copy."{table}" WHERE "{column}" IN (SELECT id FROM moving) LIMIT 1').fetchone():
             raise Refused(f"{table}.{column} names a paper that would move, and nothing says what to do with it")
+    for table, key in MOVED.items():  # a paper that stays behind, or that the library has, may name one that moves: "replaced by" it
+        for column in _columns(conn, "copy", table) if table in there else ():
+            if column != key and column.endswith(("_id", "_by", "_of", "_from")) and conn.execute(
+                f'SELECT 1 FROM copy."{table}" WHERE "{column}" IN (SELECT id FROM moving) AND "{key}" NOT IN (SELECT id FROM moving) LIMIT 1'
+            ).fetchone():  # fmt: skip
+                raise Refused(f"{table}.{column} of a paper that stays names a paper that would move; that link would be lost")
     for table, column in MOVED.items():
         if table not in there:
             continue
@@ -146,34 +199,45 @@ def _check(conn, ids: list[str]) -> None:
                 raise Refused(f"the library has no column {table}.{name}: bring the app up to date first")
 
 
-def _files(conn, ids: list[str], copy_dir: Path, data_dir: Path) -> list[Path]:
-    """Copy the papers' files, each proven by its own hash. Returns the files newly written here."""
-    new: list[Path] = []
-    try:
-        for doc in ids:
-            stored, sha = conn.execute("SELECT stored_path, sha256 FROM copy.documents WHERE id = ?", (doc,)).fetchone()
-            if os.path.isabs(stored) or ".." in Path(stored).parts:
-                raise Refused(f"the file of {doc} does not stand in the copy's own folder")
-            name = Path(stored)
-            sources = [copy_dir / name]
-            original = copy_dir / name.with_name(name.name.removesuffix(".pdf"))  # an image: its original beside its pages
-            if original != sources[0] and original.exists():
-                sources.append(original)
-            if sha not in {hashlib.sha256(s.read_bytes()).hexdigest() for s in sources}:
-                raise Refused(f"the file of {doc} is not the one that was read")
-            for source in sources:
-                target = data_dir / source.relative_to(copy_dir)
-                if target.exists():
-                    continue
-                target.parent.mkdir(parents=True, exist_ok=True)
-                part = target.with_name(f".{target.name}.part")
+def _hash(path: Path) -> str:
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
+def _files(conn, ids: list[str], copy_dir: Path, data_dir: Path) -> int:
+    """Copy the papers' files; the paper's own file is proven by the hash its row holds, every file by the hash of its source.
+    How many were newly written here. One that stands here already must be the same file."""
+    new = 0
+    for doc in ids:
+        stored, sha = conn.execute("SELECT stored_path, sha256 FROM copy.documents WHERE id = ?", (doc,)).fetchone()
+        if os.path.isabs(stored) or ".." in Path(stored).parts:
+            raise Refused(f"the file of {doc} does not stand in the copy's own folder")
+        name = Path(stored)
+        sources = [copy_dir / name]
+        original = copy_dir / name.with_name(name.name.removesuffix(".pdf"))  # an image: its original beside its pages
+        if original != sources[0] and original.exists():
+            sources.append(original)
+        hashes = {source: _hash(source) for source in sources}
+        if sha not in hashes.values():
+            raise Refused(f"the file of {doc} is not the one that was read")
+        for source, proof in hashes.items():
+            target = data_dir / source.relative_to(copy_dir)
+            if target.exists():
+                if _hash(target) != proof:
+                    raise Refused(f"the library holds another file under the name of the file of {doc}")
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            part = target.with_name(f".{target.name}.part")
+            try:
                 shutil.copyfile(source, part)
+                with part.open("rb+") as handle:
+                    os.fsync(handle.fileno())
+                if _hash(part) != proof:
+                    raise Refused(f"the file of {doc} did not arrive whole")
                 part.replace(target)
-                new.append(target)
-    except BaseException:
-        for path in new:
-            path.unlink(missing_ok=True)
-        raise
+            finally:
+                part.unlink(missing_ok=True)
+            new += 1
     return new
 
 
@@ -187,33 +251,54 @@ def _rows(conn, table: str, column: str) -> int:
 
 
 def move(conn, copy_dir: Path, data_dir: Path, ids: list[str]) -> dict:
-    """The files, then all rows and the keyword index in one transaction. On any failure nothing stays."""
+    """The files, then all rows and the keyword index in one transaction. On any failure no row stays."""
     from app import fts_index
 
     if not conn.execute("PRAGMA foreign_keys").fetchone()[0]:
         raise Refused("this connection does not check that rows point to something that exists")
+    if not fts_index._owners_known(conn):  # without it every paper costs a walk through the whole index
+        raise Refused("start the app once at this version first: its keyword index is not up to date")
     _check(conn, ids)
     there = _tables(conn, "copy")
     new = _files(conn, ids, copy_dir, data_dir)
-    try:
-        with conn:
-            conn.execute("BEGIN IMMEDIATE")
-            taken = conn.execute("SELECT COUNT(*) FROM main.documents WHERE id IN (SELECT id FROM moving) OR sha256 IN"
-                                 " (SELECT sha256 FROM copy.documents WHERE id IN (SELECT id FROM moving))").fetchone()[0]  # fmt: skip
-            if taken:
-                raise Refused("a paper was added to the library meanwhile: look at the plan again")
-            counts = {t: _rows(conn, t, c) for t, c in MOVED.items() if t in there}
-            counts["keyword passages"] = sum(fts_index._index_rows(conn, d) for d in ids)
-            for table, column in MOVED.items():
-                want = conn.execute(f'SELECT COUNT(*) FROM copy."{table}" WHERE "{column}" IN (SELECT id FROM moving)').fetchone()[0] if table in there else 0
-                if counts.get(table, 0) != want:
-                    raise Refused(f"{table}: {counts.get(table, 0)} rows came over, not {want}")
-    except BaseException:
-        for path in new:
-            path.unlink(missing_ok=True)
-        raise
-    fts_index.reset_vocabulary_cache()
-    return {"papers": len(ids), "files": len(new), **counts}
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        taken = conn.execute("SELECT COUNT(*) FROM main.documents WHERE id IN (SELECT id FROM moving) OR sha256 IN"
+                             " (SELECT sha256 FROM copy.documents WHERE id IN (SELECT id FROM moving))").fetchone()[0]  # fmt: skip
+        if taken:
+            raise Refused("a paper was added to the library meanwhile: look at the plan again")
+        counts = {t: _rows(conn, t, c) for t, c in MOVED.items() if t in there}
+        counts["keyword passages"] = sum(fts_index._index_rows(conn, d) for d in ids)
+        for table, column in MOVED.items():
+            want = conn.execute(f'SELECT COUNT(*) FROM copy."{table}" WHERE "{column}" IN (SELECT id FROM moving)').fetchone()[0] if table in there else 0
+            if counts.get(table, 0) != want:
+                raise Refused(f"{table}: {counts.get(table, 0)} rows came over, not {want}")
+        conn.execute("INSERT INTO main.audit_events (at, actor_username, action, resource_type, outcome, detail)"
+                     " VALUES (?, 'library_transfer', 'library.papers_moved_in', 'library', 'ok', ?)",
+                     (datetime.now(UTC).isoformat(timespec="seconds"), json.dumps({"papers": len(ids), "from": copy_dir.name})))  # fmt: skip
+    return {"papers": len(ids), "files": new, **counts}
+
+
+def _app_answers() -> bool:
+    """Does something listen where the app does?"""
+    from app.config import settings
+
+    with contextlib.suppress(OSError), socket.create_connection(("127.0.0.1", settings.port), timeout=2):
+        return True
+    return False
+
+
+def _may_write(source: Path, data: Path) -> None:
+    from app import live_guard
+    from app.config import settings
+
+    if Path(settings.db_path).resolve().parent != data:
+        raise Refused("the library's database and its files stand in different folders")
+    if live_guard.is_server_process():
+        raise Refused(f"{live_guard.SERVER_ENV} is set: this program is not the server, and no backup would be made")
+    if live_guard.is_live_shaped(settings.db_path) and _app_answers():
+        raise Refused("the app is running: stop it first")
+    live_guard.clear_if_live("move papers read in a separate copy into the library")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -229,37 +314,46 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if not args.source:
             ap.error("say --mark or --from")
-        from app import db, fts_index, live_guard
-        from app.config import settings
-
-        source = args.source.resolve()
-        data = Path(settings.data_dir).resolve()
-        if source == data:
-            raise Refused("the copy and the library are the same folder")
-        if args.write:
-            live_guard.clear_if_live("move papers read in a separate copy into the library")
-            conn = db.connect()
-        else:
-            conn = sqlite3.connect(f"file:{settings.db_path}?mode=ro", uri=True)
-        if not (source / "rag_intelligence.sqlite").is_file() or not (source / BASE).is_file():
-            raise Refused("this folder is no marked copy of the library")
-        conn.execute("ATTACH ? AS copy", (str(source / "rag_intelligence.sqlite"),))  # read only by this file's own statements
-        try:
-            todo = plan(conn, source)
-            if args.only:
-                wanted = set(args.only.read_text(encoding="utf-8").split())
-                todo["move"] = [d for d in todo["move"] if d in wanted]
-            print(f"to move: {len(todo['move'])}; the library has already: {todo['held_already']}; not finished: {len(todo['not_ready'])}")
-            if not args.write or not todo["move"]:
-                return 0
-            fts_index.ensure_schema(conn)
-            print(json.dumps(move(conn, source, data, todo["move"]), indent=1))
-            return 0
-        finally:
-            conn.execute("DETACH copy")
+        return _bring_in(args.source.resolve(), args.write, args.only)
     except (Refused, sqlite3.Error, OSError) as exc:
-        print(f"REFUSED, nothing was written: {exc}")
+        print(f"REFUSED, no paper was moved: {exc}")
         return 2
+
+
+def _bring_in(source: Path, write: bool, only: Path | None) -> int:
+    from app import db, fts_index
+    from app.config import settings
+
+    data = Path(settings.data_dir).resolve()
+    if source == data:
+        raise Refused("the copy and the library are the same folder")
+    if not (source / "rag_intelligence.sqlite").is_file() or not (source / BASE).is_file():
+        raise Refused("this folder is no marked copy of the library")
+    if write:
+        _may_write(source, data)
+        conn = db.connect()
+    else:
+        conn = sqlite3.connect(f"file:{settings.db_path}?mode=ro", uri=True)
+    conn.execute("ATTACH ? AS copy", (str(source / "rag_intelligence.sqlite"),))  # read only by this file's own statements
+    try:
+        todo = plan(conn, source, set(only.read_text(encoding="utf-8").split()) if only else None)
+        print(f"to move: {len(todo['move'])}")
+        for reason, docs in todo["held_back"].items():
+            print(f"stays behind: {len(docs)}: {HELD_BACK[reason]}" + ("" if reason in ("in the library", "not asked") else f": {' '.join(docs)}"))
+        if not write or not todo["move"]:
+            return 0
+        fts_index.ensure_schema(conn)
+        done = move(conn, source, data, todo["move"])
+    finally:
+        with contextlib.suppress(sqlite3.Error):  # the transaction is over either way
+            conn.execute("DETACH copy")
+    # from here on the papers are in: nothing below may be told as a refusal
+    print(json.dumps(done, indent=1))
+    try:
+        fts_index.reset_vocabulary_cache()
+    except Exception as exc:  # noqa: BLE001
+        print(f"ALL PAPERS ARE IN. Only the list of search words was not refreshed ({type(exc).__name__}); starting the app does it")
+    return 0
 
 
 if __name__ == "__main__":

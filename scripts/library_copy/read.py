@@ -5,7 +5,8 @@ app's folder, and every read of the live data and its settings file. So it canno
 The first step proves that fence and stops when it does not stand.
 
 Usage: read.sh <backend folder of a clone without .env> <copy's data folder> <file with one path per line> [how many]
-In the copy's folder: the file PAUSE lets it rest before the next step of a paper (PAUSED then says that it rests), STOP ends it.
+In the copy's folder: the file PAUSE lets it rest before the next step of a paper (PAUSED then says that it rests), STOP ends it (also while it rests).
+COPY_OWNER_ID: the id of the user in whose name the papers are uploaded; their access rights follow from it.
 """
 
 from __future__ import annotations
@@ -54,7 +55,7 @@ class Signs:
             return
         (self.copy / "PAUSED").touch()
         self.say(paused=True)
-        while (self.copy / "PAUSE").exists():
+        while (self.copy / "PAUSE").exists() and not (self.copy / "STOP").exists():
             time.sleep(2)
         (self.copy / "PAUSED").unlink(missing_ok=True)
         self.say(paused=False)
@@ -65,17 +66,30 @@ class Signs:
         return "little free disk" if shutil.disk_usage(self.copy).free < KEEP_FREE else None
 
 
-def read_one(path: Path, worker, signs: Signs, owner: str | None) -> str | None:
+def grants_of(owner: str):
+    """What a paper this user uploads gets: the administrator's role and the user's own disciplines (`admin.grant_on_upload`)."""
+    from app import upload
+    from app.db import connect
+
+    conn = connect()
+    if conn.execute("SELECT 1 FROM users WHERE id = ?", (owner,)).fetchone() is None:
+        sys.exit("STOP: COPY_OWNER_ID names no user of the library; nobody could read the papers")
+    admin = conn.execute("SELECT id FROM roles WHERE name = 'admin' AND kind = 'capability'").fetchone()
+    if admin is None:
+        sys.exit("STOP: the copy has no administrator's role")
+    own = conn.execute("SELECT r.id FROM user_roles u JOIN roles r ON r.id = u.role_id WHERE u.user_id = ? AND r.kind = 'discipline'", (owner,))
+    return upload.UploadGrants(admin[0], [r[0] for r in own], owner)
+
+
+def read_one(path: Path, worker, signs: Signs, grants) -> str | None:
     """Take one file in and read it to the end. Its status, or None when the copy holds the same file already."""
-    from app import admin, classification, job_queue, upload
+    from app import classification, job_queue, upload
     from app.db import connect
 
     with path.open("rb") as handle:
-        row, _job, same = upload.ingest(handle, path.name, priority=job_queue.PRIORITY_BACKFILL)
+        row, _job, same = upload.ingest(handle, path.name, priority=job_queue.PRIORITY_BACKFILL, grants=grants)  # its rights come with its row
     if same is not None:
         return None
-    if owner:
-        admin.grant_on_upload(row["id"], owner)
     classification.set_role(row["id"], "COMPANY_STANDARD", only_if_unset=False)
     began = time.time()
     while (doc := worker._next_document()) is not None:
@@ -88,7 +102,7 @@ def read_one(path: Path, worker, signs: Signs, owner: str | None) -> str | None:
     return status
 
 
-def read_all(files: list[Path], signs: Signs, most: int) -> dict:
+def read_all(files: list[Path], signs: Signs, most: int, grants=None) -> dict:
     from app import helper_process, ingest
 
     helper_process.open_all()
@@ -105,7 +119,7 @@ def read_all(files: list[Path], signs: Signs, most: int) -> dict:
             signs.say(ended=why)
             break
         try:
-            status = read_one(path, worker, signs, os.environ.get("COPY_OWNER_ID"))
+            status = read_one(path, worker, signs, grants)
         except Exception as exc:  # noqa: BLE001 - one paper never ends the run
             signs.say(failed=type(exc).__name__, line=number + 1)
             status = "failed"
@@ -123,6 +137,8 @@ def main() -> None:
     live = Path(os.environ["LIVE_ROOT"]).resolve()
     if live == copy or live in copy.parents:
         sys.exit("STOP: the copy must not be in the live app's folder")
+    if not (owner := os.environ.get("COPY_OWNER_ID")):
+        sys.exit("STOP: say in COPY_OWNER_ID which user uploads the papers; without it nobody could read them")
     prove_fence(live)
     os.environ.update(DATA_DIR=str(copy), UPLOAD_DIR=str(copy / "uploads"), DB_PATH=str(copy / "rag_intelligence.sqlite"), WATCH_FOLDER="")
     from app.config import BACKEND_DIR, settings
@@ -134,7 +150,7 @@ def main() -> None:
     signs = Signs(copy)
     began = time.time()
     files = [Path(line) for line in names.read_text(encoding="utf-8").splitlines() if line.strip()]
-    count = read_all(files, signs, most)
+    count = read_all(files, signs, most, grants_of(owner))
     signs.say(end=True, minutes=round((time.time() - began) / 60, 1), **count)
     print(count)
 

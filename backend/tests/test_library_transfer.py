@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from app import db, fts_index
+from app import db, document_refs, fts_index
 from app.config import settings
 from app.db import connect
 
@@ -26,7 +26,7 @@ def _use(monkeypatch, folder: Path) -> None:
     db.reset_connection()
 
 
-def _paper(folder: Path, words: str, status: str = "ready") -> str:
+def _paper(folder: Path, words: str, status: str = "ready", readable: bool = True) -> str:
     data = words.encode()
     sha = hashlib.sha256(data).hexdigest()
     doc = f"doc_{sha[:12]}"
@@ -36,6 +36,8 @@ def _paper(folder: Path, words: str, status: str = "ready") -> str:
         c.execute("INSERT INTO documents (id, filename, sha256, size_bytes, stored_path, status, uploaded_at, chunk_count, embedded_count)"
                   " VALUES (?, ?, ?, 1, ?, ?, '2026-12-24', 1, 1)", (doc, f"{words[:6]}.pdf", sha, f"uploads/{sha}.pdf", status))  # fmt: skip
         c.execute("INSERT INTO document_classification (document_id, document_role, suggested_by) VALUES (?, 'COMPANY_STANDARD', 'test')", (doc,))
+        if readable:
+            c.execute("INSERT INTO document_role_access (document_id, role_id, permission, granted_at) SELECT ?, id, 'read', '2026' FROM roles WHERE name = 'admin'", (doc,))
         c.execute("INSERT INTO pages (document_id, page_no, text, char_count, batch_no) VALUES (?, 1, ?, 1, 0)", (doc, words))
         c.execute("INSERT INTO chunks (id, document_id, filename, ordinal, page_start, page_end, text, token_count, content_hash, retrievable)"
                   " VALUES (?, ?, 'x', 0, 1, 1, ?, 1, ?, 1)", (f"{doc}-0", doc, words, sha))  # fmt: skip
@@ -54,6 +56,8 @@ def both(tmp_path, monkeypatch):
     live.mkdir()
     _use(monkeypatch, live)
     db.init_db()
+    with connect() as c:
+        c.execute("INSERT INTO roles (id, name, description, kind, created_at) VALUES ('role_a', 'admin', 'x', 'capability', 'now')")
     first = _paper(live, "iron gates of the invented yard")
     connect().execute("PRAGMA wal_checkpoint(TRUNCATE)")
     db.reset_connection()
@@ -70,7 +74,7 @@ def both(tmp_path, monkeypatch):
 def _everything(folder: Path) -> dict:
     c = sqlite3.connect(folder / "rag_intelligence.sqlite")
     names = [r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'chunks_fts%' AND name NOT LIKE 'sqlite_%'")]
-    rows = {t: sorted(map(repr, c.execute(f'SELECT * FROM "{t}"'))) for t in names if t != "vector_generation"}
+    rows = {t: sorted(map(repr, c.execute(f'SELECT * FROM "{t}"'))) for t in names if t not in ("vector_generation", "audit_events")}
     rows["files"] = sorted(p.name for p in (folder / "uploads").iterdir())
     rows["words"] = sorted(c.execute("SELECT document_id, text FROM chunks_fts").fetchall())
     c.close()
@@ -89,7 +93,7 @@ def test_without_write_nothing_changes_and_with_it_the_papers_are_there_as_they_
     assert _run(both, "--write") == 0
     here, there = _everything(both["live"]), _everything(both["copy"])
     assert here["files"] == there["files"] and here["words"] == there["words"]
-    for table in ("documents", "pages", "chunks", "chunk_vectors", "document_classification"):
+    for table in ("documents", "document_role_access", "pages", "chunks", "chunk_vectors", "document_classification"):
         assert here[table] == there[table], table
     assert connect().execute("SELECT COUNT(*) FROM exclusions").fetchone()[0] == 3
     assert {r[0] for r in connect().execute("SELECT claimed_by FROM jobs WHERE document_id != ?", (both["first"],))} == {None}
@@ -116,7 +120,7 @@ def test_a_paper_not_read_to_the_end_waits(both, capsys):
     late = _paper(both["copy"], "copper roofs of the harbour", status="chunking")
     both["use"](both["live"])
     assert _run(both, "--write") == 0
-    assert "not finished: 1" in capsys.readouterr().out
+    assert "stays behind: 1: its reading is not finished" in capsys.readouterr().out
     assert connect().execute("SELECT 1 FROM documents WHERE id = ?", (late,)).fetchone() is None
 
 
@@ -132,14 +136,20 @@ def test_a_failure_half_way_leaves_the_library_as_it_was(both, monkeypatch, caps
 
     monkeypatch.setattr(fts_index, "_index_rows", breaks)
     assert _run(both, "--write") == 2
-    assert "nothing was written" in capsys.readouterr().out
+    assert "no paper was moved" in capsys.readouterr().out
     assert len(calls) == 2
     db.reset_connection()
-    assert _everything(both["live"]) == before
+    after = _everything(both["live"])
+    assert len(after.pop("files")) == 3 and before.pop("files")  # the files wait under their hash; no row names them
+    assert after == before
+    monkeypatch.setattr(fts_index, "_index_rows", real)
+    assert _run(both, "--write") == 0
 
 
 @pytest.mark.parametrize("change, says", [
     ("CREATE TABLE invented_notes (document_id TEXT, note TEXT); INSERT INTO invented_notes SELECT id, 'x' FROM documents", "invented_notes"),
+    ("CREATE TABLE invented_marks (paper TEXT); INSERT INTO invented_marks SELECT id FROM documents", "invented_marks.paper"),
+    ("UPDATE document_classification SET superseded_by = (SELECT MAX(document_id) FROM chunks WHERE text LIKE '%harbour%')", "superseded_by"),
     ("ALTER TABLE pages ADD COLUMN invented TEXT; UPDATE pages SET invented = 'x'", "pages.invented"),
 ])  # fmt: skip
 def test_rows_it_does_not_know_are_never_dropped_unsaid(both, change, says, capsys):
@@ -161,7 +171,8 @@ def test_a_file_that_is_not_the_one_that_was_read_is_refused(both, capsys):
     (both["copy"] / stored).write_bytes(b"other")
     assert _run(both, "--write") == 2
     assert "not the one that was read" in capsys.readouterr().out
-    assert _everything(both["live"]) == before
+    after = _everything(both["live"])
+    assert set(before.pop("files")) <= set(after.pop("files")) and after == before
 
 
 def test_a_copy_is_marked_once_and_an_unmarked_folder_is_no_copy(both, tmp_path, capsys):
@@ -169,7 +180,9 @@ def test_a_copy_is_marked_once_and_an_unmarked_folder_is_no_copy(both, tmp_path,
     (both["copy"] / T.BASE).unlink()
     assert _run(both, "--write") == 2
     assert "no marked copy" in capsys.readouterr().out
+    capsys.readouterr()
     assert T.main(["--from", str(both["live"])]) == 2
+    assert "same folder" in capsys.readouterr().out
 
 
 def test_only_the_papers_asked_for_move(both, tmp_path):
@@ -183,3 +196,163 @@ def test_every_named_table_is_in_the_library(both):
     for table, column in T.MOVED.items():
         columns = {r[1] for r in c.execute(f'PRAGMA table_info("{table}")')}
         assert not columns or column in columns, table  # some tables are made on their first use
+
+
+def test_a_paper_deleted_in_the_library_never_comes_back(both, capsys):
+    """It moved, somebody deleted it, and the tool runs again."""
+    assert _run(both, "--write") == 0
+    gone = both["new"][0]
+    with connect() as c:
+        c.execute("DELETE FROM documents WHERE id = ?", (gone,))
+        document_refs.record_document_deleted(c, gone, {})
+    capsys.readouterr()
+    assert _run(both, "--write") == 0
+    assert f"stays behind: 1: it was deleted in the library: {gone}" in capsys.readouterr().out
+    assert connect().execute("SELECT 1 FROM documents WHERE id = ?", (gone,)).fetchone() is None
+
+
+def test_a_paper_nobody_may_read_stays_behind_and_the_rights_of_the_others_come_over_exactly(both, capsys):
+    both["use"](both["copy"])
+    hidden = _paper(both["copy"], "silver bells of the harbour", readable=False)
+    want = sorted(tuple(r) for r in connect().execute("SELECT document_id, role_id, permission FROM document_role_access"))
+    both["use"](both["live"])
+    assert _run(both, "--write") == 0
+    assert f"nobody would be allowed to read it: {hidden}" in capsys.readouterr().out
+    assert sorted(tuple(r) for r in connect().execute("SELECT document_id, role_id, permission FROM document_role_access")) == want
+    assert len(want) == 3
+
+
+@pytest.mark.parametrize("late", [False, True])
+def test_a_merged_pdf_and_its_parts_move_together_or_not_at_all(both, late, capsys):
+    both["use"](both["copy"])
+    parent = _paper(both["copy"], "whole binder of the harbour", status="split_into_parts")
+    part = _paper(both["copy"], "second part of the harbour", status="chunking" if late else "ready")
+    with connect() as c:
+        for number, child in enumerate((both["new"][0], part), start=1):
+            c.execute("INSERT INTO merged_pdf_parts (parent_id, part_no, first_page, last_page, method, title, state, child_id) VALUES (?, ?, 1, 1, 'm', 't', 'done', ?)",
+                      (parent, number, child))  # fmt: skip
+    both["use"](both["live"])
+    assert _run(both, "--write") == 0
+    here = {r[0] for r in connect().execute("SELECT id FROM documents")}
+    links = {r[0] for r in connect().execute("SELECT child_id FROM merged_pdf_parts")}
+    if late:
+        assert here == {both["first"], both["new"][1]} and not links
+        assert "belongs to a merged PDF" in capsys.readouterr().out
+    else:
+        assert {parent, part, *both["new"]} < here and links == {both["new"][0], part}
+
+
+def test_a_paper_that_comes_in_by_itself_meanwhile_keeps_its_file(both, monkeypatch, capsys):
+    """The app takes the file in after the tool copied it: the tool refuses, and the paper in the library keeps its file."""
+    real = T._files
+
+    def and_then(*a):
+        done = real(*a)
+        monkeypatch.setattr(T, "_files", real)
+        _paper(both["live"], "painted fences of the harbour")
+        return done
+
+    monkeypatch.setattr(T, "_files", and_then)
+    assert _run(both, "--write") == 2
+    assert "added to the library meanwhile" in capsys.readouterr().out
+    stored = [r[0] for r in connect().execute("SELECT stored_path FROM documents")]
+    assert len(stored) == 2 and all((both["live"] / s).exists() for s in stored)
+
+
+def test_ctrl_c_at_the_commit_never_leaves_a_paper_without_its_file(both, monkeypatch):
+    real = fts_index._owners_known
+
+    class Conn:
+        def __init__(self, conn):
+            self.conn = conn
+
+        def __getattr__(self, name):
+            return getattr(self.conn, name)
+
+        def __enter__(self):
+            return self.conn.__enter__()
+
+        def __exit__(self, *a):
+            self.conn.__exit__(*a)  # the rows are in
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(fts_index, "_owners_known", lambda c: real(c.conn if isinstance(c, Conn) else c))
+    whole = T.move
+    monkeypatch.setattr(T, "move", lambda conn, *a: whole(Conn(conn), *a))
+    with pytest.raises(KeyboardInterrupt):
+        _run(both, "--write")
+    stored = [r[0] for r in connect().execute("SELECT stored_path FROM documents")]
+    assert len(stored) == 3 and all((both["live"] / s).exists() for s in stored)
+
+
+def test_another_file_under_the_same_name_is_refused(both, capsys):
+    stored = f"uploads/{hashlib.sha256(b'painted fences of the harbour').hexdigest()}.pdf"
+    (both["live"] / stored).write_bytes(b"")  # left by a power cut
+    assert _run(both, "--write") == 2
+    assert "holds another file" in capsys.readouterr().out
+    assert connect().execute("SELECT COUNT(*) FROM documents").fetchone()[0] == 1
+
+
+def test_a_fault_after_the_papers_are_in_is_not_told_as_a_refusal(both, monkeypatch, capsys):
+    def broken():
+        raise OSError("x")
+
+    monkeypatch.setattr(fts_index, "reset_vocabulary_cache", broken)
+    assert _run(both, "--write") == 0
+    out = capsys.readouterr().out
+    assert "ALL PAPERS ARE IN" in out and "REFUSED" not in out
+
+
+def test_the_backup_comes_before_any_write_and_the_app_must_be_stopped(both, monkeypatch, capsys):
+    from app import live_guard
+
+    asked = []
+
+    def no_backup(why):
+        asked.append(why)
+        raise T.Refused("no backup")
+
+    monkeypatch.setattr(live_guard, "clear_if_live", no_backup)
+    before = _everything(both["live"])
+    assert _run(both, "--write") == 2 and len(asked) == 1
+    monkeypatch.setattr(live_guard, "is_live_shaped", lambda _p: True)
+    monkeypatch.setattr(T, "_app_answers", lambda: True)
+    assert _run(both, "--write") == 2 and len(asked) == 1
+    assert "the app is running" in capsys.readouterr().out
+    monkeypatch.setattr(T, "_app_answers", lambda: False)
+    monkeypatch.setenv(live_guard.SERVER_ENV, live_guard.SERVER_VALUE)  # would switch the backup off
+    assert _run(both, "--write") == 2 and len(asked) == 1
+    assert "not the server" in capsys.readouterr().out
+    monkeypatch.delenv(live_guard.SERVER_ENV)
+    monkeypatch.setattr(settings, "data_dir", both["copy"].parent / "elsewhere")
+    assert _run(both, "--write") == 2
+    assert "different folders" in capsys.readouterr().out
+    monkeypatch.setattr(settings, "data_dir", both["live"])
+    assert _everything(both["live"]) == before
+
+
+def test_a_stored_path_that_leaves_the_folder_and_missing_rows_are_refused(both, monkeypatch, capsys):
+    real = T._rows
+    monkeypatch.setattr(T, "_rows", lambda conn, table, column: real(conn, table, column) - (table == "pages"))
+    assert _run(both, "--write") == 2
+    assert "rows came over" in capsys.readouterr().out
+    monkeypatch.setattr(T, "_rows", real)
+    c = sqlite3.connect(both["copy"] / "rag_intelligence.sqlite")
+    c.execute("UPDATE documents SET stored_path = '../' || stored_path WHERE id = ?", (both["new"][0],))
+    c.commit()
+    c.close()
+    assert _run(both, "--write") == 2
+    assert "own folder" in capsys.readouterr().out
+    assert connect().execute("SELECT COUNT(*) FROM documents").fetchone()[0] == 1
+
+
+def test_a_list_with_an_unknown_paper_is_refused(both, tmp_path, capsys):
+    (tmp_path / "ids").write_text("doc_unknown " + both["new"][0])
+    assert _run(both, "--write", "--only", str(tmp_path / "ids")) == 2
+    assert "doc_unknown" in capsys.readouterr().out
+
+
+def test_the_library_keeps_one_line_about_the_transfer(both):
+    assert _run(both, "--write") == 0
+    rows = connect().execute("SELECT detail FROM audit_events WHERE action = 'library.papers_moved_in'").fetchall()
+    assert len(rows) == 1 and '"papers": 2' in rows[0][0]
