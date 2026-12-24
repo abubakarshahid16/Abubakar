@@ -307,14 +307,14 @@ def test_who_did_it_is_told_or_said_not_to_be_known():
     with db.connect() as conn:
         conn.execute("INSERT INTO query_decisions(id,query_id,actor_user_id,decision,created_at) VALUES ('dx','q04','u2','approve','2026-12-24T00:00:00Z')")
     assert "Last approved by u2." in chat_queries.answer("who approved it?", **SEEN, about="q04")["answer"]
-    assert "Our reply is not sent yet." in chat_queries.answer("who sent it?", **SEEN, about="q04")["answer"]
+    assert "The app has no record of sending our reply." in chat_queries.answer("who sent it?", **SEEN, about="q04")["answer"]
     assert "does not say who" in chat_queries.answer("who sent it?", **SEEN, about="q05")["answer"]
     assert "From: " in chat_queries.answer("who is it from?", **SEEN, about="q04")["answer"]
 
 
 def test_can_it_be_sent_is_answered_first():
     assert chat_queries.answer("can I send this now?", **SEEN, about="q03")["answer"].startswith("Not yet")
-    assert chat_queries.answer("is it ready to send?", **SEEN, about="q04")["answer"].startswith("Yes")
+    assert chat_queries.answer("is it ready to send?", **SEEN, about="q04")["answer"].startswith("The reply is approved, so it can be sent, but check first whether")
 
 
 @pytest.mark.parametrize("typed, meant", (

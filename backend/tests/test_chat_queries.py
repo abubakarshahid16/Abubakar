@@ -355,7 +355,7 @@ def test_what_a_count_cannot_know_is_said():
     assert "3 open ones have no confirmed deadline" in ask("how many queries are overdue")["answer"]
     assert "1 query has no contractor name recorded" in ask("how many queries from Sample Steel Co")["answer"]
     assert "1 more was approved earlier and is already sent or closed." in ask("how many TQs are approved")["answer"]
-    assert "more are approved and not sent yet" in ask("how many queries were answered")["answer"]
+    assert "more are approved, with no sending recorded" in ask("how many queries were answered")["answer"]
     with db.connect() as conn:
         seed(conn, "q12", "u1", "TQ", 9060, "received", "2026-12-24", None, None, "ELEC", False, provider="library")
     got = ask("how many TQs did we receive today")["answer"]
@@ -384,12 +384,16 @@ def test_a_record_made_to_try_the_app_is_left_out_and_named():
     assert named("status of TQ-99999") == ["t1"]
 
 
-def test_the_late_ones_whose_reply_is_ready_are_said_first():
+def test_an_approved_reply_is_never_advised_for_sending_before_the_check():
     with db.connect() as conn:
         conn.execute("UPDATE technical_queries SET due_at='2026-12-20' WHERE id='q04'")
-    assert ask("which TQs are overdue")["answer"].splitlines()[1] == "1 of these 2 is approved already and only needs sending."
+    check = "The app knows only the replies it sent itself, so check first whether a reply already went out."
+    assert ask("which TQs are overdue")["answer"].splitlines()[1:3] == ["1 of these 2 is approved, with no sending recorded.", check]
+    for question in ("which TQs are overdue", "what should I do first today?", "which queries are approved but not sent?", "who must act today?", "which queries are late and which comes first?", "status of TQ-9054", "can TQ-9054 be sent?"):
+        said = ask(question)["answer"]
+        assert "check first whether a reply already went out" in said.lower() and "only need" not in said.lower(), question
     got = ask("what should I do first today?")["answer"]
-    assert got.startswith("**Send first:** 1 overdue reply is approved already and only needs sending.") and named("what should I do first today?")[0] == "q04"
+    assert check in got and "Send first" not in got and named("what should I do first today?")[:3] == ["q03", "q04", "q07"]  # the longest late first, as on the Dashboard
 
 
 def test_a_reply_opened_again_after_its_approval_is_explained():
@@ -505,7 +509,7 @@ def test_every_figure_of_the_first_screen_is_the_answer_to_its_own_question():
     assert {f["key"]: f["count"] for f in got["figures"]} == {"overdue": 3, "ready": 2, "waiting": 3, "came": 3}
     for f in got["figures"]:
         assert number(f["ask"]) == f["count"], (f, ask(f["ask"])["answer"])
-    assert got["first"] == "Send 1 overdue reply first: it is approved already." and ask(got["first_ask"])["answer"].startswith("**Send first:** 1 overdue reply")
+    assert got["first"].startswith("3 queries are overdue. Start there, and check first whether a reply") and ask(got["first_ask"])["answer"].startswith("**3 technical queries** overdue")
     assert "Hidden" not in json.dumps(got) and chat_queries.brief(user_id=None, readable=frozenset())["figures"][0]["count"] == 0
 
 

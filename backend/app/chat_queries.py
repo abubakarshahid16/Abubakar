@@ -62,7 +62,7 @@ _STATUS = tuple((re.compile(rf"\b(?:{words})\b"), status) for words, status in _
 _VIEW = {OVERDUE: "overdue", inbox.AWAITING: "waiting", inbox.APPROVED: "approved", inbox.SENT: "sent", inbox.CLOSED: "closed",
          inbox.FAILED: "stopped", inbox.DRAFT: "draft", inbox.IN_PROGRESS: "progress", CONFIRM: "confirm"}  # fmt: skip
 _SAID = {OPEN: "still open", UNAPPROVED: "still open and not approved yet", OVERDUE: "overdue", UNDATED: "open with no deadline known", CONFIRM: "with a deadline to confirm",
-         inbox.AWAITING: "awaiting approval", inbox.APPROVED: "approved and not sent yet", inbox.SENT: "with our reply sent", inbox.CLOSED: "closed",
+         inbox.AWAITING: "awaiting approval", inbox.APPROVED: "approved, with no sending recorded", inbox.SENT: "with our reply sent", inbox.CLOSED: "closed",
          inbox.FAILED: "stopped with a fault", inbox.DRAFT: "in draft", inbox.IN_PROGRESS: "in progress"}  # fmt: skip
 #: The statuses that are an EVENT when a time is asked with them ("approved this week"): counted by the day it happened.
 _EVENTS = {inbox.APPROVED: "approved", inbox.SENT: "with our reply sent", inbox.CLOSED: "closed"}
@@ -751,7 +751,7 @@ def _when(r: _Row) -> str:
 
 def _record(r: _Row, title: str) -> dict[str, Any]:
     return {"id": r.row["id"], "ref": _ref(r), "title": title, "received": _date(r.came) if r.came else None, "status": r.status,
-            "deadline": _when(r) or None, "late": (r.line["days_left"] or 0) < 0, "next_action": r.line["next_action"]}  # fmt: skip
+            "deadline": _when(r) or None, "late": (r.line["days_left"] or 0) < 0, "next_action": _next_step(r)}  # fmt: skip
 
 
 def _line(one: dict[str, Any]) -> str:
@@ -761,7 +761,7 @@ def _line(one: dict[str, Any]) -> str:
 def _why(r: _Row) -> str:
     """Why this one stands near the top of a "what first" list, in one short sentence."""
     left = r.line["days_left"]
-    ready = "Approved already, it only needs sending. " if r.status == inbox.APPROVED else ""
+    ready = f"Approved, no sending recorded: {CHECK_FIRST}. " if r.status == inbox.APPROVED else ""
     if r.owed and left is not None:
         many = "1 day" if abs(left) == 1 else f"{abs(left)} days"
         return ready + (f"{many} overdue." if left < 0 else "Due today." if left == 0 else f"Due in {many}.")
@@ -792,13 +792,27 @@ def _tests(rows: list[_Row]) -> list[str]:
     return [f"Not counted: {len(named)} test record{'' if len(named) == 1 else 's'} ({', '.join(named[:3])}{' ...' if len(named) > 3 else ''}). The page still lists {'it' if len(named) == 1 else 'them'}."] if named else []
 
 
-def _only_to_send(rows: list[_Row]) -> list[str]:
-    """What is late although its reply is ready: the quickest thing a manager can put right."""
+#: The app knows only the replies it sent itself. One may have gone out by another way, and a second reply does harm.
+CHECK_FIRST = "check first whether a reply already went out"
+_ONLY_ITS_OWN = f"The app knows only the replies it sent itself, so {CHECK_FIRST}."
+
+
+def _next_step(r: _Row) -> str:
+    """The queries' page's own next step; an approved reply is never advised for sending before that check."""
+    step = r.line["next_action"].rstrip(".")
+    if r.status != inbox.APPROVED or step.startswith("Wait"):
+        return step
+    return f"{CHECK_FIRST[0].upper()}{CHECK_FIRST[1:]}. If none did: {step[0].lower()}{step[1:]}"
+
+
+def _may_have_gone(rows: list[_Row]) -> list[str]:
+    """What a list of late ones must say: which are approved, and that the app cannot see a reply sent another way."""
     ready = sum(1 for r in rows if r.status == inbox.APPROVED)
-    if not ready:
+    if not rows:
         return []
     of = "It is" if len(rows) == 1 else "All of them are" if ready == len(rows) else f"{ready} of these {len(rows)} {'is' if ready == 1 else 'are'}"
-    return [f"{of} approved already and only {'needs' if ready == 1 else 'need'} sending."]
+    said = [f"{of} approved, with no sending recorded."] if ready else []
+    return [*said, _ONLY_ITS_OWN]
 
 
 def _boundary(is_admin: bool) -> str:
@@ -926,7 +940,7 @@ def _people() -> dict[str, str]:
 
 def _start_with(out: dict, r: _Row) -> dict:
     """The answer with the one to begin with said first."""
-    first = f"Start with **{_ref(r)}**: {r.status.lower()}{', ' + when if (when := _when(r)) else ''}. {r.line['next_action'].rstrip('.')}."
+    first = f"Start with **{_ref(r)}**: {r.status.lower()}{', ' + when if (when := _when(r)) else ''}. {_next_step(r)}."
     return out | {"answer": f"{first}\n{out['answer']}", "query_records": out["query_records"] | {"summary": f"{first}\n{out['query_records']['summary']}"}}
 
 
@@ -953,6 +967,8 @@ def _who_acts(question: str, text: str, every: list[_Row], is_admin: bool) -> di
     if without:
         which = "None of them has a" if not held else f"{without} of them {'has' if without == 1 else 'have'} no"
         lines.append(f"{which} responsible person recorded, so I cannot say who must act{' on those' if held else ''}. The most urgent stand first.")
+    if any(_has(OVERDUE, r) or r.status == inbox.APPROVED for r in rows):
+        lines.append(_ONLY_ITS_OWN)
     return _result(question, [*lines, *_tests(every), _boundary(is_admin)], rows, start=START if len(rows) > START else 0)
 
 
@@ -1173,7 +1189,7 @@ def _not_used(time: str) -> list[str]:
 def _todo(question: str, every: list[_Row], is_admin: bool, unused: str = "", found: list[_Row] | None = None) -> dict:
     """`found`, here and in `_counted`, takes the queries the answer is about."""
     rows = [r for r in every if not r.test]
-    late = sorted((r for r in rows if _has(OVERDUE, r)), key=lambda r: (r.status != inbox.APPROVED, _soonest(r)))  # the ones only to send stand first
+    late = sorted((r for r in rows if _has(OVERDUE, r)), key=_late_first)
     waiting = sorted((r for r in rows if r.status == inbox.AWAITING), key=_soonest)
     today = [r for r in rows if r.line["days_left"] == 0]
     person = [r for r in rows if r.status not in (*inbox.DONE, inbox.AWAITING) and not r.line["next_action"].startswith("Wait")]
@@ -1195,8 +1211,8 @@ def _todo(question: str, every: list[_Row], is_admin: bool, unused: str = "", fo
             lines.append(f"{others} more {'needs' if others == 1 else 'need'} a person for another reason: ask \u201cwhat needs my attention\u201d.")
     elif sum(n for n, _ in parts) > len(first):
         lines.append("One query can be in more than one of these groups.")
-    if (ready := sum(1 for r in late if r.status == inbox.APPROVED)) and first[0] is late[0]:
-        lines.insert(0, f"**Send first:** {ready} overdue {'reply is' if ready == 1 else 'replies are'} approved already and only {'needs' if ready == 1 else 'need'} sending.")
+    if any(r.status == inbox.APPROVED or _has(OVERDUE, r) for r in first):
+        lines.append(_ONLY_ITS_OWN)
     lines += [*_not_used(unused), *_tests(every)]
     if found is not None:
         found += first
@@ -1231,7 +1247,7 @@ def _one(question: str, got: Asked, rows: list[_Row], here: list[_Row] = ()) -> 
         came += f" The latest follow-up came on {_date(inbox.saudi_day(line['follow_up_at']))}."
     lines = [f"{name} is **{r.status.lower()}**. {came}"]
     if r.owed and re.search(r"\b(?:can|may|could|should|ready)\b.*\bsend\b|\bready\b", _spelled(_norm(question))):
-        lines.insert(0, "Yes, the reply is approved: it can be sent." if r.status == inbox.APPROVED else "Not yet: an engineer has not approved the reply.")
+        lines.insert(0, f"The reply is approved, so it can be sent, but {CHECK_FIRST}: the app knows only the ones it sent itself." if r.status == inbox.APPROVED else "Not yet: an engineer has not approved the reply.")
     if r.owed:
         note = f" {line['deadline_note'].rstrip('.')}." if line["deadline_note"] else ""
         lines.append(f"Deadline: {_when(r)}.{note}")
@@ -1239,7 +1255,7 @@ def _one(question: str, got: Asked, rows: list[_Row], here: list[_Row] = ()) -> 
     if done:
         again = r.owed and r.status != inbox.APPROVED and any(d.startswith("approved") for d in done)
         lines.append(f"It was {', '.join(done)}{', then opened again: the reply as it is now is not approved' if again else ''}.")
-    lines.append(f"Next step: {line['next_action']}.")
+    lines.append(f"Next step: {_next_step(r)}.")
     if sender := r.row.get("contractor_name") or r.row.get("contractor_code"):
         lines.append(f"From: {sender}.")
     if re.search(r"\bwho\b", _norm(question)) and (did := re.search(r"\b(?:approved?|sent|send|closed?|answered)\b", _norm(question))):
@@ -1247,7 +1263,7 @@ def _one(question: str, got: Asked, rows: list[_Row], here: list[_Row] = ()) -> 
         if did[0].startswith("approve"):
             lines.insert(1, f"Last approved by {row['display_name']}." if row and row["display_name"] else "Nobody is recorded as having approved it.")
         elif r.owed and did[0] in ("sent", "send"):  # nothing of ours has gone out: who sent the question is meant
-            lines.insert(1, f"The question came from {sender}. Our reply is not sent yet." if sender else "The record does not name who sent the question. Our reply is not sent yet.")
+            lines.insert(1, f"The question came from {sender}. The app has no record of sending our reply." if sender else "The record does not name who sent the question. The app has no record of sending our reply.")
         else:
             lines.insert(1, "The record does not say who did that.")
     return _result(question, lines, found)
@@ -1346,7 +1362,7 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
     if got.discipline and (blank := sum(1 for r in of_kind if not r.test and not r.discipline)):
         notes.append(f"{blank} of {sum(1 for r in of_kind if not r.test)} have no discipline recorded, so some may be missing here.")
     if inbox.SENT in (*statuses, event) and (ready := sum(1 for r in scoped if r.status == inbox.APPROVED)):
-        notes.append(f"{ready} more {'is' if ready == 1 else 'are'} approved and not sent yet.")
+        notes.append(f"{ready} more {'is' if ready == 1 else 'are'} approved, with no sending recorded.")
     if len(statuses) == 1 and statuses[0] in (inbox.APPROVED, inbox.SENT):  # its status now; the step itself may be behind it
         done = _event_days(statuses[0])
         if gone := sum(1 for r in before if r not in rows and r.status in inbox.DONE and r.row["id"] in done):
@@ -1369,8 +1385,10 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
             lines.append(f"{len(mailed)} {how} and {opened} {'was' if opened == 1 else 'were'} opened by the app from library papers.")
     if unsure:
         lines = [unsure]
-    if statuses == [OVERDUE] and rows:
-        lines += _only_to_send(rows)
+    if statuses == [OVERDUE]:
+        lines += _may_have_gone(rows)
+    elif rows and event is None and {OVERDUE, inbox.APPROVED} & set(statuses):
+        lines.append(_ONLY_ITS_OWN)
     lines += _not_used(got.unused)
     if got.read_as:
         lines.append(got.read_as)
@@ -1415,7 +1433,7 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
 #: The assistant's four figures: (key, its name, the question that opens it). Each number is the one its question answers.
 _BRIEF = (
     ("overdue", "Overdue", "What is overdue?"),
-    ("ready", "Ready to send", "Which queries are approved but not sent?"),
+    ("ready", "Approved, sending not recorded", "Which queries are approved but not sent?"),
     ("waiting", "Waiting for approval", "What needs my approval?"),
     ("came", "Came in this week", "Which queries came in this week?"),
 )
@@ -1437,12 +1455,10 @@ def brief(*, user_id: str | None = None, is_admin: bool = False, readable: froze
         "waiting": [r for r in rows if r.status == inbox.AWAITING],
         "came": [r for r in rows if not r.loaded and week and _in(r.came, week)],
     }
-    late, ready = groups["overdue"], sum(1 for r in groups["overdue"] if r.status == inbox.APPROVED)
+    late = groups["overdue"]
     soon = sum(1 for r in rows if r.owed and r.line["days_left"] == 0)
-    if ready:
-        first, ask = f"Send {ready} overdue {'reply' if ready == 1 else 'replies'} first: {'it is' if ready == 1 else 'they are'} approved already.", "What should I do first today?"
-    elif late:
-        first, ask = f"{len(late)} {'query is' if len(late) == 1 else 'queries are'} overdue. Start there.", "What is overdue?"
+    if late:
+        first, ask = f"{len(late)} {'query is' if len(late) == 1 else 'queries are'} overdue. Start there, and {CHECK_FIRST}.", "What is overdue?"
     elif soon:
         first, ask = f"{soon} {'query is' if soon == 1 else 'queries are'} due today.", "Which queries are due today?"
     else:
@@ -1502,7 +1518,7 @@ def explain(item: dict[str, Any], *, user_id: str | None, is_admin: bool, readab
         missing.append("An engineer has not approved the reply.")
     return {"id": r.row["id"], "ref": _ref(r), "title": _titles([r])[r.row["id"]], "status": r.status, "deadline": _when(r) or None,
             "late": r.owed and (line["days_left"] or 0) < 0, "asks": asks, "asks_cut": asks_cut, "reply": reply, "reply_cut": reply_cut,
-            "missing": missing, "next": line["next_action"]}  # fmt: skip
+            "missing": missing, "next": _next_step(r)}  # fmt: skip
 
 
 def _age(r: _Row, rows: list[_Row], which: str, kinds: tuple[str, ...], today: date) -> list[str]:

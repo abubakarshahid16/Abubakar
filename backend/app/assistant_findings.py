@@ -53,8 +53,8 @@ def _unsent(rows: list, today: date) -> dict | None:
     longest = f" The longest has waited {_days(max(known))} since its approval." if known and max(known) > 0 else ""
     one = len(ready) == 1
     return _finding("unsent", f"{_replies(len(ready))} approved, no sending recorded",
-                    f"The contractor is still waiting for {'an answer' if one else 'answers'} that are agreed.{longest}",
-                    f"Send {'it' if one else 'them'}. If {'it' if one else 'one'} was sent outside the app, close it here.",
+                    f"The app knows only the replies it sent itself. If {'this one' if one else 'one'} never went out, the contractor is still waiting.{longest}",
+                    f"{Q.CHECK_FIRST[0].upper()}{Q.CHECK_FIRST[1:]}. If it did, close the query here; if not, send the reply.",
                     ready, "Which queries are approved but not sent?")  # fmt: skip
 
 
