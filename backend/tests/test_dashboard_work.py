@@ -105,8 +105,8 @@ def test_the_contractors_only_mail_came_after_the_reply_on_record_so_the_questio
 
 
 def test_only_a_subject_that_says_nothing_but_test_is_a_test():
-    said = {s: technical_query_records.is_test({"subject": s}) for s in ("Test", "FW: test e-mail 2", "TEST record - please ignore", "[Test] Hydro pressure", "Testing", "Test pressure of spool")}
-    assert [s for s, v in said.items() if v] == ["Test", "FW: test e-mail 2", "TEST record - please ignore"]
+    said = {s: technical_query_records.is_test({"subject": s}) for s in ("Test", "FW: test e-mail 2", "TEST record - please ignore", "[Test] Hydro pressure", "Testing", "Test pressure of spool", "[Test]", "Test query 3")}
+    assert [s for s, v in said.items() if v] == ["Test", "FW: test e-mail 2", "TEST record - please ignore", "[Test]", "Test query 3"]
 
 
 def test_an_outside_reply_older_than_the_contractors_next_mail_or_not_readable_is_not_said(record_file):

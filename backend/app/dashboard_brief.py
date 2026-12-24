@@ -16,7 +16,7 @@ from collections import Counter
 from datetime import UTC, datetime, time, timedelta
 from typing import Any
 
-from . import access, dashboard_work, states, technical_queries, technical_query_inbox
+from . import access, dashboard_work, states, technical_queries, technical_query_inbox, technical_query_records
 from . import document_register as R
 from . import document_register_list as L
 from .db import connect
@@ -172,7 +172,8 @@ def _from_library() -> set[str]:
 
 def _weeks(pairs: list[tuple[dict, dict]], today) -> list[dict]:
     """The last weeks, Sunday to Saturday, the present one last: questions received, and replies approved in the app. A question counts once,
-    on the day of its first approval; one answered outside the app has no approval here and is not guessed."""
+    on the day of its first approval; `answered` also counts a reply on record, on its day;
+    one answered outside the app without a record is not guessed."""
     first = today - timedelta(days=(today.weekday() + 1) % 7 + 7 * (WEEKS - 1))
 
     def week(stamp) -> int | None:
@@ -191,11 +192,20 @@ def _weeks(pairs: list[tuple[dict, dict]], today) -> list[dict]:
     loaded = _from_library()
     came = Counter(week(i["received_at"]) for r, i in pairs if r["id"] not in loaded)
     done = Counter(week(at) for at in approved.values())
+    # answered: approved here, or a reply a register or an e-mail records with its day, whichever was first; also once the question is closed.
+    # The same questions as `received`: one opened from a paper loaded into the app is in neither
+    told = {}
+    for r, _ in pairs:
+        known = technical_query_records.of(r, None) if r["id"] not in loaded else None  # a later e-mail does not undo that week's answer
+        if known and known["state"] == technical_query_records.REPLIED and known["replied_on"]:
+            told[r["id"]] = known["replied_on"]
+    answered = Counter(week(min(filter(None, (approved.get(q), told.get(q))))) for q in {*approved, *told} - loaded)
     return [
         {
             "from": (first + timedelta(days=7 * n)).isoformat(),
             "received": came[n],
             "approved": done[n],
+            "answered": answered[n],
         }
         for n in range(WEEKS)
     ]

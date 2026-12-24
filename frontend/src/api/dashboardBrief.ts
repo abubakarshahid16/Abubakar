@@ -32,7 +32,7 @@ export interface BriefQueries {
   due: Array<{ day: string; queries: BriefQuery[] }>;
   due_later: number;
   /** The last eight weeks, Sunday to Saturday, the present one last; an approval is one given in the app. A server from before 24 Dec 2026 does not send it. */
-  weeks?: Array<{ from: string; received: number; approved: number }>;
+  weeks?: Array<{ from: string; received: number; approved: number; /** Approved here, or a reply on record with its day. A server from before 25 Dec 2026 does not send it. */ answered?: number }>;
 }
 
 export interface BriefDocuments {

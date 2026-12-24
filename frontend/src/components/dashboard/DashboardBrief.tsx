@@ -18,6 +18,7 @@ import { BandPair, FirstThings, StackBars, Steps, WorkBoard, type WorkStage } fr
 import { PaperSign } from "../kit/PaperSign";
 import type { Work, WorkItem, WorkKind } from "../../api/dashboardWork";
 import { firstThings, inOrder, outsideNote, waitNote, waitOf, weeksWords, wordsOf, workHeadline } from "./workWords";
+import { WhoAndWhy } from "./WhoAndWhy";
 import { familyOf } from "../register/typeFamily";
 import {
   addedTitle, changeWords, dayParts, dueNote, dueTitle, weekTitle, headline, missingFigures, missingFirst, missingNote, missingTitle, needOf, needs, plural, readingNote, readingTitle,
@@ -232,7 +233,8 @@ function Findings({ brief, missing, onOpen, library = [] }: { brief: Brief; miss
   return (
     <Stack gap={12}>
       <Columns>
-        {brief.work ? <WorkWeeks work={brief.work} /> : null}
+        {brief.work ? <WhoAndWhy brief={brief} onOpen={onOpen} /> : null}
+        {brief.work && brief.work.kinds.some((k) => k.page !== "technicalQueries" && brief.work!.weeks.some((w) => (w.counts[k.id] ?? 0) > 0)) ? <WorkWeeks work={brief.work} /> : null}
         {brief.work ? <Reviewed work={brief.work} onOpen={onOpen} /> : null}
         {!brief.work && flow.some((w) => w.received + w.approved > 0) ? <Insight testId="weeks" title={weeksTitle(flow)} note={weeksNote(flow)}>
           <PairBars label="Questions received and replies approved, by week" names={["Questions received", "Replies approved"]}

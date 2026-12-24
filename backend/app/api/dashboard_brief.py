@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .. import access, dashboard_brief, schemas
+from .. import access, dashboard_brief, dashboard_insight, schemas
 from ..api_utils import reject_unknown_params
 from .register import NeedOut
 
@@ -51,6 +51,8 @@ class BriefWeekOut(BaseModel):
     first_day: str = Field(alias="from")
     received: int
     approved: int
+    #: Approved here, or answered by a reply on record with its day; the first of the two.
+    answered: int = 0
 
 
 class RecordedOut(BaseModel):
@@ -213,3 +215,61 @@ def get_dashboard_brief(
     """What needs a person, by when, how far the reading is and what changed: each count is the number of rows its own page lists."""
     reject_unknown_params(request, set())
     return dashboard_brief.brief(scope)
+
+
+class NamingQueryOut(BaseModel):
+    id: str
+    ref: str | None = None
+    kind: str | None = None
+
+
+class NamedStandardOut(BaseModel):
+    standard: str
+    queries: list[NamingQueryOut]
+    #: Whether the app holds a copy of it. null: this person may not open every paper, so the page does not say.
+    held: bool | None = None
+
+
+class NamedStandardsOut(BaseModel):
+    rows: list[NamedStandardOut]
+    #: How many open questions name a standard at all, of how many with a form the app could read; `unread`: those with none.
+    naming: int
+    of: int
+    unread: int = 0
+    #: Questions with a paper this person may not open: not read.
+    closed: int = 0
+
+
+class DashboardInsightOut(BaseModel):
+    #: {kind of work, as the brief's `work.kinds` names it: the person named for it}
+    people: dict[str, str]
+    #: null: technical queries are switched off.
+    standards: NamedStandardsOut | None = None
+    #: Whether this person may name somebody.
+    may_name: bool
+
+
+class PersonIn(BaseModel):
+    model_config = {"extra": "forbid"}
+    kind: str = Field(min_length=1, max_length=80)
+    #: Empty takes the name away.
+    name: str = Field(max_length=200)
+
+
+@router.get("/api/dashboard/insight", response_model=DashboardInsightOut, responses=schemas.ERRORS_422)
+def get_dashboard_insight(request: Request, scope: access.AccessScope = Depends(access.current_scope)) -> dict:
+    """Who is named for each kind of work, and the standards the open questions name most often."""
+    reject_unknown_params(request, set())
+    return dashboard_insight.insight(scope)
+
+
+@router.put("/api/dashboard/people", response_model=DashboardInsightOut, responses=schemas.ERRORS_422)
+def put_dashboard_person(body: PersonIn, scope: access.AccessScope = Depends(access.current_scope)) -> dict:
+    """An administrator names the person for one kind of work. A label only: it changes nobody's access."""
+    if not scope.is_admin:
+        raise HTTPException(status_code=403, detail="an administrator is required")
+    try:
+        dashboard_insight.set_name(body.kind, body.name, scope.user_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return dashboard_insight.insight(scope)
