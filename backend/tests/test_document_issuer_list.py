@@ -1,0 +1,218 @@
+"""The publisher's own list in the register (`app/document_issuer_list.py`). Invented numbers and titles only."""
+
+import importlib.util
+import json
+from datetime import datetime
+from pathlib import Path
+
+import openpyxl
+import pytest
+
+from app import document_issuer_list as I
+from app import document_register_shown as S
+from app.config import settings
+
+PAPERS = [
+    [
+        "ZZ-000001-002",
+        "Fence Post Details",
+        "SASD-Standard Drawings",
+        "Civil",
+        "2020-01-31",
+    ],
+    ["PIP QQQXX001", "Practice of Posts", "Process Industry Practices", "", ""],
+    [
+        "IR990100",
+        "Inspection of Posts",
+        "Inspection Requirements",
+        "Inspection",
+        "2021-02-03",
+    ],
+    ["SAES-Z-999", "Title in the List", "SAES-Standards", "Posts", "2022-05-06"],
+]
+
+
+@pytest.fixture()
+def listed(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    (tmp_path / I.FILE).write_text(
+        json.dumps({"name": "the publisher's list", "papers": PAPERS}), encoding="utf-8"
+    )
+
+
+@pytest.mark.parametrize(
+    ("filename", "number"),
+    [
+        ("ZZ-000001-002.PDF", "ZZ-000001-002"),
+        ("ZZ-000001002_1_.pdf", "ZZ-000001-002"),
+        ("Z000001002X00.pdf", "ZZ-000001-002"),
+        ("ZZ-000001-002 REVIEWED.pdf", "ZZ-000001-002"),
+        ("QQQXX001.PDF", "PIP QQQXX001"),
+        ("175-990100.pdf", "IR990100"),
+        ("990100-0516 review.PDF", "IR990100"),
+        ("IR990100 updated.PDF", "IR990100"),
+        (
+            "ZZ-000001-003.pdf",
+            "ZZ-000001-003",
+        ),  # not in the list: its own file name says it
+        ("Z000001003V00.pdf", "ZZ-000001-003"),
+        ("ZZ-000001-0021.pdf", None),
+        ("QQQXX0011.PDF", None),
+        ("9901000.pdf", None),
+        ("175-99010.pdf", None),
+    ],
+)
+def test_a_paper_is_matched_by_its_whole_number_only(listed, filename, number):
+    got = I.add({}, filename)
+    assert got.get("number", (None,))[0] == number
+
+
+def test_the_list_says_what_the_paper_does_not_print_and_the_register_says_who_said_it(
+    listed,
+):
+    got = I.add({}, "ZZ-000001-002.PDF")
+    where = "the publisher's list (shown only, not stored)"
+    assert got == {
+        "number": ("ZZ-000001-002", where),
+        "title": ("Fence Post Details", where),
+        "date": ("2020-01-31", where),
+        "discipline": ("Civil", where),
+        "issuer_type": ("Standard drawing", where),
+    }
+    printed = {
+        "title": ("As Printed", S.WHERE_PAGE.format(n=1)),
+        "date": ("2024-01-01", "x"),
+    }
+    kept = I.add(printed, "SAES-Z-999.pdf")
+    assert kept["title"] == printed["title"] and kept["date"] == printed["date"]
+    assert (
+        I.add({"title": ("some words", S.WHERE_NAME)}, "SAES-Z-999.pdf")["title"][0]
+        == "Title in the List"
+    )
+    assert (
+        "issuer_type" not in kept
+    )  # "SAES-Standards" is what the register says already
+
+
+def test_an_inspection_form_says_its_code_and_scope_itself(listed):
+    page = "INSPECTION & TESTING\nCODE NUMBER:\n   IR990200\nPAGE:\n  1 of  1\nSCOPE:\nPosts and\nfences\nTEST AND INSPECTION PER: the order\n"
+    got = I.add(S.read("990200.pdf", [(1, page)]), "990200.pdf")
+    assert (got["number"][0], got["title"][0]) == ("IR990200", "Posts and fences")
+    assert "own heading on page 1" in got["title"][1]
+    assert (
+        S.form_lines([(1, "SCOPE: x\nTEST AND INSPECTION PER y")]) is None
+        and S.form_lines([]) is None
+    )
+    in_list = page.replace("IR990200", "IR990100")
+    assert (
+        I.add(S.read("990100.pdf", [(1, in_list)]), "990100.pdf")["title"][0]
+        == "Inspection of Posts"
+    )
+
+
+BLOCK = "12\nZZ-000001 002\nM\nSTD\n03\n09/30/20\nGENERAL REVISION\nFENCE POST\nDETAILS\n12345678\n12345678-0001-001\nVECTOR\n"
+
+
+def test_a_drawing_says_its_number_title_revision_and_date_in_its_own_block(listed):
+    got = I.add(S.read("ZZ-000001-002.PDF", [(1, BLOCK)]), "ZZ-000001-002.PDF")
+    assert {f: v for f, (v, _) in got.items() if f in S.FIELDS} == {
+        "number": "ZZ-000001-002", "title": "FENCE POST DETAILS", "revision": "03", "date": "2020-09-30",
+    }  # fmt: skip
+    assert "title block on page 1" in got["revision"][1]
+    shorter = BLOCK.replace("FENCE POST\nDETAILS", "FENCE POST")
+    assert (
+        I.add(S.read("ZZ-000001-002.PDF", [(1, shorter)]), "ZZ-000001-002.PDF")[
+            "title"
+        ][0]
+        == "Fence Post Details"
+    )
+    assert S.drawing_block([(1, BLOCK * 2)]) is None and S.drawing_block([]) is None
+    assert S.drawing_block([(1, BLOCK.replace("STD", "REF"))]) is None
+    assert "date" not in S.drawing_block([(1, BLOCK.replace("09/30/20", "19/30/20"))])
+    assert (
+        S.drawing_block([(1, BLOCK.replace("09/30/20", "09/30/97"))])["date"]
+        == "1997-09-30"
+    )
+
+
+def test_without_the_file_or_with_a_damaged_one_nothing_is_added(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    assert I.add({"number": ("1", "x")}, "ZZ-000001-002.PDF") == {"number": ("1", "x")}
+    (tmp_path / I.FILE).write_text("{", encoding="utf-8")
+    assert I.add({}, "ZZ-000001-002.PDF") == {}
+
+
+def _script():
+    path = Path(__file__).resolve().parents[2] / "scripts" / "issuer_list.py"
+    spec = importlib.util.spec_from_file_location("issuer_list", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _sheet(
+    path,
+    *rows,
+    head=(
+        "Document Type",
+        "Document No",
+        "Document Name",
+        "Committee Name",
+        "Issue Date",
+        "Status",
+    ),
+):
+    book = openpyxl.Workbook()
+    for row in (head, *rows):
+        book.active.append(row)
+    book.save(path)
+    return ["--xlsx", str(path), "--name", "a list", "--out", str(path.parent)]
+
+
+def test_the_script_writes_the_list_the_register_reads(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    args = _sheet(
+        tmp_path / "a.xlsx",
+        (
+            "SALD-Library Drawings",
+            "ZZ-000002-001",
+            "Posts â€“ Large",
+            "Civil",
+            datetime(2023, 4, 5),
+            "Active",
+        ),
+    )
+    assert (
+        _script().main(args) == 0
+        and "1 papers written, 0 of them" in capsys.readouterr().out
+    )
+    got = I.add({}, "ZZ-000002-001.pdf")
+    assert (
+        got["title"][0] == "Posts – Large"
+        and got["date"][0] == "2023-04-05"
+        and got["issuer_type"][0] == "Library drawing"
+    )
+
+
+def test_a_sheet_with_a_number_twice_or_without_a_column_is_refused(tmp_path):
+    row = ("T", "ZZ-000002-001", "Posts", "", None, "")
+    with pytest.raises(SystemExit, match="stand twice"):
+        _script().main(
+            _sheet(
+                tmp_path / "a.xlsx", row, ("T", "ZZ 000002 001", "Other", "", None, "")
+            )
+        )
+    with pytest.raises(SystemExit, match="no column Issue Date"):
+        _script().main(
+            _sheet(
+                tmp_path / "b.xlsx",
+                row[:4],
+                head=(
+                    "Document Type",
+                    "Document No",
+                    "Document Name",
+                    "Committee Name",
+                ),
+            )
+        )
+    assert not (tmp_path / I.FILE).exists()

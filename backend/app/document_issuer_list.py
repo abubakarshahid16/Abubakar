@@ -1,0 +1,155 @@
+"""WHAT THE PUBLISHER'S OWN LIST SAYS OF A STANDARD (owner, 25 Dec 2026: titles, not bare file names).
+
+A set of standards comes with its publisher's list: number, title, type, committee and issue date of each paper. Most of its drawings and
+forms print none of that where code can read it surely, so the register shows what the list says, and says that the list says it. Shown
+only, like all of `document_register_shown`: no column is written, no review reads it, nothing is guessed. A paper is matched by the number
+its file name carries, letters and digits only; a paper the list does not have stays as it was.
+
+The list is client material: `scripts/issuer_list.py` writes it into the data folder (`FILE`), never into the repository. No file: nothing
+is added.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+from functools import lru_cache
+from pathlib import Path
+from typing import NamedTuple
+
+log = logging.getLogger(__name__)
+
+FILE = "issuer_list.local.json"
+#: The columns of the publisher's sheet, and the name each has here.
+COLUMNS = {
+    "Document No": "number",
+    "Document Name": "title",
+    "Document Type": "type",
+    "Committee Name": "committee",
+    "Issue Date": "date",
+}
+#: The publisher's word for a type -> ours. Any other type is not shown: the register's own word stays.
+TYPES = {
+    "standard drawings": "Standard drawing",
+    "library drawings": "Library drawing",
+    "industry practices": "Industry practice",
+    "inspection requirements": "Inspection requirement form",
+    "nonmaterial requirements": "Documents-to-submit form",
+    "data sheets": "Data sheet form",
+    "precommissioning": "Pre-commissioning form",
+    "life cycle cost": "Life cycle cost form",
+    "material specifications": "Material specification",
+    "best practices": "Best practice (guidance)",
+}
+#: "_1_", "(2)" at the end of a file name: a downloaded copy.
+_COPY_MARK = re.compile(r"[ _]*[_(]\d{1,2}[_)]$")
+#: A drawing number written without its dashes and with one letter less, then a letter and digits of its own: "A999999001X00".
+_SHORT = re.compile(r"^([A-Z])(\d{9})(?:[A-Z]\d{2})?$")
+#: The form number of an inspection requirement: "175-999999", "999999-0516 review", "IR999999 updated".
+_FORM = re.compile(r"^(?:175-(?:Form _175-)?|IR)?(\d{6})(?!\d)", re.I)
+#: A drawing number with its sheet.
+_DRAWING = re.compile(r"^[A-Z]{2}-\d{6}-\d{3}(?!\d)", re.I)
+
+
+class Entry(NamedTuple):
+    number: str
+    title: str
+    type: str
+    committee: str
+    date: str
+
+
+def key(text: str) -> str:
+    return re.sub(r"[^A-Z0-9]", "", text.upper())
+
+
+def _short_drawing(filename: str) -> str:
+    """ "A999999001X00.pdf" as "AA-999999-001"; any other name as it is."""
+    m = _SHORT.match(key(re.sub(r"\.\w{1,5}$", "", filename)))
+    return f"{m[1] * 2}-{m[2][:6]}-{m[2][6:]}" if m else filename
+
+
+def _names(filename: str) -> list[str]:
+    """The keys this file name may stand under, the surest first."""
+    stem = re.sub(r"\.\w{1,5}$", "", filename).strip()
+    plain = _COPY_MARK.sub("", stem)
+    keys = [key(stem), key(plain), key("PIP" + plain)]
+    keys.append(key(_short_drawing(plain)))
+    if m := _FORM.match(plain):
+        keys.append(f"IR{m[1]}")
+    if m := _DRAWING.match(plain):
+        keys.append(key(m[0]))
+    return list(dict.fromkeys(keys))
+
+
+@lru_cache(maxsize=2)
+def _read(path: str, _stamp: int) -> tuple[str, dict[str, Entry]]:
+    try:
+        got = json.loads(Path(path).read_text(encoding="utf-8"))
+        return str(got["name"]), {
+            key(p[0]): Entry(*(str(v or "") for v in p)) for p in got["papers"]
+        }
+    except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
+        log.warning(
+            "register: the publisher's list cannot be read (%s)", type(exc).__name__
+        )
+        return "", {}
+
+
+def held() -> tuple[str, dict[str, Entry]]:
+    """(the list's name, {key: entry}); empty without the file."""
+    from .config import settings
+
+    path = Path(settings.data_dir) / FILE
+    try:
+        stamp = path.stat().st_mtime_ns
+    except OSError:
+        return "", {}
+    return _read(str(path), stamp)
+
+
+def of(filename: str, papers: dict[str, Entry]) -> Entry | None:
+    return next((papers[k] for k in _names(filename) if k in papers), None)
+
+
+def _says_more(listed: str, title: str, where: str) -> bool:
+    """The list's title goes before one made of the file name's words or of a form's scope, and before a printed one that it repeats and
+    goes on from ("FOOTING DETAILS", "Footing Details - Perimeter Fencing")."""
+    from .document_register_shown import WHERE_FORM, WHERE_NAME
+
+    if where in (WHERE_NAME, WHERE_FORM.format(n=1)):
+        return True
+    return key(title) in key(listed) and len(key(listed)) > len(key(title))
+
+
+def add(shown: dict[str, tuple[str, str]], filename: str) -> dict[str, tuple[str, str]]:
+    """`shown` (`document_register_shown.read`: {field: (value, where)}) with what the list adds. What the paper itself prints stays; the
+    list comes before a title made of the file name's words."""
+    from .document_register_shown import WHERE_NAME
+
+    name, papers = held()
+    entry = of(filename, papers) if papers else None
+    if entry is None:
+        drawing = _DRAWING.match(_short_drawing(filename))
+        if not papers or not drawing or "number" in shown:
+            return shown
+        return shown | {
+            "number": (drawing[0].upper(), WHERE_NAME)
+        }  # not in the list: its file name still carries its number
+    where, out = f"{name} (shown only, not stored)", dict(shown)
+    for field, value in (
+        ("number", entry.number),
+        ("title", entry.title),
+        ("date", entry.date),
+        ("discipline", entry.committee),
+    ):
+        if value and (
+            field not in out or (field == "title" and _says_more(value, *out[field]))
+        ):
+            out[field] = (value, where)
+    if words := next(
+        (ours for theirs, ours in TYPES.items() if theirs in entry.type.lower()), None
+    ):
+        out["issuer_type"] = (words, where)
+    return out

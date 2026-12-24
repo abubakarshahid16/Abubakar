@@ -307,6 +307,8 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
         named = R.label_of(row["type"])
         # a stored id that no list names any more is a code, not a word for a reader ("g73", walk of 24 Dec 2026)
         row["type_words"] = (None if echo or named == row["type"] else named) or (dict(R.BUTTONS).get(row["button"]) if row["button"] != "other" else None) or "Unknown"
+        if row["type"] in (None, "standard") and "issuer_type" in blank.get(doc_id, {}):  # the publisher's own word: "Library drawing"
+            row["type_words"], row["where"]["type"] = blank[doc_id]["issuer_type"]
         row["role_suggestion"] = shown_only.role_suggestion(d["filename"], kind[doc_id]) if in_need(row, "role") else None
         out.append(row)
     library = allowed if not with_kept_apart else library_ids(scope.allowed_document_ids)

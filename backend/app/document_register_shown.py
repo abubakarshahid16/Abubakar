@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 
@@ -68,6 +69,7 @@ _HEAD_END = re.compile(r"^(?:©|page \d+ of \d+|saudi aramco:)", re.I)
 WHERE_HEAD = "running head on page {n} (shown only, not stored)"
 WHERE_LIST = "the contract's own document list, page {n} (shown only, not stored)"
 WHERE_ISSUE = "issue date printed on page {n} (shown only, not stored)"
+WHERE_FORM = "the form's own heading on page {n} (shown only, not stored)"
 WHERE_REVISION = "revision printed on page {n} (shown only, not stored)"
 #: A line that is ONLY a revision ("Rev. 00", "Rev. No. 02", "Revision 3"): the paper's own footer or title block.
 _REVISION_LINE = re.compile(r"^rev(?:ision)?\.?(?: ?no\.?)? ?[:.]? ?(?P<r>\d{1,2}|[A-Z]\d?)$", re.I)
@@ -443,6 +445,43 @@ def standard_kind(filename: str, title: str | None) -> str | None:
     return None if _ONLY_A_CODE.fullmatch(name) or re.search(r"\bstandards?\b", name.replace("_", " "), re.I) else "other"
 
 
+#: The title block of a company standard or library drawing, as its fields stand in the text layer: number and sheet, index letter, STD or
+#: LIB, revision, its date (month first), what the revision is, the title, the eight digits of the job order. 1,662 of 2,687 real
+#: drawings have it, and none said another number than its file name (25 Dec 2026).
+_DRAWING_BLOCK = re.compile(
+    r"^(?P<n>[A-Z]{2}-\d{6})[ -](?P<s>\d{3})\s*\n[A-Z]\s*\n(?:STD|LIB)\s*\n(?P<r>\d{2})\s*\n(?P<m>\d\d)/(?P<d>\d\d)/(?P<y>\d\d)\s*\n[^\n]+\n"
+    r"(?P<t>(?:[^\n]+\n){1,4}?)\d{8}\s*$", re.M)
+
+
+def drawing_block(pages: list[tuple[int, str]]) -> dict[str, str] | None:
+    """{number, title, revision, date} of a standard drawing, from the one title block its first page prints; None for any other paper,
+    and for a page with several."""
+    found = list(_DRAWING_BLOCK.finditer(pages[0][1])) if pages else []
+    if len(found) != 1:
+        return None
+    m, now = found[0], datetime.now().year % 100
+    out = {"number": f"{m['n']}-{m['s']}", "title": " ".join(m["t"].split()), "revision": m["r"]}
+    if 1 <= int(m["m"]) <= 12 and 1 <= int(m["d"]) <= 31:
+        out["date"] = f"{'20' if int(m['y']) <= now + 1 else '19'}{m['y']}-{m['m']}-{m['d']}"
+    return out
+
+
+#: An inspection requirement form: its code number, and what it is for between its own two headings.
+_FORM_CODE = re.compile(r"^\s*CODE NUMBER:\s*(IR\d{6})\s*$", re.I | re.M)
+_FORM_SCOPE = re.compile(r"^\s*SCOPE:\s*(.+?)^\s*TEST AND INSPECTION PER", re.I | re.M | re.S)
+_FORM_TITLE = 160
+
+
+def form_lines(pages: list[tuple[int, str]]) -> tuple[str, str | None, int] | None:
+    """(code number, scope, page) of an inspection requirement form, from its first page; None for any other paper."""
+    page, text = pages[0] if pages else (1, "")
+    code, scope = _FORM_CODE.search(text), _FORM_SCOPE.search(text)
+    if not code:
+        return None
+    said = " ".join(scope[1].split()) if scope else ""
+    return code[1].upper(), said if 0 < len(said) <= _FORM_TITLE else None, page
+
+
 def read(filename: str, pages: list[tuple[int, str]], listed: tuple[str, str, int] | None = None) -> dict[str, tuple[str, str]]:
     """{field: (value, where)} for the number, revision and title that can be read, the paper's own pages first, then the contract's
     document list (`listed`: title, document id, page), then the file name. Pure."""
@@ -456,6 +495,13 @@ def read(filename: str, pages: list[tuple[int, str]], listed: tuple[str, str, in
             if got:
                 out["title"] = (got[0], where.format(n=got[1]))
                 break
+    if "number" not in out and (form := form_lines(pages)):
+        out["number"] = (form[0], WHERE_FORM.format(n=form[2]))
+        if form[1]:
+            out["title"] = (form[1], WHERE_FORM.format(n=form[2]))
+    if "number" not in out and (block := drawing_block(pages)):
+        out |= {field: (value, WHERE_PAGE.format(n=pages[0][0])) for field, value in block.items()}
+        return out
     if "title" not in out and listed:
         out["title"] = (listed[0], WHERE_LIST.format(n=listed[2]))
     if "title" not in out and (title := _name_title(filename)):
@@ -479,7 +525,7 @@ _READ: dict[str, tuple] = {}
 def for_documents(conn, wanted: dict[str, str], allowed=None) -> dict[str, dict[str, tuple[str, str]]]:
     """`read` for {document id: file name}; only ids the caller may open are passed in. `allowed`: every id the person may open, whose
     contract lists may give a title (default: only these papers). Reads only."""
-    from . import document_index, helper_process
+    from . import document_index, document_issuer_list, helper_process
 
     ids = list(wanted)
     if not ids:
@@ -505,7 +551,7 @@ def for_documents(conn, wanted: dict[str, str], allowed=None) -> dict[str, dict[
         for d in part:
             out[d] = got[d]
             _READ[d] = (wanted[d], stamp.get(d), listed[d], out[d])
-    return out
+    return {d: document_issuer_list.add(got, wanted[d]) for d, got in out.items()}  # its file may change while the pages do not
 
 
 #: Papers read in one go, and how many are read right here.
