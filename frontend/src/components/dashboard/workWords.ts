@@ -62,7 +62,7 @@ export function waitNote(work: Work): string | undefined {
 function text(k: WorkKind): string {
   const c = k.late_with_text ?? 0;
   if (c === 0) return "";
-  return ` ${c === k.late ? one(c, "Its form", "Their forms") : `${n(c)} of the forms`} already ${one(c, "holds", "hold")} our text, unsigned: say whether it went out.`;
+  return ` ${c === k.late ? one(c, "Its form", "Their forms") : `${n(c)} of the forms`} already ${one(c, "holds", "hold")} our text, unsigned: ask whether it went out before anything is sent.`;
 }
 
 export interface First { key: string; kind: WorkKind; title: string; why: string; late?: boolean; items?: WorkItem[]; more?: string; search?: string }
@@ -79,8 +79,8 @@ export function firstThings(work: Work, today: string, day: (iso: string) => str
     const send = k.late_to_send === k.late;
     const worst = Math.max(0, ...k.items.map((i) => -(i.days_left ?? 0)));
     out.push({
-      key: `late-${k.id}`, kind: k, late: true, title: `${send ? "Send" : "Finish"} the ${k.late === 1 ? "" : `${n(k.late)} `}late ${nameOf(k, k.late)}`,
-      why: `${send ? `${one(k.late, "Its reply is", "The replies are")} approved, so only the sending is left.` : k.late_to_send > 0 ? `${n(k.late_to_send)} ${one(k.late_to_send, "is", "are")} approved and only ${one(k.late_to_send, "has", "have")} to be sent.` : "A late one can hold up the contractor\u2019s work."} The oldest is ${n(worst)} ${one(worst, "day", "days")} late, by the dates the app could read.${text(k)}`,
+      key: `late-${k.id}`, kind: k, late: true, title: `${send && !k.late_with_text ? "Send" : "Finish"} the ${k.late === 1 ? "" : `${n(k.late)} `}late ${nameOf(k, k.late)}`,
+      why: `${send ? `${one(k.late, "Its reply is", "The replies are")} approved${k.late_with_text ? "" : ", so only the sending is left"}.` : k.late_to_send > 0 ? `${n(k.late_to_send)} ${one(k.late_to_send, "is", "are")} approved and only ${one(k.late_to_send, "has", "have")} to be sent.` : "A late one can hold up the contractor\u2019s work."} The oldest is ${n(worst)} ${one(worst, "day", "days")} late, by the dates the app could read.${text(k)}`,
       items: k.items.filter((i) => (i.days_left ?? 0) < 0).slice(0, ITEMS), more: k.late > ITEMS ? `See all ${n(k.late)}` : undefined, search: filtered(k, "overdue"),
     });
   }

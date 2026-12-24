@@ -57,12 +57,12 @@ describe("what to do first", () => {
     const cfc = kind("CFC", "CFC", 0, { stages, late: 2, late_to_send: 2, late_with_text: 1, record_not_held: 12, stopped: 1, search: "?kind=CFC" });
     const things = firstThings(work(cfc), TODAY, day);
     expect(things.map((t) => [t.key, t.title, t.search])).toEqual([
-      ["late-CFC", "Send the 2 late CFCs", "?kind=CFC&show=overdue"], ["stopped-CFC", "See why 1 CFC stopped", "?kind=CFC&show=stopped"],
+      ["late-CFC", "Finish the 2 late CFCs", "?kind=CFC&show=overdue"], ["stopped-CFC", "See why 1 CFC stopped", "?kind=CFC&show=stopped"],
       ["record", "Close 34 CFCs that already have a reply", "?kind=CFC&show=record"], ["send-CFC", "Send 3 approved CFC replies", "?kind=CFC&show=approved"],
     ]);
     const both = firstThings(work(cfc, kind("TQ", "TQ", 0, { stages: { ...stages, send: 0, record: 13 }, search: "?kind=TQ" })), TODAY, day).find((t) => t.key === "record");
     expect([both?.title, both?.search]).toEqual(["Close 47 questions that already have a reply", "?show=record"]);
-    expect(things[0].why).toContain("1 of the forms already holds our text, unsigned: say whether it went out.");
+    expect(things[0].why).toContain("1 of the forms already holds our text, unsigned: ask whether it went out before anything is sent.");
     expect(things[2].why).toContain("The app does not hold 12 of the replies.");
     expect(workHeadline(work(kind("CFC", "CFC", 0, { stages })))).toBe("3 approved replies are not sent yet, and none waits for an engineer");
   });
