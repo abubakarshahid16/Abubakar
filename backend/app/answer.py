@@ -1412,6 +1412,22 @@ def structure_line(segment: str) -> bool:
     return _states_nothing(plain) or bool(_ADDRESS_HEADING.match(plain))
 
 
+#: A request to the contractor states nothing of its own: "Please submit ...". Not "confirm": "Please confirm it is not needed" says something.
+_PLEASE = re.compile(r"^[\s>*#\-•\d.)]*+please[ \t]++(?:provide|submit|send|state|advise|clarify|furnish)\b", re.IGNORECASE)
+#: A figure of its own, not a part of a tag or a clause reference.
+_FIGURE = re.compile(r"(?<![\w/.\-])\d++(?:[.,]\d++)*+(?![\w/\-])")
+
+
+def asks_contractor(segment: str) -> bool:
+    """A plain request for a paper or a fact: no claim word, no figure. It is not asked for a source (24 Dec 2026: seven of thirteen
+    "no source" labels on questions were such lines)."""
+    head = _PLEASE.match(segment)
+    if not head:
+        return False
+    rest = segment[head.end():]
+    return not _CLAIM_WORD.search(rest) and not _FIGURE.search(rest)
+
+
 #: A source mark with its quote. A full stop INSIDE it ("[S1 "Doc. No. 12 applies"]") never ends the reply's sentence: split there, the
 #: mark was cut in two, a label was put inside the quotation and the true quote then read as "not in the source" (live, 22 Dec 2026).
 #: Marks only, never loose quotation marks: an unclosed one would join two sentences and hide an unsourced one behind a citation.
@@ -1970,8 +1986,8 @@ def verify_claims(text: str, passages: list[dict], *,
                         kept_segments.append([kept, "plain", []])
                         lost_tail = False
                         continue
-                if query_labels and not _states_position(segment) and structure_line(segment):
-                    kept_segments.append([segment, "plain", []])  # a heading, a marker or a letter-head line: structure, no label
+                if query_labels and not _states_position(segment) and (structure_line(segment) or asks_contractor(segment)):
+                    kept_segments.append([segment, "plain", []])  # a heading, a marker, a letter-head line or a plain request: no label
                     lost_tail = False
                     continue
                 if query_labels and _states_position(segment):

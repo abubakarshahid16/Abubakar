@@ -397,6 +397,18 @@ def _unmarked(text: object) -> str:
     return _MARK.sub(lambda m: '"' + m.group(2).strip(' :"\u201c\u201d') + '"', str(text or ""))
 
 
+#: Words that make a pointer a condition, beside `technical_query_complete.EXCEPTION`.
+_CONDITION = re.compile(r"\b(?:in the absence of|provided(?: that)?|subject to|only (?:if|when|where)|but not|does not apply)\b", re.IGNORECASE)
+
+
+def _bare_pointer(entry: dict) -> bool:
+    """An entry marked "paper not held" whose words hold no exception and no condition: "shall follow standard X"."""
+    from .technical_query_complete import EXCEPTION
+
+    words = str(entry.get("words") or "").strip()
+    return entry.get("here") == "paper_not_held" and bool(words) and not EXCEPTION.search(words) and not _CONDITION.search(words)
+
+
 def open_exceptions(sheet: dict, prompt: str) -> list[str]:
     """The exceptions of the clauses the decisions quote that nobody settled: said to be open, or in the quoted sentence of the source and passed over."""
     from .technical_query_complete import EXCEPTION, points_elsewhere, sentences_of, truly_not_held
@@ -404,7 +416,9 @@ def open_exceptions(sheet: dict, prompt: str) -> list[str]:
     from .technical_query_second_look import _plain_words
 
     told = [e for e in sheet.get("exceptions") or [] if isinstance(e, dict)]
-    out = [f"{_short(e.get('clause'), 120)}: {_short(_unmarked(e.get('words')), 240)}" for e in told if e.get("here") not in ("does_not_change_it", "applies") and not (e.get("here") == "paper_not_held" and truly_not_held(e.get("paper")))]
+    out = [f"{_short(e.get('clause'), 120)}: {_short(_unmarked(e.get('words')), 240)}" for e in told if not _bare_pointer(e) and e.get("here") not in ("does_not_change_it", "applies") and not (e.get("here") == "paper_not_held" and truly_not_held(e.get("paper")))]
+    # a note that only points to a paper is no exception, and covers no sentence of the source below (24 Dec 2026)
+    told = [e for e in told if not _bare_pointer(e)]
     looked_at = [(n, q) for e in told for n, q in _proofs(str(e.get("words") or ""))]
     plain = [w for e in told if not _proofs(str(e.get("words") or "")) and len((w := _plain_words(str(e.get("words") or ""))).split()) > 2]
     blocks = blocks_of(prompt)

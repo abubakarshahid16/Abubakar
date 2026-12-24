@@ -618,6 +618,9 @@ _UNCONFIRMED_LABEL_LOOSE = re.compile(
 QUOTE_REASON = FALSE_QUOTE_MARK
 NO_SOURCE_REASON = "A figure, code or COMPANY position in this reply has no source (labelled \u201cno source given for this\u201d)."
 UNCONFIRMED_REASON = "A sentence of this reply is kept unconfirmed (labelled \u201cnot confirmed in the sources - to be checked\u201d)."
+#: `answer.QUERY_POSITION_LABEL`, held on its own.
+_POSITION_LABEL_LOOSE = re.compile(r"\(\s*position\s+with\s+no\s+source\s+cited\s+for\s+it\s*[-\u2010-\u2015\u2212]+\s*to\s+be\s+checked\s*\)", re.I)
+POSITION_LABEL_REASON = "A position in this reply accepts a proposal with no source cited (labelled \u201cposition with no source cited for it\u201d)."
 #: `RC.PART_LABEL` (one evidence line for a part whose quotes were all found), as a person may retype it.
 _PART_LABEL_LOOSE = re.compile(r"\(\s*evidence\s+for\s+this\s+part\s*:", re.I)
 PART_REASON = ("A part of this reply has statements with no source of their own (labelled \u201cEvidence for this part: unverified, "
@@ -719,9 +722,16 @@ def approval_reasons(draft: dict[str, Any] | None, item: dict[str, Any] | None =
         why = [reason_of[k] for k in hold["kinds"]]
         reason = " and ".join([why[0], *(w[:1].lower() + w[1:] for w in why[1:])])
         out.append(_HELD_SENTENCE.format(reason=reason, n=hold["n"], sentence=US.named(hold["sentence"])))
+    if _POSITION_LABEL_LOOSE.search(answer):
+        out.append(POSITION_LABEL_REASON)
     rest = _SOURCE_LABEL_LOOSE.sub(" ", answer)
     for pattern in US.LOOSE.values():
         rest = pattern.sub(" ", rest)
+    # a label that already has its own reason above is not counted a second time as "marked to be checked" (24 Dec 2026)
+    for pattern, reason in ((_QUOTE_LABEL_LOOSE, QUOTE_REASON), (_NO_SOURCE_LABEL_LOOSE, NO_SOURCE_REASON), (_UNCONFIRMED_LABEL_LOOSE, UNCONFIRMED_REASON),
+                            (_AI_RECOMMENDATION_LOOSE, RECOMMENDATION_REASON), (_POSITION_LABEL_LOOSE, POSITION_LABEL_REASON)):
+        if reason in out:
+            rest = pattern.sub(" ", rest)
     # any "to be checked" left, in any form: a hold, said plainly (the source-not-given label has its own hold: `approval_hold`)
     if _TO_BE_CHECKED.search(rest):
         out.append(MARKED_REASON)
