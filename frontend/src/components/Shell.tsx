@@ -468,7 +468,7 @@ export function Shell({
                   {NEW_LOOK ? (
                     <span className="flex min-w-0 items-center gap-3">
                       <NavIcon id={item.id} />
-                      <span className="truncate leading-snug">{item.label}</span>
+                      <span className="leading-snug">{item.label}</span>
                     </span>
                   ) : (
                   <span className="min-w-0">

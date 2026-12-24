@@ -13,8 +13,9 @@ import { TechnicalQueryPosition, withPositionLine } from "./TechnicalQueryPositi
 
 import { TechnicalQueriesList } from "./TechnicalQueriesList";
 import { DeadlineLine } from "./TechnicalQueryDeadline";
-import { QUICK_VIEWS, inboxOf, quickMatch, type QuickView } from "./technicalQueryInbox";
+import { QUICK_VIEWS, inboxOf, quickMatch, recordWords, type QuickView } from "./technicalQueryInbox";
 import { Button, ButtonLink, Fold, LinkButton, Notice, StatusChip } from "../components/kit/Kit";
+import { OnItsWay } from "../components/kit/KitInsight";
 import { TechnicalQueryReopenNotice } from "./TechnicalQueryReopenNotice";
 import { askAgain } from "../hooks/askAgain";
 import { LookThrough } from "./TechnicalQueryLookThrough";
@@ -423,11 +424,13 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
   const questionMarks = selected ? [...new Set([...honestMarks(selected, questionDraft).question, ...(selected.ready?.marks ?? []).filter((m) => !(refsShown && REFS_MARK.test(m))).map(plainMark)])] : [];
   /** The query the person asked for last: an earlier one that answers late never takes its place. */
   const wanted = useRef<string | undefined>(undefined);
+  const [opening, setOpening] = useState(false);
   const openQuery = (id: string) => {
-    wanted.current = id;
+    wanted.current = id; setOpening(true);
     if (id !== queryId) onShow?.(id);
     void technicalQueriesApi.get(id).then((detail) => {
       if (wanted.current !== id) return;
+      setOpening(false);
       if (!detail.ok) { setError(detail.error.message); return; }
       setSelected(detail.data); showDetail(); setEditedAnswer(detail.data.drafts?.at(-1)?.answer || "");
     });
@@ -437,7 +440,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
     void technicalQueriesApi.list(chosenFilters()).then((result) => { if (result.ok) { setItems(result.data.items); setToday(result.data.today ?? null); } });
     if (openId.current && ids.includes(openId.current)) openQuery(openId.current);
   };
-  const showInbox = () => { wanted.current = undefined; setSelected(null); if (queryId) onShow?.(undefined); };
+  const showInbox = () => { wanted.current = undefined; setOpening(false); setSelected(null); if (queryId) onShow?.(undefined); };
   /** The server's new copy of a query (its deadline was set), in the list and on the page. */
   const keepChanged = (saved: TechnicalQuery) => {
     setItems((current) => current.map((item) => item.id === saved.id ? saved : item));
@@ -690,8 +693,11 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
   }
   /** The reply is approved or sent, and this person may record that the contractor has it. */
   const canClose = Boolean(selected?.can_review && ["approved", "sent", "awaiting_confirmation"].includes(selected.status));
+  // a reply known from outside the app: a person marks the question as answered without approving another reply
+  const recorded = selected?.inbox?.on_record ?? null;
   return (
     <div ref={topRef} className={`mx-auto grid w-full min-w-0 gap-5 ${selected || !NEW_LOOK ? "py-6 max-sm:-mx-2 max-sm:w-auto sm:px-4" : "pb-6"} ${selected ? "xl:grid-cols-[20rem_minmax(0,1fr)]" : ""}`} aria-labelledby="technical-queries-title" role="region">
+      <OnItsWay>{opening ? "Opening the question\u2026" : null}</OnItsWay>
       {/* THE INBOX takes the whole page; an opened query stands beside it, the inbox then a narrow column of cards (below it on a small window) */}
       <section className={`min-w-0 ${selected ? "[overflow-wrap:anywhere] xl:sticky xl:top-0 xl:max-h-screen xl:self-start xl:overflow-y-auto xl:pb-6 xl:pr-1" : ""}`}>
         {/* THE LIST COLUMN, built only from the shared kit (TechnicalQueriesList.tsx, R1); the page's own panels come in as they were */}
@@ -832,6 +838,12 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
           <h2 className="kit-title mt-1">{[evenTag(queryTag(selected), numberWidth(items)), listSubject(selected)].filter(Boolean).join(": ")}</h2>
           <p data-testid="query-headline" className="mt-1 text-sm text-slateish-300">{queryHeadline(selected, questionDraft)}</p>
           <p data-testid="query-status" className="mt-1 text-sm text-slateish-300">{selected.inbox ? `${selected.inbox.status}${selected.priority && selected.priority !== "normal" ? ` · ${selected.priority} priority` : ""}. Next: ${selected.inbox.next_action.toLowerCase()}.` : plainStatus(selected.status, selected.priority, selected.waiting_on_person)}</p>
+          {recorded ? <div data-testid="on-record" className="mt-3 text-sm">
+            <Notice tone="quiet" title={recorded.state === "replied" ? "A reply to this question is already on record" : "The form already holds COMPANY\u2019s text, unsigned"}>
+              {recorded.state === "replied" ? `${recordWords(recorded)}. If it answers the question, mark it as answered.` : "If that reply went out, mark the question as answered. If not, go on with the reply below."}{" "}
+              {selected.can_review ? <Button variant="secondary" size="sm" disabled={busy} onClick={() => act(() => technicalQueriesApi.confirmResolution(selected.id))}>Mark as answered</Button> : null}
+            </Notice>
+          </div> : null}
           <DeadlineLine key={selected.id} query={selected} onSaved={keepChanged} />
           {statusNote(selected) && <p data-testid="status-note" className="mt-1 text-sm text-warn-500">{statusNote(selected)}</p>}
           <ol data-testid="query-summary" aria-label="Where this query stands" className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">

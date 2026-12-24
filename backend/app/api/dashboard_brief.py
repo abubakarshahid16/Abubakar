@@ -53,6 +53,11 @@ class BriefWeekOut(BaseModel):
     approved: int
 
 
+class RecordedOut(BaseModel):
+    count: int = 0
+    not_held: int = 0
+
+
 class BriefQueriesOut(BaseModel):
     #: Queries an answer is still owed on.
     open: int
@@ -63,6 +68,10 @@ class BriefQueriesOut(BaseModel):
     waiting: WaitingRepliesOut
     #: Approved by an engineer, not sent yet.
     approved: LateQueriesOut
+    #: A reply is recorded outside the app: a person looks at it and closes the question. Not in any other figure here.
+    recorded: RecordedOut = Field(default_factory=RecordedOut)
+    #: Records made to try the app, left out of every figure.
+    tests: int = 0
     due: list[DueDayOut]
     due_later: int
     weeks: list[BriefWeekOut]
@@ -109,6 +118,80 @@ class ChangeOut(BaseModel):
     query_id: str | None = None
 
 
+class WorkStagesOut(BaseModel):
+    app: int
+    engineer: int
+    send: int
+    #: A reply is recorded outside the app; a person has to look at it and close the question.
+    record: int = 0
+    done: int
+
+
+class WorkItemOut(BaseModel):
+    id: str
+    name: str
+    text: str | None = None
+    stage: str
+    days_left: int | None = None
+    #: A question: the day its mail came; null when it was opened from a paper loaded into the app.
+    came: str | None = None
+    #: A question: the same line the lists of queries carry, so its subject reads the same everywhere.
+    query: BriefQueryOut | None = None
+    #: A reviewed paper: the day of each step it has passed (null: not yet).
+    document_id: str | None = None
+    reviewed_run: bool = False
+    added: str | None = None
+    reviewed: str | None = None
+    signed: str | None = None
+    comments: int | None = None
+
+
+class WorkSoonOut(BaseModel):
+    app: int
+    engineer: int
+    send: int
+    first: str
+
+
+class WorkKindOut(BaseModel):
+    id: str
+    label: str
+    one: str
+    many: str
+    sign: str
+    total: int
+    #: null: the app records no steps for this kind (a letter), so it cannot say that one waits.
+    stages: WorkStagesOut | None = None
+    late: int
+    late_to_send: int
+    dated: int
+    stopped: int
+    #: Of the late ones: COMPANY's text stands in the form, unsigned; of those with a reply on record: the app does not hold it.
+    late_with_text: int = 0
+    record_not_held: int = 0
+    #: Of those that wait for an engineer: the same paper already waits as a submittal or a review.
+    twice: int = 0
+    #: Due in the next seven days (null: nothing).
+    soon: WorkSoonOut | None = None
+    #: The day the longest waiting one came or was reviewed; `not_timed`: open ones whose day the app does not know.
+    since: str | None = None
+    not_timed: int = 0
+    page: str
+    search: str | None = None
+    items: list[WorkItemOut]
+
+
+class WorkWeekOut(BaseModel):
+    model_config = {"populate_by_name": True}
+    first_day: str = Field(alias="from")
+    counts: dict[str, int]
+
+
+class WorkOut(BaseModel):
+    kinds: list[WorkKindOut]
+    weeks: list[WorkWeekOut]
+
+
 class DashboardBriefOut(BaseModel):
     as_of: str
     today: str
@@ -116,6 +199,7 @@ class DashboardBriefOut(BaseModel):
     queries: BriefQueriesOut | None = None
     documents: BriefDocumentsOut
     changes: list[ChangeOut]
+    work: WorkOut
 
 
 @router.get(

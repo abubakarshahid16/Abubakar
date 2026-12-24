@@ -619,9 +619,11 @@ export function IngestionView({
     documentTotal !== null
       ? documentTotal > documents.length
       : documents.length >= LIST_MAX;
+  // the register counts the documents inside a combined file, not the file that was kept whole: the difference is said, never left open
+  const keptWhole = papers && documentTotal !== null ? documentTotal - papers.total : 0;
   const boundary = cutOff
     ? documentTotal !== null
-      ? `The groups below cover the newest ${documents.length} of ${documentTotal} documents you can open.`
+      ? `The groups below cover the newest ${documents.length} of ${documentTotal} documents you can open.${keptWhole > 0 ? ` ${keptWhole.toLocaleString("en-US")} of them ${keptWhole === 1 ? "is a combined file" : "are combined files"} whose parts are counted as papers of their own.` : ""}`
       : `Showing the newest ${LIST_MAX} documents you can open. There may be more.`
     : null;
   const currentName =

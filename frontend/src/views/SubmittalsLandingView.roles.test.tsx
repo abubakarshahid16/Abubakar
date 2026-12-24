@@ -49,6 +49,8 @@ describe("G2: the general review lists every paper that is not a rule book", () 
     const asked = documents.mock.calls[0][0];
     expect(asked.exclude_role).toEqual(["COMPANY_STANDARD", "CRS_TEMPLATE"]);
     expect(asked.document_role).toBeUndefined();
+    // and his submittals by themselves: a large library pushes them out of the newest 200
+    expect(documents.mock.calls[1][0]).toEqual({ document_role: ["CONTRACTOR_SUBMITTAL"], limit: expect.any(Number) });
   });
 });
 

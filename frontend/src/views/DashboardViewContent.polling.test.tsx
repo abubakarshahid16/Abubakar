@@ -9,12 +9,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { IDLE_MS } from "../hooks/usePoll";
 import { DashboardView } from "./DashboardViewContent";
 
-const calls = { metrics: 0 };
+const calls = { figures: 0, system: 0 };
 
 vi.mock("../api/client", () => ({
-  api: { metrics: vi.fn(async () => { calls.metrics += 1; return { ok: false, error: { code: "x", message: "not now" }, disconnected: false }; }) },
+  api: { metrics: vi.fn(async () => { calls.system += 1; return { ok: false }; }) },
   classification: { coverage: vi.fn(async () => ({ ok: false })) },
-  management: { summary: vi.fn(async () => ({ ok: false })) },
+  management: { summary: vi.fn(async () => { calls.figures += 1; return { ok: false }; }) },
   reviews: { dashboard: vi.fn(async () => ({ ok: false })) },
   documentsApi: { missingStandards: vi.fn(async () => ({ ok: false })) },
 }));
@@ -29,27 +29,29 @@ function setVisibility(v: "visible" | "hidden") {
 
 afterEach(() => {
   vi.useRealTimers();
-  calls.metrics = 0;
+  calls.figures = 0;
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
 });
 
 const online = { state: "online", at: 0, health: {} } as never;
 
 describe("the Dashboard's polling (#1070)", () => {
-  it("asks for metrics once a minute, never while hidden, and at once when shown", () => {
+  it("asks for its figures once a minute, never while hidden, and at once when shown", () => {
     vi.useFakeTimers();
     render(<DashboardView connection={online} onRetryConnection={() => undefined} />);
-    expect(calls.metrics).toBe(1);
+    expect(calls.figures).toBe(1);
     act(() => { vi.advanceTimersByTime(15_000 * 3); });
-    expect(calls.metrics).toBe(1); // not every 15 s any more
+    expect(calls.figures).toBe(1); // not every 15 s any more
     act(() => { vi.advanceTimersByTime(IDLE_MS - 15_000 * 3); });
-    expect(calls.metrics).toBe(2);
+    expect(calls.figures).toBe(2);
 
     act(() => setVisibility("hidden"));
     act(() => { vi.advanceTimersByTime(IDLE_MS * 10); });
-    expect(calls.metrics).toBe(2);
+    expect(calls.figures).toBe(2);
 
     act(() => setVisibility("visible"));
-    expect(calls.metrics).toBe(3);
+    expect(calls.figures).toBe(3);
+    // the slow system figures are Administration's: the Dashboard never waits for them
+    expect(calls.system).toBe(0);
   });
 });

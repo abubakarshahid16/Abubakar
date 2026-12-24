@@ -50,13 +50,22 @@ source. Nothing in this system downloads a standard.
 """
 from __future__ import annotations
 
+import hashlib
+import json
+import logging
 import re
+import sqlite3
 import threading
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from functools import lru_cache
+from pathlib import Path
 from typing import Sequence
 
 from . import datasheets, db, standard_ids, standards
 from .db import connect, schema_once
+
+log = logging.getLogger("uvicorn.error")
 
 # --------------------------------------------------------------- vocabulary
 
@@ -507,8 +516,10 @@ def _citing_papers(allowed_document_ids: frozenset[str]) -> list:
 #: (database, paper) -> its text's mark, and for each set of held families asked with (two callers may hold different rule books) the
 #: standards it names. A paper is read again only when its text or the families changed: reading every contract at every opening of the page
 #: held all other pages up (24 Dec 2026). Names only, for a paper the caller may read (the caller's scope chooses the papers above; nothing
-#: here widens it). `citations_ahead` fills it after a start.
+#: here widens it). `citations_ahead` fills it after a start, from what the database remembers (`paper_citations`) where the paper's text,
+#: the families and the reader itself are the same: after a restart no paper is read again.
 _citations: dict[tuple[str, str], tuple[tuple, dict[frozenset[str], list[str]]]] = {}
+STORE_WAIT_MS = 200  # a page never waits longer than this for another writer; the names are then read again after the next restart
 MOST_FAMILY_SETS = 4  # sets of families remembered per paper, the oldest goes first
 _reading = threading.Lock()  # two requests never read one paper twice
 
@@ -529,11 +540,79 @@ def _cited_in(document_id: str, mark: tuple, families: frozenset[str]) -> tuple[
     with _reading:
         if (names := remembered()) is not None:
             return names, False
-        names = helper_process.LOOKUP.run(read_citations, document_id, families)
+        names = _stored_citations(document_id, mark, families)
+        if read_now := names is None:
+            names = helper_process.LOOKUP.run(read_citations, document_id, families)
         known = _citations.get(key)
         others = known[1] if known is not None and known[0] == mark else {}
         _citations[key] = (mark, {**dict(list(others.items())[1 - MOST_FAMILY_SETS:]), families: names})
-    return names, True
+    if read_now:  # outside the turn: a page waiting for another paper never waits for this write
+        _store_citations(document_id, mark, families, names)
+    return names, read_now
+
+
+@schema_once
+def ensure_citations_schema() -> None:
+    """What each paper names, kept over a restart. Written only by `_store_citations`; a row goes with its paper."""
+    conn = connect()
+    with conn:
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS paper_citations (
+                document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+                families TEXT NOT NULL, mark TEXT NOT NULL, names TEXT NOT NULL, read_at TEXT NOT NULL,
+                PRIMARY KEY (document_id, families))""")
+
+
+#: The modules whose code decides what `read_citations` finds: the reader, and the units that tell "Part 1 and 2" from "1 and 2 bar".
+#: `test_app_speed_lookups` runs a reading and fails when it enters a module that is not named here.
+CITATION_READER = ("standard_ids", "claims", "numparse", "rate_units", "time_units", "unit_case")
+
+
+@lru_cache(maxsize=1)
+def _citation_reader_mark() -> str:
+    """Changes when the reader's own code or its vocabulary file does: what an older reader found is then read again."""
+    files = [*(Path(__file__).with_name(f"{name}.py") for name in CITATION_READER), standard_ids.VOCABULARY_PATH]
+    return hashlib.sha256(b"\0".join(f.read_bytes() for f in files)).hexdigest()[:16]
+
+
+def _stored_mark(mark: tuple) -> str:
+    return json.dumps([_citation_reader_mark(), *mark])
+
+
+def _stored_citations(document_id: str, mark: tuple, families: frozenset[str]) -> list[str] | None:
+    """What the database remembers of this paper, only when its text, the families and the reader are the same; else None."""
+    try:
+        row = connect().execute(
+            "SELECT names FROM paper_citations WHERE document_id = ? AND families = ? AND mark = ?",
+            (document_id, json.dumps(sorted(families)), _stored_mark(mark))).fetchone()
+    except sqlite3.Error:  # no table yet (`_store_citations` makes it), or it cannot be read just now: the paper itself is read
+        return None
+    return json.loads(row["names"]) if row is not None else None
+
+
+def _store_citations(document_id: str, mark: tuple, families: frozenset[str], names: list[str]) -> None:
+    """Remember them. A paper deleted meanwhile, or a database busy with another writer, costs only a second reading later."""
+    conn = connect()
+    if conn.in_transaction:
+        return  # never commit a caller's unfinished work
+    stored = _stored_mark(mark)
+    waits = conn.execute("PRAGMA busy_timeout").fetchone()[0]
+    try:
+        conn.execute(f"PRAGMA busy_timeout = {STORE_WAIT_MS}")
+        ensure_citations_schema()
+        with conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO paper_citations (document_id, families, mark, names, read_at) VALUES (?, ?, ?, ?, ?)",
+                (document_id, json.dumps(sorted(families)), stored, json.dumps(names),
+                 datetime.now(UTC).isoformat(timespec="seconds")))
+            conn.execute(
+                "DELETE FROM paper_citations WHERE document_id = ? AND (mark != ? OR rowid NOT IN "
+                "(SELECT rowid FROM paper_citations WHERE document_id = ? ORDER BY rowid DESC LIMIT ?))",
+                (document_id, stored, document_id, MOST_FAMILY_SETS))
+    except sqlite3.Error as exc:
+        log.warning("the standards named in %s were not remembered (%s)", document_id, type(exc).__name__)
+    finally:
+        conn.execute(f"PRAGMA busy_timeout = {waits}")
 
 
 def read_citations(document_id: str, families: frozenset[str]) -> list[str]:
@@ -543,10 +622,8 @@ def read_citations(document_id: str, families: frozenset[str]) -> list[str]:
 
 
 def standard_ids_cited(text: str, families: frozenset[str]) -> list[str]:
-    """`datasheets.referenced_standards`, with the held families read too."""
-    from . import standard_ids
-
-    return standard_ids.cited_standards(text or "", families) if families else datasheets.referenced_standards(text)
+    """The standards named in `text`, with the held families read too."""
+    return standard_ids.cited_standards(text or "", families)
 
 
 def held_families(library: list[dict]) -> frozenset[str]:

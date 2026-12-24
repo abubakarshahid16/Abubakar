@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { QueryInbox, TechnicalQuery } from "../api/client";
 import { formatSaudi, saudiDay } from "../format/when";
 import { TechnicalQueriesView } from "./TechnicalQueriesView";
-import { CHIPS, countLine, dayHeading, dayPlus, daysWords, quickMatch, type QuickView } from "./technicalQueryInbox";
+import { CHIPS, countLine, recordWords, dayHeading, dayPlus, daysWords, quickMatch, type QuickView } from "./technicalQueryInbox";
 
 const api = vi.hoisted(() => ({
   list: vi.fn(), get: vi.fn(), metrics: vi.fn(), mailboxes: vi.fn(), assignees: vi.fn(), routingRules: vi.fn(), reopenOffers: vi.fn(), setDeadline: vi.fn(), investigation: vi.fn(),
@@ -173,5 +173,18 @@ describe("the inbox on the page", () => {
     await waitFor(() => expect(screen.queryByTestId("query-deadline")).toBeNull());
     rerender(<TechnicalQueriesView queryId="yday" />);
     expect((await screen.findByTestId("query-deadline")).textContent).toContain("8 Mar 2026");
+  });
+});
+
+describe("a reply on record and a record made to try the app (24 Dec 2026)", () => {
+  it("the first has a filter of its own and is said with its source; the second is in no figure", () => {
+    const replied = { state: "replied" as const, replied_on: "2026-12-04", held: false, source: "invented log of 4 Dec" };
+    const rows = [
+      query("a", "TQ", "1", "awaiting_review", { status: "Reply on record", days_left: null, on_record: replied }),
+      query("b", "TQ", "2", "awaiting_review", { status: "Awaiting approval", days_left: -3, test: true }),
+    ];
+    expect(rows.map((r) => (["record", "waiting", "overdue"] as const).map((v) => quickMatch(v, r, "2026-12-24")))).toEqual([[true, false, false], [false, false, false]]);
+    expect(countLine(rows)).toMatchObject({ total: 1, tests: 1, parts: [{ view: "record", n: 1 }] });
+    expect(recordWords(replied)).toBe("Replied 4 Dec 2026, by the invented log of 4 Dec. The app does not hold the reply");
   });
 });

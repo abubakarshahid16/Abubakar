@@ -242,6 +242,7 @@ def test_a_reader_gets_only_what_they_may_open():
 
 def test_it_reads_and_never_writes():
     _paper("p1")
+    _brief()  # the pages it reads make their own empty tables the first time they are asked
     before = "\n".join(db.connect().iterdump())
     _brief()
     assert "\n".join(db.connect().iterdump()) == before

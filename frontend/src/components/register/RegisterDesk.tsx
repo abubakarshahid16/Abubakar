@@ -2,7 +2,7 @@
  * THE DOCUMENTS PAGE AS A DOCUMENT CONTROLLER'S DESK (owner, 24 Dec 2026; the design he approved): the lists that still need a person,
  * then the register, newest first, with the chosen paper's record beside it. Every figure is the server's own (`/api/register`): a tile
  * or a kind button shows the number of rows its list holds. The view is kept in the page's address, so a list can be linked to and comes
- * back after a refresh. "All columns" and "Cards" are the earlier two views. Kit parts only (kitPages).
+ * back after a refresh. "All columns" is the same list with every column, where an administrator can tick several papers. Kit parts only (kitPages).
  *
  * `onAvailable(false)` when the server has no register: the page then shows its earlier list.
  */
@@ -17,29 +17,30 @@ import { Band, BandSearch, ListAndRecord, ListBar, NeedTiles, ReadTiles, RecordT
 import { PaperSign } from "../kit/PaperSign";
 import { familyOf, signOf } from "./typeFamily";
 import { RegisterDeskRecord } from "./RegisterDeskRecord";
-import { RegisterTable, typeCell } from "./RegisterTable";
+import { RegisterTable, typeCell, type Place } from "./RegisterTable";
 import { TypeGroups } from "./TypeGroups";
-import { NEED_WORDS, READ_BY_APP, TO_DECIDE, decideTile, emptyWords, firstSort, fromFileName, kindWords, listWords, readTile, standing, titleLine } from "./needWords";
+import { BEST, NEED_WORDS, READ_BY_APP, TO_DECIDE, decideTile, emptyWords, firstSort, fromFileName, kindWords, listWords, readTile, standing, titleLine, type Order } from "./needWords";
 
 const PAGE = 50;
 const ORDERS: ReadonlyArray<readonly [string, string]> = [["uploaded_at-desc", "Newest added"], ["date-desc", "Newest issued"], ["title-asc", "Title, A to Z"], ["number-asc", "Number"], ["type-asc", "Type"]];
-type Shown = "desk" | "columns" | "cards";
-interface Answer { page: RegisterPage; button: string; need: RegisterNeedId | null; q: string }
-interface View { shown: Shown; need: RegisterNeedId | null; button: string; q: string; open: string | null }
+type Shown = "desk" | "columns";
+interface Answer { page: RegisterPage; button: string; need: RegisterNeedId | null; q: string; type?: string }
+interface View { shown: Shown; need: RegisterNeedId | null; button: string; q: string; open: string | null; /** Only papers of this type, by its words (the Dashboard opens the letters with it). */ type?: string }
 
 export function viewFrom(search: string): View {
   const p = new URLSearchParams(search);
   const need = p.get("needs"), shown = p.get("view");
   return {
-    shown: shown === "columns" || shown === "cards" ? shown : "desk",
+    shown: shown === "columns" ? shown : "desk",
     need: (REGISTER_NEEDS as readonly string[]).includes(need ?? "") ? (need as RegisterNeedId) : null,
-    button: p.get("kind") || "all", q: p.get("find") ?? "", open: p.get("open"),
+    button: p.get("kind") || "all", q: p.get("find") ?? "", open: p.get("open"), ...(p.get("type") ? { type: p.get("type")! } : {}),
   };
 }
 export function searchOf(v: View): string {
   const p = new URLSearchParams();
   if (v.need) p.set("needs", v.need);
   if (v.button !== "all") p.set("kind", v.button);
+  if (v.type) p.set("type", v.type);
   if (v.q.trim()) p.set("find", v.q.trim());
   if (v.shown !== "desk") p.set("view", v.shown);
   if (v.open) p.set("open", v.open);
@@ -64,14 +65,18 @@ export interface RegisterDeskProps {
   refreshKey: number;
   /** Adding papers: shown when asked for. */
   adding: ReactNode;
-  cards: ReactNode;
+  /** Ticking several papers in "All columns" to say what they are for, and the bar that does it (an administrator's). */
+  pick?: { ids: readonly string[]; onToggle: (id: string) => void; keep: (shown: readonly string[]) => void; bar: ReactNode };
+  /** The file behind a paper: rename, remove, read again, how it was read. */
+  onFile: (id: string) => void;
   /** What the last action on a paper did. */
   notice?: ReactNode;
 }
 
-export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, onOpen, onDetails, onReview, onRole, refreshKey, adding, cards, notice }: RegisterDeskProps) {
+export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, onOpen, onDetails, onReview, onRole, refreshKey, adding, pick, onFile, notice }: RegisterDeskProps) {
   const [view, setView] = useState<View>(() => viewFrom(initialSearch));
   const [order, setOrder] = useState(() => firstSort(viewFrom(initialSearch).need));
+  const [searched, setSearched] = useState<Order>(BEST); // while words are searched: the paper that fits them best first
   const [offset, setOffset] = useState(0);
   // an answer keeps the question it answers, so a heading never names a list that is not the one shown
   const [answer, setAnswer] = useState<Answer | null>(null);
@@ -80,6 +85,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
   const [failed, setFailed] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [asked, setAsked] = useState(0);
+  const place = useRef<Place | null>(null); // the wide list is found again as it was left
   const [other, setOther] = useState<RegisterRow | null>(null); // a chosen paper that is not on the page of rows shown
   const [otherProblem, setOtherProblem] = useState<{ id: string; gone: boolean; words: string } | null>(null);
   const seq = useRef(0);
@@ -90,18 +96,20 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
     window.history.replaceState(window.history.state, "", window.location.pathname + searchOf(view));
   }, [view]);
 
-  const { need, button, q, shown, open } = view;
+  const { need, button, q, shown, open, type } = view;
+  const searching = q.trim() !== "" && need !== "same_number"; // the files of one number stay together, searched or not
+  const { sort, direction } = searching ? searched : order; // strings, so a new object never asks the server again
   // what is asked for now, and what the list shown answers: while they differ the page says that it is loading
-  const asking = JSON.stringify([button, need, q, order, offset]);
+  const asking = JSON.stringify([button, need, q, type, sort, direction, offset]);
   const [answered, setAnswered] = useState<string | null>(null);
   const read = useCallback(async () => {
     const mine = ++seq.current;
-    const r = await registerPage({ button, needs: need, q, sort: order.sort, direction: order.direction, offset, limit: PAGE });
+    const r = await registerPage({ button, needs: need, q, sort, direction, offset, limit: PAGE, filters: type ? { type } : undefined });
     if (mine !== seq.current) return;
     if (r.ok) {
       setFailed(null);
       if (r.data.total > 0 && r.data.rows.length === 0 && offset > 0) { setOffset(Math.floor((r.data.total - 1) / PAGE) * PAGE); return; } // the last page was cleared
-      setAnswer({ page: r.data, button, need, q }); setAnswered(asking);
+      setAnswer({ page: r.data, button, need, q, type }); setAnswered(asking);
       if (!told.current) { told.current = true; onAvailable(true); }
     } else if (!told.current && button !== "all" && r.error.code === "invalid_parameter") {
       setView((v) => ({ ...v, button: "all" })); // an address naming a type this server does not know
@@ -109,7 +117,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
       told.current = true;
       onAvailable(false);
     } else setFailed(r.error.message);
-  }, [button, need, q, order, offset, asking, onAvailable]);
+  }, [button, need, q, type, sort, direction, offset, asking, onAvailable]);
   const started = useRef(false);
   useEffect(() => {
     const timer = window.setTimeout(() => { started.current = true; void read(); }, started.current ? 200 : 0);
@@ -123,12 +131,13 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
     if (visited.current.initialSearch === initialSearch && visited.current.visit === visit) return;
     visited.current = { initialSearch, visit };
     const next = viewFrom(initialSearch);
+    place.current = null; // a new visit begins with the whole list
     setView(next); setOrder(firstSort(next.need)); setOffset(0); setHeld(null);
   }, [initialSearch, visit]);
 
   // the paper just settled stays in view though its list no longer holds it: a second press never lands on the next paper's button
   // It is held when the save starts, so a save that ends late cannot take the place of a paper chosen since.
-  const hold = (id: string) => setView((v) => ({ ...v, open: id }));
+  const hold = (id: string) => { setView((v) => ({ ...v, open: id })); setAsked(0); };
   const page = answer?.page ?? null;
   const loading = shown === "desk" && answered !== null && answered !== asking && !failed;
   const rows = page?.rows ?? [];
@@ -156,19 +165,21 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
   const change = (next: Partial<View>) => { setView((v) => ({ ...v, open: null, ...next })); setOffset(0); setHeld(null); setColumns(null); };
   const chooseNeed = (id: RegisterNeedId) => {
     const next = need === id ? null : id;
-    change({ need: next, button: "all", shown: shown === "cards" ? "desk" : shown }); // every kind, so the list holds the tile's own figure
+    change({ need: next, button: "all", shown, type: undefined }); // every kind, so the list holds the tile's own figure
     setOrder(firstSort(next));
   };
   const choose = (id: string) => { setView((v) => ({ ...v, open: id })); setAsked((x) => x + 1); };
-  const sortBy = (sort: RegisterSort) => {
-    setOrder((now) => ({ sort, direction: now.sort === sort ? (now.direction === "asc" ? "desc" : "asc") : sort === "uploaded_at" ? "desc" : "asc" }));
+  const putInOrder = searching ? setSearched : setOrder; // an order chosen for a search ends with the search
+  const sortBy = (by: RegisterSort) => {
+    putInOrder({ sort: by, direction: sort === by ? (direction === "asc" ? "desc" : "asc") : by === "uploaded_at" ? "desc" : "asc" });
     setOffset(0);
   };
-  const column = (label: string, sort: RegisterSort) => ({
-    key: sort, label, onSort: () => sortBy(sort), sort: order.sort === sort ? (order.direction === "asc" ? "ascending" as const : "descending" as const) : null,
+  const column = (label: string, by: RegisterSort) => ({
+    key: by, label, onSort: () => sortBy(by), sort: sort === by ? (direction === "asc" ? "ascending" as const : "descending" as const) : null,
   });
+  const orders = searching ? [[`${BEST.sort}-${BEST.direction}`, "Best match"] as const, ...ORDERS] : ORDERS;
 
-  const pressed = (id: RegisterNeedId) => need === id && shown !== "cards";
+  const pressed = (id: RegisterNeedId) => need === id;
   const needsNow = listed?.page.needs ?? [];
   const inOrder = (ids: readonly RegisterNeedId[]) => ids.flatMap((id) => needsNow.filter((x) => x.id === id));
   const toDecide = inOrder(TO_DECIDE).filter((x) => x.count > 0 || pressed(x.id)); // nothing to settle: no tile
@@ -179,7 +190,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
       <Band titleId="documents-title" title="Documents"
         lead={page ? undefined : "Reading the register"}
         actions={<>
-          {shown === "cards" ? null : <BandSearch id="desk-find" label="Find a paper" placeholder="Number, title or file name" value={q} onChange={(v) => change({ q: v })} />}
+          <BandSearch id="desk-find" label="Find a paper" placeholder="Any words: title, type, number or equipment tag" value={q} onChange={(v) => { change({ q: v }); if (v.trim() === "") setSearched(BEST); }} />
           <Button variant="primary" aria-expanded={addOpen} onClick={() => setAddOpen((x) => !x)}>{addOpen ? "Close adding" : "Add papers"}</Button>
         </>}>
         {toDecide.length > 0 ? (
@@ -189,25 +200,27 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
       <Stack gap={4}>
         {addOpen ? adding : null}
         {notice}
-        {shown === "cards" || !listed ? null : <TypeGroups buttons={listed.page.buttons} chosen={button} onChoose={(id) => change({ button: id })} />}
-        <ListBar label="Show the documents as" views={([["desk", "List and record"], ["columns", "All columns"], ["cards", "Cards"]] as const).map(([id, words]) => (
+        {!listed ? null : <TypeGroups buttons={listed.page.buttons} chosen={button} onChoose={(id) => change({ button: id, type: undefined })} />}
+        <ListBar label="Show the documents as" views={([["desk", "List and record"], ["columns", "All columns"]] as const).map(([id, words]) => (
           <Button key={id} size="sm" aria-pressed={shown === id} onClick={() => change({ shown: id })}>{words}</Button>
         ))}>
-          {listed && shown !== "cards" ? <strong data-testid="desk-list-words">{listWords(listed.page, listed.button, listed.need, listed.q)}</strong> : null}
+          {listed ? <strong data-testid="desk-list-words">{listWords(listed.page, listed.button, listed.need, listed.q, listed.type)}</strong> : null}
           {shown === "desk" ? (
-            <SelectField id="desk-order" label="Order" value={`${order.sort}-${order.direction}`} onChange={(e) => { const [sort, direction] = e.target.value.split("-") as [RegisterSort, "asc" | "desc"]; setOrder({ sort, direction }); setOffset(0); }}>
-              {ORDERS.map(([value, words]) => <option key={value} value={value}>{words}</option>)}
-              {ORDERS.some(([value]) => value === `${order.sort}-${order.direction}`) ? null : <option value={`${order.sort}-${order.direction}`}>By the column pressed</option>}
+            <SelectField id="desk-order" label="Order" value={`${sort}-${direction}`} onChange={(e) => { const [by, way] = e.target.value.split("-") as [RegisterSort, "asc" | "desc"]; putInOrder({ sort: by, direction: way }); setOffset(0); }}>
+              {orders.map(([value, words]) => <option key={value} value={value}>{words}</option>)}
+              {orders.some(([value]) => value === `${sort}-${direction}`) ? null : <option value={`${sort}-${direction}`}>By the column pressed</option>}
             </SelectField>
           ) : null}
-          {need && shown !== "cards" ? <LinkButton tone="action" onClick={() => chooseNeed(need)}>Show every paper</LinkButton> : null}
+          {need ? <LinkButton tone="action" onClick={() => chooseNeed(need)}>Show every paper</LinkButton> : type ? <LinkButton tone="action" onClick={() => change({ type: undefined })}>Show every type here</LinkButton> : null}
         </ListBar>
-        {need && shown !== "cards" ? <Small>{NEED_WORDS[need].about}</Small> : null}
+        {need ? <Small>{NEED_WORDS[need].about}</Small> : null}
+        {listed?.page.partial_match && listed.q.trim() !== "" ? <Small>No paper has all of these words. These have all but one.</Small> : null}
         {failed ? <Notice tone="problem" title="The list could not be read again">{failed} What you see is the last answer.</Notice> : null}
 
-        {shown === "cards" ? cards : shown === "columns" ? (
-          <RegisterTable scope={{ button, needs: need, q }} onPage={onColumns} onOpen={onOpen} onDetails={onDetails} onReview={onReview} refreshKey={refreshKey} />
-        ) : !page ? <Small>Loading your papers…</Small> : (
+        {shown === "columns" ? (<>
+          {pick?.bar}
+          <RegisterTable onChoose={(id) => { setView((v) => ({ ...v, shown: "desk", open: id })); setAsked((x) => x + 1); }} pick={pick} place={place} scope={{ button, needs: need, q }} onPage={onColumns} onOpen={onOpen} onDetails={onDetails} onReview={onReview} refreshKey={refreshKey} />
+        </>) : !page ? <Small>Loading your papers…</Small> : (
           <ListAndRecord label="The chosen paper" busy={loading ? "Loading the list you chose\u2026" : undefined}
             list={rows.length === 0 ? (
               <Notice tone="quiet">{answer?.need && !answer.q.trim() && answer.button === "all" ? "Nothing is left on this list." : "No paper matches these choices."}</Notice>
@@ -238,7 +251,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
             )}
             record={problem?.gone ? <Notice tone="problem" title="This paper cannot be opened any more">{problem.words}</Notice> : chosen ? (<>
               {problem ? <Notice tone="problem" title="This record could not be read again">{problem.words} What you see is the last answer.</Notice> : null}
-              <RegisterDeskRecord key={chosen.document_id} row={chosen} isAdmin={isAdmin} asked={open === chosen.document_id ? asked : 0} onOpen={onOpen} onReview={onReview} onDetails={onDetails} onChoose={choose} onSaving={hold} onRole={onRole} />
+              <RegisterDeskRecord key={chosen.document_id} row={chosen} isAdmin={isAdmin} asked={open === chosen.document_id ? asked : 0} onOpen={onOpen} onReview={onReview} onDetails={onDetails} onFile={onFile} onChoose={choose} onSaving={hold} onRole={onRole} />
             </>) : problem ? <Notice tone="problem">{problem.words}</Notice> : chosenId ? <Small>Loading the record…</Small> : null} />
         )}
         {readByApp.length > 0 ? (

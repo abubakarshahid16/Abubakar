@@ -152,7 +152,7 @@ export function BandPart({ id, title, note, action, panel, testId, children }: {
   );
 }
 
-export interface HorizonMark { key: string; label: string; /** Said while it is pointed at, and to a screen reader. */ about: string; late?: boolean; /** Only an approval is left. */ ready?: boolean; onOpen: () => void }
+export interface HorizonMark { key: string; label: string; /** Said while it is pointed at, and to a screen reader. */ about: string; late?: boolean; /** Only an approval is left. */ ready?: boolean; /** Where it stands on the work board: the mark has the colour it has there. */ stage?: "app" | "engineer" | "send"; onOpen: () => void }
 export interface HorizonDay { key: string; name: string; date: string; tone?: "late" | "today"; /** A day off with nothing due: drawn narrow. */ slim?: boolean; /** Its place among the month, for a day with nothing due: the number alone. */ short?: string; marks: HorizonMark[] }
 
 /** How many marks stand on one another before the next column begins (what is late) or the rest is a number (a day). */
@@ -163,15 +163,15 @@ const WIDEST = 3;
  * EVERY DATED QUESTION ON ITS DAY: one pressable mark each, what is late first, then the days ahead (the design the owner approved on
  * 24 Dec 2026). A full mark has a reply to approve, a lighter one has none yet; the line under the days says what is pointed at.
  */
-export function Horizon({ label, days, legend, hint, onMore }: {
-  label: string; days: HorizonDay[]; legend: Array<{ key: string; look: string; words: string }>; hint: string; onMore: () => void;
+export function Horizon({ label, days, legend, hint, onMore, week = false }: {
+  /** A week only: every day of it stands even where there is little room. */ week?: boolean; label: string; days: HorizonDay[]; legend: Array<{ key: string; look: string; words: string }>; hint: string; onMore: () => void;
 }) {
   const [said, setSaid] = useState<string | null>(null);
   const wide = (d: HorizonDay) => (d.tone === "late" ? Math.min(WIDEST, Math.max(1, Math.ceil(d.marks.length / TALL))) : 1);
   const room = (d: HorizonDay) => TALL * wide(d);
   const columns = days.map((d) => (d.slim ? "minmax(26px, 0.4fr)" : d.marks.length === 0 ? "minmax(38px, 0.7fr)" : `minmax(${72 * wide(d)}px, ${wide(d)}fr)`)).join(" ");
   return (
-    <div className="kit-horizon">
+    <div className={week ? "kit-horizon kit-horizon--week" : "kit-horizon"}>
       <ol className="kit-horizon__days" aria-label={label} style={{ "--kit-days": columns } as CSSProperties} onPointerLeave={() => setSaid(null)}>
         {days.map((d, at) => {
           const shown = d.marks.length > room(d) ? d.marks.slice(0, room(d) - 1) : d.marks;
@@ -181,7 +181,7 @@ export function Horizon({ label, days, legend, hint, onMore }: {
               <span className="kit-horizon__stack" style={{ gridTemplateColumns: `repeat(${wide(d)}, minmax(0, 1fr))` }}>
                 {more > 0 ? <button type="button" className="kit-part kit-mark kit-mark--more" onClick={onMore} aria-label={`${more} more, ${d.name} ${d.date}`}>+{more}</button> : null}
                 {shown.map((m, i) => (
-                  <button key={m.key} type="button" className={`kit-part kit-mark${m.late ? " kit-mark--late" : ""}${m.ready ? " kit-mark--ready" : ""}`} aria-label={m.about}
+                  <button key={m.key} type="button" className={`kit-part kit-mark${m.late ? " kit-mark--late" : ""}${m.stage ? ` kit-portion--${m.stage}` : m.ready ? " kit-mark--ready" : ""}`} aria-label={m.about}
                     style={{ "--kit-at": at + i } as CSSProperties} onClick={m.onOpen} onPointerEnter={() => setSaid(m.about)} onFocus={() => setSaid(m.about)} onBlur={() => setSaid(null)}>{m.label}</button>
                 ))}
               </span>
@@ -320,13 +320,14 @@ export function ListAndRecord({ list, record, label, busy }: { list: ReactNode; 
 }
 
 /** A table whose rows open a record: the chosen row is marked, its first cell is the button; a press anywhere on the row opens it too. */
-export function RecordTable({ caption, columns, rows }: {
+export function RecordTable({ caption, columns, rows, wide = false }: {
+  /** More than four columns: the first keeps a third, the others share the rest. */ wide?: boolean;
   caption: string; columns: Array<{ key: string; label: string; sort?: "ascending" | "descending" | null; onSort?: () => void }>;
-  rows: Array<{ key: string; chosen: boolean; onChoose: () => void; /** The sign of what it is. */ sign?: ReactNode; /** The title. */ first: ReactNode; /** The number and what else tells the row apart. */ second: ReactNode; /** Said in the second line where the third column has no room. */ tight?: ReactNode; /** What is still to settle, last in the line. */ note?: ReactNode; cells: ReactNode[] }>;
+  rows: Array<{ key: string; chosen: boolean; onChoose: () => void; /** The sign of what it is. */ sign?: ReactNode; /** The title. */ first: ReactNode; /** The number and what else tells the row apart. */ second: ReactNode; /** Said in the second line where the third column has no room. */ tight?: ReactNode; /** What is still to settle, last in the line. */ note?: ReactNode; /** A box to tick it with others. */ pick?: { label: string; on: boolean; onToggle: () => void }; cells: ReactNode[] }>;
 }) {
   return (
     <div className="kit-record-wrap">
-      <table className="kit-table kit-record-table">
+      <table className={wide ? "kit-table kit-record-table kit-record-table--wide" : "kit-table kit-record-table"}>
         <caption className="sr-only">{caption}</caption>
         <thead><tr>{columns.map((c) => (
           <th key={c.key} scope="col" aria-sort={c.sort ?? undefined}>
@@ -335,7 +336,8 @@ export function RecordTable({ caption, columns, rows }: {
         ))}</tr></thead>
         <tbody>{rows.map((r) => (
           <tr key={r.key} data-chosen={r.chosen || undefined} onClick={(e) => { if (!(e.target as Element).closest("button, a, input, label")) r.onChoose(); }}>
-            <td>
+            <td className={r.pick ? "kit-record-pick" : undefined}>
+              {r.pick ? <label><input type="checkbox" checked={r.pick.on} aria-label={r.pick.label} onChange={r.pick.onToggle} /></label> : null}
               <button type="button" className={`kit-part kit-record-open${r.sign ? " kit-record-open--sign" : ""}`} aria-current={r.chosen ? "true" : undefined} onClick={r.onChoose}>
                 {r.sign}<span className="kit-record-open__first">{r.first}</span>{" "}<span className="kit-record-open__second">{r.second}{r.tight ? <span className="kit-record-open__tight">, {r.tight}</span> : null}{r.note}</span>
               </button>
@@ -400,6 +402,12 @@ export function ChipGroups({ label, first, last, groups }: { label: string; firs
 /** One choice of `ChipGroups`: its name, and how many papers its list holds. */
 export function CountChip({ name, count, pressed, onPress, testId }: { name: string; count: string; pressed: boolean; onPress: () => void; testId?: string }) {
   return <button type="button" className="kit-part kit-count-chip" aria-pressed={pressed} onClick={onPress} data-testid={testId}>{name} <span>{count}</span></button>;
+}
+
+/** Something asked for is on its way, said over the page where it is seen from any place in a long list. It shows after a moment, so a
+ *  quick answer brings no flicker. */
+export function OnItsWay({ children }: { children: ReactNode }) {
+  return <p className="kit-busy kit-on-its-way" role="status">{children ? <><i aria-hidden="true" />{children}</> : null}</p>;
 }
 
 /** What still asks for a look, on the row's second line; the full sentence on pointing. */

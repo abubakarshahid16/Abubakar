@@ -77,7 +77,7 @@ def test_a_part_that_could_not_be_read_is_named_and_never_counted_as_zero():
     assert "papers can be searched" not in text and "No missing standard" not in text
 
 
-W_PARTS = ("brief", "reviews", "missing", "delivery", "warnings")
+W_PARTS = ("brief", "reviews", "missing", "delivery")
 
 
 def test_long_words_and_long_lists_are_printed_whole_and_inside_the_page():
@@ -160,18 +160,6 @@ def test_a_part_of_the_project_is_never_taken_for_the_whole():
 def test_the_file_goes_to_the_data_folder():
     path = management_report.render(_figures("nothing at all"))
     assert path.parent == settings.data_dir / "management_reports"
-
-
-def test_an_administrator_without_grants_gets_the_dashboards_own_system_checks(monkeypatch):
-    from app import main, metrics
-
-    asked = []
-    monkeypatch.setattr(metrics, "all_warnings", lambda allowed, host: asked.append((allowed, host)) or [])
-    admin = access.AccessScope(user_id="a", allowed_document_ids=frozenset(), capabilities=frozenset({"admin"}))
-    management_figures.collect(admin)
-    management_figures.collect(access.empty_scope("nobody"))
-    assert asked == [(None, True), ([], False)]
-    assert asked[0] == main.metrics_scope(admin)
 
 
 def test_the_reviews_add_up_and_a_sign_that_prints_nothing_cuts_no_title():

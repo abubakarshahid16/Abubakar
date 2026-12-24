@@ -85,6 +85,9 @@
   & .kit-mark--ready { --kit-mark: #9cc4ff; --kit-mark-fg: #0b1626; }
   & .kit-mark--late { --kit-mark: #b5432a; }
   & .kit-mark--late.kit-mark--ready { --kit-mark: #ffb4a0; }
+  & .kit-mark.kit-portion--engineer { --kit-mark: var(--kit-portion-engineer); --kit-mark-fg: var(--kit-portion-fg); }
+  & .kit-mark.kit-portion--send { --kit-mark: var(--kit-portion-send); --kit-mark-fg: var(--kit-portion-fg); }
+  & .kit-mark.kit-portion--app { --kit-mark: var(--kit-portion-app); --kit-mark-fg: var(--kit-portion-fg); }
   & button.kit-mark { min-height: 26px; height: 26px; padding: 0 2px; border: 0; border-radius: 6px; box-shadow: none; font-size: var(--size-note); line-height: 26px; font-weight: var(--weight-strong); letter-spacing: -0.01em; font-variant-numeric: tabular-nums; text-align: center; white-space: nowrap; overflow: hidden; cursor: pointer; transition: transform 0.14s ease-out, box-shadow 0.14s ease-out; }
   & .kit-band button.kit-mark:is(:hover, :focus-visible) { outline: 2px solid #ffffff; outline-offset: 1px; }
   & button.kit-mark--more { --kit-mark: transparent; --kit-mark-fg: var(--kit-band-fg); }
@@ -97,6 +100,7 @@
   & .kit-busy:empty { display: none; }
   & .kit-busy { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; font-size: var(--size-text); font-weight: var(--weight-strong); color: var(--color-slateish-100); }
   & .kit-busy i { width: 18px; height: 18px; border: 3px solid color-mix(in oklab, var(--kit-panel-accent) 30%, transparent); border-top-color: var(--kit-panel-accent); border-radius: 50%; }
+  & .kit-on-its-way { position: fixed; z-index: 30; top: 18px; left: 50%; translate: -50% 0; margin: 0; padding: 12px 18px; border: 1px solid var(--color-ink-500); border-radius: 12px; background: var(--kit-card); box-shadow: 0 10px 30px rgb(0 0 0 / 0.28); animation: kit-appear 0.01s 0.35s both; }
   & .kit-desk__list--busy > :not(.kit-busy) { opacity: 0.45; transition: opacity 0.2s ease-out 0.25s; }
 
   /* ---- two counts a week ---- */
@@ -125,3 +129,5 @@
   @keyframes kit-grow { from { transform: scaleY(0); } }
   @keyframes kit-reach { from { transform: scaleX(0); } }
 }
+/* waits a moment before it shows; no movement, so it holds with reduced motion too */
+@keyframes kit-appear { from { visibility: hidden; } to { visibility: visible; } }

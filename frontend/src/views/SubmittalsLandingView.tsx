@@ -128,12 +128,17 @@ export function SubmittalsLandingView({ onOpenRun, onOpenRunTab, inbox = INBOX_I
     // with no role recorded included); the earlier engine keeps the roles it always listed.
     const exclude = listing.exclude_roles ?? [];
     setGeneralOn(exclude.length > 0);
-    const subs = await (exclude.length > 0
-      ? api.documents({ exclude_role: exclude, limit: LIST_MAX })
-      : api.documents({ document_role: listing.review_roles, limit: LIST_MAX }));
+    const wide = exclude.length > 0;
+    // the newest papers of a large library push the contractor's own out of a list of 200 (walk of 24 Dec 2026: 5 submittals behind 200
+    // library papers), so his submittals are asked for by themselves as well
+    const [subs, sent] = await Promise.all([
+      wide ? api.documents({ exclude_role: exclude, limit: LIST_MAX }) : api.documents({ document_role: listing.review_roles, limit: LIST_MAX }),
+      wide ? api.documents({ document_role: ["CONTRACTOR_SUBMITTAL"], limit: LIST_MAX }) : null,
+    ]);
     setSubmittalsTotal(subs.ok ? totalFromResponse(subs.response) : null);
-    setDocumentsFailed(!subs.ok);
-    setDocuments(subs.ok ? subs.data : []);
+    setDocumentsFailed(!subs.ok || (sent !== null && !sent.ok));
+    const all = [...(sent?.ok ? sent.data : []), ...(subs.ok ? subs.data : [])];
+    setDocuments([...new Map(all.map((d) => [d.id, d])).values()]);
     setDocumentsLoaded(true);
   };
 

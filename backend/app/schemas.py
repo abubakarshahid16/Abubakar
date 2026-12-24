@@ -652,6 +652,9 @@ class StandardSummary(BaseModel):
     held_for_confirmation: bool | None = Field(
         None, description="true while it waits for an administrator to confirm it (#620). "
                           "null on a list that does not say")
+    kind: str | None = Field(
+        None, description="what the paper itself is, in the Documents page's own words: a paper used as a standard can be a company "
+                          "procedure. null on a list that does not say")
 
 
 class StandardInventoryEntry(StandardSummary):

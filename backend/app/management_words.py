@@ -154,7 +154,6 @@ def needs(f: dict[str, Any]) -> list[dict]:
         _missing(f.get("missing")),
         _reviews(f.get("reviews")),
         _role(brief),
-        _system(f.get("warnings")),
     ]
     return [x for x in found if x]
 
@@ -357,7 +356,7 @@ def _missing(missing: list[dict] | None) -> dict | None:
         "rows": [
             {
                 "name": g["identifier"],
-                "text": g["standard_family"],
+                "text": (g.get("obtain") or {}).get("publisher") or "",
                 "note": f"{n(len(g['cited_by']))} {plural(len(g['cited_by']), 'citation', 'citations')}",
             }
             for g in gaps[:ROWS]
@@ -434,25 +433,6 @@ def _role(brief: dict | None) -> dict | None:
     }
 
 
-def _system(warnings: list[dict] | None) -> dict | None:
-    """One finding said of a hundred papers is one thing to look at. The report names no single check: they are for the app's keeper."""
-    count = len({w["code"] for w in warnings or [] if w["severity"] != "info"})
-    if not count:
-        return None
-    return {
-        "id": "system",
-        "count": count,
-        "what": plural(
-            count, "part of the app needs a technical check", "parts of the app need a technical check"
-        ),
-        "title": "The app found something about itself to look at",
-        "why": "These are about the app and how it reads papers, not about a reply. Each one is listed under \u201cSystem details\u201d at the bottom of the Dashboard.",
-        "decide": None,
-        "rows": [],
-        "foot": None,
-    }
-
-
 def headline(f: dict[str, Any], found: list[dict]) -> str:
     """The first sentence: what is late and what waits for approval; with neither, the first thing on the list."""
     brief = f.get("brief")
@@ -479,10 +459,8 @@ def headline(f: dict[str, Any], found: list[dict]) -> str:
     still = q["open"] if q else 0
     if still:
         return f"{n(still)} contractor {plural(still, 'question is', 'questions are')} open, none known to be late"
-    # the app's own checks are for its keeper, on the Dashboard as here
-    first = next((x for x in found if x["id"] != "system"), None)
-    if first:
-        return f"{n(first['count'])} {first['what']}"
+    if found:
+        return f"{n(found[0]['count'])} {found[0]['what']}"
     if missing_figures(f):
         return "Some of today\u2019s figures could not be read"
     return "Nothing needs you right now"
@@ -495,7 +473,6 @@ def missing_figures(f: dict[str, Any]) -> list[str]:
         ("reviews", "reviews"),
         ("missing standards", "missing"),
         ("deliverables", "delivery"),
-        ("system checks", "warnings"),
     )
     return [words for words, key in parts if f.get(key) is None]
 
@@ -569,6 +546,9 @@ def change_words(change: dict) -> str:
     ref = tag_of(change) or change["ref"]
     return {
         "papers_added": f"{n(k)} {plural(k, 'paper was', 'papers were')} added to the library.",
+        "submittals_added": f"{n(k)} {plural(k, 'submittal', 'submittals')} came in.",
+        "papers_reviewed": f"{n(k)} {plural(k, 'paper was', 'papers were')} reviewed by the app.",
+        "reviews_signed": f"{n(k)} {plural(k, 'review was', 'reviews were')} signed by an engineer.",
         "values_corrected": f"{n(k)} register {plural(k, 'value was', 'values were')} corrected by a person.",
         "query_received": f"{ref or 'A query'} came in.",
         "follow_up_received": f"A follow-up came in on {ref or 'a query'}.",

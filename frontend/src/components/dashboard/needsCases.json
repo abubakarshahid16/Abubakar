@@ -57,8 +57,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "5 contractor questions are open, none known to be late",
@@ -198,8 +197,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "5 contractor questions are late and 1 reply waits for approval",
@@ -435,8 +433,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "6 contractor questions are late and 6 replies wait for approval",
@@ -578,8 +575,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "1 contractor question is late",
@@ -687,8 +683,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "2 contractor questions are late",
@@ -789,8 +784,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "1 contractor question is late",
@@ -946,8 +940,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "6 contractor questions are late",
@@ -1058,8 +1051,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "No known deadline has passed, and 1 reply waits for approval",
@@ -1167,8 +1159,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "2 replies wait for approval",
@@ -1307,8 +1298,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "1,300 replies wait for approval",
@@ -1435,8 +1425,7 @@
       "days_overdue": 12
      }
     ]
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "2 deliverables are late and 1 reply waits for approval",
@@ -1558,7 +1547,12 @@
       {
        "document_id": "2"
       }
-     ]
+     ],
+     "obtain": {
+      "publisher": "Invented publisher",
+      "url": null,
+      "note": ""
+     }
     },
     {
      "identifier": "INV 2",
@@ -1592,7 +1586,12 @@
       {
        "document_id": "8"
       }
-     ]
+     ],
+     "obtain": {
+      "publisher": "Invented publisher",
+      "url": null,
+      "note": ""
+     }
     },
     {
      "identifier": "INV 3",
@@ -1626,7 +1625,12 @@
       {
        "document_id": "8"
       }
-     ]
+     ],
+     "obtain": {
+      "publisher": "Invented publisher",
+      "url": null,
+      "note": ""
+     }
     },
     {
      "identifier": "INV 4",
@@ -1636,7 +1640,12 @@
       {
        "document_id": "0"
       }
-     ]
+     ],
+     "obtain": {
+      "publisher": "Invented publisher",
+      "url": null,
+      "note": ""
+     }
     },
     {
      "identifier": "INV 5",
@@ -1646,7 +1655,12 @@
       {
        "document_id": "0"
       }
-     ]
+     ],
+     "obtain": {
+      "publisher": "Invented publisher",
+      "url": null,
+      "note": ""
+     }
     },
     {
      "identifier": "INV 6",
@@ -1803,14 +1817,18 @@
       {
        "document_id": "49"
       }
-     ]
+     ],
+     "obtain": {
+      "publisher": "Invented publisher",
+      "url": null,
+      "note": ""
+     }
     }
    ],
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "5 contractor questions are open, none known to be late",
@@ -1843,22 +1861,22 @@
      "rows": [
       {
        "name": "INV 2",
-       "text": "INV",
+       "text": "Invented publisher",
        "note": "9 citations"
       },
       {
        "name": "INV 3",
-       "text": "INV",
+       "text": "Invented publisher",
        "note": "9 citations"
       },
       {
        "name": "INV 1",
-       "text": "INV",
+       "text": "Invented publisher",
        "note": "3 citations"
       },
       {
        "name": "INV 4",
-       "text": "INV",
+       "text": "Invented publisher",
        "note": "1 citation"
       }
      ]
@@ -1939,14 +1957,18 @@
       {
        "document_id": "0"
       }
-     ]
+     ],
+     "obtain": {
+      "publisher": "Invented publisher",
+      "url": null,
+      "note": ""
+     }
     }
    ],
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "5 contractor questions are open, none known to be late",
@@ -1963,7 +1985,7 @@
      "rows": [
       {
        "name": "INV 1",
-       "text": "INV",
+       "text": "Invented publisher",
        "note": "1 citation"
       }
      ]
@@ -2039,8 +2061,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "5 contractor questions are open, none known to be late",
@@ -2138,8 +2159,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "5 contractor questions are open, none known to be late",
@@ -2227,40 +2247,12 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": [
-    {
-     "code": "a",
-     "severity": "warning",
-     "message": "m"
-    },
-    {
-     "code": "a",
-     "severity": "warning",
-     "message": "m"
-    },
-    {
-     "code": "b",
-     "severity": "info",
-     "message": "m"
-    }
-   ]
+   }
   },
   "says": {
    "headline": "5 contractor questions are open, none known to be late",
    "missing": [],
-   "needs": [
-    {
-     "id": "system",
-     "count": 1,
-     "what": "part of the app needs a technical check",
-     "title": "The app found something about itself to look at",
-     "why": "These are about the app and how it reads papers, not about a reply. Each one is listed under “System details” at the bottom of the Dashboard.",
-     "decide": null,
-     "foot": null,
-     "rows": []
-    }
-   ]
+   "needs": []
   }
  },
  {
@@ -2304,8 +2296,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "Nothing needs you right now",
@@ -2325,8 +2316,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "Today’s figures could not be read",
@@ -2391,8 +2381,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "5 contractor questions are open, none known to be late",
@@ -2523,8 +2512,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "4 contractor questions are late and 1 reply waits for approval",
@@ -2700,8 +2688,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "4 contractor questions are late and 1 reply waits for approval",
@@ -2877,8 +2864,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "4 contractor questions are late and 1 reply waits for approval",
@@ -3055,8 +3041,7 @@
    "delivery": {
     "deliverables_total": 3,
     "alerts": []
-   },
-   "warnings": []
+   }
   },
   "says": {
    "headline": "6 contractor questions are open, none known to be late",

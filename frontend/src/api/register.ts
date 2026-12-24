@@ -8,7 +8,7 @@ import { request, type ShapeCheck } from "./core";
 
 export const REGISTER_FIELDS = ["number", "title", "revision", "type", "discipline", "originator", "status", "date"] as const;
 export type RegisterField = (typeof REGISTER_FIELDS)[number];
-export type RegisterSort = RegisterField | "state" | "name" | "uploaded_at";
+export type RegisterSort = RegisterField | "state" | "name" | "uploaded_at" | "best";
 
 export interface RegisterFlag {
   /** not_applicable: the field is not on this kind of paper (a TQ has no issue status), never a failed read (W32). */
@@ -29,7 +29,7 @@ export interface SameNumber {
 }
 
 /** What a paper may still need from a person, in the page's order. */
-export const REGISTER_NEEDS = ["role", "same_number", "kind", "number", "title", "revision", "not_read_yet"] as const;
+export const REGISTER_NEEDS = ["role", "same_number", "kind", "number", "title", "revision", "not_read_yet", "for_review"] as const;
 export type RegisterNeedId = (typeof REGISTER_NEEDS)[number];
 export interface RegisterNeed {
   id: RegisterNeedId;
@@ -101,6 +101,8 @@ export interface RegisterPage {
   boundary: string;
   /** Counted over the same rows as the buttons, before the button or the need narrows them. Absent on an older server. */
   needs?: RegisterNeed[];
+  /** No paper has every word of the search, so these have all but one. Absent on an older server. */
+  partial_match?: boolean;
 }
 
 export interface RegisterHistoryEntry {
@@ -152,7 +154,13 @@ export function registerQueryString(q: RegisterQuery): string {
   return s ? `?${s}` : "";
 }
 
-export const registerPage = (q: RegisterQuery) => request<RegisterPage>(`/register${registerQueryString(q)}`, undefined, isPage);
+const readPage = (q: RegisterQuery) => request<RegisterPage>(`/register${registerQueryString(q)}`, undefined, isPage);
+
+/** One page of the register. A server from before the "best match" order refuses it (422): it is asked again, the newest first. */
+export async function registerPage(q: RegisterQuery) {
+  const r = await readPage(q);
+  return !r.ok && q.sort === "best" && r.error.code === "invalid_parameter" ? readPage({ ...q, sort: "uploaded_at", direction: "desc" }) : r;
+}
 
 export const registerRecord = (id: string) =>
   request<RegisterRecord>(`/register/${encodeURIComponent(id)}`, undefined, isRecord);

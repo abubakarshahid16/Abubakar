@@ -371,7 +371,9 @@ def _sort_key(column: str):
 #: What a paper may still need, in the page's order: a recorded role, a look at papers sharing a number that no revision link orders yet, a revision, a number, a
 #: title, or its reading. "Not read yet" is the PAPER (waiting, being read or failed), not the register's "not_yet" mark, which a fully
 #: read contract keeps for every field nobody recorded.
-NEEDS = ("role", "same_number", "kind", "number", "title", "revision", "not_read_yet")
+#: "For review" is no gap: papers that carry the mark "issued for review" but were not sent as a submittal, so nobody mistakes the mark for
+#: work that waits.
+NEEDS = ("role", "same_number", "kind", "number", "title", "revision", "not_read_yet", "for_review")
 #: The buttons of a paper whose kind the app has not worked out: a design paper of no known kind, and one nothing is known of.
 KIND_UNCLEAR = ("design", "other")
 _READ_STATES = states.ANSWERABLE_STATES | {states.NO_SEARCHABLE_CONTENT, states.SPLIT_INTO_PARTS}
@@ -401,6 +403,8 @@ def in_need(row: dict, need: str) -> bool:
         return row["button"] in KIND_UNCLEAR
     if need == "revision":
         return not (row["revision"] or row["date"])  # many papers carry an issue date and no revision number: that is no gap
+    if need == "for_review":
+        return row["status"] == "IFR" and row["role"] != "CONTRACTOR_SUBMITTAL"
     return not row[need]
 
 
@@ -580,6 +584,12 @@ def kinds(allowed_document_ids) -> dict[str, str]:
     return _kinds(connect(), library_ids(allowed_document_ids), allowed_document_ids)
 
 
+def kinds_among(document_ids, allowed_document_ids) -> dict[str, str]:
+    """`kinds` of these documents alone, for a page that lists a few of them. An id the person may not open is not in the answer."""
+    allowed = frozenset(allowed_document_ids or ())
+    return _kinds(connect(), library_ids(frozenset(document_ids) & allowed), allowed)
+
+
 def kind_of(document_id: str, allowed_document_ids) -> str | None:
     """One document's kind, or None when the person may not open it (or it is a merged file kept as the original)."""
     allowed = frozenset(allowed_document_ids or ())
@@ -599,6 +609,8 @@ def picker_group_of(kind: str | None, role: str | None) -> str:
     the package it came in (a datasheet of the contract package stays with the contract papers there), else Other."""
     if role == "CONTRACTOR_SUBMITTAL" and kind != "standard":
         return "Submittals"
+    if role == "COMPANY_STANDARD":
+        return "Standards"  # used as a standard, whatever its type: the Standards Library lists it too, so both say one number
     return _GROUP_OF_KIND.get(kind or "") or _GROUP_OF_KIND.get(_TYPE_ECHOES_ROLE.get(role or "", ""), "Other")
 
 

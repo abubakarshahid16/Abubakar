@@ -1,6 +1,6 @@
 /** The Documents desk (owner, 24 Dec 2026): a tile's figure is the length of the list it opens, the list is kept in the address, the record
  *  never says which of several files governs, and the earlier list stands when the server has no register. Invented papers only. */
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { REGISTER_NEEDS, type RegisterRow } from "../../api/register";
@@ -51,7 +51,7 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 function show(over: Partial<RegisterDeskProps> = {}) {
-  const props: RegisterDeskProps = { isAdmin: true, onAvailable: vi.fn(), onOpen: vi.fn(), onDetails: vi.fn(), onReview: vi.fn(), onRole: vi.fn(), refreshKey: 0, adding: <p>adding</p>, cards: <p>cards</p>, ...over };
+  const props: RegisterDeskProps = { isAdmin: true, onAvailable: vi.fn(), onOpen: vi.fn(), onDetails: vi.fn(), onReview: vi.fn(), onRole: vi.fn(), refreshKey: 0, adding: <p>adding</p>, onFile: vi.fn(), ...over };
   render(<RegisterDesk {...props} />);
   return props;
 }
@@ -80,6 +80,34 @@ it("says that another list is loading while the old one is still on the page, an
   expect(screen.getByRole("status")).toHaveTextContent("Loading the list you chose");
   await waitFor(() => expect(listed()).toBe(1));
   expect(screen.queryByText("Loading the list you chose\u2026")).toBeNull();
+});
+
+it("words in the box bring the best match first, a server that does not know that order is asked again, and an empty box brings the usual order back", async () => {
+  show();
+  await screen.findByTestId("register-button-drawing");
+  const inner = vi.mocked(globalThis.fetch).getMockImplementation()!;
+  let old = false;
+  vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+    const url = new URL(String(input), "http://x");
+    if (url.searchParams.get("sort") !== "best") return inner(input, init);
+    calls.push(url);
+    if (old) return new Response(JSON.stringify({ detail: { code: "invalid_parameter", message: "Invented." } }), { status: 422, headers: { "Content-Type": "application/json" } });
+    const body = await (await inner(input, init)).json();
+    return new Response(JSON.stringify({ ...body, partial_match: true }), { status: 200, headers: { "Content-Type": "application/json" } });
+  });
+  const box = screen.getByLabelText("Find a paper"), order = screen.getByLabelText("Order") as HTMLSelectElement;
+  const only = "No paper has all of these words. These have all but one.";
+  fireEvent.change(box, { target: { value: "invented pump sheet" } });
+  expect(await screen.findByText(only)).toBeInTheDocument();
+  expect(order.selectedOptions[0].textContent).toBe("Best match");
+  old = true;
+  fireEvent.change(box, { target: { value: "invented pump" } });
+  await waitFor(() => expect(screen.queryByText(only)).toBeNull());
+  expect(calls.at(-1)!.searchParams.get("sort")).toBe("uploaded_at");
+  expect(screen.queryByText(/could not be read again/)).toBeNull();
+  fireEvent.change(box, { target: { value: "" } });
+  expect(within(order).queryByText("Best match")).toBeNull();
+  expect(order.value).toBe("uploaded_at-desc");
 });
 
 it("opens on the list its address names, and the address says what is shown", async () => {
@@ -129,7 +157,7 @@ it("marks a row only from what a person recorded or the server's own lists", () 
 
 it("clearing the last page of a list goes back to the page before it, never to an empty list", async () => {
   extra = Array.from({ length: 51 }, (_, i) => row(`p${i}`));
-  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, adding: null, cards: null };
+  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, adding: null, onFile: () => undefined };
   const { rerender } = render(<RegisterDesk {...props} refreshKey={0} />);
   await waitFor(() => expect(listed()).toBe(50));
   fireEvent.click(screen.getByRole("button", { name: "Next" }));
@@ -141,7 +169,7 @@ it("clearing the last page of a list goes back to the page before it, never to a
 });
 
 it("a new visit to the page opens the list its address names", async () => {
-  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, refreshKey: 0, adding: null, cards: null };
+  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, refreshKey: 0, adding: null, onFile: () => undefined };
   const { rerender } = render(<RegisterDesk {...props} initialSearch="" visit={1} />);
   fireEvent.click(await screen.findByTestId("need-role"));
   await waitFor(() => expect(listed()).toBe(1));
@@ -166,7 +194,7 @@ it("an address naming an unknown type shows every paper, not the earlier page", 
 });
 
 it("a role picked and not yet saved stays when a newer paper arrives, also after another type was pressed", async () => {
-  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, adding: null, cards: null };
+  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, adding: null, onFile: () => undefined };
   extra = [row("m", { role: null, needs: ["role"] })];
   const { rerender } = render(<RegisterDesk {...props} refreshKey={0} />);
   fireEvent.click(await screen.findByTestId("register-button-contract"));
@@ -197,7 +225,7 @@ it("a first read that fails for another reason does not drop the type its addres
 
 it("\u201cAll columns\u201d goes back a page too when its last page is cleared", async () => {
   extra = Array.from({ length: 101 }, (_, i) => row(`p${i}`));
-  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, adding: null, cards: null };
+  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, adding: null, onFile: () => undefined };
   const { rerender } = render(<RegisterDesk {...props} initialSearch="?view=columns" refreshKey={0} />);
   fireEvent.click(await screen.findByRole("button", { name: /^Next/ }));
   await waitFor(() => expect(calls.at(-1)!.searchParams.get("offset")).toBe("100"));
@@ -208,7 +236,7 @@ it("\u201cAll columns\u201d goes back a page too when its last page is cleared",
 });
 
 it("a role picked for the last paper of the page stays when a newer paper pushes it to the next page", async () => {
-  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, adding: null, cards: null };
+  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, adding: null, onFile: () => undefined };
   extra = Array.from({ length: 50 }, (_, i) => row(`p${i}`, { role: null, needs: ["role"] }));
   const { rerender } = render(<RegisterDesk {...props} refreshKey={0} />);
   fireEvent.click(await screen.findByRole("button", { name: /INV-p49/ }));
@@ -220,7 +248,7 @@ it("a role picked for the last paper of the page stays when a newer paper pushes
 });
 
 it.each([[404, false], [500, true]])("a chosen paper that left the list and cannot be read (%i) says so; its old record stays only when it may still exist", async (code, stays) => {
-  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, adding: null, cards: null };
+  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, adding: null, onFile: () => undefined };
   extra = [row("a"), row("b")];
   const { rerender } = render(<RegisterDesk {...props} refreshKey={0} />);
   fireEvent.click(await screen.findByRole("button", { name: /INV-b/ }));
@@ -232,7 +260,7 @@ it.each([[404, false], [500, true]])("a chosen paper that left the list and cann
 });
 
 it("one paper's problem is never said of the next: a role typed there stays", async () => {
-  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, adding: null, cards: null };
+  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, adding: null, onFile: () => undefined };
   extra = [row("a", { role: null }), row("b")];
   const { rerender } = render(<RegisterDesk {...props} refreshKey={0} />);
   fireEvent.click(await screen.findByRole("button", { name: /INV-b/ }));
@@ -316,10 +344,25 @@ it("the paper just settled stays in view, but a save that ends late never takes 
   expect(within(record).getByRole("heading", { level: 2 })).toHaveTextContent("Title b");
 });
 
+it("saving the paper that the page showed by itself never pulls the reader up to its title", async () => {
+  const use = { role: "CONTRACT_DOCUMENT", label: "Contract document", reason: "an invented reason" };
+  extra = [row("a", { role: null, needs: ["role"], role_suggestion: use }), row("b", { role: null, needs: ["role"], role_suggestion: use })];
+  const props = show();
+  const record = await screen.findByRole("complementary", { name: "The chosen paper" });
+  const heading = () => within(record).getByRole("heading", { level: 2 });
+  fireEvent.click(await screen.findByRole("button", { name: /Title b/ }));
+  await waitFor(() => expect(heading()).toHaveFocus()); // a chosen paper is brought to the reader
+  fireEvent.change(screen.getByLabelText("Find a paper"), { target: { value: "a" } });
+  await waitFor(() => expect(heading()).toHaveTextContent("Title a"));
+  fireEvent.click(screen.getByRole("button", { name: "Yes, use it as contract document" }));
+  await waitFor(() => expect(props.onRole).toHaveBeenCalledWith("a", "CONTRACT_DOCUMENT"));
+  expect(heading()).not.toHaveFocus();
+});
+
 it("a refresh that comes while a use is being saved does not move the page on to the next paper", async () => {
   const use = { role: "CONTRACT_DOCUMENT", label: "Contract document", reason: "an invented reason" };
   extra = [row("a", { role: null, needs: ["role"], role_suggestion: use }), row("b", { role: null, needs: ["role"], role_suggestion: use })];
-  const props: RegisterDeskProps = { isAdmin: true, onAvailable: vi.fn(), onOpen: vi.fn(), onDetails: vi.fn(), onRole: vi.fn(), refreshKey: 0, adding: <p>adding</p>, cards: <p>cards</p> };
+  const props: RegisterDeskProps = { isAdmin: true, onAvailable: vi.fn(), onOpen: vi.fn(), onDetails: vi.fn(), onRole: vi.fn(), refreshKey: 0, adding: <p>adding</p>, onFile: vi.fn() };
   const { rerender } = render(<RegisterDesk {...props} />);
   const record = await screen.findByRole("complementary", { name: "The chosen paper" });
   let done = () => {};
@@ -354,7 +397,7 @@ it("a row says its title first, then its number and what still asks for a look",
 });
 
 it("a choice not yet saved is never replaced by a suggestion that arrives in the background", async () => {
-  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, adding: null, cards: null };
+  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, adding: null, onFile: () => undefined };
   const suggest = (role: string) => row("s", { role: null, needs: ["role"], role_suggestion: { role, label: role, reason: "an invented reason" } });
   extra = [row("s", { role: null, needs: ["role"] })];
   const { rerender } = render(<RegisterDesk {...props} refreshKey={0} />);
@@ -368,4 +411,66 @@ it("a choice not yet saved is never replaced by a suggestion that arrives in the
 it("a reader who cannot settle these is not told to", async () => {
   show({ isAdmin: false });
   expect(await screen.findByRole("group", { name: "For an administrator to settle" })).toBeInTheDocument();
+});
+
+it("\u201cAll columns\u201d: a row opens the paper's record, an empty value is said in words, a heading sorts, and an old address of the cards opens the list", async () => {
+  extra = [row("a", { title: "Invented pump list", revision: null, flags: { revision: { state: "not_found", words: "not found", why: "invented" } } as never }), row("b")];
+  const props = show({ initialSearch: "?view=columns" });
+  expect(await screen.findByRole("button", { name: /Invented pump list/ })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Cards" })).toBeNull();
+  expect(screen.queryByRole("checkbox")).toBeNull(); // nothing to tick for who cannot use it
+  const line = screen.getByRole("button", { name: /Invented pump list/ }).closest("tr")!;
+  expect(line).toHaveTextContent("None found");
+  expect(within(line).getAllByRole("button")).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: /^Issued/ }));
+  await waitFor(() => expect(calls.at(-1)!.searchParams.get("sort")).toBe("date"));
+  fireEvent.click(screen.getByRole("button", { name: /Invented pump list/ }));
+  const record = await screen.findByRole("complementary", { name: "The chosen paper" });
+  expect(within(record).getByRole("heading", { level: 2 })).toHaveTextContent("Invented pump list");
+  fireEvent.click(within(record).getByRole("button", { name: "More for this file" }));
+  expect(props.onFile).toHaveBeenCalledWith("a");
+  cleanup();
+  show({ initialSearch: "?view=cards" });
+  expect(await screen.findByRole("complementary", { name: "The chosen paper" })).toBeInTheDocument();
+});
+
+it("an administrator ticks several papers in \u201cAll columns\u201d without opening them", async () => {
+  const onToggle = vi.fn(), keep = vi.fn();
+  show({ initialSearch: "?view=columns", pick: { ids: ["b"], onToggle, keep, bar: <p>1 selected</p> } });
+  const boxes = await screen.findAllByRole("checkbox");
+  expect(boxes).toHaveLength(3);
+  expect(boxes.filter((b) => (b as HTMLInputElement).checked)).toHaveLength(1);
+  expect(screen.getByText("1 selected")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("checkbox", { name: /Tick Title c/ }));
+  expect(onToggle).toHaveBeenCalledWith("c");
+  expect(screen.queryByRole("complementary", { name: "The chosen paper" })).toBeNull();
+});
+
+it("a tick stays only while its paper is shown, and the wide list is found again as it was left", async () => {
+  const keep = vi.fn();
+  show({ initialSearch: "?view=columns", pick: { ids: ["a"], onToggle: vi.fn(), keep, bar: null } });
+  await screen.findAllByRole("checkbox");
+  await waitFor(() => expect(keep).toHaveBeenLastCalledWith(["a", "b", "c"])); // said after the rows are drawn, not with them
+  fireEvent.click(screen.getByTestId("register-button-drawing"));
+  await waitFor(() => expect(keep).toHaveBeenLastCalledWith(["b"]));
+  fireEvent.change(screen.getByLabelText("Order"), { target: { value: "date-desc" } }); // also where a phone shows no headings
+  await waitFor(() => expect(calls.at(-1)!.searchParams.get("sort")).toBe("date"));
+  fireEvent.click(screen.getByRole("button", { name: /Title b/ }));
+  await screen.findByRole("complementary", { name: "The chosen paper" });
+  await waitFor(() => expect(keep).toHaveBeenLastCalledWith([])); // the ticks go with the list
+  fireEvent.click(screen.getByRole("button", { name: "All columns" }));
+  expect(await screen.findByLabelText("Order")).toHaveValue("date-desc");
+});
+
+it("says so when \u201cAll columns\u201d cannot be read, and offers a file's tools to an administrator only", async () => {
+  show({ isAdmin: false });
+  await screen.findByRole("complementary", { name: "The chosen paper" });
+  expect(screen.queryByRole("button", { name: "More for this file" })).toBeNull();
+  status = 500;
+  fireEvent.click(screen.getByRole("button", { name: "All columns" }));
+  expect(await screen.findByText("Not found.")).toBeInTheDocument();
+  expect(screen.queryByText("Loading your papers\u2026")).toBeNull();
+  status = 200;
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(listed()).toBe(3));
 });

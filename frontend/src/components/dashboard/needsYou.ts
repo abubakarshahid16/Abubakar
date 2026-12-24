@@ -6,11 +6,10 @@
 import type { BriefQuery, DashboardBrief } from "../../api/dashboardBrief";
 import type { ManagementSummary, MetricWarning, MissingStandard, ReviewDashboard } from "../../types/api";
 import { daysWords } from "../../views/technicalQueryInbox";
-import { plainWarningFor } from "./MetricWarning";
 import { listSubject, queryTag } from "../../views/technicalQueryQuestion";
 import type { RegisterNeedId } from "../../api/register";
 
-export type NeedId = "late" | "waiting" | "approved" | "same_number" | "missing" | "reviews" | "role" | "deliverables" | "system";
+export type NeedId = "late" | "waiting" | "approved" | "same_number" | "missing" | "reviews" | "role" | "deliverables";
 export type Target = { view: "technicalQueries" | "documents" | "standards" | "review" | "deliverables"; id?: string; search?: string };
 export interface Need {
   id: NeedId; count: number; late?: boolean; what: string; where: string;
@@ -26,8 +25,6 @@ export interface Figures {
   reviews: ReviewDashboard | null | undefined;
   missing: MissingStandard[] | null | undefined;
   delivery: ManagementSummary | null | undefined;
-  warnings: MetricWarning[] | null | undefined;
-  isAdmin?: boolean;
 }
 
 const n = (value: number) => value.toLocaleString("en-US");
@@ -52,7 +49,7 @@ export const missingFirst = (rows: MissingStandard[]) =>
   rows.filter((r) => r.status === "MISSING_LOCALLY").sort((a, b) => b.cited_by.length - a.cited_by.length || (a.identifier < b.identifier ? -1 : 1));
 
 /** The system's warnings that need a person, by kind: a plain fact needs nobody, and one finding said of a hundred papers is one thing to
- *  look at, not a hundred. The ONE count of them on the Dashboard (walk of 24 Dec 2026: 1 above, 2 below). */
+ *  look at, not a hundred. They are listed on the Administration page. */
 export function systemFindings(warnings: readonly MetricWarning[] | null | undefined): Map<string, MetricWarning[]> {
   const kinds = new Map<string, MetricWarning[]>();
   for (const w of warnings ?? []) if (w.severity !== "info") kinds.set(w.code, [...(kinds.get(w.code) ?? []), w]);
@@ -146,7 +143,7 @@ export function needs(f: Figures): Need[] {
       title: gaps.length <= 3 ? "The app cannot check against a standard it does not hold" : `${top.length} standards account for ${n(share)} of the ${n(cited)} citations on this list`,
       why: "Our papers cite these standards. Until a licensed copy is added, a review says the standard is not held and leaves that point to an engineer.",
       decide: "Buy a licensed copy, or have an engineer check these points by hand?",
-      rows: gaps.slice(0, ROWS).map((g) => ({ key: g.identifier, name: g.identifier, text: g.standard_family, note: `${n(g.cited_by.length)} ${plural(g.cited_by.length, "citation", "citations")}` })),
+      rows: gaps.slice(0, ROWS).map((g) => ({ key: g.identifier, name: g.identifier, text: g.obtain?.publisher ?? "", note: `${n(g.cited_by.length)} ${plural(g.cited_by.length, "citation", "citations")}` })),
       action: { words: "See the missing standards", to: { view: "standards" } },
       foot: gaps.length > ROWS ? `The ${ROWS} cited most of ${n(gaps.length)} are shown.` : undefined,
     });
@@ -179,16 +176,6 @@ export function needs(f: Figures): Need[] {
       action: { words: "Say what they are for", to: { view: "documents", search: "?needs=role" } }, foot: ready > 0 ? "Nothing is saved until a person confirms it." : undefined,
     });
   }
-  const kinds = systemFindings(f.warnings);
-  if (kinds.size > 0) {
-    const found = [...kinds.values()].sort((a, b) => Number(b[0].severity === "error") - Number(a[0].severity === "error") || b.length - a.length);
-    out.push({
-      id: "system", count: found.length, what: plural(found.length, "part of the app needs a technical check", "parts of the app need a technical check"), where: "For the person who looks after the app",
-      title: "The app found something about itself to look at", why: "These are about the app and how it reads papers, not about a reply. Each one is listed under \u201cSystem details\u201d at the bottom of the Dashboard.",
-      rows: found.slice(0, ROWS).map((same) => ({ key: same[0].code, text: plainWarningFor(same[0], f.isAdmin), note: same.length > 1 ? `and ${n(same.length - 1)} more like it` : undefined })),
-      foot: found.length > ROWS ? `${ROWS} of ${n(found.length)} are shown.` : undefined,
-    });
-  }
   return out;
 }
 
@@ -208,16 +195,16 @@ export function headline(f: Figures, list: Need[]): string {
   if (waiting) return q && q.dated > 0 && q.undated === 0 && f.delivery ? `No known deadline has passed, and ${waitWords}` : waitWords;
   const open = q?.open ?? 0;
   if (open) return `${n(open)} contractor ${plural(open, "question is", "questions are")} open, none known to be late`;
-  const first = list.find((x) => x.id !== "system"); // the app's own checks are for its keeper: "System details" counts them
+  const first = list[0];
   if (first) return `${n(first.count)} ${first.what}`;
   if (missingFigures(f).length > 0) return "Some of today\u2019s figures could not be read";
-  if ([f.reviews, f.missing, f.delivery, f.warnings].some((x) => x === undefined)) return "Reading today\u2019s figures";
+  if ([f.reviews, f.missing, f.delivery].some((x) => x === undefined)) return "Reading today\u2019s figures";
   return "Nothing needs you right now";
 }
 
 /** The parts of the list that could not be read, in words. */
 export function missingFigures(f: Figures): string[] {
-  return ([["queries and papers", f.brief], ["reviews", f.reviews], ["missing standards", f.missing], ["deliverables", f.delivery], ["system checks", f.warnings]] as const)
+  return ([["queries and papers", f.brief], ["reviews", f.reviews], ["missing standards", f.missing], ["deliverables", f.delivery]] as const)
     .filter(([, value]) => value === null).map(([words]) => words);
 }
 
@@ -257,6 +244,12 @@ export function dueTitle(due: Array<{ day: string; queries: unknown[] }>): strin
   const next = due.find((d) => d.queries.length > 0)!;
   const at = dayParts(next.day);
   return `The next reply is due ${next === due[0] ? "today" : `on ${at.name} ${at.date} ${at.month}`}`;
+}
+
+/** The same count in few words, where the days stand right under it. */
+export function weekTitle(due: Array<{ day: string; queries: unknown[] }>): string {
+  const all = due.slice(0, 8).reduce((s, d) => s + d.queries.length, 0);
+  return all === 0 ? "No reply is due within a week" : `${n(all)} ${plural(all, "reply is", "replies are")} due within a week`;
 }
 
 /** What the list of due days holds and what it cannot hold. */
@@ -305,6 +298,9 @@ export function changeWords(c: DashboardBrief["changes"][number]): string {
   const ref = (c.ref && queryTag({ ref_display: c.ref })) || c.ref;
   switch (c.what) {
     case "papers_added": return `${n(k)} ${plural(k, "paper was", "papers were")} added to the library.`;
+    case "submittals_added": return `${n(k)} ${plural(k, "submittal", "submittals")} came in.`;
+    case "papers_reviewed": return `${n(k)} ${plural(k, "paper was", "papers were")} reviewed by the app.`;
+    case "reviews_signed": return `${n(k)} ${plural(k, "review was", "reviews were")} signed by an engineer.`;
     case "values_corrected": return `${n(k)} register ${plural(k, "value was", "values were")} corrected by a person.`;
     case "query_received": return `${ref ?? "A query"} came in.`;
     case "follow_up_received": return `A follow-up came in on ${ref ?? "a query"}.`;
@@ -313,4 +309,17 @@ export function changeWords(c: DashboardBrief["changes"][number]): string {
     case "reply_approved": return `The reply to ${ref ?? "a query"} was approved.`;
     default: return "";
   }
+}
+
+/** Two or more of the same happening on one day are one line ("20 replies were approved"), at the time of the newest; what counts most to a
+ *  reader comes before the loading of papers. */
+export function groupChanges(changes: DashboardBrief["changes"], dayOf: (iso: string) => string | null): Array<{ key: string; at: string; words: string; query_id: string | null }> {
+  const many: Record<string, (k: number) => string> = {
+    query_received: (k) => `${n(k)} questions came in.`, follow_up_received: (k) => `Follow-ups came in on ${n(k)} questions.`, reply_written: (k) => `New replies were written for ${n(k)} questions.`,
+    reply_approved: (k) => `${n(k)} replies were approved.`, approval_overtaken: (k) => `${n(k)} approved replies were written again and are not approved yet.`,
+  };
+  const groups = new Map<string, DashboardBrief["changes"]>();
+  for (const c of changes) { const key = `${dayOf(c.at)}-${c.what}`; groups.set(key, [...(groups.get(key) ?? []), c]); }
+  return [...groups].map(([key, of]) => ({ key, at: of.map((c) => c.at).sort().at(-1)!, words: of.length > 1 && many[of[0].what] ? many[of[0].what](of.length) : changeWords(of[0]), query_id: of.length > 1 ? null : of[0].query_id }))
+    .filter((c) => c.words).sort((a, b) => b.at.localeCompare(a.at));
 }

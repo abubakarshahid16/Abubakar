@@ -34,7 +34,7 @@ function brief(over: { late?: BriefQuery[]; waiting?: BriefQuery[]; shared?: num
 const idle = { ...brief(), queries: { ...brief().queries!, open: 0, dated: 0, undated: 0 } };
 const NO_REVIEWS = { reviews_awaiting_decision: 0, recent: [] } as never;
 const NOTHING_LATE = { deliverables_total: 9, alerts: [] } as never;
-const figures = (b: Brief | null | undefined, over: Partial<Figures> = {}): Figures => ({ brief: b, reviews: NO_REVIEWS, missing: [], delivery: NOTHING_LATE, warnings: [], ...over });
+const figures = (b: Brief | null | undefined, over: Partial<Figures> = {}): Figures => ({ brief: b, reviews: NO_REVIEWS, missing: [], delivery: NOTHING_LATE, ...over });
 
 describe("the list of what needs a person", () => {
   it("puts late queries first, then replies waiting, then the papers, and leaves out what is at 0", () => {
@@ -55,8 +55,8 @@ describe("the list of what needs a person", () => {
   });
 
   it("says a figure is missing, and never that nothing needs you while one is", () => {
-    const f = figures(brief(), { warnings: null });
-    expect(missingFigures(f)).toEqual(["system checks"]);
+    const f = figures(brief(), { delivery: null });
+    expect(missingFigures(f)).toEqual(["deliverables"]);
     expect(headline(f, needs(f))).not.toBe("Nothing needs you right now");
     expect(headline(figures(null), [])).toBe("Today\u2019s figures could not be read");
     expect(headline(figures(idle), [])).toBe("Nothing needs you right now");
@@ -110,12 +110,6 @@ describe("the list of what needs a person", () => {
     expect(missingNote(two, 3)).toContain("1 more is already asked for");
   });
 
-  it("counts one finding said of many papers as one system check, and a plain fact as none", () => {
-    const w = (code: string, severity: "warning" | "info") => ({ code, severity, message: `${code} said`, document_id: null });
-    const [system] = needs(figures(brief(), { warnings: [w("a", "warning"), w("a", "warning"), w("b", "warning"), w("c", "info")] }));
-    expect([system.count, system.rows[0].note]).toEqual([2, "and 1 more like it"]);
-  });
-
   it("a deliverable due today is not late", () => {
     const alert = (days_overdue: number) => ({ deliverable_id: `x${days_overdue}`, wbs_code: "1", title: "Invented", due_date: "2026-03-10", days_overdue, escalation_level: 0, severity: "minor" as const });
     const delivery = { deliverables_total: 9, alerts: [alert(0), alert(4)] } as never;
@@ -153,7 +147,7 @@ describe("the page", () => {
   it("opens on the most urgent thing, shows another when chosen, and leads to its list", async () => {
     answer = brief({ late: [q("1", -3)], waiting: [q("2", 2, READY)] });
     const open = vi.fn();
-    render(<DashboardBrief delivery={undefined} warnings={[]} isAdmin={false} onRetry={() => undefined} onOpen={open} />);
+    render(<DashboardBrief delivery={undefined} isAdmin={false} onRetry={() => undefined} onOpen={open} />);
     expect(await screen.findByRole("heading", { level: 1, name: "1 contractor question is late and 1 reply waits for approval" })).toBeInTheDocument();
     const board = screen.getByRole("group", { name: "What needs a person, most urgent first" });
     fireEvent.click(within(board).getByRole("button", { name: /reply is ready for approval/ }));
@@ -166,7 +160,7 @@ describe("the page", () => {
   it("draws every dated question on its day, says its subject when pointed at, opens it, and reads as a list", async () => {
     answer = brief({ late: [q("1", -3)] });
     const open = vi.fn();
-    render(<DashboardBrief delivery={undefined} warnings={[]} isAdmin={false} onRetry={() => undefined} onOpen={open} />);
+    render(<DashboardBrief delivery={undefined} isAdmin={false} onRetry={() => undefined} onOpen={open} />);
     const days = await screen.findByRole("list", { name: "Open questions by deadline" });
     const late = within(days).getByRole("button", { name: /3 days late, no reply ready yet/ });
     expect(within(days).getAllByRole("button")).toHaveLength(3); // one late, two due tomorrow
@@ -182,7 +176,7 @@ describe("the page", () => {
   it("open questions without a deadline are never 'nothing', an approved reply is not called missing, and an older server draws no weeks", async () => {
     const b = brief();
     answer = { ...b, queries: { ...b.queries!, open: 12, dated: 0, undated: 12, due: [{ day: "2026-03-10", queries: [] }], weeks: undefined } };
-    const show = () => render(<DashboardBrief delivery={undefined} warnings={[]} isAdmin={false} onRetry={() => undefined} onOpen={() => undefined} />);
+    const show = () => render(<DashboardBrief delivery={undefined} isAdmin={false} onRetry={() => undefined} onOpen={() => undefined} />);
     const first = show();
     expect(await screen.findByRole("heading", { level: 1, name: "12 contractor questions are open, none known to be late" })).toBeInTheDocument();
     expect(screen.getByTestId("due-days")).toHaveTextContent("12 open questions have no clear deadline");
@@ -193,17 +187,38 @@ describe("the page", () => {
     expect(await screen.findByRole("button", { name: /3 days late, reply approved, not sent yet/ })).toBeInTheDocument();
   });
 
-  it("keeps the app's own checks off the list a manager reads first", async () => {
-    answer = brief({ late: [q("1", -3)] });
-    render(<DashboardBrief delivery={undefined} warnings={[{ code: "no_text", severity: "warn", message: "" }] as never} isAdmin onRetry={() => undefined} onOpen={() => undefined} />);
-    const board = await screen.findByRole("group", { name: "What needs a person, most urgent first" });
-    expect(within(board).getByRole("button", { name: /past its deadline/ })).toBeInTheDocument();
-    expect(within(board).queryByRole("button", { name: /technical check/ })).toBeNull();
+  it("shows every kind of contractor work, leads to each kind's own list, and names the papers only marked for review (owner, 24 Dec 2026)", async () => {
+    const line = (id: string, label: string, page: string, over: object) => ({
+      id, label, one: label, many: label, sign: "other", total: 1, stages: { app: 0, engineer: 1, send: 0, done: 0 }, late: 0, late_to_send: 0, dated: 0, stopped: 0, soon: null, since: null, not_timed: 0, page, search: null, items: [], ...over });
+    const b = brief({ late: [q("1", -3)], waiting: [q("2", 2, READY)] });
+    answer = { ...b, documents: { ...b.documents, needs: [...b.documents.needs, { id: "for_review", count: 143, of: 200, numbers: null }] }, work: {
+      kinds: [
+        line("TQ", "Technical queries", "technicalQueries", { search: "?kind=TQ" }),
+        line("submittal", "Submittals", "review", { search: "?show=unsigned", items: [{ id: "run-1", name: "Invented pump sheet", text: null, days_left: null, stage: "engineer", document_id: "d1", reviewed_run: true, added: "2026-03-01", reviewed: "2026-03-02", signed: null, comments: 4 }] }),
+        line("letter", "Letters", "documents", { stages: null, total: 14 }),
+        line("transmittal", "Transmittals", "documents", { total: 0, stages: { app: 0, engineer: 0, send: 0, done: 0 } }),
+      ],
+      weeks: [{ from: "2026-03-01", counts: { submittal: 1 } }, { from: "2026-03-08", counts: { TQ: 1 } }],
+    } } as unknown as Brief;
+    const open = vi.fn();
+    render(<DashboardBrief delivery={undefined} isAdmin onRetry={() => undefined} onOpen={open} />);
+    const board = await screen.findByRole("region", { name: "All contractor work" });
+    fireEvent.click(within(board).getByRole("button", { name: /Technical queries/ }));
+    expect(open).toHaveBeenLastCalledWith({ view: "technicalQueries", search: "?kind=TQ" });
+    fireEvent.click(within(board).getByRole("button", { name: /Submittals/ }));
+    expect(open).toHaveBeenLastCalledWith({ view: "review", search: "?show=unsigned" });
+    expect(within(board).getByText("14 kept, answers not recorded")).toBeInTheDocument();
+    expect(within(board).queryByRole("button", { name: /Transmittals/ })).toBeNull(); // nothing to open
+    const days = screen.getByRole("list", { name: "Open questions by deadline" });
+    expect(within(days).queryByRole("button", { name: /late/ })).toBeNull(); // what is late is said once, beside the board
+    fireEvent.click(screen.getByRole("button", { name: /143 library papers carry the mark/ }));
+    expect(open).toHaveBeenLastCalledWith({ view: "documents", search: "?needs=for_review" });
+    expect(screen.queryByText(/System details/)).toBeNull();
   });
 
   it("says the figures could not be read, with no zero in their place", async () => {
     answer = null;
-    render(<DashboardBrief delivery={undefined} warnings={[]} isAdmin={false} onRetry={() => undefined} onOpen={() => undefined} />);
+    render(<DashboardBrief delivery={undefined} isAdmin={false} onRetry={() => undefined} onOpen={() => undefined} />);
     await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Today\u2019s figures could not be read"));
     expect(screen.getByText(/Not known right now: queries and papers/)).toBeInTheDocument();
     expect(screen.queryByTestId("reading")).toBeNull();

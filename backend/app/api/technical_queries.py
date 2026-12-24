@@ -66,6 +66,15 @@ class _Open(BaseModel):
     model_config = ConfigDict(extra="allow")
 
 
+class OnRecordOut(BaseModel):
+    """A reply known from outside the app (`technical_query_records`): who says so, and whether the app holds it."""
+
+    state: Literal["replied", "company_text"]
+    replied_on: str | None = None
+    held: bool
+    source: str
+
+
 class InboxOut(BaseModel):
     """A query's line in the correspondence inbox (`technical_query_inbox`). Every day is a Saudi day, every time is UTC as stored."""
 
@@ -73,12 +82,14 @@ class InboxOut(BaseModel):
     follow_up_at: str | None = None  # the latest e-mail after it; None: no follow-up
     latest_at: str | None = None  # the newest of the two: the list's order
     day: str | None = None  # the day it stands under (of the latest e-mail)
-    status: Literal["In progress", "Draft", "Awaiting approval", "Approved", "Sent", "Failed", "Closed"]
+    status: Literal["In progress", "Draft", "Awaiting approval", "Approved", "Reply on record", "Sent", "Failed", "Closed"]
     deadline: str | None = None
     deadline_state: Literal["confirmed", "form", "uncertain", "none", "reading"]
     deadline_note: str | None = None
     days_left: int | None = None  # below 0: overdue; None: no certain date, or nothing is owed any more
     next_action: str
+    on_record: OnRecordOut | None = None  # a reply recorded outside the app
+    test: bool = False  # made to try the app: no figure counts it
 
 
 class QueryOut(_Open):

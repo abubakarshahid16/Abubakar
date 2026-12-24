@@ -2050,7 +2050,7 @@ def store_reading(conn, query_id: str, passage: dict[str, Any], *, terms: list[s
     passage a model made up is refused); the caller checks read access. Returns {"evidence_id", "score", "quote"}, or None."""
     import hashlib
 
-    from . import part_search, technical_query_match
+    from . import technical_query_match
 
     doc, page = passage.get("document_id"), passage.get("page_start")
     text = (passage.get("text") or "").strip()
@@ -2323,7 +2323,11 @@ def decide(
     current = get(query_id, user_id, is_admin, unrestricted)
     if decision == "approve" and current is not None:
         _evidence_decided(current)
-    if current is not None and current["status"] not in _ALLOWED[decision]:
+    may_from = set(_ALLOWED[decision])
+    if decision == "close" and current is not None and current["status"] not in may_from and (known := _recorded(current)):
+        may_from.add(current["status"])  # a reply exists outside the app: a person closes the question without approving another one
+        comment = f"a reply is on record: {known['source']}{', ' + known['replied_on'] if known['replied_on'] else ''}"
+    if current is not None and current["status"] not in may_from:
         raise ValueError(
             f"decision {decision} is not allowed in state {current['status']}"
         )
@@ -2351,7 +2355,7 @@ def decide(
             from .technical_query_auto import approve_question
 
             approve_question(conn, current, actor_user_id)
-        allowed = ["approved"] if took_back else sorted(_ALLOWED[decision] - ({"approved"} if decision == "request_changes" else set()))
+        allowed = ["approved"] if took_back else sorted(may_from - ({"approved"} if decision == "request_changes" else set()))
         # an approval also needs the version it names to be the latest still (a reply typed in the meantime is a new version)
         newer = " AND NOT EXISTS (SELECT 1 FROM query_drafts d WHERE d.query_id=technical_queries.id AND d.version>?)" if (
             decision == "approve" and current is not None) else ""  # fmt: skip
@@ -2401,6 +2405,16 @@ _ALLOWED = {
     "reject": {"awaiting_review", "changes_requested"},
     "close": {"approved", "sent", "awaiting_confirmation"},  # approved: the engineer handed the Word file over; nothing is emailed from here
 }
+
+
+def _recorded(current: dict[str, Any]) -> dict | None:
+    """The reply known from outside the app (`technical_query_records`), as the inbox says it; None while an e-mail is being sent."""
+    from . import technical_query_inbox as inbox
+
+    if current["status"] == "send_pending":
+        return None
+    with connect() as conn:
+        return (inbox.describe(conn, [current], read=False).get(current["id"]) or {}).get("on_record")
 
 
 def _evidence_decided(current: dict[str, Any]) -> None:
