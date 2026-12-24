@@ -30,7 +30,7 @@ from .document_register import number_key
 
 log = logging.getLogger(__name__)
 
-VERSION = "covers-4"
+VERSION = "covers-5"
 #: A page with fewer characters than this in its own text layer is a scan: its recognised words (`page_ocr`) are read instead.
 SCAN_CHARS = 40
 #: Pages looked at for the scope clause, and how much of it is kept.
@@ -43,7 +43,8 @@ _SET_ASIDE: dict[str, float] = {}
 TABLES = """
 CREATE TABLE IF NOT EXISTS paper_covers (
     document_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
-    stamp TEXT NOT NULL, scope TEXT, page INTEGER, guessed INTEGER NOT NULL DEFAULT 0, read_at TEXT NOT NULL);
+    stamp TEXT NOT NULL, scope TEXT, page INTEGER, guessed INTEGER NOT NULL DEFAULT 0, read_at TEXT NOT NULL,
+    blank INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS paper_refers (
     document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
     number_key TEXT NOT NULL, printed TEXT NOT NULL, page INTEGER NOT NULL, times INTEGER NOT NULL, scanned INTEGER NOT NULL DEFAULT 0,
@@ -68,7 +69,7 @@ _PROJECT = re.compile(r"(?<![\w./-])[A-Z0-9]{2,8}(?:-[A-Z0-9]{1,8}){3,6}(?![\w-]
 _SHORT = re.compile(r"^([A-Z]{3,6})-\d{1,4}$")
 #: A summary-of-changes table names the Scope clause too, beside what was done to it: an edit note, not the scope.
 _CHANGES = re.compile(r"\b(?:summary of (?:the )?(?:changes|revisions)|(?:change|revision) (?:summary|history))\b", re.I)
-_EDIT_NOTE = re.compile(r"^(?:(?:minor|major|editorial|technical|new)\s+)?(?:modif|addition|added|add\b|revis|delet|editorial|chang|clarif|updat|amend|replac|new\b)", re.I)
+_EDIT_NOTE = re.compile(r"^(?:scope\s+)?(?:(?:minor|major|editorial|technical|new)\s+)?(?:modif|addition|added|add\b|revis|delet|editorial|chang|clarif|updat|amend|replac|new\b)", re.I)
 
 
 def enabled() -> bool:
@@ -80,13 +81,16 @@ def ensure(conn) -> None:
     from .paper_governs import TABLE
 
     if not _made(conn):
+        for table in ("paper_refers", "paper_covers", "paper_governs"):  # none, or of an older shape: made again, every line in them is read again
+            conn.execute(f"DROP TABLE IF EXISTS {table}")
         for statement in (*TABLES.split(";"), TABLE):  # one by one: `executescript` would commit what the caller has open
             if statement.strip():
                 conn.execute(statement)
 
 
 def _made(conn) -> bool:
-    return conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'paper_governs'").fetchone() is not None
+    columns = {r[1] for table in ("paper_covers", "paper_refers", "paper_governs") for r in conn.execute(f"PRAGMA table_info({table})")}
+    return {"blank", "scanned", "clauses_json"} <= columns
 
 
 def _lines(text: str | None) -> list[str]:
@@ -150,13 +154,14 @@ def scope_line(lines: list[str]) -> int | None:
     return None
 
 
-def families(conn) -> frozenset[str]:
-    """The words of the short company numbers the library holds ("ABCD" of ABCD-12): recorded, or the start of the file's name."""
+def families(conn, allowed=None) -> frozenset[str]:
+    """The words of the short company numbers the library holds ("ABCD" of ABCD-12): recorded, or the start of the file's name. With
+    `allowed`, of those papers only: what a reader is told never depends on a paper they may not open."""
     from . import document_register_shown as shown
 
-    rows = conn.execute("SELECT c.document_number, d.filename FROM document_classification c JOIN documents d ON d.id = c.document_id"
+    rows = conn.execute("SELECT c.document_number, d.filename, d.id FROM document_classification c JOIN documents d ON d.id = c.document_id"
                         " WHERE c.document_role = 'COMPANY_STANDARD'")  # fmt: skip
-    numbers = {str(r[0] or shown.name_number(r[1]) or "").upper().strip() for r in rows}
+    numbers = {str(r[0] or shown.name_number(r[1]) or "").upper().strip() for r in rows if allowed is None or r[2] in allowed}
     return frozenset(m[1] for n in numbers if (m := _SHORT.match(n)))
 
 
@@ -178,15 +183,20 @@ def refers_of(pages: list[tuple[int, str]], own: str, short: frozenset[str] = fr
     return found
 
 
-def _stamp(row, short: frozenset[str]) -> str:
-    """The version these lines were read from: this module's, the file's, and the short families known then (a new family: read again)."""
-    return f"{VERSION}:{','.join(sorted(short))}|{row['sha256']}|{row['indexed_at']}"
+#: The recognised pages of a document: words recognised later are read then.
+_SEEN = "(SELECT COUNT(*) FROM page_ocr o WHERE o.document_id = d.id AND o.error IS NULL)"
+
+
+def _stamp(row) -> str:
+    """The version a document's lines are read from: this module's, the file's, and its recognised pages. Stored with the short families
+    known then behind it (`read`): a new family means read again, and until then the lines there are still true."""
+    return f"{VERSION}|{row['sha256']}|{row['indexed_at']}|{row['seen']}"
 
 
 def read(conn, document_id: str) -> bool:
     """Read one document and store its lines. False when it is not ready."""
     ensure(conn)
-    row = conn.execute(f"SELECT sha256, indexed_at, filename FROM documents WHERE id = ? AND status IN ({','.join('?' * len(READY))})",
+    row = conn.execute(f"SELECT d.sha256, d.indexed_at, d.filename, {_SEEN} AS seen FROM documents d WHERE d.id = ? AND d.status IN ({','.join('?' * len(READY))})",
                        (document_id, *READY)).fetchone()  # fmt: skip
     if row is None:
         return False
@@ -202,8 +212,9 @@ def read(conn, document_id: str) -> bool:
         paper_governs.store(conn, document_id, pages, scans, got, short)
         conn.execute("DELETE FROM paper_refers WHERE document_id = ?", (document_id,))
         conn.executemany("INSERT INTO paper_refers VALUES (?, ?, ?, ?, ?, ?)", [(document_id, k, *v, int(v[1] in scans)) for k, v in refers.items()])
-        conn.execute("INSERT OR REPLACE INTO paper_covers VALUES (?, ?, ?, ?, ?, ?)",
-                     (document_id, _stamp(row, short), got and got[0], got and got[1], int(bool(got and (got[2] or got[1] in scans))), datetime.now(UTC).isoformat(timespec="seconds")))  # fmt: skip
+        conn.execute("INSERT OR REPLACE INTO paper_covers VALUES (?, ?, ?, ?, ?, ?, ?)",
+                     (document_id, f"{_stamp(row)}|{','.join(sorted(short))}", got and got[0], got and got[1], int(bool(got and (got[2] or got[1] in scans))), datetime.now(UTC).isoformat(timespec="seconds"),
+                      sum(not text.strip() for _, text in pages)))  # fmt: skip
     return True
 
 
@@ -229,8 +240,8 @@ def pending(conn, limit: int = 1) -> list[str]:
     ensure(conn)
     return [r[0] for r in conn.execute(
         f"""SELECT d.id FROM documents d LEFT JOIN paper_covers p ON p.document_id = d.id
-            WHERE d.status IN ({','.join('?' * len(READY))}) AND (p.stamp IS NULL OR p.stamp <> ? || '|' || d.sha256 || '|' || COALESCE(d.indexed_at, 'None'))
-            ORDER BY d.uploaded_at DESC, d.id LIMIT ?""", (*READY, f"{VERSION}:{','.join(sorted(families(conn)))}", limit))]  # fmt: skip
+            WHERE d.status IN ({','.join('?' * len(READY))}) AND (p.stamp IS NULL OR p.stamp <> ? || '|' || d.sha256 || '|' || COALESCE(d.indexed_at, 'None') || '|' || {_SEEN} || '|' || ?)
+            ORDER BY d.uploaded_at DESC, d.id LIMIT ?""", (*READY, VERSION, ",".join(sorted(families(conn))), limit))]  # fmt: skip
 
 
 def backfill_one(conn=None) -> bool:
@@ -270,7 +281,8 @@ def _contents(conn, document_id: str) -> list[dict]:
     the clauses before it (a dimension, a drawing note) is left out."""
     listed, scans = _pages(conn, document_id)
     pages = dict(listed)
-    top = main_headings(list(pages.items()))
+    top = main_headings(listed)
+    unsure = _contents_at(listed) in scans  # a list nobody checked confirms nothing
     spans = _spans(top, max(pages, default=0))
     folded: dict[int, str] = {}
 
@@ -317,7 +329,7 @@ def _contents(conn, document_id: str) -> list[dict]:
         for i in reversed(range(len(top))):  # one whose place was not found stands before the next main heading
             if top[i]["guessed"]:
                 out.insert(out.index(top[i + 1]) if i + 1 < len(top) else len(out), top[i])
-    return [{**r, "guessed": r["guessed"] or r["page"] in scans} for r in out]
+    return [{**r, "guessed": r["guessed"] or unsure or r["page"] in scans} for r in out]
 
 
 def _spans(top: list[dict], last_page: int) -> dict[int, tuple[int, int]]:
@@ -346,6 +358,16 @@ def _top_list(lines: list[str]) -> list[tuple[int, str]]:
         if len(re.findall(r"[A-Za-z]", title)) >= 4 and len(title) <= 110:
             out.append((len(out) + 1, title))
     return out
+
+
+def _contents_at(pages: list[tuple[int, str]]) -> int | None:
+    """The page of the contents list `main_headings` reads."""
+    for page, text in pages[:8]:
+        lines = _lines(text)
+        start = next((i for i, ln in enumerate(lines) if _CONTENTS_PAGE.match(ln)), None)
+        if start is not None and len(_top_list(lines[start + 1 :])) >= 3:
+            return page
+    return None
 
 
 def main_headings(pages: list[tuple[int, str]]) -> list[dict]:
@@ -397,7 +419,8 @@ def about(document_ids, *, allowed, links: int = 40) -> dict[str, dict]:
     number held twice gives both papers (which edition governs is not said here).
 
     NOT KNOWN is never said as none: `read` False (not read yet in its present version, or the switch is off) has None for its scope and
-    `refers_to_count`, and `referred_by_count` is None for a paper whose own number is not known or is of a shape not read in a text."""
+    `refers_to_count`; a paper with pages nobody could read has None where nothing was found; and where no paper was found to name it,
+    `referred_by_count` is 0 only when its number is one a text is read for and every readable paper has been read, else None."""
     from .db import connect
 
     conn = connect()
@@ -406,31 +429,45 @@ def about(document_ids, *, allowed, links: int = 40) -> dict[str, dict]:
     on = enabled() and _made(conn)
     current = _current(conn, allowed) if on else {}
     by_key, key_of, readable = _numbers(conn, allowed) if on else ({}, {}, frozenset())
+    all_read = on and _all_read(conn, allowed, current)
+    known = families(conn, allowed) if on else frozenset()
     out: dict[str, dict] = {}
     for doc in asked:
         row, key = current.get(doc), key_of.get(doc)
         to = [
             {"document_id": d, "number": r["printed"], "page": r["page"], "pages": r["times"], "guessed": bool(r["scanned"])}
             for r in conn.execute("SELECT * FROM paper_refers WHERE document_id = ? ORDER BY times DESC, page, number_key", (doc,))
-            for d in by_key.get(r["number_key"], ()) if d != doc and r["number_key"] != key
+            for d in by_key.get(r["number_key"], ()) if d != doc and r["number_key"] != key and _told(r["printed"], known)
         ] if row else []  # fmt: skip
         by = [
             {"document_id": r["document_id"], "number": r["printed"], "page": r["page"], "pages": r["times"], "guessed": bool(r["scanned"])}
             for r in conn.execute("SELECT * FROM paper_refers WHERE number_key = ? ORDER BY times DESC, document_id", (key,))
-            if r["document_id"] in current and key_of.get(r["document_id"]) != key
+            if r["document_id"] in current and key_of.get(r["document_id"]) != key and _told(r["printed"], known)
         ] if key else []  # fmt: skip
         out[doc] = {"scope": row and row["scope"], "page": row and row["page"], "guessed": bool(row and row["guessed"]), "read": row is not None,
-                    "refers_to": to[:links], "referred_by": by[:links], "refers_to_count": len(to) if row else None,
-                    "referred_by_count": len(by) if by or doc in readable else None}  # fmt: skip
+                    "refers_to": to[:links], "referred_by": by[:links], "refers_to_count": len(to) if row and (to or not row["blank"]) else None,
+                    "referred_by_count": len(by) if by or (doc in readable and all_read) else None}  # fmt: skip
     return out
 
 
 def _current(conn, allowed) -> dict:
     """{paper: its stored row} of the readable papers whose lines were read from the present version of the file."""
-    short = families(conn)
-    rows = conn.execute("SELECT p.document_id, p.stamp, p.scope, p.page, p.guessed, d.sha256, d.indexed_at, d.status FROM paper_covers p"
+    rows = conn.execute(f"SELECT p.document_id, p.stamp, p.scope, p.page, p.guessed, p.blank, d.sha256, d.indexed_at, d.status, {_SEEN} AS seen FROM paper_covers p"
                         " JOIN documents d ON d.id = p.document_id")  # fmt: skip
-    return {r["document_id"]: r for r in rows if r["document_id"] in allowed and r["status"] in READY and r["stamp"] == _stamp(r, short)}
+    return {r["document_id"]: r for r in rows if r["document_id"] in allowed and r["status"] in READY and r["stamp"].rpartition("|")[0] == _stamp(r)}
+
+
+def _all_read(conn, allowed, current: dict) -> bool:
+    """Has every readable paper been read, with every short family among the readable papers known then?"""
+    ready = {r[0] for r in conn.execute(f"SELECT id FROM documents WHERE status IN ({','.join('?' * len(READY))})", READY)} & allowed
+    known = families(conn, allowed)
+    return ready <= current.keys() and all(known <= set(r["stamp"].rpartition("|")[2].split(",")) for d, r in current.items())
+
+
+def _told(printed: str, known: frozenset[str]) -> bool:
+    """May a reader be told of this number? Not of a short one read only because of a family among papers they may not open."""
+    m = _SHORT.match(re.sub(r"\s+", "", printed.upper()))
+    return m is None or m[1] in known or bool(standard_ids.find_citations(printed))
 
 
 def _numbers(conn, allowed) -> tuple[dict[str, list[str]], dict[str, str], frozenset[str]]:
@@ -438,7 +475,7 @@ def _numbers(conn, allowed) -> tuple[dict[str, list[str]], dict[str, str], froze
     recorded number, else the one the file's name starts with."""
     from . import document_register_shown as shown
 
-    short = families(conn)
+    short = families(conn, allowed)
     by_key: dict[str, list[str]] = {}
     key_of: dict[str, str] = {}
     readable: set[str] = set()
@@ -446,14 +483,14 @@ def _numbers(conn, allowed) -> tuple[dict[str, list[str]], dict[str, str], froze
                           " LEFT JOIN document_classification c ON c.document_id = d.id"):  # fmt: skip
         if r["id"] not in allowed:
             continue
-        number = r["n"] or shown.name_number(r["filename"])
+        number, sure = r["n"] or shown.name_number(r["filename"]), True
         if not number and r["role"] == "COMPANY_STANDARD":  # a public standard's file: "ABC-B99.9.pdf"
             first = standard_ids.find_citations(re.sub(r"\.[A-Za-z0-9]{2,5}$", "", r["filename"] or "").upper())
-            number = first[0][0] if first and first[0][1] == 0 else None
+            number, sure = first[0][0] if first and first[0][1] == 0 else None, False  # its part or year may be written otherwise
         key = number_key(number)
         if len(key) >= 5 and re.search(r"\d", key):
             by_key.setdefault(key, []).append(r["id"])
             key_of[r["id"]] = key
-            if key in refers_of([(1, f"See {str(number).upper()} for it.")], "", short):
+            if sure and key in refers_of([(1, f"See {str(number).upper()} for it.")], "", short):
                 readable.add(r["id"])
     return by_key, key_of, frozenset(readable)

@@ -295,7 +295,7 @@ def governs(document_ids, *, allowed) -> dict[str, dict]:
     on = covers.enabled() and covers._made(conn)
     current = covers._current(conn, allowed) if on else {}
     by_key = covers._numbers(conn, allowed)[0] if on else {}
-    short = covers.families(conn) if on else frozenset()
+    short = covers.families(conn, allowed) if on else frozenset()
     out: dict[str, dict] = {}
     for doc in asked:
         r = conn.execute("SELECT * FROM paper_governs WHERE document_id = ?", (doc,)).fetchone() if doc in current else None
@@ -323,6 +323,7 @@ def procedures_for(request: str, *, allowed, limit: int = 8) -> list[dict]:
     allowed = frozenset(allowed)
     current = covers._current(conn, allowed)
     by_key = covers._numbers(conn, allowed)[0]
+    known = covers.families(conn, allowed)
     rx = _REQUEST[kind]
     papers = {r["id"]: r for r in conn.execute(
         "SELECT d.id, d.filename, c.title, c.document_role AS role FROM documents d JOIN document_classification c ON c.document_id = d.id"
@@ -337,7 +338,7 @@ def procedures_for(request: str, *, allowed, limit: int = 8) -> list[dict]:
             continue
         headed.update({doc: h for h in json.loads(r["clauses_json"]) if h["request"] == kind})
         for f in json.loads(r["follows_json"]):
-            if f["request"] == kind:
+            if f["request"] == kind and covers._told(f["number"], known):
                 for d in by_key.get(number_key(f["number"]), []):
                     if d != doc:
                         named.setdefault(d, []).append(f["guessed"])

@@ -212,8 +212,11 @@ def test_not_known_is_never_said_as_none(conn):
     P.read(conn, "a")
     P.read(conn, "b")
     got = P.about(["a", "b", "c"], allowed={"a", "b", "c"})
-    assert got["a"]["referred_by_count"] is None and got["b"]["referred_by_count"] == 0
+    assert got["a"]["referred_by_count"] is None  # its own number is not known
+    assert got["b"]["referred_by_count"] is None  # "c" may name it and is not read yet
     assert (got["a"]["refers_to_count"], got["c"]["refers_to_count"]) == (0, None)
+    P.read(conn, "c")
+    assert P.about(["b"], allowed={"a", "b", "c"})["b"]["referred_by_count"] == 0
 
 
 def test_the_lines_of_an_older_file_are_not_given_as_the_present_ones(conn):
@@ -225,7 +228,7 @@ def test_the_lines_of_an_older_file_are_not_given_as_the_present_ones(conn):
     with connect() as c:
         c.execute("UPDATE documents SET sha256 = 'changed' WHERE id = 'a'")
     got = P.about(["a", "b"], allowed={"a", "b"})
-    assert (got["a"]["read"], got["a"]["scope"], got["b"]["referred_by_count"]) == (False, None, 0)
+    assert (got["a"]["read"], got["a"]["scope"], got["b"]["referred_by_count"]) == (False, None, None)
 
 
 def test_a_caller_s_open_transaction_stays_the_caller_s(conn):
@@ -287,3 +290,120 @@ def test_a_page_with_its_own_text_is_never_replaced_by_recognised_words(conn):
 def test_the_number_of_the_next_heading_is_no_part_of_the_scope():
     text = "1. PURPOSE\nThe purpose of this invented procedure is to say how made-up tanks are painted and who checks the paint.\n2. SCOPE\n" + "This applies to all invented tanks " * 9
     assert P.scope_of([(1, text)])[0].endswith("who checks the paint.")
+
+
+def test_a_paper_the_reader_may_not_open_changes_nothing_they_are_told(conn):
+    _paper("p", "QWEP-12.pdf", [SCOPE])
+    _paper("n", "Notes.pdf", ["Follow QWEP-12."])
+    _paper("s", "ZZEP-7.pdf", [SCOPE])
+    with connect() as c:  # their numbers are recorded, but neither is a company standard the reader may open
+        c.executemany("INSERT INTO document_classification (document_id, document_role, document_number, suggested_by) VALUES (?, 'SUPPORTING_DOCUMENT', ?, 'test')",
+                      [("p", "QWEP-12"), ("s", "ZZEP-7")])  # fmt: skip
+    for doc in ("p", "n", "s"):
+        P.read(conn, doc)
+    mine = {"p", "n", "s"}
+    before = P.about(sorted(mine), allowed=mine)
+    _paper("h", "QWEP-13.pdf", ["See QWEP-12 and ZZEP-7."])
+    _company("h", "QWEP-13")
+    assert P.about(sorted(mine), allowed=mine) == before
+    for doc in ("p", "n", "s", "h"):
+        P.read(conn, doc)
+    assert P.about(sorted(mine), allowed=mine) == before
+    assert P.about(["p"], allowed=mine | {"h"})["p"]["referred_by_count"] == 2  # who may open it is told of both
+
+
+def test_a_new_short_family_is_read_for_and_until_then_nothing_is_said_as_none(conn):
+    _paper("n", "Notes.pdf", ["Follow QWEP-12."])
+    P.read(conn, "n")
+    _paper("p", "QWEP-12.pdf", [SCOPE])
+    _company("p", "QWEP-12")
+    P.read(conn, "p")
+    assert "n" in P.pending(conn, limit=9)
+    assert P.about(["p"], allowed={"n", "p"})["p"]["referred_by_count"] is None
+    P.read(conn, "n")
+    assert P.about(["p"], allowed={"n", "p"})["p"]["referred_by_count"] == 1
+    assert P.pending(conn, limit=9) == []
+
+
+def test_a_public_standard_known_by_its_file_name_never_says_nobody_names_it(conn):
+    _paper("p", "ASME B99.9.pdf", [SCOPE])
+    _company("p")
+    P.read(conn, "p")
+    assert P.about(["p"], allowed={"p"})["p"]["referred_by_count"] is None
+    _paper("n", "Notes.pdf", ["As ASME B99.9 says."])
+    P.read(conn, "n")
+    assert P.about(["p"], allowed={"n", "p"})["p"]["referred_by_count"] == 1
+
+
+def _seen(doc, page, text, error=None):
+    with connect() as c:
+        c.execute("INSERT INTO page_ocr (document_id, page_no, text, char_count, engine, model, dpi, box_count, seconds, recognised_at, batch_no, error)"
+                  " VALUES (?, ?, ?, ?, 'x', 'x', 1, 1, 0, 'now', 1, ?)", (doc, page, text, len(text), error))  # fmt: skip
+
+
+def test_a_page_nobody_could_read_leaves_the_count_unknown_until_its_words_are_there(conn):
+    _paper("a", "One.pdf", ["", "Only a table"])
+    _paper("b", "999999X-9999-JSS-9999-0002_0.pdf", [SCOPE])
+    P.read(conn, "a")
+    P.read(conn, "b")
+    assert P.about(["a"], allowed={"a", "b"})["a"]["refers_to_count"] is None
+    _seen("a", 1, "See 999999X-9999-JSS-9999-0002.")
+    assert P.pending(conn, limit=9) == ["a"]
+    P.read(conn, "a")
+    assert P.about(["a"], allowed={"a", "b"})["a"]["refers_to_count"] == 1
+
+
+def test_recognised_words_that_ended_in_an_error_are_not_read(conn):
+    _paper("a", "One.pdf", [""])
+    _seen("a", 1, SCOPE, error="stopped")
+    P.read(conn, "a")
+    assert P.about(["a"], allowed={"a"})["a"]["scope"] is None
+
+
+def test_a_scanned_contents_page_proves_no_clause(conn):
+    body = "1 General rules\n2 Paint rules\n2.1 The supplier shall paint.\n3 Payment rules"
+    _paper("a", "Terms.pdf", ["", body], chunks=[("2.1", 2, "2.1 The supplier shall paint.")])
+    _seen("a", 1, "CONTENTS\n1 General rules\n2 Paint rules\n3 Payment rules")
+    rows = P.contents("a", allowed={"a"})
+    assert rows and all(r["guessed"] for r in rows)
+
+
+def test_a_clause_outside_the_pages_of_its_heading_is_only_a_guess(conn):
+    pages = ["CONTENTS\n1 General rules\n2 Paint rules\n3 Payment rules", "1 General rules", "2 Paint rules", "3 Payment rules", "2.1 The supplier shall paint."]
+    _paper("a", "Terms.pdf", pages, chunks=[("2.1", 5, "2.1 The supplier shall paint.")])
+    (row,) = [r for r in P.contents("a", allowed={"a"}) if r["clause"] == "2.1"]
+    assert row["guessed"] is True
+
+
+def test_a_scope_in_a_contents_page_is_not_read_as_the_scope():
+    listing = "Contents\nScope\nThis part covers the made-up tanks of the yard .... 3\nTerms ........ 4\nPaint ........ 5\nTests ........ 6\nEnd ........ 7"
+    assert P.scope_of([(1, listing)]) is None
+
+
+def test_the_papers_own_number_and_its_other_copy_are_no_links(conn):
+    own = "999999X-9999-JSS-9999-0001"
+    _paper("a", f"{own}_0.pdf", [f"This is {own}."])
+    _paper("a2", f"{own}_1.pdf", [f"This is {own}."])
+    P.read(conn, "a")
+    P.read(conn, "a2")
+    assert P.refers_of([(1, f"This is {own}.")], P.number_key(own)) == {}
+    with connect() as c:  # an older reading that kept it
+        c.execute("INSERT INTO paper_refers (document_id, number_key, printed, page, times) VALUES ('a2', ?, ?, 1, 1)", (P.number_key(own), own))
+    assert P.about(["a"], allowed={"a", "a2"})["a"]["referred_by"] == []
+
+
+def test_a_paper_no_longer_ready_is_not_given_as_read(conn):
+    _paper("a", "One.pdf", [SCOPE])
+    P.read(conn, "a")
+    with connect() as c:
+        c.execute("UPDATE documents SET status = 'failed' WHERE id = 'a'")
+    assert P.about(["a"], allowed={"a"})["a"]["read"] is False
+
+
+def test_tables_of_an_older_shape_are_made_again(conn):
+    with connect() as c:
+        c.execute("CREATE TABLE paper_refers (document_id TEXT, number_key TEXT, printed TEXT, page INTEGER, times INTEGER)")
+        c.execute("CREATE TABLE paper_covers (document_id TEXT PRIMARY KEY, stamp TEXT, scope TEXT, page INTEGER, guessed INTEGER, read_at TEXT)")
+    _paper("a", "One.pdf", [SCOPE])
+    assert P.about(["a"], allowed={"a"})["a"]["read"] is False
+    assert P.read(conn, "a") and P.about(["a"], allowed={"a"})["a"]["read"] is True

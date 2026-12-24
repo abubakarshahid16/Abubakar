@@ -129,3 +129,21 @@ def test_the_switch_off_gives_nothing(conn, monkeypatch):  # noqa: F811
     monkeypatch.setattr(settings, "paper_covers_enabled", False)
     assert G.governs(["a"], allowed={"a"})["a"]["governs"] is None
     assert G.procedures_for("waiver", allowed={"a"}) == []
+
+
+def test_a_short_family_among_papers_the_reader_may_not_open_is_not_hinted_at(conn):  # noqa: F811
+    _paper("w", "QWEP-302.pdf", ["x"])
+    with connect() as c:
+        c.execute("INSERT INTO document_classification (document_id, document_role, document_number, suggested_by) VALUES ('w', 'CONTRACT_DOCUMENT', 'QWEP-302', 'test')")
+    for n in range(3):
+        _paper(f"s{n}", f"SAES-Z-99{n}.pdf", ["1 Scope\nThis standard covers made-up pumps except toy pumps of QWEP-302.\n2 References\n"
+                                              "Any deviation from this standard shall follow internal procedure QWEP-302."])  # fmt: skip
+        _role(f"s{n}", "COMPANY_STANDARD")
+    _paper("h", "QWEP-1.pdf", ["x"])
+    _company("h", "QWEP-1")
+    mine = {"w", "s0", "s1", "s2"}
+    for doc in (*mine, "h"):
+        P.read(conn, doc)
+    assert G.procedures_for("waiver", allowed=mine) == []
+    assert G.governs(["s0"], allowed=mine)["s0"]["excludes"][0]["see"] == []
+    assert [r["document_id"] for r in G.procedures_for("waiver", allowed=mine | {"h"})] == ["w"]
