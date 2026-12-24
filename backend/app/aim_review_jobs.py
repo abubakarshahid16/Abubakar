@@ -250,6 +250,14 @@ def allowed_books(
     return frozenset(d for d in shown if d != paper_id and d in scope) - earlier
 
 
+def names_only(conn, scope: frozenset[str]) -> frozenset[str]:
+    """The books kept out of reviews (`library.kept_out`) inside the requester's scope: the run reads their number families in the
+    paper, so it says what the plan said; it never uses one. Outside the scope: none (rule 5)."""
+    from .aim_review import library
+
+    return frozenset(library.kept_out(conn)) & frozenset(scope)
+
+
 def _store_end(
     conn, run_id: str, status: str, words: str, result: dict | None = None
 ) -> None:
@@ -682,9 +690,7 @@ def run(job_id: str, worker_id: str, heartbeat=None, *, model=None) -> str:
                         (at, words, _now(), _now(), job_id),
                     )
 
-        from .aim_review import library
-
-        names = frozenset(library.kept_out(conn)) & frozenset(scope)  # named on the plan, never used
+        names = names_only(conn, scope)
         result = _method(conn, job_id, run_id, paper_id, books, progress, model, local, names)  # fmt: skip
         from .aim_review.updates import u8
 

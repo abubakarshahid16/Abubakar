@@ -76,13 +76,13 @@ class Held:
             (str(paper_id),),
         ).fetchall()
         self._by: dict[str, list[str]] = {}
-        # waiting for confirmation or replaced: never offered. A kept-out company standard gets its own line (`library.say_kept_out`);
+        # waiting for confirmation or replaced: never offered. A kept-out rule book gets its own line (`library.say_kept_out`);
         # a replaced project document still counts as held, so nobody is asked for a paper the library has
         self._out_of_use = L.kept_out(conn)
         for r in rows:
             if (r["role"] or "") == L.SUBMITTAL_ROLE:
                 continue
-            if r["id"] in self._out_of_use and r["role"] == L.STANDARD_ROLE:
+            if r["id"] in self._out_of_use and L.is_rule_book({"document_role": r["role"], "filename": r["filename"]}):  # fmt: skip
                 continue
             for n in _names(r["title"], r["filename"]):
                 self._by.setdefault(n, []).append(str(r["id"]))

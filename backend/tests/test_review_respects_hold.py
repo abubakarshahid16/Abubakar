@@ -213,15 +213,17 @@ def test_a_kept_out_book_with_a_project_like_name_is_no_missing_project_document
 from tests.test_crs_endpoint import temp_db  # noqa: E402,F401 - fixture
 
 
-def test_a_reader_who_may_not_open_the_waiting_book_still_opens_the_review_and_deleting_it_seals_nothing(temp_db):  # noqa: F811
+@pytest.mark.parametrize("filename", ["Invented title of the waiting book.pdf", f"{NAME}.pdf"])
+def test_a_reader_who_may_not_open_the_waiting_book_still_opens_the_review_and_deleting_it_seals_nothing(temp_db, filename):  # noqa: F811
     from app import db, sealed_delete
     from tests import test_aim_sheet_rule as T
 
     T._doc(T.PAPER, "invented-paper.pdf")
     T._doc(T.BOOK, "invented-book.pdf")
-    T.make_run("gen_run_hold", books=[T.BOOK])
+    said = T._line(7, "Question", "Question", standard=NAME, source=BN.SOURCE_KEPT_OUT, book_document_id=None, clause="")
+    T.make_run("gen_run_hold", [*T.LINES, said], books=[T.BOOK])
     conn = db.connect()
-    _book(conn, NEW, "Invented title of the waiting book.pdf", held=True)
+    _book(conn, NEW, filename, held=True)
     rows = L.say_kept_out(conn, T.PAPER, [{"name": NAME, "why": BN.WHY_CITED_NOT_HELD, "page": 1}])
     with conn:
         conn.execute("UPDATE aim_runs SET not_held_json = ? WHERE run_id = 'gen_run_hold'", (json.dumps(rows),))
@@ -231,7 +233,7 @@ def test_a_reader_who_may_not_open_the_waiting_book_still_opens_the_review_and_d
         assert got.status_code == 200, got.text[:200]
         assert [b["reason"] for b in got.json()["books_kept_out"]] == [reason]
         assert NAME not in {n["name"] for n in got.json()["not_held"]}
-        assert NEW not in got.text and "Invented title" not in got.text
+        assert NEW not in got.text and filename not in got.text
         sheet = T._sheet(T.client(*allowed).get(f"{path}/sheet"))
         cells = [str(v) for ws in sheet for row in ws.iter_rows(values_only=True) for v in row if v]
         assert "Rule books not available to this review" in cells and not [c for c in cells if L.WAITING in c]
@@ -247,3 +249,69 @@ def test_the_plan_shown_before_the_start_gives_the_reason_and_not_the_words_not_
     got = review_leaving.general_leaving(aim_db, PAPER, frozenset({PAPER, BOOK_A, BOOK_B, NEW}), facts, leaves=True, explicit=True)
     assert not got.get("unreadable")
     assert [n["reason"] for n in got["not_sent"] if n["name"] == NAME] == [L.WAITING]
+
+
+def test_a_run_that_used_a_book_stays_closed_to_a_reader_who_may_not_open_it(temp_db):  # noqa: F811
+    from app import db
+    from tests import test_aim_sheet_rule as T
+
+    T._doc(T.PAPER, "invented-paper.pdf")
+    T._doc(T.BOOK, "invented-book.pdf")
+    T.make_run("gen_run_hold", books=[T.BOOK])
+    conn = db.connect()
+    _book(conn, NEW, f"{NAME}.pdf", held=True)
+    path = f"/api/reviews/papers/{T.PAPER}/general"
+    for rows in ([{"name": NAME, "why": BN.WHY_CITED_NOT_HELD}], [{"name": "x", "why": L.NOT_AVAILABLE, "book": NEW}]):
+        with conn:
+            conn.execute("UPDATE aim_runs SET not_held_json = ? WHERE run_id = 'gen_run_hold'", (json.dumps(rows),))
+        assert T.client(T.PAPER, T.BOOK).get(path).status_code == 403
+
+
+def test_the_job_passes_only_the_names_the_requester_may_open(aim_db, monkeypatch):
+    from app import aim_review_jobs as J
+
+    _book(aim_db, NEW, f"{NAME}.pdf", held=True)
+    assert J.names_only(aim_db, frozenset({PAPER, NEW})) == {NEW}
+    assert J.names_only(aim_db, frozenset({PAPER})) == frozenset()
+    seen = {}
+
+    def run(conn, **kw):
+        seen.update(kw)
+        raise RuntimeError("stop here")
+
+    monkeypatch.setattr(aim_review, "run", run)
+    with pytest.raises(RuntimeError):
+        J._method(aim_db, "j", "r", PAPER, frozenset({BOOK_A}), None, None, False, frozenset({NEW}))
+    assert (seen["name_books"], seen["allowed_books"]) == ({NEW}, {BOOK_A})
+
+
+def test_a_replaced_public_standard_without_a_role_is_said_too(aim_db):
+    name = "API 9999"
+    with aim_db:
+        _doc(aim_db, OLD, f"{name}.pdf", None, {1: "Invented text.\n"})
+        aim_db.execute("INSERT OR IGNORE INTO document_classification (document_id, suggested_by) VALUES (?, 'test')", (OLD,))
+        aim_db.execute("UPDATE document_classification SET superseded_by = ? WHERE document_id = ?", (BOOK_A, OLD))
+    cited = [{"name": name, "quote": f"See {name}.", "page": 1, "verified": True}]
+    rows = L.say_kept_out(aim_db, PAPER, BN.with_cited_not_held(aim_db, PAPER, cited, []))
+    assert [(r["name"], r["why"]) for r in rows] == [(name, BN.WHY_CITED_KEPT_OUT)]
+
+
+def test_a_replaced_book_cited_by_its_title_is_said_as_not_available(aim_db):
+    _book(aim_db, OLD, f"{NAME}.pdf", held=False)
+    with aim_db:
+        aim_db.execute("UPDATE document_classification SET superseded_by = ?, title = 'Invented Painting Manual' WHERE document_id = ?", (BOOK_A, OLD))
+    (row,) = L.say_kept_out(aim_db, PAPER, [{"name": "Invented Painting Manual", "why": BN.WHY_CITED_NOT_HELD}])
+    assert row["why"] == BN.WHY_CITED_KEPT_OUT
+
+
+def test_a_replaced_schedule_is_no_reference_paper(aim_db):
+    from app.aim_review import references
+
+    with aim_db:
+        for doc in (NEW, OLD):
+            _doc(aim_db, doc, f"{doc}.pdf", "CONTRACT_DOCUMENT", {1: 'SCHEDULE "Z"\nInvented terms\n'})
+    both = references.held_schedules(aim_db, PAPER)[1]
+    assert sorted(next(iter(both.values()))) == [NEW, OLD]
+    with aim_db:
+        aim_db.execute("UPDATE document_classification SET superseded_by = ? WHERE document_id = ?", (NEW, OLD))
+    assert list(references.held_schedules(aim_db, PAPER)[1].values()) == [[NEW]]
