@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { WorkItem, WorkKind } from "../../api/dashboardWork";
-import { busyWeeks, firstThings, inOrder, outsideNote, waitNote, waitOf, weeksWords, wordsOf, workHeadline } from "./workWords";
+import { busyWeeks, doorWords, firstThings, inOrder, managerHeadline, managerLead, openQuestions, outsideNote, trackOrder, waitNote, waitOf, weeksWords, wordsOf, workHeadline } from "./workWords";
 
 const TODAY = "2026-03-10";
 const item = (over: Partial<WorkItem>): WorkItem => ({ id: "i", name: "INV-1", text: "Invented", days_left: null, stage: "engineer", ...over });
@@ -22,6 +22,62 @@ describe("the first sentence", () => {
     expect(workHeadline(work(kind("TQ", "TQ", 1)))).toBe("1 item waits for an engineer");
     expect(workHeadline(work(kind("TQ", "TQ", 1, { dated: 1 })))).toBe("No known deadline has passed, and 1 item waits for an engineer");
     expect(workHeadline(work())).toBe("Nothing from a contractor waits");
+  });
+});
+
+describe("what a manager reads first (owner, 25 Dec 2026)", () => {
+  const cfc = kind("CFC", "CFC", 16, { stages: { app: 5, engineer: 16, send: 20, record: 0, done: 0 }, late: 7, late_to_send: 7, soon: { app: 0, engineer: 2, send: 6, first: "2026-03-12" } });
+  const sub = kind("submittal", "submittal", 5, { page: "review" });
+  it("counts only what surely waits for our approval; an approved reply may have gone out, so it stands apart", () => {
+    expect(managerHeadline(work(cfc, sub))).toBe("16 contractor replies wait for our approval");
+    expect(openQuestions(work(cfc, sub))).toEqual({ app: 5, engineer: 16, send: 20, all: 41 }); // a review is no question
+    expect(managerLead(work(cfc, sub))).toEqual({ late: "7 approved replies are past their date.", rest: "8 questions are due within a week. 5 reviews wait for a signature." });
+  });
+  it("a quiet day says so, with nothing late", () => {
+    expect(managerHeadline(work(kind("CFC", "CFC", 0)))).toBe("Nothing from a contractor waits");
+    expect(managerLead(work(kind("CFC", "CFC", 0)))).toEqual({ late: "", rest: "" });
+  });
+  it("a decision asks whether approved late replies went out, and advises to check before sending", () => {
+    const [late, soon] = firstThings(work(cfc), TODAY, day);
+    expect([late.ask, late.go]).toEqual(["Did the 7 late CFC replies go out?", "Check the 7 late CFCs"]);
+    expect(late.advice).toMatch(/^check which went out already/);
+    expect([soon.when, soon.advice]).toEqual(["First in 2 days", "approve the 2 that still wait first."]);
+  });
+  it("one word under each door, the most pressing", () => {
+    const at = (over: object) => ({ stages: { app: 0, engineer: 0, send: 0, record: 0, done: 1, ...over }, total: 1 });
+    expect([cfc, sub, kind("TQ", "TQ", 3), kind("TQ", "TQ", 0, at({ send: 1 })), kind("TQ", "TQ", 0, at({ record: 1 })), kind("TQ", "TQ", 0, at({})), kind("t", "t", 0)].map(doorWords))
+      .toEqual(["7 past their date", "5 to sign", "3 to approve", "1 approved, sending not recorded", "1 to close", "all done", "none here yet"]);
+  });
+  it("replies that wait are always a thing to decide, also when one of them has a later date", () => {
+    const [t] = firstThings(work(kind("TQ", "TQ", 10, { dated: 1 })), TODAY, day);
+    expect([t.key, t.stake]).toEqual(["order-TQ", "The replies are written."]); // no word about a missing deadline: one has one
+  });
+  it("never calls an approved reply late, nor says a deadline is kept that may be missed", () => {
+    const stages = { app: 0, engineer: 0, send: 7, record: 0, done: 0 }, sent = kind("CFC", "CFC", 0, { stages, late: 7, late_to_send: 7, dated: 7 });
+    expect(managerHeadline(work(sent))).toBe("7 approved replies have no sending recorded, and none waits for an engineer");
+    expect(managerHeadline(work(sent, sub))).toBe("5 items wait for an engineer");
+    expect(managerHeadline(work(sent, sub, kind("TQ", "TQ", 0, { dated: 1 })))).toBe("5 items wait for an engineer"); // another kind's date changes nothing
+    expect(managerHeadline(work({ ...sent, late: 9 }))).toBe("2 CFCs are late");
+  });
+  it("replies that wait stay a thing to do beside an approved late one; a paper already named as a submittal is not named twice", () => {
+    const cfc15 = kind("CFC", "CFC", 15, { stages: { app: 0, engineer: 15, send: 1, record: 0, done: 0 }, late: 1, late_to_send: 1, dated: 1 });
+    expect(firstThings(work(cfc15), TODAY, day).map((t) => t.ask)).toEqual(["Did the late CFC reply go out?", "Approve 15 CFCs, the oldest first"]);
+    // the oldest open one is the approved one: its age is not said of those that wait
+    expect(firstThings(work({ ...cfc15, since: "2026-01-20" }), TODAY, day)[1]!.when).toBeUndefined();
+    // some are late in work, others wait: the waiting ones are still named
+    expect(firstThings(work(kind("TQ", "TQ", 3, { stages: { app: 3, engineer: 3, send: 0, record: 0, done: 0 }, late: 3, dated: 3 })), TODAY, day).map((t) => t.key)).toEqual(["late-TQ", "order-TQ"]);
+    expect(firstThings(work(kind("deliverable", "deliverable", 1, { page: "deliverables", twice: 1 })), TODAY, day)).toEqual([]);
+  });
+  it("to track: questions first, then letters, then the rest, and what holds nothing at the end", () => {
+    const kinds = [kind("transmittal", "transmittal", 0), kind("submittal", "submittal", 50, { page: "review" }), kind("letter", "letter", 0, { total: 14, stages: null, page: "documents" }), kind("CFC", "CFC", 2), kind("TQ", "TQ", 9)];
+    expect(trackOrder(kinds).map((k) => k.id)).toEqual(["TQ", "CFC", "letter", "submittal", "transmittal"]);
+  });
+  it("a late form that already holds our text says so on the card; a late deliverable is no question", () => {
+    const [form] = firstThings(work(kind("CFC", "CFC", 0, { late: 3, late_with_text: 1 })), TODAY, day);
+    expect(form.stake).toBe("The contractor may still be waiting for an answer. 1 of the forms already holds our text, unsigned.");
+    const own = kind("deliverable", "deliverable", 2, { page: "deliverables", late: 1 });
+    expect(firstThings(work(own), TODAY, day)[0]).toMatchObject({ stake: "A late one can hold up the work that follows it.", advice: "ask who has it, and agree a new date." });
+    expect(managerLead(work(own))).toEqual({ late: "1 deliverable is late.", rest: "2 deliverables wait for an engineer." });
   });
 });
 
@@ -59,10 +115,10 @@ describe("what to do first", () => {
   const SUB = kind("submittal", "submittal", 5, { page: "review", since: "2026-03-01" });
   it("late, then due this week, then the biggest pile without a deadline with its oldest named, then the submittals to sign (coordinator, 24 Dec 2026)", () => {
     const things = firstThings(work(SUB, TQ, CFC, kind("question", "other question", 1)), TODAY, day);
-    expect(things.map((t) => t.key)).toEqual(["late-CFC", "soon-CFC", "order-TQ", "sign-submittal", "order-question"]);
+    expect(things.map((t) => t.key)).toEqual(["late-CFC", "soon-CFC", "order-TQ", "sign-submittal", "order-CFC", "order-question"]);
     expect(things[0]).toMatchObject({ title: "Check and send the late CFC", search: "?kind=CFC&show=overdue", late: true });
-    expect(things[1].why).toBe("1 to approve and 1 to send. The first is due tomorrow.");
-    expect(things[2]).toMatchObject({ title: "Approve 65 TQs, the oldest first", more: "See all 65" });
+    expect(things[1].why).toBe("1 to approve and 1 approved, not recorded as sent. The first is due tomorrow.");
+    expect(things[2]).toMatchObject({ title: "Approve 65 TQs, the oldest first" });
     expect(things[2].items!.map((i) => i.id)).toEqual(["old", "next"]);
     expect(things[2].why).toContain("The oldest came 37 days ago.");
     expect(things[3].title).toBe("Check and sign 5 submittal reviews");

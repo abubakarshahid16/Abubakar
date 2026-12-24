@@ -26,6 +26,6 @@ it("finds a rule that would reach every page", () => {
   expect(reaching(":root main { & .kit-stack { max-height: 340px; } & .kit-bars.kit-stack { gap: 2px; } }")).toEqual([".kit-stack"]);
 });
 
-it.each(["kitWork.css", "kitInsight.css", "kitVisual.css", "../assistant/dock.css", "../assistant/assistant.css"])("%s names no shared part alone", (name) => {
+it.each(["kitWork.css", "kitInsight.css", "kitVisual.css", "kitManager.css", "../assistant/dock.css", "../assistant/assistant.css"])("%s names no shared part alone", (name) => {
   expect(reaching(read(name))).toEqual([]);
 });

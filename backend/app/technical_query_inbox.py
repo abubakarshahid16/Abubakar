@@ -141,7 +141,7 @@ def next_action(query_row: dict[str, Any], status: str, deadline_state: str) -> 
     if status == AWAITING:
         return "Read the reply and approve it"
     if stored == "awaiting_review":
-        return "Have Claude write this reply again"
+        return "Write this reply again with Claude"
     if stored == "changes_requested":
         return "Correct the reply"
     if query_row.get("waiting_on_person"):
