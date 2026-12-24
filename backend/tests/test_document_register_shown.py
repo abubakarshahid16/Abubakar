@@ -1,0 +1,208 @@
+"""The register SHOWS the number, title and revision of a contract or a standard from its file name and title block, and stores none
+of them (owner, 24 Dec 2026). INVENTED numbers and titles only, of the client's shapes."""
+
+from __future__ import annotations
+
+import pytest
+
+from app import access, db
+from app import document_register as R
+from app import document_register_list as L
+from app import document_register_shown as shown
+from app import document_register_store as S
+from app.config import settings
+from app.db import connect
+
+NOW = "2026-12-24T00:00:00Z"
+STD, CON, SUB = "COMPANY_STANDARD", "CONTRACT_DOCUMENT", "CONTRACTOR_SUBMITTAL"
+FEED = "999999X-1234-JSS-0001-0002"
+STD_PAGE = ("Previous Revision: 01 May 2019\nNext Revision: 02 May 2028\nEngineering Standard\nSAES-Z-999 \nInvented Widgets for\n"
+            "Test Plants\n03 May 2023\nDocument Responsibility: Widget Standards Committee\n")
+FEED_PAGE = f"SOME PROJECT\nRev. 01\nUncontrolled When Printed \nINVENTED WIDGET\nSPECIFICATION\nCONTRACTOR DOC NO: {FEED}\n01\n"
+
+
+@pytest.fixture(autouse=True)
+def temp_db(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    monkeypatch.setattr(settings, "upload_dir", tmp_path / "uploads")
+    monkeypatch.setattr(settings, "db_path", tmp_path / "t.sqlite")
+    monkeypatch.setattr(settings, "document_register_enabled", True)
+    monkeypatch.setattr(shown, "_READ", {})
+    db.reset_connection()
+    db.init_db()
+    yield
+    db.reset_connection()
+
+
+def _doc(doc_id: str, filename: str, *pages: str, role: str | None = None) -> None:
+    with connect() as c:
+        c.execute("INSERT INTO documents (id,filename,sha256,size_bytes,stored_path,status,uploaded_at,indexed_at)"
+                  " VALUES (?,?,?,1,?,'ready',?,?)", (doc_id, filename, f"sha-{doc_id}", f"/x/{doc_id}", NOW, NOW))
+        for n, text in enumerate(pages, 1):
+            c.execute("INSERT INTO pages (document_id, page_no, text, char_count, batch_no) VALUES (?,?,?,?,0)", (doc_id, n, text, len(text)))
+        c.execute("INSERT INTO document_classification (document_id, document_role, suggested_by) VALUES (?,?,'none')", (doc_id, role))
+
+
+def _rows(*ids: str) -> dict[str, dict]:
+    scope = access.AccessScope(user_id=None, allowed_document_ids=frozenset(ids))
+    return {r["document_id"]: r for r in L.all_rows(scope)}
+
+
+@pytest.mark.parametrize(("name", "number", "revision"), [
+    (f"{FEED}_01.pdf", FEED, "01"),
+    ("999999X-1234-PP-9999_00.pdf", "999999X-1234-PP-9999", "00"),
+    ("999999X-1234-SOW-9999 Rev 07 - WIDGETS.pdf", "999999X-1234-SOW-9999", "07"),
+    ("999999X-1234-DW-0001-0001-001_02.pdf", "999999X-1234-DW-0001-0001-001", "02"),
+    ("SAES-Z-999.PDF", "SAES-Z-999", None),
+    ("SAES-Z-999V _ Editorial Revision_.pdf", "SAES-Z-999V", None),
+    ("SAEP-9999 _1_.pdf", "SAEP-9999", None),
+    ("99-SAMSS-001.pdf", "99-SAMSS-001", None),
+    # a copy mark, a date, a size or the title's own words is no revision; two statements that differ give none
+    (f"{FEED}_1_.pdf", FEED, None),
+    (f"{FEED}_24.01.2024.pdf", FEED, None),
+    (f"{FEED}_24 Jan 2024.pdf", FEED, None),
+    (f"{FEED}_24 Inch Line.pdf", FEED, None),
+    (f"{FEED}_A Widget Study.pdf", FEED, None),
+    (f"{FEED}_01 Rev 02.pdf", FEED, None),
+    (f"{FEED}_01-Rev 02.pdf", FEED, None),
+    (f"{FEED} 01 Rev 02.pdf", FEED, None),
+    (f"{FEED}_A_Rev B.pdf", FEED, None),
+    ("SAES-Z-999_01 Rev 02.pdf", "SAES-Z-999", None),
+    ("SAES-Z-999 Rev 02.pdf", "SAES-Z-999", "02"),
+    ("SAES-Z-999 Rev 24.01.2024.pdf", "SAES-Z-999", None),
+    ("SAES-Z-999 Revision 12 May 2019.pdf", "SAES-Z-999", None),
+    ("SAES-Z-999 superseded by Rev 04.pdf", "SAES-Z-999", None),
+    ("SAES-Z-999 vs SAES-Z-998 Rev 03.pdf", "SAES-Z-999", None),
+    ("Comments_on_SAES-Z-999_Rev 03.pdf", None, None),
+    ("Review of SAES-Z-999 Rev 03.pdf", None, None),
+    (f"{FEED}_Reply_to_Comments_Rev 03.pdf", FEED, None),
+    (f"{FEED} - comments on Rev 07.pdf", FEED, None),
+    ("Comments on SAES-Z-999 Rev 03.pdf", None, None),
+    # not certainly this paper's number
+    ("SEC 12 General Requirements.pdf", None, None),
+    ("999999X-1234-SOW-9999-02.pdf", None, None),
+    ("999999X-1234-SOW-9999-2024.pdf", None, None),
+    ("IMG-0231.pdf", None, None),
+    ("MAY-1225 Widget Report.pdf", None, None),
+    # never cut from a longer number, never taken from the middle of a name, never invented
+    ("999999X-1234-DW-0001-0001-001-ABC.pdf", None, None),
+    ("SAES-Z-9999.pdf", None, None),
+    ("Comments on SAES-Z-999.pdf", None, None),
+    ("Schedule Z - Widgets - Rev 08.pdf", None, "08"),
+    ("Widgets Rev 01 and Rev 02.pdf", None, None),
+    ("scan0001.pdf", None, None),
+])
+def test_number_and_revision_from_the_file_name(name, number, revision):
+    assert (shown.name_number(name), shown.name_revision(name)) == (number, revision)
+
+
+def test_title_only_between_its_two_framing_lines():
+    assert shown.page_title("SAES-Z-999", STD_PAGE) == "Invented Widgets for Test Plants"
+    assert shown.page_title(FEED, FEED_PAGE) == "INVENTED WIDGET SPECIFICATION"
+    # another paper's title block is never this paper's title
+    assert shown.page_title("SAES-Z-998", STD_PAGE) is None
+    assert shown.page_title("999999X-1234-JSS-0001-0003", FEED_PAGE) is None
+    assert shown.page_title("SAES-Z-999", "SAES-Z-999\nInvented Widgets\n") is None
+
+
+@pytest.mark.parametrize("page", [
+    "SAES-Z-999\nPage 2 of 10\nDocument Responsibility: W",
+    "SAES-Z-999\nIssue Date: 3 May 2023\nNext Planned Update: 3 May 2028\nInvented Widgets\nDocument Responsibility: W",
+    "SAES-Z-999\nInvented Widgets\nPrevious Revision: 3 May 2019\nDocument Responsibility: W",
+    *(f"SAES-Z-999\n{between}\nDocument Responsibility: W" for between in (
+        "Issue Date\n3 May 2023\nInvented Widgets", "Issue Date 2023-05-03\nInvented Widgets", "Invented Widgets\nCompany General Use",
+        "Invented Widgets\nMay 2023", "Invented Widgets\n03-May-23", "Contents\nScope\nConflicts", "2.1 The widget is blue",
+        "It shall be invented", "Invented Widgets\nISSUED FOR CONSTRUCTION", "Invented Widgets\nSCALE: NTS",
+        "Invented Widgets\nPAGE\n1 OF 9")),
+])
+def test_page_furniture_is_never_a_title(page):
+    assert shown.page_title("SAES-Z-999", page) is None
+
+
+@pytest.mark.parametrize("day", ["3 May 2023", "May 3, 2023", "2023-05-03", "03/05/2023"])
+def test_a_date_standing_alone_is_left_out(day):
+    assert shown.page_title("SAES-Z-999", f"SAES-Z-999\n{day}\nInvented Widgets\nDocument Responsibility: W") == "Invented Widgets"
+
+
+def test_the_number_on_the_page_must_be_exactly_this_papers():
+    top = "Uncontrolled When Printed\nOTHER PAPER\nCONTRACTOR DOC NO:"
+    for longer in ("-0001", "/0001", " -0001", " 0001"):
+        assert shown.page_title("999999X-1234-PP-9999", f"{top} 999999X-1234-PP-9999{longer}\n") is None
+    assert shown.page_title(FEED, f"{top} 999999X-1234-JSS-0001-0009\nREF {FEED}\n") is None
+    assert shown.page_title(FEED, f"{top}\n{FEED}\n") == "OTHER PAPER"
+
+
+def test_title_after_a_comment_sheet_and_from_the_file_name():
+    got = shown.read(f"{FEED}_01.pdf", [(1, "Review Code\nTypical Comment"), (3, FEED_PAGE)])
+    assert got["title"] == ("INVENTED WIDGET SPECIFICATION", shown.WHERE_PAGE.format(n=3))
+    assert shown.read("SAF-99 Widget Yard Rules..pdf", [])["title"] == ("Widget Yard Rules", shown.WHERE_NAME)
+    assert shown.read("Widget Yard Rules _2_.pdf", [])["title"][0] == "Widget Yard Rules"
+    for name in ("SAES-Z-999 Editorial Revision.pdf", "scan0001.pdf", "SAES-Z-9999.pdf", "Comments on SAES-Z-999 Widgets.pdf",
+                 f"{FEED}_Reply_to_Comments_Rev 03.pdf"):
+        assert "title" not in shown.read(name, []), name
+
+
+def test_the_list_shows_them_and_nothing_is_stored_or_linked():
+    _doc("std", "SAES-Z-999.pdf", STD_PAGE, role=STD)
+    _doc("std2", "SAES-Z-999 _1_.pdf", STD_PAGE, role=STD)
+    _doc("a", f"{FEED}_00.pdf", FEED_PAGE, role=CON)
+    _doc("b", f"{FEED}_01.pdf", FEED_PAGE, role=CON)
+    for d in ("std", "std2", "a", "b"):
+        S.on_indexed(d)
+    before = [tuple(r) for r in connect().execute("SELECT * FROM document_classification ORDER BY document_id")]
+    rows = _rows("std", "std2", "a", "b")
+    assert (rows["std"]["number"], rows["std"]["title"]) == ("SAES-Z-999", "Invented Widgets for Test Plants")
+    assert (rows["b"]["number"], rows["b"]["revision"]) == (FEED, "01")
+    assert rows["b"]["where"]["number"] == shown.WHERE_NAME and "number" not in rows["b"]["flags"]
+    assert "revision" in rows["std"]["flags"]  # not in the name: still blank and flagged
+    assert all(r["state"] is None and r["superseded_by"] is None for r in rows.values())  # no copy is called old or replaced
+    after = [tuple(r) for r in connect().execute("SELECT * FROM document_classification ORDER BY document_id")]
+    assert before == after
+    assert connect().execute("SELECT count(*) FROM document_classification WHERE document_number IS NOT NULL OR title IS NOT NULL"
+                             " OR revision IS NOT NULL OR superseded_by IS NOT NULL").fetchone()[0] == 0
+
+
+def test_a_person_and_other_papers_are_left_alone():
+    _doc("set", "SAES-Z-999.pdf", STD_PAGE, role=STD)
+    _doc("sub", "SAES-Z-997.pdf", "", role=SUB)
+    with connect() as c:
+        c.execute("INSERT INTO users (id,email,display_name,password_hash,created_at) VALUES ('u','u@example.invalid','U','x',?)", (NOW,))
+    S.set_field("set", "title", "The Engineer's Title", "u")
+    assert _rows("set")["set"]["number"] == "SAES-Z-999"
+    assert S.set_field("set", "number", "", "u")["changed"]  # a value only SHOWN, cleared on purpose: never shown again
+    assert not S.set_field("set", "number", "", "u")["changed"]  # recorded once
+    assert not S.set_field("sub", "number", "", "u")["changed"]  # nothing is shown on another kind of paper: nothing to clear
+    rows = _rows("set", "sub")
+    assert (rows["set"]["title"], rows["set"]["number"]) == ("The Engineer's Title", None)
+    assert rows["sub"]["number"] is None
+
+
+def test_the_number_is_found_by_the_search_and_a_changed_name_is_read_again():
+    _doc("std", "SAES-Z-999.pdf", STD_PAGE, role=STD)
+    scope = access.AccessScope(user_id=None, allowed_document_ids=frozenset({"std"}))
+    assert L.listing(scope, q="invented widgets")["total"] == 1
+    assert L.listing(scope, filters={"number": "z-999"})["total"] == 1
+    with connect() as c:
+        c.execute("UPDATE documents SET filename = 'SAES-Z-998.pdf' WHERE id = 'std'")
+    assert L.listing(scope, filters={"number": "z-999"})["total"] == 0
+
+
+def test_papers_sharing_a_number_name_each_other_and_none_is_called_current():
+    _doc("old", f"{FEED}_00.pdf", role=CON)
+    _doc("new", f"{FEED}_01.pdf", role=CON)
+    _doc("sub", "Widget sheet.pdf", role=SUB)
+    _doc("other", "SAES-Z-999.pdf", STD_PAGE, role=STD)
+    _doc("blank", "scan0001.pdf", role=CON)
+    with connect() as c:  # a stored number written another way is the same number
+        c.execute("UPDATE document_classification SET document_number = ? WHERE document_id = 'sub'", (FEED.lower().replace("-", " "),))
+    rows = _rows("old", "new", "sub", "other", "blank")
+    assert [(o["document_id"], o["revision"]) for o in rows["new"]["same_number"]] == [("sub", None), ("old", "00")]
+    assert {o["document_id"] for o in rows["sub"]["same_number"]} == {"old", "new"}
+    assert rows["other"]["same_number"] == rows["blank"]["same_number"] == []
+    assert all(r["state"] is None for r in rows.values())
+    # a paper the person may not open is never named, nor hinted at (rule 5)
+    assert _rows("new")["new"]["same_number"] == []
+
+
+def test_field_names_are_the_registers():
+    assert set(shown.FIELDS) <= set(R.FIELDS)

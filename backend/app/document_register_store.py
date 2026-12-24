@@ -36,6 +36,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from . import document_register as R
+from . import document_register_shown
 from .shared_helpers import json_object as _evidence
 
 log = logging.getLogger(__name__)
@@ -360,7 +361,8 @@ def _validate(name: str, raw) -> str | None:
 
 def set_field(document_id: str, name: str, raw, user_id: str | None) -> dict:
     """An engineer's correction of one register field: the old value, who and when go to the history; the reader never writes the
-    field again. A value equal to the one held changes nothing. A changed number or revision settles the links of both numbers."""
+    field again. A value equal to the one held changes nothing; clearing a field whose
+    value was only shown is recorded once, so it is not shown again. A changed number or revision settles the links of both numbers."""
     from .db import connect
 
     if name not in R.FIELDS:
@@ -374,7 +376,11 @@ def set_field(document_id: str, name: str, raw, user_id: str | None) -> dict:
         _ensure_row(conn, document_id)
         row = dict(conn.execute("SELECT * FROM document_classification WHERE document_id = ?", (document_id,)).fetchone())
         old = None if _blank(row[column]) else row[column]
-        if old == value:
+        # a contract or a standard: the page may SHOW a value it does not store (`document_register_shown`), so clearing the empty
+        # field is still a choice, recorded once. On any other paper it changes nothing, as before.
+        cleared = (value is None and name in document_register_shown.FIELDS and not _set_by_person(conn, document_id, column)
+                   and row["document_role"] in ("CONTRACT_DOCUMENT", "COMPANY_STANDARD"))
+        if old == value and not cleared:
             return {"document_id": document_id, "field": name, "value": value, "changed": False}
         evidence = _evidence(row["register_evidence"])
         evidence[column] = {"read": value is not None, "where": R.WHERE_BY_HAND, "why": None if value else "cleared by hand"}

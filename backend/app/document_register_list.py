@@ -20,6 +20,7 @@ import sqlite3
 
 from . import access, document_names, merged_state
 from . import document_register as R
+from . import document_register_shown as shown_only
 from .db import connect
 
 log = logging.getLogger(__name__)
@@ -228,6 +229,12 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
     dups = _duplicates(conn, set(docs))
     kind = _kinds(conn, set(docs))  # THE one answer to "what kind is this document" (below)
     from_query = _query_record_fields(conn, {d for d in docs if kind[d] == "correspondence"}, scope)
+    # a contract's or a standard's own fields are never written by the reader: what its name and title block say is SHOWN instead
+    blank = shown_only.for_documents(conn, {
+        i: d["filename"] for i, d in docs.items()
+        if cls.get(i, {}).get("document_role") in _TYPE_ECHOES_ROLE and kind[i] != "correspondence"
+        and any(cls[i].get(R.FIELDS[f]) in (None, "") for f in shown_only.FIELDS)
+    })
     out = []
     for doc_id, d in docs.items():
         c = cls.get(doc_id, {})
@@ -265,6 +272,9 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
             if row[name] is None and name in known and not by_hand:
                 row[name], row["where"][name] = known[name]
                 continue
+            if row[name] is None and not by_hand and name in blank.get(doc_id, {}):
+                row[name], row["where"][name] = blank[doc_id][name]
+                continue
             if (
                 correspondence
                 and name in NOT_ON_CORRESPONDENCE
@@ -282,7 +292,24 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
         # the Type column says what the button says: with no recorded type, the kind the one decision gave (never "Unknown" beside a tab)
         row["type_words"] = R.label_of(row["type"]) or (dict(R.BUTTONS).get(row["button"]) if row["button"] != "other" else None) or "Unknown"
         out.append(row)
+    _same_number(out)
     return out
+
+
+def _same_number(rows: list[dict]) -> None:
+    """Each row's `same_number`: the OTHER papers among these rows (only what the person may open) that carry the same document number
+    (case, dashes and spaces aside), by revision then name. It never says which one governs: that is a person's decision."""
+    groups: dict[str, list[dict]] = {}
+    for row in rows:
+        row["same_number"] = []
+        if key := R.number_key(row["number"]):
+            groups.setdefault(key, []).append(row)
+    for group in groups.values():
+        if len(group) > 1:
+            group.sort(key=lambda r: (str(r["revision"] or ""), r["name"].casefold(), r["document_id"]))
+            for row in group:
+                row["same_number"] = [
+                    {k: o[k] for k in ("document_id", "name", "revision", "date", "uploaded_at")} for o in group if o is not row]
 
 
 def _shown(row: dict, column: str) -> str:
