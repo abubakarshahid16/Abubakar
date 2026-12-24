@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import difflib
 import json
+import logging
 import re
 import sqlite3
 from functools import lru_cache
@@ -35,6 +36,8 @@ from pathlib import Path
 from .db import connect, schema_once
 from .rates import Timer, rate
 from . import acronyms, states
+
+log = logging.getLogger("uvicorn.error")
 
 #: Keep `.`, `-`, `/` and `_` inside tokens so identifiers survive intact.
 #: The tokenizer cannot say "only between two alphanumerics", which is why
@@ -528,25 +531,31 @@ def counts_by_document(conn: sqlite3.Connection) -> dict[str, int]:
 
     The index table has no index on the document, so a count read ALL of it (seconds on a large library, at every Dashboard and at
     every question; 24 Dec 2026). The number is written beside the rows, in the same transaction (`_write_table`,
-    `delete_document_rows`). When the numbers do not add up to the index's own rows (an index written before this table existed, or
-    by other code), everything is counted once and written down."""
+    `delete_document_rows`), and all of them once at the server's start (`recount_documents`). When the numbers do not add up to the
+    index's own rows, everything is counted for this answer; a read never writes."""
     try:
         counts = {r[0]: r[1] for r in conn.execute("SELECT document_id, passages FROM keyword_index_documents")}
     except sqlite3.OperationalError:  # a database this code has not opened for indexing yet: no such table
         counts = {}
-    if sum(counts.values()) == _index_state(conn)[0]:
-        return counts
-    if conn.in_transaction:  # the caller's own write: its numbers are not this function's to change
-        return _count_every_row(conn)
+    return counts if sum(counts.values()) == _index_state(conn)[0] else _count_every_row(conn)
+
+
+def recount_documents() -> int:
+    """Count every document's passages and write the numbers down: once at the server's start, before the worker. An index from
+    before the table existed gets its numbers, and changes made by an older version of the app (which does not keep them) are seen
+    even when the total stayed the same. One transaction: nobody writes the index between the counting and the writing down."""
+    conn = connect()
+    ensure_schema(conn)
     try:
         with conn:
-            conn.execute("BEGIN IMMEDIATE")  # nobody writes the index between the counting and the writing down
+            conn.execute("BEGIN IMMEDIATE")
             counts = _count_every_row(conn)
             conn.execute("DELETE FROM keyword_index_documents")
             conn.executemany("INSERT INTO keyword_index_documents (document_id, passages) VALUES (?, ?)", counts.items())
-    except sqlite3.OperationalError:  # another writer is at work: counted for this answer only
-        counts = _count_every_row(conn)
-    return counts
+    except sqlite3.OperationalError as exc:  # the app opens all the same: `counts_by_document` counts by itself when the sum is off
+        log.warning("keyword index: the passages per paper were not counted at the start (%s)", exc)
+        return 0
+    return len(counts)
 
 
 def _count_every_row(conn: sqlite3.Connection) -> dict[str, int]:

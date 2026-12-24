@@ -126,14 +126,34 @@ def test_only_what_changed_is_read(conn, monkeypatch):
     assert not [q for q in read if "GROUP BY" in q]
 
 
-def test_an_index_from_before_is_counted_once_and_written_down(conn):
+def test_an_index_from_before_is_counted_at_the_start_and_a_read_never_writes(conn):
     _write(conn, "a", 2)
     _write(conn, "b", 3)
     with conn:
         conn.execute("DELETE FROM keyword_index_documents")
+    kept = "SELECT COUNT(*) FROM keyword_index_documents"
     assert fts_index.counts_by_document(conn) == {"a": 2, "b": 3}
-    kept = conn.execute("SELECT COUNT(*) FROM keyword_index_documents").fetchone()[0]
-    assert kept == 2 and not conn.in_transaction
+    assert conn.execute(kept).fetchone()[0] == 0 and not conn.in_transaction
+    assert fts_index.recount_documents() == 2
+    assert conn.execute(kept).fetchone()[0] == 2 and not conn.in_transaction
+
+
+def test_an_older_versions_changes_are_seen_after_the_next_start(conn):
+    """The older app does not keep the numbers; a paper swapped for another of the same size leaves the total as it was."""
+    _write(conn, "a", 5)
+    with conn:
+        conn.execute("UPDATE chunks_fts SET document_id = 'b' WHERE document_id = 'a'")
+    fts_index.recount_documents()
+    assert fts_index.counts_by_document(conn) == {"b": 5}
+
+
+def test_the_start_counts_before_the_worker_runs():
+    import inspect
+
+    from app import main
+
+    start = inspect.getsource(main.lifespan)
+    assert 0 < start.index("recount_documents(") < start.index("start_worker(")
 
 
 def test_a_write_that_is_rolled_back_leaves_the_old_numbers(conn):
