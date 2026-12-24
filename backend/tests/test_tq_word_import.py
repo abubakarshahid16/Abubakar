@@ -432,7 +432,11 @@ def test_a_source_of_a_copy_that_is_marked_as_replaced_is_kept_from_the_paper_it
         assert document_copies.kept_from_a_copy(conn, query, "c1", said) is None
         conn.execute("UPDATE document_classification SET superseded_by=NULL")
         conn.execute("UPDATE query_evidence SET supersession_state='superseded'")
-        assert document_copies.kept_from_a_copy(conn, query, "c1", said) is None
+        # a person's mark on the passage holds: the same words do not come back as a new source of the paper kept
+        assert document_copies.kept_from_a_copy(conn, query, "c1", said)
+        found = {"document_id": "c1", "page_start": 2, "page_end": 2, "text": CLAUSE, "one_page": True}
+        tq._store_row(conn, query, found, CLAUSE, said, {"count": 1, "terms": "", "matches": True}, None, "x", True)
+        assert [tuple(r) for r in conn.execute("SELECT document_id, supersession_state FROM query_evidence")] == [("c2", "superseded")]
 
 
 def test_a_source_the_reader_cannot_open_in_the_copy_is_kept_from_the_paper_itself(query):

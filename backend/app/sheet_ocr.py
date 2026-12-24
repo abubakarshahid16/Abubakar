@@ -55,6 +55,8 @@ LONGEST = 3000
 LEAST_SIDE, MOST_AGAIN = 740, 60
 #: The line read again must reach this far over the place of the two halves.
 WHOLE_PLACE = 0.95
+#: And this much of the place's area: two halves together are higher than the one line (a right line of 96 dots stood in a place of 117).
+OF_PLACE = 0.60
 #: Two halves of one line stand side by side this far.
 BESIDE = 0.70
 #: A text-layer word this many times as high as the line is a watermark across the sheet, not the line.
@@ -193,6 +195,23 @@ def _fits_twice(shared: str) -> bool:
     return any(shared[n:] == shared[:-n] for n in range(1, len(shared)))
 
 
+def _fits_elsewhere(a: str, b: str, same) -> bool:
+    """`b` could be laid on `a` at another place too, with as few letters left over: "P-1111" and "1-1111", "P-100-100" and "00-1001"."""
+    for shift in range(1 - len(b), len(a)):
+        if shift == same.a - same.b:
+            continue
+        run = 0
+        for i in range(max(0, shift), min(len(a), shift + len(b))):
+            run = run + 1 if a[i] == b[i - shift] else 0
+            if (
+                run >= BOTH_READ
+                and i - shift + 1 - run <= SPOILED
+                and len(a) - i - 1 <= SPOILED
+            ):
+                return True
+    return False
+
+
 def _union(one: Line, other: Line) -> tuple[float, float, float, float]:
     (x0, y0, x1, y1), (u0, v0, u1, v1) = one.box, other.box
     return (min(x0, u0), min(y0, v0), max(x1, u1), max(y1, v1))
@@ -211,7 +230,9 @@ def _joined(one: Line, other: Line) -> Line | None:
     head, tail = last.text[: same.b], first.text[same.a + same.size :]
     if same.size < BOTH_READ or len(head) > SPOILED or len(tail) > SPOILED:
         return None
-    if _fits_twice(last.text[same.b : same.b + same.size]):
+    if _fits_twice(last.text[same.b : same.b + same.size]) or _fits_elsewhere(
+        first.text, last.text, same
+    ):
         return None
     letter = (a[1] - a[0]) / len(first.text)
     if same.size * letter > (a[1] - b[0]) + 3 * letter:
@@ -236,12 +257,15 @@ def _carries(whole: Line, one: Line, other: Line) -> bool:
     text = "".join(whole.text.split())
     head = first[: max(BOTH_READ, len(first) - SPOILED)]
     tail = last[-max(BOTH_READ, len(last) - SPOILED) :]
+    # the letter at the edge may be spoiled; any other digit that reads differently is a question, not an answer
+    if _other_digit(first[:-1], text) or _other_digit(last[1:][::-1], text[::-1]):
+        return False
     return text.startswith(head) and text.endswith(tail) and max(len(first), len(last)) <= len(text) <= len(first) + len(last)  # fmt: skip
 
 
-def _join_cut(found: list[Line], again=None) -> list[Line]:
+def _join_cut(found: list[Line], again=None, apart: set | None = None) -> list[Line]:
     """The halves of each cut line as one line. `again(box, turned)` reads a place in one piece: asked where two halves stand and their
-    letters do not say how they belong together. Without an answer both halves stay."""
+    letters do not say how they belong together. Without an answer both halves stay, and `apart` says so."""
     whole, cut = (
         [f for f in found if not f.cut],
         sorted((f for f in found if f.cut), key=_along),
@@ -259,6 +283,8 @@ def _join_cut(found: list[Line], again=None) -> list[Line]:
             if both:
                 done[i] = both
                 break
+            if apart is not None and _halves(before, one):
+                apart |= {(before, one), (one, before)}
         else:
             done.append(one)
     return whole + done
@@ -267,8 +293,11 @@ def _join_cut(found: list[Line], again=None) -> list[Line]:
 def _once(found: list[Line], again=None) -> list[Line]:
     """Each line once: cut halves joined, then the reading no edge cuts before the cut one, and the surer one first."""
     kept: list[Line] = []
-    for one in sorted(_join_cut(found, again), key=lambda f: (f.cut, -f.score)):
-        if not any(_says_no_more(one, k) for k in kept):
+    apart: set = (
+        set()
+    )  # two halves nobody could join: one never takes the other's last letter with it
+    for one in sorted(_join_cut(found, again, apart), key=lambda f: (f.cut, -f.score)):
+        if not any(_says_no_more(one, k) for k in kept if (one, k) not in apart):
             kept.append(one)
     return kept
 
@@ -340,7 +369,7 @@ def _in_one_piece(engine, parts: list[tuple], box: tuple, turned: bool) -> Line 
     read = [r._replace(box=(r.box[0] + x0, r.box[1] + y0, r.box[2] + x0, r.box[3] + y0)) for r in read]  # fmt: skip
     # along the line nearly all of the place; across it a box may be a little lower than the two halves together
     place = _along(Line("", 0.0, box, turned))
-    over = [r for r in read if _inside(box, r.box) >= INSIDE
+    over = [r for r in read if _inside(box, r.box) >= OF_PLACE
             and min(_along(r)[1], place[1]) - max(_along(r)[0], place[0]) >= WHOLE_PLACE * (place[1] - place[0])]  # fmt: skip
     return max(over, key=lambda r: r.score, default=None)
 

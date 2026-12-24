@@ -205,16 +205,44 @@ def test_a_line_read_again_that_lost_a_half_takes_no_half_with_it(wrong):
     assert [k.text for k in kept] == ["EL 100000 MM"]
 
 
+def test_a_half_with_one_letter_more_stays_when_nobody_could_join_the_two():
+    """ "EL 100.00" and "00.000": the place says the second adds little, but it is the last zero."""
+    halves = [
+        _line("EL 100.00", 700, 1000, cut=True),
+        _line("00.000", 850, 1035, cut=True),
+    ]
+    assert sorted(k.text for k in sheet_ocr._once(halves)) == ["00.000", "EL 100.00"]
+
+
+@pytest.mark.parametrize(
+    ("one", "other"), [("P-1111", "11-1111"), ("P-100-100", "100-1001")]
+)
+def test_shared_letters_that_fit_at_another_place_too_are_no_join(one, other):
+    halves = [_line(one, 700, 1000, cut=True), _line(other, 880, 1230, cut=True)]
+    assert sorted(k.text for k in sheet_ocr._once(halves)) == sorted((one, other))
+
+
+def test_a_line_read_again_with_another_digit_is_not_taken():
+    halves = [
+        _line("EL 1000", 700, 1000, cut=True),
+        _line("000 MM", 900, 1200, cut=True),
+    ]
+    kept = sheet_ocr._once(halves, lambda *_: _line("EL 180000 MM", 700, 1200))
+    assert sorted(k.text for k in kept) == ["000 MM", "EL 1000"]
+
+
 def test_one_piece_is_put_together_from_the_parts_and_told_in_the_places_of_the_page():
     import numpy as np
 
     left, right = np.full((100, 100), 10, np.uint8), np.full((100, 100), 20, np.uint8)
-    seen, short = [], []
+    seen, short, lower = [], [], []
 
     def engine(picture):
         seen.append(picture)
         dark = np.argwhere(picture[:, :, 0] < 255)
         (y0, x0), (y1, x1) = dark.min(0), dark.max(0) + 1
+        if lower:  # the line itself, a little lower than its two halves together
+            y1 = y0 + int(0.8 * (y1 - y0))
         if short:
             x1 = x0 + int(0.9 * (x1 - x0))
         box = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
@@ -227,6 +255,8 @@ def test_one_piece_is_put_together_from_the_parts_and_told_in_the_places_of_the_
     assert (
         min(seen[0].shape[:2]) >= sheet_ocr.LEAST_SIDE
     )  # a thin strip takes gigabytes
+    lower.append(1)
+    assert sheet_ocr._in_one_piece(engine, parts, (20, 40, 160, 60), False)
     short.append(
         1
     )  # a line that stops before the end of the place is not the whole line
