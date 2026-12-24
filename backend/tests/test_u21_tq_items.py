@@ -345,10 +345,9 @@ def test_an_item_answered_in_prose_without_its_number_is_not_marked_unanswered()
 
 
 def test_the_pages_own_line_is_no_part_of_the_request_under_it():
-    out = []
-    assert Q._merge(out, {"question": "Page 2 of 3\nMay the lid be round?", "page": 2}) and not Q._merge(out, {"question": "May the lid be round?"})
-    assert Q._merge(out, {"question": "Page 2 of 3 drawings is missing. Send it."}) and Q._merge(out, {"question": "Is page 2 of 3 valid?"})
-    assert [i["question"] for i in out] == ["May the lid be round?", "Page 2 of 3 drawings is missing. Send it.", "Is page 2 of 3 valid?"]
+    assert Q._PAGE_LINE.sub("", "Form 9\nPage 2 of 3\nMay the lid be round?") == "Form 9\nMay the lid be round?"
+    for said in ("Page 2 of 3\nof the list is missing.", "Page 4 of 7 Rev B is unreadable.", "Is page 2 of 3 valid?"):
+        assert Q._PAGE_LINE.sub("", said) == said
 
 
 def test_a_word_broken_at_its_hyphen_does_not_make_a_second_question():

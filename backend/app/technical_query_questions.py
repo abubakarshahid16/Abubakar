@@ -105,8 +105,9 @@ def _unit_key(text: str | None) -> str:
     return _BROKEN_HYPHEN.sub("-", _squash(_UNIT_MARK.sub("", text or "", count=1))).rstrip(" .;:?!")
 
 
-#: The page's own line ("Page 2 of 3") in front of the request that stands right under it (live walk of 24 Dec 2026).
-_PAGE_LINE = re.compile(r"^\s*page\s{1,3}\d{1,3}\s{1,3}of\s{1,3}\d{1,3}\b[ \t.:|-]{0,5}(?:\n\s*(?=\S)|\s*(?=(?-i:[A-Z(\d\u201c\"])))", re.IGNORECASE)
+#: The page's own line ("Page 2 of 3"), alone on its line, which a form prints right above a request (live walk of 24 Dec 2026); not one that goes on
+#: with a small letter ("Page 2 of 3" / "of the list is missing").
+_PAGE_LINE = re.compile(r"(?im)^[ \t]*page[ \t]{1,3}\d{1,3}[ \t]{1,3}of[ \t]{1,3}\d{1,3}[ \t.]*\n(?!\s*(?-i:[a-z]))")
 
 
 def _merge(out: list[dict[str, Any]], item: dict[str, Any]) -> bool:
@@ -114,8 +115,6 @@ def _merge(out: list[dict[str, Any]], item: dict[str, Any]) -> bool:
     `_unit_key`). Nothing else is ever dropped here (lead decision on #2329, round 5: a lost item is an unanswered question, worse than
     a doubled one); a request wholly inside another is joined to it afterwards, for showing and counting only (`fold`). True when
     `item` was added."""
-    if item.get("question") and _PAGE_LINE.match(item["question"]):
-        item = {**item, "question": _PAGE_LINE.sub("", item["question"], count=1)}
     key, plain = _unit_key(item.get("question")), _item_key(item.get("question"))
     if not key or not plain:
         return False
@@ -294,6 +293,7 @@ def from_pages(
 ) -> tuple[list[dict[str, Any]], str]:
     """`(proposals, note)`. A proposal is `{"question", "filename", "page"}`; the note is "" when something was proposed, else why not:
     `MODEL_UNAVAILABLE`, `NONE_FOUND` or `NOT_ON_PAGE` (the pages are then shown to the engineer as they are)."""
+    context = [{**part, "text": _PAGE_LINE.sub("", str(part.get("text") or ""))} for part in context]
     out: list[dict[str, Any]] = []
     listed = 0
     for n, part in enumerate(context, 1):

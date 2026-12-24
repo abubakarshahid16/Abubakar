@@ -106,6 +106,28 @@ def test_a_page_not_shown_to_be_the_clauses_gets_nothing_of_it(monkeypatch, seco
     assert TC.begun(None, found) == found
 
 
+HEADS = ["INVENTED BOOK", "INVENTED BOOK\nOF THE YARD\nPART TWO\nIssue of spring"]
+
+
+@pytest.mark.parametrize("head", HEADS)
+@pytest.mark.parametrize("second", [
+    "4.2 Bolts\nBolts are dry.", "APPENDIX A PUMPS\nPumps are green here.\n1.1 Scope\nOTHER", "APPENDIX A PUMPS\nPumps are green here.\n4.2 Bolts\nOTHER", "GENERAL NOTES\nPumps are green here.\n4.2 Bolts\nOTHER",
+    "TABLE 7 - LOADS\nPumps are green here.\n4.2 Bolts\nOTHER", "Pumps are green here.", "ATTACHMENT 2\nPumps are green here.\n4.1.1 Bolts are blue\nOTHER"])  # fmt: skip
+def test_under_a_running_header_nothing_of_another_part_is_taken(monkeypatch, head, second):
+    pages = [(1, f"{head}\n4.1 Paint\nSheds of the yard are painted twice.\nPage 1 of 9"), (2, f"{head}\n{second}\nPage 2 of 9"), (3, f"{head}\n4.3 Nuts\nNuts are dry.\nPage 3 of 9")]
+    monkeypatch.setattr(TC, "_part_pages", lambda _c, _d: pages)
+    for found, give in ((_found("Sheds of the yard are painted twice.", page=1), TC.run_on), (_found("Pumps are green here.", page=2), TC.begun)):
+        assert give(None, found) == found
+
+
+@pytest.mark.parametrize("head", HEADS)
+def test_a_running_header_of_any_height_does_not_hide_the_clauses_other_half(monkeypatch, head):
+    pages = [(no, "\n".join([head, *said.split("\n")[1:]])) for no, said in RATE]
+    monkeypatch.setattr(TC, "_part_pages", lambda _c, _d: pages)
+    assert TC.run_on(None, _found("1 % in the first two weeks.", page=53))["text"].endswith("9 % in all.")
+    assert TC.begun(None, _found("3 % after that, and no more than 9 % in all.", page=54))["text"].startswith("24.3.1 Rate")
+
+
 @pytest.mark.parametrize("after", [
     "4.2 Rules for Zone 2\nOTHER", "4.2 Valves of Class 150\nOTHER", "6.1 Steel\nOTHER", "APPENDIX A PUMPS\n1.1 Scope\nOTHER", "1.1 Scope of Forms\nOTHER",
     "Attachment 2\nOTHER", "5 NOTICES\nOTHER words are here."])  # fmt: skip

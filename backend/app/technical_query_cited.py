@@ -416,6 +416,27 @@ def whole_clause(pages: list[tuple[int, str]], number: str, max_chars: int = MAX
 MOST_PASSAGE, FOOT_LINES = 3000, 4
 
 
+#: The title of something else at the top of a page, without a number of its own: "GENERAL NOTES", "TABLE 7 - LOADS", "IN WITNESS WHEREOF ...".
+_OTHER_TITLE = re.compile(r"^\s*(?:(?:table|figure|fig\.|notes?|annexe?|form)\b|in\s+witness\b)", re.IGNORECASE)
+
+
+def _shown_to_go_on(pages: list[tuple[int, str]], page: int, number: str | None, *, unfinished: bool) -> bool:
+    """The page after `page` begins with words of the same clause `number`: under what every page prints stand words, they are no title of another
+    part, table or section, and that page itself shows the next number after them (not asked of a sentence that is not finished)."""
+    near = {no: [x for x in (said or "").splitlines() if x.strip()] for no, said in pages if page - 1 <= no <= page + PAGES_ON}
+    if page + 1 not in near or not number:
+        return False
+    alike = [{re.sub(r"\d+", "#", x.strip()) for x in lines} for lines in near.values()]
+    printed = {x for x in set().union(*alike) if sum(x in one for one in alike) > 1}
+    body = [x for x in near[page + 1] if not _PAGE_NO.match(x) and re.sub(r"\d+", "#", x.strip()) not in printed]
+    own = tuple(map(int, number.split(".")))
+    opens = _openings(body, own, "")
+    if opens and (opens[0][0] == 0 or opens[0][1] == OTHER) or not opens and not unfinished:
+        return False
+    words = body[: opens[0][0] if opens else TO_ITS_END]
+    return bool(words) and not any(_NEXT_PART.match(x) or _OTHER_TITLE.match(x) or (x.isupper() and len(re.findall(r"[A-Z]{3,}", x)) and len(x.split()) <= 10) for x in words)
+
+
 def run_on(conn, passage: dict) -> dict:
     """A found passage that stops at a colon, or at the foot of its page, with the rest of its clause (`_rest`: only where the next page is shown to be
     the same clause's, or the sentence is not finished); else unchanged."""
@@ -441,14 +462,16 @@ def run_on(conn, passage: dict) -> dict:
     from .technical_query_match import _headings
 
     opens = {i: n for i, h in _headings(lines[: at + 1]) if (n := _number_of(h)) and not (i and _REFERS.search(lines[i - 1]))} | dict(_opening_lines(lines[: at + 1]))
-    kept, last, _cut = _rest(pages, end, at, opens[max(opens)] if opens else None, inside=True, max_chars=MOST_PASSAGE - len(text))
+    if _ENDED.search(words) and not _shown_to_go_on([(no, said) for no, said in _part_pages(conn, doc) if end - 1 <= no <= end + PAGES_ON], end, opens[max(opens)] if opens else None, unfinished=False):
+        return passage
+    kept, last, _cut = _rest(pages, end, at, opens[max(opens)] if opens else None, inside=not _ENDED.search(words), max_chars=MOST_PASSAGE - len(text))
     ending = " ".join(" ".join(lines[max(0, at - 8) : at + 1]).split())
     rest = " ".join(f"{ending[ending.rindex(tail) + len(tail) :]} {' '.join(kept[1:])}".split())
     return {**passage, "text": f"{text} {rest}", "page_end": last} if rest and (last > end or words.endswith(":")) else passage
 
 
 def begun(conn, passage: dict) -> dict:
-    """A found passage that starts inside a clause which opened on a page before, with the beginning of that clause; else unchanged (24 Dec 2026: of a rate
+    """A found passage that starts inside a clause which opened on the page before, with the beginning of that clause; else unchanged (24 Dec 2026: of a rate
     in three steps only the last one was given, the first two stood on the page before)."""
     text, doc, start = str(passage.get("text") or "").strip(), passage.get("document_id"), passage.get("page_start")
     words = " ".join(text.split())
@@ -457,12 +480,15 @@ def begun(conn, passage: dict) -> dict:
     pages = [(no, said) for no, said in _part_pages(conn, doc) if start - PAGES_ON <= no <= start + PAGES_ON]
     from .technical_query_match import _headings
 
-    for page, said in reversed([x for x in pages if x[0] < start]):
+    for page, said in [x for x in pages if x[0] == start - 1]:  # one page back: further back too little shows whose words they are
         lines = (said or "").splitlines()
         opens = {i: n for i, h in _headings(lines) if (n := _number_of(h)) and not (i and _REFERS.search(lines[i - 1]))} | dict(_opening_lines(lines))
-        if not opens:
-            continue
+        if not opens or _CONTENTS.search(lines[max(opens)].rstrip()) and len(lines[max(opens)].split()) <= 9:
+            return passage
         at = max(opens)
+        said_last = next((x for x in reversed([y for y in lines[at:] if y.strip()][-FOOT_LINES:]) if not _PAGE_NO.match(x)), "")
+        if not _shown_to_go_on(pages, page, opens[at], unfinished=not _ENDED.search(said_last.rstrip())):
+            return passage
         kept, _last, _cut = _rest(pages, page, at, opens[at], inside=False, max_chars=MOST_PASSAGE)
         clause = " ".join(" ".join(kept).split())
         where = clause.find(words[:80])
