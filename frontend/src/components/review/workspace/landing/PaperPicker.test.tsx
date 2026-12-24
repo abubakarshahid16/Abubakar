@@ -6,7 +6,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PaperPickerList, PickerItem } from "../../../../api/paperPicker";
 
 const load = vi.fn();
-vi.mock("../../../../api/paperPicker", () => ({ paperPicker: { load: (...a: unknown[]) => load(...a) } }));
+const find = vi.fn();
+vi.mock("../../../../api/paperPicker", () => ({ paperPicker: { load: (...a: unknown[]) => load(...a), find: (...a: unknown[]) => find(...a) } }));
 
 import { PICKER_PAGE, PaperPicker } from "./PaperPicker";
 
@@ -27,7 +28,10 @@ function list(over: Partial<Record<string, PickerItem[]>> = {}): PaperPickerList
   return { groups, total, boundary: `${total} documents you may open` };
 }
 
-beforeEach(() => load.mockReset().mockResolvedValue({ ok: true, data: list() }));
+beforeEach(() => {
+  load.mockReset().mockResolvedValue({ ok: true, data: list() });
+  find.mockReset().mockResolvedValue({ ok: true, data: { ids: [], partial: false } });
+});
 
 describe("PaperPicker", () => {
   it("shows six groups, Standards last and folded, each with a count equal to what it lists", async () => {
@@ -113,5 +117,23 @@ describe("PaperPicker", () => {
     load.mockResolvedValue({ ok: true, data: { groups: [], total: 0, boundary: "0 documents you may open" } });
     render(<PaperPicker chosen="" onChoose={vi.fn()} />);
     expect(await screen.findByText(/No documents to choose from yet/)).toBeInTheDocument();
+  });
+
+  it("lists what the Documents page finds for the same words, and says when no paper has them all", async () => {
+    find.mockResolvedValue({ ok: true, data: { ids: ["d1", "not-in-the-list"], partial: true } });
+    render(<PaperPicker chosen="" onChoose={vi.fn()} />);
+    await screen.findByText("7 documents you may open");
+    await userEvent.type(screen.getByLabelText("Find a document"), "fire water pump");
+    expect(await screen.findByText("1 of 7 match. None has every word: these miss one of them")).toBeInTheDocument();
+    expect(find).toHaveBeenLastCalledWith("fire water pump");
+    expect(screen.getByRole("button", { name: /Layout sheet/ })).toBeInTheDocument();
+  });
+
+  it("keeps its own matches when the server cannot be asked", async () => {
+    find.mockResolvedValue({ ok: false, error: { message: "away" } });
+    render(<PaperPicker chosen="" onChoose={vi.fn()} />);
+    await screen.findByText("7 documents you may open");
+    await userEvent.type(screen.getByLabelText("Find a document"), "layout");
+    expect(await screen.findByText("1 of 7 match")).toBeInTheDocument();
   });
 });

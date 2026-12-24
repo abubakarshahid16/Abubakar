@@ -4,6 +4,7 @@
  * are cited most and what changed. Every figure is the server's (`/api/dashboard/brief` and the pages' own answers); the sentences are
  * `needsYou.ts`. Each part is drawn as soon as its figures are here. Kit parts only (kitPages).
  */
+import { MISSING_SEARCH } from "../standards/missingAddress";
 import { READING_CITED } from "../standards/MissingStandards";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 
@@ -111,7 +112,7 @@ const STAGES: Record<WorkStage, string> = { app: "In work", engineer: "Waits for
 const ROWS_SHOWN = 5;
 const shortDay = (day: string) => { const p = dayParts(day.slice(0, 10)); return `${p.date} ${p.month.slice(0, 3)}`; };
 const longDay = (day: string) => { const p = dayParts(day.slice(0, 10)); return `${p.name} ${p.date} ${p.month}`; };
-const openKind = (k: WorkKind, search?: string): Target => ({ view: k.page, search: search ?? k.search ?? undefined });
+const openKind = (k: WorkKind, search?: string): Target => ({ view: k.page, search: search ?? k.search ?? (k.page === "review" ? `?of=${k.id}` : undefined) });
 const openItem = (k: WorkKind, i: WorkItem): Target => (k.page === "deliverables" ? { view: "deliverables" } : k.page === "documents" ? { view: "documents", search: `?open=${encodeURIComponent(i.id)}` }
   : k.page === "review" && !i.reviewed_run ? { view: "review", search: `?document=${encodeURIComponent(i.document_id ?? i.id)}` } : { view: k.page, id: i.id });
 
@@ -261,7 +262,7 @@ function Findings({ brief, missing, onOpen, library = [] }: { brief: Brief; miss
           {missing === undefined ? <Small>{READING_CITED}.</Small> : (
             <Stack gap={4}>
               <RankBars rows={gaps.slice(0, 5).map((g) => ({ key: g.identifier, name: g.identifier, value: g.cited_by.length, words: `${g.cited_by.length} ${plural(g.cited_by.length, "citation", "citations")}` }))} />
-              <div><LinkButton tone="action" weight="semibold" onClick={() => onOpen({ view: "standards" })}>Open the Standards Library</LinkButton></div>
+              <div><LinkButton tone="action" weight="semibold" onClick={() => onOpen({ view: "standards", search: MISSING_SEARCH })}>See the whole list</LinkButton></div>
             </Stack>
           )}
         </Insight>

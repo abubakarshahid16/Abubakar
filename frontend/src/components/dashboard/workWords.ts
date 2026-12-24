@@ -113,7 +113,7 @@ export function firstThings(work: Work, today: string, day: (iso: string) => str
   const sign = (k: WorkKind) => {
     const c = waits(k), d = k.since ? daysBetween(k.since, today) : null;
     out.push({ key: `sign-${k.id}`, kind: k, title: `Check and sign ${n(c)} ${k.id === "submittal" ? `${one(c, "submittal review", "submittal reviews")}` : nameOf(k, c)}`,
-      why: `The app has written the comments. ${d ? `The oldest has waited ${n(d)} ${one(d, "day", "days")} for a signature.` : "An engineer keeps or drops each one, then signs."}`, search: "?show=unsigned" });
+      why: `The app has written the comments. ${d ? `The oldest has waited ${n(d)} ${one(d, "day", "days")} for a signature.` : "An engineer keeps or drops each one, then signs."}`, search: `?show=unsigned&of=${k.id}` });
   };
   const reviewed = kinds.filter((x) => isReview(x) && waits(x) > 0);
   reviewed.filter((k) => k.id === "submittal").forEach(sign);

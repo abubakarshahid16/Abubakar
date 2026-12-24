@@ -16,6 +16,7 @@ import { roleSuggestionSwitch } from "../api/roleSuggestion";
 import { StartReviewStep } from "../components/review/panels/StartReviewStep";
 import { loadReadyCounts } from "../components/review/workspace/landing/readyCounts";
 import type { WorkspaceTab } from "../components/review/workspace/contract";
+import type { ReviewKind } from "../components/review/workspace/workspaceRoute";
 import { WorkspaceLanding } from "../components/review/workspace/landing/WorkspaceLanding";
 import type { DocumentRecord, ReviewRunSummary } from "../types/api";
 import { DocumentsFromContractors } from "../components/review/DocumentsFromContractors";
@@ -54,12 +55,14 @@ const PURPOSE =
   "Each review checks one contractor document against the standards that apply. Each comment shows the standard, clause, page " +
   "and quote. An engineer checks and signs the comments before the contractor sees them.";
 
-export function SubmittalsLandingView({ onOpenRun, onOpenRunTab, inbox = INBOX_IS_DEFAULT, onOpenInbox, onOpenList, workspace = false, isAdmin, openDocumentId = null, unsignedOnly = false }: {
+export function SubmittalsLandingView({ onOpenRun, onOpenRunTab, inbox = INBOX_IS_DEFAULT, onOpenInbox, onOpenList, workspace = false, isAdmin, openDocumentId = null, unsignedOnly = false, only = null }: {
   onOpenRun: (runId: string) => void;
   /** `/review?document=<id>`: once the list has loaded, open that paper as its row's Review button does (its newest review, else the pre-start step). */
   openDocumentId?: string | null;
   /** `/review?show=unsigned`: open on the papers whose newest review is finished and not signed off. */
   unsignedOnly?: boolean;
+  /** `/review?of=submittal|review`: only the papers one row of the Dashboard's board counts. */
+  only?: ReviewKind | null;
   /** v2.2: open a review straight on one tab ("Preview CRS"). Left out, no such button. */
   onOpenRunTab?: (runId: string, tab: WorkspaceTab) => void;
   /** Whether the reader is an administrator; New review refuses a
@@ -263,7 +266,7 @@ export function SubmittalsLandingView({ onOpenRun, onOpenRunTab, inbox = INBOX_I
           documents={documents} runs={runs} submittalsTotal={submittalsTotal}
           documentsFailed={documentsFailed} isAdmin={isAdmin} generalReviewOn={generalOn}
           onOpenRun={onOpenRun} onOpenRunTab={onOpenRunTab} onReload={reload}
-          loadReadyCounts={loadReadyCounts} toSign={unsignedOnly ? toSign : undefined}
+          loadReadyCounts={loadReadyCounts} toSign={unsignedOnly ? toSign : undefined} only={only}
         />
       )}
       {phase.kind === "ready" && !workspace && !inbox && (

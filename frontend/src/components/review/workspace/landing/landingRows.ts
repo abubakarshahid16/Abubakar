@@ -12,6 +12,7 @@
  */
 import type { DocumentRecord, ReviewRunSummary } from "../../../../types/api";
 import { groupRunsByDocument, runStatusLabel } from "../../reviewFormat";
+import type { ReviewKind } from "../workspaceRoute";
 import { type InboxState, type ReadyCounts, foundLine, inboxStateOf } from "../../inbox/inboxState";
 
 export interface LandingRow {
@@ -81,6 +82,14 @@ export function landingRowsOf(documents: DocumentRecord[], runs: ReviewRunSummar
   return [...byId.values()].sort(byActivity);
 }
 
+/** What the Dashboard's board counts as a review of another paper: one that is finished or under way. */
+const ON_THE_BOARD = new Set(["completed", "running", "queued"]);
+/** `/review?of=submittal|review`: the papers one row of the Dashboard's board counts, no other. */
+export function rowsOf(rows: readonly LandingRow[], only: ReviewKind | null | undefined): LandingRow[] {
+  if (!only) return [...rows];
+  return rows.filter((row) => (only === "submittal" ? row.submittal : !row.submittal && ON_THE_BOARD.has(row.latest?.status ?? "")));
+}
+
 export type LandingGroupId = "submittals" | "reviewed" | "library";
 /** What the contractor sent, then every other paper that has a review (or whose start failed), then the papers nobody asked to review. */
 export function groupsOf(rows: readonly LandingRow[], startFailed: (documentId: string) => boolean): Array<{ id: LandingGroupId; rows: LandingRow[] }> {
@@ -99,10 +108,10 @@ function byActivity(a: LandingRow, b: LandingRow): number {
   return a.filename.localeCompare(b.filename);
 }
 
-/** The search box: file name contains the words typed, any case. */
+/** The search box: the file name holds every word typed, in any order and case. */
 export function matchesName(filename: string, query: string): boolean {
-  const q = query.trim().toLowerCase();
-  return q === "" || filename.toLowerCase().includes(q);
+  const name = filename.toLowerCase();
+  return query.toLowerCase().split(/\s+/).every((word) => name.includes(word));
 }
 
 export type ChipTone = "attention" | "ready" | "done" | "moving" | "failed" | "quiet";

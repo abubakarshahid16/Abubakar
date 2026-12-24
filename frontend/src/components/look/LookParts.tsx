@@ -57,10 +57,12 @@ export function InfoTip({ label = "More about this", children }: { label?: strin
 
 /** A long section folded under the new look (owner: the main thing first, detail folded): its heading stays visible as the fold's
  *  summary, with its count, so nothing waiting is hidden from view; the classic look shows the heading and body as before. */
-export function SectionFold({ on, heading, children }: { on: boolean; heading: ReactNode; children: ReactNode }) {
+export function SectionFold({ on, heading, children, open }: { on: boolean; heading: ReactNode; children: ReactNode;
+  /** It starts open: the reader came for what is in it. */
+  open?: boolean }) {
   if (!on) return <>{heading}{children}</>;
   return (
-    <details className="look-details flex flex-col gap-2">
+    <details className="look-details flex flex-col gap-2" open={open || undefined}>
       <summary className="cursor-pointer select-none">
         {heading}
         <span className="ml-2 text-xs font-semibold text-signal-300 hover:underline">Show</span>

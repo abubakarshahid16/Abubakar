@@ -33,6 +33,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { DocumentRecord, ReviewRunSummary } from "../../../../types/api";
 import type { ReadyCounts } from "../../inbox/inboxState";
 import type { WorkspaceTab } from "../contract";
+import type { ReviewKind } from "../workspaceRoute";
 import { NewReviewDropZone } from "../NewReviewDropZone";
 import { useViewMode } from "../useViewMode";
 import { ViewModeSwitch } from "../ViewModeSwitch";
@@ -41,7 +42,7 @@ import { LandingDocumentRow } from "./LandingDocumentRow";
 import { useAgentSwitch } from "../../agent/useAgentSwitch";
 import { StartReviewBar } from "./StartReviewBar";
 import { startFailureOf } from "../startFailures";
-import { allRunsOf, groupsOf, landingRowsOf, matchesName, type LandingGroupId, type LandingRow } from "./landingRows";
+import { allRunsOf, groupsOf, landingRowsOf, matchesName, rowsOf, type LandingGroupId, type LandingRow } from "./landingRows";
 import { loadReadyCounts as defaultLoadReadyCounts } from "./readyCounts";
 import { NEW_LOOK } from "../../../../look";
 import { InfoTip } from "../../../look/LookParts";
@@ -87,19 +88,21 @@ export const NOT_ADMIN_LANDING_MESSAGE =
 
 export function WorkspaceLanding({
   documents, runs, isAdmin, onOpenRun, onOpenRunTab, onReload,
-  loadReadyCounts = defaultLoadReadyCounts, generalReviewOn = false, toSign, loading = false, documentsLoading = false,
+  loadReadyCounts = defaultLoadReadyCounts, generalReviewOn = false, toSign, only: onlyAsked = null, documentsFailed = false, loading = false, documentsLoading = false,
 }: {
   /** The reviews list has not arrived yet: the page frame is drawn at once and the list says it is loading. */
   loading?: boolean;
   /** Open on these papers: their newest review waits for a signature, by the server's own count. One press shows every paper again.
    *  undefined: not asked for; null: asked for and not known (still being read, or it failed): then every paper is listed. */
   toSign?: readonly string[] | null;
+  /** Only what a contractor sent, or only the other papers with a review: the row of the Dashboard's board that was pressed. */
+  only?: ReviewKind | null;
   /** The papers never reviewed are still being read: they join the list when they come. */
   documentsLoading?: boolean;
   documents: DocumentRecord[];
   runs: ReviewRunSummary[];
   submittalsTotal: number | null;
-  /** Kept for the page that passes it: the picker now says for itself when its own list fails, so this card no longer does. */
+  /** The list of papers could not be read: which reviews are submittals is then not known, and every review is listed. */
   documentsFailed?: boolean;
   /** False: a non-administrator (no start, no upload, no cancel). Left out:
    *  not known yet; the server decides and refuses in plain words. */
@@ -123,11 +126,14 @@ export function WorkspaceLanding({
   const [everyPaper, setEveryPaper] = useState(false);
   const unsigned = !!toSign && !everyPaper;
   const askedToSign = toSign !== undefined;
-  useEffect(() => setEveryPaper(false), [askedToSign]); // Back to the address that asks for them shows them again
+  const only = everyPaper || documentsFailed ? null : onlyAsked;
+  /** Somebody came for a list: it stands first, the New review card after it (walk of 24 Dec 2026: the upload card hid the five asked for). */
+  const listFirst = askedToSign || onlyAsked !== null;
+  useEffect(() => setEveryPaper(false), [askedToSign, onlyAsked]); // Back to the address that asks for them shows them again
   const [limit, setLimit] = useState(LANDING_PAGE);
   const [limits, setLimits] = useState<Partial<Record<LandingGroupId, number>>>({});
   // a new search or the other list starts again from the first page
-  useEffect(() => setLimit(LANDING_PAGE), [query, showAll, unsigned]);
+  useEffect(() => setLimit(LANDING_PAGE), [query, showAll, unsigned, only]);
   const [counts, setCounts] = useState<Record<string, ReadyCounts | null>>({});
   const asked = useRef(new Set<string>());
   // Simple view folds the flat "All reviews" list away (one press opens it).
@@ -139,11 +145,13 @@ export function WorkspaceLanding({
   const agentOn = useAgentSwitch() !== null;
   const rows = useMemo(() => landingRowsOf(documents, runs), [documents, runs]);
   const allItems = useMemo(() => allRunsOf(documents, runs), [documents, runs]);
-  const signRows = unsigned ? rows.filter((row) => toSign!.includes(row.documentId)) : rows;
+  const ofKind = rowsOf(rows, only);
+  const signRows = unsigned ? ofKind.filter((row) => toSign!.includes(row.documentId)) : ofKind;
+  const listLoading = loading || ((rows.length === 0 || only !== null) && documentsLoading);
   const shownRows = signRows.filter((row) => matchesName(row.filename, query));
   const shownItems = allItems.filter((item) => matchesName(item.filename, query));
   // the page's own order: what the contractor sent, the other reviewed papers, the rest folded; a search looks through all of them at once
-  const groups = NEW_LOOK && !query.trim() ? groupsOf(signRows, (id) => startFailureOf(id) !== null) : null;
+  const groups = NEW_LOOK && !query.trim() && only === null ? groupsOf(signRows, (id) => startFailureOf(id) !== null) : null;
   const limitOf = (id: LandingGroupId) => limits[id] ?? LANDING_PAGE;
   const pageRows = groups ? groups.flatMap((g) => g.rows.slice(0, limitOf(g.id))) : shownRows.slice(0, limit);
   const pageItems = shownItems.slice(0, limit);
@@ -194,6 +202,26 @@ export function WorkspaceLanding({
     <ShowMore testId={`landing-more-${id}`} shown={Math.min(limitOf(id), all.length)} total={all.length} step={LANDING_PAGE} onMore={() => setLimits((was) => ({ ...was, [id]: limitOf(id) + LANDING_PAGE }))} />
   </>;
 
+  const newReview = (
+    <section
+      aria-labelledby="new-review-card-title"
+      className="space-y-4 rounded-[var(--radius-md)] border border-ink-700 bg-ink-850 p-4"
+      data-testid="new-review-card"
+    >
+      <h2 id="new-review-card-title" className="text-lg font-semibold text-slateish-100">New review</h2>
+      {!mayStart ? (
+        <p className="text-sm text-slateish-300" data-testid="not-admin-message">{NOT_ADMIN_LANDING_MESSAGE}</p>
+      ) : (
+        <>
+          {/* the picker loads its own list and says so itself when that fails; this card says nothing about the older list below */}
+          <StartReviewBar runs={runs} onStarted={onOpenRun} />
+          <p className="text-xs font-semibold uppercase tracking-wide text-slateish-400">or</p>
+          <NewReviewDropZone onStarted={onOpenRun} isAdmin={isAdmin} heading={null} />
+        </>
+      )}
+    </section>
+  );
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-end gap-3">
@@ -211,23 +239,7 @@ export function WorkspaceLanding({
         )}
         <ViewModeSwitch mode={mode} onMode={setMode} />
       </div>
-      <section
-        aria-labelledby="new-review-card-title"
-        className="space-y-4 rounded-[var(--radius-md)] border border-ink-700 bg-ink-850 p-4"
-        data-testid="new-review-card"
-      >
-        <h2 id="new-review-card-title" className="text-lg font-semibold text-slateish-100">New review</h2>
-        {!mayStart ? (
-          <p className="text-sm text-slateish-300" data-testid="not-admin-message">{NOT_ADMIN_LANDING_MESSAGE}</p>
-        ) : (
-          <>
-            {/* the picker loads its own list and says so itself when that fails; this card says nothing about the older list below */}
-            <StartReviewBar runs={runs} onStarted={onOpenRun} />
-            <p className="text-xs font-semibold uppercase tracking-wide text-slateish-400">or</p>
-            <NewReviewDropZone onStarted={onOpenRun} isAdmin={isAdmin} heading={null} />
-          </>
-        )}
-      </section>
+      {listFirst ? null : newReview}
 
       {mayStart && notReviewed.length > 0 && generalReviewOn && !NEW_LOOK && (
         <p className="text-sm text-slateish-300" data-testid="review-each-line">{REVIEW_EACH_LINE}</p>
@@ -235,19 +247,19 @@ export function WorkspaceLanding({
 
       <section aria-labelledby="landing-list-title" className="space-y-3 pb-20" data-testid="landing-list">
         <h2 id="landing-list-title" className="text-lg font-semibold text-slateish-100">
-          {showAll ? "All reviews" : unsigned && !loading ? `Reviews not signed off (${signRows.length.toLocaleString("en-US")})` : NEW_LOOK && groups ? "Reviews" : "Your submittals"}
+          {showAll ? "All reviews" : (unsigned || only) && !listLoading ? listTitle(only, unsigned, signRows.length) : NEW_LOOK && groups ? "Reviews" : "Your submittals"}
         </h2>
-        {unsigned && !showAll && !loading && (
+        {(unsigned || only) && !showAll && !listLoading && (
           <p className="text-sm text-slateish-300" data-testid="landing-unsigned">
-            {signRows.length > 0 ? "The newest review of each of these papers is finished and waits for an engineer's signature. " : null}<LinkButton tone="action" onClick={() => setEveryPaper(true)}>Show every submittal</LinkButton>
+            {unsigned && signRows.length > 0 ? "The newest review of each of these papers is finished and waits for an engineer's signature. " : null}<LinkButton tone="action" onClick={() => setEveryPaper(true)}>Show every paper</LinkButton>
           </p>
         )}
-        {rows.length > 0 && !showAll && !unsigned && (
+        {rows.length > 0 && !showAll && !unsigned && !only && (
           <p className="text-sm text-slateish-300" data-testid="landing-first-line">
             Open the newest review of a file, or start a new one. Older reviews stay folded under each file.
           </p>
         )}
-        {loading || (rows.length === 0 && documentsLoading) ? (
+        {listLoading ? (
           <div role="status" aria-busy="true" className="space-y-2" data-testid="landing-loading">
             <p className="text-sm text-slateish-300">Loading your reviews…</p>
             {[0, 1, 2].map((n) => <div key={n} className="h-16 animate-pulse rounded-[var(--radius-md)] bg-ink-800" aria-hidden="true" />)}
@@ -282,7 +294,7 @@ export function WorkspaceLanding({
             {showAll ? (
               <><AllReviewsList items={pageItems} counts={counts} onOpenRun={onOpenRun} /><ShowMore testId="landing-more" shown={pageItems.length} total={shownItems.length} step={LANDING_PAGE} onMore={() => setLimit((n) => n + LANDING_PAGE)} /></>
             ) : shownRows.length === 0 ? (
-              <p className="text-sm text-slateish-300" data-testid="landing-no-match">{unsigned && !query.trim() ? "Every finished review is signed off." : "No file name matches what you typed."}</p>
+              <p className="text-sm text-slateish-300" data-testid="landing-no-match">{!query.trim() ? (unsigned ? "Every finished review is signed off." : "None yet.") : "No file name matches what you typed."}</p>
             ) : groups ? (
               <div className="space-y-8">
                 {groups.map((g) => {
@@ -304,8 +316,15 @@ export function WorkspaceLanding({
           </>
         )}
       </section>
+      {listFirst ? newReview : null}
     </div>
   );
+}
+
+/** What the list holds, with its number: the same number as on the Dashboard. */
+function listTitle(only: ReviewKind | null, unsigned: boolean, count: number): string {
+  const what = only === "submittal" ? (unsigned ? "Submittal reviews" : "Submittals from contractors") : only === "review" ? (unsigned ? "Reviews of other papers" : "Other papers with a review") : "Reviews";
+  return `${what}${unsigned ? " not signed off" : ""} (${count.toLocaleString("en-US")})`;
 }
 
 /** Only the asked ids, each a count or null (never undefined). */

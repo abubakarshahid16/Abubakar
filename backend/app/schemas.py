@@ -2291,6 +2291,10 @@ class ExpectedDeliverable(BaseModel):
     source_document_id: str | None = None
     source_name: str | None = None
     source_page: int | None = None
+    #: the paper's title, where one is recorded
+    source_title: str | None = None
+    #: the sentence of the paper that asks for it; null when it is not known
+    asks: str | None = None
 
 
 class ExpectedDeliverableList(ListPage):

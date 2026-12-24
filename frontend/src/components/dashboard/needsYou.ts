@@ -3,6 +3,7 @@
  * the figures the server counted into sentences and an order. It counts nothing itself, and a figure that did not come is named as
  * missing (`unknown`), never taken as 0.
  */
+import { MISSING_SEARCH } from "../standards/missingAddress";
 import type { BriefQuery, DashboardBrief } from "../../api/dashboardBrief";
 import type { ManagementSummary, MetricWarning, MissingStandard, ReviewDashboard } from "../../types/api";
 import { daysWords } from "../../views/technicalQueryInbox";
@@ -147,7 +148,7 @@ export function needs(f: Figures): Need[] {
       why: "Our papers cite these standards. Until a licensed copy is added, a review says the standard is not held and leaves that point to an engineer.",
       decide: "Buy a licensed copy, or have an engineer check these points by hand?",
       rows: gaps.slice(0, ROWS).map((g) => ({ key: g.identifier, name: g.identifier, text: g.obtain?.publisher ?? "", note: `${n(g.cited_by.length)} ${plural(g.cited_by.length, "citation", "citations")}` })),
-      action: { words: "See the missing standards", to: { view: "standards" } },
+      action: { words: "See the missing standards", to: { view: "standards", search: MISSING_SEARCH } },
       foot: gaps.length > ROWS ? `The ${ROWS} cited most of ${n(gaps.length)} are shown.` : undefined,
     });
   }
