@@ -8,9 +8,9 @@ import { RunPlan } from "./AnalysisRunPlan";
 import { enginesFor } from "./analysisModel";
 
 describe("the Analysis page in one kit", () => {
-  it("has the kit's page title, no subtitle line, and no market notice at the top (it is in the market panel)", () => {
+  it("has the shared page opening with one plain line, no one-off subtitle, and no market notice at the top (it is in the market panel)", () => {
     render(<AnalysisHeader />);
-    expect(screen.getByRole("heading", { level: 1, name: "Analysis Hub" }).className).toContain("kit-title");
+    expect(screen.getByRole("heading", { level: 1, name: "Analysis Hub" }).className).toContain("kit-band__title");
     expect(screen.queryByText("Ask about your documents")).toBeNull();
     expect(screen.queryByText("Market rule")).toBeNull();
   });

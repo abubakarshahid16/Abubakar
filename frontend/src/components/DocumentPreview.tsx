@@ -89,7 +89,7 @@ export function DocumentPreview(
           // The failure KIND, never a server-authored sentence.
           message:
             result.failure.kind === "unavailable"
-              ? "The original file is no longer stored."
+              ? "The original file of this paper is not on this computer. What was read from it is still here; add the file again to see its pages."
               : result.failure.kind === "unauthenticated"
                 ? "Your session has expired. Sign in to view this document."
                 : "The original file could not be loaded.",

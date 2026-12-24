@@ -175,7 +175,7 @@ export function SubmittalsLandingView({ onOpenRun, onOpenRunTab, inbox = INBOX_I
    *  dropped, and never retried silently. */
 
   return (
-    <section className="mx-auto w-full max-w-7xl space-y-6" aria-labelledby="submittals-landing-title">
+    <section className={NEW_LOOK ? "w-full space-y-6" : "mx-auto w-full max-w-7xl space-y-6"} aria-labelledby="submittals-landing-title">
       {NEW_LOOK ? (
         // the new look (owner): the page title is the menu's name; the purpose is one fold away, the work comes first
         <header>

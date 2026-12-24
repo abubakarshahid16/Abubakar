@@ -23,7 +23,7 @@
  * unbuilt one.
  */
 import { NEW_LOOK } from "../look";
-import { Button, ShowMore, StatusChip, Tag } from "../components/kit/Kit";
+import { Button, PageHeader, ShowMore, StatusChip, Tag } from "../components/kit/Kit";
 import { formatWhen } from "../format/when";
 import { useCallback, useEffect, useState } from "react";
 
@@ -90,16 +90,11 @@ export function StandardsView({ isAdmin = false }: { isAdmin?: boolean }) {
 
   return (
     <div className="flex flex-col gap-4">
+      {NEW_LOOK ? (
+        <PageHeader title="Standards Library" lead={<span data-testid="standards-summary">The standards that reviews check documents against. Search for one, then open it to see its requirements.</span>} />
+      ) : (
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-medium">Standards Library</h1>
-          {NEW_LOOK && (
-            <p data-testid="standards-summary" className="mt-1 text-sm text-slateish-300">
-              The standards that reviews check documents against. Search for one, then open it to see its requirements.
-            </p>
-          )}
-        </div>
-        {NEW_LOOK ? null : (
+        <h1 className="text-lg font-medium">Standards Library</h1>
         <label className="flex items-center gap-2 text-xs">
           <input
             type="checkbox"
@@ -108,8 +103,8 @@ export function StandardsView({ isAdmin = false }: { isAdmin?: boolean }) {
           />
           Show superseded
         </label>
-        )}
       </header>
+      )}
 
       {load.standards.length === 0 ? (
         <EmptyState

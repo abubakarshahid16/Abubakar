@@ -24,6 +24,12 @@
 :root[data-look="new"] main {
   /* ---- the band ---- */
   & .kit-band { margin: 0 calc(-1 * var(--kit-gutter)); padding: 30px var(--kit-gutter) 34px; background: var(--kit-band-bg); color: var(--kit-band-fg); }
+  /* the low form: a page's name and one line, where no figure opens the page */
+  & .kit-band--page { padding-block: 24px 26px; margin-bottom: 28px; }
+  & .kit-band--page h1.kit-band__title { max-width: none; font-size: 28px; line-height: 1.2; }
+  & .kit-band--page .kit-band__lead { margin-top: 6px; max-width: 80ch; }
+  & .kit-band--page .kit-band__lead * { color: inherit; }
+  & .kit-band__updated { margin: 6px 0 0; font-size: 14px; color: var(--kit-band-soft); }
   & .kit-band__head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 32px; }
   & .kit-band__text { min-width: 0; flex: 1 1 320px; }
   & .kit-band__eyebrow { margin: 0 0 6px; font-size: 15px; color: var(--kit-band-soft); }
