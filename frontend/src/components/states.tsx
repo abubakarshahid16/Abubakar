@@ -122,9 +122,9 @@ export function ErrorState({ error, onRetry }: { error: ApiError; onRetry?: () =
 
 /**
  * Shown whenever the API cannot be reached: nobody may mistake it for a quiet app. A manager reads what it means and that the page
- * comes back by itself (the shell asks again every few seconds); the commands stand folded, for the person who keeps the app running.
+ * comes back by itself where the shell asks again every few seconds (`returns`); the commands stand folded, for the person who keeps the app running.
  */
-export function DisconnectedState({ onRetry }: { onRetry?: () => void }) {
+export function DisconnectedState({ onRetry, returns = false }: { onRetry?: () => void; /** The page asks again by itself (the shell does). */ returns?: boolean }) {
   return (
     <div
       role="alert"
@@ -132,8 +132,7 @@ export function DisconnectedState({ onRetry }: { onRetry?: () => void }) {
     >
       <p className="font-medium text-warn-500">The app is not answering at the moment</p>
       <p className="mt-2 text-slateish-300">
-        It may be getting an update, which takes a few minutes. You do not have to do anything: this page comes back by
-        itself. Figures you saw before may be out of date.
+        It may be getting an update, which takes a few minutes. {returns ? "You do not have to do anything: this page comes back by itself." : "Then press \u201cTry now\u201d."} Figures you saw before may be out of date.
       </p>
       <p className="mt-2 text-slateish-300">Still here after 15 minutes? Tell the person who keeps the app running.</p>
       {onRetry && (

@@ -20,14 +20,16 @@ export function groups(rows: readonly RegisterRow[]): RegisterRow[][] {
 }
 
 export function useFolded(rows: readonly RegisterRow[], { all = false, chosen = null }: { all?: boolean; chosen?: string | null } = {}): { list: FoldedRow[]; words: string } {
-  const [pressed, setPressed] = useState<Readonly<Record<string, boolean>>>({});
+  const [pressed, setPressed] = useState<Readonly<Record<string, { open: boolean; chosen: string | null }>>>({});
   const list: FoldedRow[] = [];
   let away = 0;
   for (const [row, ...others] of all ? rows.map((r) => [r]) : groups(rows)) {
     if (others.length === 0) { list.push({ row, under: false }); continue; }
-    const open = pressed[row.document_id] ?? others.some((r) => r.document_id === chosen); // a chosen file is never out of sight at first
+    // a file chosen since the last press is never out of sight
+    const holds = others.some((r) => r.document_id === chosen), press = pressed[row.document_id];
+    const open = press && (press.chosen === chosen || !holds) ? press.open : holds;
     const files = `${others.length} more ${others.length === 1 ? "file" : "files"} of this part`;
-    list.push({ row, under: false, more: { label: open ? `Hide ${files}` : files, open, onToggle: () => setPressed((now) => ({ ...now, [row.document_id]: !open })) } });
+    list.push({ row, under: false, more: { label: open ? `Hide ${files}` : files, open, onToggle: () => setPressed((now) => ({ ...now, [row.document_id]: { open: !open, chosen } })) } });
     if (open) list.push(...others.map((r) => ({ row: r, under: true }))); else away += others.length;
   }
   return { list, words: away === 0 ? "" : `, ${away} of them folded under the same part` };

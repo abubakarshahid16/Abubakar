@@ -538,7 +538,7 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
         </div>
       )}
       {connection.state === "offline" ? (
-        <DisconnectedState onRetry={recheck} />
+        <DisconnectedState onRetry={recheck} returns />
       ) : route.kind === "forbidden" ? (
         <section className="mx-auto w-full max-w-3xl px-4 py-10" role="alert" aria-labelledby="forbidden-title">
           <h1 id="forbidden-title" className="text-2xl font-semibold text-slateish-100">This address cannot be opened</h1>

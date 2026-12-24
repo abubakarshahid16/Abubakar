@@ -66,19 +66,17 @@ def contract(temp_db):  # noqa: F811
     _doc("b2", "SCHEDULE B - Attachment II - Rev 01.pdf", "", role=CON)
     _doc("b9", "09k - SCHEDULE B - Att IX - Matrix of duties - Rev 00.pdf", "", role=CON)
     _doc("a1", "SCHEDULE A - APPENDIX 1 - Rev 03.pdf", "", role=CON)
-    _doc("other", "Schedule B - Boat hire terms - Rev 01.pdf", "CONTRACT No. ZZ777YY55\nBoats", role=CON)
     _doc("index", "Widget Project - Contract Index.pdf", INDEX, role=CON)
-    return ["b6", "b7", "b7x", "b2", "b9", "a1", "other", "index"]
+    return ["b6", "b7", "b7x", "b2", "b9", "a1", "index"]
 
 
 def test_the_newest_revision_first_and_the_older_one_marked(contract):
     page = _page(contract)
-    assert [r["document_id"] for r in page["rows"] if r["part"]] == ["a1", "b7", "b7x", "b6", "other", "b2", "b9"]
+    assert [r["document_id"] for r in page["rows"] if r["part"]] == ["a1", "b7", "b7x", "b6", "b2", "b9"]
     rows = _rows(contract)
-    assert rows["b6"]["older_than"] == {"document_id": "b7x", "revision": "07"} and rows["b6"]["also_held"] == []
+    assert rows["b6"]["older_than"] == {"document_id": "b7", "revision": "07"} and rows["b6"]["also_held"] == []
     assert rows["b7"]["older_than"] is None and rows["b7"]["also_held"] == ["b7x"]
-    assert rows["other"]["older_than"] is None and rows["b6"]["state"] is None  # nothing says which one governs
-    assert rows["other"]["title"] == "Schedule B: Boat hire terms"  # another contract's schedule: this index does not name it
+    assert rows["b6"]["state"] is None  # nothing says which one governs
     assert rows["b7"]["title"] == "Schedule B: Job Specification" and rows["a1"]["title"] == "Schedule A, Appendix 1: Insurances"
     assert rows["b9"]["title"] == "Schedule B, Attachment IX: Matrix of duties"  # not in the index: its own words
     assert rows["a1"]["where"]["title"] == C.WHERE_INDEX
@@ -88,6 +86,34 @@ def test_a_search_never_puts_the_older_revision_first_and_finds_a_part_by_its_na
     found = [r["document_id"] for r in _page(contract, q="job specification", sort="best")["rows"]]
     assert found.index("b6") > max(found.index("b7"), found.index("b7x"))
     assert [r["document_id"] for r in _page(contract, q="insurance", sort="best")["rows"]] == ["a1"]
+
+
+def test_different_papers_are_never_one_part(contract):
+    more = {"n1": "SCHEDULE B - Attachment 1 - Offices - Rev 01.pdf", "n2": "SCHEDULE B - Attachment 2 - Fencing - Rev 03.pdf", "n13": "SCHEDULE B - Attachment XIII - Paint - Rev 01.pdf",
+            "p1": "SCHEDULE B - Part 1 - Scope - Rev 01.pdf", "am": "Amendment 2 to SCHEDULE B - Rev 01.pdf", "pay": "Payment schedule a summary.pdf", "hire": "Schedule B - Rope hire - Rev 01.pdf"}
+    for i, name in more.items():
+        _doc(i, name, "", role=CON)
+    rows = _rows([*contract, *more])
+    assert [rows[i]["part"] for i in more] == [
+        "Schedule B, Attachment I", "Schedule B, Attachment II", "Schedule B, Attachment XIII", "Schedule B, Part 1", "Schedule B, Amendment 2", None, "Schedule B"]
+    assert all(rows[i]["older_than"] is None and rows[i]["also_held"] == [] for i in more)
+    assert rows["hire"]["title"] == "Schedule B: Rope hire" and rows["n13"]["title"] == "Schedule B, Attachment XIII: Paint"
+
+
+def test_with_a_second_contract_held_only_papers_whose_own_words_agree_are_compared(contract):
+    _doc("other", "Schedule B - Rev 09.pdf", "CONTRACT No. ZZ777YY55\nBoats", role=CON)
+    rows = _rows([*contract, "other"])
+    assert rows["other"]["title"] == "Schedule B" and rows["other"]["older_than"] is None  # this index does not name it
+    assert rows["b6"]["older_than"] == {"document_id": "b7", "revision": "07"} and rows["b7"]["also_held"] == ["b7x"]
+    assert rows["a1"]["title"] == "Schedule A, Appendix 1"  # nothing says whose appendix it is
+
+
+def test_papers_of_two_contracts_are_never_compared(temp_db):  # noqa: F811
+    _doc("one", "SCHEDULE C - Attachment V - Rev 02.pdf", "CONTRACT No. AB001CD99\nRates", role=CON)
+    _doc("two", "ZZ777YY55 SCHEDULE C - Attachment V - Rev 00.pdf", "", role=CON)
+    _doc("unknown", "Schedule C Attachment V - Rev 01.pdf", "", role=CON)
+    assert all(r["older_than"] is None for r in _rows(["one", "two", "unknown"]).values())  # two contracts held: one without a number is neither's
+    assert _rows(["one", "unknown"])["unknown"]["older_than"] == {"document_id": "one", "revision": "02"}
 
 
 def test_the_contracts_parts_stand_before_the_papers_beside_it(contract):

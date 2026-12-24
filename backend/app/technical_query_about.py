@@ -31,9 +31,9 @@ _LABEL = re.compile(r"^about .{0,300}?, the contractor asks for the following:?\
 _LEAD = re.compile(r"\s*about\s+(.{1,300}?),\s+the contractor asks for the following", re.IGNORECASE)
 #: A project's code alone: a number and short all-capital parts.
 _CODE = re.compile(r"[\W_]*\d{3,}(?:[-_][A-Z0-9]{1,5})*[\W_]*")
-#: A page's own heading that ran into the text ("AB001CD24 90000-PRM-0002 Page 2 of 2 Company General Use"): at a line's start, or with its codes or mark.
+#: A page's own heading that ran into the text ("AB001CD24 90000-PRM-0002 Page 2 of 2 Company General Use"): at a line's start, or with its mark.
 _PAGE_HEAD = re.compile(
-    r"(?:(?<!\S)(?:[A-Z0-9][\w-]*\d[\w-]*\s+){1,4}Page\s+\d+\s+of\s+\d+(?:\s+Company\s+General\s+Use)?|\bPage\s+\d+\s+of\s+\d+\s+Company\s+General\s+Use|^\s*Page\s+\d+\s+of\s+\d+)"
+    r"(?:(?<!\S)(?:[A-Z0-9][\w-]*\d[\w-]*\s+){1,4}Page\s+\d+\s+of\s+\d+\s+Company\s+General\s+Use|^[ \t]*(?:[A-Z0-9][\w-]*\d[\w-]*\s+){1,4}Page\s+\d+\s+of\s+\d+(?!\s+(?:is|are|was|were)\b)|\bPage\s+\d+\s+of\s+\d+\s+Company\s+General\s+Use|^\s*Page\s+\d+\s+of\s+\d+)"
     r"(?:\s+QUESTION\b)?\s*",
     re.MULTILINE,
 )

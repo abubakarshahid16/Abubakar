@@ -512,6 +512,10 @@ it("a chosen file is never folded out of sight, and a list to settle shows every
   show({ initialSearch: "?open=y" });
   await screen.findByRole("button", { name: "Hide 1 more file of this part" });
   expect(listed()).toBe(2);
+  fireEvent.click(screen.getByRole("button", { name: "Hide 1 more file of this part" })); // a press of a person is kept
+  expect(listed()).toBe(1);
+  fireEvent.click(screen.getByRole("button", { name: /Title x/ }));
+  expect(listed()).toBe(1);
   fireEvent.click(screen.getByTestId("need-same_number"));
   await waitFor(() => expect(listed()).toBe(2));
   expect(screen.queryByRole("button", { name: /more file/ })).toBeNull();
