@@ -265,10 +265,17 @@ class Result(agentic_rag.Result):
     bid_answers: frozenset = frozenset()
     #: the contract's clauses on design work, cost and notice given by code at the start (evidence ids): after the other sources, unless a point names them
     cost_sources: frozenset = frozenset()
+    #: what the held letters say of the start of the works ({"document_id", "name", "page", "text"}): context for the one who decides, never a source
+    letters: tuple[dict, ...] = ()
     #: how the contract handles this KIND of request, as the app read it: {"point", "sources"}; None when no source was named
     route: dict | None = None
     #: what code looked up for the exceptions and referred clauses of the deciding sources (`technical_query_complete`)
     followed: technical_query_complete.Followed | None = None
+
+    def letters_text(self) -> str:
+        from .technical_query_cost_sources import letters_text
+
+        return letters_text(self.letters)
 
     def open_text(self) -> str:
         """What stayed open, told to the one who decides: each with its kind, so nothing is invented for it and nothing is called absent."""
@@ -617,6 +624,8 @@ class Investigation(agentic_rag.Loop):
             with connect() as conn:
                 refs = tuple(dict.fromkeys(r for p in found if (r := self.add(conn, p)) is not None))  # a letter is context (C): named, never cited
             self.result.cost_sources = frozenset(self._entry(r)["evidence_id"] for r in refs if r[0] == "S")
+            entries = [self._entry(r) for r in refs if r[0] == "C"]  # with their documents: declared with the reply's request
+            self.result.letters = tuple({"document_id": e["document_id"], "name": e["label"].split(" (")[0], "page": e["page_start"], "text": e["raw"]} for e in entries)
             return refs
         except Exception as exc:  # noqa: BLE001
             log.info("technical query: the clauses on cost were not listed (%s)", type(exc).__name__)

@@ -39,6 +39,15 @@ _LETTER = re.compile(r"(?<![A-Za-z])letters?(?![A-Za-z])", re.IGNORECASE)
 _kept: dict[tuple[frozenset[str], frozenset[str]], tuple[float, list[dict[str, Any]]]] = {}
 
 
+LETTERS_HEAD = "WHEN THE WORKS STARTED, from letters held (context, never cited with a number; only for the date that a notice period is counted from):"
+LETTER_CHARS = 1500
+
+
+def letters_text(letters) -> str:
+    """What the letters found say, for the one who decides; "" when none was found."""
+    return "\n\n".join([LETTERS_HEAD, *(f"({x['name']}, page {x['page']})\n{x['text'][:LETTER_CHARS]}" for x in letters)]) if letters else ""
+
+
 def scopes(readable: frozenset[str], contracts: frozenset[str]) -> tuple[frozenset[str], frozenset[str]]:
     """(the contract documents to ask: no older copy of one that is held newer, no proposal; the letters, by the kind the app recorded or by their name), of what
     the person may read."""

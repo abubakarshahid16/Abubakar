@@ -59,12 +59,14 @@ def test_the_look_through_gets_them_as_sources_and_a_failure_loses_nothing(monke
 
     run = object.__new__(G.Investigation)
     run.result = G.Result()
-    monkeypatch.setattr(G.Investigation, "_entry", lambda self, ref: {"evidence_id": f"e-{ref}"})
+    monkeypatch.setattr(G.Investigation, "_entry", lambda self, ref: {"evidence_id": f"e-{ref}", "document_id": "letter", "page_start": 2, "label": "Letter 10 (context)", "raw": "The works start on day one."})
     run.question, run.readable = "The two papers conflict.", frozenset({"terms"})
     monkeypatch.setattr(C, "contract_ids", lambda ids: ids)
     monkeypatch.setattr(S, "passages", lambda r, contracts: [{"n": 1}, {"n": 2}, {"n": 3}])
     monkeypatch.setattr(G.Investigation, "add", lambda self, conn, p: {1: "S4", 2: "C1", 3: "S4"}[p["n"]])
     assert run._cost_clauses() == ("S4", "C1") and run.result.cost_sources == frozenset({"e-S4"})
+    assert [x["document_id"] for x in run.result.letters] == ["letter"]
+    assert "(Letter 10, page 2)\nThe works start on day one." in run.result.letters_text() and G.Result().letters_text() == ""
     monkeypatch.setattr(S, "passages", lambda r, contracts: 1 / 0)
     assert run._cost_clauses() == ()
 

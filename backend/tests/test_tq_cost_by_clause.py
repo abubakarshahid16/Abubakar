@@ -251,3 +251,22 @@ def test_a_time_that_the_clause_covers_is_not_left_open_beside_it_and_an_open_ex
     assert got["cost"]["text"] == said and any("completion date is unchanged" in n for n in got["notes"])
     still = {**_sheet(text=f"Clause 5.2.1 puts this on CONTRACTOR. {SAID}"), "exceptions": [{"here": "open", "clause": "5.2.1", "words": "", "text": ""}]}
     assert D.settled(still, SOURCES)["cost"]["text"] == f"{K.COST_OPEN}."
+
+
+DUTY = "CONTRACTOR shall check and endorse the invented design and accept it as its own, without any cost and schedule impact."
+OWN = "The lid is CONTRACTOR's own design work, so there are no grounds for a cost impact"
+
+
+@pytest.mark.parametrize(("clause", "quote", "decided"), [
+    (DUTY, "without any cost and schedule impact", True), (DUTY, DUTY.rstrip("."), True),
+    (DUTY.replace("impact.", "impact to COMPANY."), "without any cost and schedule impact to COMPANY", True),
+    (DUTY.replace(", without", ", unless COMPANY changes it, without"), "without any cost and schedule impact", False),  # a condition outside the quoted words
+    (DUTY.replace("shall check", "shall not check"), "without any cost and schedule impact", False),
+    ("Queries without any cost and schedule impact are answered in 14 days.", "without any cost and schedule impact", False),
+    (DUTY, "accept it as its own", False),  # the quoted words do not speak of cost
+    (f"Queries without any cost impact are answered first. {DUTY}", "without any cost impact", False),  # another sentence of the same source
+])  # fmt: skip
+def test_the_end_of_the_clause_is_read_with_its_whole_sentence(clause, quote, decided):
+    sources = SOURCES.replace(f"{FREE} {PAID}\n\n[S4]", f"{clause}\n\n[S4]")
+    got = D.settled(_sheet("contractor", f'{OWN} [S3 "{quote}"].'), sources)
+    assert (got["cost"]["answer"] == "contractor") is decided, got["notes"][0]

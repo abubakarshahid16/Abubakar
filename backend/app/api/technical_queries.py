@@ -1635,6 +1635,9 @@ def generate_query_draft(
         if investigated and (seen := investigated.pictures_text()):  # what it saw on the pictures it looked at: context, with their documents
             material = "\n\n".join(t for t in (material, seen) if t)
             cited_earlier |= frozenset(p["document_id"] for p in investigated.pictures_seen) - own
+        if investigated and investigated.letters:  # when the works started, from a letter held: context, with its document
+            material = "\n\n".join(t for t in (material, investigated.letters_text()) if t)
+            cited_earlier |= frozenset(x["document_id"] for x in investigated.letters) - own
         from .. import (
             technical_query_pictures,  # pictures not read yet are read in the background for the next reply
         )

@@ -87,6 +87,7 @@ def states(segment: str) -> bool:
 #: CONTRACTOR's duty to do design work "without cost or schedule impact". The words alone also name a kind of query, a thing to state or COMPANY's right, and those decide nothing (two reviews, 24 Dec 2026).
 _DUTY_NO_IMPACT = (r"\bcontractor(?:['\u2019]s)?[ ](?:shall|must|will|is[ ]to|is[ ]responsible[ ](?:to|for)|responsibility[ ]to)[ ](?:\w+ly[ ])?(?:verif|check|endors|validat|complet|develop|design|correct|rectif|perform|execut|carry[ ]out|implement|incorporat|compl(?:y|ies)|follow|meet)\w*"
                    rf"(?:(?!\b(?:not|that|which|whether|quer(?:y|ies)|requests?|proposals?|changes?|deviations?)\b)[^.;:])" "{1,260}?" rf"\b(?:without|with[ ]no|at[ ]no)[ ](?:any[ ])?{_BOTH}[ ](?:impacts?|effects?|implications?)\b")  # fmt: skip
+_DUTY = re.compile(_DUTY_NO_IMPACT, re.IGNORECASE)
 _NO_MORE = (rf"{_DUTY_NO_IMPACT}|"
             rf"\b(?:no|without|not)[ ](?:\w+[ ]){{0,4}}?(?:additional|extra|increase[ds]?|adjustments?|further)[ ](?:\w+[ ]){{0,3}}?(?:{_MONEY}|{_TIME}|time|amounts?)\b"
             r"|\b(?:at[ ]no|without(?:[ ]any)?)[ ](?:costs?|expense|charge)[ ](?:(?:or|and)[ ](?:schedule|time)[ ])?(?:impacts?[ ])?(?:whatsoever[ ])?to[ ](?:the[ ])?company\b|\bfree[ ]of[ ]charge[ ]to[ ](?:the[ ])?company\b"
@@ -157,6 +158,17 @@ def clause_decides(answer: object, said: str, quote: str) -> bool:
     if against(kind, own) or (_OF_MONEY.search(own) and not _OF_MONEY.search(quote)):
         return False  # the sentence says the other party's position, or speaks of money on words that speak of time only
     return not _OF_TIME.search(_NAMES.sub(" ", _CITED.sub(" ", said))) or _OF_TIME.search(quote) is not None
+
+
+def duty_decides(answer: object, said: str, quote: str, sentence: str) -> bool:
+    """The quoted words are the end of a clause ("without any cost and schedule impact"), and the clause's own whole sentence, read by the same rule with its
+    conditions and its "not", is CONTRACTOR's duty to do design work without that impact (trial of 24 Dec 2026: two right positions fell on a short quote)."""
+    duty = _DUTY.search(sentence)
+    if duty is None or _OF_MONEY.search(quote) is None:
+        return False
+    whole, words = (" ".join(re.findall(r"[\w'\u2019-]+", t.casefold())) for t in (duty.group(0), quote))
+    ending = re.search(r"\b(?:without|with no|at no) (?:any )?\w+(?: \w+){0,3} \w+$", whole)
+    return (words in whole or (ending is not None and ending.group(0) in words)) and clause_decides(answer, said, sentence)
 
 
 def unproved(segment: str) -> bool:

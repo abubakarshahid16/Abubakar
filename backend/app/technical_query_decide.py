@@ -101,8 +101,10 @@ DECIDE = (
     "design is the contractor's to settle, not a question back to COMPANY.\n"
     "4. `cost`: `needed` is true for every conflict query and whenever cost, time, a change, a deviation or a waiver is raised. Never conclude it from the technical decision: that a "
     "paper governs, that there is no conflict or that the contractor designs it does not say who bears the cost: a clause does. Tell first which case this is. "
-    "(a) The contractor's own design work: a value, a place, a layout or a detail that the contract's papers call indicative, approximate or incomplete or leave to its detailed design, or a check or completion of the earlier "
-    "design. Nothing new is required, and the contract's clause on checking, completing or developing that design decides the cost. (b) A real difference where another paper asks for more than the design package, or something new from COMPANY: the clause on "
+    "First: is the design paper's value here a requirement, or does the contract say that this kind of paper (a plot plan, a layout, a routing, a typical detail) is for reference, indicative or for the contractor to verify and develop? "
+    "(a) The contractor's own design work: such a value, a place, a layout or a detail that the contract's papers call indicative, approximate or incomplete or leave to its detailed design, or a check or completion of the earlier "
+    "design. Bringing it to the standard that already applies is that work, also when the standard asks for more: it is no conflict of requirements, so the clause on conflicts and its notice do not start. Nothing new is required, and the contract's clause on checking, completing or developing that design decides the cost. "
+    "(b) A real difference where another paper asks for more than a requirement of the design package, or something new from COMPANY: the clause on "
     "that case decides, with its notice, and when it could give a change order the answer is `depends`. `text` or `entitlement` names the case and the fact that shows it; not sure which: `depends`. A claim that another event may bring later is no reason for `depends`. An "
     "answer to a bidder on cost counts only for its own item. The contract's own clause on conflicts, on the stricter requirement or on changes often says it: read it to its end, with each of its cases. `no_impact`, `contractor` or `company` ONLY when contract words that speak of cost, price or time "
     "decide it for this very case; `text` says it for this case, with the fact that puts it there, and ends with those words in its mark; it speaks of time only when they do. Otherwise `depends`. `entitlement`: the clause that could give a change order or that excludes one here, with its mark. `notice`: the "
@@ -111,7 +113,7 @@ DECIDE = (
     "\"unless\", \"as required by\"), one entry. `words`: those words with their mark. Find among ALL sources what they point to. `here`: does_not_change_it or applies, and `text` says why with its mark; "
     "paper_not_held when it stands in a paper that is not among the sources: `paper` is its name and number, and you decide on what is held. open ONLY when it could turn this decision round "
     "and no source shows what it means: then no decision may rest on that clause alone.\n"
-    "5. `requests`: one entry for each thing asked, once, in the contractor's order; requests that one decision answers are one entry. `items`: the numbers of the query's items it answers, by the list THE ITEMS OF THE QUERY at the end; every item stands in one entry, empty only for a query without numbers. `kind`: `background` for a listed line that only tells facts or is a title or heading of the form, also when it has a number; it gets no decision. Only the contractor's own form and words ask for something: a remark in a mail of COMPANY's own people (the query's number, a list, who handles it) is `background`. "
+    "5. `requests`: one entry for each thing asked, once, in the contractor's order; requests that one decision answers are one entry. `items`: the numbers of the query's items it answers, by the list THE ITEMS OF THE QUERY at the end; every item stands in one entry, empty only for a query without numbers. `kind`: `background` for a listed line that only tells facts or is a title or heading of the form, also when it has a number; it gets no decision. A numbered line that names a thing (an equipment, a package, a value) which the query as a whole wants confirmed or settled asks for it too: `asks_company`; so does one you are not sure of. Only the contractor's own form and words ask for something: a remark in a mail of COMPANY's own people (the query's number, a list, who handles it) is `background`. "
     "`decision`: COMPANY's answer first, as COMPANY says it (it is accepted, not accepted, confirmed, or what applies), in one sentence with the one reason that decides it. Asked whether something is required, accepted or applies, it says yes, no, or yes when a named condition is met, with what the "
     "contract and its design papers already say of this very item; who has to find it out is never the answer, only a thing to do. When an earlier COMPANY answer in the sources decides it, "
     "name it. When the contract sets a route or a plan for such a request, or a paper that already gives what is asked, that is the answer. "
@@ -225,10 +227,12 @@ def _by_clause(cost: dict, sheet: dict, prompt: str) -> str | None:
     for m in list(_MARK.finditer(said))[:12]:
         head, _, body = blocks.get(int(m.group(1)), "").partition("\n")
         quote = _plain_words(m.group(2))
-        if "; contract requirement" not in head.casefold() or int(m.group(1)) in unsettled or not quote.strip() or not technical_query_cost.clause_decides(cost.get("answer"), said, m.group(2)):
+        if "; contract requirement" not in head.casefold() or int(m.group(1)) in unsettled or not quote.strip():
             continue
         there = sentences_of(body)
         at = next((k for k, s in enumerate(there) if quote in _plain_words(s)), None)
+        if not technical_query_cost.clause_decides(cost.get("answer"), said, m.group(2)) and not (at is not None and technical_query_cost.duty_decides(cost.get("answer"), said, m.group(2), there[at])):
+            continue
         if at is not None:  # the clause's own sentence may hold the "not" that the quoted words left out
             return None if technical_query_cost.turned(str(cost.get("answer")), there[at]) else " ".join(there[at : at + 2])
         if quote in _plain_words(body):
