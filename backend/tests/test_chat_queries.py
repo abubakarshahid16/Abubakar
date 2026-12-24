@@ -148,6 +148,25 @@ COUNTS = (
     ("how many piping queries", 4),
     ("how many queries are assigned to me", 2),
     ("how many TQs received this month are approved", 1),
+    # the first review's questions (24 Dec 2026): each had a wrong number, from a word dropped in silence
+    ("how mny tqs recieved this month", 4),
+    ("how many TQs are open today", 4),
+    ("as of today how many TQs are open", 4),
+    ("total TQs till today", 6),
+    ("how many CFCs awaiting approval today", 1),
+    ("how many tqs received up to 10 december", 4),
+    ("how many tqs received before december", 2),
+    ("how many tqs after 10 december", 2),
+    ("how many TQs received between 1 dec and 15 dec", 2),
+    ("how many tqs from 1 december until today", 4),
+    ("how many TQs due on 26 december", 1),
+    ("how many CFCs due in january", 1),
+    ("how many tqs were sent by Sample Steel Co", 3),
+    ("how many TQs were sent in December by Invented Pipe Works", 3),
+    ("how many tqs are not approved", 3),
+    ("how many TQs do we have to answer", 4),
+    ("how many queries did we approve", 3),
+    ("how many tqs from sample steel in civil", 2),
 )  # fmt: skip
 
 
@@ -206,6 +225,38 @@ def test_a_word_it_cannot_place_gives_no_number_for_it(question):
 
 
 @pytest.mark.parametrize("question", (
+    "how many TQs received today and yesterday", "how many tqs did i approve", "how many tqs received this month and how many approved",
+    "how many tqs were overdue last month", "how many tqs are pending this week", "how many TQs are open or overdue", "how many TQs did they answer",
+    "how many TQs have a reply", "how many TQs received a reply", "how many tqs were due last week", "how many tqs closed late", "how many tqs came late",
+    "how many tqs by contractor and status", "how many TQs from pipe works or civil", "how many tqs in general", "how many TQ 2026", "how many of my TQs are open",
+    "how many TQs not from Sample Steel Co", "how many tqs approved but not sent", "how many TQs from Sample Steel Co were sent", "which TQs are open and overdue",
+))  # fmt: skip
+def test_a_condition_it_cannot_hold_gives_no_number(question):
+    got = ask(question)["answer"]
+    assert got.startswith("I could not work out this part") and not ask(question)["query_records"]["rows"], got
+
+
+def test_one_firm_spelled_two_ways_is_one_and_a_plain_word_is_no_firm():
+    with db.connect() as conn:
+        seed(conn, "q13", "u1", "TQ", 9061, "received", "2026-12-24", None, "SAMPLE STEEL CO.", "CIVIL", False)
+        seed(conn, "q14", "u1", "TQ", 9062, "received", "2026-12-24", None, "General Piping Services", "PIPING", False)
+    assert number("how many TQs from Sample Steel Co") == 4 and number("how many piping TQs") == 4
+    assert "I could not work out" in ask("how many tqs in general")["answer"]
+    assert ask("how many TQs by contractor")["answer"].lower().count("sample steel co") == 1
+
+
+def test_approved_per_month_is_the_month_of_the_approval():
+    got = ask("how many cfcs approved per month")["answer"]
+    assert "- December 2026: 1" in got and "October" not in got  # it came in October
+
+
+def test_one_query_tells_the_day_it_was_approved_and_sent():
+    assert "approved on 25 Nov 2026, sent on 26 Nov 2026" in ask("when was TQ-9055 sent")["answer"]
+
+
+@pytest.mark.parametrize("question", (
+    "how many copies must be submitted with a TQ", "how many contractors have open CFCs", "how many engineers must sign a CFC", "how many emails came for TQs",
+    "what should we do", "what can i do", "who approved TQ-9054", "what was sent in CFC 10", "which tq 5 days late",
     "what is a TQ", "what does the contract say about TQs", "how many days do we have to answer a TQ", "how many TQs does the contract allow",
     "what is the answer to TQ-9054", "which TQs mention earthing", "summarise TQ-9054", "draft a reply to TQ-9054", "how many standards",
     "how many standards and TQs do we have", "how many pages does TQ-9054 have", "compare TQ-9054 and CFC-7", "hello", "what is a gate valve",
