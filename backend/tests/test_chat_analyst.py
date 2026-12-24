@@ -115,10 +115,11 @@ def _q06(*statements):
 
 
 SENT = "INSERT INTO query_sends(id,query_id,draft_id,idempotency_key,to_addresses,cc_addresses,state,created_at,is_test) VALUES ('s9','q06',{},'k9','[]','[]','sent','2026-11-27T09:00:00Z',{})"
+SHELL = "UPDATE technical_queries SET resolution_reason='The form this e-mail brought has its own query now: INV-9.' WHERE id='q06'"
 APPROVED = "INSERT INTO query_decisions(id,query_id,draft_id,actor_user_id,decision,created_at) VALUES ('d9','q06','{}','u1','approve','2026-11-27T09:00:00Z')"
 
 
-@pytest.mark.parametrize("known", ([], [SENT.format("'d-q06'", 1)], [APPROVED.format("d-q05")], ["UPDATE technical_queries SET status='duplicate' WHERE id='q06'"]))
+@pytest.mark.parametrize("known", ([], [SENT.format("'d-q06'", 1)], [SHELL], ["UPDATE technical_queries SET status='duplicate' WHERE id='q06'"]))
 def test_a1_a_closed_question_nobody_answered_is_no_reply(known):
     """Closing a record approves nothing, nor does a test copy or the approval of another version: its draft must not be held against another reply."""
     stands, given = _q06("DELETE FROM query_decisions WHERE query_id='q06'", "DELETE FROM query_sends WHERE query_id='q06'", *known)
@@ -130,12 +131,27 @@ def test_a1_a_closed_question_nobody_answered_is_no_reply(known):
 
 @pytest.mark.parametrize("known,said", (
     ([APPROVED.format("d-q06")], "OUR APPROVED REPLY:"), ([SENT.format("'d-q06'", 0)], "OUR APPROVED REPLY:"), ([SENT.format("'d-old'", 0)], "not known that it had these words"),
+    ([APPROVED.format("d-old")], "not known that it had these words"),
 ))  # fmt: skip
 def test_a1_a_closed_question_keeps_the_reply_that_was_approved_or_sent(known, said):
     if "d-old" in known[0]:
         known = ["INSERT INTO query_drafts(id,query_id,version,answer,created_at) VALUES ('d-old','q06',0,'An earlier invented reply.','x')", *known]
     stands, given = _q06("DELETE FROM query_decisions WHERE query_id='q06'", "DELETE FROM query_sends WHERE query_id='q06'", *known)
     assert stands == "Closed" and said in given and chat_analyst.NEVER_SENT not in given
+
+
+@pytest.mark.parametrize("how", ("a person closed it", "held in the library", "the list of replies"))
+def test_a1_a_question_closed_by_a_reply_of_kjo_says_so(monkeypatch, how):
+    """A reply outside the app closes a question without any approval here: it is known, and our draft does not count beside it."""
+    from app import technical_query_records as R
+
+    reason = {"a person closed it": R.RECORDED + "an invented register, 2026-11-20", "held in the library": R.HELD}.get(how, "")
+    if not reason:
+        monkeypatch.setattr(R, "of", lambda row, last: {"state": R.REPLIED} if row["id"] == "q06" else None)
+    stands, given = _q06("DELETE FROM query_decisions WHERE query_id='q06'", f"UPDATE technical_queries SET resolution_reason='{reason}' WHERE id='q06'")
+    assert stands == chat_analyst.KJO_REPLIED and "A KJO REPLY IS ON RECORD" in given and "OUR DRAFT (KJO's own reply counts" in given
+    got = ask({"cards": [SAID["cards"][0] | {"questions": [{"q": "TQ-9056", "words": chat_analyst.KJO_REPLIED}]}]})["analysis"]
+    assert got["cards"][0]["on_record"] == 1
 
 
 def test_a2_a_quote_is_found_only_where_it_stands():

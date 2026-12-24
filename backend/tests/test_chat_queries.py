@@ -157,6 +157,7 @@ COUNTS = (
     # the app's own words for it, typed back
     ("how many CFCs are for an engineer to check", 1),
     ("how many CFCs are waiting for an engineer to check", 1),
+    ("how many CFCs need an engineer to check", 1),
     ("how many CFCs with a reply for an engineer to check", 1),
     ("how many tqs received up to 10 december", 4),
     ("how many tqs received before december", 2),
@@ -232,7 +233,7 @@ def test_what_needs_me_puts_the_late_ones_first_and_leaves_out_what_the_app_is_d
 
 def test_the_engineer_question_is_the_approval_question_in_the_words_of_the_page():
     old = ask("what needs my approval today")["query_records"]["rows"]
-    for question in ("Which replies must an engineer check?", "What replies must an engineer check today?", "which replies does the engineer need to check"):
+    for question in ("Which replies must an engineer check?", "What replies must an engineer check today?", "which replies does the engineer need to check", "which replies do the engineers have to check", "Which replies are for an engineer to check?"):
         assert ask(question)["query_records"]["rows"] == old, question
     for other in ("What must an engineer check?", "Which replies must an engineer check against the pump standard?"):  # the documents may answer it
         assert not getattr(chat_queries.asked(other), "todo", False), other

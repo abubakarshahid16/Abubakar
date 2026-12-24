@@ -93,6 +93,7 @@ A quote is copied word for word, one unbroken passage of 6 to 60 words. A questi
 OURS = {inbox.APPROVED: "OUR APPROVED REPLY", inbox.SENT: "OUR APPROVED REPLY"}
 #: A person or a mail closed the record, but no reply of ours was approved or sent: its draft was never KJO's word.
 NO_REPLY = "Closed without a known reply"
+KJO_REPLIED = "Closed, a KJO reply is on record"
 NEVER_SENT = "OUR OWN DRAFT (no approval or sending of it is known: it is no reply and no ruling of KJO)"
 #: An answer that speaks of replies, letters or approving gets the rule of the whole app beside it, however it words its advice.
 _ADVISES = re.compile(r"(?i)\b(?:repl(?:y|ies)|drafts?|letters?|approv\w+|sign(?:ed|ing|-off)?|send(?:ing)?)\b")
@@ -197,22 +198,27 @@ def _rests_on(conn, ids: str) -> tuple[dict[str, str], dict[str, set[str]], dict
     return drafts, papers, earlier, unclear
 
 
-def _kept(conn, ids: list[str]) -> dict[str, tuple[bool, str]]:
-    """{closed question: (is a reply of ours known, how its newest draft is given)}. A record can be closed with no reply at all, so closing
-    proves nothing: only the approval of that very version, or a real sending (never a test copy), makes it a reply."""
-    from . import technical_query_approval
+def _kept(conn, r: Any) -> tuple[str, str]:
+    """(where a closed question stands, how its newest draft is given). A record can be closed with no reply at all (the shell of a mail
+    that held several questions, a person's tidying up), so closing proves nothing. Known replies: this version approved, a real sending
+    (never a test copy), or a reply of KJO outside the app, which is on record or held in the library."""
+    from . import technical_query_files, technical_query_records
+    from .technical_query_return import is_approved_version
 
-    out = {}
-    for q in ids:
-        newest = conn.execute("SELECT id FROM query_drafts WHERE query_id=? ORDER BY version DESC LIMIT 1", (q,)).fetchone()
-        sent = [r["draft_id"] for r in conn.execute("SELECT draft_id FROM query_sends WHERE query_id=? AND state='sent' AND is_test=0", (q,))]
-        if technical_query_approval.approved_in_store(conn, q) or (newest and newest["id"] in sent):
-            out[q] = (True, "OUR APPROVED REPLY")
-        elif sent:
-            out[q] = (True, "OUR DRAFT (a reply was sent, but it is not known that it had these words)")
-        else:
-            out[q] = (False, NEVER_SENT)
-    return out
+    q, reason = r.row["id"], str(r.row.get("resolution_reason") or "")
+    if not technical_query_files.closed(q):
+        mail = inbox.saudi_day(r.line["latest_at"]) if r.line["latest_at"] and not r.loaded else None
+        if reason.startswith(technical_query_records.CLOSED_BY) or (technical_query_records.of(r.row, mail) or {}).get("state") == technical_query_records.REPLIED:
+            return KJO_REPLIED, "OUR DRAFT (KJO's own reply counts, not this)"
+    newest = conn.execute("SELECT id FROM query_drafts WHERE query_id=? ORDER BY version DESC LIMIT 1", (q,)).fetchone()
+    drafts = [dict(newest)] if newest else []
+    decisions = [dict(d) for d in conn.execute("SELECT decision, draft_id FROM query_decisions WHERE query_id=? AND decision<>'close' ORDER BY created_at, rowid", (q,))]
+    sent = [s["draft_id"] for s in conn.execute("SELECT draft_id FROM query_sends WHERE query_id=? AND state='sent' AND is_test=0", (q,))]
+    if is_approved_version({"status": "resolved", "drafts": drafts, "decisions": decisions}) or (newest and newest["id"] in sent):
+        return inbox.CLOSED, "OUR APPROVED REPLY"
+    if sent or (decisions and decisions[-1]["decision"] == "approve"):
+        return inbox.CLOSED, "OUR DRAFT (a reply was approved or sent, but it is not known that it had these words)"
+    return NO_REPLY, NEVER_SENT
 
 
 def _as_given(w: Words, asks: int, draft: int) -> str:
@@ -244,7 +250,7 @@ def listed(user_id: str | None, is_admin: bool, readable: frozenset[str]) -> Lis
     with connect() as conn:
         held = _attachments(conn, ids)
         drafts, rests, earlier, unclear = _rests_on(conn, ids)
-        kept = _kept(conn, [r.row["id"] for r in rows if r.status == inbox.CLOSED])
+        kept = {r.row["id"]: _kept(conn, r) for r in rows if r.status == inbox.CLOSED}
     closed = {q for q, docs in held.items() if not docs <= readable}
     if _refused(frozenset(d for q, docs in held.items() if q not in closed for d in docs), attachments=True):
         closed |= {q for q, docs in held.items() if q not in closed and _refused(frozenset(docs), attachments=True)}
@@ -273,15 +279,14 @@ def listed(user_id: str | None, is_admin: bool, readable: frozenset[str]) -> Lis
             short = f"{short}/{q[:4]}"  # two records of one number: each its own
         out.rows[short] = r
         open_ = q not in closed
-        replied, ours = kept.get(q, (True, OURS.get(r.status, "OUR DRAFT")))
-        out.stands[short] = r.status if replied else NO_REPLY
+        out.stands[short], ours = kept.get(q, (r.status, OURS.get(r.status, "OUR DRAFT")))
         said = [short, titles.get(q) if open_ else "(it has a file that may not be used here: its words are not given)", f"status: {out.stands[short]}"]
         said.append("arrival date not known (loaded from the library)" if r.loaded or r.came is None else f"came {r.came.isoformat()} (days ago: {(inbox.today() - r.came).days})")
         if when := Q._when(r):
             said.append(when)
         if r.discipline and open_:
             said.append(f"discipline {r.discipline}")
-        if r.status == inbox.ON_RECORD:
+        if out.stands[short] in (inbox.ON_RECORD, KJO_REPLIED):
             said.append("A KJO REPLY IS ON RECORD: our draft no longer counts")
         if q in drafts and q in hidden and open_:
             said.append("our draft may not be used here")
@@ -619,7 +624,7 @@ def checked(text: str, records: Listed, reader, task: str) -> dict[str, Any] | N
         behind = [e["name"] for e in evidence if e.get("question") and e["n"] in sources]
         cards.append({"names": _questions([*_spoken_of(c, records), *behind], records), "title": title, "text": _said(c.get("text"), 260), "tag": _said(c.get("tag"), 48), "tone": c.get("tone") if c.get("tone") in ("risk", "info", "quiet") else "info",
                       "questions": [_link(s, records) for s in named], "proven": bool(proven & set(sources)),
-                      "on_record": sum(records.rows[s].status == inbox.ON_RECORD for s in named)})  # fmt: skip
+                      "on_record": sum(records.rows[s].status == inbox.ON_RECORD or records.stands[s] == KJO_REPLIED for s in named)})  # fmt: skip
 
     chart, named_all = None, {q["ref"] for c in cards for q in c["questions"]}
     if isinstance(raw.get("chart"), dict):

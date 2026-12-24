@@ -43,7 +43,7 @@ OPEN, OVERDUE, DUE, UNDATED, CONFIRM, UNAPPROVED = "open", "overdue", "due", "un
 _STATUS_WORDS: tuple[tuple[str, str], ...] = (
     (r"approved\s+(?:but|and)\s+(?:is\s+|are\s+)?not\s+(?:yet\s+)?(?:been\s+)?sent(?:\s+yet)?|(?:ready\s+)?to\s+(?:be\s+)?sen[dt]", inbox.APPROVED),
     (r"(?:awaiting|waiting(?:\s+for)?|waits?\s+for|needs?|needing|pending|ready\s+for|for)\s+(?:my\s+|our\s+|an?\s+|the\s+|your\s+|engineers?\s+)?(?:approval|review|approving|approve)"
-     r"|(?:awaiting\s+|waiting\s+)?(?:with\s+(?:a\s+)?repl(?:y|ies)\s+)?for\s+(?:an?\s+|the\s+)?engineers?\s+to\s+(?:check|review|approve)"
+     r"|(?:awaiting\s+|waiting\s+)?(?:with\s+(?:a\s+)?repl(?:y|ies)\s+)?(?:for|needs?|needing)\s+(?:an?\s+|the\s+|our\s+)?engineers?\s+to\s+(?:check|review|approve)"
      r"|to\s+be\s+approved|(?:left\s+|need\s+|have\s+)?to\s+approve", inbox.AWAITING),
     (r"(?:not|isn t|aren t|haven t|hasn t|weren t|wasn t|never)\s+(?:yet\s+)?(?:been\s+)?approved(?:\s+yet)?|unapproved", UNAPPROVED),
     (r"(?:not|isn t|aren t|haven t|hasn t|weren t|wasn t|never)\s+(?:yet\s+)?(?:been\s+)?(?:answered|replied|closed|sent|finished|completed)(?:\s+yet)?|unanswered|unclosed|(?:awaiting|waiting(?:\s+for)?)\s+(?:an?\s+|our\s+|the\s+)?(?:reply|answer|response)|(?:have\s+|need\s+|still\s+|left\s+)*to\s+(?:be\s+)?(?:answer(?:ed)?|repl(?:y|ied)|respond(?:ed)?)(?:\s+to)?|outstanding|pending|still\s+open|open|opened|owed", OPEN),
@@ -120,7 +120,7 @@ _TODO = re.compile(
     r"\s+(?:needs?\s+(?:me|us|my\s+attention|my\s+(?:approval|review)|attention|approval|approving)|(?:waiting|pending)\s+(?:for\s+(?:me|us|my\s+approval|approval)|(?:on|with)\s+(?:me|us))"
     r"|awaiting\s+(?:my\s+)?approval|to\s+approve|overdue|late|due|urgent)"
     r"(?:\s+(?:today|tomorrow|next\s+week|this\s+month|now|first|next|this\s+week|please|right|at|the|moment))*$"
-    r"|^(?:which|what)\s+replies\s+(?:must|should|does|do|has|can)\s+(?:an|the|our)\s+engineer\s+(?:(?:need|have)\s+to\s+)?check(?:\s+(?:today|now|first))*$"
+    r"|^(?:which|what)\s+replies\s+(?:(?:must|should|does|do|has|can)\s+(?:(?:an|the|our)\s+)?engineers?\s+(?:(?:need|have)\s+to\s+)?|(?:are\s+)?(?:waiting\s+)?for\s+(?:an|the|our)\s+engineers?\s+to\s+)check(?:\s+(?:today|now|first))*$"
     r"|^(?:(?:so|ok|please|hi|hello)\s+)*what\s+(?:should|must|shall|do|can)\s+(?:i|we)\s+(?:(?:need|have)\s+to\s+)?do\s+(?:first|today|this\s+morning)(?:\s+(?:today|first|now|this\s+morning|please))*$"
 )
 #: Words that narrow nothing, wherever they stand. A word that can carry a condition (until, by, or, not, they, i, reply, today ...) is never
