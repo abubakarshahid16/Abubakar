@@ -115,7 +115,7 @@ export function CompanyStandardsSection({ client }: { client: AdminClient }) {
               : `${total.toLocaleString()} Company ${total === 1 ? "standard is" : "standards are"} waiting for confirmation`
                 + (words.length > 0 ? `. ${found.length.toLocaleString()} of them ${found.length === 1 ? "matches" : "match"} your search.` : shown.length < total ? ` (showing ${shown.length.toLocaleString()}).` : ".")}
           </p>
-          {rows.length > PAGE && (
+          {(rows.length > PAGE || query !== "") && (
             <input type="search" value={query} onChange={(e) => { setQuery(e.target.value); setLimit(PAGE); }} placeholder="Search by file name" aria-label="Search the waiting standards"
               className="w-full max-w-md rounded-[var(--radius-xs)] border border-ink-500 bg-ink-850 px-3 py-1.5 text-sm text-slateish-200" />
           )}

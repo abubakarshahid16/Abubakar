@@ -357,9 +357,9 @@ export interface AdminViewProps {
   /** Who holds the technical-query reviewer role (owner, 26 Nov 2026), passed in already built; absent when not wanted. */
   technicalQueryReviewersSection?: React.ReactNode;
   /** Project facts (owner order W19 section 9), passed in already built. */
+  projectFactsSection?: React.ReactNode;
   /** Finished replies by e-mail to COMPANY's own engineer: the switch and Google's permission. */
   checkMailSection?: React.ReactNode;
-  projectFactsSection?: React.ReactNode;
 }
 
 export function AdminView(props: AdminViewProps) {
