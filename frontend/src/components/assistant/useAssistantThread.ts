@@ -84,7 +84,8 @@ export function useAssistantThread(on: boolean) {
   }, [id, writing?.turnId]);
 
   const startNew = useCallback(() => { if (!busy.current) { setId(null); setMessages([]); setFailure(null); } }, []);
+  const forgetFailure = useCallback(() => setFailure(null), []);
   /** No engine can answer: the records' counts and lists still can. */
   const engineOff = Boolean(models && models.models.length > 0 && !models.models.some((m) => m.available));
-  return { id, messages, setMessages, writing, failure, ask, stop, startNew, engineOff };
+  return { id, messages, setMessages, writing, failure, ask, stop, startNew, forgetFailure, engineOff };
 }
