@@ -381,3 +381,33 @@ def test_a_picture_that_is_not_given_is_said_on_the_query(monkeypatch):
     monkeypatch.setattr(M.part_search, "readings_of", lambda conn, doc, *a, **k: [{"label": "Page", "document_id": doc, "page_no": 1, "status": "read", "text": page}])
     assert not W.certain(query_id) and "which lining" in W.reading(page, f"{PRE}CFC-908") and "purple" not in W.reading(page, f"{PRE}CFC-908")
     assert any(W.PICTURES_OUT in r["line"] for r in tq.get(query_id, "u1", True, True)["attachment_reading"])
+
+
+@pytest.mark.parametrize("empty", ["(blank)", "(blank on this page)", "Write here (placeholder only, no response given)", "[empty]", "Write here"])
+def test_a_scan_with_empty_boxes_is_read_whole(empty):
+    """Live copy, 24 Dec 2026: the reader of pictures writes "(blank)" for an empty box, and six empty forms read as answered."""
+    own = f"{PRE}CFC-908"
+    tail = "Name: (blank)\nSignature: (blank)\nFOOTER: Form 12\nMARKS: none seen\nnot understood by the reader: the tag on the tank"
+    for boxes in (f"{EVAL}\n{empty}\n{BOX2}\n{empty}", f"{EVAL}: {empty}\n{BOX2}: {empty}", f"{EVAL}\n{BOX2}\n{empty}"):
+        page = f"what it is: form\nCode: {PRE}CFC-00908\n{ASK}\n{boxes}\n{tail}"
+        assert W.reading(page, own) == page
+    filled = f"what it is: form\nCode: {PRE}CFC-00908\n{ASK}\n{EVAL}\n{SECRET}\n{BOX2}\n{empty}\n{tail}"
+    assert "purple" not in W.reading(filled, own) and ASK in W.reading(filled, own)
+    assert "Blank flanges" not in W.reading(page.replace(empty, "Blank flanges are refused."), own)
+
+
+ROLES = "POSITION | NAME | DATE | SIGNATURE\nLead | (blank) | (blank) | (blank)\nCOMPANY Rep. | (blank) | (blank) | (blank)"
+
+
+@pytest.mark.parametrize("boxes", [
+    f"{EVAL}: (blank).\n{BOX2}: (blank).\n{ROLES}\nMARKS: none",
+    f"{EVAL}: (blank)\n{BOX2}: (blank)\n\nSIGNATURE TABLE: {ROLES}\n\nNote: the clerk keeps this form.\nFOOTER: Form 12 | Page 2 of 2\n\nMARKS: The COMPANY evaluation, resolution and signature fields are empty.",
+    "RESPONSE\nResponse text: Write here (placeholder only, no response given)\nQuery Closed: [ ] Yes / [ ] No (neither ticked)\n" + ROLES + "\n\nFooter: Form 12 | 1",
+    f"{EVAL}: (blank on this page).\nFOOTER: Form 12",
+    f"{EVAL}: (blank)\n{BOX2}: (blank)\n\nNo crossed-out words seen.",
+])
+def test_the_shapes_the_reader_really_writes(boxes):
+    page = f"what it is: form\nCode: {PRE}CFC-00908\n{ASK}\n{boxes}\nnot understood by the reader: the tag on the tank"
+    assert W.reading(page, f"{PRE}CFC-908") == page
+    for filled in (page.replace(": (blank)", f": {SECRET}", 1), page.replace("Write here (placeholder only, no response given)", SECRET).replace("(blank on this page).", SECRET)):
+        assert "purple" not in W.reading(filled, f"{PRE}CFC-908") or filled == page

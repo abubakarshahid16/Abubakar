@@ -41,6 +41,9 @@ MOST_PARTS = 5000
 #: "CONTRACTOR:", "CONTRACTOR (3 May):", "Contractor's further comment": a title line of the contractor's, no sentence about the contractor.
 _CONTRACTOR_TITLE = re.compile(
     r"^\W*contractor\W{0,2}s?(?:\s*\([^)]{0,30}\))?(?:\s*:.*|\W*|\s+(?:\w+\s+)?(?:query|question|response|reply|comments?|clarification|statement|remarks?)\b.{0,40})$", re.IGNORECASE)  # fmt: skip
+#: What the reader of pictures writes for an empty field (`part_reading.SYSTEM`), and of its own under a reading.
+_SAID_EMPTY = re.compile(r"^(?:write here\W{0,3})?(?:[(\[]\s?(?:left\s|is\s|field\s|box\s)?(?:blank|empty|not filled|no (?:response|entry|text|answer|words)|placeholder)\b[^)\]]{0,120}[)\]]\W{0,3}|\W{0,2}(?:blank|empty|write here)\W{0,2})$", re.IGNORECASE)
+_READER_ADDS = "\nnot understood by the reader:"
 #: An e-mail only: a pasted answer that asks is left in.
 _REQUEST = re.compile(r"\?|\b(?:please|kindly|requests?|requested)\b", re.IGNORECASE)
 
@@ -158,9 +161,32 @@ def separate(filename: str, pages: list[str], own: str | None) -> list[str] | No
     return out if out != pages else pages
 
 
+def _empty_boxes(text: str) -> bool:
+    """The reader of pictures says of every COMPANY box in its reading that it is empty: "(blank)" beside its title or straight under it."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    at = _titles(["\n".join(lines)])[0]
+
+    def empty(n: int) -> bool:
+        beside = re.split(r"[:|]", lines[n], maxsplit=1)[1:]
+        said = beside[0].strip() if beside and beside[0].strip() else lines[n + 1] if n + 1 < len(lines) else ""
+        return bool(_SAID_EMPTY.match(said)) or (n + 1 in at and not (beside and beside[0].strip()))
+
+    return bool(at) and all(empty(n) for n in at)
+
+
+def _read(text: str, own: str | None) -> str | None:
+    """One reading of a picture without COMPANY's words, None when it is not certain. What the reader adds of its own at the end is no answer of COMPANY's."""
+    if _empty_boxes(text):
+        return text
+    body = text.partition(_READER_ADDS)[0]
+    clean = separate("picture.pdf", [body], own)
+    return None if clean is None else text if clean == [body] else clean[0]
+
+
 def reading(text: str, own: str | None) -> str:
     """What was read from a picture (a whole page, a text box) without COMPANY's words; only what stands before the first box when it is not certain."""
-    return (separate("picture.pdf", [text], own) or before_the_boxes([text]))[0]
+    clean = _read(text, own)
+    return before_the_boxes([text])[0] if clean is None else clean
 
 
 def _pictures_said(own: str | None, rows: list[Any]) -> tuple[list[str], bool]:
@@ -177,9 +203,9 @@ def _pictures_said(own: str | None, rows: list[Any]) -> tuple[list[str], bool]:
                 pages = [str(r[0] or "") for r in conn.execute("SELECT text FROM pages WHERE document_id = ? ORDER BY page_no", (doc,))]
                 shut = bool(any(names_box(line) for page in pages for line in page.splitlines()) and closed_parts(doc, pages))
             for hit in part_search.readings_of(conn, doc, {doc}, full=True):
-                clean = separate("picture.pdf", [str(hit["text"])], own)
+                clean = _read(str(hit["text"]), own)
                 sure = sure and clean is not None
-                shut = shut or clean != [str(hit["text"])]
+                shut = shut or clean != str(hit["text"])
             if shut:
                 names.append(name)
     return names, sure
