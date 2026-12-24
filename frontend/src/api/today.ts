@@ -2,12 +2,13 @@
  *  then shows its counted figures only. */
 import { request, type ShapeCheck } from "./client";
 
-export interface TodayCard { title: string; text: string | null; tone: string; questions: Array<{ id: string; ref: string }> }
+export interface TodayCard { title: string; text: string | null; tone: string; questions: Array<{ id: string; ref: string }>;
+  /** False: no contract, standard or contractor text is quoted for it. */ proven?: boolean }
 export interface Today {
   /** Only who may open every question may see or start it. */ allowed: boolean;
   state: "none" | "running" | "ready" | "failed";
   made_at: string | null; headline: string | null; cards: TodayCard[];
-  /** What speaks against it. */ against: string | null; decide: { what: string | null; who: string | null } | null; limits: string | null;
+  /** What speaks against it. Null too, with the headline, when a question it names changed since. */ against: string | null; decide: { what: string | null; who: string | null } | null; limits: string | null;
   /** Cards left out because a question in them changed after `made_at`. */ dropped: number; note: string | null;
 }
 
