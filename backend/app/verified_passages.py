@@ -69,9 +69,9 @@ def relax(base: dict, verdict: dict) -> None:
         verdict["ok"] = True
 
 
-def hits_from_evidence(conn, evidence: list[dict]) -> list[dict]:
+def hits_from_evidence(conn, evidence: list[dict], allowed: frozenset[str] = frozenset()) -> list[dict]:
     """Search-shaped hits made from verified evidence rows (the passage text is the verified quote, on its own pages)."""
-    from . import technical_query_tables
+    from . import technical_query_editions, technical_query_tables
 
     names: dict[str, str] = {}
     out = []
@@ -94,6 +94,8 @@ def hits_from_evidence(conn, evidence: list[dict]) -> list[dict]:
             # (technical_query_revisions); a reply citing it is marked beside it
             **({"revision_standing": e["revision_standing"], "revision_note": e.get("revision_words")}
                if e.get("revision_standing") else {}),
+            # a standard held in two editions: which one this is, and that the other is held (technical_query_editions)
+            **({"edition_note": edition} if (edition := technical_query_editions.note(conn, doc, allowed)) else {}),
             # a table row: how to read and quote it, and which column asks and which one answers (technical_query_tables)
             **({"table_note": note} if (note := technical_query_tables.note(conn, doc, e.get("page_start"), e["exact_quote"])) else {}),
         })  # fmt: skip
@@ -124,7 +126,7 @@ def answer(question: str, *, evidence: list[dict], **kwargs) -> dict:
     allowed = kwargs.get("allowed_document_ids") or frozenset()
     with connect() as conn:
         hits = hits_from_evidence(
-            conn, [e for e in evidence if e["document_id"] in allowed]
+            conn, [e for e in evidence if e["document_id"] in allowed], frozenset(allowed)
         )
     with given(hits):
         result = answer_mod.answer(question, **kwargs)

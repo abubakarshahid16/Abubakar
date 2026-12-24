@@ -945,12 +945,14 @@ def reply_marks(result: dict[str, Any], advice: str | None, allowed=None) -> lis
 
     # a reply citing an older revision of a contract part while a newer one is held (or a copy whose revision is not known): flagged
     out += revision_marks([p if isinstance(p, dict) else {} for p in passages], list(result.get("cited") or []))
+    from .technical_query_editions import doubts as edition_doubts
     from .technical_query_revisions import doubts
 
     if allowed:
         try:
             with connect() as conn:
                 out += doubts(conn, [p if isinstance(p, dict) else {} for p in passages], list(result.get("cited") or []), allowed)
+                out += edition_doubts(conn, [p if isinstance(p, dict) else {} for p in passages], list(result.get("cited") or []), allowed)
         except Exception as exc:  # noqa: BLE001 - a help for the engineer, never a reason to lose a written reply
             log.warning("technical query: the revisions of its sources were not compared (%s)", type(exc).__name__)
     if any(isinstance(passages[n - 1], dict) and passages[n - 1].get("ai_reading")

@@ -445,7 +445,10 @@ class Investigation(agentic_rag.Loop):
 
         kind, name = C.source_of(conn, document_id)
         cls = EA.classes_of(conn, [document_id]).get(str(document_id), EA.UNKNOWN)
-        return (f"{kind}: {name}" if name else kind) + EA.prompt_label(cls)
+        from . import technical_query_editions as ED
+
+        edition = ED.note(conn, document_id, self.readable)
+        return (f"{kind}: {name}" if name else kind) + (f"; {edition}" if edition else "") + EA.prompt_label(cls)
 
     def reading_label(self, conn, document_id: str) -> str:
         """An AI's reading of a picture: its kind and name only. The document's authority class (a contract requirement ...) is the

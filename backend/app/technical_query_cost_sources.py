@@ -20,6 +20,7 @@ OF_THE_CONTRACT = (
     "contractor notifies company of a conflict within the days after commencement, change order for increased cost, more stringent requirement",
     "contractor does not proceed with changed work without a signed change order, no additional compensation",
     "the lump sum price is the full payment for all the work",
+    "edition of codes and standards that applies to the work, those in effect on a date, standards referenced in the FEED package",
 )
 #: Asked of the letters alone: among all papers the contract's own clauses on a start date stand before the letter that gives it.
 OF_LETTERS = ("date on which the work started, commencement of the works",)
@@ -27,9 +28,9 @@ HITS = 2
 KEPT_FOR = 600.0
 
 HEAD = (
-    "THE CONTRACT'S CLAUSES ON DESIGN WORK, COST AND NOTICE (searched by code, the same for every query): {refs}. Read each to its end. Tell apart two cases before a point on cost: "
+    "THE CONTRACT'S CLAUSES ON DESIGN WORK, COST, NOTICE AND THE EDITION OF STANDARDS (searched by code, the same for every query): {refs}. Read each to its end. Tell apart two cases before a point on cost: "
     "the contractor's own checking, completing or developing of the design, and a real difference between papers or something new from COMPANY. Name in the sources of that point the "
-    "clause for the case this query is, and what the held papers say of the start of the works when a notice period matters. Leave out those that do not fit."
+    "clause for the case this query is, and what the held papers say of the start of the works when a notice period matters. When a source says that another edition of it is held, the clause on editions decides: use the edition that applies here and give its date. Leave out those that do not fit."
 )
 #: The contractor's own offer, bound into the contract or not: it says what the contractor offers, never who bears a cost. Read in the name, or at the head of page 1.
 _OFFER = re.compile(r"\b(?:technical|commercial|contractor['\u2019]?s?|bidder['\u2019]?s?)[\s_-]{1,3}(?:proposals?|submittals?)\b", re.IGNORECASE)

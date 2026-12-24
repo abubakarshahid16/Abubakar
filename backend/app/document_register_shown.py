@@ -69,6 +69,12 @@ def name_number(filename: str) -> str | None:
     return m["n"].upper() if m else None
 
 
+def standard_number(filename: str) -> str | None:
+    """The number of a company standard whose file name STARTS with it and speaks of no other paper (a comment sheet or a reply on it is not the standard)."""
+    m = _STANDARD.match(R._stem(filename).strip())
+    return m["n"].upper() if m and not _about_another(filename) else None
+
+
 def _about_another(filename: str) -> bool:
     """Does the name speak of another paper: a word such as "comments", or a known number that is not the one it starts with?"""
     stem = R._stem(filename).strip()

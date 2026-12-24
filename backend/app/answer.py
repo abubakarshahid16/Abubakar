@@ -213,7 +213,7 @@ def _passage_payload(hit: dict, question: str, budget: int | None = None) -> dic
         "ocr_alphabet_sample": expanded.get(
             "ocr_alphabet_sample", hit.get("ocr_alphabet_sample")),
         # what `_build_prompt` says beside a query's source (`verified_passages.hits_from_evidence`); absent for every other passage
-        **{k: hit[k] for k in ("revision_note", "table_note") if hit.get(k)},
+        **{k: hit[k] for k in ("revision_note", "edition_note", "table_note") if hit.get(k)},
     }
 
 
@@ -777,6 +777,8 @@ def _build_prompt(question: str, passages: list[dict], history: str = "") -> str
         )
         if p.get("revision_note"):  # a query's older revision of a contract part, said where its place is (technical_query_revisions)
             where += f"; {p['revision_note']}"
+        if p.get("edition_note"):  # a query's standard held in two editions (technical_query_editions)
+            where += f"; {p['edition_note']}"
         if p.get("table_note"):  # a table row: its borders, its gaps and its columns (technical_query_tables)
             where += f"; {p['table_note']}"
         blocks.append(f"[S{i}] ({where}{kind})\n{p['text']}")
