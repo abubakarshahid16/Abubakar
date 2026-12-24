@@ -9,6 +9,7 @@ the working repository, the network or a model.
 from __future__ import annotations
 
 import importlib.util
+import os
 import shutil
 import subprocess
 import sys
@@ -269,3 +270,116 @@ def test_a_delete_only_push_passes_without_checking(tmp_path, monkeypatch, capsy
     monkeypatch.setenv("PRE_PUSH_NOTHING_TO_CHECK", "1")
     assert guard.main(["--root", str(tmp_path)]) == 0
     assert "nothing to check" in capsys.readouterr().out
+
+
+def test_an_app_change_runs_the_house_rules_and_each_one_exists(monkeypatch, tmp_path):
+    monkeypatch.setattr(guard, "find_test_python", lambda root=None: "py")
+    steps = {s[0]: s[1] for s in guard.plan(["backend/app/x.py"], "py", tmp_path)}
+    assert [t[6:] for t in steps["house rules"] if t.startswith("tests/")] == list(
+        guard.HOUSE_RULE_TESTS
+    )
+    assert "house rules" not in [
+        s[0] for s in guard.plan(["backend/tests/test_x.py"], "py", tmp_path)
+    ]
+    for one in guard.HOUSE_RULE_TESTS:
+        name, test = one.split("::")
+        text = (REPO / "backend" / "tests" / name).read_text(encoding="utf-8")
+        assert f"def {test}(" in text, f"{one} was renamed or removed"
+
+
+def test_a_checkout_that_cannot_run_the_house_rules_says_so(
+    monkeypatch, tmp_path, capsys
+):
+    assert guard.find_test_python(tmp_path) is None  # no staged models here
+    monkeypatch.setattr(guard, "changed_files", lambda base, root: ["backend/app/x.py"])
+    monkeypatch.setattr(guard, "is_behind", lambda base, root: False)
+    monkeypatch.setattr(guard, "find_python", lambda root: "py")
+    monkeypatch.setattr(guard, "_run", lambda cmd, cwd, timeout=300: (0, ""))
+    assert guard.main(["--root", str(tmp_path)]) == 0
+    assert "NOT RUN" in capsys.readouterr().out
+
+
+def test_running_the_changed_tests_gives_a_clone_both_checks(tmp_path):
+    """Not through `core.hooksPath`: that would also switch on post-checkout, which puts
+    a plain clone back on main as if it were the live checkout."""
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    env = {
+        **{k: v for k, v in os.environ.items() if k != "CI"},
+        "HOME": str(tmp_path),  # no global git settings, no gitleaks in ~/.local/bin
+        "PATH": f"{tools}:/usr/bin:/bin",
+        "GIT_CONFIG_NOSYSTEM": "1",
+    }
+
+    def open_session(root):
+        code = (
+            f"import sys; sys.path.insert(0, {str(REPO / 'scripts')!r})\n"
+            "from pathlib import Path; import test_changed\n"
+            f"test_changed.switch_on_the_checks(Path({str(root)!r}))"
+        )
+        return subprocess.run(
+            [sys.executable, "-c", code],
+            check=True,
+            env=env,
+            capture_output=True,
+            text=True,
+        ).stdout
+
+    def clone(name):
+        root = tmp_path / name
+        init = ["git", "init", "-q", "--template=", str(root)]
+        subprocess.run(init, check=True, env=env)
+        shutil.copytree(REPO / ".githooks", root / ".githooks")
+        (root / "scripts").mkdir()
+        shutil.copy(REPO / "scripts" / "session_hooks.sh", root / "scripts")
+        return root, root / ".git" / "hooks"
+
+    bare, hooks = clone("no gitleaks")
+    script = bare / "scripts" / "session_hooks.sh"  # this computer may have gitleaks
+    text = script.read_text().replace("/opt/homebrew/bin/", "/none/")
+    script.write_text(text.replace("/usr/local/bin/", "/none/"))
+    assert "NOT installed" in open_session(bare)
+    assert [h.name for h in hooks.iterdir()] == ["pre-push"]
+
+    (tools / "gitleaks").write_text("#!/bin/sh\n")
+    (tools / "gitleaks").chmod(0o755)
+    fresh, hooks = clone("fresh")
+    assert open_session(fresh) == ""
+    assert sorted(h.name for h in hooks.iterdir()) == ["pre-commit", "pre-push"]
+    assert all(os.access(h, os.X_OK) for h in hooks.iterdir())
+
+    assert guard.hook_problem(fresh) is None
+
+    # the client list sits beside the real check, and is read from there
+    (fresh / ".githooks" / "client-identifiers.local").write_text("INVENTEDCLIENT\n")
+    (fresh / "note.txt").write_text("a line about INVENTEDCLIENT\n")
+    git = ["git", "-C", str(fresh), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run([*git, "switch", "-q", "-c", "work"], check=True, env=env)
+    subprocess.run([*git, "add", "note.txt"], check=True, env=env)
+    said = [*git, "commit", "-m", "x"]
+    done = subprocess.run(said, env=env, capture_output=True, text=True)
+    assert done.returncode != 0 and "BLOCKED" in done.stdout + done.stderr
+    (fresh / "note.txt").write_text("a line about nobody\n")
+    subprocess.run([*git, "add", "note.txt"], check=True, env=env)
+    subprocess.run(said, check=True, env=env, capture_output=True)
+
+    linked = tmp_path / "linked"  # a worktree has no list of its own
+    add = [*git, "worktree", "add", "-q", "-b", "other", str(linked)]
+    subprocess.run(add, check=True, env=env)
+    (linked / "note.txt").write_text("a line about INVENTEDCLIENT\n")
+    said[2] = git[2] = str(linked)
+    subprocess.run([*git, "add", "note.txt"], check=True, env=env)
+    done = subprocess.run(said, env=env, capture_output=True, text=True)
+    assert done.returncode != 0 and "BLOCKED" in done.stdout + done.stderr
+
+    own, hooks = clone("own")  # what somebody chose is kept
+    hooks.mkdir()
+    (hooks / "pre-push").write_text("mine")
+    open_session(own)
+    assert (hooks / "pre-push").read_text() == "mine"
+
+    wired, hooks = clone("wired")
+    setting = ["git", "-C", str(wired), "config", "core.hooksPath", ".githooks"]
+    subprocess.run(setting, check=True, env=env)
+    open_session(wired)
+    assert not hooks.exists()

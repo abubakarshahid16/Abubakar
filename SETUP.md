@@ -142,6 +142,9 @@ and linked worktrees under `.claude/worktrees/` may use any branch.
 >   `git config core.hooksPath .githooks` **required, not optional**. A clone without
 >   it has no gate at all.
 >
+> A second clone, where you switch branches, uses `bash scripts/session_hooks.sh` instead: the
+> same commit and push checks, without `post-checkout`, which keeps the live checkout on `main`.
+>
 > Once Actions runs again, confirm a green run on `main` and then remove this note.
 
 Backend (the venv lives at the repository **root**, not in `backend/`):

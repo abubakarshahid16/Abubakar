@@ -100,20 +100,31 @@ def test_identical_dashboard_reads_in_flight_share_one_computation(monkeypatch):
 
     def counted(*a, **k):
         calls.append(1)
-        gate.wait(5)
+        gate.wait(30)
         return real(*a, **k)
 
+    arrived = threading.Semaphore(0)
+    same_question = dashboard_pool._same_question
+
+    def noted(*a):
+        key = same_question(*a)
+        arrived.release()
+        return key
+
     monkeypatch.setattr(main_mod.metrics_mod, "snapshot", counted)
+    monkeypatch.setattr(dashboard_pool, "_same_question", noted)
     with _client() as client:
         results = []
         readers = [threading.Thread(target=lambda: results.append(client.get("/api/metrics")))
                    for _ in range(6)]
         for r in readers:
             r.start()
-        time.sleep(0.5)
+        # open the gate only when all six are in: a fixed wait let a late one
+        # start again on a busy machine
+        assert all(arrived.acquire(timeout=30) for _ in range(6))
         gate.set()
         for r in readers:
-            r.join(10)
+            r.join(30)
         assert [r.status_code for r in results] == [200] * 6
         assert len(calls) == 1
         # nothing is kept once the call ends: the next poll computes again

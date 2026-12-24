@@ -21,6 +21,10 @@ any scan until you run, once, from the repository root:**
 git config core.hooksPath .githooks
 ```
 
+In a second clone, where you switch branches, run `bash scripts/session_hooks.sh`
+instead: the same commit and push checks, without `post-checkout`. There the setting
+below stays empty; `python scripts/pre_push_guard.py --check-hook` says "wired".
+
 Check it took with `git config --get core.hooksPath` (it must print
 `.githooks`). The hook also needs `gitleaks` on `PATH` or at one of the
 locations it searches; without it the hook blocks the commit rather than
