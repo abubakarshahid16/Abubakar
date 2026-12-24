@@ -125,18 +125,18 @@ def test_the_answer_to_what_was_asked_back_is_read_with_it():
     from app import chat, db
 
     convo = chat.create_conversation()["id"]
-    assert reader_._asked_back(convo) is None
+    assert reader_.asked_back(convo) is None
     conn = db.connect()
     chat._insert_message(conn, convo, role="user", text="how many new", resolved_question="", carried_terms=[])
     chat._insert_message(conn, convo, role="assistant", text="Came in, or waiting?", answer_type="guidance", reason=None, explains_id=None, payload={"input_kind": "records_question"})
-    assert reader_._asked_back(convo) == ("how many new", "Came in, or waiting?")
+    assert reader_.asked_back(convo) == ("how many new", "Came in, or waiting?")
     engine = Engine()
-    reader_.read("waiting", today=TODAY, beside=False, before=reader_._asked_back(convo), provider=engine)
+    reader_.read("waiting", today=TODAY, beside=False, before=reader_.asked_back(convo), provider=engine)
     assert "THE APP ASKED BACK: Came in, or waiting?" in engine.packets[0].prompt
 
 
 def test_only_a_turn_bound_to_the_connected_app_has_a_reader():
-    assert reader_.for_turn("c1", False) is None and reader_.for_turn("c1", True) is not None
+    assert reader_.for_turn(None, False) is None and reader_.for_turn(None, True) is not None
 
 
 # ------------------------------------------------------------------------- the review of 24 Dec 2026: a condition is never dropped
@@ -163,7 +163,7 @@ def test_a_number_in_the_form_is_answered_for_that_query():
     {"statuses": ["no_deadline"], "days_of": "deadline", "to": "2026-12-31"}, {"statuses": ["not_approved", "approved_not_sent"]}, {"statuses": ["approved_not_sent"], "want": "per_month"},
 ))  # fmt: skip
 def test_conditions_that_cannot_hold_together_give_no_number(said):
-    assert "could not work out" in by(Engine(**said), ODD, about="q03")["answer"]
+    assert "I give no number" in by(Engine(**said), ODD, about="q03")["answer"]
 
 
 @pytest.mark.parametrize("said", ({"statuses": ["overdue", "awaiting_approval"]}, {"statuses": ["open", "not_approved"]}, {"statuses": ["sent"], "days_of": "sent"}, {"statuses": ["overdue"], "days_of": "came", "from": "2026-12-01"}))
@@ -225,3 +225,36 @@ def test_who_sent_an_open_question_and_who_approved_a_numbered_one():
     rows = chat_queries.answer("who sent it", user_id="u1", readable=frozenset(), about="q03")
     assert "The question came from Sample Steel Co. Our reply is not sent yet." in rows["answer"]
     assert "approved by u1" in ask("who approved CFC-10")["answer"]
+
+
+@pytest.mark.parametrize("question", ("How many TQs are open and closed?", "how many TQs are open and sent", "show closed and open tqs", "which CFCs are approved and not approved", "CFCs without deadline are overdue"))
+def test_the_word_rules_too_give_no_zero_for_what_no_query_can_be(question):
+    out = ask(question)
+    assert out is None or "I give no number" in out["answer"]
+
+
+def test_due_per_month_is_the_month_of_the_deadline():
+    typed = ask("How many queries are due per month")["answer"]
+    assert "- January 2027: 1" in typed and "- December 2026: 4" in typed
+    form = by(Engine(want="per_month", days_of="deadline", **{"from": "2026-12-24", "to": "2027-01-31"}), ODD, about="q03")["answer"]
+    assert "- January 2027: 1" in form and "- December 2026: 2" in form
+    assert "By the month they came:" in ask("overdue queries per month")["answer"]
+
+
+@pytest.mark.parametrize("beside", (None, "q03"))
+@pytest.mark.parametrize("reply", ("overdue", "open ones", "the overdue ones", "came in"))
+def test_a_short_reply_through_chat_is_read_with_what_was_asked_back(monkeypatch, reply, beside):
+    from app import chat, db
+
+    engine = Engine(kinds=["CFC"], statuses=["overdue"])
+    monkeypatch.setattr(reader_, "_app", lambda: engine)
+    whole = reader_.for_turn
+    monkeypatch.setattr(reader_, "for_turn", lambda before, app: whole(before, True))
+    convo = chat.create_conversation()["id"]
+    with db.connect() as conn:
+        conn.execute("UPDATE conversations SET owner_user_id='u1' WHERE id=?", (convo,))
+        chat._insert_message(conn, convo, role="user", text="cfcs wich 1 for me", resolved_question="", carried_terms=[])
+        chat._insert_message(conn, convo, role="assistant", text="Came in, or overdue?", answer_type="guidance", reason=None, explains_id=None, payload={"input_kind": "records_question"})
+    out = chat.ask(convo, reply, allowed_document_ids=frozenset(), query_id=beside)
+    assert len(engine.packets) == 1 and "THE PERSON ASKED BEFORE: cfcs wich 1 for me" in engine.packets[0].prompt
+    assert ids(out) == ["q07"]

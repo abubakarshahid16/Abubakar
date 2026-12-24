@@ -188,19 +188,20 @@ def _app():
 Reader = Callable[[str, bool], Read | None]
 
 
-def for_turn(conversation_id: str, app: bool) -> Reader | None:
-    """The reader of this chat turn: only through the connected Claude app (`app`: the turn is bound to it). None: the word rules alone."""
+def for_turn(before: tuple[str, str] | None, app: bool) -> Reader | None:
+    """The reader of this chat turn: only through the connected Claude app (`app`: the turn is bound to it). None: the word rules alone.
+    `before`: `asked_back`, read before this turn's own message is stored."""
     if not app:
         return None
     from . import technical_query_inbox
 
     def reader(question: str, beside: bool) -> Read | None:
-        return read(question, today=technical_query_inbox.today(), beside=beside, before=_asked_back(conversation_id))
+        return read(question, today=technical_query_inbox.today(), beside=beside, before=before)
 
     return reader
 
 
-def _asked_back(conversation_id: str) -> tuple[str, str] | None:
+def asked_back(conversation_id: str) -> tuple[str, str] | None:
     """(the person's question, what the app asked back) when that is the newest turn: a short answer to it is read with it."""
     from .db import connect
 

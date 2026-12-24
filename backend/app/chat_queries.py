@@ -20,6 +20,7 @@ import calendar
 import difflib
 import re
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
@@ -858,10 +859,10 @@ def _only_number(words: str) -> bool:
     return about.only_a_number(words)
 
 
-def answer(question: str, *, user_id: str | None = None, is_admin: bool = False, readable: frozenset[str] | None = None, about: str | None = None, reader: Reader | None = None) -> dict | None:
+def answer(question: str, *, user_id: str | None = None, is_admin: bool = False, readable: frozenset[str] | None = None, about: str | None = None, reader: Reader | None = None, replying: bool = False) -> dict | None:
     """The chat answer to a question about the technical queries themselves (None: not one). `readable`: the files the person may open,
     their query attachments included; a deadline from any other file is not told. `about`: the query open beside the assistant, which
-    "it" and "this" mean. `reader`: Claude reads a question the word rules cannot place whole (`chat_query_reader`); code still counts."""
+    "it" and "this" mean. `replying`: the app's last turn asked something back. `reader`: Claude reads a question the word rules cannot place whole (`chat_query_reader`); code still counts."""
     from . import chat_stream, technical_queries
 
     text = _spelled(_norm(question))
@@ -871,9 +872,10 @@ def answer(question: str, *, user_id: str | None = None, is_admin: bool = False,
     guessed: list[tuple[str, str]] = []
     _spelled(_norm(question), guessed)
     told = _by_rules(question, text, today, user_id, is_admin, readable, about)
-    if told is not None and told[1] and not guessed:
+    replying = replying and reader is not None  # to what the app asked back: read together with it, or "the overdue ones" loses its "CFCs"
+    if told is not None and told[1] and not guessed and not replying:
         return told[0]  # every word is one the rules know
-    if reader is not None and _may_be_ours(question, text, about):
+    if reader is not None and (replying or _may_be_ours(question, text, about)):
         form = reader(question, bool(about))
         if form is not None:
             return _from_form(question, form, user_id, is_admin, readable, about, today)
@@ -934,7 +936,7 @@ _OF_OPEN_ONES = frozenset([OPEN, UNAPPROVED, OVERDUE, UNDATED, CONFIRM, DUE])
 _FORM_DETAIL = {"who_approved": "who approved it", "who_sent": "who sent it", "can_send": "can I send it"}
 
 
-def _cannot_both(statuses: list[str]) -> str:
+def _cannot_both(statuses: Iterable[str]) -> str:
     """Conditions no query can meet together, in words ("" when they can all hold): a 0 for them would say nothing true."""
     said = set(statuses)
     clash = said & _PLAIN_STATUS if len(said & _PLAIN_STATUS) > 1 else set()
@@ -999,8 +1001,6 @@ def _from_form(question: str, form, user_id: str | None, is_admin: bool, readabl
             left.append(f"{form.days_of} {got.period.words}")
         else:
             statuses = [event]
-    if clash := _cannot_both(statuses):
-        left.append(clash)
     if form.contractor:
         names = {_firm(v): str(v) for r in rows if not r.test for v in (r.row.get("contractor_name"), r.row.get("contractor_code")) if v}
         wanted = _firm(form.contractor)
@@ -1127,6 +1127,11 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
     kinds = got.kinds
     of_kind = [r for r in every if not kinds or str(r.row.get("ref_type") or "").upper() in kinds]
     rows = [r for r in of_kind if not r.test]
+    if not got.left and (clash := _cannot_both(got.statuses)):
+        return _result(question, [
+            f"No query can be {clash}, so I give no number for the two together. Ask for each on its own, or for \u201cqueries by status\u201d.",
+            f"In all there are {_n(len(rows), kinds)}{_by_kind(rows, kinds)}. {_boundary(is_admin)}",
+        ])  # fmt: skip
     if got.left:
         return _result(question, [
             f"I could not work out this part of your question: \u201c{' '.join(got.left)}\u201d, so I give no number for it.",
@@ -1240,7 +1245,12 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
     if got.unnamed:
         lines.append("I read this as a question about the technical queries (TQs and CFCs).")
     if got.by:
-        lines += _table(rows, got.by, {k: max((d for d in v if _in(d, period)), default=None) for k, v in happened.items()} if event else None)
+        days = {k: max((d for d in v if _in(d, period)), default=None) for k, v in happened.items()} if event else None
+        if DUE in got.statuses:  # due per month: the month of the deadline
+            days = {r.row["id"]: date.fromisoformat(r.line["deadline"]) if r.line["deadline"] else None for r in rows}
+        elif got.by == "month" and got.statuses and not event:
+            lines.append("By the month they came:")
+        lines += _table(rows, got.by, days)
     elif not where:
         counts = Counter(r.status for r in rows)
         if rows and not got.pick:
@@ -1380,7 +1390,7 @@ def _age(r: _Row, rows: list[_Row], which: str, kinds: tuple[str, ...], today: d
 
 
 def _table(rows: list[_Row], by: str, done: dict[str, date | None] | None = None) -> list[str]:
-    """`done`: the day each was approved, sent or closed, when that is what was counted: its month, not the month it came."""
+    """`done`: the day each was approved, sent, closed or is due, when that is what was counted: its month, not the month it came."""
     spelled: dict[str, str] = {}
 
     def key(r: _Row) -> str:
