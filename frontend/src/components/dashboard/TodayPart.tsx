@@ -12,6 +12,7 @@ import { Decisions } from "../kit/KitManager";
 import type { Target } from "./needsYou";
 
 const ASK_AGAIN = 5_000;
+const TRIES = 120; // ten minutes: a reading takes about two
 const time = (iso: string) => formatSaudi(iso).split(", ")[1] ?? "";
 
 /** What the server holds; null when it offers nothing to this reader. */
@@ -20,7 +21,7 @@ function useToday() {
   const [lost, setLost] = useState(false);
   const [asked, setAsked] = useState(0);
   useEffect(() => { let here = true; void readToday().then((r) => { if (here && r.ok) setToday(r.data); }); return () => { here = false; }; }, []);
-  const running = today?.state === "running";
+  const running = today?.state === "running" && asked < TRIES;
   useEffect(() => {
     if (!running) return undefined;
     let here = true;
@@ -28,14 +29,14 @@ function useToday() {
     const t = setTimeout(() => void readToday().then((r) => { if (!here) return; if (r.ok) setToday(r.data); setAsked((n) => n + 1); }), ASK_AGAIN);
     return () => { here = false; clearTimeout(t); };
   }, [running, asked]);
-  const start = useCallback(async () => { setLost(false); const r = await startToday();
+  const start = useCallback(async () => { setLost(false); setAsked(0); const r = await startToday();
     if (r.ok) { setToday(r.data); return; }
     // the answer was lost, the start perhaps not: look before saying so, or a second press would start a second one
     const now = await readToday();
     if (now.ok) setToday(now.data);
     setLost(!(now.ok && now.data.state === "running"));
   }, []);
-  return { today: today?.allowed ? today : null, lost, start };
+  return { today: today?.allowed ? today : null, lost: lost || (today?.state === "running" && !running), start };
 }
 
 /** What Claude says of it as a whole; what speaks against it is never folded away. */
@@ -61,8 +62,8 @@ export function TodayPart({ day, actions, counted, onOpen }: { day: string; acti
   const made = t.state === "ready" && !!t.made_at && saudiDay(t.made_at) === day, fresh = made && t.cards.length > 0;
   const go = async () => { setPressed(true); await start(); setPressed(false); };
   const ask = (words: string) => <div className="kit-ask"><Button onClick={() => void go()} disabled={pressed}>{words}</Button><Small>Claude reads the open questions and answers in about 2 minutes. An engineer checks what it says.</Small></div>;
-  const state = t.state === "running" ? <p className="kit-ask" role="status">Claude is reading the open questions. This takes about 2 minutes; you can go on working.</p>
-    : lost || t.state === "failed" ? <><Notice tone="problem" title="Claude&#8217;s reading did not work">{t.note ?? "Nothing has changed. You can ask again."}</Notice>{ask("Ask again")}</>
+  const state = t.state === "running" && !lost ? <p className="kit-ask" role="status">Claude is reading the open questions. This takes about 2 minutes; you can go on working.</p>
+    : lost || t.state === "failed" ? <><Notice tone="problem" title="Claude&#8217;s reading did not work">{lost ? "No answer came. If Claude is already reading, asking again starts nothing twice." : t.note ?? "Nothing has changed. You can ask again."}</Notice>{ask("Ask again")}</>
     : ask(fresh ? "Ask again" : "What should I decide today, and why?");
   if (!fresh) return <div>{counted(actions)}{made ? <Said t={t} /> : null}{state}</div>;
   const by = `Claude\u2019s reading at ${time(t.made_at!)}, an engineer checks`;
