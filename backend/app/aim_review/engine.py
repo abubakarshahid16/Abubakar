@@ -444,6 +444,8 @@ def _steps(
     from . import unread as U
     from .paper import load_paper, windows
 
+    # a plan made before a book was replaced, or before it was held for confirmation, never brings it in
+    allowed_books = frozenset(allowed_books) - set(L.kept_out(conn))
     lead, strong = _models()
     say(0, "read the paper")
     PIC.read(conn, state.paper_id, mdl.meter, getattr(mdl, "pictures", None))  # page pictures first (switch on); the role record when on  # fmt: skip
@@ -484,6 +486,7 @@ def _steps(
     state.book_fallback = BN.fallback_reasons(conn, state.paper_id, ident, allowed_books, state.cited)  # fmt: skip
     # the standards the paper itself cites (S1, each verified in its quote) that no held document answers: said as not held
     state.not_held = BN.unique_not_held(BN.with_cited_not_held(conn, state.paper_id, ident.get("cited"), state.not_held))  # fmt: skip
+    state.not_held = L.say_kept_out(conn, state.paper_id, state.not_held)  # held, but waiting for confirmation or replaced: said so
     # each such book is checked with engineering knowledge instead, labelled an AI opinion (owner, 6 Dec 2026; not saved)
     checklist = BN.with_cited_knowledge(mdl, conn, state.paper_id, ident, checklist, state.not_held, lead)  # fmt: skip
     say(25, "judge")

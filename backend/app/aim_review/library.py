@@ -145,7 +145,18 @@ def type_set(type_id: str | None) -> tuple[set[str], str | None]:
 def library(
     conn, *, exclude: frozenset[str] = frozenset(), within: frozenset[str] | None = None
 ) -> list[dict]:
-    """Every held document that can serve as a book: not a contractor submittal, not in `exclude`; with `within`, only those."""
+    """Every held document that can serve as a book: not a contractor submittal, not in `exclude`, and not kept out of new reviews
+    (`kept_out`). With `within` (books already chosen: a review that ran before a book was replaced still reads its names), only those."""
+    books = named_books(conn, exclude)
+    if within is not None:
+        return [e for e in books if e["id"] in within]
+    out_of_use = kept_out(conn)
+    return [e for e in books if e["id"] not in out_of_use]
+
+
+def named_books(conn, exclude: frozenset[str] = frozenset()) -> list[dict]:
+    """The held documents whose NAMES are read in a paper: the books of `library`, and those kept out of new reviews. A paper that
+    cites a book waiting for confirmation is still told so; without its name here the citation would not be seen at all."""
     exclude = exclude | merged_state.never_books(conn)  # attachments, split files
     rows = conn.execute(
         """SELECT d.id AS id, d.filename AS filename, d.page_count AS page_count, c.document_number AS document_number,
@@ -154,11 +165,72 @@ def library(
            WHERE COALESCE(c.document_role, '') <> ?""",
         (SUBMITTAL_ROLE,),
     ).fetchall()
-    return [
-        dict(r)
-        for r in rows
-        if r["id"] not in exclude and (within is None or r["id"] in within)
+    return [dict(r) for r in rows if r["id"] not in exclude]
+
+
+#: Why a document the library holds serves no new review (`kept_out`).
+WAITING = "in the library, waiting for confirmation"
+REPLACED = "in the library, but marked as replaced"
+#: The same said to a reader who may not open the book, and in what a run stores for every reader.
+NOT_AVAILABLE = "not available to this review"
+
+
+def kept_out(conn) -> dict[str, str]:
+    """{document id: why} of the documents no new review may choose: a company standard a non-administrator uploaded and no
+    administrator confirmed (#620, the one rule `company_standard_confirm.held_clause`), and any document marked as replaced. The
+    same two rules as the submittal check's own list (`standards.selectable_standard_ids`)."""
+    from app.company_standard_confirm import held_clause
+
+    held, params = held_clause("c.document_id")
+    rows = conn.execute(
+        f"""SELECT c.document_id AS id, c.superseded_by AS later FROM document_classification c
+            WHERE c.superseded_by IS NOT NULL OR (c.document_role = ? AND {held})""",
+        [STANDARD_ROLE, *params],
+    ).fetchall()
+    return {r["id"]: REPLACED if r["later"] else WAITING for r in rows}
+
+
+def say_kept_out(
+    conn, paper_id: str, not_held: list[dict], readable=frozenset()
+) -> list[dict]:
+    """The rows "not held", corrected where the library does hold the named book and keeps it out (`kept_out`): such a book is never
+    called "not held". The reason is told only to a reader who may open the book (`readable`, `shown_kept_out`); any other reader, and
+    the stored run, get `NOT_AVAILABLE` (rule 5). A waiting copy counts before a replaced one."""
+    out_of_use = kept_out(conn)
+    if not out_of_use or not not_held:
+        return not_held
+    books = [
+        e
+        for e in named_books(conn, frozenset({str(paper_id)}))
+        if e["id"] in out_of_use
     ]
+    waiting = [e for e in books if out_of_use[e["id"]] == WAITING]
+    done = []
+    for row in not_held:
+        name = str(row.get("name") or "")
+        found = resolve(waiting, name) or resolve(books, name)
+        if found is not None:
+            why = re.sub(r"; not held$", "", str(row.get("why") or "")).strip()
+            row = {**row, "why": f"{why}; {NOT_AVAILABLE}" if why else NOT_AVAILABLE,
+                   "kept_out": {"id": found["id"], "words": out_of_use[found["id"]]}}  # fmt: skip
+        done.append(row)
+    return shown_kept_out(done, lambda book: book in readable)
+
+
+def shown_kept_out(rows: list[dict], may_read) -> list[dict]:
+    """`say_kept_out`'s rows for one reader: the reason a book is kept out, where `may_read` says they may open it."""
+    out = []
+    for row in rows:
+        kept = row.get("kept_out")
+        if isinstance(kept, dict) and may_read(str(kept.get("id") or "")):
+            row = {
+                **row,
+                "why": str(row.get("why") or "").replace(
+                    NOT_AVAILABLE, str(kept.get("words") or NOT_AVAILABLE)
+                ),
+            }
+        out.append(row)
+    return out
 
 
 def identifier_of(entry: dict) -> str:
@@ -563,7 +635,7 @@ def _paper_citations(conn, paper_id: str) -> list[str]:
     from . import book_names
 
     pages = agent_review_standards.read_book(conn, str(paper_id)).pages
-    text, lib = "\n".join(t for _n, t in sorted(pages.items())), library(conn, exclude=frozenset({str(paper_id)}))  # fmt: skip
+    text, lib = "\n".join(t for _n, t in sorted(pages.items())), named_books(conn, frozenset({str(paper_id)}))  # fmt: skip
     names = standard_ids.cited_with_held(text, book_names.held_identifiers(lib))  # fmt: skip
     have = {_fold(n) for n in names}
     for e in lib:
@@ -580,7 +652,7 @@ def citation_evidence(conn, paper_id: str) -> list[dict]:
 
     from . import book_names
 
-    pages, lib = agent_review_standards.read_book(conn, str(paper_id)).pages, library(conn, exclude=frozenset({str(paper_id)}))  # fmt: skip
+    pages, lib = agent_review_standards.read_book(conn, str(paper_id)).pages, named_books(conn, frozenset({str(paper_id)}))  # fmt: skip
     # a company standard number counts only for a family the library holds (review of update 6a, B1; never a name shape)
     families = frozenset(f for e in lib if is_rule_book(e) and (f := standard_ids.company_family(identifier_of(e))))  # fmt: skip
     held = book_names.held_bodies(lib)  # another number of a readable company family  # fmt: skip
@@ -709,7 +781,7 @@ def candidates(
         equipment_type=type_id,
         kind_source=source,
         books=book_owner.mark_plan(conn, paper_id, books, by_id, allowed),
-        not_held=_unique(not_held),
+        not_held=say_kept_out(conn, paper_id, _unique(not_held), allowed),
         unreadable=unreadable,
         checklist_key=key,
         checklist_saved=saved is not None,
@@ -739,7 +811,7 @@ def _saved_order(
     order += [
         (b, WHY_SAVED)
         for b in saved_books(saved)
-        if b != paper_id and b not in {d for d, _w in order}
+        if b in by_id and b not in {d for d, _w in order}
     ]
     for b in sorted(earlier):
         if b in by_id and b not in {d for d, _w in order}:

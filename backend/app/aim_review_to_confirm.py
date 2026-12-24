@@ -52,6 +52,8 @@ CHECKER = "removed_by_checker"
 REASON_CHECKER = "removed by the checker, waiting for the engineer to decide"
 #: The first-sheet line of each standard the paper cites that is not held (team, contractor and client files).
 CITED_WORDS = "Cited by the paper, not held, not checked: {name}"
+#: The same for a book the library holds but keeps out of reviews (`library.say_kept_out`): never "not held".
+KEPT_OUT_WORDS = "Cited by the paper, not available to this review, not checked: {name}"
 #: The ONE first-sheet line of the names the paper cites with no number (a bare family name such as a publisher's initials): no
 #: standard can be named from them, so none is a line of its own.
 BARE_WORDS = "Named without a number: {names}"
@@ -128,14 +130,18 @@ def reason_waiting(view: dict) -> str:
     return words
 
 
-def not_held_of(run: dict, decided: dict | None = None) -> list[dict]:
+def not_held_of(run: dict, decided: dict | None = None, scope=None) -> list[dict]:
     """The rule books not held, each standard said ONCE (the page and the team file read this one list; a run stored before the
     engine de-duplicated them is read the same way: `book_names.unique_not_held`, the first of each key stays). Moved here from
     `aim_review_view` unchanged. With the reading-quality rule's decisions (`split_lines`), a name read off a page reading that may
-    be garbled is said as not readable (`aim_review_held_quality.rename_not_held`); None: as stored."""
+    be garbled is said as not readable (`aim_review_held_quality.rename_not_held`); None: as stored. `scope`: the viewer, who is told
+    why a book the library holds was kept out only when they may open it (`library.shown_kept_out`)."""
+    from .aim_review import library
     from .aim_review_held_quality import rename_not_held
 
-    books = _split_run(run)[0]
+    books = library.shown_kept_out(
+        _split_run(run)[0], scope.may_read if scope is not None else lambda _id: False
+    )
     return [
         _plain(d)
         for d in (books if decided is None else rename_not_held(books, decided))
@@ -245,7 +251,11 @@ def cited_list(placeholders: list[dict]) -> list[dict]:
                 "kind": kind,
                 # a name with no number: said once on `BARE_WORDS` (an empty name keeps its own line, as before); a project
                 # document number or a cut-off fragment is no rule book: said once on its own line (`cited_lines`)
-                "words": CITED_WORDS.format(name=name)
+                "words": (
+                    KEPT_OUT_WORDS
+                    if p.get("source") == book_names.SOURCE_KEPT_OUT
+                    else CITED_WORDS
+                ).format(name=name)
                 if kind == book_names.STANDARD and (numbered(name) or not name)
                 else None,
             }

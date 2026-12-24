@@ -214,6 +214,12 @@ def _reference_only(conn, paper_id, saved, lib, cited, allowed, ident) -> set[st
 
 #: Why a standard the paper cites is on the not-held list (it was read by the AI on the paper and verified by code there).
 WHY_CITED_NOT_HELD = "cited by the paper; not held"
+#: The same for a book the library holds but keeps out of reviews (`library.say_kept_out`).
+WHY_CITED_KEPT_OUT = f"cited by the paper; {L.NOT_AVAILABLE}"
+WHY_CITED = (WHY_CITED_NOT_HELD, WHY_CITED_KEPT_OUT)
+#: The source of a cited standard's stored line, and of one the library holds but keeps out of reviews.
+SOURCE_NOT_HELD = "cited by the paper (book not held)"
+SOURCE_KEPT_OUT = f"cited by the paper (book {L.NOT_AVAILABLE})"
 
 
 def with_cited_not_held(conn, paper_id: str, cited, not_held: list[dict]) -> list[dict]:
@@ -268,11 +274,12 @@ def cited_points(not_held: list[dict]) -> list[dict]:
         [
             x
             for x in not_held or []
-            if isinstance(x, dict) and x.get("why") == WHY_CITED_NOT_HELD
+            if isinstance(x, dict) and x.get("why") in WHY_CITED
         ],
         1,
     ):
         page = nh.get("page")
+        kept = nh.get("why") == WHY_CITED_KEPT_OUT
         where = f" (page {page})" if page else ""
         # a bare family word stays a standard name (the first sheet's "named without a number" line, W37); its point says so
         kind = FAMILY_ONLY if family_only(nh["name"]) else reference_kind(nh["name"])
@@ -283,13 +290,13 @@ def cited_points(not_held: list[dict]) -> list[dict]:
             if kind in (FAMILY_ONLY, FORM, MATERIAL)
             else f"Cited by the paper{where}; {KIND_WORDS[kind]}: not a rule book; it is not held in the library, so nothing was"
             " checked against it (ask for it if it is needed)."
-            if kind in KIND_WORDS
-            else f"Cited by the paper{where}; the book is not held, so its requirements were not checked."
+            if kind in KIND_WORDS and not kept
+            else f"Cited by the paper{where}; the {'book' if kind == STANDARD else 'paper'} is {L.NOT_AVAILABLE if kept else 'not held'}, so its requirements were not checked."
         )
         topic = "Cited standard" if kind == STANDARD else "Cited reference"
         out.append({"item_id": f"CNH{n:02d}", "label": "Question", "field": nh["name"], "page": page, "quote": nh.get("quote") or "",
                     "comment": said,
-                    "standard": nh["name"], "source": "cited by the paper (book not held)", "topic": f"{topic} {nh['name']}",
+                    "standard": nh["name"], "source": SOURCE_KEPT_OUT if kept else SOURCE_NOT_HELD, "topic": f"{topic} {nh['name']}",
                     "code": CITED_NOT_HELD, "code_compare": None, "deferred": False, "ask": ""})  # fmt: skip
     return out
 
@@ -319,7 +326,7 @@ def with_cited_knowledge(
     want = [
         str(n["name"])
         for n in not_held or []
-        if isinstance(n, dict) and n.get("why") == WHY_CITED_NOT_HELD and n.get("name")
+        if isinstance(n, dict) and n.get("why") in WHY_CITED and n.get("name")
         and L.identifier_key(str(n["name"])) not in covered
         and reference_kind(n["name"]) == STANDARD  # a project document number or a cut-off fragment is no book (W37)
     ]  # fmt: skip

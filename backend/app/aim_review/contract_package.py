@@ -202,7 +202,7 @@ def _package_ids(conn, paper_id: str) -> list[str]:
     if mine is not None:
         rows = conn.execute(
             "SELECT d.id FROM documents d JOIN document_classification c ON c.document_id = d.id"
-            " WHERE c.document_role = ? ORDER BY d.id",
+            " WHERE c.document_role = ? AND c.superseded_by IS NULL ORDER BY d.id",
             (R.PACKAGE_ROLE,),
         ).fetchall()
         out += [str(r[0]) for r in rows if R.project_of(conn, str(r[0])) == mine]

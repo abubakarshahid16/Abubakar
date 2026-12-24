@@ -76,8 +76,11 @@ class Held:
             (str(paper_id),),
         ).fetchall()
         self._by: dict[str, list[str]] = {}
+        out_of_use = L.kept_out(
+            conn
+        )  # waiting for confirmation or replaced: never offered, and said as such (`library.say_kept_out`)
         for r in rows:
-            if (r["role"] or "") == L.SUBMITTAL_ROLE:
+            if (r["role"] or "") == L.SUBMITTAL_ROLE or r["id"] in out_of_use:
                 continue
             for n in _names(r["title"], r["filename"]):
                 self._by.setdefault(n, []).append(str(r["id"]))
