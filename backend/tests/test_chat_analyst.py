@@ -101,6 +101,11 @@ def test_a1_a_question_the_send_gate_holds_back_keeps_its_words_here(monkeypatch
     assert "Invented title 9052" not in seen[0] and "Invented title 9051" in seen[0]
 
 
+def test_a1_an_approved_reply_is_not_called_a_draft():
+    records = chat_analyst.listed("u1", False, frozenset({"spec"}))
+    assert "OUR APPROVED REPLY:" in chat_analyst._read_question(records, "TQ-9054") and "OUR DRAFT:" in chat_analyst._read_question(records, "TQ-9052")
+
+
 def test_a2_a_quote_is_found_only_where_it_stands():
     got = ask()["analysis"]
     assert got["evidence"][0] | {"name": ""} == {"n": 1, "document_id": "spec", "page": 1, "clause": "7.2", "quote": QUOTE, "found": True, "name": ""}

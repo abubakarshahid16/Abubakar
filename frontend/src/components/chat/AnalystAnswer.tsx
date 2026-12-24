@@ -10,7 +10,7 @@ import "./insight.css";
 
 const query = (id: string) => `/technicalQueries/${encodeURIComponent(id)}`;
 
-const WHERE: Record<string, string> = { asks: "The contractor asks in", draft: "Our draft reply to", record: "The app's record of", "": "The question" };
+const WHERE: Record<string, string> = { asks: "The contractor asks in", draft: "Our own reply to", record: "The app's record of", "": "The question" };
 
 function Refs({ of }: { of: { id: string; ref: string }[] }) {
   return <>{of.map((q, n) => <span key={q.id}>{n > 0 && ", "}<a href={query(q.id)}>{q.ref}</a></span>)}</>;
@@ -41,7 +41,7 @@ function Evidence({ of }: { of: AnalysisEvidence }) {
       {of.question ? <>{WHERE[of.where ?? ""]} <a href={query(of.question.id)}>{of.name}</a></>
         : <PageLink source={{ name: of.name, documentId: of.document_id!, page: of.page ?? null, quote: of.found ? of.quote : undefined }}>{of.name}</PageLink>}
       <blockquote>&ldquo;{of.quote}&rdquo;</blockquote>
-      {of.found && of.where === "draft" && <p className="insight__small">Our own draft is not proof.</p>}
+      {of.found && of.where === "draft" && <p className="insight__small">Our own reply is not proof.</p>}
       {!of.found && <p className="insight__small"><strong>These words were not found there.</strong> Do not rely on them.</p>}
     </li>
   );
@@ -57,11 +57,11 @@ export function AnalystAnswer({ analysis: a }: { analysis: Analysis }) {
       {a.why && <p className="insight__call" data-tone="care"><strong>Why it matters: </strong>{a.why}</p>}
       {a.decide.what && <p className="insight__call"><strong>Decide: </strong>{a.decide.what}{a.decide.who && <> <span className="insight__small">({a.decide.who})</span></>}</p>}
       {a.unchecked.length > 0 && <p className="insight__call" data-tone="risk">Not proven: <strong>{a.unchecked.join(", ")}</strong>. The records and opened pages do not show {a.unchecked.length === 1 ? "this number" : "these numbers"}. Check before using.</p>}
+      {a.against && <p className="insight__call" data-tone="quiet"><strong>What speaks against this: </strong>{a.against}</p>}
       {(a.uncounted ?? []).length > 0 && <p className="insight__call" data-tone="risk">I could not match {a.uncounted!.length === 1 ? "this count" : "these counts"} to the questions named: <strong>{a.uncounted!.join(", ")}</strong>. Count them before using {a.uncounted!.length === 1 ? "it" : "them"}.</p>}
       {a.evidence.length > 0 && (
         <details><summary>Evidence: the exact words{missing > 0 ? ` (${missing} not found)` : ""}</summary><ul className="insight__list">{a.evidence.map((e) => <Evidence key={e.n} of={e} />)}</ul></details>
       )}
-      {a.against && <details><summary>What speaks against this</summary><p className="insight__text">{a.against}</p></details>}
       {(a.limits || a.closed > 0 || (a.drafts_out ?? 0) > 0) && (
         <details><summary>What I could not check</summary>
           {a.limits && <p className="insight__text">{a.limits}</p>}

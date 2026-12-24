@@ -58,7 +58,9 @@ How to work:
 - Decide what the manager really needs to know. Read the whole list first; then open only the few papers that decide the answer, and check the exact words before you rely on them.
 - Look for causes, not counts: one cause or one clause behind several questions, one decision that settles several, our own drafts that contradict each other or the contract, papers that disagree, what holds up a discipline.
 - Where the list says a KJO reply is on record, our draft no longer counts: say that the signed letter must be compared first, and never build a conclusion on that draft alone.
-- Try to refute your own answer before you give it. What speaks against it goes in "against".
+- Try to refute your own answer before you give it. What speaks against it goes in "against". When that doubt could change the decision, the headline itself says so ("may", "if the contractor's figure is right"): a reader who sees only the headline must not be surer than you are.
+- Name a question under a finding only when its own words, or our reply to it, touch that finding.
+- Use each question's status as the list gives it. A reply that is approved is neither open nor a draft: say "our approved reply". Count open questions without the approved ones.
 - A question that was loaded from the library has no known arrival date: never say how long it waits.
 - Never invent a cost, a delay in days, a name of a person or a paper. Say plainly what cannot be known from what you have.
 - The app does not know every letter that went out. Never say that a reply only needs sending.
@@ -91,6 +93,7 @@ class Words:
     record: str
     asks: str = ""
     draft: str = ""
+    ours: str = "OUR DRAFT"
 
 
 @dataclass
@@ -173,7 +176,7 @@ def _rests_on(conn, ids: str) -> tuple[dict[str, str], dict[str, set[str]], dict
 
 
 def _as_given(w: Words, asks: int, draft: int) -> str:
-    return "\n".join(p for p in (w.record, w.asks and f"ASKS: {_cut(w.asks, asks)}", w.draft and f"OUR DRAFT: {_cut(w.draft, draft)}") if p)
+    return "\n".join(p for p in (w.record, w.asks and f"ASKS: {_cut(w.asks, asks)}", w.draft and f"{w.ours}: {_cut(w.draft, draft)}") if p)
 
 
 #: What the list had to cut can be opened whole.
@@ -239,7 +242,7 @@ def listed(user_id: str | None, is_admin: bool, readable: frozenset[str]) -> Lis
             said.append("A KJO REPLY IS ON RECORD: our draft no longer counts")
         if q in drafts and q in hidden and open_:
             said.append("our draft may not be used here")
-        out.words[short] = Words(" | ".join(str(p) for p in said if p))
+        out.words[short] = Words(" | ".join(str(p) for p in said if p), ours="OUR APPROVED REPLY" if r.status in (inbox.APPROVED, inbox.SENT, inbox.CLOSED) else "OUR DRAFT")
         whole[short] = (technical_query_auto.working(r.row)[0] or "", letter(q) if q not in hidden else "") if open_ else ("", "")
     asks_most, draft_most = ASKS_MAX, REPLY_MAX
     while sum(min(len(a), asks_most) + min(len(d), draft_most) for a, d in whole.values()) > LIST_MAX and draft_most > 200:
@@ -492,7 +495,7 @@ def checked(text: str, records: Listed, reader, task: str) -> dict[str, Any] | N
         if n is not None and n == real:
             counts.add(n)
     decide = raw.get("decide") if isinstance(raw.get("decide"), dict) else {}
-    out = {"headline": _said(raw["headline"], 320), "cards": cards, "why": _said(raw.get("why")), "decide": {"what": _said(decide.get("what")), "who": _said(decide.get("who"), 80)},
+    out = {"headline": _said(raw["headline"], 320), "cards": cards, "why": _said(raw.get("why")), "decide": {"what": _said(decide.get("what")), "who": _said(decide.get("who"), 160)},
            "against": _said(raw.get("against")), "limits": _said(raw.get("limits")), "chart": chart, "evidence": evidence}  # fmt: skip
     told = " ".join([out["headline"], out["why"], out["decide"]["what"], out["against"], *(f"{c['title']} {c['text']} {c['tag']}" for c in cards)])
     unproven = D.lone_numbers(told, " ".join([task, *texts, " ".join(map(str, counts))]))

@@ -1,4 +1,4 @@
-/** The assistant's thinking answer: the sentence first, evidence and doubts one press away, and nothing unproven looks proven. Invented records only. */
+/** The assistant's thinking answer: the sentence first, evidence one press away, the doubt in view, and nothing unproven looks proven. Invented records only. */
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -41,8 +41,8 @@ describe("the thinking answer", () => {
     expect(screen.getByRole("link", { name: analysis.evidence[0].name })).toHaveAttribute("href", "/api/documents/spec/original#page=3");
     expect(screen.getByText("Evidence: the exact words (1 not found)")).toBeInTheDocument();
     expect(screen.getByText("These words were not found there.")).toBeInTheDocument();
-    expect(screen.getByText("Our own draft is not proof.")).toBeInTheDocument();
-    expect(screen.getByText("What speaks against this")).toBeInTheDocument();
+    expect(screen.getByText("Our own reply is not proof.")).toBeInTheDocument();
+    expect(screen.getByText("The licensor may differ.").closest("details")).toBeNull(); // the doubt stays in view
   });
 
   it("never lets an unproven card or number look proven", () => {
