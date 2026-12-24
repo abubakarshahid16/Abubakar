@@ -30,7 +30,7 @@ from .document_register import number_key
 
 log = logging.getLogger(__name__)
 
-VERSION = "covers-5"
+VERSION = "covers-6"
 #: A page with fewer characters than this in its own text layer is a scan: its recognised words (`page_ocr`) are read instead.
 SCAN_CHARS = 40
 #: Pages looked at for the scope clause, and how much of it is kept.
@@ -111,7 +111,13 @@ def _cut(body: str) -> str:
 def scope_of(pages: list[tuple[int, str]]) -> tuple[str, int, bool] | None:
     """(the paper's own words on what it covers, page, guessed) from its Scope or Purpose clause; else, `guessed`, from its Introduction.
     A contents line is no clause. None when the paper has neither: nothing is made up."""
-    later: tuple[str, int, bool] | None = None
+    found = _scope_at(pages)
+    return found and found[:3]
+
+
+def _scope_at(pages: list[tuple[int, str]]) -> tuple[str, int, bool, int] | None:
+    """`scope_of`, and the line of that page (`_lines`) its heading stands on."""
+    later: tuple[str, int, bool, int] | None = None
     for page, text in pages[:SCOPE_PAGES]:
         lines = _lines(text)
         if sum(bool(_LEADER.search(ln)) for ln in lines) >= 4:
@@ -126,13 +132,13 @@ def scope_of(pages: list[tuple[int, str]]) -> tuple[str, int, bool] | None:
             if len(body) < 40 or not _SAYS.search(body[:400]):
                 continue
             if _EDIT_NOTE.match(_CLAUSE_NO.sub("", body)) or _CHANGES.search(text or ""):
-                later = later or (_cut(body), page, True)
+                later = later or (_cut(body), page, True, i)
                 continue
             words = heading["h"].upper() if heading else "SCOPE"
             if words.startswith(("INTRODUCTION", "OBJECTIVE")):
-                later = later or (_cut(body), page, True)
+                later = later or (_cut(body), page, True, i)
                 continue
-            return _cut(body), page, False
+            return _cut(body), page, False, i
     return later
 
 
@@ -142,16 +148,6 @@ def _pages(conn, document_id: str) -> tuple[list[tuple[int, str]], frozenset[int
                         " AND o.page_no = p.page_no AND o.error IS NULL WHERE p.document_id = ? ORDER BY p.page_no", (document_id,)).fetchall()  # fmt: skip
     scans = {int(r["page_no"]) for r in rows if len((r["text"] or "").strip()) < SCAN_CHARS and (r["seen"] or "").strip()}
     return [(int(r["page_no"]), (r["seen"] if int(r["page_no"]) in scans else r["text"]) or "") for r in rows], frozenset(scans)
-
-
-def scope_line(lines: list[str]) -> int | None:
-    """The line of a page whose heading opens the scope clause `scope_of` took."""
-    for i, line in enumerate(lines):
-        inline, heading = _INLINE.match(line), _HEADING.match(line)
-        body = " ".join([inline["rest"], *lines[i + 1 : i + 9]] if inline else lines[i + 1 : i + 9])
-        if (inline or heading) and len(body) >= 40 and _SAYS.search(body[:400]):
-            return i
-    return None
 
 
 def families(conn, allowed=None) -> frozenset[str]:
@@ -203,7 +199,7 @@ def read(conn, document_id: str) -> bool:
     from . import document_register_shown as shown
 
     pages, scans = _pages(conn, document_id)
-    got = scope_of(pages)
+    got = _scope_at(pages)
     short = families(conn)
     refers = refers_of(pages, number_key(shown.name_number(row["filename"])), short)
     from . import paper_governs
