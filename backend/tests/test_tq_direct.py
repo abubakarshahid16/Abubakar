@@ -686,7 +686,7 @@ def test_d8_a_remark_goes_to_claude_with_the_present_reply_and_the_new_one_stays
         return played(letter([PLAN, TESTED], evaluation="Plan 53B is required, as remarked [S1]."))(system, task, reader, **rest)
 
     out = _remarked(monkeypatch, item, readable, run, " Say that plan 53B is required. ")
-    assert "THE ENGINEER'S REMARK ON IT:\nSay that plan 53B is required.\n" in told[0] and COST in told[0].split("THE PRESENT REPLY", 1)[1]
+    assert "THE ENGINEER'S REMARK ON IT:\nSay that plan 53B is required.\n" in told[0] and COST.split(" [S")[0] in told[0].split("THE PRESENT REPLY", 1)[1]
     assert len(out["drafts"]) == 2 and "as remarked" in out["drafts"][-1]["answer"] and out["drafts"][-1]["model"].startswith("claude")
     # it was for that reply: the next press does not repeat it
     api.generate_query_draft(item["id"], AccessScope("u1", readable, capabilities=REVIEWER), api.GenerateDraftIn(engine="claude"))
@@ -703,11 +703,49 @@ def test_d8_a_failed_try_keeps_the_remark_for_the_next(library, monkeypatch):
 
 
 def test_d8_a_person_who_may_not_open_a_cited_paper_never_hands_the_present_reply_on(library):
-    latest = {"id": "d1", "model": "claude-x", "answer": "A held secret [S1].", "citations": [{"document_id": "hidden"}]}
-    item = {"id": "q", "status": "awaiting_review", "drafts": [latest], "events": [{"event": technical_query_remark.EVENT, "detail": "draft=d1; Shorter."}]}
-    assert "secret" in technical_query_remark.task(item, lambda ids: ids)
-    kept = technical_query_remark.task(item, lambda ids: frozenset())
-    assert "secret" not in kept and "Shorter." in kept
+    import json
+
+    def told(gate, by="u1", **draft):
+        latest = {"id": "d1", "model": "claude-x", "answer": "A held secret [S1].", "citations": [{"document_id": "seen"}], **draft}
+        item = {"id": "q", "status": "awaiting_review", "drafts": [latest], "events": [{"event": technical_query_remark.EVENT, "actor_user_id": "u1", "detail": "draft=d1; Shorter."}]}
+        return technical_query_remark.task(item, gate, by)
+
+    def only_seen(ids):
+        return ids & {"seen"}
+
+    assert "secret.\n" in told(only_seen)[0] and told(only_seen)[1] == {"seen"}
+    behind = [{"citations": [{"document_id": "hidden"}]}, {"earlier_rulings_json": json.dumps({"named": ["hidden"]})}, {"earlier_rulings_json": json.dumps({"documents": ["hidden"]})},
+              {"earlier_rulings_json": json.dumps({"queries": ["q0"]})}, {"earlier_rulings_json": "{"}, {"unresolved_json": json.dumps([D.PICTURE_NOTE.format(names="An invented sheet")])}]  # fmt: skip
+    for case in behind:
+        kept = told(only_seen, **case)[0]
+        assert "secret" not in kept and "Shorter." in kept, case
+        assert told(only_seen, by="u2", **case)[0] == "", case  # another person's remark speaks of a reply this one may not see
+
+
+def test_d8_a_number_no_page_has_is_still_said_after_a_remark_and_the_old_list_of_sources_is_not_handed_on(library, monkeypatch):
+    item, readable = library
+    told = []
+
+    def run(system, task, reader, **rest):
+        told.append(task)
+        return played(letter([PLAN, TESTED], evaluation="Plan 53B is required within 4711 days [S1]."))(system, task, reader, **rest)
+
+    out = _remarked(monkeypatch, item, readable, run, "Say 4711 days.")
+    assert any("4711" in str(line) for line in [out["drafts"][-1]["unresolved_json"]])
+    old = told[0].split("THE PRESENT REPLY", 1)[1]
+    assert "[S1]" not in old and "**Basis**" not in old
+
+
+def test_d8_a_remark_is_not_shown_where_the_reply_is_hidden_and_not_taken_for_another_projects_letter(library, monkeypatch):
+    from fastapi import HTTPException
+
+    shown = api._drafts_hidden({"drafts": [{"id": "d"}], "events": [{"event": technical_query_remark.EVENT, "detail": "draft=d; quotes it"}, {"event": "created", "detail": None}]})
+    assert [e["event"] for e in shown["events"]] == ["created"]
+    item, readable = library
+    monkeypatch.setattr(api.technical_query_direction, "is_interface", lambda direction: True)
+    with pytest.raises(HTTPException) as refused:
+        _remarked(monkeypatch, item, readable, played(letter([PLAN, TESTED])), "Shorter.")
+    assert refused.value.status_code in (409, 503)
 
 
 @pytest.mark.parametrize("change", [{"model": None}, {"prompt_version": "word-import-1"}, {"model": "qwen-local"}])

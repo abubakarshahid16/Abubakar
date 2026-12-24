@@ -510,6 +510,8 @@ def _drafts_hidden(item: dict) -> dict:
     added. Nothing of a hidden draft's text, lines or dates stays in the item."""
     hidden = len(item.get("drafts") or [])
     shown = {**item, "drafts": []}
+    if item.get("events"):  # an engineer's remark speaks of the reply and may quote it
+        shown["events"] = [e for e in item["events"] if e.get("event") != technical_query_remark.EVENT]
     try:
         ready = technical_query_auto.ready(shown)
     except Exception as exc:  # noqa: BLE001 - never fall back to the old block: it may carry the hidden draft's lines
@@ -1532,7 +1534,7 @@ def _generated(query_id: str, scope: access.AccessScope, body: GenerateDraftIn |
         spoken_of = technical_queries.get(query_id, *_visible(scope))
         if spoken_of is None:
             raise HTTPException(status_code=404, detail="technical query not found")
-        if not (claude_only and technical_query_direct.enabled() and not body.document_ids and technical_query_remark.may(spoken_of)) or not _safe_item(spoken_of, scope).get("drafts"):
+        if not (claude_only and technical_query_direct.enabled() and not body.document_ids and technical_query_remark.may(spoken_of)) or not _safe_item(spoken_of, scope).get("drafts") or technical_query_direction.is_interface(_who_asks(spoken_of)[0]):
             raise _refuse(409, "a remark is for a reply Claude wrote that is not approved yet; change any other reply yourself")
         with connect() as conn:
             technical_query_remark.keep(conn, spoken_of, body.remark or "", scope.user_id)

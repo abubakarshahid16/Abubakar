@@ -14,7 +14,7 @@ export function TechnicalQueryRemark({ busy, onWrite }: { busy: boolean; onWrite
         className="mt-1 w-full rounded border border-ink-500 p-3 text-sm leading-6 text-slateish-100" />
       <p className="mt-1 text-xs text-slateish-400">Claude writes the whole reply again with your remark and checks it on the pages. It takes a few minutes. The new reply waits for approval; this one is kept. Nothing is sent to the contractor.</p>
       <div className="mt-2 flex flex-wrap gap-2">
-        <Button variant="primary" size="sm" data-testid="remark-write" disabled={busy || !remark.trim()} onClick={() => { onWrite(remark.trim()); setOpen(false); setRemark(""); }}>Write it again with my remark</Button>
+        <Button variant="primary" size="sm" data-testid="remark-write" disabled={busy || !remark.trim()} onClick={() => { onWrite(remark.trim()); setOpen(false); /* the words stay until the new reply is there: a refused press loses nothing */ }}>Write it again with my remark</Button>
         <Button size="sm" onClick={() => setOpen(false)}>Cancel</Button>
       </div>
     </div>

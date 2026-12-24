@@ -953,7 +953,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
           {!selected.drafts?.length && !searching && selected.ready?.draft !== "waiting_app" && <div className="mt-3" data-testid="first-reply"><Button variant="secondary" disabled={busy} onClick={() => writeWithClaude()}>{appAway(selected.draft_engines) ? "Retry: write the reply" : "Write the reply"}</Button><p className="mt-1 text-sm text-slateish-300">{appAway(selected.draft_engines) ? APP_AWAY : "Claude writes the reply through the Claude app on this computer, from the best sources found, at no extra cost."}</p></div>}
           {/* the Claude app's look-through, beside the reply it is writing (never only inside the closed Redo fold) */}
           {claudeWriting?.id === selected.id && <LookThrough key={selected.id} queryId={selected.id} />}
-          {current?.letter && /claude/i.test(current.model ?? "") && EDITABLE.includes(selected.status) && !selected.ready?.draft_old && !current.for_earlier_wording && !replyBeingRewritten(selected.ready) && claudeWriting?.id !== selected.id
+          {current?.letter && /claude/i.test(current.model ?? "") && ["awaiting_review", "drafting", "changes_requested"].includes(selected.status) && !selected.ready?.draft_old && !current.for_earlier_wording && !replyBeingRewritten(selected.ready) && claudeWriting?.id !== selected.id
             && <TechnicalQueryRemark key={current.id} busy={busy} onWrite={(remark) => writeWithClaude([], remark)} />}
           {/* WHAT IT RESTS ON, AND WHAT IS STILL OPEN: the references, then every point a person must settle before approval, all in plain sight
               (reviewer B, 1 Dec 2026: the marks a decision depends on are never only inside a closed fold) */}
