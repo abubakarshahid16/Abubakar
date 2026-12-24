@@ -136,6 +136,7 @@ export function RegisterTable({
     const r = await registerPage({ button, needs: need, sort, direction, offset, limit: PAGE, q, team: teams, filters });
     if (mine !== seq.current) return;
     if (r.ok) {
+      if (r.data.total > 0 && r.data.rows.length === 0 && offset > 0) { setOffset(Math.floor((r.data.total - 1) / PAGE) * PAGE); return; } // the last page was cleared
       setPage(r.data);
       onPage?.(r.data);
       setFailed(null);

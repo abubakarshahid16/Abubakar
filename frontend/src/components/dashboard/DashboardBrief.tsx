@@ -9,13 +9,13 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { dashboardBrief, type BriefQuery, type DashboardBrief as Brief } from "../../api/dashboardBrief";
 import { documentsApi, reviews as reviewsApi } from "../../api/client";
 import { pendingRoleSuggestions, type PendingRoleSuggestions } from "../../api/roleSuggestion";
-import { formatSaudi, formatWhen, saudiDay } from "../../format/when";
+import { formatSaudi, saudiDay } from "../../format/when";
 import { usePoll } from "../../hooks/usePoll";
 import type { ManagementSummary, MetricWarning, MissingStandard, ReviewDashboard } from "../../types/api";
 import { Button, LinkButton, Notice, OpenButton, Small, Stack } from "../kit/Kit";
 import { Band, Columns, DayBars, DayStrip, Feed, Insight, NeedsBoard, ProgressRows, RankBars, Reason, type DayCell } from "../kit/KitInsight";
 import {
-  addedTitle, changeWords, dayParts, dueTitle, headline, missingFigures, missingFirst, missingTitle, needs, plural, readingNote, readingTitle,
+  addedTitle, changeWords, dayParts, dueTitle, headline, missingFigures, missingFirst, missingNote, missingTitle, needs, plural, readingNote, readingTitle,
   subjectOf, tagOf, type Target,
 } from "./needsYou";
 
@@ -114,8 +114,7 @@ function Findings({ brief, missing, onOpen }: { brief: Brief; missing: MissingSt
         </Insight>
       </Columns>
       <Columns>
-        <Insight testId="missing-standards" title={missing === undefined ? "Missing standards" : missing === null ? "The missing standards could not be read" : missingTitle(gaps, missing.length)}
-          note={gaps.length > 5 ? `The five cited most, of ${gaps.length} that our papers cite and the library does not hold.` : gaps.length ? "Our papers cite these and the library does not hold them." : undefined}>
+        <Insight testId="missing-standards" title={missing === undefined ? "Missing standards" : missing === null ? "The missing standards could not be read" : missingTitle(gaps, missing.length)} note={missingNote(gaps, missing?.length ?? 0)}>
           {missing === undefined ? <Small>Reading which standards our papers cite</Small> : (
             <Stack gap={4}>
               <RankBars rows={gaps.slice(0, 5).map((g) => ({ key: g.identifier, name: g.identifier, value: g.cited_by.length, words: `${g.cited_by.length} ${plural(g.cited_by.length, "citation", "citations")}` }))} />
@@ -127,7 +126,7 @@ function Findings({ brief, missing, onOpen }: { brief: Brief; missing: MissingSt
           {changes.length === 0 ? <Small>Nothing has changed since yesterday morning.</Small> : (
             <Feed rows={changes.slice(0, CHANGES).map((c, i) => ({
               key: `${c.what}-${c.query_id ?? ""}-${c.at}-${i}`, when: changedAt(c.at, brief.today),
-              text: c.query_id ? <OpenButton title={formatWhen(c.at)} onClick={() => onOpen({ view: "technicalQueries", id: c.query_id! })}>{c.words}</OpenButton> : c.words,
+              text: c.query_id ? <OpenButton title={`${formatSaudi(c.at)} Saudi time`} onClick={() => onOpen({ view: "technicalQueries", id: c.query_id! })}>{c.words}</OpenButton> : c.words,
             }))} />
           )}
           {changes.length > CHANGES ? <Small>The newest {CHANGES} of {changes.length} are shown.</Small> : null}

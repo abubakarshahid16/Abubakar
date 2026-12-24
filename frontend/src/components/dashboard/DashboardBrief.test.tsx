@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { BriefQuery, DashboardBrief as Brief } from "../../api/dashboardBrief";
 import { DashboardBrief } from "./DashboardBrief";
-import { addedTitle, dueTitle, headline, missingFigures, missingTitle, needs, type Figures } from "./needsYou";
+import { addedTitle, dueTitle, headline, missingFigures, missingNote, missingTitle, needs, type Figures } from "./needsYou";
 
 const q = (id: string, days: number | null, status = "In progress"): BriefQuery => ({
   id, ref: `INV-ACME-TQ-00${id}`, kind: "TQ", subject: `INV-ACME-TQ-00${id} invented lining`, title_short: null, about: null, deadline: null, days_left: days, status, next_action: "",
@@ -68,7 +68,7 @@ describe("the list of what needs a person", () => {
     expect(say(waiting, { delivery: late })).toBe("1 deliverable is late and 1 reply waits for approval");
     expect(say(waiting)).toBe("1 reply waits for approval"); // one open question has no deadline, so nobody can say none is late
     const dated = { ...waiting, queries: { ...waiting.queries!, undated: 0 } };
-    expect(say(dated)).toBe("Nothing is late, and 1 reply waits for approval");
+    expect(say(dated)).toBe("No known deadline has passed, and 1 reply waits for approval");
     expect(say(dated, { delivery: null })).toBe("1 reply waits for approval");
   });
 
@@ -83,6 +83,12 @@ describe("the list of what needs a person", () => {
   it("a standard that was asked for is still not held", () => {
     expect(missingTitle([], 0)).toBe("Every standard our papers cite is in the library");
     expect(missingTitle([], 2)).toBe("All 2 missing standards have been asked for");
+    const gap = (identifier: string, cited: number) => ({ identifier, standard_family: "Invented", cited_by: Array.from({ length: cited }, (_, i) => `p${i}`), status: "MISSING" }) as never;
+    const two = [gap("INV 1", 2), gap("INV 2", 2)];
+    expect(missingTitle(two, 2)).toBe("2 cited standards are not in the library");
+    expect(missingTitle(two, 3)).toBe("2 missing standards have not been asked for yet");
+    expect(missingTitle([gap("INV 1", 2)], 2)).toBe("INV 1 is the one to ask for first"); // the other one may be cited more
+    expect(missingNote(two, 3)).toContain("1 more is already asked for");
   });
 
   it("counts one finding said of many papers as one system check, and a plain fact as none", () => {

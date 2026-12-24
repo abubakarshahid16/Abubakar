@@ -32,10 +32,10 @@ beforeEach(() => {
     if (url.pathname.endsWith("/bulk/role")) return json({ updated: ["c"], unchanged: [], failed: [] });
     const need = url.searchParams.get("needs"), button = url.searchParams.get("button") ?? "all";
     const base = ROWS.filter((r) => !need || r.needs!.includes(need as never));
-    if (button === "nonsense") { status = 422; const refused = json({ detail: { code: "validation", message: "No such type." } }); status = 200; return refused; }
+    if (button === "nonsense") { status = 422; const refused = json({ detail: { code: "invalid_parameter", message: "No such type." } }); status = 200; return refused; }
     const all = extra ?? base.filter((r) => button === "all" || r.button === button);
     const from = Number(url.searchParams.get("offset") ?? 0);
-    const rows = all.slice(from, from + 50);
+    const rows = all.slice(from, from + Number(url.searchParams.get("limit") ?? 50));
     return json({
       enabled: true, button, total: all.length, offset: from, limit: 50, rows, teams: [], teams_on: [], types: [], boundary: "Invented boundary.",
       buttons: [["all", "All"], ["contract", "Contract"], ["drawing", "Drawing"]].map(([id, label]) => ({ id, label, hidden_by_team: 0, count: base.filter((r) => id === "all" || r.button === id).length })),
@@ -149,4 +149,46 @@ it("an address naming an unknown type shows every paper, not the earlier page", 
   await waitFor(() => expect(listed()).toBe(3));
   expect(props.onAvailable).toHaveBeenCalledWith(true);
   expect(props.onAvailable).not.toHaveBeenCalledWith(false);
+});
+
+it("a role picked and not yet saved stays when a newer paper arrives, also after another type was pressed", async () => {
+  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, adding: null, offers: null, cards: null };
+  extra = [row("m", { role: null, needs: ["role"] })];
+  const { rerender } = render(<RegisterDesk {...props} refreshKey={0} />);
+  fireEvent.click(await screen.findByTestId("register-button-contract"));
+  await waitFor(() => expect(calls.at(-1)!.searchParams.get("button")).toBe("contract"));
+  fireEvent.change(await screen.findByLabelText("Role"), { target: { value: "SPECIFICATION" } });
+  extra = [row("newer", { role: null, needs: ["role"] }), ...extra];
+  rerender(<RegisterDesk {...props} refreshKey={1} />);
+  await waitFor(() => expect(listed()).toBe(2));
+  expect(screen.getByLabelText("Role")).toHaveValue("SPECIFICATION");
+});
+
+it("an empty search never turns into \u201cnothing is left\u201d when the next list cannot be read", async () => {
+  extra = [];
+  show();
+  expect(await screen.findByText("No paper matches these choices.")).toBeInTheDocument();
+  status = 500;
+  fireEvent.click(screen.getByTestId("need-role"));
+  expect(await screen.findByText(/The list could not be read again/)).toBeInTheDocument();
+  expect(screen.queryByText("Nothing is left on this list.")).toBeNull();
+});
+
+it("a first read that fails for another reason does not drop the type its address names", async () => {
+  status = 500;
+  const props = show({ initialSearch: "?kind=contract" });
+  await waitFor(() => expect(props.onAvailable).toHaveBeenCalledWith(false));
+  expect(calls.every((c) => c.searchParams.get("button") === "contract")).toBe(true);
+});
+
+it("\u201cAll columns\u201d goes back a page too when its last page is cleared", async () => {
+  extra = Array.from({ length: 101 }, (_, i) => row(`p${i}`));
+  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, adding: null, offers: null, cards: null };
+  const { rerender } = render(<RegisterDesk {...props} initialSearch="?view=columns" refreshKey={0} />);
+  fireEvent.click(await screen.findByRole("button", { name: /^Next/ }));
+  await waitFor(() => expect(calls.at(-1)!.searchParams.get("offset")).toBe("100"));
+  extra = Array.from({ length: 100 }, (_, i) => row(`p${i}`));
+  rerender(<RegisterDesk {...props} initialSearch="?view=columns" refreshKey={1} />);
+  await waitFor(() => expect(calls.at(-1)!.searchParams.get("offset") ?? "0").toBe("0"));
+  expect(screen.queryByText(/No document matches/)).toBeNull();
 });

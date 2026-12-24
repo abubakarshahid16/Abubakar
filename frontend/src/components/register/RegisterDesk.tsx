@@ -98,7 +98,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
       if (r.data.total > 0 && r.data.rows.length === 0 && offset > 0) { setOffset(Math.floor((r.data.total - 1) / PAGE) * PAGE); return; } // the last page was cleared
       setAnswer({ page: r.data, button, need, q });
       if (!told.current) { told.current = true; onAvailable(true); }
-    } else if (!told.current && button !== "all") {
+    } else if (!told.current && button !== "all" && r.error.code === "invalid_parameter") {
       setView((v) => ({ ...v, button: "all" })); // an address naming a type this server does not know
     } else if (!told.current) {
       told.current = true;
@@ -125,7 +125,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
   const rows = page?.rows ?? [];
   const first = rows.some((r) => r.document_id === held) ? held : rows[0]?.document_id ?? null;
   const chosenId = open ?? (wide() ? first : null);
-  useEffect(() => { setHeld(first); }, [first]);
+  useEffect(() => { if (held !== first) setHeld(first); }, [held, first]);
   const listed = shown === "columns" ? columns ?? answer : answer; // what the tiles, the types and the heading speak of
   const onColumns = useCallback((p: RegisterPage) => setColumns({ page: p, button, need, q }), [button, need, q]);
   const onPage = rows.find((r) => r.document_id === chosenId);
@@ -198,7 +198,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
         ) : !page ? <Small>Loading the register…</Small> : (
           <ListAndRecord label="The chosen paper"
             list={rows.length === 0 ? (
-              <Notice tone="quiet">{need && !q.trim() && button === "all" ? "Nothing is left on this list." : "No paper matches these choices."}</Notice>
+              <Notice tone="quiet">{answer?.need && !answer.q.trim() && answer.button === "all" ? "Nothing is left on this list." : "No paper matches these choices."}</Notice>
             ) : (
               <Stack gap={4}>
                 <RecordTable caption={answer ? listWords(page, answer.button, answer.need, answer.q) : "Papers"}

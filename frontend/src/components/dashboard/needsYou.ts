@@ -123,8 +123,8 @@ export function needs(f: Figures): Need[] {
     const top = gaps.slice(0, 3);
     const share = top.reduce((sum, g) => sum + g.cited_by.length, 0);
     out.push({
-      id: "missing", count: gaps.length, what: plural(gaps.length, "cited standard is not in the library", "cited standards are not in the library"), where: "Standards Library",
-      title: gaps.length <= 3 ? "The app cannot check against a standard it does not hold" : `${top.length} standards account for ${n(share)} of the ${n(cited)} citations the app cannot check`,
+      id: "missing", count: gaps.length, what: plural(gaps.length, "cited standard is missing and not asked for yet", "cited standards are missing and not asked for yet"), where: "Standards Library",
+      title: gaps.length <= 3 ? "The app cannot check against a standard it does not hold" : `${top.length} standards account for ${n(share)} of the ${n(cited)} citations on this list`,
       why: "Our papers cite these standards. Until a licensed copy is added, a review says the standard is not held and leaves that point to an engineer.",
       decide: "Buy a licensed copy, or have an engineer check these points by hand?",
       rows: gaps.slice(0, ROWS).map((g) => ({ key: g.identifier, name: g.identifier, text: g.standard_family, note: `${n(g.cited_by.length)} ${plural(g.cited_by.length, "citation", "citations")}` })),
@@ -188,8 +188,8 @@ export function headline(f: Figures, list: Need[]): string {
   if (late) return lateWords;
   const deliverables = list.find((x) => x.id === "deliverables")?.count ?? 0;
   if (deliverables) return `${n(deliverables)} ${plural(deliverables, "deliverable is late", "deliverables are late")}${waiting ? ` and ${waitWords}` : ""}`;
-  // "nothing is late" only when everything that has a deadline was read, and every open question has one
-  if (waiting) return q && q.dated > 0 && q.undated === 0 && f.delivery ? `Nothing is late, and ${waitWords}` : waitWords;
+  // said only when everything that has a deadline was read; "known": a deliverable can have no date the app could read
+  if (waiting) return q && q.dated > 0 && q.undated === 0 && f.delivery ? `No known deadline has passed, and ${waitWords}` : waitWords;
   const first = list[0];
   if (first) return `${n(first.count)} ${first.what}`;
   if (missingFigures(f).length > 0) return "Some of today\u2019s figures could not be read";
@@ -247,7 +247,15 @@ export function missingTitle(rows: MissingStandard[], cited: number): string {
   const [first, second] = rows;
   if (!first && cited > 0) return `All ${n(cited)} missing standards have been asked for`.replace("All 1 missing standards have", "The one missing standard has");
   if (!first) return "Every standard our papers cite is in the library";
-  return !second || first.cited_by.length > second.cited_by.length ? `${first.identifier} is the missing standard cited most` : `${n(rows.length)} cited standards are not in the library`;
+  const asked = cited > rows.length; // some are already asked for: then this list is not every missing standard
+  if (!second || first.cited_by.length > second.cited_by.length) return asked ? `${first.identifier} is the one to ask for first` : `${first.identifier} is the missing standard cited most`;
+  return asked ? `${n(rows.length)} missing standards have not been asked for yet` : `${n(rows.length)} cited standards are not in the library`;
+}
+export function missingNote(rows: MissingStandard[], cited: number): string | undefined {
+  if (rows.length === 0) return undefined;
+  const asked = cited - rows.length;
+  const which = rows.length > 5 ? `The five cited most, of ${n(rows.length)} that our papers cite and the library does not hold` : "Our papers cite these and the library does not hold them";
+  return asked > 0 ? `${which}. ${n(asked)} more ${plural(asked, "is", "are")} already asked for and not counted here.` : `${which}.`;
 }
 
 export function changeWords(c: DashboardBrief["changes"][number]): string {
