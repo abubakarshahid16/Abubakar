@@ -9,10 +9,7 @@ import { Insight, PairBars, RankBars } from "../kit/KitInsight";
 import { loads, peopleTitle, standardsNote, standardsTitle, TREND_NOTE, trendTitle, type Load } from "./insightWords";
 import { dayParts, tagOf, type Target } from "./needsYou";
 
-/** "API-610" and "API 610" are one standard. */
-const bare = (name: string) => name.toUpperCase().replace(/[^A-Z0-9]/g, "");
-
-export function WhoAndWhy({ brief, missing = [], onOpen }: { brief: Brief; /** The standards the library lacks, as the missing list names them. */ missing?: readonly string[]; onOpen: (to: Target) => void }) {
+export function WhoAndWhy({ brief, onOpen }: { brief: Brief; onOpen: (to: Target) => void }) {
   const [figures, setFigures] = useState<Figures | null>(null);
   useEffect(() => {
     let here = true;
@@ -33,7 +30,7 @@ export function WhoAndWhy({ brief, missing = [], onOpen }: { brief: Brief; /** T
               return { key: w.from, name: i === weeks.length - 1 ? "Now" : `${p.date} ${p.month.slice(0, 3)}`, about: `Week from ${p.date} ${p.month}: ${w.received} came in, ${w.answered} answered`, values: [w.received, w.answered ?? 0] }; })} />
         </Insight>
       ) : null}
-      {figures?.standards && figures.standards.rows.length > 0 ? <Standards standards={figures.standards} missing={missing} onOpen={onOpen} /> : null}
+      {figures?.standards && figures.standards.rows.length > 0 ? <Standards standards={figures.standards} onOpen={onOpen} /> : null}
     </>
   );
 }
@@ -53,7 +50,7 @@ function People({ rows, figures, onSaved }: { rows: Load[]; figures: Figures; on
   };
   const begin = (r: Load) => { setNaming(r); setName(has(r) ?? ""); setFailed(false); };
   return (
-    <Insight testId="people" title={peopleTitle(rows, figures.people)} note="All work that is still open, and the person responsible for it.">
+    <Insight testId="people" title={peopleTitle(rows, figures.people)} note="Work that still waits for a reply, a review or a signature. Letters and other mail are not listed: the app does not know which of them still wait.">
       <Stack gap={4}>
         <RankBars rows={rows.map((r) => ({ key: r.id, name: r.label, value: r.open, words: <>{r.open.toLocaleString("en-US")} open, {figures.may_name
           ? <LinkButton weight="semibold" tone="action" onClick={() => begin(r)}>{has(r) ?? "name a person"}{" "}<span className="sr-only">for {r.label}</span></LinkButton> : has(r) ?? "nobody yet"}</> }))} />
@@ -71,9 +68,9 @@ function People({ rows, figures, onSaved }: { rows: Load[]; figures: Figures; on
   );
 }
 
-function Standards({ standards, missing, onOpen }: { standards: NamedStandards; missing: readonly string[]; onOpen: (to: Target) => void }) {
+function Standards({ standards, onOpen }: { standards: NamedStandards; onOpen: (to: Target) => void }) {
   const [shown, setShown] = useState<string | null>(null);
-  const lacks = new Set(missing.map(bare)), absent = standards.rows.map((r) => r.standard).filter((x) => lacks.has(bare(x)));
+  const absent = standards.rows.filter((r) => r.held === false).map((r) => r.standard);
   const open = standards.rows.find((r) => r.standard === shown);
   return (
     <Insight testId="named-standards" title={standardsTitle(standards)} note={standardsNote(standards)}>
@@ -81,7 +78,7 @@ function Standards({ standards, missing, onOpen }: { standards: NamedStandards; 
         <RankBars rows={standards.rows.map((r) => ({ key: r.standard, name: r.standard, value: r.queries.length,
           words: <LinkButton weight="semibold" tone="action" aria-expanded={shown === r.standard} onClick={() => setShown(shown === r.standard ? null : r.standard)}>{r.queries.length} questions{" "}<span className="sr-only">naming {r.standard}</span></LinkButton> }))} />
         {open ? <Small>{open.queries.map((q, i) => <span key={q.id}>{i ? ", " : ""}<LinkButton onClick={() => onOpen({ view: "technicalQueries", id: q.id })}>{tagOf({ ref: q.ref } as never) || "A question"}</LinkButton></span>)}</Small> : null}
-        {absent.length > 0 ? <Small>Not in the library yet: {absent.join(", ")}. The app cannot check an answer against {absent.length === 1 ? "it" : "them"}.</Small> : null}
+        {absent.length > 0 ? <Small>Not in the Standards Library: {absent.join(", ")}. The app cannot check an answer against {absent.length === 1 ? "it" : "them"}.</Small> : null}
         <Small>Questions about one standard are worth reading together: one clear answer may help with several.</Small>
       </Stack>
     </Insight>

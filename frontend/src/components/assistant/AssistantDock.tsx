@@ -1,0 +1,229 @@
+/**
+ * THE ASSISTANT ON EVERY PAGE (owner, 24 Dec 2026: "not in just chat, it's like a side icon, you can ask anything"). An icon at the corner
+ * opens a panel beside the page; the page stays in view and in use. It opens with what matters now, or with the open query explained;
+ * counts come from code, other questions go to Chat's own engine through Chat's own gates. It opens pages and lists. It approves, sends and
+ * deletes nothing: there is no such button here. On the Chat page itself it is not drawn: that page is the assistant.
+ */
+import { type KeyboardEvent, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
+
+import { api } from "../../api/client";
+import { titleForView } from "../../routing";
+import { AssistantAnswer, StreamingAnswer } from "../chat/AssistantAnswer";
+import { QueryRecordsAnswer } from "../chat/QueryRecordsAnswer";
+import { UserMessage } from "../chat/UserMessage";
+import { ErrorState } from "../states";
+import type { ViewId } from "../Shell";
+import { AssistantFindingsList, useAssistantFindings } from "./AssistantFindingsList";
+import { AssistantQueryCard, useOpenQuery } from "./AssistantQueryCard";
+import { AssistantMark, AssistantToday, useAssistantBrief } from "./AssistantToday";
+import { LONGEST, asksToOpen, cardAnswers, pageHelp, pageMeant, shortRef } from "./pages";
+import { useAssistantThread } from "./useAssistantThread";
+import "./assistant.css";
+import "./dock.css";
+
+export interface AssistantDockProps {
+  view: ViewId;
+  recordId?: string;
+  /** the server keeps technical queries */
+  technicalQueries: boolean;
+  /** opens an address of the app, through the page's own "leave?" question */
+  onOpen: (address: string) => void;
+  /** opens this conversation on the Chat page */
+  onOpenChat: (conversationId: string | null) => void;
+}
+
+export function AssistantDock(props: AssistantDockProps) {
+  const [open, setOpen] = useState(false);
+  const icon = useRef<HTMLButtonElement>(null);
+  const onChat = props.view === "chat";
+  const shown = open && !onChat;
+  useEffect(() => {
+    const root = document.documentElement;
+    if (shown) root.setAttribute("data-assistant", "open"); else root.removeAttribute("data-assistant");
+    return () => root.removeAttribute("data-assistant");
+  }, [shown]);
+  const close = useCallback(() => { setOpen(false); window.setTimeout(() => icon.current?.focus(), 0); }, []);
+  return (
+    <>
+      {!open && !onChat && (
+        <button ref={icon} type="button" className="assistant-icon" aria-label="Ask the assistant" onClick={() => setOpen(true)}>
+          <AssistantMark /><span className="assistant-icon__words">Ask</span>
+        </button>
+      )}
+      <Panel {...props} open={shown} onClose={close} />
+    </>
+  );
+}
+
+/** Mounted once it was opened and kept while closed or on the Chat page, so an answer being written is not lost. */
+function Panel({ open, ...rest }: AssistantDockProps & { open: boolean; onClose: () => void }) {
+  const [used, setUsed] = useState(false);
+  useEffect(() => { if (open) setUsed(true); }, [open]);
+  return used || open ? <PanelBody open={open} {...rest} /> : null;
+}
+
+function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open, onClose }: AssistantDockProps & { open: boolean; onClose: () => void }) {
+  const thread = useAssistantThread(open);
+  const { messages, writing, failure } = thread;
+  const [text, setText] = useState("");
+  const box = useRef<HTMLTextAreaElement>(null);
+  const end = useRef<HTMLDivElement>(null);
+  const turn = useRef<HTMLDivElement>(null);
+  const top = useRef<HTMLDivElement>(null);
+  const queryId = technicalQueries && view === "technicalQueries" && recordId && recordId !== "gmail-return" ? recordId : null;
+  const [query, readQuery] = useOpenQuery(open ? queryId : null);
+  const fresh = messages.length === 0 && !writing;
+  const brief = useAssistantBrief(open && technicalQueries && fresh && !queryId);
+  const found = useAssistantFindings(open && technicalQueries && fresh && !queryId);
+  const help = pageHelp(view, titleForView(view).split(" · ")[0]);
+  const documentId = view === "documents" && recordId ? recordId : null;
+  const documentName = useDocumentName(open ? documentId : null);
+  /** the paper the person asked to be read, until they let it go or leave it; no paper is ever chosen for them */
+  const [reading, setReading] = useState<{ id: string; name: string } | null>(null);
+  useEffect(() => setReading(null), [documentId]);
+  /** where the person is when an answer comes: a page is opened for them only if they are still there */
+  const here = useRef("");
+  here.current = open ? `${view}/${recordId ?? ""}` : "";
+  /** the open query's card, called back under the conversation */
+  const [card, setCard] = useState(false);
+  useEffect(() => setCard(false), [queryId]);
+
+  useEffect(() => { if (open) box.current?.focus(); }, [open]);
+  // an answer is read from its question down; one being written, and the card called back, from the foot
+  useEffect(() => { if (messages.length > 0) turn.current?.scrollIntoView?.({ block: "start" }); }, [messages.length]);
+  useEffect(() => { if (failure) (fresh ? top : end).current?.scrollIntoView?.({ block: "nearest" }); }, [failure, fresh]);
+  useEffect(() => { if (writing || card) end.current?.scrollIntoView?.({ block: "nearest" }); }, [Boolean(writing), writing?.steps.length, card]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const send = async (raw: string, paper = reading) => {
+    const asked = raw.trim();
+    if (!asked || writing) return;
+    setText("");
+    const page = pageMeant(asked);
+    if (page) { if (page === "chat" && thread.id) onOpenChat(thread.id); else onOpen(`/${page}`); return; }
+    if (queryId && cardAnswers(asked) && await readQuery()) { setCard(true); return; }
+    setCard(false);
+    const from = here.current;
+    const answered = await thread.ask(asked, { documentIds: paper ? [paper.id] : [], queryId });
+    const rows = answered && (answered.query_records ?? answered.payload?.query_records)?.rows;
+    if (!answered) setText((now) => now || asked); // the question is given back when no answer came
+    else if (asksToOpen(asked) && rows?.length === 1 && here.current === from) onOpen(`/technicalQueries/${encodeURIComponent(rows[0].id)}`);
+  };
+  // a link to a page of the app opens it beside the panel instead of loading the app again
+  const follow = (e: MouseEvent) => {
+    const link = (e.target as HTMLElement).closest("a");
+    const to = link?.getAttribute("href");
+    if (!to?.startsWith("/") || to.startsWith("//") || to.startsWith("/api") || link?.target === "_blank" || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+    e.preventDefault();
+    onOpen(to);
+  };
+  const seconds = useSeconds(Boolean(writing));
+  // with no engine connected, a question the counts do not place ends in a bare fault: said with what does work
+  const failed = failure && (thread.engineOff && /could not be completed/i.test(failure.message)
+    ? <p className="assistant-unread" role="alert">I could not read this as a count or a list, and Claude, which reads the rest, is not connected now. Try a full sentence, such as &ldquo;How many CFCs are waiting for approval?&rdquo;</p>
+    : <ErrorState error={failure} />);
+  const inChat = () => onOpenChat(thread.id);
+
+  return (
+    <aside
+      className="assistant-dock" aria-label="Assistant" hidden={!open} onClickCapture={follow}
+      onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } else if (e.key === "Tab") stayInside(e); }}
+    >
+      <header className="assistant-dock__head">
+        <AssistantMark />
+        <div><p className="assistant-dock__name">Assistant</p><p className="assistant-dock__page">{query ? `Beside ${shortRef(query.ref)}` : `Beside ${help.name}`}</p></div>
+        {!fresh && <button type="button" onClick={thread.startNew} disabled={Boolean(writing)}>New</button>}
+        {thread.id && <button type="button" aria-label="Open in Chat" title="Open in Chat" onClick={inChat} disabled={Boolean(writing)}>In Chat</button>}
+        <button type="button" aria-label="Close the assistant" onClick={onClose}>✕</button>
+      </header>
+
+      <div className="assistant-dock__body">
+        <div ref={top} />
+        {fresh && failed}
+        {fresh && query && <AssistantQueryCard query={query} />}
+        {fresh && !queryId && brief && <AssistantToday brief={brief} limits onAsk={(q) => void send(q)} />}
+        {fresh && !queryId && found && <AssistantFindingsList found={found} onAsk={(q) => void send(q)} />}
+        {messages.map((m, i) => {
+          if (m.role === "user") return <div key={m.id} ref={i === messages.length - 2 ? turn : undefined}><UserMessage message={m} /></div>;
+          const records = m.query_records ?? m.payload?.query_records;
+          if (records) return <QueryRecordsAnswer key={m.id} records={records} />;
+          return (
+            <AssistantAnswer key={m.id} message={m} question={messages[i - 1]?.text ?? null} activeSource={null} onSelectSource={inChat}
+              onAsk={(q) => void send(q)} busy={Boolean(writing)}
+              onFeedback={thread.id ? async (helpful) => {
+                const r = await api.chatFeedback(thread.id!, m.id, helpful);
+                if (r.ok) thread.setMessages((all) => all.map((x) => (x.id === m.id ? { ...x, feedback: helpful } : x)));
+                return r.ok;
+              } : undefined} />
+          );
+        })}
+        {writing && <>
+          <UserMessage message={{ text: writing.question, carried_terms: [] }} />
+          <StreamingAnswer steps={writing.steps} text={writing.text} verification={writing.verification} onStop={thread.stop} stopping={writing.stopping} seconds={seconds} />
+        </>}
+        {!fresh && card && query && <AssistantQueryCard query={query} />}
+        {!fresh && failed}
+        <div ref={end} />
+      </div>
+      <p className="assistant-dock__said" role="status">{writing ? "The assistant is answering." : messages.length > 0 ? "The answer is ready." : ""}</p>
+
+      <footer className="assistant-dock__foot">
+        {fresh && (
+          <div className="assistant-ready__list" role="group" aria-label="Ready questions">
+            {documentId && documentName && !reading && (
+              <button type="button" onClick={() => { const paper = { id: documentId, name: documentName }; setReading(paper); void send("Summarise this document", paper); }}>Summarise {documentName}</button>
+            )}
+            {(query ? ["What does the contract say about this?", "Which standard applies to this?"] : help.ask)
+              .map((q) => <button key={q} type="button" onClick={() => void send(q)}>{q}</button>)}
+          </div>
+        )}
+        {reading && (
+          <p className="assistant-reading">Answering only from <strong>{reading.name}</strong> <button type="button" onClick={() => setReading(null)}>Use everything again</button></p>
+        )}
+        {query && <p className="assistant-note">&ldquo;This&rdquo; and &ldquo;it&rdquo; mean {shortRef(query.ref)}. Its number and title go with such a question.</p>}
+        {thread.engineOff && <p className="assistant-note">Counts and lists work now. Questions about what a document says need Claude, which is not connected now.</p>}
+        <form onSubmit={(e) => { e.preventDefault(); void send(text); }}>
+          <textarea
+            ref={box} value={text} rows={2} maxLength={LONGEST} aria-label="Your question" placeholder={query ? "Ask about this question" : "Ask anything"}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(text); } }}
+          />
+          <button type="submit" disabled={!text.trim() || Boolean(writing)}>Ask</button>
+        </form>
+        <p className="assistant-note">It opens pages and prepares answers. Approving and sending stay with you.</p>
+      </footer>
+    </aside>
+  );
+}
+
+/** On a phone the panel covers the page: Tab goes round inside it, never to what lies hidden behind. */
+function stayInside(e: KeyboardEvent<HTMLElement>) {
+  if (!window.matchMedia?.("(max-width: 560px)").matches) return;
+  const stops = [...e.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled), a[href], textarea, summary")].filter((x) => x.getClientRects().length > 0);
+  const [from, to] = e.shiftKey ? [stops[0], stops[stops.length - 1]] : [stops[stops.length - 1], stops[0]];
+  if (from && document.activeElement === from) { e.preventDefault(); to.focus(); }
+}
+
+/** The open paper's name, for the button that reads it: the person sees which paper that is before pressing. */
+function useDocumentName(id: string | null): string | null {
+  const [name, setName] = useState<string | null>(null);
+  useEffect(() => {
+    setName(null);
+    if (!id) return;
+    let gone = false;
+    void api.document(id).then((r) => { if (!gone && r.ok) setName(r.data.filename.replace(/\.[a-z]{3,4}$/i, "")); });
+    return () => { gone = true; };
+  }, [id]);
+  return name;
+}
+
+/** Seconds since the answer began. */
+function useSeconds(on: boolean): number {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    setSeconds(0);
+    if (!on) return;
+    const timer = window.setInterval(() => setSeconds((s) => s + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [on]);
+  return seconds;
+}

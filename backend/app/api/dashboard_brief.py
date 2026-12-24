@@ -226,13 +226,16 @@ class NamingQueryOut(BaseModel):
 class NamedStandardOut(BaseModel):
     standard: str
     queries: list[NamingQueryOut]
+    #: Whether the Standards Library holds it. null: this person may not open every paper, so the page does not say.
+    held: bool | None = None
 
 
 class NamedStandardsOut(BaseModel):
     rows: list[NamedStandardOut]
-    #: How many open questions name a standard at all, of how many.
+    #: How many open questions name a standard at all, of how many with a form the app could read; `unread`: those with none.
     naming: int
     of: int
+    unread: int = 0
     #: Questions with a paper this person may not open: not read.
     closed: int = 0
 

@@ -36,6 +36,7 @@ export function Composer({
   onPickerOpen,
   web = false,
   onWeb,
+  offNote,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -59,6 +60,8 @@ export function Composer({
   /** the Web switch for the next question; it only ever OFFERS a search */
   web?: boolean;
   onWeb?: (on: boolean) => void;
+  /** Said once, instead of the server's reason, while no engine can answer: what still works. */
+  offNote?: string;
 }) {
   const [menu, setMenu] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
@@ -245,13 +248,14 @@ export function Composer({
             {value.length}/{MAX_QUESTION}
             {over ? " - too long to send" : ""}
           </span>
-          {models && model && models.models.filter((m) => !m.available && m.reason).map((m) => (
+          {models && model && (offNote ? [] : models.models).filter((m) => !m.available && m.reason).map((m) => (
             // Why a model cannot be chosen, in words, not only as a hover title.
             <span key={m.id} role="note" data-testid="model-unavailable-reason" className="text-xs text-slateish-400">
               {m.reason}
             </span>
           ))}
-          {models && model && (
+          {offNote && <span role="note" className="text-xs text-slateish-300">{offNote}</span>}
+          {models && model && !offNote && (
             <label className="flex max-w-full min-w-0 items-center gap-1 rounded-[var(--radius-full)] border border-ink-600 px-2.5 py-1 text-xs text-slateish-300">
               <span>Answer with:</span>
               <select

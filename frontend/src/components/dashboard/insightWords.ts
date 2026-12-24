@@ -16,7 +16,7 @@ export const loads = (kinds: readonly WorkKind[]): Load[] => kinds
 
 export function peopleTitle(rows: readonly Load[], people: Insight["people"]): string {
   const without = rows.filter((r) => !people[r.id]);
-  if (without.length === 0) return "Every kind of open work has a responsible person";
+  if (without.length === 0) return "Every kind of work listed here has a responsible person";
   if (without.length === rows.length) return "Nobody is named as responsible for the open work yet";
   return without.length === 1 ? `Nobody is named as responsible for ${without[0]!.label}` : `Nobody is named for ${without.length} of ${rows.length} kinds of open work`;
 }
@@ -34,4 +34,4 @@ export function standardsTitle(s: NamedStandards): string {
   return top ? `${top.standard} is named in ${n(top.queries.length)} open questions` : "No standard is named in more than one open question";
 }
 export const standardsNote = (s: NamedStandards) =>
-  `Read from the contractor\u2019s own forms. ${n(s.naming)} of ${n(s.of)} open questions ${plural(s.naming, "names", "name")} a standard.${s.closed ? ` ${n(s.closed)} more ${plural(s.closed, "holds", "hold")} a paper you may not open.` : ""}`;
+  `Read from the contractor\u2019s own forms and their attachments. ${n(s.naming)} of the ${n(s.of)} open questions read ${plural(s.naming, "names", "name")} a standard.${s.unread ? ` ${n(s.unread)} more ${plural(s.unread, "has", "have")} no form the app could read.` : ""}${s.closed ? ` ${n(s.closed)} more ${plural(s.closed, "holds", "hold")} a paper you may not open.` : ""}`;

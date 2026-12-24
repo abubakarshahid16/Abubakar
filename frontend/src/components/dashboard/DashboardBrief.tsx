@@ -233,7 +233,7 @@ function Findings({ brief, missing, onOpen, library = [] }: { brief: Brief; miss
   return (
     <Stack gap={12}>
       <Columns>
-        {brief.work ? <WhoAndWhy brief={brief} missing={gaps.map((g) => g.identifier)} onOpen={onOpen} /> : null}
+        {brief.work ? <WhoAndWhy brief={brief} onOpen={onOpen} /> : null}
         {brief.work && brief.work.kinds.some((k) => k.page !== "technicalQueries" && brief.work!.weeks.some((w) => (w.counts[k.id] ?? 0) > 0)) ? <WorkWeeks work={brief.work} /> : null}
         {brief.work ? <Reviewed work={brief.work} onOpen={onOpen} /> : null}
         {!brief.work && flow.some((w) => w.received + w.approved > 0) ? <Insight testId="weeks" title={weeksTitle(flow)} note={weeksNote(flow)}>

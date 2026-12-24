@@ -5,6 +5,7 @@ import { ProvenanceMark, isRecognised, provenanceDetail } from "./Provenance";
 import { ComparisonScopeNotice as ComparisonScopeNoticeView } from "./ComparisonScopeNotice";
 import { type AnswerView, type UpgradeFailure, asksForComparison, documentsAnsweredFrom, sourcesOf, asSentence, formatDuration, Chip, ChipMark, CitedProse, Label, ReportAction, UpgradeFailureNotice } from "./AnswerCardContent";
 import { CorpusPart, CountsBoundedNote, GuidanceAnswer, MetadataAnswer } from "./AnswerNonDocument";
+import { QueryRecordsAnswer } from "./QueryRecordsAnswer";
 import { InsufficientAnswer } from "./AnswerInsufficient";
 import { ComparisonAnswer } from "./AnswerComparison";
 import { ConditionNotice, ScopeNotice, VerdictNotice, WithheldNotice } from "./AnswerVerdict";
@@ -155,6 +156,10 @@ function AnswerCardBody({
     // only read `answer`. Here they are rendered as a list, so the text is
     // split back apart on the heading rather than shown twice.
     return <GuidanceAnswer view={view} />;
+  }
+
+  if (view.answer_type === "metadata" && view.query_records && !view.withheld) {
+    return <QueryRecordsAnswer records={view.query_records} />;
   }
 
   if (view.answer_type === "metadata") {

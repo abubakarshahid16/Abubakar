@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from app import access, dashboard_brief, dashboard_insight, db
 from app.main import app
-from tests.test_dashboard_brief import _query, fixed_day  # noqa: F401 - `fixed_day` is the fixture
+from tests.test_dashboard_brief import _paper, _query, fixed_day  # noqa: F401 - `fixed_day` is the fixture
 from tests.test_tq_inbox import _set, store  # noqa: F401 - `store` is the fixture
 
 EVERYTHING = access.AccessScope(allowed_document_ids=frozenset(), unrestricted=True, capabilities=frozenset({"admin"}), user_id=None)
@@ -79,6 +79,65 @@ def test_a_question_with_a_paper_the_reader_may_not_open_is_not_read():
     assert len(_standards(rows)["rows"]) == 1
     none = _standards(rows, frozenset())
     assert (none["rows"], none["of"], none["closed"]) == ([], 0, 2)
+
+
+def _reads(may_open: frozenset[str]) -> dict:
+    """What a signed-in person who may open `may_open` and is no administrator is told."""
+    return dashboard_insight.insight(access.AccessScope(user_id="u", allowed_document_ids=may_open, capabilities=frozenset()))["standards"]
+
+
+def test_a_person_is_told_only_of_their_own_questions_and_the_papers_they_may_open():
+    mine, closed, theirs = (_query(n, None) for n in (1, 2, 3))
+    for q in (mine, closed, theirs):
+        _pages(q, "As API 610 says.")
+    with db.connect() as conn:
+        conn.execute("INSERT INTO users (id,email,display_name,password_hash,created_at) VALUES ('u','u@example.com','U','x','2026-03-01')")
+        conn.executemany("UPDATE technical_queries SET assignee_user_id='u' WHERE id=?", [(mine,), (closed,)])
+        papers = {r["q"]: r["d"] for r in conn.execute("SELECT m.query_id AS q, a.document_id AS d FROM query_attachments a JOIN query_messages m ON m.id=a.message_id")}
+        conn.commit()
+    assert papers[mine] and papers[closed]
+    got = _reads(frozenset({papers[mine]}))
+    assert (got["naming"], got["of"], got["closed"], got["rows"]) == (1, 1, 1, [])
+    both = _reads(frozenset({papers[mine], papers[closed]}))
+    assert [{q["id"] for q in r["queries"]} for r in both["rows"]] == [{mine, closed}]
+    assert both["rows"][0].get("held") is None  # a book they may not open is not called missing
+
+
+def test_a_test_record_and_a_reply_on_record_are_not_open_questions(monkeypatch):
+    from app import technical_query_records as records
+
+    _pages(_query(1, None), "As API 610 says.")
+    for n in (2, 3):
+        _pages(_query(n, None), "As API 610 says.")
+    assert _standards()["of"] == 3
+    monkeypatch.setattr(records, "is_test", lambda row: records.key_of(f"{row['ref_type']}-{row['ref_number']}") == "CFC-902")
+    assert _standards()["of"] == 2
+    monkeypatch.setattr(records, "records", lambda: {"CFC-903": {"state": "replied", "replied_on": "2026-03-05", "held": True, "source": "s"}})
+    assert _standards()["of"] == 1
+
+
+def test_words_that_may_be_companys_are_not_read_and_a_question_without_a_form_is_said(monkeypatch):
+    from app import technical_query_company_words as words
+
+    for q in (_query(1, None), _query(2, None)):
+        _pages(q, "As API 610 says.")
+    _pages(_query(3, None), " ")
+    got = _standards()
+    assert (got["naming"], got["of"], got["unread"]) == (2, 2, 1)
+    dashboard_insight._kept.clear()
+    monkeypatch.setattr(words, "for_the_app", lambda pages, own: ([{**p, "text": "The question."} for p in pages], {"form.pdf"}))
+    assert _standards()["naming"] == 0
+
+
+def test_a_standard_the_library_holds_is_never_called_missing_however_it_is_spelt():
+    for q in (_query(1, None), _query(2, None)):
+        _pages(q, "As API Std 610 and API 682 say.")
+    assert {r["standard"]: r["held"] for r in _standards()["rows"]} == {"API Std 610": False, "API 682": False}
+    _paper("book", role="COMPANY_STANDARD")
+    with db.connect() as conn:
+        conn.execute("UPDATE document_classification SET document_number='API 610' WHERE document_id='book'")
+        conn.commit()
+    assert {r["standard"]: r["held"] for r in _standards()["rows"]} == {"API Std 610": True, "API 682": False}
 
 
 def test_only_an_administrator_names_a_person_and_a_name_opens_nothing(monkeypatch):

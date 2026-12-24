@@ -155,6 +155,8 @@ def asked(question: str, values=None) -> Asked | None:
     if "signed" in rest and "reviews" in found:  # "how many reviews are signed"
         found[found.index("reviews")] = "reviews:signed"
         rest = [w for w in rest if w != "signed"]
+    if found and all(f.startswith("reviews") for f in found):  # "how many reviews have we done": the answer says how many are finished
+        rest = [w for w in rest if w not in ("done", "made", "run")]
     # a digit too: "how many standards 610" is not a plain count
     rest = [w for w in rest if w.strip("'-") not in _NEUTRAL and (not listing or w not in _LIST_WORDS)]
     where: tuple[tuple[str, str], ...] = ()
@@ -296,29 +298,31 @@ def _by_kind(kinds: dict[str, str], lib, kind: str, awaiting: int, where) -> _Co
 
 
 def _queries(conn, user_id: str | None, is_admin: bool, only: str | None) -> str:
-    from . import technical_queries, technical_query_subject
+    from . import technical_queries, technical_query_records, technical_query_subject
 
     if not technical_queries.enabled():
         return "Technical queries are switched off in this app, so none are recorded to count."
     where, args = technical_queries._visible_where(user_id, is_admin, False)
     try:
         rows = conn.execute(
-            f"SELECT ref_type FROM technical_queries{where}", args
+            f"SELECT ref_type, discipline_code, title_short, subject FROM technical_queries{where}", args
         ).fetchall()
     except (
         sqlite3.OperationalError
     ):  # the feature never ran here: no table, nothing recorded
         rows = []
-    kinds = [str(r[0] or "").upper() for r in rows]
+    kinds = [str(r["ref_type"] or "").upper() for r in rows if not technical_query_records.is_test(dict(r))]  # as every other answer counts them
+    left_out = len(rows) - len(kinds)
+    tests = f" Not counted: {_plural(left_out, 'test record', 'test records')}." if left_out else ""
     counts = {kind: kinds.count(kind) for kind in technical_query_subject.TYPES}  # TQ, CFC, IQ
     other = len(kinds) - sum(counts.values())
     boundary = "you may see (your own or assigned to you; an administrator sees all)"
     if only in counts:
-        return f"{_plural(counts[only], only, only + 's')} {boundary}, of {_plural(len(kinds), 'technical query', 'technical queries')}."
+        return f"{_plural(counts[only], only, only + 's')} {boundary}, of {_plural(len(kinds), 'technical query', 'technical queries')}.{tests}"
     shown = ", ".join(f"{n} {kind}{'' if n == 1 else 's'}" for kind, n in counts.items())
     line = f"{_plural(len(kinds), 'technical query', 'technical queries')} {boundary}: {shown}"
     names = list(counts)
-    return line + (f" and {other} not marked {', '.join(names[:-1])} or {names[-1]}." if other else ".")
+    return line + (f" and {other} not marked {', '.join(names[:-1])} or {names[-1]}." if other else ".") + tests
 
 
 def _reviews(conn, allowed, signed_only: bool) -> str:

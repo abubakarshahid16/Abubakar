@@ -12,7 +12,7 @@ const kind = (id: string, label: string, app: number, engineer = 0, record = 0) 
 const KINDS = [kind("TQ", "Technical queries", 1, 1), kind("CFC", "CFCs", 4), kind("submittal", "Submittals", 0, 0, 3), { id: "letter", label: "Letters", stages: null } as unknown as WorkKind];
 const FIGURES: Insight = {
   people: { TQ: "A. Example" }, may_name: true,
-  standards: { naming: 3, of: 7, closed: 0, rows: [{ standard: "API 610", queries: [{ id: "q1", ref: "INV-TQ-0001", kind: "TQ" }, { id: "q2", ref: "INV-TQ-0002", kind: "TQ" }] }] },
+  standards: { naming: 3, of: 7, unread: 0, closed: 0, rows: [{ standard: "API 610", held: false, queries: [{ id: "q1", ref: "INV-TQ-0001", kind: "TQ" }, { id: "q2", ref: "INV-TQ-0002", kind: "TQ" }] }] },
 };
 const week = (from: string, received: number, answered?: number) => ({ from, received, approved: 0, answered });
 const brief = (weeks = [week("2026-03-01", 0, 0), week("2026-03-08", 3, 5)]) => ({ queries: { weeks }, work: { kinds: KINDS } }) as unknown as DashboardBrief;
@@ -30,14 +30,14 @@ it("says for which open work nobody is named, and in plain words when all have a
   expect(peopleTitle(rows, FIGURES.people)).toBe("Nobody is named as responsible for CFCs");
   expect(peopleTitle([...rows, { id: "x", label: "X", open: 1 }], FIGURES.people)).toBe("Nobody is named for 2 of 3 kinds of open work");
   expect(peopleTitle(rows, {})).toBe("Nobody is named as responsible for the open work yet");
-  expect(peopleTitle(rows, { TQ: "A", CFC: "B" })).toBe("Every kind of open work has a responsible person");
+  expect(peopleTitle(rows, { TQ: "A", CFC: "B" })).toBe("Every kind of work listed here has a responsible person");
 });
 
 it("says what came in and what was answered, each figure with its own word", () => {
   expect(trendTitle([week("a", 3, 5)])).toBe("3 questions came in and 5 were answered so far this week");
   expect(trendTitle([week("a", 1, 1)])).toBe("1 question came in and 1 was answered so far this week");
   expect(trendTitle([week("a", 9, 9), week("b", 0, 0)])).toBe("No question came in and none was answered so far this week");
-  expect(standardsTitle({ rows: [], naming: 0, of: 7, closed: 0 })).toBe("No standard is named in more than one open question");
+  expect(standardsTitle({ rows: [], naming: 0, of: 7, unread: 0, closed: 0 })).toBe("No standard is named in more than one open question");
 });
 
 it("an administrator names a person, and the page says it gives no access", async () => {
@@ -47,7 +47,7 @@ it("an administrator names a person, and the page says it gives no access", asyn
   expect(screen.getByText(/It gives nobody more access/)).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Who is responsible for CFCs?"), { target: { value: "B. Example" } });
   fireEvent.click(screen.getByRole("button", { name: "Save the name" }));
-  expect(await screen.findByText("Every kind of open work has a responsible person")).toBeInTheDocument();
+  expect(await screen.findByText("Every kind of work listed here has a responsible person")).toBeInTheDocument();
   expect(JSON.parse(calls.at(-1)!.body!)).toEqual({ kind: "CFC", name: "B. Example" });
 });
 
@@ -71,13 +71,21 @@ it("who is no administrator reads the names and has nothing to press", async () 
 it("a standard opens the very questions it counts", async () => {
   serve(() => ({ status: 200, body: FIGURES }));
   const onOpen = vi.fn();
-  render(<WhoAndWhy brief={brief()} missing={["API-610"]} onOpen={onOpen} />);
+  render(<WhoAndWhy brief={brief()} onOpen={onOpen} />);
   const part = await screen.findByTestId("named-standards");
-  expect(part).toHaveTextContent("3 of 7 open questions name a standard.");
-  expect(part).toHaveTextContent("Not in the library yet: API 610.");
+  expect(part).toHaveTextContent("3 of the 7 open questions read name a standard.");
+  expect(part).toHaveTextContent("Not in the Standards Library: API 610.");
   fireEvent.click(within(part).getByRole("button", { name: /^2 questions/ }));
   fireEvent.click(within(part).getByRole("button", { name: "TQ-0002" }));
   expect(onOpen).toHaveBeenCalledWith({ view: "technicalQueries", id: "q2" });
+});
+
+it("says how many questions have no readable form, and calls no standard absent when the server does not say so", async () => {
+  serve(() => ({ status: 200, body: { ...FIGURES, standards: { ...FIGURES.standards!, unread: 2, rows: FIGURES.standards!.rows.map((r) => ({ ...r, held: null })) } } }));
+  render(<WhoAndWhy brief={brief()} onOpen={() => undefined} />);
+  const part = await screen.findByTestId("named-standards");
+  expect(part).toHaveTextContent("2 more have no form the app could read.");
+  expect(part).not.toHaveTextContent("Not in the Standards Library");
 });
 
 it("without the server's answer, or from an older server, the parts stay away and nothing reads 0", async () => {

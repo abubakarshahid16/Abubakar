@@ -25,7 +25,9 @@ NAME_MAX = 80
 #: A standard is shown only when more than one question names it; the page shows the first few.
 AT_LEAST, SHOWN, AT_MOST = 2, 6, 9
 #: {query id: (a mark of the words read, {standard: as the form writes it})}: a form's pages are read once, not at every opening of the page.
-_kept: dict[str, tuple[int, dict[str, str]]] = {}
+_kept: dict[str, tuple[int, dict[str, str] | None]] = {}
+#: (a mark of the held names, their finder): the library's names are read again only when one changed.
+_library: tuple[int, Any] | None = None
 
 
 def _create(conn) -> None:
@@ -67,11 +69,30 @@ def insight(scope: access.AccessScope) -> dict[str, Any]:
             inbox = technical_query_inbox.describe(conn, rows, may_open)
             done = (*technical_query_inbox.DONE, technical_query_inbox.ON_RECORD)
             found = standards(conn, [r for r in rows if not inbox[r["id"]]["test"] and inbox[r["id"]]["status"] not in done], may_open)
+            if scope.is_admin:  # to anybody else a paper they may not open would read as one the library lacks
+                _say_held(conn, found["rows"])
     return {"people": people, "standards": found, "may_name": bool(scope.is_admin)}
 
 
-def _named(row: dict) -> dict[str, str]:
-    """The standards one question's form names, in the contractor's words only (COMPANY's own words are taken out first)."""
+def _say_held(conn, shown: list[dict]) -> None:
+    """Writes `held` on each standard shown: whether the Standards Library holds it, by the library's own look-up (`StandardFinder`)."""
+    global _library
+    from .standards import COMPANY_STANDARD
+    from .standard_finder import StandardFinder
+
+    rows = conn.execute(
+        "SELECT d.filename, c.document_number FROM documents d JOIN document_classification c ON c.document_id=d.id WHERE c.document_role=? ORDER BY d.id",
+        (COMPANY_STANDARD,),
+    ).fetchall()
+    mark = hash(tuple(tuple(r) for r in rows))
+    if _library is None or _library[0] != mark:
+        _library = (mark, StandardFinder([dict(r) for r in rows]))
+    for row in shown:
+        row["held"] = _library[1].find(row["standard"]) is not None
+
+
+def _named(row: dict) -> dict[str, str] | None:
+    """None: the question has no form with words the app could read. Otherwise the standards one question's form and its attachments name, in the contractor's words only (COMPANY's own words are taken out first)."""
     from . import standard_ids, technical_query_company_words
 
     kept = _kept.get(row["id"])
@@ -84,10 +105,10 @@ def _named(row: dict) -> dict[str, str]:
         pages = []
     pages = technical_query_company_words.context([p for p in pages if isinstance(p, dict)], row["ref_key"])
     pages = technical_query_company_words.for_the_app(pages, row["ref_key"])[0]  # whose words are not certain: only what stands before COMPANY's box
-    found: dict[str, str] = {}
+    found: dict[str, str] | None = {} if any(str(p.get("text") or "").strip() for p in pages) else None
     for page in pages:
         for written in standard_ids.cited_standards(str(page.get("text") or "")):
-            if ident := standard_ids.parse(written):
+            if found is not None and (ident := standard_ids.parse(written)):
                 found.setdefault(ident.literal_key(), " ".join(written.split()))
     _kept[row["id"]] = (mark, found)
     return found
@@ -107,13 +128,14 @@ def standards(conn, rows: list[dict], may_open: frozenset[str] | None) -> dict[s
     show = {r["id"]: r for r in rows if r["id"] not in closed}
     of: dict[str, list[dict]] = {}
     spelt: dict[str, Counter] = {}
-    read = 0
+    read = unread = 0
     for r in conn.execute("SELECT id, ref_key, attachment_context FROM technical_queries ORDER BY received_at, id"):
         if r["id"] not in show:
             continue
         named = _named(dict(r))
+        unread += named is None
         read += bool(named)
-        for key, written in named.items():
+        for key, written in (named or {}).items():
             spelt.setdefault(key, Counter())[written] += 1
             of.setdefault(key, []).append({"id": r["id"], "ref": display_number(show[r["id"]]), "kind": show[r["id"]].get("ref_type")})
     top = sorted(((c, q) for c, q in of.items() if len(q) >= AT_LEAST), key=lambda x: (-len(x[1]), x[0]))
@@ -121,5 +143,5 @@ def standards(conn, rows: list[dict], may_open: frozenset[str] | None) -> dict[s
         last = len(top[SHOWN - 1][1])
         level = [x for x in top if len(x[1]) >= last]
         top = level if len(level) <= AT_MOST else [x for x in top if len(x[1]) > last]
-    # `naming` of `of` questions name a standard at all; `closed` were not read: the page says what the list rests on
-    return {"rows": [{"standard": max(sorted(spelt[c]), key=spelt[c].__getitem__), "queries": q} for c, q in top], "naming": read, "of": len(show), "closed": len(rows) - len(show)}
+    # `naming` of `of` questions with a readable form name a standard at all; `unread` have none; `closed` were not read: the page says what the list rests on
+    return {"rows": [{"standard": max(sorted(spelt[c]), key=spelt[c].__getitem__), "queries": q} for c, q in top], "naming": read, "of": len(show) - unread, "unread": unread, "closed": len(rows) - len(show)}

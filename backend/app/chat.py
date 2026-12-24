@@ -38,7 +38,7 @@ from . import answer as answer_mod
 from . import analysis as analysis_mod
 from . import chat_answers, chat_original_pages, chat_reference
 from . import chat_db_tools, chat_records
-from . import chat_agentic, chat_comparison, chat_continuation, chat_counts, chat_documents_compare, chat_library_counts
+from . import chat_agentic, chat_comparison, chat_continuation, chat_counts, chat_documents_compare, chat_library_counts, chat_queries, chat_query_reader
 from . import chat_project_facts
 from . import family_search
 from . import chat_model
@@ -744,6 +744,8 @@ _PAYLOAD_KEYS = (
     "lane",
     # goal 8: the answer used the library's counts (`chat_library_counts`): never sent to a model as history (`chat_model.history`)
     "library_counted",
+    # the in-app assistant: the queries an answer names, for the screen's links (`chat_queries`); never read by a model
+    "query_records",
 )
 
 #: Payload keys lifted to the top of a message, so the Chat screen reads one
@@ -752,7 +754,7 @@ _LIFTED = ("answer_kind", "used_line", "sources", "verification", "steps",
            "suggestions", "draft", "notices", "model", "provider", "seconds", "cost_usd",
            "requested_provider", "provider_note", "paper_coverage", "review_offer", "document_comparison", "picked") + (
     "visual_checks", "unverified_points", "unverified_more", "page_pictures", "reference", "contract_coverage", "contract_job",
-    "weak_match", "engine")  # the server's number check of each chart/diagram block (chat_visual_blocks)
+    "weak_match", "engine", "query_records")  # the server's number check of each chart/diagram block (chat_visual_blocks)
 
 
 def picked_papers(conn, document_ids, allowed_document_ids: frozenset[str]) -> list[dict]:
@@ -880,8 +882,12 @@ def ask(
     web: bool = False,
     asker_user_id: str | None = None,
     asker_unrestricted: bool = False,
+    query_id: str | None = None,
 ) -> dict:
     """Answer a question inside a conversation and persist both turns.
+
+    `query_id`: the technical query open beside the assistant. "Is it approved" is answered from its record; any other question that
+    points at it is asked with the query named, its attachments' words only where this turn's engine may have them.
 
     `explain_of` is the Tier 2 path: it upgrades an existing extract answer
     rather than asking a new question, so the conversation does not grow a
@@ -945,6 +951,15 @@ def ask(
     if document_ids and document_id not in retrieval_allowed:
         # the picked documents win over the conversation's older single scope
         document_id = None
+    # the technical query open beside the assistant: its standing is told by code; any other question that points at it is named below,
+    # after the typed words were routed. The typed words are what is stored; the name serves this turn's search only.
+    beside = {"user_id": conversation.get("owner_user_id"), "is_admin": include_unowned_records, "readable": allowed_document_ids | query_attachment_ids}
+    open_query = query_id if explain_of is None and not document_ids and document_id is None else None
+    # a question the word rules cannot place whole is read by the connected Claude app into a closed form; code counts either way
+    asked_back = chat_query_reader.asked_back(conversation_id)
+    reader = chat_query_reader.for_turn(asked_back, app_turn is not None)
+    of_open_query = chat_queries.answer(question, **beside, about=open_query, reader=reader, replying=asked_back is not None) if open_query else None
+    named: chat_queries.Named | None = None
     conn = connect()
     understood: dict | None = None
     reference: dict | None = None
@@ -969,14 +984,14 @@ def ask(
             raise MessageNotFound(explain_of)
         user_message = _row_to_message(asked)
         resolved = asked["resolved_question"] or asked["text"]
-        original = asked["text"]
+        original = typed = asked["text"]
         # the scope the original answer was retrieved under, reused
         try:
             understood = (json.loads(target["payload"] or "{}") or {}).get("understanding")
         except (TypeError, ValueError):
             understood = None
     else:
-        original = question
+        original = typed = question
         # OWNER ORDER 2026-09-26 (chat redesign, 2c): ROUTED BEFORE ANYTHING
         # IS SEARCHED. Only a document-kind message reaches retrieval; small
         # talk, general questions, rewrites, actions and record searches never
@@ -1037,7 +1052,7 @@ def ask(
         if (anchor is None and chat_continuation.enabled() and (short or set(routed["styles"]) & set(chat_continuation.VISUAL_FORMATS))
                 and not routed.get("command")):
             anchor = last_document_answer(conversation_id, allowed_document_ids=history_allowed)
-        if (chat_continuation.enabled() and anchor is not None and (not routed.get("small_talk") or short)
+        if (of_open_query is None and chat_continuation.enabled() and anchor is not None and (not routed.get("small_talk") or short)
                 and not routed.get("command") and route_kind not in (intent_mod.WEB, intent_mod.RECORDS, intent_mod.ACTION)
                 and (not in_scope or set(routed["styles"]) & set(chat_continuation.VISUAL_FORMATS))
                 and not (reference and reference.get("clarify")) and not _sweep_asked(original, model, claude_document_selection,
@@ -1091,6 +1106,25 @@ def ask(
             app_turn.declare(referenced_document_ids(previous.get("payload") or {}))
         earlier_questions = prior_user_questions(conversation_id)
         carried: list[str] = []
+        if (open_query and of_open_query is None and continuation is None and not routed.get("small_talk")
+                and route_kind in (intent_mod.DOCUMENT, intent_mod.EITHER)
+                # "make it shorter" is about an answer, also where the earlier one may not be seen
+                and intent_mod.route(question, has_previous_answer=True, document_in_scope=False, web_enabled=False)["kind"] != intent_mod.REWRITE):
+            # what the query is about, from its attachments only where this turn's engine may have them (filed, and the person's own to
+            # read); a turn on the Claude API without the app gets the number alone
+            named = chat_queries.named(
+                routed["text"], open_query, **beside, title=model == chat_model.LOCAL or app_turn is not None,
+                papers=allowed_document_ids & app_turn.readable if app_turn is not None else allowed_document_ids)
+            if named is not None and not named.title:
+                of_open_query = {**chat_answers._base(original, "clarify"), "answer_type": "guidance", "reason": None, "examples": [], "seconds": 0.0,
+                                 "answer": f"I know only the number of {named.number or 'this query'} here, not what it is about, so I did not search. "
+                                           "Write in a few words what you want to know."}  # fmt: skip
+                named = None
+            elif named is not None:
+                original = question = named.question
+                routed, route_kind = {**routed, "text": question}, intent_mod.DOCUMENT
+                if app_turn is not None and named.papers:
+                    app_turn.declare(named.papers)
         resolved = question
         collection_request = intent_mod.is_collection_summary(
             question, selected_document_count=picked_count)
@@ -1129,15 +1163,15 @@ def ask(
             conn,
             conversation_id,
             role="user",
-            text=original,
-            resolved_question=resolved,
+            text=typed,
+            resolved_question=named.short if named else resolved,
             carried_terms=carried,
         )
         if conversation["message_count"] == 0:
             with conn:
                 conn.execute(
                     "UPDATE conversations SET title = ? WHERE id = ?",
-                    (_title_from(original), conversation_id),
+                    (_title_from(typed), conversation_id),
                 )
 
     # W19 F2: the person-confirmed project facts (`chat_project_facts`): current date facts of the scopes this person may read on
@@ -1194,7 +1228,22 @@ def ask(
     # for retrieval, not a library count) or mid Tier-2 upgrade.
     # OWNER'S ITEM 8 (2 Dec 2026): a pure count question ("how many standards", "total documents", "how many CFCs") is answered
     # by code from the app's own records, BEFORE any model, on both engines; counts only, never a name or a word of a document.
-    counted = (
+    # THE IN-APP ASSISTANT, STAGE 1 (owner, 24 Dec 2026): a question about the technical queries themselves (how many came this month,
+    # which are overdue, what needs me, where TQ-9001 stands) is answered by code from the TQ and CFC page's own rows, before any model.
+    asks_the_app = continuation is None and explain_of is None and not document_ids and document_id is None
+    counted = of_open_query or (
+        chat_queries.answer(
+            original,
+            user_id=conversation.get("owner_user_id"),
+            is_admin=include_unowned_records,
+            readable=allowed_document_ids | query_attachment_ids,
+            reader=reader,
+            replying=asked_back is not None,
+        )
+        if asks_the_app and not open_query  # beside an open query it was asked above
+        else None
+    )
+    counted = counted or (
         chat_counts.answer(
             original,
             allowed_document_ids=allowed_document_ids,
@@ -1202,12 +1251,14 @@ def ask(
             user_id=conversation.get("owner_user_id"),
             is_admin=include_unowned_records,
         )
-        if continuation is None and explain_of is None and not document_ids and document_id is None
+        if asks_the_app
         else None
     )
-    if counted is None and continuation is None and explain_of is None and not document_ids and document_id is None:
+    if counted is None and asks_the_app:
         # goal 8: "documents by kind / by role" (a chart of it, a breakdown) is counted by code, on every engine, with its chart
         counted = chat_library_counts.answer(original, allowed_document_ids=allowed_document_ids)
+        if counted is None and corpus_mod.inventory_question(original) is None and ((reader and reader.unread) or chat_query_reader.app_away(model)):
+            counted = chat_queries.not_read(original)  # "tq cnt" with Claude away: said at once, no search
     collection_result = continuation_result if continuation_result is not None else counted
     # the investigation's turn (decided below for a document question; for a whole-library summary here): its notices go with the answer
     agentic = chat_agentic.Turn()
@@ -1669,6 +1720,8 @@ def ask(
             chat_project_facts.merge(facts_turn, computed, refused)
             owner_dates = facts_turn.dates()
         told_facts = chat_project_facts.notices(facts_turn, result.get("answer") if isinstance(result.get("answer"), str) else "")
+        if result.get("query_records"):
+            told_facts = []  # code answered from the queries' own records: no AI was given, or refused, a fact
         if told_facts:
             result["notices"] = [*(result.get("notices") or []), *told_facts]
         result["project_facts"] = chat_project_facts.record(facts_turn)
@@ -1678,6 +1731,10 @@ def ask(
             result["context_document_ids"] = sorted(set(result.get("context_document_ids") or ()) | facts_turn.document_ids())
     # every path's answer ends here: each chart/diagram block rebuilt with the server's number check, or made ordinary text; a date
     # of a project fact (or calculated by code from one) the sources do not print is an owner assumption (W19 F2)
+    if named is not None:
+        result["question"] = typed
+        if named.papers:  # the answer may repeat what they say: it is withheld, and declared, as they are
+            result["context_document_ids"] = sorted(set(result.get("context_document_ids") or ()) | named.papers)
     chat_visual_blocks.finalize_result(result, chat_presentation.used_passages(result), owner_dates)
     result.update(chat_presentation.present(result))
     thought_seconds = result.pop("thought_seconds", None)
@@ -1707,8 +1764,8 @@ def ask(
         "conversation": get_conversation(conversation_id),
         "user_message": user_message,
         "assistant_message": assistant_message,
-        "question": original,
-        "resolved_question": resolved,
+        "question": typed,
+        "resolved_question": named.short if named else resolved,
         "carried_terms": user_message["carried_terms"],
     }
 
