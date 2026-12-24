@@ -205,6 +205,19 @@ def test_bulk_approves_n_replies_with_n_audit_rows_of_one_batch():
         assert conn.execute("SELECT COUNT(*) FROM query_decisions WHERE decision='approve'").fetchone()[0] == 3
 
 
+def test_outside_bulk_mode_no_waiting_query_is_opened(monkeypatch):
+    item = waiting(1)
+    from app.api import technical_query_approval as routes
+
+    real, opened = routes._open, []
+    monkeypatch.setattr(routes, "_open", lambda q, scope: opened.append(q) or real(q, scope))
+    for mode in approval.MODES:
+        set_mode(mode)
+        opened.clear()
+        out = as_(REV).get("/api/technical-query-approval/waiting").json()
+        assert out["mode"] == mode and (opened, len(out["rows"])) == (([item["id"]], 1) if mode == approval.BULK else ([], 0))
+
+
 def test_bulk_leaves_out_rows_with_warnings_unless_asked():
     set_mode("bulk")
     plain = waiting(1)
@@ -471,11 +484,13 @@ def test_approved_never_appears_without_a_persons_approval_row_on_any_route():
     set_mode("bulk")
     as_(REV).post("/api/technical-query-approval/bulk", json={"items": [{"query_id": i["id"], "draft_id": latest_id(i)} for i in (bulk_a, bulk_b)]})
     as_(MEM).post("/api/technical-query-approval/bulk", json={"items": [{"query_id": checked["id"], "draft_id": latest_id(checked)}]})
+    waiting_list = as_(ADM).get("/api/technical-query-approval/waiting").json()  # read in Bulk mode: in the others it is empty
+    assert waiting_list["rows"]
     set_mode("optional")
     as_(MEM).post(f"/api/technical-query-approval/{released['id']}/release.docx")
     set_mode("individual")
     client = as_(ADM)
-    outputs = [client.get("/api/technical-queries").json(), client.get("/api/technical-query-approval/waiting").json()]
+    outputs = [client.get("/api/technical-queries").json(), waiting_list]
     every = [individual, bulk_a, bulk_b, checked, released, withdrawn]
     outputs += [client.get(f"/api/technical-queries/{i['id']}").json() for i in every]
     pages = {i["id"]: client.get(f"/api/technical-query-approval/{i['id']}").json() for i in every}

@@ -735,6 +735,16 @@ describe("Technical Queries screen", () => {
     expect(api.classifyEvidence.mock.calls.map((c) => [c[1], c[2]])).toEqual([["e1", "verified"], ["e2", "rejected"]]); // never e9 (an earlier wording)
   });
 
+  it.each([["the cited one is kept already", "verified", false], ["a suggested clause still waits", "proposed", true]])("no cited source is left to keep (%s): says only what approving does to the undecided others", async (_name, state, suggested) => {
+    const ev = (id: string, evidence_state: string) => ({ id, document_id: "c1", page_start: 2, exact_quote: `Invented quote ${id}.`, evidence_state, supersession_state: "current", for_current_question: true });
+    api.get.mockResolvedValue({ ok: true, data: { ...query, status: "awaiting_review", can_review: true, evidence: [ev("e1", state), ev("e2", "proposed"), ev("e3", "proposed"), ev("e4", "rejected")],
+      drafts: [{ id: "d1", version: 1, answer: "Invented answer.", assumptions_json: "[]", unresolved_json: "[]", citations_json: JSON.stringify([{ label: "1", evidence_id: "e1", document_id: "c1", page: 2, exact_quote: "Invented quote e1.", suggested }]), model: "invented", created_at: "2026-01-01T00:00:00Z" }] } });
+    render(<TechnicalQueriesView queryId="q1" />);
+    const box = await screen.findByTestId("approve-once");
+    expect(box.textContent).toContain("Approving marks 2 sources, not cited and not decided yet, as not used. Nothing is deleted.");
+    expect(box.textContent).not.toContain("Approving keeps");
+  });
+
   it("a reply held for a false quote: Approve is off, the reason is beside it, and nothing is saved", async () => {
     const ev = { id: "e1", document_id: "c1", page_start: 2, exact_quote: "Invented quote e1.", evidence_state: "proposed", supersession_state: "current", for_current_question: true };
     const held = { ...query, status: "awaiting_review", can_review: true, evidence: [ev], ready: { marks: ["A quote in this reply is not in its source."] },

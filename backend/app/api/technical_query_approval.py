@@ -137,7 +137,11 @@ def change_approval_mode(body: ModeIn, scope: access.AccessScope = Depends(acces
 @router.get("/api/technical-query-approval/waiting", response_model=_ApprovalOpen)
 def waiting_for_approval(scope: access.AccessScope = Depends(access.current_scope)):
     """The replies waiting for approval this person may open: each with its warnings (left out of a bulk approval unless asked) and the
-    reason an approval would be refused (never approvable in bulk). A query they may not open is counted, never named."""
+    reason an approval would be refused (never approvable in bulk). A query they may not open is counted, never named. Only Bulk mode shows them,
+    so in every other mode nothing is read (24 Dec 2026: each visit to the page opened every waiting query in full, 4 to 5 seconds on live)."""
+    enabled, mode = approval.enabled(), approval.mode()
+    if not enabled or mode != approval.BULK:
+        return {"mode": mode, "enabled": enabled, "can_approve": tq_api._reviewer(scope), "cap": approval.BULK_CAP, "rows": [], "not_shown": 0, "more": False}
     where, args = technical_queries._visible_where(*_visible(scope))
     where += (" AND " if where else " WHERE ") + "status=?"
     with connect() as conn:
