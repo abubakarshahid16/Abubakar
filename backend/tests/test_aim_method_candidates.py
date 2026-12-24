@@ -407,7 +407,7 @@ def test_a_book_gone_from_the_library_since_the_checklist_was_saved_is_not_usabl
     )
 
 
-def test_a_best_practice_gives_no_checklist_points_unless_the_paper_cites_it(aim_db, no_model):
+def test_a_best_practice_gives_no_checklist_points_unless_the_paper_cites_it(aim_db, no_model, kind_datasheet, monkeypatch):
     from app.aim_review import checklist as CL
 
     ident, listed = {"kind": "datasheet", "equipment_type": None}, frozenset({BOOK_A, COMPANY})
@@ -418,3 +418,9 @@ def test_a_best_practice_gives_no_checklist_points_unless_the_paper_cites_it(aim
     offered = [{c["book"] for c in CL._catalog(aim_db, PAPER, ident, listed, {"listed": {}}, lambda b: None, cited)[0]}
                for cited in (frozenset(), frozenset({COMPANY}))]  # fmt: skip
     assert COMPANY not in offered[0] and BOOK_A in offered[0] and COMPANY in offered[1]
+    from app import standard_ids
+
+    plan = {b["id"] for b in aim_review.candidates(aim_db, PAPER, ALL | {COMPANY}, MemoryStore()).books}
+    monkeypatch.setattr(standard_ids, "cited_standards", lambda text: ["SABP-X-901"])
+    asked = {b["id"] for b in aim_review.candidates(aim_db, PAPER, ALL | {COMPANY}, MemoryStore()).books}
+    assert COMPANY not in plan and BOOK_A in plan and COMPANY in asked
