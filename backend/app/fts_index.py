@@ -537,6 +537,7 @@ def counts_by_document(conn: sqlite3.Connection) -> dict[str, int]:
 
     key = str(settings.db_path)
     rows, newest = _index_state(conn)
+    at_newest = _passage_at(conn, newest)  # before the counting: a write meanwhile leaves an older passage here, so the next call looks again
     known = _counts.get(key)
     counts: dict[str, int] = {}
     if known is not None and newest >= known[1] and _passage_at(conn, known[1]) == known[2]:
@@ -546,7 +547,7 @@ def counts_by_document(conn: sqlite3.Connection) -> dict[str, int]:
         counts = {**known[3], **{r[0]: r[1] for r in newer}}
     if sum(counts.values()) != rows:
         counts = {r[0]: r[1] for r in conn.execute("SELECT document_id, COUNT(*) FROM chunks_fts GROUP BY document_id")}
-    _counts[key] = (rows, newest, _passage_at(conn, newest), counts)
+    _counts[key] = (rows, newest, at_newest, counts)
     return counts
 
 

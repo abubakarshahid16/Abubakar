@@ -173,3 +173,30 @@ def test_work_that_came_in_after_a_quiet_time_is_not_a_standstill(
     worker.last_progress = time.time() - 4000
     reasons = worker.status()["stalled_reasons"]
     assert any("no_progress" in r for r in reasons) is stalled
+
+
+@pytest.mark.parametrize("size", [3, 5])
+def test_a_paper_written_while_the_rows_are_counted_is_seen_by_the_next_count(
+    conn, monkeypatch, size
+):
+    _write(conn, "a", 2)
+    _write(conn, "last", 3)
+    real, done = fts_index._passage_at, []
+
+    class Counting:
+        """The connection, with another paper written right after the count of every row."""
+
+        def execute(self, sql, *args):
+            rows = conn.execute(sql, *args).fetchall()
+            if "GROUP BY" in sql and not done:
+                done.append(1)
+                _drop(conn, "last")
+                _write(conn, "new", size)
+            return iter(rows)
+
+    monkeypatch.setattr(
+        fts_index, "_index_state", lambda _c, f=fts_index._index_state: f(conn)
+    )
+    monkeypatch.setattr(fts_index, "_passage_at", lambda _c, row: real(conn, row))
+    assert fts_index.counts_by_document(Counting()) == {"a": 2, "last": 3}
+    assert fts_index.counts_by_document(conn) == {"a": 2, "new": size}
