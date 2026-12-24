@@ -2366,13 +2366,11 @@ def _email_state(item: dict, made: dict, scope: access.AccessScope) -> str | Non
 def reply_on_record_looked_at(query_id: str, scope: access.AccessScope = Depends(access.current_scope)):
     """A person looked at the reply on record and wants an e-mail prepared all the same. Recorded with their name; nothing is sent."""
     _require_identity_to_write(scope)
-    item = technical_queries.get(query_id, *_visible(scope))
-    if item is None:
-        raise HTTPException(status_code=404, detail="technical query not found")
+    item, made = _returned(query_id, None, scope)
     if not _may_make_email(item, scope):
         raise _refuse(403, technical_query_eml.NOT_PERMITTED_WORDS)
     known = technical_query_records.for_email(item)
-    if known is None or not technical_query_return.is_approved_version(item):
+    if known is None or not made["approved"]:
         raise _refuse(409, "no reply is on record for this question, or this reply is not approved yet")
     with connect() as conn:
         technical_queries._event(conn, query_id, technical_query_records.LOOKED_EVENT, scope.user_id, technical_query_records.mark(known, item))

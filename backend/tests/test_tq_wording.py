@@ -220,7 +220,7 @@ def test_the_press_settles_the_wording_before_the_reply_is_written():
 
     from app.api import technical_queries as api
 
-    text = inspect.getsource(api.generate_query_draft)
+    text = inspect.getsource(api._generated)
     assert 0 < text.index("technical_query_wording.renew(query_id)") < text.index("investigate_for_draft(")
 
 
