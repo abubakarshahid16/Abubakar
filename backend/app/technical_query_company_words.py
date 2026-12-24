@@ -6,8 +6,9 @@ alone. So every step that reads the query reads it through this module: the page
 writer (`separate`, `mail`), and the page pictures (`written`). A person still sees COMPANY's words on the page (`technical_query_files.with_answer`).
 
 ONLY WHERE IT IS CERTAIN WHOSE WORDS THEY ARE (`separate`; two more reviews the same day: a rule for every layout takes the contractor's own question in some):
-each box ends on the form (or is the last on it), nothing in what is taken out asks for something or stands under a title of the contractor's, and the
-contractor's request is still there afterwards. Where that is not so, the steps of the Claude app are given what stands before the first box and no more, no reply is written by itself, and the query says so
+each box ends on the form (or is the last on it), no line of what is taken out is a title of the contractor's, and the contractor's request is still there
+afterwards. NOTHING IS TAKEN OUT WITHOUT SAYING SO (`said_of`, among the query's reading notes): COMPANY's answers ask for things too, so no list of words can
+tell a contractor's later question in COMPANY's box from COMPANY's own; a person is told to look. Where it is not certain, the steps of the Claude app are given what stands before the first box and no more, no reply is written by itself, and the query says so
 (`technical_query_app_draft.after_preparation`). A form that prints ANOTHER query's number is an earlier ruling and is given whole.
 
 No picture of a page, or of a Word form's box, that holds COMPANY's words is handed over either (`closed_pictures`). A scan this computer could not read is known
@@ -25,10 +26,17 @@ log = logging.getLogger(__name__)
 LEFT_OUT = "(COMPANY's own text in this box is left out here.)"
 #: Said where a file would have been given to the app.
 NOT_GIVEN = "the rest of this file is not given: COMPANY has written in it, and its words could not be told apart from the contractor's for certain"
+#: Said of every file and e-mail from which COMPANY's words were taken.
+TAKEN_OUT = (
+    "COMPANY has already written in it. The app does not read those words and answers from the contract alone. "
+    "Read COMPANY's box yourself: if the contractor asks something more in it, add that to the question"
+)
 #: More pages or pictures than one file holds: all of them.
 MOST_PARTS = 5000
-_CONTRACTOR_TITLE = re.compile(r"^\W*contractor\W{0,2}s?\s+(?:\w+\s+)?(?:query|question|response|reply|comments?|clarification)\b.{0,40}$", re.IGNORECASE)
-
+#: "CONTRACTOR:", "CONTRACTOR (3 May):", "Contractor's further comment": a title line of the contractor's, no sentence about the contractor.
+_CONTRACTOR_TITLE = re.compile(
+    r"^\W*contractor\W{0,2}s?(?:\s*\([^)]{0,30}\))?(?:\s*:.*|\W*|\s+(?:\w+\s+)?(?:query|question|response|reply|comments?|clarification|statement|remarks?)\b.{0,40})$", re.IGNORECASE)  # fmt: skip
+#: An e-mail only: a pasted answer that asks is left in.
 _REQUEST = re.compile(r"\?|\b(?:please|kindly|requests?|requested)\b", re.IGNORECASE)
 
 
@@ -52,6 +60,11 @@ def _titles(pages: list[str]) -> list[list[int]]:
     kinds = [[T.label_kind(line) or T.label_kind(line.partition(":")[0]) or (T.REPLY if C._heading(line)[0] is not None else None) for line in page] for page in lines]
     own = any(k in (T.EVALUATION, T.RESOLUTION) for page in kinds for k in page)
     return [[n for n, k in enumerate(page) if k and (not own or k != T.REPLY or "company" in said[n].casefold())] for page, said in zip(kinds, lines, strict=True)]
+
+
+def _open_titles(pages: list[str]) -> bool:
+    """A title of an answer box that is no numbered clause of a contract."""
+    return any(not re.match(r"\W*\d+\.\d", page.splitlines()[n]) for page, found in zip(pages, _titles(pages), strict=True) for n in found)
 
 
 def _asks(pages: list[str]) -> bool:
@@ -95,8 +108,8 @@ def _once(pages: list[str]) -> list[str] | None:
     if any(page.strip() for page in pages[last + 1 :]) and not any(C._CLOSED.match(line.strip()) for line in pages[last].splitlines()):
         return None  # only the form's own closing line says that the answer does not run on to the next page
     taken = "\n".join(_taken(was, now) for was, now in zip(pages, out, strict=True))
-    if _REQUEST.search(taken) or any(_CONTRACTOR_TITLE.match(line) for line in taken.splitlines()) or (_asks(pages) and not _asks(out)):
-        return None  # what asks may be the contractor's next question, whatever title stands above it
+    if any(_CONTRACTOR_TITLE.match(line) for line in taken.splitlines()) or (_asks(pages) and not _asks(out)):
+        return None  # the contractor wrote on in COMPANY's box, or its own request would go
     return out
 
 
@@ -108,7 +121,7 @@ def separate(filename: str, pages: list[str], own: str | None) -> list[str] | No
     if not str(filename).lower().endswith((".pdf", ".docx")) or not any(re.search(r"company|response|reply", p, re.IGNORECASE) for p in pages):
         return pages
     named = F._named(filename)
-    is_own = bool(named and own and F.same_number(named[0], own) and F.named_bare(filename))  # a scan may print no number that can be read
+    is_own = bool(named and own and F.same_number(named[0], own))  # a scan may print no number that can be read
     number, parts = None, []  # the forms in the file: [(its number, its pages)]
     for n, page in enumerate(pages):
         printed = next((key for key, _said in B.own_numbers(page)), None)
@@ -122,9 +135,13 @@ def separate(filename: str, pages: list[str], own: str | None) -> list[str] | No
         other = bool(printed and own and not F.same_number(printed, own))
         if (other and not is_own) or not (printed or is_own or any(names_box(line) for page in these for line in page.splitlines())):
             continue  # an earlier query's form is a ruling the contractor sent along; a paper of no number is a copy of the form only with COMPANY's own titles
+        titled = any(names_box(line) for page in these for line in page.splitlines())
+        bare = F.named_bare(filename)
+        if not (printed or titled or bare) and not _open_titles(these):
+            continue  # an enclosure with a numbered clause ("5.1 COMPANY Instructions")
         clean = _once(these)
-        if clean is None or (other and clean != these):
-            return None  # the last: the file is named as this query's form and prints another number
+        if clean is None or (clean != these and (other or not (printed or titled or bare))):
+            return None  # named with this query's number, and printing another, or with only a bare "Response" to go by: its form, or an enclosure of it
         for n, page in zip(at, clean, strict=True):
             out[n] = page
     return out if out != pages else pages
@@ -151,25 +168,44 @@ def certain(query_id: str) -> bool:
 
 def mail(body: str | None) -> str:
     """An e-mail's own text without what stands under the title of a COMPANY box pasted into it, up to the next empty line, the end of the quoted lines or the
-    contractor's own title. The text is left whole when what would go asks something: a new question under a pasted answer is never lost."""
+    contractor's own title. The text is left whole when nothing ends an answer under a loose title or when what would go asks something: a new question may stand under it."""
+    from . import tq_form_boxes as T
+
     text = str(body or "")
     if "company" not in text.casefold():
         return text
     out: list[str] = []
     taken: list[str] = []
     inside: str | None = None  # how the lines of the box are quoted
+    own_box = None
     for line in text.splitlines():
         quoted = (re.match(r"[>\s]*", line) or [""])[0].replace(" ", "")
         said = line.strip(" >\t")
         if names_box(said) and not said.partition(":")[2].strip():
-            inside = quoted
+            inside, own_box = quoted, T.label_kind(said) or T.label_kind(said.partition(":")[0])
             out += [line, LEFT_OUT]
         elif inside is not None and (not said or quoted != inside or re.match(r"(?:from|contractor\b[^:]{0,40}):", said, re.IGNORECASE)):
             inside = None
             out.append(line)
         else:
             (out if inside is None else taken).append(line)
-    return text if not taken or _REQUEST.search("\n".join(taken)) else "\n".join(out)
+    # under a loose title ("COMPANY Response:") that nothing ends the contractor may have written on; the form's own boxes hold COMPANY's words only
+    return text if not taken or (inside is not None and own_box == T.REPLY) or _REQUEST.search("\n".join(taken)) else "\n".join(out)
+
+
+def said_of(entries: list[dict[str, Any]], bodies: list[str | None], own: str | None) -> list[str]:
+    """What the query says of COMPANY's words in its files' pages and e-mails `bodies`: never taken out without a word to the person who reads the query."""
+    out = []
+    unsure = for_the_app(entries, own)[1]
+    if unsure:
+        out.append(f"{', '.join(sorted(unsure))}: {NOT_GIVEN}, nor are its pictures. Check the question against the form.")
+    clean = context(entries, own)
+    names = sorted({str(was.get("filename") or "") for was, now in zip(entries, clean, strict=True) if was != now})
+    if any(mail(body) != str(body or "") for body in bodies):
+        names.append("an e-mail of this query")
+    if names:
+        out.append(f"{', '.join(names)}: {TAKEN_OUT}")
+    return out
 
 
 def context(entries: list[dict[str, Any]], own: str | None) -> list[dict[str, Any]]:

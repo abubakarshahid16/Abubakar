@@ -154,7 +154,8 @@ def test_what_is_not_companys_box_stays_whole():
     for page in ("5.1 COMPANY Instructions\nCONTRACTOR shall follow them.", "8.4 COMPANY Response\nWithin 14 days.\n8.5 Costs\nNone.", "Response:\nThe vendor accepts the blue lid.",
                  "COMPANY shall review the resolution of the conflict.\nThe lid is blue."):
         assert W.separate("enclosure.pdf", [page], own) == [page] and W.mail(page) == page
-        assert W.separate(f"{PRE}CFC-00908 Attachment_1.pdf", [page], own) == [page]
+        # a loose "Response:" in a file named with the query's number may be the query's own form: not certain, said on the query
+        assert W.separate(f"{PRE}CFC-00908 Attachment_1.pdf", [page], own) == (None if page.startswith("Response") else [page])
     empty = [f"Code: {PRE}CFC-00908\n{ASK}\n{EVAL}\nWrite here\nQuery Closed: Yes / No"]
     assert W.separate("x.pdf", empty, own) == empty
     quoted = f"Hello\n{EVAL}\n{SHORT}\nFrom: invented sender\n{ASK}"
@@ -279,7 +280,6 @@ def test_no_picture_with_companys_words_is_handed_to_the_reader_of_pictures(monk
 @pytest.mark.parametrize("pages", [
     [f"Code: {PRE}CFC-00908\n{ASK}\n{EVAL}\n{SECRET}", f"{BOX2}\n{SECRET}\nQuery Closed: Yes / No"],
     [f"Code: {PRE}CFC-00908\n{ASK}\n{EVAL}\nCOMPANY refuses it.", "The purple varnish is refused on the roof too.\nNothing else changes."],
-    [f"Code: {PRE}CFC-00908\n{ASK}\n{EVAL}\n{ASKING}\nQuery Closed: Yes / No"],
     [f"Code: {PRE}CFC-00908\n{ASK}\nCOMPANY Response:\n{SECRET}\nCONTRACTOR:\nThe purple varnish is not made any more. {ASK}\nQuery Closed: Yes / No"],
     [f"Code: {PRE}CFC-00908\n{ASK}\n{EVAL}\n{SECRET}\nName:\nSignature:", "The purple varnish is refused on the roof too."],
 ])
@@ -306,6 +306,33 @@ def test_the_querys_own_form_is_known_by_its_file_name_too(title, number):
     page = f"{number}\n{ASK}\n{title}\n{SECRET}{CLOSED}"
     apart = _apart(page, name=f"{PRE}CFC-00908.pdf")
     assert apart is None if "111" in number else "purple" not in apart[0] and ASK in apart[0]
+
+
+@pytest.mark.parametrize("name", ["_Replied", " Tank lining", "-COMPANY Response"])
+@pytest.mark.parametrize("number", ["", f"Code: {PRE}CFC-OO9O8", f"Code: {PRE}CFC-00111"])
+def test_a_file_that_starts_with_the_querys_number_is_never_given_whole(name, number):
+    page = f"{number}\n{ASK}\nResponse:\n{SECRET}{CLOSED}"
+    assert _apart(page, name=f"{PRE}CFC-00908{name}.pdf") is None and "purple" not in W.before_the_boxes([page])[0]
+
+
+@pytest.mark.parametrize("title", ["CONTRACTOR:", "CONTRACTOR (3 May):", "CONTRACTOR", "Contractor Statement:"])
+def test_the_contractor_writing_on_in_companys_box_is_not_certain(title):
+    page = f"Code: {PRE}CFC-00908\n{ASK}\n{EVAL}\n{SECRET}\n{title}\nIt is not made any more.\nCOMPANY to confirm if green is acceptable.\n{BOX2}{CLOSED}"
+    assert _apart(page) is None
+    assert _apart(page.replace(title, "CONTRACTOR shall proceed as follows: no change.")) is not None
+
+
+@pytest.mark.parametrize("words", [ASKING, "The purple varnish stays. Please amend the reference in the form.", "It is not made any more.\nCOMPANY to confirm if green is acceptable."])
+def test_nothing_is_taken_out_without_a_word_to_the_person(words, app):
+    """COMPANY's answers ask for things too (live, 24 Dec 2026), and so may the contractor in COMPANY's box: no list of words tells them apart, so it is said."""
+    F.split_query(_mail("Response", {"x.pdf": _pdf([f"Code: {PRE}CFC-00908\n{ASK}\n{EVAL}\n{words}{CLOSED}"])}))
+    query_id = _queries()[f"{PRE}CFC-908"]
+    docs = _read(query_id)
+    tq.prepare_evidence(query_id, frozenset(docs), "u1", True, True, "u1")
+    item = tq.get(query_id, "u1", True, True)
+    assert W.certain(query_id) and not any(words in s for s in app)
+    assert any(r["line"] == f"x.pdf: {W.TAKEN_OUT}" for r in item["attachment_reading"])
+    assert W.said_of([], [f"{EVAL}\n{SECRET}\n\n{NEW}"], None) == [f"an e-mail of this query: {W.TAKEN_OUT}"] and W.said_of([], [NEW, None], None) == []
 
 
 def test_the_contractors_quote_and_companys_boxes_on_two_pages():
