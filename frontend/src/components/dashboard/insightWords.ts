@@ -1,18 +1,25 @@
-/** The sentences about who has the work, what came in against what was answered, and the clauses behind the questions. Pure. */
+/** The sentences about who has the work, what came in against what was answered, and the standards the questions name. Pure. */
 import type { DashboardBrief } from "../../api/dashboardBrief";
-import type { Insight, PeopleRow } from "../../api/dashboardInsight";
+import type { Insight, NamedStandards } from "../../api/dashboardInsight";
+import type { WorkKind } from "../../api/dashboardWork";
 import { plural } from "./needsYou";
 
 const n = (v: number) => v.toLocaleString("en-US");
 
-/** Only the codes that can mean one thing; any other is shown as the question's own number writes it. */
-const NAMES: Record<string, string> = { PRO: "Process", PIP: "Piping", ELE: "Electrical", INS: "Instruments", CIV: "Civil", STR: "Structural", MEC: "Mechanical", HSE: "Safety" };
-export const disciplineName = (code: string | null) => (code === null ? "Discipline unknown" : NAMES[code] ?? code);
+/** A kind of work and how many of it still need somebody. */
+export interface Load { id: string; label: string; open: number }
 
-export function peopleTitle(rows: readonly PeopleRow[]): string {
-  const open = rows.reduce((s, r) => s + r.open, 0), without = open - rows.reduce((s, r) => s + r.named, 0);
-  if (without === 0) return "Every open question has a person";
-  return without === open ? `Nobody is named for the ${open === 1 ? "open question" : `${n(open)} open questions`}` : `Nobody is named for ${n(without)} of ${n(open)} open questions`;
+/** The kinds with work left, the most first. A reply on record only has to be closed; a kind whose steps are not recorded has no figure to show. */
+export const loads = (kinds: readonly WorkKind[]): Load[] => kinds
+  .map((k) => ({ id: k.id, label: k.label, open: k.stages ? k.stages.app + k.stages.engineer + k.stages.send : 0 }))
+  .filter((x) => x.open > 0).sort((a, b) => b.open - a.open);
+
+export function peopleTitle(rows: readonly Load[], people: Insight["people"]): string {
+  const without = rows.filter((r) => !people[r.id]);
+  if (without.length === 0) return "Every kind of open work has a responsible person";
+  if (without.length === rows.length) return "Nobody is named as responsible for the open work yet";
+  const names = without.map((r) => r.label);
+  return `Nobody is named as responsible for ${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]}`;
 }
 
 type Weeks = NonNullable<NonNullable<DashboardBrief["queries"]>["weeks"]>;
@@ -23,9 +30,9 @@ export function trendTitle(w: Weeks): string {
 }
 export const TREND_NOTE = "Questions by the day they came by e-mail, replies by the day they were approved here or are on record. Questions opened from papers loaded into the app are in neither.";
 
-export function clausesTitle(c: Insight["clauses"]): string {
-  const top = c.rows[0];
-  return top ? `${top.clause} is named in ${n(top.queries.length)} open questions` : "No clause is named in more than one open question";
+export function standardsTitle(s: NamedStandards): string {
+  const top = s.rows[0];
+  return top ? `${top.standard} is named in ${n(top.queries.length)} open questions` : "No standard is named in more than one open question";
 }
-export const clausesNote = (c: Insight["clauses"]) =>
-  `Read from the references on the contractor\u2019s own forms. ${n(c.naming)} of the ${n(c.of)} open questions read ${plural(c.naming, "names", "name")} a clause the app could place.${c.closed ? ` ${n(c.closed)} more ${plural(c.closed, "holds", "hold")} a paper you may not open.` : ""}`;
+export const standardsNote = (s: NamedStandards) =>
+  `Read from the contractor\u2019s own forms. ${n(s.naming)} of ${n(s.of)} open questions ${plural(s.naming, "names", "name")} a standard.${s.closed ? ` ${n(s.closed)} more ${plural(s.closed, "holds", "hold")} a paper you may not open.` : ""}`;

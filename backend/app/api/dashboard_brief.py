@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .. import access, dashboard_brief, dashboard_insight, schemas, technical_queries
+from .. import access, dashboard_brief, dashboard_insight, schemas
 from ..api_utils import reject_unknown_params
 from .register import NeedOut
 
@@ -217,29 +217,20 @@ def get_dashboard_brief(
     return dashboard_brief.brief(scope)
 
 
-class PeopleRowOut(BaseModel):
-    #: null: the questions whose number carries no discipline.
-    discipline: str | None = None
-    open: int
-    #: The person named for the discipline; `named`: how many of its open questions have a person at all.
-    name: str | None = None
-    named: int
-
-
-class ClauseQueryOut(BaseModel):
+class NamingQueryOut(BaseModel):
     id: str
     ref: str | None = None
     kind: str | None = None
 
 
-class ClauseOut(BaseModel):
-    clause: str
-    queries: list[ClauseQueryOut]
+class NamedStandardOut(BaseModel):
+    standard: str
+    queries: list[NamingQueryOut]
 
 
-class ClausesOut(BaseModel):
-    rows: list[ClauseOut]
-    #: How many questions name a clause at all, of how many.
+class NamedStandardsOut(BaseModel):
+    rows: list[NamedStandardOut]
+    #: How many open questions name a standard at all, of how many.
     naming: int
     of: int
     #: Questions with a paper this person may not open: not read.
@@ -247,36 +238,35 @@ class ClausesOut(BaseModel):
 
 
 class DashboardInsightOut(BaseModel):
-    people: list[PeopleRowOut]
-    clauses: ClausesOut
+    #: {kind of work, as the brief's `work.kinds` names it: the person named for it}
+    people: dict[str, str]
+    #: null: technical queries are switched off.
+    standards: NamedStandardsOut | None = None
     #: Whether this person may name somebody.
     may_name: bool
 
 
 class PersonIn(BaseModel):
     model_config = {"extra": "forbid"}
-    #: null: the questions whose number carries no discipline. It must be said, so a slip never names somebody for those.
-    discipline: str | None = Field(max_length=12)
+    kind: str = Field(min_length=1, max_length=80)
     #: Empty takes the name away.
     name: str = Field(max_length=200)
 
 
-@router.get("/api/dashboard/insight", response_model=DashboardInsightOut | None, responses=schemas.ERRORS_422)
-def get_dashboard_insight(request: Request, scope: access.AccessScope = Depends(access.current_scope)) -> dict | None:
-    """Who has the open questions, and the contract clauses they name most often. null: technical queries are switched off."""
+@router.get("/api/dashboard/insight", response_model=DashboardInsightOut, responses=schemas.ERRORS_422)
+def get_dashboard_insight(request: Request, scope: access.AccessScope = Depends(access.current_scope)) -> dict:
+    """Who is named for each kind of work, and the standards the open questions name most often."""
     reject_unknown_params(request, set())
     return dashboard_insight.insight(scope)
 
 
-@router.put("/api/dashboard/people", response_model=DashboardInsightOut | None, responses=schemas.ERRORS_422)
-def put_dashboard_person(body: PersonIn, scope: access.AccessScope = Depends(access.current_scope)) -> dict | None:
-    """An administrator names the person for one discipline's questions. A label only: it changes nobody's access."""
+@router.put("/api/dashboard/people", response_model=DashboardInsightOut, responses=schemas.ERRORS_422)
+def put_dashboard_person(body: PersonIn, scope: access.AccessScope = Depends(access.current_scope)) -> dict:
+    """An administrator names the person for one kind of work. A label only: it changes nobody's access."""
     if not scope.is_admin:
         raise HTTPException(status_code=403, detail="an administrator is required")
-    if not technical_queries.enabled():
-        raise HTTPException(status_code=409, detail="technical queries are switched off")
     try:
-        dashboard_insight.set_name(body.discipline or "", body.name, scope.user_id)
+        dashboard_insight.set_name(body.kind, body.name, scope.user_id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return dashboard_insight.insight(scope)
