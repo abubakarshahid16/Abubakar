@@ -36,6 +36,11 @@ from .config import settings
 from .db import connect
 from .embedder import EMBEDDING_DIM, embedding_tag, searchable_tags
 
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None  # type: ignore[assignment]
+
 log = logging.getLogger("uvicorn.error")
 
 FORMAT = 1
@@ -91,6 +96,16 @@ def _key() -> tuple[str, str, str]:
 # ---------------------------------------------------------------- writing
 
 
+def sound(vector: bytes | None) -> bool:
+    """Whether these stored bytes are a vector a question can be compared with: whole, finite, and not all zero. The index and the table
+    ask the same; one damaged vector in the index made sqlite-vec lose good passages of other papers (25 Dec 2026)."""
+    if vector is None or len(vector) != EMBEDDING_DIM * 4:
+        return False
+    v = np.frombuffer(vector, dtype="<f4").astype(np.float64)
+    size = float(v @ v)
+    return np.isfinite(size) and size > 0
+
+
 def build() -> str | None:
     """Write a new table from `chunk_vectors` and return its name; None when there is nothing to write. Never changes the database."""
     conn = connect()
@@ -114,14 +129,12 @@ def build() -> str | None:
                            WHERE v.document_id = ? AND c.retrievable = 1""",
                         (document_id,),
                     )
-                    if r[2] in tags and r[1] is not None and len(r[1]) == EMBEDDING_DIM * 4
+                    if r[2] in tags and sound(r[1])
                 ]
                 if not rows:
                     continue
                 block = np.frombuffer(b"".join(r[1] for r in rows), dtype="<f4").reshape(len(rows), EMBEDDING_DIM)
                 length = np.linalg.norm(block.astype(np.float64), axis=1, keepdims=True)
-                if not (np.isfinite(length) & (length > 0)).all():
-                    continue  # a damaged vector: this paper stays with the index, which answers as it always did
                 out.write((block / length).astype("<f4").tobytes())
                 ids += [r[0].encode() for r in rows]
                 documents.append((document_id, token))
@@ -151,6 +164,10 @@ def build() -> str | None:
 def _on_disk(out: IO) -> None:
     """Really written before the next step names it finished, so a power cut never leaves a finished name on an empty file."""
     out.flush()
+    if hasattr(fcntl, "F_FULLFSYNC"):  # macOS: a plain fsync leaves it in the drive's own memory
+        with contextlib.suppress(OSError):  # a disk that does not know it
+            fcntl.fcntl(out.fileno(), fcntl.F_FULLFSYNC)
+            return
     os.fsync(out.fileno())
 
 
@@ -291,6 +308,12 @@ def renew_in_background(wanted: dict[str, tuple[int | None, int]]) -> threading.
         _building.release()
         return None
     return thread
+
+
+def give_up() -> None:
+    """The open table failed while asked: it is not asked again, and a new one is due."""
+    with _lock:
+        _live[_key()] = None
 
 
 def reset() -> None:

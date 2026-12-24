@@ -278,8 +278,7 @@ def sync() -> dict:
                    JOIN chunks c ON c.id = v.chunk_id AND c.document_id = v.document_id
                    WHERE v.document_id = ? AND c.retrievable = 1""", (d,)).fetchall()
             fresh = [(r[0], r[1], d) for r in rows
-                     if r[2] in tags and r[1] is not None
-                     and len(r[1]) == EMBEDDING_DIM * 4]
+                     if r[2] in tags and vector_table.sound(r[1])]
             with idx:
                 _remove(idx, d, [f[0] for f in fresh])
                 idx.executemany(
@@ -369,7 +368,8 @@ def _from_table(q: np.ndarray, limit: int, papers: dict[str, tuple[int | None, i
             return [], []
         return vector_table.find(table, q, limit, flat), flat
     except Exception as exc:  # noqa: BLE001 - the index gives the same answer, only later
-        log.warning("dense search: the search table failed (%s); the index answers", type(exc).__name__)
+        vector_table.give_up()
+        log.warning("dense search: the search table failed (%s); the index answers until a new one is written", type(exc).__name__)
         return [], []
 
 
@@ -402,7 +402,7 @@ def _knn(idx: sqlite3.Connection, q: np.ndarray, limit: int, documents: dict[str
             (question, k, json.dumps(sorted(wanted)))).fetchall()
     # the scope check on the way out: the post-filter of the wide path, and a
     # second line on every other path - a row outside the grant never leaves
-    rows = [r for r in rows if r[2] is not None]  # a damaged vector has no distance to anything
+    rows = [r for r in rows if r[2] is not None]  # a damaged vector copied before `sound` was asked has no distance to anything
     ranked = sorted((r for r in rows if r[1] in wanted), key=lambda r: (r[2], r[0]))
     return [(r[0], 1.0 - float(r[2])) for r in ranked[:k]]
 

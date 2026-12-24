@@ -69,6 +69,9 @@ SKIP_NAMES = (".heavy-job.lock",)
 #: its rows ("no such module: vec0"), so copying it made every backup fail.
 DERIVED_MODULES = {"vec0": "derived vector index, rebuilt from chunk_vectors at startup"}
 
+#: Folders of files made again by the app from the database, and why.
+DERIVED_FOLDERS = {"vector_table": "derived search table, written again from chunk_vectors by the server"}
+
 
 def _derived(path: Path) -> str | None:
     """Why this database is a derived index (not backed up), or None. Read
@@ -164,7 +167,10 @@ def backup(data_dir: str | os.PathLike, backup_root: str | os.PathLike) -> Path:
     for path in sorted(p for p in source.rglob("*") if p.is_file()):
         if _skipped(path):
             continue
-        why = _derived(path) if _is_sqlite(path) else None
+        # looked at by name first: the server may be removing an old one right now
+        why = DERIVED_FOLDERS.get(path.relative_to(source).parts[0])
+        if why is None and _is_sqlite(path):
+            why = _derived(path)
         if why:
             derived.append({"path": path.relative_to(source).as_posix(), "why": why})
             continue

@@ -199,13 +199,19 @@ def test_a_damaged_vector_takes_no_place(papers, monkeypatch):
             "UPDATE chunk_vectors SET vector = ? WHERE chunk_id = 'doc03:c0'",
             (np.full(papers["doc03"].shape[1], np.nan, dtype=np.float32).tobytes(),),
         )
-    before = _run(papers["doc01"][0], set(papers))
-    assert "doc03" not in _write_table().tokens
-    after = _run(papers["doc01"][0], set(papers))
-    assert [r["chunk_id"] for r in after] == [r["chunk_id"] for r in before] and len(after) == 30
+    good = {**papers, "doc03": papers["doc03"][1:]}
+    q = papers["doc01"][0]
+    want = pytest.approx([score for _, score in _reference(good, q, set(good), 30)], abs=2e-6)
+    assert [r["cosine"] for r in _run(q, set(papers))] == want, "the index"
+    assert _write_table().rows.sum() == sum(len(v) for v in good.values())
+    asked = _asked_in_the_index(monkeypatch)
+    got = _run(q, set(papers))
+    assert [r["cosine"] for r in got] == want and "doc03:c0" not in {r["chunk_id"] for r in got}
+    assert asked == [], "the paper is level: no new table is due for it"
 
 
 def test_a_table_that_fails_while_asked_costs_no_answer(papers, monkeypatch):
     _write_table()
     monkeypatch.setattr(vector_table, "find", lambda *a: 1 / 0)
     assert _run(papers["doc02"][0], set(papers))[0]["chunk_id"] == "doc02:c0"
+    assert vector_table.current() is None and vector_table.is_behind({"doc02": (1, 5)}), "not asked again; a new one is due"
