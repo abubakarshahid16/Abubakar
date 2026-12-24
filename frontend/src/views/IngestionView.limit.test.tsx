@@ -40,7 +40,7 @@ function stub(count: number, total: string | null) {
       return json(Array.from({ length: count }, (_, i) => doc(i)), total ? { "X-Total-Count": total } : {});
     }
     if (url.pathname.includes("/metrics")) return json(metrics);
-    if (url.pathname.endsWith("/dashboard/brief") && papersTotal !== null) return json({ documents: { ready: 400, total: papersTotal, reading: 48, not_searchable: 0 } });
+    if (url.pathname.endsWith("/dashboard/brief") && papersTotal !== null) return json({ documents: { ready: 400, total: papersTotal, reading: 48, not_searchable: 0, kinds: [] }, changes: [] });
     return json({ recent: [] });
   }));
 }
