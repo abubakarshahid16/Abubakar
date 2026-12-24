@@ -26,11 +26,13 @@ from app import (
     access,
     chat_agentic,
     chat_claude_first,
-    chat_library_counts as LC,
     chat_visual_blocks,
-    claude_host,
     classification,
+    claude_host,
     db,
+)
+from app import (
+    chat_library_counts as LC,
 )
 from app.config import settings
 
@@ -63,7 +65,7 @@ def library(tmp_path, monkeypatch):
             conn.execute("INSERT INTO user_roles (user_id,role_id,granted_at) VALUES (?,?,?)", (uid, role_id, NOW))
         for doc, kind, role, narrow in DOCS:
             conn.execute("INSERT INTO documents (id,filename,sha256,size_bytes,stored_path,status,page_count,uploaded_at)"
-                         " VALUES (?,?,?,1,?,'ready',1,?)", (doc, f"INV-FILE-{doc}.pdf", f"sha-{doc}", f"{doc}.pdf", NOW))
+                         " VALUES (?,?,?,1,?,'ready',1,?)", (doc, f"INV-FILE-{doc}{'-9999' if role == 'COMPANY_STANDARD' else ''}.pdf", f"sha-{doc}", f"{doc}.pdf", NOW))
             if kind or role:
                 conn.execute("INSERT INTO document_classification (document_id,register_kind,document_role,suggested_by)"
                              " VALUES (?,?,?,'rules')", (doc, kind, role))
