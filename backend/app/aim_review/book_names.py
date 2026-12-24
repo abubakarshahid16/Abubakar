@@ -57,7 +57,7 @@ def sort_needed(
         ):
             if e["id"] not in use:
                 use.append(e["id"])
-        elif e["id"] not in unlisted and not L.is_guidance(e):  # guidance is not offered uncited: no "review again to include it"
+        elif e["id"] not in unlisted:
             unlisted.append(e["id"])
     return use, unlisted, not_held
 

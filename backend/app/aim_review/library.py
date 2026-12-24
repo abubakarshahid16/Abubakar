@@ -713,12 +713,6 @@ def candidates(
     # a book is used when it is public, one of the client's own standards (its recorded role), or cited by the paper
     by_id = {e["id"]: e for e in library(conn, exclude=frozenset({paper_id}))}
     order = [(d, w) for d, w in order if usable(by_id.get(d))]
-    # guidance never takes a real standard's place on the capped list: only one that is cited, or that must be used, is offered
-    order = [
-        (d, w)
-        for d, w in order
-        if w not in (WHY_RULES, WHY_LAST, WHY_SAVED) or not is_guidance(by_id.get(d))
-    ]
     order, left = contract_package.by_subject(conn, paper_id, kind, order, allowed)
     order, left = scope_books.narrow_plan(conn, paper_id, a, order, allowed, left)
     readable = [(d, w) for d, w in order if d in allowed]
