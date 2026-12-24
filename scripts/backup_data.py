@@ -70,7 +70,10 @@ SKIP_NAMES = (".heavy-job.lock",)
 DERIVED_MODULES = {"vec0": "derived vector index, rebuilt from chunk_vectors at startup"}
 
 #: Folders of files made again by the app from the database, and why.
-DERIVED_FOLDERS = {"vector_table": "derived search table, written again from chunk_vectors by the server"}
+DERIVED_FOLDERS = {
+    "vector_table": "derived search table, written again from chunk_vectors by the server",
+    "acronym_maps": "derived abbreviation lists, read again from the passages by the server",
+}
 
 
 def _derived(path: Path) -> str | None:

@@ -1006,9 +1006,6 @@ class Settings(SettingsExt, BaseSettings):
     #: FULL fsyncs every commit - measured 4.8 s of fsync for one 1,355-finding
     #: review run written a finding at a time. Only FULL or NORMAL accepted.
     sqlite_synchronous: str = "NORMAL"
-    #: How many per-document acronym maps `acronyms` keeps (LRU). A map is a
-    #: few KB; 4096 covers the 275-document corpus fifteen times over.
-    acronym_cache_documents: int = 4096
     #: How many per-SCOPE merged acronym maps are kept (LRU): one per distinct
     #: (document, caller scope) pair recently asked about.
     acronym_cache_scopes: int = 64
