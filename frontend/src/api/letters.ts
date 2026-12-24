@@ -6,7 +6,7 @@ export interface LetterReply { letter: string; reference: string; link: "propose
 export interface LetterMail { at: string | null; subject: string | null; /** What the e-mail itself says. */ body: string | null; left_out: string[] }
 export interface Letter {
   letter: string; reference: string; /** in: to the company; out: from it; null: the numbers do not say. */ side: "in" | "out" | null;
-  subject: string | null; dated: string | null; date_doubt: boolean; /** A file with this number is held, but no letter could be read in it (yet). */ unread: boolean; kind: LetterKind; kind_by_person: boolean; /** What in the letter speaks of contract, money or law: then a person reads it, whatever its kind. */ signs: string[]; person: string | null;
+  subject: string | null; dated: string | null; date_doubt: boolean; /** A file with this number is held, but no letter could be read in it (yet). */ unread: boolean; /** Its file came with a question and is no paper of the library yet. */ with_question: boolean; kind: LetterKind; kind_by_person: boolean; /** What in the letter speaks of contract, money or law: then a person reads it, whatever its kind. */ signs: string[]; person: string | null;
   state: string | null; soon: boolean; due: string | null; due_from: string | null; /** Before the letter's own date: one of the two is wrong, and it is never counted as late. */ due_doubt: boolean; days_late: number; replies: LetterReply[];
   document_id: string | null; attachments: number; in_log: boolean; log_status: string | null;
   /** The e-mails kept with it, the newest first; `left_out`: their files that are not in the app. */ mails: LetterMail[];

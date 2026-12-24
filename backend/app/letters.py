@@ -407,7 +407,7 @@ def _read_all(conn, scope: access.AccessScope):
     twice: set[str] = set()
     opened: set[str] = set()
     rows = [
-        (r, scope.unrestricted or scope.may_read(r["document_id"]))
+        (r, scope.unrestricted or scope.may_read_attachment(r["document_id"]))
         for r in conn.execute(
             "SELECT document_id, letter, is_letter, facts FROM letter_files WHERE letter IS NOT NULL ORDER BY read_at, document_id"
         )
@@ -434,8 +434,10 @@ def _read_all(conn, scope: access.AccessScope):
     named = {r["letter"] for r, _ in rows}
     # the log and the e-mails were granted to nobody: an administrator reads them, others only the line of a letter they may open. A
     # letter whose file somebody may not open is shut to them, log or no log
-    own = {r["letter"] for r, _ in rows if r["is_letter"]}
-    shut = {x for x in named if x not in opened and (x in own or not papers.get(x))}
+    closed = {r["letter"] for r, mine in rows if not mine}
+    shut = {
+        x for x in named if x not in opened and (x in closed or not papers.get(x))
+    }
     return files, papers, log, twice, opened, named, shut
 
 
@@ -511,6 +513,10 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
             if scope.is_admin
             else None
         )
+
+    def _open(held: list[str] | None) -> str | None:
+        return held[0] if held and scope.may_read(held[0]) else None
+
     letters = named | set(log) | set(mails)
     seen = {x for x in letters if x in opened or (scope.is_admin and x not in shut)}
     side, linked = sides(letters), _links(files, log, decided)
@@ -534,7 +540,7 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
                 "step": _step(log.get(r, {}).get("status"))
                 if r in letters
                 else _named_only(line),
-                "document_id": next(iter(papers.get(r, [])), None)
+                "document_id": _open(papers.get(r))
                 if r in seen
                 else None,
             }
@@ -580,9 +586,11 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
                 "due_doubt": due_doubt,
                 "days_late": max(late, 0),
                 "replies": replies,
-                "document_id": next(iter(papers.get(x, [])), None)
-                if x in seen
-                else None,
+                "document_id": _open(papers.get(x)) if x in seen else None,
+                # its file is only an attachment of a question so far: read, but no paper of the library with a page of its own
+                "with_question": x in seen
+                and bool(papers.get(x))
+                and not _open(papers.get(x)),
                 "attachments": len(papers.get(x, [])) - (x in opened),
                 "in_log": x in log,
                 "log_status": line.get("status"),

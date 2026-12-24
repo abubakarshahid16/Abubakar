@@ -9,7 +9,7 @@ import { LettersList } from "./LettersList";
 import { calmTitle, tasks, trend, weeks, type Week } from "./letterWords";
 
 const letter = (n: number, more: Partial<Letter> = {}): Letter => ({
-  letter: `99001-ABCDE-XYZ-L-${n}`, reference: `99001-ABCDE-XYZ-L-000${n}`, side: "in", subject: `MATTER ${n}`, dated: "2031-12-01", date_doubt: false, unread: false, kind: "technical",
+  letter: `99001-ABCDE-XYZ-L-${n}`, reference: `99001-ABCDE-XYZ-L-000${n}`, side: "in", subject: `MATTER ${n}`, dated: "2031-12-01", date_doubt: false, unread: false, with_question: false, kind: "technical",
   kind_by_person: false, signs: [], person: null, state: "No reply yet", soon: false, due: null, due_from: null, due_doubt: false, days_late: 0, replies: [], document_id: `d${n}`, attachments: 0,
   in_log: true, log_status: "Open", mails: [], ...more,
 });
@@ -216,4 +216,13 @@ it("a file no letter was read in yet can be opened, and the row says so", async 
   expect(list().textContent).toContain("Its file is not read yet");
   choose(15);
   expect(await screen.findByRole("link", { name: "Open the file" })).toBeTruthy();
+});
+
+it("a letter whose e-mail stands among the questions says where its file is", async () => {
+  api.list.mockImplementation(() => ok({ ...DATA, rows: [letter(15, { document_id: null, with_question: true })] }));
+  render(<LettersList />);
+  await screen.findByRole("table", { name: "Letters" });
+  expect(list().textContent).toContain("Its file is with a TQ or CFC e-mail");
+  choose(15);
+  expect(await screen.findByText(/stands among the TQs and CFCs: open it there/)).toBeTruthy();
 });
