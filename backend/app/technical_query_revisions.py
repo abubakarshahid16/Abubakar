@@ -142,7 +142,6 @@ def _facts(conn, ids: list[str]) -> dict[str, dict[str, Any]]:
 
 def _part_keys(conn, document_id: str, facts: dict[str, Any]) -> set[tuple]:
     from . import contract_checks as CC
-    from .technical_query_cited import _page_one
 
     keys: set[tuple] = set()
     number = _number_key(facts.get("document_number"))
@@ -152,10 +151,10 @@ def _part_keys(conn, document_id: str, facts: dict[str, Any]) -> set[tuple]:
     if title:
         keys.add(("title", title))
     try:
-        parts = CC.package_part([(1, _page_one(conn, document_id))])
+        parts = _once(conn, "part", document_id, lambda texts: tuple(CC.package_part([(1, texts[0] if texts else "")])))
     except Exception as exc:  # noqa: BLE001 - a page that cannot be read gives no part key; the other keys stand
         log.info("revision check: page 1 not read for its part (%s)", type(exc).__name__)
-        parts = []
+        parts = ()
     if parts:
         keys.add(("part", tuple(sorted(str(p) for p in parts))))
     return keys
@@ -258,18 +257,22 @@ def standings(conn, among) -> dict[str, str]:
     return out
 
 
-def older_copies(conn, among, question: str | None = None) -> frozenset[str]:
+def older_copies(conn, among, question: str | None = None, *, by_text: bool = False) -> frozenset[str]:
     """The older revisions among `among` whose newer one is there too: a new reply never reads them. One the question itself names by its
-    revision ("... of Rev 07") stays, so that a query about the change can be answered."""
+    revision ("... of Rev 07") stays, so that a query about the change can be answered. `by_text`: one recorded number is no proof by itself
+    when both texts were read and do not agree (two annexes filed under one contract number)."""
     standing = standings(conn, among)
     facts = _facts(conn, sorted(standing))
     newest = [d for d, s in standing.items() if s == NEWEST]
 
     def proven(d: str, n: str) -> bool:  # a paper is left out only for one with its own number, or whose text was compared and largely agrees both ways
         number = _number_key(facts[d].get("document_number"))
-        if number and number == _number_key(facts[n].get("document_number")):
+        same = bool(number) and number == _number_key(facts[n].get("document_number"))
+        if same and not by_text:
             return True
         x, y = (_once(conn, "words", doc, _groups_of_words) for doc in (d, n))
+        if same and min(len(x), len(y)) < FEWEST:
+            return True
         return min(len(x), len(y)) >= FEWEST and len(x & y) >= AGREE * max(len(x), len(y))
 
     old = {d for d, s in standing.items() if s == OLDER and any(proven(d, n) for n in newest)}
@@ -287,7 +290,7 @@ def older_copies(conn, among, question: str | None = None) -> frozenset[str]:
 
 
 #: A question about revisions themselves: it is answered from every copy held.
-_ABOUT_REVISIONS = re.compile(r"\b(?:rev|revs|revised|revisions?|older|oldest|earlier|previous(?:ly)?|former(?:ly)?|original(?:ly)?|versions?|superseded|replaced|chang(?:e|es|ed|ing)|"
+_ABOUT_REVISIONS = re.compile(r"\b(?:rev|revs|revised|revisions?|old|older|oldest|earlier|previous(?:ly)?|former(?:ly)?|original(?:ly)?|versions?|superseded|replaced|chang(?:e|es|ed|ing)(?![ ]orders?\b)|versus|vs|contrast\w*|"
                               r"differ(?:s|ent|ence|ences)?|compar(?:e|es|ed|ing|ison))\b", re.IGNORECASE)  # fmt: skip
 
 
@@ -297,7 +300,7 @@ def current_only(conn, allowed: frozenset[str], question: str) -> frozenset[str]
     if _ABOUT_REVISIONS.search(question or ""):
         return allowed
     try:
-        return allowed - older_copies(conn, allowed, question)
+        return allowed - older_copies(conn, allowed, question, by_text=True)
     except Exception as exc:  # noqa: BLE001 - logged by its kind: the answer is then given from every copy, as before
         log.warning("revision check: the older copies could not be told (%s), all are searched", type(exc).__name__)
         return allowed

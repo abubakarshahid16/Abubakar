@@ -250,7 +250,8 @@ def test_a_question_to_the_library_reads_no_older_copy_unless_it_is_about_revisi
     every = frozenset({"s7", "s8", "lone"})
     with db.connect() as conn:
         assert R.current_only(conn, every, "How many days are given for an invented notice?") == {"s8", "lone"}
-        for about in ("What changed in the invented schedule?", "Compare the invented schedules.", "What did the previous revision say?", "Notice in Rev 7?"):
+        assert R.current_only(conn, every, "What notice is required for a Change Order?") == {"s8", "lone"}
+        for about in ("What changed in the invented schedule?", "Compare the invented schedules.", "What did the previous revision say?", "What did the old schedule say?", "Notice in Rev 7?"):
             assert R.current_only(conn, every, about) == every
         assert R.current_only(conn, frozenset({"s7"}), "How many days?") == {"s7"}  # the newer one may not be read: it is not used against the older
 
@@ -262,3 +263,14 @@ def test_copies_that_cannot_be_compared_are_all_read(monkeypatch):
     monkeypatch.setattr(R, "older_copies", broken)
     with db.connect() as conn:
         assert R.current_only(conn, frozenset({"s7", "s8"}), "How many days?") == {"s7", "s8"}
+
+
+def test_two_papers_under_one_number_whose_texts_differ_are_both_read():
+    _facts("n5", document_number="ZQ-CON-001", revision="5")
+    _facts("n8", document_number="ZQ-CON-001", revision="8")
+    with db.connect() as conn:
+        for doc, word in (("n5", "lid"), ("n8", "door")):
+            conn.execute("DELETE FROM pages WHERE document_id=?", (doc,))
+            conn.execute("INSERT INTO pages(document_id,page_no,text,char_count,needs_ocr,batch_no) VALUES (?,1,?,9000,0,1)", (doc, " ".join(f"{word}{i}" for i in range(2000))))
+        R._READ.clear(), R._HELD.clear()
+        assert R.current_only(conn, frozenset({"n5", "n8"}), "How many days?") == {"n5", "n8"}

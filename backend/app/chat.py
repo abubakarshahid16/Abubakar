@@ -1310,7 +1310,11 @@ def ask(
                 route_kind = intent_mod.DOCUMENT
 
     nothing_picked = document_id is None and not claude_document_selection
-    if nothing_picked and collection_result is None and inventory_result is None and route_kind in (intent_mod.DOCUMENT, intent_mod.EITHER, intent_mod.GENERAL):
+    # a paper that the question names, points back at or compares is read as it was asked for, whatever its revision
+    named = bool((understood or {}).get("document_id") or (understood or {}).get("scope_ids") or (reference or {}).get("item")
+                 or chat_comparison.is_comparison_question(resolved))  # fmt: skip
+    if (nothing_picked and not named and collection_result is None and inventory_result is None
+            and route_kind in (intent_mod.DOCUMENT, intent_mod.EITHER, intent_mod.GENERAL)):
         # a contract part is answered from its newest copy, never from one that it replaced (counts, lists and summaries above keep every copy)
         retrieval_allowed = technical_query_revisions.current_only(conn, retrieval_allowed, original)
 

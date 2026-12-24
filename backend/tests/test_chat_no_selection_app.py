@@ -377,9 +377,23 @@ def test_with_nothing_picked_an_older_copy_is_not_searched_and_a_picked_one_is(c
     from app import technical_query_revisions
 
     old = sorted(ALL)[0]
-    monkeypatch.setattr(technical_query_revisions, "older_copies", lambda conn, among, question=None: frozenset({old}))
+    monkeypatch.setattr(technical_query_revisions, "older_copies", lambda conn, among, question=None, **_k: frozenset({old}))
     _ask("What does the invented contract say on the notice period?")
     _ask("What does the invented contract say on the notice period?", document_ids=[old, sorted(ALL)[1]])
     free, picked = spies["agentic"][0], spies["agentic"][-1]
     assert old not in free["allowed_document_ids"] and free["counts_scope"] == ALL
     assert old in picked["allowed_document_ids"] and old in picked["selected"]
+
+
+@pytest.mark.parametrize("names", [{"document_id": True}, {"scope_ids": True}])
+def test_an_older_copy_that_the_question_names_is_still_read(connected, spies, monkeypatch, names):
+    from app import technical_query_revisions, understanding
+
+    old = sorted(ALL)[0]
+    monkeypatch.setattr(technical_query_revisions, "older_copies", lambda conn, among, question=None, **_k: frozenset({old}))
+    told = {"document_id": old} if "document_id" in names else {"scope_ids": [old]}
+    real = understanding.Understanding.to_dict
+    monkeypatch.setattr(understanding.Understanding, "to_dict", lambda self: {**real(self), **told})
+    _ask("What does the invented paper say on the notice period?")
+    seen = spies["agentic"][0]["allowed_document_ids"] if spies["agentic"] else spies["document"][0]["allowed_document_ids"]
+    assert old in seen
