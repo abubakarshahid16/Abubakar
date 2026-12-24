@@ -1,0 +1,181 @@
+"""WHAT THE REGISTER SHOWS FOR A CONTRACT OR A STANDARD WHOSE NUMBER, TITLE OR REVISION IS BLANK (owner, 24 Dec 2026: "our system
+is like a document controller who will handle all documents, organise them, manage them").
+
+The register reader never WRITES the number, title and revision of a contract or a rule book (`document_register_store.protected`):
+the general review reads those columns. So every such paper stood in the register with blank columns. Here the same facts are READ
+from the file name and the first pages and SHOWN only: no column is written, no revision link is made, no review reads them, and
+a value already stored or a field an engineer set or cleared is left alone (`document_register_list.all_rows`).
+
+NOTHING IS GUESSED: the number must stand at the START of the file name in a known shape (the shapes only, never a real number); a
+revision is taken only when the name states one, once, about the paper itself; the title is taken only from between the two lines
+that frame it on the page, or from two or more words of the file name; anything else stays blank and flagged as before.
+"""
+
+from __future__ import annotations
+
+import re
+
+from . import document_register as R
+
+WHERE_NAME = "file name (shown only, not stored)"
+WHERE_PAGE = "title block on page {n} (shown only, not stored)"
+FIELDS = ("number", "title", "revision")
+#: Pages looked at for the title: a comment sheet often stands before the title page. Their text layer only, never a scan's reading.
+TITLE_PAGES = 6
+
+_END = r"(?![0-9A-Za-z-])"
+_FEED_SHAPE = r"\d{6}[A-Z]-\d{4}-[A-Z]{2,4}-\d{4}(?:-\d{4})?(?:-\d{3,4})?"
+_STANDARD_SHAPE = (r"(?:SAES|SABP)-[A-Z]{1,2}-\d{3}[A-Z]?|(?:SAEP|SAER)-\d{1,5}|\d{2}-SAMSS-\d{3}|SATIP-[A-Z]-\d{3}-\d{2}"
+                   r"|(?:SAF|SEC)-\d{2}")
+#: A FEED paper: `<6 digits><letter>-<4 digits>-<2 to 4 letters>-<4 digits>[-<4 digits>][-<3 or 4 digits>]`, the last part never a
+#: year. The end must be a real end: a longer number, or one with a part this shape does not know, is never cut short.
+_FEED = re.compile(rf"^(?P<n>{_FEED_SHAPE})(?<!-19\d\d)(?<!-20\d\d){_END}", re.I)
+#: A company standard ("SAES-Z-999", "SAEP-9999", "99-SAMSS-001", "SAF-99"). Dashes only: "SEC 12" may be a section.
+_STANDARD = re.compile(rf"^(?P<n>{_STANDARD_SHAPE}){_END}", re.I)
+_ANY_NUMBER = re.compile(rf"(?<![0-9A-Za-z])(?:{_FEED_SHAPE}|{_STANDARD_SHAPE})", re.I)
+#: The revision of a NUMBERED paper stands right after its number: "_01" as the whole rest of the name ("_1_" is a downloaded copy,
+#: "_24.01.2024" a date, "_24 Inch" words), or "Rev 07" and then the end or " - " and the title.
+_NUMBERED_REVISION = re.compile(r"^(?:_(?P<a>\d{1,2}|[A-Z]\d?)|[ _-]{1,3}rev[ ._]{0,2}(?P<b>\d{1,2}|[A-Z]\d?)(?=$|[ _]+-[ _]+\S))(?P<rest>.*)$", re.I)
+#: The revision of a paper with NO number: "Rev 08" as the very end of the name.
+_LAST_REVISION = re.compile(r"[ _-]rev[ ._]{0,2}(?P<r>\d{1,2}|[A-Z]\d?)$", re.I)
+#: The name speaks of another paper: its revision and words may be that paper's.
+_ABOUT_ANOTHER = re.compile(
+    r"\b(?:comments?|repl(?:y|ies)|respon[sd]\w*|answers?|review|deviation|waiver|vs|versus|supersed\w*|replac\w*|cancel\w*)\b", re.I)
+_COPY_NOTE = re.compile(r"\b(?:editorial|clean copy|revision)\b", re.I)
+
+_MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
+_DATE = re.compile(rf"^(?:\d{{1,2}}[ /.-](?:\d{{1,2}}|{_MONTH})[ /.,-]+\d{{4}}|{_MONTH} \d{{1,2}},? \d{{4}}|\d{{4}}-\d{{1,2}}-\d{{1,2}})$", re.I)
+#: What a plain title line never holds: a colon, a clause number at its start, a sentence, a month and a year, a page count, a label or
+#: a fixed line of the page. One such line between the two framing lines and no title is taken.
+_FURNITURE = re.compile(
+    rf":|^\d+(?:\.\d+)*[.)]?(?:\s|$)|\bshall\b|\.$|©|\.{{4,}}|\b{_MONTH}[ -]*\d{{2,4}}\b|\d[/.-]\d{{1,2}}[/.-]\d{{2,4}}"
+    r"|\b\d+ of \d+\b|^(?:page|sheet|previous|next|issued?|contact|rev|revision|date|effective|approved|prepared|checked|scale|client"
+    r"|contents|table of|scope|conflicts|references|(?:company )?(?:doc|document|contract|order|service order)\.? no)\b"
+    r"|general use|uncontrolled|confidential|all rights reserved|^rev(?:ision)?\.? ?\w{1,3}$", re.I)
+_FEED_TOP = re.compile(r"^uncontrolled when printed$", re.I)
+_FEED_END = re.compile(r"^contractor doc(?:ument)?\.? no\b\.?\s*:?\s*(?P<v>.*)$", re.I)
+_STANDARD_END = re.compile(r"^document responsibility\s*:", re.I)
+_MAX_LINES = 5
+
+
+def _name_match(filename: str) -> re.Match | None:
+    stem = R._stem(filename).strip()
+    return _FEED.match(stem) or _STANDARD.match(stem)
+
+
+def name_number(filename: str) -> str | None:
+    """The paper's own number, when its file name STARTS with one of a known shape."""
+    m = _name_match(filename)
+    return m["n"].upper() if m else None
+
+
+def _about_another(filename: str) -> bool:
+    """Does the name speak of another paper: a word such as "comments", or a known number that is not the one it starts with?"""
+    stem = R._stem(filename).strip()
+    m = _name_match(filename)
+    rest = stem[m.end() :] if m else stem
+    return bool(_ABOUT_ANOTHER.search(rest.replace("_", " ")) or _ANY_NUMBER.search(rest))
+
+
+def name_revision(filename: str) -> str | None:
+    """The revision the file name states about the paper itself, only in its exact place (see the two shapes above); else None."""
+    if _about_another(filename) or len(re.findall(r"(?<![A-Za-z])rev(?:ision)?(?![A-Za-z])", filename, re.I)) > 1:
+        return None
+    stem = R._stem(filename).strip()
+    m = _name_match(filename)
+    if not m:
+        last = _LAST_REVISION.search(stem)
+        return last["r"].upper() if last else None
+    got = _NUMBERED_REVISION.match(stem[m.end() :])
+    if not got or (got["a"] and got["rest"]):
+        return None
+    return (got["a"] or got["b"]).upper()
+
+
+def _name_title(filename: str) -> str | None:
+    """The words of the file name (after its number) when they are a title: two words or more, not only a note on the copy
+    ("Editorial Revision", "clean copy"), and not about another paper."""
+    if _about_another(filename):
+        return None
+    m = _name_match(filename)
+    if m:
+        rest = R.REVISION.sub(" ", R._stem(filename).strip()[m.end() :]).replace("_", " ")
+    else:
+        rest = R.read_title(re.sub(r"[ _]_\d{1,2}_$", "", R._stem(filename).strip()) + ".pdf", "").value or ""  # less a copy mark
+    if (m and _COPY_NOTE.search(rest)) or len(re.findall(r"[A-Za-z]{3,}", rest)) < 2:
+        return None
+    return _join([rest])
+
+
+def _join(lines: list[str]) -> str | None:
+    text = " ".join(" ".join(lines).split()).strip(" .;:-")
+    if len(lines) > _MAX_LINES or len(text) > R._MAX_VALUE or not re.search(r"[A-Za-z]{3}", text):
+        return None
+    return text
+
+
+def _is(number: str, written: str) -> bool:
+    """Is the written value exactly this number and nothing more?"""
+    return written.strip().rstrip(".").upper() == number.upper()
+
+
+def page_title(number: str, page: str) -> str | None:
+    """The title on one page, only when it stands between the lines that frame it: on a standard, its own number and "Document
+    Responsibility:"; on a FEED paper, "Uncontrolled When Printed" and "CONTRACTOR DOC NO:" with exactly the paper's OWN number.
+    Dates standing alone are left out; any other page furniture between them means the title is not certain: none is taken."""
+    lines = [" ".join(ln.split()) for ln in (page or "").splitlines() if ln.strip()]
+    feed = bool(_FEED.match(number))
+    for end, line in enumerate(lines):
+        frame = (_FEED_END if feed else _STANDARD_END).match(line)
+        if not frame:
+            continue
+        if feed and not _is(number, frame["v"] or (lines[end + 1] if end + 1 < len(lines) else "")):
+            continue
+        for top in range(end - 1, max(-1, end - _MAX_LINES - 4), -1):
+            if _FEED_TOP.match(lines[top]) if feed else R.number_key(lines[top]) == R.number_key(number):
+                words = [ln for ln in lines[top + 1 : end] if not _DATE.match(ln)]
+                return None if any(_FURNITURE.search(ln) for ln in words) else _join(words)
+        return None
+    return None
+
+
+def read(filename: str, pages: list[tuple[int, str]]) -> dict[str, tuple[str, str]]:
+    """{field: (value, where)} for the number, revision and title that can be read. Pure."""
+    out: dict[str, tuple[str, str]] = {}
+    number, revision = name_number(filename), name_revision(filename)
+    if number:
+        out["number"] = (number, WHERE_NAME)
+        for n, text in pages[:TITLE_PAGES]:
+            if title := page_title(number, text):
+                out["title"] = (title, WHERE_PAGE.format(n=n))
+                break
+    if "title" not in out and (title := _name_title(filename)):
+        out["title"] = (title, WHERE_NAME)
+    if revision:
+        out["revision"] = (revision, WHERE_NAME)
+    return out
+
+
+#: {document id: (file name, when it was indexed, what was read)}: the pages of an indexed paper do not change, so each is read once.
+_READ: dict[str, tuple[str, str | None, dict]] = {}
+
+
+def for_documents(conn, wanted: dict[str, str]) -> dict[str, dict[str, tuple[str, str]]]:
+    """`read` for {document id: file name}; only ids the caller may open are passed in. Reads only."""
+    ids = list(wanted)
+    stamp: dict[str, str | None] = {}
+    for i in range(0, len(ids), 500):
+        part = ids[i : i + 500]
+        stamp.update((r[0], r[1]) for r in conn.execute(
+            f"SELECT id, indexed_at FROM documents WHERE id IN ({','.join('?' * len(part))})", part))
+    todo = [d for d in ids if _READ.get(d, (None, None))[:2] != (wanted[d], stamp.get(d))]
+    for i in range(0, len(todo), 500):
+        part = todo[i : i + 500]
+        pages: dict[str, list[tuple[int, str]]] = {}
+        for r in conn.execute(
+            f"SELECT document_id, page_no, text FROM pages WHERE document_id IN ({','.join('?' * len(part))}) AND page_no <= ?"
+            " ORDER BY document_id, page_no", (*part, TITLE_PAGES)):
+            pages.setdefault(r[0], []).append((r[1], r[2] or ""))
+        for d in part:
+            _READ[d] = (wanted[d], stamp.get(d), read(wanted[d], pages.get(d, [])))
+    return {d: _READ[d][2] for d in ids}

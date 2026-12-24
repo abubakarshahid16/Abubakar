@@ -20,6 +20,7 @@ import sqlite3
 
 from . import access, document_names, merged_state
 from . import document_register as R
+from . import document_register_shown as shown_only
 from .db import connect
 
 log = logging.getLogger(__name__)
@@ -228,6 +229,12 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
     dups = _duplicates(conn, set(docs))
     kind = _kinds(conn, set(docs))  # THE one answer to "what kind is this document" (below)
     from_query = _query_record_fields(conn, {d for d in docs if kind[d] == "correspondence"}, scope)
+    # a contract's or a standard's own fields are never written by the reader: what its name and title block say is SHOWN instead
+    blank = shown_only.for_documents(conn, {
+        i: d["filename"] for i, d in docs.items()
+        if cls.get(i, {}).get("document_role") in _TYPE_ECHOES_ROLE and kind[i] != "correspondence"
+        and any(cls[i].get(R.FIELDS[f]) in (None, "") for f in shown_only.FIELDS)
+    })
     out = []
     for doc_id, d in docs.items():
         c = cls.get(doc_id, {})
@@ -264,6 +271,9 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
             # W32: what the query record knows, never over a value
             if row[name] is None and name in known and not by_hand:
                 row[name], row["where"][name] = known[name]
+                continue
+            if row[name] is None and not by_hand and name in blank.get(doc_id, {}):
+                row[name], row["where"][name] = blank[doc_id][name]
                 continue
             if (
                 correspondence
