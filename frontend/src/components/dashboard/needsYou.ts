@@ -65,6 +65,9 @@ export function needs(f: Figures): Need[] {
     const written = at("Awaiting approval"), approved = at("Approved"), failed = at("Failed");
     const of = (some: BriefQuery[]) => (some.length === count ? (count === 1 ? "The late question" : `All ${n(count)} late questions`) : `${n(some.length)} of the ${n(count)} late questions`);
     const has = (some: BriefQuery[]) => (some.length === 1 ? "has" : "have");
+    // the rows begin with the questions the sentences speak of
+    const told = written.length > 0 ? written : approved.length > 0 ? approved : failed;
+    const shown = [...told, ...rows.filter((r) => !told.includes(r))].slice(0, ROWS);
     const names = written.map(tagOf).filter(Boolean);
     const start = names.length === written.length && written.length <= 3 ? `Start with ${names.join(", ")}: only` : "Start with those: only";
     out.push({
@@ -74,8 +77,8 @@ export function needs(f: Figures): Need[] {
         : failed.length > 0 ? `${of(failed)} ${has(failed)} stopped and ${failed.length === 1 ? "needs" : "need"} a look` : count === 1 ? "The late question has no reply ready yet" : `None of the ${n(count)} late questions has a reply ready`,
       why: `A late reply can hold up the contractor\u2019s work. ${written.length > 0 ? `${start} an engineer\u2019s reading and approval is left. ` : ""}The app holds no cost figures, so it does not guess what a delay costs.`,
       decide: written.length > 0 ? "Who reads and approves the replies today?" : approved.length > 0 ? "Who sends the approved replies today?" : "Who answers these today?",
-      rows: rows.slice(0, ROWS).map(queryRow), action: { words: "Open the late questions", to: { view: "technicalQueries", search: "?show=overdue" } },
-      foot: count > ROWS ? `The ${ROWS} longest overdue of ${n(count)} are shown.` : undefined,
+      rows: shown.map(queryRow), action: { words: "Open the late questions", to: { view: "technicalQueries", search: "?show=overdue" } },
+      foot: count > ROWS ? (told.length > 0 ? `${ROWS} of ${n(count)} are shown, starting with those.` : `The ${ROWS} longest overdue of ${n(count)} are shown.`) : undefined,
     });
   }
   if (q && q.waiting.count > 0) {
@@ -238,7 +241,8 @@ export function readingNote(d: DashboardBrief["documents"]): string | undefined 
 
 export function addedTitle(added: Array<{ count: number }>): string {
   const last = added.slice(-2).reduce((s, d) => s + d.count, 0);
-  if (last > 0) return `${n(last)} ${plural(last, "paper", "papers")} arrived today and yesterday`;
+  const today = added.at(-1)?.count ?? 0;
+  if (last > 0) return `${n(last)} ${plural(last, "paper", "papers")} arrived ${today === last ? "today" : today === 0 ? "yesterday" : "today and yesterday"}`;
   const all = added.reduce((s, d) => s + d.count, 0);
   return all > 0 ? "No paper arrived today or yesterday" : `No paper arrived in the last ${added.length} days`;
 }

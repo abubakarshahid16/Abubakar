@@ -60,7 +60,7 @@ export function PendingRoleOffers({ onDone }: { onDone?: (documentIds: string[],
   };
   return (
     <div data-testid="pending-role-offers">
-      <Notice tone="warn" title={`${offers.total} papers have no role`}>
+      <Notice tone="warn" title={offers.total === 1 ? "The app suggests a role for 1 paper that has none" : `The app suggests a role for ${offers.total} papers that have none`}>
         {offers.groups.map((g) => (
           <p key={`${g.parent_id ?? "loose"}-${g.role}-${g.kind}`} data-testid="pending-role-offer">
             {offerWords(g)}{" "}

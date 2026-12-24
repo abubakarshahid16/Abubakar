@@ -22,7 +22,7 @@ function fact(row: RegisterRow, field: RegisterField) {
   const flag = row.flags[field];
   if (value) return { key: field, name: COLUMN_WORDS[field], value, from: row.where[field] ? readFrom(row.where[field]) : undefined };
   if (flag?.state === "not_applicable") return { key: field, name: COLUMN_WORDS[field], value: "Not on this kind of paper" };
-  const words = flag?.state === "not_yet" ? "Not read yet" : "Not found";
+  const words = flag?.state === "not_yet" ? "Not looked up yet" : "Not found";
   return { key: field, name: COLUMN_WORDS[field], value: words, missing: true, from: flag && flag.state !== "not_yet" ? (flag.seen ? `${flag.why} (seen: ${flag.seen})` : flag.why) : undefined };
 }
 

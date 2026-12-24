@@ -80,6 +80,13 @@ describe("the list of what needs a person", () => {
     expect(needs(figures(brief({ late: [q("1", -3, "Approved")] })))[0].title).toBe("The late question has an approved reply that is not sent");
   });
 
+  it("the late rows begin with the replies the sentence asks to approve", () => {
+    const [late] = needs(figures(brief({ late: [q("1", -9, "Approved"), q("2", -8), q("3", -7), q("4", -6), q("5", -5, READY)] })));
+    expect(late.title).toBe("1 of the 5 late questions has a reply to approve");
+    expect(late.rows.map((r) => r.key)).toEqual(["5", "1", "2", "3"]);
+    expect(late.foot).toBe("4 of 5 are shown, starting with those.");
+  });
+
   it("claims no more than was read: suggestions still missing, a stopped reply, a reader with no papers", () => {
     const papers = figures(brief({ role: 5 }));
     const title = (roles: Figures["roles"]) => needs({ ...papers, roles }).find((x) => x.id === "role")!.title;
@@ -117,6 +124,7 @@ describe("the list of what needs a person", () => {
   it("words the findings from the figures", () => {
     expect(dueTitle(brief().queries!.due)).toBe("Wednesday 11 March is the busiest day: 2 replies are due");
     expect(dueTitle(Array.from({ length: 14 }, () => ({ day: "2026-03-10", queries: [] })))).toBe("No reply is due in the next 14 days");
+    expect([[0, 3], [3, 0], [1, 2]].map((x) => addedTitle(x.map((count) => ({ count }))))).toEqual(["3 papers arrived today", "3 papers arrived yesterday", "3 papers arrived today and yesterday"]);
     expect(addedTitle([{ count: 5 }, { count: 0 }, { count: 0 }])).toBe("No paper arrived today or yesterday");
   });
 });

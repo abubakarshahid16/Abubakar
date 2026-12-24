@@ -135,6 +135,7 @@
   --color-signal-300: #5fd3c9;
   /* owner's contrast audit (26 Nov 2026): the menu's warning line and the Light/Dark toggle took the LIGHT page's colours on the
      dark menu (1.5-1.9 : 1); scoped here like the rest */
+  --color-danger-500: #ff9d94; /* the same for "Queue not moving": 8.5 : 1 */
   --color-warn-500: #c4d8f5; /* 11.9 : 1 on the menu (no amber, owner 27 Nov 10:25) */
   --color-ink-900: #16243a; /* the toggle's ground: "dark" in #a9b4c4 reads 7 : 1 */
   --color-ink-950: #0f1b2d;

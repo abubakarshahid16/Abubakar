@@ -211,7 +211,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
                       key: r.document_id, chosen: r.document_id === chosenId, onChoose: () => choose(r.document_id),
                       first: r.number ?? "No number", second: r.title || r.name,
                       cells: [
-                        r.revision ?? (r.flags.revision?.state === "not_applicable" ? "" : <Small key="r">{r.flags.revision?.state === "not_yet" ? "Not read yet" : "Not found"}</Small>),
+                        r.revision ?? (r.flags.revision?.state === "not_applicable" ? "" : <Small key="r">{r.flags.revision?.state === "not_yet" ? "Not looked up yet" : "Not found"}</Small>),
                         typeCell(r)?.replace(" (read from the paper)", "") ?? "Unknown",
                         stand ? <StatusChip key="s" word={stand.word} why={stand.why} /> : null,
                         formatDay(r.uploaded_at),
