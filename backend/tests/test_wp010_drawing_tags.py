@@ -593,6 +593,52 @@ def test_a_line_number_is_read_with_or_without_its_plant_and_unit(word):
     assert D.kind_of(word) == "line"
 
 
-@pytest.mark.parametrize("word", ["1200-PID-9904-8001-001", "1300-55-CN-9905-0001", "123456Z-1200-PID-9904", "1200-99-S-0102A", "2026-12-24", '1200-55-2"-DWG-9901-4AB5C06'])
+@pytest.mark.parametrize("word", ["1200-PID-9904-8001-001", "1300-55-CN-9905-0001", "123456Z-1200-PID-9904", "1200-99-S-0102A", "2026-12-24", '1200-55-2"-DWG-9901-4AB5C06',
+                                  "1200-PID-9904-REV1", "1200-PID-9904-001A", "1200-55-CN-9905-0001A", "1200-55-DS-9905-SHT1",
+                                  "10-20-SAE-1045-4140H", "12-34-ABC-123456-7X9Z", "55-99-FIC-10101-LOOP1"])
 def test_a_document_number_a_date_or_an_equipment_number_is_no_line(word):
     assert D.kind_of(word) != "line"
+
+
+@pytest.mark.parametrize("turn", [0, 90, 180, 270])
+def test_every_reader_is_told_how_the_page_is_turned(library, tmp_path, monkeypatch, turn):
+    """Not only `read_words`: the tag store, the line reader and the page reader each hand it the page's own rotation."""
+    from app import pid_graph, pid_reading
+
+    library("turned")
+    _turned(tmp_path / "turned.pdf", turn)
+    with db.connect() as conn:
+        D.read_document(conn, "turned")
+        stored = {r[0] for r in conn.execute("SELECT tag FROM drawing_tags WHERE document_id = 'turned'")}
+    assert {"FIC-10101", "PIT-10102"} <= stored
+    _rect, _words, tags, _graph = pid_reading._page_facts(tmp_path / "turned.pdf", 1, False)
+    assert {"FIC-10101", "PIT-10102"} <= {t.tag for t in tags}
+    turns = []
+    real = D.read_words
+    monkeypatch.setattr(D, "read_words", lambda words, turn=0: turns.append(turn) or real(words, turn))
+    with pymupdf.open(str(tmp_path / "turned.pdf")) as doc:
+        raw = pid_graph.raw_page(doc[0])
+    assert raw["turn"] == turn
+    turns.clear()
+    pid_graph.graph_of({**raw, "items": pid_graph.MIN_VECTOR_ITEMS, "paths": []})
+    assert turns == [turn]
+
+
+@pytest.mark.parametrize(("heads", "value_under"), [(("HH", "H", "L", "LL"), 3), (("FT", "H", "L"), 0), (("SIZE", "LL", "H"), 1)])
+def test_a_table_with_alarm_columns_and_one_value_gives_no_tag(heads, value_under):
+    words = [(100 + 20 * i, 100, 112 + 20 * i, 108, h) for i, h in enumerate(heads)]
+    x = words[value_under][0]
+    assert D.read_words([*words, (x, 110, x + 12, 118, "150")]) == []
+
+
+def test_an_alarm_level_never_takes_the_number_of_the_circle_it_stands_beside():
+    words = [(100, 100, 114, 107, "PIT"), (118, 104, 126, 109, "LL"), (98, 110, 118, 117, "10102")]
+    assert [t.tag for t in D.read_words(words)] == ["PIT-10102"]
+
+
+def test_two_circles_close_together_with_alarm_levels_between_them_are_both_read():
+    def row(y, *w):
+        return [(x, y, x + 3 * len(t), y + 6, t) for x, t in w]
+
+    words = row(100, (104, "AI"), (115, "H"), (132, "PI"), (143, "H")) + row(107, (100, "10101"), (117, "L"), (128, "10102"), (145, "L"))
+    assert {t.tag for t in D.read_words(words)} == {"AI-10101", "PI-10102"}

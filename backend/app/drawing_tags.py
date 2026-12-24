@@ -52,10 +52,11 @@ SIDE_BY_SIDE = "joined by code from letters and a number side by side"
 
 _LINE = re.compile(r'^\d{1,2}(?:\.\d)?(?:"|”|in)?-[A-Z]{1,4}-\d{3,6}(?:-[A-Z0-9]{1,8}){0,4}$')
 #: A line number led by its plant and unit numbers: 1200-55-3"-CW-9901-4AB5C06, or with no size when its last part is a piping class
-#: (letters and digits: 1200-55-FL-9903-6XY7Z08). Numbers alone after the service are a document's number, never a line.
+#: (rating, material, digit, letter, digits: 1200-55-FL-9903-6XY7Z08). Without a size any other ending (a sheet, "REV1", "001A") is a
+#: document's or a part's number, never a line.
 _PLANT_LINE = re.compile(
     r'^(?:\d{2,4}-){1,3}(?:\d{1,2}(?:\.\d)?(?:"|”|in)-[A-Z]{1,4}-\d{3,6}(?:-[A-Z0-9]{1,8}){0,4}'
-    r'|[A-Z]{1,4}-\d{3,6}-(?=[A-Z0-9]*[A-Z])(?=[A-Z0-9]*\d)[A-Z0-9]{4,8})$')
+    r'|[A-Z]{1,4}-\d{3,6}-\d{1,2}[A-Z]{1,3}\d[A-Z]\d{1,2})$')
 _INSTRUMENT_WORD = re.compile(r"^([A-Z]{2,4})-?(\d{2,5}[A-Z]?)$")
 _EQUIPMENT = re.compile(r"^(?:\d{1,3}-)?([A-Z]{1,2})-(\d{2,5}[A-Z]?(?:/[A-Z])?)$")
 _LETTERS = re.compile(r"^[A-Z]{2,4}$")
@@ -122,13 +123,23 @@ def _union(a, b) -> tuple[float, float, float, float]:
 _ALARM = frozenset({"H", "HH", "HHH", "L", "LL", "LLL"})
 
 
-def _lone(items: list, i: int, height: float) -> bool:
-    """No other word on the same line within two heights of word `i` (a table's header row is no instrument circle). The alarm
-    letters printed beside a circle (`_ALARM`) are part of it, not another column."""
+def _near(items: list, i: int, height: float) -> list[int]:
+    """The other words on word `i`'s line within two heights of it."""
     r0 = items[i][0]
-    return not any(
-        k != i and _w not in _ALARM and abs(r[1] - r0[1]) <= 0.3 * height and (r0[0] - 2 * height <= r[2] <= r0[0] or r0[2] <= r[0] <= r0[2] + 2 * height)
+    return [
+        k
         for k, (r, _w) in enumerate(items)
+        if k != i and abs(r[1] - r0[1]) <= 0.3 * height and (r0[0] - 2 * height <= r[2] <= r0[0] or r0[2] <= r[0] <= r0[2] + 2 * height)
+    ]
+
+
+def _lone(items: list, i: int, height: float) -> bool:
+    """No other word on the same line within two heights of word `i` (a table's header row is no instrument circle). An alarm level
+    printed beside a circle (`_ALARM`) is part of it, or of the circle next to it; two levels next to each other are a table's columns
+    (a circle's own stand one above the other)."""
+    return all(
+        items[k][1] in _ALARM and not any(items[n][1] in _ALARM for n in _near(items, k, height))
+        for k in _near(items, i, height)
     )
 
 
@@ -170,7 +181,8 @@ def read_words(words: list[tuple], turn: int = 0) -> list[Tag]:
     used: set[int] = set()
     # an instrument circle: letters with a loop number just below them (centred) or just after them on the same line
     for i, (ra, a) in enumerate(items):
-        if not _LETTERS.match(a) or not _instrument(a) or a in _NOT_TAG_LETTERS:  # never "QTY", "SH" or "REV" with a number
+        # never "QTY", "SH" or "REV" with a number, and never an alarm level ("LL"): it stands beside a circle, it does not name one
+        if not _LETTERS.match(a) or not _instrument(a) or a in _NOT_TAG_LETTERS or a in _ALARM:
             continue
         height = max(1.0, ra[3] - ra[1])
         best = None
