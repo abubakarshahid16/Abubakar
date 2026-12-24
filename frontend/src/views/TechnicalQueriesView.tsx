@@ -905,7 +905,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
           {/* the line of the running look-through says it already: "it starts when the app is free" beside "5 questions asked" were two answers (23 Dec 2026) */}
           {readyLine(selected.ready) && (selected.ready?.draft === "waiting_app" && !appAway(selected.draft_engines)
             // opened or reloaded while Claude is writing it: the moving line and Stop, not "it starts when the app is free" (24 Dec 2026)
-            ? claudeWriting?.id !== selected.id && <LookThrough queryId={selected.id} idle={readyLine(selected.ready)} />
+            ? claudeWriting?.id !== selected.id && <LookThrough key={selected.id} queryId={selected.id} idle={readyLine(selected.ready)} />
             : <p role="status" data-testid="ready-line" className="mt-1 text-xs text-slateish-300">{readyLine(selected.ready)}</p>)}
           {/* who wrote the reply, Claude or the AI on this computer, in plain sight beside it (owner's second reviewer, 1 Dec 2026) */}
           {/* only beside a reply shown as the current one: an old, being-rewritten or earlier-wording reply is not the live reply */}
@@ -931,7 +931,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
             onAdd={(line) => { setEditedAnswer((current) => withPositionLine(current || selected.drafts?.at(-1)?.answer || "", line)); openEditor(); }} /> : null}
           {!selected.drafts?.length && !searching && selected.ready?.draft !== "waiting_app" && <div className="mt-3" data-testid="first-reply"><Button variant="secondary" disabled={busy} onClick={() => writeWithClaude()}>{appAway(selected.draft_engines) ? "Retry: write the reply" : "Write the reply"}</Button><p className="mt-1 text-sm text-slateish-300">{appAway(selected.draft_engines) ? APP_AWAY : "Claude writes the reply through the Claude app on this computer, from the best sources found, at no extra cost."}</p></div>}
           {/* the Claude app's look-through, beside the reply it is writing (never only inside the closed Redo fold) */}
-          {claudeWriting?.id === selected.id && <LookThrough queryId={selected.id} />}
+          {claudeWriting?.id === selected.id && <LookThrough key={selected.id} queryId={selected.id} />}
           {/* WHAT IT RESTS ON, AND WHAT IS STILL OPEN: the references, then every point a person must settle before approval, all in plain sight
               (reviewer B, 1 Dec 2026: the marks a decision depends on are never only inside a closed fold) */}
           {replySources}

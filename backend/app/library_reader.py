@@ -177,7 +177,9 @@ class Reader:
                 first, last = h.get("page_start"), h.get("page_end")
                 where = f"page {first}" + (f" to {last}" if last not in (None, first) else "") + (f" | {_one_line(h['section'])}" if h.get("section") else "")
                 out.append(f"{self._head(conn, h['document_id'])}\n  {where}\n  {_one_line(h.get('text'))[:600]}")
-        return "\n\n".join(out) or "No passage was found. Try other words, or find_documents."
+        if not out:
+            return "No passage was found. Try other words, or find_documents."
+        return "\n\n".join([*out, "(only the best passages, each cut short: open the page; other words or a higher limit show more)"])
 
     def find_documents(self, words: str, limit: int | None = None) -> str:
         asked = {w.lower() for w in re.findall(r"[\w.&/-]+", str(words))}

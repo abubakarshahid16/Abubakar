@@ -203,7 +203,7 @@ def test_d4_a_source_the_letter_names_but_does_not_give_is_labelled(library):
     ("is 5 bar or more", "it is 5 bar or more", "is 5 bar or more"), ("5 bar at the seal", "about 1.5 bar at the seal", None), ("it shall not exceed 5.", "it shall not exceed 5.5 bar", None),
     ("as in clause 7.2.", "as in clause 7.2.1 here", None), (".5 bar at the seal", "about 1.5 bar at the seal", None), ("2 inch valves are used", "1/2 inch valves are used", None),
     ("conforming seals are accepted", "non-conforming seals are accepted", None), ("it is so agreed here.", "It is so agreed here. Next", "It is so agreed here."), ("5 bar at the seal", "about -5 bar at the seal", None),
-    ("acceptable for sour service", "unacceptable for sour service, but acceptable for sour service water", "acceptable for sour service"), ("shall be", "it shall be so", None), ("short", "a short page", None), ("", "a page", None),
+    ("acceptable for sour service", "unacceptable for sour service, but acceptable for sour service water", "acceptable for sour service"), ("shall be", "it shall be so", None), ("as asked in XY-1016 for it", "as asked in XY- \n1016 for it", "as asked in XY-1016 for it"), ("short", "a short page", None), ("", "a page", None),
 ])  # fmt: skip
 def test_a_quote_may_differ_only_in_spacing_case_and_the_shape_of_marks(quote, page, found):
     assert D.on_page(quote, page) == found
@@ -260,9 +260,18 @@ def test_a_mark_after_the_full_stop_goes_with_its_sentence():
     assert D.plain_marks("A 24 in. [S1] pump.") == "A 24 in. [S1] pump." and D.plain_marks("1. [S1] is the basis.") == "1. [S1] is the basis."
 
 
+@pytest.mark.parametrize(("line", "plain"), [
+    ('SCHEDULE "J" applies.', "SCHEDULE J applies."), ('Lines of 4" and 6" are clad.', "Lines of 4 inch and 6 inch are clad."),
+    ('Mark it "to be confirmed later".', "Mark it to be confirmed later."), ('It says "nobody ever wrote this".', 'It says "nobody ever wrote this".'),
+    ('Use "Plan 53" for 2" lines.', "Use Plan 53 for 2 inch lines."), ("COMPANY's part.", "COMPANY's part."),
+])  # fmt: skip
+def test_only_a_real_quotation_faces_the_quote_check(line, plain):
+    assert D.plain_quotes(line, "please mark it to be confirmed later") == plain
+
+
 def test_words_round_the_list_and_a_loose_notes_line_are_said(library):
     item, readable = library
-    text = letter([PLAN, TESTED]).replace("Sources\n", "Sources\nRequest 3 is rejected: no data is held.\n").replace("- CONTRACTOR shall supply Plan 53B [S1].", "- CONTRACTOR shall supply Plan 53B [S1].\nNotes\n- Check before sending.")
+    text = letter([PLAN, TESTED]).replace("Sources\n", "Sources\n[S1] was opened; request 3 is rejected: no data is held.\n").replace("- CONTRACTOR shall supply Plan 53B [S1].", "- CONTRACTOR shall supply Plan 53B [S1].\nNotes\n- Check before sending.")
     made = draft(item, readable, played(text))
     assert "no data is held" in made["result"]["answer"].split("(not sent)")[1] and D.LOOSE_NOTES in made["unresolved"]
 
