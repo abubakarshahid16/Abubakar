@@ -1247,8 +1247,11 @@ def ask(
     # THE IN-APP ASSISTANT, STAGE 1 (owner, 24 Dec 2026): a question about the technical queries themselves (how many came this month,
     # which are overdue, what needs me, where TQ-9001 stands) is answered by code from the TQ and CFC page's own rows, before any model.
     asks_the_app = continuation is None and explain_of is None and not document_ids and document_id is None
-    counted = of_open_query or (
-        chat_queries.answer(
+    # "what should I decide today" asks for judgement, not a count: the panel's analyst first, the count only when it cannot answer
+    deciding = asks_the_app and analyst and app_turn is not None and chat_analyst.enabled() and chat_analyst.DECIDES.search(original) is not None
+
+    def from_the_records():
+        return chat_queries.answer(
             original,
             user_id=conversation.get("owner_user_id"),
             is_admin=include_unowned_records,
@@ -1256,9 +1259,9 @@ def ask(
             reader=reader,
             replying=asked_back is not None,
         )
-        if asks_the_app and not open_query  # beside an open query it was asked above
-        else None
-    )
+
+    # beside an open query it was asked above
+    counted = of_open_query or (from_the_records() if asks_the_app and not open_query and not deciding else None)
     counted = counted or (
         chat_counts.answer(
             original,
@@ -1286,6 +1289,8 @@ def ask(
             attachments=query_attachment_ids, beside=query_id, conversation_id=conversation_id, before=app_turn.transcript or "", before_papers=frozenset(app_turn.ids or ()),
             stop=live.cancel if live is not None else None,
             tell=(lambda words: live.emit("step", {"label": words, "count": None, "done": False})) if live is not None else None)
+        if counted is None and deciding and not open_query:
+            counted = from_the_records()
     collection_result = continuation_result if continuation_result is not None else counted
     # the investigation's turn (decided below for a document question; for a whole-library summary here): its notices go with the answer
     agentic = chat_agentic.Turn()

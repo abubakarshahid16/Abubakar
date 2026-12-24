@@ -287,6 +287,8 @@ def _papers(payload: dict[str, Any]) -> frozenset[str]:
     return frozenset(payload.get("context_document_ids") or ()) | chat.referenced_document_ids(payload)
 
 
+#: A question for a decision or advice, which a count does not answer.
+DECIDES = re.compile(r"(?i)\b(?:decide|decision|decisions|advise|advice|recommend\w*)\b")
 #: A short word that asks on about the last answer; "hmm" and "???" do not start a search of minutes.
 ASKS_ON = re.compile(r"(?i)\b(?:why|how|what|who|when|where|which|and|so|explain|more|really|sure|detail|details|shorter|simpler|summar\w+|continue|evidence|proof|example)\b")
 

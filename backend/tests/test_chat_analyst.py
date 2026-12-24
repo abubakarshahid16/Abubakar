@@ -428,3 +428,17 @@ def test_a3_every_way_to_say_a_count_is_held_to_the_questions(said, wrong):
 @pytest.mark.parametrize("question", ("hmm", "???", "/quote steel"))
 def test_a7_no_long_search_for_a_sound_or_a_command(monkeypatch, question):
     assert not _panel(monkeypatch, question, after=_kept(ask()))
+
+
+@pytest.mark.parametrize("question", ("What should I decide today?", "what should i decide today and why"))
+def test_a7_a_decision_is_asked_of_the_analyst_and_counted_only_when_it_cannot_answer(monkeypatch, question):
+    def count(*a, **k):
+        raise AssertionError("counted first")
+
+    monkeypatch.setattr("app.chat_queries.answer", count)
+    assert _panel(monkeypatch, question)
+    monkeypatch.setattr("app.chat_queries.answer", lambda q, **k: chat_analyst._says(q, "counted"))
+    monkeypatch.setattr(chat_continuation, "current_app_turn", lambda: chat_continuation.AppTurn(frozenset({"spec"}), 0, contextlib.ExitStack()))
+    monkeypatch.setattr(chat_analyst, "answer", lambda *a, **k: None)
+    made = chat.create_conversation(owner_user_id="u1")["id"]
+    assert chat.ask(made, question, tier="generated", model="claude", allowed_document_ids=frozenset({"spec"}), analyst=True)["assistant_message"]["text"] == "counted"
