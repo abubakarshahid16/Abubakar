@@ -11,7 +11,7 @@ Thousands of new papers are read in a separate copy of the library. The live app
    macOS refuses the reader all network, all writing in the app's folder, and all reading of the live data (`fence.sb`); it proves this first.
    It runs at the lowest priority and ends before the disk gets tight, or when ten papers in a row could not be read.
    - `touch COPY/PAUSE`: it rests before the next step; the file `PAUSED` says that it really rests. `rm COPY/PAUSE`: it goes on.
-   - `touch COPY/STOP`: it ends after the paper it is on. Start the same line again to go on; papers already there are skipped.
+   - `touch COPY/STOP`: it ends after the paper it is on. Remove the file and start the same line again to go on; papers already there are skipped.
 4. **Bring in.** `python scripts/library_transfer.py --from COPY` shows what would move, and why the rest stays behind. With `--write`, and the
    app stopped, everything moves in one step after a verified backup, or nothing does. Papers the library got, changed or deleted meanwhile
    stay as they are. The app must have run once at the same version before (its keyword index is then up to date).

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import json
 import shutil
 import sqlite3
 from pathlib import Path
@@ -229,7 +230,7 @@ def test_a_merged_pdf_and_its_parts_move_together_or_not_at_all(both, late, caps
     part = _paper(both["copy"], "second part of the harbour", status="chunking" if late else "ready")
     with connect() as c:
         for number, child in enumerate((both["new"][0], part), start=1):
-            c.execute("INSERT INTO merged_pdf_parts (parent_id, part_no, first_page, last_page, method, title, state, child_id) VALUES (?, ?, 1, 1, 'm', 't', 'done', ?)",
+            c.execute("INSERT INTO merged_pdf_parts (parent_id, part_no, first_page, last_page, method, title, state, child_id) VALUES (?, ?, 1, 1, 'm', 't', 'written', ?)",
                       (parent, number, child))  # fmt: skip
     both["use"](both["live"])
     assert _run(both, "--write") == 0
@@ -293,14 +294,19 @@ def test_another_file_under_the_same_name_is_refused(both, capsys):
     assert connect().execute("SELECT COUNT(*) FROM documents").fetchone()[0] == 1
 
 
-def test_a_fault_after_the_papers_are_in_is_not_told_as_a_refusal(both, monkeypatch, capsys):
+@pytest.mark.parametrize("where", ["words", "output"])
+def test_a_fault_after_the_papers_are_in_is_not_told_as_a_refusal(both, where, monkeypatch, capsys):
     def broken():
         raise OSError("x")
 
-    monkeypatch.setattr(fts_index, "reset_vocabulary_cache", broken)
+    if where == "words":
+        monkeypatch.setattr(fts_index, "reset_vocabulary_cache", broken)
+    else:  # whoever listened to the output is gone
+        monkeypatch.setattr(T.json, "dumps", lambda *a, real=json.dumps, **k: broken() if k.get("indent") else real(*a, **k))
     assert _run(both, "--write") == 0
-    out = capsys.readouterr().out
-    assert "ALL PAPERS ARE IN" in out and "REFUSED" not in out
+    told = capsys.readouterr()
+    assert "All papers are in" in told.err and "REFUSED" not in told.out
+    assert connect().execute("SELECT COUNT(*) FROM documents").fetchone()[0] == 3
 
 
 def test_the_backup_comes_before_any_write_and_the_app_must_be_stopped(both, monkeypatch, capsys):
@@ -356,3 +362,28 @@ def test_the_library_keeps_one_line_about_the_transfer(both):
     assert _run(both, "--write") == 0
     rows = connect().execute("SELECT detail FROM audit_events WHERE action = 'library.papers_moved_in'").fetchall()
     assert len(rows) == 1 and '"papers": 2' in rows[0][0]
+
+
+def test_a_part_the_library_holds_on_its_own_is_never_given_to_an_arriving_pdf(both, capsys):
+    """Its readers would then follow the arriving PDF's."""
+    part = _paper(both["live"], "own paper of the library")
+    both["use"](both["copy"])
+    parent = _paper(both["copy"], "whole binder of the harbour", status="split_into_parts")
+    assert _paper(both["copy"], "own paper of the library") == part
+    with connect() as c:
+        c.execute("INSERT INTO merged_pdf_parts (parent_id, part_no, first_page, last_page, method, title, state, child_id) VALUES (?, 1, 1, 1, 'm', 't', 'written', ?)", (parent, part))
+    both["use"](both["live"])
+    assert _run(both, "--write") == 0
+    assert f"belongs to a merged PDF of which another part does not move: {parent}" in capsys.readouterr().out
+    assert connect().execute("SELECT COUNT(*) FROM merged_pdf_parts").fetchone()[0] == 0
+
+
+def test_a_paper_replaced_by_one_that_stays_behind_does_not_arrive_with_a_link_to_nothing(both, capsys):
+    both["use"](both["copy"])
+    late = _paper(both["copy"], "copper roofs of the harbour", status="chunking")
+    with connect() as c:
+        c.execute("UPDATE document_classification SET superseded_by = ? WHERE document_id = ?", (late, both["new"][0]))
+    both["use"](both["live"])
+    assert _run(both, "--write") == 2
+    assert both["new"][0] in capsys.readouterr().out
+    assert connect().execute("SELECT COUNT(*) FROM documents").fetchone()[0] == 1

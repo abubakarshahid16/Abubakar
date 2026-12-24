@@ -125,7 +125,8 @@ def _whole_families(conn, move: set[str], held: set[str]) -> set[str]:
     while True:
         out = set()
         for parent, child, *others in links:
-            if parent in move and any(d and d not in move and d not in held for d in (child, *others)):
+            # a part must itself be moving: one the library already holds would become the arriving PDF's part, and take over its readers
+            if parent in move and ((child and child not in move) or any(d and d not in move and d not in held for d in others)):
                 out.add(parent)
             if child in move and parent not in move:
                 out.add(child)
@@ -184,12 +185,19 @@ def _check(conn, ids: list[str]) -> None:
             continue
         if conn.execute(f'SELECT 1 FROM copy."{table}" WHERE "{column}" IN (SELECT id FROM moving) LIMIT 1').fetchone():
             raise Refused(f"{table}.{column} names a paper that would move, and nothing says what to do with it")
-    for table, key in MOVED.items():  # a paper that stays behind, or that the library has, may name one that moves: "replaced by" it
+    for table, key in MOVED.items():  # "replaced by" and the like: no link may be lost, and none may point to nothing
+        if table == "merged_pdf_parts":  # `_whole_families`
+            continue
         for column in _columns(conn, "copy", table) if table in there else ():
-            if column != key and column.endswith(("_id", "_by", "_of", "_from")) and conn.execute(
-                f'SELECT 1 FROM copy."{table}" WHERE "{column}" IN (SELECT id FROM moving) AND "{key}" NOT IN (SELECT id FROM moving) LIMIT 1'
-            ).fetchone():  # fmt: skip
-                raise Refused(f"{table}.{column} of a paper that stays names a paper that would move; that link would be lost")
+            if column == key or not column.endswith(("_id", "_by", "_of", "_from")):
+                continue
+            lost = conn.execute(f'SELECT "{key}" FROM copy."{table}" WHERE "{column}" IN (SELECT id FROM moving) AND "{key}" NOT IN (SELECT id FROM moving) LIMIT 1').fetchone()
+            if lost:
+                raise Refused(f"{table}.{column} of {lost[0]}, which stays, names a paper that would move; that link would be lost")
+            empty = conn.execute(f'SELECT "{key}" FROM copy."{table}" WHERE "{key}" IN (SELECT id FROM moving) AND "{column}" IN (SELECT id FROM copy.documents)'
+                                 f' AND "{column}" NOT IN (SELECT id FROM moving) AND "{column}" NOT IN (SELECT id FROM main.documents) LIMIT 1').fetchone()  # fmt: skip
+            if empty:
+                raise Refused(f"{table}.{column} of {empty[0]}, which would move, names a paper that does not come with it")
     for table, column in MOVED.items():
         if table not in there:
             continue
@@ -316,7 +324,7 @@ def main(argv: list[str] | None = None) -> int:
             ap.error("say --mark or --from")
         return _bring_in(args.source.resolve(), args.write, args.only)
     except (Refused, sqlite3.Error, OSError) as exc:
-        print(f"REFUSED, no paper was moved: {exc}")
+        print(f"REFUSED, no paper was moved: {exc}. Files already copied stay under their hash; the next run uses them")
         return 2
 
 
@@ -348,11 +356,12 @@ def _bring_in(source: Path, write: bool, only: Path | None) -> int:
         with contextlib.suppress(sqlite3.Error):  # the transaction is over either way
             conn.execute("DETACH copy")
     # from here on the papers are in: nothing below may be told as a refusal
-    print(json.dumps(done, indent=1))
     try:
+        print("ALL PAPERS ARE IN.", json.dumps(done, indent=1), flush=True)
         fts_index.reset_vocabulary_cache()
     except Exception as exc:  # noqa: BLE001
-        print(f"ALL PAPERS ARE IN. Only the list of search words was not refreshed ({type(exc).__name__}); starting the app does it")
+        with contextlib.suppress(OSError):
+            print(f"All papers are in; only a last step failed ({type(exc).__name__}). Starting the app makes up for it", file=sys.stderr)
     return 0
 
 
