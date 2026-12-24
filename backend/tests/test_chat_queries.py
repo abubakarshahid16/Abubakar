@@ -410,7 +410,7 @@ def test_a_title_says_what_it_is_about():
 
 def test_a_title_never_shows_the_people_of_a_sign_off_table():
     with db.connect() as conn:
-        for title in ("Prepared by Invented Person Checked by Another Person", "Signature Invented Person", "Attention: Mr. Invented"):
+        for title in ("Prepared by Invented Person Checked by Another Person", "Signature Invented Person", "Attention: Mr. Invented", "Person | | Attachments including revision: | |"):
             conn.execute("UPDATE technical_queries SET title_short=? WHERE id='q07'", (title,))
             assert ask("status of CFC-7")["query_records"]["rows"][0]["title"] == "" or "Person" not in ask("status of CFC-7")["answer"]
         conn.execute("UPDATE technical_queries SET title_short='Page 2 of 2 MS pipe drawing approved by COMPANY' WHERE id='q07'")

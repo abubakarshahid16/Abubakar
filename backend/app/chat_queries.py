@@ -83,11 +83,11 @@ _REWORDED = (
 _TEST_TITLE = re.compile(
     r"^\W*(?:(?:fw|fwd|re)\s*:\s*)*test(?:ing)?(?:\s+(?:record|query|e?\W?mail|tq|cfc))?\s*\d*\W*(?:please\s+)?(?:ignore\W*)?$|^\s*[\[(]\s*test\s*[\])]", re.IGNORECASE
 )
-#: The labels of a form's own sign-off table: a line holding one is people's names, not what the query is about.
+#: The labels of a form's own sign-off table, and the bars of a table read as text: a line holding one can be people's names, not what the query is about.
 _BY_WHOM = r"\b(?:prepared|checked|reviewed|approved|issued|submitted|raised|requested|signed|originated)\s+by\b"
 _SIGN_OFF = re.compile(
     rf"{_BY_WHOM}\s*:|{_BY_WHOM}.*{_BY_WHOM}|\b(?:signature|initials|designation|originator|initiator|job\s+title)\b"
-    r"|\b(?:name|position|attention|attn|to|from|cc)\s*:|(?-i:\b(?:Mr|Mrs|Ms|Eng|Engr)\.?\s+[A-Z][a-z])", re.IGNORECASE
+    r"|\|\s*\||\b(?:name|position|attention|attn|to|from|cc)\s*:|(?-i:\b(?:Mr|Mrs|Ms|Eng|Engr)\.?\s+[A-Z][a-z])", re.IGNORECASE
 )
 _PAGE_OF = re.compile(r"^\W*page\s+\d+\s+(?:of|/)\s+\d+\W*", re.IGNORECASE)
 _FULL = re.compile(r"(?<![A-Za-z0-9])(?:[A-Za-z0-9._]+-){1,5}(?:TQ|CFC|IQ)(?:-[A-Za-z])?-\d{1,9}(?!\d)", re.IGNORECASE)
@@ -864,7 +864,7 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
                 unsure = f"**Not known**: {'the one open query has' if open_ones == 1 else f'none of the {open_ones} open ones has a'}{' no' if open_ones == 1 else ''} confirmed deadline, so I cannot say."
             else:
                 where.append(f"among the {open_ones - unknown} with a confirmed deadline")
-                notes.append(f"For the other open {'one' if unknown == 1 else unknown} it is not known.")
+                notes.append(f"For the other {'open one' if unknown == 1 else f'{unknown} open ones'} it is not known.")
         elif unknown and UNDATED not in statuses:
             notes.append(f"{unknown} open {'one has' if unknown == 1 else 'ones have'} no confirmed deadline, so {'it is' if unknown == 1 else 'they are'} not in this count.")
     if inbox.SENT in (*statuses, event) and (ready := sum(1 for r in scoped if r.status == inbox.APPROVED)):
