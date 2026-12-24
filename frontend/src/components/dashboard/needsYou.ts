@@ -122,7 +122,7 @@ export function needs(f: Figures): Need[] {
     out.push({
       id: "same_number", count: numbers, what: plural(numbers, "document number is used by more than one file", "document numbers are used by more than one file"), where: "Documents",
       title: "The app does not guess which file governs",
-      why: `${n(numbers)} ${plural(numbers, "number appears", "numbers appear")} in ${n(shared.count)} files, often as two revisions. Until a person looks, any of them could be the one that counts.`,
+      why: `${n(numbers)} ${plural(numbers, "number appears", "numbers appear")} in ${n(shared.count)} files, and the app cannot tell from the papers which one to use. Until a person looks, any of them could be the one that counts.`,
       decide: "Which file should everyone use?",
       rows: f.brief.documents.same_number.map((s) => ({ key: s.document_id, name: s.number, text: s.title, note: `${n(s.files)} files`, tone: "check" as const, open: { view: "documents" as const, search: `?needs=same_number&open=${encodeURIComponent(s.document_id)}` } })),
       action: { words: "Compare the files", to: { view: "documents", search: "?needs=same_number" } }, foot: "Nothing is deleted.",

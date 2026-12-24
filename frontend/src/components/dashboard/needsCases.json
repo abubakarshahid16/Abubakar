@@ -1882,7 +1882,7 @@
      "count": 2,
      "what": "document numbers are used by more than one file",
      "title": "The app does not guess which file governs",
-     "why": "2 numbers appear in 4 files, often as two revisions. Until a person looks, any of them could be the one that counts.",
+     "why": "2 numbers appear in 4 files, and the app cannot tell from the papers which one to use. Until a person looks, any of them could be the one that counts.",
      "decide": "Which file should everyone use?",
      "foot": "Nothing is deleted.",
      "rows": [

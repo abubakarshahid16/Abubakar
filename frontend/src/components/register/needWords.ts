@@ -20,7 +20,7 @@ export const NEED_WORDS: Record<RegisterNeedId, { one: string; many: string; of:
   },
   same_number: {
     one: "file uses a number that another file has too", many: "files use a number that another file has too", of: "files that share a document number",
-    about: "Often these are two revisions, or the same paper sent twice. Open them and compare. The app does not say which one governs: a person decides. Files whose revisions are already linked are left out.",
+    about: "Open them and compare. Files that the app can tell apart by itself (plain copies, linked revisions, editions with their own date) are left out. For these it cannot, and it does not say which one governs: a person decides.",
   },
   kind: {
     one: "paper whose type is not clear yet", many: "papers whose type is not clear yet", of: "papers whose type is not clear yet",

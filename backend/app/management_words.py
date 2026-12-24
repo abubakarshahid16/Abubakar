@@ -305,7 +305,7 @@ def _same_number(brief: dict | None) -> dict | None:
             "document numbers are used by more than one file",
         ),
         "title": "The app does not guess which file governs",
-        "why": f"{n(numbers)} {plural(numbers, 'number appears', 'numbers appear')} in {n(shared['count'])} files, often as two revisions. Until a person looks, any of them could be the one that counts.",
+        "why": f"{n(numbers)} {plural(numbers, 'number appears', 'numbers appear')} in {n(shared['count'])} files, and the app cannot tell from the papers which one to use. Until a person looks, any of them could be the one that counts.",
         "decide": "Which file should everyone use?",
         "rows": [
             {"name": s["number"], "text": s["title"], "note": f"{n(s['files'])} files"}
