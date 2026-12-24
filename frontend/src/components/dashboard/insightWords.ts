@@ -18,8 +18,7 @@ export function peopleTitle(rows: readonly Load[], people: Insight["people"]): s
   const without = rows.filter((r) => !people[r.id]);
   if (without.length === 0) return "Every kind of open work has a responsible person";
   if (without.length === rows.length) return "Nobody is named as responsible for the open work yet";
-  const names = without.map((r) => r.label);
-  return `Nobody is named as responsible for ${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]}`;
+  return without.length === 1 ? `Nobody is named as responsible for ${without[0]!.label}` : `Nobody is named for ${without.length} of ${rows.length} kinds of open work`;
 }
 
 type Weeks = NonNullable<NonNullable<DashboardBrief["queries"]>["weeks"]>;

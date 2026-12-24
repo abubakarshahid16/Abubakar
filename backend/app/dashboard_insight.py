@@ -23,7 +23,7 @@ from .db import connect
 TABLE = "work_people"
 NAME_MAX = 80
 #: A standard is shown only when more than one question names it; the page shows the first few.
-AT_LEAST, SHOWN = 2, 6
+AT_LEAST, SHOWN, AT_MOST = 2, 6, 9
 #: {query id: (a mark of the words read, {standard: as the form writes it})}: a form's pages are read once, not at every opening of the page.
 _kept: dict[str, tuple[int, dict[str, str]]] = {}
 
@@ -116,6 +116,10 @@ def standards(conn, rows: list[dict], may_open: frozenset[str] | None) -> dict[s
         for key, written in named.items():
             spelt.setdefault(key, Counter())[written] += 1
             of.setdefault(key, []).append({"id": r["id"], "ref": display_number(show[r["id"]]), "kind": show[r["id"]].get("ref_type")})
-    top = sorted(((c, q) for c, q in of.items() if len(q) >= AT_LEAST), key=lambda x: (-len(x[1]), x[0]))[:SHOWN]
+    top = sorted(((c, q) for c, q in of.items() if len(q) >= AT_LEAST), key=lambda x: (-len(x[1]), x[0]))
+    if len(top) > SHOWN:  # never cut between standards named equally often: the last one shown would be there by its letters only
+        last = len(top[SHOWN - 1][1])
+        level = [x for x in top if len(x[1]) >= last]
+        top = level if len(level) <= AT_MOST else [x for x in top if len(x[1]) > last]
     # `naming` of `of` questions name a standard at all; `closed` were not read: the page says what the list rests on
     return {"rows": [{"standard": max(sorted(spelt[c]), key=spelt[c].__getitem__), "queries": q} for c, q in top], "naming": read, "of": len(show), "closed": len(rows) - len(show)}

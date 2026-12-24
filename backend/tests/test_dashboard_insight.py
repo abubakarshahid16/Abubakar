@@ -46,6 +46,14 @@ def test_a_standard_counts_once_a_question_however_it_is_spelt():
     assert (got["naming"], got["of"], got["closed"]) == (2, 3, 0)
 
 
+@pytest.mark.parametrize(("thrice", "twice", "shown"), [(2, 7, 9), (2, 9, 2), (7, 3, 7)])
+def test_the_list_is_never_cut_between_standards_named_equally_often(thrice, twice, shown):
+    first, second = ([f"API {600 + n}" for n in range(thrice)], [f"ASTM A{100 + n}" for n in range(twice)])
+    for n, named in ((1, first + second), (2, first + second), (3, first)):
+        _pages(_query(n, None), ". ".join(named))
+    assert len(_standards()["rows"]) == shown
+
+
 def test_a_changed_form_is_read_again():
     one, two = _query(1, None), _query(2, None)
     for q in (one, two):

@@ -28,6 +28,7 @@ it("says for which open work nobody is named, and in plain words when all have a
   const rows = loads(KINDS);
   expect(rows.map((r) => [r.id, r.open])).toEqual([["CFC", 4], ["TQ", 2]]); // nothing left, or steps nobody records: no row
   expect(peopleTitle(rows, FIGURES.people)).toBe("Nobody is named as responsible for CFCs");
+  expect(peopleTitle([...rows, { id: "x", label: "X", open: 1 }], FIGURES.people)).toBe("Nobody is named for 2 of 3 kinds of open work");
   expect(peopleTitle(rows, {})).toBe("Nobody is named as responsible for the open work yet");
   expect(peopleTitle(rows, { TQ: "A", CFC: "B" })).toBe("Every kind of open work has a responsible person");
 });
@@ -70,9 +71,10 @@ it("who is no administrator reads the names and has nothing to press", async () 
 it("a standard opens the very questions it counts", async () => {
   serve(() => ({ status: 200, body: FIGURES }));
   const onOpen = vi.fn();
-  render(<WhoAndWhy brief={brief()} onOpen={onOpen} />);
+  render(<WhoAndWhy brief={brief()} missing={["API-610"]} onOpen={onOpen} />);
   const part = await screen.findByTestId("named-standards");
   expect(part).toHaveTextContent("3 of 7 open questions name a standard.");
+  expect(part).toHaveTextContent("Not in the library yet: API 610.");
   fireEvent.click(within(part).getByRole("button", { name: /^2 questions/ }));
   fireEvent.click(within(part).getByRole("button", { name: "TQ-0002" }));
   expect(onOpen).toHaveBeenCalledWith({ view: "technicalQueries", id: "q2" });

@@ -137,8 +137,9 @@
   & .kit-bar__value { order: 0; } & .kit-bar--strong .kit-bar__value { font-weight: var(--weight-head); color: var(--color-slateish-100); }
   & .kit-bar__name { padding-top: 4px; }
 
-  & .kit-rank { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 12px; }
-  & .kit-rank > li { display: grid; grid-template-columns: minmax(96px, 150px) minmax(0, 1fr) auto; gap: 14px; align-items: center; font-size: var(--size-list); }
+  & .kit-rank { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: fit-content(150px) minmax(0, 1fr) auto; gap: 12px 14px; }
+  /* one column of bars for all rows: a bar beside longer words must not be drawn to a shorter scale */
+  & .kit-rank > li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; font-size: var(--size-list); }
   & .kit-rank__name { font-weight: var(--weight-strong); color: var(--color-slateish-100); overflow-wrap: anywhere; }
   & .kit-rank__track { height: 14px; } & .kit-rank__track > span { display: block; height: 100%; min-width: 3px; border-radius: 4px; background: var(--kit-came); }
   & .kit-rank__words { min-width: 84px; text-align: right; color: var(--color-slateish-300); font-variant-numeric: tabular-nums; }
@@ -269,5 +270,7 @@
     & .kit-feed > li { grid-template-columns: minmax(0, 1fr); gap: 0; }
     & .kit-needs button.kit-need { grid-template-columns: 64px minmax(0, 1fr); padding-inline: 12px; }
     & .kit-bars { gap: 3px; } & .kit-bar { font-size: 12px; }
+    /* a name of one line keeps the room of two, so every bar stands on one floor */
+    & .kit-pair > .kit-bar__name { min-height: 2lh; }
   }
 }
