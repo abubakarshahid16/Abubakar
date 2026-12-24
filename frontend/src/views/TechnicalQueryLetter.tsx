@@ -115,7 +115,7 @@ const opening = (note: LetterPiece[]) => (bulletText(note[0]?.t ?? "") ?? note[0
 const wasBefore = (note: LetterPiece[]) => opening(note).startsWith(BEFORE.trim());
 
 /** A point COMPANY's engineer settles before anything else: in plain sight above the letter, never only in the closed notes (24 Dec 2026). */
-const decideFirst = (note: LetterPiece[]) => opening(note).startsWith("Decide this first");
+const decideFirst = (note: LetterPiece[]) => /\bdecide\s+(this\s+)?first\b/i.test(note.map((p) => p.t).join(" ").replace(/[*_]/g, ""));
 
 function Notes({ notes }: { notes: LetterPiece[][] }) {
   return (

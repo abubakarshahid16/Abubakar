@@ -19,6 +19,7 @@ import hashlib
 import json
 import logging
 import re
+import unicodedata
 from typing import Any
 
 from . import technical_query_reply_checks as RC
@@ -688,7 +689,7 @@ def approval_reasons(draft: dict[str, Any] | None, item: dict[str, Any] | None =
         out.append(NO_SOURCE_REASON)
     if _UNCONFIRMED_LABEL_LOOSE.search(answer):
         out.append(UNCONFIRMED_REASON)
-    from .technical_query_decide import CONFLICT_OPEN, EXCEPTION_OPEN, HELD, NOT_DECIDED, SETTLE_FIRST
+    from .technical_query_decide import CONFLICT_OPEN, EXCEPTION_OPEN, HELD, NOT_DECIDED
     from .technical_query_rule_fit import NOT_RUN, NOT_SHOWN
     from .technical_query_second_look import UNPROVEN
 
@@ -701,7 +702,9 @@ def approval_reasons(draft: dict[str, Any] | None, item: dict[str, Any] | None =
         out.append(EXCEPTION_REASON)
     if CONFLICT_OPEN.strip().lower() in told:
         out.append(CONFLICT_REASON)
-    if SETTLE_FIRST.strip().lower() in told:
+    # any "decide first" left, however it is written: the brief sends COMPANY's open points there, so a missed one would look settled
+    bare = " ".join(re.sub(r"[*_`]", "", unicodedata.normalize("NFKC", whole)).lower().split()).replace(CONFLICT_OPEN.strip().lower(), " ")
+    if re.search(r"\bdecide (?:this )?first\b", bare):
         out.append(SETTLE_REASON)
     if NOT_SHOWN.strip().lower() in told:
         out.append(RULE_REASON)

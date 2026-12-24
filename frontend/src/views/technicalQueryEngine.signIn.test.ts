@@ -6,6 +6,7 @@ describe("signInNote", () => {
     expect(signInNote(null, "2030-02-01")).toBeNull();
     expect(signInNote("2030-02-20", "2030-02-01")).toBeNull();
     expect(signInNote("2030-02-08", "2030-02-01")).toContain("ends by 8 February");
+    expect(signInNote("signed out", "2030-02-01")).toContain("not signed in");
     expect(signInNote("2030-01-31", "2030-02-01")).toContain("has ended");
   });
 });

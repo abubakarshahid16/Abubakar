@@ -122,22 +122,29 @@ def _environment(claude: str) -> dict[str, str]:
 
 
 _sign_in: tuple[float, str | None] = (0.0, None)
+_asking = threading.Lock()
+SIGNED_OUT = "signed out"
 
 
 def sign_in_ends() -> str | None:
-    """The last day Claude's sign-in on this computer can work ("2026-12-28"), from the program's own status command, asked once an hour;
-    None when it does not say. Only that one date is kept: the answer also names the account. No question goes to the model."""
-    global _sign_in
+    """The last day Claude's sign-in on this computer can work ("2026-12-28"), from the program's own status command, asked every ten
+    minutes on the side: a page never waits for it. `SIGNED_OUT` when it says so; None when it does not say. Only that one date is kept: the answer also names the account. No question goes to the model."""
     if (claude := program()) is None:
         return None
-    if _sign_in[0] and time.monotonic() - _sign_in[0] < 3600:
-        return _sign_in[1]
+    if (not _sign_in[0] or time.monotonic() - _sign_in[0] > 600) and _asking.acquire(blocking=False):
+        threading.Thread(target=_ask_sign_in, args=(claude,), daemon=True, name="claude-sign-in").start()
+    return _sign_in[1]
+
+
+def _ask_sign_in(claude: str) -> None:
+    global _sign_in
     ends = None
     with contextlib.suppress(OSError, ValueError, AttributeError, subprocess.SubprocessError):
         said = subprocess.run([claude, "auth", "status", "--json"], capture_output=True, text=True, timeout=5, env=_environment(claude), stdin=subprocess.DEVNULL)
-        ends = date.fromisoformat(str(json.loads(said.stdout).get("loginExpiresAt"))[:10]).isoformat()
+        told = json.loads(said.stdout)
+        ends = SIGNED_OUT if told.get("loggedIn") is False else date.fromisoformat(str(told.get("loginExpiresAt"))[:10]).isoformat()
     _sign_in = (time.monotonic(), ends)
-    return ends
+    _asking.release()
 
 
 def _write(path: Path, body) -> None:

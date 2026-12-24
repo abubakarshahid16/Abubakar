@@ -1501,6 +1501,19 @@ def generate_query_draft(
     the ordinary Claude path under the spend caps, and only when the server's draft-engine setting says claude. Never a submittal, the
     register or any other document. Any other vendor is refused. Chat's per-request consent is chat's lane only and is never used here."""
     _require_identity_to_write(scope)
+    reopened: list[tuple[str, str]] = []
+    try:
+        return _generated(query_id, scope, body, reopened)
+    except BaseException:  # whatever stopped it: the earlier reply waits for approval again, as it did before the press
+        from ..technical_query_redraft import _put_back
+
+        for status, draft_id in reopened:
+            _put_back(query_id, status, draft_id)
+        raise
+
+
+def _generated(query_id: str, scope: access.AccessScope, body: GenerateDraftIn | None, reopened: list[tuple[str, str]]) -> dict:
+    """The press itself. `reopened` takes the status and reply of a query it set back to drafting."""
     engine = (body.engine if body else "local").strip().lower()
     if engine not in {"local", "claude"}:
         raise _refuse(409, f"The engine {engine!r} is not approved by the owner: only the local model and Claude can write a draft.")
@@ -1539,7 +1552,8 @@ def generate_query_draft(
     if via_app and technical_query_agent.enabled() and technical_query_wording.renew(query_id):
         current = technical_queries.get(query_id, *_visible(scope)) or current
     was = current["status"]
-    was = was if technical_query_auto.reopen(current) else None  # a new draft replaces a model-written one that is awaiting review
+    if technical_query_auto.reopen(current):  # a new draft replaces a model-written one that is awaiting review
+        reopened.append((was, current["drafts"][-1]["id"]))
     with connect() as conn:
         attachment_documents = technical_queries.query_attachment_document_ids(conn)
     # the wording the system works from: confirmed, else the engineer's own, else the proposal (confirming is never needed first)
@@ -1575,7 +1589,7 @@ def generate_query_draft(
     if automatic and technical_query_direct.enabled():
         direction, unread = _who_asks(current)
         if not technical_query_direction.is_interface(direction):  # a letter to another project's contractor keeps its own form below
-            return _direct_draft(query_id, current, question, readable, attachment_documents, scope, direction, unread, was)
+            return _direct_draft(query_id, current, question, readable, attachment_documents, scope, direction, unread)
     investigated = None
     # where the contract puts design responsibility (technical_query_design_duty) and whether each clause the contractor cites is in
     # the held contract (technical_query_clause_exists): found by code for the app's reply; code never writes either into the reply
@@ -1836,9 +1850,9 @@ def _who_asks(current: dict) -> tuple[dict, str | None]:
     return technical_query_direction.decide(current, ask=ask if technical_query_direction.ai_enabled() else None)
 
 
-def _direct_draft(query_id: str, current: dict, question: str, readable, attachment_documents, scope: access.AccessScope, direction: dict, unread: str | None, was: str | None = None) -> dict:
+def _direct_draft(query_id: str, current: dict, question: str, readable, attachment_documents, scope: access.AccessScope, direction: dict, unread: str | None) -> dict:
     """The reply written by one Claude session that opens the papers itself (`technical_query_direct`), checked and stored as every reply."""
-    from .. import technical_query_app_draft, technical_query_redraft, technical_query_refs
+    from .. import technical_query_app_draft, technical_query_refs
 
     def again() -> dict | None:
         return technical_queries.get(query_id, *_visible(scope))
@@ -1850,7 +1864,6 @@ def _direct_draft(query_id: str, current: dict, question: str, readable, attachm
     except technical_query_direct.Busy as exc:
         raise _refuse(409, str(exc)) from exc
     except technical_query_direct.NotWritten as exc:
-        technical_query_redraft._put_back(query_id, was, (current.get("drafts") or [{}])[-1].get("id"))  # the earlier reply waits for approval again
         raise _refuse(503, technical_query_direct.NOT_WRITTEN.format(why=exc), errors.MODEL_UNAVAILABLE) from exc
     result, citations = made["result"], made["citations"]
     unresolved = [*made["unresolved"], *([unread] if unread else []), *technical_query_auto.marks(current, {c["evidence_id"] for c in citations})]
@@ -2346,7 +2359,7 @@ def _email_state(item: dict, made: dict, scope: access.AccessScope) -> str | Non
         return technical_query_eml.NOT_PERMITTED_WORDS
     if technical_query_eml.original_sender(item, made["attachment_id"]) is None:
         return technical_query_eml.NO_SENDER_WORDS
-    return technical_query_records.email_hold(technical_queries._recorded(item), item.get("events") or [])
+    return technical_query_records.email_hold(item)
 
 
 @router.post("/api/technical-queries/{query_id}/on-record-looked", response_model=QueryOut)
@@ -2358,11 +2371,11 @@ def reply_on_record_looked_at(query_id: str, scope: access.AccessScope = Depends
         raise HTTPException(status_code=404, detail="technical query not found")
     if not _may_make_email(item, scope):
         raise _refuse(403, technical_query_eml.NOT_PERMITTED_WORDS)
-    known = technical_queries._recorded(item)
-    if known is None:
-        raise _refuse(409, "no reply is on record for this question")
+    known = technical_query_records.for_email(item)
+    if known is None or not technical_query_return.is_approved_version(item):
+        raise _refuse(409, "no reply is on record for this question, or this reply is not approved yet")
     with connect() as conn:
-        technical_queries._event(conn, query_id, technical_query_records.LOOKED_EVENT, scope.user_id, technical_query_records.mark(known))
+        technical_queries._event(conn, query_id, technical_query_records.LOOKED_EVENT, scope.user_id, technical_query_records.mark(known, item))
     return _safe_item(technical_queries.get(query_id, *_visible(scope)), scope)
 
 

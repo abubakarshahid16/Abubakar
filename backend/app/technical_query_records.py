@@ -10,6 +10,7 @@ A record never closes a query (a person does, `technical_queries.decide`) and ne
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -29,6 +30,7 @@ _TEST = re.compile(
     r"^\W*(?:(?:fw|fwd|re)\s*:\s*)*test(?:\s+(?:record|query|e?\W?mail|tq|cfc))?\s*\d*\W*(?:please\s+)?(?:ignore\W*)?$",
     re.IGNORECASE,
 )
+_readable = True
 _read: tuple[tuple[str, int, int] | None, dict[str, dict]] = (None, {})
 
 
@@ -59,7 +61,7 @@ def _line(one: Any) -> tuple[str, dict] | None:
 
 def records() -> dict[str, dict]:
     """{"TQ-46": what is recorded of it}, read again only when the file changed. A file that cannot be read says nothing."""
-    global _read
+    global _read, _readable
     path = Path(settings.data_dir) / FILE_NAME
     try:
         s = path.stat()
@@ -67,30 +69,47 @@ def records() -> dict[str, dict]:
         if _read[0] != stamp:
             found = [x for one in json.loads(path.read_text("utf-8"))["records"] if (x := _line(one))]
             _read = (stamp, dict(found))
+        _readable = True
         return _read[1]
     except FileNotFoundError:
+        _readable = True  # no list: nothing is known, the documented way back
         return {}
     except (OSError, ValueError, KeyError, TypeError):
+        _readable = False
         log.warning("%s could not be read: no outside reply is shown", FILE_NAME)
         return {}
 
 
 #: A person looked at the reply on record and asked for an e-mail to the contractor all the same (`query_events`; the detail names the record).
 LOOKED_EVENT = "reply_on_record_looked_at"
+UNREADABLE = "unreadable"
 HOLD = {
     REPLIED: "A reply to this question is already on record outside the app. Look at that reply first; if the contractor still needs this one, press the button below.",
-    COMPANY_TEXT: "COMPANY's own text already stands in the form. Decide first which text the contractor gets; if it is this reply, press the button below.",
+    COMPANY_TEXT: "COMPANY's own text already stands in the form. Say which text the contractor gets; if it is this reply, press the button below.",
+    UNREADABLE: "The app's list of replies already on record cannot be read just now. Check that the contractor has no reply yet; if this one is needed, press the button below.",
 }
 
 
-def mark(known: dict) -> str:
-    """The record a person looked at: with another record for the same query they look again."""
-    return f"{known['state']} {known['replied_on'] or ''}".strip()
+def for_email(row: dict[str, Any]) -> dict | None:
+    """The record that holds the e-mail: whatever the query's status (one marked as answered was answered by THAT reply) and whatever mail
+    came later (a reminder is no new question): a person looks. A list that is there and cannot be read holds too."""
+    found = records().get(key_of(f"{row.get('ref_type')}-{row.get('ref_number')}") or "")
+    if found is None and not _readable:
+        return {"state": UNREADABLE, "replied_on": None, "source": ""}
+    return found
 
 
-def email_hold(known: dict | None, events: list[dict[str, Any]]) -> str | None:
+def mark(known: dict, row: dict[str, Any]) -> str:
+    """The record a person looked at and the reply they want sent beside it: with another record or a newer reply they look again."""
+    drafts = row.get("drafts") or [{}]
+    source = hashlib.sha256(known["source"].encode()).hexdigest()[:12]
+    return f"{known['state']} {known['replied_on'] or '-'} {source} draft={drafts[-1].get('id')}"
+
+
+def email_hold(row: dict[str, Any]) -> str | None:
     """Why no e-mail to the contractor is prepared yet: a second, different answer could go out by a tired press (24 Dec 2026)."""
-    if known is None or any(e.get("event") == LOOKED_EVENT and e.get("detail") == mark(known) for e in events):
+    known = for_email(row)
+    if known is None or any(e.get("event") == LOOKED_EVENT and e.get("detail") == mark(known, row) for e in row.get("events") or []):
         return None
     return HOLD[known["state"]]
 
