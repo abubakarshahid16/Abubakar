@@ -73,7 +73,15 @@ def read(
         if ref["word"]:
             found = PR.read_file_parts(conn, paper_id, ref["path"], paper.pages, sha)
             counts = (
-                _pictures(conn, paper_id, ref["path"], [p for p in found if p["kind"] != "picture" or p["no"] not in skip], model, sha, cancelled)
+                _pictures(
+                    conn,
+                    paper_id,
+                    ref["path"],
+                    [p for p in found if p["kind"] != "picture" or p["no"] not in skip],
+                    model,
+                    sha,
+                    cancelled,
+                )
                 if by_host
                 else {}
             )
