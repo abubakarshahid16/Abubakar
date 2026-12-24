@@ -28,8 +28,13 @@ LEFT_OUT = "(COMPANY's own text in this box is left out here.)"
 NOT_GIVEN = "the rest of this file is not given: COMPANY has written in it, and its words could not be told apart from the contractor's for certain"
 #: Said of every file and e-mail from which COMPANY's words were taken.
 TAKEN_OUT = (
-    "COMPANY has already written in it. The app does not read those words and answers from the contract alone. "
-    "Read COMPANY's box yourself: if the contractor asks something more in it, add that to the question"
+    "a part of it is titled as COMPANY's own answer. The app does not read that part and answers from the contract alone. "
+    "Read it yourself: if the contractor asks something more in it, add that to the question"
+)
+#: Said of every file with a picture that is not given, or not whole: a picture says nothing of who placed it there.
+PICTURES_OUT = (
+    "a picture in or after COMPANY's box is not given to the app, because it may hold COMPANY's answer. "
+    "Look at it: if it is the contractor's, describe it in the question"
 )
 #: More pages or pictures than one file holds: all of them.
 MOST_PARTS = 5000
@@ -118,13 +123,15 @@ def separate(filename: str, pages: list[str], own: str | None) -> list[str] | No
     from . import technical_query_bundle as B
     from . import technical_query_files as F
 
-    if not str(filename).lower().endswith((".pdf", ".docx")) or not any(re.search(r"company|response|reply", p, re.IGNORECASE) for p in pages):
+    if not any(re.search(r"company|response|reply", p, re.IGNORECASE) for p in pages):
         return pages
     named = F._named(filename)
     is_own = bool(named and own and F.same_number(named[0], own))  # a scan may print no number that can be read
     number, parts = None, []  # the forms in the file: [(its number, its pages)]
     for n, page in enumerate(pages):
-        printed = next((key for key, _said in B.own_numbers(page)), None)
+        keys = [key for key, _said in B.own_numbers(page)]
+        # a CFC that grew out of a TQ prints both numbers, in any order: with the query's own among them it is the query's form
+        printed = next((key for key in keys if own and F.same_number(key, own)), next(iter(keys), None))
         if not parts or (printed and printed != number):
             parts.append((printed, []))
         number = printed or number
@@ -133,8 +140,12 @@ def separate(filename: str, pages: list[str], own: str | None) -> list[str] | No
     for printed, at in parts:
         these = [pages[n] for n in at]
         other = bool(printed and own and not F.same_number(printed, own))
-        if (other and not is_own) or not (printed or is_own or any(names_box(line) for page in these for line in page.splitlines())):
-            continue  # an earlier query's form is a ruling the contractor sent along; a paper of no number is a copy of the form only with COMPANY's own titles
+        if other and not is_own:
+            if at[0] and _open_titles(these) and not _asks(before_the_boxes(these)) and _once(these) != these:
+                return None  # COMPANY's answer on a further page with another number and no request of its own: whose it is, is not certain
+            continue  # an earlier query's form is a ruling the contractor sent along
+        if not (printed or is_own or any(names_box(line) for page in these for line in page.splitlines())):
+            continue  # a paper of no number is a copy of the form only with COMPANY's own titles
         titled = any(names_box(line) for page in these for line in page.splitlines())
         bare = F.named_bare(filename)
         if not (printed or titled or bare) and not _open_titles(these):
@@ -148,9 +159,30 @@ def separate(filename: str, pages: list[str], own: str | None) -> list[str] | No
 
 
 def reading(text: str, own: str | None) -> str:
-    """What was read from a picture (a whole page, a text box) without COMPANY's words; "" when it is not certain which they are."""
-    clean = separate("picture.pdf", [text], own)
-    return clean[0] if clean else ""
+    """What was read from a picture (a whole page, a text box) without COMPANY's words; only what stands before the first box when it is not certain."""
+    return (separate("picture.pdf", [text], own) or before_the_boxes([text]))[0]
+
+
+def _pictures_said(own: str | None, rows: list[Any]) -> tuple[list[str], bool]:
+    """(the files with a picture, a text box or a reading that is not given whole, all of it is certain). `rows`: each file's name and document id."""
+    from . import part_search
+    from .db import connect
+
+    names, sure = [], True
+    with connect() as conn:
+        for row in rows:
+            name, doc = str(row["filename"] or ""), str(row["document_id"])
+            shut = False
+            if name.lower().endswith(".docx"):
+                pages = [str(r[0] or "") for r in conn.execute("SELECT text FROM pages WHERE document_id = ? ORDER BY page_no", (doc,))]
+                shut = bool(any(names_box(line) for page in pages for line in page.splitlines()) and closed_parts(doc, pages))
+            for hit in part_search.readings_of(conn, doc, {doc}, full=True):
+                clean = separate("picture.pdf", [str(hit["text"])], own)
+                sure = sure and clean is not None
+                shut = shut or clean != [str(hit["text"])]
+            if shut:
+                names.append(name)
+    return names, sure
 
 
 def written(filename: str, pages: list[str], own: str | None) -> bool:
@@ -163,7 +195,16 @@ def certain(query_id: str) -> bool:
     from . import technical_query_files as F
 
     query, rows = F._reads(query_id)
-    return query is not None and all(separate(r["filename"], F.pages_of(r["document_id"]), query[0]) is not None for r in rows)
+    return query is not None and all(separate(r["filename"], F.pages_of(r["document_id"]), query[0]) is not None for r in rows) and _pictures_said(query[0], rows)[1]
+
+
+def pictures_left_out(query_id: str) -> list[str]:
+    """What the query says of its files' pictures and picture readings that are not given whole: worked out when the page is read, for they are read later."""
+    from . import technical_query_files as F
+
+    query, rows = F._reads(query_id)
+    names = _pictures_said(query[0], rows)[0] if query else []
+    return [f"{', '.join(sorted(set(names)))}: {PICTURES_OUT}"] if names else []
 
 
 def mail(body: str | None) -> str:
@@ -208,17 +249,30 @@ def said_of(entries: list[dict[str, Any]], bodies: list[str | None], own: str | 
     return out
 
 
+def _files(entries: list[Any]) -> list[tuple[str, list[int]]]:
+    """[(file name, the places of its pages)]: two files of one name (the same form attached twice, a corrected one) are two files. Stored pages do not carry their
+    document, so a page number that does not go up begins the next file."""
+    files: list[tuple[str, list[int]]] = []
+    for n, entry in enumerate(entries):
+        if not isinstance(entry, dict):
+            continue
+        name = str(entry.get("filename") or "")
+        last = entries[files[-1][1][-1]] if files else {}
+        same = files and files[-1][0] == name and entry.get("document_id") == last.get("document_id")
+        if same and int(entry.get("page") or 0) > int(last.get("page") or 0):
+            files[-1][1].append(n)
+        else:
+            files.append((name, [n]))
+    return files
+
+
 def context(entries: list[dict[str, Any]], own: str | None) -> list[dict[str, Any]]:
     """The query's stored pages [{filename, page, text}] without COMPANY's words. An older query's pages were stored with them: they are taken out whenever
     they are read, so nothing stored is changed."""
     from . import correspondence as C
 
-    files: dict[str, list[int]] = {}
-    for n, entry in enumerate(entries):
-        if isinstance(entry, dict):
-            files.setdefault(str(entry.get("filename") or ""), []).append(n)
     out: list[Any] = list(entries)
-    for filename, places in files.items():
+    for filename, places in _files(entries):
         was = [str(entries[n].get("text") or "") for n in places]
         for n, before, after in zip(places, was, separate(filename, was, own) or was, strict=True):
             if after != before:
@@ -238,11 +292,8 @@ def before_the_boxes(pages: list[str]) -> list[str]:
 
 def for_the_app(entries: list[dict[str, Any]], own: str | None) -> tuple[list[dict[str, Any]], set[str]]:
     """(these stored pages as a step of the Claude app may read them, the files where it is not certain which words are COMPANY's)."""
-    files: dict[str, list[int]] = {}
-    for n, entry in enumerate(entries):
-        files.setdefault(str(entry.get("filename") or ""), []).append(n)
     out, unsure = list(entries), set()
-    for name, places in files.items():
+    for name, places in _files(entries):
         pages = [str(entries[n].get("text") or "") for n in places]
         if separate(name, pages, own) is None:
             unsure.add(name)

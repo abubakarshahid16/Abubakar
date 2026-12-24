@@ -1126,12 +1126,17 @@ def get(
         from . import technical_query_company_words
 
         # an older query's pages were stored with COMPANY's own words: nothing that works on the query reads them
-        result["attachment_context"] = technical_query_company_words.context(result["attachment_context"], result.get("ref_key"))
+        stored_pages = result["attachment_context"]
+        result["attachment_context"] = technical_query_company_words.context(stored_pages, result.get("ref_key"))
         for name, empty in (("proposed_questions", []), ("evidence_coverage", None), ("attachment_reading", [])):
             try:
                 result[name] = json.loads(result.get(name) or "null") or empty
             except ValueError:
                 result[name] = empty
+        # said on a query prepared before this rule too, and of the pictures, which are read after the pages (a scan may have no page text at all)
+        told = {str(r.get("line")) for r in result["attachment_reading"]}
+        lines = [*technical_query_company_words.said_of(stored_pages, [], result.get("ref_key")), *technical_query_company_words.pictures_left_out(query_id)]
+        result["attachment_reading"] += [{"filename": "", "pages_read": 0, "page_count": None, "line": line} for line in lines if line not in told]
         from . import technical_query_jobs
 
         result["evidence_job"] = technical_query_jobs.latest(conn, query_id)

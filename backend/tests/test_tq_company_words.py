@@ -345,3 +345,39 @@ def test_an_e_mails_box_ends_with_its_quoting_or_at_the_contractor(body):
     assert "purple" not in W.mail(body) and NEW in W.mail(body)
     loose = f"COMPANY Response:\nThe purple lid.\nThe rubber is not made any more.\n{NEW}"
     assert W.mail(loose) == loose  # never lost: left whole
+
+
+def test_a_form_that_prints_two_numbers_is_the_querys_own_in_any_order():
+    tq_no, own = f"TQ No: {PRE}TQ-00050", f"CFC No: {PRE}CFC-00908"
+    for head in (f"{tq_no}\n{own}", f"{own}\n{tq_no}"):
+        apart = _apart(f"{head}\n{ASK}\n{EVAL}\n{SECRET}{CLOSED}")
+        assert "purple" not in apart[0] and ASK in apart[0]
+        assert "purple" not in " ".join(_apart(f"{own}\n{tq_no}\n{ASK}", f"{head}\n{EVAL}\n{SECRET}{CLOSED}"))
+    assert _apart(f"{own}\n{ASK}", f"{tq_no}\n{EVAL}\n{SECRET}{CLOSED}") is None
+
+
+def test_two_files_of_one_name_are_two_files():
+    """Live, 24 Dec 2026: the same empty form attached twice was read as one file, its foot as words on every page."""
+    empty = f"Code: {PRE}CFC-00908\n{ASK}\n{EVAL}\n{BOX2}{CLOSED}\nName:\nSignature:\nForm 12 of the clerk of works"
+    own = f"{PRE}CFC-908"
+    twice = [{"filename": "x.docx", "page": 1, "text": empty}] * 2
+    assert W.context(twice, own) == twice and W.for_the_app(twice, own) == (twice, set()) and W.said_of(twice, [], own) == []
+    second = [twice[0], {"filename": "x.docx", "page": 1, "text": empty.replace(ASK, NEW)}]
+    assert W.for_the_app(second, own)[0] == second
+
+
+def test_a_picture_that_is_not_given_is_said_on_the_query(monkeypatch):
+    """Fourth review of 24 Dec 2026: a sketch after an empty last box, and a scan known only from its picture, were left out without a word."""
+    from app import docx_unread as U
+
+    monkeypatch.setattr(U, "parts", lambda path: [U.Part("picture", 1, "", BOX2)])
+    F.split_query(_mail("Response", {"x.docx": _word("CFC-00908", ASK, "", BOX2, "")}))
+    query_id = _queries()[f"{PRE}CFC-908"]
+    docs = _read(query_id)
+    tq.prepare_evidence(query_id, frozenset(docs), "u1", True, True, "u1")
+    said = [r["line"] for r in tq.get(query_id, "u1", True, True)["attachment_reading"]]
+    assert f"x.docx: {W.PICTURES_OUT}" in said and W.certain(query_id)
+    page = f"Code: {PRE}CFC-00908\n{ASK}\n{EVAL}\n{SECRET}\nCONTRACTOR:\nIt hits the crane.\n{BOX2}{CLOSED}"
+    monkeypatch.setattr(M.part_search, "readings_of", lambda conn, doc, *a, **k: [{"label": "Page", "document_id": doc, "page_no": 1, "status": "read", "text": page}])
+    assert not W.certain(query_id) and "which lining" in W.reading(page, f"{PRE}CFC-908") and "purple" not in W.reading(page, f"{PRE}CFC-908")
+    assert any(W.PICTURES_OUT in r["line"] for r in tq.get(query_id, "u1", True, True)["attachment_reading"])
