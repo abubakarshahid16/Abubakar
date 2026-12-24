@@ -16,6 +16,13 @@ import type { Metrics } from "../types/api";
 import { Headline, nf, ReadinessPanel, TypeCounts } from "./DashboardPrimitives";
 import { DashboardTechnicalDetails } from "./DashboardTechnicalDetails";
 
+/** What a paper's state means, for the one line that adds them up. A state not listed here keeps its own words. */
+const STATE_WORDS: Record<string, string> = {
+  ready: "ready to use", partially_searchable: "ready in part", failed: "could not be read", no_searchable_content: "without any words found",
+  stored_not_indexed: "kept but not read for search", stopped: "stopped by a person", split_into_parts: "split into their own papers",
+};
+const statusWords = (state: string) => STATE_WORDS[state] ?? state.replace(/_/g, " ");
+
 /** The one sentence as plain text for a screen reader, from the same two numbers as the visible sentence (never an empty slot). */
 export function readySentence(documents: number, warnings: number): string {
   if (documents === 0) return "No documents yet. Upload a PDF to start asking questions.";
@@ -160,7 +167,7 @@ export function AppHealth({ metrics, coverage, isAdmin }: { metrics: Metrics; co
               <>
                 {`${nf.format(corpus.pages_extracted)} pages read. ${
                   Object.entries(corpus.by_status)
-                    .map(([k, v]) => `${v} ${k.replace(/_/g, " ")}`)
+                    .map(([k, v]) => `${nf.format(v)} ${statusWords(k)}`)
                     .join(", ") || "no status recorded"
                 }.`}
                 {/* SCOPED to a caller who can see the register at all - see
@@ -200,7 +207,7 @@ export function AppHealth({ metrics, coverage, isAdmin }: { metrics: Metrics; co
           {metrics.warnings.slice(0, 7).map((w) => (
             <MetricWarningRow key={`${w.code}-${w.document_id ?? "all"}-${w.message}`} warning={w} isAdmin={isAdmin} />
           ))}
-          {metrics.warnings.length > 7 && <li className="text-sm text-slateish-400">{metrics.warnings.length - 7} more items are available in the relevant workspace screen.</li>}
+          {metrics.warnings.length > 7 && <li className="text-sm text-slateish-400">{nf.format(metrics.warnings.length - 7)} more like these are not listed here.</li>}
         </ul>
       )}
   </>;

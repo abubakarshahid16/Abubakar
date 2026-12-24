@@ -16,6 +16,7 @@ import { roleSuggestionSwitch } from "../api/roleSuggestion";
 import { StartReviewStep } from "../components/review/panels/StartReviewStep";
 import { loadReadyCounts } from "../components/review/workspace/landing/readyCounts";
 import type { WorkspaceTab } from "../components/review/workspace/contract";
+import type { ReviewKind } from "../components/review/workspace/workspaceRoute";
 import { WorkspaceLanding } from "../components/review/workspace/landing/WorkspaceLanding";
 import type { DocumentRecord, ReviewRunSummary } from "../types/api";
 import { DocumentsFromContractors } from "../components/review/DocumentsFromContractors";
@@ -30,6 +31,18 @@ import { NEW_LOOK } from "../look";
 import { InfoFold } from "../components/look/LookParts";
 import { REVIEW_EACH_LINE } from "../components/review/workspace/landing/WorkspaceLanding";
 import { LinkButton, Notice, PageHeader } from "../components/kit/Kit";
+
+/** Every paper a contractor sent, however many pages of the list that takes: the Dashboard's figure is the whole number, so the list it opens
+ *  holds them all (review of 25 Dec 2026: 693 there, 200 here). */
+async function everySubmittal() {
+  const first = await api.documents({ document_role: ["CONTRACTOR_SUBMITTAL"], limit: LIST_MAX });
+  if (!first.ok) return first;
+  const total = totalFromResponse(first.response) ?? first.data.length;
+  const starts = Array.from({ length: Math.max(0, Math.ceil(total / LIST_MAX) - 1) }, (_, i) => (i + 1) * LIST_MAX);
+  const rest = await Promise.all(starts.map((offset) => api.documents({ document_role: ["CONTRACTOR_SUBMITTAL"], limit: LIST_MAX, offset })));
+  const failed = rest.find((r) => !r.ok);
+  return failed ?? { ...first, data: [...first.data, ...rest.flatMap((r) => (r.ok ? r.data : []))] };
+}
 
 /** Order 95 piece 3: while a review is queued or running, the list re-reads
  *  on this interval so its state moves without a refresh. */
@@ -54,12 +67,14 @@ const PURPOSE =
   "Each review checks one contractor document against the standards that apply. Each comment shows the standard, clause, page " +
   "and quote. An engineer checks and signs the comments before the contractor sees them.";
 
-export function SubmittalsLandingView({ onOpenRun, onOpenRunTab, inbox = INBOX_IS_DEFAULT, onOpenInbox, onOpenList, workspace = false, isAdmin, openDocumentId = null, unsignedOnly = false }: {
+export function SubmittalsLandingView({ onOpenRun, onOpenRunTab, inbox = INBOX_IS_DEFAULT, onOpenInbox, onOpenList, workspace = false, isAdmin, openDocumentId = null, unsignedOnly = false, only = null }: {
   onOpenRun: (runId: string) => void;
   /** `/review?document=<id>`: once the list has loaded, open that paper as its row's Review button does (its newest review, else the pre-start step). */
   openDocumentId?: string | null;
   /** `/review?show=unsigned`: open on the papers whose newest review is finished and not signed off. */
   unsignedOnly?: boolean;
+  /** `/review?of=submittal|review`: only the papers one row of the Dashboard's board counts. */
+  only?: ReviewKind | null;
   /** v2.2: open a review straight on one tab ("Preview CRS"). Left out, no such button. */
   onOpenRunTab?: (runId: string, tab: WorkspaceTab) => void;
   /** Whether the reader is an administrator; New review refuses a
@@ -133,7 +148,7 @@ export function SubmittalsLandingView({ onOpenRun, onOpenRunTab, inbox = INBOX_I
     // library papers), so his submittals are asked for by themselves as well
     const [subs, sent] = await Promise.all([
       wide ? api.documents({ exclude_role: exclude, limit: LIST_MAX }) : api.documents({ document_role: listing.review_roles, limit: LIST_MAX }),
-      wide ? api.documents({ document_role: ["CONTRACTOR_SUBMITTAL"], limit: LIST_MAX }) : null,
+      wide ? everySubmittal() : null,
     ]);
     setSubmittalsTotal(subs.ok ? totalFromResponse(subs.response) : null);
     setDocumentsFailed(!subs.ok || (sent !== null && !sent.ok));
@@ -263,7 +278,7 @@ export function SubmittalsLandingView({ onOpenRun, onOpenRunTab, inbox = INBOX_I
           documents={documents} runs={runs} submittalsTotal={submittalsTotal}
           documentsFailed={documentsFailed} isAdmin={isAdmin} generalReviewOn={generalOn}
           onOpenRun={onOpenRun} onOpenRunTab={onOpenRunTab} onReload={reload}
-          loadReadyCounts={loadReadyCounts} toSign={unsignedOnly ? toSign : undefined}
+          loadReadyCounts={loadReadyCounts} toSign={unsignedOnly ? toSign : undefined} only={only}
         />
       )}
       {phase.kind === "ready" && !workspace && !inbox && (

@@ -107,7 +107,7 @@ export function hasBody<T>(slot: model.Slot<T>): boolean {
 export function AnalysisModeScreen() {
   const questionId = useId();
   const s = useSyncExternalStore(store.subscribe, store.getSnapshot);
-  const { question, mode, toggles, baselineRefusal, selected, selectedTypes, appliedScope, comparisonType } = s;
+  const { question, mode, toggles, baselineRefusal, selected, selectedTypes, appliedScope } = s;
   const { summarySlot, gapsSlot, recSlot, marketSlot } = s;
   // RULE 1 (TypeFilter's own doc comment): the vocabulary comes from the
   // register. Null while loading or on failure, in which case the filter
@@ -273,22 +273,17 @@ export function AnalysisModeScreen() {
   // documents are silent on something the filter simply excluded.
   const filteredEmptyHint = (base: string): string =>
     filtering
-      ? "The type filter narrowed the search, and nothing it covers matched this question. " +
-        "That is not the same as the documents having nothing to say - clear or change the " +
-        "filter to search the rest of the library."
+      ? "Only the types you chose were searched, and nothing in them matched this question. " +
+        "Other papers may say it: clear the types to search every paper."
       : base;
 
-  const notImplemented =
-    summarySlot.s === "ready"
-      ? summarySlot.data.result.not_implemented_sections
-      : [];
 
   return (
     <div className="aurora-field w-full space-y-6">
       <div aria-hidden className="aurora-a" />
       <div aria-hidden className="aurora-b" />
       <AnalysisHeader />
-      <AnalysisControls ctx={{ questionId, question, comparisonType, selectedTypes, appliedScope, typeVocabulary, mode, toggles, running, canRun, elapsed, waitingOn, baselineRefusal, store, engines }} />
+      <AnalysisControls ctx={{ questionId, question, selectedTypes, appliedScope, typeVocabulary, mode, toggles, running, canRun, elapsed, waitingOn, baselineRefusal, store, engines }} />
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="min-w-0 space-y-6">
           <AnalysisResultSections ctx={{
@@ -316,19 +311,18 @@ export function AnalysisModeScreen() {
             pendingQuery,
             confirmQuery,
             cancelQuery,
-            notImplemented,
           }} />
         </div>
         <aside className="space-y-4 xl:sticky xl:top-6 xl:self-start">
           <details className="surface-card rounded-[var(--radius-md)] border border-ink-600 bg-ink-850 p-4" data-testid="analysis-limits">
             <summary className="cursor-pointer text-sm font-semibold text-slateish-200">
-              What this page cannot do yet
+              What this page cannot tell you
             </summary>
             {/* plain words (H's audit 31, 27 Nov 2026): this box was headed "Execution-plan boundary" and opened with a release note */}
             <ul className="mt-3 space-y-2 text-sm text-slateish-300">
-              <li>Live market prices need an approved price service and a privacy check first.</li>
-              <li>The market figures shown now are sample figures, and say so.</li>
-              <li>A long analysis cannot run in the background yet: keep this page open while it runs.</li>
+              <li>It cannot say how many papers were looked at. Finding nothing here does not prove that no paper says it.</li>
+              <li>It cannot say which revision counts when two revisions of a paper differ. Check that on the Documents page.</li>
+              <li>Real supplier prices are not connected. The rows shown are examples, and say so.</li>
             </ul>
           </details>
 

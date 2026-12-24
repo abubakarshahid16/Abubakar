@@ -1,6 +1,6 @@
 import { analysis as analysisApi, isSignedIn, market as marketApi } from "../../api/client";
 import type { AppliedScope, ClassificationScope } from "../../api/client";
-import type { AnalysisGapsResult, ComparisonType, EvidenceItem, EgressState, MarketFinding } from "../../types/api";
+import type { AnalysisGapsResult, EvidenceItem, EgressState, MarketFinding } from "../../types/api";
 import type { AnalysisResult, BaselineSelection, ClaimCluster, GapAnalysis, Recommendation } from "../../types/analysis";
 import type { AnalysisMode, AnalysisToggles } from "../../components/analysis/ModeSelector";
 import { citedFindings, citedSummary, enginesFor, locate, onlySamples, slotFrom, toAnalysisResult, toClaimClusters, toGapAnalysis, toGapItems, toRecommendation, str } from "./analysisModel";
@@ -97,7 +97,6 @@ export interface MarketSlotData {
 
 export interface ScreenState {
   question: string;
-  comparisonType: ComparisonType | "";
   mode: AnalysisMode;
   toggles: AnalysisToggles;
   baselineDocumentId: string | null;
@@ -129,7 +128,6 @@ export interface ScreenState {
 function freshState(): ScreenState {
   return {
     question: "",
-    comparisonType: "",
     mode: "focused",
     toggles: { gaps: false, market: false, recommendation: false },
     baselineDocumentId: null,
@@ -312,10 +310,10 @@ export async function runAnalysis(overrideBaseline?: string | null): Promise<voi
   // narrowing function exists to prevent, and building three different bodies
   // here would undo that from the frontend.
   const scope: ClassificationScope | null =
-    state.selectedTypes.length > 0 ? { types: state.selectedTypes } : null;
+    state.selectedTypes.length > 0 ? { kinds: state.selectedTypes } : null;
   const body = scope
-    ? { question: asked, limit, baseline_document_id: baseline, comparison_type: state.comparisonType || null, scope }
-    : { question: asked, limit, baseline_document_id: baseline, comparison_type: state.comparisonType || null };
+    ? { question: asked, limit, baseline_document_id: baseline, scope }
+    : { question: asked, limit, baseline_document_id: baseline };
 
   patch({
     selected: null,
@@ -496,10 +494,10 @@ export function nominateBaseline(b: BaselineSelection) {
  *  not had the responses. */
 export function stillWaitingOn(s: ScreenState): string[] {
   const out: string[] = [];
-  if (s.summarySlot.s === "loading") out.push("Summary");
-  if (s.recSlot.s === "loading") out.push("AI recommendation");
-  if (s.gapsSlot.s === "loading") out.push(s.mode === "quote" ? "Quoted evidence" : "Gap analysis");
-  if (s.marketSlot.s === "loading") out.push("Public market sample");
+  if (s.summarySlot.s === "loading") out.push("the answer");
+  if (s.recSlot.s === "loading") out.push("the advice");
+  if (s.gapsSlot.s === "loading") out.push(s.mode === "quote" ? "the exact words" : "the comparison");
+  if (s.marketSlot.s === "loading") out.push("the examples");
   return out;
 }
 

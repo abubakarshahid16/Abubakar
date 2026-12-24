@@ -182,6 +182,7 @@ def test_the_papers_part_counts_the_registers_own_rows():
         "2026-03-09": 1,
         "2026-03-10": 2,
     }
+    assert [(u["document_id"], u["why"]) for u in d["unsearchable"]] == [("p3", "The app could not read it: its reading ended in an error")]  # named, with its reason
     listing = TestClient(app).get("/api/register").json()
     assert d["needs"] == listing["needs"] and d["total"] == listing["total"]
     assert {n: sum(1 for r in listing["rows"] if n in r["needs"]) for n in L.NEEDS} == {
@@ -294,3 +295,19 @@ def test_approved_replies_wait_for_the_sending_and_are_never_counted_as_waiting_
     assert [r["id"] for r in q["approved"]["rows"]] == [near, far]
     assert {r["status"] for r in q["approved"]["rows"]} == {I.APPROVED}
     assert [r["id"] for r in q["waiting"]["rows"]] == [waiting]
+
+
+def test_the_number_of_papers_says_which_files_it_leaves_out(monkeypatch):
+    """2,017 papers on one screen and 2,144 files on another (the owner, 25 Dec 2026): the difference is counted in words, never named."""
+    from app import access
+
+    for doc in ("p1", "came1", "came2", "kept"):
+        _paper(doc)
+    monkeypatch.setattr(access, "_unfiled_attachments", lambda: frozenset({"came1", "came2"}))
+    monkeypatch.setattr(access, "_held_out", lambda: frozenset({"kept"}))
+    d = _brief()["documents"]
+    assert d["total"] == 1
+    assert d["boundary"].endswith("Not in this number: 2 files that came with questions and are not filed in the library, and 1 paper kept out of search on purpose.")
+    with db.connect() as c:
+        reader = access.AccessScope(user_id="u", allowed_document_ids=frozenset({"p1"}), query_attachment_ids=frozenset({"came1"}))
+        assert c and L.left_out_words(reader) == "Not in this number: 1 file that came with a question and is not filed in the library."

@@ -6,7 +6,7 @@ only: no document text.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel
 
 from .. import access, paper_picker
@@ -46,3 +46,21 @@ def review_paper_picker(
 ) -> dict:
     reject_unknown_params(request, set())
     return paper_picker.picker(scope, ("CRS_TEMPLATE",))
+
+
+class PaperFindOut(BaseModel):
+    #: the papers found, best first
+    ids: list[str]
+    #: no paper has every word that was typed: these miss one of them
+    partial: bool
+
+
+@router.get("/api/reviews/paper-picker/find", response_model=PaperFindOut)
+def find_review_paper(
+    request: Request,
+    q: str = Query(min_length=1, max_length=200),
+    scope: access.AccessScope = Depends(access.current_scope),
+) -> dict:
+    """The words typed into "Find a document", looked for as the Documents page looks for them."""
+    reject_unknown_params(request, {"q"})
+    return paper_picker.found(scope, q)

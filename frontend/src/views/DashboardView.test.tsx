@@ -397,8 +397,7 @@ describe("warnings", () => {
     const warning = screen.getByRole("status");
     // the new look keeps the setting code off the first screen (owner's design audit, 26 Nov 2026 23:05); classic shows it
     if (!NEW_LOOK) expect(warning).toHaveTextContent("no_searchable_content");
-    expect(warning).toHaveTextContent(/scanned\.pdf finished processing/);
-    expect(warning).toHaveTextContent(/search can see none of it/);
+    expect(warning).toHaveTextContent(NEW_LOOK ? "scanned.pdf was read, but search cannot find it. Every page was a scanned image." : /scanned\.pdf finished processing/);
     // and the status chip appears rather than the document reading as ready
     // in plain words, the code kept on the chip (H's audit (g): no raw status codes on the Dashboard)
     expect(screen.getByText(/no readable text 1/).getAttribute("data-status")).toBe("no_searchable_content");

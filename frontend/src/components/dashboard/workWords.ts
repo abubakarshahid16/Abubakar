@@ -113,7 +113,7 @@ export function firstThings(work: Work, today: string, day: (iso: string) => str
   const sign = (k: WorkKind) => {
     const c = waits(k), d = k.since ? daysBetween(k.since, today) : null;
     out.push({ key: `sign-${k.id}`, kind: k, title: `Check and sign ${n(c)} ${k.id === "submittal" ? `${one(c, "submittal review", "submittal reviews")}` : nameOf(k, c)}`,
-      why: `The app has written the comments. ${d ? `The oldest has waited ${n(d)} ${one(d, "day", "days")} for a signature.` : "An engineer keeps or drops each one, then signs."}`, search: "?show=unsigned" });
+      why: `The app has written the comments. ${d ? `The oldest has waited ${n(d)} ${one(d, "day", "days")} for a signature.` : "An engineer keeps or drops each one, then signs."}`, search: `?show=unsigned&of=${k.id}` });
   };
   const reviewed = kinds.filter((x) => isReview(x) && waits(x) > 0);
   reviewed.filter((k) => k.id === "submittal").forEach(sign);
@@ -131,6 +131,15 @@ export function firstThings(work: Work, today: string, day: (iso: string) => str
   }
   piles.slice(1).forEach(pile);
   return out.slice(0, MOST);
+}
+
+/** The weeks in which something came in, newest first; null when most weeks were busy, so that a chart says more than a list. */
+export function busyWeeks(work: Work): { rows: Array<{ from: string; now: boolean; total: number; words: string }>; empty: number } | null {
+  const rows = work.weeks.map((w, i) => {
+    const came = work.kinds.filter((k) => (w.counts[k.id] ?? 0) > 0);
+    return { from: w.from, now: i === work.weeks.length - 1, total: came.reduce((s, k) => s + w.counts[k.id], 0), words: listed(came.map((k) => `${n(w.counts[k.id])} ${nameOf(k, w.counts[k.id])}`)) };
+  }).filter((w) => w.total > 0).reverse();
+  return rows.length > work.weeks.length / 2 ? null : { rows, empty: work.weeks.length - rows.length };
 }
 
 export function weeksWords(work: Work): { title: string; note: string } {

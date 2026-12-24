@@ -94,8 +94,9 @@ export function TechnicalQueriesList(props: {
   const shown = pool.filter((item) => !quick || quickMatch(quick, item, today))
     .sort((a, b) => (byNumber ? 0 : newestFirst(a, b)) || byNumberOrder(a, b));
   const width = numberWidth(items);
-  const noContractor = items.filter((item) => !item.contractor_name).length;
-  const nobodyAll = items.length > 1 && items.every((i) => !i.assignee_user_id);
+  const real = items.filter((item) => !inboxOf(item).test); // a record made to try the app is in no figure
+  const noContractor = real.filter((item) => !item.contractor_name).length;
+  const nobodyAll = real.length > 1 && real.every((i) => !i.assignee_user_id);
   const toggle = (view: QuickView) => props.onQuick(quick === view ? null : view);
   const row = (item: TechnicalQuery) => {
     const said = inboxOf(item);
@@ -172,7 +173,7 @@ export function TechnicalQueriesList(props: {
       {props.panels.filters}
       {/* a problem every query shares is said ONCE, never as a chip on every row (H's audit, 27 Nov 2026, (d)); setup advice sits
           UNDER the list as quiet lines, not as boxes above the work (walk of 22 Dec 2026) */}
-      {!NEW_LOOK ? setupNotes(noContractor, nobodyAll, items.length, props.isAdmin) : null}
+      {!NEW_LOOK ? setupNotes(noContractor, nobodyAll, real.length, props.isAdmin) : null}
       {props.rowsHidden ? null : <div className={`kit-stack kit-gap-2${props.shortList ? " kit-short-list" : ""}`} aria-label="Technical query list">
         {items.length === 0 && !props.loading ? <Small>{props.importing ? "The import is running: queries appear here as their messages arrive." : "No technical queries have been imported."}</Small> : null}
         {items.length > 0 && shown.length === 0 ? <Small>None right now.</Small> : null}
@@ -183,7 +184,7 @@ export function TechnicalQueriesList(props: {
             rows: rows.map((item) => row(item)),
           }))} /> : null}
       </div>}
-      {NEW_LOOK ? setupNotes(noContractor, nobodyAll, items.length, props.isAdmin) : null}
+      {NEW_LOOK ? setupNotes(noContractor, nobodyAll, real.length, props.isAdmin) : null}
     </Stack>
   );
 }

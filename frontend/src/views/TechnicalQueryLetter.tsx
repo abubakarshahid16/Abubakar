@@ -6,6 +6,7 @@
 import { Notice } from "../components/kit/Kit";
 import { useState } from "react";
 
+import { PLACES } from "./TechnicalQueryAtAGlance";
 import type { LetterEvidence, LetterPiece, ReplyLetter } from "../api/technicalQueries";
 import { InlineQuote, PageLink, SourceText, StoredSource, linkedPieces, pageNumber, pageWords, type SourceRef } from "./TechnicalQuerySourceLinks";
 import { boldPieces, boldRuns, bulletText, plainWords, type BoldPiece } from "./technicalQueryReadable";
@@ -115,7 +116,7 @@ const opening = (note: LetterPiece[]) => (bulletText(note[0]?.t ?? "") ?? note[0
 const wasBefore = (note: LetterPiece[]) => opening(note).startsWith(BEFORE.trim());
 
 /** A point COMPANY's engineer settles before anything else: in plain sight above the letter, never only in the closed notes (24 Dec 2026). */
-const decideFirst = (note: LetterPiece[]) => /\bdecide\s+(this\s+)?first\b/i.test(note.map((p) => p.t).join(" ").replace(/[*_]/g, ""));
+export const decideFirst = (note: LetterPiece[]) => /\bdecide\s+(this\s+)?first\b/i.test(note.map((p) => p.t).join(" ").replace(/[*_]/g, ""));
 
 function Notes({ notes }: { notes: LetterPiece[][] }) {
   return (
@@ -144,7 +145,7 @@ export function LetterWithEvidence({ letter }: { letter: ReplyLetter }) {
       {/* THE ANSWER ALONE FIRST (owner, 22 Dec 2026: "I can't understand anything because it is too long and the text is not written
           cleanly"): the letter with no marks in it; how many sentences need a check always in plain sight (rule 4: never hidden from the
           person who approves), and the marks with their evidence one click away */}
-      {letter.notes?.some(decideFirst) && <div data-testid="decide-first" className="mt-3"><Notice tone="warn" title="Decide this before you approve"><Notes notes={letter.notes.filter(decideFirst)} /></Notice></div>}
+      {letter.notes?.some(decideFirst) && <div id={PLACES.decide} data-testid="decide-first" className="mt-3 scroll-mt-4"><Notice tone="warn" title="Decide this before you approve"><Notes notes={letter.notes.filter(decideFirst)} /></Notice></div>}
       <div className={`mt-4 grid gap-6${checking ? " lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]" : ""}`}>
         <div className="min-w-0">
           <Letter letter={letter} active={active} onPick={pick} checking={checking} />

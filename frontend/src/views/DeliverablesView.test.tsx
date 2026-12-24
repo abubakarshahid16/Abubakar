@@ -4,7 +4,7 @@
  * yet." once showed together, which states both "it failed" and "there are
  * none".
  */
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { NEW_LOOK } from "../look";
@@ -67,9 +67,20 @@ describe("V2: an inferred expectation is named by its source", () => {
       row({ id: "e2", wbs_code: "1.3", source_name: "spec-b.pdf", source_page: null }),
     ] } });
     render(<DeliverablesView />);
-    expect(await screen.findByText(/from spec-a\.pdf, page 7/)).toBeInTheDocument();
-    expect(screen.getByText(/from spec-b\.pdf, page not recorded/)).toBeInTheDocument();
-    expect(screen.queryByText(/\bnull\b/)).toBeNull();
+    const part = await screen.findByRole("region", { name: "Expected deliverables" });
+    await waitFor(() => expect(part).toHaveTextContent(/from spec-a\.pdf, page 7/));
+    expect(part).toHaveTextContent(/from spec-b\.pdf, page not recorded/);
+    expect(part).not.toHaveTextContent(/\bnull\b/);
+  });
+  it("says what is asked for in the paper's own sentence, and links to the paper by its title", async () => {
+    list.mockResolvedValue({ ok: true, data: { deliverables: [] } });
+    expected.mockResolvedValue({ ok: true, data: { deliverables: [
+      row({ source_document_id: "d-1", source_name: "scan-7.pdf", source_title: "Inspection rules", source_page: 7, asks: "Section 1.2 weld reports shall be submitted monthly." }),
+    ] } });
+    render(<DeliverablesView />);
+    expect(await screen.findByText("Section 1.2 weld reports shall be submitted monthly.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Inspection rules" })).toHaveAttribute("href", "/documents?open=d-1");
+    expect(screen.queryByText("Report requirement")).toBeNull();
   });
 });
 

@@ -415,6 +415,41 @@ def test_a_type_filter_narrows_within_what_the_caller_may_read(corpus):
     assert filtered["applied_scope"]["documents_in_scope"] == 0
 
 
+def _gaps_of_kinds(user: str, kinds: list[str]) -> dict:
+    response = TestClient(app).post("/api/analysis/gaps", headers=as_user(user),
+                                    json={"question": "compare the systems", "limit": 8, "scope": {"kinds": kinds}})
+    assert response.status_code == 200, response.text
+    return response.json()["applied_scope"]
+
+
+def test_the_kind_filter_finds_exactly_what_the_documents_pages_button_counts(corpus):
+    """The Analysis Hub offers the Documents page's own types; a filter that found another number would be a second answer."""
+    from app import document_register_list
+
+    allowed = frozenset({"doc_hot", "doc_fire"})
+    counted = {k["kind"]: k["count"] for k in document_register_list.kind_counts(allowed)["by_kind"]}
+    assert sum(counted.values()) == 2
+    for kind, count in counted.items():
+        echo = _gaps_of_kinds("proc_user", [kind])
+        assert (echo["applied"], echo["kinds"], echo["documents_in_scope"]) == (True, [kind], count), kind
+    assert _gaps_of_kinds("proc_user", list(counted))["documents_in_scope"] == 2  # never another person's paper
+
+
+def test_the_document_list_can_be_asked_for_what_a_paper_is(corpus):
+    """The contract package also holds datasheets: a list of contracts asks for the kind, not for the folder a paper came in."""
+    client = TestClient(app)
+    everything = client.get("/api/documents", headers=as_user("proc_user")).json()
+    drawings = client.get("/api/documents?kind=drawing&kind=pid", headers=as_user("proc_user")).json()
+    contracts = client.get("/api/documents?kind=contract", headers=as_user("proc_user")).json()
+    assert {d["id"] for d in everything} == {"doc_hot", "doc_fire"}
+    assert "doc_hot" in {d["id"] for d in drawings} <= {"doc_hot", "doc_fire"}
+    assert contracts == []
+
+
+def test_an_unknown_kind_finds_nothing(corpus):
+    assert _gaps_of_kinds("proc_user", ["no such type"])["documents_in_scope"] == 0
+
+
 def test_an_unknown_subject_id_yields_nothing_rather_than_everything(corpus):
     """FAIL CLOSED. A stale id from a bookmarked filter must not silently
     become an unfiltered search."""

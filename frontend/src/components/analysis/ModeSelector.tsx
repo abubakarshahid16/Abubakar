@@ -23,32 +23,32 @@ export interface AnalysisToggles {
 const MODES: { value: AnalysisMode; label: string; description: string }[] = [
   {
     value: "quote",
-    label: "Quote",
-    description: "The document's own words. ~2 seconds. No AI involved.",
+    label: "Quotes only",
+    description: "The papers' own words, each with its page. A few seconds. No AI involved.",
   },
   {
     value: "focused",
-    label: "Focused",
-    description: "An answer written by Claude (the Claude app) from the best parts of pages. A few minutes.",
+    label: "Short answer",
+    description: "Claude writes an answer from the pages that fit best. A few minutes.",
   },
   {
     value: "comprehensive",
-    label: "Comprehensive",
-    description: "The same answer from a wider set of parts of pages. Several minutes.",
+    label: "Wide answer",
+    description: "The same, from three times as many parts of pages. Several minutes.",
   },
 ];
 
 const TOGGLES: { key: keyof AnalysisToggles; label: string; hint: string }[] = [
-  { key: "gaps", label: "Gap analysis", hint: "Compare documents with the one you choose as the reference." },
+  { key: "gaps", label: "Compare the papers", hint: "Shows where papers differ. You choose which paper counts as the reference." },
   {
     key: "market",
-    label: "Public market sample (sample data)",
-    hint: "This computer is offline: the rows are samples, never live.",
+    label: "Suppliers and prices (examples only)",
+    hint: "Example rows, never real prices. A web search runs only if it is switched on and you approve it.",
   },
   {
     key: "recommendation",
-    label: "Generate recommendation",
-    hint: "Advice only. Based on the gaps and web results below.",
+    label: "Add advice",
+    hint: "A suggestion with its sources. An engineer must check it.",
   },
 ];
 
@@ -69,16 +69,16 @@ export function ModeSelector({
   const togglesDisabled = disabled || mode === "quote";
 
   return (
-    <div className="grid gap-3 lg:grid-cols-[1.15fr_0.85fr]">
+    <div className="grid gap-3">
       <fieldset
         disabled={disabled}
         className="rounded-[var(--radius-md)] border border-ink-600 bg-ink-850 p-4 disabled:opacity-60"
       >
         <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-slateish-400">
-          Analysis mode
+          Kind of answer
         </legend>
-        {/* one option per line at every width: three side by side were squeezed beside the menu at 800 (H, 27 Nov 2026) */}
-        <div className="mt-2 grid gap-2">
+        {/* side by side only where each has 15rem: three were squeezed beside the menu at 800 (H, 27 Nov 2026) */}
+        <div className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-2">
           {MODES.map((m) => {
             const inputId = `${id}-mode-${m.value}`;
             const descId = `${inputId}-desc`;
@@ -121,15 +121,15 @@ export function ModeSelector({
         className="rounded-[var(--radius-md)] border border-ink-600 bg-ink-850 p-4 disabled:opacity-60"
       >
         <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-slateish-400">
-          Optional sections
+          Add to the answer
         </legend>
         {mode === "quote" && (
           <p className="mt-2 rounded-[var(--kit-radius)] border border-ink-700 bg-ink-900 px-2 py-1.5 text-xs text-slateish-500">
-            Quote mode shows only the documents' own cited words. Switch to Focused or
-            Comprehensive to run these optional sections.
+            Quotes only shows the papers' own words. Choose Short answer or Wide answer to
+            add these.
           </p>
         )}
-        <div className="mt-2 space-y-2">
+        <div className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-2">
           {TOGGLES.map((t) => {
             const inputId = `${id}-toggle-${t.key}`;
             const hintId = `${inputId}-hint`;

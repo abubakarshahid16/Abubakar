@@ -83,9 +83,9 @@ export function Columns({ children }: { children: ReactNode }) {
 }
 
 /** One finding of a page: its title says what was found, the line under it what it is counted over. */
-export function Insight({ title, note, children, testId, tall }: { /** Long by nature: beside it stand two shorter ones. */ tall?: boolean; title: string; note?: ReactNode; children: ReactNode; testId?: string }) {
+export function Insight({ title, note, children, testId }: { title: string; note?: ReactNode; children: ReactNode; testId?: string }) {
   return (
-    <section className={tall ? "kit-insight kit-insight--tall" : "kit-insight"} data-testid={testId}>
+    <section className="kit-insight" data-testid={testId}>
       <h2 className="kit-insight__title">{title}</h2>
       {note ? <p className="kit-insight__note">{note}</p> : null}
       <div className="kit-insight__body">{children}</div>
@@ -169,7 +169,7 @@ export function Horizon({ label, days, legend, hint, onMore, week = false }: {
   const [said, setSaid] = useState<string | null>(null);
   const wide = (d: HorizonDay) => (d.tone === "late" ? Math.min(WIDEST, Math.max(1, Math.ceil(d.marks.length / TALL))) : 1);
   const room = (d: HorizonDay) => TALL * wide(d);
-  const columns = days.map((d) => (d.slim ? "minmax(26px, 0.4fr)" : d.marks.length === 0 ? "minmax(38px, 0.7fr)" : `minmax(${72 * wide(d)}px, ${wide(d)}fr)`)).join(" ");
+  const columns = days.map((d) => (d.slim ? "minmax(20px, 0.4fr)" : d.marks.length === 0 ? "minmax(28px, 0.7fr)" : `minmax(${72 * wide(d)}px, ${wide(d)}fr)`)).join(" ");
   return (
     <div className={week ? "kit-horizon kit-horizon--week" : "kit-horizon"}>
       <ol className="kit-horizon__days" aria-label={label} style={{ "--kit-days": columns } as CSSProperties} onPointerLeave={() => setSaid(null)}>

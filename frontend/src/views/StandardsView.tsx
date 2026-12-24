@@ -55,7 +55,9 @@ const TABS: ReadonlyArray<{ id: Tab; label: string }> = [
 /** Rows drawn per family before "Show all". */
 const GROUP_PREVIEW = 25;
 
-export function StandardsView({ isAdmin = false }: { isAdmin?: boolean }) {
+export function StandardsView({ isAdmin = false, missingFirst = false }: { isAdmin?: boolean;
+  /** `/standards?show=missing`: the standards we do not hold stand first, open. */
+  missingFirst?: boolean }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [selected, setSelected] = useState<StandardSummary | null>(null);
   const [includeSuperseded, setIncludeSuperseded] = useState(true);
@@ -121,6 +123,8 @@ export function StandardsView({ isAdmin = false }: { isAdmin?: boolean }) {
         </Notice>
       )}
 
+      {missingFirst ? <MissingStandards open /> : null}
+
       {load.standards.length === 0 ? (
         <EmptyState
           title="No standards yet"
@@ -183,7 +187,7 @@ export function StandardsView({ isAdmin = false }: { isAdmin?: boolean }) {
         </>
       )}
 
-      <MissingStandards />
+      {missingFirst ? null : <MissingStandards />}
 
       <ClauseCheckDrafts isAdmin={isAdmin} />
 

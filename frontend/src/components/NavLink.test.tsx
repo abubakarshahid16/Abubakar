@@ -68,14 +68,11 @@ describe("the two former plain-anchor sites", () => {
     expect(container.textContent).toBe("More memory is needed. Technical detail: LOW_MEMORY");
   });
 
-  it("a warning with no document opens Deliverables through the router", () => {
-    const navigate = vi.fn();
+  it("a warning about no document is plain words: there is no page to open for it", () => {
     const warning = { code: "X", severity: "info", message: "General notice", document_id: null } as MetricWarning;
-    render(<NavigationContext.Provider value={navigate}>
-      <ul><MetricWarningRow warning={warning} /></ul>
-    </NavigationContext.Provider>);
-    fireEvent.click(screen.getByRole("link", { name: "General notice" }));
-    expect(navigate).toHaveBeenCalledWith("deliverables", undefined);
+    render(<ul><MetricWarningRow warning={warning} /></ul>);
+    expect(screen.getByText("General notice")).toBeInTheDocument();
+    expect(screen.queryByRole("link")).toBeNull();
   });
 
   it("the traceability chain links through the router", async () => {

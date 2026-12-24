@@ -54,6 +54,17 @@ describe("G2: the general review lists every paper that is not a rule book", () 
   });
 });
 
+describe("the Dashboard's number is the list it opens", () => {
+  it("reads every page of the contractor's submittals, not the newest 200 only", async () => {
+    sw = { enabled: true, review_roles: ["CONTRACTOR_SUBMITTAL"], exclude_roles: ["COMPANY_STANDARD"] } as typeof sw;
+    const all = Array.from({ length: 450 }, (_, i) => ({ id: `s${i}`, filename: `Invented ${i}.pdf`, document_role: "CONTRACTOR_SUBMITTAL", uploaded_at: "2026-11-18T08:00:00Z", indexed_at: null }));
+    documents.mockImplementation((o: { document_role?: string[]; limit: number; offset?: number }) => Promise.resolve({
+      ok: true, data: o.document_role ? all.slice(o.offset ?? 0, (o.offset ?? 0) + o.limit) : [], response: { headers: { get: () => (o.document_role ? "450" : "0") } } }));
+    render(<SubmittalsLandingView onOpenRun={vi.fn()} workspace isAdmin only="submittal" />);
+    expect(await screen.findByText("Submittals from contractors (450)")).toBeInTheDocument();
+  });
+});
+
 describe("G3: Review all is not offered while the general review is on", () => {
   const paper = { id: "d1", filename: "Invented paper.pdf", document_role: null, uploaded_at: "2026-11-18T08:00:00Z", indexed_at: null };
   it("general review on: one plain line, no Review all button", async () => {

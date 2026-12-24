@@ -74,11 +74,17 @@ export function kindWords(row: RegisterRow, typed: string | null): string {
   return row.needs.includes("not_read_yet") ? "Not read yet" : TYPE_UNCLEAR;
 }
 
-/** Why a value is empty, in two words: nobody looked for it yet, or the app looked and found none. */
+/** The app saw something (two dates, two numbers) and did not take it: the server's reason says what, and it is never called "not found". */
+export function unclear(flag: RegisterFlag | undefined): boolean {
+  return Boolean(flag && (flag.seen || (flag.state === "not_read" && flag.why && flag.why !== flag.words && !/^no /i.test(flag.why))));
+}
+
+/** Why a value is empty: nobody looked for it yet, or the app looked where such a value stands and saw none. */
 export function emptyWords(flag: RegisterFlag | undefined): string {
   if (flag?.state === "waiting") return "Not read yet";
   if (flag?.state === "not_applicable") return "Not used"; // a letter carries no revision
-  return !flag || flag.state === "not_yet" ? "Not checked" : "None found";
+  if (unclear(flag)) return "Not certain";
+  return !flag || flag.state === "not_yet" ? "Not looked for yet" : "Not found";
 }
 
 const bare = (text: string) => text.toLowerCase().replace(/\.[a-z0-9]{2,5}$/, "").replace(/[^a-z0-9]+/g, "");

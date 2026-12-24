@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import type { DocumentRecord, ReviewRunSummary } from "../../../../types/api";
 import { inboxStateOf } from "../../inbox/inboxState";
-import { allRunsOf, countsLine, hasFinishedReview, landingRowsOf, matchesName, rowChip } from "./landingRows";
+import { allRunsOf, countsLine, hasFinishedReview, landingRowsOf, markAlike, matchesName, rowChip } from "./landingRows";
 
 function run(over: Partial<ReviewRunSummary>): ReviewRunSummary {
   return {
@@ -130,4 +130,10 @@ describe("rowChip counts (v2.2)", () => {
     const by = (name: string) => hasFinishedReview(rows.find((r) => r.filename === name)!);
     expect([by("A.pdf"), by("B.pdf"), by("C.pdf"), by("D.pdf"), by("E.pdf")]).toEqual([true, true, false, false, false]);
   });
+});
+
+it("papers of one title say so, and no other paper does", () => {
+  const rows = landingRowsOf([], [run({}), run({ review_run_id: "run-2", submittal_document_id: "doc-2" }), run({ review_run_id: "run-3", submittal_document_id: "doc-3", submittal_filename: "Valve list.pdf" })]);
+  expect(Object.fromEntries(rows.map((r) => [r.documentId, r.alike]))).toEqual({ "doc-1": 2, "doc-2": 2, "doc-3": undefined });
+  expect(markAlike([])).toEqual([]);
 });

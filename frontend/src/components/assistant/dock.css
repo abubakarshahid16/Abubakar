@@ -1,15 +1,14 @@
 /* THE ASSISTANT BESIDE EVERY PAGE. Colours are the kit's tones, letter sizes the --size scale of look.css. */
 :root { --assistant-width: 400px; }
+/* On a wide window: a slim tab in the page's own right margin (24px or more), so it never lies over text (owner, 25 Dec 2026). */
 button.assistant-icon {
-  position: fixed; right: 20px; bottom: 20px; z-index: 30; display: flex; align-items: center; gap: 10px; padding: 6px 18px 6px 6px; cursor: pointer;
-  border: 1px solid var(--kit-primary-bg); border-radius: 999px; background: var(--color-ink-850); color: var(--color-slateish-100); box-shadow: var(--shadow-floating);
+  position: fixed; right: 0; top: 50%; z-index: 30; translate: 0 -50%; display: flex; flex-direction: column; align-items: center; gap: 8px; width: 24px; padding: 10px 0; cursor: pointer;
+  border: 1px solid var(--kit-primary-bg); border-right: 0; border-radius: 10px 0 0 10px; background: var(--color-ink-850); color: var(--color-slateish-100); box-shadow: var(--shadow-floating);
 }
-.assistant-icon .assistant-mark { width: 44px; height: 44px; border-radius: 999px; }
-.assistant-icon__words { font-size: var(--size-text, 16px); font-weight: 600; }
+.assistant-icon .assistant-mark { width: 18px; height: 18px; border-radius: 999px; }
+.assistant-icon__words { writing-mode: vertical-rl; font-size: var(--size-note, 14px); line-height: 1; font-weight: 600; }
 .assistant-icon:hover { background: var(--color-ink-800); }
 .assistant-icon:focus-visible, .assistant-dock button:focus-visible, .assistant-dock a:focus-visible, .assistant-dock summary:focus-visible, .assistant-dock textarea:focus-visible { outline: 2px solid var(--kit-primary-bg); outline-offset: 2px; }
-/* the "your review is ready" notice stands above the icon, and left of the open panel */
-[data-testid="finished-review-notice"][data-placement="right"] { bottom: 92px; }
 
 .assistant-dock {
   position: fixed; inset: 0 0 0 auto; z-index: 40; width: min(var(--assistant-width), 100vw); display: flex; flex-direction: column;
@@ -67,8 +66,14 @@ button.assistant-icon {
 @media (min-width: 1100px) { :root[data-assistant="open"] main#main { margin-inline-end: var(--assistant-width); } :root[data-assistant="open"] [data-testid="finished-review-notice"][data-placement="right"] { right: calc(var(--assistant-width) + 16px); bottom: 16px; } }
 /* the page keeps more room on a smaller screen, and its last row can be scrolled clear of the icon */
 @media (min-width: 561px) and (max-width: 1300px) { :root { --assistant-width: 360px; } }
-:root:has(.assistant-icon) main#main:not([class*="overflow-hidden"]) { padding-bottom: 96px; }
-@media (max-width: 560px) { button.assistant-icon { padding: 6px; } .assistant-icon__words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+/* a phone or a narrow window has no margin to stand in: a round button, and the page's last row can be scrolled clear of it */
+@media (max-width: 767px) {
+  button.assistant-icon { top: auto; right: 14px; bottom: 14px; translate: none; width: auto; padding: 5px; border-right: 1px solid var(--kit-primary-bg); border-radius: 999px; }
+  .assistant-icon .assistant-mark { width: 44px; height: 44px; }
+  [data-testid="finished-review-notice"][data-placement="right"] { bottom: 76px; } /* the "your review is ready" notice stands above the button */
+  .assistant-icon__words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  :root:has(.assistant-icon) main#main:not([class*="overflow-hidden"]) { padding-bottom: 96px; }
+}
 /* beside the panel an open query has the page to itself; its own "Back to the inbox" brings the list */
 @media (min-width: 1100px) and (max-width: 1700px) {
   :root[data-assistant="open"] [aria-labelledby="technical-queries-title"][class*="xl:grid-cols"] { grid-template-columns: minmax(0, 1fr); }

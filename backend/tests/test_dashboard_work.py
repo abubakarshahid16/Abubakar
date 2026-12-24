@@ -208,3 +208,17 @@ def test_the_standards_library_says_what_each_of_its_papers_is():
     words = {b["id"]: b["label"] for b in page["buttons"]}
     assert said["SAES-X-900 Invented"] == "Standard"
     assert said == {r["document_id"]: words[r["button"]] for r in page["rows"]}
+
+
+def test_two_submittals_of_one_title_say_what_tells_them_apart():
+    for doc, number, revision in (("a1", None, "0"), ("a2", None, "1"), ("b1", None, None), ("b2", None, None), ("c", None, None)):
+        _paper(doc, role="CONTRACTOR_SUBMITTAL", number=number, revision=revision, at="2026-03-08T09:00:00Z")
+    with db.connect() as c:
+        c.execute("UPDATE document_classification SET title = 'Study procedure' WHERE document_id IN ('a1', 'a2')")
+        c.execute("UPDATE document_classification SET title = 'Pump sheet' WHERE document_id IN ('b1', 'b2')")
+        c.execute("UPDATE documents SET filename = 'pump.pdf' WHERE id IN ('b1', 'b2')")
+    apart = {i["document_id"]: i["apart"] for i in _kinds()["submittal"]["items"]}
+    assert (apart["a1"], apart["a2"]) == ("Revision 0", "Revision 1")
+    same = {apart[d] for d in ("b1", "b2") if d in apart}  # the board names the first few only
+    assert same <= {"The app holds 2 files of this name"} and same
+    assert apart.get("c") is None

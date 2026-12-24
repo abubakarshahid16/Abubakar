@@ -3,6 +3,7 @@
  * the figures the server counted into sentences and an order. It counts nothing itself, and a figure that did not come is named as
  * missing (`unknown`), never taken as 0.
  */
+import { MISSING_SEARCH } from "../standards/missingAddress";
 import type { BriefQuery, DashboardBrief } from "../../api/dashboardBrief";
 import type { ManagementSummary, MetricWarning, MissingStandard, ReviewDashboard } from "../../types/api";
 import { daysWords } from "../../views/technicalQueryInbox";
@@ -147,7 +148,7 @@ export function needs(f: Figures): Need[] {
       why: "Our papers cite these standards. Until a licensed copy is added, a review says the standard is not held and leaves that point to an engineer.",
       decide: "Buy a licensed copy, or have an engineer check these points by hand?",
       rows: gaps.slice(0, ROWS).map((g) => ({ key: g.identifier, name: g.identifier, text: g.obtain?.publisher ?? "", note: `${n(g.cited_by.length)} ${plural(g.cited_by.length, "citation", "citations")}` })),
-      action: { words: "See the missing standards", to: { view: "standards" } },
+      action: { words: "See the missing standards", to: { view: "standards", search: MISSING_SEARCH } },
       foot: gaps.length > ROWS ? `The ${ROWS} cited most of ${n(gaps.length)} are shown.` : undefined,
     });
   }
@@ -268,7 +269,7 @@ export function readingTitle(d: DashboardBrief["documents"]): string {
 }
 export function readingNote(d: DashboardBrief["documents"]): string | undefined {
   if (d.total === 0) return undefined;
-  const parts = [d.reading ? `${n(d.reading)} ${plural(d.reading, "is", "are")} still being read.` : "", d.not_searchable ? `${n(d.not_searchable)} ${plural(d.not_searchable, "is", "are")} kept but cannot be searched: a scan without words, a workbook, or a reading that stopped.` : ""];
+  const parts = [d.reading ? `${n(d.reading)} ${plural(d.reading, "is", "are")} still being read.` : "", d.not_searchable ? `${n(d.not_searchable)} ${plural(d.not_searchable, "is", "are")} kept but cannot be searched${d.unsearchable?.length ? (d.unsearchable.length < d.not_searchable ? `. The first ${d.unsearchable.length} are named below, with the reason` : `. ${plural(d.not_searchable, "It is", "Each is")} named below, with the reason`) : ": a scan without words, a workbook, or a reading that stopped"}.` : ""];
   return parts.filter(Boolean).join(" ") || "Every paper has been read.";
 }
 
@@ -289,10 +290,12 @@ export function missingTitle(rows: MissingStandard[], cited: number): string {
   if (!second || first.cited_by.length > second.cited_by.length) return asked ? `${first.identifier} is the one to ask for first` : `${first.identifier} is the missing standard cited most`;
   return asked ? `${n(rows.length)} missing standards have not been asked for yet` : `${n(rows.length)} cited standards are not in the library`;
 }
+/** How many missing standards the Dashboard names; the rest stand in their own list. */
+export const MISSING_SHOWN = 8;
 export function missingNote(rows: MissingStandard[], cited: number): string | undefined {
   if (rows.length === 0) return undefined;
   const asked = cited - rows.length;
-  const which = rows.length > 5 ? `The five cited most, of ${n(rows.length)} that our papers cite and the library does not hold` : "Our papers cite these and the library does not hold them";
+  const which = rows.length > MISSING_SHOWN ? `The ${MISSING_SHOWN} cited most, of ${n(rows.length)} that our papers cite and the library does not hold` : "Our papers cite these and the library does not hold them";
   return asked > 0 ? `${which}. ${n(asked)} more ${plural(asked, "is", "are")} already asked for and not counted here.` : `${which}.`;
 }
 

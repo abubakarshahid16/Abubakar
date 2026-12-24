@@ -120,6 +120,25 @@ def _questions(pairs: list[tuple[dict, dict]], about: dict, loaded: set[str], to
 # ----------------------------------------------------------------------------------------------------------------------- reviews
 
 
+def _apart(shown: list[str], paper: dict[str, dict]) -> dict[str, str]:
+    """What tells papers of one title apart: the first of number, revision and file name that differs between all of them, or that the
+    same file is held twice. The owner saw one procedure twice with nothing to say why (25 Dec 2026)."""
+    alike: dict[str, list[str]] = {}
+    for doc in shown:
+        row = paper.get(doc) or {}
+        alike.setdefault(str(row.get("title") or row.get("name") or doc).strip().casefold(), []).append(doc)
+    out: dict[str, str] = {}
+    for docs in (d for d in alike.values() if len(d) > 1):
+        for field, words in (("number", "No. {}"), ("revision", "Revision {}"), ("name", "File: {}")):
+            values = [str(paper[d].get(field) or "").strip() if d in paper else "" for d in docs]
+            if all(values) and len({v.casefold() for v in values}) == len(values):
+                out |= {d: words.format(v) for d, v in zip(docs, values)}
+                break
+        else:
+            out |= dict.fromkeys(docs, f"The app holds {len(docs)} files of this name")
+    return out
+
+
 def _reviews(allowed: frozenset[str], rows: list[dict]) -> tuple[list[dict], set[str]]:
     """The contractor's submittals, reviewed or not, and the reviews of every other paper. A review waits exactly when the review page
     lists it as not signed (`Newest.awaiting`): those papers are the second answer."""
@@ -146,6 +165,7 @@ def _reviews(allowed: frozenset[str], rows: list[dict]) -> tuple[list[dict], set
         shown = sorted(ids, key=lambda d: (stage(d) == DONE, str((paper.get(d) or {}).get("uploaded_at") or ""), d))[:SHOWN]
         general = [face[d][1] for d in shown if d in face and face[d][0] == "general"]
         aim_review_runs.fill_counts(conn, general)
+        apart = _apart(ids, paper)
         out = []
         for doc in shown:
             run = face[doc][1] if doc in face else None
@@ -153,7 +173,7 @@ def _reviews(allowed: frozenset[str], rows: list[dict]) -> tuple[list[dict], set
             row = paper.get(doc) or {}
             out.append(_item(
                 run["review_run_id"] if run and "review_run_id" in run else run["id"] if run else doc, row.get("title") or row.get("name") or "A paper", stage(doc),
-                row.get("number"), document_id=doc, reviewed_run=run is not None,
+                row.get("number"), apart=apart.get(doc), document_id=doc, reviewed_run=run is not None,
                 added=I.saudi_day(row.get("uploaded_at")).isoformat() if I.saudi_day(row.get("uploaded_at")) else None,
                 reviewed=str(I.saudi_day(run.get("completed_at") or run.get("created_at")) or "") or None if finished else None,
                 signed=_signed_day(conn, run) if finished and stage(doc) == DONE else None,

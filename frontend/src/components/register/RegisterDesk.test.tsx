@@ -420,7 +420,7 @@ it("\u201cAll columns\u201d: a row opens the paper's record, an empty value is s
   expect(screen.queryByRole("button", { name: "Cards" })).toBeNull();
   expect(screen.queryByRole("checkbox")).toBeNull(); // nothing to tick for who cannot use it
   const line = screen.getByRole("button", { name: /Invented pump list/ }).closest("tr")!;
-  expect(line).toHaveTextContent("None found");
+  expect(line).toHaveTextContent("Not found");
   expect(within(line).getAllByRole("button")).toHaveLength(1);
   fireEvent.click(screen.getByRole("button", { name: /^Issued/ }));
   await waitFor(() => expect(calls.at(-1)!.searchParams.get("sort")).toBe("date"));
@@ -473,4 +473,14 @@ it("says so when \u201cAll columns\u201d cannot be read, and offers a file's too
   status = 200;
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   await waitFor(() => expect(listed()).toBe(3));
+});
+
+it("a value the app saw and did not take is never called not found: its record gives the reason", async () => {
+  const flag = (state: string, why: string) => ({ state, words: "not read", why, seen: null });
+  extra = [row("a", { revision: null, flags: { date: flag("not_read", "the first page shows more than one date: which one is current is not read"), revision: flag("not_read", "no revision in the file name or on the first page"), discipline: flag("not_yet", "") } as never })];
+  show();
+  expect(await screen.findByText("The first page shows more than one date: which one is current is not read.")).toBeInTheDocument();
+  expect(screen.getAllByText("Not certain").length).toBeGreaterThan(0);
+  expect(screen.getByText(/^Not seen in the file name or on the first pages: revision\./)).toBeInTheDocument();
+  expect(screen.getByText(/^The app has not looked for these yet: /)).toHaveTextContent("discipline");
 });

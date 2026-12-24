@@ -48,7 +48,7 @@ export function ChatStarters({
             onClick={() => onAsk(s.ask)}
             className="rounded-[var(--radius-md)] border border-ink-700 bg-ink-850 px-4 py-3 text-left motion-safe:transition-colors hover:border-signal-500/40 hover:bg-ink-800 disabled:opacity-50"
           >
-            <span className="block text-sm text-slateish-100">{s.ask}</span>
+            <span className="block text-sm text-slateish-100">{s.show ?? s.ask}</span>
             <span className="mt-0.5 block text-xs text-slateish-500">{s.kind}</span>
           </button>
         ))}

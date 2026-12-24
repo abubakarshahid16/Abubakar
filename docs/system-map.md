@@ -799,6 +799,7 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `standard_finder` | Many cited standards looked up among the held ones: `applicability.find_standard`'s answer, with each held name read once |
 | `standards_acquisition` | Standards beyond the client's own: WHERE to get a missing one, and a record of getting it |
 | `standards_inventory` | Standards inventory (B5 part 2): family, edition/revision, licence status, cover-page backfill, and which stan |
+| `cited_names` | The names on the missing standards list: what is no standard (a line of a form, a pressure class) and which spellings are one. |
 | `stated_value` | Order 124 item 9: a long stated value is quoted in a finding's text as a marked excerpt ending " …", never a raw table chunk; verdicts still use the whole value |
 | `statement_asks` | Orders 180.1 item 2: a plain statement paired with a blank field supports the row only if it asks the sheet to state something |
 | `subject_pairing` | Pairing rule 7: a requirement pairs with a datasheet field only when its subject is the same quantity (off by default) |

@@ -875,6 +875,11 @@ jobs:
         working-directory: frontend
         run: npx playwright test tests/e2e/review-screens-axe.spec.ts --config=playwright.phase0.config.ts
 
+      # The owner's pages as they are drawn (25 Dec 2026): menu height, overlaps, width, on all 11 pages at five window sizes.
+      - name: Measure the layout of all 11 pages
+        working-directory: frontend
+        run: npx playwright test tests/e2e/layout.spec.ts --config=playwright.phase0.config.ts
+
       - name: Chat end to end in a real browser (mocked API, sample data)
         working-directory: frontend
         run: npx playwright test --config=playwright.chat.config.ts

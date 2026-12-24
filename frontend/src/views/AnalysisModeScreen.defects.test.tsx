@@ -85,7 +85,7 @@ function mockSummary(body: unknown) {
 
 async function run() {
   fireEvent.change(screen.getByLabelText("Question"), { target: { value: "submittals" } });
-  fireEvent.click(screen.getByRole("button", { name: "Run analysis" }));
+  fireEvent.click(screen.getByRole("button", { name: "Get the answer" }));
   await screen.findByText(/removed from this summary/);
 }
 
