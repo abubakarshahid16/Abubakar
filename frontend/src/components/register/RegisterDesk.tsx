@@ -19,7 +19,7 @@ import { familyOf, signOf } from "./typeFamily";
 import { RegisterDeskRecord } from "./RegisterDeskRecord";
 import { RegisterTable, typeCell, type Place } from "./RegisterTable";
 import { TypeGroups } from "./TypeGroups";
-import { NEED_WORDS, READ_BY_APP, TO_DECIDE, decideTile, emptyWords, firstSort, fromFileName, kindWords, listWords, readTile, standing, titleLine } from "./needWords";
+import { BEST, NEED_WORDS, READ_BY_APP, TO_DECIDE, decideTile, emptyWords, firstSort, fromFileName, kindWords, listWords, readTile, standing, titleLine, type Order } from "./needWords";
 
 const PAGE = 50;
 const ORDERS: ReadonlyArray<readonly [string, string]> = [["uploaded_at-desc", "Newest added"], ["date-desc", "Newest issued"], ["title-asc", "Title, A to Z"], ["number-asc", "Number"], ["type-asc", "Type"]];
@@ -75,6 +75,7 @@ export interface RegisterDeskProps {
 export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, onOpen, onDetails, onReview, onRole, refreshKey, adding, pick, onFile, notice }: RegisterDeskProps) {
   const [view, setView] = useState<View>(() => viewFrom(initialSearch));
   const [order, setOrder] = useState(() => firstSort(viewFrom(initialSearch).need));
+  const [searched, setSearched] = useState<Order>(BEST); // while words are searched: the paper that fits them best first
   const [offset, setOffset] = useState(0);
   // an answer keeps the question it answers, so a heading never names a list that is not the one shown
   const [answer, setAnswer] = useState<Answer | null>(null);
@@ -95,12 +96,14 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
   }, [view]);
 
   const { need, button, q, shown, open } = view;
+  const searching = q.trim() !== "" && need !== "same_number"; // the files of one number stay together, searched or not
+  const { sort, direction } = searching ? searched : order; // strings, so a new object never asks the server again
   // what is asked for now, and what the list shown answers: while they differ the page says that it is loading
-  const asking = JSON.stringify([button, need, q, order, offset]);
+  const asking = JSON.stringify([button, need, q, sort, direction, offset]);
   const [answered, setAnswered] = useState<string | null>(null);
   const read = useCallback(async () => {
     const mine = ++seq.current;
-    const r = await registerPage({ button, needs: need, q, sort: order.sort, direction: order.direction, offset, limit: PAGE });
+    const r = await registerPage({ button, needs: need, q, sort, direction, offset, limit: PAGE });
     if (mine !== seq.current) return;
     if (r.ok) {
       setFailed(null);
@@ -113,7 +116,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
       told.current = true;
       onAvailable(false);
     } else setFailed(r.error.message);
-  }, [button, need, q, order, offset, asking, onAvailable]);
+  }, [button, need, q, sort, direction, offset, asking, onAvailable]);
   const started = useRef(false);
   useEffect(() => {
     const timer = window.setTimeout(() => { started.current = true; void read(); }, started.current ? 200 : 0);
@@ -165,13 +168,15 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
     setOrder(firstSort(next));
   };
   const choose = (id: string) => { setView((v) => ({ ...v, open: id })); setAsked((x) => x + 1); };
-  const sortBy = (sort: RegisterSort) => {
-    setOrder((now) => ({ sort, direction: now.sort === sort ? (now.direction === "asc" ? "desc" : "asc") : sort === "uploaded_at" ? "desc" : "asc" }));
+  const putInOrder = searching ? setSearched : setOrder; // an order chosen for a search ends with the search
+  const sortBy = (by: RegisterSort) => {
+    putInOrder({ sort: by, direction: sort === by ? (direction === "asc" ? "desc" : "asc") : by === "uploaded_at" ? "desc" : "asc" });
     setOffset(0);
   };
-  const column = (label: string, sort: RegisterSort) => ({
-    key: sort, label, onSort: () => sortBy(sort), sort: order.sort === sort ? (order.direction === "asc" ? "ascending" as const : "descending" as const) : null,
+  const column = (label: string, by: RegisterSort) => ({
+    key: by, label, onSort: () => sortBy(by), sort: sort === by ? (direction === "asc" ? "ascending" as const : "descending" as const) : null,
   });
+  const orders = searching ? [[`${BEST.sort}-${BEST.direction}`, "Best match"] as const, ...ORDERS] : ORDERS;
 
   const pressed = (id: RegisterNeedId) => need === id;
   const needsNow = listed?.page.needs ?? [];
@@ -184,7 +189,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
       <Band titleId="documents-title" title="Documents"
         lead={page ? undefined : "Reading the register"}
         actions={<>
-          <BandSearch id="desk-find" label="Find a paper" placeholder="Number, title or file name" value={q} onChange={(v) => change({ q: v })} />
+          <BandSearch id="desk-find" label="Find a paper" placeholder="Any words: title, kind, number or equipment tag" value={q} onChange={(v) => { change({ q: v }); if (v.trim() === "") setSearched(BEST); }} />
           <Button variant="primary" aria-expanded={addOpen} onClick={() => setAddOpen((x) => !x)}>{addOpen ? "Close adding" : "Add papers"}</Button>
         </>}>
         {toDecide.length > 0 ? (
@@ -200,14 +205,15 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
         ))}>
           {listed ? <strong data-testid="desk-list-words">{listWords(listed.page, listed.button, listed.need, listed.q)}</strong> : null}
           {shown === "desk" ? (
-            <SelectField id="desk-order" label="Order" value={`${order.sort}-${order.direction}`} onChange={(e) => { const [sort, direction] = e.target.value.split("-") as [RegisterSort, "asc" | "desc"]; setOrder({ sort, direction }); setOffset(0); }}>
-              {ORDERS.map(([value, words]) => <option key={value} value={value}>{words}</option>)}
-              {ORDERS.some(([value]) => value === `${order.sort}-${order.direction}`) ? null : <option value={`${order.sort}-${order.direction}`}>By the column pressed</option>}
+            <SelectField id="desk-order" label="Order" value={`${sort}-${direction}`} onChange={(e) => { const [by, way] = e.target.value.split("-") as [RegisterSort, "asc" | "desc"]; putInOrder({ sort: by, direction: way }); setOffset(0); }}>
+              {orders.map(([value, words]) => <option key={value} value={value}>{words}</option>)}
+              {orders.some(([value]) => value === `${sort}-${direction}`) ? null : <option value={`${sort}-${direction}`}>By the column pressed</option>}
             </SelectField>
           ) : null}
           {need ? <LinkButton tone="action" onClick={() => chooseNeed(need)}>Show every paper</LinkButton> : null}
         </ListBar>
         {need ? <Small>{NEED_WORDS[need].about}</Small> : null}
+        {listed?.page.partial_match && listed.q.trim() !== "" ? <Small>No paper has all of these words. These have all but one.</Small> : null}
         {failed ? <Notice tone="problem" title="The list could not be read again">{failed} What you see is the last answer.</Notice> : null}
 
         {shown === "columns" ? (<>

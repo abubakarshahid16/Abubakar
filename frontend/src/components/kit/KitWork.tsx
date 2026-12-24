@@ -29,7 +29,7 @@ export function WorkBoard({ id, title, rows, stages, foot }: { id: string; title
   return (
     <section className="kit-work" aria-labelledby={id}>
       <div className="kit-work__head"><h2 id={id}>{title}</h2>
-        <p className="kit-legend" aria-hidden="true">{used.map((k) => <span key={k}><i className={`kit-stage kit-stage--${k}`} />{stages[k]}</span>)}</p></div>
+        <p className="kit-legend" aria-hidden="true">{used.map((k) => <span key={k}><i className={`kit-portion kit-portion--${k}`} />{stages[k]}</span>)}</p></div>
       <ul className="kit-work__list">
         {rows.map((r) => {
           const said = r.words ?? STAGES.filter((k) => (r.parts[k] ?? 0) > 0).map((k) => `${n(r.parts[k]!)} ${stages[k].toLowerCase()}`).join(", ");
@@ -38,7 +38,7 @@ export function WorkBoard({ id, title, rows, stages, foot }: { id: string; title
             <span className="kit-work__name">{r.name}</span>{" "}
             <span className="kit-work__bar">{r.words ? <span className="kit-work__words">{r.words}</span> : <>
               <span className="sr-only">{said}</span>
-              {STAGES.map((k) => { const c = r.parts[k] ?? 0; return c > 0 ? <span key={k} aria-hidden="true" className={`kit-stage kit-stage--${k}`} style={{ "--kit-share": `${(100 * c) / most}%` } as CSSProperties}>{n(c)}</span> : null; })}</>}
+              {STAGES.map((k) => { const c = r.parts[k] ?? 0; return c > 0 ? <span key={k} aria-hidden="true" className={`kit-portion kit-portion--${k}`} style={{ "--kit-share": `${(100 * c) / most}%` } as CSSProperties}>{n(c)}</span> : null; })}</>}
             </span>{" "}
             <span className="kit-work__side">{r.late > 0 ? <strong className="kit-work__late">{n(r.late)} late</strong> : null}{r.late > 0 && r.wait ? " " : null}{r.wait ? <span>{r.wait}</span> : null}</span>
           </>;
@@ -84,14 +84,14 @@ export function StackBars({ label, kinds, weeks }: {
   const most = Math.max(1, ...weeks.map((w) => sum(w.counts)));
   return (
     <>
-      <p className="kit-legend" aria-hidden="true">{kinds.map((k) => <span key={k.id}><i className={`kit-kind kit-kind--${k.tone}`} />{k.name}</span>)}</p>
+      <p className="kit-legend" aria-hidden="true">{kinds.map((k) => <span key={k.id}><i className={`kit-hue kit-hue--${k.tone}`} />{k.name}</span>)}</p>
       <ol className="kit-bars kit-stack" aria-label={label}>
         {weeks.map((w) => (
           <li key={w.key} className="kit-bar" title={w.about}>
             <span className="kit-bar__value" aria-hidden="true">{n(sum(w.counts))}</span>
             <span className="sr-only">{w.about}</span>
             <span className="kit-stack__track" aria-hidden="true">
-              {[...kinds].reverse().map((k) => ((w.counts[k.id] ?? 0) > 0 ? <span key={k.id} className={`kit-kind kit-kind--${k.tone}`} style={{ height: `${(100 * w.counts[k.id]) / most}%` }} /> : null))}
+              {[...kinds].reverse().map((k) => ((w.counts[k.id] ?? 0) > 0 ? <span key={k.id} className={`kit-hue kit-hue--${k.tone}`} style={{ height: `${(100 * w.counts[k.id]) / most}%` }} /> : null))}
             </span>
             <span className="kit-bar__name" aria-hidden="true">{w.name}</span>
           </li>

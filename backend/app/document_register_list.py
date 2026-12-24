@@ -609,6 +609,8 @@ def picker_group_of(kind: str | None, role: str | None) -> str:
     the package it came in (a datasheet of the contract package stays with the contract papers there), else Other."""
     if role == "CONTRACTOR_SUBMITTAL" and kind != "standard":
         return "Submittals"
+    if role == "COMPANY_STANDARD":
+        return "Standards"  # used as a standard, whatever its type: the Standards Library lists it too, so both say one number
     return _GROUP_OF_KIND.get(kind or "") or _GROUP_OF_KIND.get(_TYPE_ECHOES_ROLE.get(role or "", ""), "Other")
 
 

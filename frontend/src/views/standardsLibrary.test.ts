@@ -32,9 +32,10 @@ describe("familyOf", () => {
   });
   it("knows the company's other families and the smaller publishers (walk of 24 Dec 2026: 577 of 980 stood under Other)", () => {
     const of = (document_number: string) => familyOf(row({ document_number }));
-    expect(["32-SAMSS-900", "SAEP-900", "00-SAIP-90", "ASTM A900", "EN 90204", "GI 0002.900"].map(of)).toEqual(["SAMSS", "SAEP", "SAIP", "ASTM", "EN", "GI"]);
+    expect(["32-SAMSS-900", "SAEP-900", "00-SAIP-90", "SAF-90", "SEC-90", "ASTM A900"].map(of)).toEqual(["SAMSS", "SAEP", "SAIP", "HCIS", "HCIS", "ASTM"]);
+    expect(["01-15_Marine Instructions.pdf", "Executive Regulation for Invented Things.pdf"].map((filename) => familyOf(row({ filename })))).toEqual(["Marine instructions", "Environmental regulations"]);
     expect([familyAbout("SAEP"), familyAbout("API")]).toEqual(["engineering procedures", ""]);
-    expect(familyOf(row({ filename: "2019-en-90.pdf" }))).toBe("Other"); // two small letters in a file name are no publisher
+    expect(familyOf(row({ filename: "Section 9 safety.pdf" }))).toBe("Other"); // a word that only begins like a code
   });
   it("is Other when nothing says, and does not match a word that only contains a family name", () => {
     expect(familyOf(row({ filename: "123.pdf" }))).toBe("Other");

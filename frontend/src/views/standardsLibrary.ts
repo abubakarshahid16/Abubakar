@@ -5,21 +5,23 @@
  */
 import type { StandardSummary } from "../types/api";
 
-/** Each family by the code that opens its numbers, in the page's order: the company's own first, then the public ones. `about` is what the
- *  code stands for, in plain words, only where the code alone says nothing to a manager. */
-const FAMILY_CODES = [
-  ["SAES", "engineering standards"], ["SAMSS", "materials specifications"], ["SAEP", "engineering procedures"], ["SAIP", "inspection procedures"],
-  ["SAIC", "inspection checklists"], ["SATIP", "typical inspection plans"], ["SATR", "test reports"], ["SAER", "engineering reports"], ["SABP", "best practices"],
-  ["AASD", "standard drawings"], ["GI", "general instructions"], ["KJO", ""],
-  ["API", ""], ["ASME", ""], ["ASTM", ""], ["ISO", ""], ["NACE", ""], ["AWS", ""], ["IEC", ""], ["IEEE", ""], ["NFPA", ""], ["ISA", ""], ["MSS", ""], ["EN", ""], ["BS", ""],
+/** The families in the page's order: the company's own first, then the authorities', then the public ones. `about` says what a code stands
+ *  for where the code alone says nothing to a manager. A family with more than one code, or none, is known by its words. */
+const FAMILY_LIST = [
+  { family: "SAES", about: "engineering standards" }, { family: "SAMSS", about: "materials specifications" },
+  { family: "SAEP", about: "engineering procedures" }, { family: "SAIP", about: "inspection procedures" },
+  { family: "KJO", about: "" }, { family: "TMD", about: "" }, { family: "CBD", about: "" }, { family: "Marine instructions", about: "", words: "marine[ _-]+instructions?" },
+  { family: "HCIS", about: "safety and security directives", words: "hcis|saf|sec" },
+  { family: "Environmental regulations", about: "", words: "executive[ _-]+regulations?|kepa|ncec" },
+  { family: "API", about: "" }, { family: "ASME", about: "" }, { family: "ASTM", about: "" }, { family: "ISO", about: "" }, { family: "NACE", about: "" },
+  { family: "AWS", about: "" }, { family: "IEC", about: "" }, { family: "IEEE", about: "" }, { family: "NFPA", about: "" },
 ] as const;
-export type Family = (typeof FAMILY_CODES)[number][0] | "Other";
-export const FAMILIES: readonly Family[] = [...FAMILY_CODES.map(([code]) => code), "Other"];
-export const familyAbout = (family: Family): string => FAMILY_CODES.find(([code]) => code === family)?.[1] ?? "";
+export type Family = (typeof FAMILY_LIST)[number]["family"] | "Other";
+export const FAMILIES: readonly Family[] = [...FAMILY_LIST.map((f) => f.family), "Other"];
+export const familyAbout = (family: Family): string => FAMILY_LIST.find((f) => f.family === family)?.about ?? "";
 
-// a two-letter code is also an ordinary part of a file name ("en", "gi"): it counts only in capitals and before a number
-const FAMILY_WORDS: ReadonlyArray<readonly [Family, RegExp]> = FAMILY_CODES.map(([code]) => [
-  code, code.length === 2 ? new RegExp(`(^|[^A-Za-z])${code}[ _-]?\\d`) : new RegExp(`(^|[^a-z])${code}([^a-z]|$)`, "i"),
+const FAMILY_WORDS: ReadonlyArray<readonly [Family, RegExp]> = FAMILY_LIST.map((f) => [
+  f.family, new RegExp(`(^|[^a-z])(${"words" in f ? f.words : f.family})([^a-z]|$)`, "i"),
 ]);
 
 /** The family whose word stands EARLIEST in one text ("ISO 9001 (see API 610)" is ISO), or null. */

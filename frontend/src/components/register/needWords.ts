@@ -103,8 +103,12 @@ export function titleLine(row: Pick<RegisterRow, "number" | "title" | "name" | "
 }
 
 /** How a list is best read: files sharing a number stand together; everything else, newest first. */
-export const firstSort = (need: RegisterNeedId | null): { sort: RegisterSort; direction: "asc" | "desc" } =>
+export interface Order { sort: RegisterSort; direction: "asc" | "desc" }
+export const firstSort = (need: RegisterNeedId | null): Order =>
   need === "same_number" ? { sort: "number", direction: "asc" } : { sort: "uploaded_at", direction: "desc" };
+
+/** While words are searched: the paper that fits them best stands first. */
+export const BEST: Order = { sort: "best", direction: "asc" };
 
 /** The line over the list: exactly which papers it holds ("12 contracts, of the 395 files that share a document number"). */
 export function listWords(page: RegisterPage, button: string, need: RegisterNeedId | null, q: string): string {

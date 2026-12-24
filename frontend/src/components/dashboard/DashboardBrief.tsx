@@ -182,7 +182,7 @@ function Deadlines({ queries: q, onOpen, ahead = false }: { queries: NonNullable
     { key: "c", look: "kit-mark--ready", words: `Coming, ${left(false)}`, used: has(false, true) }, { key: "d", look: "", words: "Coming, no reply ready", used: has(false, false) },
   ].filter((x) => x.used);
   // beside the board a mark has the colour its question has there
-  const stages = (["engineer", "send", "app"] as const).filter((s) => drawn.some((d) => d.queries.some((x) => stageOf(x) === s))).map((s) => ({ key: s, look: `kit-stage--${s}`, words: MARK_WORDS[s] }));
+  const stages = (["engineer", "send", "app"] as const).filter((s) => drawn.some((d) => d.queries.some((x) => stageOf(x) === s))).map((s) => ({ key: s, look: `kit-portion--${s}`, words: MARK_WORDS[s] }));
   return (
     <BandPart id="deadlines-title" testId="due-days" title={ahead ? weekTitle(q.due) : dueTitle(q.due)} note={dueNote(q)} panel={asList}
       action={<LinkButton tone="inherit" weight="semibold" onClick={() => setAsList((x) => !x)}>{asList ? "Show the days" : "Read as a list"}</LinkButton>}>
@@ -200,7 +200,7 @@ function WorkWeeks({ work }: { work: Work }) {
   const tone = (k: WorkKind) => Math.min(6, work.kinds.indexOf(k) + 1);
   return (
     <Insight testId="work-weeks" title={w.title} note={w.note}>
-      <StackBars label="What came in each week, by kind" kinds={seen.map((k) => ({ id: k.id, name: k.label, tone: tone(k) }))}
+      <StackBars label="What came in each week, of every sort" kinds={seen.map((k) => ({ id: k.id, name: k.label, tone: tone(k) }))}
         weeks={work.weeks.map((x, i) => ({ key: x.from, name: i === work.weeks.length - 1 ? "Now" : shortDay(x.from), counts: x.counts,
           about: `Week from ${shortDay(x.from)}: ${seen.map((k) => `${x.counts[k.id] ?? 0} ${k.many}`).join(", ")}` }))} />
     </Insight>

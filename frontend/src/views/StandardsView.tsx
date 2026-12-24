@@ -298,7 +298,7 @@ function StandardDetail({
     <section
       ref={top}
       aria-label={`Standard ${standard.document_number || standard.filename}`}
-      className={NEW_LOOK ? "mt-2 scroll-mt-4 rounded-[var(--radius-md)] border border-ink-600 bg-ink-850 p-4" : "rounded border border-white/15 p-3"}
+      className={NEW_LOOK ? "kit-card mt-2 scroll-mt-4" : "rounded border border-white/15 p-3"}
     >
       <header className="flex items-center justify-between gap-3">
         <h3 className="text-sm font-medium">

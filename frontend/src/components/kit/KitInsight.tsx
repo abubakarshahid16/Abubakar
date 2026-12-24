@@ -181,7 +181,7 @@ export function Horizon({ label, days, legend, hint, onMore, week = false }: {
               <span className="kit-horizon__stack" style={{ gridTemplateColumns: `repeat(${wide(d)}, minmax(0, 1fr))` }}>
                 {more > 0 ? <button type="button" className="kit-part kit-mark kit-mark--more" onClick={onMore} aria-label={`${more} more, ${d.name} ${d.date}`}>+{more}</button> : null}
                 {shown.map((m, i) => (
-                  <button key={m.key} type="button" className={`kit-part kit-mark${m.late ? " kit-mark--late" : ""}${m.stage ? ` kit-stage--${m.stage}` : m.ready ? " kit-mark--ready" : ""}`} aria-label={m.about}
+                  <button key={m.key} type="button" className={`kit-part kit-mark${m.late ? " kit-mark--late" : ""}${m.stage ? ` kit-portion--${m.stage}` : m.ready ? " kit-mark--ready" : ""}`} aria-label={m.about}
                     style={{ "--kit-at": at + i } as CSSProperties} onClick={m.onOpen} onPointerEnter={() => setSaid(m.about)} onFocus={() => setSaid(m.about)} onBlur={() => setSaid(null)}>{m.label}</button>
                 ))}
               </span>

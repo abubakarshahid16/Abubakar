@@ -188,7 +188,8 @@ def _deliverables(allowed: frozenset[str], today: date) -> list[dict]:
     rows = [r for r in deliverables.list_items(allowed_document_ids=allowed) if r["status"] != "superseded"]
     if not rows:
         return []
-    stage = {r["id"]: _STAGE_OF_DELIVERABLE.get(r["status"], IN_WORK) for r in rows}
+    # a line marked submitted with no paper behind it gives an engineer nothing to read: it stays in work
+    stage = {r["id"]: IN_WORK if (s := _STAGE_OF_DELIVERABLE.get(r["status"], IN_WORK)) == ENGINEER and not r["document_id"] else s for r in rows}
     left = {}
     for r in rows:
         due = I.saudi_day(r.get("due_date"))

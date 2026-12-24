@@ -187,6 +187,35 @@ describe("the page", () => {
     expect(await screen.findByRole("button", { name: /3 days late, reply approved, not sent yet/ })).toBeInTheDocument();
   });
 
+  it("shows every kind of contractor work, leads to each kind's own list, and names the papers only marked for review (owner, 24 Dec 2026)", async () => {
+    const line = (id: string, label: string, page: string, over: object) => ({
+      id, label, one: label, many: label, sign: "other", total: 1, stages: { app: 0, engineer: 1, send: 0, done: 0 }, late: 0, late_to_send: 0, dated: 0, stopped: 0, soon: null, since: null, not_timed: 0, page, search: null, items: [], ...over });
+    const b = brief({ late: [q("1", -3)], waiting: [q("2", 2, READY)] });
+    answer = { ...b, documents: { ...b.documents, needs: [...b.documents.needs, { id: "for_review", count: 143, of: 200, numbers: null }] }, work: {
+      kinds: [
+        line("TQ", "Technical queries", "technicalQueries", { search: "?kind=TQ" }),
+        line("submittal", "Submittals", "review", { search: "?show=unsigned", items: [{ id: "run-1", name: "Invented pump sheet", text: null, days_left: null, stage: "engineer", document_id: "d1", reviewed_run: true, added: "2026-03-01", reviewed: "2026-03-02", signed: null, comments: 4 }] }),
+        line("letter", "Letters", "documents", { stages: null, total: 14 }),
+        line("transmittal", "Transmittals", "documents", { total: 0, stages: { app: 0, engineer: 0, send: 0, done: 0 } }),
+      ],
+      weeks: [{ from: "2026-03-01", counts: { submittal: 1 } }, { from: "2026-03-08", counts: { TQ: 1 } }],
+    } } as unknown as Brief;
+    const open = vi.fn();
+    render(<DashboardBrief delivery={undefined} isAdmin onRetry={() => undefined} onOpen={open} />);
+    const board = await screen.findByRole("region", { name: "All contractor work" });
+    fireEvent.click(within(board).getByRole("button", { name: /Technical queries/ }));
+    expect(open).toHaveBeenLastCalledWith({ view: "technicalQueries", search: "?kind=TQ" });
+    fireEvent.click(within(board).getByRole("button", { name: /Submittals/ }));
+    expect(open).toHaveBeenLastCalledWith({ view: "review", search: "?show=unsigned" });
+    expect(within(board).getByText("14 kept, answers not recorded")).toBeInTheDocument();
+    expect(within(board).queryByRole("button", { name: /Transmittals/ })).toBeNull(); // nothing to open
+    const days = screen.getByRole("list", { name: "Open questions by deadline" });
+    expect(within(days).queryByRole("button", { name: /late/ })).toBeNull(); // what is late is said once, beside the board
+    fireEvent.click(screen.getByRole("button", { name: /143 library papers carry the mark/ }));
+    expect(open).toHaveBeenLastCalledWith({ view: "documents", search: "?needs=for_review" });
+    expect(screen.queryByText(/System details/)).toBeNull();
+  });
+
   it("says the figures could not be read, with no zero in their place", async () => {
     answer = null;
     render(<DashboardBrief delivery={undefined} isAdmin={false} onRetry={() => undefined} onOpen={() => undefined} />);

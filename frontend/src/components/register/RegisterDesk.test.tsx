@@ -82,6 +82,34 @@ it("says that another list is loading while the old one is still on the page, an
   expect(screen.queryByText("Loading the list you chose\u2026")).toBeNull();
 });
 
+it("words in the box bring the best match first, a server that does not know that order is asked again, and an empty box brings the usual order back", async () => {
+  show();
+  await screen.findByTestId("register-button-drawing");
+  const inner = vi.mocked(globalThis.fetch).getMockImplementation()!;
+  let old = false;
+  vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+    const url = new URL(String(input), "http://x");
+    if (url.searchParams.get("sort") !== "best") return inner(input, init);
+    calls.push(url);
+    if (old) return new Response(JSON.stringify({ detail: { code: "invalid_parameter", message: "Invented." } }), { status: 422, headers: { "Content-Type": "application/json" } });
+    const body = await (await inner(input, init)).json();
+    return new Response(JSON.stringify({ ...body, partial_match: true }), { status: 200, headers: { "Content-Type": "application/json" } });
+  });
+  const box = screen.getByLabelText("Find a paper"), order = screen.getByLabelText("Order") as HTMLSelectElement;
+  const only = "No paper has all of these words. These have all but one.";
+  fireEvent.change(box, { target: { value: "invented pump sheet" } });
+  expect(await screen.findByText(only)).toBeInTheDocument();
+  expect(order.selectedOptions[0].textContent).toBe("Best match");
+  old = true;
+  fireEvent.change(box, { target: { value: "invented pump" } });
+  await waitFor(() => expect(screen.queryByText(only)).toBeNull());
+  expect(calls.at(-1)!.searchParams.get("sort")).toBe("uploaded_at");
+  expect(screen.queryByText(/could not be read again/)).toBeNull();
+  fireEvent.change(box, { target: { value: "" } });
+  expect(within(order).queryByText("Best match")).toBeNull();
+  expect(order.value).toBe("uploaded_at-desc");
+});
+
 it("opens on the list its address names, and the address says what is shown", async () => {
   show({ initialSearch: "?needs=role&open=c" });
   await waitFor(() => expect(listed()).toBe(1));

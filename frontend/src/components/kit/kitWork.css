@@ -1,24 +1,24 @@
 /* Every kind of contractor work on one board (KitWork.tsx). On the dark band; one meaning a colour: blue waits for an engineer, violet
    waits to be sent, green is done, grey is still with the app. Red is only for late. */
 :root {
-  --kit-stage-app: #7487a3; --kit-stage-engineer: #8dbbff; --kit-stage-send: #c3aeff; --kit-stage-done: #5fd0ab; --kit-stage-fg: #0b1626;
-  --kit-kind-1: #2a66c8; --kit-kind-2: #a82a80; --kit-kind-3: #12a589; --kit-kind-4: #c77700; --kit-kind-5: #7a4be0; --kit-kind-6: #6b7788;
+  --kit-portion-app: #7487a3; --kit-portion-engineer: #8dbbff; --kit-portion-send: #c3aeff; --kit-portion-done: #5fd0ab; --kit-portion-fg: #0b1626;
+  --kit-hue-1: #2a66c8; --kit-hue-2: #a82a80; --kit-hue-3: #12a589; --kit-hue-4: #c77700; --kit-hue-5: #7a4be0; --kit-hue-6: #6b7788;
 }
 :root[data-theme="dark"] {
-  --kit-kind-1: #4f8fe8; --kit-kind-2: #d265b0; --kit-kind-3: #4fcdb8; --kit-kind-4: #e2a03f; --kit-kind-5: #9a7bf0; --kit-kind-6: #8593a8;
+  --kit-hue-1: #4f8fe8; --kit-hue-2: #d265b0; --kit-hue-3: #4fcdb8; --kit-hue-4: #e2a03f; --kit-hue-5: #9a7bf0; --kit-hue-6: #8593a8;
 }
 
 :root[data-look="new"] main {
-  & .kit-stage--app { background: var(--kit-stage-app); }
-  & .kit-stage--engineer { background: var(--kit-stage-engineer); }
-  & .kit-stage--send { background: var(--kit-stage-send); }
-  & .kit-stage--done { background: var(--kit-stage-done); }
-  & .kit-kind--1 { background: var(--kit-kind-1); }
-  & .kit-kind--2 { background: var(--kit-kind-2); }
-  & .kit-kind--3 { background: var(--kit-kind-3); }
-  & .kit-kind--4 { background: var(--kit-kind-4); }
-  & .kit-kind--5 { background: var(--kit-kind-5); }
-  & .kit-kind--6 { background: var(--kit-kind-6); }
+  & .kit-portion--app { background: var(--kit-portion-app); }
+  & .kit-portion--engineer { background: var(--kit-portion-engineer); }
+  & .kit-portion--send { background: var(--kit-portion-send); }
+  & .kit-portion--done { background: var(--kit-portion-done); }
+  & .kit-hue--1 { background: var(--kit-hue-1); }
+  & .kit-hue--2 { background: var(--kit-hue-2); }
+  & .kit-hue--3 { background: var(--kit-hue-3); }
+  & .kit-hue--4 { background: var(--kit-hue-4); }
+  & .kit-hue--5 { background: var(--kit-hue-5); }
+  & .kit-hue--6 { background: var(--kit-hue-6); }
 
   /* the board and what to do first; under them the days ahead and what changed */
   & .kit-band-pair { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(320px, 1fr); gap: 20px 24px; margin-top: 20px; }
@@ -47,7 +47,7 @@
   & .kit-work__row > .kit-sign { width: 22px; }
   & .kit-work__name { font-size: var(--size-text); line-height: 1.25; font-weight: var(--weight-strong); }
   & .kit-work__bar { display: flex; gap: 2px; height: 22px; }
-  & .kit-work__bar > .kit-stage { flex: 0 1 var(--kit-share); min-width: 24px; padding: 0 7px; border-radius: 4px; font-size: var(--size-note); line-height: 22px; font-weight: var(--weight-strong); font-variant-numeric: tabular-nums; color: var(--kit-stage-fg); overflow: hidden; }
+  & .kit-work__bar > .kit-portion { flex: 0 1 var(--kit-share); min-width: 24px; padding: 0 7px; border-radius: 4px; font-size: var(--size-note); line-height: 22px; font-weight: var(--weight-strong); font-variant-numeric: tabular-nums; color: var(--kit-portion-fg); overflow: hidden; }
   & .kit-work__words { font-size: var(--size-note); line-height: 22px; color: var(--kit-band-soft); }
   & .kit-work__side { font-size: var(--size-note); line-height: 1.3; text-align: right; color: var(--kit-band-soft); }
   & .kit-work__side > * { display: block; }

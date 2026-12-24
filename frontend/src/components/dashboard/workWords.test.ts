@@ -1,0 +1,62 @@
+/** The sentences of the work board (owner, 24 Dec 2026: every kind a contractor sends or asks for). Invented figures. */
+import { describe, expect, it } from "vitest";
+
+import type { WorkItem, WorkKind } from "../../api/dashboardWork";
+import { firstThings, inOrder, waitNote, waitOf, weeksWords, wordsOf, workHeadline } from "./workWords";
+
+const TODAY = "2026-03-10";
+const item = (over: Partial<WorkItem>): WorkItem => ({ id: "i", name: "INV-1", text: "Invented", days_left: null, stage: "engineer", ...over });
+const kind = (id: string, one: string, engineer: number, over: Partial<WorkKind> = {}): WorkKind => ({
+  id, label: `${one}s`, one, many: `${one}s`, sign: "other", total: engineer, stages: { app: 0, engineer, send: 0, done: 0 }, late: 0, late_to_send: 0, dated: 0, stopped: 0,
+  soon: null, since: null, not_timed: 0, page: "technicalQueries", search: null, items: [], ...over,
+});
+const work = (...kinds: WorkKind[]) => ({ kinds, weeks: [] });
+const day = (iso: string) => iso;
+
+describe("the first sentence", () => {
+  it("adds what waits over every kind, and names the late kind only when it is one", () => {
+    expect(workHeadline(work(kind("CFC", "CFC", 3, { late: 2, dated: 4 }), kind("submittal", "submittal", 5, { page: "review" })))).toBe("2 CFCs are late and 8 items wait for an engineer");
+    expect(workHeadline(work(kind("CFC", "CFC", 0, { late: 2 }), kind("TQ", "TQ", 0, { late: 1 })))).toBe("3 items are late");
+  });
+  it("says no deadline has passed only when a deadline is known", () => {
+    expect(workHeadline(work(kind("TQ", "TQ", 1)))).toBe("1 item waits for an engineer");
+    expect(workHeadline(work(kind("TQ", "TQ", 1, { dated: 1 })))).toBe("No known deadline has passed, and 1 item waits for an engineer");
+    expect(workHeadline(work())).toBe("Nothing from a contractor waits");
+  });
+});
+
+describe("a line of the board", () => {
+  it("an empty kind and one without steps are said in words, never as 0, and stand last", () => {
+    const none = kind("transmittal", "transmittal", 0), letters = kind("letter", "letter", 0, { total: 14, stages: null });
+    expect([none, letters, kind("TQ", "TQ", 2)].map(wordsOf)).toEqual(["none in the app yet", "14 kept, answers not recorded", undefined]);
+    expect(inOrder([none, letters, kind("TQ", "TQ", 2)]).map((k) => k.id)).toEqual(["TQ", "letter", "transmittal"]);
+  });
+  it("a waiting time is said only from a known day, and what it leaves out is said once", () => {
+    const tq = kind("TQ", "TQ", 3, { since: "2026-03-01", not_timed: 2 });
+    expect([waitOf(tq, TODAY), waitOf(kind("TQ", "TQ", 3), TODAY)]).toEqual(["oldest 9 days", undefined]);
+    expect(waitNote(work(tq))).toContain("2 questions from papers loaded into the app are left out");
+  });
+});
+
+describe("what to do first", () => {
+  const CFC = kind("CFC", "CFC", 2, { late: 1, late_to_send: 1, dated: 3, items: [item({ id: "late", days_left: -4, stage: "send" })], soon: { app: 0, engineer: 1, send: 1, first: "2026-03-11" } });
+  const TQ = kind("TQ", "TQ", 65, { since: "2026-02-01", items: [item({ id: "old", came: "2026-02-01" }), item({ id: "next", came: "2026-02-03" }), item({ id: "third", came: "2026-02-04" })] });
+  const SUB = kind("submittal", "submittal", 5, { page: "review", since: "2026-03-01" });
+  it("late, then due this week, then the biggest pile without a deadline with its oldest named, then the submittals to sign (coordinator, 24 Dec 2026)", () => {
+    const things = firstThings(work(SUB, TQ, CFC, kind("question", "other question", 1)), TODAY, day);
+    expect(things.map((t) => t.key)).toEqual(["late-CFC", "soon-CFC", "order-TQ", "sign-submittal"]);
+    expect(things[0]).toMatchObject({ title: "Send the 1 late CFC", late: true });
+    expect(things[1].why).toBe("1 to approve and 1 to send. The first is due tomorrow.");
+    expect(things[2]).toMatchObject({ title: "Approve 65 TQs, the oldest first", more: "See all 65" });
+    expect(things[2].items!.map((i) => i.id)).toEqual(["old", "next"]);
+    expect(things[2].why).toContain("The oldest came 37 days ago.");
+    expect(things[3].title).toBe("Check and sign 5 submittal reviews");
+  });
+  it("nothing waits: nothing is listed", () => expect(firstThings(work(kind("transmittal", "transmittal", 0)), TODAY, day)).toEqual([]));
+});
+
+it("the weekly title names what came in this week, and says when nothing did", () => {
+  const kinds = [kind("CFC", "CFC", 1), kind("submittal", "submittal", 1)];
+  expect(weeksWords({ kinds, weeks: [{ from: "2026-03-01", counts: { CFC: 1 } }, { from: "2026-03-08", counts: { CFC: 25, submittal: 1 } }] }).title).toBe("25 new CFCs and 1 new submittal came in this week");
+  expect(weeksWords({ kinds, weeks: [{ from: "2026-03-01", counts: { CFC: 1 } }, { from: "2026-03-08", counts: {} }] }).title).toBe("Nothing new came in this week");
+});

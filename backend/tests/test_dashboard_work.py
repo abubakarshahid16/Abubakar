@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
-from app import access, dashboard_brief, dashboard_work, db
+from app import access, dashboard_brief, dashboard_work, db, deliverables, submittal_review
 from app import document_register_list as L
 from app.main import app
 from tests.test_dashboard_brief import TODAY, _brief, _draft, _paper, _query, fixed_day, store  # noqa: F401 - fixtures
@@ -71,6 +71,14 @@ def test_a_submittal_without_a_review_is_in_work_and_letters_have_no_steps():
     assert brief["work"]["weeks"][-1] == {"from": "2026-03-08", "counts": {"submittal": 1}}
 
 
+def test_a_deliverable_marked_submitted_with_no_paper_behind_it_waits_for_nobody():
+    _paper("plan")
+    for title, paper in (("Invented plan", "plan"), ("Invented line", None)):
+        made = deliverables.create({"wbs_code": "INV-1", "title": title, "deliverable_type": "plan", "revision": title, "document_id": paper, "status": "submitted"}, created_by=None)
+        assert made["status"] == "submitted"
+    assert _kinds()["deliverable"]["stages"] == {"app": 1, "engineer": 1, "send": 0, "done": 0}
+
+
 def test_only_what_the_caller_may_open_is_on_the_board():
     _paper("mine", role="CONTRACTOR_SUBMITTAL")
     _paper("theirs", role="CONTRACTOR_SUBMITTAL")
@@ -96,6 +104,7 @@ def test_the_standards_library_says_what_each_of_its_papers_is():
     for doc in ("SAES-X-900 Invented", "Invented Company Procedure"):
         _paper(doc, role="COMPANY_STANDARD")
         _type(doc, "standard")
+    submittal_review.ensure_schema()
     client = TestClient(app)
     said = {r["id"]: r["kind"] for r in client.get("/api/standards").json()}
     page = client.get("/api/register", params={"limit": 200}).json()
