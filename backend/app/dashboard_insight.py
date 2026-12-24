@@ -4,9 +4,10 @@ person a person named for them, and the contract clauses the contractor's own re
 THE NAME IS A LABEL, not a permission: it is typed by an administrator, one for each discipline, and changes neither who may open a question nor who
 answers it. A question given to a person on the TQ and CFC page (`assignee_user_id`) counts as that person's.
 
-THE CLAUSES are read by code from the form's REFERENCE lines only (`technical_query_cited.cited`): the rest of a form quotes the contract's
-procedure for asking, which says nothing about the question. A clause is placed only when its line names exactly one part of the contract, and an
-attachment only with the schedule it belongs to: each part numbers its own clauses, and a wrong pair would be an invented reference. No model, nothing leaves the computer.
+THE CLAUSES are read by code from the form's REFERENCE lines only (`technical_query_cited.reference_lines`): the rest of a form quotes the
+contract's procedure for asking, which says nothing about the question. A clause counts only when it is written directly beside its schedule
+("Schedule B, Attachment V, Rev 6, Section 7.2"; "clause 4.2 of Schedule B"): each part numbers its own clauses, and a wrong pair would be an
+invented reference. Any other clause is left out, and the page says how many questions gave one. No model, nothing leaves the computer.
 
 ACCESS (rule 5). Only the questions the caller may open are counted, and a question with a paper the caller may not open gives no clause.
 """
@@ -14,11 +15,11 @@ ACCESS (rule 5). Only the questions the caller may open are counted, and a quest
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 from typing import Any
 
 from . import access, technical_queries, technical_query_inbox
-from . import contract_checks as CC
 from .db import connect
 
 TABLE = "query_people"
@@ -86,10 +87,32 @@ def _people(conn, owed: list[dict]) -> list[dict]:
     ]  # fmt: skip
 
 
-def _label(part, clause: str) -> str:
-    (word, label), parent = part
-    own = f"{word.capitalize()} {label}"
-    return f"{f'{parent[0].capitalize()} {parent[1]}, ' if parent else ''}{own}, clause {clause}"
+_NO = r"(\d{1,3}(?:\.\d{1,3}){0,4})(?!\d|\.\d)"  # the whole number, never its first digits
+_WORD = r"(?i:sub-?clause|clause|section|article|para(?:graph)?)s?\s*(?:(?i:no)\.?\s*)?"
+_SCHEDULE = r"\b(?i:schedule)\s+[\"\u201c']?([A-Z]{1,2}|\d{1,2})[\"\u201d']?(?![\w.])"
+_LOWER = r"(?i:(attachment|appendix|annex|exhibit))\s+[\"\u201c']?([A-Z]{1,5}|\d{1,2})[\"\u201d']?(?![\w.])"
+_REV = r"(?:[\s,(\u2013-]*(?i:rev(?:ision)?)\.?\s*\w{1,3}\)?)?"
+_TITLE = r"(?:\s*\([^()\d]{1,60}\))?"  # the part's own title in brackets; a number in it could be another paper's
+_GAP = r"[\s,:\u2013-]*"
+_ELSEWHERE = r"(?!\s*(?i:of|in|from)\b)"  # "clause 7.1 of the Agreement" is not the schedule's
+_BESIDE = re.compile(f"{_SCHEDULE}{_TITLE}{_REV}(?:{_GAP}{_LOWER}{_TITLE}{_REV})?{_GAP}{_WORD}{_NO}{_ELSEWHERE}")
+_MORE = re.compile(rf"\s*(?:,|&|(?i:and))\s*(?:{_WORD})?(?=\d{{1,3}}\.\d){_NO}{_ELSEWHERE}")
+_OF = re.compile(f"\\b{_WORD}{_NO}\\s+(?i:of|in)\\s+{_SCHEDULE}(?!{_TITLE}{_REV}{_GAP}{_LOWER})")
+
+
+def placed(line: str) -> list[str]:
+    """The clauses a reference line writes directly beside their schedule, each once: "Schedule B, Attachment V, clause 7.2"."""
+    out = []
+    for m in _BESIDE.finditer(line):
+        schedule, word, lower, number = m.groups()
+        part = f"Schedule {schedule}{f', {word.capitalize()} {lower}' if word else ''}"
+        out.append(f"{part}, clause {number}")
+        at = m.end()
+        while more := _MORE.match(line, at):
+            out.append(f"{part}, clause {more.group(1)}")
+            at = more.end()
+    out += [f"Schedule {m.group(2)}, clause {m.group(1)}" for m in _OF.finditer(line)]
+    return list(dict.fromkeys(out))
 
 
 def _named(row: dict) -> list[str]:
@@ -105,13 +128,9 @@ def _named(row: dict) -> list[str]:
     except ValueError:
         pages = []
     pages = technical_query_company_words.context([p for p in pages if isinstance(p, dict)], row["ref_key"])
+    pages = technical_query_company_words.for_the_app(pages, row["ref_key"])[0]  # whose words are not certain: only what stands before COMPANY's box
     texts = [str(row["extracted_question"] or ""), *(str(p.get("text") or "") for p in pages)]
-    found: list[str] = []
-    for line in technical_query_cited.reference_lines(texts):
-        pairs = technical_query_cited.cited([f"REF.1 {line}"])
-        parts = {part for part, _ in pairs}
-        if len(parts) == 1 and (part := next(iter(parts))) and (part[1] or CC.DEPTH.get(part[0][0]) == 0):
-            found += [label for _, clause in pairs if clause and (label := _label(part, clause)) not in found]
+    found = list(dict.fromkeys(c for line in technical_query_cited.reference_lines(texts) for c in placed(line)))
     _kept[row["id"]] = (mark, found)
     return found
 

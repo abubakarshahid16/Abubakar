@@ -194,8 +194,8 @@ def _weeks(pairs: list[tuple[dict, dict]], today) -> list[dict]:
     # answered: approved here, or a reply a register or an e-mail records with its day, whichever was first; also once the question is closed.
     # The same questions as `received`: one opened from a paper loaded into the app is in neither
     told = {}
-    for r, i in pairs:
-        known = technical_query_records.of(r, technical_query_inbox.saudi_day(i["latest_at"])) if r["id"] not in loaded else None
+    for r, _ in pairs:
+        known = technical_query_records.of(r, None) if r["id"] not in loaded else None  # a later e-mail does not undo that week's answer
         if known and known["state"] == technical_query_records.REPLIED and known["replied_on"]:
             told[r["id"]] = known["replied_on"]
     answered = Counter(week(min(filter(None, (approved.get(q), told.get(q))))) for q in {*approved, *told} - loaded)

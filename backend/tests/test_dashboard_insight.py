@@ -56,17 +56,31 @@ def test_a_clause_counts_once_a_question_from_the_reference_lines_only():
     assert (got["naming"], got["of"]) == (3, 3)
 
 
+B42 = "Schedule B, clause 4.2"
+
+
 @pytest.mark.parametrize(("line", "said"), [
-    ("Schedule B clause 4.2, Schedule C clause 1.1", []),  # which clause is whose cannot be said by code: no pair is invented
-    ("Schedule A and Schedule C clause 4.2", []),
-    ("Attachment V, clause 4.2", []),  # every schedule can have an attachment V
-    ("Schedule B - Attachment V, Section 7.2", ["Schedule B, Attachment V, clause 7.2"]),
-    ("Schedule B, clauses 4.2; clause 4.3", ["Schedule B, clause 4.3"]),
+    ("Schedule B clause 4.2, Schedule C clause 1.1", [B42, "Schedule C, clause 1.1"]),
+    ("Schedule A and Schedule B clause 4.2", [B42]),
+    ("Schedule B clause 4.2, Attachment V clause 1.1", [B42]),  # every schedule can have an attachment V
+    ("Schedule B clause 4.2 and Attachment V", [B42]),
+    ("Attachment V, clause 4.2", []),
+    ("Schedule B - Attachment V, Rev 6, Section 7.2", ["Schedule B, Attachment V, clause 7.2"]),
+    ("Schedule \u201cB\u201d (Scope of Work) Rev. 07, Clause No. 4.2.", [B42]),
+    ("Schedule B and Schedule C clause 1.1, clause 1.2, 1.3 and 1.4", [f"Schedule C, clause 1.{n}" for n in (1, 2, 3, 4)]),
+    ("Schedule B clause 4.2; Project Specification ABC-SPEC-001 section 5.1", [B42]),
+    ("Schedule B clause 4.2; Datasheet DS-100 section 3", [B42]),
+    ("Schedule B clause 4.2, meeting minutes section 9.1", [B42]),
+    ("Schedule B; clause 7.1 of the Agreement", []),
+    ("Schedule B, clause 7.1 of the Agreement", []),
+    ("Schedule B (see DS-100) clause 3.1", []),
+    ("Article 5 of the Contract; Schedule B", []),
+    ("clause 4.2 of Schedule B", [B42]),
+    ("clause 4.2 of Schedule B, Attachment V", []),
+    ("schedule of works, clause 4.2", []),
 ])  # fmt: skip
-def test_a_clause_is_never_paired_with_a_part_its_line_does_not_give_it(line, said):
-    for n in (1, 2):
-        _pages(_query(n, None), f"REF.1 {line}")
-    assert [r["clause"] for r in dashboard_insight.insight(EVERYTHING)["clauses"]["rows"]] == said
+def test_a_clause_is_never_given_to_a_part_its_line_does_not_write_beside_it(line, said):
+    assert dashboard_insight.placed(line) == said
 
 
 def test_a_closed_question_names_no_clause_and_a_changed_form_is_read_again():
@@ -114,8 +128,11 @@ def test_only_an_administrator_names_a_person_and_a_name_opens_nothing():
 def test_a_week_counts_a_reply_on_record_as_answered_on_its_day(monkeypatch, state, day, status, answered):
     from app import technical_query_records as records
 
-    _query(1, None, status)
-    monkeypatch.setattr(records, "of", lambda row, last: {"state": state, "replied_on": day, "held": True, "source": "s"})
+    q = _query(1, None, status)
+    with db.connect() as conn:  # the contractor wrote again after the reply: the week in which it was answered stays
+        conn.execute("UPDATE query_messages SET received_at='2026-03-09T08:00:00Z' WHERE query_id=?", (q,))
+        conn.commit()
+    monkeypatch.setattr(records, "records", lambda: {"CFC-901": {"state": state, "replied_on": day, "held": True, "source": "s"}})
     weeks = dashboard_brief.brief(EVERYTHING)["queries"]["weeks"]
     assert (sum(w["answered"] for w in weeks), sum(w["approved"] for w in weeks), sum(w["received"] for w in weeks)) == (answered, 0, 1)
 
