@@ -44,10 +44,11 @@ def doc(
     kind: str | None = None,
     number: str | None = None,
     status: str = "ready",
+    name: str | None = None,
 ) -> None:
     with db.connect() as conn:
         conn.execute("INSERT INTO documents (id,filename,sha256,size_bytes,stored_path,status,page_count,uploaded_at) "
-                     "VALUES (?,?,?,1,?,?,1,?)", (doc_id, f"INV-{doc_id}.pdf", f"sha-{doc_id}", f"{doc_id}.pdf", status, NOW))  # fmt: skip
+                     "VALUES (?,?,?,1,?,?,1,?)", (doc_id, name or f"INV-{doc_id}.pdf", f"sha-{doc_id}", f"{doc_id}.pdf", status, NOW))  # fmt: skip
         conn.execute("INSERT INTO pages (document_id,page_no,text,char_count,batch_no) VALUES (?,1,?,?,0)",
                      (doc_id, f"secret page words of {doc_id}", 20))  # fmt: skip
         if role or number:
@@ -62,7 +63,7 @@ def doc(
 
 @pytest.fixture
 def library(monkeypatch):
-    doc("ctr1", role="CONTRACT_DOCUMENT")
+    doc("ctr1", role="CONTRACT_DOCUMENT", name="Schedule Z - ctr1.pdf")
     doc("ctr2", kind="contract")  # no role: recorded as a contract
     doc("std1", role="COMPANY_STANDARD", number="INV-STD-100")
     doc("pub1", number="ISO 99999")  # an unroled public standard

@@ -292,7 +292,9 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
                 row["where"][name] = e["where"]
         row["button"] = kind[doc_id]
         # the Type column says what the button says: with no recorded type, the kind the one decision gave (never "Unknown" beside a tab)
-        row["type_words"] = R.label_of(row["type"]) or (dict(R.BUTTONS).get(row["button"]) if row["button"] != "other" else None) or "Unknown"
+        # a type that only repeats the role ("Contract" on every paper of the contract package) says nothing the button does not
+        echo = row["type"] is not None and row["type"] == _TYPE_ECHOES_ROLE.get(row["role"] or "") and row["button"] != row["type"]
+        row["type_words"] = (None if echo else R.label_of(row["type"])) or (dict(R.BUTTONS).get(row["button"]) if row["button"] != "other" else None) or "Unknown"
         out.append(row)
     library = allowed if not with_kept_apart else library_ids(scope.allowed_document_ids)
     _same_number(out, library)
@@ -491,15 +493,38 @@ def type_of(register_kind: str | None, recorded: dict | None, role: str | None =
 def _kinds(conn, ids: set[str]) -> dict[str, str]:
     if not ids:
         return {}
-    cls = {r["document_id"]: r for r in conn.execute("SELECT document_id, register_kind, document_role FROM document_classification")
+    cls = {r["document_id"]: r for r in conn.execute("SELECT document_id, register_kind, document_role, register_evidence FROM document_classification")
            if r["document_id"] in ids}
     rec = {r["document_id"]: dict(r) for r in conn.execute("SELECT document_id, kind, confirmed_by FROM document_kinds")
            if r["document_id"] in ids}
+    names = dict(conn.execute("SELECT id, filename FROM documents").fetchall())
+    # the role says where a paper came from (the contract package, the standards folder), not what it is: its own name and title do
+    own = shown_only.for_documents(conn, {i: names[i] for i in ids if i in names and i in cls and cls[i]["document_role"] in _TYPE_ECHOES_ROLE})
     out = {}
     for doc_id in ids:
         c = cls.get(doc_id)
         role = c["document_role"] if c else None
-        out[doc_id] = R.button_of(type_of(c["register_kind"] if c else None, rec.get(doc_id), role), role)
+        kind = type_of(c["register_kind"] if c else None, rec.get(doc_id), role)
+        out[doc_id] = R.button_of(kind, role)
+        by_hand = _evidence(c["register_evidence"] if c else None).get(R.FIELDS["type"])
+        if (rec.get(doc_id) or {}).get("confirmed_by") or (isinstance(by_hand, dict) and by_hand.get("where") == R.WHERE_BY_HAND):
+            if kind and role == "CONTRACT_DOCUMENT":  # a person's word outranks the role and every reading
+                out[doc_id] = R.button_of(kind, None)
+            continue
+        got = own.get(doc_id, {})
+        if role == "CONTRACT_DOCUMENT" and "contract_kind" in got:
+            read = got["contract_kind"][0]
+            if read != "design":
+                out[doc_id] = read
+            elif out[doc_id] == "contract":  # not the contract itself: the kind the reader recorded, else a design paper with no known kind
+                recorded = R.button_of(kind, None) if kind else "other"
+                out[doc_id] = recorded if recorded not in ("other", "contract", "standard") else "design"
+        elif role == "COMPANY_STANDARD":
+            out[doc_id] = shown_only.standard_kind(names[doc_id], got.get("title", (None,))[0]) or out[doc_id]
+        elif role == "SUPPORTING_DOCUMENT" and out[doc_id] == "other":
+            out[doc_id] = shown_only.supporting_kind(names[doc_id]) or "other"
+        elif role is None and out[doc_id] == "other" and doc_id in names and shown_only.is_schedule(names[doc_id]):
+            out[doc_id] = "contract"
     return out
 
 
@@ -525,10 +550,11 @@ _GROUP_OF_KIND = {
 
 
 def picker_group_of(kind: str | None, role: str | None) -> str:
-    """The review page picker's group of a document whose kind `kinds` gave: Submittals by role, else by that kind, else Other."""
+    """The review page picker's group of a document whose kind `kinds` gave: Submittals by role, else by that kind, else by
+    the package it came in (a datasheet of the contract package stays with the contract papers there), else Other."""
     if role == "CONTRACTOR_SUBMITTAL" and kind != "standard":
         return "Submittals"
-    return _GROUP_OF_KIND.get(kind or "", "Other")
+    return _GROUP_OF_KIND.get(kind or "") or _GROUP_OF_KIND.get(_TYPE_ECHOES_ROLE.get(role or "", ""), "Other")
 
 
 def boundary_words(kept: int) -> str:

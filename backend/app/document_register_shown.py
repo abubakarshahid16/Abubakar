@@ -13,7 +13,10 @@ that frame it on the page, or from two or more words of the file name; anything 
 
 from __future__ import annotations
 
+import json
 import re
+from functools import lru_cache
+from pathlib import Path
 
 from . import document_register as R
 
@@ -52,7 +55,7 @@ _FURNITURE = re.compile(
     r"|\b\d+ of \d+\b|^(?:page|sheet|previous|next|issued?|contact|rev|revision|date|effective|approved|prepared|checked|scale|client"
     r"|contents|table of|scope|conflicts|references|(?:company )?(?:doc|document|contract|order|service order)\.? no)\b"
     r"|general use|uncontrolled|confidential|all rights reserved|^rev(?:ision)?\.? ?\w{1,3}$", re.I)
-_FEED_TOP = re.compile(r"^uncontrolled when printed$", re.I)
+_FEED_TOP = re.compile(r"^(?:uncontrolled when printed|rev\. [0-9A-Z]{1,2})$", re.I)
 _FEED_END = re.compile(r"^contractor doc(?:ument)?\.? no\b\.?\s*:?\s*(?P<v>.*)$", re.I)
 _STANDARD_END = re.compile(r"^document responsibility\s*:", re.I)
 _MAX_LINES = 5
@@ -139,6 +142,101 @@ def page_title(number: str, page: str) -> str | None:
     return None
 
 
+#: What a FEED paper IS, by the words of its own title, the surest first.
+_TITLE_KIND = tuple((kind, re.compile(words, re.I)) for kind, words in (
+    ("datasheet", r"\bdata ?-?sheets?\b"),
+    ("pid", R._PID.pattern),
+    ("calculation", r"\bcalculations?\b|\bsizing\b"),
+    ("specification", r"\bspecifications?\b|\bphilosophy\b|\bbasis\b|\bcriteria\b|\bdesign data\b|\brequirements?\b"),
+    ("study", r"\breports?\b|\bstudy\b|\bassessment\b|\banalysis\b|\bhazop\b|\bhazid\b"),
+    ("list", r"\blist(?:ing)?\b|\bregister\b|\bindex\b(?! \()|\bschedule\b|\bsummary\b|\bbalances?\b"),
+    ("drawing", r"\bdiagrams?\b|\blayouts?\b|\bplot plan\b|\bdrawings?\b|\bcauses? (?:&|and) effects?\b"),
+    ("procedure", r"\bprocedures?\b|\bplan\b|\bstrategy\b|\bmanual\b|\binstructions?\b|\bguidelines?\b"),
+    ("study", r"\btopographic\b|\bgeophysical\b|\bgeotechnical\b|\bsurvey\b"),
+))
+#: The type code in a FEED number, used only when the title does not say (a drawing often has no readable title). "PP" is left out on
+#: purpose: it is used for plans and for survey reports alike.
+_CODE_KIND = {
+    "PDS": "datasheet", "SP": "datasheet", "PID": "pid", "PFD": "drawing", "MSD": "drawing", "DW": "drawing", "CN": "calculation",
+    "JSS": "specification", "JSD": "specification", "RT": "study", "NM": "list", "EL": "list", "ML": "procedure",
+}
+_FEED_CODE = re.compile(rf"(?=(?:{_FEED_SHAPE}){_END})\d{{6}}[A-Z]-\d{{4}}-(?P<code>[A-Z]{{2,4}})-", re.I)
+_CONTRACT_WORDS = re.compile(
+    r"\bschedule\b|\bagreement\b|\bannexure\b|\bcontract\b|\bterms (?:and|&) conditions\b|\bamendment\b|\bcompensation for changes\b", re.I)
+_CONTRACT_PAGE = re.compile(r"\b(?:contract|tender) no\b|\bschedule\s*[\"“”'][A-Z][\"“”']", re.I)
+_STANDARD_NAME = re.compile(
+    r"^\W*(?:SAES|SAEP|SAER|SABP|SATIP|SAIP|SAIC|SATR|\d{2}[- ]?(?:SAMSS|SAIP|SATIP)|SAF|SEC|API|ASME|ASTM|ISO|IEC|NACE|NFPA|EN|BS)(?![A-Za-z])", re.I)
+_COMPANY_WORDS = re.compile(
+    r"\bprocedures?\b|\binstructions?\b|\bcirculars?\b|\bregulations?\b|\bpolicy\b|\bmanual\b|\bguidelines?\b|\bwaste management\b", re.I)
+#: The company's own procedure series ({"company": ["ABC"]}), in the data folder and never in the public repository. No file: words only.
+LOCAL_SERIES = "register_series.local.json"
+
+
+def _company_series() -> tuple[str, ...]:
+    from .config import settings
+
+    path = Path(settings.data_dir) / LOCAL_SERIES
+    try:
+        stamp = path.stat().st_mtime_ns
+    except OSError:
+        return ()
+    return _series(str(path), stamp)
+
+
+@lru_cache(maxsize=2)
+def _series(path: str, _stamp: int) -> tuple[str, ...]:
+    try:
+        got = json.loads(Path(path).read_text(encoding="utf-8")).get("company")
+    except (OSError, ValueError, AttributeError):
+        return ()
+    return tuple(s.upper() for s in got if isinstance(s, str) and s.strip()) if isinstance(got, list) else ()
+
+
+def is_schedule(filename: str) -> bool:
+    """A paper with no role whose name says it is a contract schedule ("SCHEDULE Z - Att II")."""
+    return bool(re.search(r"\bschedule [A-Z]\b(?![-'\u2019])", R._stem(filename).replace("_", " "), re.I))
+
+
+def contract_kind(filename: str, title: str | None, pages: list[tuple[int, str]]) -> str | None:
+    """What a paper of the contract package is (a contract page names itself in its first line, not somewhere below). A FEED paper: its title's words, else its number's type code, else "design". Any other:
+    the contract itself when its name, title or first pages say so; "design" when they were read and do not; None when not read yet."""
+    own = _FEED_CODE.match(R._stem(filename).strip())
+    code = own["code"].upper() if own else None
+    if code == "SOW":
+        return "contract"  # the scope of work is an attachment of the contract
+    if code:
+        for kind, words in _TITLE_KIND:
+            if title and words.search(title):
+                return kind
+        return _CODE_KIND.get(code, "design")
+    if _CONTRACT_WORDS.search(f"{filename} {title or ''}".replace("_", " ")) or any(
+            _CONTRACT_PAGE.search(" ".join(t.split())[:200]) for _n, t in pages[:2]):
+        return "contract"
+    return "design" if any(t.strip() for _n, t in pages) else None
+
+
+_VENDOR_LIST = re.compile(r"\bapproved vendors\b|\bvendors?\b.*\blist\b|\blist\b.*\bvendors?\b", re.I)
+
+
+def supporting_kind(filename: str) -> str | None:
+    """What a supporting paper with no known kind is, only when its name says so."""
+    name = R._stem(filename).replace("_", " ")
+    return "list" if _VENDOR_LIST.search(name) else ("company" if _COMPANY_WORDS.search(name) else None)
+
+
+def _company_name(name: str) -> bool:
+    ours = _company_series()
+    return bool(ours and re.match(rf"\W*(?:{'|'.join(map(re.escape, ours))})(?![A-Za-z])", name, re.I))
+
+
+def standard_kind(filename: str, title: str | None) -> str | None:
+    """"company" for a paper kept with the standards that is the company's own procedure, instruction or a regulation; None: a standard."""
+    name = R._stem(filename).strip()
+    if _STANDARD_NAME.match(name):
+        return None
+    return "company" if _company_name(name) or _COMPANY_WORDS.search(f"{name} {title or ''}".replace("_", " ")) else None
+
+
 def read(filename: str, pages: list[tuple[int, str]]) -> dict[str, tuple[str, str]]:
     """{field: (value, where)} for the number, revision and title that can be read. Pure."""
     out: dict[str, tuple[str, str]] = {}
@@ -153,6 +251,8 @@ def read(filename: str, pages: list[tuple[int, str]]) -> dict[str, tuple[str, st
         out["title"] = (title, WHERE_NAME)
     if revision:
         out["revision"] = (revision, WHERE_NAME)
+    if kind := contract_kind(filename, out.get("title", (None,))[0], pages):
+        out["contract_kind"] = (kind, "")
     return out
 
 
