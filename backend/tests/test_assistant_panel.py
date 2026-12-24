@@ -307,7 +307,8 @@ def test_who_did_it_is_told_or_said_not_to_be_known():
     with db.connect() as conn:
         conn.execute("INSERT INTO query_decisions(id,query_id,actor_user_id,decision,created_at) VALUES ('dx','q04','u2','approve','2026-12-24T00:00:00Z')")
     assert "Last approved by u2." in chat_queries.answer("who approved it?", **SEEN, about="q04")["answer"]
-    assert "does not say who" in chat_queries.answer("who sent it?", **SEEN, about="q04")["answer"]
+    assert "Our reply is not sent yet." in chat_queries.answer("who sent it?", **SEEN, about="q04")["answer"]
+    assert "does not say who" in chat_queries.answer("who sent it?", **SEEN, about="q05")["answer"]
     assert "From: " in chat_queries.answer("who is it from?", **SEEN, about="q04")["answer"]
 
 

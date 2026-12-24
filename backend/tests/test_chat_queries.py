@@ -293,7 +293,7 @@ def test_one_query_tells_the_day_it_was_approved_and_sent():
 
 @pytest.mark.parametrize("question", (
     "how many copies must be submitted with a TQ", "how many contractors have open CFCs", "how many engineers must sign a CFC", "how many emails came for TQs",
-    "what should we do", "what can i do", "who approved TQ-9054", "what was sent in CFC 10", "which tq 5 days late", "how many people came today", "how many approved welders do we need", "how much late are the TQs",
+    "what should we do", "what can i do", "what was sent in CFC 10", "which tq 5 days late", "how many people came today", "how many approved welders do we need", "how much late are the TQs",
     "what is a TQ", "what does the contract say about TQs", "how many days do we have to answer a TQ", "how many TQs does the contract allow",
     "what is the answer to TQ-9054", "which TQs mention earthing", "summarise TQ-9054", "draft a reply to TQ-9054", "how many standards",
     "how many standards and TQs do we have", "how many pages does TQ-9054 have", "compare TQ-9054 and CFC-7", "hello", "what is a gate valve",

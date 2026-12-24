@@ -117,6 +117,10 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
     onOpen(to);
   };
   const seconds = useSeconds(Boolean(writing));
+  // with no engine connected, a question the counts do not place ends in a bare fault: said with what does work
+  const failed = failure && (thread.engineOff && /could not be completed/i.test(failure.message)
+    ? <p className="assistant-unread" role="alert">I could not read this as a count or a list, and Claude, which reads the rest, is not connected now. Try a full sentence, such as &ldquo;How many CFCs are waiting for approval?&rdquo;</p>
+    : <ErrorState error={failure} />);
   const inChat = () => onOpenChat(thread.id);
 
   return (
@@ -134,7 +138,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
 
       <div className="assistant-dock__body">
         <div ref={top} />
-        {fresh && failure && <ErrorState error={failure} />}
+        {fresh && failed}
         {fresh && query && <AssistantQueryCard query={query} />}
         {fresh && !queryId && brief && <AssistantToday brief={brief} limits onAsk={(q) => void send(q)} />}
         {fresh && !queryId && found && <AssistantFindingsList found={found} onAsk={(q) => void send(q)} />}
@@ -157,7 +161,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
           <StreamingAnswer steps={writing.steps} text={writing.text} verification={writing.verification} onStop={thread.stop} stopping={writing.stopping} seconds={seconds} />
         </>}
         {!fresh && card && query && <AssistantQueryCard query={query} />}
-        {!fresh && failure && <ErrorState error={failure} />}
+        {!fresh && failed}
         <div ref={end} />
       </div>
       <p className="assistant-dock__said" role="status">{writing ? "The assistant is answering." : messages.length > 0 ? "The answer is ready." : ""}</p>

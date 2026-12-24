@@ -36,7 +36,7 @@ export function pageMeant(text: string): ViewId | null {
 /** Whether the person asked for one thing to be opened, so that a single query found is opened for them. */
 export const asksToOpen = (text: string): boolean => GO.test(text.trim());
 
-const SHOWN = /^\W*(?:please\s+)?(?:explain\s+(?:this|it)(?:\s+(?:query|question|tq|cfc))?|what\s+(?:is\s+)?(?:this|it)(?:\s+(?:query|question|tq|cfc))?(?:\s+about)?|what(?:\s+is|'s)\s+(?:missing|open|left)(?:\s+(?:here|in\s+this(?:\s+(?:query|question|tq|cfc))?))?|summari[sz]e\s+(?:this|it)(?:\s+(?:query|question|tq|cfc))?)\W*$/i;
+const SHOWN = /^\W*(?:please\s+)?(?:explain\s+(?:this|it)(?:\s+(?:query|question|tq|cfc))?|what\s+(?:is\s+)?(?:this|it)(?:\s+(?:query|question|tq|cfc))?(?:\s+about)?|what(?:\s+is|'s)\s+(?:missing|open|left)(?:\s+(?:here|in\s+this(?:\s+(?:query|question|tq|cfc))?))?|what\s+does\s+(?:this|it)(?:\s+(?:query|question|tq|cfc))?\s+ask(?:\s+for)?|summari[sz]e\s+(?:this|it)(?:\s+(?:query|question|tq|cfc))?)\W*$/i;
 /** A question the open query's own card answers, with no AI. */
 export const cardAnswers = (text: string): boolean => SHOWN.test(text);
 

@@ -219,3 +219,9 @@ def test_the_first_screen_says_which_rows_only_the_dashboard_counts():
     with db.connect() as conn:
         conn.execute("UPDATE technical_queries SET title_short='Test', subject='Test' WHERE id='q07'")
     assert "1 test record is not counted here; the Dashboard counts it." in chat_queries.brief(user_id="u1", readable=frozenset())["note"]
+
+
+def test_who_sent_an_open_question_and_who_approved_a_numbered_one():
+    rows = chat_queries.answer("who sent it", user_id="u1", readable=frozenset(), about="q03")
+    assert "The question came from Sample Steel Co. Our reply is not sent yet." in rows["answer"]
+    assert "approved by u1" in ask("who approved CFC-10")["answer"]

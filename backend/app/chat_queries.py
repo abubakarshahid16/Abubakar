@@ -125,7 +125,7 @@ _PLAIN = re.compile(
 _JOINING = frozenset(["these", "those", "and", "or", "not", "but", "by", "to", "i", "me", "my", "they", "them", "their", "until", "till", "up", "before", "after", "between", "except", "excluding", "without", "no", "us", "with", "than", "more", "less", "nor", "neither", "today", "only", "either", "both"])
 #: Words a question about ONE query's standing may hold beside its number.
 _ABOUT_ONE = frozenset(
-    ["status", "state", "stand", "stands", "standing", "received", "receive", "when", "came", "come", "arrive", "arrived", "deadline", "due", "date", "approved", "sent", "closed", "overdue", "late", "about", "subject", "title", "happened", "happening", "update", "latest", "progress", "next", "step", "action", "ready", "answered", "done", "open", "find", "see", "waiting", "left", "days", "today", "me", "i", "my", "far", "get", "got"]
+    ["status", "state", "stand", "stands", "standing", "received", "receive", "when", "came", "come", "arrive", "arrived", "deadline", "due", "date", "approved", "sent", "closed", "overdue", "late", "about", "subject", "title", "happened", "happening", "update", "latest", "progress", "next", "step", "action", "ready", "answered", "done", "open", "find", "see", "waiting", "left", "days", "today", "me", "i", "my", "far", "get", "got", "who"]
 )
 #: The query's kinds of work where WE are the ones who send, and the verbs whose doer matters.
 _OURS = re.compile(r"\b(?:we|you|our)\b|\bsent\s+to\b")
@@ -1116,6 +1116,8 @@ def _one(question: str, got: Asked, rows: list[_Row], here: list[_Row] = ()) -> 
         row = connect().execute("SELECT u.display_name FROM query_decisions d JOIN users u ON u.id=d.actor_user_id WHERE d.query_id=? AND d.decision='approve' ORDER BY d.created_at DESC LIMIT 1", (r.row["id"],)).fetchone()  # fmt: skip
         if did[0].startswith("approve"):
             lines.insert(1, f"Last approved by {row['display_name']}." if row and row["display_name"] else "Nobody is recorded as having approved it.")
+        elif r.owed and did[0] in ("sent", "send"):  # nothing of ours has gone out: who sent the question is meant
+            lines.insert(1, f"The question came from {sender}. Our reply is not sent yet." if sender else "The record does not name who sent the question. Our reply is not sent yet.")
         else:
             lines.insert(1, "The record does not say who did that.")
     return _result(question, lines, found)

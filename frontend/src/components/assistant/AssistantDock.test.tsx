@@ -156,6 +156,9 @@ describe("the assistant beside every page", () => {
     type("What is overdue?");
     await waitFor(() => expect(screen.getByLabelText("Your question")).toHaveValue("What is overdue?"));
     expect(screen.getByText(/Network request failed/)).toBeInTheDocument();
+    askStream.mockResolvedValue({ kind: "failed", disconnected: false, error: { code: "internal", message: "the answer could not be completed" } });
+    type("tq cnt");
+    expect(await screen.findByText(/Try a full sentence/)).toBeInTheDocument();
   });
 
   it("keeps the conversation while closed, goes on in Chat, and offers nothing that approves or sends", async () => {
