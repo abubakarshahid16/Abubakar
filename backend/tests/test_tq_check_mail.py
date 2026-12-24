@@ -328,6 +328,24 @@ def test_every_reason_that_holds_an_approval_is_in_the_mail_and_only_small_check
     assert "no source" in _points("COMPANY accepts seal flush plan 53B.", evidence_state="rejected")[0][-1]
 
 
+def test_the_mail_names_the_paper_behind_a_mark_and_speaks_to_someone_without_the_app(google):
+    notes = "\n\n**Notes for the engineer (not sent)**\n- Decide first: whether plan 53B stands [S1].\n- See also [S7]."
+    with db.connect() as conn:
+        conn.execute("UPDATE query_evidence SET locator='6.4', supersession_state='current'")
+        conn.execute("UPDATE technical_queries SET confirmed_question=?", ("1. Give the paint colour.\n2. Is seal flush plan 53B accepted?\n3. Which crane lifts the vessel?",))
+        conn.execute("UPDATE query_drafts SET model='claude-x', answer=?, citations_json=json_set(citations_json, '$[0].pages', 'pages 3-4')",
+                     ("COMPANY accepts seal flush plan 53B [S7, S1]." + notes,))  # fmt: skip
+    raw, kind = M.compose(*M.made_for("q1", ADMIN), to=ENGINEER, code="0123456789")
+    text = email.message_from_bytes(raw, policy=policy.default).get_body(("plain",)).get_content()
+    assert kind == M.DECIDE and "[S1] SYN-SPEC, clause 6.4, pages 3-4\n" in text and "[S7] " not in text
+    assert "Look whether the reply answers questions 1, 3." in text and "does not answer" not in text and "in this app" not in text
+    assert M._mark("The question names TQ-90044. Read it in this app before you reply.").startswith(M.IN_THE_APP)
+    with db.connect() as conn:
+        conn.execute("UPDATE query_drafts SET answer='COMPANY accepts seal flush plan 53B [S1].', unresolved_json='[]'")
+    raw, _kind = M.compose(*M.made_for("q1", ADMIN), to=ENGINEER, code="0123456789")
+    assert "PAPERS BEHIND" not in email.message_from_bytes(raw, policy=policy.default).get_body(("plain",)).get_content()  # no mark, no list
+
+
 def test_the_marks_of_the_page_are_in_the_mail(google):
     """The engineer works from the mail alone: what the page says beside the reply is said there."""
     from app import technical_query_reply_checks as RC

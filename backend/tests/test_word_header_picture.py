@@ -28,10 +28,10 @@ def _png() -> bytes:
     return b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)) + part(b"IDAT", zlib.compress(b"\0\xff\0\0")) + part(b"IEND", b"")
 
 
-def _header(tall: int, align='<w:vAlign w:val="center"/>', words="", place="paragraph") -> str:
+def _header(tall: int, align='<w:vAlign w:val="center"/>', words="", place="paragraph", top=20_000) -> str:
     size = f'cx="900000" cy="{tall}"'
     logo = (f'<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="1" behindDoc="1" locked="0" layoutInCell="1" allowOverlap="1">'
-            f'<wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset></wp:positionH><wp:positionV relativeFrom="{place}"><wp:posOffset>20000</wp:posOffset></wp:positionV>'
+            f'<wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset></wp:positionH><wp:positionV relativeFrom="{place}"><wp:posOffset>{top}</wp:posOffset></wp:positionV>'
             f'<wp:extent {size}/><wp:wrapNone/><wp:docPr id="1" name="logo"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic>'
             f'<pic:nvPicPr><pic:cNvPr id="1" name="l"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>'
             f'<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext {size}/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>')  # fmt: skip
@@ -63,14 +63,15 @@ TALL = 660_000  # taller than the row (571500)
 
 
 @pytest.mark.skipif(shutil.which("soffice") is None, reason="needs LibreOffice")
-def test_the_number_is_free_of_the_logo_in_the_drawn_page():
+@pytest.mark.parametrize("top", [20_000, -30_000])
+def test_the_number_is_free_of_the_logo_in_the_drawn_page(top):
     def covered(data):
         with fitz.open(stream=R._word_to_pdf(data), filetype="pdf") as pdf:
             page = pdf[0]
             number, logo = page.search_for("INVENTED-CFC-00901")[0], fitz.Rect(page.get_image_info()[0]["bbox"])
             return logo.y1 - number.y0
 
-    assert covered(_docx(_header(TALL))) <= 1
+    assert covered(_docx(_header(TALL, top=top))) <= 1
 
 
 def test_only_such_a_cell_is_put_right_and_nothing_else_of_the_file():

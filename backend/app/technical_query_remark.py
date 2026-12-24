@@ -22,7 +22,7 @@ TASK = """THE PRESENT REPLY, which COMPANY's engineer has read:
 THE ENGINEER'S REMARK ON IT:
 {remark}
 
-Write the whole reply again with this remark. Keep every decision and sentence the remark does not touch. Open the pages again that you cite. Where a page says otherwise than the remark, follow the page and say so in the first note, in a line that begins with "Decide first:". Its source marks are taken out above: number and list your sources afresh."""
+Write the whole reply again with this remark. Keep every decision and sentence the remark does not touch. Open the pages again that you cite. Where a page says otherwise than the remark, follow the page and say so in the first note, in a line that begins with "Decide first:". Its source marks are taken out above: number and list your sources afresh. In the notes, speak of "the engineer's remark", never of "your remark"."""
 ALONE = """THE ENGINEER'S REMARK for this reply:
 {remark}
 

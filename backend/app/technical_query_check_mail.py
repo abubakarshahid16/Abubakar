@@ -254,7 +254,8 @@ def _notes(draft: dict[str, Any]) -> list[str]:
 #: The kinds of held sentence that are only a look.
 _SMALL = frozenset({"cost", "clause", "abbreviation"})
 #: Marks beside the reply that are a step inside the app, no question for the engineer.
-IN_THE_APP = ("The AI suggested this question.", "An engineer changed this question.", "The AI wrote this reply from the sources it found.", "The revision of ", "These sources came from an older search.")
+IN_THE_APP = ("The AI suggested this question.", "An engineer changed this question.", "The AI wrote this reply from the sources it found.", "The revision of ", "These sources came from an older search.",
+              "The question names ")  # the question itself stands in the mail
 
 
 def _by_note() -> dict[str, tuple[str, str]]:
@@ -280,7 +281,29 @@ def _said(point: dict[str, Any]) -> str:
 
 def _mark(mark: str) -> str:
     """A mark of the page in the mail: without the step that is done on the page."""
-    return re.sub(r", then approve(?=[.:])", "", _plain(mark))
+    text = re.sub(r", then approve(?=[.:])", "", _plain(mark))
+    if missing := re.fullmatch(r"The reply does not answer (questions? [\d, ]+)\. Check (?:it|them) by hand\.", text):
+        return f"Look whether the reply answers {missing.group(1)}. The app compares words and found no answer to it; the answer may be there in other words."
+    return text
+
+
+_SOURCE_MARK = re.compile(r"\bS(\d{1,3})(?=[^\[\]\n]{0,200}\])")
+
+
+def _sources(item: dict[str, Any], lines: list[str]) -> list[str]:
+    """The papers behind the source marks that stand in these lines: the engineer has no page to press them on."""
+    used = {f"S{n}" for x in lines for n in _SOURCE_MARK.findall(x)}
+    named = {e.get("id"): e for e in item.get("evidence") or []}
+    out = {}
+    for c in json.loads(item["drafts"][-1].get("citations_json") or "[]"):
+        if not isinstance(c, dict) or (mark := str(c.get("label") or "")) not in used:
+            continue
+        paper = named.get(c.get("evidence_id")) or {}
+        name, place, page = str(paper.get("source_name") or ""), str(paper.get("locator") or ""), str(c.get("pages") or (f"page {c['page']}" if c.get("page") else ""))
+        where = [x for x in (name, f"clause {place}" if place[:1].isdigit() else place, "" if "unknown" in page else page) if x]
+        if name:
+            out[mark] = f"[{mark}] {_plain(', '.join(where))}"
+    return [out[m] for m in sorted(out, key=lambda m: int(m[1:]))]
 
 
 def _deciding_marks() -> tuple[str, ...]:
@@ -395,6 +418,8 @@ def sections(item: dict[str, Any], made: dict[str, Any], points: list[str], chec
     out.append((f"The reply (version {latest['version']})", [t for p in made["paras"] if (t := p.text().strip())], False))
     if notes := [n for n in _notes(latest) if n not in points and n not in check]:
         out.append(("Notes for you, not for the contractor", notes, True))
+    if papers := _sources(item, [x for _heading, lines, _numbered in out for x in lines]):
+        out.append(("The papers behind the marks", papers, False))
     return out
 
 
