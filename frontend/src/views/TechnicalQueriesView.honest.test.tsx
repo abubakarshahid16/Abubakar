@@ -138,7 +138,7 @@ describe("honest words", () => {
   });
   it("a reply that leaves requests unanswered is never a plain tick", () => {
     const q = { status: "awaiting_review", drafts: [{ citations_json: '[{"evidence_id":"e1"}]' }], evidence: [{}], ready: { draft: "ready", draft_fresh: true, marks: ["The reply does not answer questions 2, 3. Check them by hand."] } };
-    expect(querySteps(q, ASK)[2]).toEqual({ label: "Reply written: some requests have no answer", state: "warn" });
+    expect(querySteps(q, ASK)[2]).toEqual({ label: "Reply written: check by hand that every request is answered", state: "warn" });
     expect(querySteps({ ...q, ready: { ...q.ready, marks: [] } }, ASK)[2].state).toBe("done");
   });
   it("the header's status agrees with the list row's chip, and a status the data does not support says so", () => {
