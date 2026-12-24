@@ -28,6 +28,7 @@ import re
 import sqlite3
 import zipfile
 from collections import Counter
+from datetime import UTC, datetime, timedelta
 from email import policy
 from email.message import EmailMessage
 from email.parser import BytesParser
@@ -467,6 +468,46 @@ def _message_of(item: dict[str, Any], attachment_id: str | None) -> dict[str, An
         if any(a.get("id") == attachment_id for a in message.get("attachments") or []):
             return message
     return inbound[-1] if inbound else {}
+
+
+#: The first lines of a mail that asks COMPANY's own engineer to look; the app's own text says the first (`REVIEW_BODY`).
+_ISSUED_TO_NOBODY = "it has not been issued to the contractor"
+_ASKS_TO_CHECK = re.compile(r"\bfor\s+(?:an?\s+)?(?:internal|engineering)\s+(?:engineering\s+)?(?:check|review)\b", re.IGNORECASE)
+#: Where the mail's own words end and an earlier mail begins: a letter sent on in the same conversation carries the review mail under it.
+#: (An HTML mail is stored as one line: there the header of the earlier mail stands inside it.)
+_EARLIER_MAIL = re.compile(r"^[ \t]{0,8}(?:>|--.{0,60}\b(?:forwarded|original)\b|[*_]{0,2}(?:from|sent)\s?:)|\bfrom\s?:.{0,200}?\b(?:sent|date)\s?:|-- ?(?:forwarded|original) message|\bon\b.{5,200}?\bwrote\s?:",
+                           re.IGNORECASE | re.MULTILINE | re.DOTALL)  # fmt: skip
+#: A person records the sending after it: the mail is this much older than the record at most.
+_RECORDED_WITHIN = timedelta(hours=24)
+
+
+def reviews_sent(conn, query_id: str) -> list[datetime]:
+    """When the internal-review mails of this query were recorded as sent."""
+    try:
+        rows = conn.execute("SELECT sent_at FROM query_internal_reviews WHERE query_id=? AND sent_at IS NOT NULL", (query_id,)).fetchall()
+    except sqlite3.OperationalError as exc:  # no review was ever made on this computer: the table is not there yet
+        if "no such table" not in str(exc):
+            raise
+        return []
+    return [at for r in rows if (at := _when(r[0]))]
+
+
+def _when(said: str | None) -> datetime | None:
+    try:
+        at = datetime.fromisoformat(str(said or ""))
+    except ValueError:
+        return None
+    return at if at.tzinfo else at.replace(tzinfo=UTC)
+
+
+def is_review_mail(message: dict[str, Any], reviewed: list[datetime]) -> bool:
+    """Our own mail in the thread went to COMPANY's engineer for a check and is no letter to the contractor (owner, 24 Dec 2026): it carries the app's own words of
+    that mail, or a review was recorded as sent after it and its opening asks for the check."""
+    said = " ".join(_EARLIER_MAIL.split(str(message.get("body") or "")[:4000], maxsplit=1)[0].split())
+    if _ISSUED_TO_NOBODY in said.lower():
+        return True
+    at = _when(message.get("sent_at") or message.get("received_at"))
+    return bool(at and _ASKS_TO_CHECK.search(said[:300]) and any(timedelta(0) <= done - at <= _RECORDED_WITHIN for done in reviewed))
 
 
 def _parts(item: dict[str, Any], made: dict[str, Any]) -> dict[str, Any]:

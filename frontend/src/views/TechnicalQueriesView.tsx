@@ -969,7 +969,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
               {hold && <p data-testid="approve-held" className="mt-1 text-sm text-warn-500">{hold}</p>}
               {!hold && approveRefused && approveRefused.queryId === selected.id && <p role="alert" data-testid="approve-refused" className="mt-1 text-xs text-warn-500">{approveRefused.message}</p>}
               {split.ask.length > 0 && <div data-testid="suggested-clauses" className="mt-2">
-                <p className="text-sm">The app found {split.ask.length === 1 ? "this clause" : "these clauses"} by the number written in the reply. Is it the clause the reply means?</p>
+                <p className="text-sm">The app found {split.ask.length === 1 ? "this passage" : "these passages"} by a clause number or a quote in the reply. Is it the one the reply means?</p>
                 {split.ask.map((e) => renderEvidence(e as EvidenceRow))}
               </div>}
               <p data-testid="decision-hint" className="mt-1 text-xs text-slateish-400">{decision.hint}</p>
@@ -1087,7 +1087,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
                 {read.notRead.length > 0 && <ul className="mt-1 list-disc pl-5 text-warn-500">{read.notRead.map((item, index) => <li key={`${item.filename}-${index}`}>{item.filename}: {item.why}</li>)}</ul>}</div>;
             })()}
             {selected.messages?.map((message, index) => <article key={`${message.received_at}-${index}`} className="mt-4 border-l-2 border-ink-600 pl-4 text-sm text-slateish-300">
-              {(message.is_inbound === 0 || message.is_inbound === false) && <p className="mb-1 inline-block rounded border border-signal-500 px-1 text-xs text-signal-300" data-testid="sent-by-us">Sent by us</p>}
+              {(message.is_inbound === 0 || message.is_inbound === false) && <p className="mb-1 inline-block rounded border border-signal-500 px-1 text-xs text-signal-300" data-testid="sent-by-us">{message.internal_review ? "Internal review. Not sent to the contractor" : "Sent by us"}</p>}
               <p>From: {message.from_address}</p>{(({ lines, folded }) => <>{lines.map((line) => <p key={line} data-testid="mail-people">{line}</p>)}{folded && <details className="text-xs text-slateish-500"><summary className="cursor-pointer">show everyone</summary><p className="whitespace-pre-wrap">{folded}</p></details>}</>)(peopleLine(message.to_addresses, message.cc_addresses))}
               <p>Received: {formatWhen(message.received_at)}</p>
               {message.raw_message_hash && <a className="mt-1 inline-block text-xs text-signal-300 underline" href={`/api/technical-queries/${encodeURIComponent(selected.id)}/messages/${encodeURIComponent(message.id)}/original.eml`}>Download original email</a>}

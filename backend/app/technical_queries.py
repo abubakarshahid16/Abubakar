@@ -1150,6 +1150,9 @@ def get(
         ]
         from .technical_query_mail import page_bodies, shown_question
 
+        from .technical_query_word_import import is_review_mail, reviews_sent
+
+        reviewed = reviews_sent(conn, query_id)
         bodies = page_bodies([m.get("body") for m in result["messages"]])
         for message, (main, folded) in zip(result["messages"], bodies, strict=True):
             # the message itself and, folded on the page, its signature, notices and the earlier mail already shown above (stored body unchanged)
@@ -1158,6 +1161,8 @@ def get(
                 json.loads(message["to_addresses"] or "[]"),
                 json.loads(message["cc_addresses"] or "[]"),
             )
+            if message.get("is_inbound", 1) in (0, False):
+                message["internal_review"] = is_review_mail(message, reviewed)
             message["attachments"] = [
                 dict(r)
                 for r in conn.execute(
@@ -2398,7 +2403,7 @@ def _evidence_decided(current: dict[str, Any]) -> None:
 
     asked = suggested_in(current["drafts"][-1].get("citations_json")) if current.get("drafts") else set()
     if any(row["id"] in asked and row["evidence_state"] == "proposed" for row in current.get("evidence", [])):
-        raise ValueError("the app found a clause of this reply only by its number: press Keep or Do not use beside it, then approve")
+        raise ValueError("the app suggests a passage for this reply that nobody has checked: press Keep or Do not use beside it, then approve")
     for row in current.get("evidence", []):
         # a passage the system found for an EARLIER wording, untouched by anyone, is not part of this answer: it is folded on the page
         # and needs no decision (builder C's walk, 26 Nov 2026); every passage found for the current wording still does (lead-4)

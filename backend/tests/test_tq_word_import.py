@@ -646,3 +646,52 @@ def test_the_words_of_the_boxes_are_read_line_by_line_with_their_bold_and_bullet
     said = W.read_reply(_good())
     assert said.splitlines()[:3] == ["**Company evaluation**", "Tank lining \u2013 not accepted.", FIRST]
     assert W.without_draft_line(_form("CFC-00901")) == _form("CFC-00901")  # no draft line: not one byte changed
+
+
+def test_a_quotation_no_named_paper_holds_is_looked_for_in_every_contract_and_only_suggested(query):
+    """Live, 24 Dec 2026: a letter quoted the title of a held paper it did not name; the approval said the quote has no source and offered no way to it."""
+    _contract(query)
+    _load(_good(evaluation=(f"The contract says \u201c{CLAUSE}\u201d",)))
+    draft = _item(query)["drafts"][-1]
+    cited = json.loads(draft["citations_json"])
+    assert [c["document_id"] for c in cited] == ["c1"] and cited[0]["suggested"] and CLAUSE in cited[0]["exact_quote"]
+    with pytest.raises(HTTPException):  # a person looks at it first
+        api.decide_query(query, api.DecisionIn(decision="approve", draft_id=draft["id"]), _scope())
+    assert _approve(query)["status"] == "approved"
+
+
+def test_our_mail_to_the_reviewing_engineer_is_no_letter_to_the_contractor(query):
+    from app import technical_query_eml as E
+
+    _load(_good())
+    sender = _item(query)["messages"][0]["from_address"]
+
+    def ours(mid: str, body: str) -> None:
+        with db.connect() as conn:
+            conn.execute("INSERT INTO query_messages(id,query_id,provider,provider_message_id,from_address,to_addresses,cc_addresses,subject,body,received_at,is_inbound,created_at)"
+                         " VALUES (?,?,'synthetic',?,'box@owner.example',?,'[]','Re: x',?,?,0,'x')", (mid, query, mid, json.dumps([sender]), body, tq.now()))  # fmt: skip
+
+    ours("a", "For engineering check by the engineer. This is a test.")
+    ours("b", "Dear Sir, please find our reply attached.")
+    ours("c", W.REVIEW_BODY.format(name="x", stand="", file="Word file"))
+    said = {m["id"]: m.get("internal_review") for m in _item(query)["messages"]}
+    assert (said["a"], said["b"], said["c"]) == (False, False, True) and E.caution(_item(query)) == E.CAUTION_REVIEWER
+    W.record_review(query, _item(query)["drafts"][-1]["id"], "u1", sent=True)  # recorded by the person: now the first is one too, the letter is not
+    said = {m["id"]: m.get("internal_review") for m in _item(query)["messages"]}
+    assert (said["a"], said["b"], said["c"]) == (True, False, True) and said.get(_item(query)["messages"][0]["id"]) is None
+
+
+@pytest.mark.parametrize("under", ["From: box@owner.example\nSent: Monday\nTo: x\n\n{0}", "*From:* the box\n*Sent:* Monday\n{0}", "---------- Forwarded message ---------\n{0}", "On Mon, 3 May, the box <box@owner.example>\nwrote:\n{0}", "> {0}"])
+def test_a_letter_sent_on_above_the_review_mail_is_no_review_mail(under):
+    """Review of 24 Dec 2026: a letter that went to the contractor in the same conversation read as "not sent to the contractor"."""
+    from datetime import UTC, datetime, timedelta
+
+    at = datetime(2026, 1, 2, tzinfo=UTC)
+    earlier = under.format(W.REVIEW_BODY.format(name="x", stand="", file="Word file"))
+    recorded = [at + timedelta(minutes=5)]
+    for own in ("Dear Sir, please find the approved COMPANY response for your action.", "Dear Sir, following our engineering review, please find our reply attached."):
+        assert not W.is_review_mail({"body": f"{own}\n\n{earlier}", "sent_at": at.isoformat()}, recorded)
+        if ">" not in under[:2]:  # an HTML mail is stored as one line
+            assert not W.is_review_mail({"body": " ".join(f"{own} {earlier}".split()), "sent_at": at.isoformat()}, recorded)
+    assert W.is_review_mail({"body": f"For engineering check by the engineer.\n\n{earlier}", "sent_at": at.isoformat()}, recorded)
+    assert not W.is_review_mail({"body": "For engineering check by the engineer.", "sent_at": (at + timedelta(hours=1)).isoformat()}, recorded)

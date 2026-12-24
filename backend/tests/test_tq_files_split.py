@@ -368,3 +368,12 @@ def test_beside_a_form_with_the_number_itself_a_near_number_is_another_querys_fo
     own, near = "ZZ-ACME-INV-CFC-7", "ZZ-ACMME-INV-CFC-7"
     rows = [{"attachment_id": n, "filename": n, "document_id": n} for n in (own, near)]
     assert F.other_forms({"ref_key": own}, rows) == {near: near} and F.other_forms({"ref_key": own}, rows[1:]) == {}
+
+
+def test_a_form_that_writes_the_number_with_one_letter_less_is_said_before_the_approval():
+    item = {"ref_key": "ZZ-ACMME-INV-CFC-7", "ref_display": "ZZ-ACMME-INV-CFC-00007", "messages": [{"is_inbound": 1, "attachments": [{"filename": "ZZ-ACME-INV-CFC-00007.docx"}]}]}
+    assert "ZZ-ACME-INV-CFC-00007, the e-mail ZZ-ACMME-INV-CFC-00007" in F.number_note(item)
+    by_page = {**item, "messages": [], "attachment_context": [{"text": "Code: ZZ-ACME-INV-CFC-00007\nThe tank."}]}
+    assert F.number_note(by_page)
+    for name in ("ZZ-ACMME-INV-CFC-00007.docx", "ZZ-ACME-INV-CFC-00008.docx", "drawing.pdf"):
+        assert F.number_note({**item, "messages": [{"attachments": [{"filename": name}]}]}) is None

@@ -166,6 +166,21 @@ def same_number(form: str | None, own: str | None) -> bool:
     return x.isalpha() and y.isalpha() and len(x) >= 3 and len(y) == len(x) + 1 and any(y[:i] + y[i + 1 :] == x for i in range(len(y)))
 
 
+def number_note(item: dict[str, Any]) -> str | None:
+    """The contractor's own form writes the query's number another way than the e-mail (`same_number`): the two are one query, and which writing is right is a
+    person's to say before the reply leaves, for the reply file keeps the form's number and the e-mail keeps its own (live, 24 Dec 2026)."""
+    from . import technical_query_bundle as B
+
+    own = item.get("ref_key")
+    written = [n for m in item.get("messages") or [] if m.get("is_inbound", 1) for a in m.get("attachments") or [] if (n := _named(str(a.get("filename") or "")))]
+    written += [n for part in item.get("attachment_context") or [] if isinstance(part, dict) for n in B.own_numbers(str(part.get("text") or ""))]
+    other = next((said for key, said in written if key != own and same_number(key, own)), None)
+    if other is None:
+        return None
+    return (f"The contractor's form writes the number {other}, the e-mail {item.get('ref_display') or own}. The reply file keeps the form's number, the reply e-mail "
+            "keeps the e-mail's. Check which one is right before the reply leaves.")  # fmt: skip
+
+
 #: What may follow the number in the name of the form itself; any other word ("Attachment", "drawing list") names an enclosure of it.
 _STILL_THE_FORM = frozenset("form rev revision signed scan scanned copy final word pdf part page pages draft".split())
 

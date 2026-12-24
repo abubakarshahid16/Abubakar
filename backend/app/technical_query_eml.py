@@ -85,6 +85,10 @@ CAUTION_OTHER_SENDER = (
     "Another email on this query came from a different address. The file is addressed to the original sender only; "
     "check that this is who should get the reply."
 )
+CAUTION_REVIEWER = (
+    "This is the address the internal review went to. The query was forwarded from it, so it may not be the contractor's. "
+    "Check who should get the reply before you send it."
+)
 
 
 def caution(query: dict[str, Any], attachment_id: str | None = None) -> str | None:
@@ -94,6 +98,9 @@ def caution(query: dict[str, Any], attachment_id: str | None = None) -> str | No
         return None
     if _NO_REPLY.match(sender.split("@", 1)[0]):
         return CAUTION_NO_REPLY
+    reviewers = {(R._address(a) or "").lower() for m in query.get("messages") or [] if m.get("internal_review") for a in m.get("to_addresses") or []}
+    if sender.lower() in reviewers:
+        return CAUTION_REVIEWER
     inbound = [m for m in query.get("messages") or [] if m.get("is_inbound", 1)]
     others = {R._address(m.get("from_address")) for m in inbound}
     if any(a is not None and a.lower() != sender.lower() for a in others) or any(
