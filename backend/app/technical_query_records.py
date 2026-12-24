@@ -75,6 +75,26 @@ def records() -> dict[str, dict]:
         return {}
 
 
+#: A person looked at the reply on record and asked for an e-mail to the contractor all the same (`query_events`; the detail names the record).
+LOOKED_EVENT = "reply_on_record_looked_at"
+HOLD = {
+    REPLIED: "A reply to this question is already on record outside the app. Look at that reply first; if the contractor still needs this one, press the button below.",
+    COMPANY_TEXT: "COMPANY's own text already stands in the form. Decide first which text the contractor gets; if it is this reply, press the button below.",
+}
+
+
+def mark(known: dict) -> str:
+    """The record a person looked at: with another record for the same query they look again."""
+    return f"{known['state']} {known['replied_on'] or ''}".strip()
+
+
+def email_hold(known: dict | None, events: list[dict[str, Any]]) -> str | None:
+    """Why no e-mail to the contractor is prepared yet: a second, different answer could go out by a tired press (24 Dec 2026)."""
+    if known is None or any(e.get("event") == LOOKED_EVENT and e.get("detail") == mark(known) for e in events):
+        return None
+    return HOLD[known["state"]]
+
+
 def of(row: dict[str, Any], last_mail: date | None) -> dict | None:
     """What is recorded of this query. A reply older than a later e-mail of the contractor answered an earlier question: it is not said."""
     found = records().get(key_of(f"{row.get('ref_type')}-{row.get('ref_number')}") or "")

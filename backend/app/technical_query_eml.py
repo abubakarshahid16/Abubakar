@@ -27,6 +27,7 @@ from email.utils import formatdate
 from pathlib import Path
 from typing import Any
 
+from . import document_register_shown
 from . import technical_query_clean as C
 from . import technical_query_return as R
 
@@ -81,6 +82,7 @@ _NO_REPLY = re.compile(
     re.IGNORECASE,
 )
 CAUTION_NO_REPLY = "The original sender's address looks like one nobody reads (no-reply or mail system). Check where the reply should go before you send it."
+CAUTION_COMPANY = "This is a COMPANY address, not the contractor's: the form came by a COMPANY person's e-mail. Put the contractor's address in before you send it."
 CAUTION_OTHER_SENDER = (
     "Another email on this query came from a different address. The file is addressed to the original sender only; "
     "check that this is who should get the reply."
@@ -98,6 +100,8 @@ def caution(query: dict[str, Any], attachment_id: str | None = None) -> str | No
         return None
     if _NO_REPLY.match(sender.split("@", 1)[0]):
         return CAUTION_NO_REPLY
+    if sender.lower().rpartition("@")[2] in document_register_shown.company_mail_domains():
+        return CAUTION_COMPANY
     reviewers = {(R._address(a) or "").lower() for m in query.get("messages") or [] if m.get("internal_review") for a in m.get("to_addresses") or []}
     if sender.lower() in reviewers:
         return CAUTION_REVIEWER

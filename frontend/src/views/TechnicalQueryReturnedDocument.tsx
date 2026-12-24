@@ -234,6 +234,7 @@ export function TechnicalQueryReturnedDocument({ queryId, status, draftId, onKin
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [addressChanges, setAddressChanges] = useState(0);
+  const [lookedError, setLookedError] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
     setLoad({ state: "loading" });
@@ -315,6 +316,8 @@ export function TechnicalQueryReturnedDocument({ queryId, status, draftId, onKin
             </> : <>
               <Button disabled aria-describedby="reply-email-why">Prepare email</Button>
               <p id="reply-email-why" className="mt-1" data-testid="reply-email-why">{doc.email_why_not}</p>
+              {doc.email_on_record && <Button data-testid="looked-at-record" onClick={() => void technicalQueriesApi.lookedAtRecord(queryId).then((r) => { if (r.ok) setAddressChanges((n) => n + 1); else setLookedError(r.error.message); })}>I looked at it: prepare this e-mail</Button>}
+              {lookedError && <p role="alert" className="mt-1">{lookedError}</p>}
             </>}
           </div> : emailOff}
           {doc.approved && doc.test_send && <SendTestCopy onAddressChanged={() => setAddressChanges((n) => n + 1)} key={`${doc.test_send.draft_id}-${doc.attachment_id ?? ""}-${doc.test_send.test_to ?? ""}-${addressChanges}`} queryId={queryId} attachmentId={doc.attachment_id} send={doc.test_send} />}
