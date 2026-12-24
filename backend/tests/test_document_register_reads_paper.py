@@ -319,8 +319,8 @@ def test_a_heading_holds_for_the_pages_straight_after_it_only():
     assert X.merge([("a", 1, head + _rows_page(0, 6) + "Document No.\nTitle\n" + _rows_page(6, 12, True))]) == {}
 
 
-def test_a_list_page_its_own_papers_contradict_is_not_trusted():
-    """One row out of step under a good heading: the papers' own title blocks give it away."""
+def _list_out_of_step(role: str) -> tuple[str, frozenset[str]]:
+    """A list whose rows are one out of step under a good heading, and four of its papers with `role`, three printing their own title."""
     page = "Title\nDocument No.\nWIDGET ZERO\n" + "".join(f"{_n('SP', i)}\nPUMP {w} STATION\n" for i, w in enumerate(
         ["ALPHA", "BRAVO", "CHARLIE", "DELTA", "ECHO", "FOXTROT"]))
     _doc("list", "SCHEDULE Z.pdf", CON, page)
@@ -329,7 +329,32 @@ def test_a_list_page_its_own_papers_contradict_is_not_trusted():
     for i in range(4):
         text = f"Uncontrolled When Printed\n{own[i]}\nCONTRACTOR DOC NO: {_n('SP', i)}\n" if i in own else ""
         assert i not in own or shown.page_title(_n("SP", i), text) == own[i]
-        _doc(f"p{i}", _n("SP", i) + "_00.pdf", CON, text)
+        _doc(f"p{i}", _n("SP", i) + "_00.pdf", role, text)
+    return page, ids
+
+
+def test_a_list_page_its_own_papers_contradict_is_not_trusted():
+    page, ids = _list_out_of_step(CON)
     assert X.merge([("list", 1, page)]) != {}  # the heading alone would let it through
     assert X.titles(connect(), ids) == {}
     assert _rows(*ids)["p3"]["title"] is None
+
+
+@pytest.mark.parametrize("role", [CON, STD])
+def test_a_list_answers_each_reader_the_same_whoever_asked_first(role):
+    """The papers that speak against a list are part of what an answer is kept under: no answer rests on papers its reader may not open."""
+    _page, everyone = _list_out_of_step(role)
+    few = frozenset({"list", "p3"})
+    fresh = {}
+    for who in (few, everyone):
+        X._CACHE.clear()
+        fresh[who] = X.titles(connect(), who)
+    for order in ((few, everyone), (everyone, few)):
+        X._CACHE.clear()
+        assert [X.titles(connect(), who) for who in order] == [fresh[who] for who in order]
+    assert fresh[few] and bool(fresh[everyone]) == (role == STD)  # a paper that is not the contract's own has no say
+
+
+def test_many_small_changes_are_not_one_changed_name():
+    text = " ".join(f"ask the coordinator about part {w}" for w in BASE.split()[:7])
+    assert N.relation([_paper(text), _paper(text.replace("coordinator", "manager"))])[0] == "look"

@@ -185,5 +185,5 @@ def titles(conn, allowed) -> dict[str, tuple[str, str, int]]:
                     pages.append((doc, r[0], r[1] or ""))
         if len(_CACHE) >= 8:
             _CACHE.clear()
-        held = _CACHE[stamp] = _trusted(conn, allowed, merge(pages))
+        held = _CACHE[stamp] = _trusted(conn, {r[0] for r in rows}, merge(pages))  # only papers in the key: an answer never rests on others (rule 5)
     return held
