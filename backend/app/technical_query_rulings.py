@@ -442,6 +442,38 @@ def _test_send(conn, message) -> bool:
     return False
 
 
+#: At most this many of the engineer's own sentences are pointed at, each cut at a whole word.
+MAX_OWN, OWN_CHARS = 8, 400
+
+
+def _engineers_own(conn, query_id: str, draft_id: str) -> list[str]:
+    """The sentences of an approved reply that its engineer wrote: those whose words stand nowhere in the AI's reply before it. Only when a person wrote the
+    approved version (on the page, or as a corrected Word file) after an AI's (owner, 24 Dec 2026: the app learns from corrections). They stand in the approved
+    reply that goes anyway; the AI's old words are never given: they may rest on papers or queries this person may not see."""
+    from .technical_query_complete import sentences_of
+    from .technical_query_reply_format import letter_part
+    from .technical_query_word_import import is_import
+
+    drafts = [dict(d) for d in conn.execute("SELECT id, model, prompt_version, answer FROM query_drafts WHERE query_id=? ORDER BY version", (query_id,))]
+
+    def by_ai(d: dict[str, Any]) -> bool:
+        return bool(str(d["model"] or "").strip()) and not is_import(d)
+
+    def words(text: str) -> str:
+        return f" {' '.join(re.findall(r'(?<![\w.])[-\u2212](?=\d)|[a-z0-9]+|[<>\u2264\u2265]', text.casefold()))} "
+
+    at = next((n for n, d in enumerate(drafts) if d["id"] == draft_id), None)
+    before = next((d for d in reversed(drafts[:at]) if by_ai(d)), None) if at is not None and not by_ai(drafts[at]) else None
+    if before is None:
+        return []
+    marks = re.compile(r"[ \t]*\[S\d+[^\]]*\]")
+    there = words(marks.sub("", before["answer"] or ""))
+    lines = (re.sub(r"^\s*(?:[-*\u2022#]+\s+)?", "", line) for line in marks.sub("", letter_part(drafts[at]["answer"])).splitlines())
+    own = [" ".join(t.split()).strip("* ") for line in lines for t in sentences_of(line)]  # a minus sign is no bullet
+    own = [t for t in own if len(words(t).split()) > 3 and words(t) not in there]
+    return [t if len(t) <= OWN_CHARS else t[:OWN_CHARS].rsplit(" ", 1)[0] + " ..." for t in own[:MAX_OWN]]
+
+
 def _decided_reply(conn, query_id: str) -> dict[str, Any] | None:
     """The query's ruling: its latest reply sent from the mailbox, else the draft of its latest decision when that is an approval;
     {"kind": "sent" | "approved" | "draft", "date", "text", "cites"}; a draft nobody approved has no text."""
@@ -490,6 +522,7 @@ def _decided_reply(conn, query_id: str) -> dict[str, Any] | None:
                 "date": last[2],
                 "text": letter_part(draft[0]),  # never the notes written for COMPANY's own engineer
                 "cites": cites,
+                "own": _engineers_own(conn, query_id, last[1]),
             }
     if conn.execute(
         "SELECT 1 FROM query_drafts WHERE query_id=? LIMIT 1", (query_id,)
@@ -568,7 +601,7 @@ def _records(conn, item: dict[str, Any], refs: list[str], allowed: frozenset[str
         )
         out.append({"query_id": r[0], "reference": r[1] or (r[4] or "")[:80], "kind": ruling["kind"], "date": ruling["date"], "via": via,
                     "text": None if withheld or ruling["text"] is None else ruling["text"][:REPLY_CHARS], "withheld": withheld,
-                    "cites": ruling["cites"]})  # fmt: skip
+                    "own": [] if withheld else ruling.get("own") or [], "cites": ruling["cites"]})  # fmt: skip
         return True
 
     for ref in refs:
@@ -727,6 +760,11 @@ _KIND_WORDS = {
 }
 
 
+#: Before the engineer's own sentences in the context: how COMPANY decides, held to the sources like every other thing said there.
+OWN_START = ("  Of this reply, COMPANY's engineer wrote these sentences in place of the AI's. Where this request is the same case, decide it the same way when a clause "
+             "among your sources says so; the clause decides, never this line:")
+
+
 def context_text(found: Found) -> str:
     """The earlier query records as one labelled context block for the connected Claude app ("" when none): each with its number, its
     date and what it is. Never a source number: the reply names the earlier query by its number."""
@@ -747,6 +785,8 @@ def context_text(found: Found) -> str:
                 else ""
             )
             lines.append(head + unknown + ":\n" + r["text"])
+            if r.get("own"):
+                lines.append(OWN_START + "".join(f"\n  - {c}" for c in r["own"]))
         else:
             lines.append(head + " (no text given: a draft is never a reply).")
     if not lines:
