@@ -409,4 +409,5 @@ def test_which_comes_first_is_an_open_one_and_drops_no_condition():
 
 def test_the_day_is_known():
     for question in ("what is today's date", "what date is it today", "which day is today"):
+        assert ask(question)["query_records"] is None  # a date has no list to open
         assert ask(question)["answer"].startswith("Today is Thursday, 24 Dec 2026")

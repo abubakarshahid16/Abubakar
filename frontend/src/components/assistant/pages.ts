@@ -40,6 +40,16 @@ const SHOWN = /^\W*(?:please\s+)?(?:explain\s+(?:this|it)(?:\s+(?:query|question
 /** A question the open query's own card answers, with no AI. */
 export const cardAnswers = (text: string): boolean => SHOWN.test(text);
 
+const FIND = /^\W*(?:(?:can|could)\s+you\s+|please\s+)*(?:find|search\s+for|look\s+for|locate|where\s+(?:is|are)|show(?:\s+me)?|get(?:\s+me)?|open)\s+(?:me\s+)?(?:(?:the|a|an|our|any|all)\s+)*(.+?)[\s.!?]*$/i;
+const PAPER = /\b(?:data\s?sheets?|drawings?|p\s?&\s?ids?|procedures?|specifications?|specs?|documents?|papers?|reports?|calculations?|contracts?|manuals?|standards?|schedules?|certificates?|transmittals?|letters?|hazops?|plans?|philosoph(?:y|ies)|layouts?|diagrams?|files?|pdfs?)\b|\b[a-z]{2,6}-[a-z]{1,3}-\d+/i;
+/** What a paper SAYS, or a count or list of the questions, is not looked up by its name. */
+const NOT_BY_NAME = /\b(?:says?|said|mentions?|cites?|requires?|required|requirements?|allows?|pressures?|temperatures?|values?|limits?|errors?|mistakes?|conflicts?|differences?|(?:numbers?|count|status|summary|duration)\s+of|(?:in|inside|between|against)\s+(?:the|our|this|that|all|any|each)|which|that|why|how|when|who|clauses?|pages?|and\s+(?:tell|explain|summari[sz]e|compare)|summari[sz]e|compare|tqs?|cfcs?|iqs?|quer(?:y|ies)|questions?|repl(?:y|ies)|late|overdue|missing|open|reviews?)\b/i;
+/** "Find the fire water pump datasheet": the words to look for on the Documents page, null when anything else is asked. */
+export function paperMeant(text: string): string | null {
+  const words = FIND.exec(text.trim())?.[1];
+  return words && PAPER.test(words) && !NOT_BY_NAME.test(words) && /\s|\d/.test(words) ? words : null;
+}
+
 /** "TQ-09053" of a full reference: what the page's own heading says; the project's code stays out of a question. */
 export const shortRef = (ref: string): string => /(?:TQ|CFC|IQ)-\d+$/i.exec(ref)?.[0] ?? ref;
 

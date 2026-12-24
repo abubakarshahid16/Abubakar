@@ -16,7 +16,12 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from app import assistant_findings, chat_queries, db, technical_queries
+from app import (
+    assistant_findings,
+    chat_queries,
+    db,
+    technical_queries,
+)
 from app.config import settings
 from app.main import app
 from tests.test_chat_queries import (  # noqa: F401 - the seeded queries are its fixture
@@ -109,7 +114,10 @@ def test_the_open_query_is_explained_from_its_record():
     client = TestClient(app, base_url="http://127.0.0.1")
     one = client.get("/api/assistant/queries/q03").json()
     assert one["ref"].endswith("9053") and one["late"] and one["asks"].endswith(" ...") and one["asks_cut"] and one["reply"] == "secret reply words" and not one["reply_cut"]
-    assert any("Nobody has confirmed the question" in m for m in one["missing"]) and one["missing"][-1] == "An engineer has not approved the reply."
+    assert any("Nobody has confirmed the question" in m for m in one["missing"]) and one["missing"][-1] == "An engineer has not approved the reply. Its page lists any points to check first."
+    done, gone = (client.get(f"/api/assistant/queries/{q}").json()["missing"] for q in ("q04", "q05"))
+    assert done[-1] == "Its page may still list points to check by hand: look there before the reply is used."  # never "nothing" beside a page that asks
+    assert not any("check by hand" in m for m in gone)
     none = client.get("/api/assistant/queries/q09").json()
     assert none["reply"] is None and "No reply has been written yet." in none["missing"]
     assert client.get("/api/assistant/queries/nothing").status_code == 404

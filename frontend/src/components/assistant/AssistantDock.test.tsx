@@ -2,11 +2,13 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { api, askStream } = vi.hoisted(() => ({
+const { api, askStream, registerPage } = vi.hoisted(() => ({
   api: { assistantBrief: vi.fn(), assistantFindings: vi.fn(), assistantQuery: vi.fn(), chatModels: vi.fn(), newConversation: vi.fn(), ask: vi.fn(), cancelTurn: vi.fn(), chatFeedback: vi.fn(), document: vi.fn() },
   askStream: vi.fn(),
+  registerPage: vi.fn(),
 }));
 vi.mock("../../api/client", async (original) => ({ ...(await original<object>()), api, askStream }));
+vi.mock("../../api/register", () => ({ registerPage }));
 
 import { AssistantDock } from "./AssistantDock";
 
@@ -80,6 +82,71 @@ describe("the assistant beside every page", () => {
     type("what is missing here?");
     expect(await screen.findByRole("region", { name: "About CFC-7" })).toBeInTheDocument();
     expect(askStream).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps every answer in its place, each under its own question", async () => {
+    const seen = vi.fn();
+    Element.prototype.scrollIntoView = seen;
+    const { container } = render(dock({ view: "technicalQueries", recordId: "q7" }));
+    openIt();
+    await screen.findByRole("region", { name: "About CFC-7" });
+    type("what is this about?");
+    expect(await screen.findByText("what is this about?")).toBeInTheDocument();
+    type("Latest CFC");
+    await waitFor(() => expect(askStream).toHaveBeenCalledTimes(1));
+    await screen.findByText("Counted.");
+    seen.mockClear();
+    type("what is missing here?");
+    await waitFor(() => expect(screen.getAllByRole("region", { name: "About CFC-7" })).toHaveLength(2));
+    const said = container.textContent ?? "";
+    const places = ["what is this about?", "Counted.", "what is missing here?"].map((t) => said.indexOf(t));
+    expect(places[0]).toBeGreaterThan(-1);
+    expect(places).toEqual([...places].sort((a, b) => a - b));
+    expect(seen.mock.contexts[seen.mock.contexts.length - 1]).toHaveTextContent(/^.*what is missing here\?/);
+    fireEvent.click(screen.getByRole("button", { name: "New" }));
+    expect(screen.queryByText("what is missing here?")).toBeNull();
+  });
+
+  it("finds a paper with the Documents search, asks no engine, and looks inside only when told to", async () => {
+    registerPage.mockReturnValue(ok({ total: 7, partial_match: true, rows: [{ document_id: "d1", name: "x.pdf", title: "Invented pump datasheet", number: "INV-1", revision: "B", type_words: "Datasheet" }] }));
+    render(dock());
+    openIt();
+    type("find the fire water pump datasheet");
+    expect(await screen.findByRole("link", { name: "Invented pump datasheet" })).toHaveAttribute("href", "/documents/d1");
+    expect(registerPage).toHaveBeenCalledWith({ q: "fire water pump datasheet", sort: "best", limit: 5 });
+    expect(screen.getByRole("link", { name: "See all 7 in Documents" })).toHaveAttribute("href", "/documents?find=fire%20water%20pump%20datasheet");
+    expect(screen.getByText(/These have all but one/)).toBeInTheDocument();
+    expect(askStream).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Look inside the papers instead" }));
+    await waitFor(() => expect(askStream.mock.calls[0][1]).toMatchObject({ question: "find the fire water pump datasheet" }));
+  });
+
+  it("goes inside again after a failure, and shows no old failure under a new answer", async () => {
+    registerPage.mockReturnValue(ok({ total: 1, rows: [{ document_id: "d1", name: "x.pdf", title: "Invented pump datasheet", number: null, revision: null, type_words: "Datasheet" }] }));
+    askStream.mockResolvedValue({ kind: "failed", disconnected: true, error: { code: "internal", message: "Network request failed." } });
+    render(dock());
+    openIt();
+    type("find the pump datasheet");
+    fireEvent.click(await screen.findByRole("button", { name: "Look inside the papers instead" }));
+    await waitFor(() => expect(screen.getByLabelText("Your question")).toHaveValue("find the pump datasheet"));
+    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+    await waitFor(() => expect(askStream).toHaveBeenCalledTimes(2));
+    expect(registerPage).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(/Network request failed/)).toBeInTheDocument();
+    type("find the valve datasheet");
+    await waitFor(() => expect(screen.getAllByRole("region", { name: "Papers found" })).toHaveLength(2));
+    expect(screen.queryByText(/Network request failed/)).toBeNull();
+  });
+
+  it("asks the engine when the Documents search finds nothing or does not answer", async () => {
+    registerPage.mockReturnValueOnce(ok({ total: 0, rows: [] })).mockRejectedValueOnce(new Error("the file is gone"));
+    render(dock());
+    openIt();
+    type("find the invented hazop report");
+    await waitFor(() => expect(askStream).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByRole("button", { name: "New" })).toBeEnabled());
+    type("find the invented hazop report");
+    await waitFor(() => expect(askStream).toHaveBeenCalledTimes(2));
   });
 
   it("reads the open query's record again before it is shown again, and waits for it when asked at once", async () => {
