@@ -774,7 +774,10 @@ def cited_but_not_held(*, allowed_document_ids: frozenset[str]) -> list[dict]:
             "licence_status": default_licence_status(
                 family_from_identifier(identifier), held=False),
             "cited_by": [],
+            "cited_as": [],  # every spelling met: a request may have been made under any of them
         })
+        if citation["identifier"] not in entry["cited_as"]:
+            entry["cited_as"].append(citation["identifier"])
         entry["cited_by"].append({
             k: v for k, v in citation.items() if k != "identifier"})
 

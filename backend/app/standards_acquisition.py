@@ -133,7 +133,9 @@ def missing_standards(*, allowed_document_ids: frozenset[str]) -> list[dict]:
     ensure_schema()
     rows = standards_inventory.cited_but_not_held(
         allowed_document_ids=allowed_document_ids)
-    keys = [_key(r["identifier"]) for r in rows]
+    # a request is kept under the name it was made for: the listed name first, then every other spelling the papers use
+    names = [list(dict.fromkeys(_key(n) for n in (r["identifier"], *r["cited_as"]))) for r in rows]
+    keys = [k for ks in names for k in ks]
     recorded: dict[str, dict] = {}
     if keys:
         marks = ",".join("?" for _ in keys)
@@ -141,8 +143,8 @@ def missing_standards(*, allowed_document_ids: frozenset[str]) -> list[dict]:
             f"SELECT * FROM standard_acquisitions WHERE identifier_key IN ({marks})",
             keys)}
     out = []
-    for row, key in zip(rows, keys):
-        rec = recorded.get(key) or {}
+    for row, its in zip(rows, names):
+        rec = next((recorded[k] for k in its if k in recorded), {})
         out.append({
             **row,
             "status": rec.get("status") or MISSING_LOCALLY,
@@ -165,10 +167,11 @@ def mark_requested(identifier: str, *, user_id: str, note: str | None,
     this cannot be used to plant rows about standards nobody cited."""
     ensure_schema()
     key = _key(identifier)
-    listed = {_key(r["identifier"]): r for r in standards_inventory.cited_but_not_held(
-        allowed_document_ids=allowed_document_ids)}
+    rows = standards_inventory.cited_but_not_held(allowed_document_ids=allowed_document_ids)
+    listed = {_key(n): r for r in rows for n in (*r["cited_as"], r["identifier"])}
     if not key or key not in listed:
         raise AcquisitionError("not a standard on your missing list")
+    key = _key(listed[key]["identifier"])
     now = _now()
     conn = connect()
     with conn:

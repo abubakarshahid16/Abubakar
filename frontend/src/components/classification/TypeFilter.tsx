@@ -252,7 +252,7 @@ export function TypeFilter({
       {applied?.applied && (
         <span className="ms-auto font-mono text-xs tabular-nums text-slateish-400">
           {applied.documents_in_scope} paper
-          {applied.documents_in_scope === 1 ? "" : "s"} searched
+          {applied.documents_in_scope === 1 ? "" : "s"} of these types
         </span>
       )}
     </div>

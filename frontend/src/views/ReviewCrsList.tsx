@@ -153,6 +153,10 @@ function noFileWords(run: ReviewRunSummary, olderOffered: boolean): string {
   return olderOffered || isGeneral(run) ? "No file." : "No file offered for this older review.";
 }
 
+/** While older reviews are still to be loaded, nobody knows yet whether one of them has a file: the title says what it is counted over. */
+const emptyTitle = (n: number, moreToLoad: boolean) =>
+  `${n === 1 ? "1 paper has" : `${n} papers have`} no review with a file${moreToLoad ? " among the reviews loaded so far" : ""}`;
+
 export function ReviewCrsList({ isAdmin }: {
   /** False: the reader may not download a contractor copy (the server's rule is the administrator capability), so no such button is
    *  drawn. Left out: not known, so the button is drawn and the server decides. */
@@ -432,7 +436,7 @@ export function ReviewCrsList({ isAdmin }: {
             }))} />
         )}
         {empty.length > 0 ? (
-          <Fold testId="crs-empty" title={empty.length === 1 ? "1 paper has no review with a file" : `${empty.length} papers have no review with a file`}>
+          <Fold testId="crs-empty" title={emptyTitle(empty.length, total !== null && (runs?.length ?? 0) < total)}>
             <Stack gap={3}>
               {empty.map(({ shown, others }) => (
                 <Stack key={shown.review_run_id} gap={2}>

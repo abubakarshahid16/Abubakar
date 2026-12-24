@@ -297,7 +297,7 @@ describe("AnalysisModeScreen: the rendered scope count is the server's, never a 
     await user.type(screen.getByLabelText("Question"), "what is the pressure floor");
     await user.click(screen.getByRole("button", { name: "Get the answer" }));
 
-    expect(await screen.findByText(/7 papers searched/)).toBeInTheDocument();
+    expect(await screen.findByText(/7 papers of these types/)).toBeInTheDocument();
   });
 
   it("shows the pending notice, not a stale count, once the ticks change after a run", async () => {
@@ -324,13 +324,13 @@ describe("AnalysisModeScreen: the rendered scope count is the server's, never a 
     await user.click(screen.getByRole("checkbox", { name: /^Drawing/ }));
     await user.type(screen.getByLabelText("Question"), "what is the pressure floor");
     await user.click(screen.getByRole("button", { name: "Get the answer" }));
-    expect(await screen.findByText(/3 papers searched/)).toBeInTheDocument();
+    expect(await screen.findByText(/3 papers of these types/)).toBeInTheDocument();
 
     // Reticking after the run - the count it described no longer describes
     // what a fresh run would search.
     await user.click(screen.getByRole("checkbox", { name: /^Specification/ }));
 
-    expect(screen.queryByText(/3 papers searched/)).toBeNull();
+    expect(screen.queryByText(/3 papers of these types/)).toBeNull();
     expect(
       screen.getByText(/The next answer looks only in: Drawing, Specification\./),
     ).toBeInTheDocument();

@@ -207,7 +207,7 @@ export function AppHealth({ metrics, coverage, isAdmin }: { metrics: Metrics; co
           {metrics.warnings.slice(0, 7).map((w) => (
             <MetricWarningRow key={`${w.code}-${w.document_id ?? "all"}-${w.message}`} warning={w} isAdmin={isAdmin} />
           ))}
-          {metrics.warnings.length > 7 && <li className="text-sm text-slateish-400">{nf.format(metrics.warnings.length - 7)} more like these are not listed here. The Documents page shows each paper with its state.</li>}
+          {metrics.warnings.length > 7 && <li className="text-sm text-slateish-400">{nf.format(metrics.warnings.length - 7)} more like these are not listed here.</li>}
         </ul>
       )}
   </>;
