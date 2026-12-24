@@ -147,11 +147,30 @@ def against(kind: str, words: str) -> bool:
     return turned(kind, words) or _DECIDES["contractor" if kind == "company" else "company"].search(words) is not None
 
 
+#: Beside CONTRACTOR's duty in its clause: something is left out of it, it is for another party's later use, or COMPANY has a part in it.
+_CARVED = re.compile(r"\b(?:not|nor|never|neither|exclud\w*|exempt\w*|apart[ ]from|save[ ](?:for|as|that)|less[ ]than|more[ ]than|aside|compensat\w*|reimburs\w*|change[ ]orders?|variations?|to[ ](?:let|allow|enable|permit)"
+                     r"|company[ ](?:shall|will|must|may|can|is|does|bears?|pays?))\b", re.IGNORECASE)  # fmt: skip
+_ENDING = re.compile(rf"\b(?:without|with[ ]no|at[ ]no)[ ](?:any[ ])?{_BOTH}[ ](?:impacts?|effects?|implications?)\b", re.IGNORECASE)
+
+
+def _duty_alone(kind: str, said: str, sentence: str) -> bool:
+    """The clause's sentence gives CONTRACTOR that duty with no limit, no exception and no part for COMPANY (review of 24 Dec 2026: "... without any cost impact, but errors in
+    COMPANY data are compensated" passed); a position on time needs time in the clause's own ending, not anywhere in it ("without delay")."""
+    text = " ".join(sentence.split())
+    duty = _DUTY.search(text)
+    ending = _ENDING.search(duty.group(0)) if duty else None
+    if ending is None or CONDITION.search(text) or limits(text) or _CARVED.search(text) or against(kind, text):
+        return False
+    return not _OF_TIME.search(_NAMES.sub(" ", _CITED.sub(" ", said))) or _OF_TIME.search(ending.group(0)) is not None
+
+
 def clause_decides(answer: object, said: str, quote: str) -> bool:
     """The quoted contract words say themselves who bears the cost, without a condition, and it is the one that `answer` names. Words on what a price includes,
     or that a paper governs, never do. `said` has to be a position by its own words too (`states`: that is what holds approval), and speaks of time only
     where the quoted words do."""
     kind = str(answer)
+    if _DUTY.search(quote) and not _duty_alone(kind, said, quote):
+        return False
     if kind not in _DECIDES or not _DECIDES[kind].search(quote) or turned(kind, quote) or CONDITION.search(quote) or not states(said):
         return False
     own = _CITED.sub(" ", said)
@@ -160,15 +179,24 @@ def clause_decides(answer: object, said: str, quote: str) -> bool:
     return not _OF_TIME.search(_NAMES.sub(" ", _CITED.sub(" ", said))) or _OF_TIME.search(quote) is not None
 
 
-def duty_decides(answer: object, said: str, quote: str, sentence: str) -> bool:
-    """The quoted words are the end of a clause ("without any cost and schedule impact"), and the clause's own whole sentence, read by the same rule with its
-    conditions and its "not", is CONTRACTOR's duty to do design work without that impact (trial of 24 Dec 2026: two right positions fell on a short quote)."""
-    duty = _DUTY.search(sentence)
-    if duty is None or _OF_MONEY.search(quote) is None:
+def names_the_duty(quote: str) -> bool:
+    return _DUTY.search(" ".join(quote.split())) is not None
+
+
+def duty_decides(answer: object, said: str, quote: str, sentence: str, before: str = "") -> bool:
+    """The quoted words are the duty of a clause or only its end ("without any cost and schedule impact"), and the clause's own whole sentence decides it by itself (trial of
+    24 Dec 2026: two right positions fell on a short quote). `before`: what stands right before the sentence; a condition that leads into it, or a sentence cut in two, decides nothing."""
+    text = " ".join(sentence.split())
+    duty, lead = _DUTY.search(text), " ".join(before.split())
+    if duty is None or _OF_MONEY.search(quote) is None or not _duty_alone(str(answer), said, text) or (lead.endswith(":") and CONDITION.search(lead)) or _CUT.search(lead):
         return False
     whole, words = (" ".join(re.findall(r"[\w'\u2019-]+", t.casefold())) for t in (duty.group(0), quote))
-    ending = re.search(r"\b(?:without|with no|at no) (?:any )?\w+(?: \w+){0,3} \w+$", whole)
-    return (words in whole or (ending is not None and ending.group(0) in words)) and clause_decides(answer, said, sentence)
+    ending = " ".join(re.findall(r"[\w'\u2019-]+", _ENDING.search(duty.group(0)).group(0).casefold()))
+    return (words in whole or ending in words) and clause_decides(answer, said, text)
+
+
+#: The end of what is no sentence: an abbreviation's full stop, or a comma.
+_CUT = re.compile(r"(?:\b(?:no|nos|e\.g|i\.e|fig|ref|art|cl|para|sec|rev|etc)\.|,)$", re.IGNORECASE)
 
 
 def unproved(segment: str) -> bool:

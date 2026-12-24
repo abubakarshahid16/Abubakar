@@ -18,7 +18,9 @@ NEW = "Lids of invented works\nPrevious Revision: 7 June 2004\nNext Revision:\n1
 
 @pytest.mark.parametrize(("page", "day"), [
     (OLD, date(2004, 6, 7)), (NEW, date(2010, 7, 2)), ("Issue Date: 7 June 2004", date(2004, 6, 7)), ("7 June 2004 ... 7 JUNE 2004", date(2004, 6, 7)),
-    ("7 June 2004 and 8 June 2004", None), ("Previous Issue: 3 May 2001", None), ("", None), ("31 February 2004", None)])  # fmt: skip
+    ("7 June 2004 and 8 June 2004", None), ("Previous Issue: 3 May 2001", None), ("", None), ("31 February 2004", None),
+    ("7-Jun-04\nPrevious Revision:\nNext Revision:\n3 May 2001\n9 May 2009", None), ("07 Jun 2004\nPrevious Revision: 3 May 2001\nNext Revision:\n\n9 May 2009", None),
+    ("Next Revision: TBD\n7 June 2004", date(2004, 6, 7)), ("Plastics Committee\n07 June 2004\n7 June 2004", date(2004, 6, 7))])  # fmt: skip
 def test_only_the_papers_own_date_is_its_edition(page, day):
     assert E.edition_of(page) == day
 
@@ -75,3 +77,13 @@ def test_the_reply_and_the_look_through_are_told(two):
     assert "edition of 7 June 2004" in run.label(two, "old") and "edition of" not in run.label(two, "alone")
     prompt = answer._build_prompt("q", [{**hits[0]}])
     assert "another edition is held too (2 July 2010)" in prompt
+
+
+def test_the_writer_is_told_though_the_other_edition_is_no_source_of_the_reply(two, monkeypatch):
+    from app import answer, verified_passages
+
+    seen: list = []
+    monkeypatch.setattr(answer, "answer", lambda q, **k: seen.extend(verified_passages._GIVEN.get() or []) or {})
+    rows = [{"id": "e", "document_id": "old", "page_start": 2, "page_end": 2, "exact_quote": "The lid shall be 40 mm thick."}]
+    verified_passages.answer("q", evidence=rows, allowed_document_ids=frozenset({"old"}), readable=ALL)
+    assert "2 July 2010" in seen[0]["edition_note"]

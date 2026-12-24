@@ -108,6 +108,7 @@ def test_one_source_is_named_once_in_the_basis_with_every_mark():
 
 
 @pytest.mark.parametrize("line", ["**Basis**\n- CONTRACT ZQ-SOW-0001X (no clause decided in this reply)", "**Basis**\n- The CONTRACT, clause 99.9",
+                                  "**Basis**\n- CONTRACT (no objection, COMPANY accepts the proposal)", "**Basis**\n- CONTRACT (no cost impact, CONTRACTOR accepts all)",
                                   "**Company evaluation**\n- CONTRACT requires 80 mm."])  # fmt: skip
 def test_a_basis_line_that_names_a_paper_or_a_clause_is_still_checked(line):
     assert "to be checked" in checked(line)

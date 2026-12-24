@@ -1039,7 +1039,7 @@ def write_draft(
         try:
             with query_reply(direction):  # the query-reply prompt of its frame: each request answered, no "Yes." / "No." opening
                 result = verified_passages.answer(question, evidence=passages, tier="generated",
-                                                  allowed_document_ids=frozenset(p["document_id"] for p in passages), model="local")  # fmt: skip
+                                                  allowed_document_ids=frozenset(p["document_id"] for p in passages), readable=frozenset(allowed), model="local")  # fmt: skip
         except Exception as exc:  # noqa: BLE001 - logged by its class; the page says the draft waits for the model
             log.info(
                 "technical query: system draft not written (%s)", type(exc).__name__

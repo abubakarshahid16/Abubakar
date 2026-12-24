@@ -18,21 +18,30 @@ from . import technical_query_revisions as R
 log = logging.getLogger(__name__)
 
 _DAY = r"\d{1,2}[ \t\u00a0]{1,3}(?:January|February|March|April|May|June|July|August|September|October|November|December),?[ \t\u00a0]{1,3}(?:19|20)\d{2}(?!\d)"
-#: A date with the label right before it, on its line or the line above: "Previous Issue: 9 May 2001", "Next Planned Update: 9 May 2006".
-_DATED = re.compile(rf"(?P<other>(?:previous|next|last|planned|superse\w{{2,6}}|replac\w{{2,5}})[^\d\n]{{0,40}}\n?[^\d\n]{{0,10}})?(?<!\d)(?P<day>{_DAY})", re.IGNORECASE)
+#: The label of an earlier or a later issue, and the date (or "none yet") it has to stand right before: "Previous Issue: 9 May 2001", "Next Planned Update: TBD".
+_LABEL = re.compile(r"\b(?:previous|next|last)[ \t]{1,3}(?:planned[ \t]{1,3})?(?:issue|revision|update|edition)\b(?:[ \t]{1,3}date)?[ \t]{0,3}:?", re.IGNORECASE)
+_ITS_DATE = re.compile(rf"[ \t\u00a0]{{0,9}}\n?[ \t\u00a0]{{0,9}}(?:{_DAY}|(?:TBD|N/?A|none|nil)\b)", re.IGNORECASE)
+_OWN = re.compile(rf"(?<!\d){_DAY}", re.IGNORECASE)
 NOTE = "edition of {own}; another edition is held too ({others}): the contract's clause on the edition of codes and standards says which one applies"
 _KEPT: dict[frozenset[str], tuple[float, dict[str, tuple[date, dict[str, date]]]]] = {}
 
 
 def edition_of(first_page: str) -> date | None:
-    """The one date page 1 prints as this paper's own; None when it prints none or more than one."""
-    own = {" ".join(m["day"].replace(",", " ").split()).title() for m in _DATED.finditer(first_page or "") if not m["other"]}
-    if len(own) != 1:
-        return None
+    """The one date page 1 prints as this paper's own; None when it prints none or more than one, or when a label of another issue does not stand right before
+    its own date (then no date on the page can be told apart)."""
+    rest, at = [], 0
+    for label in _LABEL.finditer(first_page or ""):
+        its = _ITS_DATE.match(first_page, label.end())
+        if its is None:
+            return None
+        rest.append(first_page[at : label.start()])
+        at = its.end()
+    own = {tuple(" ".join(m.group(0).replace(",", " ").split()).title().split(" ")) for m in _OWN.finditer("\n".join([*rest, (first_page or "")[at:]]))}
     try:
-        return datetime.strptime(own.pop(), "%d %B %Y").date()
+        days = {datetime.strptime(" ".join(d), "%d %B %Y").date() for d in own}
     except ValueError:
         return None
+    return days.pop() if len(days) == 1 else None
 
 
 def shown(day: date) -> str:

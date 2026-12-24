@@ -1342,7 +1342,8 @@ _BASIS_LINE = re.compile(r"^[ \t]{0,3}\*\*Basis\*\*[ \t]{0,8}$", re.IGNORECASE)
 
 
 #: A line of the Basis list that names no paper and no clause ("- CONTRACT (no clause decided in this reply)"): it says nothing to look up.
-_EMPTY_BASIS = re.compile(r"^(?:the[ \t])?contract(?:[ \t]\(no[ \t][^()\d]{1,60}\))?\.?$|^no[ \t](?:contract[ \t])?clause[ \t]decide[sd]?[ \t](?:this[ \t]query|in[ \t]this[ \t]reply|here)\.?$", re.IGNORECASE)
+_NO_CLAUSE = r"no[ \t](?:contract[ \t])?clause[ \t](?:is[ \t])?(?:decided?|decides|named|cited|given|found)(?:[ \t](?:this[ \t]query|(?:in|by)[ \t]this[ \t]reply|here))?"
+_EMPTY_BASIS = re.compile(rf"^(?:(?:the[ \t])?contract(?:[ \t]\({_NO_CLAUSE}\))?|{_NO_CLAUSE})\.?$", re.IGNORECASE)
 
 
 def names_a_source(segment: str, basis_lines: frozenset[str]) -> bool:

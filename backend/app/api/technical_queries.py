@@ -1679,6 +1679,7 @@ def generate_query_draft(
                 return verified_passages.answer(
                     question,
                     evidence=usable_evidence,
+                    readable=frozenset(scope.allowed_document_ids),
                     tier="generated",
                     allowed_document_ids=chosen if engine == "claude" else scope_ids,
                     model="local" if engine == "local" else chat_model.TQ_DRAFT,

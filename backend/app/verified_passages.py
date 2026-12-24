@@ -116,9 +116,9 @@ def searched_words(hits: list[dict]) -> str:
     return "; ".join(f"{doc} {', '.join(pages)}" for doc, pages in by_doc.items())
 
 
-def answer(question: str, *, evidence: list[dict], **kwargs) -> dict:
+def answer(question: str, *, evidence: list[dict], readable: frozenset[str] = frozenset(), **kwargs) -> dict:
     """`answer.answer(question, **kwargs)` drafted from the verified `evidence` inside `allowed_document_ids` (the documents the engine
-    may read). A model that finds the answer is not in them gives a draft that says so ("Not found in the chosen papers. Searched: ..."),
+    may read; `readable`: every document the person may read, only to say that a source is held in another edition too). A model that finds the answer is not in them gives a draft that says so ("Not found in the chosen papers. Searched: ..."),
     with no citation, the model's reason as an open point, and the model that was asked."""
     from . import answer as answer_mod
     from .db import connect
@@ -126,7 +126,7 @@ def answer(question: str, *, evidence: list[dict], **kwargs) -> dict:
     allowed = kwargs.get("allowed_document_ids") or frozenset()
     with connect() as conn:
         hits = hits_from_evidence(
-            conn, [e for e in evidence if e["document_id"] in allowed], frozenset(allowed)
+            conn, [e for e in evidence if e["document_id"] in allowed], frozenset(readable)
         )
     with given(hits):
         result = answer_mod.answer(question, **kwargs)

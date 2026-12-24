@@ -270,3 +270,26 @@ def test_the_end_of_the_clause_is_read_with_its_whole_sentence(clause, quote, de
     sources = SOURCES.replace(f"{FREE} {PAID}\n\n[S4]", f"{clause}\n\n[S4]")
     got = D.settled(_sheet("contractor", f'{OWN} [S3 "{quote}"].'), sources)
     assert (got["cost"]["answer"] == "contractor") is decided, got["notes"][0]
+
+
+FEED = "CONTRACTOR shall verify and complete the invented design{} without any cost and schedule impact{}."
+
+
+@pytest.mark.parametrize("whole", [False, True])
+@pytest.mark.parametrize("clause", [
+    FEED.format(", excluding the lid data given by COMPANY,", ""), FEED.format("", ", but errors in COMPANY data are compensated by a Change Order"),
+    FEED.format("", " and COMPANY shall bear the additional cost of errors in the lid data"), "COMPANY does not require that " + FEED.format("", ""),
+    FEED.format(", apart from the hinges,", ""), FEED.format(", save for the hinges,", ""), FEED.format("", " when the difference is less than 5 percent"),
+    "CONTRACTOR shall design the lid to let COMPANY add hinges without any cost and schedule impact.",
+    "If COMPANY supplies the lid data:\n" + FEED.format("", "")])  # fmt: skip
+def test_a_duty_with_a_limit_or_a_part_for_company_decides_nothing(clause, whole):
+    sources = SOURCES.replace(f"{FREE} {PAID}\n\n[S4]", f"{clause}\n\n[S4]")
+    quote = clause.split("\n")[-1].rstrip(".") if whole else "without any cost and schedule impact"
+    assert D.settled(_sheet("contractor", f'{OWN} [S3 "{quote}"].'), sources)["cost"]["answer"] == "depends"
+
+
+@pytest.mark.parametrize("clause", ["CONTRACTOR shall verify, without delay, the invented design without any cost impact.", "CONTRACTOR shall verify the lid in line with the project schedule without any cost impact."])
+def test_time_in_another_part_of_the_clause_decides_no_time(clause):
+    sources = SOURCES.replace(f"{FREE} {PAID}\n\n[S4]", f"{clause}\n\n[S4]")
+    got = D.settled(_sheet("no_impact", 'There is no cost or schedule impact [S3 "without any cost impact"].'), sources)
+    assert got["cost"]["answer"] == "depends"

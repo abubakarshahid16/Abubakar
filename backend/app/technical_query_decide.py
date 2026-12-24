@@ -231,7 +231,8 @@ def _by_clause(cost: dict, sheet: dict, prompt: str) -> str | None:
             continue
         there = sentences_of(body)
         at = next((k for k, s in enumerate(there) if quote in _plain_words(s)), None)
-        if not technical_query_cost.clause_decides(cost.get("answer"), said, m.group(2)) and not (at is not None and technical_query_cost.duty_decides(cost.get("answer"), said, m.group(2), there[at])):
+        by_words = technical_query_cost.clause_decides(cost.get("answer"), said, m.group(2)) and not technical_query_cost.names_the_duty(m.group(2))
+        if not by_words and not (at is not None and technical_query_cost.duty_decides(cost.get("answer"), said, m.group(2), there[at], there[at - 1] if at else "")):
             continue
         if at is not None:  # the clause's own sentence may hold the "not" that the quoted words left out
             return None if technical_query_cost.turned(str(cost.get("answer")), there[at]) else " ".join(there[at : at + 2])
