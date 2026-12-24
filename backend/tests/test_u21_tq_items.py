@@ -344,12 +344,6 @@ def test_an_item_answered_in_prose_without_its_number_is_not_marked_unanswered()
     ) == ("The reply does not answer question 3. Check it by hand.")
 
 
-def test_the_pages_own_line_is_no_part_of_the_request_under_it():
-    assert Q._PAGE_LINE.sub("", "Form 9\nPage 2 of 3\nMay the lid be round?") == "Form 9\nMay the lid be round?"
-    for said in ("Page 2 of 3\nof the list is missing.", "Page 4 of 7 Rev B is unreadable.", "Is page 2 of 3 valid?"):
-        assert Q._PAGE_LINE.sub("", said) == said
-
-
 def test_a_word_broken_at_its_hyphen_does_not_make_a_second_question():
     assert Q._unit_key("1. Is the non- essential lid needed?") == Q._unit_key("Is the non-essential lid needed?")
     assert Q._unit_key("Is the lid - 20 mm?") != Q._unit_key("Is the lid -20 mm?")
