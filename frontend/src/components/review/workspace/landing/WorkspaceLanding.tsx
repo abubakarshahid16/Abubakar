@@ -40,11 +40,12 @@ import { AllReviewsList } from "./AllReviewsList";
 import { LandingDocumentRow } from "./LandingDocumentRow";
 import { useAgentSwitch } from "../../agent/useAgentSwitch";
 import { StartReviewBar } from "./StartReviewBar";
-import { allRunsOf, landingRowsOf, matchesName } from "./landingRows";
+import { startFailureOf } from "../startFailures";
+import { allRunsOf, groupsOf, landingRowsOf, matchesName, type LandingGroupId, type LandingRow } from "./landingRows";
 import { loadReadyCounts as defaultLoadReadyCounts } from "./readyCounts";
 import { NEW_LOOK } from "../../../../look";
 import { InfoTip } from "../../../look/LookParts";
-import { Button, LinkButton, ShowMore } from "../../../kit/Kit";
+import { Button, Fold, LinkButton, ShowMore } from "../../../kit/Kit";
 
 /** Rows drawn at first, and added per press of "Show more" (H's audit #10). */
 export const LANDING_PAGE = 20;
@@ -124,6 +125,7 @@ export function WorkspaceLanding({
   const askedToSign = toSign !== undefined;
   useEffect(() => setEveryPaper(false), [askedToSign]); // Back to the address that asks for them shows them again
   const [limit, setLimit] = useState(LANDING_PAGE);
+  const [limits, setLimits] = useState<Partial<Record<LandingGroupId, number>>>({});
   // a new search or the other list starts again from the first page
   useEffect(() => setLimit(LANDING_PAGE), [query, showAll, unsigned]);
   const [counts, setCounts] = useState<Record<string, ReadyCounts | null>>({});
@@ -140,7 +142,10 @@ export function WorkspaceLanding({
   const signRows = unsigned ? rows.filter((row) => toSign!.includes(row.documentId)) : rows;
   const shownRows = signRows.filter((row) => matchesName(row.filename, query));
   const shownItems = allItems.filter((item) => matchesName(item.filename, query));
-  const pageRows = shownRows.slice(0, limit);
+  // the page's own order: what the contractor sent, the other reviewed papers, the rest folded; a search looks through all of them at once
+  const groups = NEW_LOOK && !unsigned && !query.trim() ? groupsOf(rows, (id) => startFailureOf(id) !== null) : null;
+  const limitOf = (id: LandingGroupId) => limits[id] ?? LANDING_PAGE;
+  const pageRows = groups ? groups.flatMap((g) => g.rows.slice(0, limitOf(g.id))) : shownRows.slice(0, limit);
   const pageItems = shownItems.slice(0, limit);
   const notReviewed = rows.filter((row) => row.state.kind === "not_reviewed");
   const anyCountKnown = Object.values(counts).some((c) => c !== null);
@@ -165,6 +170,29 @@ export function WorkspaceLanding({
       () => setCounts((prev) => ({ ...prev, ...nulls() })),
     );
   }, [loadReadyCounts, wantedKey]);
+
+  const listOf = (some: readonly LandingRow[]) => (
+    <ul className="space-y-2">
+      {some.map((row) => (
+        <LandingDocumentRow
+          key={row.documentId}
+          row={row}
+          counts={row.latest ? counts[row.latest.review_run_id] ?? null : null}
+          allRuns={runs}
+          mayStart={mayStart}
+          onOpenRun={onOpenRun}
+          onOpenCrs={onOpenCrs}
+          simple={simple}
+          aiMark={agentOn}
+          onChanged={() => void onReload()}
+        />
+      ))}
+    </ul>
+  );
+  const groupBody = (id: LandingGroupId, all: LandingRow[]) => <>
+    {listOf(all.slice(0, limitOf(id)))}
+    <ShowMore testId={`landing-more-${id}`} shown={Math.min(limitOf(id), all.length)} total={all.length} step={LANDING_PAGE} onMore={() => setLimits((was) => ({ ...was, [id]: limitOf(id) + LANDING_PAGE }))} />
+  </>;
 
   return (
     <div className="space-y-6">
@@ -207,7 +235,7 @@ export function WorkspaceLanding({
 
       <section aria-labelledby="landing-list-title" className="space-y-3 pb-20" data-testid="landing-list">
         <h2 id="landing-list-title" className="text-lg font-semibold text-slateish-100">
-          {showAll ? "All reviews" : unsigned && !loading ? `Reviews not signed off (${signRows.length.toLocaleString("en-US")})` : "Your submittals"}
+          {showAll ? "All reviews" : unsigned && !loading ? `Reviews not signed off (${signRows.length.toLocaleString("en-US")})` : NEW_LOOK && groups ? "Reviews" : "Your submittals"}
         </h2>
         {unsigned && !showAll && !loading && (
           <p className="text-sm text-slateish-300" data-testid="landing-unsigned">
@@ -255,25 +283,24 @@ export function WorkspaceLanding({
               <><AllReviewsList items={pageItems} counts={counts} onOpenRun={onOpenRun} /><ShowMore testId="landing-more" shown={pageItems.length} total={shownItems.length} step={LANDING_PAGE} onMore={() => setLimit((n) => n + LANDING_PAGE)} /></>
             ) : shownRows.length === 0 ? (
               <p className="text-sm text-slateish-300" data-testid="landing-no-match">{unsigned && !query.trim() ? "Every finished review is signed off." : "No file name matches what you typed."}</p>
-            ) : (
-              <ul className="space-y-2">
-                {pageRows.map((row) => (
-                  <LandingDocumentRow
-                    key={row.documentId}
-                    row={row}
-                    counts={row.latest ? counts[row.latest.review_run_id] ?? null : null}
-                    allRuns={runs}
-                    mayStart={mayStart}
-                    onOpenRun={onOpenRun}
-                    onOpenCrs={onOpenCrs}
-                    simple={simple}
-                    aiMark={agentOn}
-                    onChanged={() => void onReload()}
-                  />
-                ))}
-              </ul>
-            )}
-            {!showAll && <ShowMore testId="landing-more" shown={pageRows.length} total={shownRows.length} step={LANDING_PAGE} onMore={() => setLimit((n) => n + LANDING_PAGE)} />}
+            ) : groups ? (
+              <div className="space-y-8">
+                {groups.map((g) => {
+                  const count = g.rows.length.toLocaleString("en-US");
+                  if (g.id === "library") return g.rows.length === 0 ? null : (
+                    <Fold key={g.id} testId="landing-library" title={`Papers in the library that nobody asked to review (the newest ${count})`}>{groupBody(g.id, g.rows)}</Fold>
+                  );
+                  if (g.id === "reviewed" && g.rows.length === 0) return null;
+                  return (
+                    <section key={g.id} aria-labelledby={`landing-${g.id}`} className="space-y-3" data-testid={`landing-${g.id}`}>
+                      <h3 id={`landing-${g.id}`} className="font-semibold text-slateish-100">{g.id === "submittals" ? "Submittals from contractors" : "Other papers with a review"} ({count})</h3>
+                      {g.rows.length > 0 ? groupBody(g.id, g.rows) : <p className="text-sm text-slateish-300">No contractor has sent a paper for review yet.</p>}
+                    </section>
+                  );
+                })}
+              </div>
+            ) : listOf(pageRows)}
+            {!showAll && !groups && <ShowMore testId="landing-more" shown={pageRows.length} total={shownRows.length} step={LANDING_PAGE} onMore={() => setLimit((n) => n + LANDING_PAGE)} />}
           </>
         )}
       </section>
