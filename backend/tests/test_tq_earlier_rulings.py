@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from app import correspondence_store, db
 from app import technical_queries as tq
 from app import technical_query_auto as auto
@@ -868,3 +870,50 @@ def test_the_earlier_reply_lines_are_whole_sentences_for_one_and_for_many():
         "Earlier replies held out by the benchmark: 2.",
     ]
     assert all(m.startswith(R.MARK_START) for m in R.marks(one) + R.marks(many))
+
+
+FIRST = "The rating is 150 [S1]. The cost is not decided by this reply. Send the sheet."
+THEN = "The rating is 150. It applies at no additional cost to COMPANY."
+
+
+def _corrected(first=FIRST, then=THEN, *, first_model="m", second_model=None, second_prompt=None, first_cites="d-other") -> dict:
+    """An earlier query whose AI reply was changed and then approved."""
+    old = _query("m-old", f"{OLD} - PIP_Invented", "Which invented rating applies?")
+    for text, model in ((first, first_model), (then, None)):
+        got = tq.add_draft(old["id"], text, [], [], None, "u1", False, False, model=model, question="Which invented rating applies?")
+    ids = [d["id"] for d in got["drafts"]]
+    with db.connect() as conn:
+        conn.execute("UPDATE query_drafts SET citations_json=? WHERE id=?", (json.dumps([{"document_id": first_cites}]), ids[0]))
+        conn.execute("UPDATE query_drafts SET model=?, prompt_version=? WHERE id=?", (second_model, second_prompt, ids[1]))
+        conn.execute("INSERT INTO query_decisions(id,query_id,draft_id,actor_user_id,decision,created_at) VALUES ('dec1',?,?,'u1','approve','2026-11-03T00:00:00Z')", (old["id"], ids[1]))
+    return _query("m-new", f"{PRE}TQ-90012 - PIP_Invented", f"As agreed under {OLD}.")
+
+
+@pytest.mark.parametrize("how", [{}, {"second_model": "m", "second_prompt": "word-import-1"}, {"first_cites": "d-hidden"}])
+def test_the_sentences_an_engineer_wrote_are_pointed_at_and_the_ai_s_old_words_never_go(monkeypatch, how):
+    on(monkeypatch)
+    found = _find(_corrected(**how), frozenset({"d-other"}))
+    [rec] = found.records
+    assert rec["own"] == ["It applies at no additional cost to COMPANY."] and "d-hidden" not in rec["cites"]
+    said = R.context_text(found)
+    assert R.OWN_START in said and "not decided by this reply" not in said and "Send the sheet" not in said
+
+
+@pytest.mark.parametrize("how", [{"second_model": "m"}, {"first_model": None}, {"then": "Send the sheet. The rating is 150."}])
+def test_a_second_ai_reply_a_person_s_own_first_reply_and_moved_sentences_point_at_nothing(monkeypatch, how):
+    on(monkeypatch)
+    found = _find(_corrected(**how), frozenset({"d-other"}))
+    assert found.records[0]["own"] == [] and R.OWN_START not in R.context_text(found)
+
+
+def test_a_changed_sign_is_the_engineer_s_own_and_the_notes_never_go(monkeypatch):
+    on(monkeypatch)
+    then = "The lid is \u2264 20 mm thick.\n\n**Notes for the engineer (not sent)**\n- An invented private remark for the team."
+    found = _find(_corrected("The lid is \u2265 20 mm thick.", then), frozenset({"d-other"}))
+    assert found.records[0]["own"] == ["The lid is \u2264 20 mm thick."] and "private remark" not in R.context_text(found)
+
+
+def test_a_minus_sign_is_kept_and_seen(monkeypatch):
+    on(monkeypatch)
+    found = _find(_corrected("The least temperature is 29 C here.\n- 5 C applies to the lid.", "The least temperature is -29 C here.\n- -5 C applies to the lid."), frozenset({"d-other"}))
+    assert found.records[0]["own"] == ["The least temperature is -29 C here.", "-5 C applies to the lid."]
