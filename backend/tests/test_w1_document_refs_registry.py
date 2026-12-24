@@ -60,6 +60,9 @@ def _full_schema() -> None:
 
     with connect() as conn:  # CRS Round 2's copied comments (lazily made at a Round 2 start)
         aim_round2_store.ensure(conn)
+    from app import paper_covers
+
+    paper_covers.ensure(connect())  # what each paper covers and names (lazily made in idle time)
     _older_text_tables()
 
 
