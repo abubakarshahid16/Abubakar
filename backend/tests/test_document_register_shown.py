@@ -187,5 +187,22 @@ def test_the_number_is_found_by_the_search_and_a_changed_name_is_read_again():
     assert L.listing(scope, filters={"number": "z-999"})["total"] == 0
 
 
+def test_papers_sharing_a_number_name_each_other_and_none_is_called_current():
+    _doc("old", f"{FEED}_00.pdf", role=CON)
+    _doc("new", f"{FEED}_01.pdf", role=CON)
+    _doc("sub", "Widget sheet.pdf", role=SUB)
+    _doc("other", "SAES-Z-999.pdf", STD_PAGE, role=STD)
+    _doc("blank", "scan0001.pdf", role=CON)
+    with connect() as c:  # a stored number written another way is the same number
+        c.execute("UPDATE document_classification SET document_number = ? WHERE document_id = 'sub'", (FEED.lower().replace("-", " "),))
+    rows = _rows("old", "new", "sub", "other", "blank")
+    assert [(o["document_id"], o["revision"]) for o in rows["new"]["same_number"]] == [("sub", None), ("old", "00")]
+    assert {o["document_id"] for o in rows["sub"]["same_number"]} == {"old", "new"}
+    assert rows["other"]["same_number"] == rows["blank"]["same_number"] == []
+    assert all(r["state"] is None for r in rows.values())
+    # a paper the person may not open is never named, nor hinted at (rule 5)
+    assert _rows("new")["new"]["same_number"] == []
+
+
 def test_field_names_are_the_registers():
     assert set(shown.FIELDS) <= set(R.FIELDS)

@@ -34,6 +34,14 @@ class RegisterFlagOut(BaseModel):
     seen: str | None = None
 
 
+class SameNumberOut(BaseModel):
+    document_id: str
+    name: str
+    revision: str | None = None
+    date: str | None = None
+    uploaded_at: str | None = None
+
+
 class RegisterRowOut(BaseModel):
     document_id: str
     name: str
@@ -52,6 +60,7 @@ class RegisterRowOut(BaseModel):
     state_words: str | None = None
     superseded_by: str | None = None
     duplicate_of: list[str]
+    same_number: list[SameNumberOut]
     teams: list[str]
     button: str
     flags: dict[str, RegisterFlagOut]

@@ -292,7 +292,24 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
         # the Type column says what the button says: with no recorded type, the kind the one decision gave (never "Unknown" beside a tab)
         row["type_words"] = R.label_of(row["type"]) or (dict(R.BUTTONS).get(row["button"]) if row["button"] != "other" else None) or "Unknown"
         out.append(row)
+    _same_number(out)
     return out
+
+
+def _same_number(rows: list[dict]) -> None:
+    """Each row's `same_number`: the OTHER papers among these rows (only what the person may open) that carry the same document number
+    (case, dashes and spaces aside), by revision then name. It never says which one governs: that is a person's decision."""
+    groups: dict[str, list[dict]] = {}
+    for row in rows:
+        row["same_number"] = []
+        if key := R.number_key(row["number"]):
+            groups.setdefault(key, []).append(row)
+    for group in groups.values():
+        if len(group) > 1:
+            group.sort(key=lambda r: (str(r["revision"] or ""), r["name"].casefold(), r["document_id"]))
+            for row in group:
+                row["same_number"] = [
+                    {k: o[k] for k in ("document_id", "name", "revision", "date", "uploaded_at")} for o in group if o is not row]
 
 
 def _shown(row: dict, column: str) -> str:
