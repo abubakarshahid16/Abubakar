@@ -1,0 +1,263 @@
+"""ONE FRESH CLAUDE SESSION THAT READS THE LIBRARY ITSELF (24 Dec 2026).
+
+A task that needs judgement over many papers (a technical query's reply first) is given to one new session of the Claude program on this
+computer, on the owner's subscription, with the reading tools of `library_reader` and nothing else: no command, no file, no web. The
+session decides what to open. In the test of 24 Dec 2026 this wrote better replies in a fifth of the time than handing over chosen passages.
+
+HOW THE PAPERS REACH IT. The session's only tool server is `scripts/mcp_library_server.py`, a relay on standard input and output: each call
+comes here as a small file in the session's own folder and is answered here, so rights, the send gate and the count of what was opened stay
+in the app. No socket is opened, no Claude API call is made (USD 0): the program gets no key and an environment of a few plain names, and a
+session that reports any key as its sign-in is stopped at once. The folder is removed when the session ends, and leftovers at the next start.
+
+Nothing here logs words of a document: the usage line holds counts, seconds, the model that answered and the documents' ids."""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import logging
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+import uuid
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from pathlib import Path
+
+from . import claude_host, library_reader
+
+log = logging.getLogger(__name__)
+
+#: The smartest allowed engine (owner's standing order of 6 Dec 2026), by its full name: a short name follows the program's own choice.
+MODEL = "claude-opus-5-6"
+SERVER = "library"
+#: The program's own words in place of a tool answer it found too long to hand on.
+KEPT_BACK = "Output too large"
+RELAY = Path(__file__).resolve().parents[2] / "scripts" / "mcp_library_server.py"
+#: The only names of this process's environment the program is given: never a key, a token or a cloud setting.
+ENVIRONMENT = ("HOME", "USER", "LOGNAME", "PATH", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "SHELL")
+POLL = 0.05
+AT_ONCE = 6
+GRACE = 5.0
+
+FINISHED = "finished"
+STOPPED = "the person stopped it"
+TOO_LONG = "its time ran out"
+DISCONNECTED = "Claude was disconnected"
+NOT_FOUND = "the Claude program was not found on this computer"
+PAID = "the Claude program was not on the subscription, so it was stopped"
+FAILED = "the Claude app ended without an answer"
+USED_UP = "the Claude subscription's allowance is used up for now"
+
+
+@dataclass
+class Answer:
+    text: str = ""
+    ended: str = FAILED
+    model: str = ""
+    requests: int = 0
+    calls: int = 0
+    seconds: float = 0.0
+    kept_back: int = 0  # tool answers the program did not hand on whole
+
+
+def program() -> str | None:
+    """The Claude program: on PATH, else where its installer puts it."""
+    usual = Path.home() / ".local" / "bin" / "claude"
+    return shutil.which("claude") or (str(usual) if usual.exists() else None)
+
+
+def _root() -> Path:
+    return claude_host.queue_dir() / "sessions"
+
+
+def _owned(folder: Path) -> bool:
+    """Is the app that opened this session still running? A folder being made (no owner written yet) counts as owned."""
+    try:
+        os.kill(int(json.loads((folder / "owner.json").read_text(encoding="utf-8"))["pid"]), 0)
+    except ProcessLookupError:
+        return False
+    except (OSError, ValueError, KeyError, TypeError):
+        return True
+    return True
+
+
+def sweep(root: Path | None = None, older_than: float = 3600.0) -> int:
+    """Remove the folders of sessions a stopped app left behind (they may hold words of a document)."""
+    root, gone = root or _root(), 0
+    for folder in root.iterdir() if root.is_dir() else ():
+        with contextlib.suppress(OSError):
+            if time.time() - folder.stat().st_mtime > older_than or not _owned(folder):
+                shutil.rmtree(folder, ignore_errors=True)
+                gone += 1
+    return gone
+
+
+def command(claude: str, system: str, config: Path, model: str) -> list[str]:
+    """The program's command line. It holds the standing instructions only; the task itself goes through standard input."""
+    return [claude, "-p", "--system-prompt", system, "--mcp-config", str(config), "--strict-mcp-config", "--setting-sources", "",
+            "--tools", "", "--disable-slash-commands", "--no-session-persistence",
+            "--allowedTools", *(f"mcp__{SERVER}__{name}" for name in library_reader.NAMES),
+            "--model", model, "--effort", "high", "--output-format", "stream-json", "--verbose"]  # fmt: skip
+
+
+def _environment(claude: str) -> dict[str, str]:
+    env = {k: os.environ[k] for k in ENVIRONMENT if k in os.environ}
+    env["PATH"] = os.pathsep.join([str(Path(claude).parent), env.get("PATH", os.defpath)])
+    # the model's window is a million tokens; by itself the program sums the work up at about a third of it, and the pages are then gone
+    return env | {"MCP_TOOL_TIMEOUT": "600000", "MAX_MCP_OUTPUT_TOKENS": "60000", "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "800000"}
+
+
+def _write(path: Path, body) -> None:
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(path)
+
+
+class _Talk:
+    """What the program says, line by line: counts, the model, the final answer. No line is kept or logged."""
+
+    def __init__(self) -> None:
+        self.requests: set[str] = set()
+        self.model = self.text = ""
+        self.paid = self.failed = self.used_up = False
+        self.done = False
+        self.kept_back = 0
+
+    def hear(self, line: str) -> None:
+        try:
+            said = json.loads(line)
+        except ValueError:
+            return
+        if not isinstance(said, dict):
+            return
+        if said.get("type") == "system" and said.get("subtype") == "init":
+            self.paid = str(said.get("apiKeySource") or "none") != "none"
+        elif said.get("type") == "assistant":
+            message = said.get("message") or {}
+            self.requests.add(str(message.get("id")))
+            self.model = str(message.get("model") or self.model)
+        elif said.get("type") == "user" and KEPT_BACK in line:
+            self.kept_back += 1
+        elif said.get("type") == "result":
+            self.done = True
+            self.failed = bool(said.get("is_error"))
+            self.used_up = self.failed and bool(re.search(r"\blimit\b", str(said.get("result") or ""), re.IGNORECASE))
+            self.text = str(said.get("result") or "")
+
+
+def _end(process: subprocess.Popen) -> None:
+    """The program and the relay it started, by the group they alone are in."""
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        if process.poll() is not None:
+            return
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(process.pid, sig)
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            process.wait(GRACE)
+
+
+def _serve(folder: Path, reader: library_reader.Reader, over: threading.Event) -> None:
+    """Answer the session's tool calls until it is over."""
+
+    def one(path: Path) -> None:
+        try:
+            call = json.loads(path.read_text(encoding="utf-8"))
+            path.unlink(missing_ok=True)
+            content, refused = reader.call(str(call.get("name") or ""), call.get("arguments") or {})
+            if not over.is_set():
+                _write(folder / "answers" / f"{call['id']}.json", {"content": content, "isError": refused})
+        except (OSError, ValueError, KeyError) as exc:
+            log.warning("claude_session: a tool call was not answered (%s)", type(exc).__name__)
+
+    taken: set[str] = set()
+    with ThreadPoolExecutor(AT_ONCE, thread_name_prefix="library-reader") as pool:
+        while not over.wait(POLL):
+            for path in sorted((folder / "calls").glob("[!.]*.json")):
+                if path.name not in taken:
+                    taken.add(path.name)
+                    pool.submit(one, path)
+
+
+def run(system: str, task: str, reader: library_reader.Reader, *, step: str, feature: str, seconds: float, stop: threading.Event | None = None,
+        model: str = MODEL, heard: Callable[[int, int], None] | None = None) -> Answer:  # fmt: skip
+    """The session's answer to `task`. Never raises for the program's own failure: `ended` says how it went. `heard(requests, calls)` is told
+    the counts while it works. The caller has asked the send gate for what `task` holds; `reader` asks it for every paper."""
+    began, answer, stop = time.monotonic(), Answer(), stop or threading.Event()
+    claude = program()
+    if claude is None:
+        answer.ended = NOT_FOUND
+        return answer
+    sweep()
+    folder = _root() / uuid.uuid4().hex
+    for part in ("calls", "answers", "work"):
+        (folder / part).mkdir(parents=True, mode=0o700)
+    folder.chmod(0o700)
+    talk, over = _Talk(), threading.Event()
+    process = None
+    try:
+        _write(folder / "tools.json", library_reader.TOOLS)
+        _write(folder / "owner.json", {"pid": os.getpid()})  # the relay ends the session when this app is gone
+        config = folder / "config.json"
+        _write(config, {"mcpServers": {SERVER: {"command": sys.executable, "args": [str(RELAY), "--dir", str(folder)]}}})
+        process = subprocess.Popen(command(claude, system, config, model), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                   text=True, encoding="utf-8", cwd=folder / "work", env=_environment(claude), start_new_session=True)  # fmt: skip
+
+        def listen() -> None:
+            for line in process.stdout:
+                talk.hear(line)
+
+        def tell() -> None:
+            with contextlib.suppress(OSError, ValueError):  # the program ended before it read the task: said by `ended`
+                process.stdin.write(task)
+                process.stdin.close()
+
+        threads = [threading.Thread(target=t, daemon=True, name="claude-session") for t in (listen, tell, lambda: _serve(folder, reader, over))]
+        for thread in threads:
+            thread.start()
+        answer.ended = _watched(process, talk, reader, stop, began + seconds, heard)
+        threads[0].join(GRACE)
+        if answer.ended == FINISHED:
+            answer.text = talk.text.strip()
+            if talk.paid:
+                answer.text, answer.ended = "", PAID
+            elif talk.failed or not answer.text:
+                answer.text, answer.ended = "", USED_UP if talk.used_up else FAILED
+    except OSError as exc:
+        log.warning("claude_session: the Claude program could not be started (%s)", type(exc).__name__)
+    finally:
+        over.set()
+        if process is not None:
+            _end(process)
+        shutil.rmtree(folder, ignore_errors=True)
+    answer.model, answer.requests, answer.calls, answer.kept_back = talk.model, len(talk.requests), reader.calls, talk.kept_back
+    answer.seconds = round(time.monotonic() - began, 1)
+    claude_host._usage({"at": round(time.time(), 3), "feature": feature, "step": step, "ok": answer.ended == FINISHED, "seconds": answer.seconds,
+                        "prompt_chars": len(system) + len(task), "answer_chars": len(answer.text), "model": answer.model, "requests": answer.requests,
+                        "tool_calls": answer.calls, "kept_back": answer.kept_back, "documents": sorted({d for d, _page in set(reader.opened)})})  # fmt: skip
+    return answer
+
+
+def _watched(process, talk: _Talk, reader: library_reader.Reader, stop: threading.Event, end: float, heard) -> str:
+    """Wait for the program: until it ends, is stopped, runs out of time, or is not on the subscription."""
+    away = claude_host.queue_dir() / "disconnect"
+    last = None
+    while process.poll() is None and not talk.done:
+        if talk.paid:
+            return PAID
+        if stop.wait(0.2):
+            return STOPPED
+        if time.monotonic() > end:
+            return TOO_LONG
+        if away.exists():
+            return DISCONNECTED
+        if heard is not None and (now := (len(talk.requests), reader.calls)) != last:
+            last = now
+            heard(*now)
+    return FINISHED

@@ -126,8 +126,8 @@ describe("the query page's lower half", () => {
     expect(screen.queryByTestId("look-through")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Write the reply again" }));
     const look = await screen.findByTestId("look-through");
-    expect(look.textContent).toContain("3 questions asked, 7 sources found, 42 s.");
-    fireEvent.click(within(look).getByRole("button", { name: "Stop the look-through and write the reply from what was found so far" }));
+    expect(look.textContent).toContain("3 steps, 7 places looked at, 42 s.");
+    fireEvent.click(within(look).getByRole("button", { name: "Stop" }));
     expect(api.stopInvestigation).toHaveBeenCalledWith("q1");
     expect((await screen.findByText("Nothing was running to stop.")).textContent).toBe("Nothing was running to stop.");
   });
