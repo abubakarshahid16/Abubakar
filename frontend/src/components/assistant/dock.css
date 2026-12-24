@@ -1,0 +1,61 @@
+/* THE ASSISTANT BESIDE EVERY PAGE. Colours are the kit's tones, letter sizes the --size scale of look.css. */
+:root { --assistant-width: 400px; }
+button.assistant-icon {
+  position: fixed; right: 20px; bottom: 20px; z-index: 30; display: flex; align-items: center; gap: 10px; padding: 6px 18px 6px 6px; cursor: pointer;
+  border: 1px solid var(--kit-primary-bg); border-radius: 999px; background: var(--color-ink-850); color: var(--color-slateish-100); box-shadow: var(--shadow-floating);
+}
+.assistant-icon .assistant-mark { width: 44px; height: 44px; border-radius: 999px; }
+.assistant-icon__words { font-size: var(--size-text, 16px); font-weight: 600; }
+.assistant-icon:hover { background: var(--color-ink-800); }
+.assistant-icon:focus-visible, .assistant-dock button:focus-visible, .assistant-dock a:focus-visible, .assistant-dock summary:focus-visible, .assistant-dock textarea:focus-visible { outline: 2px solid var(--kit-primary-bg); outline-offset: 2px; }
+/* the "your review is ready" notice stands above the icon, and left of the open panel */
+[data-testid="finished-review-notice"][data-placement="right"] { bottom: 92px; }
+
+.assistant-dock {
+  position: fixed; inset: 0 0 0 auto; z-index: 40; width: min(var(--assistant-width), 100vw); display: flex; flex-direction: column;
+  background: var(--color-ink-850); border-inline-start: 1px solid var(--color-ink-600); box-shadow: var(--shadow-floating);
+}
+.assistant-dock[hidden] { display: none; }
+.assistant-dock__head { display: flex; align-items: center; gap: var(--kit-space-2); padding: var(--kit-space-3) var(--kit-space-4); border-bottom: 1px solid var(--color-ink-700); }
+.assistant-dock__head > div { flex: 1 1 auto; min-width: 0; }
+.assistant-dock__head .assistant-mark { width: 40px; height: 40px; border-radius: 12px; }
+.assistant-dock__name { margin: 0; font-size: var(--size-text, 16px); font-weight: 600; color: var(--color-slateish-100); }
+.assistant-dock__page { margin: 0; font-size: var(--size-note, 14px); color: var(--color-slateish-300); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.assistant-dock__head button { flex: none; cursor: pointer; min-height: 36px; padding: 4px 10px; border: 1px solid var(--color-ink-600); border-radius: 10px; background: transparent; font-size: var(--size-note, 14px); color: var(--color-slateish-100); }
+.assistant-dock__body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: var(--kit-space-4); padding: var(--kit-space-4); }
+.assistant-dock__body > * { flex: none; max-width: 100%; }
+.assistant-dock__foot { padding: var(--kit-space-3) var(--kit-space-4); border-top: 1px solid var(--color-ink-700); }
+.assistant-dock__foot form { display: flex; align-items: flex-end; gap: var(--kit-space-2); margin-top: var(--kit-space-3); }
+.assistant-dock__foot textarea { flex: 1; min-width: 0; resize: none; padding: 10px 12px; border: 1px solid var(--color-ink-600); border-radius: 12px; background: var(--color-ink-800); color: var(--color-slateish-100); font-size: var(--size-list, 15px); line-height: 1.45; }
+.assistant-dock__foot form button { min-height: 44px; padding: 0 18px; border: 0; border-radius: 12px; cursor: pointer; background: var(--kit-primary-bg); color: var(--kit-primary-fg); font-size: var(--size-list, 15px); font-weight: 600; }
+.assistant-dock__foot form button:disabled { opacity: .5; cursor: default; }
+
+/* the first screen, made for a narrow panel */
+.assistant-dock .assistant-today { margin: 0; }
+.assistant-dock .assistant-head .assistant-mark { display: none; }
+.assistant-dock .assistant-hello { font-size: var(--size-lead, 18px); }
+.assistant-dock .assistant-lead { font-size: var(--size-note, 14px); }
+.assistant-dock button.assistant-first { padding: var(--kit-space-3); }
+.assistant-dock .assistant-first__words { font-size: var(--size-text, 16px); flex-basis: 100%; }
+.assistant-dock .assistant-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--kit-space-2); }
+.assistant-dock .assistant-figure__number { font-size: var(--size-figure, 28px); }
+.assistant-dock button.assistant-figure { padding: var(--kit-space-3); }
+
+.assistant-findings h2, .assistant-query h3 { margin: var(--kit-space-3) 0 4px; font-size: var(--size-list, 15px); font-weight: 600; color: var(--color-slateish-100); }
+.assistant-findings h2 { margin-top: 0; }
+.assistant-findings details { border-top: 1px solid var(--color-ink-700); padding: 10px 0; }
+.assistant-findings summary { cursor: pointer; font-size: var(--size-list, 15px); font-weight: 600; color: var(--color-slateish-100); overflow-wrap: anywhere; }
+.assistant-findings p, .assistant-findings li, .assistant-query p, .assistant-query li { font-size: var(--size-note, 14px); line-height: 1.5; color: var(--color-slateish-200); overflow-wrap: anywhere; }
+.assistant-findings p { margin: 6px 0 0; }
+.assistant-findings ul, .assistant-query ul { margin: 6px 0 0; padding-inline-start: 18px; list-style: disc; }
+.assistant-dock .assistant-findings a, .assistant-findings details button { color: var(--color-signal-300); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+.assistant-findings details button { margin-top: 6px; padding: 0; border: 0; background: none; cursor: pointer; font-size: var(--size-note, 14px); }
+.assistant-query { border: 1px solid var(--color-ink-600); border-radius: var(--kit-radius-lg); padding: var(--kit-space-4); background: var(--color-ink-800); }
+.assistant-query p { margin: 0; }
+.assistant-query .assistant-query__title { font-size: var(--size-text, 16px); font-weight: 600; color: var(--color-slateish-100); }
+.assistant-query [data-late] { color: var(--kit-late-fg); font-weight: 600; }
+.assistant-query small { font-size: inherit; color: var(--color-slateish-300); }
+
+@media (min-width: 1100px) { :root[data-assistant="open"] main#main { margin-inline-end: var(--assistant-width); } :root[data-assistant="open"] [data-testid="finished-review-notice"][data-placement="right"] { right: calc(var(--assistant-width) + 16px); bottom: 16px; } }
+@media (max-width: 560px) { button.assistant-icon { padding: 6px; } .assistant-icon__words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+@media print { .assistant-icon, .assistant-dock { display: none !important; } :root[data-assistant="open"] main#main { margin-inline-end: 0; } }

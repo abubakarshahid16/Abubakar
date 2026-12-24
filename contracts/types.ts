@@ -3304,6 +3304,37 @@ export interface DocumentNameResult {
 
 /** The queries a chat answer counted and names (`chat_queries.py`). `view`: the TQ and CFC page's own filter nearest to the question, and
  *  `view_count` how many queries that filter holds (every kind together), which can differ from the answer's number. */
+/** GET /api/assistant/findings: what the contractors' questions tell the business, counted by code. `ask` null: only the queries named. */
+export interface AssistantFinding {
+  key: string;
+  title: string;
+  means: string;
+  decide: string;
+  ask: string | null;
+  queries: { id: string; ref: string; title: string }[];
+  more: number;
+}
+export interface AssistantFindings {
+  findings: AssistantFinding[];
+  boundary: string | null;
+}
+
+/** GET /api/assistant/queries/{id}: the open query explained from its own record, for the person beside it. */
+export interface AssistantQuery {
+  id: string;
+  ref: string;
+  title: string;
+  status: string;
+  deadline: string | null;
+  late: boolean;
+  asks: string | null;
+  asks_cut: boolean;
+  reply: string | null;
+  reply_cut: boolean;
+  missing: string[];
+  next: string;
+}
+
 /** GET /api/assistant/brief: the assistant's first screen. `on` false: the app keeps no technical queries. */
 export interface AssistantBrief {
   on: boolean;
@@ -3316,7 +3347,9 @@ export interface AssistantBrief {
 
 export interface QueryRecords {
   summary: string;
-  rows: { id: string; ref: string; title: string; received: string | null; status: string; deadline: string | null; late: boolean; next_action: string }[];
+  rows: { id: string; ref: string; title: string; received: string | null; status: string; deadline: string | null; late: boolean; next_action: string; why?: string }[];
+  /** how many of the first rows are shown open, each with why it comes first; 0: all of them (absent in older answers) */
+  start?: number;
   more: number;
   view: string | null;
   view_count: number | null;

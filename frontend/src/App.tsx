@@ -11,6 +11,7 @@ import {
 import { DisconnectedState, Spinner } from "./components/states";
 import { AppFileLinks } from "./components/AppFileLinks";
 import { CommandPalette } from "./components/CommandPalette";
+import { AssistantDock } from "./components/assistant/AssistantDock";
 import { RecentChats } from "./components/chat/RecentChats";
 import { DashboardView } from "./views/DashboardView";
 import { LoginView, RoleBadge, type LoginOutcome } from "./views/LoginView";
@@ -171,6 +172,19 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
   const guardedNavigate = useCallback((next: ViewId, recordId?: string, panel?: string) => {
     guard("navigate", () => onNavigate(next, recordId, panel));
   }, [guard, onNavigate]);
+  // An address of the app opened from the assistant's panel: a page, one record, or a list with its filter (`?show=overdue`).
+  const [visit, setVisit] = useState(0);
+  const openAddress = useCallback((address: string) => {
+    guard("navigate", () => {
+      const url = new URL(address, window.location.origin);
+      const next = url.pathname + url.search;
+      if (import.meta.env.MODE !== "test") window.history.pushState({ __epcRoute: true }, "", next);
+      shownAddress.current = next;
+      setSearch(url.search);
+      setRoute(parseRoute(url.pathname));
+      setVisit((n) => n + 1); // the query page reads its filter once, when it is drawn
+    });
+  }, [guard]);
   const guardedReviewDocument = useCallback((documentId: string) => {
     guard("navigate", () => reviewDocumentPage(documentId));
   }, [guard, reviewDocumentPage]);
@@ -545,7 +559,7 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
             <IngestionView connection={connection} onRetryConnection={recheck} />
           )}
           {view === "technicalQueries" && (
-            <TechnicalQueriesView queryId={route.kind === "view" ? route.recordId : undefined} isAdmin={canAdmin}
+            <TechnicalQueriesView key={visit} queryId={route.kind === "view" ? route.recordId : undefined} isAdmin={canAdmin}
               onShow={(id) => onNavigate("technicalQueries", id)} />
           )}
           {view === "dashboard" && (
@@ -600,6 +614,11 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
         </Suspense>
       )}
     </Shell>
+    {/* The assistant beside every page, for whoever is signed in; a new person starts with an empty panel. */}
+    {person !== undefined && route.kind === "view" && (
+      <AssistantDock key={person} view={route.view} recordId={route.recordId} technicalQueries={technicalQueries} onOpen={openAddress}
+        onOpenChat={(id) => { setChatId(id); guardedNavigate("chat"); }} />
+    )}
     </NavigationContext.Provider>
   );
 }

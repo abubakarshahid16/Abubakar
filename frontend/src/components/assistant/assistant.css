@@ -5,7 +5,7 @@
 .assistant-hello { font-family: var(--font-heading, inherit); font-size: 28px; line-height: 1.25; font-weight: 600; letter-spacing: -0.01em; color: var(--color-slateish-100); margin: 0; }
 .assistant-lead { font-size: 16px; color: var(--color-slateish-300); margin: 2px 0 0; }
 
-:root main button.assistant-first {
+:root :is(main, .assistant-dock) button.assistant-first {
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--kit-space-2) var(--kit-space-4); width: 100%; text-align: left; cursor: pointer;
   padding: var(--kit-space-4); border-radius: var(--kit-radius-lg); border: 1px solid var(--kit-late-bd); background: var(--kit-late-bg); color: var(--kit-late-tone-fg);
 }
@@ -14,7 +14,7 @@
 .assistant-first__go { font-size: 15px; font-weight: 600; white-space: nowrap; }
 
 .assistant-figures { display: grid; gap: var(--kit-space-3); grid-template-columns: repeat(4, minmax(0, 1fr)); }
-:root main button.assistant-figure {
+:root :is(main, .assistant-dock) button.assistant-figure {
   display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; text-align: left; cursor: pointer; padding: var(--kit-space-4);
   border-radius: var(--kit-radius-lg); border: 1px solid var(--color-ink-600); border-top: 4px solid var(--figure, var(--kit-edge)); background: var(--color-ink-800);
 }
@@ -26,13 +26,13 @@
 .assistant-figure[data-kind="overdue"] .assistant-figure__number { color: var(--kit-late-fg); }
 .assistant-figure__name { font-size: 15px; line-height: 1.35; font-weight: 600; color: var(--color-slateish-100); }
 .assistant-figure__detail { font-size: 14px; color: var(--color-slateish-300); }
-:root main button.assistant-first:hover, :root main button.assistant-figure:hover, .assistant-ready__list button:hover { border-color: var(--kit-primary-bg); }
+:root :is(main, .assistant-dock) button.assistant-first:hover, :root :is(main, .assistant-dock) button.assistant-figure:hover, .assistant-ready__list button:hover { border-color: var(--kit-primary-bg); }
 .assistant-first:focus-visible, .assistant-figure:focus-visible, .assistant-ready__list button:focus-visible { outline: 2px solid var(--kit-primary-bg); outline-offset: 2px; }
 
 .assistant-ready { margin-top: var(--kit-space-4); }
 .assistant-ready__title { font-size: 15px; font-weight: 600; color: var(--color-slateish-200); margin: 0 0 var(--kit-space-2); }
 .assistant-ready__list { display: flex; flex-wrap: wrap; gap: var(--kit-space-2); }
-:root main .assistant-ready__list button { cursor: pointer; font-size: 15px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--color-ink-600); background: var(--color-ink-800); color: var(--color-slateish-100); }
+:root :is(main, .assistant-dock) .assistant-ready__list button { cursor: pointer; font-size: 15px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--color-ink-600); background: var(--color-ink-800); color: var(--color-slateish-100); }
 .assistant-note { font-size: 14px; color: var(--color-slateish-300); margin: var(--kit-space-3) 0 0; }
 .assistant-note + .assistant-note { margin-top: 2px; }
 
