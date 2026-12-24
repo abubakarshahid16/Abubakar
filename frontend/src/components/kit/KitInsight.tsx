@@ -304,11 +304,15 @@ export function ListBar({ children, views, label }: { children: ReactNode; views
   return <div className="kit-list-bar"><div>{children}</div><div role="group" aria-label={label}>{views}</div></div>;
 }
 
-/** A list with the record of the chosen row beside it (under it on a narrow window). */
-export function ListAndRecord({ list, record, label }: { list: ReactNode; record: ReactNode; label: string }) {
+/** A list with the record of the chosen row beside it (under it on a narrow window). `busy`: another list was asked for; the old one
+ *  stands back until it is here, with the words over it. */
+export function ListAndRecord({ list, record, label, busy }: { list: ReactNode; record: ReactNode; label: string; busy?: string }) {
   return (
     <div className="kit-desk">
-      <div className="kit-desk__list">{list}</div>
+      <div className={busy ? "kit-desk__list kit-desk__list--busy" : "kit-desk__list"} aria-busy={busy ? true : undefined}>
+        <p className="kit-busy" role="status">{busy ? <><i aria-hidden="true" />{busy}</> : null}</p>
+        {list}
+      </div>
       {record ? <aside className="kit-desk__record" aria-label={label}>{record}</aside> : null}
     </div>
   );

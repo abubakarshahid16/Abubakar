@@ -85,6 +85,12 @@
   & .kit-horizon__said { flex: 1 1 340px; min-height: 22px; font-size: var(--size-list); }
   & .kit-horizon__foot .kit-horizon__said:not(.kit-horizon__said--hint) { font-weight: var(--weight-strong); color: var(--kit-band-fg); }
 
+  /* ---- another list is on its way: said after a blink, so a quick answer never flickers ---- */
+  & .kit-busy:empty { display: none; }
+  & .kit-busy { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; font-size: var(--size-text); font-weight: var(--weight-strong); color: var(--color-slateish-100); }
+  & .kit-busy i { width: 18px; height: 18px; border: 3px solid color-mix(in oklab, var(--kit-panel-accent) 30%, transparent); border-top-color: var(--kit-panel-accent); border-radius: 50%; }
+  & .kit-desk__list--busy > :not(.kit-busy) { opacity: 0.45; transition: opacity 0.2s ease-out 0.25s; }
+
   /* ---- two counts a week ---- */
   & .kit-fill--came { background: var(--kit-came); }
   & .kit-fill--went { background: var(--kit-went); }
@@ -105,6 +111,8 @@
     & .kit-progress__bar, & .kit-rank__track > span { transform-origin: left; animation: kit-reach 0.5s cubic-bezier(0.2, 0.8, 0.3, 1) both; }
     & .kit-needs button.kit-need, & .kit-need-tiles button.kit-need-tile { transition: background-color 0.14s ease-out; }
   }
+  :root[data-look="new"] main .kit-busy i { animation: kit-turn 0.9s linear infinite; }
+  @keyframes kit-turn { to { transform: rotate(1turn); } }
   @keyframes kit-rise { from { opacity: 0; transform: translateY(14px); } }
   @keyframes kit-grow { from { transform: scaleY(0); } }
   @keyframes kit-reach { from { transform: scaleX(0); } }

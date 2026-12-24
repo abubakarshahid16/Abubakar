@@ -71,6 +71,16 @@ it("a tile opens a list of exactly its own figure, whatever type was chosen befo
   await waitFor(() => expect(screen.getByTestId("desk-list-words")).toHaveTextContent("1 under Drawing, of the 2 files that share a document number"));
 });
 
+it("says that another list is loading while the old one is still on the page, and stops when it is here", async () => {
+  show();
+  await screen.findByTestId("register-button-drawing");
+  expect(screen.queryByText("Loading the list you chose\u2026")).toBeNull();
+  fireEvent.click(screen.getByTestId("register-button-drawing"));
+  expect(screen.getByRole("status")).toHaveTextContent("Loading the list you chose");
+  await waitFor(() => expect(listed()).toBe(1));
+  expect(screen.queryByText("Loading the list you chose\u2026")).toBeNull();
+});
+
 it("opens on the list its address names, and the address says what is shown", async () => {
   show({ initialSearch: "?needs=role&open=c" });
   await waitFor(() => expect(listed()).toBe(1));

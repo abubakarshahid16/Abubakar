@@ -91,6 +91,9 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
   }, [view]);
 
   const { need, button, q, shown, open } = view;
+  // what is asked for now, and what the list shown answers: while they differ the page says that it is loading
+  const asking = JSON.stringify([button, need, q, order, offset]);
+  const [answered, setAnswered] = useState<string | null>(null);
   const read = useCallback(async () => {
     const mine = ++seq.current;
     const r = await registerPage({ button, needs: need, q, sort: order.sort, direction: order.direction, offset, limit: PAGE });
@@ -98,7 +101,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
     if (r.ok) {
       setFailed(null);
       if (r.data.total > 0 && r.data.rows.length === 0 && offset > 0) { setOffset(Math.floor((r.data.total - 1) / PAGE) * PAGE); return; } // the last page was cleared
-      setAnswer({ page: r.data, button, need, q });
+      setAnswer({ page: r.data, button, need, q }); setAnswered(asking);
       if (!told.current) { told.current = true; onAvailable(true); }
     } else if (!told.current && button !== "all" && r.error.code === "invalid_parameter") {
       setView((v) => ({ ...v, button: "all" })); // an address naming a type this server does not know
@@ -106,7 +109,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
       told.current = true;
       onAvailable(false);
     } else setFailed(r.error.message);
-  }, [button, need, q, order, offset, onAvailable]);
+  }, [button, need, q, order, offset, asking, onAvailable]);
   const started = useRef(false);
   useEffect(() => {
     const timer = window.setTimeout(() => { started.current = true; void read(); }, started.current ? 200 : 0);
@@ -126,6 +129,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
   // the paper just settled stays in view though its list no longer holds it: a second press never lands on the next paper's button
   const saved = (id: string, role: DocumentRole) => { setView((v) => ({ ...v, open: id })); onRole(id, role); };
   const page = answer?.page ?? null;
+  const loading = shown === "desk" && answered !== null && answered !== asking && !failed;
   const rows = page?.rows ?? [];
   const first = rows.some((r) => r.document_id === held) ? held : rows[0]?.document_id ?? null;
   const chosenId = open ?? (wide() ? first : null);
@@ -203,7 +207,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
         {shown === "cards" ? cards : shown === "columns" ? (
           <RegisterTable scope={{ button, needs: need, q }} onPage={onColumns} onOpen={onOpen} onDetails={onDetails} onReview={onReview} refreshKey={refreshKey} />
         ) : !page ? <Small>Loading your papers…</Small> : (
-          <ListAndRecord label="The chosen paper"
+          <ListAndRecord label="The chosen paper" busy={loading ? "Loading the list you chose\u2026" : undefined}
             list={rows.length === 0 ? (
               <Notice tone="quiet">{answer?.need && !answer.q.trim() && answer.button === "all" ? "Nothing is left on this list." : "No paper matches these choices."}</Notice>
             ) : (
