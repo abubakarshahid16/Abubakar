@@ -42,6 +42,12 @@ class SameNumberOut(BaseModel):
     uploaded_at: str | None = None
 
 
+class RoleSuggestionOut(BaseModel):
+    role: str
+    label: str
+    reason: str
+
+
 class RegisterRowOut(BaseModel):
     document_id: str
     name: str
@@ -61,6 +67,8 @@ class RegisterRowOut(BaseModel):
     superseded_by: str | None = None
     duplicate_of: list[str]
     same_number: list[SameNumberOut]
+    same_number_why: str | None = None
+    role_suggestion: RoleSuggestionOut | None = None
     teams: list[str]
     button: str
     flags: dict[str, RegisterFlagOut]
