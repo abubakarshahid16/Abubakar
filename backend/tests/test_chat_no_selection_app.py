@@ -377,6 +377,7 @@ def test_an_answer_that_cites_an_older_copy_says_so(connected, spies, monkeypatc
     from app import technical_query_revisions
 
     old = sorted(ALL)[0]
+    monkeypatch.setattr(technical_query_revisions, "_OLD", {})
     monkeypatch.setattr(technical_query_revisions, "older_copies", lambda conn, among, question=None, **_k: frozenset({old}))
     row = {"document_id": old, "filename": "older.pdf", "page_start": 1, "page_end": 1, "text": "Notice.", "chunk_id": "c", "section": None}
     monkeypatch.setattr(chat_agentic, "answer", lambda question, **kw: _answer("Notice [S1].", passages=[row], cited=[1], provider="claude", notices=[]))

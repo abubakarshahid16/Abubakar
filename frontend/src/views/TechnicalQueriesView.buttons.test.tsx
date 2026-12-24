@@ -165,7 +165,7 @@ describe("the query page's lower half", () => {
 
   it("the Word file waits for the approval and says so; the history says nobody has approved yet", async () => {
     await open();
-    const word = screen.getByTestId("word-reply");
+    const word = await screen.findByTestId("word-reply");
     expect((within(word).getByRole("button", { name: "Download Word" }) as HTMLButtonElement).disabled).toBe(true);
     expect(word.textContent).toContain("Available once the reply is approved.");
     expect(within(screen.getByTestId("review-history")).getByText("Nobody has approved this yet.")).toBeTruthy();
@@ -173,7 +173,7 @@ describe("the query page's lower half", () => {
 
   it("once approved the Word file is a link and Mark as answered follows", async () => {
     await open({ status: "approved" });
-    const word = screen.getByTestId("word-reply");
+    const word = await screen.findByTestId("word-reply");
     expect(within(word).getByRole("link", { name: "Download Word" }).getAttribute("href")).toBe("/api/technical-queries/q1/response.docx");
     expect(within(screen.getByTestId("after-sending")).getByRole("button", { name: "Mark as answered" })).toBeTruthy();
   });

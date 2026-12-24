@@ -329,6 +329,8 @@ def _past_front_matter(question: str, gate_question: str, hits: list[dict], *, l
         allowed_document_ids=allowed_document_ids, progress_id=progress_id,
         soft_identifiers=soft_identifiers)
     ranked = front_matter.rank_down(results["hits"], question)
+    if not vp.active() and not document_id:
+        ranked = _told_older(ranked, allowed_document_ids)
     own = [h for h in ranked if h["document_id"] in documents
            and not front_matter.demoted(h, question)]
     if not own:
@@ -339,6 +341,13 @@ def _past_front_matter(question: str, gate_question: str, hits: list[dict], *, l
         return None
     rest = [h for h in ranked if all(h["chunk_id"] != o["chunk_id"] for o in own)]
     return results, own + rest, verdict, index
+
+
+def _told_older(hits: list[dict], allowed_document_ids: frozenset[str]) -> list[dict]:
+    from .db import connect
+    from .technical_query_revisions import told_older
+
+    return told_older(connect(), hits, allowed_document_ids)
 
 
 def _filenames(document_ids: frozenset[str]) -> dict[str, str]:
@@ -3095,11 +3104,8 @@ def _answer_from_documents(
     # in the list, below the document's clauses, unless the question asks
     # about it - see app/front_matter.py.
     hits = front_matter.rank_down(results["hits"], question)
-    if not vp.active() and not document_id:  # two revisions of one contract part: the older copy's passages come after, and say so
-        from .db import connect as _connect
-        from .technical_query_revisions import told_older
-
-        hits = told_older(_connect(), hits, allowed_document_ids)
+    if not vp.active() and not document_id:  # two revisions of one contract part: the older copy's passages say so
+        hits = _told_older(hits, allowed_document_ids)
     # TABLE ROWS (owner fault, 2 Dec 2026: the local chat gave a datasheet's title line for a table question): the stored rows that
     # hold the question's words join the passages, first, each saying "table row, page N"; none matched and only a title line
     # came back: the answer says what could not be read. Not for a draft from given passages.

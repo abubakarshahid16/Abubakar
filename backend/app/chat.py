@@ -1634,7 +1634,7 @@ def ask(
         if marks:
             result["notices"] = [*(result.get("notices") or []), *marks]
     if result.get("answer"):
-        older = technical_query_revisions.older_cited(conn, chat_presentation.used_passages(result), result.get("cited") or [], allowed_document_ids)
+        older = technical_query_revisions.older_cited(conn, result, chat_presentation.used_passages(result), allowed_document_ids)
         if older:
             result["notices"] = [*(result.get("notices") or []), older]
     if document_ids:

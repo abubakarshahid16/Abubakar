@@ -293,26 +293,39 @@ def older_copies(conn, among, question: str | None = None, *, by_text: bool = Fa
 OLDER_CITED = "This answer uses an older revision: {names}. A newer revision of it is held, so check there before you rely on it."
 
 
+#: The older copies among one set of readable papers, kept this long (seconds): Chat asks several times in one turn.
+_OLD: dict[frozenset[str], tuple[float, frozenset[str]]] = {}
+OLD_FOR = 60
+
+
+def _older(conn, allowed) -> frozenset[str]:
+    key = frozenset(str(d) for d in allowed or ())
+    seen = _OLD.get(key)
+    if seen is None or time.monotonic() - seen[0] > OLD_FOR:
+        if len(_OLD) > 50:
+            _OLD.clear()
+        seen = _OLD[key] = (time.monotonic(), older_copies(conn, key, by_text=True))
+    return seen[1]
+
+
 def told_older(conn, rows: list[dict[str, Any]], allowed) -> list[dict[str, Any]]:
-    """The passages with those of an older copy after the others, each saying that a newer revision is held (24 Dec 2026: Chat mixed an older revision with the
-    one that replaced it). None is left out: the question may ask for that very copy. Copies that cannot be compared are given as before."""
+    """The passages, in their order, those of an older copy each saying that a newer revision is held (24 Dec 2026: Chat mixed an older revision with the one that
+    replaced it). None is left out or moved: the question may ask for that very copy. Copies that cannot be compared are given as before."""
     try:
-        old = older_copies(conn, allowed, by_text=True) if rows else frozenset()
+        old = _older(conn, allowed) if rows else frozenset()
     except Exception as exc:  # noqa: BLE001 - logged by its kind
         log.warning("revision check: the older copies could not be told (%s)", type(exc).__name__)
         return rows
-    if not old:
-        return rows
-    marked = [{**r, "revision_note": OLDER_WORDS} if str(r.get("document_id")) in old else r for r in rows]
-    return [r for r in marked if not r.get("revision_note")] + [r for r in marked if r.get("revision_note")]
+    return [{**r, "revision_note": OLDER_WORDS} if str(r.get("document_id")) in old else r for r in rows] if old else rows
 
 
-def older_cited(conn, passages: list[dict[str, Any]], cited: list[int], allowed) -> str | None:
-    """The line under a Chat answer that rests on an older copy, naming it, or None. `cited`: numbers from 1; none given: every passage counts."""
-    used = [passages[n - 1] for n in cited if isinstance(n, int) and 1 <= n <= len(passages)] if cited else passages
-    old = {str(r.get("document_id")): str(r.get("filename") or "") for r in told_older(conn, used, allowed) if r.get("revision_note")}
-    names = ", ".join(sorted(filter(None, old.values())))
-    return OLDER_CITED.format(names=names) if names else None
+def older_cited(conn, result: dict[str, Any], passages: list[dict[str, Any]], allowed) -> str | None:
+    """The line under a Chat answer that rests on an older copy, naming it, or None. `passages`: what the answer was given, numbered from 1; it rests on those it
+    cites, and an answer that is a quotation on all of them."""
+    cited = {int(n) for n in re.findall(r"\[S(\d{1,3})\b", str(result.get("answer") or ""))} | {n for n in result.get("cited") or [] if isinstance(n, int)}
+    used = passages if result.get("answer_type") == "extract" else [p for n, p in enumerate(passages, start=1) if n in cited]
+    names = sorted({str(r.get("filename") or "") for r in told_older(conn, used, allowed) if r.get("revision_note")} - {""})
+    return OLDER_CITED.format(names=", ".join(names)) if names else None
 
 
 def words(standing: str | None) -> str | None:
