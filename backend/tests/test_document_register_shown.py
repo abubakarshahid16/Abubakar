@@ -214,7 +214,7 @@ def test_each_needs_count_is_the_list_it_opens():
     with connect() as c:
         c.execute("UPDATE documents SET status = 'queued' WHERE id = 'blank'")
         c.execute("UPDATE documents SET status = 'failed' WHERE id = 'read'")
-        c.execute("UPDATE document_classification SET register_kind = 'Correspondence' WHERE document_id = 'letter'")
+        c.execute("UPDATE document_classification SET register_kind = 'tq' WHERE document_id = 'letter'")
     ids = frozenset({"old", "new", "std", "blank", "read", "letter"})
     scope = access.AccessScope(user_id=None, allowed_document_ids=ids)
     for on in ({}, {"q": "scan"}, {"filters": {"number": "z-999"}}):
