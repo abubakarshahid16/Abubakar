@@ -52,6 +52,7 @@ from . import (blank_markers, claims, datasheet_inputs, errors, numparse, orphan
 from .config import settings
 from .db import connect
 from . import dual_unit_form, pdf_guard, slot_options  # isort: skip
+from .shared_helpers import scope_clause as _scope_clause
 
 #: Where a datasheet says a value is not filled in yet.
 #:
@@ -2087,14 +2088,6 @@ def measure_value(raw: str) -> tuple[str | None, str | None, claims.Measurement 
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
-
-
-def _scope_clause(allowed_document_ids: frozenset[str], column: str) -> tuple[str, list[str]]:
-    """`submittal_review._scope_clause`'s rule, restated for this module."""
-    if not allowed_document_ids:
-        return " WHERE 1 = 0", []
-    marks = ",".join("?" for _ in allowed_document_ids)
-    return f" WHERE {column} IN ({marks})", sorted(allowed_document_ids)
 
 
 class FactError(ValueError):

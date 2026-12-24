@@ -45,6 +45,7 @@ from .rule_label_schema import (
     create_tables,
     require_on,
 )
+from .shared_helpers import has_table as _has
 
 logger = logging.getLogger(__name__)
 
@@ -92,15 +93,6 @@ def read_file(path: Path) -> list[Any]:
     ):
         raise ImportPathError("not_a_label_file")
     return data["rows"]
-
-
-def _has(conn, table: str) -> bool:
-    return (
-        conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)
-        ).fetchone()
-        is not None
-    )
 
 
 def _stored_rule(conn, source: str, ref: str) -> list[dict] | None:

@@ -1146,20 +1146,6 @@ _BUCKET_ROW_KIND = {
 }
 
 
-def crs_group_key(finding: dict) -> str | None:
-    """The BASE grouping key of one finding (spec a), or None when it is not
-    a row. Field-grouped buckets with a field label:
-    "field:" + field_comment_key(bucket, label). Every other row-producing
-    finding: "req:" + a digest of today's `_group_key` parts (bucket
-    included), or "one:<finding id>" for a finding that is its own row (no
-    requirement text, a safety tick, chat, AI, web). `crs_groups` may add an
-    ":e<digest>" suffix when the findings of one base group carry different
-    engineer wordings."""
-    if crs_bucket(finding) is None:
-        return None
-    return _key_text(_group_key(finding))
-
-
 def field_comment_key(bucket: str, label: str) -> str:
     """Spec d: the PERMANENT-NUMBER key of a field-grouped row -
     `comment_key("field group", bucket, label)`. The field and what kind of

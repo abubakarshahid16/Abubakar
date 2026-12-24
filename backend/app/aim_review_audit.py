@@ -2213,15 +2213,6 @@ def summary(counts: dict, checks: list[dict]) -> str:
     )
 
 
-def audit_run(run_id: str, scope, xlsx: bytes | None = None) -> dict:
-    """`audit` of a run by id, with the page's own access (`aim_review_completeness._run_and_view`: `LookupError` for an unknown run
-    or one the scope may not read)."""
-    conn, run, _view = aim_review_completeness._run_and_view(run_id, scope)
-    if not aim_review_store.is_general(conn, run_id):
-        raise LookupError("no general review with that id")
-    return audit(conn, run, scope, xlsx)
-
-
 # ------------------------------------------------------------------ the assessor pack (what only a reader can judge)
 
 PAGE_TEXT_MAX = 4000

@@ -64,6 +64,7 @@ from .impossible_sign import hold_pass as _hold_impossible_pass
 from .db import connect
 from .provenance import ai_quote_proved
 from .unit_case import capitals_note
+from .shared_helpers import scope_clause as _scope_clause
 
 # ----------------------------------------------------------------- statuses
 
@@ -325,13 +326,6 @@ CONFIDENCE_UNRESOLVED = 0.3
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
-
-
-def _scope_clause(allowed_document_ids: frozenset[str], column: str) -> tuple[str, list[str]]:
-    if not allowed_document_ids:
-        return " WHERE 1 = 0", []
-    marks = ",".join("?" for _ in allowed_document_ids)
-    return f" WHERE {column} IN ({marks})", sorted(allowed_document_ids)
 
 
 class ComparisonError(ValueError):

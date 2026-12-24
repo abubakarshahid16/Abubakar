@@ -223,12 +223,6 @@ def _spans_in(page_text: Any, quote: Any) -> list[list[int]]:
     return out
 
 
-def span_in(page_text: Any, quote: Any) -> list[int] | None:
-    """The first place the quote stands in the page text, else None."""
-    got = _spans_in(page_text, quote)
-    return got[0] if got else None
-
-
 def evidence_spans(page_text: Any, first_quote: Any, second_quote: Any) -> dict | None:
     """The two verified quote spans on one page, for `same_evidence`; None when either quote is not on the page. A quote that stands
     in more than one place is pinned only when the code need not choose: the OTHER quote stands in exactly one place and exactly one

@@ -2,7 +2,7 @@
  * OWNER: builder C. The workspace's comment sheet: the existing CrsTable
  * over `plainRow(rows)`, with the depth / show-met / selection / edit and
  * remove state and the keyboard (J / K, E, R, Enter) kept exactly as
- * CrsSheetView keeps them, and WorkspaceEvidence on the right for the open
+ * the old comment sheet keeps them, and WorkspaceEvidence on the right for the open
  * row. The only comment list on the workspace screen.
  *
  * The open row lives in the URL (`row` + `panel=evidence`), so it is a prop:
@@ -60,7 +60,7 @@ function choiceShowing(row: CrsRow, depth: Depth, showMet: boolean, spot: Set<st
   return { depth: depth === "critical" ? "standard" : depth, showMet };
 }
 
-/** Where the keyboard goes back to when the drawer closes (as CrsSheetView). */
+/** Where the keyboard goes back to when the drawer closes (as the old comment sheet). */
 function returnTarget(prev: HTMLElement | null, rowKey: string): HTMLElement | null {
   const active = document.activeElement as HTMLElement | null;
   if (active?.closest?.("[role=dialog]")) return prev;
@@ -100,7 +100,7 @@ export function WorkspaceSheet({
 
   // The folded "met / not applicable" line shows the workspace's one set of
   // numbers (computeReviewNumbers), so it matches the count line above.
-  // These are ROW counts, as CrsSheetView hands its table `rowCounts(rows)`;
+  // These are ROW counts, as the old comment sheet hands its table `rowCounts(rows)`;
   // the clause count goes to the table's own clause line.
   const counts = useMemo<TierCounts>(() => ({
     met: numbers.met, notApplicable: numbers.notApplicableRows, anotherDocument: numbers.anotherDocument,

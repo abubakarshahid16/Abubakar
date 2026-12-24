@@ -52,6 +52,7 @@ from . import recommendations, rule_equipment_scope, submittal_review, table_cel
 from .config import settings
 from . import tables as tables_mod
 from .db import connect
+from .shared_helpers import scope_clause as _scope_clause
 
 #: Mandatory wording. A requirement is a sentence that OBLIGES something.
 #:
@@ -354,19 +355,6 @@ def _audit(action: str, actor: dict | None, resource_id: str | None,
              ((actor or {}).get("email") or "unauthenticated")[:200],
              action, resource_id, outcome, detail),
         )
-
-
-def _scope_clause(allowed_document_ids: frozenset[str], column: str) -> tuple[str, list[str]]:
-    """A WHERE fragment restricting `column` to the caller's grants.
-
-    `submittal_review._scope_clause`'s rule, restated for this module's
-    queries: an EMPTY set means the caller is granted nothing and resolves to
-    `1 = 0`, never to "no restriction". There is no `None` meaning corpus-wide.
-    """
-    if not allowed_document_ids:
-        return " WHERE 1 = 0", []
-    marks = ",".join("?" for _ in allowed_document_ids)
-    return f" WHERE {column} IN ({marks})", sorted(allowed_document_ids)
 
 
 # ------------------------------------------------------------ clause hierarchy

@@ -45,7 +45,7 @@ MUTATIONS: tuple[Mutation, ...] = (
     Mutation(
         id="M3", phase=1,
         description="make an EMPTY grant set mean everything (the deliverables.py defect)",
-        path=APP / "submittal_review.py",
+        path=APP / "shared_helpers.py",
         anchor='    if not allowed_document_ids:\n        return " WHERE 1 = 0", []',
         replacement='    if not allowed_document_ids:\n        return "", []',
         target="tests/test_submittal_review_foundation.py",

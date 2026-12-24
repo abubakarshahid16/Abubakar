@@ -715,14 +715,6 @@ def notice_height(view: dict) -> int:
     return max(30, 15 * (len(view["incomplete_notice"]) // 110 + 1))
 
 
-def tail_cells(view: dict, entry: dict, current: list) -> list:
-    """The cells after Priority on a row. Switch off: `current`, the caller's
-    own three columns. On: the AI column when this copy has it, else none."""
-    if not view.get("export_quality"):
-        return current
-    return [entry["ai_review_comment"]] if view["columns"][-1] == AI_COLUMN else []
-
-
 def write_internal_sheet(wb, inner: dict, write) -> None:
     """The Internal sheet: the reasoning and rule trust behind each row, then
     the standards considered and not applied. `write` is `crs_export._write`."""

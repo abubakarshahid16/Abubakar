@@ -12,6 +12,7 @@ from collections import Counter
 
 from .compiled_rule_proof import quote_verified
 from .converter_gates import fold as _fold
+from .shared_helpers import has_table as _has_table
 
 NOT_RECORDED = "not recorded"
 NOT_COMPILED = "not compiled"
@@ -139,13 +140,6 @@ def page_table_texts(conn, document_id: str) -> dict[int, set[str]]:
                 _fold(" ".join(c or "" for c in row)) for row in table.get("rows", [])
             }
     return out
-
-
-def _has_table(conn, name: str) -> bool:
-    found = conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)
-    ).fetchone()
-    return found is not None
 
 
 def _v1_row(conn, document_id: str, pages: dict[int, str]) -> dict:

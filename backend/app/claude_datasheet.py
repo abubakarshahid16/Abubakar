@@ -50,6 +50,8 @@ from . import blank_markers, claims, datasheets, errors, numparse, submittal_rev
 from .ai.json_reply import opened_tagged, unfenced_whole
 from .claude_spend import StopRun
 from .db import connect
+from .shared_helpers import contains_words as _contains
+from .shared_helpers import rejection_counts
 from .stored_paths import local as local_path
 from .unit_case import reading_as_printed
 from .unit_tie import unit_with_value
@@ -177,16 +179,6 @@ def build_prompt(page_text: str, page_no: int, known_fields: list[str]) -> str:
 def _fold(text: str) -> str:
     """Whitespace- and case-insensitive form, mPa apart from MPa. `reader_api._fold`."""
     return re.sub(r"\s+", " ", numparse.mark_case_kept(text)).strip().lower()
-
-
-def _contains(haystack: str, needle: str) -> bool:
-    """Whole-word containment on already-folded text. `reader_api._contains`,
-    with the same lookarounds, for the same reason: "design pressure" must
-    not be found inside "redesign pressure", and a unit can end in a bracket
-    where `\\b` asks about the wrong character."""
-    if not needle:
-        return False
-    return re.search(r"(?<!\w)" + re.escape(needle) + r"(?!\w)", haystack) is not None
 
 
 #: A fill line: underscores that are not BETWEEN two letters or digits.
@@ -622,15 +614,6 @@ def accept(proposals: list[dict], page_text: str, known_fields: list[str] | None
                          **({"unit_from": unit_from} if unit_from else {})})
     return {"accepted": accepted, "rejected": rejected,
             "counts": rejection_counts(rejected)}
-
-
-def rejection_counts(rejected: list[dict]) -> dict:
-    """`{reason: n}`, so a caller can write "12 proposals rejected: 3
-    quote-not-on-page, 1 value-not-in-quote"."""
-    counts: dict = {}
-    for r in rejected:
-        counts[r["reason"]] = counts.get(r["reason"], 0) + 1
-    return counts
 
 
 # ------------------------------------------------------------ the two runs

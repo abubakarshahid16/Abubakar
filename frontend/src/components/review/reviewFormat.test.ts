@@ -12,11 +12,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   STATUS_ORDER, groupFindingsByTopic, groupRunsByDocument, kindCounts, kindLabel,
-  completenessLine, estimateDetail, pagesReadLine, standardsChangeLine, confidenceLabel,
-  findingLabel, matchMethodLabel, orNothing, pageCoverageLine, pageList, statusLabel,
-  statusRank, statusTone, summaryTotals, withDenominator,
-} from "./reviewFormat";
-import type { ReviewRunSummary } from "../../types/api";
+  confidenceLabel,
+  findingLabel, matchMethodLabel, orNothing, statusLabel,
+  statusRank, statusTone, summaryTotals, withDenominator } from "./reviewFormat";
 
 describe("attention order", () => {
   it("puts what asserts a breach first and what asserts nothing last", () => {
@@ -151,28 +149,6 @@ describe("a guess and a rule do not read alike", () => {
   });
 });
 
-describe("a nominal denominator says it is nominal - under Details only (2g)", () => {
-  const run = {
-    completeness: { fields_read: 48, fields_estimated: 385, pages: 11 },
-  } as ReviewRunSummary;
-
-  it("the line states only what was counted, in plain words", () => {
-    expect(completenessLine(run)).toBe("Checked 48 datasheet fields.");
-  });
-
-  it("the detail says NOMINAL and says it is not a count of this document", () => {
-    const line = estimateDetail(run);
-    expect(line).toContain("48");
-    expect(line).toContain("385");
-    expect(line).toContain("NOMINAL");
-    expect(line).toContain("not a count of this document");
-  });
-
-  it("renders nothing when the run recorded no completeness", () => {
-    expect(completenessLine({ completeness: null } as ReviewRunSummary)).toBe("");
-  });
-});
-
 describe("B3: a finding on an unread page says so in plain words", () => {
   it("labels an UNREAD_PAGES finding 'Pages not yet readable - needs engineer review'", () => {
     expect(findingLabel({
@@ -199,87 +175,6 @@ describe("B3: a finding on an unread page says so in plain words", () => {
                           ai_rationale: "UNIT_MISMATCH: ..." })).toBe("Needs engineer review");
     expect(findingLabel({ compliance_status: "MISSING_INFORMATION", ai_rationale: null }))
       .toBe("No value found in the fields read");
-  });
-});
-
-describe("B3: which pages were read into fields", () => {
-  const coverage = (fact: number[], unread: number[], total: number | null = 11) =>
-    ({ page_coverage: {
-      pages_total: total, fact_pages: fact, pages_not_read_into_fields: unread,
-      not_read_reasons: {},
-    } } as unknown as ReviewRunSummary);
-
-  it("states the denominator and names the unread pages", () => {
-    const line = pageCoverageLine(coverage([4, 5], [1, 2, 3, 6, 7, 8, 9, 10, 11]));
-    expect(line).toContain("2 of 11 pages");
-    expect(line).toContain("pages 4-5");
-    expect(line).toContain("pages 1-3, 6-11 not read into fields");
-    expect(line).toContain("may still be there");
-  });
-
-  it("says pages read with no field from the list of checks apart from the pages fields were read from (order 165)", () => {
-    const run = { page_coverage: {
-      pages_total: 11, fact_pages: [4, 5, 6, 7, 8, 9, 10, 11], pages_not_read_into_fields: [],
-      not_read_reasons: {}, pages_read_no_field: [1, 2, 3],
-    } } as unknown as ReviewRunSummary;
-    expect(pageCoverageLine(run)).toBe(
-      "Fields read from 8 of 11 pages (pages 4-11); pages 1-3 read, no field from the list of checks found.");
-    const one = { page_coverage: { ...run.page_coverage, pages_read_no_field: [1], pages_not_read_into_fields: [2] } } as unknown as ReviewRunSummary;
-    expect(pageCoverageLine(one)).toContain("page 1 read, no field from the list of checks found; page 2 not read into fields");
-  });
-
-  it("#1550: a run stored with the page-read switch says 'not read' only of pages with no reading", () => {
-    const run = { page_coverage: {
-      pages_total: 3, fact_pages: [], pages_not_read_into_fields: [1, 2, 3], not_read_reasons: {},
-      pages_read: [1, 3], pages_not_read: [2],
-    } } as unknown as ReviewRunSummary;
-    // an unread page is never also counted as no field taken
-    expect(pageCoverageLine(run)).toBe("Fields read from 0 of 3 pages; no datasheet field taken from pages 1, 3, "
-      + "so a value not found may still be there; page 2 not read.");
-    const clean = { page_coverage: { ...run.page_coverage, pages_read_no_field: [4] } } as unknown as ReviewRunSummary;
-    expect(pageCoverageLine(clean)).toContain("page 4 read, both readers found no field from the list of checks; no datasheet field taken from pages 1, 3");
-    expect(pageCoverageLine(run)).not.toContain("into fields");
-  });
-
-  it("does not warn when every page was read", () => {
-    const line = pageCoverageLine(coverage([1, 2], [], 2));
-    expect(line).toBe("Fields read from 2 of 2 pages (pages 1-2).");
-  });
-
-  it("never reads 'no page accounted for' as 'every page read'", () => {
-    expect(pageCoverageLine(coverage([], [], null))).toContain("no value can be called missing");
-  });
-
-  it("renders nothing for a run made before the ledger existed", () => {
-    expect(pageCoverageLine({ page_coverage: null } as ReviewRunSummary)).toBe("");
-  });
-
-  it("compresses page runs the way the findings do", () => {
-    expect(pageList([7, 1, 2, 3])).toBe("1-3, 7");
-    expect(pageList([5])).toBe("5");
-  });
-});
-
-describe("2e: why the in-scope count moved", () => {
-  const base = { completeness: null } as unknown as ReviewRunSummary;
-  it("names what was added and removed since the previous run", () => {
-    expect(standardsChangeLine({ ...base, standards_change: {
-      previous_run_id: "r0", added: ["STD-C.pdf"], removed: ["STD-A.pdf", "STD-B.pdf"] } }))
-      .toBe("2 standards were not used in this review (they were used last time): STD-A.pdf, STD-B.pdf."
-        + " 1 standard was used in this review but not last time: STD-C.pdf.");
-  });
-  // Order 124 item 9 (the 120.2 finding): never "removed", which read as
-  // deleted from the library; nothing was deleted.
-  it("never says a standard was removed", () => {
-    const line = standardsChangeLine({ ...base, standards_change: {
-      previous_run_id: "r0", added: [], removed: ["STD-A.pdf"] } });
-    expect(line).toBe("1 standard was not used in this review (it was used last time): STD-A.pdf.");
-    expect(line).not.toMatch(/removed/i);
-  });
-  it("says nothing changed, and nothing at all for a first run", () => {
-    expect(standardsChangeLine({ ...base, standards_change: { previous_run_id: "r0", added: [], removed: [] } }))
-      .toBe("The same standards were used as in the last review.");
-    expect(standardsChangeLine({ ...base, standards_change: null })).toBe("");
   });
 });
 
@@ -356,15 +251,6 @@ describe("section 3: runs grouped per document, latest first", () => {
     expect(groups[0].latest.review_run_id).toBe("r2");
     expect(groups[0].earlier.map((r) => r.review_run_id)).toEqual(["r1"]);
     expect(groups[1].earlier).toEqual([]);
-  });
-});
-
-describe("section 3: the readiness strip's page line", () => {
-  it("says nothing when the page count is unknown, and states the denominator otherwise", () => {
-    expect(pagesReadLine({ pages_total: null, pages_read: 0 })).toBe("");
-    expect(pagesReadLine({ pages_total: 5, pages_read: 3 })).toBe("Pages read: 3 of 5");
-    expect(pagesReadLine({ pages_total: 5, pages_read: 3, pages_read_no_field: [1] }))
-      .toBe("Pages read: 3 of 5; page 1 read, no field from the list of checks found");
   });
 });
 

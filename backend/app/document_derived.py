@@ -17,20 +17,13 @@ Every function commits nothing; a table never made here is passed over.
 
 from __future__ import annotations
 
+from .shared_helpers import has_table as _has
+
 #: The sentence of a refused rule-book delete (`refusal`).
 RULES_DECIDED_WORDS = (
     "This rule book cannot be deleted: {n} approved rule(s) rest on it. An administrator must retire those rules first;"
     " nothing was removed."
 )
-
-
-def _has(conn, table: str) -> bool:
-    return (
-        conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)
-        ).fetchone()
-        is not None
-    )
 
 
 def _columns(conn, table: str) -> set[str]:

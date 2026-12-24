@@ -19,6 +19,8 @@ from __future__ import annotations
 import sqlite3
 from collections import Counter
 
+from .shared_helpers import has_table as _has
+
 METHOD = "equipment_rules"
 #: the stored reason (`review_applicable_standards.selection_reason`): counts and the app's own equipment names, never paper text
 REASON = "holds {n} agreed rule(s) our rule sorting tagged for this equipment ({names})"
@@ -29,15 +31,6 @@ _TAGGED_SQL = """SELECT sr.standard_document_id, l.equip_state, l.equip_general,
     FROM rule_equipment_label l JOIN standard_requirements sr ON sr.id = l.rule_ref
     WHERE l.source = 'requirement'{superseded}
     GROUP BY sr.standard_document_id, l.equip_state, l.equip_general, l.equip_type, l.equip_family"""
-
-
-def _has(conn: sqlite3.Connection, table: str) -> bool:
-    return (
-        conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)
-        ).fetchone()
-        is not None
-    )
 
 
 def tagged_counts(

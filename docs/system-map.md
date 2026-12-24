@@ -772,6 +772,7 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `standard_judgment` | Orders 180.1 item 6: a cited standard the run judged not applicable to the equipment is held for the engineer in the review run (not selected, so not compared or listed as support there) |
 | `sentence_guard` | Where a sentence does NOT end |
 | `service_scope` | Service-condition scope (#638, #677): a requirement that applies only in a service the submittal says it is NO |
+| `shared_helpers` | Small helpers several modules need, written once (table checks, the caller's document scope, whole-word search, rejection counts) |
 | `sheet_page` | #967 item 5: the Sheet's datasheet page with every card's value underlined on it by the server (one router route; ids and states only in the URL) |
 | `standard_clause_page` | The standard and page of the clause a checklist item cites, from the run's applicable standards; not located is said, never guessed (order 225) |
 | `standard_labels` | How a review names its standards: library file name, recorded number and title |

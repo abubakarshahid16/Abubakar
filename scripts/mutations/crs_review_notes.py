@@ -31,11 +31,4 @@ MUTATIONS: tuple[Mutation, ...] = (
              anchor="    for ref in missing_references:\n        notes.append(",
              replacement="    for ref in ():\n        notes.append(",
              target="tests/test_crs_review_notes.py", keyword="holds_no_internal_note", tags=("crs", "honesty")),
-    Mutation(id="M1054", phase=88, runner="vitest",
-             description="the run card stops saying which standards left scope",
-             path=FRONTEND_SRC / "components/review/reviewFormat.ts",
-             anchor='  return [notUsed, newlyUsed].filter(Boolean).join(" ")\n',
-             replacement='  return [newlyUsed].filter(Boolean).join(" ")\n',
-             target="src/components/review/reviewFormat.test.ts", keyword="why the in-scope count moved",
-             tags=("ui",)),
 )

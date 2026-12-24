@@ -629,9 +629,3 @@ def s4_task() -> str:
 
 #: The judge's place limit on the Claude API and the local model, and its words on the MCP lane (`mcp_sizes`).
 _AT_MOST_PLACES, _EVERY_PLACE = "(at most 6)", "(every such place, however many)"
-
-
-def answered_task() -> str:
-    from .updates import u6b
-
-    return ANSWERED_TASK if u6b() else ANSWERED_TASK_MAIN

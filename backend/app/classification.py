@@ -60,6 +60,7 @@ from . import numparse
 from . import schemas
 from . import disciplines as disciplines_mod
 from .db import connect
+from .shared_helpers import json_object as _load_evidence
 
 import logging
 
@@ -1150,14 +1151,6 @@ def suggest_submittal_metadata(pages: Sequence[dict]) -> MetadataSuggestion:
             classifier_version=SUBMITTAL_METADATA_CLASSIFIER_VERSION)
 
     return MetadataSuggestion(found=found, conflicts=conflicts)
-
-
-def _load_evidence(raw: str | None) -> dict:
-    try:
-        value = json.loads(raw or "{}")
-    except (TypeError, ValueError):
-        return {}
-    return value if isinstance(value, dict) else {}
 
 
 def _stored_value(row, field_name: str):

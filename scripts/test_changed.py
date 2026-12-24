@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import os
 import re
 import subprocess
 import sys
@@ -363,5 +364,17 @@ def main(argv: list[str] | None = None) -> int:
     return rc
 
 
+def switch_on_the_checks(root: Path = REPO) -> None:
+    """A clone nobody set up has no commit or push checks: this script is run before a
+    push, so it switches them on. CI pushes nothing. A failure never stops the tests."""
+    if os.environ.get("CI"):
+        return
+    try:
+        subprocess.run(["bash", str(root / "scripts" / "session_hooks.sh")], timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"WARNING: the commit and push checks were not switched on: {exc}")
+
+
 if __name__ == "__main__":
+    switch_on_the_checks()
     sys.exit(main())

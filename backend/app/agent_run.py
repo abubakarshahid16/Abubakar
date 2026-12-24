@@ -112,10 +112,6 @@ class LiveDatabaseRefused(RuntimeError):
     """The path is a live database: a proof run uses a copy."""
 
 
-class NotEnabled(RuntimeError):
-    """`AGENT_REVIEW_ENABLED` is not set in the process environment."""
-
-
 class SkillMissing(RuntimeError):
     """No skill dict was given and `agent_skills` is not built yet."""
 

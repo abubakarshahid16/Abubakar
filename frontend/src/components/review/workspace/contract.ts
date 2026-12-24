@@ -26,7 +26,7 @@ export type { CrsRow, CrsDecisions, DecisionState, StandardsState };
 
 /* ------------------------------------------------------------------ A: URL */
 
-/** Same words CrsSheetView uses when leaving with unsaved decisions. */
+/** Same words the old comment sheet uses when leaving with unsaved decisions. */
 export const LEAVE_WARNING = "Some decisions on this sheet are not saved yet. Leave without saving them?";
 
 // The tabs and their plain names live in a leaf of their own (`tabNames`), so the first screen's address code reads them
@@ -59,7 +59,7 @@ export type WorkspaceQuery = Omit<WorkspaceLocation, "runId">;
 
 export type WorkspaceLoad = { kind: "loading" } | { kind: "ready" } | { kind: "error"; message: string };
 
-/** What `useWorkspaceRun(runId)` returns: the same reads CrsSheetView makes,
+/** What `useWorkspaceRun(runId)` returns: the same reads the old comment sheet makes,
  *  plus the submittal's readiness (for the unread pages list), and the
  *  sheet rows already built with `buildCrsRows`. */
 export interface WorkspaceRunData {
@@ -121,7 +121,7 @@ export interface ReviewNumbers {
   findingsInComments: number;
   met: number;
   /** ROWS on the sheet whose kind is "not applicable" (`rowCounts(rows)`),
-   *  exactly what CrsSheetView hands its table. */
+   *  exactly what the old comment sheet hands its table. */
   notApplicableRows: number;
   /** CLAUSES of the standards judged not to apply
    *  (`headlineFieldsOf(...).doesNotApply`); not rows on the sheet. null =
@@ -203,7 +203,7 @@ export interface ActionStep {
 
 /** What `useSignOff` returns: saving, the working copy, and Sign and
  *  export through `issueContractorCopy` (crs/issueContractorCopy.ts), the one
- *  shared issuing path CrsSheetView uses too. */
+ *  shared issuing path the old comment sheet uses too. */
 export interface SignOff {
   busy: boolean;
   message: string | null;

@@ -75,7 +75,7 @@ describe("computeReviewNumbers", () => {
   });
 
   it("not applicable: rows and clauses are kept apart", () => {
-    // Rows: always the sheet's own not-applicable rows (CrsSheetView's rowCounts).
+    // Rows: always the sheet's own not-applicable rows (the old comment sheet's rowCounts).
     const plain = computeReviewNumbers(input({ rows: ROWS }));
     expect(plain.notApplicableRows).toBe(1);
     expect(plain.notApplicableClauses).toBeNull();

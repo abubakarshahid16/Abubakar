@@ -4,11 +4,6 @@
   "card": 1,
   "notice": 2
  },
- "components/analysis/CoverageLedger.tsx": {
-  "table": 1,
-  "card": 1,
-  "notice": 1
- },
  "components/analysis/GapAnalysisCard.tsx": {
   "table": 0,
   "card": 13,
@@ -299,11 +294,6 @@
   "card": 2,
   "notice": 2
  },
- "components/review/crs/CrsHeader.tsx": {
-  "table": 0,
-  "card": 0,
-  "notice": 2
- },
  "components/review/crs/CrsRow.tsx": {
   "table": 0,
   "card": 2,
@@ -384,11 +374,6 @@
   "card": 0,
   "notice": 3
  },
- "components/review/panels/RunReviewControl.tsx": {
-  "table": 0,
-  "card": 2,
-  "notice": 1
- },
  "components/review/panels/RunSummary.tsx": {
   "table": 0,
   "card": 1,
@@ -404,35 +389,10 @@
   "card": 1,
   "notice": 0
  },
- "components/review/ReadinessStrip.tsx": {
-  "table": 0,
-  "card": 1,
-  "notice": 0
- },
- "components/review/ReviewCodePanel.tsx": {
-  "table": 0,
-  "card": 5,
-  "notice": 1
- },
  "components/review/ReviewDashboardPanel.tsx": {
   "table": 0,
   "card": 4,
   "notice": 3
- },
- "components/review/sheet/DecisionCard.tsx": {
-  "table": 0,
-  "card": 2,
-  "notice": 3
- },
- "components/review/sheet/DocumentPane.tsx": {
-  "table": 0,
-  "card": 0,
-  "notice": 1
- },
- "components/review/sheet/SheetCard.tsx": {
-  "table": 0,
-  "card": 4,
-  "notice": 2
  },
  "components/review/sheet/ZoomablePage.tsx": {
   "table": 0,
@@ -644,11 +604,6 @@
   "card": 3,
   "notice": 2
  },
- "views/CrsSheetView.tsx": {
-  "table": 0,
-  "card": 0,
-  "notice": 2
- },
  "views/DashboardPrimitives.tsx": {
   "table": 0,
   "card": 4,
@@ -698,11 +653,6 @@
   "table": 0,
   "card": 3,
   "notice": 3
- },
- "views/ReviewSheetView.tsx": {
-  "table": 0,
-  "card": 1,
-  "notice": 2
  },
  "views/StandardsView.tsx": {
   "table": 0,
