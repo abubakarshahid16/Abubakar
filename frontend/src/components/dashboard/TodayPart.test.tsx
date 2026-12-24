@@ -42,7 +42,7 @@ it("a reading of an earlier day, or one whose every point has changed, does not 
   expect(await screen.findByRole("button", { name: "What should I decide today, and why?" })).toBeInTheDocument();
   expect(screen.queryByText("The limit is missing")).toBeNull();
   serve({ cards: [], dropped: 2 }); show();
-  expect(await screen.findByText(/has no point left to decide now/)).toBeInTheDocument();
+  expect(await screen.findByText(/No point of Claude\u2019s reading at 09:30 can be shown now/)).toBeInTheDocument();
   expect(await screen.findByText(/2 points of Claude\u2019s reading are left out/)).toBeInTheDocument();
 });
 
@@ -99,4 +99,6 @@ it("what was taken back because a question changed is never called 'Claude named
 it("a reading that names nothing against it says that", async () => {
   serve({ against: null }); show();
   expect(await screen.findByText(/Claude named nothing/)).toBeVisible();
+  serve({ cards: [], against: null }); show();
+  expect(await screen.findByText(/reading at 09:30 names no point to decide/)).toBeVisible();
 });
