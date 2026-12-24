@@ -107,6 +107,8 @@ def test_contracts_and_a_paper_kind_are_counted_from_the_register_with_their_bou
             " VALUES (?, 'procedure', 'suggested', 'test', '2026-01-01T00:00:00Z')",
             (b,),
         )
+        # "contract document" is the contract itself, which its name says (not every paper of the contract package)
+        conn.execute("UPDATE documents SET filename = 'Schedule Z - Invented.pdf' WHERE id = ?", (a,))
     both = frozenset({a, b})
     said = corpus.inventory_statement(["CONTRACT_DOCUMENT"], allowed_document_ids=both)
     assert said["loaded"] == 1 and said["text"].startswith(

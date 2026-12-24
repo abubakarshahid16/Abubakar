@@ -341,6 +341,9 @@ def _tally(role: str | None, by_role: dict, allowed_document_ids: frozenset[str]
     """{loaded, not_loaded[, unrecorded]} for one role, a paper kind (`KIND_PREFIX`) or every role (None)."""
     if role and role.startswith(KIND_PREFIX):
         return kind_counts(role[len(KIND_PREFIX):], allowed_document_ids=allowed_document_ids)
+    if role == "CONTRACT_DOCUMENT":  # "how many contract documents": the contract itself, the Documents page's Contract button
+        got = kind_counts("contract", allowed_document_ids=allowed_document_ids)
+        return {"loaded": got["loaded"], "not_loaded": got["not_loaded"]}
     if role is None:
         return {"loaded": sum(v["loaded"] for v in by_role.values()),
                 "not_loaded": sum(v["not_loaded"] for v in by_role.values())}
@@ -378,7 +381,8 @@ def statement(question: CorpusQuestion, *,
 
     if question.role is None and loaded:
         # "What is loaded" deserves the breakdown, not just the total.
-        parts = [f"{v['loaded']} {_label(role, v['loaded'])}"
+        # by the package a paper came in: "contract document" means the contract itself (`_tally`), so the package is named in full
+        parts = [f"{v['loaded']} {'from the contract package' if role == 'CONTRACT_DOCUMENT' else _label(role, v['loaded'])}"
                  for role, v in sorted(by_role.items(), key=lambda kv: -kv[1]["loaded"])
                  if v["loaded"] and role is not None]
         unassigned = by_role.get(None, {}).get("loaded", 0)
