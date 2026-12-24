@@ -128,7 +128,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
 
   // the paper just settled stays in view though its list no longer holds it: a second press never lands on the next paper's button
   // It is held when the save starts, so a save that ends late cannot take the place of a paper chosen since.
-  const hold = (id: string) => setView((v) => ({ ...v, open: id }));
+  const hold = (id: string) => { setView((v) => ({ ...v, open: id })); setAsked(0); };
   const page = answer?.page ?? null;
   const loading = shown === "desk" && answered !== null && answered !== asking && !failed;
   const rows = page?.rows ?? [];

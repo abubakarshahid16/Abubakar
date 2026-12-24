@@ -289,3 +289,59 @@ def test_only_a_few_family_sets_are_remembered(papers):
         len(kept) == standards_inventory.MOST_FAMILY_SETS
         and frozenset({"ZZZ8"}) in kept
     )
+
+
+def _restart() -> None:
+    standards_inventory._citations.clear()
+
+
+def test_after_a_restart_only_a_paper_that_changed_is_read_again(papers, monkeypatch):
+    read = _count_reads(monkeypatch)
+    first = _names({"p1", "p2"})
+    _restart()
+    assert _names({"p1", "p2"}) == first and len(read) == 2
+    assert _names({"p2"}) == ["ASME B16.5"], "each caller still sees only the papers they may open"
+    with papers:
+        _chunk(papers, "p2", 1, "Tanks to API 650.")
+    _restart()
+    assert "API 650" in _names({"p1", "p2"}) and read[2:] == ["p2"]
+    rows = papers.execute("SELECT document_id FROM paper_citations ORDER BY 1").fetchall()
+    assert [r[0] for r in rows] == ["p1", "p2"], "what the older text named is not kept"
+
+
+def test_a_changed_reader_or_other_held_families_read_the_paper_again(papers, monkeypatch):
+    read = _count_reads(monkeypatch)
+    _names({"p1"})
+    _restart()
+    monkeypatch.setattr(standards_inventory, "_citation_reader_mark", lambda: "a newer reader")
+    _names({"p1"})
+    assert read == ["p1", "p1"]
+    mark = tuple(papers.execute("SELECT chunk_signature, '1:1' FROM documents WHERE id = 'p1'").fetchone())
+    for n in range(9):
+        assert standards_inventory._cited_in("p1", mark, frozenset({f"ZZZ{n}"}))[1]
+    kept = papers.execute("SELECT COUNT(*) FROM paper_citations WHERE document_id = 'p1'").fetchone()[0]
+    assert kept == standards_inventory.MOST_FAMILY_SETS
+
+
+def test_a_paper_whose_names_cannot_be_kept_is_still_listed(papers):
+    """A paper deleted while it was read, or a caller in the middle of its own work: the answer is given, nothing is written or committed."""
+    names, read_now = standards_inventory._cited_in("p1", ("m",), frozenset())
+    assert read_now and names == ["API 610", "ISO 15156"]
+    standards_inventory._store_citations("gone", ("m",), frozenset(), ["API 610"])  # refused by the foreign key: no error
+    papers.execute("BEGIN")
+    papers.execute("UPDATE documents SET filename = 'half done' WHERE id = 'p1'")
+    standards_inventory._cited_in("p2", ("m",), frozenset())
+    assert papers.in_transaction
+    papers.rollback()
+    rows = papers.execute("SELECT document_id FROM paper_citations").fetchall()
+    assert [r[0] for r in rows] == ["p1"]
+
+
+def test_capital_letters_keep_every_letter_in_its_place():
+    from app import standard_ids
+
+    letters = "".join(map(chr, [*range(0xD800), *range(0xE000, 0x110000)]))
+    one_by_one = "".join(c.upper() if len(c.upper()) == 1 else c for c in standard_ids._DASHES.sub("-", letters))
+    assert standard_ids._same_length_upper(letters) == one_by_one
+    text = "o\ufb03ce stra\u00dfe to api 610 and saes-l-105"
+    assert [text[a:b] for _n, a, b in standard_ids.find_citations(text)] == ["api 610", "saes-l-105"]

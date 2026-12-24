@@ -316,6 +316,21 @@ it("the paper just settled stays in view, but a save that ends late never takes 
   expect(within(record).getByRole("heading", { level: 2 })).toHaveTextContent("Title b");
 });
 
+it("saving the paper that the page showed by itself never pulls the reader up to its title", async () => {
+  const use = { role: "CONTRACT_DOCUMENT", label: "Contract document", reason: "an invented reason" };
+  extra = [row("a", { role: null, needs: ["role"], role_suggestion: use }), row("b", { role: null, needs: ["role"], role_suggestion: use })];
+  const props = show();
+  const record = await screen.findByRole("complementary", { name: "The chosen paper" });
+  const heading = () => within(record).getByRole("heading", { level: 2 });
+  fireEvent.click(await screen.findByRole("button", { name: /Title b/ }));
+  await waitFor(() => expect(heading()).toHaveFocus()); // a chosen paper is brought to the reader
+  fireEvent.change(screen.getByLabelText("Find a paper"), { target: { value: "a" } });
+  await waitFor(() => expect(heading()).toHaveTextContent("Title a"));
+  fireEvent.click(screen.getByRole("button", { name: "Yes, use it as contract document" }));
+  await waitFor(() => expect(props.onRole).toHaveBeenCalledWith("a", "CONTRACT_DOCUMENT"));
+  expect(heading()).not.toHaveFocus();
+});
+
 it("a refresh that comes while a use is being saved does not move the page on to the next paper", async () => {
   const use = { role: "CONTRACT_DOCUMENT", label: "Contract document", reason: "an invented reason" };
   extra = [row("a", { role: null, needs: ["role"], role_suggestion: use }), row("b", { role: null, needs: ["role"], role_suggestion: use })];
