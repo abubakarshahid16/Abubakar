@@ -381,8 +381,20 @@ def test_who_must_answer_the_open_query_is_told_of_that_query():
         return chat_queries.answer(question, user_id="u1", readable=frozenset(), about=about)
 
     assert said("who is responsible for this query", "q07")["answer"].startswith("It is assigned to u1.")
+    for other in ("who is responsible for this work, contractor or company?", "who is responsible for the hydrotest in this", "who is responsible for this scope according to the contract"):
+        assert said(other, "q07") is None
     out = said("who should answer this tq", "q03")
     assert out["answer"].startswith("No responsible person is recorded for it.") and ids(out) == ["q03"]
+
+
+def test_what_needs_approval_and_which_comes_first_begins_with_one_that_waits():
+    from app import db
+
+    with db.connect() as conn:  # approved and the longest late: it needs sending, not approval
+        conn.execute("UPDATE technical_queries SET due_at='2026-11-15T00:00:00Z' WHERE id='q04'")
+    out = ask("what needs my approval and which comes first")
+    assert out["answer"].startswith("Start with **INV-ABC-XYZ-TQ-09053**: awaiting approval") and "q04" not in ids(out)
+    assert ask("who must answer the overdue iqs")["answer"].startswith("No IQ is overdue now")
 
 
 def test_which_comes_first_is_an_open_one_and_drops_no_condition():

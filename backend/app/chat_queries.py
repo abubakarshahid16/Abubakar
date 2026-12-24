@@ -912,7 +912,11 @@ _WHO_ACTS = re.compile(
     r"(?:act(?:\s+(?:first|today|now|next|please|pls))*"
     r"|(?:act\s+on|work\s+on|reply\s+to|answer|responsible\s+for|in\s+charge\s+of)(?:\s+(?:the|our|all|open|late|overdue|waiting|and|of))*\s+(?:tqs|cfcs|iqs|queries|questions|ones)(?:\s+(?:and|tqs|cfcs|iqs|first|today|now|please|pls))*)$"
 )
-_WHO_FOR_THIS = re.compile(r"^who\b.*\b(?:responsible|in\s+charge|assigned|act|answer|reply)\b")
+#: The same of the one query open beside the assistant, and of nothing else ("for the hydrotest in this" asks its papers).
+_WHO_FOR_THIS = re.compile(
+    r"^(?:(?:so|ok|and|then|please|pls|tell\s+me)\s+)*who\s+(?:must|should|shall|has\s+to|have\s+to|needs?\s+to|will|is)\s+"
+    r"(?:act\s+on|work\s+on|reply\s+to|answer|responsible\s+for|in\s+charge\s+of|assigned\s+to)\s+(?:it|(?:this|the|that)(?:\s+open)?(?:\s+(?:query|question|tq|cfc|iq|one))?)(?:\s+(?:now|today|first|please|pls))*$"
+)
 _WHAT_DAY = re.compile(r"^(?:what|which)\s+(?:is\s+)?(?:(?:the\s+)?(?:date|day)\s+(?:is\s+)?(?:it\s+)?(?:today|now)|(?:the\s+)?today(?:\s+s)?\s+(?:date|day)|(?:date|day)\s+is\s+it)$")
 
 
@@ -940,7 +944,7 @@ def _who_acts(question: str, text: str, every: list[_Row], is_admin: bool) -> di
         what, rows = "overdue, due today or awaiting approval", [r for r in pool if _has(OVERDUE, r) or r.line["days_left"] == 0 or r.status == inbox.AWAITING]
     rows.sort(key=_soonest)
     if not rows:
-        return _result(question, [f"Nothing is {what} now, so nobody has to act on that.", _boundary(is_admin)])
+        return _result(question, [f"{'No ' + ' or '.join(kinds) if kinds else 'No technical query'} is {what} now, so nobody has to act on that.", _boundary(is_admin)])
     names = _people()
     held = Counter(names[r.row["assignee_user_id"]] for r in rows if r.row.get("assignee_user_id") in names)
     without = len(rows) - sum(held.values())
@@ -956,7 +960,7 @@ def _by_rules(question: str, text: str, today: date, user_id: str | None, is_adm
     """(the answer read by the word rules, whether every word of the question has its place)."""
     if _WHAT_DAY.match(text):
         return _result(question, [f"Today is {today:%A}, {_date(today)} (Saudi time)."]), True
-    if about and _WHO_FOR_THIS.match(text) and points_here(question):
+    if about and _WHO_FOR_THIS.match(text):
         rows = _rows(user_id, is_admin, readable)
         if here := [r for r in rows if r.row["id"] == about]:
             name = _people().get(here[0].row.get("assignee_user_id") or "")
@@ -1174,8 +1178,6 @@ def _todo(question: str, every: list[_Row], is_admin: bool, unused: str = "", fo
     today = [r for r in rows if r.line["days_left"] == 0]
     person = [r for r in rows if r.status not in (*inbox.DONE, inbox.AWAITING) and not r.line["next_action"].startswith("Wait")]
     first = list({r.row["id"]: r for r in [*late, *today, *waiting, *person]}.values())
-    if found is not None:
-        found += first
     if not first:
         return _result(question, ["Nothing among the technical queries needs you now.", _boundary(is_admin)])
     parts = [(len(late), "overdue"), (len(today), "due today"), (len(waiting), "awaiting approval"), (len(person), "to finish or check")]
@@ -1196,6 +1198,8 @@ def _todo(question: str, every: list[_Row], is_admin: bool, unused: str = "", fo
     if (ready := sum(1 for r in late if r.status == inbox.APPROVED)) and first[0] is late[0]:
         lines.insert(0, f"**Send first:** {ready} overdue {'reply is' if ready == 1 else 'replies are'} approved already and only {'needs' if ready == 1 else 'need'} sending.")
     lines += [*_not_used(unused), *_tests(every)]
+    if found is not None:
+        found += first
     lines.append(f"This covers the technical queries only, not reviews. {_boundary(is_admin)}")
     return _result(question, lines, first, view="waiting" if waiting else None, view_count=sum(1 for r in every if r.status == inbox.AWAITING) if waiting else None,
                    start=START if len(first) > START else 0)
