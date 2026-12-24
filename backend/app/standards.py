@@ -857,9 +857,24 @@ def _supersede(document_id: str, ids: list[str], run_id: str, *, action: str) ->
     return marked
 
 
-def _carry_text(text: str | None) -> str:
-    """The words a label is about: a clause number the paper prints in front of the sentence is not among them."""
-    return requirements_3b.without_mark(" ".join(str(text or "").split()))
+#: A clause number or list mark a paper prints before a sentence. A bare whole number ("316 Stainless steel", "150 Class") is a value.
+_CLAUSE_MARK = re.compile(r"^((?:(?:[A-Z]|\d{1,2})(?:\.\d{1,3})+[.)]?|\d{1,2}[.)]|[A-Za-z][.)])(?: [A-Za-z][.)])?) (?=\S)")
+
+
+def _carry_text(text: str | None) -> tuple[str, str]:
+    """(the words a label is about, the clause number the paper prints in front of them or "")."""
+    words = " ".join(str(text or "").split())
+    mark = _CLAUSE_MARK.match(words)
+    return (words[mark.end() :], mark.group(1)) if mark else (words, "")
+
+
+def _carried_from(gone: dict, req: str, src: str) -> list[str]:
+    """The old rules whose label a current rule takes: those with its very text, else those with its words where only ONE of the two has a
+    clause number (it was printed as a picture, and is read now). Two different numbers before the same words are two rules."""
+    (req, req_mark), (src, src_mark) = _carry_text(req), _carry_text(src)
+    old = gone.get((req, src), [])
+    exact = [rid for rid, marks in old if marks == (req_mark, src_mark)]
+    return exact or [rid for rid, marks in old if all(not a or not b or a == b for a, b in zip(marks, (req_mark, src_mark), strict=True))]
 
 
 #: The run id a RE-CHUNK writes on the rules whose chunk it removed (`orphan_guard`, "xrun_rechunk_<time>"): they are
@@ -909,13 +924,14 @@ def carry_labels(conn: sqlite3.Connection, document_id: str, run_id: str) -> dic
     latest_rechunk = conn.execute(
         "SELECT superseded_by_run FROM standard_requirements WHERE standard_document_id = ? AND superseded_by_run LIKE ?"
         " ORDER BY superseded_at DESC LIMIT 1", (document_id, RECHUNK_RUN_PREFIX + "%")).fetchone()
-    gone: dict[tuple, list[str]] = {}
+    gone: dict[tuple, list[tuple[str, tuple[str, str]]]] = {}
     for rid, req, src in conn.execute(
             "SELECT id, requirement_text, source_text FROM standard_requirements"
             " WHERE standard_document_id = ? AND superseded_by_run IN (?, ?)",
             (document_id, run_id, latest_rechunk[0] if latest_rechunk else run_id)):
         if rid in labelled:
-            gone.setdefault((_carry_text(req), _carry_text(src)), []).append(rid)
+            (req, req_mark), (src, src_mark) = _carry_text(req), _carry_text(src)
+            gone.setdefault((req, src), []).append((rid, (req_mark, src_mark)))
     if not gone:
         return out
     has_section = "chunks" in held
@@ -927,10 +943,9 @@ def carry_labels(conn: sqlite3.Connection, document_id: str, run_id: str) -> dic
             + " FROM standard_requirements r"
             + (" LEFT JOIN chunks c ON c.id = r.chunk_id" if has_section else "")
             + " WHERE r.standard_document_id = ? AND r.superseded_at IS NULL", (document_id,)):
-        how, old = "identical", gone.get((_carry_text(req), _carry_text(src)))
+        how, old = "identical", _carried_from(gone, req, src)
         if not old and section:
-            how, old = "heading_restored", gone.get(
-                (_carry_text(f"{section} {req}"), _carry_text(f"{section} {src}")))
+            how, old = "heading_restored", _carried_from(gone, f"{section} {req}", f"{section} {src}")
         if not old:
             continue
         if rid in labelled:
@@ -982,7 +997,7 @@ def carry_labels(conn: sqlite3.Connection, document_id: str, run_id: str) -> dic
                     f" SELECT ?, {', '.join(c for c in eq_cols if c != 'rule_ref')} FROM rule_equipment_label"
                     " WHERE source = 'requirement' AND rule_ref = ?", (dst_id, src_id))
                 out["carried_equipment"] += 1
-    all_old = [o for ids in gone.values() for o in ids]
+    all_old = [o for ids in gone.values() for o, _ in ids]
     out["old_rules_carried"] = sum(1 for o in all_old if o in sources_used)
     out["old_rules_not_carried"] = sum(1 for o in all_old if o not in sources_used)
     out["person_decisions_not_carried"] = sum(1 for o in all_old if decided(labelled[o][4]))

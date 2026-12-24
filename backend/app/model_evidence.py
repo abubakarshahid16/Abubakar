@@ -138,7 +138,7 @@ def claim_quote_verified(quote: str | None, source_text: str | None) -> bool:
         return False
     if len(fragments) > 1 and min(counts) < MIN_ELLIPSIS_FRAGMENT_WORDS:
         return False
-    if any(_fragments_in_order(fragments, page, starts) for page, starts in _source_variants(source_text)):
+    if any(_fragments_in_order(fragments, page, starts) for text in readings(source_text) for page, starts in _source_variants(text)):
         return True
     return INNER_QUOTE in (quote or "") and claim_quote_verified((quote or "").replace(INNER_QUOTE, '"'), source_text)
 

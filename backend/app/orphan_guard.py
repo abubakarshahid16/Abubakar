@@ -335,7 +335,18 @@ def _across_a_number(conn: sqlite3.Connection, document_id: str, page: int | Non
     if row is None or needle not in _fold(without(row[0])):
         return None
     here = [c["id"] for c in chunks if c["page_start"] <= page <= c["page_end"]]
-    return next((i for i in here if needle[:24] in folded[i]), None)
+    def held(chunk: str) -> int:
+        """How many letters of the sentence, from its beginning, stand in this chunk."""
+        low, high = 0, len(needle)
+        while low < high:
+            middle = (low + high + 1) // 2
+            low, high = (middle, high) if needle[:middle] in folded[chunk] else (low, middle - 1)
+        return low
+
+    most = sorted(((held(i), i) for i in here), reverse=True)
+    if not most or most[0][0] < 24 or (len(most) > 1 and most[1][0] == most[0][0]):
+        return None  # two passages begin alike and hold as much of it: not known which one
+    return most[0][1]
 
 
 def reattach_requirements_after_rechunk(conn: sqlite3.Connection, document_id: str,

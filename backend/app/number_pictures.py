@@ -18,12 +18,12 @@ import re
 from . import errors
 
 #: A clause number ("6", "6.1", "10.4.2", "A.1") or the mark of a list item ("a.", "b)", "4)").
-_NUMBER = re.compile(
+_PICTURED = re.compile(
     r"\d{1,2}(?:\.\d{1,3}){0,5}[.)]?|[A-Z](?:\.\d{1,3}){1,4}|[A-Za-z][.)]"
 )
 #: A line that has its number already. "12 years of experience" has none.
 _STARTS_WITH_ONE = re.compile(
-    r"\s*(?:\d{1,2}(?:\.\d{1,3})+\.?|\d{1,2}[.)]|[A-Z](?:\.\d{1,3}){1,4}|[A-Za-z][.)])(?![\d.])"
+    r"\s*(?:\d{1,2}(?:\.\d{1,3})+\.?|\d{1,2}[.)]|[A-Z](?:\.\d{1,3}){1,4}|[A-Za-z][.)](?![A-Za-z]\.))(?![\d.])"
 )
 #: Stands between a placed number and its line: a space of its own kind, which no stored page has otherwise (`quality.normalise_text` turns
 #: every other one into a plain space). It reads as a space everywhere and says which numbers were placed here (`without`).
@@ -147,7 +147,8 @@ def _meant(number: str, letter_before: str | None, after: str | None) -> str | N
         return None
     if number == "1" and _bare(after) not in ("2", "1.1"):
         return None
-    return number.lower() if len(head) == 1 and head.isalpha() and small else number
+    # a small letter only when it is the one due: after a list "a., b." an appendix "A." keeps its capital
+    return number.lower() if len(head) == 1 and head.isalpha() and small and _due(letter_before, number) else number
 
 
 def _beside(box, texts: list[str], boxes: list) -> int | None:
@@ -199,7 +200,7 @@ def numbers_of(page, raw: str, lines) -> dict[int, str]:
                 None,
             )
             continue
-        if _NUMBER.fullmatch(number):
+        if _PICTURED.fullmatch(number):
             read.append((at, box[0], number, sure))
     before: dict[bool, str] = {}
     found: dict[int, list[tuple[float, str]]] = {}
@@ -216,6 +217,8 @@ def numbers_of(page, raw: str, lines) -> dict[int, str]:
         ):
             continue
         before[letter] = number
+        if not letter and "." in _bare(number):
+            before.pop(True, None)  # a new clause: its own list begins anew
         if at is not None and rows[at].split(None, 1)[0] != number:
             found.setdefault(at, []).append((left, number))
     out = {}

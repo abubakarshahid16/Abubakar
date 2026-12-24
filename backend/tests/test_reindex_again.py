@@ -108,3 +108,24 @@ def test_a_named_paper_is_read_again_and_its_passages_get_the_numbers(
 def test_again_never_means_every_paper(tool, paper):
     with pytest.raises(SystemExit):
         tool.main(["--db", str(settings.db_path), "--apply", "--again"])
+
+
+def test_a_wrong_name_or_an_empty_list_is_said_before_anything_is_written(tool, paper, tmp_path):
+    names = tmp_path / "ids.txt"
+    names.write_text("\n")
+    for more in (["--docs-file", str(names)], ["--again", "--doc", paper, "--doc", "doc_nowhere"]):
+        with pytest.raises(SystemExit):
+            tool.main(["--db", str(settings.db_path), "--apply", *more])
+    assert "6.1" not in _text()
+
+
+def test_the_record_of_a_later_stage_stays_and_a_paper_without_a_reading_job_is_left_out(tool, paper, capsys):
+    again = ["--db", str(settings.db_path), "--apply", "--again", "--doc", paper]
+    with db.connect() as conn:
+        conn.execute("INSERT INTO jobs (id, document_id, stage, state, started_at, updated_at) VALUES ('later', ?, 'extract_requirements', 'done', '2099', '2099')", (paper,))
+    assert tool.main(again) == 0 and "6.1" in _text()
+    assert tuple(db.connect().execute("SELECT stage, state FROM jobs WHERE id = 'later'").fetchone()) == ("extract_requirements", "done")
+    with db.connect() as conn:
+        conn.execute("DELETE FROM jobs WHERE id != 'later'")
+    capsys.readouterr()
+    assert tool.main(again) == 0 and "it has no reading job" in capsys.readouterr().out

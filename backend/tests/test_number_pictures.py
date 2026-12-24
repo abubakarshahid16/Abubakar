@@ -7,6 +7,9 @@ import pymupdf
 import pytest
 
 from app import (
+    agent_review_code_proof,
+    agent_review_context,
+    agent_review_pass_guards,
     ai_requirement_tables,
     chat_original_pages,
     chunker,
@@ -344,6 +347,8 @@ def test_a_rule_whose_sentence_a_number_now_crosses_goes_to_the_passage_it_begin
     ([("1.", 1.0), ("a.", 1.0), ("b.", 1.0)], ["1.", "a.", "b."]),
     ([("1", 0.97), ("6.2", 1.0), ("6.3", 1.0)], [None, "6.2", "6.3"]),  # a bar that marks a change reads as 1
     ([("1", 1.0), ("1.1", 1.0), ("2", 1.0)], ["1", "1.1", "2"]),
+    ([("h.", 1.0), ("6.4", 1.0), ("1.", 1.0)], ["h.", "6.4", "1."]),  # the list of the clause before is over
+    ([("c.", 1.0), ("A.", 1.0), ("B.", 1.0)], ["c.", "A.", "B."]),
 ])  # fmt: skip
 def test_marks_that_look_alike_are_told_by_their_neighbours(
     tmp_path, monkeypatch, answers, starts
@@ -405,7 +410,7 @@ def test_a_number_printed_close_to_its_word_is_not_doubled(tmp_path, monkeypatch
 
 @pytest.mark.parametrize("check", [
     ai_requirement_tables.quote_on_page, clause_review.verify_quote, compiled_rule_proof.quote_verified, model_evidence.quote_verified,
-    playbooks.quote_in,
+    playbooks.quote_in, model_evidence.claim_quote_verified, agent_review_context.quote_on_page,
 ])  # fmt: skip
 def test_every_check_of_a_stored_quote_reads_the_page_both_ways(check):
     assert check(KEPT, PAGE)
@@ -426,16 +431,47 @@ def test_a_kept_finding_and_a_kept_chat_answer_still_name_their_page(monkeypatch
     assert chat_original_pages._quoted_page(conn, "std", 8, 9, [KEPT]) == (9, False)
 
 
-def test_a_label_goes_to_the_same_rule_with_its_number_and_to_no_other():
-    assert standards._carry_text("6.1 Gates shall  open.") == standards._carry_text(
-        "Gates shall open."
-    )
-    assert standards._carry_text("6.1 Gates shall open.") != standards._carry_text(
-        "6.1 Gates shall close."
-    )
-    assert standards._carry_text("5.5 mm shall be kept.") != standards._carry_text(
-        "6.5 mm shall be kept."
-    )
+@pytest.mark.parametrize("old, new, carried", [
+    (["Gates shall open."], "6.1 Gates shall  open.", ["0"]),
+    (["6.1 Gates shall open."], "6.1 Gates shall open.", ["0"]),
+    (["6.1 Gates shall open.", "7.1 Gates shall open."], "7.1 Gates shall open.", ["1"]),
+    (["6.1 Gates shall open.", "Gates shall open."], "6.1 Gates shall open.", ["0"]),
+    (["6.1 Gates shall open."], "7.1 Gates shall open.", []),
+    (["6.1 Gates shall open."], "6.1 Gates shall close.", []),
+    (["316 Stainless steel shall be used."], "304 Stainless steel shall be used.", []),
+    (["Stainless steel shall be used."], "304 Stainless steel shall be used.", []),
+    (["150 Class flanges shall be used."], "300 Class flanges shall be used.", []),
+    (["5.5 mm shall be kept."], "6.5 mm shall be kept.", []),
+])  # fmt: skip
+def test_a_label_goes_to_the_same_rule_with_its_number_and_to_no_other(old, new, carried):
+    gone = {}
+    for n, text in enumerate(old):
+        words, mark = standards._carry_text(text)
+        gone.setdefault((words, words), []).append((str(n), (mark, mark)))
+    assert standards._carried_from(gone, new, new) == carried
+
+
+def test_the_checks_of_a_kept_review_line_read_the_page_both_ways(monkeypatch):
+    book = agent_review_pass_guards.Book({7: PAGE})
+    assert agent_review_pass_guards.locate(KEPT, book, 7).found
+    assert not agent_review_pass_guards.locate(KEPT.replace("yellow", "green"), book, 7).found
+    monkeypatch.setattr(agent_review_code_proof, "page_text_of", lambda line: PAGE)
+    line = {"field": "Gates", "paper_quote": KEPT}
+    assert agent_review_code_proof.paper_ok(line)
+    assert not agent_review_code_proof.paper_ok({**line, "paper_quote": KEPT.replace("yellow", "green")})
+
+
+@pytest.mark.parametrize("chunks, target", [
+    (["The following conditions shall cause a trip of the pump.", "The following conditions shall cause a trip of the fan."], "c1"),
+    (["The following conditions shall cause a trip of", "The following conditions shall cause a trip of"], None),
+])  # fmt: skip
+def test_a_rule_goes_to_the_passage_that_holds_most_of_it_and_to_none_when_two_hold_as_much(chunks, target):
+    words = "The following conditions shall cause a trip of the fan. Its door shall be locked."
+    conn = _stored()
+    conn.execute("UPDATE pages SET text = ? WHERE page_no = 7", (words.replace("Its", f"\n6.2{number_pictures.MARK}Its"),))
+    folded = {f"c{n}": orphan_guard._fold(text) for n, text in enumerate(chunks)}
+    held = [{"id": i, "page_start": 7, "page_end": 7} for i in folded]
+    assert orphan_guard._across_a_number(conn, "std", 7, orphan_guard._fold(words), held, folded) == target
 
 
 def test_a_passage_is_stored_with_a_plain_space():

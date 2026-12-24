@@ -67,6 +67,7 @@ Output carries document ids, filenames and counts only - never document text.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import sqlite3
 import sys
@@ -115,6 +116,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="also rebuild documents whose requirements review findings cite")
     args = ap.parse_args(argv)
     if args.docs_file:
+        if not args.docs_file.read_text().split():
+            ap.error("--docs-file names no document")
         args.doc = [*(args.doc or []), *args.docs_file.read_text().split()]
     if args.again and not args.doc:
         ap.error("--again needs the documents by name (--doc or --docs-file)")
@@ -124,6 +127,12 @@ def main(argv: list[str] | None = None) -> int:
 
     from app import live_guard
     from app.config import settings
+
+    if args.doc:
+        with contextlib.closing(sqlite3.connect(f"file:{path}?mode=ro", uri=True)) as look:
+            held = {r[0] for r in look.execute("SELECT id FROM documents")}
+        if missing := [d for d in args.doc if d not in held]:
+            raise SystemExit(f"{len(missing)} of the named documents are not in this library: {', '.join(missing[:10])}")
 
     if not args.apply:
         copy = live_guard.diagnostic_copy(path) if live_guard.is_live_shaped(path) else path
@@ -160,11 +169,16 @@ def main(argv: list[str] | None = None) -> int:
             skipped.append({**doc, "reason": "re-chunk would orphan findings or delete "
                                               "confirmed requirements"})
             continue
+        job = conn.execute(
+            f"SELECT id FROM jobs WHERE document_id = ? AND stage IN ({extract._STAGE_MARKS}) ORDER BY started_at DESC LIMIT 1",
+            (doc_id, *extract.EXTRACT_STAGES)).fetchone()  # the job `extract_document` takes, never a later stage's
+        if job is None:
+            skipped.append({**doc, "reason": "it has no reading job; upload it again"})
+            continue
         with conn:
             conn.execute(
                 "UPDATE jobs SET last_completed_batch = NULL, state = 'running',"
-                " stage = 'extract' WHERE id = (SELECT id FROM jobs WHERE document_id = ?"
-                " ORDER BY started_at DESC LIMIT 1)", (doc_id,))
+                " stage = 'extract' WHERE id = ?", (job[0],))
         try:
             extract.extract_document(doc_id)
             result = chunker.chunk_document(
