@@ -100,8 +100,8 @@ DECIDE = (
     "3. `duty`: who has to choose, design, calculate, check or supply what is asked about under the contract, and the clause that says so. A gap, a missing value or a choice inside the contractor's own "
     "design is the contractor's to settle, not a question back to COMPANY.\n"
     "4. `cost`: `needed` is true for every conflict query and whenever cost, time, a change, a deviation or a waiver is raised. Never conclude it from the technical decision: that a "
-    "paper governs, that there is no conflict or that the contractor designs it does not say who bears the cost. `no_impact`, `contractor` or `company` ONLY when contract words that speak of cost, price or time "
-    "decide it for this very case; `text` ends with those words in its mark. Otherwise `depends`. `entitlement`: the clause that could give a change order or that excludes one here, with its mark. `notice`: the "
+    "paper governs, that there is no conflict or that the contractor designs it does not say who bears the cost. The contract's own clause on conflicts, on the stricter requirement or on changes often says it: read it to its end, with each of its cases. `no_impact`, `contractor` or `company` ONLY when contract words that speak of cost, price or time "
+    "decide it for this very case; `text` says it for this case, with the fact that puts it there, and ends with those words in its mark; it speaks of time only when they do. Otherwise `depends`. `entitlement`: the clause that could give a change order or that excludes one here, with its mark. `notice`: the "
     "clause on when it must be notified and what is known of this query's date, with its mark. Leave them empty when no source says it.\n"
     "`exceptions`: before you decide the requests, go through each clause your decisions rest on: when its words hold an exception, a condition or a pointer to another clause or paper (\"except as\", "
     "\"unless\", \"as required by\"), one entry. `words`: those words with their mark. Find among ALL sources what they point to. `here`: does_not_change_it or applies, and `text` says why with its mark; "
@@ -163,11 +163,24 @@ class Point(NamedTuple):
 
 #: To the engineer: what the app put, and the clauses it found on entitlement and notice.
 COST_WAS = "Cost and schedule, for the engineer to decide (who bears it, and whether notice was given in time): "
+COST_BY_CLAUSE = "The letter takes the cost position from the contract clause it names: confirm that this case is the one the clause means. On entitlement and notice: "
 _CLAIM = re.compile(r"\b(?:change[ ]orders?|variation[ ]orders?|(?:cost|time|financial|money|monetary)[ ]compensation|compensation[ ](?:claims?|events?|for[ ](?:cost|time|delay))|(?:cost|schedule)[ ](?:or[ ](?:cost|schedule)[ ])?claims?)\b", re.IGNORECASE)
 
 
-def settled(sheet: dict) -> dict:
-    """The sheet without a cost or schedule position: what was put ("no impact" because a stricter standard governs, "the contractor bears it", also with contract
+def _by_clause(cost: dict, prompt: str) -> bool:
+    """The cost position ends on words of a contract source that decide who bears it (`technical_query_cost.clause_decides`), and those words stand in it."""
+    from .technical_query_rule_fit import blocks_of
+    from .technical_query_second_look import _MARK, _plain_words
+
+    said, blocks = str(cost.get("text") or ""), blocks_of(prompt)
+    return any(
+        "; contract requirement" in (block := blocks.get(int(m.group(1)), "")).split("\n", 1)[0].casefold() and _plain_words(m.group(2)).strip() and _plain_words(m.group(2)) in _plain_words(block)
+        and technical_query_cost.clause_decides(cost.get("answer"), said, m.group(2)) for m in _MARK.finditer(said))  # fmt: skip
+
+
+def settled(sheet: dict, prompt: str = "") -> dict:
+    """The sheet without a cost or schedule position that no clause decides (`_by_clause`; one that a clause decides is proposed in the letter, held until a person
+    confirms it, and the notes give what was found on entitlement and notice): what was put ("no impact" because a stricter standard governs, "the contractor bears it", also with contract
     words on a price beside it) stands in the notes for the engineer, with the clauses found on entitlement and notice, and the letter says `COST_OPEN`."""
     conflict, cost = (v if isinstance(v := sheet.get(k), dict) else {} for k in ("conflict", "cost"))
     if not cost and (loose := " ".join(_strings(sheet.get("cost")))):
@@ -178,6 +191,8 @@ def settled(sheet: dict) -> dict:
         return sheet
     before = "" if technical_query_cost.is_open(before) else before
     note = COST_WAS + (" ".join(filter(None, [before, found])) or "nothing was found on it")
+    if _by_clause(cost, prompt):
+        return {**sheet, "cost": {**cost, "needed": True, "by_clause": True}, "notes": [COST_BY_CLAUSE + (found or "nothing was found on them"), *_strings(sheet.get("notes"))]}
     cost = {**cost, "needed": True, "answer": "depends", "text": technical_query_cost.COST_OPEN + "."}
     return {**sheet, "cost": cost, "notes": [note, *_strings(sheet.get("notes"))]}
 
@@ -243,7 +258,7 @@ def without_claims(sheet: dict) -> dict:
     a change order or a claim contradicts the cost position (`COST_OPEN` too: a letter never asks for a claim): it stands in the notes, whole (marks of 23 Dec 2026). Decisions and conditions are never touched."""
     conflict, cost = (v if isinstance(v := sheet.get(k), dict) else {} for k in ("conflict", "cost"))
     none = conflict.get("asked") is True and conflict.get("answer") == "none"
-    claims = technical_query_cost.COST_OPEN in str(cost.get("text") or "") or (none and cost.get("answer") == "no_impact")
+    claims = cost.get("by_clause") is True or technical_query_cost.COST_OPEN in str(cost.get("text") or "") or (none and cost.get("answer") == "no_impact")
     if not (none or claims):
         return sheet
     aside: list[str] = []
@@ -739,7 +754,7 @@ def written(question: str, prompt: str, ask: Callable[..., str], beside: Callabl
             return None
         missing = [PAPER_NOT_HELD + str(e["paper"]).strip() for e in sheet.get("exceptions") or [] if isinstance(e, dict) and e.get("here") == "paper_not_held" and truly_not_held(e.get("paper"))]
         unsettled = [*(NOT_DECIDED + r for r in not_decided(sheet, question)), *(EXCEPTION_OPEN + e for e in open_exceptions(sheet, prompt))]
-        sheet = with_known_marks(without_claims(needed_things(settled(kept_open(sheet)))), prompt, question)
+        sheet = with_known_marks(without_claims(needed_things(settled(kept_open(sheet), prompt))), prompt, question)
         listed, points = numbered(sheet)
         # never less room than the decisions themselves take: "say all of it" and "too long" had every letter written twice (23 Dec 2026)
         most = max(most_words(sheet), words([p.text for p in points]))

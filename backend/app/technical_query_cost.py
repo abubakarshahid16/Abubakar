@@ -3,6 +3,8 @@ cost, and whether a claim was notified in time is a question of its own). The on
 
   * `COST_OPEN`: what the letter says; the clauses found on entitlement and notice stand in the engineer's notes. It takes no position, so no check asks for its source (`is_open`).
   * `states`: a sentence that takes a cost or schedule position, however it is worded.
+  * `clause_decides`: contract words that say themselves who bears it ("at no additional cost to COMPANY"). Only with them does the letter propose a position
+    (owner, 24 Dec 2026: what the contract settles is answered from the contract, never left open); it stays a proposal that a person confirms.
   * `unproved`: every such sentence. It is highlighted and holds approval until a person confirms it, in stored replies too.
 Plain text work: no AI, nothing sent, nothing logged."""
 
@@ -80,6 +82,21 @@ def states(segment: str) -> bool:
         return False
     said = " ".join(_QUOTED.sub(" ", _CITED.sub(" ", segment)).split())  # with the names of papers and tests too: "the impact test will not delay the works"
     return bool(_POSITION.search(bare) or (raises_cost(said) and _COST_POSITION.search(said)))
+
+
+_NO_MORE = rf"(?:no|without|not)[ ](?:\w+[ ]){{0,4}}?(?:additional|extra|increase[ds]?|adjustments?|further)[ ](?:\w+[ ]){{0,3}}?(?:{_MONEY}|{_TIME}|time)\b"
+_OWN_COST = r"\b(?:at|to)[ ](?:the[ ])?(?:contractor(?:['\u2019]?s)?|its)[ ](?:own[ ]|sole[ ]){0,2}(?:costs?|expenses?|account)\b|\bcontractor[ ]shall[ ](?:\w+[ ]){0,3}?(?:bear|absorb)[ ](?:\w+[ ]){0,4}?(?:costs?|expenses?)\b"
+_BY_COMPANY = r"\bcompany[ ]shall[ ](?:\w+[ ]){0,3}?(?:bear|pay|reimburse|compensate)\b|\bat[ ](?:the[ ])?company(?:['\u2019]?s)?[ ](?:own[ ]|sole[ ]){0,2}(?:costs?|expenses?)\b|\b(?:by|through|with|under|via|in)[ ](?:an?[ ]|the[ ])?(?:change|variation)[ ]orders?\b"
+_DECIDES = {"contractor": re.compile(rf"\b{_NO_MORE}|{_OWN_COST}", re.IGNORECASE), "company": re.compile(_BY_COMPANY, re.IGNORECASE)}
+_DECIDES["no_impact"] = _DECIDES["contractor"]
+_OF_TIME = re.compile(rf"\b(?:{_TIME}|schedule|time|days?|dates?|milestones?)\b", re.IGNORECASE)
+
+
+def clause_decides(answer: object, said: str, quote: str) -> bool:
+    """The quoted contract words say themselves who bears the cost, and it is the one that `answer` names. Words on what a price includes, or that a paper governs,
+    never do; and `said` speaks of time only where the quoted words do too."""
+    rule = _DECIDES.get(str(answer))
+    return rule is not None and rule.search(quote) is not None and (not _OF_TIME.search(_NAMES.sub(" ", _CITED.sub(" ", said))) or _OF_TIME.search(quote) is not None)
 
 
 def unproved(segment: str) -> bool:
