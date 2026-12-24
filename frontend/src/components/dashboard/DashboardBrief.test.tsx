@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { BriefQuery, DashboardBrief as Brief } from "../../api/dashboardBrief";
 import { DashboardBrief } from "./DashboardBrief";
-import { addedTitle, dueTitle, headline, missingFigures, missingNote, missingTitle, needs, readingNote, readingTitle, type Figures } from "./needsYou";
+import { addedTitle, dueTitle, headline, missingFigures, missingNote, missingTitle, needs, readingNote, readingTitle, systemFindings, type Figures } from "./needsYou";
 
 const q = (id: string, days: number | null, status = "In progress"): BriefQuery => ({
   id, ref: `INV-ACME-TQ-00${id}`, kind: "TQ", subject: `INV-ACME-TQ-00${id} invented lining`, title_short: null, about: null, deadline: null, days_left: days, status, next_action: "",
@@ -163,4 +163,10 @@ describe("the page", () => {
     expect(screen.getByText(/Not known right now: queries and papers/)).toBeInTheDocument();
     expect(screen.queryByTestId("reading")).toBeNull();
   });
+});
+
+it("a warning that is only a fact needs nobody, and one finding said of many papers counts once", () => {
+  const w = (code: string, severity: string) => ({ code, severity, message: "" }) as unknown as Parameters<typeof systemFindings>[0] extends readonly (infer W)[] | null | undefined ? W : never;
+  expect(systemFindings([w("no_text", "warn"), w("no_text", "warn"), w("low_memory", "info")]).size).toBe(1);
+  expect(systemFindings(null).size).toBe(0);
 });

@@ -271,7 +271,14 @@ def _changes(rows: list[dict], queries: list[tuple[dict, dict]], today) -> list[
             "SELECT query_id, MAX(created_at) AS at FROM query_decisions WHERE decision = 'approve' AND created_at >= ? GROUP BY query_id",
             (start,),
         ).fetchall()
-        for what, found in (("reply_written", latest), ("reply_approved", done)):
-            out += [{"at": r["at"], "what": what, "count": None, "ref": refs[r["query_id"]], "query_id": r["query_id"]}
-                    for r in found if r["query_id"] in refs]  # fmt: skip
+        written = {r["query_id"]: str(r["at"]) for r in latest}
+        approved = {r["query_id"]: str(r["at"]) for r in done}
+        # an approval is of the reply as it stood: one written later is not approved, and must not read as done
+        overtaken = {q for q, at in approved.items() if q in written and (I.when(written[q]) or _LONG_AGO) > (I.when(at) or _LONG_AGO)}
+        for what, found in (
+            ("reply_approved", {q: at for q, at in approved.items() if q not in overtaken}),
+            ("approval_overtaken", {q: written[q] for q in overtaken}),
+            ("reply_written", {q: at for q, at in written.items() if q not in overtaken}),
+        ):
+            out += [{"at": at, "what": what, "count": None, "ref": refs[q], "query_id": q} for q, at in found.items() if q in refs]  # fmt: skip
     return sorted(out, key=lambda c: str(c["at"]), reverse=True)

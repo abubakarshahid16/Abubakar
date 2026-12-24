@@ -54,6 +54,14 @@ const queryRow = (q: BriefQuery) => {
 export const missingFirst = (rows: MissingStandard[]) =>
   rows.filter((r) => r.status === "MISSING_LOCALLY").sort((a, b) => b.cited_by.length - a.cited_by.length || (a.identifier < b.identifier ? -1 : 1));
 
+/** The system's warnings that need a person, by kind: a plain fact needs nobody, and one finding said of a hundred papers is one thing to
+ *  look at, not a hundred. The ONE count of them on the Dashboard (walk of 24 Dec 2026: 1 above, 2 below). */
+export function systemFindings(warnings: readonly MetricWarning[] | null | undefined): Map<string, MetricWarning[]> {
+  const kinds = new Map<string, MetricWarning[]>();
+  for (const w of warnings ?? []) if (w.severity !== "info") kinds.set(w.code, [...(kinds.get(w.code) ?? []), w]);
+  return kinds;
+}
+
 export const needOf = (brief: DashboardBrief | null | undefined, id: RegisterNeedId) => brief?.documents.needs.find((x) => x.id === id);
 
 export function needs(f: Figures): Need[] {
@@ -164,9 +172,7 @@ export function needs(f: Figures): Need[] {
       action: { words: "Set the roles", to: { view: "documents", search: "?needs=role" } }, foot: ready > 0 ? "You confirm each group before it is saved." : undefined,
     });
   }
-  // a plain fact needs nobody; and one finding said of a hundred papers is one thing to look at, not a hundred
-  const kinds = new Map<string, MetricWarning[]>();
-  for (const w of f.warnings ?? []) if (w.severity !== "info") kinds.set(w.code, [...(kinds.get(w.code) ?? []), w]);
+  const kinds = systemFindings(f.warnings);
   if (kinds.size > 0) {
     const found = [...kinds.values()].sort((a, b) => Number(b[0].severity === "error") - Number(a[0].severity === "error") || b.length - a.length);
     out.push({
@@ -272,6 +278,7 @@ export function changeWords(c: DashboardBrief["changes"][number]): string {
     case "query_received": return `${ref ?? "A query"} came in.`;
     case "follow_up_received": return `A follow-up came in on ${ref ?? "a query"}.`;
     case "reply_written": return `A new reply was written for ${ref ?? "a query"}.`;
+    case "approval_overtaken": return `The reply to ${ref ?? "a query"} was approved, then written again. The new one is not approved yet.`;
     case "reply_approved": return `The reply to ${ref ?? "a query"} was approved.`;
     default: return "";
   }

@@ -7,11 +7,12 @@
  * worked on is named rather than keyed, and an idle screen teaches instead of
  * sitting blank.
  */
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import App from "../App";
+import { NEW_LOOK } from "../look";
 import type { Health } from "../api/client";
 import type { DocumentRecord, Metrics, WorkerStatus } from "../types/api";
 
@@ -204,6 +205,18 @@ describe("ingestion navigation", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Ingestion" })).toBeInTheDocument();
     expect(screen.queryByText(/placeholder/i)).toBeNull();
     expect(screen.queryByText(/not built yet/i)).toBeNull();
+  });
+});
+
+describe("the first sentence", () => {
+  it.runIf(NEW_LOOK)("counts the whole library with the Dashboard's own figures, and calls only one paper being read", async () => {
+    mockApi({ metrics: makeMetrics({ worker: { ...idleFullWorker, pending_count: 471 } }) });
+    const served = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => String(input).includes("/dashboard/brief")
+      ? Promise.resolve(new Response(JSON.stringify({ as_of: "", today: "2026-03-15", queries: null, changes: [], documents: { total: 2017, ready: 1546, reading: 471, not_searchable: 0, kinds: [], added: [], needs: [], same_number: [], boundary: "" } }), { status: 200, headers: { "Content-Type": "application/json" } }))
+      : served(input)));
+    await openIngestion();
+    await waitFor(() => expect(screen.getByTestId("ingestion-summary")).toHaveTextContent("1,546 of 2,017 papers can be searched now; 471 waiting to be read."));
   });
 });
 

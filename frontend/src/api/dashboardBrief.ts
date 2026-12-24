@@ -1,4 +1,5 @@
-/** The Dashboard's brief (`GET /api/dashboard/brief`): each count is the number of rows its own page lists. Only the Dashboard calls it. */
+/** The Dashboard's brief (`GET /api/dashboard/brief`): each count is the number of rows its own page lists. The Dashboard reads it, and Ingestion its
+ *  paper figures. */
 import { request, type ShapeCheck } from "./core";
 import type { RegisterNeed } from "./register";
 
@@ -41,7 +42,7 @@ export interface BriefDocuments {
 
 export interface BriefChange {
   at: string;
-  what: "papers_added" | "values_corrected" | "query_received" | "follow_up_received" | "reply_written" | "reply_approved" | (string & {});
+  what: "papers_added" | "values_corrected" | "query_received" | "follow_up_received" | "reply_written" | "reply_approved" | "approval_overtaken" | (string & {});
   count: number | null;
   ref: string | null;
   query_id: string | null;

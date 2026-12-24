@@ -21,6 +21,7 @@ import { SectionFold } from "../components/look/LookParts";
 import { NEW_LOOK } from "../look";
 import { useCallback, useState } from "react";
 
+import { dashboardBrief, type DashboardBrief } from "../api/dashboardBrief";
 import { usePoll } from "../hooks/usePoll";
 
 import { api } from "../api/client";
@@ -527,10 +528,13 @@ export function IngestionView({
   const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [documents, setDocuments] = useState<DocumentRecord[] | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
+  // the whole library in the Dashboard's own figures; null (or an older server) leaves the sentence over the newest papers
+  const [papers, setPapers] = useState<DashboardBrief["documents"] | null>(null);
   // How many documents the reader can open in all, when the server said.
   const [documentTotal, setDocumentTotal] = useState<number | null>(null);
 
   const load = useCallback(async () => {
+    if (NEW_LOOK) void dashboardBrief().then((r) => setPapers(r.ok ? r.data.documents : null));
     // An explicit limit: without one the server stops at 20 and the three
     // groups below were counted over 20 rows with no denominator.
     const [m, d] = await Promise.all([
@@ -632,7 +636,8 @@ export function IngestionView({
       {NEW_LOOK && (
         <p data-testid="ingestion-summary" className="mt-3 text-sm text-slateish-200">
           {/* every count states its boundary (CLAUDE.md rule 4): over the newest documents this screen read, when the list was cut */}
-          {`${cutOff ? `Of the newest ${documents.length} documents you can open, ` : ""}${finished.length} ${cutOff ? (finished.length === 1 ? "is" : "are") : `document${finished.length === 1 ? " is" : "s are"}`} read and searchable; ${activeWorker?.pending_count ?? 0} waiting${inProgress.length ? `; ${inProgress.length} being read now` : ""}.`}
+          {papers ? `${papers.ready.toLocaleString("en-US")} of ${papers.total.toLocaleString("en-US")} papers can be searched now; ${(activeWorker?.pending_count ?? 0).toLocaleString("en-US")} waiting to be read${currentName ? "; one is being read now" : ""}.`
+            : `${cutOff ? `Of the newest ${documents.length} documents you can open, ` : ""}${finished.length} ${cutOff ? (finished.length === 1 ? "is" : "are") : `document${finished.length === 1 ? " is" : "s are"}`} read and searchable; ${activeWorker?.pending_count ?? 0} waiting${inProgress.length ? `; ${inProgress.length} being read now` : ""}.`}
         </p>
       )}
 

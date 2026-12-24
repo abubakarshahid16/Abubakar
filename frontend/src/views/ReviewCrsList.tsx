@@ -89,7 +89,8 @@ function useNarrow(ref: RefObject<HTMLElement | null>, limit: number): boolean {
   return narrow;
 }
 
-/** The status word of a row, in the four everyday states (plus the ones a run can also be in, said as they are). */
+/** The status word of a row, the same words as on the Dashboard and in the review ("Finished" read as done on 171 of 180 reviews nobody
+ *  had signed: walk of 24 Dec 2026), in the four everyday states (plus the ones a run can also be in, said as they are). */
 export function registerStatus(run: ReviewRunSummary): string {
   if (run.status === "failed") return "Failed";
   if (run.status === "queued") return runStatusLabel("queued");
@@ -97,10 +98,10 @@ export function registerStatus(run: ReviewRunSummary): string {
   if (run.status !== "completed") return runStatusLabel(run.status);
   if (isGeneral(run)) {
     const state = signoffOf(run);
-    const word = state === "signed" ? "Signed" : state === "changed" ? "Changed since signing" : "Finished";
+    const word = state === "signed" ? "Signed off" : state === "changed" ? "Changed since sign-off" : "Not signed off yet";
     return countsOf(run)?.stopped ? `${word} (stopped early)` : word;
   }
-  return run.crs_issued_at ? "Signed" : "Finished";
+  return run.crs_issued_at ? "Signed off" : "Not signed off yet";
 }
 
 /** Which files a run has, by the facts the list carries: a finished general review has its team copy and client sheet, and its

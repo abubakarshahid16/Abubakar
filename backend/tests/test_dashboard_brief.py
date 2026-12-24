@@ -228,3 +228,26 @@ def test_a_value_with_no_evidence_is_said_to_be_not_recorded_never_that_the_pape
     from app import document_register_list as L
 
     assert L.NOT_YET == "not recorded"
+
+
+def test_an_approval_of_a_reply_written_again_since_does_not_read_as_done():
+    """On real papers the report said "approved" of nine replies that had been rewritten hours later and waited again."""
+    from app import management_words
+
+    again, stands = _query(7, "2026-03-20"), _query(8, "2026-03-20")
+    with db.connect() as conn:
+        for q, first, approved, second in (
+            (again, "2026-03-15T01:00:00Z", "2026-03-15T02:00:00+00:00", "2026-03-15T06:00:00Z"),
+            (stands, "2026-03-15T01:00:00Z", "2026-03-15T02:00:00+00:00", None),
+        ):
+            for version, at in enumerate((first, second), 1):
+                if at:
+                    conn.execute(
+                        "INSERT INTO query_drafts (id,query_id,version,answer,created_at) VALUES (?,?,?,'Invented reply.',?)",
+                        (f"{q}-{version}", q, version, at),
+                    )
+            conn.execute("INSERT INTO query_decisions (id,query_id,decision,created_at) VALUES (?,?,'approve',?)", (f"{q}-d", q, approved))
+    got = {q: [c for c in _brief()["changes"] if c["query_id"] == q and c["what"] != "query_received"] for q in (again, stands)}
+    assert [c["what"] for c in got[again]] == ["approval_overtaken"]
+    assert sorted(c["what"] for c in got[stands]) == ["reply_approved", "reply_written"]
+    assert management_words.change_words(got[again][0]).endswith("approved, then written again. The new one is not approved yet.")

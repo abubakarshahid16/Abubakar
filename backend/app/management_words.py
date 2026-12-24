@@ -558,5 +558,6 @@ def change_words(change: dict) -> str:
         "query_received": f"{ref or 'A query'} came in.",
         "follow_up_received": f"A follow-up came in on {ref or 'a query'}.",
         "reply_written": f"A new reply was written for {ref or 'a query'}.",
+        "approval_overtaken": f"The reply to {ref or 'a query'} was approved, then written again. The new one is not approved yet.",
         "reply_approved": f"The reply to {ref or 'a query'} was approved.",
     }.get(change["what"], "")

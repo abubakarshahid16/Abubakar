@@ -15,6 +15,7 @@ import { DashboardTechnicalDetails } from "./DashboardTechnicalDetails";
 import { ReviewDashboardPanel } from "../components/review/ReviewDashboardPanel";
 import { usePoll } from "../hooks/usePoll";
 import { NEW_LOOK } from "../look";
+import { systemFindings } from "../components/dashboard/needsYou";
 import { InfoFold } from "../components/look/LookParts";
 
 /** The one sentence as plain text for a screen reader, from the same two numbers as the visible sentence (never an empty slot). */
@@ -173,6 +174,7 @@ export function DashboardView({
   );
 
   // the system's own figures and warnings: on the page in the classic look, one press away in the new one
+  const toLook = NEW_LOOK ? systemFindings(metrics.warnings).size : metrics.warnings.length; // the same count as the list above it
   const figures = <>
       {/* THE ONE SENTENCE. Before the numbers, what they add up to - written
           only from values that were measured, so it never claims readiness
@@ -181,17 +183,17 @@ export function DashboardView({
         <span>
         {corpus.documents === 0 ? (
           <>No documents yet. Upload a PDF to start asking questions.</>
-        ) : metrics.warnings.length > 0 ? (
+        ) : toLook > 0 ? (
           <>
             Ready to answer questions about{" "}
             <span className="font-semibold">{nf.format(corpus.documents)} document{corpus.documents === 1 ? "" : "s"}</span>
-            , with <span className="font-semibold text-warn-500">{metrics.warnings.length} thing{metrics.warnings.length === 1 ? "" : "s"} to look at</span>.
+            , with <span className="font-semibold text-warn-500">{toLook} thing{toLook === 1 ? "" : "s"} to look at</span>.
           </>
         ) : (
           <>
             Ready to answer questions about{" "}
             <span className="font-semibold">{nf.format(corpus.documents)} document{corpus.documents === 1 ? "" : "s"}</span>
-            . No system warnings.
+            . {metrics.warnings.length > 0 ? "No system check needs a person." : "No system warnings."}
           </>
         )}
         </span>
@@ -200,7 +202,7 @@ export function DashboardView({
       {/* ---------------------------------------------- the four answers */}
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Headline
-          label="Searchable"
+          label={NEW_LOOK ? "Parts of pages searchable" : "Searchable"}
           value={
             corpus.chunks_total > 0
               ? `${Math.round((100 * corpus.chunks_retrievable) / corpus.chunks_total)}`
