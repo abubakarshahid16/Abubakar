@@ -41,10 +41,12 @@ export interface DeskRecordProps {
   onReview?: (id: string) => void;
   onDetails: (id: string) => void;
   onChoose: (id: string) => void;
+  /** A use is being saved: the page keeps this paper in view. */
+  onSaving: (id: string) => void;
   onRole: (id: string, role: DocumentRole) => void;
 }
 
-export function RegisterDeskRecord({ row, isAdmin, asked, onOpen, onReview, onDetails, onChoose, onRole }: DeskRecordProps) {
+export function RegisterDeskRecord({ row, isAdmin, asked, onOpen, onReview, onDetails, onChoose, onSaving, onRole }: DeskRecordProps) {
   const title = useRef<HTMLHeadingElement>(null);
   const suggested = row.role ? null : row.role_suggestion ?? null;
   useEffect(() => { if (asked > 0) title.current?.focus(); }, [asked]);
@@ -59,6 +61,7 @@ export function RegisterDeskRecord({ row, isAdmin, asked, onOpen, onReview, onDe
 
   const save = async (role: string) => {
     setSaving(true);
+    onSaving(row.document_id);
     const r = await classification.setRoleBulk({ document_ids: [row.document_id], document_role: role as DocumentRole });
     setSaving(false);
     if (!r.ok) setProblem(r.error.message);

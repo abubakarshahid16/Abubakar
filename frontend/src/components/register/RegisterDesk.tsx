@@ -127,15 +127,13 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
   }, [initialSearch, visit]);
 
   // the paper just settled stays in view though its list no longer holds it: a second press never lands on the next paper's button
-  // (a save can end after the person went on to another paper: that one stays)
-  const inView = useRef<string | null>(null);
-  const saved = (id: string, role: DocumentRole) => { if (inView.current === id) setView((v) => ({ ...v, open: id })); onRole(id, role); };
+  // It is held when the save starts, so a save that ends late cannot take the place of a paper chosen since.
+  const hold = (id: string) => setView((v) => ({ ...v, open: id }));
   const page = answer?.page ?? null;
   const loading = shown === "desk" && answered !== null && answered !== asking && !failed;
   const rows = page?.rows ?? [];
   const first = rows.some((r) => r.document_id === held) ? held : rows[0]?.document_id ?? null;
   const chosenId = open ?? (wide() ? first : null);
-  useEffect(() => { inView.current = chosenId; }, [chosenId]);
   if (held !== first) setHeld(first); // during the draw, not after it: a newer paper can arrive before an effect has run
   const listed = shown === "columns" ? columns ?? answer : answer; // what the tiles, the types and the heading speak of
   const onColumns = useCallback((p: RegisterPage) => setColumns({ page: p, button, need, q }), [button, need, q]);
@@ -240,7 +238,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
             )}
             record={problem?.gone ? <Notice tone="problem" title="This paper cannot be opened any more">{problem.words}</Notice> : chosen ? (<>
               {problem ? <Notice tone="problem" title="This record could not be read again">{problem.words} What you see is the last answer.</Notice> : null}
-              <RegisterDeskRecord key={chosen.document_id} row={chosen} isAdmin={isAdmin} asked={open === chosen.document_id ? asked : 0} onOpen={onOpen} onReview={onReview} onDetails={onDetails} onChoose={choose} onRole={saved} />
+              <RegisterDeskRecord key={chosen.document_id} row={chosen} isAdmin={isAdmin} asked={open === chosen.document_id ? asked : 0} onOpen={onOpen} onReview={onReview} onDetails={onDetails} onChoose={choose} onSaving={hold} onRole={onRole} />
             </>) : problem ? <Notice tone="problem">{problem.words}</Notice> : chosenId ? <Small>Loading the record…</Small> : null} />
         )}
         {readByApp.length > 0 ? (

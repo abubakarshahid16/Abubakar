@@ -316,6 +316,23 @@ it("the paper just settled stays in view, but a save that ends late never takes 
   expect(within(record).getByRole("heading", { level: 2 })).toHaveTextContent("Title b");
 });
 
+it("a refresh that comes while a use is being saved does not move the page on to the next paper", async () => {
+  const use = { role: "CONTRACT_DOCUMENT", label: "Contract document", reason: "an invented reason" };
+  extra = [row("a", { role: null, needs: ["role"], role_suggestion: use }), row("b", { role: null, needs: ["role"], role_suggestion: use })];
+  const props: RegisterDeskProps = { isAdmin: true, onAvailable: vi.fn(), onOpen: vi.fn(), onDetails: vi.fn(), onRole: vi.fn(), refreshKey: 0, adding: <p>adding</p>, cards: <p>cards</p> };
+  const { rerender } = render(<RegisterDesk {...props} />);
+  const record = await screen.findByRole("complementary", { name: "The chosen paper" });
+  let done = () => {};
+  hold = new Promise((resolve) => { done = resolve; });
+  fireEvent.click(await screen.findByRole("button", { name: "Yes, use it as contract document" }));
+  extra = extra.filter((r) => r.document_id === "b"); // the server has stored it, its answer is still on the way
+  rerender(<RegisterDesk {...props} refreshKey={1} />);
+  await waitFor(() => expect(listed()).toBe(1));
+  done();
+  await waitFor(() => expect(props.onRole).toHaveBeenCalledWith("a", "CONTRACT_DOCUMENT"));
+  expect(within(record).getByRole("heading", { level: 2 })).toHaveTextContent("Title a");
+});
+
 it("nothing stands chosen that is not saved: no use shows \u201cChoose one\u201d and no Save; a saved use is said in words and changed on purpose", async () => {
   extra = [row("a", { role: null, needs: ["role"] }), row("b", { role: "COMPANY_STANDARD" })];
   show();
