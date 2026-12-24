@@ -51,6 +51,7 @@ from . import datasheets, errors, fts_index, standard_ids, standards, submittal_
 from .claude_auto_approve import lists_cited
 from .db import connect
 from .held_standards import mark_rows
+from .shared_helpers import scope_clause as _scope_clause
 from .standard_judgment import route_cited_other as route
 
 #: The selection rules, in the priority master plan section 11 gives them.
@@ -153,13 +154,6 @@ _CONFIDENCE = {
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
-
-
-def _scope_clause(allowed_document_ids: frozenset[str], column: str) -> tuple[str, list[str]]:
-    if not allowed_document_ids:
-        return " WHERE 1 = 0", []
-    marks = ",".join("?" for _ in allowed_document_ids)
-    return f" WHERE {column} IN ({marks})", sorted(allowed_document_ids)
 
 
 def normalise_identifier(identifier: str) -> str:

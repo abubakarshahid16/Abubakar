@@ -42,10 +42,6 @@ def _box(fact: Mapping) -> dict:
     return got if isinstance(got, dict) else {}
 
 
-def _same_text(a: object, b: object) -> bool:
-    return str(a or "").strip() == str(b or "").strip()
-
-
 _TAG_ID = re.compile(r"[A-Za-z0-9]*\d[A-Za-z0-9\-/]*")
 
 

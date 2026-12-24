@@ -60,6 +60,8 @@ from enum import Enum
 
 from . import claude_models, comparators, numparse, unit_tie
 from .config import model_host_of, settings
+from .shared_helpers import contains_words as _contains
+from .shared_helpers import rejection_counts
 
 # --------------------------------------------------------------- vocabulary
 
@@ -204,19 +206,6 @@ def _fold(text: str) -> str:
     about the WORDS without being exact about the typesetting. mPa stays apart.
     """
     return re.sub(r"\s+", " ", numparse.mark_case_kept(text)).strip().lower()
-
-
-def _contains(haystack: str, needle: str) -> bool:
-    """Whole-word containment on already-folded text.
-
-    WHOLE WORDS, for `match_by_containment`'s reason: "design pressure" must
-    not be found inside "redesign pressure". The lookarounds are used instead
-    of `\\b` because a subject or a unit can end in a bracket - "noise level
-    dB(A)" - where `\\b` asks about the wrong character.
-    """
-    if not needle:
-        return False
-    return re.search(r"(?<!\w)" + re.escape(needle) + r"(?!\w)", haystack) is not None
 
 
 def _value_in_quote(value, quote: str, unit: str | None = None) -> bool:
@@ -444,15 +433,6 @@ def _direction(operator: str) -> str | None:
     if operator in (">=", ">"):
         return ">="
     return None
-
-
-def rejection_counts(rejected: list[dict]) -> dict:
-    """`{reason: n}`, for the sentence a caller has to be able to write:
-    "12 proposals rejected: 3 quote-not-in-sentence, 1 value-not-in-quote"."""
-    counts: dict = {}
-    for r in rejected:
-        counts[r["reason"]] = counts.get(r["reason"], 0) + 1
-    return counts
 
 
 # ------------------------------------------------------------ the two runs

@@ -14,6 +14,7 @@ from .rulebook_v2_check import (
     NO_FIGURE,
     RANGE,
 )
+from .shared_helpers import has_table as _table_exists
 
 APPROVE, REJECT, RETIRE = "approve", "reject", "retire"
 DECISIONS = (APPROVE, REJECT, RETIRE)
@@ -275,13 +276,6 @@ SCHEMA = (*_TABLE_SQL, *trigger_sql())
 
 
 # Reads for `run_record`'s counts, through `compiled_rule_report`.
-
-
-def _table_exists(conn, name: str) -> bool:
-    found = conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)
-    ).fetchone()
-    return found is not None
 
 
 def run_used(conn, review_run_id: str) -> tuple[int, str | None] | None:

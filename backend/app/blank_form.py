@@ -61,10 +61,3 @@ def is_blank_form(lines: Sequence[tuple[int, str]]) -> bool:
         if shape == "other" and _is_value(line.strip().strip("|").strip())
     )
     return labels >= MIN_LABEL_LINES and values <= labels * _VALUE_SHARE
-
-
-def drop_label_lines(
-    lines: Sequence[tuple[int, str]],
-) -> list[tuple[int, str]]:
-    """The heading-shaped lines only (cell-less lines)."""
-    return [(pg, ln) for pg, ln in lines if line_shape(ln) == "other"]

@@ -23,6 +23,8 @@ from __future__ import annotations
 import logging
 import sqlite3
 
+from .shared_helpers import table_names as _tables
+
 log = logging.getLogger(__name__)
 
 ENGINEER, AI_AGREED, COMPILED_HELD, TEXT_ONLY = (
@@ -38,13 +40,6 @@ WORDS = {
     COMPILED_HELD: f"rule compiled by AI from the rule book, held; {NOT_YET}",
     TEXT_ONLY: f"rule read from the rule book's text; no compiled rule used; {NOT_YET}",
 }
-
-
-def _tables(conn) -> set[str]:
-    return {
-        r[0]
-        for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
-    }
 
 
 def status(conn, book_id: str, clause: str) -> str:

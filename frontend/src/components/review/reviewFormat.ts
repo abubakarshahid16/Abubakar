@@ -14,7 +14,7 @@
  *    (B9): its words never say "missing" and its tone is not missing's;
  *  - a nominal estimate says it is nominal.
  */
-import type { ComplianceStatus, ReviewRunSummary } from "../../types/api";
+import type { ComplianceStatus } from "../../types/api";
 import { formatWhen } from "../../format/when";
 
 /**
@@ -224,27 +224,6 @@ export function matchMethodTone(method: string | null | undefined): string {
   return "border-ink-600 bg-ink-800 text-slateish-300";
 }
 
-/**
- * The completeness line in plain words (owner order 2g): what was COUNTED -
- * the fields read. The estimate of how many a sheet holds is not a count of
- * this document, so it is never in this line; `estimateDetail` states it,
- * labelled nominal, under "Details".
- */
-export function completenessLine(run: ReviewRunSummary): string {
-  const read = run.completeness?.fields_read;
-  if (read === undefined || read === null) return "";
-  return `Checked ${read.toLocaleString()} datasheet field${read === 1 ? "" : "s"}.`;
-}
-
-/** The nominal estimate behind the completeness gate, for "Details" only. */
-export function estimateDetail(run: ReviewRunSummary): string {
-  const block = run.completeness;
-  if (!block || block.fields_estimated === undefined || block.fields_estimated === null) return "";
-  return `${(block.fields_read ?? 0).toLocaleString()} of approximately `
-    + `${block.fields_estimated.toLocaleString()} fields (a NOMINAL estimate: `
-    + `${block.pages ?? "?"} pages x 35 fields per page, not a count of this document).`;
-}
-
 /** `[1, 2, 3, 7]` -> `1-3, 7`, the same shape the backend writes in findings. */
 export function pageList(pages: number[]): string {
   const sorted = [...pages].sort((a, b) => a - b);
@@ -259,69 +238,9 @@ export function pageList(pages: number[]): string {
   return out.join(", ");
 }
 
-/**
- * B3: WHICH PAGES THE REVIEW READ INTO FIELDS, with its denominator, and the
- * pages it did not - so "no value found" is never read as "the contractor
- * left it out". Nothing when the run predates the ledger (null is nothing).
- */
-export function pageCoverageLine(run: ReviewRunSummary): string {
-  const pc = run.page_coverage;
-  if (!pc) return "";
-  if (pc.pages_total === null || pc.pages_total === undefined) {
-    return "No page of this submittal was accounted for; no value can be called missing.";
-  }
-  const read = pc.fact_pages.length;
-  const head = `Fields read from ${read} of ${pc.pages_total} pages`
-    + (read ? ` (${read === 1 ? "page" : "pages"} ${pageList(pc.fact_pages)})` : "");
-  // Order 165: pages both readers read and found no checklist field on are
-  // said apart from the pages fields were read from, never merged into them.
-  const none = pc.pages_read_no_field ?? [];
-  const noField = none.length ? `; ${none.length === 1 ? "page" : "pages"} ${pageList(none)} read, no field from the list of checks found` : "";
-  const unread = pc.pages_not_read_into_fields;
-  if (pc.pages_not_read) {
-    // #1550: a run stored with PAGE_READ_BY_READING_ENABLED: "not read" is only
-    // the pages no reading came back for; the fields list is said as that.
-    // An unread page is never also counted as no field taken; the pages both
-    // readers looked at and found none on are a different fact, said as that.
-    const notRead = pc.pages_not_read;
-    const taken = unread.filter((n) => !notRead.includes(n));
-    const clean = none.length ? `; ${none.length === 1 ? "page" : "pages"} ${pageList(none)} read, both readers found no field from the list of checks` : "";
-    const noTaken = taken.length
-      ? `; no datasheet field taken from ${taken.length === 1 ? "page" : "pages"} ${pageList(taken)}, so a value not found may still be there`
-      : "";
-    const unreadPart = notRead.length ? `; ${notRead.length === 1 ? "page" : "pages"} ${pageList(notRead)} not read` : "";
-    return `${head}${clean}${noTaken}${unreadPart}.`;
-  }
-  if (!unread.length) return `${head}${noField}.`;
-  return `${head}${noField}; ${unread.length === 1 ? "page" : "pages"} ${pageList(unread)}`
-    + " not read into fields, so a value not found may still be there.";
-}
-
 /** A timestamp as a person reads it, or nothing when there is none. */
 export function whenLabel(value: string | null | undefined): string {
   return formatWhen(value);
-}
-
-/** 2e: why the in-scope count moved since the previous run.
- *
- *  NOT "REMOVED" (order 124 item 9, the 120.2 finding). The line said "5
- *  standards removed", which read as deleted from the library; nothing was
- *  deleted (a deleted standard takes its scope rows with it). They were in
- *  the previous run's scope and not in this one, so that is what it says:
- *  "5 standards were not used in this review (they were used last time)".
- *  Nothing when there is no earlier run. */
-export function standardsChangeLine(run: ReviewRunSummary): string {
-  const change = run.standards_change;
-  if (!change) return "";
-  const count = (n: number) => `${n} standard${n === 1 ? "" : "s"} ${n === 1 ? "was" : "were"}`;
-  const notUsed = change.removed.length
-    ? `${count(change.removed.length)} not used in this review (${change.removed.length === 1 ? "it was" : "they were"} used last time): ${change.removed.join(", ")}.`
-    : "";
-  const newlyUsed = change.added.length
-    ? `${count(change.added.length)} used in this review but not last time: ${change.added.join(", ")}.`
-    : "";
-  return [notUsed, newlyUsed].filter(Boolean).join(" ")
-    || "The same standards were used as in the last review.";
 }
 
 /** Owner order section 1: which KIND of comment a finding is. "" for a
@@ -431,20 +350,6 @@ export function groupRunsByDocument<T extends { submittal_document_id: string; c
       return { documentId, latest, earlier };
     })
     .sort((x, y) => newestFirst(x.latest, y.latest));
-}
-
-/** Owner order section 3: the readiness strip's page line, with its
- *  denominator. Nothing when the page count is unknown (null renders as
- *  nothing). */
-export function pagesReadLine(r: {
-  pages_total: number | null; pages_read: number | null; pages_read_no_field?: number[];
-}): string {
-  if (r.pages_total == null || r.pages_read == null) return "";
-  // Order 165: pages two readers read and found no checklist field on are said
-  // apart from the pages fields were read from, so the pages add up.
-  const none = r.pages_read_no_field ?? [];
-  const noField = none.length ? `; ${none.length === 1 ? "page" : "pages"} ${pageList(none)} read, no field from the list of checks found` : "";
-  return `Pages read: ${r.pages_read} of ${r.pages_total}${noField}`;
 }
 
 /** Owner order section 3: comments grouped by topic, so ten findings about

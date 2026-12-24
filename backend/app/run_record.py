@@ -28,6 +28,7 @@ from openpyxl.styles import Alignment, Font
 from . import crs_ai_review_view
 from .config import settings
 from .db import connect
+from .shared_helpers import has_table as _has_table
 
 log = logging.getLogger(__name__)
 
@@ -79,13 +80,6 @@ _RULE_COLUMNS = (
 
 def enabled() -> bool:
     return bool(settings.run_record_enabled)
-
-
-def _has_table(conn, name: str) -> bool:
-    found = conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)
-    ).fetchone()
-    return found is not None
 
 
 def _rules_of(conn, review_run_id: str) -> tuple[int, str | None]:

@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections import Counter, defaultdict
+from collections import Counter
 
 from . import agent_review_ai_answer as ai_answer
 from . import agent_review_not_applicable as not_applicable
@@ -1186,13 +1186,6 @@ def build(ai: list[dict], rule: list[dict], added: list[dict]) -> list[dict]:
 def public(point: dict) -> dict:
     """The point as the route returns it: private keys (leading underscore) removed."""
     return {k: v for k, v in point.items() if not k.startswith("_")}
-
-
-def by_rule_book(points: list[dict]) -> dict[str, list[dict]]:
-    out: dict[str, list[dict]] = defaultdict(list)
-    for p in points:
-        out[p.get("rule_book") or ""].append(p)
-    return out
 
 
 def removed_stub(finding: dict, ctx: dict, *, strength: str = "unknown") -> dict:

@@ -413,10 +413,6 @@ def _valid_accounted(items: object) -> bool:
     )
 
 
-def _is_num(v: object) -> bool:
-    return isinstance(v, (int, float)) and not isinstance(v, bool)
-
-
 def _engineer_problems(conn, rule: dict, version_id: str, data: dict) -> list[str]:
     problems = []
     if str(data.get("verdict") or "").strip().upper().replace(" ", "_") not in (

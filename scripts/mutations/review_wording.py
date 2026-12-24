@@ -32,11 +32,4 @@ MUTATIONS: tuple[Mutation, ...] = (
              replacement="  --color-pill-review-fg: #FDE68A;",
              target="src/components/review/reviewFormat.test.ts", keyword="readable in both themes",
              tags=("ui", "a11y")),
-    Mutation(id="M1048", phase=87, runner="vitest",
-             description="the run card prints the nominal estimate again",
-             path=FRONTEND_SRC / "components/review/reviewFormat.ts",
-             anchor='  return `Checked ${read.toLocaleString()} datasheet field${read === 1 ? "" : "s"}.`;\n',
-             replacement='  return `${read} of approximately 35 fields (a NOMINAL estimate)`;\n',
-             # Re-targeted 2026-10-17 (#967 PR 3): the old page's test moved with the panel.
-             target="src/components/review/panels/RunIncompleteNotes.test.tsx", keyword="speaks plain words", tags=("ui",)),
 )

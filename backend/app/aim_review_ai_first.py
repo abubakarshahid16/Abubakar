@@ -30,8 +30,6 @@ byte (its sign-off recorded the rules it was signed under). Applied at read time
 
 from __future__ import annotations
 
-from collections import Counter
-
 from . import aim_review
 from . import aim_review_card as K
 from . import aim_review_wording as wording
@@ -658,17 +656,6 @@ def add(
             counts[c["severity"]] = counts.get(c["severity"], 0) + 1
     _same_clause(comments)
     return counts
-
-
-def flag_counts(view: dict) -> dict[str, int]:
-    """{flag: rows} over the comments and confirmations of a view (the measure and the team file's first sheet)."""
-    return dict(
-        Counter(
-            f
-            for c in [*view.get("comments", []), *view.get("confirmations", [])]
-            for f in c.get("flags") or []
-        )
-    )
 
 
 def discrepancies(view: dict) -> list[dict]:

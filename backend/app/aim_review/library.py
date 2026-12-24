@@ -22,6 +22,8 @@ from pathlib import Path
 
 from app import merged_state
 
+from ..shared_helpers import table_names as _tables
+
 # The six reasons a book is on the plan's list, and the list's size: one home, the package (`app.aim_review`).
 from . import MAX_BOOKS as MAX_CANDIDATES
 from . import WHY_CITED, WHY_GOVERNS, WHY_LAST, WHY_METHOD, WHY_RULES, WHY_SAVED, faults
@@ -407,13 +409,6 @@ def method_books(lib: list[dict], kind: str | None) -> list[tuple[dict | None, s
 
 
 # ------------------------------------------------------------------ rules
-
-
-def _tables(conn) -> set[str]:
-    return {
-        r[0]
-        for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
-    }
 
 
 def rule_pool(

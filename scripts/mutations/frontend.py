@@ -291,17 +291,6 @@ MUTATIONS: tuple[Mutation, ...] = (
     #: Master order B3: the page ledger, and a review that never calls an unread
     #: page the contractor's omission. Phase 57.
     Mutation(
-        id="M465", phase=57, runner="vitest",
-        description="the page-coverage line drops the unread pages and reads as "
-                    "'every page read' (B3, UI)",
-        path=REPO / "frontend" / "src" / "components" / "review" / "reviewFormat.ts",
-        anchor="  if (!unread.length) return `${head}${noField}.`;\n",
-        replacement="  return `${head}${noField}.`;\n",
-        target="src/components/review/reviewFormat.test.ts",
-        keyword="names the unread pages",
-        tags=("honesty", "ui"),
-    ),
-    Mutation(
         id="M472", phase=57, runner="vitest",
         description="an unread-page finding reads as a bare 'Needs engineer "
                     "review', so the drop in missing information looks like a "
@@ -679,18 +668,6 @@ MUTATIONS: tuple[Mutation, ...] = (
         target="src/components/review/FindingsTable.test.tsx",
         keyword="UX GROUP",
         tags=("ui", "critical"),
-    ),
-    Mutation(
-        id="M1310", phase=96, runner="vitest",
-        description="CRS quick wins (defect 14): the code picker always "
-                    "shows the built-in four labels, ignoring the run's own "
-                    "configured review_codes",
-        path=FRONTEND_SRC / "components" / "review" / "ReviewCodePanel.tsx",
-        anchor='          {(run.review_codes?.length ? run.review_codes : REVIEW_CODES).map((value) => (',
-        replacement='          {REVIEW_CODES.map((value) => (',
-        target="src/components/review/ReviewCodePanel.test.tsx",
-        keyword="the client's own code labels",
-        tags=("ui", "crs"),
     ),
 )
 

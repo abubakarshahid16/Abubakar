@@ -28,7 +28,3 @@ kit_report = KIT.kit_report
 with_kit = kit_core.with_kit
 held = kit_core.held
 rows = kit_core.rows
-
-
-def rule_cards_needs() -> str:
-    return kit_core._needs()

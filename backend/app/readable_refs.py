@@ -35,10 +35,6 @@ HIDDEN_KEY = "not_readable"
 ITEMS_HIDDEN = "{n} item(s) not shown: they rest on rule books you cannot open"
 
 
-def books_word(n: int) -> str:
-    return f"{n} rule book{'s' if n != 1 else ''} you cannot open"
-
-
 def hidden(document_ids, allowed_document_ids) -> frozenset[str]:
     """Of `document_ids`, the ones that name an existing document the caller may NOT open."""
     if allowed_document_ids is None:

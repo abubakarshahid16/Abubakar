@@ -24,6 +24,7 @@ from pathlib import Path
 
 from . import live_guard, rulebook_v2_schema
 from .config import settings
+from .shared_helpers import table_names as _tables
 
 MARKER = "rule_finish_work_marker"
 _TABLES = rulebook_v2_schema.FINISH_TABLES
@@ -177,13 +178,6 @@ def require_work_copy(
                 "refused: this is a protected database (source, pages, app or live)"
             )
     return row[0]
-
-
-def _tables(conn: sqlite3.Connection) -> set[str]:
-    return {
-        r[0]
-        for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
-    }
 
 
 def _write_marker(conn: sqlite3.Connection, copy_path: str, source_path: str) -> None:

@@ -4,7 +4,7 @@
  * Pure: no fetching, no React. Every count on the workspace comes from
  * `computeReviewNumbers`; nothing else in the workspace counts rows,
  * findings or pages. The rules are SPEC.md section 4 and match what
- * CrsSheetView shows today (rowCounts, headlineFieldsOf, the removed count
+ * the old comment sheet shows today (rowCounts, headlineFieldsOf, the removed count
  * `summary?.counts.removed ?? splitRejected(findings).rejected`), so the old
  * screen and the workspace never disagree.
  */
@@ -56,7 +56,7 @@ export function computeReviewNumbers(input: ReviewNumbersInput): ReviewNumbers {
     met: counts.met,
     stated: counts.stated ?? 0,
     // Rows and clauses are different things: the table folds ROWS (as
-    // CrsSheetView's rowCounts), the clause count is said on its own.
+    // the old comment sheet's rowCounts), the clause count is said on its own.
     notApplicableRows: counts.notApplicable,
     notApplicableClauses: typeof fields.doesNotApply === "number" ? fields.doesNotApply : null,
     anotherDocument: counts.anotherDocument,
@@ -100,7 +100,7 @@ export function computeReviewNumbers(input: ReviewNumbersInput): ReviewNumbers {
   };
 }
 
-/** "1-3, 7" -> "1-3 and 7" (the way CrsSheetView's headline says a list). */
+/** "1-3, 7" -> "1-3 and 7" (the way the old comment sheet's headline says a list). */
 function spoken(list: string): string {
   const at = list.lastIndexOf(", ");
   return at < 0 ? list : `${list.slice(0, at)} and ${list.slice(at + 2)}`;

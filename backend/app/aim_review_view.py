@@ -288,11 +288,6 @@ def _keys(sent: list[dict]) -> dict[int, tuple]:
     return {p["n"]: key(p) for p in sent}
 
 
-def group_comments(points: list[dict]) -> list[dict]:
-    """THE comments SENT for a run (the page, the file and the completeness check read this list): `comments_and_confirmations`."""
-    return comments_and_confirmations(points)[0]
-
-
 def comments_and_confirmations(
     points: list[dict], *, by_clause: bool = False, by_editor: bool = False
 ):

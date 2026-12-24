@@ -26,21 +26,13 @@ import uuid
 from datetime import UTC, datetime
 
 from . import live_guard
+from .shared_helpers import has_table as _has
 
 #: Snapshots a review run takes of its own (`rulebook_v2_review`): not a change to the book.
 REVIEW_SNAPSHOT = "review_run"
 RESTORE_SNAPSHOT = "restore"
 _NEWEST = "v.version_no = (SELECT MAX(version_no) FROM rulebook_version WHERE rule_id = v.rule_id)"
 _PINNED = "v.id IN (SELECT rule_version_id FROM rulebook_snapshot_rule WHERE snapshot_id = '{}' AND approval_id IS NOT NULL)"
-
-
-def _has(conn, table: str) -> bool:
-    return (
-        conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)
-        ).fetchone()
-        is not None
-    )
 
 
 def _members(conn, snapshot_id: str) -> list[list]:

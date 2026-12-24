@@ -393,12 +393,6 @@ def _flags(line: Mapping) -> Mapping:
     return got if isinstance(got, Mapping) else {}
 
 
-def context_of(page_text: object, quote: object) -> str:
-    """The lines the quote lies on and the line directly above the first of them, as the page holds them: what the exit needs to ask the label test again."""
-    own, above = guards._own_and_above(page_text, quote)
-    return "\n".join(([above] if above else []) + own)
-
-
 def _db_page_text(document_id: str, page: int) -> str | None:
     """The stored text of one page of one document (a document is never edited in place: its id is its revision)."""
     from .db import connect

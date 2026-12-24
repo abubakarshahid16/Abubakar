@@ -31,12 +31,6 @@ import { WORKSPACE_OPT_IN_KEY } from "./components/review/workspace/workspaceRou
 import { LeaveSaverContext } from "./components/review/workspace/useLeaveGuard";
 import type { ReviewWorkspaceProps } from "./components/review/workspace/contract";
 
-vi.mock("./views/CrsSheetView", () => ({
-  CrsSheetView: ({ runId }: { runId: string }) => <p>{`crs sheet for ${runId}`}</p>,
-}));
-vi.mock("./views/ReviewSheetView", () => ({
-  ReviewSheetView: ({ runId }: { runId: string }) => <p>{`cards for ${runId}`}</p>,
-}));
 vi.mock("./views/DocumentsView", () => ({ DocumentsView: () => <p>documents page</p> }));
 vi.mock("./views/StandardsView", () => ({ StandardsView: () => <p>standards page</p> }));
 vi.mock("./views/SubmittalsLandingView", () => ({

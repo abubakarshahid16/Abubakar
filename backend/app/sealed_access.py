@@ -32,6 +32,8 @@ import sqlite3
 from contextvars import ContextVar
 from datetime import UTC, datetime
 
+from .shared_helpers import has_table as _has
+
 
 def connect():
     """The app's connection, imported only when no connection is handed in: the MCP server passes its own read-only one and never
@@ -92,15 +94,6 @@ _AUDITED: ContextVar[set | None] = ContextVar("sealed_audited", default=None)
 
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
-
-
-def _has(conn, table: str) -> bool:
-    return (
-        conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)
-        ).fetchone()
-        is not None
-    )
 
 
 # ------------------------------------------------------------------------------------------------------------------ reading seals

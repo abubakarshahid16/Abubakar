@@ -17,7 +17,7 @@ const sources = import.meta.glob(["/src/**/*.ts", "/src/**/*.tsx", "!/src/**/*.t
 describe("the old issue gate is fenced off (order 121)", () => {
   it("reads the app's sources (not vacuous)", () => {
     const names = Object.keys(sources);
-    expect(names.some((n) => n.endsWith("views/CrsSheetView.tsx"))).toBe(true);
+    expect(names.some((n) => n.endsWith("components/review/workspace/useSignOff.ts"))).toBe(true);
     expect(names.some((n) => n.endsWith("panels/BehindTheScenes.tsx"))).toBe(true);
     expect(names.length).toBeGreaterThan(50);
   });
@@ -31,8 +31,7 @@ describe("the old issue gate is fenced off (order 121)", () => {
 
   // ONE issuing path (order 121, #1158): the contractor's copy is asked for
   // in exactly one file, crs/issueContractorCopy.ts, which applies the
-  // comment sheet's "Before you sign" rules; only the comment sheet and the
-  // new workspace's sign-off call it. Every other export is the internal
+  // "Before you sign" rules; only the workspace's sign-off calls it. Every other export is the internal
   // working copy, spelled out as a literal "internal" so no variable can
   // carry "issue" past this check.
   const ISSUER = "src/components/review/crs/issueContractorCopy.ts";
@@ -74,13 +73,13 @@ describe("the old issue gate is fenced off (order 121)", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("only the comment sheet and the workspace sign-off issue the contractor's copy, both through the shared path", () => {
+  it("only the workspace sign-off issues the contractor's copy, through the shared path", () => {
     const callers = Object.entries(sources)
       .map(([name, text]) => [name.replace(/^\//, ""), text] as const)
       .filter(([file, text]) => file !== ISSUER && /\bissueContractorCopy\(/.test(text))
       .map(([file]) => file)
       .sort();
-    expect(callers).toEqual(["src/components/review/workspace/useSignOff.ts", "src/views/CrsSheetView.tsx"]);
+    expect(callers).toEqual(["src/components/review/workspace/useSignOff.ts"]);
     // The shared path applies the issue gate itself (it is not just a rename
     // of downloadCrs): it refuses while anything is left.
     expect(sources[`/${ISSUER}`]).toMatch(/issueWaitsFor\(checks\)/);

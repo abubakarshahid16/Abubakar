@@ -2,7 +2,7 @@
  * OWNER: builder C (v2.1; builder B before). Sign-off for the workspace:
  * save the on-screen decisions, sign and export the contractor copy, or
  * download the unsigned working copy. Existing routes only, the same ones
- * CrsSheetView uses.
+ * the old comment sheet uses.
  *
  * SIGNING HAS TWO STEPS (v2.1 gap S2). `sign()` never issues anything: it
  * checks the same rules the issuing path checks (`issueWaitsFor`) and, when
@@ -15,7 +15,7 @@
  * the one shared issuing path the comment sheet uses too: it checks the
  * same rules (everything saved, every "Needs you" row opened, the issue
  * gate clear) before it asks the server. views/oldIssueGateFenced.test.ts
- * keeps this file and CrsSheetView the only callers, which is why the
+ * keeps this file and the old comment sheet the only callers, which is why the
  * confirm step (workspace/sign/SignConfirm.tsx) asks this file to issue
  * rather than calling the issuing path itself.
  */

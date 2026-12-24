@@ -6,8 +6,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReviewRunSummary } from "../../types/api";
 import { MAYBE_OPEN_REASON_LABEL, OPEN_REASON_LABEL, reasonRule } from "./codeReason";
 import { FinalCode } from "./crs/BeforeYouSign";
-import { ReviewCodePanel } from "./ReviewCodePanel";
-import { DecisionCard } from "./sheet/DecisionCard";
 
 const decideCode = vi.fn();
 vi.mock("../../api/client", () => ({ reviews: { decideCode: (...a: unknown[]) => decideCode(...a) } }));
@@ -18,8 +16,6 @@ const run = (over: Partial<ReviewRunSummary> = {}): ReviewRunSummary => ({
   created_at: null, completed_at: null, standards_in_scope: 1, findings_total: 3, by_status: {},
   recommended_code: null, recommended_code_note: NOTE, engineer_final_code: null, override_reason: null, ...over,
 } as ReviewRunSummary);
-
-const radio = (value: string) => screen.getAllByRole("radio").find((r) => (r as HTMLInputElement).value === value) as HTMLElement;
 
 beforeEach(() => { decideCode.mockReset(); decideCode.mockResolvedValue({ ok: true, data: run() }); });
 
@@ -35,14 +31,7 @@ describe("the rule", () => {
   it("labels", () => { expect(MAYBE_OPEN_REASON_LABEL.startsWith(OPEN_REASON_LABEL)).toBe(true); });
 });
 
-describe("each older picker offers the reason for an approving code when the run's own proposal is withheld", () => {
-  it("ReviewCodePanel", async () => {
-    render(<ReviewCodePanel run={run()} onDecided={vi.fn()} />);
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "Approved" } });
-    fireEvent.change(screen.getByLabelText(MAYBE_OPEN_REASON_LABEL), { target: { value: "invented reason" } });
-    fireEvent.click(screen.getByRole("button", { name: "Record final code" }));
-    await waitFor(() => expect(decideCode).toHaveBeenCalledWith("run-7", "Approved", "invented reason"));
-  });
+describe("the final-code picker offers the reason for an approving code when the run's own proposal is withheld", () => {
   it("FinalCode (before you sign)", async () => {
     render(<FinalCode run={run()} onChanged={vi.fn()} />);
     fireEvent.click(screen.getByRole("radio", { name: "Approved with Comments" }));
@@ -50,16 +39,9 @@ describe("each older picker offers the reason for an approving code when the run
     fireEvent.click(screen.getByRole("button", { name: "Record the final code" }));
     await waitFor(() => expect(decideCode).toHaveBeenCalledWith("run-7", "Approved with Comments", "invented reason"));
   });
-  it("DecisionCard", async () => {
-    render(<DecisionCard run={run()} onDecided={vi.fn()} />);
-    fireEvent.click(radio("Approved"));
-    fireEvent.change(screen.getByLabelText(MAYBE_OPEN_REASON_LABEL), { target: { value: "invented reason" } });
-    fireEvent.click(screen.getByRole("button", { name: "Record my decision" }));
-    await waitFor(() => expect(decideCode).toHaveBeenCalledWith("run-7", "Approved", "invented reason"));
-  });
   it("a code that lets nothing proceed shows no reason field", () => {
-    render(<DecisionCard run={run()} onDecided={vi.fn()} />);
-    fireEvent.click(radio("Rejected / Revise and Resubmit"));
+    render(<FinalCode run={run()} onChanged={vi.fn()} />);
+    fireEvent.click(screen.getByRole("radio", { name: "Rejected / Revise and Resubmit" }));
     expect(screen.queryByLabelText(MAYBE_OPEN_REASON_LABEL)).toBeNull();
   });
 });

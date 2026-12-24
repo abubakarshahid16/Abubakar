@@ -2,13 +2,12 @@
  * Honest copy (CLAUDE.md rules 1 and 4): what a screen says about Claude and
  * about a failed load. Invented identifiers only.
  */
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { LoginView } from "./LoginView";
 import { ReportsScreen } from "./ReportsScreen";
-import { RunReviewControl } from "../components/review/panels/RunReviewControl";
 
 // The new look also lists the review CRS sheets on arrival (its own requests, its own tests in ReviewCrsList.test.tsx); this file
 // is about the answer reports, so that list is left out here in both looks.
@@ -54,27 +53,5 @@ describe("ReportsScreen failed loads", () => {
     await userEvent.click(screen.getByRole("button", { name: "Load next 100" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/More reports could not be loaded/);
     expect(screen.getByText(/question number 1/)).toBeInTheDocument();
-  });
-});
-
-describe("vision reader line", () => {
-  it("says page images are sent to Claude when the reader is ready", async () => {
-    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.includes("/reviews/vision-reader-status")) {
-        return json({ state: "READY", ready: true, reason: "ok", fix: "", detail: null, checked_at: "2026-09-27T00:00:00+00:00" });
-      }
-      if (url.includes("/readiness")) {
-        return json({ submittal_document_id: "doc-sub", pages_total: 5, pages_read: 3, unread_pages: [4],
-          unread_page_reasons: { "4": "no pairs" }, standards_cited: 0, standards_held: [], standards_missing: [],
-          last_run_id: null, nothing_changed: false, changes: [] });
-      }
-      if (url.includes("/documents")) return json([{ id: "doc-sub", filename: "SUB-A-1.pdf", document_role: "CONTRACTOR_SUBMITTAL" }]);
-      if (url.includes("/reviews/runs")) return json({ runs: [] });
-      return json({});
-    }));
-    render(<RunReviewControl submittalId="doc-sub" isAdmin label="Check it" onStarted={vi.fn()} />);
-    await waitFor(() => expect(screen.getByTestId("vision-reader-status"))
-      .toHaveTextContent(/page images to Claude/));
   });
 });
