@@ -859,10 +859,10 @@ def _only_number(words: str) -> bool:
     return about.only_a_number(words)
 
 
-def answer(question: str, *, user_id: str | None = None, is_admin: bool = False, readable: frozenset[str] | None = None, about: str | None = None, reader: Reader | None = None, replying: bool = False) -> dict | None:
+def answer(question: str, *, user_id: str | None = None, is_admin: bool = False, readable: frozenset[str] | None = None, about: str | None = None, reader: Reader | None = None, replying: bool = False, away: bool = False) -> dict | None:
     """The chat answer to a question about the technical queries themselves (None: not one). `readable`: the files the person may open,
     their query attachments included; a deadline from any other file is not told. `about`: the query open beside the assistant, which
-    "it" and "this" mean. `replying`: the app's last turn asked something back. `reader`: Claude reads a question the word rules cannot place whole (`chat_query_reader`); code still counts."""
+    "it" and "this" mean. `replying`: the app's last turn asked something back. `away`: the chosen engine is not connected now. `reader`: Claude reads a question the word rules cannot place whole (`chat_query_reader`); code still counts."""
     from . import chat_stream, technical_queries
 
     text = _spelled(_norm(question))
@@ -881,6 +881,8 @@ def answer(question: str, *, user_id: str | None = None, is_admin: bool = False,
             return _from_form(question, form, user_id, is_admin, readable, about, today)
         if chat_stream.cancelled():
             return {**_result(question, []), "query_records": None, "answer_type": "cancelled", "answer": None, "reason": "stopped by the reader", "cancelled": True}
+    if told is None and away and _short_about_queries(question, text):
+        return _asks_back(question, NOT_READ)
     if told is None:
         return None
     if guessed:  # nobody confirmed the guess: it is said
@@ -917,6 +919,18 @@ def _by_rules(question: str, text: str, today: date, user_id: str | None, is_adm
 _OURS_PERHAPS = re.compile(
     r"\b(?:how\s+many|contractors?|repl(?:y|ies)|answered|questions?|letters?|pending|waiting|late|overdue|due|new|today|yesterday|tomorrow|week|month|approv\w*|sen[dt]|came|received)\b"
 )
+
+
+NOT_READ = (
+    "I could not read this as a count or a list, and Claude, which reads the rest, is not connected to this computer now. "
+    "Try a full sentence, such as \u201cHow many CFCs are waiting for approval?\u201d, or ask again when Claude is connected."
+)
+
+
+def _short_about_queries(question: str, text: str) -> bool:
+    """A few words that name the queries and no paper: nobody should wait on a search for "tq cnt"."""
+    words = text.split()
+    return len(words) <= 8 and not set(words) & _DOCUMENT_WORDS and bool(_NOUN.search(text) or _ONE.search(text) or _FULL.search(question or ""))
 
 
 def _may_be_ours(question: str, text: str, about: str | None) -> bool:

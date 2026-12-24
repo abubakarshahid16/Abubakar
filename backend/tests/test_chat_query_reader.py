@@ -258,3 +258,20 @@ def test_a_short_reply_through_chat_is_read_with_what_was_asked_back(monkeypatch
     out = chat.ask(convo, reply, allowed_document_ids=frozenset(), query_id=beside)
     assert len(engine.packets) == 1 and "THE PERSON ASKED BEFORE: cfcs wich 1 for me" in engine.packets[0].prompt
     assert ids(out) == ["q07"]
+
+
+def test_with_claude_away_a_few_words_about_the_queries_are_answered_at_once(monkeypatch):
+    from app import chat, chat_model, claude_host
+
+    away = {"user_id": "u1", "readable": frozenset(), "away": True}
+    for question in ("tq cnt", "contractor asked wich cfcs"):
+        out = chat_queries.answer(question, **away)
+        assert out["answer"] == chat_queries.NOT_READ and out["query_records"] is None
+        assert ask(question) is None  # connected, or on the local engine: as before
+    for question in ("what is a gate valve", "what does the contract say about TQs", "summarise this document"):
+        assert chat_queries.answer(question, **away) is None
+    assert chat_queries.answer("How many TQs are overdue?", **away) == ask("How many TQs are overdue?")
+    for state, gone in (("not_connected", True), ("ready", False), ("busy", False), ("switched_off", False)):
+        monkeypatch.setattr(claude_host, "state", lambda feature, state=state: state)
+        assert reader_.app_away(chat_model.CLAUDE) is gone and not reader_.app_away(chat_model.LOCAL)
+    assert reader_.asked_back(chat.create_conversation()["id"]) is None

@@ -958,7 +958,8 @@ def ask(
     # a question the word rules cannot place whole is read by the connected Claude app into a closed form; code counts either way
     asked_back = chat_query_reader.asked_back(conversation_id)
     reader = chat_query_reader.for_turn(asked_back, app_turn is not None)
-    of_open_query = chat_queries.answer(question, **beside, about=open_query, reader=reader, replying=asked_back is not None) if open_query else None
+    engine_away = chat_query_reader.app_away(model)
+    of_open_query = chat_queries.answer(question, **beside, about=open_query, reader=reader, replying=asked_back is not None, away=engine_away) if open_query else None
     named: chat_queries.Named | None = None
     conn = connect()
     understood: dict | None = None
@@ -1239,6 +1240,7 @@ def ask(
             readable=allowed_document_ids | query_attachment_ids,
             reader=reader,
             replying=asked_back is not None,
+            away=engine_away,
         )
         if asks_the_app and not open_query  # beside an open query it was asked above
         else None

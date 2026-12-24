@@ -180,7 +180,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
           <p className="assistant-reading">Answering only from <strong>{reading.name}</strong> <button type="button" onClick={() => setReading(null)}>Use everything again</button></p>
         )}
         {query && <p className="assistant-note">&ldquo;This&rdquo; and &ldquo;it&rdquo; mean {shortRef(query.ref)}. Its number and title go with such a question.</p>}
-        {thread.engineOff && <p className="assistant-note">Counts and lists work now. Questions about what a document says need Claude, which is off.</p>}
+        {thread.engineOff && <p className="assistant-note">Counts and lists work now. Questions about what a document says need Claude, which is not connected now.</p>}
         <form onSubmit={(e) => { e.preventDefault(); void send(text); }}>
           <textarea
             ref={box} value={text} rows={2} maxLength={LONGEST} aria-label="Your question" placeholder={query ? "Ask about this question" : "Ask anything"}

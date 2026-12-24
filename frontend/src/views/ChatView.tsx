@@ -671,7 +671,7 @@ export function ChatView({
   const brief = useAssistantBrief(technicalQueries && empty && !offline);
   // no engine can answer: say what still works instead of what is broken
   const offNote = technicalQueries && models && models.models.length > 0 && !models.models.some((m) => m.available)
-    ? "Counts and lists work now. Questions about what a document says need Claude, which is off." : undefined;
+    ? "Counts and lists work now. Questions about what a document says need Claude, which is not connected now." : undefined;
 
   const composer = (hero: boolean) => (
     <>

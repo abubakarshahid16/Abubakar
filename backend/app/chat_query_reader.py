@@ -201,6 +201,13 @@ def for_turn(before: tuple[str, str] | None, app: bool) -> Reader | None:
     return reader
 
 
+def app_away(model: str) -> bool:
+    """Whether Claude was chosen and its app is not connected: whatever only it could read would wait."""
+    from . import chat_model, claude_host
+
+    return model == chat_model.CLAUDE and claude_host.state(claude_host.CHAT) == "not_connected"
+
+
 def asked_back(conversation_id: str) -> tuple[str, str] | None:
     """(the person's question, what the app asked back) when that is the newest turn: a short answer to it is read with it."""
     from .db import connect
