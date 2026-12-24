@@ -37,31 +37,11 @@ from datetime import datetime, timezone
 
 from . import claude_auto_approve, presence_check, review, rule_trust, run_finishing
 from .db import add_column_if_missing, connect, schema_once
+from .shared_helpers import scope_clause as _scope_clause
 
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
-
-
-
-def _scope_clause(
-    allowed_document_ids: frozenset[str], column: str
-) -> tuple[str, list[str]]:
-    """A WHERE fragment restricting `column` to the caller's grants.
-
-    Shaped after `metrics._where`, with one deliberate difference: there is no
-    `None` meaning corpus-wide. Every table in this module is keyed to a
-    submittal document, so "no restriction" is not a state a caller of this
-    module may express. An admin's breadth arrives as a wide id set from
-    `access.scope_for_user`, through the same parameter as everyone else's.
-
-    An EMPTY set is not "everything". It means the caller holds no grants, and
-    `1 = 0` is the honest translation of that.
-    """
-    if not allowed_document_ids:
-        return " WHERE 1 = 0", []
-    marks = ",".join("?" for _ in allowed_document_ids)
-    return f" WHERE {column} IN ({marks})", sorted(allowed_document_ids)
 
 
 @schema_once

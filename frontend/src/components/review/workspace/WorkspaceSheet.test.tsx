@@ -151,7 +151,7 @@ describe("WorkspaceSheet", () => {
 
   it("the folded met / not applicable line counts ROWS (as the comment sheet), from the workspace's numbers", () => {
     // 7 clauses judged not applicable on the run, but no not-applicable ROW:
-    // the table's fold counts rows, so it says 0 (CrsSheetView's rowCounts),
+    // the table's fold counts rows, so it says 0 (the old comment sheet's rowCounts),
     // and the 7 clauses are said on their own clause line.
     const numbers = numbersOf({ ...RUN, requirement_split: { does_not_apply: 7 } } as unknown as ReviewRunSummary);
     expect(numbers.notApplicableRows).toBe(0);

@@ -399,12 +399,6 @@ def limit_scope(sentence: str, quote: str, limit: str, unit: str) -> str | None:
     return tail
 
 
-def limit_closes_sentence(sentence: str, quote: str, limit: str, unit: str) -> bool:
-    """Does the sentence end right after the limit's number and unit (a bracketed conversion and a
-    measuring location aside)? False when a scope follows, or when number and unit do not stand together."""
-    return limit_scope(sentence, quote, limit, unit) == ""
-
-
 def _comparator_says(quote: str, comparator: str) -> bool:
     return comparators_said(quote) == {comparator}
 

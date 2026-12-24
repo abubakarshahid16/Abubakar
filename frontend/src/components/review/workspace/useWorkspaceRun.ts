@@ -1,7 +1,7 @@
 /**
  * OWNER: builder A. The run's data for the workspace.
  *
- * The same reads as CrsSheetView's `useRunData` (reviewRun, list,
+ * The same reads as the old comment sheet's `useRunData` (reviewRun, list,
  * reviewRunStandards, reviewRunSummary, document), plus the submittal's
  * readiness (`reviewsApi.readiness`) for the unread pages list. Only the
  * newest load may paint (a slow answer for a run the reader left, or a poll

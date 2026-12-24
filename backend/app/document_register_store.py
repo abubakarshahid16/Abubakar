@@ -36,6 +36,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from . import document_register as R
+from .shared_helpers import json_object as _evidence
 
 log = logging.getLogger(__name__)
 
@@ -63,14 +64,6 @@ def enabled() -> bool:
 
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
-
-
-def _evidence(raw) -> dict:
-    try:
-        value = json.loads(raw or "{}")
-    except (TypeError, ValueError):
-        return {}
-    return value if isinstance(value, dict) else {}
 
 
 def _blank(value) -> bool:

@@ -18,14 +18,8 @@ import App from "./App";
 import { setToken } from "./api/client";
 import type { ReviewWorkspaceProps } from "./components/review/workspace/contract";
 
-vi.mock("./views/CrsSheetView", () => ({
-  CrsSheetView: ({ runId }: { runId: string }) => <p>{`old crs sheet for ${runId}`}</p>,
-}));
 vi.mock("./views/HowReviewedView", () => ({
   HowReviewedView: ({ runId }: { runId: string }) => <p>{`old how page for ${runId}`}</p>,
-}));
-vi.mock("./views/ReviewSheetView", () => ({
-  ReviewSheetView: ({ runId }: { runId: string }) => <p>{`old cards for ${runId}`}</p>,
 }));
 vi.mock("./views/SubmittalsLandingView", () => ({
   SubmittalsLandingView: ({ workspace, inbox }: { workspace?: boolean; inbox?: boolean }) => (

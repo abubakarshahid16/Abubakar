@@ -520,8 +520,9 @@ MUTATIONS: tuple[Mutation, ...] = (
         # each scoped, so neutralising one alone changes no answer - which is
         # the point of writing it three times. This mutates the deny itself,
         # where an empty grant set stops meaning nothing and starts meaning
-        # everything (the deliverables.py defect, in this file).
-        path=APP / "comparison.py",
+        # everything (the deliverables.py defect; the rule lives once in
+        # `shared_helpers.scope_clause`).
+        path=APP / "shared_helpers.py",
         anchor='    if not allowed_document_ids:\n        return " WHERE 1 = 0", []',
         replacement='    if not allowed_document_ids:\n        return " WHERE 1 = 1", []',
         target="tests/test_model_matching.py",

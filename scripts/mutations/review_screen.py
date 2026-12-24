@@ -62,14 +62,4 @@ MUTATIONS: tuple[Mutation, ...] = (
              replacement='        "unread_page_reasons": {},\n',
              target=_T, keyword="unread_page_carries_its_own_reason",
              tags=("honesty", "critical")),
-    Mutation(id="M1134", phase=95, runner="vitest",
-             description="honesty: the readiness strip stops naming why each "
-                         "unread page is unread",
-             path=FRONTEND_SRC / "components" / "review" / "ReadinessStrip.tsx",
-             anchor='              Page {page}: {readiness.unread_page_reasons?.[String(page)]\n'
-                    '                || "reason not recorded"}\n',
-             replacement='              Page {page}\n',
-             # Re-targeted 2026-10-17 (#967 PR 3): the old page's test moved with the panel.
-             target="src/components/review/panels/RunReviewControl.test.tsx",
-             keyword="HONESTY GROUP", tags=("honesty", "ui")),
 )

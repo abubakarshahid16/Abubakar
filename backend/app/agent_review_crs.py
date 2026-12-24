@@ -30,7 +30,6 @@ from . import agent_review_ai_answer as ai_answer
 from . import agent_review_two_reader as two
 from . import agent_review_wording as wording
 from . import crs_ai_words as words
-from .agent_review_local import LOCAL_TOO_LONG, NOT_ASKED_WORDS
 from . import firm_clause, numparse
 from .agent_review_verdict import (
     BY_ABSENCE,
@@ -408,27 +407,6 @@ def comment_by(line: Mapping) -> str:
     return f"{BY_AI} ({model})"
 
 
-def reason_cell(line: Mapping) -> str | None:
-    """The reason code (the AI's from a closed list, or code's own), with the searched pages for 'absent'."""
-    code = _clean(line.get("reason_code"))
-    if not code:
-        return None
-    pages = [str(p) for p in line.get("pages_searched") or []]
-    return (
-        f"{code} (pages searched {', '.join(pages)})"
-        if code.startswith("absent") and pages
-        else code
-    )
-
-
-def paper_quote_cell(line: Mapping) -> str | None:
-    quote = _clean(line.get("paper_quote"))
-    if not quote:
-        return None
-    page = line.get("paper_page")
-    return f"{quote} (page {page})" if page not in (None, "") else quote
-
-
 def clause_quote_cell(line: Mapping) -> str | None:
     quote = _clean(line.get("clause_quote"))
     if not quote:
@@ -441,21 +419,6 @@ def clause_quote_cell(line: Mapping) -> str | None:
     differs = found and stated not in (None, "", page)
     cited = f" (the rule cites page {stated})" if differs else ""
     return f"{quote} ({ref}{f', page {page}{cited}' if page not in (None, '') else ''})"
-
-
-def quotes_checked_cell(line: Mapping) -> str:
-    q = line.get("quotes_checked") or {}
-    paper, clause = bool(q.get("paper")), bool(q.get("clause"))
-    if paper and clause:
-        return "Yes: code checked both quotes"
-    return f"No: paper quote {'checked' if paper else 'not checked'}, clause quote {'checked' if clause else 'not checked'}"
-
-
-def ai_call_cell(line: Mapping) -> str:
-    err = _clean(line.get("error"))
-    if err == LOCAL_TOO_LONG:
-        return f"No AI call was made: {NOT_ASKED_WORDS}."
-    return f"AI call failed: {err}" if err else "AI call answered"
 
 
 def old_row(line: Mapping, paper: str) -> list:

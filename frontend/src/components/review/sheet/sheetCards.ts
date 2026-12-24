@@ -203,11 +203,6 @@ export interface ClauseGroup {
   fields: string[];
 }
 
-/** True when the finding names no rule at all: no standard and no clause. */
-export function hasNoClause(f: ReviewFinding): boolean {
-  return !f.standard_document_id && !f.standard_clause;
-}
-
 /** The card's distinct (standard, clause) pairs in page order; findings that
  *  name no clause share one group with an empty standard and clause. */
 export function clauseGroups(card: SheetCard): ClauseGroup[] {
@@ -269,19 +264,6 @@ export interface PageMark {
   /** open: amber, needs you; tick: green, a safety tick to check (#1003);
    *  answered: grey. The same three the list under the page uses. */
   state: "open" | "tick" | "answered";
-}
-
-/** Every value on `page` that has a card, with its card's state - the marks
- *  the server draws on the page image. */
-export function marksOn(cards: SheetCard[], page: number | null): PageMark[] {
-  return cards.flatMap((c) =>
-    c.findings
-      .filter((f) => page !== null && f.contractor_page === page)
-      .map((f) => ({
-        findingId: f.id,
-        state: c.state !== "open" ? "answered" as const : isTickFinding(c.findings[0]) ? "tick" as const : "open" as const,
-      })),
-  );
 }
 
 /** #967 item 5: what the page image shows, in words with the denominator (CLAUDE.md rule 4). */

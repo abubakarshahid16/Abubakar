@@ -24,14 +24,8 @@ import type { ReviewWorkspaceProps } from "./components/review/workspace/contrac
 import { WATCH_STORAGE_KEY, watchRun, watchStorageKey } from "./components/review/workspace/reviewWatch";
 import { draftStorageKey } from "./components/review/crs/useCrsDecisions";
 
-vi.mock("./views/CrsSheetView", () => ({
-  CrsSheetView: ({ runId }: { runId: string }) => <p>{`crs sheet for ${runId}`}</p>,
-}));
 vi.mock("./views/HowReviewedView", () => ({
   HowReviewedView: ({ runId }: { runId: string }) => <p>{`how page for ${runId}`}</p>,
-}));
-vi.mock("./views/ReviewSheetView", () => ({
-  ReviewSheetView: ({ runId, panel }: { runId: string; panel?: string }) => <p>{`cards for ${runId}${panel ? ` panel ${panel}` : ""}`}</p>,
 }));
 vi.mock("./views/SubmittalsLandingView", () => ({
   SubmittalsLandingView: ({ workspace, inbox, onOpenRunTab }: {

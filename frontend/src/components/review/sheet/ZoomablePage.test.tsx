@@ -4,20 +4,10 @@
  * and a 152 px PDF strip for pages without cards.
  */
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { PlainPageImage } from "./PlainPageImage";
 import { ZoomablePage } from "./ZoomablePage";
 
-vi.mock("../../useAuthedImage", () => ({
-  useAuthedImage: (url: string | null) => ({
-    src: url ? `blob:${url}` : null, loading: false, failed: false,
-    answerLocated: null, marksLocated: null, marksTotal: null,
-  }),
-}));
-vi.mock("../../../api/client", () => ({
-  documentsApi: { pageImageUrl: (id: string, page: number) => `/api/documents/${id}/pages/${page}/image` },
-}));
 
 const image = () => screen.getByRole("img", { name: "Datasheet page 4" });
 
@@ -59,14 +49,6 @@ describe("the Sheet's page viewer", () => {
     expect(screen.getByRole("dialog", { name: "Datasheet page 4, full page" })).toBeInTheDocument();
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
-  });
-
-  it("shows a page without cards as the server's page image in the same viewer, not a PDF strip", () => {
-    const { container } = render(<PlainPageImage documentId="sub-1" page={4} />);
-    expect(image().getAttribute("src")).toBe("blob:/api/documents/sub-1/pages/4/image");
-    expect(screen.getByTestId("page-frame").className).toMatch(/h-\[80vh\]/);
-    expect(container.querySelector("iframe, object, embed")).toBeNull();
-    expect(screen.getByText("No value on this page has a card.")).toBeInTheDocument();
   });
 
   it("says the page is loading inside the frame, so nothing jumps", () => {

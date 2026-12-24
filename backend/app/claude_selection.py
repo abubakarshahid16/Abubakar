@@ -65,6 +65,7 @@ from enum import Enum
 from . import applicability, datasheets, standard_ids, standards, submittal_review
 from .ai import output_limits
 from .db import connect
+from .shared_helpers import rejection_counts
 
 # --------------------------------------------------------------- vocabulary
 
@@ -355,15 +356,6 @@ def accept(proposals: list[dict], candidates: list[dict],
                          "confidence": CONFIDENCE[p["basis"]]})
     return {"accepted": accepted, "declined": declined, "rejected": rejected,
             "counts": rejection_counts(rejected)}
-
-
-def rejection_counts(rejected: list[dict]) -> dict:
-    """`{reason: n}`, for the sentence a caller has to be able to write:
-    "3 proposals rejected: 2 contractual-not-referenced, 1 out-of-range"."""
-    counts: dict = {}
-    for r in rejected:
-        counts[r["reason"]] = counts.get(r["reason"], 0) + 1
-    return counts
 
 
 # ------------------------------------------------------------ the two runs

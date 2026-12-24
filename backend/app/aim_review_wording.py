@@ -235,11 +235,6 @@ def stored_of(p: dict) -> str:
     return stored_word(x.strip() for x in str(p.get("code_note") or "").split(";"))
 
 
-def stored_class(parts) -> str:
-    """The class of the point's stored severity (`stored_word`) when it names a fix, else ""."""
-    return STORED_CLASS.get(stored_word(parts), "")
-
-
 def no_quote(members: list[dict], place_text) -> str:
     """Why PAPER SAYS is empty for these points ("" when one of them quotes the paper, or there is no point)."""
     if not members or any(place_text(m) for m in members):

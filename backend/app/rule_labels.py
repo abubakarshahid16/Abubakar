@@ -37,8 +37,8 @@ from .rule_label_schema import (
     NEEDS_HUMAN,
     PAPER_KINDS,
     QUOTE_NOT_FOUND,
-    STATES,
 )
+from .shared_helpers import has_table as _has
 
 #: Changes when the prompt text or the answer shape changes. A row is approved only when BOTH passes ran this one.
 PROMPT_VERSION = "rule-label-v3"
@@ -430,15 +430,6 @@ def approval_guard(
 # ------------------------------------------------------------------------------------------------ read side (read only)
 
 
-def _has(conn, table: str) -> bool:
-    return (
-        conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)
-        ).fetchone()
-        is not None
-    )
-
-
 def label_for(
     conn, *, requirement_id: str | None = None, rule_version_id: str | None = None
 ) -> dict | None:
@@ -558,14 +549,6 @@ def usable_tier(
         QUOTE_NOT_FOUND: QUOTE_NOT_ON_PAGE,
     }.get(state, LABEL_REFUSED)
     return Tier(None, reason, label)
-
-
-def paper_kind_of(label: Mapping | None) -> str | None:
-    """The agreed paper kind of a label, or None (not agreed, or no label)."""
-    kind = (label or {}).get("paper_kind")
-    return (
-        kind if kind in PAPER_KINDS and (label or {}).get("state") in STATES else None
-    )
 
 
 def bridge_map(conn) -> dict[tuple, str]:

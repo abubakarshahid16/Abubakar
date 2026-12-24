@@ -173,7 +173,7 @@ function dayOf(value: string | null | undefined): string {
 }
 
 /** Queued / running / anything else that is not "completed": the same
- *  states and words CrsSheetView shows. A run that did not finish (failed,
+ *  states and words the old comment sheet shows. A run that did not finish (failed,
  *  cancelled or unknown) says why in plain words and offers "New review",
  *  so a document whose last review did not finish is never a dead end. */
 function RunNotReady({ run, active, onBack, onChanged, onOpenRun, openRun, beforeStart, isAdmin }: {

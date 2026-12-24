@@ -273,21 +273,6 @@ THE PART (%(name)s):
 %(part)s"""
 
 
-def _part_text(pages: dict[int, str]) -> tuple[str, int, int]:
-    """(the part's text with page markers, pages read, pages held), in page order, cut at MAX_PART_CHARS on a page boundary."""
-    out, used = [], 0
-    read = 0
-    most = cap(MAX_PART_CHARS, "window_chars")  # less on the local model (`budget`)
-    for n in sorted(pages):
-        block = f"[page {n}]\n{pages[n]}\n"
-        if used + len(block) > most and read:
-            break
-        out.append(block)
-        used += len(block)
-        read += 1
-    return "".join(out), read, len(pages)
-
-
 def _names_in(line: dict) -> set[Key]:
     text = " ".join(str(line.get(k) or "") for k in ("field", "comment", "quote"))
     return {(w, lab) for w, lab, _i in CC.labels(text)}

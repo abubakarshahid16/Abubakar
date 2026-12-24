@@ -2,7 +2,7 @@
  * The ONE way the app issues the contractor's copy (signs and exports it).
  *
  * Both screens that may sign use this and nothing else: the comment sheet
- * (views/CrsSheetView.tsx) and the new review workspace's sign-off
+ * (since removed) and the new review workspace's sign-off
  * (workspace/useSignOff.ts). It applies the same rules the comment sheet's
  * Sign and export button follows (order 121, "Before you sign"):
  *  - no decision is on screen only (everything is saved), and no draft
