@@ -286,6 +286,23 @@ def older_copies(conn, among, question: str | None = None) -> frozenset[str]:
     return frozenset(d for d in old if mark(d) not in named)
 
 
+#: A question about revisions themselves: it is answered from every copy held.
+_ABOUT_REVISIONS = re.compile(r"\b(?:rev|revs|revised|revisions?|older|oldest|earlier|previous(?:ly)?|former(?:ly)?|original(?:ly)?|versions?|superseded|replaced|chang(?:e|es|ed|ing)|"
+                              r"differ(?:s|ent|ence|ences)?|compar(?:e|es|ed|ing|ison))\b", re.IGNORECASE)  # fmt: skip
+
+
+def current_only(conn, allowed: frozenset[str], question: str) -> frozenset[str]:
+    """What a question to the whole library is answered from: `allowed` without a contract part's older copies (24 Dec 2026: Chat mixed an older revision with
+    the one that replaced it). It only narrows. A question about revisions or a change keeps every copy, and so does one whose copies could not be compared."""
+    if _ABOUT_REVISIONS.search(question or ""):
+        return allowed
+    try:
+        return allowed - older_copies(conn, allowed, question)
+    except Exception as exc:  # noqa: BLE001 - logged by its kind: the answer is then given from every copy, as before
+        log.warning("revision check: the older copies could not be told (%s), all are searched", type(exc).__name__)
+        return allowed
+
+
 def words(standing: str | None) -> str | None:
     return OLDER_WORDS if standing == OLDER else UNKNOWN_WORDS if standing == UNKNOWN else None
 

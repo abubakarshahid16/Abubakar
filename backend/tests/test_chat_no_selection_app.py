@@ -371,3 +371,15 @@ def test_n3_the_library_is_consented_for_the_app_only_and_never_beyond_the_reada
         with claude_app_lane.app_request():
             assert claude_app_lane.chat_consented() == frozenset({"ctr", "std"})
     assert claude_app_lane._CHAT.get() == frozenset()
+
+
+def test_with_nothing_picked_an_older_copy_is_not_searched_and_a_picked_one_is(connected, spies, monkeypatch):
+    from app import technical_query_revisions
+
+    old = sorted(ALL)[0]
+    monkeypatch.setattr(technical_query_revisions, "older_copies", lambda conn, among, question=None: frozenset({old}))
+    _ask("What does the invented contract say on the notice period?")
+    _ask("What does the invented contract say on the notice period?", document_ids=[old, sorted(ALL)[1]])
+    free, picked = spies["agentic"][0], spies["agentic"][-1]
+    assert old not in free["allowed_document_ids"] and free["counts_scope"] == ALL
+    assert old in picked["allowed_document_ids"] and old in picked["selected"]

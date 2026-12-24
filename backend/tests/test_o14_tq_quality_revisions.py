@@ -241,3 +241,24 @@ def test_the_copy_in_the_contract_book_is_no_doubt_and_a_higher_loose_number_doe
         assert _standing("b7", "b8") == {"b7": R.OLDER, "b8": R.NEWEST}
         conn.execute("UPDATE merged_pdf_parts SET child_id='b7' WHERE child_id='b8'")
         assert R.standings(conn, {"b7", "b8"}) == {"b7": R.UNKNOWN, "b8": R.UNKNOWN} and R.older_copies(conn, {"b7", "b8"}) == frozenset()
+
+
+def test_a_question_to_the_library_reads_no_older_copy_unless_it_is_about_revisions():
+    _facts("s7", document_number="ZQ-SCH-007", revision="7")
+    _facts("s8", document_number="ZQ-SCH-007", revision="8")
+    _facts("lone", document_number="ZQ-SCH-900", revision="1")
+    every = frozenset({"s7", "s8", "lone"})
+    with db.connect() as conn:
+        assert R.current_only(conn, every, "How many days are given for an invented notice?") == {"s8", "lone"}
+        for about in ("What changed in the invented schedule?", "Compare the invented schedules.", "What did the previous revision say?", "Notice in Rev 7?"):
+            assert R.current_only(conn, every, about) == every
+        assert R.current_only(conn, frozenset({"s7"}), "How many days?") == {"s7"}  # the newer one may not be read: it is not used against the older
+
+
+def test_copies_that_cannot_be_compared_are_all_read(monkeypatch):
+    def broken(*_a, **_k):
+        raise RuntimeError("invented")
+
+    monkeypatch.setattr(R, "older_copies", broken)
+    with db.connect() as conn:
+        assert R.current_only(conn, frozenset({"s7", "s8"}), "How many days?") == {"s7", "s8"}

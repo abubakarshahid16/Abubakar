@@ -48,6 +48,7 @@ from . import corpus as corpus_mod
 from . import intent as intent_mod
 from . import fts_index
 from . import search as search_mod
+from . import technical_query_revisions
 from . import understanding as understanding_mod
 from .config import settings
 from .db import connect
@@ -1308,6 +1309,11 @@ def ask(
             if collection_result is not None:
                 route_kind = intent_mod.DOCUMENT
 
+    nothing_picked = document_id is None and not claude_document_selection
+    if nothing_picked and collection_result is None and inventory_result is None and route_kind in (intent_mod.DOCUMENT, intent_mod.EITHER, intent_mod.GENERAL):
+        # a contract part is answered from its newest copy, never from one that it replaced (counts, lists and summaries above keep every copy)
+        retrieval_allowed = technical_query_revisions.current_only(conn, retrieval_allowed, original)
+
     # AGENTIC CHAT (owner priorities 1 and 7, 2 Dec 2026): Claude chosen, the Claude app connected and a question that needs
     # several documents: the shared loop of the technical queries investigates it (`chat_agentic`), only through the app, only in
     # the caller's grants (the picked documents when picked), every quote checked by code. None: everything below, as before.
@@ -1321,7 +1327,7 @@ def ask(
     ):
         agentic = chat_agentic.for_turn(
             original,
-            allowed_document_ids=allowed_document_ids,
+            allowed_document_ids=retrieval_allowed if nothing_picked else allowed_document_ids,
             # the picked papers; else the one paper this conversation is about (`document_id`: the turn's own, else the
             # conversation's): a follow-up there stays on that paper (owner's live test). An intersection with the
             # caller's grants inside (`chat_agentic.scope`), never a union.
