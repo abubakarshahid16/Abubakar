@@ -20,7 +20,7 @@ import threading
 import time
 from typing import Any
 
-from . import claude_host, claude_session, library_reader, numparse
+from . import claude_host, claude_session, library_reader, numparse, technical_query_clause_exists
 from .db import connect
 
 log = logging.getLogger(__name__)
@@ -35,9 +35,10 @@ BRIEF = """You are COMPANY's senior engineer on this project. Read the query and
 Before you decide:
 - For each kind of item the query is about, find which company standard governs it, by that standard's own scope, and read it.
 - When the answer needs facts or measured data that nobody holds yet, find the project's own route for getting them (find_documents for the interface, document or query procedure or plan, open it and follow it; other pages that only mention it are not enough) and say who gets them, from whom and by that route. Never confirm an assumed, typical or earlier design value in their place: say what it may be used for until then.
-- Two papers that seem to differ: say first whether both can be met, or whether the contract's own rule settles which one governs. If so there is no conflict: apply the rule and say so. Where it asks for the stricter requirement, take that one, also between two of the contractor's own papers; never accept the easier value. COMPANY gives nothing away on its own reading: where the easier value is right only if a printed requirement is a mistake or means something else, the printed stricter one stands until the paper's author corrects it in writing, and the contractor asks for that. Name both values with their pages in the notes for the engineer.
+- Two papers that seem to differ: say first whether both can be met, or whether the contract's own rule settles which one governs. If so there is no conflict: apply the rule and say so. Where it asks for the stricter requirement, take that one, also between two of the contractor's own papers; never accept the easier value.
+- Two design papers that really give different values or requirements for the same thing: the letter names both, each with its paper, applies the stricter one, and tells the contractor which paper to correct. COMPANY gives nothing away on its own reading: where the easier value is right only if a printed requirement is a mistake or means something else, the printed stricter one stands until the paper's author corrects it in writing, and the contractor asks for that. The first note for the engineer then begins with "Papers contradict:" and gives both values with their pages, what speaks for each, and what the engineer has to decide.
 - A standard binds as far as its own scope and the contract's applicability words say; ask for a waiver or deviation only where it really applies and is not met.
-- Answer every clause number, item and party the query names. Where a licensor, vendor or another project holds the facts or the design duty, give them their part in settling it.
+- Answer every clause number, item and party the query names. A cited clause that is not found in the paper it is cited from, or that is about something else, is always corrected in the letter itself in one short sentence, with the clause that does govern: "Clause X was not found in the contract documents held (Schedule Y)", never that it does not exist. Where a licensor, vendor or another project holds the facts or the design duty, give them their part in settling it.
 - Before you say that a paper is not held, ask find_documents for its number alone. Not finding a page is no proof that nothing decides the point.
 - Decide cost and time from the contract's own clauses on them: open those clauses for every query, the ones on design responsibility, conflicting papers, changes and notice among them.
 - A standard held in more than one edition: the contract says which edition applies. Open that clause, read the edition it gives, and name the edition in the letter. Deal with every exemption in the standard's scope that could fit the item.
@@ -77,6 +78,8 @@ _PLACE = re.compile(r"^\s*(?:see|sources?|at|in|on)\b|[,;:]?\s*\b(?:pages?|pp?\.
 _STOP_THEN_MARK = re.compile(r"([.;])[ \t]*((?:\[S\d{1,3}\][ \t]*)*\[S\d{1,3}\])(?=[ \t]*(?:[A-Z(*\-\n]|$))", re.MULTILINE)
 _ONLY_NUMBERS = re.compile(r"S?\s?\d{1,3}(?:\s*(?:,|;|&|and|to|-|\u2013|\u2014)\s*S?\s?\d{1,3})*\s*", re.IGNORECASE)
 _RANGE = re.compile(r"(\d{1,3})\s*(?:-|\u2013|\u2014|to)\s*S?\s?(\d{1,3})", re.IGNORECASE)
+#: How the session says that two design papers contradict each other: the engineer decides, so the note holds approval.
+_CONTRADICT = re.compile(r"^- [*_]{0,3}papers contradict[*_]{0,3}:[*_]{0,3}\s*", re.IGNORECASE)
 #: The fewest words of a quote that can prove anything ("shall be" stands on every page).
 QUOTE_WORDS = 4
 _SAME = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u2014": "-", "\u2212": "-", "\u00a0": " "})
@@ -383,20 +386,44 @@ def written(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
     with connect() as conn:
         names = in_force(conn, scope.readable, reader, gate)
     opened = may_open & reader.ids
+    clauses = _cited(item, question, material, scope.readable, gate)
     task = "\n\n".join(p for p in (FORM, OPEN.format(ids=", ".join(sorted(opened))) if opened else "", IN_FORCE.format(names=names) if names else "",
-                                   f"THE REQUEST AS THE APP READ IT (the form's own words win where they differ):\n{question}", material) if p)  # fmt: skip
+                                   f"THE REQUEST AS THE APP READ IT (the form's own words win where they differ):\n{question}", material, technical_query_clause_exists.prompt_text(clauses)) if p)  # fmt: skip
     stop = threading.Event()
     shown, heard = _progress(query_id, stop, time.monotonic())
     with shown():
         answer = run(BRIEF, task, reader, step=STEP, feature=claude_host.TECHNICAL_QUERY, seconds=SECONDS, stop=stop, heard=heard)
     if answer.ended != claude_session.FINISHED:
         raise NotWritten(answer.ended)
-    return _made(scope, reader, answer, task, own)
+    return {**_made(scope, reader, answer, task, own, clauses), "clauses": clauses}
 
 
-def _made(scope, reader, answer, task: str, own: frozenset[str]) -> dict[str, Any]:
+def _cited(item: dict[str, Any], question: str, material: str, readable: frozenset[str], gate) -> list[dict[str, Any]]:
+    """Whether each clause the contractor cites is in the held contract, found by code. Only the words the session is given are read (COMPANY's
+    boxes are already out of them), and a contract the gate refuses is not named by its page."""
+    found = technical_query_clause_exists.safe_check(
+        {"subject": item.get("subject"), "extracted_question": question, "attachment_context": [{"text": material}]}, readable)  # fmt: skip
+    held = frozenset(r["document_id"] for r in found if r.get("document_id"))
+    given = gate(held) if held else held
+    return [r for r in found if not r.get("document_id") or r["document_id"] in given]
+
+
+def _unsaid(clauses: list[dict[str, Any]], letter: str) -> list[str]:
+    """A note, which holds approval, for each cited clause that code did not find in the contract and the letter does not say so about."""
+    from .technical_query_decide import HELD
+
+    sentences = [s for s in re.split(r"(?<=[.;!?])\s+(?=[A-Z\[])|\n", letter) if re.search(r"\b(?:no|not|cannot|nor|absent|missing)\b", s, re.IGNORECASE)]
+    out = []
+    for r in clauses:
+        if r["state"] == "not_found" and not any(re.search(rf"(?<![\d.]){re.escape(r['clause'])}(?![\d]|\.\d)", s) for s in sentences):
+            out.append(f"- {HELD}clause {r['clause']} of {r['part']}, which the contractor cites, was not found in the contract documents held.")
+    return out
+
+
+def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[dict[str, Any]] = ()) -> dict[str, Any]:
     """The letter with its sources found on their pages, in the stored form of every reply."""
     from .answer import QUERY_QUOTE_LABEL
+    from .technical_query_decide import CONFLICT_OPEN
     from .technical_query_reply_format import HEADINGS, NOTES_HEADING
     from .verified_passages import hits_from_evidence
 
@@ -456,7 +483,10 @@ def _made(scope, reader, answer, task: str, own: frozenset[str]) -> dict[str, An
     if listed := list(dict.fromkeys(line for n, line in basis if n in in_letter)):
         out += [head_basis, *listed, ""]
     if notes := [marked(line.strip()) for line in parts["notes"] if line.strip()]:
-        out += [NOTES_HEADING, *(x if x.startswith("- ") else f"- {x}" for x in notes)]
+        notes = [x if x.startswith("- ") else f"- {x}" for x in notes]
+        notes = [_CONTRADICT.sub(f"- {CONFLICT_OPEN}", x) for x in notes]
+    if notes := [*_unsaid(clauses, "\n".join(letter_lines)), *notes]:
+        out += [NOTES_HEADING, *notes]
     loose_notes = any(_LATE_NOTES.match(line) for line in letter_lines)
     beside = [WORK_NOTE.format(pages=len(reader.opened), papers=len({d for d, _p in reader.opened}), seconds=round(answer.seconds))]
     if loose_notes:
@@ -504,8 +534,8 @@ def drafted(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
     result, citations, advice, _fault = checked
     # a COMPANY position with no source, and an abbreviation's meaning no page gives, are labelled and hold approval, as in every reply
     text, unsourced = technical_query_unsupported.label(result["answer"], [], [*T.known_texts(item, question, result), made["texts"]])
-    result = {**result, "answer": text}
+    result = {**result, "answer": technical_query_clause_exists.proven_absent(text, made["clauses"])}
     with connect() as conn:
         replies = frozenset(C.approved_reply_ids(made["opened"], conn)) | technical_query_rulings.numbered_reply_ids(made["opened"], conn)
-    return {"result": result, "citations": citations, "unresolved": [*made["beside"], *unsourced, *T.reply_marks(result, advice, allowed)],
+    return {"result": result, "citations": citations, "unresolved": [*made["beside"], *(r["line"] for r in made["clauses"]), *unsourced, *T.reply_marks(result, advice, allowed)],
             "earlier": {"queries": [], "documents": sorted(replies)}}  # fmt: skip

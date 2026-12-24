@@ -189,6 +189,32 @@ def test_d4_a_quote_that_is_not_there_is_labelled_holds_approval_and_its_sentenc
     assert "secret" not in answer and "INV-STD-999" not in answer
 
 
+def test_papers_that_contradict_wait_for_the_engineer(library):
+    item, readable = library
+    made = draft(item, readable, played(letter([PLAN, TESTED], notes="- **Papers contradict:** the sheet says 10, the list says 20.\n- Clause 7.3 agrees.")))
+    assert "- Decide this first, two design papers contradict each other: the sheet says 10" in made["result"]["answer"]
+    assert technical_query_auto.CONFLICT_REASON in technical_query_auto.approval_reasons(made["result"])
+    plain = draft(item, readable, played(letter([PLAN, TESTED], notes="- The papers contradict nothing.")))
+    assert technical_query_auto.CONFLICT_REASON not in technical_query_auto.approval_reasons(plain["result"])
+
+
+@pytest.mark.parametrize(("says", "held"), [
+    ("", True), ("Clause 11.9.9 governs. ", True), ("Clause 1.11.9.9 is not used. ", True),
+    ("Clause 11.9.9 was not found in the contract documents held (Schedule K). ", False),
+])  # fmt: skip
+def test_a_cited_clause_that_is_not_there_is_said_in_the_letter_or_holds(library, monkeypatch, says, held):
+    item, readable = library
+    missing = {"clause": "11.9.9", "part": "Schedule K", "state": "not_found", "searched": 1, "revision": None, "line": "Clause check: no clause 11.9.9 was found in Schedule K."}
+    given, seen = [], []
+    monkeypatch.setattr(D.technical_query_clause_exists, "safe_check", lambda asked, allowed: given.append(asked) or [missing])
+    made = draft(item, readable, played(letter([PLAN, TESTED], evaluation=f"{says}Plan 53B is required for hazardous service [S1]. {COST}"), seen=seen))
+    assert "no clause 11.9.9 was found in Schedule K" in seen[0]["task"] and missing["line"] in made["unresolved"]
+    assert (technical_query_auto.DECIDED_REASON in technical_query_auto.approval_reasons(made["result"])) is held
+    if not held:
+        assert "(Schedule K)." in made["result"]["answer"]  # no label: code itself found that it is not there
+    assert set(given[0]) == {"subject", "extracted_question", "attachment_context"}  # only the words the session is given too
+
+
 def test_d4_a_source_the_letter_names_but_does_not_give_is_labelled(library):
     from app.answer import QUERY_QUOTE_LABEL
 
