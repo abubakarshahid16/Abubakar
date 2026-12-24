@@ -125,18 +125,17 @@ def corpus(allowed: Allowed = None) -> dict:
                   COALESCE(SUM(page_count), 0) AS pages_declared,
                   COALESCE(SUM(chunk_count), 0) AS chunks_retrievable,
                   COALESCE(SUM(chunk_count_total), 0) AS chunks_total,
-                  COALESCE(SUM(embedded_count), 0) AS embedded
+                  COALESCE(SUM(MIN(embedded_count, chunk_count)), 0) AS embedded -- just after a paper is cut anew the first is still the old one
            FROM documents""" + doc_where, doc_args
     ).fetchone()
     pages_extracted = conn.execute(
         "SELECT COUNT(*) FROM pages" + chunk_where, chunk_args).fetchone()[0]
-    chunks_rows = conn.execute(
-        "SELECT COUNT(*) FROM chunks" + chunk_where, chunk_args).fetchone()[0]
+    # Passages and vectors come from each paper's own numbers, written in the transaction that writes its rows (`chunker`, `ingest`):
+    # counting the rows read 1.3 million index entries after every quiet spell, 1 to 4 seconds (live, 25 Dec 2026)
+    chunks_rows, vectors = docs["chunks_total"], docs["embedded"]
     # owner C.3: not body text, but the library search finds it, labelled (`chunker.LABELLED`)
     labelled = conn.execute(
         "SELECT COUNT(*) FROM chunks" + _and(chunk_where, "retrievable = 2"), chunk_args).fetchone()[0]
-    vectors = conn.execute(
-        "SELECT COUNT(*) FROM chunk_vectors" + chunk_where, chunk_args).fetchone()[0]
     # the index's own counts per document, narrowed to the same documents as every number here
     in_index = fts_index.counts_by_document(conn)
     counted = {r[0] for r in conn.execute("SELECT id FROM documents" + doc_where, doc_args)}

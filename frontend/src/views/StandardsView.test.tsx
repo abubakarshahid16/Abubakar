@@ -131,7 +131,7 @@ describe("the library list: search and families", () => {
     fireEvent.change(screen.getByLabelText("Search the standards library"), { target: { value: "zzzz" } });
     expect(await screen.findByText("No standard matches your search.")).toBeTruthy();
     expect(screen.queryByText("Searching.")).toBeNull();
-    expect(screen.getByText(/The scope of each standard could not be searched now/)).toBeTruthy();
+    expect(screen.getByText(/What each standard covers could not be searched now/)).toBeTruthy();
   });
 
   it("draws a long family in part and shows the rest on request", async () => {

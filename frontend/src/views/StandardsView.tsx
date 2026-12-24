@@ -172,7 +172,7 @@ export function StandardsView({ isAdmin = false }: { isAdmin?: boolean }) {
             <p className="text-sm text-slateish-300">No standard has all of these words. These have all but one.</p>
           )}
           {query.trim() !== "" && done && answer === null && (
-            <p className="text-sm text-slateish-300">Only numbers, titles and file names were searched. The scope of each standard could not be searched now.</p>
+            <p className="text-sm text-slateish-300">Only numbers, titles and file names were searched. What each standard covers could not be searched now.</p>
           )}
           {!inSight && detail}
           {matches.length === 0 && (
