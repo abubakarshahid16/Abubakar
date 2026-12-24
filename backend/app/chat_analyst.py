@@ -87,11 +87,12 @@ A quote is copied word for word, one unbroken passage of 6 to 60 words. A questi
 
 #: How our words to a question are given: what an engineer approved, or a closed question of which the app does not know that.
 OURS = {inbox.APPROVED: "OUR APPROVED REPLY", inbox.SENT: "OUR APPROVED REPLY", inbox.CLOSED: "OUR LAST REPLY (the question is closed; not known here whether it was approved)"}
-#: Words that a reader could take for "sign it" or "send it": the rule of the whole app stands beside them.
-_ADVISES = re.compile(r"(?i)(?<!before you )\b(?:approve|approving|send|sending|sign|signing|signed off|sign-off|give (?:the |your |its )?approval|issue (?:the|this|our|its) (?:reply|letter))\b")
-#: Words that call a question open, and the standings that are not: said by code beside the answer, with the questions' numbers.
-_OPEN = re.compile(r"(?i)\b(?:open|unanswered|outstanding|pending|waits?|waiting|unapproved|not approved|no approval)\b")
+#: An answer that speaks of replies, letters or approving gets the rule of the whole app beside it, however it words its advice.
+_ADVISES = re.compile(r"(?i)\b(?:repl(?:y|ies)|drafts?|letters?|approv\w+|sign(?:ed|ing|-off)?|send(?:ing)?)\b")
+#: Standings in which a question is not open any more: code names those beside every answer, whatever words the answer uses for them.
 SETTLED = (inbox.APPROVED, inbox.SENT, inbox.CLOSED, inbox.ON_RECORD)
+#: A question named in a sentence.
+_NAMED = re.compile(r"(?i)\b(?:TQ|CFC|IQ)[\s-]*\d+(?:/\w+)?")
 CHECK_FIRST = f"An engineer reads a reply and its sources before approving it. {management_words.CHECK_FIRST}"
 
 LABEL = "Claude's reading of the records and papers. An engineer checks it before anyone acts on it."
@@ -287,7 +288,7 @@ def _papers(payload: dict[str, Any]) -> frozenset[str]:
 
 
 #: A short word that asks on about the last answer; "hmm" and "???" do not start a search of minutes.
-ASKS_ON = re.compile(r"(?i)\b(?:why|how|what|who|when|where|which|and|so|explain|more|really|sure)\b")
+ASKS_ON = re.compile(r"(?i)\b(?:why|how|what|who|when|where|which|and|so|explain|more|really|sure|detail|details|shorter|simpler|summar\w+|continue|evidence|proof|example)\b")
 
 
 def came_last(conversation_id: str) -> bool:
@@ -452,7 +453,7 @@ _TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "sev
 _COUNTED = frozenset(["questions", "queries", "drafts", "replies", "tqs", "cfcs"])
 #: Between a count and what it counts stand only describing words ("six open pipe questions", "14 of the CFCs"): past one of these the
 #: number belongs to something else ("30 days to reply", "clause 7 covers both questions").
-_APART = frozenset(["a", "an", "and", "or", "but", "in", "for", "to", "on", "by", "from", "after", "before", "since", "no", "not", "is", "are", "was", "were", "be", "has", "have", "had", "with", "without", "at", "as", "than", "that", "which", "who", "if", "then", "so", "both", "all", "each", "wait", "waits", "need", "needs", "settle", "settles", "cover", "covers", "change", "changes", "answer", "answers", "ask", "asks", "concern", "concerns", "affect", "affects", "hold", "holds", "block", "blocks", "give", "gives", "take", "takes", "make", "makes", "our", "their", "day", "days", "week", "weeks", "month", "months", "year", "years", "hour", "hours", "minute", "minutes", "inch", "inches", "mm", "cm", "m", "km", "bar", "barg", "percent", "times", "page", "pages", "paper", "papers", "clause", "clauses", "decision", "decisions", "revision", "revisions", "point", "points", "reason", "reasons", "group", "groups", "cause", "causes", "valve", "valves", "pump", "pumps", "standard", "standards", "contract", "contracts", "drawing", "drawings", "document", "documents"])
+_APART = frozenset(["a", "an", "and", "or", "but", "in", "for", "to", "on", "by", "from", "after", "before", "since", "no", "not", "is", "are", "was", "were", "be", "has", "have", "had", "with", "without", "at", "as", "than", "that", "which", "who", "if", "then", "so", "both", "all", "each", "wait", "waits", "need", "needs", "settle", "settles", "cover", "covers", "change", "changes", "answer", "answers", "ask", "asks", "concern", "concerns", "affect", "affects", "hold", "holds", "block", "blocks", "give", "gives", "take", "takes", "make", "makes", "our", "their", "day", "days", "week", "weeks", "month", "months", "year", "years", "hour", "hours", "minute", "minutes", "inch", "inches", "mm", "cm", "m", "km", "bar", "barg", "percent", "times", "page", "pages", "paper", "papers", "clause", "clauses", "decision", "decisions", "revision", "revisions", "point", "points", "reason", "reasons", "group", "groups", "cause", "causes", "valve", "valves", "pump", "pumps", "standard", "standards", "contract", "contracts", "drawing", "drawings", "document", "documents", "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"])
 _NAMES_A_PLACE = frozenset(["clause", "page", "rev", "revision", "phase", "since", "section", "table", "item", "schedule", "annex", "appendix", "figure", "step", "day"])
 
 
@@ -460,7 +461,7 @@ def _number(word: str) -> int | None:
     """7, "seven", "twenty-five" as a number."""
     one = word.lower()
     if one.isdigit():
-        return int(one)
+        return None if re.fullmatch(r"(?:19|20)\d\d", one) else int(one)  # a year counts nothing
     tens, _dash, unit = one.partition("-")
     if tens in _TENS:
         return _TENS[tens] + ({"one": 1} | _WORD_NUMBERS).get(unit, 0)
@@ -470,7 +471,7 @@ def _number(word: str) -> int | None:
 def _claims(text: str) -> list[tuple[str, int]]:
     """The numbers of contractor questions, drafts or replies a text states: the nearest number before each such word, and its other half
     in "5 of the 10 questions", "5/10 questions" and "of 10 questions, 5"."""
-    words = re.findall(r"[A-Za-z]+(?:-[A-Za-z]+)*|(?<![\w.,-])\d{1,3}(?![\w.,-]*\d)|[^\sA-Za-z]", text)
+    words = re.findall(r"[A-Za-z]+(?:-[A-Za-z]+)*|(?<![\w.,-])\d{1,3}(?![\w.,-]*\d)|[,/](?=\s|\d)|[^\sA-Za-z]+", text)
     found = []
 
     def take(at: int) -> bool:
@@ -564,8 +565,9 @@ def checked(text: str, records: Listed, reader, task: str) -> dict[str, Any] | N
     unproven = D.lone_numbers(told, " ".join([task, *texts, " ".join(map(str, counts))]))
     counts |= {len(c["questions"]) for c in cards} | {p["count"] for p in (chart or {"parts": []})["parts"]}
     out["uncounted"] = list(dict.fromkeys(raw for raw, n in _claims(told) if n not in counts))[:8]
-    spoken = f"{told} {' '.join([chart['title'], *(p['label'] for p in chart['parts'])]) if chart else ''}"
-    out["settled"] = sorted(s for s in named_all if records.rows[s].status in SETTLED) if _OPEN.search(spoken) else []
+    named_all |= set(_questions(_NAMED.findall(told), records))
+    out["settled"] = sorted(s for s in named_all if records.rows[s].status in SETTLED)
+    out["named"] = len(named_all)
     out["check_first"] = CHECK_FIRST if _ADVISES.search(told) else None
     out["unchecked"] = list(dict.fromkeys(unproven))[:8]
     return out
@@ -606,7 +608,7 @@ def as_text(a: dict[str, Any]) -> str:
     if doubtful := [*a["unchecked"], *a["uncounted"]]:
         lines.append(f"\nNumbers that could not be checked: {', '.join(doubtful)}")
     if a["settled"]:
-        lines.append(f"\nNot open any more: {', '.join(a['settled'])} (approved, sent, closed, or a KJO reply is on record).")
+        lines.append(f"\n{len(a['settled'])} of the {a['named']} questions named here {'is' if len(a['settled']) == 1 else 'are'} not open any more: {', '.join(a['settled'])} (approved, sent, closed, or a KJO reply is on record).")
     if a["check_first"]:
         lines.append(f"\n{a['check_first']}")
     if a["limits"]:

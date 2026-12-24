@@ -354,7 +354,7 @@ def test_a4_a_closed_question_is_not_said_to_be_approved():
     assert "OUR APPROVED REPLY" not in chat_analyst._read_question(chat_analyst.listed("u1", False, frozenset({"spec"})), "TQ-9052")
 
 
-@pytest.mark.parametrize("what, stands", (("Approve and send TQ-9052 today.", True), ("Fix the material.", False), ("Read the three replies awaiting approval first.", False)))
+@pytest.mark.parametrize("what, stands", (("Approve and send TQ-9052 today.", True), ("Release the reply.", True), ("Fix the material.", False)))
 def test_a3_advice_to_approve_or_send_never_stands_alone(what, stands):
     assert bool(ask({"decide": {"what": what, "who": ""}})["analysis"]["check_first"]) is stands
 
@@ -403,12 +403,24 @@ def test_a4_an_approved_question_is_never_left_under_open():
     parts = [{"label": "Pipe", "questions": ["TQ-9052", "TQ-9054"]}, {"label": "Civil", "questions": ["CFC-7"]}]
     out = ask({"headline": "Two open questions wait.", "chart": {"title": "Open questions by subject", "parts": parts}, "counts": [{"number": 2, "questions": ["TQ-9052", "TQ-9054"]}]})["analysis"]
     assert out["settled"] == ["TQ-9054"] and out["chart"]["parts"][0]["stand"] == "1 awaiting approval, 1 approved"
-    assert "Not open any more: TQ-9054" in chat_analyst.as_text(out) and "2 Pipe (1 awaiting approval, 1 approved)" in chat_analyst.as_text(out)
-    assert ask({"cards": [{"title": "Pipe", "questions": ["TQ-9054"]}], "headline": "The pipe papers disagree."})["analysis"]["settled"] == []
+    assert "1 of the 3 questions named here is not open any more: TQ-9054" in chat_analyst.as_text(out) and "2 Pipe (1 awaiting approval, 1 approved)" in chat_analyst.as_text(out)
+
+
+@pytest.mark.parametrize("said", ({"headline": "TQ-9054 is unresolved and holds up the pipe."}, {"headline": "Two replies still await approval.", "counts": [{"number": 2, "questions": ["TQ-9052", "TQ-9054"]}]},
+                                  {"cards": [{"title": "TQ-9054", "text": "No answer yet."}]}))  # fmt: skip
+def test_a4_an_approved_question_is_named_as_such_however_it_is_spoken_of(said):
+    assert ask({"cards": [], "counts": []} | said)["analysis"]["settled"] == ["TQ-9054"]
+
+
+@pytest.mark.parametrize("said", ("The TQ-9052 and CFC-7 drafts contradict each other.", "Our TQ-73 and TQ-39 replies disagree.", "Clause 7.2 questions the pipe.", "The CFC-101 replies need a second look.",
+                                  "In 2026 the questions grew.", "The 24 December replies differ.", "Until 30 January 2027 our replies can cost money.",
+                                  "The contractor has 30 days, so questions wait.", "Schedule A page 6 settles both questions."))  # fmt: skip
+def test_a3_a_number_that_counts_nothing_raises_no_alarm(said):
+    assert ask({"headline": said})["analysis"]["uncounted"] == []
 
 
 @pytest.mark.parametrize("said, wrong", (("5 of the 10 questions are late.", "5"), ("5 out of 10 questions", "5"), ("5 of our 10 questions", "5"), ("5/10 questions", "5"),
-                                         ("Of 10 questions, 5 are late.", "5"), ("Twenty-five questions wait.", "Twenty-five"), ("Of the 10 questions, seven wait.", "seven")))
+                                         ("Of 10 questions, 5 are late.", "5"), ("Twenty-five questions wait.", "Twenty-five"), ("Of the 10 questions, seven wait.", "seven"), ("1200 questions wait.", "1200")))
 def test_a3_every_way_to_say_a_count_is_held_to_the_questions(said, wrong):
     assert ask({"headline": said})["analysis"]["uncounted"] == [wrong]
 

@@ -3389,8 +3389,9 @@ export interface Analysis {
   uncounted?: string[];
   /** the app's own rule, shown when the answer speaks of approving or sending */
   check_first?: string | null;
-  /** questions the answer names while it speaks of open ones, that are approved, sent, closed or have a reply on record */
+  /** of all questions the answer names (`named` in all): those approved, sent, closed or with a reply on record */
   settled?: string[];
+  named?: number;
   seconds: number; papers: number; pages: number; questions: number; closed: number; drafts_out?: number;
 }
 
