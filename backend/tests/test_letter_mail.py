@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import time
+
 import httpx
 import pytest
 
@@ -140,6 +142,15 @@ def test_a_mail_that_may_hold_a_question_stays_with_the_questions(files, subject
         "We need the design pressure for pump P-1.",
         "If you have any concern with 10 mm wall, please advise the thickness.",
         "Our letter is attached.\nRegards,\nInvented Name\nPS need the design pressure",
+        "Dear Sir\n\nConfirm pump pressure",
+        "Hi Ali\nNeed pump curves.",
+        "Hi need pump curves",
+        "Dear Team\nProvide wall thickness\n\nRegards",
+        "Attached.\nThanks\nDesign pressure of pump P-1 required",
+        "Letter attached.\nRegards,\nPipe wall thickness missing for line 5",
+        "Please submit the information mentioned in the attached document",
+        "Please see the pump attached",
+        " \n ",
     ],
 )
 def test_a_question_written_in_the_mail_itself_keeps_it_with_the_questions(body):
@@ -150,7 +161,7 @@ def test_a_question_written_in_the_mail_itself_keeps_it_with_the_questions(body)
 @pytest.mark.parametrize(
     "body",
     [
-        "Dear Mr. Example,\n\nPlease find attached our letter for your action.\n\nBest regards,\nInvented Name\nProject Manager, Invented Works\nTel. +00 000 000",
+        "Dear Mr. Example,\n\nPlease find attached our letter for your records.\n\nBest regards,\nSender\nProject Manager, Vendor\nTel. +00 000 000",
         f"Dear Sir,\nKindly find the attached letter {LETTER}.\nRegards\n\nThis e-mail is confidential and meant for the recipient only.",
         "Please acknowledge receipt.",
         None,
@@ -233,3 +244,23 @@ def test_somebody_who_may_open_only_an_annex_reads_nothing_of_a_letter_not_read_
         conn.execute("INSERT INTO letter_files(document_id,letter,is_letter,reader,read_at) VALUES ('annex',?,0,2,'2031')", (A + "31",))
     some = access.AccessScope(user_id="u9", allowed_document_ids=frozenset({"annex"}))
     assert letters.overview(some, TODAY)["rows"] == []
+
+
+def test_a_strange_text_never_holds_the_app_up():
+    begin = time.monotonic()
+    for text in ("hello " + "a" * 3000 + "!", "dear " * 700, "this e-mail " * 300, "tel " + "0 " * 1900 + "x", "tq " * 1200):
+        LM._covers(text)
+    assert time.monotonic() - begin < 2
+
+
+def test_a_copy_in_the_library_is_the_one_that_opens():
+    _bring(_mail({f"{LETTER}.pdf": PAPER}, f"{LETTER} Pumps", body="We need the design pressure."))
+    with db.connect() as conn:
+        letters.ensure(conn)
+        conn.execute("UPDATE documents SET status='ready'")
+        doc = conn.execute("SELECT id FROM documents").fetchone()["id"]
+        conn.execute("INSERT INTO pages(document_id,page_no,text,char_count,batch_no) VALUES (?,1,?,1,0)", (doc, _in("00031", subject="PUMPS")))
+    letters.read_files()
+    _paper("copy", f"{LETTER}.pdf", _in("00031", subject="PUMPS"))
+    letters.read_files()
+    assert (_row()["document_id"], _row()["with_question"]) == ("copy", False)

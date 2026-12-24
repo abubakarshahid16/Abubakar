@@ -412,7 +412,10 @@ def _read_all(conn, scope: access.AccessScope):
             "SELECT document_id, letter, is_letter, facts FROM letter_files WHERE letter IS NOT NULL ORDER BY read_at, document_id"
         )
     ]
-    for r, mine in sorted(rows, key=lambda x: not x[1]):  # the caller's own files first
+    # the caller's own files first; of two copies of a letter the one with a page of its own stands in front at the end
+    for r, mine in sorted(
+        rows, key=lambda x: (not x[1], scope.may_read(x[0]["document_id"]))
+    ):
         x = r["letter"]
         if mine:
             opened.add(x) if r["is_letter"] else None

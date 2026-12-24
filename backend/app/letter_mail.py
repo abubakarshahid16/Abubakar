@@ -40,19 +40,15 @@ _QUESTION = re.compile(
 )
 #: The only words a covering text is made of. One word more, and somebody may be asking something: the e-mail stays with the questions.
 _COVER = frozenset(
-    ["a", "above", "acknowledge", "action", "all", "an", "and", "attached", "attachment", "attachments", "company", "contractor", "copy", "dated", "dear", "document", "documents", "enclosed", "find", "file", "files", "following", "for", "forward", "forwarded", "from", "fw", "fwd", "good", "hello", "herewith", "hi", "hereby", "in", "information", "is", "afternoon", "day", "evening", "kindly", "letter", "letters", "madam", "mentioned", "morning", "new", "no", "number", "of", "on", "our", "official", "pdf", "please", "re", "receipt", "received", "record", "records", "ref", "reference", "regarding", "see", "signed", "sir", "sirs", "subject", "submit", "submitted", "team", "the", "their", "this", "to", "transmittal", "transmitted", "us", "we", "with", "you", "your"]
+    ["a", "above", "acknowledge", "all", "an", "and", "attached", "attachment", "attachments", "company", "contractor", "copy", "dated", "dear", "document", "documents", "enclosed", "find", "file", "files", "following", "for", "forward", "forwarded", "from", "fw", "fwd", "good", "hello", "herewith", "hi", "hereby", "in", "is", "afternoon", "day", "evening", "kindly", "letter", "letters", "madam", "mentioned", "morning", "new", "no", "number", "of", "on", "our", "official", "pdf", "please", "re", "receipt", "received", "record", "records", "ref", "reference", "regarding", "see", "signed", "sir", "sirs", "subject", "submitted", "team", "the", "their", "this", "to", "transmittal", "transmitted", "us", "we", "with", "you", "your"]
 )
-#: The part under the greeting at the end: names, titles, telephone numbers. A line that says more is read as a possible question.
-_CLOSING = re.compile(
-    r"^\s*(?:(?:kind|best|warm|with\s+best)?\s*regards|yours\s+(?:faithfully|sincerely|truly)|sincerely|thanks|many\s+thanks|thank\s+you)"
-    r"(?:\s+(?:and|&)\s+(?:kind\s+|best\s+)?regards)?\s*[,.!]*\s*$",
-    re.IGNORECASE | re.MULTILINE,
-)
-_SAYS = re.compile(
-    r"\b(?:p\.?\s?s|please|kindly|need\w*|want|share|provide|specify|send|confirm|advise|check|reply|answer|acceptable|ok|okay|is|are|can|could|may"
-    r"|must|shall|should|will|would|do|does|we|i|you|which|what|when|where|who|why|how|if|from|sent|to|subject|wrote|urgent\w*)\b",
-    re.IGNORECASE,
-)
+#: The words of a greeting and of a signature. A name in them must be the sender's own, or stand behind a title: no other word is taken for one.
+_MANNERS = frozenset(
+    ["best", "contract", "control", "controller", "coordinator", "director", "eng", "engineer", "faithfully", "gentlemen", "head", "kind", "ltd", "manager",
+     "many", "project", "regards", "sincerely", "thank", "thanks", "truly", "warm", "yours"]
+)  # fmt: skip
+_TITLED = re.compile(r"\b(?:mr|mrs|ms|dr|eng|engr)\b\.?[ ]?[^\W\d_]{2,20}\b", re.IGNORECASE)
+_PHONE = re.compile(r"\b(?:tel|phone|mobile|mob|fax)\b[ .:]{0,3}\+?[\d ()-]{6,20}", re.IGNORECASE)
 #: The lawyers' lines under a company's e-mails.
 _DISCLAIMER = re.compile(
     r"^(?=[^\n]*\bconfidential)(?=[^\n]*\brecipient)\s*(?:this|the)\s+(?:e-?mail|message|communication)\b[^\n?]*$",
@@ -69,24 +65,18 @@ def _asks(text: str | None) -> bool:
     return bool(technical_query_subject.REF.search(said) or _QUESTION.search(said))
 
 
-def _covers(text: str | None) -> bool:
-    """The text says nothing but that a letter comes with it."""
+def _covers(text: str | None, sender: str | None = None) -> bool:
+    """The text says nothing but that a letter comes with it: every word of it, greeting and signature too, is known beforehand, a number of a
+    letter, or a word of the sender's own name and address."""
     said = (text or "").replace("_", " ")
-    if _asks(said):
+    if len(said) > 4000 or _asks(said):
         return False
+    said = _DISCLAIMER.sub("", said)
     for number in _numbers(said):
         said = re.sub(re.escape(number), " ", said, flags=re.IGNORECASE)
-    said = _DISCLAIMER.sub("", said)
-    closing = _CLOSING.search(said)
-    head, under = (said[: closing.start()], said[closing.end() :]) if closing else (said, "")
-    # a greeting by name ("Dear Mr. Example,") is a line of its own
-    head = re.sub(r"(?im)^\s*(?:dear|hello|hi)\s+(?:[\w.]+\s*){1,4},?\s*$", " ", head)
-    lines = [x for x in under.splitlines() if x.strip()]
-    return (
-        all(w.lower() in _COVER for w in re.findall(r"\w+", head))
-        and len(lines) <= 10
-        and not any(len(x.split()) > 8 or _SAYS.search(x) for x in lines)
-    )
+    said = _PHONE.sub(" ", _TITLED.sub(" ", said))
+    known = _COVER | _MANNERS | set(re.findall(r"\w+", (sender or "").lower()))
+    return all(w in known for w in re.findall(r"\w+", said.lower()))
 
 
 def _pages(name: str, data: bytes) -> list[str]:
@@ -190,7 +180,12 @@ def take(
     names = [a["filename"] for a in message.attachments if not a.get("inline_picture")]
     # the subject may name the letter by its title; without a letter's number it may say only that a letter comes
     named = bool(_numbers(message.subject)) and not _asks(message.subject)
-    if not (named or _covers(message.subject)) or not _covers(message.body):
+    blank = bool(message.body) and not message.body.strip()  # its words may stand in a part the app did not take
+    if (
+        blank
+        or not (named or _covers(message.subject))
+        or not _covers(message.body, message.from_address)
+    ):
         return None
     with connect() as conn:
         question, kept_with = _held(conn, message, mailbox_id)
