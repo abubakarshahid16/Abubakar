@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Run when a Claude Code session opens in the repository (.claude/settings.json).
+# Run once in a new clone; `scripts/test_changed.py` also runs it before the tests.
+# Not from .claude/settings.json: the installer refuses an update that touches that file.
 # Gives a clone the commit and push checks when nobody has set up its hooks.
 #
 # Not `core.hooksPath .githooks`: that also switches on post-checkout, which puts a
 # plain clone back on main as if it were the live checkout. A hooks folder or a hook
 # somebody chose is left alone. Without gitleaks the commit check would block every
-# commit, so it is not installed and the session is told.
+# commit, so it is not installed and that is said.
 set -u
 cd "$(dirname "$0")/.." || exit 0
 top=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0

@@ -299,30 +299,28 @@ def test_a_checkout_that_cannot_run_the_house_rules_says_so(
     assert "NOT RUN" in capsys.readouterr().out
 
 
-def test_a_session_opened_in_the_repository_gets_both_checks(tmp_path):
+def test_running_the_changed_tests_gives_a_clone_both_checks(tmp_path):
     """Not through `core.hooksPath`: that would also switch on post-checkout, which puts
     a plain clone back on main as if it were the live checkout."""
-    import json
-
-    settings = json.loads(
-        (REPO / ".claude" / "settings.json").read_text(encoding="utf-8")
-    )
-    command = settings["hooks"]["SessionStart"][0]["hooks"][0]["command"]
     tools = tmp_path / "tools"
     tools.mkdir()
     env = {
-        **os.environ,
+        **{k: v for k, v in os.environ.items() if k != "CI"},
         "HOME": str(tmp_path),  # no global git settings, no gitleaks in ~/.local/bin
         "PATH": f"{tools}:/usr/bin:/bin",
         "GIT_CONFIG_NOSYSTEM": "1",
     }
 
     def open_session(root):
+        code = (
+            f"import sys; sys.path.insert(0, {str(REPO / 'scripts')!r})\n"
+            "from pathlib import Path; import test_changed\n"
+            f"test_changed.switch_on_the_checks(Path({str(root)!r}))"
+        )
         return subprocess.run(
-            command,
-            shell=True,
+            [sys.executable, "-c", code],
             check=True,
-            env={**env, "CLAUDE_PROJECT_DIR": str(root)},
+            env=env,
             capture_output=True,
             text=True,
         ).stdout
