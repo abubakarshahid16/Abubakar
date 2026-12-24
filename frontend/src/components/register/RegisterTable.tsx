@@ -91,7 +91,7 @@ export function legendWords(rows: RegisterRow[]): string | null {
   if (used.has("not_applicable")) parts.push("– not on this kind of paper (a query or a letter has no revision or status)");
   if (used.has("not_read")) parts.push("? on the paper but could not be read");
   if (used.has("not_found")) parts.push("× not found on the paper");
-  if (used.has("not_yet") || used.has("waiting")) parts.push(!used.has("waiting") ? "… not recorded" : used.has("not_yet") ? "… not recorded, or not read yet" : "… not read yet");
+  if (used.has("not_yet") || used.has("waiting")) parts.push(!used.has("waiting") ? "… not checked" : used.has("not_yet") ? "… not checked, or not read yet" : "… not read yet");
   return parts.length ? `In the table: ${parts.join("; ")}. Point at a mark for the reason. Nothing is filled in.` : null;
 }
 

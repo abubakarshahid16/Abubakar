@@ -9,15 +9,15 @@ const b = (id: string, count: number, hidden_by_team = 0) => ({ id, label: id.to
 it("no paper is lost between the groups, and a type nobody knows yet stands with the unclear ones", () => {
   const buttons = [b("all", 20), b("contract", 3), b("datasheet", 5), b("standard", 7), b("company", 2), b("other", 1), b("brand_new_type", 2)];
   const got = typeGroups(buttons);
-  expect(got.map((g) => [g.name, g.buttons.map((x) => x.id)])).toEqual([["Contract and contractor", ["contract"]], ["Design", ["datasheet"]], ["Standards and company rules", ["standard", "company"]], ["Type unclear", ["other", "brand_new_type"]]]);
+  expect(got.map((g) => [g.name, g.buttons.map((x) => x.id)])).toEqual([["Contract and contractor", ["contract"]], ["Data and quantities", ["datasheet"]], ["Standards and company rules", ["standard", "company"]], ["Type unclear", ["other", "brand_new_type"]]]);
 });
 
 it("a type with no paper is not offered, one hidden by the team filter still says so, and a press chooses the type", () => {
   const onChoose = vi.fn();
   render(<TypeGroups buttons={[b("all", 8), b("contract", 3), b("datasheet", 5), b("drawing", 0, 2), b("pid", 0)]} chosen="all" onChoose={onChoose} />);
   expect(screen.queryByTestId("register-button-pid")).toBeNull();
-  const design = screen.getByRole("group", { name: "Design" });
-  expect(within(design).getByTestId("register-button-drawing")).toHaveTextContent("2 more hidden by your team filter");
+  const design = screen.getByRole("group", { name: "Data and quantities" });
+  expect(within(screen.getByRole("group", { name: "Drawings" })).getByTestId("register-button-drawing")).toHaveTextContent("2 more hidden by your team filter");
   fireEvent.click(within(design).getByTestId("register-button-datasheet"));
   expect(onChoose).toHaveBeenCalledWith("datasheet");
 });

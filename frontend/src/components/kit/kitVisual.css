@@ -1,24 +1,26 @@
 /* The kit's pictures: the signs of papers, the deadlines on their days, the weekly bars, and the depth of the panels. The parts are in
    KitInsight.tsx and PaperSign.tsx. */
 
-/* A PAPER'S FAMILY: three colours a colour-blind reader can tell apart too (checked with a palette validator, 24 Dec 2026), and grey for
+/* A PAPER'S FAMILY: five colours a colour-blind reader can tell apart too (checked with a palette validator, 24 Dec 2026), and grey for
    a type nobody knows. Always beside a word. */
 :root {
-  --kit-contract: #a82a80; --kit-design: #2a66c8; --kit-rules: #12a589; --kit-unclear: #6b7788;
-  --kit-contract-fg: #8c1f69; --kit-design-fg: #1d4f9f; --kit-rules-fg: #0a6555; --kit-unclear-fg: #4b5563;
+  --kit-contract: #a82a80; --kit-data: #2a66c8; --kit-drawing: #7a4be0; --kit-written: #76820f; --kit-rules: #12a589; --kit-unclear: #6b7788;
+  --kit-contract-fg: #8c1f69; --kit-data-fg: #1d4f9f; --kit-drawing-fg: #5b30b8; --kit-written-fg: #565f0a; --kit-rules-fg: #0a6555; --kit-unclear-fg: #4b5563;
   --kit-card: #ffffff; --kit-card-edge: 0 1px 2px rgba(17, 24, 39, 0.06), 0 10px 26px -14px rgba(17, 24, 39, 0.18);
   --kit-came: #2a66c8; --kit-went: #12a589;
 }
 :root[data-theme="dark"] {
-  --kit-contract: #d265b0; --kit-design: #4f8fe8; --kit-rules: #4fcdb8; --kit-unclear: #8593a8;
-  --kit-contract-fg: #f0a6d8; --kit-design-fg: #a9c8f5; --kit-rules-fg: #8fe3d5; --kit-unclear-fg: #bac5d4;
+  --kit-contract: #d265b0; --kit-data: #4f8fe8; --kit-drawing: #9a7bf0; --kit-written: #a3b13c; --kit-rules: #4fcdb8; --kit-unclear: #8593a8;
+  --kit-contract-fg: #f0a6d8; --kit-data-fg: #a9c8f5; --kit-drawing-fg: #cfc0fb; --kit-written-fg: #d3dd86; --kit-rules-fg: #8fe3d5; --kit-unclear-fg: #bac5d4;
   --kit-card: #141f33; --kit-card-edge: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 12px 28px -14px rgba(0, 0, 0, 0.6);
   --kit-came: #4f8fe8; --kit-went: #4fcdb8;
 }
 
 :root[data-look="new"] main {
   & .kit-tone--contract { --kit-tone: var(--kit-contract); --kit-tone-fg: var(--kit-contract-fg); }
-  & .kit-tone--design { --kit-tone: var(--kit-design); --kit-tone-fg: var(--kit-design-fg); }
+  & .kit-tone--data { --kit-tone: var(--kit-data); --kit-tone-fg: var(--kit-data-fg); }
+  & .kit-tone--drawing { --kit-tone: var(--kit-drawing); --kit-tone-fg: var(--kit-drawing-fg); }
+  & .kit-tone--written { --kit-tone: var(--kit-written); --kit-tone-fg: var(--kit-written-fg); }
   & .kit-tone--rules { --kit-tone: var(--kit-rules); --kit-tone-fg: var(--kit-rules-fg); }
   & .kit-tone--unclear { --kit-tone: var(--kit-unclear); --kit-tone-fg: var(--kit-unclear-fg); }
   & .kit-type { font-size: var(--size-note); line-height: 1.6; font-weight: 500; color: var(--kit-tone-fg); }
@@ -28,7 +30,9 @@
   & .kit-sign--small { width: 24px; }
   & .kit-sign--large { width: 46px; }
   & .kit-sign--contract { --kit-sign: var(--kit-contract); }
-  & .kit-sign--design { --kit-sign: var(--kit-design); }
+  & .kit-sign--data { --kit-sign: var(--kit-data); }
+  & .kit-sign--drawing { --kit-sign: var(--kit-drawing); }
+  & .kit-sign--written { --kit-sign: var(--kit-written); }
   & .kit-sign--rules { --kit-sign: var(--kit-rules); }
   & .kit-sign svg { width: 100%; height: auto; overflow: visible; }
   & .kit-sign__sheet { fill: color-mix(in oklab, var(--kit-sign) 18%, var(--kit-card)); stroke: var(--kit-sign); stroke-width: 1.2; }

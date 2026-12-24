@@ -5,7 +5,9 @@ import type { PaperFamily } from "../kit/PaperSign";
 
 export const FAMILIES: ReadonlyArray<{ family: PaperFamily; name: string; ids: readonly string[] }> = [
   { family: "contract", name: "Contract and contractor", ids: ["contract", "submittal", "correspondence"] },
-  { family: "design", name: "Design", ids: ["specification", "datasheet", "drawing", "pid", "calculation", "study", "list", "procedure", "requisition"] },
+  { family: "drawing", name: "Drawings", ids: ["drawing", "pid"] },
+  { family: "data", name: "Data and quantities", ids: ["datasheet", "calculation", "list", "requisition"] },
+  { family: "written", name: "Written design papers", ids: ["specification", "procedure", "study"] },
   { family: "rules", name: "Standards and company rules", ids: ["standard", "company"] },
 ];
 

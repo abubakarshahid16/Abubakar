@@ -1,6 +1,6 @@
 /** THE SIGN OF A TYPE OF PAPER: a small sheet with what such a paper looks like, in its family's colour (owner, 24 Dec 2026: "visually
  *  appealing, world class"). Always beside the type's word, never instead of it, so it is hidden from a screen reader. */
-export type PaperFamily = "contract" | "design" | "rules" | "unclear";
+export type PaperFamily = "contract" | "drawing" | "data" | "written" | "rules" | "unclear";
 
 /** What stands on the sheet, drawn in a 24 by 28 box under the folded corner. */
 const MARK: Record<string, string> = {
