@@ -358,7 +358,7 @@ def test_late_and_which_comes_first_is_the_dashboards_own_list(question):
     out = ask(question)
     late = dashboard_brief.brief(access.scope_for_user("u1"))["queries"]["late"]
     assert [r["id"] for r in out["query_records"]["rows"]] == [r["id"] for r in late["rows"]] == ["q03", "q07"]
-    assert out["answer"].startswith("Start with **INV-ABC-XYZ-TQ-09053**: awaiting approval, 4 days overdue (20 Dec 2026).")
+    assert out["answer"].startswith("Start with **INV-ABC-XYZ-TQ-09053**: for an engineer to check, 4 days overdue (20 Dec 2026).")
     assert "Counted on 24 Dec 2026" in out["answer"] and out["query_records"]["summary"].startswith("Start with")
 
 
@@ -394,7 +394,7 @@ def test_what_needs_approval_and_which_comes_first_begins_with_one_that_waits():
     with db.connect() as conn:  # approved and the longest late: it needs sending, not approval
         conn.execute("UPDATE technical_queries SET due_at='2026-11-15T00:00:00Z' WHERE id='q04'")
     out = ask("what needs my approval and which comes first")
-    assert out["answer"].startswith("Start with **INV-ABC-XYZ-TQ-09053**: awaiting approval") and "q04" not in ids(out)
+    assert out["answer"].startswith("Start with **INV-ABC-XYZ-TQ-09053**: for an engineer to check") and "q04" not in ids(out)
     assert ask("who must answer the overdue iqs")["answer"].startswith("No IQ is overdue now")
 
 

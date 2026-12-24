@@ -64,6 +64,7 @@ How to work:
 - When a second decision is nearly as good as the first, name both in "decide" ("..., or ...") and say in "against" that the choice is a judgement: a manager who asks again must not be surprised by other advice.
 - Before you advise a rule of the contract, read its whole clause and say what it allows for a limited time or as an exception.
 - Use each question's status as the list gives it. A reply that is approved is neither open nor a draft: say "our approved reply". Count open questions without the approved ones.
+- "Closed without a known reply" means that no approval and no sending of our draft is known there. It is no answer of KJO, no ruling and no example to follow: never say that another reply contradicts it or must agree with it. Only an approved or sent reply, a signed form or the contract can prove another reply wrong. The question may have been answered outside the app: say that this is not known.
 - A total that depends on how you sort the questions comes out different each time you are asked. So give no such total in the headline, why, decide, against or a tag: say "most", "several", or "about as many as", and name the questions under the card or chart part; the app counts them and shows how many are approved. State a number only when a date or a status in the list decides it, or a paper gives it. When two groups are close in size, say that they are about equal.
 - Say the business side in plain words wherever a paper supports it: money or a claim at risk, time that can be lost, one decision that settles several questions, and who decides. When no sum or number of days is known, say so in "limits"; never guess one.
 - A question that was loaded from the library has no known arrival date: never say how long it waits.
@@ -88,8 +89,12 @@ Your last message is ONE JSON object and nothing else:
 A card's sources point to a page you opened or to the contractor's own words. Our draft is no proof of anything but itself.
 A quote is copied word for word, one unbroken passage of 6 to 60 words. A question is named by its short number as in the list. Leave cards empty when one sentence says it all."""
 
-#: How our words to a question are given: what an engineer approved, or a closed question of which the app does not know that.
-OURS = {inbox.APPROVED: "OUR APPROVED REPLY", inbox.SENT: "OUR APPROVED REPLY", inbox.CLOSED: "OUR LAST REPLY (the question is closed; not known here whether it was approved)"}
+#: How our words to a question are given: what an engineer approved or what went out; for a closed question `_kept` says which it is.
+OURS = {inbox.APPROVED: "OUR APPROVED REPLY", inbox.SENT: "OUR APPROVED REPLY"}
+#: A person or a mail closed the record, but no reply of ours was approved or sent: its draft was never KJO's word.
+NO_REPLY = "Closed without a known reply"
+KJO_REPLIED = "Closed, a KJO reply is on record"
+NEVER_SENT = "OUR OWN DRAFT (no approval or sending of it is known: it is no reply and no ruling of KJO)"
 #: An answer that speaks of replies, letters or approving gets the rule of the whole app beside it, however it words its advice.
 _ADVISES = re.compile(r"(?i)\b(?:repl(?:y|ies)|drafts?|letters?|approv\w+|sign(?:ed|ing|-off)?|send(?:ing)?)\b")
 #: Standings in which a question is not open any more: code names those beside every answer, whatever words the answer uses for them.
@@ -119,6 +124,8 @@ class Listed:
     text: str = ""
     #: short number -> its row, its words
     rows: dict[str, Any] = field(default_factory=dict)
+    #: short number -> where it stands, in the words the reader sees too
+    stands: dict[str, str] = field(default_factory=dict)
     words: dict[str, Words] = field(default_factory=dict)
     #: the papers the words were read from or rest on
     papers: frozenset[str] = frozenset()
@@ -191,6 +198,29 @@ def _rests_on(conn, ids: str) -> tuple[dict[str, str], dict[str, set[str]], dict
     return drafts, papers, earlier, unclear
 
 
+def _kept(conn, r: Any) -> tuple[str, str]:
+    """(where a closed question stands, how its newest draft is given). A record can be closed with no reply at all (the shell of a mail
+    that held several questions, a person's tidying up), so closing proves nothing. Known replies: this version approved, a real sending
+    (never a test copy), or a reply of KJO outside the app, which is on record or held in the library."""
+    from . import technical_query_files, technical_query_records
+    from .technical_query_return import is_approved_version
+
+    q, reason = r.row["id"], str(r.row.get("resolution_reason") or "")
+    if not technical_query_files.closed(q):
+        mail = inbox.saudi_day(r.line["latest_at"]) if r.line["latest_at"] and not r.loaded else None
+        if reason.startswith(technical_query_records.CLOSED_BY) or (technical_query_records.of(r.row, mail) or {}).get("state") == technical_query_records.REPLIED:
+            return KJO_REPLIED, "OUR DRAFT (KJO's own reply counts, not this)"
+    newest = conn.execute("SELECT id FROM query_drafts WHERE query_id=? ORDER BY version DESC LIMIT 1", (q,)).fetchone()
+    drafts = [dict(newest)] if newest else []
+    decisions = [dict(d) for d in conn.execute("SELECT decision, draft_id FROM query_decisions WHERE query_id=? AND decision<>'close' ORDER BY created_at, rowid", (q,))]
+    sent = [s["draft_id"] for s in conn.execute("SELECT draft_id FROM query_sends WHERE query_id=? AND state='sent' AND is_test=0", (q,))]
+    if is_approved_version({"status": "resolved", "drafts": drafts, "decisions": decisions}) or (newest and newest["id"] in sent):
+        return inbox.CLOSED, "OUR APPROVED REPLY"
+    if sent or (decisions and decisions[-1]["decision"] == "approve"):
+        return inbox.CLOSED, "OUR DRAFT (a reply was approved or sent, but it is not known that it had these words)"
+    return NO_REPLY, NEVER_SENT
+
+
 def _as_given(w: Words, asks: int, draft: int) -> str:
     return "\n".join(p for p in (w.record, w.asks and f"ASKS: {_cut(w.asks, asks)}", w.draft and f"{w.ours}: {_cut(w.draft, draft)}") if p)
 
@@ -220,6 +250,7 @@ def listed(user_id: str | None, is_admin: bool, readable: frozenset[str]) -> Lis
     with connect() as conn:
         held = _attachments(conn, ids)
         drafts, rests, earlier, unclear = _rests_on(conn, ids)
+        kept = {r.row["id"]: _kept(conn, r) for r in rows if r.status == inbox.CLOSED}
     closed = {q for q, docs in held.items() if not docs <= readable}
     if _refused(frozenset(d for q, docs in held.items() if q not in closed for d in docs), attachments=True):
         closed |= {q for q, docs in held.items() if q not in closed and _refused(frozenset(docs), attachments=True)}
@@ -248,17 +279,18 @@ def listed(user_id: str | None, is_admin: bool, readable: frozenset[str]) -> Lis
             short = f"{short}/{q[:4]}"  # two records of one number: each its own
         out.rows[short] = r
         open_ = q not in closed
-        said = [short, titles.get(q) if open_ else "(it has a file that may not be used here: its words are not given)", f"status: {r.status}"]
+        out.stands[short], ours = kept.get(q, (r.status, OURS.get(r.status, "OUR DRAFT")))
+        said = [short, titles.get(q) if open_ else "(it has a file that may not be used here: its words are not given)", f"status: {out.stands[short]}"]
         said.append("arrival date not known (loaded from the library)" if r.loaded or r.came is None else f"came {r.came.isoformat()} (days ago: {(inbox.today() - r.came).days})")
         if when := Q._when(r):
             said.append(when)
         if r.discipline and open_:
             said.append(f"discipline {r.discipline}")
-        if r.status == inbox.ON_RECORD:
+        if out.stands[short] in (inbox.ON_RECORD, KJO_REPLIED):
             said.append("A KJO REPLY IS ON RECORD: our draft no longer counts")
         if q in drafts and q in hidden and open_:
             said.append("our draft may not be used here")
-        out.words[short] = Words(" | ".join(str(p) for p in said if p), ours=OURS.get(r.status, "OUR DRAFT"))
+        out.words[short] = Words(" | ".join(str(p) for p in said if p), ours=ours)
         whole[short] = (technical_query_auto.working(r.row)[0] or "", letter(q) if q not in hidden else "") if open_ else ("", "")
     asks_most, draft_most = ASKS_MAX, REPLY_MAX
     while sum(min(len(a), asks_most) + min(len(d), draft_most) for a, d in whole.values()) > LIST_MAX and draft_most > 200:
@@ -457,7 +489,8 @@ def _spoken_of(value: Any, records: Listed) -> list[str]:
 
     said = " \n ".join(texts(value)).upper()
     numbers = {int(n) for n in re.findall(r"(?<![\w.])[0-9]{1,6}(?!\w|[.,][0-9])", said)}
-    return [s for s in records.rows if s.upper() in said or ((m := re.search(r"-0*([0-9]+)(?:/|$)", s)) and int(m[1]) in numbers)]
+    named = set(named_in(said))
+    return [s for s in records.rows if s.upper() in said or s.upper() in named or ((m := re.search(r"-0*([0-9]+)(?:/|$)", s)) and int(m[1]) in numbers)]
 
 
 def _in_its_words(v: dict[str, Any], known: dict[str, str], records: Listed) -> bool:
@@ -466,7 +499,7 @@ def _in_its_words(v: dict[str, Any], known: dict[str, str], records: Listed) -> 
     parts = [_plain(p) for p in re.split(r"\.\.\.|\u2026", str(v.get("words") or "")) if p.strip()]
     if held is None or not parts:
         return False
-    if parts == [_plain(records.rows[known[_short(v.get("q"))]].status)]:
+    if parts == [_plain(records.stands[known[_short(v.get("q"))]])]:
         return True  # a group of those that stand alike
     return sum(len(p.split()) for p in parts) > 2 and any(all(p in _plain(t) for p in parts) for t in (held.asks, held.draft, held.record.split(" | ")[1]))
 
@@ -591,7 +624,7 @@ def checked(text: str, records: Listed, reader, task: str) -> dict[str, Any] | N
         behind = [e["name"] for e in evidence if e.get("question") and e["n"] in sources]
         cards.append({"names": _questions([*_spoken_of(c, records), *behind], records), "title": title, "text": _said(c.get("text"), 260), "tag": _said(c.get("tag"), 48), "tone": c.get("tone") if c.get("tone") in ("risk", "info", "quiet") else "info",
                       "questions": [_link(s, records) for s in named], "proven": bool(proven & set(sources)),
-                      "on_record": sum(records.rows[s].status == inbox.ON_RECORD for s in named)})  # fmt: skip
+                      "on_record": sum(records.rows[s].status == inbox.ON_RECORD or records.stands[s] == KJO_REPLIED for s in named)})  # fmt: skip
 
     chart, named_all = None, {q["ref"] for c in cards for q in c["questions"]}
     if isinstance(raw.get("chart"), dict):
@@ -628,7 +661,7 @@ def checked(text: str, records: Listed, reader, task: str) -> dict[str, Any] | N
 
 def _link(short: str, records: Listed) -> dict[str, str]:
     """A question as the screen names it, with where it stands by the app's own rows: an approved one is never taken for an open one."""
-    return {"id": records.rows[short].row["id"], "ref": short, "status": records.rows[short].status}
+    return {"id": records.rows[short].row["id"], "ref": short, "status": records.stands[short]}
 
 
 def _paper_name(name: str, file: str) -> str:
@@ -639,9 +672,9 @@ def _paper_name(name: str, file: str) -> str:
 
 
 def _stand(questions: list[dict[str, str]]) -> str:
-    """"12 questions: 7 awaiting approval, 5 approved", counted from the app's rows."""
+    """"12 questions: 7 for an engineer to check, 5 approved", counted from the app's rows."""
     by = Counter(q["status"] for q in questions)
-    return f"{len(questions)} question{'' if len(questions) == 1 else 's'}: " + ", ".join(f"{n} {s[0].lower()}{s[1:]}" for s, n in by.most_common())
+    return f"{len(questions)} question{'' if len(questions) == 1 else 's'}: " + ", ".join(f"{n} " + ("for an engineer to check" if s == inbox.AWAITING else s[0].lower() + s[1:]) for s, n in by.most_common())
 
 
 def as_text(a: dict[str, Any]) -> str:
@@ -661,7 +694,7 @@ def as_text(a: dict[str, Any]) -> str:
     if doubtful := [*a["unchecked"], *a["uncounted"]]:
         lines.append(f"\nNumbers that could not be checked: {', '.join(doubtful)}")
     if a["settled"]:
-        lines.append(f"\n{len(a['settled'])} of the {a['named']} questions named here {'is' if len(a['settled']) == 1 else 'are'} not open any more: {', '.join(a['settled'])} (approved, sent, closed, or a KJO reply is on record).")
+        lines.append(f"\n{('The one question' if a['named'] == 1 else f"All {a['named']} questions") if len(a['settled']) == a['named'] else f"{len(a['settled'])} of the {a['named']} questions"} named or counted here {'is' if len(a['settled']) == 1 else 'are'} not open any more: {', '.join(a['settled'])} (approved, sent, closed, or a KJO reply is on record).")
     if a["check_first"]:
         lines.append(f"\n{a['check_first']}")
     if a["limits"]:

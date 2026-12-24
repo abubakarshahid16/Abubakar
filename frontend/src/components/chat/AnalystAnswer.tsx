@@ -5,6 +5,7 @@
  */
 import type { Analysis, AnalysisEvidence } from "../../types/api";
 import { PageLink } from "../../views/TechnicalQuerySourceLinks";
+import { statusWords } from "../../views/technicalQueryInbox";
 import { InsightBar } from "./InsightBar";
 import "./insight.css";
 
@@ -12,11 +13,11 @@ const query = (id: string) => `/technicalQueries/${encodeURIComponent(id)}`;
 
 const WHERE: Record<string, string> = { asks: "The contractor asks in", draft: "Our own reply to", record: "The app's record of", "": "The question" };
 
-/** "12 questions: 7 awaiting approval, 5 approved": counted from the app's own rows, never by Claude. */
+/** "12 questions: 7 for an engineer to check, 5 approved": counted from the app's own rows, never by Claude. */
 function stand(of: { status?: string }[]): string {
   const by = new Map<string, number>();
   for (const q of of) if (q.status) by.set(q.status, (by.get(q.status) ?? 0) + 1);
-  const words = [...by].sort((a, b) => b[1] - a[1]).map(([s, n]) => `${of.length > 1 ? `${n} ` : ""}${s.toLowerCase()}`).join(", ");
+  const words = [...by].sort((a, b) => b[1] - a[1]).map(([s, n]) => `${of.length > 1 ? `${n} ` : ""}${s === "Awaiting approval" ? "for an engineer to check" : s.toLowerCase()}`).join(", ");
   return of.length > 1 ? `${of.length} questions${words && `: ${words}`}` : words;
 }
 
@@ -38,7 +39,7 @@ function Card({ card }: { card: Analysis["cards"][number] }) {
       {!one && many > 0 && (many > 4
         ? <details className="insight__refs"><summary>{stand(card.questions)}</summary><p><Refs of={card.questions} /></p></details>
         : <p className="insight__refs"><Refs of={card.questions} /> <span className="insight__small">{stand(card.questions)}</span></p>)}
-      {one && one.status && <p className="insight__small">{one.status}</p>}
+      {one && one.status && <p className="insight__small">{statusWords(one.status)}</p>}
       {!card.proven && <p className="insight__small">No contract, standard or contractor text is quoted for this yet.</p>}
     </li>
   );
@@ -68,7 +69,7 @@ export function AnalystAnswer({ analysis: a }: { analysis: Analysis }) {
       {a.decide.what && <p className="insight__call"><strong>Decide: </strong>{a.decide.what}{a.decide.who && <> <span className="insight__small">({a.decide.who})</span></>}</p>}
       {a.unchecked.length > 0 && <p className="insight__call" data-tone="risk">Not proven: <strong>{a.unchecked.join(", ")}</strong>. The records and opened pages do not show {a.unchecked.length === 1 ? "this number" : "these numbers"}. Check before using.</p>}
       {(a.against || a.cards.length > 0 || a.decide.what) && <p className="insight__call" data-tone="quiet"><strong>What speaks against this: </strong>{a.against || "Claude named nothing. Ask for it before you rely on this answer."}</p>}
-      {settled.length > 0 && <p className="insight__call" data-tone="care"><strong>{settled.length} of the {a.named} questions named here {settled.length === 1 ? "is" : "are"} not open any more</strong> (approved, sent, closed, or a KJO reply is on record): {settled.join(", ")}.</p>}
+      {settled.length > 0 && <p className="insight__call" data-tone="care"><strong>{settled.length === a.named ? (a.named === 1 ? "The one question" : `All ${a.named} questions`) : `${settled.length} of the ${a.named} questions`} named or counted here {settled.length === 1 ? "is" : "are"} not open any more</strong> (approved, sent, closed, or a KJO reply is on record): {settled.join(", ")}.</p>}
       {a.check_first && <p className="insight__call" data-tone="care">{a.check_first}</p>}
       {(a.uncounted ?? []).length > 0 && <p className="insight__call" data-tone="risk">I could not match {a.uncounted!.length === 1 ? "this count" : "these counts"} to the questions named: <strong>{a.uncounted!.join(", ")}</strong>. Count them before using {a.uncounted!.length === 1 ? "it" : "them"}.</p>}
       {a.evidence.length > 0 && (
