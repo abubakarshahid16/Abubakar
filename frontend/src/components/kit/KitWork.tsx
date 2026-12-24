@@ -9,51 +9,71 @@ import "./kitWork.css";
 
 /** Where one piece of work stands. The order is the order of the bar. */
 export type WorkStage = "app" | "engineer" | "send" | "done";
+const STAGES = ["app", "engineer", "send", "done"] as const;
 export interface WorkRow {
   id: string; name: string; sign: ReactNode;
-  /** One short line under the name. */
-  line: string;
-  parts: Array<{ stage: WorkStage; count: number }>;
-  late: number; /** What stands where the late figure would, when nothing can be late. */ lateWords: string;
-  /** Nothing of this kind is held: said in words, no bar. */
-  empty?: boolean;
+  parts: Partial<Record<WorkStage, number>>;
+  /** Said in place of a bar: nothing of this kind, or no steps recorded. */
+  words?: string;
+  late: number; /** How long the oldest has waited, when its day is known. */ wait?: string;
+  onOpen?: () => void;
 }
 
 const n = (value: number) => value.toLocaleString("en-US");
 
-/** One row per kind: its name, where its work stands, and what is late. The chosen one's reason stands beside the board. */
-export function WorkBoard({ label, rows, stages, chosen, onChoose, children }: {
-  label: string; rows: WorkRow[]; stages: Record<WorkStage, string>; chosen: string; onChoose: (id: string) => void; children: ReactNode;
-}) {
-  const at = rows.findIndex((r) => r.id === chosen);
-  const used = (["app", "engineer", "send", "done"] as const).filter((s) => rows.some((r) => r.parts.some((p) => p.stage === s && p.count > 0)));
+/** One line per kind, every bar on ONE scale, so a long bar is much work and a short one little; a press opens the kind's own list. */
+export function WorkBoard({ id, title, rows, stages, foot }: { id: string; title: string; rows: WorkRow[]; stages: Record<WorkStage, string>; foot?: ReactNode }) {
+  const sum = (r: WorkRow) => STAGES.reduce((s, k) => s + (r.parts[k] ?? 0), 0);
+  const most = Math.max(1, ...rows.map(sum));
+  const used = STAGES.filter((k) => rows.some((r) => (r.parts[k] ?? 0) > 0));
   return (
-    <div className="kit-work">
-      <div className="kit-work__side">
-        <p className="kit-legend kit-work__legend" aria-hidden="true">{used.map((s) => <span key={s}><i className={`kit-stage kit-stage--${s}`} />{stages[s]}</span>)}</p>
-        <div className="kit-work__list" role="group" aria-label={label}>
-          {rows.map((r, i) => {
-            const parts = r.parts.filter((p) => p.count > 0);
-            const said = parts.map((p) => `${n(p.count)} ${stages[p.stage].toLowerCase()}`).join(", ");
-            return (
-              <button key={r.id} type="button" className={`kit-part kit-work__row${r.late > 0 ? " kit-work__row--late" : ""}${r.empty ? " kit-work__row--empty" : ""}`} aria-pressed={r.id === chosen} style={{ order: i * 2 }} onClick={() => onChoose(r.id)}>
-                {r.sign}
-                <span className="kit-work__name"><strong>{r.name}</strong>{" "}<span>{r.line}</span></span>
-                <span className={r.late > 0 ? "kit-work__late" : "kit-work__late kit-work__late--none"}>{r.late > 0 ? <><b>{n(r.late)}</b> late</> : r.lateWords}</span>
-                {parts.length > 0 ? (
-                  <span className="kit-work__bar">
-                    <span className="sr-only">{said}</span>
-                    {parts.map((p) => <span key={p.stage} aria-hidden="true" className={`kit-stage kit-stage--${p.stage}`} style={{ "--kit-share": p.count } as CSSProperties}>{n(p.count)}</span>)}
-                  </span>
-                ) : null}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-      <div className="kit-needs__why kit-work__why" aria-live="polite" style={{ order: at * 2 + 1 }}>{children}</div>
-    </div>
+    <section className="kit-work" aria-labelledby={id}>
+      <div className="kit-work__head"><h2 id={id}>{title}</h2>
+        <p className="kit-legend" aria-hidden="true">{used.map((k) => <span key={k}><i className={`kit-stage kit-stage--${k}`} />{stages[k]}</span>)}</p></div>
+      <ul className="kit-work__list">
+        {rows.map((r) => {
+          const said = r.words ?? STAGES.filter((k) => (r.parts[k] ?? 0) > 0).map((k) => `${n(r.parts[k]!)} ${stages[k].toLowerCase()}`).join(", ");
+          const inside = <>
+            {r.sign}
+            <span className="kit-work__name">{r.name}</span>{" "}
+            <span className="kit-work__bar">{r.words ? <span className="kit-work__words">{r.words}</span> : <>
+              <span className="sr-only">{said}</span>
+              {STAGES.map((k) => { const c = r.parts[k] ?? 0; return c > 0 ? <span key={k} aria-hidden="true" className={`kit-stage kit-stage--${k}`} style={{ "--kit-share": `${(100 * c) / most}%` } as CSSProperties}>{n(c)}</span> : null; })}</>}
+            </span>{" "}
+            <span className="kit-work__side">{r.late > 0 ? <strong className="kit-work__late">{n(r.late)} late</strong> : null}{r.late > 0 && r.wait ? " " : null}{r.wait ? <span>{r.wait}</span> : null}</span>
+          </>;
+          return <li key={r.id}>{r.onOpen ? <button type="button" className="kit-part kit-work__row" onClick={r.onOpen}>{inside}</button> : <div className="kit-work__row">{inside}</div>}</li>;
+        })}
+      </ul>
+      {foot ? <p className="kit-work__foot">{foot}</p> : null}
+    </section>
   );
+}
+
+export interface FirstThing { key: string; title: string; why: string; late?: boolean; rows?: Array<{ key: string; name: string; text: string; note?: string; onOpen: () => void }>; /** A press on the title opens its list. */ onOpen?: () => void; /** Said when more are in the list than stand here. */ more?: string }
+
+/** What to do first, in order: the first with its items, the others in one line each. */
+export function FirstThings({ id, title, things }: { id: string; title: string; things: FirstThing[] }) {
+  return (
+    <section className="kit-first" aria-labelledby={id}>
+      <h2 id={id}>{title}</h2>
+      <ol>
+        {things.map((t) => (
+          <li key={t.key} className={t.late ? "kit-first__one kit-first__one--late" : "kit-first__one"}>
+            <h3>{t.onOpen ? <button type="button" className="kit-open kit-first__title" onClick={t.onOpen}>{t.title}</button> : t.title}</h3>
+            <p>{t.why}</p>
+            {t.rows?.length ? <ul>{t.rows.map((r) => <li key={r.key}><span className="kit-first__name">{r.name}</span> <button type="button" className="kit-open kit-first__text" onClick={r.onOpen}>{r.text}</button>{r.note ? <span className="kit-first__note">{r.note}</span> : null}</li>)}</ul> : null}
+            {t.more && t.onOpen ? <button type="button" className="kit-open kit-first__go" onClick={t.onOpen}>{t.more}</button> : null}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+/** Two parts of the band beside each other on a wide window. */
+export function BandPair({ children }: { children: ReactNode }) {
+  return <div className="kit-band-pair">{children}</div>;
 }
 
 /** What came in each week, one bar a week, one colour a kind; the week's total stands over it. */

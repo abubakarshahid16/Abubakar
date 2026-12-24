@@ -259,15 +259,10 @@ export function dueTitle(due: Array<{ day: string; queries: unknown[] }>): strin
   return `The next reply is due ${next === due[0] ? "today" : `on ${at.name} ${at.date} ${at.month}`}`;
 }
 
-/** How much is due soon, and the day that holds the most of it (owner, 24 Dec 2026: a day's name alone tells nobody what to do). */
-export function soonTitle(due: Array<{ day: string; queries: unknown[] }>): string {
-  const soon = due.slice(0, 8);
-  const all = soon.reduce((s, d) => s + d.queries.length, 0);
-  if (all < 2) return dueTitle(due);
-  const most = soon.reduce((a, b) => (b.queries.length > a.queries.length ? b : a), soon[0]);
-  const p = dayParts(most.day);
-  const day = most === due[0] ? "today" : `on ${p.name} ${p.date} ${p.month}`;
-  return `${n(all)} replies are due within a week${most.queries.length === all ? `, all ${day}` : most.queries.length > 1 ? `, ${n(most.queries.length)} of them ${day}` : ""}`;
+/** The same count in few words, where the days stand right under it. */
+export function weekTitle(due: Array<{ day: string; queries: unknown[] }>): string {
+  const all = due.slice(0, 8).reduce((s, d) => s + d.queries.length, 0);
+  return all === 0 ? "No reply is due within a week" : `${n(all)} ${plural(all, "reply is", "replies are")} due within a week`;
 }
 
 /** What the list of due days holds and what it cannot hold. */
@@ -316,6 +311,9 @@ export function changeWords(c: DashboardBrief["changes"][number]): string {
   const ref = (c.ref && queryTag({ ref_display: c.ref })) || c.ref;
   switch (c.what) {
     case "papers_added": return `${n(k)} ${plural(k, "paper was", "papers were")} added to the library.`;
+    case "submittals_added": return `${n(k)} ${plural(k, "submittal", "submittals")} came in.`;
+    case "papers_reviewed": return `${n(k)} ${plural(k, "paper was", "papers were")} reviewed by the app.`;
+    case "reviews_signed": return `${n(k)} ${plural(k, "review was", "reviews were")} signed by an engineer.`;
     case "values_corrected": return `${n(k)} register ${plural(k, "value was", "values were")} corrected by a person.`;
     case "query_received": return `${ref ?? "A query"} came in.`;
     case "follow_up_received": return `A follow-up came in on ${ref ?? "a query"}.`;
@@ -324,4 +322,17 @@ export function changeWords(c: DashboardBrief["changes"][number]): string {
     case "reply_approved": return `The reply to ${ref ?? "a query"} was approved.`;
     default: return "";
   }
+}
+
+/** Two or more of the same happening on one day are one line ("20 replies were approved"), at the time of the newest; what counts most to a
+ *  reader comes before the loading of papers. */
+export function groupChanges(changes: DashboardBrief["changes"], dayOf: (iso: string) => string | null): Array<{ key: string; at: string; words: string; query_id: string | null }> {
+  const many: Record<string, (k: number) => string> = {
+    query_received: (k) => `${n(k)} questions came in.`, follow_up_received: (k) => `Follow-ups came in on ${n(k)} questions.`, reply_written: (k) => `New replies were written for ${n(k)} questions.`,
+    reply_approved: (k) => `${n(k)} replies were approved.`, approval_overtaken: (k) => `${n(k)} approved replies were written again and are not approved yet.`,
+  };
+  const groups = new Map<string, DashboardBrief["changes"]>();
+  for (const c of changes) { const key = `${dayOf(c.at)}-${c.what}`; groups.set(key, [...(groups.get(key) ?? []), c]); }
+  return [...groups].map(([key, of]) => ({ key, at: of.map((c) => c.at).sort().at(-1)!, words: of.length > 1 && many[of[0].what] ? many[of[0].what](of.length) : changeWords(of[0]), query_id: of.length > 1 ? null : of[0].query_id }))
+    .filter((c) => c.words).sort((a, b) => b.at.localeCompare(a.at));
 }

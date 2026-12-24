@@ -16,7 +16,7 @@ from collections import Counter
 from datetime import UTC, datetime, time, timedelta
 from typing import Any
 
-from . import access, states, technical_queries, technical_query_inbox
+from . import access, dashboard_work, states, technical_queries, technical_query_inbox
 from . import document_register as R
 from . import document_register_list as L
 from .db import connect
@@ -35,15 +35,33 @@ def _later(one: str, other: str) -> bool:
 
 
 def brief(scope: access.AccessScope) -> dict[str, Any]:
+    from . import technical_query_about
+
     today = technical_query_inbox.today()
     queries, query_rows = _queries(scope, today)
     rows = L.all_rows(scope)
+    may_open = (
+        None if scope.unrestricted else frozenset(scope.readable_with_attachments)
+    )
+    about = (
+        technical_query_about.lines([r for r, _ in query_rows], may_open)
+        if query_rows
+        else {}
+    )
     return {
         "as_of": datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z"),
         "today": today.isoformat(),
         "queries": queries,
         "documents": _documents(scope, rows, today),
         "changes": _changes(rows, query_rows, today),
+        "work": dashboard_work.work(
+            frozenset(scope.allowed_document_ids),
+            query_rows,
+            rows,
+            about,
+            _from_library() if query_rows else set(),
+            today,
+        ),
     }
 
 
@@ -264,6 +282,30 @@ def _same_number(rows: list[dict]) -> list[dict]:
 # ----------------------------------------------------------------------------------------------------------------------- changes
 
 
+def _reviewed(conn, mine: set[str], counted, start: str) -> None:
+    """Papers whose review finished, and reviews signed, by day; each paper once a day however often it was reviewed."""
+    from . import aim_review_store, submittal_review
+
+    submittal_review.ensure_schema()
+    has = {
+        r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+    }
+    done: dict[tuple, str] = {}
+    signed: dict[tuple, str] = {}
+    parts = [
+        ("SELECT submittal_document_id, completed_at FROM review_runs WHERE status = 'completed' AND completed_at >= ?", "review_runs", done),
+        (f"SELECT paper_document_id, finished_at FROM {aim_review_store.RUNS} WHERE status IN ('done', 'stopped') AND finished_at >= ?", aim_review_store.RUNS, done),
+        (f"SELECT paper_document_id, signed_at FROM {aim_review_store.SIGNOFFS} WHERE signed_at >= ?", aim_review_store.SIGNOFFS, signed),
+    ]  # fmt: skip
+    for sql, table, into in parts:
+        for doc, at in conn.execute(sql, (start,)) if table in has else ():
+            if doc in mine:
+                key = (doc, technical_query_inbox.saudi_day(at))
+                into[key] = max(into.get(key, ""), str(at))
+    counted("papers_reviewed", list(done.values()))
+    counted("reviews_signed", list(signed.values()))
+
+
 def _changes(rows: list[dict], queries: list[tuple[dict, dict]], today) -> list[dict]:
     """What happened today and yesterday, newest first. Papers and register values are counted by day; a query is named one by one."""
     from .technical_query_subject import display_number
@@ -319,6 +361,15 @@ def _changes(rows: list[dict], queries: list[tuple[dict, dict]], today) -> list[
                     "query_id": row["id"],
                 }
             )
+    _reviewed(conn, mine, counted, start)
+    counted(
+        "submittals_added",
+        [
+            r["uploaded_at"]
+            for r in rows
+            if r["role"] == "CONTRACTOR_SUBMITTAL" and r["uploaded_at"]
+        ],
+    )
     if refs:
         latest = conn.execute(
             "SELECT query_id, MAX(created_at) AS at FROM query_drafts WHERE created_at >= ? GROUP BY query_id",

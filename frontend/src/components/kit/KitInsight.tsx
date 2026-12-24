@@ -163,15 +163,15 @@ const WIDEST = 3;
  * EVERY DATED QUESTION ON ITS DAY: one pressable mark each, what is late first, then the days ahead (the design the owner approved on
  * 24 Dec 2026). A full mark has a reply to approve, a lighter one has none yet; the line under the days says what is pointed at.
  */
-export function Horizon({ label, days, legend, hint, onMore }: {
-  label: string; days: HorizonDay[]; legend: Array<{ key: string; look: string; words: string }>; hint: string; onMore: () => void;
+export function Horizon({ label, days, legend, hint, onMore, week = false }: {
+  /** A week only: every day of it stands even where there is little room. */ week?: boolean; label: string; days: HorizonDay[]; legend: Array<{ key: string; look: string; words: string }>; hint: string; onMore: () => void;
 }) {
   const [said, setSaid] = useState<string | null>(null);
   const wide = (d: HorizonDay) => (d.tone === "late" ? Math.min(WIDEST, Math.max(1, Math.ceil(d.marks.length / TALL))) : 1);
   const room = (d: HorizonDay) => TALL * wide(d);
   const columns = days.map((d) => (d.slim ? "minmax(26px, 0.4fr)" : d.marks.length === 0 ? "minmax(38px, 0.7fr)" : `minmax(${72 * wide(d)}px, ${wide(d)}fr)`)).join(" ");
   return (
-    <div className="kit-horizon">
+    <div className={week ? "kit-horizon kit-horizon--week" : "kit-horizon"}>
       <ol className="kit-horizon__days" aria-label={label} style={{ "--kit-days": columns } as CSSProperties} onPointerLeave={() => setSaid(null)}>
         {days.map((d, at) => {
           const shown = d.marks.length > room(d) ? d.marks.slice(0, room(d) - 1) : d.marks;

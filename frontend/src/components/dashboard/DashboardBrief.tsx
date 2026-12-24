@@ -13,15 +13,15 @@ import { formatSaudi, saudiDay } from "../../format/when";
 import { usePoll } from "../../hooks/usePoll";
 import type { ManagementSummary, MetricWarning, MissingStandard, ReviewDashboard } from "../../types/api";
 import { Button, LinkButton, Notice, OpenButton, Small, Stack } from "../kit/Kit";
-import { Band, BandPart, Columns, DayBars, DueList, Feed, Horizon, Insight, NeedsBoard, NeedTiles, PairBars, ProgressRows, RankBars, Reason, type DueRow, type HorizonDay, type HorizonMark } from "../kit/KitInsight";
-import { StackBars, Steps, WorkBoard, type WorkStage } from "../kit/KitWork";
+import { Band, BandPart, Columns, DayBars, DueList, Feed, Horizon, Insight, NeedsBoard, PairBars, ProgressRows, RankBars, Reason, type DueRow, type HorizonDay, type HorizonMark } from "../kit/KitInsight";
+import { BandPair, FirstThings, StackBars, Steps, WorkBoard, type WorkStage } from "../kit/KitWork";
 import { PaperSign } from "../kit/PaperSign";
 import type { Work, WorkItem, WorkKind } from "../../api/dashboardWork";
-import { inOrder, lateWords, lineOf, reasonOf, weeksWords, workHeadline, workLead } from "./workWords";
+import { firstThings, inOrder, waitNote, waitOf, weeksWords, wordsOf, workHeadline } from "./workWords";
 import { familyOf } from "../register/typeFamily";
 import {
-  addedTitle, changeWords, dayParts, dueNote, dueTitle, soonTitle, headline, missingFigures, missingFirst, missingNote, missingTitle, needs, plural, readingNote, readingTitle,
-  shortTag, subjectOf, tagOf, weeksNote, weeksTitle, type NeedId, type Target,
+  addedTitle, changeWords, dayParts, dueNote, dueTitle, weekTitle, headline, missingFigures, missingFirst, missingNote, missingTitle, needs, plural, readingNote, readingTitle,
+  shortTag, subjectOf, tagOf, weeksNote, weeksTitle, groupChanges, type Need, type NeedId, type Target,
 } from "./needsYou";
 
 /** Said at the top to everybody but an administrator: a manager must not take a part for the whole project. */
@@ -68,17 +68,18 @@ export function DashboardBrief({ delivery, warnings, isAdmin, onRetry, onOpen, a
 
   const figures = { brief, reviews, missing, delivery, warnings, isAdmin };
   const work = brief?.work;
-  const all = needs(figures);
   if (brief && work) {
-    const library = all.filter((x) => QUIET.has(x.id));
+    const list = needs(figures);
     return (
       <>
-        <Band titleId="dashboard-title" title={workHeadline(work)} eyebrow={readAt(brief)} actions={actions} lead={[workLead(work), isAdmin ? "" : OWN_FIGURES].filter(Boolean).join(" ")}>
-          <WorkPart work={work} chosen={chosen} onChoose={setChosen} onOpen={onOpen} />
-          {brief.queries ? <Deadlines queries={brief.queries} onOpen={onOpen} /> : null}
-          {library.length > 0 ? <NeedTiles label="When there is time: the library" tiles={library.map((x) => ({ id: x.id, count: x.count, what: x.what, words: x.action?.words ?? x.where, pressed: false, onPress: () => x.action && onOpen(x.action.to) }))} /> : null}
+        <Band titleId="dashboard-title" title={workHeadline(work)} eyebrow={readAt(brief)} actions={actions} lead={isAdmin ? undefined : OWN_FIGURES}>
+          <WorkPart work={work} today={brief.today} onOpen={onOpen} />
+          <BandPair>
+            {brief.queries ? <Deadlines queries={brief.queries} onOpen={onOpen} ahead /> : null}
+            <Changed brief={brief} onOpen={onOpen} />
+          </BandPair>
         </Band>
-        <Findings brief={brief} missing={missing} onOpen={onOpen} />
+        <Findings brief={brief} missing={missing} onOpen={onOpen} library={list.filter((x) => QUIET.has(x.id))} />
       </>
     );
   }
@@ -106,29 +107,38 @@ export function DashboardBrief({ delivery, warnings, isAdmin, onRetry, onOpen, a
   );
 }
 
-const STAGES: Record<WorkStage, string> = { app: "With the app", engineer: "Waits for an engineer", send: "Approved, to send", done: "Done" };
-const LATE_SEARCH: Record<string, string> = { technicalQueries: "?show=overdue" };
+const STAGES: Record<WorkStage, string> = { app: "In work", engineer: "Waits for an engineer", send: "Approved, to be sent", done: "Done" };
 const ROWS_SHOWN = 5;
 const shortDay = (day: string) => { const p = dayParts(day.slice(0, 10)); return `${p.date} ${p.month.slice(0, 3)}`; };
+const longDay = (day: string) => { const p = dayParts(day.slice(0, 10)); return `${p.name} ${p.date} ${p.month}`; };
+const openKind = (k: WorkKind, search?: string): Target => ({ view: k.page, search: search ?? k.search ?? undefined });
+const openItem = (k: WorkKind, i: WorkItem): Target => (k.page === "deliverables" ? { view: "deliverables" } : k.page === "documents" ? { view: "documents", search: `?open=${encodeURIComponent(i.id)}` }
+  : k.page === "review" && !i.reviewed_run ? { view: "review", search: `?document=${encodeURIComponent(i.document_id ?? i.id)}` } : { view: k.page, id: i.id });
 
-/** Every kind of work a contractor sends or asks for, and the reason of the chosen one. */
-function WorkPart({ work, chosen, onChoose, onOpen }: { work: Work; chosen: string | null; onChoose: (id: string) => void; onOpen: (to: Target) => void }) {
-  const kinds = inOrder(work.kinds);
-  const current = kinds.find((k) => k.id === chosen) ?? kinds[0];
-  if (!current) return null;
-  const why = reasonOf(current);
-  const note = (i: WorkItem) => (i.days_left != null ? (i.days_left < 0 ? `${-i.days_left} ${plural(-i.days_left, "day", "days")} late` : i.days_left === 0 ? "due today" : `due in ${i.days_left} ${plural(i.days_left, "day", "days")}`) : i.comments != null ? `${i.comments} ${plural(i.comments, "comment", "comments")}` : undefined);
-  const to = (k: WorkKind): Target => ({ view: k.page, search: (k.late > 0 && LATE_SEARCH[k.page]) || k.search || undefined });
-  const rows = current.items.slice(0, ROWS_SHOWN);
+/** Every kind of work a contractor sends or asks for, and beside it what to do first. */
+function WorkPart({ work, today, onOpen }: { work: Work; today: string; onOpen: (to: Target) => void }) {
+  const things = firstThings(work, today, longDay);
   return (
-    <WorkBoard label="Everything a contractor sent or asked, what is late first" stages={STAGES} chosen={current.id} onChoose={onChoose}
-      rows={kinds.map((k) => ({ id: k.id, name: k.label, sign: <PaperSign type={k.sign} family={familyOf(k.sign)} />, line: lineOf(k), late: k.late, lateWords: lateWords(k), empty: k.total === 0,
-        parts: (["app", "engineer", "send", "done"] as const).map((stage) => ({ stage, count: k.stages?.[stage] ?? 0 })) }))}>
-      <Reason title={why.title} why={why.why} decide={why.decide}
-        rows={rows.map((i) => ({ key: i.id, name: i.name, text: i.text ?? STAGES[i.stage], note: note(i), tone: (i.days_left ?? 0) < 0 ? "late" as const : undefined, onOpen: () => onOpen({ view: current.page, id: i.id }) }))}
-        action={why.action ? <Button variant="primary" onClick={() => onOpen(to(current))}>{why.action}</Button> : undefined}
-        foot={current.items.length > rows.length || current.total > rows.length ? (rows.length > 0 ? `${rows.length} of ${current.total.toLocaleString("en-US")} are shown.` : undefined) : undefined} />
-    </WorkBoard>
+    <BandPair>
+      <WorkBoard id="work-title" title="All contractor work" stages={STAGES} foot={waitNote(work)}
+        rows={inOrder(work.kinds).map((k) => ({ id: k.id, name: k.label, sign: <PaperSign type={k.sign} family={familyOf(k.sign)} />, parts: k.stages ?? {}, words: wordsOf(k), late: k.late, wait: waitOf(k, today),
+          onOpen: k.total > 0 ? () => onOpen(openKind(k)) : undefined }))} />
+      {things.length > 0 ? <FirstThings id="first-title" title="What to do first" things={things.map((t) => ({
+        key: t.key, title: t.title, why: t.why, late: t.late,
+        rows: t.items?.map((i) => ({ key: i.id, name: i.query ? shortTag(i.query) : i.name, text: i.query ? subjectOf(i.query) : i.text ?? "", note: i.days_left !== null && i.days_left < 0 ? `${-i.days_left} ${plural(-i.days_left, "day", "days")}` : undefined, onOpen: () => onOpen(openItem(t.kind, i)) })),
+        more: t.more, onOpen: () => onOpen(openKind(t.kind, t.search)),
+      }))} /> : null}
+    </BandPair>
+  );
+}
+
+/** What happened today and yesterday over every kind of work, the same happenings of a day as one line. */
+function Changed({ brief, onOpen }: { brief: Brief; onOpen: (to: Target) => void }) {
+  const rows = groupChanges(brief.changes, saudiDay).slice(0, ROWS_SHOWN);
+  return (
+    <BandPart id="changed-title" testId="changes" title="What changed since yesterday">
+      {rows.length === 0 ? <Small>Nothing new since yesterday.</Small> : <Feed rows={rows.map((c) => ({ key: c.key, when: changedAt(c.at, brief.today), text: c.query_id ? <OpenButton onClick={() => onOpen({ view: "technicalQueries", id: c.query_id! })}>{c.words}</OpenButton> : c.words }))} />}
+    </BandPart>
   );
 }
 
@@ -137,7 +147,7 @@ const READY_WORDS: Record<string, string> = { "Awaiting approval": "reply ready 
 const isReady = (x: BriefQuery) => x.status in READY_WORDS;
 
 /** Every dated question on its day, what is late first; the same questions as a list, for who would rather read. */
-function Deadlines({ queries: q, onOpen }: { queries: NonNullable<Brief["queries"]>; onOpen: (to: Target) => void }) {
+function Deadlines({ queries: q, onOpen, ahead = false }: { queries: NonNullable<Brief["queries"]>; onOpen: (to: Target) => void; /** Only the days ahead: what is late already stands beside it. */ ahead?: boolean }) {
   const [asList, setAsList] = useState(false);
   const open = (x: BriefQuery) => () => onOpen({ view: "technicalQueries", id: x.id });
   const about = (x: BriefQuery) => (subjectOf(x) === tagOf(x) ? "" : subjectOf(x));
@@ -145,10 +155,11 @@ function Deadlines({ queries: q, onOpen }: { queries: NonNullable<Brief["queries
     key: x.id, label: shortTag(x), late, ready: isReady(x), onOpen: open(x), about: `${[tagOf(x) || "Question", about(x)].filter(Boolean).join(", ")}. ${when(x)}, ${READY_WORDS[x.status] ?? "no reply ready yet"}.`,
   });
   const lateBy = (x: BriefQuery) => `${-(x.days_left ?? 0)} ${plural(-(x.days_left ?? 0), "day", "days")} late`;
-  const late = q.late.rows, first = q.due[0]?.day;
+  const late = ahead ? [] : q.late.rows, first = q.due[0]?.day;
+  const drawn = ahead ? q.due.slice(0, 8) : q.due; // beside the board: today and the seven days after it
   const days: HorizonDay[] = [
     ...(late.length > 0 ? [{ key: "late", name: "Late", date: `${q.late.count} in all`, tone: "late" as const, marks: late.map(mark(lateBy, true)) }] : []),
-    ...q.due.map((x) => {
+    ...drawn.map((x) => {
       const p = dayParts(x.day), today = x.day === first, slim = p.weekend && !today && x.queries.length === 0;
       return { key: x.day, name: today ? "Today" : slim ? p.short.slice(0, 2) : p.short, date: slim ? String(p.date) : `${p.date} ${p.month.slice(0, 3)}`, short: String(p.date), tone: today ? "today" as const : undefined, slim,
         marks: x.queries.map(mark(() => `Due ${today ? "today" : `${p.name} ${p.date} ${p.month}`}`)) };
@@ -170,10 +181,10 @@ function Deadlines({ queries: q, onOpen }: { queries: NonNullable<Brief["queries
     { key: "c", look: "kit-mark--ready", words: `Coming, ${left(false)}`, used: has(false, true) }, { key: "d", look: "", words: "Coming, no reply ready", used: has(false, false) },
   ].filter((x) => x.used);
   return (
-    <BandPart id="deadlines-title" testId="due-days" title={soonTitle(q.due)} note={dueNote(q)} panel={asList}
+    <BandPart id="deadlines-title" testId="due-days" title={ahead ? weekTitle(q.due) : dueTitle(q.due)} note={dueNote(q)} panel={asList}
       action={<LinkButton tone="inherit" weight="semibold" onClick={() => setAsList((x) => !x)}>{asList ? "Show the days" : "Read as a list"}</LinkButton>}>
       {asList ? <DueList label="Open questions by deadline" days={list} />
-        : <Horizon label="Open questions by deadline" days={days} legend={legend} hint="Point at a question to see its subject. Press it to open it." onMore={() => setAsList(true)} />}
+        : <Horizon week={ahead} label="Open questions by deadline" days={days} legend={legend} hint="Point at a question to see its subject. Press it to open it." onMore={() => setAsList(true)} />}
     </BandPart>
   );
 }
@@ -207,7 +218,7 @@ function Reviewed({ work, onOpen }: { work: Work; onOpen: (to: Target) => void }
   );
 }
 
-function Findings({ brief, missing, onOpen }: { brief: Brief; missing: MissingStandard[] | null | undefined; onOpen: (to: Target) => void }) {
+function Findings({ brief, missing, onOpen, library = [] }: { brief: Brief; missing: MissingStandard[] | null | undefined; onOpen: (to: Target) => void; library?: Need[] }) {
   const { queries: q, documents: d } = brief;
   const spread = d.added.filter((x) => x.count > 0).length > 2; // papers of one or two days are a line of "What changed", not a chart
   const kinds = [...d.kinds].sort((a, b) => b.total - a.total);
@@ -231,7 +242,7 @@ function Findings({ brief, missing, onOpen }: { brief: Brief; missing: MissingSt
         {spread ? <Insight testId="added" title={addedTitle(d.added)} note={`Papers added each day, the last ${d.added.length} days: ${d.added.reduce((s, x) => s + x.count, 0).toLocaleString("en-US")} in all.`}>
           <DayBars label="Papers added each day" days={d.added.map((x, i) => ({ key: x.day, name: String(dayParts(x.day).date), value: x.count, strong: i >= d.added.length - 2 }))} />
         </Insight> : null}
-        <Insight testId="changes" title="What changed since yesterday">
+        {brief.work ? null : <Insight testId="changes" title="What changed since yesterday">
           {changes.length === 0 ? <Small>No new paper, correction, question or reply since yesterday.</Small> : (
             <Feed rows={changes.slice(0, CHANGES).map((c, i) => ({
               key: `${c.what}-${c.query_id ?? ""}-${c.at}-${i}`, when: changedAt(c.at, brief.today),
@@ -239,7 +250,7 @@ function Findings({ brief, missing, onOpen }: { brief: Brief; missing: MissingSt
             }))} />
           )}
           {changes.length > CHANGES ? <Small>The newest {CHANGES} of {changes.length} are shown.</Small> : null}
-        </Insight>
+        </Insight>}
         <Insight testId="missing-standards" title={missing === undefined ? "Missing standards" : missing === null ? "The missing standards could not be read" : missingTitle(gaps, missing.length)} note={missingNote(gaps, missing?.length ?? 0)}>
           {missing === undefined ? <Small>{READING_CITED}.</Small> : (
             <Stack gap={4}>
@@ -249,6 +260,7 @@ function Findings({ brief, missing, onOpen }: { brief: Brief; missing: MissingSt
           )}
         </Insight>
       </Columns>
+      {library.length > 0 ? <Small>In the library: {library.map((x, i) => <span key={x.id}>{i ? ", " : ""}<LinkButton onClick={() => x.action && onOpen(x.action.to)}>{x.count.toLocaleString("en-US")} {x.what}</LinkButton></span>)}.</Small> : null}
       <Small>Only the papers and questions you may open are counted here.</Small>
     </Stack>
   );

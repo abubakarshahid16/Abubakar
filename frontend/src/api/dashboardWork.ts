@@ -1,5 +1,7 @@
 /** Every kind of contractor work (`work` of `GET /api/dashboard/brief`): the server counts each kind from the rows its own page lists, and a
  *  kind it finds in the data is here without a change of this file. */
+import type { BriefQuery } from "./dashboardBrief";
+
 export type WorkStage = "app" | "engineer" | "send" | "done";
 export interface WorkItem {
   id: string;
@@ -7,7 +9,11 @@ export interface WorkItem {
   text: string | null;
   days_left: number | null;
   stage: WorkStage;
-  /** Steps of a reviewed paper, when it is one. */
+  /** A question: the line its subject is read from, as in every other list. */
+  query?: BriefQuery | null;
+  /** A reviewed paper: the day of each step it has passed. */
+  document_id?: string | null;
+  reviewed_run?: boolean;
   added?: string | null;
   reviewed?: string | null;
   signed?: string | null;
@@ -24,7 +30,15 @@ export interface WorkKind {
   /** null: this kind has no such steps recorded (letters). */
   stages: Record<WorkStage, number> | null;
   late: number;
+  /** Of the late ones: approved, only the sending is left. */
+  late_to_send: number;
   dated: number;
+  stopped: number;
+  /** Due in the next seven days, the late ones left out. */
+  soon: { app: number; engineer: number; send: number; first: string } | null;
+  /** The day the longest waiting one came or was reviewed; `not_timed`: open ones whose day the app does not know. */
+  since: string | null;
+  not_timed: number;
   page: "technicalQueries" | "review" | "deliverables" | "documents";
   search: string | null;
   items: WorkItem[];

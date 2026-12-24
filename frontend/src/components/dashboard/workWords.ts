@@ -1,77 +1,92 @@
 /**
  * THE WORDS OF THE WORK BOARD (owner, 24 Dec 2026: the Dashboard covers everything a contractor sends or asks). Pure: it turns the
- * server's counts into sentences, and it knows no kind by name except where a sentence would be wrong without it.
+ * server's counts into sentences and an order of what to do first. It counts nothing itself and knows no kind by name.
  */
-import type { Work, WorkKind } from "../../api/dashboardWork";
+import type { Work, WorkItem, WorkKind } from "../../api/dashboardWork";
 
 const n = (v: number) => v.toLocaleString("en-US");
-export const nameOf = (k: WorkKind, count: number) => (count === 1 ? k.one : k.many);
+const one = (c: number, single: string, several: string) => (c === 1 ? single : several);
+export const nameOf = (k: WorkKind, count: number) => one(count, k.one, k.many);
 const listed = (parts: string[]) => (parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`);
 const waits = (k: WorkKind) => k.stages?.engineer ?? 0;
-const toSend = (k: WorkKind) => k.stages?.send ?? 0;
+const open = (k: WorkKind) => (k.stages ? k.stages.app + k.stages.engineer + k.stages.send : 0);
+const isReview = (k: WorkKind) => k.page === "review";
+const total = (work: Work, of: (k: WorkKind) => number) => work.kinds.reduce((s, k) => s + of(k), 0);
 
-/** What is late first, then the most waiting; a kind with no steps, then one that holds nothing, at the end. */
+export const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to.slice(0, 10)}T00:00:00Z`) - Date.parse(`${from.slice(0, 10)}T00:00:00Z`)) / 86_400_000);
+
+/** The most open work first; a kind with no steps recorded, then one that holds nothing, at the end. */
 export function inOrder(kinds: readonly WorkKind[]): WorkKind[] {
   const rank = (k: WorkKind) => (k.total === 0 ? 2 : k.stages === null ? 1 : 0);
-  return [...kinds].sort((a, b) => rank(a) - rank(b) || Number(b.late > 0) - Number(a.late > 0) || waits(b) + toSend(b) - waits(a) - toSend(a) || a.label.localeCompare(b.label));
+  return [...kinds].sort((a, b) => rank(a) - rank(b) || open(b) - open(a) || a.label.localeCompare(b.label));
 }
 
+/** What is late and what waits, over every kind. */
 export function workHeadline(work: Work): string {
-  const late = inOrder(work.kinds).filter((k) => k.late > 0);
-  const waiting = work.kinds.reduce((s, k) => s + waits(k), 0);
-  const count = late.reduce((s, k) => s + k.late, 0);
-  if (count > 0) {
-    const what = late.length === 1 ? `${n(count)} ${nameOf(late[0], count)} ${count === 1 ? "is" : "are"} late` : `${n(count)} items are late: ${listed(late.map((k) => `${n(k.late)} ${nameOf(k, k.late)}`))}`;
-    const shown = late.flatMap((k) => k.items.filter((i) => (i.days_left ?? 0) < 0));
-    const onlySending = shown.length === count && shown.every((i) => i.stage === "send");
-    return onlySending ? `${what}, and only the sending is left` : waiting > 0 ? `${what}, and ${n(waiting)} more wait for an engineer` : what;
+  const late = work.kinds.filter((k) => k.late > 0).sort((a, b) => b.late - a.late);
+  const count = total(work, (k) => k.late), waiting = total(work, waits);
+  const what = late.length === 1 ? `${n(count)} ${nameOf(late[0], count)}` : `${n(count)} items`;
+  const wait = `${n(waiting)} ${one(waiting, "item waits", "items wait")} for an engineer`;
+  if (count > 0) return waiting > 0 ? `${what} ${one(count, "is", "are")} late and ${wait}` : `${what} ${one(count, "is", "are")} late`;
+  if (waiting > 0) return total(work, (k) => k.dated) > 0 ? `No known deadline has passed, and ${wait}` : wait;
+  return total(work, open) > 0 ? `${n(total(work, open))} ${one(total(work, open), "item is", "items are")} in work, none waits for an engineer` : "Nothing from a contractor waits";
+}
+
+/** What stands in place of a bar. */
+export function wordsOf(k: WorkKind): string | undefined {
+  if (k.total === 0) return "none in the app yet";
+  if (k.stages === null) return `${n(k.total)} kept, answers not recorded`;
+  return undefined;
+}
+export function waitOf(k: WorkKind, today: string): string | undefined {
+  if (!k.since || open(k) === 0) return undefined;
+  const d = daysBetween(k.since, today);
+  return d <= 0 ? "since today" : `oldest ${n(d)} ${one(d, "day", "days")}`;
+}
+/** What the waiting times leave out, said once under the board. */
+export function waitNote(work: Work): string | undefined {
+  const timed = work.kinds.filter((k) => k.since && open(k) > 0);
+  if (timed.length === 0) return undefined;
+  const left = timed.reduce((s, k) => s + k.not_timed, 0);
+  const how = timed.some(isReview) ? "Days since it came in, or since its review." : "Days since it came in.";
+  return left > 0 ? `${how} ${n(left)} ${one(left, "question", "questions")} from papers loaded into the app ${one(left, "is", "are")} left out: the day ${one(left, "it", "they")} came is not known.` : how;
+}
+
+export interface First { key: string; kind: WorkKind; title: string; why: string; late?: boolean; items?: WorkItem[]; more?: string; search?: string }
+const MOST = 4;
+const ITEMS = 3;
+
+/** What to do first, in the order a manager would take it: what is late, what is due this week, what only waits for a signature, then the
+ *  pile without a date. Each names one kind, a number and why now. */
+export function firstThings(work: Work, today: string, day: (iso: string) => string): First[] {
+  const out: First[] = [];
+  const kinds = inOrder(work.kinds);
+  for (const k of kinds.filter((x) => x.late > 0)) {
+    const send = k.late_to_send === k.late;
+    const worst = Math.max(0, ...k.items.map((i) => -(i.days_left ?? 0)));
+    out.push({
+      key: `late-${k.id}`, kind: k, late: true, title: `${send ? "Send" : "Finish"} the ${n(k.late)} late ${nameOf(k, k.late)}`,
+      why: `${send ? `${one(k.late, "Its reply is", "The replies are")} approved, so only the sending is left.` : k.late_to_send > 0 ? `${n(k.late_to_send)} ${one(k.late_to_send, "is", "are")} approved and only ${one(k.late_to_send, "has", "have")} to be sent.` : "A late one can hold up the contractor\u2019s work."} The oldest is ${n(worst)} ${one(worst, "day", "days")} late.`,
+      items: k.items.filter((i) => (i.days_left ?? 0) < 0).slice(0, ITEMS), more: k.late > ITEMS ? `See all ${n(k.late)}` : undefined, search: k.page === "technicalQueries" ? `?show=overdue` : undefined,
+    });
   }
-  if (waiting > 0) return `${n(waiting)} ${waiting === 1 ? "item waits" : "items wait"} for an engineer, none known to be late`;
-  return "Nothing from a contractor waits for you";
-}
-
-export function workLead(work: Work): string | undefined {
-  const parts = [...work.kinds].filter((k) => waits(k) > 0).sort((a, b) => waits(b) - waits(a)).map((k) => `${n(waits(k))} ${nameOf(k, waits(k))}`);
-  const waiting = work.kinds.reduce((s, k) => s + waits(k), 0);
-  return waiting > 0 ? `${n(waiting)} ${waiting === 1 ? "item waits" : "items wait"} for an engineer: ${listed(parts)}.` : undefined;
-}
-
-export function lateWords(k: WorkKind): string {
-  if (k.total === 0 || k.stages === null) return "";
-  const open = k.total - k.stages.done;
-  return open === 0 ? "" : k.dated === 0 ? "no deadline given" : "none late";
-}
-export const lineOf = (k: WorkKind) => (k.total === 0 ? "none in the app yet" : `${n(k.total)} in all`);
-
-export interface WorkReason { title: string; why: string; decide?: string; action?: string }
-export function reasonOf(k: WorkKind): WorkReason {
-  const it = (c: number, one: string, many: string) => (c === 1 ? one : many);
-  if (k.total === 0) return { title: `The app holds no ${k.many} yet`, why: `No paper in the app has the name or the number of one. When the first ${k.one} is added, it is counted here.` };
-  if (k.stages === null) return { title: `${n(k.total)} ${nameOf(k, k.total)} ${it(k.total, "is", "are")} kept in Documents`, why: "The app can find and read them. It does not record whether a letter still needs an answer, so it cannot say that one waits.", action: "Open them" };
-  const { app, engineer, send, done } = k.stages;
-  const review = k.page === "review";
-  if (k.late > 0) {
-    const lateItems = k.items.filter((i) => (i.days_left ?? 0) < 0);
-    const sent = lateItems.length === k.late && lateItems.every((i) => i.stage === "send");
-    return {
-      title: sent ? "Send the late ones first: their replies are approved" : `${n(k.late)} of ${n(k.total)} ${it(k.late, "is", "are")} past the deadline`,
-      why: `A late reply can hold up the contractor\u2019s work. ${send > 0 ? `${n(send)} approved ${it(send, "reply waits", "replies wait")} to be sent, and ` : ""}${n(engineer)} more ${it(engineer, "waits", "wait")} for an engineer to read and approve.`,
-      decide: sent ? "Who sends the approved replies today?" : "Who answers these today?", action: "Open the late ones",
-    };
+  for (const k of kinds.filter((x) => x.soon)) {
+    const { engineer, send, app, first } = k.soon!;
+    const left = daysBetween(today, first);
+    const parts = [engineer ? `${n(engineer)} to approve` : "", send ? `${n(send)} to send` : "", app ? `${n(app)} still being written` : ""].filter(Boolean);
+    const all = engineer + send + app;
+    out.push({ key: `soon-${k.id}`, kind: k, title: `${n(all)} ${nameOf(k, all)} ${one(all, "is", "are")} due within a week`, why: `${listed(parts)}. The first is due ${left === 0 ? "today" : left === 1 ? "tomorrow" : `on ${day(first)}`}.` });
   }
-  if (engineer > 0 && review) return {
-    title: engineer === k.total ? `All ${n(k.total)} are reviewed. None is signed yet` : `${n(engineer)} of ${n(k.total)} wait for a signature`,
-    why: "The app wrote the comments and marked them \u201cAI, to be checked\u201d. An engineer keeps, changes or drops each one, then signs. Nothing goes to the contractor before that.",
-    decide: "Which engineer checks and signs them?", action: "Open the reviews to sign",
-  };
-  if (engineer > 0) return {
-    title: engineer === k.total ? `All ${n(k.total)} have a reply to approve` : `${n(engineer)} of ${n(k.total)} ${it(engineer, "has", "have")} a reply to approve`,
-    why: `The app has written ${it(engineer, "this reply", "these replies")}. Nothing goes to a contractor until an engineer has read a reply and approved it.${k.dated === 0 ? " None of them has a clear deadline, so the app cannot say which comes first." : ""}`,
-    decide: k.dated === 0 ? "Which ones matter most, and who reads them?" : "Who reads and approves them?", action: "Read the replies",
-  };
-  if (send > 0) return { title: "Only the sending is left", why: "An engineer has approved these replies. The app never sends a reply by itself.", decide: "Who sends them?", action: "Open the approved ones" };
-  if (app > 0) return { title: `${n(app)} ${it(app, "is", "are")} still being prepared`, why: "No person is needed yet.", action: "Open them" };
-  return { title: `All ${n(done)} are done`, why: "Nothing of this kind waits for anybody.", action: "Open them" };
+  for (const k of kinds.filter((x) => isReview(x) && waits(x) > 0).sort((a, b) => Number(b.id === "submittal") - Number(a.id === "submittal"))) {
+    const c = waits(k), d = k.since ? daysBetween(k.since, today) : null;
+    out.push({ key: `sign-${k.id}`, kind: k, title: `Check and sign ${n(c)} ${k.id === "submittal" ? `${one(c, "submittal review", "submittal reviews")}` : nameOf(k, c)}`,
+      why: `The app has written the comments. ${d ? `The oldest has waited ${n(d)} ${one(d, "day", "days")} for a signature.` : "An engineer keeps or drops each one, then signs."}` });
+  }
+  for (const k of kinds.filter((x) => !isReview(x) && waits(x) > 0 && x.dated === 0)) {
+    const c = waits(k), d = k.since ? daysBetween(k.since, today) : null;
+    out.push({ key: `order-${k.id}`, kind: k, title: `Read ${n(c)} ${nameOf(k, c)} without a deadline`, why: `${one(c, "It waits", "They wait")} for an engineer.${d ? ` The oldest came ${n(d)} ${one(d, "day", "days")} ago.` : ""}` });
+  }
+  return out.slice(0, MOST);
 }
 
 export function weeksWords(work: Work): { title: string; note: string } {
@@ -80,8 +95,9 @@ export function weeksWords(work: Work): { title: string; note: string } {
   const now = work.weeks.at(-1)?.counts ?? {};
   const week = Object.values(now).reduce((s, v) => s + v, 0);
   const all = seen.reduce((s, k) => s + sum(k.id), 0);
+  const what = seen.filter((k) => (now[k.id] ?? 0) > 0).map((k) => `${n(now[k.id])} new ${nameOf(k, now[k.id])}`);
   return {
-    title: week > 0 ? `${n(week)} new ${week === 1 ? "item" : "items"} came in this week` : all > 0 ? "Nothing new came in this week" : `Nothing came in during the last ${work.weeks.length} weeks`,
-    note: `By the week they came in, ${work.weeks.length} weeks, ${n(all)} in all. Older papers that were loaded into the app are not counted as new.`,
+    title: week > 0 ? `${listed(what)} came in this week` : all > 0 ? "Nothing new came in this week" : `Nothing came in during the last ${work.weeks.length} weeks`,
+    note: `Questions and submittals by the week they came in, ${n(all)} in ${work.weeks.length} weeks. Older papers loaded into the app are not counted as new.`,
   };
 }

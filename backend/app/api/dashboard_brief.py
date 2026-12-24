@@ -109,6 +109,71 @@ class ChangeOut(BaseModel):
     query_id: str | None = None
 
 
+class WorkStagesOut(BaseModel):
+    app: int
+    engineer: int
+    send: int
+    done: int
+
+
+class WorkItemOut(BaseModel):
+    id: str
+    name: str
+    text: str | None = None
+    stage: str
+    days_left: int | None = None
+    #: A question: the same line the lists of queries carry, so its subject reads the same everywhere.
+    query: BriefQueryOut | None = None
+    #: A reviewed paper: the day of each step it has passed (null: not yet).
+    document_id: str | None = None
+    reviewed_run: bool = False
+    added: str | None = None
+    reviewed: str | None = None
+    signed: str | None = None
+    comments: int | None = None
+
+
+class WorkSoonOut(BaseModel):
+    app: int
+    engineer: int
+    send: int
+    first: str
+
+
+class WorkKindOut(BaseModel):
+    id: str
+    label: str
+    one: str
+    many: str
+    sign: str
+    total: int
+    #: null: the app records no steps for this kind (a letter), so it cannot say that one waits.
+    stages: WorkStagesOut | None = None
+    late: int
+    late_to_send: int
+    dated: int
+    stopped: int
+    #: Due in the next seven days (null: nothing).
+    soon: WorkSoonOut | None = None
+    #: The day the longest waiting one came or was reviewed; `not_timed`: open ones whose day the app does not know.
+    since: str | None = None
+    not_timed: int = 0
+    page: str
+    search: str | None = None
+    items: list[WorkItemOut]
+
+
+class WorkWeekOut(BaseModel):
+    model_config = {"populate_by_name": True}
+    first_day: str = Field(alias="from")
+    counts: dict[str, int]
+
+
+class WorkOut(BaseModel):
+    kinds: list[WorkKindOut]
+    weeks: list[WorkWeekOut]
+
+
 class DashboardBriefOut(BaseModel):
     as_of: str
     today: str
@@ -116,6 +181,7 @@ class DashboardBriefOut(BaseModel):
     queries: BriefQueriesOut | None = None
     documents: BriefDocumentsOut
     changes: list[ChangeOut]
+    work: WorkOut
 
 
 @router.get(
