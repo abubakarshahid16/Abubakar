@@ -152,7 +152,9 @@ def sheet_part(ws, row: int, model: dict, put) -> int:
     kept = model.get("books_kept_out") or []
     if not kept:
         return row
-    put(ws, row + 1, 1, "Rule books not available to this review").font = Font(bold=True)
+    put(ws, row + 1, 1, "Rule books not available to this review").font = Font(
+        bold=True
+    )
     row += 2
     for b in kept:
         put(ws, row, 1, b["name"])

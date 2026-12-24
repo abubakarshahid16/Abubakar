@@ -255,7 +255,8 @@ def run(
     progress=None,
     cancelled=None,
     model=None,
-    cited_books=None, name_books: frozenset[str] = frozenset(),  # fmt: skip
+    cited_books=None,
+    name_books: frozenset[str] = frozenset(),
 ):
     """The general review of one paper. `cited_books`: the ids of the held company books the paper cites (the job may pass them; ids only); None: read by code
     from the stored paper (`library.cited_company`). `name_books`: kept-out books (`kept_out_books`) the requester may open: only their names are read in
@@ -281,7 +282,7 @@ def run(
 
     try:  # budget.of: smaller pieces per call on the local model; faults.during_run: ledger, papers it may send, failed steps
         with budget.of(inner), faults.during_run(str(run_id), meter.calls, cancelled), book_names.readable_books(allowed_books | frozenset(name_books)):  # fmt: skip
-            _steps(conn, state, mdl, KO.usable(conn, allowed_books), store, say, cancelled)
+            _steps(conn, state, mdl, KO.usable(conn, allowed_books), store, say, cancelled)  # fmt: skip
     except StepFailed as exc:
         state.stop(str(exc))
     except Exception as exc:  # noqa: BLE001 - a fault is a stopped run with its code, never a crash of the worker

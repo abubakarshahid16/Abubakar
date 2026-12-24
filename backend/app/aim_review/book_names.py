@@ -284,7 +284,9 @@ def cited_points(not_held: list[dict]) -> list[dict]:
         where = f" (page {page})" if page else ""
         # a bare family word stays a standard name (the first sheet's "named without a number" line, W37); its point says so
         kind = FAMILY_ONLY if family_only(nh["name"]) else reference_kind(nh["name"])
-        kind = STANDARD if kept else kind  # the library holds it: a rule book, whatever its name looks like
+        kind = (
+            STANDARD if kept else kind
+        )  # the library holds it: a rule book, whatever its name looks like
         # every reference that is no rule book says what it is (independent assessor, 22 Dec 2026: project document numbers and
         # material grades were said as "the book is not held")
         said = (
