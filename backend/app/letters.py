@@ -425,9 +425,12 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
             _step(line.get("status")) if where == OUT else _state(facts, line, replies)
         )
         due, due_from = _due(facts, line)
+        dated = facts.get("dated") or line.get("dated")
+        # a reply can't be asked for before the letter was written: one date is wrong, so nothing is late by it until a person settles it
+        due_doubt = bool(due and dated and due < dated and where != OUT)
         late = (
             (today - date.fromisoformat(due)).days
-            if due and state in (*WAITING, WRITTEN) and where != OUT
+            if due and not due_doubt and state in (*WAITING, WRITTEN) and where != OUT
             else 0
         )
         read_kind = facts.get("kind") or _kind_of_log(line)
@@ -437,7 +440,7 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
                 "reference": shown[x],
                 "side": where,
                 "subject": facts.get("subject") or line.get("subject"),
-                "dated": facts.get("dated") or line.get("dated"),
+                "dated": dated,
                 "date_doubt": bool(facts.get("date_doubt")),
                 "kind": (choice["kind"] if choice else None) or read_kind,
                 "kind_by_person": bool(choice and choice["kind"]),
@@ -447,6 +450,7 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
                 "soon": bool(facts.get("soon")),
                 "due": due,
                 "due_from": due_from,
+                "due_doubt": due_doubt,
                 "days_late": max(late, 0),
                 "replies": replies,
                 "document_id": next(iter(papers.get(x, [])), None)
@@ -470,6 +474,9 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
         "problems": {
             **_missing(letters, log, files),
             "used_twice": sorted(twice, key=_parts),
+            "due_before_dated": sorted(
+                (r["letter"] for r in rows if r["due_doubt"]), key=_parts
+            ),
         }
         if scope.is_admin
         else {},

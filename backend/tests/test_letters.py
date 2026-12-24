@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import io
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 from fastapi import HTTPException
@@ -230,6 +230,40 @@ def test_the_senders_own_later_letter_is_a_reminder_and_no_answer():
     letters.load_log(rows, "u1")
     row = _row(A + "15")
     assert (row["state"], row["replies"]) == (letters.OPEN, [])
+
+
+def test_a_reply_date_before_the_letters_own_date_makes_nothing_late():
+    _paper("d1", f"{MINE}00015.pdf", _in())
+    letters.read_files()
+    dated = date.fromisoformat(_row(A + "15")["dated"])
+    for due, doubt, late in (
+        (dated - timedelta(days=7), True, 0),
+        (dated, False, (TODAY - dated).days),
+    ):
+        rows, _ = letter_log.read(
+            _log(
+                (
+                    MINE + "00015",
+                    None,
+                    None,
+                    "PUMPS",
+                    "Yes",
+                    due,
+                    None,
+                    None,
+                    None,
+                    "Open",
+                )
+            )
+        )
+        letters.load_log(rows, "u1")
+        row, got = _row(A + "15"), letters.overview(ALL(), TODAY)
+        assert (row["due_doubt"], row["days_late"], got["late"]) == (
+            doubt,
+            late,
+            int(late > 0),
+        )
+        assert got["problems"]["due_before_dated"] == ([A + "15"] if doubt else [])
 
 
 def test_an_attachment_is_no_letter_of_its_own():

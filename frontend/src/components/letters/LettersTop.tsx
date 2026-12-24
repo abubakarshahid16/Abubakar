@@ -55,9 +55,9 @@ export function LettersPictures({ rows }: { rows: Letter[] }) {
         <PairBars label="Letters by week" names={["Came in", "Written by us"]} weeks={line.map((w) => ({ key: w.key, name: w.name, about: `Week from ${w.name}: ${w.came} came in, ${w.went} written by us`, values: [w.came, w.went] }))} />
       </Insight>
       <Insight title={kinds[0].open > 0 ? `Most open letters: ${KINDS[kinds[0].k].name.toLowerCase()}` : "No kind of letter waits for a reply"} note="Every contractor letter by what it is about.">
-        <ProgressRows most={Math.max(...kinds.map((k) => k.all))} legend={{ done: "Finished", doing: "Reply written or found", left: "Needs a reply" }}
-          rows={kinds.map((k) => ({ key: k.k, name: KINDS[k.k].name, tone: KINDS[k.k].family, sign: <PaperSign type={KINDS[k.k].type} family={KINDS[k.k].family} size="small" />,
-            words: k.open > 0 ? `${k.open} of ${k.all} need a reply` : `all ${k.all} have one`, done: k.done, doing: k.written, left: k.open }))} />
+        <ProgressRows most={Math.max(...kinds.map((k) => k.all))} legend={{ done: "Needs a reply", doing: "Reply written or found, not finished", left: "Finished" }} /* what needs a reply stands first, in the strong colour */
+          rows={kinds.map((k) => ({ key: k.k, name: KINDS[k.k].name, sign: <PaperSign type={KINDS[k.k].type} family={KINDS[k.k].family} size="small" />,
+            words: [[k.open, k.open === 1 ? "needs a reply" : "need a reply"], [k.written, "written"], [k.done, "finished"]].filter(([n]) => n).map((p) => p.join(" ")).join(", "), done: k.open, doing: k.written, left: k.done }))} />
       </Insight>
     </Pair>
   );

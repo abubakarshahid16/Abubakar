@@ -10,7 +10,7 @@ import { calmTitle, tasks, weeks } from "./letterWords";
 
 const letter = (n: number, more: Partial<Letter> = {}): Letter => ({
   letter: `99001-ABCDE-XYZ-L-${n}`, reference: `99001-ABCDE-XYZ-L-000${n}`, side: "in", subject: `MATTER ${n}`, dated: "2031-12-01", date_doubt: false, kind: "technical",
-  kind_by_person: false, signs: [], person: null, state: "No reply yet", soon: false, due: null, due_from: null, days_late: 0, replies: [], document_id: `d${n}`, attachments: 0,
+  kind_by_person: false, signs: [], person: null, state: "No reply yet", soon: false, due: null, due_from: null, due_doubt: false, days_late: 0, replies: [], document_id: `d${n}`, attachments: 0,
   in_log: true, log_status: "Open", ...more,
 });
 const FOUND = { letter: "XYZ-AB-PKG9-L-14-31", reference: "XYZ-AB-PKG9-L-0014-31", link: "proposed" as const, step: null, document_id: "r14" };
@@ -62,6 +62,15 @@ it("puts letters in the week of their own date, theirs and ours apart", () => {
 it("reads capitals as a title and leaves abbreviations and numbers alone", () => {
   expect(calmTitle("REQUEST FOR ACCESS TO CLIENT'S SAP SYSTEM REV.00 AND 38MM PIPES")).toBe("Request for Access to Client's SAP System REV.00 and 38MM Pipes");
   expect(calmTitle("Already written well")).toBe("Already written well");
+});
+
+it("a reply date before the letter's own date is asked about, never called late", async () => {
+  api.list.mockImplementation(() => ok({ ...DATA, rows: [letter(15, { due: "2031-11-20", due_from: "your log", due_doubt: true })] }));
+  render(<LettersList />);
+  expect(within(await screen.findByRole("table", { name: "Letters" })).getByText("Check the date")).toBeTruthy();
+  expect(screen.getByText("None is past its date.", { exact: false })).toBeTruthy();
+  choose(15);
+  expect(screen.getByText("Check the dates")).toBeTruthy();
 });
 
 it("finds a letter by the number of its reply", async () => {

@@ -55,6 +55,7 @@ export function LettersList() {
       <div className="kit-manager">
         {error ? <Notice tone="problem">{error}</Notice> : null}
         <LettersFirst rows={data.rows} onKind={(k) => goToList("open", k)} onFilter={goToList} onOpen={openOne} />
+        <Small>Late means past the reply date in your log or in the letter itself. It does not mean late by the contract.</Small>
         <LettersPictures rows={data.rows} />
         <div ref={listRef}>
           <Stack gap={4} label="Every letter">
@@ -91,7 +92,7 @@ function row(x: Letter, withPerson: boolean, chosen: boolean, onChoose: () => vo
     key: x.letter, chosen, onChoose, sign: <PaperSign type={ours ? "correspondence" : type} family={ours ? "unclear" : family} />, first: calmTitle(x.subject),
     second: <>{x.reference}{x.dated ? `, ${formatDay(x.dated)}` : ", no date read"}{ours ? null : <>{" · "}<TypeLabel family={family}>{name}</TypeLabel></>}</>,
     cells: [
-      ours ? "" : <span key="due"><span className="kit-nowrap">{dueDay(x)}</span>{x.days_late > 0 ? <><br /><span className="kit-nowrap kit-late">{daysLate(x)}</span></> : null}</span>,
+      ours ? "" : <span key="due"><span className="kit-nowrap">{dueDay(x)}</span>{x.days_late > 0 ? <><br /><span className="kit-nowrap kit-late">{daysLate(x)}</span></> : x.due_doubt ? <><br /><span className="kit-nowrap">Check the date</span></> : null}</span>,
       withPerson ? x.person ?? "Nobody yet" : x.state ? <StatusChip key="state" word={x.state} /> : ours ? "Our letter" : "",
     ],
   };

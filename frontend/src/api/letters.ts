@@ -6,12 +6,12 @@ export interface LetterReply { letter: string; reference: string; link: "propose
 export interface Letter {
   letter: string; reference: string; /** in: to the company; out: from it; null: the numbers do not say. */ side: "in" | "out" | null;
   subject: string | null; dated: string | null; date_doubt: boolean; kind: LetterKind; kind_by_person: boolean; /** What in the letter speaks of contract, money or law: then a person reads it, whatever its kind. */ signs: string[]; person: string | null;
-  state: string | null; soon: boolean; due: string | null; due_from: string | null; days_late: number; replies: LetterReply[];
+  state: string | null; soon: boolean; due: string | null; due_from: string | null; /** Before the letter's own date: one of the two is wrong, and it is never counted as late. */ due_doubt: boolean; days_late: number; replies: LetterReply[];
   document_id: string | null; attachments: number; in_log: boolean; log_status: string | null;
 }
 export interface Letters {
   rows: Letter[]; counts: Record<string, number>; late: number; /** Letters this person may not open: counted, never named. */ hidden: number;
-  problems: Partial<Record<"number_missing" | "no_file" | "not_in_log" | "used_twice", string[]>>; log_loaded_at: string | null; may_change: boolean;
+  problems: Partial<Record<"number_missing" | "no_file" | "not_in_log" | "used_twice" | "due_before_dated", string[]>>; log_loaded_at: string | null; may_change: boolean;
 }
 export interface LetterFile { filename: string; state: "loaded" | "known" | "log" | "refused"; words: string; letter: string | null }
 

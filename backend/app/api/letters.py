@@ -51,6 +51,8 @@ class LetterOut(BaseModel):
     soon: bool
     due: str | None = None
     due_from: str | None = None
+    #: The date asked for lies before the letter's own date: never counted as late.
+    due_doubt: bool
     days_late: int
     replies: list[LetterReplyOut]
     document_id: str | None = None

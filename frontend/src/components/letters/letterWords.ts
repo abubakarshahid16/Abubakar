@@ -21,6 +21,7 @@ export const KIND_ORDER = Object.keys(KINDS) as LetterKind[];
 export const PROBLEM_WORDS = {
   no_file: "In the log, but the letter itself is not in the app", not_in_log: "In the app, but not in the log",
   number_missing: "Numbers missing in the row", used_twice: "One number on two different letters",
+  due_before_dated: "Reply asked for before the letter\u2019s own date: correct the date in your log and load it again",
 } as const;
 
 export type LetterFilter = "open" | "late" | "confirm" | "written" | "done" | "ours" | "all";
@@ -66,8 +67,6 @@ export const byUrgency = (a: Letter, b: Letter) => b.days_late - a.days_late || 
 
 export const dueDay = (x: Letter) => x.due ? formatDay(x.due) : x.soon ? "Soon, no day given" : "No date given";
 export const daysLate = (x: Letter) => `${x.days_late} day${x.days_late === 1 ? "" : "s"} late`;
-/** A date asked for that lies before the letter's own date: one of the two is wrong, and a person says which. */
-export const dueDoubt = (x: Letter) => !!x.due && !!x.dated && x.due < x.dated;
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 export interface Task { kind: LetterKind; letters: Letter[]; late: number; oldest: Letter; who?: string }
