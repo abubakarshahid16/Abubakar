@@ -284,6 +284,10 @@ def used_line(result: dict) -> str:
     route = result.get("route")
     took = _seconds(result.get("seconds"))
     tail = f" · {took}" if took else ""
+    if read := result.get("analysis"):
+        q, n, p = (read.get(k, 0) for k in ("questions", "pages", "papers"))
+        opened = f" and opened {n} page{'' if n == 1 else 's'} of {p} paper{'' if p == 1 else 's'}" if n else ""
+        return f"Read {q} contractor question{'' if q == 1 else 's'} you may see{opened}" + tail
     if result.get("document_comparison"):
         compared = result["document_comparison"]
         n = sum(1 for d in compared.get("documents") or [] if d.get("status") == "compared")

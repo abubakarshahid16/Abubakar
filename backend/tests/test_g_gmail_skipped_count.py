@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app import db, gmail_import_jobs, gmail_worker
+from app import db, gmail_import_jobs, gmail_worker, technical_queries
 from app.config import settings
 
 
@@ -23,6 +23,7 @@ def temp_storage(tmp_path, monkeypatch):
     db.init_db()
     with db.connect() as conn:
         gmail_import_jobs.create_tables(conn)
+    technical_queries._ensure_schema()
     yield
     db.reset_connection()
 

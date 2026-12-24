@@ -88,12 +88,12 @@ export function TechnicalQueryBulkApproval({ onDone, onMode, refreshKey, onSelec
           <Button onClick={() => select(!selecting)} aria-pressed={selecting}>
             {selecting ? "Stop selecting" : "Select"}
           </Button>
-          <span>{plural(rows.length, "reply", "replies")} waiting for approval{data.not_shown ? `; ${data.not_shown} more you may not open` : ""}.</span>
+          <span>{plural(rows.length, "reply", "replies")} for an engineer to check{data.not_shown ? `; ${data.not_shown} more you may not open` : ""}.</span>
         </Row>
         {failure ? <Notice tone="problem">{failure}</Notice> : null}
         {result ? <BulkOutcome result={result} /> : null}
         {selecting ? (
-          <Stack gap={2} label="Replies waiting for approval">
+          <Stack gap={2} label="Replies for an engineer to check">
             <label className="text-base">
               <input type="checkbox" checked={allPicked} disabled={selectable.length === 0}
                 onChange={() => setChosen(allPicked ? new Set() : new Set(selectable.slice(0, data.cap).map((r) => r.query_id)))} />{" "}

@@ -244,8 +244,9 @@ def _ensure_schema() -> None:
 
         technical_query_word_import.create_tables(conn)  # corrected Word replies and their internal review (23 Dec 2026)
         technical_query_approval.create_tables(conn)  # how replies are approved: one audit row per reply and act (22 Dec 2026)
-        from . import technical_query_redraft
+        from . import technical_query_check_mail, technical_query_redraft
 
+        technical_query_check_mail.create_tables(conn)  # replies sent to COMPANY's own engineer for a check, and the answers
         technical_query_redraft.create_tables(conn)  # the administrator's "redraft on the Claude app" runs (ids and counts only)
         from . import technical_query_inbox
 

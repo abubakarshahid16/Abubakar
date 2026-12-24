@@ -102,9 +102,22 @@ describe("the assistant beside every page", () => {
     const places = ["what is this about?", "Counted.", "what is missing here?"].map((t) => said.indexOf(t));
     expect(places[0]).toBeGreaterThan(-1);
     expect(places).toEqual([...places].sort((a, b) => a - b));
-    expect(seen.mock.contexts[seen.mock.contexts.length - 1]).toHaveTextContent(/^.*what is missing here\?/);
+    await waitFor(() => expect(seen.mock.contexts[seen.mock.contexts.length - 1]).toHaveTextContent(/^.*what is missing here\?/)); // the scroll follows the drawing
     fireEvent.click(screen.getByRole("button", { name: "New" }));
     expect(screen.queryByText("what is missing here?")).toBeNull();
+  });
+
+  it("rolls to a follow-up question while it is being answered, so its steps and Stop are in sight", async () => {
+    const { container } = render(dock({ view: "dashboard" }));
+    openIt();
+    type("Latest CFC");
+    await screen.findByText("Counted.");
+    const body = container.querySelector(".assistant-dock__body")!;
+    Object.defineProperty(body, "scrollHeight", { configurable: true, value: 2400 });
+    askStream.mockImplementationOnce(() => new Promise(() => undefined));
+    type("Why?");
+    expect(await screen.findByRole("button", { name: /Stop/ })).toBeInTheDocument();
+    await waitFor(() => expect(body.scrollTop).toBe(2400));
   });
 
   it("finds a paper with the Documents search, asks no engine, and looks inside only when told to", async () => {

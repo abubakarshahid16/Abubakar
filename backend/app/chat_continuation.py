@@ -157,8 +157,11 @@ def hidden_turns(conversation_id: str, readable: frozenset[str]) -> int:
         ).fetchall()
     for row in rows:
         try:
-            ids = chat.referenced_document_ids(json.loads(row["payload"] or "{}"))
-        except (TypeError, ValueError):
+            payload = json.loads(row["payload"] or "{}")
+            if payload.get("analysis"):
+                continue  # the side panel's analyst reads its own earlier answers, by its own rule (`chat_analyst._earlier`)
+            ids = chat.referenced_document_ids(payload)
+        except (TypeError, ValueError, AttributeError):
             continue
         if ids - readable:
             hidden += 1

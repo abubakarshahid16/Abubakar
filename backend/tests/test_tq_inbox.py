@@ -305,7 +305,7 @@ def test_the_next_action_is_one_plain_step():
     assert step("drafting", "In progress") == "Wait for the draft"
     assert step("drafting", "In progress", "uncertain") == "Confirm the deadline"
     assert step("drafting", "In progress", waiting_on_person=True) == "Write the reply"
-    assert step("awaiting_review", "Awaiting approval", "uncertain") == "Read the reply and approve it"
+    assert step("awaiting_review", "Awaiting approval", "uncertain") == "Read the reply and check it"
     assert step("approved", "Approved") == "Prepare the email and send it"
     assert step("sent", "Sent", "uncertain") == "Nothing to do"
 

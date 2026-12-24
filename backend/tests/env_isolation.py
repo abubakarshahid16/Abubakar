@@ -84,6 +84,8 @@ TEST_ALLOWED_HOSTS = "testserver"
 #: switch the owner turned on by default; EGRESS_SAFE still checks the value.
 TEST_PINS: dict[str, object] = {
     "technical_query_decide_first_enabled": False,  # see EGRESS_SAFE below
+    "technical_query_check_mail_enabled": False,
+    "assistant_analyst_enabled": False,
     # On by default since #736 (owner decision 2026-10-10); in tests it would
     # be a model call per standard per review.
     "applicability_reasoning_enabled": False,
@@ -245,12 +247,14 @@ EGRESS_SAFE: dict[str, object] = {
     "technical_query_find_sources_enabled": True,  # the source of a labelled sentence looked for once (23 Dec 2026): the same Claude app and send gate
     "tq_eml_export_enabled": True,  # the reply email file (22 Dec 2026; on in the app): builds a file, sends nothing
     "technical_query_test_send_enabled": False,  # the test copy to the own mailbox: off by default; its tests turn it on with a fake Gmail
+    "technical_query_check_mail_enabled": False,  # replies to COMPANY's own engineer for a check (25 Dec 2026): its tests turn it on with a fake Gmail
     "library_pictures_enabled": True,
     "library_pictures_auto_enabled": False,  # the automatic lines: off by default (owner, 2 Dec 2026)  # needs the MCP host switch (off here); its own tests turn it on with a thread playing the app  # needs the query lane, so the host switch above, off here
     # the investigation (ON in code) needs the query lane, so the host switch above; off here too, so a test that plays the app
     # for one draft request is not asked investigation rounds first; its own tests turn it on
     "technical_query_agent_enabled": False,
     "technical_query_direct_enabled": False,
+    "assistant_analyst_enabled": False,  # the same: a Claude session; its own tests turn it on
     "technical_query_direction_ai_enabled": False,  # the same: one app request before a draft; its own tests turn it on
     "technical_query_agent_minutes": 15,
     # agentic chat (ON in code) needs chat's app lane, so the host switch above; off here too, its own tests turn it on

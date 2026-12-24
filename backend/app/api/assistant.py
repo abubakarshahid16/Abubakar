@@ -4,6 +4,7 @@
     GET /api/assistant/findings       {findings, boundary}: what the questions tell the business (`assistant_findings`)
     GET /api/assistant/queries/{id}   the open query: what it asks, where it stands, what is missing (`chat_queries.explain`)
 All three are worked out by code, use no AI and only read.
+    GET, POST /api/assistant/today    Claude's newest answer to "what should I decide today", and one press to ask it again (`assistant_today`)
 
 The figures are Chat's own answers to the questions they open (`chat_queries.brief`), over the queries the caller may see.
 """
@@ -13,7 +14,14 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
-from .. import access, assistant_findings, chat_queries, schemas, technical_queries
+from .. import (
+    access,
+    assistant_findings,
+    assistant_today,
+    chat_queries,
+    schemas,
+    technical_queries,
+)
 from ..api_utils import _require_identity_to_write, reject_unknown_params
 
 router = APIRouter()
@@ -119,3 +127,59 @@ def assistant_query(query_id: str, request: Request, scope: access.AccessScope =
     if found is None:
         raise HTTPException(status_code=404, detail="technical query not found")
     return found
+
+
+class AssistantQueryRef(BaseModel):
+    id: str
+    ref: str
+    status: str | None = None
+
+
+class AssistantTodayCard(BaseModel):
+    title: str
+    text: str | None = None
+    tone: str
+    questions: list[AssistantQueryRef] = []
+    #: False: no contract, standard or contractor text is quoted for it
+    proven: bool = False
+
+
+class AssistantTodayDecision(BaseModel):
+    what: str | None = None
+    who: str | None = None
+
+
+class AssistantTodayOut(BaseModel):
+    #: only who may see every contractor question may start or see it
+    allowed: bool
+    #: none | running | ready | failed
+    state: str
+    made_at: str | None = None
+    headline: str | None = None
+    cards: list[AssistantTodayCard] = []
+    against: str | None = None
+    decide: AssistantTodayDecision | None = None
+    limits: str | None = None
+    #: cards left out because a question in them changed since
+    dropped: int = 0
+    note: str | None = None
+
+
+@router.get("/api/assistant/today", response_model=AssistantTodayOut, responses={**schemas.ERRORS_401})
+def assistant_today_shown(request: Request, scope: access.AccessScope = Depends(access.current_scope)):
+    _require_identity_to_write(scope)
+    reject_unknown_params(request, set())
+    _tables()
+    return assistant_today.shown(scope)
+
+
+@router.post("/api/assistant/today", response_model=AssistantTodayOut, responses={**schemas.ERRORS_401})
+def assistant_today_asked(request: Request, scope: access.AccessScope = Depends(access.current_scope)):
+    """One press: asks it once for the whole app; while it is being answered a second press starts nothing."""
+    _require_identity_to_write(scope)
+    reject_unknown_params(request, set())
+    _tables()
+    if not assistant_today.allowed(scope):
+        raise HTTPException(status_code=403, detail="only a person who may see every contractor question can ask this")
+    assistant_today.start(scope)
+    return assistant_today.shown(scope)

@@ -227,7 +227,7 @@ def test_what_needs_me_puts_the_late_ones_first_and_leaves_out_what_the_app_is_d
 
 def test_one_query_says_where_it_stands():
     text = ask("where does TQ-9052 stand?")["answer"]
-    assert "awaiting approval" in text and "23 Dec 2026" in text and "2 days left (26 Dec 2026)" in text and "Read the reply and approve it" in text
+    assert "awaiting approval" in text and "23 Dec 2026" in text and "2 days left (26 Dec 2026)" in text and "Read the reply and check it" in text
     assert "There is no TQ-1234" in ask("status of TQ-1234")["answer"]
 
 
@@ -268,6 +268,7 @@ def test_one_firm_spelled_two_ways_is_one_and_a_plain_word_is_no_firm():
         seed(conn, "q14", "u1", "TQ", 9062, "received", "2026-12-24", None, "General Piping Services", "PIPING", False)
     assert number("how many TQs from Sample Steel Co") == 4 and number("how many piping TQs") == 4
     assert "I could not work out" in ask("how many tqs in general")["answer"]
+    assert ask("how many tqs in general")["part_unread"]  # the side panel asks its analyst instead
     assert ask("how many TQs by contractor")["answer"].lower().count("sample steel co") == 1
 
 

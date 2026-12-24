@@ -37,6 +37,7 @@ import { QualitySection } from "./admin/QualitySection";
 import { LibraryHealthSection } from "./admin/LibraryHealthSection";
 import { AppHealthSection } from "./AppHealth";
 import { TechnicalQueryReviewersSection } from "./admin/TechnicalQueryReviewersSection";
+import { CheckMailSection } from "./admin/CheckMailSection";
 import { ReplyApprovalModeSection } from "./admin/ReplyApprovalModeSection";
 import { ProjectFactsSection } from "./admin/ProjectFactsSection";
 
@@ -322,7 +323,7 @@ export function AdminScreen({
       qualitySection={<QualitySection />}
       libraryHealthSection={<LibraryHealthSection />}
       appHealthSection={<AppHealthSection isAdmin />}
-      technicalQueryReviewersSection={<><TechnicalQueryReviewersSection users={users} /><ReplyApprovalModeSection /></>}
+      technicalQueryReviewersSection={<><TechnicalQueryReviewersSection users={users} /><ReplyApprovalModeSection /><CheckMailSection /></>}
       projectFactsSection={<ProjectFactsSection />}
     />
   );

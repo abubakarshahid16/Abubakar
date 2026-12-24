@@ -78,10 +78,10 @@ export function needs(f: Figures): Need[] {
     out.push({
       id: "late", count, late: true, where: "Technical Queries and CFCs",
       what: plural(count, "contractor question is past its deadline", "contractor questions are past their deadline"),
-      title: written.length > 0 ? `${of(written)} ${has(written)} a reply to approve` : approved.length > 0 ? `${of(approved)} ${has(approved)} an approved reply with no sending recorded`
+      title: written.length > 0 ? `${of(written)} ${has(written)} a written reply for an engineer to check` : approved.length > 0 ? `${of(approved)} ${has(approved)} an approved reply with no sending recorded`
         : failed.length > 0 ? `${of(failed)} ${has(failed)} stopped and ${failed.length === 1 ? "needs" : "need"} a look` : count === 1 ? "It has no reply ready yet" : "None of them has a reply ready",
-      why: `A late reply can hold up the contractor\u2019s work. ${written.length > 0 ? `${start} an engineer\u2019s reading and approval is left. ` : approved.length > 0 ? `${CHECK_FIRST} ` : ""}`.trim(),
-      decide: written.length > 0 ? "Who reads and approves the replies today?" : approved.length > 0 ? "Who checks and sends the approved replies today?" : "Who answers these today?",
+      why: `A late reply can hold up the contractor\u2019s work. ${written.length > 0 ? `${start} an engineer\u2019s check is left. ` : approved.length > 0 ? `${CHECK_FIRST} ` : ""}`.trim(),
+      decide: written.length > 0 ? "Which engineer checks the replies today?" : approved.length > 0 ? "Who checks and sends the approved replies today?" : "Who answers these today?",
       rows: rows.slice(0, ROWS).map((r) => { const line = queryRow(r); return told.includes(r) ? { ...line, note: `${line.note}, ${ready}` } : line; }), // the worst first, as the server sorts them
       action: { words: "Open the late questions", to: { view: "technicalQueries", search: "?show=overdue" } },
       foot: count > ROWS ? `The ${ROWS} longest overdue of ${n(count)} are shown.` : undefined,
@@ -92,11 +92,11 @@ export function needs(f: Figures): Need[] {
     const tq = kinds.TQ ?? 0, cfc = kinds.CFC ?? 0, rest = count - tq - cfc;
     const first = rows[0];
     out.push({
-      id: "waiting", count, what: plural(count, "reply is ready for approval", "replies are ready for approval"),
+      id: "waiting", count, what: plural(count, "reply is written, for an engineer to check", "replies are written, for an engineer to check"),
       where: [tq ? `${n(tq)} ${plural(tq, "TQ", "TQs")}` : "", cfc ? `${n(cfc)} ${plural(cfc, "CFC", "CFCs")}` : "", rest ? `${n(rest)} other` : ""].filter(Boolean).join(", "),
       title: first?.days_left == null ? `${count === 1 ? "It has" : "None of them has"} ${count === 1 ? "no" : "a"} clear deadline` : `Read ${tagOf(first) || "the first one"} first: ${first.days_left < 0 ? "it is overdue" : first.days_left === 0 ? "it is due today" : "it is due soonest"}`,
-      why: "The app has written these replies. Nothing goes to a contractor until an engineer has read a reply and approved it.",
-      decide: "Who reads and approves them?",
+      why: "The app has written these replies. Nothing goes to a contractor until an engineer has checked it.",
+      decide: "Which engineer checks them?",
       rows: rows.slice(0, ROWS).map(queryRow), action: { words: "Read the replies", to: { view: "technicalQueries", search: "?show=waiting" } },
       foot: count > rows.length ? `The first ${n(rows.length)} of ${n(count)} are shown.` : undefined,
     });
@@ -190,7 +190,7 @@ export function headline(f: Figures, list: Need[]): string {
   const q = f.brief.queries;
   const late = q?.late.count ?? 0, waiting = q?.waiting.count ?? 0;
   const lateWords = `${n(late)} contractor ${plural(late, "question is late", "questions are late")}`;
-  const waitWords = `${n(waiting)} ${plural(waiting, "reply waits", "replies wait")} for approval`;
+  const waitWords = `${n(waiting)} written ${plural(waiting, "reply waits for an engineer to check it", "replies wait for an engineer to check them")}`;
   if (late && waiting) return `${lateWords} and ${waitWords}`;
   if (late) return lateWords;
   const deliverables = list.find((x) => x.id === "deliverables")?.count ?? 0;
