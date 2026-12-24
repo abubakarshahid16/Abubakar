@@ -28,6 +28,7 @@ from __future__ import annotations
 import difflib
 import json
 import logging
+import os
 import re
 import sqlite3
 from collections import Counter
@@ -363,30 +364,42 @@ def delete_document_rows(conn: sqlite3.Connection, document_id: str) -> None:
 def _delete_rows(conn: sqlite3.Connection, document_id: str, table: str) -> None:
     """One document's rows of one keyword table, and who they belong to. The caller owns the transaction."""
     if table == "chunks_fts":
-        if _owners_known(conn):  # its own rows only; the index cannot find a document's rows without reading all of them
-            conn.execute("DELETE FROM chunks_fts WHERE rowid IN (SELECT row_id FROM keyword_index_rows WHERE owner_document_id = ?)",
-                         (document_id,))  # fmt: skip
+        mine = "SELECT row_id FROM keyword_index_rows WHERE owner_document_id = ?"
+        # its own rows only, when each of them says so itself: the index cannot find a document's rows without reading all of them
+        if _owners_known(conn) and not conn.execute(
+            f"SELECT 1 FROM ({mine}) CROSS JOIN chunks_fts ON chunks_fts.rowid = row_id WHERE document_id IS NOT ? LIMIT 1",
+            (document_id, document_id)).fetchone():  # fmt: skip
+            conn.execute(f"DELETE FROM chunks_fts WHERE rowid IN ({mine})", (document_id,))
             conn.execute("DELETE FROM keyword_index_rows WHERE owner_document_id = ?", (document_id,))
             return
         conn.execute("DELETE FROM keyword_index_rows WHERE owner_document_id = ?", (document_id,))
     conn.execute(f"DELETE FROM {table} WHERE document_id = ?", (document_id,))
 
 
-#: The comparison at the start failed: an older version's changes may be unseen, so nothing written down is believed.
-_start_not_compared = False
+#: Set while the comparison at the start failed: an older version's changes may be unseen, so nothing written down is believed. In the
+#: environment, so the helper processes (one of them writes the index) know it too.
+NOT_COMPARED_ENV = "RAG_KEYWORD_OWNERS_NOT_COMPARED"
 
 
 def _owners_known(conn: sqlite3.Connection) -> bool:
     """Does `keyword_index_rows` say of EVERY row of `chunks_fts` whose it is? It is written with the rows, in one transaction, and
-    compared row by row at the server's start (`recount_documents`). Not so (an index from before it): the index itself is asked."""
-    if _start_not_compared:
+    compared row by row at the server's start (`recount_documents`). Not so (an index from before it): the index itself is asked.
+    Remembered on the connection until anything in the database changes: a question asks this for each of its words."""
+    if os.environ.get(NOT_COMPARED_ENV):
         return False
+    state = None if conn.in_transaction else (conn.execute("PRAGMA data_version").fetchone()[0], conn.total_changes)
+    kept = getattr(conn, "_keyword_owners", None)
+    if state is not None and kept is not None and kept[0] == state:
+        return kept[1]
     try:
         rows, newest = conn.execute(
             "SELECT (SELECT COUNT(*) FROM keyword_index_rows), (SELECT COALESCE(MAX(row_id), 0) FROM keyword_index_rows)").fetchone()
+        known = (int(rows), int(newest)) == _index_state(conn)
     except sqlite3.OperationalError:  # a database this code has not opened for indexing yet: no such table
         return False
-    return (int(rows), int(newest)) == _index_state(conn)
+    if state is not None and hasattr(conn, "__dict__"):
+        conn._keyword_owners = (state, known)
+    return known
 
 
 #: `chunks_fts` with each row's document beside it: the scope is checked there, without opening the stored text of every match.
@@ -586,7 +599,6 @@ def recount_documents() -> int:
     """Count every document's passages and write the numbers down: once at the server's start, before the worker. An index from
     before the table existed gets its numbers, and changes made by an older version of the app (which does not keep them) are seen
     even when the total stayed the same. One transaction: nobody writes the index between the counting and the writing down."""
-    global _start_not_compared
     conn = connect()
     ensure_schema(conn)
     try:
@@ -596,10 +608,10 @@ def recount_documents() -> int:
             conn.execute("DELETE FROM keyword_index_documents")
             conn.executemany("INSERT INTO keyword_index_documents (document_id, passages) VALUES (?, ?)", counts.items())
     except sqlite3.Error as exc:  # the app opens all the same: `counts_by_document` counts by itself when the sum is off
-        log.warning("keyword index: the passages per paper were not counted at the start (%s)", exc)
-        _start_not_compared = True
+        log.warning("keyword index: the passages per paper were not counted at the start; word search reads the index itself until the next start (%s)", exc)
+        os.environ[NOT_COMPARED_ENV] = "1"
         return 0
-    _start_not_compared = False
+    os.environ.pop(NOT_COMPARED_ENV, None)
     return len(counts)
 
 
@@ -1374,14 +1386,14 @@ def term_occurrences(
         return -1
     params: list[object] = [term_expression(term)]
     where = "chunks_fts MATCH ?"
-    source, column = _source(conn)
-    if document_id:
-        where += f" AND {column} = ?"
-        params.append(document_id)
-    scope_sql, scope_params = _scope_predicate(allowed_document_ids, column)
-    where += scope_sql
-    params.extend(scope_params)
     try:
+        source, column = _source(conn)
+        if document_id:
+            where += f" AND {column} = ?"
+            params.append(document_id)
+        scope_sql, scope_params = _scope_predicate(allowed_document_ids, column)
+        where += scope_sql
+        params.extend(scope_params)
         return conn.execute(
             f"SELECT COUNT(*) FROM {source} WHERE {where}", params
         ).fetchone()[0]
@@ -1401,9 +1413,9 @@ def term_documents(term: str, *, allowed_document_ids: frozenset[str]) -> frozen
     ensure_schema(conn)
     if not allowed_document_ids or not strip_edge_punctuation(term).strip():
         return frozenset()
-    source, column = _source(conn)
-    scope_sql, scope_params = _scope_predicate(allowed_document_ids, column)
     try:
+        source, column = _source(conn)
+        scope_sql, scope_params = _scope_predicate(allowed_document_ids, column)
         rows = conn.execute(
             f"SELECT DISTINCT {column} FROM {source} WHERE chunks_fts MATCH ?{scope_sql}",
             [term_expression(term), *scope_params],

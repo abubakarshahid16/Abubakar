@@ -20,7 +20,7 @@ def conn(tmp_path, monkeypatch):
 
     monkeypatch.setattr(settings, "data_dir", tmp_path)
     monkeypatch.setattr(settings, "db_path", tmp_path / "t.sqlite")
-    monkeypatch.setattr(fts_index, "_start_not_compared", False)
+    monkeypatch.delenv(fts_index.NOT_COMPARED_ENV, raising=False)
     db.reset_connection()
     db.init_db()
     made = db.connect()
@@ -121,6 +121,19 @@ def test_the_stored_text_of_a_paper_outside_the_scope_is_not_opened(conn):
         fts_index.term_occurrences("valve", allowed_document_ids=frozenset({"a"})) == 3
     )
     conn.set_trace_callback(None)
+    source, column = fts_index._source(conn)
+    scope, ids = fts_index._scope_predicate(frozenset({"a"}), column)
+    plan = [
+        r[3]
+        for r in conn.execute(
+            f"EXPLAIN QUERY PLAN SELECT COUNT(*) FROM {source} WHERE chunks_fts MATCH 'valve'{scope}",
+            ids,
+        )
+    ]
+    assert (
+        "chunks_fts" in plan[0]
+        and "keyword_index_rows USING INTEGER PRIMARY KEY" in plan[1]
+    )
     matches = [q for q in asked if "MATCH" in q]
     assert matches and all(
         "owner_document_id IN" in q and " document_id IN" not in q for q in matches
@@ -190,3 +203,63 @@ def test_a_write_that_is_rolled_back_leaves_both_as_they_were(conn):
         _owners(conn)
         and len(fts_index.search("valve", allowed_document_ids=frozenset({"a"}))) == 1
     )
+
+
+def test_after_a_failed_comparison_the_reading_process_removes_no_other_papers_rows(
+    conn, monkeypatch
+):
+    """The older version replaced x by y (same count, same newest row), the comparison at the start failed, and x is indexed again, in
+    the child process as in the live app."""
+    from app import helper_process, live_guard
+
+    _write(conn, "k", ["weld"])
+    _write(conn, "x", ["valve"] * 2)
+    with conn:
+        conn.execute("UPDATE chunks_fts SET document_id = 'y' WHERE document_id = 'x'")
+    monkeypatch.setenv(live_guard.SERVER_ENV, live_guard.SERVER_VALUE)
+
+    def broken(_conn):
+        raise sqlite3.OperationalError("database is locked")
+
+    with monkeypatch.context() as failing:
+        failing.setattr(fts_index, "_write_owners", broken)
+        fts_index.recount_documents()
+    child = helper_process.HelperProcess("a test")
+    try:
+        child.run(fts_index.index_document, "x")
+    finally:
+        child.stop()
+    rows = [
+        r[0] for r in conn.execute("SELECT document_id FROM chunks_fts ORDER BY rowid")
+    ]
+    assert rows == ["k", "y", "y", "x", "x"]
+
+
+def test_a_table_that_is_wrong_never_removes_another_papers_rows(conn):
+    _write(conn, "x", ["valve"] * 2)
+    with conn:
+        conn.execute("UPDATE chunks_fts SET document_id = 'y'")
+    assert fts_index._owners_known(conn)
+    _drop(conn, "x")
+    assert [r[0] for r in conn.execute("SELECT document_id FROM chunks_fts")] == [
+        "y",
+        "y",
+    ]
+    assert not fts_index._owners_known(conn)
+
+
+def test_what_is_remembered_ends_with_any_change(conn, tmp_path):
+    _write(conn, "a", ["valve"])
+    assert fts_index._owners_known(conn)
+    other = sqlite3.connect(tmp_path / "t.sqlite")
+    with other:
+        other.execute("DELETE FROM keyword_index_rows")
+    other.close()
+    assert not fts_index._owners_known(conn)
+    fts_index.recount_documents()
+    assert fts_index._owners_known(conn)
+    with pytest.raises(ZeroDivisionError), conn:
+        conn.execute("DELETE FROM keyword_index_rows")
+        assert not fts_index._owners_known(conn)
+        1 / 0
+    assert fts_index._owners_known(conn)
