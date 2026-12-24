@@ -263,6 +263,8 @@ class Result(agentic_rag.Result):
     looked: frozenset = frozenset()
     #: COMPANY's answers to bidders handed over at the start by code (evidence ids): written from only when a point or the route names them
     bid_answers: frozenset = frozenset()
+    #: the contract's clauses on design work, cost and notice given by code at the start (evidence ids): after the other sources, unless a point names them
+    cost_sources: frozenset = frozenset()
     #: how the contract handles this KIND of request, as the app read it: {"point", "sources"}; None when no source was named
     route: dict | None = None
     #: what code looked up for the exceptions and referred clauses of the deciding sources (`technical_query_complete`)
@@ -612,7 +614,9 @@ class Investigation(agentic_rag.Loop):
         try:
             found = K.passages(self, frozenset(contract_ids(self.readable)))
             with connect() as conn:
-                return tuple(dict.fromkeys(r for p in found if (r := self.add(conn, p)) is not None and r[0] == "S"))
+                refs = tuple(dict.fromkeys(r for p in found if (r := self.add(conn, p)) is not None and r[0] == "S"))
+            self.result.cost_sources = frozenset(self._entry(r)["evidence_id"] for r in refs)
+            return refs
         except Exception as exc:  # noqa: BLE001
             log.info("technical query: the clauses on cost were not listed (%s)", type(exc).__name__)
             return ()
@@ -753,7 +757,9 @@ def draft_evidence(item: dict[str, Any], result: Result, automatic: list[dict[st
     seen = {e["id"] for e in picked}
     from .technical_query_tables import whole_only
 
-    return whole_only(picked + [e for e in automatic if e["id"] not in seen | unasked])
+    late = result.cost_sources - set(named)  # the clauses on cost that no point rests on: after everything else, so they push nothing out
+    rest = [e for e in automatic if e["id"] not in seen | unasked]
+    return whole_only([*(e for e in picked if e["id"] not in late), *rest, *(e for e in picked if e["id"] in late)])
 
 
 def record(query_id: str, result: Result, user_id: str | None) -> None:

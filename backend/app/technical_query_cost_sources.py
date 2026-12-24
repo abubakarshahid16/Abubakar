@@ -28,7 +28,7 @@ HEAD = (
     "the contractor's own checking, completing or developing of the design, and a real difference between papers or something new from COMPANY. Name in the sources of that point the "
     "clause for the case this query is, and what the held papers say of the start of the works when a notice period matters. Leave out those that do not fit."
 )
-_ASKED = re.compile(r"\b(?:conflicts?|discrepanc\w*|contradict\w*|inconsisten\w*|deviat\w*|stricter|strictest|stringent|waivers?|costs?|price|change[ ]orders?|variations?|schedule[ ]impact|(?:extension|impact)[ ](?:of|on)[ ]time)\b", re.IGNORECASE)
+_ASKED = re.compile(r"\b(?:conflicts?|discrepanc\w*|contradict\w*|inconsisten\w*|differ(?:s|ences?)?|mismatch\w*|deviat\w*|stricter|strictest|stringent|waivers?|costs?|price|change[ ]orders?|variations?|(?:schedule|time)[ ]impact|(?:extension|impact)[ ](?:of|on)[ ]time)\b", re.IGNORECASE)
 _kept: dict[tuple[frozenset[str], frozenset[str]], tuple[float, list[dict[str, Any]]]] = {}
 
 

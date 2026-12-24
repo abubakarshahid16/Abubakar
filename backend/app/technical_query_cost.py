@@ -84,7 +84,10 @@ def states(segment: str) -> bool:
     return bool(_POSITION.search(bare) or (raises_cost(said) and _COST_POSITION.search(said)))
 
 
-_NO_MORE = (rf"\b(?:no|without)[ ](?:any[ ])?{_BOTH}[ ](?:impacts?|effects?|implications?)\b|"
+#: CONTRACTOR's duty to do design work "without cost or schedule impact". The words alone also name a kind of query, a thing to state or COMPANY's right, and those decide nothing (two reviews, 24 Dec 2026).
+_DUTY_NO_IMPACT = (r"\bcontractor(?:['\u2019]s)?[ ](?:shall|must|will|is[ ]to|is[ ]responsible[ ](?:to|for)|responsibility[ ]to)[ ](?:\w+ly[ ])?(?:verif|check|endors|validat|complet|develop|design|correct|rectif|perform|execut|carry[ ]out|implement|incorporat|compl(?:y|ies)|follow|meet)\w*"
+                   rf"(?:(?!\b(?:not|that|which|whether|quer(?:y|ies)|requests?|proposals?|changes?|deviations?)\b)[^.;:])" "{1,260}?" rf"\b(?:without|with[ ]no|at[ ]no)[ ](?:any[ ])?{_BOTH}[ ](?:impacts?|effects?|implications?)\b")  # fmt: skip
+_NO_MORE = (rf"{_DUTY_NO_IMPACT}|"
             rf"\b(?:no|without|not)[ ](?:\w+[ ]){{0,4}}?(?:additional|extra|increase[ds]?|adjustments?|further)[ ](?:\w+[ ]){{0,3}}?(?:{_MONEY}|{_TIME}|time|amounts?)\b"
             r"|\b(?:at[ ]no|without(?:[ ]any)?)[ ](?:costs?|expense|charge)[ ](?:(?:or|and)[ ](?:schedule|time)[ ])?(?:impacts?[ ])?(?:whatsoever[ ])?to[ ](?:the[ ])?company\b|\bfree[ ]of[ ]charge[ ]to[ ](?:the[ ])?company\b"
             r"|\bcontract[ ]price[ ]shall[ ](?:not[ ]be[ ](?:adjusted|increased|changed)|remain[ ]unchanged)\b|\bno[ ](?:change|adjustment|increase)[ ](?:to|in|of)[ ](?:the[ ])?contract[ ]price\b"
@@ -118,6 +121,19 @@ def of_time_only(words: str) -> bool:
     """The sentence speaks of time and not of money."""
     bare = _NAMES.sub(" ", words)
     return _OF_TIME.search(bare) is not None and not _OF_MONEY.search(bare)
+
+
+#: Beside a position: it limits it.
+_LIMITS = re.compile(r"\b(?:only|limited|excluding|but|however|still|where|when|once|in[ ]case)\b", re.IGNORECASE)
+
+
+def limits(words: str) -> bool:
+    """The sentence may limit the position it stands beside, or gives COMPANY a part in the time."""
+    return CONDITION.search(words) is not None or _LIMITS.search(words) is not None or (of_time_only(words) and re.search(r"\bcompany\b", words, re.IGNORECASE) is not None)
+
+
+def of_time(words: str) -> bool:
+    return _OF_TIME.search(_NAMES.sub(" ", words)) is not None
 
 
 def against(kind: str, words: str) -> bool:

@@ -183,12 +183,15 @@ def _alone(cost: dict, sheet: dict, prompt: str) -> tuple[str, str, list[str]] |
     from .answer import split_outside_marks
     from .technical_query_reply_checks import _SENTENCE, _join_stranded
 
+    whole = " ".join(_strings(cost.get("text")))
+    if _rests_on_open(whole, sheet):
+        return None
     said, clause, beside, time_open = [], None, [], False
-    for piece in _join_stranded(split_outside_marks(_SENTENCE, " ".join(_strings(cost.get("text"))))):
+    for piece in _join_stranded(split_outside_marks(_SENTENCE, whole)):
         words = _unmarked_words(piece)
         if found := _by_clause({**cost, "text": piece}, sheet, prompt):
             said, clause = [*said, piece], clause or found
-        elif technical_query_cost.CONDITION.search(words):
+        elif technical_query_cost.limits(words):
             return None
         elif not technical_query_cost.states(piece):
             beside.append(piece)
@@ -196,7 +199,14 @@ def _alone(cost: dict, sheet: dict, prompt: str) -> tuple[str, str, list[str]] |
             beside, time_open = [*beside, piece], True
         else:
             return None
+    time_open = time_open and not any(technical_query_cost.of_time(_unmarked_words(s)) for s in said)
     return (" ".join([*said, *([TIME_LEFT_OPEN] if time_open else [])]), clause, beside) if clause else None
+
+
+def _rests_on_open(said: str, sheet: dict) -> bool:
+    """The words name a clause with an exception that nobody settled."""
+    numbers = {c for e in sheet.get("exceptions") or [] if isinstance(e, dict) and e.get("here") == "open" for c in re.findall(r"\b\d{1,3}(?:\.\d{1,3}){1,5}\b", str(e.get("clause") or ""))}
+    return bool(numbers & set(re.findall(r"\b\d{1,3}(?:\.\d{1,3}){1,5}\b", _unmarked_words(said))))
 
 
 def _by_clause(cost: dict, sheet: dict, prompt: str) -> str | None:
@@ -210,9 +220,6 @@ def _by_clause(cost: dict, sheet: dict, prompt: str) -> str | None:
     said, blocks = " ".join(_strings(cost.get("text"))), blocks_of(prompt)
     rest, held = split_unsourced_cost(said)
     if held is None or rest.strip():  # all of it is what the hold on a cost position sees, read the way that hold reads it
-        return None
-    numbers = {c for e in sheet.get("exceptions") or [] if isinstance(e, dict) and e.get("here") == "open" for c in re.findall(r"\b\d{1,3}(?:\.\d{1,3}){1,5}\b", str(e.get("clause") or ""))}
-    if numbers & set(re.findall(r"\b\d{1,3}(?:\.\d{1,3}){1,5}\b", _unmarked_words(said))):
         return None
     unsettled = {n for e in sheet.get("exceptions") or [] if isinstance(e, dict) and e.get("here") == "open" for n, _q in _proofs(" ".join(_strings([e.get("words"), e.get("text"), e.get("clause")])))}
     for m in list(_MARK.finditer(said))[:12]:

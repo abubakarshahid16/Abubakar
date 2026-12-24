@@ -223,7 +223,7 @@ def test_each_sentence_on_the_cost_is_judged_by_itself():
 
 
 @pytest.mark.parametrize("more", [
-    "COMPANY pays for the bolts.", "COMPANY shall grant an extension of time by a Change Order.", "The bolts are at no extra charge.", "This holds unless the lid is supplied by others."])  # fmt: skip
+    "COMPANY pays for the bolts.", "COMPANY funds the delay.", "The delay is compensated by COMPANY.", "This holds only for the first lid.", "COMPANY shall grant an extension of time by a Change Order.", "The bolts are at no extra charge.", "This holds unless the lid is supplied by others."])  # fmt: skip
 def test_another_position_or_a_condition_beside_it_leaves_all_of_it_open(more):
     for text in (f"{SAID} {more}", f"{more} {SAID}"):
         assert D.settled(_sheet(text=text), SOURCES)["cost"]["text"] == f"{K.COST_OPEN}."
@@ -241,3 +241,13 @@ def test_a_position_with_the_time_left_open_is_whole_in_the_letter():
     shown = F.letter_part(draft["answer"])
     assert "at no additional cost to COMPANY" in shown and D.TIME_LEFT_OPEN in shown and "completion date" not in shown
     assert T.COST_REASON in T.approval_reasons(draft) and T.DECIDED_REASON not in T.approval_reasons(draft)
+
+
+def test_a_time_that_the_clause_covers_is_not_left_open_beside_it_and_an_open_exception_is_seen_in_any_sentence():
+    duty = "CONTRACTOR shall check the lid design with no cost or schedule impact"
+    source = SOURCES.replace(FREE, f"{duty}.", 1)
+    said = f'There is no cost or schedule impact [S3 "{duty}"].'
+    got = D.settled(_sheet(text=f"{said} The completion date is unchanged."), source)
+    assert got["cost"]["text"] == said and any("completion date is unchanged" in n for n in got["notes"])
+    still = {**_sheet(text=f"Clause 5.2.1 puts this on CONTRACTOR. {SAID}"), "exceptions": [{"here": "open", "clause": "5.2.1", "words": "", "text": ""}]}
+    assert D.settled(still, SOURCES)["cost"]["text"] == f"{K.COST_OPEN}."
