@@ -340,9 +340,10 @@ def _same_number(rows: list[dict], library, conn) -> None:
                                "ext": (files.get(r["document_id"]) or "").rsplit(".", 1)[-1].lower(),
                                "revision": r["revision"], "date": r["date"]})
             how, why = N.relation(papers)
+            linked = N.LINKED if any(r["state"] == "current" for r in group) else N.REPLACED
             for row in group:
                 row["same_number_open"] = still_open and how in N.OPEN
-                row["same_number_why"] = why if still_open or how not in N.OPEN else N.LINKED
+                row["same_number_why"] = why if still_open or how not in N.OPEN else linked
                 row["same_number"] = [
                     {k: o[k] for k in ("document_id", "name", "revision", "date", "uploaded_at")} for o in group if o is not row]
 

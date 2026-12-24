@@ -4,7 +4,7 @@
   same_text  the same words in every file (a paper loaded twice, an e-mail's copy)
   word_pdf   a Word file and the PDF made from it (nearly every word of the Word file stands in the PDF, and every value of it, after the
              same word)
-  near_text  the same paper but for the names of the people to contact, the rest in the same order (the words are named)
+  near_text  the same paper word for word but for the name of an office or of a contact (the words are named)
   attachment one paper and the attachments its file names say belong to it
   editions   papers with different printed issue dates: told apart (which one governs is the edition rule's business, never this list's)
   revisions  papers with different revisions that nobody has linked: a person says which one replaces which
@@ -35,11 +35,12 @@ WORDS = {
 }
 #: Said of a number whose papers are linked, one of them current: nobody has to act.
 LINKED = "Different revisions, linked: one is marked as current"
+#: Every paper of the number was replaced, by a paper with another number or one the reader may not open: none here is current.
+REPLACED = "Linked: replaced by another paper"
 #: Checked on the live library's queries, 24 Dec 2026: a Word file and its own PDF share 95% or more of the Word file's words; a pair
 #: under that had words changed or a reply added.
 _IN_PDF = 0.95
 _NEAR_SIZE = 0.65
-_NEAR_TEXT = 0.99
 #: Two editions of one paper share at least this much of the shorter one's words; less is another paper under the same number.
 _SAME_PAPER = 0.3
 #: The id a digital signature prints on the page: never a word of the paper.
@@ -51,9 +52,11 @@ _ATTACHMENT = re.compile(r"(?<![a-z])attachments?(?![a-z])", re.I)
 _SIGNS = ((re.compile(r"(?<![^\s(\[=:])[-\u2212\u2013](?=\d)"), " signminus "), (re.compile(r"\u2264|<="), " signatmost "),
           (re.compile(r"\u2265|>="), " signatleast "), (re.compile("<"), " signless "), (re.compile(">"), " signmore "),
           (re.compile("\u00b1"), " signplusminus "))  # fmt: skip
-#: Where a paper names the people to ask: the only place two copies may differ.
-_CONTACT = frozenset(["contact", "contacts", "coordinator", "chairman", "responsible", "email"])
-_CONTACT_REACH = 15
+#: The office a standard's waivers go to was renamed between two prints of the same edition, and a cover names another contact: the only
+#: words two copies may differ by.
+_OFFICE = frozenset(["coordinator", "manager", "chairman"])
+_COVER_WORDS = 200
+_MOST_CHANGES = 6
 #: A word that turns a requirement round or changes its strength: two papers that differ by one are not the same paper.
 _WEIGHTY = frozenset(["no", "not", "nor", "non", "never", "none", "neither", "without", "except", "unless", "only", "excluding", "including", "shall", "should", "may", "must", "will", "can", "cannot", "minimum", "maximum", "min", "max", "above", "below",
                       "signminus", "signatmost", "signatleast", "signless", "signmore", "signplusminus"])
@@ -63,30 +66,34 @@ _MIN_PER_PAGE = 15
 _CACHE: dict[str, tuple[str | None, dict]] = {}
 
 
-def paper(tokens, pages: int = 1) -> dict:
-    """What `relation` compares, from a paper's words in order and its number of pages."""
+def paper(tokens, pages: int = 1, heads=()) -> dict:
+    """What `relation` compares, from a paper's words in order, its number of pages, and the words of the lines every page repeats (a PDF
+    prints a page head the Word file's text does not have)."""
     tokens = tuple(tokens)
-    values = tuple((tokens[i - 1] if i else "", w) for i, w in enumerate(tokens) if re.search(r"\d", w))
+    values = tuple(w for w in tokens if re.search(r"\d", w))
     enough = len(tokens) >= _MIN_PER_PAGE * max(1, pages)
-    return {"tokens": tokens, "words": Counter(tokens), "values": values, "enough": enough,
+    return {"tokens": tokens, "words": Counter(tokens), "body": Counter(tokens) - Counter(heads), "values": values, "enough": enough,
             "print": hashlib.sha256(" ".join(tokens).encode()).hexdigest() if tokens else ""}  # fmt: skip
+
+
+def _lines(text: str | None) -> list[tuple[str, ...]]:
+    """The words of each line of a page, written one way ("\u00bd" and "1/2", a bold and a plain digit), signs kept as words."""
+    raw = _SIGNATURE_ID.sub(" ", text or "")
+    for sign, name in _SIGNS:
+        raw = sign.sub(name, raw)
+    raw = _NOT_PLAIN.sub(lambda m: fold_compat(m.group()), raw).casefold()
+    return [found for ln in raw.splitlines() if (found := tuple(re.findall(r"[^\W_]+", ln)))]
 
 
 def words(conn, document_id: str, stamp: str | None) -> dict:
     """`paper` of a stored document; its pages are read once per reading of it."""
     held = _CACHE.get(document_id)
     if held is None or held[0] != stamp:
-        found: list[str] = []
-        n_pages = 0
-        for r in conn.execute("SELECT text FROM pages WHERE document_id = ? ORDER BY page_no", (document_id,)):
-            n_pages += 1
-            raw = _SIGNATURE_ID.sub(" ", r[0] or "")
-            for sign, name in _SIGNS:
-                raw = sign.sub(name, raw)
-            # one way of writing for "½" and "1/2", a bold and a plain digit
-            text = _NOT_PLAIN.sub(lambda m: fold_compat(m.group()), raw).casefold()
-            found += re.findall(r"[^\W_]+", text)
-        held = (stamp, paper(found, n_pages))
+        pages = [_lines(r[0]) for r in conn.execute("SELECT text FROM pages WHERE document_id = ? ORDER BY page_no", (document_id,))]
+        on = Counter(line for page in pages for line in set(page))
+        found = [w for page in pages for line in page for w in line]
+        heads = [w for page in pages for line in page if on[line] > 1 for w in line]
+        held = (stamp, paper(found, len(pages), heads))
         _CACHE[document_id] = held
     return held[1]
 
@@ -109,27 +116,26 @@ def _word_pdf(a: dict, b: dict) -> bool:
     word, pdf = (a, b) if a["ext"] != "pdf" else (b, a)
     n_word, n_pdf = sum(word["words"].values()), sum(pdf["words"].values())
     both = sum((word["words"] & pdf["words"]).values())
-    if any(word["words"][w] != pdf["words"][w] for w in _WEIGHTY) or not _in_order(word["values"], pdf["values"]):
+    if set(word["words"]) - set(pdf["words"]) or not _in_order(word["values"], pdf["values"]):
+        return False
+    if any(word["body"][w] != pdf["body"][w] for w in _WEIGHTY):
         return False
     return bool(n_word) and both / n_word >= _IN_PDF and both / max(n_word, n_pdf) >= _NEAR_SIZE
 
 
 def _few_words(a: dict, b: dict) -> list[str] | None:
-    """The words by which two papers differ, when they are few, all stand where the paper names who to contact, and all the other words
-    are the same in the same order; else None. No list of words that change a meaning ("open", "closed") could be complete, so any other
-    difference is for a person."""
-    both = sum((a["words"] & b["words"]).values())
-    if not both or both / max(sum(a["words"].values()), sum(b["words"].values())) < _NEAR_TEXT:
+    """The words by which two papers differ, when word for word they are the same but for the name of an office, or of the contact on the
+    cover; else None. No list of words that change a meaning ("open", "closed") could be complete, so any other difference is for a
+    person."""
+    x, y = a["tokens"], b["tokens"]
+    if not x or len(x) != len(y):
         return None
-    differ = sorted((a["words"] - b["words"]) | (b["words"] - a["words"]))
-    if any(re.search(r"\d", w) or w in _WEIGHTY for w in differ):
+    at = [i for i, (v, w) in enumerate(zip(x, y, strict=True)) if v != w]
+    if not at or len(at) > _MOST_CHANGES:
         return None
-    out = set(differ)
-    for p in (a, b):
-        t = p["tokens"]
-        if any(w in out and not _CONTACT & set(t[max(0, i - _CONTACT_REACH) : i]) for i, w in enumerate(t)):
-            return None
-    return differ if [w for w in a["tokens"] if w not in out] == [w for w in b["tokens"] if w not in out] else None
+    if not all({x[i], y[i]} <= _OFFICE or (0 < i < _COVER_WORDS and x[i - 1] == "contact" and not re.search(r"\d", x[i] + y[i])) for i in at):
+        return None
+    return sorted({w for i in at for w in (x[i], y[i])})
 
 
 def relation(papers: list[dict]) -> tuple[str, str]:

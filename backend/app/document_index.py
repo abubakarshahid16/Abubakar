@@ -44,6 +44,9 @@ def title_first(text: str) -> bool | None:
     follows it, False when it does not, None when there is no clear heading."""
     lines = [" ".join(ln.split()) for ln in (text or "").splitlines() if ln.strip()]
     first = next((i for i, ln in enumerate(lines) if _PAPER_NUMBER.match(ln)), 0)
+    for at in range(first + 1, len(lines) - 1):  # a second table further down, its number first
+        if _HEAD_NUMBER.search(lines[at]) and len(lines[at]) <= 40 and any(_TITLE_ALONE.match(ln) for ln in lines[at + 1 : at + 4]):
+            return False
     order = []  # the heading's columns as they stand; a row's own title ("TITLE OF ...") is no heading
     for ln in lines[:first]:
         number, named = _HEAD_NUMBER.search(ln), _HEAD_TITLE.search(ln)
@@ -52,7 +55,7 @@ def title_first(text: str) -> bool | None:
         order += [w for _at, w in sorted([(m.start(), w) for m, w in ((number, "number"), (named, "title")) if m])]
     if "number" not in order or "title" not in order:
         return None
-    return order[-1] == "number"
+    return order[0] == "title" and order[-1] == "number"
 
 
 def rows_of_page(text: str) -> list[tuple[str, list[str]]]:
@@ -114,16 +117,14 @@ def _title_of(held: list[str], labels: set[str]) -> str | None:
 def merge(pages: list[tuple[str, int, str]]) -> dict[str, tuple[str, str, int]]:
     """{number key: (title, document id, page)} from [(document id, page number, text)]. Lists that disagree on a number give none."""
     # a list written number first would give every paper its neighbour's title: only a list whose heading puts the title first is read, and
-    # its later pages when they print no heading of their own
-    says: dict[str, bool | None] = {}
+    # the pages that follow straight after it when they print no heading of their own
+    says: dict[tuple[str, int], bool | None] = {}
     rows = []
     for doc, page, text in pages:
-        found_rows = rows_of_page(text)
-        if found_rows:
-            here = title_first(text)
-            says[doc] = says.get(doc) if here is None else here
-            if says[doc]:
-                rows += [(doc, page, n, held) for n, held in found_rows]
+        here = title_first(text)
+        says[doc, page] = says.get((doc, page - 1)) if here is None else here
+        if says[doc, page]:
+            rows += [(doc, page, n, held) for n, held in rows_of_page(text)]
     labels = _labels([(n, held) for _d, _p, n, held in rows])
     found: dict[str, dict[str, tuple[str, str, int]]] = {}
     for doc, page, n, held in rows:
@@ -142,6 +143,25 @@ def lookup(found: dict[str, tuple[str, str, int]], number: str | None) -> tuple[
     """The listed title of a number; a drawing's sheet ("...-0001-001") is found under the drawing's own number too."""
     n = str(number or "")
     return found.get(key(n)) or (found.get(key(n[:-4])) if re.search(r"-\d{4}-\d{3}$", n) else None)
+
+
+def _trusted(conn, allowed, found: dict[str, tuple[str, str, int]]) -> dict[str, tuple[str, str, int]]:
+    """`found` less every list page whose titles are not the ones its papers print themselves: of the papers named on the page whose own title
+    block can be read, at least half must agree (from three such papers on). A page read one row out of step would agree on none."""
+    from . import document_register_shown as S
+
+    votes: dict[tuple[str, int], list[bool]] = {}
+    for d, name in conn.execute("SELECT id, filename FROM documents").fetchall():
+        number = S.name_number(name)
+        if d not in allowed or not number or (got := lookup(found, number)) is None:
+            continue
+        texts = conn.execute("SELECT text FROM pages WHERE document_id = ? AND page_no <= ? ORDER BY page_no", (d, S.TITLE_PAGES))
+        own = next((t for (text,) in texts if (t := S.page_title(number, text or ""))), None)
+        if own:
+            a, b = (set(re.findall(r"[a-z0-9]{3,}", t.casefold())) for t in (own, got[0]))
+            votes.setdefault(got[1:], []).append(bool(a and b) and 2 * len(a & b) >= min(len(a), len(b)))
+    wrong = {at for at, v in votes.items() if len(v) >= 3 and 2 * sum(v) < len(v)}
+    return {n: got for n, got in found.items() if got[1:] not in wrong}
 
 
 _CACHE: dict[frozenset, dict[str, tuple[str, str, int]]] = {}
@@ -165,5 +185,5 @@ def titles(conn, allowed) -> dict[str, tuple[str, str, int]]:
                     pages.append((doc, r[0], r[1] or ""))
         if len(_CACHE) >= 8:
             _CACHE.clear()
-        held = _CACHE[stamp] = merge(pages)
+        held = _CACHE[stamp] = _trusted(conn, {r[0] for r in rows}, merge(pages))  # only papers in the key: an answer never rests on others (rule 5)
     return held
