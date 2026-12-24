@@ -204,5 +204,57 @@ def test_papers_sharing_a_number_name_each_other_and_none_is_called_current():
     assert _rows("new")["new"]["same_number"] == []
 
 
+def test_each_needs_count_is_the_list_it_opens():
+    _doc("old", f"{FEED}_00.pdf", role=CON)
+    _doc("new", f"{FEED}_01.pdf", role=CON)
+    _doc("std", "SAES-Z-999.pdf", STD_PAGE, role=STD)
+    _doc("blank", "scan0001.pdf")
+    _doc("read", "scan0002.pdf", role=SUB)
+    _doc("letter", "Widget letter.pdf", role="SUPPORTING_DOCUMENT")
+    with connect() as c:
+        c.execute("UPDATE documents SET status = 'queued' WHERE id = 'blank'")
+        c.execute("UPDATE documents SET status = 'failed' WHERE id = 'read'")
+        c.execute("UPDATE document_classification SET register_kind = 'Correspondence' WHERE document_id = 'letter'")
+    ids = frozenset({"old", "new", "std", "blank", "read", "letter"})
+    scope = access.AccessScope(user_id=None, allowed_document_ids=ids)
+    for on in ({}, {"q": "scan"}, {"filters": {"number": "z-999"}}):
+        plain = L.listing(scope, **on)["needs"]
+        assert [n["id"] for n in plain] == list(L.NEEDS)
+        for need in plain:
+            opened = L.listing(scope, needs=need["id"], **on)
+            assert opened["total"] == need["count"] <= need["of"], (need, on)
+            assert next(b for b in opened["buttons"] if b["id"] == "all")["count"] == opened["total"]
+            # neither the need nor the button chosen changes the counts beside the others
+            assert opened["needs"] == L.listing(scope, button="contract", needs=need["id"], **on)["needs"] == plain
+
+    def opened_ids(need):
+        return {r["document_id"] for r in L.listing(scope, needs=need)["rows"]}
+
+    assert opened_ids("role") == {"blank"}
+    assert opened_ids("number") == {"blank", "read", "letter"}
+    assert opened_ids("revision") == {"std", "blank", "read"}  # a letter has no revision
+    assert opened_ids("same_number") == {"old", "new"}
+    assert opened_ids("not_read_yet") == {"blank", "read"}  # waiting or failed; a read contract with an empty field is not here
+    by_id = {n["id"]: n for n in L.listing(scope)["needs"]}
+    assert (by_id["revision"]["of"], by_id["role"]["of"], by_id["same_number"]["of"]) == (5, 6, 3)
+    assert (by_id["same_number"]["numbers"], by_id["title"]["numbers"]) == (1, None)
+    narrow = L.listing(access.AccessScope(user_id=None, allowed_document_ids=frozenset({"new"})))["needs"]
+    assert next(n for n in narrow if n["id"] == "same_number") == {"id": "same_number", "count": 0, "of": 1, "numbers": 0}  # rule 5
+
+
+def test_the_route_takes_needs_and_refuses_an_unknown_one():
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    _doc("std", "SAES-Z-999.pdf", STD_PAGE, role=STD)
+    client = TestClient(app)
+    page = client.get("/api/register", params={"needs": "revision"})
+    assert page.status_code == 200, page.text
+    assert page.json()["total"] == 1
+    assert page.json()["needs"][2] == {"id": "revision", "count": 1, "of": 1, "numbers": None}
+    assert client.get("/api/register", params={"needs": "anything"}).status_code == 422
+
+
 def test_field_names_are_the_registers():
     assert set(shown.FIELDS) <= set(R.FIELDS)
