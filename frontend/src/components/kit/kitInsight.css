@@ -146,6 +146,10 @@
   & .kit-need-tiles button.kit-need-tile[aria-pressed="true"] .kit-need-tile__track > span { background: var(--kit-panel-accent); }
   & .kit-need-tiles button.kit-need-tile[aria-pressed="true"] .kit-need-tile__words { color: var(--color-slateish-300); }
 
+  & .kit-chip-groups { display: flex; flex-direction: column; gap: 10px; }
+  & .kit-chip-group { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 6px 16px; align-items: baseline; }
+  & .kit-chip-group__name { font-size: 14px; color: var(--color-slateish-300); }
+  & .kit-chip-group__name strong { color: var(--color-slateish-100); font-variant-numeric: tabular-nums; }
   & .kit-desk { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(320px, 1fr); gap: 28px; align-items: start; }
   & .kit-desk__list { min-width: 0; }
   & .kit-desk__record { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; min-width: 0; padding: 22px 24px; border-radius: 14px; background: var(--kit-record-bg); display: flex; flex-direction: column; gap: 20px; }
@@ -158,7 +162,12 @@
   & .kit-record-table tbody tr:hover td { background: var(--color-ink-850); }
   & .kit-record-table tbody tr[data-chosen] td { background: var(--kit-record-bg); }
   & .kit-record-table tbody tr[data-chosen] td:first-child { box-shadow: inset 3px 0 0 var(--kit-panel-accent); }
-  & .kit-record-table td:not(:first-child) { white-space: nowrap; }
+  /* fixed shares: a long type never pushes the number aside or the date out of the list */
+  & .kit-record-table { table-layout: fixed; }
+  & .kit-record-table th:nth-child(1) { width: 42%; }
+  & .kit-record-table th:nth-child(2) { width: 16%; }
+  & .kit-record-table th:nth-child(3) { width: 23%; }
+  & .kit-record-table .kit-record-mark { display: block; margin: 6px 0 0 4px; }
   & button.kit-record-open { display: block; width: 100%; min-height: 0; padding: 0 0 0 4px; border: 0; background: none; box-shadow: none; text-align: left; font-size: 15px; line-height: 1.45; color: var(--color-slateish-200); cursor: pointer; }
   & .kit-record-open__first { display: block; font-weight: 700; color: var(--color-slateish-100); overflow-wrap: anywhere; }
   & .kit-record-open__second { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
@@ -187,12 +196,15 @@
     & .kit-need-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     & .kit-desk { grid-template-columns: minmax(0, 1fr) minmax(300px, 0.72fr); gap: 20px; }
   }
+  @media (width < 72rem) { /* the list and the record no longer fit side by side; RegisterDesk's `wide` says the same width */
+    & .kit-desk { display: flex; flex-direction: column; align-items: stretch; }
+    & .kit-desk__record { position: static; max-height: none; order: -1; }
+  }
   @media (width < 64rem) {
     & .kit-needs { display: flex; flex-direction: column; gap: 6px; }
     & .kit-needs__list { display: contents; }
     & .kit-needs__why { margin-bottom: 8px; padding: 20px; }
-    & .kit-desk { display: flex; flex-direction: column; align-items: stretch; }
-    & .kit-desk__record { position: static; max-height: none; order: -1; }
+    & .kit-chip-group { grid-template-columns: minmax(0, 1fr); }
   }
   @media (width < 40rem) {
     & .kit-need-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }

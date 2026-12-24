@@ -218,7 +218,7 @@ export function ListAndRecord({ list, record, label }: { list: ReactNode; record
 /** A table whose rows open a record: the chosen row is marked, its first cell is the button; a press anywhere on the row opens it too. */
 export function RecordTable({ caption, columns, rows }: {
   caption: string; columns: Array<{ key: string; label: string; sort?: "ascending" | "descending" | null; onSort?: () => void }>;
-  rows: Array<{ key: string; chosen: boolean; onChoose: () => void; first: ReactNode; second: ReactNode; cells: ReactNode[] }>;
+  rows: Array<{ key: string; chosen: boolean; onChoose: () => void; first: ReactNode; second: ReactNode; mark?: ReactNode; cells: ReactNode[] }>;
 }) {
   return (
     <div className="kit-record-wrap">
@@ -235,6 +235,7 @@ export function RecordTable({ caption, columns, rows }: {
               <button type="button" className="kit-part kit-record-open" aria-current={r.chosen ? "true" : undefined} onClick={r.onChoose}>
                 <span className="kit-record-open__first">{r.first}</span>{" "}<span className="kit-record-open__second">{r.second}</span>
               </button>
+              {r.mark ? <span className="kit-record-mark">{r.mark}</span> : null}
             </td>
             {r.cells.map((cell, i) => <td key={i} data-label={columns[i + 1]?.label}>{cell}</td>)}
           </tr>
@@ -278,5 +279,20 @@ export function Files({ rows }: { rows: Array<{ key: string; name: string; note:
     <ul className="kit-files">
       {rows.map((r) => <li key={r.key}><button type="button" className="kit-open" onClick={r.onOpen}>{r.name}</button><span className="kit-small">{r.note}</span></li>)}
     </ul>
+  );
+}
+
+/** Choices in named groups: each group on its own line, its name and total before its choices. */
+export function ChipGroups({ label, first, groups }: { label: string; first?: ReactNode; groups: Array<{ name: string; count: number; chips: ReactNode }> }) {
+  return (
+    <div className="kit-chip-groups" role="group" aria-label={label}>
+      {first ? <div className="kit-chip-groups__first">{first}</div> : null}
+      {groups.map((g) => (
+        <div key={g.name} className="kit-chip-group" role="group" aria-label={g.name}>
+          <span className="kit-chip-group__name">{g.name} <strong>{g.count.toLocaleString("en-US")}</strong></span>
+          <div className="kit-row kit-gap-2">{g.chips}</div>
+        </div>
+      ))}
+    </div>
   );
 }

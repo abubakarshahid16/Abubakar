@@ -15,7 +15,8 @@ import type { DocumentRole } from "../../types/api";
 import { Button, LinkButton, Notice, Row, Small, Stack, StatusChip } from "../kit/Kit";
 import { Band, BandSearch, ListAndRecord, ListBar, NeedTiles, RecordTable } from "../kit/KitInsight";
 import { RegisterDeskRecord } from "./RegisterDeskRecord";
-import { RegisterTable, buttonWords, typeCell } from "./RegisterTable";
+import { RegisterTable, typeCell } from "./RegisterTable";
+import { TypeGroups } from "./TypeGroups";
 import { NEED_WORDS, firstSort, listWords, standing } from "./needWords";
 
 const PAGE = 50;
@@ -44,7 +45,7 @@ export function searchOf(v: View): string {
 }
 
 /** On a narrow window the record stands above the list, so nothing is chosen until a person chooses. */
-const wide = () => typeof window.matchMedia !== "function" || window.matchMedia("(min-width: 64rem)").matches;
+const wide = () => typeof window.matchMedia !== "function" || window.matchMedia("(min-width: 72rem)").matches;
 
 export interface RegisterDeskProps {
   /** The address's own query ("?needs=role"), read when the page opens. */
@@ -179,13 +180,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
         {addOpen ? adding : null}
         {notice}
         {need === "role" && shown !== "cards" ? offers : null}
-        <Row gap={2} label="Types">
-          {shown === "cards" ? null : listed?.page.buttons.filter((b) => b.count > 0 || b.id === button || b.id === "all").map((b) => (
-            <Button key={b.id} size="sm" aria-pressed={button === b.id} onClick={() => change({ button: b.id })} data-testid={`register-button-${b.id}`}>
-              {buttonWords(b.label, b.count, b.hidden_by_team)}
-            </Button>
-          ))}
-        </Row>
+        {shown === "cards" || !listed ? null : <TypeGroups buttons={listed.page.buttons} chosen={button} onChoose={(id) => change({ button: id })} />}
         <ListBar label="Show the documents as" views={([["desk", "List and record"], ["columns", "All columns"], ["cards", "Cards"]] as const).map(([id, words]) => (
           <Button key={id} size="sm" aria-pressed={shown === id} onClick={() => change({ shown: id })}>{words}</Button>
         ))}>
@@ -204,16 +199,15 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
             ) : (
               <Stack gap={4}>
                 <RecordTable caption={answer ? listWords(page, answer.button, answer.need, answer.q) : "Papers"}
-                  columns={[column("Number and title", "number"), column("Revision", "revision"), column("Type", "type"), column("Standing", "state"), column("Added", "uploaded_at")]}
+                  columns={[column("Number and title", "number"), column("Revision", "revision"), column("Type", "type"), column("Added", "uploaded_at")]}
                   rows={rows.map((r) => {
                     const stand = standing(r);
                     return {
                       key: r.document_id, chosen: r.document_id === chosenId, onChoose: () => choose(r.document_id),
-                      first: r.number ?? "No number", second: r.title || r.name,
+                      first: r.number ?? "No number", second: r.title || r.name, mark: stand ? <StatusChip word={stand.word} why={stand.why} /> : null,
                       cells: [
                         r.revision ?? (r.flags.revision?.state === "not_applicable" ? "" : <Small key="r">{r.flags.revision?.state === "not_yet" ? "Not recorded" : "Not found"}</Small>),
                         typeCell(r)?.replace(" (read from the paper)", "") ?? "Unknown",
-                        stand ? <StatusChip key="s" word={stand.word} why={stand.why} /> : null,
                         formatDay(r.uploaded_at),
                       ],
                     };
