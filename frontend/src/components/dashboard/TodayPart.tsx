@@ -26,7 +26,7 @@ function useToday() {
     if (!running) return undefined;
     let here = true;
     // an answer that did not come is asked for again; the last known state stays
-    const t = setTimeout(() => void readToday().then((r) => { if (!here) return; if (r.ok) setToday(r.data); setAsked((n) => n + 1); }), ASK_AGAIN);
+    const t = setTimeout(() => void readToday().then((r) => { if (!here) return; if (r.ok) { setToday(r.data); setLost(false); } setAsked((n) => n + 1); }), ASK_AGAIN);
     return () => { here = false; clearTimeout(t); };
   }, [running, asked]);
   const start = useCallback(async () => { setLost(false); setAsked(0); const r = await startToday();

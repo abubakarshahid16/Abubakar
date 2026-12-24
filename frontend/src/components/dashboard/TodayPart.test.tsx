@@ -81,7 +81,7 @@ it("stops asking after ten minutes and says so", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   serve({ state: "running", cards: [] }); show();
   expect(await screen.findByRole("status")).toBeInTheDocument();
-  await act(async () => { await vi.advanceTimersByTimeAsync(11 * 60_000); });
+  for (let i = 0; i < 125; i++) await act(async () => { await vi.advanceTimersByTimeAsync(5_000); }); // each answer draws the page anew
   expect(screen.getByText(/No answer came/)).toBeInTheDocument();
   const asked = calls.length;
   await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
