@@ -407,3 +407,21 @@ def test_tables_of_an_older_shape_are_made_again(conn):
     _paper("a", "One.pdf", [SCOPE])
     assert P.about(["a"], allowed={"a"})["a"]["read"] is False
     assert P.read(conn, "a") and P.about(["a"], allowed={"a"})["a"]["read"] is True
+
+
+def test_a_hidden_paper_not_read_yet_leaves_a_count_of_none_at_zero(conn):
+    _paper("b", "999999X-9999-JSS-9999-0002_0.pdf", [SCOPE])
+    P.read(conn, "b")
+    assert P.about(["b"], allowed={"b"})["b"]["referred_by_count"] == 0
+    _paper("h", "QWEP-13.pdf", ["See 999999X-9999-JSS-9999-0002."])
+    _company("h", "QWEP-13")
+    assert P.about(["b"], allowed={"b"})["b"]["referred_by_count"] == 0
+
+
+def test_words_recognised_again_are_read_again(conn):
+    _paper("a", "One.pdf", [""])
+    _seen("a", 1, "Only a table")
+    P.read(conn, "a")
+    with connect() as c:
+        c.execute("UPDATE page_ocr SET text = ?, recognised_at = 'then'", (SCOPE,))
+    assert P.pending(conn, limit=9) == ["a"]
