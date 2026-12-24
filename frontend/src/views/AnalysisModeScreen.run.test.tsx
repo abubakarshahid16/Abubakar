@@ -2,7 +2,7 @@
  * The run button and the life of a result.
  *
  * Measured live: a 3.5-minute Focused run during which the button still read
- * "Run analysis", was not disabled, carried no aria-busy and showed no
+ * "Get the answer", was not disabled, carried no aria-busy and showed no
  * elapsed time - and a click on Documents threw the result away. Each test
  * here fails if the code holding the corresponding rule is removed:
  *
@@ -86,11 +86,11 @@ function summaryCalls(fetch: ReturnType<typeof vi.fn>) {
 /** Type and click without userEvent, so the same helper works under fake timers. */
 function askSync(question = "what is the pressure floor") {
   fireEvent.change(screen.getByLabelText("Question"), { target: { value: question } });
-  fireEvent.click(screen.getByRole("button", { name: "Run analysis" }));
+  fireEvent.click(screen.getByRole("button", { name: "Get the answer" }));
 }
 
 function runButton() {
-  return screen.getByRole("button", { name: /Run analysis|Running/ });
+  return screen.getByRole("button", { name: /Get the answer|Working…/ });
 }
 
 beforeEach(() => {
@@ -126,7 +126,7 @@ describe("AnalysisModeScreen: the run button while a run is in flight", () => {
     expect(during).toHaveAttribute("aria-busy", "true");
     expect(screen.getByTestId("analysis-run-status")).toBeInTheDocument();
     // What is known for a fact - the request was sent and has not answered.
-    expect(screen.getByText(/Still waiting on: Summary\./)).toBeInTheDocument();
+    expect(screen.getByText(/Still to come: the answer\./)).toBeInTheDocument();
 
     release(json(summaryBody()));
     await screen.findByText(/Discharge pressure floor is 250 kPa/);
@@ -209,8 +209,8 @@ describe("AnalysisModeScreen: results survive the component unmounting", () => {
     vi.stubGlobal("fetch", fetch);
 
     const first = render(<AnalysisModeScreen />);
-    await user.click(screen.getByRole("radio", { name: /Comprehensive/ }));
-    await user.click(screen.getByRole("checkbox", { name: /gap analysis/i }));
+    await user.click(screen.getByRole("radio", { name: /Wide answer/ }));
+    await user.click(screen.getByRole("checkbox", { name: /compare the papers/i }));
     await user.type(screen.getByLabelText("Question"), "what is the pressure floor");
     await user.click(runButton());
     await screen.findByText(/Discharge pressure floor is 250 kPa/);
@@ -230,8 +230,8 @@ describe("AnalysisModeScreen: results survive the component unmounting", () => {
     render(<AnalysisModeScreen />);
     expect(screen.getByText(/Discharge pressure floor is 250 kPa/)).toBeInTheDocument();
     expect(screen.getByLabelText("Question")).toHaveValue("what is the pressure floor");
-    expect(screen.getByRole("radio", { name: /Comprehensive/ })).toBeChecked();
-    expect(screen.getByRole("checkbox", { name: /gap analysis/i })).toBeChecked();
+    expect(screen.getByRole("radio", { name: /Wide answer/ })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: /compare the papers/i })).toBeChecked();
     // Restored from memory, not re-run: a re-run would be another 3.5 minutes.
     const analysisCallsAfterRemount = fetch.mock.calls.filter(([input]) =>
       String(input).includes("/analysis/"),

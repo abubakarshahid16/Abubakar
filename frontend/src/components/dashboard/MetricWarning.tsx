@@ -6,6 +6,8 @@ import { NEW_LOOK } from "../../look";
  *  steps' model warning read as "not on this computer"; every other message is shown as the server wrote it. */
 export function plainWarning(message: string): string {
   return message
+    .replace(/ finished processing but search can see none of it\. No retrievable chunk was produced\.$/, " was read, but no words were found in it, so search cannot find it.")
+    .replace(/ finished processing but search can see none of it\./, " was read, but search cannot find it.")
     .replace(/^The AI review steps: /, "Some review steps: ")
     .replace(/ is not installed on the engine\b/g, " is not on this computer")
     .replace(/\b(neither .+ nor .+) is installed\b/, "$1 is on this computer");
@@ -58,7 +60,7 @@ export function MetricWarningRow({ warning, isAdmin = false }: { warning: Metric
           and a reload signed the reader out. */}
       {warning.document_id
         ? <NavLink view="documents" recordId={warning.document_id} className={NEW_LOOK ? "underline-offset-2 hover:underline" : "text-slateish-300 underline-offset-2 hover:underline"}>{NEW_LOOK ? plainWarningFor(warning, isAdmin) : warning.message}</NavLink>
-        : <NavLink view="deliverables" className={NEW_LOOK ? "underline-offset-2 hover:underline" : "text-slateish-300 underline-offset-2 hover:underline"}>{NEW_LOOK ? plainWarningFor(warning, isAdmin) : warning.message}</NavLink>}
+        : (NEW_LOOK ? plainWarningFor(warning, isAdmin) : warning.message)}
       {/* The code on its own line, named for a screen reader: a margin alone
           kept it apart on screen, but the text ran "...on thisINTERNAL" when
           read aloud or copied (order 88c, #1097). */}

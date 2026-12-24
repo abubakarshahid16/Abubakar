@@ -71,3 +71,16 @@ describe("real documents whose names start with a test word are offered", () => 
     expect(buildSuggestions({ documents: docs }).map((s) => s.ask)).toEqual(["Summarise Invented pump datasheet in plain English"]);
   });
 });
+
+describe("the number in front of a file's name", () => {
+  it("is left off the card, but stays in the question, so that the one paper meant is found", () => {
+    const [first] = buildSuggestions({ documents: [{ filename: "90000-ABC-DEF-00012 Fire water pump datasheet.pdf", status: "ready" }] });
+    expect(first.show).toBe("Summarise Fire water pump datasheet in plain English");
+    expect(first.ask).toBe("Summarise 90000-ABC-DEF-00012 Fire water pump datasheet in plain English");
+    expect(buildSuggestions({ documents: [{ filename: "90000-ABC-DEF-00012.pdf", status: "ready" }] })).toEqual([...GENERAL_STARTERS]);
+  });
+  it("leaves a name alone that begins with words", () => {
+    const [first] = buildSuggestions({ documents: [{ filename: "Fire-water pump P-101 datasheet.pdf", status: "ready" }] });
+    expect(first).toEqual({ ask: "Summarise Fire-water pump P-101 datasheet in plain English", kind: "Your recent document" });
+  });
+});

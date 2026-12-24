@@ -4,7 +4,8 @@
  */
 import { cleanSubject, isTestRecord, looksUnreadable, shortTitle } from "../../format/plainWords";
 
-export interface Suggestion { ask: string; kind: string }
+/** `show`: the words on the card, where they are shorter than what is asked (the question keeps the number, which finds the one paper meant). */
+export interface Suggestion { ask: string; kind: string; show?: string }
 
 export const GENERAL_STARTERS: readonly Suggestion[] = [
   { ask: "Does my latest submittal meet the standards it references?", kind: "Submittal check" },
@@ -15,14 +16,17 @@ export const GENERAL_STARTERS: readonly Suggestion[] = [
 
 /** Questions the app answers from its own records of the technical queries, by code (`chat_queries.py`). */
 export const QUERY_STARTERS: readonly Suggestion[] = [
-  { ask: "What needs my approval today?", kind: "Technical queries" },
-  { ask: "How many TQs and CFCs did we receive this month?", kind: "Technical queries" },
+  { ask: "Which contractor questions are late?", kind: "Contractor questions" },
+  { ask: "What needs my approval today?", kind: "Contractor questions" },
+  { ask: "What came in this week?", kind: "Contractor questions" },
 ];
-/** The questions offered: the two about the queries first, where the app has them, and four in all. */
+/** The questions offered: the three about the contractor's questions first, where the app has them, and four in all. */
 export const withQueries = (found: readonly Suggestion[], on: boolean): readonly Suggestion[] =>
   on && found.length > 0 ? [...QUERY_STARTERS, ...found].slice(0, 4) : found;
 
 const bare = (name: string) => cleanSubject(name.replace(/\.(pdf|docx?|xlsx?)$/i, ""));
+/** "90000-ABC-DEF-00012 Fire water pump": the number in front is for a file, not for a question. A name that is only a number stays. */
+const withoutNumber = (n: string) => n.replace(/^(?=\S*\d)[A-Z0-9]+(?:[-_.][A-Z0-9]+){2,}[\s_:-]+(?=.*\p{L}{4})/u, "");
 const usable = (name: string | null | undefined): string => {
   if (!name) return "";
   const n = bare(name);
@@ -60,7 +64,8 @@ export function buildSuggestions(input: {
   const add = (name: string, ask: string, kind: string) => {
     if (!name || seen.some((s) => s.kind === kind && sameTitle(s.name, name))) return;
     seen.push({ name, kind });
-    out.push({ ask, kind });
+    const show = ask.replace(name, withoutNumber(name));
+    out.push(show === ask ? { ask, kind } : { ask, kind, show });
   };
   for (const r of input.reviews ?? []) {
     if (r.status && r.status !== "completed") continue;

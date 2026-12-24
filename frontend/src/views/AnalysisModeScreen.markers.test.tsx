@@ -359,7 +359,7 @@ function routeGaps(calls: string[], body: unknown = gapsBody()) {
 
 async function selectQuote(user: ReturnType<typeof userEvent.setup>) {
   render(<AnalysisModeScreen />);
-  await user.click(screen.getByRole("radio", { name: /Quote/ }));
+  await user.click(screen.getByRole("radio", { name: /Quotes only/ }));
 }
 
 /**
@@ -377,7 +377,7 @@ async function selectQuote(user: ReturnType<typeof userEvent.setup>) {
  * than being contained by one. Resolving it structurally keeps these tests
  * working while GapAnalysisCard's own markup is edited elsewhere.
  */
-async function gapSection(name = "Gap analysis"): Promise<HTMLElement> {
+async function gapSection(name = "Comparison of the papers"): Promise<HTMLElement> {
   const all = await screen.findAllByRole("region", { name });
   const outer = all.find((a) => all.every((b) => a === b || a.contains(b)));
   if (outer === undefined) throw new Error(`no outermost ${name} section`);
@@ -401,13 +401,13 @@ describe("Quote mode: no section heading is rendered above empty content", () =>
 
     // This is the defect: Quote's only section used to draw its heading at
     // idle, over nothing, right under "Nothing has been run yet".
-    expect(screen.queryByRole("region", { name: "Gap analysis" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Comparison of the papers" })).toBeNull();
     expect(screen.getByText(/Nothing has been run yet/)).toBeInTheDocument();
 
     // Quote turns these three off, so they are absent rather than empty.
-    expect(screen.queryByRole("region", { name: "Summary" })).toBeNull();
-    expect(screen.queryByRole("region", { name: "AI recommendation" })).toBeNull();
-    expect(screen.queryByRole("region", { name: "Public market intelligence" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Answer" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Advice" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Suppliers and prices" })).toBeNull();
   });
 
   it("renders no empty section heading in Focused mode before a run either", () => {
@@ -415,9 +415,9 @@ describe("Quote mode: no section heading is rendered above empty content", () =>
     // header. Fixing only the reported mode would leave the defect in place.
     // Focused is the default, so nothing needs clicking to reach it.
     render(<AnalysisModeScreen />);
-    expect(screen.getByRole("radio", { name: /Focused/ })).toBeChecked();
+    expect(screen.getByRole("radio", { name: /Short answer/ })).toBeChecked();
 
-    expect(screen.queryByRole("region", { name: "Summary" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Answer" })).toBeNull();
     expect(screen.getByText(/Nothing has been run yet/)).toBeInTheDocument();
   });
 
@@ -427,9 +427,9 @@ describe("Quote mode: no section heading is rendered above empty content", () =>
     const user = userEvent.setup();
     await selectQuote(user);
     await user.type(screen.getByLabelText("Question"), "what is the pressure floor");
-    await user.click(screen.getByRole("button", { name: "Run analysis" }));
+    await user.click(screen.getByRole("button", { name: "Get the answer" }));
 
-    const section = await gapSection("Quoted evidence");
+    const section = await gapSection("The papers' own words");
     expect(bodyTextOf(section)).not.toBe("");
     expect(within(section).getByText(EV.exact_span)).toBeInTheDocument();
   });
@@ -446,12 +446,12 @@ describe("Quote mode: no section heading is rendered above empty content", () =>
     const user = userEvent.setup();
     await selectQuote(user);
     await user.type(screen.getByLabelText("Question"), "nothing matches this");
-    await user.click(screen.getByRole("button", { name: "Run analysis" }));
+    await user.click(screen.getByRole("button", { name: "Get the answer" }));
 
-    const section = await gapSection("Quoted evidence");
+    const section = await gapSection("The papers' own words");
     // The empty state is CONTENT: it tells the reader the run happened and
     // found nothing, which is the opposite of a heading over blank space.
-    expect(within(section).getByText(/No comparable claims were found/)).toBeInTheDocument();
+    expect(within(section).getByText(/No figures to compare were found/)).toBeInTheDocument();
     expect(bodyTextOf(section)).not.toBe("");
   });
 });
@@ -471,8 +471,8 @@ describe("Quote mode: the reader can tell that Quote ran and what it produced", 
     const user = userEvent.setup();
     await selectQuote(user);
     await user.type(screen.getByLabelText("Question"), "what is the pressure floor");
-    await user.click(screen.getByRole("button", { name: "Run analysis" }));
-    await gapSection("Quoted evidence");
+    await user.click(screen.getByRole("button", { name: "Get the answer" }));
+    await gapSection("The papers' own words");
 
     expect(calls.filter((c) => c === "POST /api/analysis/gaps")).toHaveLength(1);
     expect(calls.some((c) => c.includes("/analysis/summary"))).toBe(false);
@@ -485,17 +485,17 @@ describe("Quote mode: the reader can tell that Quote ran and what it produced", 
     const user = userEvent.setup();
     await selectQuote(user);
     await user.type(screen.getByLabelText("Question"), "what is the pressure floor");
-    await user.click(screen.getByRole("button", { name: "Run analysis" }));
+    await user.click(screen.getByRole("button", { name: "Get the answer" }));
 
-    const section = await gapSection("Quoted evidence");
+    const section = await gapSection("The papers' own words");
     // Two separate statements, both required: the eyebrow names the mode on the
     // heading, and the note under it says what that mode actually produced.
     expect(
-      within(section).getByText("the documents' own words — no AI"),
+      within(section).getByText("no AI"),
     ).toBeInTheDocument();
-    expect(within(section).getByText(/Quote mode shows the cited document evidence/)).toBeInTheDocument();
+    expect(within(section).getByText(/These are the papers' own words/)).toBeInTheDocument();
     // #607: the Gap analysis section is NOT part of a Quote run.
-    expect(screen.queryByRole("region", { name: "Gap analysis" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Comparison of the papers" })).toBeNull();
     expect(within(section).getByText(/no AI wrote any of it/i)).toBeInTheDocument();
   });
 
@@ -503,7 +503,7 @@ describe("Quote mode: the reader can tell that Quote ran and what it produced", 
     // The label is a claim about the run. It must be false when it is false.
     const user = userEvent.setup();
     render(<AnalysisModeScreen />);
-    await user.click(screen.getByRole("checkbox", { name: /Gap analysis/ }));
+    await user.click(screen.getByRole("checkbox", { name: /Compare the papers/ }));
     vi.stubGlobal(
       "fetch",
       vi.fn((input: RequestInfo | URL) => {
@@ -527,11 +527,11 @@ describe("Quote mode: the reader can tell that Quote ran and what it produced", 
       }),
     );
     await user.type(screen.getByLabelText("Question"), "what is the pressure floor");
-    await user.click(screen.getByRole("button", { name: "Run analysis" }));
+    await user.click(screen.getByRole("button", { name: "Get the answer" }));
 
     const section = await gapSection();
     expect(within(section).queryByText(/quote mode/i)).toBeNull();
     expect(within(section).queryByText(/no AI wrote any of it/i)).toBeNull();
-    expect(within(section).getByText("against the baseline you chose")).toBeInTheDocument();
+    expect(within(section).getByText("against the reference you choose")).toBeInTheDocument();
   });
 });

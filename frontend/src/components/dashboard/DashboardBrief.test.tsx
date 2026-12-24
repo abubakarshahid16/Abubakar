@@ -194,7 +194,7 @@ describe("the page", () => {
     answer = { ...b, documents: { ...b.documents, needs: [...b.documents.needs, { id: "for_review", count: 143, of: 200, numbers: null }] }, work: {
       kinds: [
         line("TQ", "Technical queries", "technicalQueries", { search: "?kind=TQ" }),
-        line("submittal", "Submittals", "review", { search: "?show=unsigned", items: [{ id: "run-1", name: "Invented pump sheet", text: null, days_left: null, stage: "engineer", document_id: "d1", reviewed_run: true, added: "2026-03-01", reviewed: "2026-03-02", signed: null, comments: 4 }] }),
+        line("submittal", "Submittals", "review", { items: [{ id: "run-1", name: "Invented pump sheet", text: null, days_left: null, stage: "engineer", document_id: "d1", reviewed_run: true, added: "2026-03-01", reviewed: "2026-03-02", signed: null, comments: 4 }] }),
         line("letter", "Letters", "documents", { stages: null, total: 14 }),
         line("transmittal", "Transmittals", "documents", { total: 0, stages: { app: 0, engineer: 0, send: 0, done: 0 } }),
       ],
@@ -206,7 +206,7 @@ describe("the page", () => {
     fireEvent.click(within(board).getByRole("button", { name: /Technical queries/ }));
     expect(open).toHaveBeenLastCalledWith({ view: "technicalQueries", search: "?kind=TQ" });
     fireEvent.click(within(board).getByRole("button", { name: /Submittals/ }));
-    expect(open).toHaveBeenLastCalledWith({ view: "review", search: "?show=unsigned" });
+    expect(open).toHaveBeenLastCalledWith({ view: "review", search: "?of=submittal" }); // the row's own papers, not every review
     expect(within(board).getByText("14 kept, answers not recorded")).toBeInTheDocument();
     expect(within(board).queryByRole("button", { name: /Transmittals/ })).toBeNull(); // nothing to open
     const days = screen.getByRole("list", { name: "Open questions by deadline" });

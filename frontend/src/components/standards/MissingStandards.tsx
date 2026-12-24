@@ -37,7 +37,10 @@ export const mostCited = (rows: readonly MissingStandard[]) =>
 /** Said while the list is made: the first reading of a paper after it arrived, or after an update of the reader, takes time. */
 export const READING_CITED = "Reading which standards our papers cite. This can take a few minutes after the app was restarted; the rest of the app can be used meanwhile";
 
-export function MissingStandards() {
+export function MissingStandards({ open = false }: {
+  /** The reader came for this list: it stands open. */
+  open?: boolean;
+}) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [busy, setBusy] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -69,7 +72,7 @@ export function MissingStandards() {
 
   return (
     <section aria-labelledby="missing-standards" className="flex flex-col gap-2">
-      <SectionFold on={NEW_LOOK} heading={
+      <SectionFold on={NEW_LOOK} open={open} heading={
         <h3 id="missing-standards" className="text-sm font-medium">
           Standards cited but not in the library ({load.rows.length})
         </h3>

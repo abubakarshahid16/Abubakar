@@ -100,6 +100,13 @@ class SharedNumberOut(BaseModel):
     files: int
 
 
+class UnsearchableOut(BaseModel):
+    document_id: str
+    name: str
+    number: str | None = None
+    why: str
+
+
 class BriefDocumentsOut(BaseModel):
     total: int
     ready: int
@@ -109,6 +116,7 @@ class BriefDocumentsOut(BaseModel):
     added: list[AddedDayOut]
     needs: list[NeedOut]
     same_number: list[SharedNumberOut]
+    unsearchable: list[UnsearchableOut]
     boundary: str
 
 
@@ -146,6 +154,7 @@ class WorkItemOut(BaseModel):
     reviewed: str | None = None
     signed: str | None = None
     comments: int | None = None
+    apart: str | None = None
 
 
 class WorkSoonOut(BaseModel):

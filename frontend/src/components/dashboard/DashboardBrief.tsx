@@ -4,6 +4,7 @@
  * are cited most and what changed. Every figure is the server's (`/api/dashboard/brief` and the pages' own answers); the sentences are
  * `needsYou.ts`. Each part is drawn as soon as its figures are here. Kit parts only (kitPages).
  */
+import { MISSING_SEARCH } from "../standards/missingAddress";
 import { READING_CITED } from "../standards/MissingStandards";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 
@@ -13,15 +14,15 @@ import { formatSaudi, saudiDay } from "../../format/when";
 import { usePoll } from "../../hooks/usePoll";
 import type { ManagementSummary, MissingStandard, ReviewDashboard } from "../../types/api";
 import { Button, LinkButton, Notice, OpenButton, Small, Stack } from "../kit/Kit";
-import { Band, BandPart, Columns, DayBars, DueList, Feed, Horizon, Insight, NeedsBoard, PairBars, ProgressRows, RankBars, Reason, type DueRow, type HorizonDay, type HorizonMark } from "../kit/KitInsight";
+import { Band, BandPart, Columns, DayBars, DueList, Feed, Files, Horizon, Insight, NeedsBoard, PairBars, ProgressRows, RankBars, Reason, type DueRow, type HorizonDay, type HorizonMark } from "../kit/KitInsight";
 import { BandPair, FirstThings, StackBars, Steps, WorkBoard, type WorkStage } from "../kit/KitWork";
 import { PaperSign } from "../kit/PaperSign";
 import type { Work, WorkItem, WorkKind } from "../../api/dashboardWork";
-import { firstThings, inOrder, outsideNote, waitNote, waitOf, weeksWords, wordsOf, workHeadline } from "./workWords";
+import { busyWeeks, firstThings, inOrder, outsideNote, waitNote, waitOf, weeksWords, wordsOf, workHeadline } from "./workWords";
 import { WhoAndWhy } from "./WhoAndWhy";
 import { familyOf } from "../register/typeFamily";
 import {
-  addedTitle, changeWords, dayParts, dueNote, dueTitle, weekTitle, headline, missingFigures, missingFirst, missingNote, missingTitle, needOf, needs, plural, readingNote, readingTitle,
+  addedTitle, changeWords, dayParts, dueNote, dueTitle, weekTitle, headline, MISSING_SHOWN, missingFigures, missingFirst, missingNote, missingTitle, needOf, needs, plural, readingNote, readingTitle,
   shortTag, subjectOf, tagOf, weeksNote, weeksTitle, groupChanges, type Need, type NeedId, type Target,
 } from "./needsYou";
 
@@ -111,7 +112,7 @@ const STAGES: Record<WorkStage, string> = { app: "In work", engineer: "Waits for
 const ROWS_SHOWN = 5;
 const shortDay = (day: string) => { const p = dayParts(day.slice(0, 10)); return `${p.date} ${p.month.slice(0, 3)}`; };
 const longDay = (day: string) => { const p = dayParts(day.slice(0, 10)); return `${p.name} ${p.date} ${p.month}`; };
-const openKind = (k: WorkKind, search?: string): Target => ({ view: k.page, search: search ?? k.search ?? undefined });
+const openKind = (k: WorkKind, search?: string): Target => ({ view: k.page, search: search ?? k.search ?? (k.page === "review" ? `?of=${k.id}` : undefined) });
 const openItem = (k: WorkKind, i: WorkItem): Target => (k.page === "deliverables" ? { view: "deliverables" } : k.page === "documents" ? { view: "documents", search: `?open=${encodeURIComponent(i.id)}` }
   : k.page === "review" && !i.reviewed_run ? { view: "review", search: `?document=${encodeURIComponent(i.document_id ?? i.id)}` } : { view: k.page, id: i.id });
 
@@ -199,6 +200,15 @@ function WorkWeeks({ work }: { work: Work }) {
   const seen = work.kinds.filter((k) => work.weeks.some((x) => (x.counts[k.id] ?? 0) > 0));
   if (seen.length === 0) return null;
   const tone = (k: WorkKind) => Math.min(6, work.kinds.indexOf(k) + 1);
+  const busy = busyWeeks(work); // a chart of empty weeks is an empty chart (owner, 25 Dec 2026)
+  if (busy) return (
+    <Insight testId="work-weeks" title={w.title} note={w.note}>
+      <Stack gap={4}>
+        <RankBars rows={busy.rows.map((r) => ({ key: r.from, name: r.now ? "This week" : `Week of ${shortDay(r.from)}`, value: r.total, words: r.words }))} />
+        <Small>Nothing came in during the other {busy.empty} weeks.</Small>
+      </Stack>
+    </Insight>
+  );
   return (
     <Insight testId="work-weeks" title={w.title} note={w.note}>
       <StackBars label="What came in each week, of every sort" kinds={seen.map((k) => ({ id: k.id, name: k.label, tone: tone(k) }))}
@@ -216,7 +226,7 @@ function Reviewed({ work, onOpen }: { work: Work; onOpen: (to: Target) => void }
   const signed = k.stages.done, waiting = k.stages.engineer;
   return (
     <Insight testId="work-steps" title={`${waiting + signed === k.total && k.total > 1 ? `All ${k.total}` : `${waiting + signed} of ${k.total}`} ${plural(k.total, k.one, k.many)} ${plural(waiting + signed, "is", "are")} reviewed, ${signed === 0 ? "none is signed" : `${signed} signed`}`} note={rows.length < k.total ? `${rows.length} of ${k.total} are shown, the longest waiting first.` : "The longest waiting first."}>
-      <Steps label="Submittals and their steps" names={["Came in", "Reviewed", "Signed"]} rows={rows.map((i) => ({ key: i.id, name: i.name, note: i.comments != null ? `${i.comments} comments to check` : undefined,
+      <Steps label="Submittals and their steps" names={["Came in", "Reviewed", "Signed"]} rows={rows.map((i) => ({ key: i.id, name: i.name, about: i.apart ?? undefined, note: i.comments != null ? `${i.comments} comments to check` : undefined,
         days: [i.added ? shortDay(i.added) : null, i.reviewed ? shortDay(i.reviewed) : null, i.signed ? shortDay(i.signed) : null], next: i.reviewed ? "waits for an engineer" : "waits for its review", onOpen: () => onOpen(openItem(k, i)) }))} />
     </Insight>
   );
@@ -241,9 +251,11 @@ function Findings({ brief, missing, onOpen, library = [] }: { brief: Brief; miss
             weeks={flow.map((w, i) => { const p = dayParts(w.from); const name = i === flow.length - 1 ? "Now" : `${p.date} ${p.month.slice(0, 3)}`;
               return { key: w.from, name, about: `Week from ${p.date} ${p.month}: ${w.received} received, ${w.approved} approved`, values: [w.received, w.approved] }; })} />
         </Insight> : null}
-        <Insight tall testId="reading" title={readingTitle(d)} note={readingNote(d)}>
+        <Insight testId="reading" title={readingTitle(d)} note={readingNote(d)}>
           <ProgressRows most={Math.max(1, ...kinds.map((k) => k.total))} legend={{ done: "Can be searched", doing: "Still being read", left: "Cannot be searched" }}
             rows={kinds.map((k) => ({ key: k.id, name: k.label, sign: <PaperSign type={k.id} family={familyOf(k.id)} size="small" />, tone: familyOf(k.id), words: k.ready === k.total ? `${k.total.toLocaleString("en-US")}, all ready` : `${k.ready.toLocaleString("en-US")} of ${k.total.toLocaleString("en-US")} ready`, done: k.ready, doing: k.reading, left: k.not_searchable }))} />
+          {d.unsearchable?.length ? <Files rows={d.unsearchable.map((u) => ({ key: u.document_id, name: u.name, note: `${u.number ? `${u.number}. ` : ""}${u.why}.`, onOpen: () => onOpen({ view: "documents", search: `?open=${encodeURIComponent(u.document_id)}` }) }))} /> : null}
+          <Small>{d.boundary}</Small>
         </Insight>
         {spread ? <Insight testId="added" title={addedTitle(d.added)} note={`Papers added each day, the last ${d.added.length} days: ${d.added.reduce((s, x) => s + x.count, 0).toLocaleString("en-US")} in all.`}>
           <DayBars label="Papers added each day" days={d.added.map((x, i) => ({ key: x.day, name: String(dayParts(x.day).date), value: x.count, strong: i >= d.added.length - 2 }))} />
@@ -260,14 +272,18 @@ function Findings({ brief, missing, onOpen, library = [] }: { brief: Brief; miss
         <Insight testId="missing-standards" title={missing === undefined ? "Missing standards" : missing === null ? "The missing standards could not be read" : missingTitle(gaps, missing.length)} note={missingNote(gaps, missing?.length ?? 0)}>
           {missing === undefined ? <Small>{READING_CITED}.</Small> : (
             <Stack gap={4}>
-              <RankBars rows={gaps.slice(0, 5).map((g) => ({ key: g.identifier, name: g.identifier, value: g.cited_by.length, words: `${g.cited_by.length} ${plural(g.cited_by.length, "citation", "citations")}` }))} />
-              <div><LinkButton tone="action" weight="semibold" onClick={() => onOpen({ view: "standards" })}>Open the Standards Library</LinkButton></div>
+              <RankBars rows={gaps.slice(0, MISSING_SHOWN).map((g) => ({ key: g.identifier, name: g.identifier, value: g.cited_by.length, words: `${g.cited_by.length} ${plural(g.cited_by.length, "citation", "citations")}` }))} />
+              <div><LinkButton tone="action" weight="semibold" onClick={() => onOpen({ view: "standards", search: MISSING_SEARCH })}>See the whole list</LinkButton></div>
             </Stack>
           )}
         </Insight>
+        {marked?.count || library.length > 0 ? <Insight testId="library-notes" title="Also in the library">
+          <Stack gap={3}>
+                  {marked?.count ? <Small><LinkButton onClick={() => onOpen({ view: "documents", search: "?needs=for_review" })}>{marked.count.toLocaleString("en-US")} {plural(marked.count, "library paper carries", "library papers carry")} the mark “issued for review”</LinkButton>. {plural(marked.count, "It was not sent as a submittal, so it is", "They were not sent as submittals, so they are")} not counted as waiting.</Small> : null}
+                  {library.length > 0 ? <Small>{library.map((x, i) => <span key={x.id}>{i ? ", " : ""}<LinkButton onClick={() => x.action && onOpen(x.action.to)}>{x.count.toLocaleString("en-US")} {x.what}</LinkButton></span>)}.</Small> : null}
+          </Stack>
+        </Insight> : null}
       </Columns>
-      {marked?.count ? <Small><LinkButton onClick={() => onOpen({ view: "documents", search: "?needs=for_review" })}>{marked.count.toLocaleString("en-US")} {plural(marked.count, "library paper carries", "library papers carry")} the mark “issued for review”</LinkButton>. {plural(marked.count, "It was not sent as a submittal, so it is", "They were not sent as submittals, so they are")} not counted as waiting.</Small> : null}
-      {library.length > 0 ? <Small>In the library: {library.map((x, i) => <span key={x.id}>{i ? ", " : ""}<LinkButton onClick={() => x.action && onOpen(x.action.to)}>{x.count.toLocaleString("en-US")} {x.what}</LinkButton></span>)}.</Small> : null}
       <Small>Only the papers and questions you may open are counted here.</Small>
     </Stack>
   );

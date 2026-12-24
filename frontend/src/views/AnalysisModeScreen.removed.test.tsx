@@ -83,7 +83,7 @@ beforeEach(() => resetAnalysisScreen());
 
 async function ask(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText("Question"), "what is the minimum coating thickness");
-  await user.click(screen.getByRole("button", { name: "Run analysis" }));
+  await user.click(screen.getByRole("button", { name: "Get the answer" }));
 }
 
 describe("B34: removed sentences are shown, greyed, and outside the answer", () => {
@@ -126,7 +126,7 @@ describe("B34: removed sentences are shown, greyed, and outside the answer", () 
       "/analysis/recommendations": () => Promise.resolve(json(recommendationBody())),
     });
     render(<AnalysisModeScreen />);
-    await user.click(screen.getByRole("checkbox", { name: /generate recommendation/i }));
+    await user.click(screen.getByRole("checkbox", { name: /add advice/i }));
     await ask(user);
 
     const region = await screen.findByRole("region", { name: "Sentences removed from this recommendation" });
@@ -135,6 +135,6 @@ describe("B34: removed sentences are shown, greyed, and outside the answer", () 
     expect(item).toHaveAttribute("data-removed", "true");
     // The removals keep the section alive: it is not reported as "nothing was
     // generated", because something was - and was removed, with reasons.
-    expect(screen.queryByText("No recommendation was generated.")).toBeNull();
+    expect(screen.queryByText("No advice was written.")).toBeNull();
   });
 });

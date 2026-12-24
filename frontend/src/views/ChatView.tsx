@@ -844,7 +844,7 @@ export function ChatView({
     // W19: on a wide window the app shell is exactly one window tall (Shell, fill) and this fills what is left, so the page never scrolls and the
     // thread below is the ONE conversation scroller (an empty Chat scrolls its own section instead).
     <div className={`flex flex-col gap-4 lg:flex-row md:min-h-0 md:flex-1 ${empty ? "min-h-[calc(100dvh-9rem)]" : "h-[max(calc(100dvh-7rem),32rem)] min-h-0 md:h-auto"}`} data-testid="chat-root">
-      <section className={`flex min-h-0 min-w-0 flex-1 flex-col ${empty ? "overflow-y-auto" : ""}`}>
+      <section className={`relative flex min-h-0 min-w-0 flex-1 flex-col ${empty ? "overflow-y-auto" : ""}`}>
         {!empty && (
           <header className="tight-targets flex shrink-0 items-center gap-3 border-b border-ink-700 pb-1.5" data-testid="chat-header">
             <h1 className="min-w-0 flex-1 truncate text-sm font-semibold text-slateish-100" title={title ?? "New chat"}>{title ?? "New chat"}</h1>

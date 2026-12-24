@@ -190,18 +190,17 @@ function DocumentProgress({ doc }: { doc: DocumentRecord }) {
           }
         />
         <Step
-          label="Split into parts of pages"
+          label="Prepared for searching"
           done={reached(doc, "indexing_keyword")}
           current={doc.status === "chunking"}
-          detail={doc.chunk_count_total > 0 ? nf.format(doc.chunk_count_total) : undefined}
         />
         <Step
-          label="Ready for keyword search"
+          label="Can be found by its words"
           done={answerable}
           current={doc.status === "indexing_keyword"}
         />
         <Step
-          label="Fully ready, also for questions in your own words"
+          label="Can also be found by meaning, for questions in your own words"
           done={doc.status === "ready"}
           current={doc.status === "partially_searchable"}
           detail={
@@ -215,7 +214,7 @@ function DocumentProgress({ doc }: { doc: DocumentRecord }) {
       {answerable && doc.status !== "ready" && (
         <p className="mt-2 text-xs text-signal-400">
           You can ask questions about this document now. Answers will improve as the
-          remaining parts of pages finish.
+          rest is prepared.
         </p>
       )}
     </div>
@@ -512,9 +511,9 @@ function WatchedFolderPanel() {
 
 const STAGE_LABELS: Record<string, string> = {
   extract: "Reading pages",
-  chunk: "Splitting into parts of pages",
-  keyword_index: "Building the keyword index",
-  embed: "Making the parts searchable",
+  chunk: "Preparing the text",
+  keyword_index: "Making the words findable",
+  embed: "Making the meaning findable",
   retrieval: "Answering questions",
 };
 
@@ -623,7 +622,7 @@ export function IngestionView({
   const keptWhole = papers && documentTotal !== null ? documentTotal - papers.total : 0;
   const boundary = cutOff
     ? documentTotal !== null
-      ? `The groups below cover the newest ${documents.length} of ${documentTotal} documents you can open.${keptWhole > 0 ? ` ${keptWhole.toLocaleString("en-US")} of them ${keptWhole === 1 ? "is a combined file" : "are combined files"} whose parts are counted as papers of their own.` : ""}`
+      ? `The lists on this page show the newest ${documents.length} of ${documentTotal.toLocaleString("en-US")} files you can open.${keptWhole > 0 ? ` ${keptWhole.toLocaleString("en-US")} of them ${keptWhole === 1 ? "is a combined file" : "are combined files"}: the papers inside are counted above, not the file itself.` : ""}`
       : `Showing the newest ${LIST_MAX} documents you can open. There may be more.`
     : null;
   const currentName =
@@ -671,7 +670,7 @@ export function IngestionView({
             }
             hint={currentName ?? "nothing in progress"}
           />
-          <Tile label="Waiting" value={activeWorker?.pending_count} hint="documents waiting" />
+          <Tile label="Waiting" value={activeWorker?.pending_count} hint="papers waiting to be read" />
           <Tile
             label="Oldest wait"
             // never a dash (owner, 03:30): nothing waiting is said in words; an unknown age is "not measured yet" (the tile's own null)
@@ -679,9 +678,9 @@ export function IngestionView({
             hint="how long the longest-waiting document has waited"
           />
           <Tile
-            label="Finished"
+            label="Read since the app started"
             value={activeWorker?.documents_completed}
-            hint="since the reader last started"
+            hint="papers finished since its last start"
           />
         </div>
       </Section>
@@ -739,7 +738,7 @@ export function IngestionView({
               value={t ? `${t.median} ${t.unit}` : null}
               hint={
                 t
-                  ? `median of ${t.samples} run${t.samples === 1 ? "" : "s"} · best ${t.best}`
+                  ? t.samples === 1 ? "timed once" : `the middle of ${t.samples} timings, the best was ${t.best}`
                   : "not enough data yet"
               }
             />
@@ -771,9 +770,7 @@ export function IngestionView({
               >
                 <span className="font-medium text-slateish-200">{d.filename}</span>
                 <span className={NEW_LOOK ? "tabular-nums text-xs text-slateish-400" : "font-mono text-xs text-slateish-400"}>
-                  {d.page_count != null ? `${nf.format(d.page_count)} pages` : ""}
-                  {" · "}
-                  {nf.format(d.chunk_count)} searchable parts of pages
+                  {d.page_count != null ? `${nf.format(d.page_count)} ${d.page_count === 1 ? "page" : "pages"}` : ""}
                 </span>
               </li>
             ))}

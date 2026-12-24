@@ -7,10 +7,9 @@ import { useCallback, useEffect, useState } from "react";
 
 import { hasArrayField, request } from "../../api/core";
 import { Button, Card, SelectField, TextField } from "../../components/kit/Kit";
-import type { DocumentRole } from "../../types/api";
 
-/** The contract role, typed so a wrong role name fails the type check (it was "contract" once: the list came back 422). */
-const CONTRACT_ROLE: DocumentRole = "CONTRACT_DOCUMENT";
+/** What a paper IS, not the folder it came in: the contract package also holds datasheets and drawings, and none of them has an effective date. */
+const CONTRACTS = "/documents?kind=contract&limit=200";
 
 interface Fact {
   id: number; kind: string; kind_words: string; value: string; basis: string; basis_label: string;
@@ -41,7 +40,7 @@ export function ProjectFactsSection() {
   const [note, setNote] = useState("");
 
   useEffect(() => {
-    void request<Contract[]>(`/documents?document_role=${CONTRACT_ROLE}&limit=200`, undefined, (b) => Array.isArray(b)).then((r) => {
+    void request<Contract[]>(CONTRACTS, undefined, (b) => Array.isArray(b)).then((r) => {
       if (r.ok) setContracts(r.data); else setFailure(r.error.message);
     });
   }, []);

@@ -29,7 +29,15 @@ export interface PaperPickerList {
   boundary: string;
 }
 
+/** What the find box of the Documents page finds for the same words, best first. `partial`: no paper has every word typed. */
+export interface PapersFound {
+  ids: string[];
+  partial: boolean;
+}
+
 export const paperPicker = {
+  find: (words: string): Promise<Result<PapersFound>> =>
+    request<PapersFound>(`/reviews/paper-picker/find?q=${encodeURIComponent(words)}`, undefined, (b) => isObject(b) && Array.isArray(b.ids)),
   load: (): Promise<Result<PaperPickerList>> =>
     request<PaperPickerList>("/reviews/paper-picker", undefined, (b) => isObject(b) && Array.isArray(b.groups) && typeof b.total === "number"),
 };

@@ -93,12 +93,13 @@ it("words in the box bring the best match first, a server that does not know tha
     calls.push(url);
     if (old) return new Response(JSON.stringify({ detail: { code: "invalid_parameter", message: "Invented." } }), { status: 422, headers: { "Content-Type": "application/json" } });
     const body = await (await inner(input, init)).json();
-    return new Response(JSON.stringify({ ...body, partial_match: true }), { status: 200, headers: { "Content-Type": "application/json" } });
+    return new Response(JSON.stringify({ ...body, partial_match: true, read_as: [{ typed: "pmup", read: "pump" }] }), { status: 200, headers: { "Content-Type": "application/json" } });
   });
   const box = screen.getByLabelText("Find a paper"), order = screen.getByLabelText("Order") as HTMLSelectElement;
   const only = "No paper has all of these words. These have all but one.";
   fireEvent.change(box, { target: { value: "invented pump sheet" } });
   expect(await screen.findByText(only)).toBeInTheDocument();
+  expect(screen.getByText('"pmup" was read as "pump".')).toBeInTheDocument();
   expect(order.selectedOptions[0].textContent).toBe("Best match");
   old = true;
   fireEvent.change(box, { target: { value: "invented pump" } });
@@ -420,7 +421,7 @@ it("\u201cAll columns\u201d: a row opens the paper's record, an empty value is s
   expect(screen.queryByRole("button", { name: "Cards" })).toBeNull();
   expect(screen.queryByRole("checkbox")).toBeNull(); // nothing to tick for who cannot use it
   const line = screen.getByRole("button", { name: /Invented pump list/ }).closest("tr")!;
-  expect(line).toHaveTextContent("None found");
+  expect(line).toHaveTextContent("Not found");
   expect(within(line).getAllByRole("button")).toHaveLength(1);
   fireEvent.click(screen.getByRole("button", { name: /^Issued/ }));
   await waitFor(() => expect(calls.at(-1)!.searchParams.get("sort")).toBe("date"));
@@ -473,4 +474,14 @@ it("says so when \u201cAll columns\u201d cannot be read, and offers a file's too
   status = 200;
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   await waitFor(() => expect(listed()).toBe(3));
+});
+
+it("a value the app saw and did not take is never called not found: its record gives the reason", async () => {
+  const flag = (state: string, why: string) => ({ state, words: "not read", why, seen: null });
+  extra = [row("a", { revision: null, flags: { date: flag("not_read", "the first page shows more than one date: which one is current is not read"), revision: flag("not_read", "no revision in the file name or on the first page"), discipline: flag("not_yet", "") } as never })];
+  show();
+  expect(await screen.findByText("The first page shows more than one date: which one is current is not read.")).toBeInTheDocument();
+  expect(screen.getAllByText("Not certain").length).toBeGreaterThan(0);
+  expect(screen.getByText(/^Not seen in the file name or on the first pages: revision\./)).toBeInTheDocument();
+  expect(screen.getByText(/^The app has not looked for these yet: /)).toHaveTextContent("discipline");
 });

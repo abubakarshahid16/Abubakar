@@ -68,4 +68,15 @@ describe("missing standards", () => {
     render(<MissingStandards />);
     expect(await screen.findByText(/every cited standard is in the library/i)).toBeTruthy();
   });
+
+  it("stands folded in the library and open for a reader who came for it", async () => {
+    mockFetch([api610]);
+    const { container, unmount } = render(<MissingStandards />);
+    await screen.findByText("Missing");
+    expect(container.querySelector("details")).not.toHaveAttribute("open");
+    unmount();
+    const asked = render(<MissingStandards open />);
+    await screen.findByText("Missing");
+    expect(asked.container.querySelector("details")).toHaveAttribute("open");
+  });
 });

@@ -143,3 +143,11 @@ export const UNSIGNED_SEARCH = "?show=unsigned";
 export function asksUnsigned(search: string): boolean {
   return new URLSearchParams(search).get("show") === "unsigned";
 }
+
+/** `&of=submittal|review`: only what a contractor sent for review, or only the other papers with a review. */
+export type ReviewKind = "submittal" | "review";
+export const REVIEW_KINDS: readonly ReviewKind[] = ["submittal", "review"];
+export function reviewKindFrom(search: string): ReviewKind | null {
+  const of = new URLSearchParams(search).get("of");
+  return REVIEW_KINDS.find((k) => k === of) ?? null;
+}

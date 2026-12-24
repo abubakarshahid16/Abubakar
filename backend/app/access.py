@@ -153,6 +153,11 @@ def _held_out() -> frozenset[str]:
         return frozenset()
 
 
+def held_out_ids() -> frozenset[str]:
+    """The same papers, for a screen that says how many there are (never which)."""
+    return _held_out()
+
+
 def _ids(sql: str, params: tuple = ()) -> frozenset[str]:
     """The `id` column of `sql`, read as ONE row. Every request asks this for the whole library, and Python hands its turn to another
     thread at every row it fetches: with background work running, 2,000 rows cost a page seconds (24 Dec 2026)."""

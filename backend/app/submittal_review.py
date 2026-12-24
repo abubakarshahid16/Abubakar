@@ -257,6 +257,13 @@ def ensure_schema() -> None:
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_standard_requirements_unconfirmed "
             "ON standard_requirements(confirmed_by, standard_document_id)")
+        # The Standards Library's two counts per standard (`standards.list_standards`, asked by the missing list too), from the index alone:
+        # without it every opening read all requirements with their text (24 Dec 2026: 207,667 rows, a second, 8 after a start). Only for a
+        # question with these same two conditions, on purpose: every other read keeps its own index, and with it its order.
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_standard_requirements_counts "
+            "ON standard_requirements(standard_document_id, confirmed_by, confidence, quality_reason, superseded_at, requirement_type) "
+            "WHERE superseded_at IS NULL AND COALESCE(requirement_type, '') NOT IN ('definition', 'recommendation')")
 
         # ------------------------------------------------------- the run
         # `submittal_document_id` is NOT NULL and cascades: a run is about one

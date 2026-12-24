@@ -200,11 +200,12 @@ def list_documents(request: Request, response: Response,
     discipline: list[str] | None = Query(None),
     equipment_type: list[str] | None = Query(None),
     project: list[str] | None = Query(None),
+    kind: list[str] | None = Query(None, max_length=30, description="what a paper is: the Documents page's type buttons"),
     scope: access.AccessScope = Depends(access.current_scope),
 ):
     reject_unknown_params(request, {"limit", "offset", "sort", "direction", "q",
                                     "status", "document_role", "exclude_role", "discipline",
-                                    "equipment_type", "project"})
+                                    "equipment_type", "project", "kind"})
     sort_columns = {"uploaded_at": "uploaded_at", "filename": document_names.shown_sql(""),
                     "status": "status", "size_bytes": "size_bytes"}
     if sort not in sort_columns:
@@ -240,6 +241,7 @@ def list_documents(request: Request, response: Response,
         roles=tuple(document_role or ()),
         equipment_types=tuple(equipment_type or ()),
         projects=tuple(project or ()),
+        kinds=tuple(kind or ()),
     )
     readable_scope = scope  # what the caller may open: the filter below narrows the LIST, not what a row may name
     scope, metadata_filtered = classification_mod.restrict(scope, wanted)

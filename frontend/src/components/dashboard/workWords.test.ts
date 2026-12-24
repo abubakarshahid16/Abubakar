@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { WorkItem, WorkKind } from "../../api/dashboardWork";
-import { firstThings, inOrder, outsideNote, waitNote, waitOf, weeksWords, wordsOf, workHeadline } from "./workWords";
+import { busyWeeks, firstThings, inOrder, outsideNote, waitNote, waitOf, weeksWords, wordsOf, workHeadline } from "./workWords";
 
 const TODAY = "2026-03-10";
 const item = (over: Partial<WorkItem>): WorkItem => ({ id: "i", name: "INV-1", text: "Invented", days_left: null, stage: "engineer", ...over });
@@ -91,4 +91,11 @@ it("the weekly title names what came in this week, and says when nothing did", (
   const kinds = [kind("CFC", "CFC", 1), kind("submittal", "submittal", 1)];
   expect(weeksWords({ kinds, weeks: [{ from: "2026-03-01", counts: { CFC: 1 } }, { from: "2026-03-08", counts: { CFC: 25, submittal: 1 } }] }).title).toBe("25 new CFCs and 1 new submittal came in this week");
   expect(weeksWords({ kinds, weeks: [{ from: "2026-03-01", counts: { CFC: 1 } }, { from: "2026-03-08", counts: {} }] }).title).toBe("Nothing new came in this week");
+});
+
+it("names the busy weeks when most were empty, and leaves a busy period to the chart", () => {
+  const seen = [kind("CFC", "CFC", 1)];
+  const weekly = (counts: number[]) => ({ kinds: seen, weeks: counts.map((c, i) => ({ from: `2026-03-0${i + 1}`, counts: (c ? { CFC: c } : {}) as Record<string, number> })) });
+  expect(busyWeeks(weekly([0, 0, 1, 0, 0, 0, 0, 25]))).toEqual({ empty: 6, rows: [{ from: "2026-03-08", now: true, total: 25, words: "25 CFCs" }, { from: "2026-03-03", now: false, total: 1, words: "1 CFC" }] });
+  expect(busyWeeks(weekly([1, 2, 1, 0, 3, 0, 0, 25]))).toBeNull();
 });

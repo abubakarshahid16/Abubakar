@@ -274,9 +274,9 @@ def expected_missing(*, wbs_code: str | None = None,
         join_scope = f" AND (d.org_wide = 1 OR d.document_id IN ({marks}))"
         args.extend(sorted(allowed_document_ids))
         where.append(f"(e.source_document_id IS NULL OR e.source_document_id IN ({marks}))")
-    sql = "SELECT e.*, d.id AS deliverable_id, d.status, s.filename AS source_name FROM deliverable_expectations e " \
+    sql = "SELECT e.*, d.id AS deliverable_id, d.status, s.filename AS source_name, c.title AS source_title FROM deliverable_expectations e " \
           "LEFT JOIN deliverables d ON d.wbs_code=e.wbs_code AND d.deliverable_type=e.deliverable_type" + join_scope + \
-          " LEFT JOIN documents s ON s.id = e.source_document_id"
+          " LEFT JOIN documents s ON s.id = e.source_document_id LEFT JOIN document_classification c ON c.document_id = s.id"
     if allowed_document_ids is not None:
         args.extend(sorted(allowed_document_ids))
     if wbs_code:
@@ -284,8 +284,20 @@ def expected_missing(*, wbs_code: str | None = None,
     if where:
         sql += " WHERE " + " AND ".join(where)
     rows = connect().execute(sql, args).fetchall()
-    return [dict(row) | {"state": "registered" if row["deliverable_id"] else "missing", "origin": "inferred" if row["inferred"] else "manual"}
+    return [dict(row) | {"state": "registered" if row["deliverable_id"] else "missing", "origin": "inferred" if row["inferred"] else "manual", "asks": _words_of(row)}
             for row in rows]
+
+
+def _words_of(row) -> str | None:
+    """The sentence a suggestion was read from: a list of 239 "engineering submittal requirement" told nobody what to deliver (walk of
+    24 Dec 2026). None when the paper's text has not been read since the start; never made up."""
+    from .config import settings
+
+    if not row["inferred"]:
+        return None
+    asked = _asked.get((str(settings.db_path), row["source_document_id"]), (None, []))[1]
+    same = [a for a in asked if a[0] == row["wbs_code"] and a[1] == row["deliverable_type"]]
+    return next((a[3] for a in reversed(same) if a[2] == row["source_page"]), None)
 
 
 def configure_expectation(payload: dict) -> dict:
@@ -299,9 +311,12 @@ def configure_expectation(payload: dict) -> dict:
     return item
 
 
+#: WBS code, kind of deliverable, page, and the sentence that asks for it.
+Asked = tuple[str, str, int | None, str]
+
 #: (database, paper) -> (its text's mark, what its passages ask for): read again only when the paper's text changed. Reading the whole
 #: library's text at every opening of the page took seconds, and more with every paper (24 Dec 2026).
-_asked: dict[tuple[str, str], tuple[tuple, list[tuple[str, str, int | None]]]] = {}
+_asked: dict[tuple[str, str], tuple[tuple, list[Asked]]] = {}
 
 
 def read_ahead() -> None:
@@ -310,7 +325,7 @@ def read_ahead() -> None:
     _asked_now(None)
 
 
-def _asked_now(allowed_document_ids: frozenset[str] | None) -> dict[str, list[tuple[str, str, int | None]]]:
+def _asked_now(allowed_document_ids: frozenset[str] | None) -> dict[str, list[Asked]]:
     """paper -> what its passages ask for, in the order of the papers; only a paper whose text changed is read again."""
     from . import helper_process
     from .config import settings
@@ -319,7 +334,9 @@ def _asked_now(allowed_document_ids: frozenset[str] | None) -> dict[str, list[tu
     papers = {
         r[0]: (r[1], r[2])
         for r in connect().execute(
-            "SELECT d.id, d.chunk_signature, (SELECT COUNT(*) || ':' || COALESCE(MAX(c.rowid), 0) FROM chunks c WHERE c.document_id = d.id)"
+            # a paper's passages are always written anew all together, so the last one's row says whether they were (counting all of
+            # them read 1,343,450 index entries at each opening, 24 Dec 2026: about a second)
+            "SELECT d.id, d.chunk_signature, (SELECT c.rowid FROM chunks c WHERE c.document_id = d.id ORDER BY c.ordinal DESC LIMIT 1)"
             " FROM documents d WHERE d.status IN ('ready','partially_searchable') ORDER BY d.id"
         ).fetchall()
         if allowed_document_ids is None or r[0] in allowed_document_ids
@@ -339,7 +356,7 @@ def infer_expectations(*, allowed_document_ids: frozenset[str] | None = None) ->
     conn = connect()
     wanted: dict[tuple[str, str], tuple[str, int | None]] = {}  # the last passage that asks for it is its source, as before
     for document_id, asked in _asked_now(allowed_document_ids).items():
-        for wbs_code, deliverable_type, page in asked:
+        for wbs_code, deliverable_type, page, _ in asked:
             wanted[(wbs_code, deliverable_type)] = (document_id, page)
     held = {
         (r[0], r[1]): (r[2], r[3], r[4])
@@ -367,8 +384,22 @@ def infer_expectations(*, allowed_document_ids: frozenset[str] | None = None) ->
 READ_AT_ONCE = 50
 
 
-def read_asked(document_ids: list[str]) -> dict[str, list[tuple[str, str, int | None]]]:
-    """paper -> (WBS code, kind of deliverable, page) of each passage that asks for one, in reading order (in the look-up process
+#: A longer sentence is cut with a mark; the paper and page stand beside it.
+_SENTENCE = 240
+
+
+def _asking(text: str) -> str:
+    """The sentence of a passage that asks for something to be submitted: the one that also names the section, else the first."""
+    import re
+
+    flat = " ".join(text.split())
+    said = [s for s in re.split(r"(?<=[.;:])\s+(?=[A-Z(\d])", flat) if re.search(r"submit|submission|deliverable", s, re.I)]
+    best = next((s for s in said if re.search(r"\b(?:WBS|package|section)\s*\d", s, re.I)), said[0] if said else flat)
+    return best if len(best) <= _SENTENCE else best[:_SENTENCE].rsplit(" ", 1)[0] + " …"
+
+
+def read_asked(document_ids: list[str]) -> dict[str, list[Asked]]:
+    """paper -> (WBS code, kind of deliverable, page, the asking sentence) of each passage that asks for one, in reading order (in the look-up process
     when the server asks)."""
     import re
 
@@ -378,14 +409,14 @@ def read_asked(document_ids: list[str]) -> dict[str, list[tuple[str, str, int | 
         " AND (lower(text) LIKE '%submit%' OR lower(text) LIKE '%deliverable%') ORDER BY document_id, ordinal",
         document_ids,
     ).fetchall()
-    found: dict[str, list[tuple[str, str, int | None]]] = {}
+    found: dict[str, list[Asked]] = {}
     for row in rows:
         wbs = re.search(r"\b(?:WBS|package|section)\s*([0-9]+(?:\.[0-9]+)+)", row["text"], re.I)
         if not wbs:
             continue
         lowered = row["text"].lower()
         kind = "drawing" if "drawing" in lowered else "report" if "report" in lowered else "engineering submittal"
-        found.setdefault(row["document_id"], []).append((wbs.group(1), kind, row["page_start"]))
+        found.setdefault(row["document_id"], []).append((wbs.group(1), kind, row["page_start"], _asking(row["text"])))
     return found
 
 

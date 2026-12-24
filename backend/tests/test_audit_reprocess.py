@@ -174,6 +174,23 @@ def test_a_re_chunk_keeps_the_vectors_of_unchanged_chunks(tmp_path, monkeypatch)
     assert _vector_ids(doc_id) == kept
 
 
+def test_the_dashboards_totals_are_the_real_rows_right_after_a_re_chunk(tmp_path, monkeypatch):
+    """The Dashboard reads each paper's own numbers: they are true before the paper is embedded again, and if it never is."""
+    from app import metrics
+
+    doc_id = _four_page_document(tmp_path, monkeypatch)
+    _add_vectors([_vector(c, doc_id) for c in _chunk_ids(doc_id)])
+    whole = IngestionWorker()._recount_embedded(doc_id)
+    assert metrics.corpus()["chunks_embedded"] == whole == len(_vector_ids(doc_id))
+
+    _recognise_extra_text_on_page_4(doc_id)
+    chunk_document(doc_id)
+
+    now = metrics.corpus()
+    assert now["chunks_embedded"] == len(_vector_ids(doc_id)) < whole
+    assert now["chunks_total"] == len(_chunk_ids(doc_id))
+
+
 def test_a_kept_chunk_whose_heading_changed_loses_its_vector(tmp_path, monkeypatch):
     """The id carries the text's hash, not the heading chain the vector was
     also computed from. A kept id with a different chain is re-embedded."""

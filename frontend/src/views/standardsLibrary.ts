@@ -3,7 +3,7 @@
  * Nothing here is invented: a name comes from the stored number or title, then the file name; a family is read from the
  * words of those same strings and is "Other" when none matches. Counts are always counts of the rows given.
  */
-import type { StandardSummary } from "../types/api";
+import type { StandardSearch, StandardSummary } from "../types/api";
 
 /** The families in the page's order: the company's own first, then the authorities', then the public ones. `about` says what a code stands
  *  for where the code alone says nothing to a manager. A family with more than one code, or none, is known by its words. */
@@ -56,10 +56,21 @@ export function searchStandards(rows: readonly StandardSummary[], query: string)
   if (words.length === 0) return [...rows];
   return rows.filter((s) => {
     const hay = [
-      s.document_number, s.title, s.filename, familyOf(s), s.discipline_canonical, s.discipline, s.revision,
+      s.document_number, s.title, s.shown_title, s.filename, familyOf(s), s.discipline_canonical, s.discipline, s.revision,
     ].filter(Boolean).join(" ").toLowerCase();
     return words.every((w) => hay.includes(w));
   });
+}
+
+/** The rows a search finds, best match first: the server's word search (it reads the scope clause too), then what only the words of this
+ *  list find (the discipline). Rows with every word win over the server's nearest ones. */
+export function foundStandards(rows: readonly StandardSummary[], query: string, answer: StandardSearch | null): StandardSummary[] {
+  const here = searchStandards(rows, query);
+  if (!answer || query.trim() === "" || ((answer.partial_match || answer.read_as.length > 0) && here.length > 0)) return here;
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const there = answer.ids.flatMap((id) => byId.get(id) ?? []);
+  const known = new Set(answer.ids);
+  return [...there, ...here.filter((r) => !known.has(r.id))];
 }
 
 /** What the papers used as standards are, said once so that this page and the Documents page do not seem to disagree (980 here, 897 under
@@ -74,13 +85,15 @@ export function kindsLine(rows: readonly StandardSummary[]): string | null {
 
 export interface FamilyGroup { family: Family; rows: StandardSummary[] }
 
-/** Groups in the fixed order of FAMILIES; empty groups are left out; rows sorted by name inside a group. */
-export function groupByFamily(rows: readonly StandardSummary[]): FamilyGroup[] {
+/** Groups in the fixed order of FAMILIES; empty groups are left out; rows sorted by name inside a group. `asGiven`: the rows stand best
+ *  match first and stay so, and the family of the best one comes first. */
+export function groupByFamily(rows: readonly StandardSummary[], asGiven = false): FamilyGroup[] {
   const by = new Map<Family, StandardSummary[]>();
   for (const row of rows) {
     const family = familyOf(row);
     by.set(family, [...(by.get(family) ?? []), row]);
   }
+  if (asGiven) return [...by].map(([family, found]) => ({ family, rows: found }));
   return FAMILIES.filter((f) => by.has(f)).map((family) => ({
     family,
     rows: [...(by.get(family) ?? [])].sort((a, b) =>

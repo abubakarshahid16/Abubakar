@@ -389,3 +389,37 @@ def test_a_reviews_counts_come_from_the_index_and_other_reads_keep_their_order(c
     with conn:
         conn.execute("DROP INDEX idx_review_findings_run_counts")
     assert [plan(q) for q in others] == before
+
+
+def test_a_paper_whose_passages_were_written_anew_is_read_again(conn, monkeypatch):
+    """The mark of a paper is its last passage's row: not one passage is counted at an opening, and a new reading is still seen."""
+    from app import deliverables
+
+    _write(conn, "a", 0)
+    _text(conn, "a", 7, "WBS 1.2 shall submit a drawing.")
+    scope = frozenset({"a"})
+    assert [i["wbs_code"] for i in deliverables.infer_expectations(allowed_document_ids=scope)] == ["1.2"]
+    with conn:
+        conn.execute("DELETE FROM chunks WHERE document_id = 'a'")
+    _write(conn, "a", 1)
+    _text(conn, "a", 7, "WBS 3.4 shall submit a drawing.")
+    assert [i["wbs_code"] for i in deliverables.infer_expectations(allowed_document_ids=scope)] == ["3.4"]
+
+
+def test_the_dashboards_totals_come_from_each_papers_own_numbers(conn):
+    """Counting 1.3 million passages and 0.6 million vectors took 1 to 4 seconds after every quiet spell (live, 25 Dec 2026)."""
+    _write(conn, "a", 3)
+    _write(conn, "b", 2)
+    with conn:
+        conn.execute("UPDATE documents SET chunk_count = 3, chunk_count_total = 5, embedded_count = 3 WHERE id = 'a'")
+        conn.execute("UPDATE documents SET chunk_count = 2, chunk_count_total = 2, embedded_count = 2 WHERE id = 'b'")
+    asked: list[str] = []
+    conn.set_trace_callback(asked.append)
+    try:
+        whole, one = metrics.corpus(), metrics.corpus({"a"})
+    finally:
+        conn.set_trace_callback(None)
+    assert (whole["chunks_total"], whole["chunks_embedded"]) == (7, 5)
+    assert (one["chunks_total"], one["chunks_embedded"]) == (5, 3)
+    walked = [q for q in asked if "COUNT(*) FROM chunk" in q and "retrievable = 2" not in q]
+    assert walked == []

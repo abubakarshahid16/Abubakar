@@ -164,7 +164,7 @@ beforeEach(() => resetAnalysisScreen());
 
 async function ask(user: ReturnType<typeof userEvent.setup>, question = "what is the pressure floor") {
   await user.type(screen.getByLabelText("Question"), question);
-  await user.click(screen.getByRole("button", { name: "Run analysis" }));
+  await user.click(screen.getByRole("button", { name: "Get the answer" }));
 }
 
 // ------------------------------------------------------------------ the four states
@@ -175,7 +175,7 @@ describe("AnalysisModeScreen: four states, four renderings", () => {
     routes({ "/analysis/summary": () => new Promise<Response>(() => {}) });
     render(<AnalysisModeScreen />);
     await ask(user);
-    expect(await screen.findByText(/Generating the summary/)).toBeInTheDocument();
+    expect(await screen.findByText(/Writing the answer/)).toBeInTheDocument();
   });
 
   it("says the BACKEND IS NOT RUNNING when the request never reached it, and does not call it a failed request", async () => {
@@ -232,9 +232,9 @@ describe("AnalysisModeScreen: four states, four renderings", () => {
     });
     render(<AnalysisModeScreen />);
     await ask(user);
-    expect(await screen.findByText("No summary was produced for this question.")).toBeInTheDocument();
+    expect(await screen.findByText("No answer could be written for this question.")).toBeInTheDocument();
     expect(screen.queryByText("The backend is not running")).toBeNull();
-    expect(screen.queryByText(/Generating the summary/)).toBeNull();
+    expect(screen.queryByText(/Writing the answer/)).toBeNull();
   });
 });
 
@@ -249,7 +249,7 @@ describe("AnalysisModeScreen: rules that must hold on screen", () => {
         Promise.resolve(json(recommendationBody({ recommendation: { ...recommendationBody().recommendation, confidence: "high" } }))),
     });
     render(<AnalysisModeScreen />);
-    await user.click(screen.getByRole("checkbox", { name: /generate recommendation/i }));
+    await user.click(screen.getByRole("checkbox", { name: /add advice/i }));
     await ask(user);
     await screen.findByText(/AI advice/);
     // "high" is not a word this system issues. It becomes "not assessed".
@@ -264,7 +264,7 @@ describe("AnalysisModeScreen: rules that must hold on screen", () => {
       "/analysis/recommendations": () => Promise.resolve(json(recommendationBody())),
     });
     render(<AnalysisModeScreen />);
-    await user.click(screen.getByRole("checkbox", { name: /generate recommendation/i }));
+    await user.click(screen.getByRole("checkbox", { name: /add advice/i }));
     await ask(user);
     expect(await screen.findByText("low")).toBeInTheDocument();
     expect(screen.queryByText("not assessed")).toBeNull();
@@ -286,7 +286,7 @@ describe("AnalysisModeScreen: rules that must hold on screen", () => {
         }))),
     });
     render(<AnalysisModeScreen />);
-    await user.click(screen.getByRole("checkbox", { name: /generate recommendation/i }));
+    await user.click(screen.getByRole("checkbox", { name: /add advice/i }));
     await ask(user);
     expect(await screen.findByText("? not checked")).toBeInTheDocument();
     expect(screen.getAllByText("— clear")).toHaveLength(1);
@@ -340,7 +340,7 @@ describe("AnalysisModeScreen: rules that must hold on screen", () => {
     const user = userEvent.setup();
     routes({ "/analysis/gaps": () => Promise.resolve(json(gapsBody())) });
     render(<AnalysisModeScreen />);
-    await user.click(screen.getByRole("radio", { name: /Quote/ }));
+    await user.click(screen.getByRole("radio", { name: /Quotes only/ }));
     await ask(user);
     const table = await screen.findByRole("region", { name: "Claim comparison" });
     expect(within(table).getByRole("button", { name: /pump-spec\.pdf, page 12/i })).toBeInTheDocument();
@@ -364,9 +364,9 @@ describe("AnalysisModeScreen: rules that must hold on screen", () => {
         ),
     });
     render(<AnalysisModeScreen />);
-    await user.click(screen.getByRole("radio", { name: /Quote/ }));
+    await user.click(screen.getByRole("radio", { name: /Quotes only/ }));
     await ask(user);
-    expect(await screen.findByText("No comparable claims were found.")).toBeInTheDocument();
+    expect(await screen.findByText("No figures to compare were found.")).toBeInTheDocument();
     expect(screen.queryByText("PAGELESS SPAN")).toBeNull();
   });
 
@@ -385,9 +385,9 @@ describe("AnalysisModeScreen: rules that must hold on screen", () => {
         ),
     });
     render(<AnalysisModeScreen />);
-    await user.click(screen.getByRole("checkbox", { name: /public market sample/i }));
+    await user.click(screen.getByRole("checkbox", { name: /suppliers and prices/i }));
     await ask(user);
-    const panel = await screen.findByRole("region", { name: "Public market intelligence" });
+    const panel = await screen.findByRole("region", { name: "Suppliers and prices" });
     expect(within(panel).getByText("SAMPLE ROW ALPHA")).toBeInTheDocument();
     // A row that could be mistaken for a real finding is not drawn at all.
     expect(screen.queryByText("UNLABELLED ROW BETA")).toBeNull();
@@ -424,11 +424,11 @@ describe("AnalysisModeScreen: rules that must hold on screen", () => {
         ),
     });
     render(<AnalysisModeScreen />);
-    await user.click(screen.getByRole("checkbox", { name: /generate recommendation/i }));
-    await user.click(screen.getByRole("checkbox", { name: /public market sample/i }));
+    await user.click(screen.getByRole("checkbox", { name: /add advice/i }));
+    await user.click(screen.getByRole("checkbox", { name: /suppliers and prices/i }));
     await ask(user);
     // Both engines returned the row. It is drawn once.
-    const market = await screen.findByRole("region", { name: "Public market intelligence" });
+    const market = await screen.findByRole("region", { name: "Suppliers and prices" });
     expect(within(market).getByText("SAMPLE ROW ALPHA")).toBeInTheDocument();
     expect(screen.getAllByRole("region", { name: "Public market information" })).toHaveLength(1);
     expect(screen.getAllByText("SAMPLE ROW ALPHA")).toHaveLength(1);
@@ -449,9 +449,9 @@ describe("AnalysisModeScreen: rules that must hold on screen", () => {
         Promise.resolve(json(recommendationBody({ recommendation: null, public_market_findings: [SAMPLE_ROW] }))),
     });
     render(<AnalysisModeScreen />);
-    await user.click(screen.getByRole("checkbox", { name: /generate recommendation/i }));
+    await user.click(screen.getByRole("checkbox", { name: /add advice/i }));
     await ask(user);
-    expect(await screen.findByText("No recommendation was generated.")).toBeInTheDocument();
+    expect(await screen.findByText("No advice was written.")).toBeInTheDocument();
   });
 
   it("shows the backend refusal reason instead of inventing one", async () => {
@@ -464,7 +464,7 @@ describe("AnalysisModeScreen: rules that must hold on screen", () => {
       }))),
     });
     render(<AnalysisModeScreen />);
-    await user.click(screen.getByRole("checkbox", { name: /generate recommendation/i }));
+    await user.click(screen.getByRole("checkbox", { name: /add advice/i }));
     await ask(user);
     expect(await screen.findByText("The model declined because the evidence window was exceeded.")).toBeInTheDocument();
     expect(screen.queryByText(/Nothing was produced that carried a citation/i)).toBeNull();
@@ -474,7 +474,7 @@ describe("AnalysisModeScreen: rules that must hold on screen", () => {
     const user = userEvent.setup();
     routes({ "/analysis/gaps": () => Promise.resolve(json(gapsBody())) });
     render(<AnalysisModeScreen />);
-    await user.click(screen.getByRole("radio", { name: /Quote/ }));
+    await user.click(screen.getByRole("radio", { name: /Quotes only/ }));
     await ask(user);
     const table = await screen.findByRole("region", { name: "Claim comparison" });
     expect(within(table).getByText("as written")).toBeInTheDocument();
@@ -515,14 +515,14 @@ describe("AnalysisModeScreen: a response belongs to the run that asked for it", 
 
     render(<AnalysisModeScreen />);
     await ask(user);
-    expect(await screen.findByText(/Generating the summary/)).toBeInTheDocument();
+    expect(await screen.findByText(/Writing the answer/)).toBeInTheDocument();
 
     // The reader moves on. Both modes use the summary route, so the stale
     // response has somewhere to land if nothing stops it.
-    await user.click(screen.getByRole("radio", { name: /Comprehensive/ }));
+    await user.click(screen.getByRole("radio", { name: /Wide answer/ }));
 
     release(json(summaryBody({ summary: "FIRST RUN, LATE [S1]" })));
-    await waitFor(() => expect(screen.queryByText(/Generating the summary/)).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/Writing the answer/)).toBeNull());
 
     expect(screen.queryByText(/FIRST RUN, LATE/)).toBeNull();
   });
@@ -543,9 +543,9 @@ describe("AnalysisModeScreen: a response belongs to the run that asked for it", 
 
     render(<AnalysisModeScreen />);
     await ask(user);
-    await screen.findByText(/Generating the summary/);
-    await user.click(screen.getByRole("radio", { name: /Comprehensive/ }));
-    await user.click(screen.getByRole("button", { name: "Run analysis" }));
+    await screen.findByText(/Writing the answer/);
+    await user.click(screen.getByRole("radio", { name: /Wide answer/ }));
+    await user.click(screen.getByRole("button", { name: "Get the answer" }));
     expect(await screen.findByText(/SECOND RUN/)).toBeInTheDocument();
 
     release(json(summaryBody({ summary: "FIRST RUN, LATE [S1]" })));
@@ -588,9 +588,9 @@ describe("AnalysisModeScreen: intent does not override selected engines", () => 
     vi.stubGlobal("fetch", fetch);
 
     render(<AnalysisModeScreen />);
-    await user.click(screen.getByRole("checkbox", { name: /gap analysis/i }));
-    await user.click(screen.getByRole("checkbox", { name: /public market sample/i }));
-    await user.click(screen.getByRole("checkbox", { name: /generate recommendation/i }));
+    await user.click(screen.getByRole("checkbox", { name: /compare the papers/i }));
+    await user.click(screen.getByRole("checkbox", { name: /suppliers and prices/i }));
+    await user.click(screen.getByRole("checkbox", { name: /add advice/i }));
     await ask(user, "WHAT IS PID ??");
 
     expect(await screen.findByText(/Discharge pressure floor is 250 kPa/)).toBeInTheDocument();
@@ -606,17 +606,17 @@ describe("AnalysisModeScreen: selected work is explicit", () => {
     const user = userEvent.setup();
     render(<AnalysisModeScreen />);
 
-    await user.click(screen.getByRole("radio", { name: /Quote/ }));
+    await user.click(screen.getByRole("radio", { name: /Quotes only/ }));
 
-    const plan = screen.getByRole("region", { name: "Selected analysis work" });
+    const plan = screen.getByRole("region", { name: "What you will get" });
     // the mode is explained once, by the selector: the plan does not repeat it
     expect(within(plan).queryByText(/mechanical evidence comparison/)).toBeNull();
-    expect(within(plan).getByText("Quoted evidence")).toBeInTheDocument();
-    expect(within(plan).getByText("Summary, recommendation and market")).toBeInTheDocument();
+    expect(within(plan).getByText("Papers' own words")).toBeInTheDocument();
+    expect(within(plan).getByText("Written answer and advice")).toBeInTheDocument();
     // #607: Gap analysis is listed, and OFF, in Quote mode - it is not what runs.
-    expect(within(plan).getByText("Gap analysis")).toBeInTheDocument();
+    expect(within(plan).getByText("Comparison of papers")).toBeInTheDocument();
     expect(within(plan).getAllByText("Off")).toHaveLength(2);
-    expect(screen.getByText(/Quote mode shows only the documents' own cited words/)).toBeInTheDocument();
+    expect(screen.getByText(/Quotes only shows the papers' own words/)).toBeInTheDocument();
   });
 });
 
