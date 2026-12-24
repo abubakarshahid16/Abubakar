@@ -29,7 +29,7 @@ log = logging.getLogger(__name__)
 SORTS = ("number", "title", "revision", "type", "discipline", "originator", "status", "date", "state", "name", "uploaded_at")
 FILTERS = ("number", "title", "revision", "type", "discipline", "originator", "status", "date", "state", "name")
 MAX_LIMIT = 200
-NOT_YET = "not read yet"
+NOT_YET = "not recorded"  # of the value, not the paper: the reader has not come to it, or it stores nothing for a contract or a standard
 
 
 def _evidence(raw) -> dict:
@@ -77,7 +77,7 @@ def _flag(evidence: dict, column: str, value) -> dict | None:
     e = evidence.get(column)
     if isinstance(e, dict) and e.get("read") is False:
         return {"state": "not_read", "words": R.NOT_READ, "why": e.get("why") or R.NOT_READ, "seen": e.get("seen")}
-    return {"state": "not_yet", "words": NOT_YET, "why": "the register reader has not read this document yet"}
+    return {"state": "not_yet", "words": NOT_YET, "why": "no value has been recorded for this document"}
 
 
 #: Live walk finding W32 (6 Dec 2026): what a correspondence paper (a TQ, a CFC, an IQ, a letter) does not carry - an issue status
@@ -294,7 +294,7 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
                 row["flags"][name] = flag
             if row[name] is not None and isinstance(e, dict) and e.get("where"):
                 row["where"][name] = e["where"]
-        row["button"] = kind[doc_id]
+        row["button"] = R.SHOWN_AS.get(kind[doc_id], kind[doc_id])
         for name in shown_only.FIELDS:
             # the paper was read and its first pages were searched: say so, never "not read yet"
             if name in row["flags"] and row["flags"][name]["state"] == "not_yet" and doc_id in blank:
@@ -302,11 +302,15 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
         # the Type column says what the button says: with no recorded type, the kind the one decision gave (never "Unknown" beside a tab)
         # a type that only repeats the role ("Contract" on every paper of the contract package) says nothing the button does not
         echo = row["type"] is not None and row["type"] == _TYPE_ECHOES_ROLE.get(row["role"] or "") and row["button"] != row["type"]
-        row["type_words"] = (None if echo else R.label_of(row["type"])) or (dict(R.BUTTONS).get(row["button"]) if row["button"] != "other" else None) or "Unknown"
+        named = R.label_of(row["type"])
+        # a stored id that no list names any more is a code, not a word for a reader ("g73", walk of 24 Dec 2026)
+        row["type_words"] = (None if echo or named == row["type"] else named) or (dict(R.BUTTONS).get(row["button"]) if row["button"] != "other" else None) or "Unknown"
         row["role_suggestion"] = shown_only.role_suggestion(d["filename"], kind[doc_id]) if in_need(row, "role") else None
         out.append(row)
     library = allowed if not with_kept_apart else library_ids(scope.allowed_document_ids)
     _same_number(out, library, conn)
+    for row in out:
+        row["needs"] = [need for need in NEEDS if in_need(row, need)]  # what the page marks on the row: the lists' own answer
     return out
 
 
@@ -367,7 +371,9 @@ def _sort_key(column: str):
 #: What a paper may still need, in the page's order: a recorded role, a look at papers sharing a number that no revision link orders yet, a revision, a number, a
 #: title, or its reading. "Not read yet" is the PAPER (waiting, being read or failed), not the register's "not_yet" mark, which a fully
 #: read contract keeps for every field nobody recorded.
-NEEDS = ("role", "same_number", "revision", "number", "title", "not_read_yet")
+NEEDS = ("role", "same_number", "kind", "number", "title", "revision", "not_read_yet")
+#: The buttons of a paper whose kind the app has not worked out: a design paper of no known kind, and one nothing is known of.
+KIND_UNCLEAR = ("design", "other")
 _READ_STATES = states.ANSWERABLE_STATES | {states.NO_SEARCHABLE_CONTENT, states.SPLIT_INTO_PARTS}
 
 
@@ -391,6 +397,10 @@ def in_need(row: dict, need: str) -> bool:
         return row["same_number_open"]
     if need == "not_read_yet":
         return not row["read"]
+    if need == "kind":
+        return row["button"] in KIND_UNCLEAR
+    if need == "revision":
+        return not (row["revision"] or row["date"])  # many papers carry an issue date and no revision number: that is no gap
     return not row[need]
 
 
@@ -402,6 +412,8 @@ def needs_counts(rows: list[dict]) -> list[dict]:
         "count": sum(1 for r in rows if in_need(r, need)),
         "of": sum(1 for r in rows if _applies(r, need)),
         "numbers": len({R.number_key(r["number"]) for r in rows if in_need(r, need)}) if need == "same_number" else None,
+        # role only: how many of them the app has a suggestion for
+        "suggested": sum(1 for r in rows if in_need(r, need) and r.get("role_suggestion")) if need == "role" else None,
     } for need in NEEDS]
 
 
@@ -432,8 +444,11 @@ def listing(
     found = [r for r in rows if passes(r)]
     base = [r for r in found if not needs or in_need(r, needs)]
     with_team = [r for r in base if not on_teams or set(r["teams"]) & set(on_teams)]
+    button = R.SHOWN_AS.get(button or "", button)
     buttons = []
     for bid, label in (("all", "All"), *R.BUTTONS):
+        if bid in R.SHOWN_AS:
+            continue
         count = sum(1 for r in with_team if bid == "all" or r["button"] == bid)
         every = sum(1 for r in base if bid == "all" or r["button"] == bid)
         hidden = every - count if on_teams else 0
@@ -516,7 +531,7 @@ def _kinds(conn, ids: set[str], allowed=None) -> dict[str, str]:
     """`allowed`: every id the person may open (a contract's document list among them may name a paper); default: only `ids`."""
     if not ids:
         return {}
-    cls = {r["document_id"]: r for r in conn.execute("SELECT document_id, register_kind, document_role, register_evidence FROM document_classification")
+    cls = {r["document_id"]: r for r in conn.execute("SELECT document_id, register_kind, document_role, register_evidence, title FROM document_classification")
            if r["document_id"] in ids}
     rec = {r["document_id"]: dict(r) for r in conn.execute("SELECT document_id, kind, confirmed_by FROM document_kinds")
            if r["document_id"] in ids}
@@ -550,6 +565,10 @@ def _kinds(conn, ids: set[str], allowed=None) -> dict[str, str]:
             out[doc_id] = shown_only.supporting_kind(names[doc_id]) or "other"
         elif role is None and out[doc_id] == "other" and doc_id in names and shown_only.is_schedule(names[doc_id]):
             out[doc_id] = "contract"
+        # "submittal" says who sent a paper, not what it is
+        if out[doc_id] in ("other", "design", "submittal") and doc_id in names:
+            title = got.get("title", (None,))[0] or (c["title"] if c else None)
+            out[doc_id] = shown_only.named_kind(names[doc_id], title) or out[doc_id]
     return out
 
 
@@ -600,13 +619,13 @@ def kind_counts(allowed_document_ids) -> dict:
     found = _kinds(conn, ids, allowed_document_ids)
     per_kind = dict.fromkeys(R.BUTTON_IDS, 0)
     for kind in found.values():
-        per_kind[kind] += 1
+        per_kind[R.SHOWN_AS.get(kind, kind)] += 1  # one "Type unclear", as on every page
     typed = {r["document_id"] for r in conn.execute(
         "SELECT document_id FROM document_classification WHERE register_kind IS NOT NULL OR document_role IS NOT NULL")}
     typed |= {r["document_id"] for r in conn.execute("SELECT document_id FROM document_kinds WHERE kind IS NOT NULL AND kind != ''")}
     return {
         "documents": len(found),
-        "by_kind": [{"kind": bid, "label": words, "count": per_kind[bid]} for bid, words in R.BUTTONS],
+        "by_kind": [{"kind": bid, "label": words, "count": per_kind[bid]} for bid, words in R.BUTTONS if bid not in R.SHOWN_AS],
         "awaiting_type": sum(1 for d in ids if d not in typed and found.get(d) in (None, "other")),
         "merged_files_kept": one["merged_files_kept"],
         "boundary": one["boundary"],

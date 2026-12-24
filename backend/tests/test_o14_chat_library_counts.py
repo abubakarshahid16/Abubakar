@@ -93,6 +93,7 @@ def test_a1_counts_by_kind_equal_the_coverage_for_an_administrator():
     roles = {r["role"]: r["count"] for r in got["by_role"]}
     assert roles == {"CONTRACT_DOCUMENT": 12, "COMPANY_STANDARD": 23, "CONTRACTOR_SUBMITTAL": 17, None: 15}
     assert sum(r["count"] for r in got["by_kind_role"]) == len(DOCS)
+    assert "design" not in {r["kind"] for r in got["by_kind_role"]}  # shown as one "Type unclear", as in the count by kind
 
 
 def test_a2_a_narrow_person_gets_only_their_counts_and_no_names():

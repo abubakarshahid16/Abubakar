@@ -75,9 +75,9 @@ const CONTRACT_ROLE = "CONTRACT_DOCUMENT";
 /** A role in plain words, from the one list that names roles
  *  (`MetadataEditor.ROLE_OPTIONS`): "a company standard". */
 function roleInPlainWords(role: string | null | undefined): string {
-  if (!role) return "a document with no role set";
+  if (!role) return "a document with no use chosen";
   const label = ROLE_OPTIONS.find((o) => o.value === role)?.label;
-  if (!label) return `a document with the role "${role}"`;
+  if (!label) return `a document used as "${role}"`;
   // "Company standard" -> "company standard", but "CRS template" stays.
   const lowered = /^[A-Z][a-z]/.test(label) ? label[0].toLowerCase() + label.slice(1) : label;
   return `${/^[aeiou]/i.test(lowered) ? "an" : "a"} ${lowered}`;
@@ -214,7 +214,7 @@ export type StartNewReviewResult =
 
 /** Said instead of the re-mark offer when the paper reads as a contract (order 14 lane E, R99). */
 export const CONTRACT_NOT_MARKED_MESSAGE = "It is not marked as a document from a contractor from here and no review was started: "
-  + "set its role on the Documents page.";
+  + "say what it is for on the Documents page.";
 
 /** The suggestion says the paper is a contract: its suggested role, the role its contents read as, or its kind. */
 export function readsAsContract(s: RoleSuggestion): boolean {
@@ -225,7 +225,7 @@ export function readsAsContract(s: RoleSuggestion): boolean {
 export function markOfferWords(offer: OfferMark): string {
   if (offer.suggestion) {
     return `${suggestionWords(offer.suggestion)} Confirm: mark it as a document from a contractor and start the review? `
-      + "Or change its role on the Documents page.";
+      + "Or change what it is used as on the Documents page.";
   }
   return `This file is ${roleInPlainWords(offer.role)} in the library. Mark it as a document from a contractor and start the review? `
     + "It will then be treated as a contractor submittal everywhere, not as what it is marked as now.";

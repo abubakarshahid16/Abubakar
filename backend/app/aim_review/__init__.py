@@ -288,6 +288,7 @@ def run(
     cancelled: Callable[[], bool] | None = None,
     model=None,
     cited_books: frozenset[str] | None = None,
+    name_books: frozenset[str] = frozenset(),
 ) -> Result:
     from .engine import run as _run
 
@@ -302,6 +303,7 @@ def run(
         cancelled=cancelled,
         model=model,
         cited_books=cited_books,
+        name_books=name_books,
     )
 
 

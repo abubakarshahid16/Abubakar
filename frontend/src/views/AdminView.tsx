@@ -36,7 +36,7 @@ import type {
   LoadFailure,
 } from "../types/admin";
 import { management, reviews } from "../api/client";
-import { Button, LinkButton, StatusChip } from "../components/kit/Kit";
+import { Button, LinkButton, PageHeader, StatusChip } from "../components/kit/Kit";
 
 /**
  * The "seeded but useless" summary.
@@ -447,26 +447,24 @@ export function AdminView(props: AdminViewProps) {
 
   return (
     <div className="space-y-8">
-      <header>
-        <h1 className="text-xl font-semibold text-slateish-200">Administration</h1>
+      <div>
         {NEW_LOOK ? (
           <>
-            <p data-testid="admin-summary" className="mt-1 text-sm text-slateish-200">
-              Who may use the app and which documents each team may see. The review settings are further down.
-            </p>
-            <InfoFold title="How access works" className="mt-2">
+            <PageHeader title="Administration" lead={<span data-testid="admin-summary">Who may use the app and which documents each team may see. The review settings are further down.</span>} />
+            <InfoFold title="How access works">
               Users, disciplines, and which discipline can see which document. Grants are per discipline, never per person, so
               adding somebody to a team gives them the team&apos;s documents.
             </InfoFold>
           </>
-        ) : (
+        ) : (<>
+          <h1 className="text-xl font-semibold text-slateish-200">Administration</h1>
           <p className="mt-1 text-sm text-slateish-400">
             Users, disciplines, and which discipline can see which document. Grants are
             per discipline, never per person, so adding somebody to a team gives them the
             team's documents.
           </p>
-        )}
-      </header>
+        </>)}
+      </div>
 
       {summary.length > 0 && (
         <section

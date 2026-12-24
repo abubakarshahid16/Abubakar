@@ -119,7 +119,7 @@ export function TechnicalQueriesList(props: {
   };
   return (
     <Stack gap={3}>
-      <PageHeader title="Technical Queries and CFCs" titleId="technical-queries-title" lead="Questions and change requests from contractors, each with a drafted reply for an engineer to check." />
+      <PageHeader column={props.shortList} title="Technical Queries and CFCs" titleId="technical-queries-title" lead="Questions and change requests from contractors, each with a drafted reply for an engineer to check." />
       {chip ? (() => { const m = mailboxWords(chip.words); return (
         <div>
           <ChipButton word={m.word} detail={m.detail} expanded={props.mailboxOpen} controls="mailbox-panel" onClick={props.onToggleMailbox} testId="mailbox-chip" />

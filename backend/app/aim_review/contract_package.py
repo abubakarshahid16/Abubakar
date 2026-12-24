@@ -184,6 +184,7 @@ class Proposal:
 def _package_ids(conn, paper_id: str) -> list[str]:
     """The paper's package: the documents split off the same merged file (`merged_pdf_parts`), then the contract papers with the
     same recorded project. Never the paper itself; never a rule book."""
+    from . import kept_out_books as KO
     from . import library as L
     from . import references as R
 
@@ -202,7 +203,7 @@ def _package_ids(conn, paper_id: str) -> list[str]:
     if mine is not None:
         rows = conn.execute(
             "SELECT d.id FROM documents d JOIN document_classification c ON c.document_id = d.id"
-            " WHERE c.document_role = ? ORDER BY d.id",
+            " WHERE c.document_role = ? AND c.superseded_by IS NULL ORDER BY d.id",
             (R.PACKAGE_ROLE,),
         ).fetchall()
         out += [str(r[0]) for r in rows if R.project_of(conn, str(r[0])) == mine]
@@ -216,6 +217,9 @@ def _package_ids(conn, paper_id: str) -> list[str]:
         if "standard_requirements" in tables
         else set()
     )
+    books |= set(
+        KO.kept_out(conn)
+    )  # a replaced part, whichever list it came from, is no part of the package
     return [d for d in dict.fromkeys(out) if d != str(paper_id) and d not in books]
 
 

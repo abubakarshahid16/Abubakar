@@ -1,12 +1,8 @@
 """Defects of the live walk of release d17e373a, on invented values: one query number for screen and letter, the Evidence line of the
-letter, the management report's long row wrapped inside the page, and the findings boundary stated."""
+letter, and the findings boundary stated (the management report: test_management_report.py)."""
 
 from __future__ import annotations
 
-import pymupdf
-
-from app import db, deliverables, pdf_guard
-from app.config import settings
 from app.technical_query_docx import NO_NUMBER, _query_number, no_evidence_line
 from app.technical_query_subject import display_number
 
@@ -47,82 +43,6 @@ def test_evidence_line_follows_the_cited_sources():
     cited = [{"evidence_id": f"e{i}"} for i in range(4)]
     assert no_evidence_line(cited).startswith("4 sources cited; none marked verified by an engineer")
     assert no_evidence_line(cited[:1]).startswith("1 source cited; none marked verified by an engineer")
-
-
-def test_text_box_never_drops_text():
-    @pdf_guard.guarded
-    def draw():
-        doc = pymupdf.open()
-        try:
-            page = doc.new_page()
-            text = "word " * 120 + "END"
-            deliverables._box_text(page, pymupdf.Rect(50, 50, 200, 80), text, fontsize=9, fontname="helv", color=(0, 0, 0))
-            return page.get_text()
-        finally:
-            doc.close()
-
-    got = draw()
-    assert got.count("word") == 120 and "END" in got
-
-
-def test_long_alert_line_is_kept(tmp_path, monkeypatch):
-    monkeypatch.setattr(settings, "data_dir", tmp_path)
-    monkeypatch.setattr(settings, "db_path", tmp_path / "t.sqlite")
-    db.reset_connection()
-    db.init_db()
-    deliverables.create(
-        {"wbs_code": "9.9", "title": "Invented long title " * 12 + "ENDMARK", "deliverable_type": "report",
-         "due_date": "2020-01-01", "status": "under_review"}, created_by="owner-1",
-    )
-    path = deliverables.render_management_report()
-
-    @pdf_guard.guarded
-    def read():
-        doc = pymupdf.open(path)
-        try:
-            return " ".join(page.get_text() for page in doc)
-        finally:
-            doc.close()
-
-    text = read()
-    db.reset_connection()
-    assert "ENDMARK" in text
-
-
-def test_long_boundary_row_is_wrapped_inside_the_page(tmp_path, monkeypatch):
-    boundary = "the latest rule-check review of each of 6 papers, the papers with a rule-check review (points of general reviews are not counted here), and findings that belong to no run; earlier runs are not counted"
-    figures = {
-        "boundary": "of the documents you may read",
-        "reviews": None,
-        "queries": None,
-        "findings": {"total": 3, "by_status": {"open": 2}, "boundary": boundary, "escalated": 0},
-        "deliverables": {"total": 1, "overdue_alerts": 0},
-    }
-    monkeypatch.setattr(settings, "data_dir", tmp_path)
-    monkeypatch.setattr(settings, "db_path", tmp_path / "t.sqlite")
-    db.reset_connection()
-    db.init_db()
-    path = deliverables.render_management_report(figures=figures)
-
-    @pdf_guard.guarded
-    def read():
-        doc = pymupdf.open(path)
-        try:
-            return [(w[2], w[4]) for page in doc for w in page.get_text("words")], doc[0].rect.width
-        finally:
-            doc.close()
-
-    words, width = read()
-    db.reset_connection()
-    assert max(x1 for x1, _ in words) <= width - 20  # nothing runs off the right edge
-    text = " ".join(w for _, w in words)
-    assert "not counted" in text and "papers" in text  # nothing cut either
-
-
-def test_wrap_never_exceeds_width():
-    lines = deliverables._wrap("word " * 40 + "x" * 80, 200)
-    assert all(pymupdf.get_text_length(line, fontname="helv", fontsize=10) <= 200 for line in lines)
-    assert deliverables._wrap("", 200) == [""]
 
 
 def test_boundary_sentence_states_its_rule():

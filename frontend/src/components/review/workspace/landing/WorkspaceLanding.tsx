@@ -44,7 +44,7 @@ import { allRunsOf, landingRowsOf, matchesName } from "./landingRows";
 import { loadReadyCounts as defaultLoadReadyCounts } from "./readyCounts";
 import { NEW_LOOK } from "../../../../look";
 import { InfoTip } from "../../../look/LookParts";
-import { Button, ShowMore } from "../../../kit/Kit";
+import { Button, LinkButton, ShowMore } from "../../../kit/Kit";
 
 /** Rows drawn at first, and added per press of "Show more" (H's audit #10). */
 export const LANDING_PAGE = 20;
@@ -86,10 +86,13 @@ export const NOT_ADMIN_LANDING_MESSAGE =
 
 export function WorkspaceLanding({
   documents, runs, isAdmin, onOpenRun, onOpenRunTab, onReload,
-  loadReadyCounts = defaultLoadReadyCounts, generalReviewOn = false, loading = false, documentsLoading = false,
+  loadReadyCounts = defaultLoadReadyCounts, generalReviewOn = false, toSign, loading = false, documentsLoading = false,
 }: {
   /** The reviews list has not arrived yet: the page frame is drawn at once and the list says it is loading. */
   loading?: boolean;
+  /** Open on these papers: their newest review waits for a signature, by the server's own count. One press shows every paper again.
+   *  undefined: not asked for; null: asked for and not known (still being read, or it failed): then every paper is listed. */
+  toSign?: readonly string[] | null;
   /** The papers never reviewed are still being read: they join the list when they come. */
   documentsLoading?: boolean;
   documents: DocumentRecord[];
@@ -116,9 +119,13 @@ export function WorkspaceLanding({
   const [helpHidden, setHelpHidden] = useState(readHelpHidden);
   const [query, setQuery] = useState("");
   const [showAll, setShowAll] = useState(false);
+  const [everyPaper, setEveryPaper] = useState(false);
+  const unsigned = !!toSign && !everyPaper;
+  const askedToSign = toSign !== undefined;
+  useEffect(() => setEveryPaper(false), [askedToSign]); // Back to the address that asks for them shows them again
   const [limit, setLimit] = useState(LANDING_PAGE);
   // a new search or the other list starts again from the first page
-  useEffect(() => setLimit(LANDING_PAGE), [query, showAll]);
+  useEffect(() => setLimit(LANDING_PAGE), [query, showAll, unsigned]);
   const [counts, setCounts] = useState<Record<string, ReadyCounts | null>>({});
   const asked = useRef(new Set<string>());
   // Simple view folds the flat "All reviews" list away (one press opens it).
@@ -130,7 +137,8 @@ export function WorkspaceLanding({
   const agentOn = useAgentSwitch() !== null;
   const rows = useMemo(() => landingRowsOf(documents, runs), [documents, runs]);
   const allItems = useMemo(() => allRunsOf(documents, runs), [documents, runs]);
-  const shownRows = rows.filter((row) => matchesName(row.filename, query));
+  const signRows = unsigned ? rows.filter((row) => toSign!.includes(row.documentId)) : rows;
+  const shownRows = signRows.filter((row) => matchesName(row.filename, query));
   const shownItems = allItems.filter((item) => matchesName(item.filename, query));
   const pageRows = shownRows.slice(0, limit);
   const pageItems = shownItems.slice(0, limit);
@@ -199,9 +207,14 @@ export function WorkspaceLanding({
 
       <section aria-labelledby="landing-list-title" className="space-y-3 pb-20" data-testid="landing-list">
         <h2 id="landing-list-title" className="text-lg font-semibold text-slateish-100">
-          {showAll ? "All reviews" : "Your submittals"}
+          {showAll ? "All reviews" : unsigned && !loading ? `Reviews not signed off (${signRows.length.toLocaleString("en-US")})` : "Your submittals"}
         </h2>
-        {rows.length > 0 && !showAll && (
+        {unsigned && !showAll && !loading && (
+          <p className="text-sm text-slateish-300" data-testid="landing-unsigned">
+            {signRows.length > 0 ? "The newest review of each of these papers is finished and waits for an engineer's signature. " : null}<LinkButton tone="action" onClick={() => setEveryPaper(true)}>Show every submittal</LinkButton>
+          </p>
+        )}
+        {rows.length > 0 && !showAll && !unsigned && (
           <p className="text-sm text-slateish-300" data-testid="landing-first-line">
             Open the newest review of a file, or start a new one. Older reviews stay folded under each file.
           </p>
@@ -241,7 +254,7 @@ export function WorkspaceLanding({
             {showAll ? (
               <><AllReviewsList items={pageItems} counts={counts} onOpenRun={onOpenRun} /><ShowMore testId="landing-more" shown={pageItems.length} total={shownItems.length} step={LANDING_PAGE} onMore={() => setLimit((n) => n + LANDING_PAGE)} /></>
             ) : shownRows.length === 0 ? (
-              <p className="text-sm text-slateish-300" data-testid="landing-no-match">No file name matches what you typed.</p>
+              <p className="text-sm text-slateish-300" data-testid="landing-no-match">{unsigned && !query.trim() ? "Every finished review is signed off." : "No file name matches what you typed."}</p>
             ) : (
               <ul className="space-y-2">
                 {pageRows.map((row) => (

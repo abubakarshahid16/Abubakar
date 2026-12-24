@@ -83,7 +83,7 @@ export function DocumentTechnicalDetails({ doc }: { doc: DocumentRecord }) {
           </p>
         )}
         <dl className="grid grid-cols-2 gap-x-4 gap-y-4 sm:gap-x-6">
-          <Field label="Role" value={roleLabel(doc.document_role)} />
+          <Field label="Used as" value={roleLabel(doc.document_role)} />
           <Field label="Document number" value={doc.document_number} />
           <Field label="Title" value={doc.title} />
           <Field label="Revision" value={doc.revision} />

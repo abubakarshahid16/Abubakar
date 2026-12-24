@@ -1,7 +1,8 @@
 import { AtAGlance } from "../components/dashboard/AtAGlance";
-import { PageHeader, LinkButton } from "../components/kit/Kit";
-import { agoWords } from "./technicalQueryQuestion";
-import { useCallback, useRef, useState } from "react";
+import { DashboardBrief } from "../components/dashboard/DashboardBrief";
+import type { Target } from "../components/dashboard/needsYou";
+import { Button, ButtonLink, LinkButton } from "../components/kit/Kit";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import { formatWhenDate } from "../format/when";
 import { api, classification, management } from "../api/client";
 import type { ClassificationCoverage } from "../api/client";
@@ -14,6 +15,7 @@ import { DashboardTechnicalDetails } from "./DashboardTechnicalDetails";
 import { ReviewDashboardPanel } from "../components/review/ReviewDashboardPanel";
 import { usePoll } from "../hooks/usePoll";
 import { NEW_LOOK } from "../look";
+import { systemFindings } from "../components/dashboard/needsYou";
 import { InfoFold } from "../components/look/LookParts";
 
 /** The one sentence as plain text for a screen reader, from the same two numbers as the visible sentence (never an empty slot). */
@@ -34,12 +36,23 @@ export function answersLine(models: { answer_model: string; answer_model_reachab
     : "Answers: Claude, through the Claude app. The reading and search program on this computer is not running right now.";
 }
 
+/** What a manager does not need on the page, under one plain name; nothing is taken away. */
+function SystemDetails({ toLook, children }: { /** How many of the app's own checks need a look: said here, where they are listed. */ toLook: number; children: ReactNode }) {
+  return (
+    <details className="kit-fold mt-12 border-t border-ink-700 pt-5" data-testid="system-details">
+      <summary className="kit-fold__title text-base">System details <span className="ms-2 text-sm font-normal text-slateish-300">{toLook > 0 ? `${toLook} ${toLook === 1 ? "check needs" : "checks need"} the person who looks after the app` : "for the person who looks after the app"}</span></summary>
+      <div className="mt-5">{children}</div>
+    </details>
+  );
+}
+
 export function DashboardView({
   connection,
   onRetryConnection,
   onOpenReview,
   onOpenDocuments,
   onOpenDeliverables,
+  onOpenTarget,
   isAdmin = false,
 }: {
   connection: Connection;
@@ -49,6 +62,8 @@ export function DashboardView({
   onOpenDocuments?: () => void;
   /** The app's router, not a `#deliverables` hash the router never reads. */
   onOpenDeliverables?: () => void;
+  /** Open a page at one item or one list ("/technicalQueries?show=overdue"): what the first screen's lists and buttons lead to. */
+  onOpenTarget?: (to: Target) => void;
   /** An administrator sees the "Free model memory" button (#666). */
   isAdmin?: boolean;
 }) {
@@ -61,7 +76,9 @@ export function DashboardView({
   // classification coverage existed. There is no error state for this one
   // add-on; the rest of the dashboard does not depend on it.
   const [coverage, setCoverage] = useState<ClassificationCoverage | null>(null);
-  const [delivery, setDelivery] = useState<ManagementSummary | null>(null);
+  const [delivery, setDelivery] = useState<ManagementSummary | null | undefined>(undefined);
+  // an item due today is not late: the same rule as the first list
+  const deliveryLate = Array.isArray(delivery?.alerts) ? delivery.alerts.filter((x) => x.days_overdue > 0).length : null;
   const first = useRef(true);
 
   const load = useCallback(async () => {
@@ -110,11 +127,24 @@ export function DashboardView({
   if (connection.state === "offline" || error?.disconnected) {
     return <DisconnectedState onRetry={onRetryConnection} />;
   }
+  // THE NEW FIRST SCREEN (owner, 24 Dec 2026) reads its own figures, so it stands even while the system's figures load or fail
+  const opening = NEW_LOOK ? (
+    <DashboardBrief delivery={delivery} warnings={metrics ? metrics.warnings : error ? null : undefined} isAdmin={isAdmin}
+      onRetry={() => { void load(); void loadDelivery(); }} onOpen={onOpenTarget ?? (() => undefined)}
+      actions={<>
+        {onOpenReview ? <Button onClick={() => onOpenReview()}>Start a review</Button> : null}
+        <ButtonLink href="/api/management/report" download="management-report.pdf" data-testid="download-management-report"
+          title="Team copy: AI, to be checked. Counts only documents you can open.">Download report (PDF)</ButtonLink>
+      </>} />
+  ) : null;
+  // the first screen keeps ONE place in the page whatever the system's figures do, so it is not drawn (and its figures not read) twice
+  const beside = (rest: ReactNode) => opening
+    ? <div className="aurora-field"><div aria-hidden className="aurora-a" /><div aria-hidden className="aurora-b" />{opening}{rest}</div> : rest;
   if (error) {
-    return <ErrorState error={error.error} onRetry={load} />;
+    return beside(<ErrorState error={error.error} onRetry={load} />);
   }
 
-  if (!metrics) return <Spinner label="Reading metrics" />;
+  if (!metrics) return beside(<Spinner label="Reading the figures" />);
 
   const { corpus, system, models, worker, jobs, retrieval, throughput } = metrics;
   const noSearchable = corpus.by_status["no_searchable_content"] ?? 0;
@@ -155,104 +185,9 @@ export function DashboardView({
         </p>
   );
 
-  return (
-    <div className="aurora-field">
-      <div aria-hidden className="aurora-a" />
-      <div aria-hidden className="aurora-b" />
-      {/* THE SHARED KIT'S HEADER under the new look (owner, 27 Nov 2026 03:30/03:34): the one title size, and "Updated N min ago" in small
-          grey words instead of a mono "refreshed ... GMT+3 · every 60s" line */}
-      {NEW_LOOK ? <>
-        {/* the first line a manager reads, in his words (lead 4's 07:48 audit); what each figure counts is in the fold under the tiles */}
-        <PageHeader title="Dashboard" lead="What is waiting for you, what is late and what is done."
-          updated={fetchedAt ? `Updated ${agoWords(new Date(fetchedAt).toISOString()) ?? "just now"}` : "Not updated yet"} />
-      </> : (
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <div>
-          <h1 className="text-lg font-semibold text-slateish-200">{NEW_LOOK ? "Dashboard" : "System"}</h1>
-          <p className="text-xs text-slateish-500">
-            Every value is measured. Anything unmeasured says so rather than
-            showing a zero.
-          </p>
-          {/* THE BOUNDARY, STATED IN BOTH DIRECTIONS. This screen once
-              reported 12 documents to a reader whose Documents screen
-              correctly said "No documents yet", because /api/metrics resolved
-              an access scope and discarded it. The count was arithmetically
-              right and unreadable: a count with no stated boundary reads as
-              total. An admin is now deliberately allowed corpus-wide figures,
-              which is only defensible while the screen says so out loud. */}
-          {!NEW_LOOK && boundaryLine}
-          {NEW_LOOK && <p data-testid="dashboard-ai-line" className="mt-1 text-sm text-slateish-200">{answersLine(metrics.models)}</p>}
-        </div>
-        <p className="font-mono text-xs text-slateish-500">
-          refreshed {fetchedAt ? formatWhenDate(fetchedAt) : "—"} · every{" "}
-          {metrics.refresh_seconds}s
-        </p>
-      </div>
-      )}
-
-      {/* RULE 10'S PRIMARY WORKFLOW, and the only thing this screen gained.
-          Four cards, one button, one Recent Reviews table - the rule names
-          exactly that, and the whole block lives in one component so a fifth
-          tile cannot appear here without editing the rule first. */}
-      {/* AT A GLANCE (owner's E5, 26 Nov 2026): in, waiting, late, done for each kind of work, in plain numbers, before the rest */}
-      <AtAGlance />
-      {/* THE MANAGEMENT REPORT (goal 17): the same figures as above, with their boundary, a time stamp and page numbers, as a PDF for the team */}
-      <p className="mt-2 text-xs">
-        <a className="font-medium text-signal-400 hover:underline" href="/api/management/report" download="epc-management-report.pdf" data-testid="download-management-report">Download report (PDF)</a>
-        <span className="ml-2 text-slateish-500">Team copy: AI, to be checked. Counts only documents you can open.</span>
-      </p>
-
-      {onOpenReview && onOpenDocuments && (
-        <ReviewDashboardPanel
-          onOpenReview={onOpenReview} onOpenDocuments={onOpenDocuments}
-          isAdmin={isAdmin}
-        />
-      )}
-
-      {NEW_LOOK ? (
-        <InfoFold title="What works on this computer" className="mt-6"><ReadinessPanel metrics={metrics} /></InfoFold>
-      ) : (
-        <ReadinessPanel metrics={metrics} />
-      )}
-
-      {delivery && NEW_LOOK && (
-        <InfoFold title={typeof delivery.deliverables_total === "number" && typeof delivery.overdue_alerts === "number" ? `Deliverables register: ${nf.format(delivery.deliverables_total)} listed, ${nf.format(delivery.overdue_alerts)} late` : "Deliverables register"} className="mt-6">
-          <div className="grid grid-cols-2 gap-2 md:grid-cols-4" data-testid="delivery-fold">
-            <Stat label="Listed" value={delivery.deliverables_total} />
-            <Stat label="Register findings" value={delivery.review_findings_total} hint={delivery.findings_boundary || "from the register, not the AI review"} />
-            <Stat label="Late" value={delivery.overdue_alerts} tone={delivery.overdue_alerts ? "late" : "good"} />
-            <Stat label="Approved" value={delivery.deliverables_by_status?.approved ?? 0} tone="good" />
-          </div>
-          {onOpenDeliverables && (
-            <button type="button" className="mt-2 text-xs font-medium text-signal-400 hover:underline" onClick={onOpenDeliverables}>Open deliverables</button>
-          )}
-        </InfoFold>
-      )}
-      {delivery && !NEW_LOOK && (
-        <section className="card-3d surface-card rounded-[var(--radius-lg)] border border-ink-700 bg-ink-850 p-4" aria-label="EPC delivery overview">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-semibold text-slateish-200">EPC delivery overview</h2>
-              <p className="mt-1 text-xs text-slateish-500">Counts of deliverables, reviews and late risks, for the projects you can open.</p>
-            </div>
-            {onOpenDeliverables && (
-              <LinkButton weight="medium" tone="action" size="xs" onClick={onOpenDeliverables}>Open deliverables</LinkButton>
-            )}
-          </div>
-          <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-4">
-            <Stat label="Deliverables" value={delivery.deliverables_total} hint="in the project list" />
-            {/* NOT THE AI SUBMITTAL FINDINGS. This counts the WBS
-                register's own review findings, a different table and a
-                different feature. Labelled "Review findings" beside the
-                submittal reviewer, a five-figure total reads as five
-                figures of problems that reviewer found - which it is not. */}
-            <Stat label="Findings in the project list" value={delivery.review_findings_total} hint={delivery.findings_boundary || "from the project list, not the AI review"} />
-            <Stat label="Overdue" value={delivery.overdue_alerts} hint="need chasing" tone={delivery.overdue_alerts ? (NEW_LOOK ? "late" : "warn") : "good"} />
-            <Stat label="Approved" value={delivery.deliverables_by_status?.approved ?? 0} hint="current revisions" tone="good" />
-          </div>
-        </section>
-      )}
-
+  // the system's own figures and warnings: on the page in the classic look, one press away in the new one
+  const toLook = NEW_LOOK ? systemFindings(metrics.warnings).size : metrics.warnings.length; // the same count as the list above it
+  const figures = <>
       {/* THE ONE SENTENCE. Before the numbers, what they add up to - written
           only from values that were measured, so it never claims readiness
           the tiles below would contradict. */}
@@ -260,17 +195,17 @@ export function DashboardView({
         <span>
         {corpus.documents === 0 ? (
           <>No documents yet. Upload a PDF to start asking questions.</>
-        ) : metrics.warnings.length > 0 ? (
+        ) : toLook > 0 ? (
           <>
             Ready to answer questions about{" "}
             <span className="font-semibold">{nf.format(corpus.documents)} document{corpus.documents === 1 ? "" : "s"}</span>
-            , with <span className="font-semibold text-warn-500">{metrics.warnings.length} thing{metrics.warnings.length === 1 ? "" : "s"} to look at</span>.
+            , with <span className="font-semibold text-warn-500">{toLook} thing{toLook === 1 ? "" : "s"} to look at</span>.
           </>
         ) : (
           <>
             Ready to answer questions about{" "}
             <span className="font-semibold">{nf.format(corpus.documents)} document{corpus.documents === 1 ? "" : "s"}</span>
-            . No system warnings.
+            . {metrics.warnings.length > 0 ? "No system check needs a person." : "No system warnings."}
           </>
         )}
         </span>
@@ -279,7 +214,7 @@ export function DashboardView({
       {/* ---------------------------------------------- the four answers */}
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Headline
-          label="Searchable"
+          label={NEW_LOOK ? "Parts of pages searchable" : "Searchable"}
           value={
             corpus.chunks_total > 0
               ? `${Math.round((100 * corpus.chunks_retrievable) / corpus.chunks_total)}`
@@ -358,11 +293,11 @@ export function DashboardView({
             2026-09-30), so this one is named for what it counts. */}
         <Headline
           label="System warnings"
-          value={String(metrics.warnings.length)}
-          tone={metrics.warnings.length === 0 ? "good" : "warn"}
+          value={String(toLook)}
+          tone={toLook === 0 ? "good" : "warn"}
           note={
-            metrics.warnings.length === 0
-              ? "Nothing is wrong that the system can detect."
+            toLook === 0
+              ? (metrics.warnings.length > 0 ? "Only plain facts, listed below. They need nobody." : "Nothing is wrong that the system can detect.")
               : "Listed below, each with what it means and what to do."
           }
         />
@@ -376,6 +311,83 @@ export function DashboardView({
           {metrics.warnings.length > 7 && <li className="text-sm text-slateish-400">{metrics.warnings.length - 7} more items are available in the relevant workspace screen.</li>}
         </ul>
       )}
+  </>;
+
+  // everything that is for the person who looks after the app
+  const keepersPart = <>
+      {/* RULE 10'S PRIMARY WORKFLOW, and the only thing this screen gained.
+          Four cards, one button, one Recent Reviews table - the rule names
+          exactly that, and the whole block lives in one component so a fifth
+          tile cannot appear here without editing the rule first. */}
+      {NEW_LOOK ? (
+        <div className="space-y-3">
+          <InfoFold lazy title="Waiting, late and done for each kind of work"><AtAGlance /></InfoFold>
+          {onOpenReview && onOpenDocuments && (
+            <InfoFold lazy title="Reviews: start one and see the latest"><ReviewDashboardPanel onOpenReview={onOpenReview} onOpenDocuments={onOpenDocuments} isAdmin={isAdmin} /></InfoFold>
+          )}
+        </div>
+      ) : <>
+      {/* AT A GLANCE (owner's E5, 26 Nov 2026): in, waiting, late, done for each kind of work, in plain numbers, before the rest */}
+      <AtAGlance />
+      {/* THE MANAGEMENT REPORT (goal 17): the same figures as above, with their boundary, a time stamp and page numbers, as a PDF for the team */}
+      <p className="mt-2 text-xs">
+        <a className="font-medium text-signal-400 hover:underline" href="/api/management/report" download="management-report.pdf" data-testid="download-management-report">Download report (PDF)</a>
+        <span className="ml-2 text-slateish-500">Team copy: AI, to be checked. Counts only documents you can open.</span>
+      </p>
+
+      {onOpenReview && onOpenDocuments && (
+        <ReviewDashboardPanel
+          onOpenReview={onOpenReview} onOpenDocuments={onOpenDocuments}
+          isAdmin={isAdmin}
+        />
+      )}
+      </>}
+
+      {NEW_LOOK ? (
+        <InfoFold title="What works on this computer" className="mt-3"><ReadinessPanel metrics={metrics} /></InfoFold>
+      ) : (
+        <ReadinessPanel metrics={metrics} />
+      )}
+
+      {delivery && NEW_LOOK && (
+        <InfoFold title={typeof delivery.deliverables_total === "number" && deliveryLate !== null ? `Deliverables register: ${nf.format(delivery.deliverables_total)} listed, ${nf.format(deliveryLate)} late` : "Deliverables register"} className="mt-3">
+          <div className="grid grid-cols-2 gap-2 md:grid-cols-4" data-testid="delivery-fold">
+            <Stat label="Listed" value={delivery.deliverables_total} />
+            <Stat label="Register findings" value={delivery.review_findings_total} hint={delivery.findings_boundary || "from the register, not the AI review"} />
+            <Stat label="Late" value={deliveryLate} tone={deliveryLate ? "late" : "good"} />
+            <Stat label="Approved" value={delivery.deliverables_by_status?.approved ?? 0} tone="good" />
+          </div>
+          {onOpenDeliverables && (
+            <button type="button" className="mt-2 text-xs font-medium text-signal-400 hover:underline" onClick={onOpenDeliverables}>Open deliverables</button>
+          )}
+        </InfoFold>
+      )}
+      {delivery && !NEW_LOOK && (
+        <section className="card-3d surface-card rounded-[var(--radius-lg)] border border-ink-700 bg-ink-850 p-4" aria-label="EPC delivery overview">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-slateish-200">EPC delivery overview</h2>
+              <p className="mt-1 text-xs text-slateish-500">Counts of deliverables, reviews and late risks, for the projects you can open.</p>
+            </div>
+            {onOpenDeliverables && (
+              <LinkButton weight="medium" tone="action" size="xs" onClick={onOpenDeliverables}>Open deliverables</LinkButton>
+            )}
+          </div>
+          <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-4">
+            <Stat label="Deliverables" value={delivery.deliverables_total} hint="in the project list" />
+            {/* NOT THE AI SUBMITTAL FINDINGS. This counts the WBS
+                register's own review findings, a different table and a
+                different feature. Labelled "Review findings" beside the
+                submittal reviewer, a five-figure total reads as five
+                figures of problems that reviewer found - which it is not. */}
+            <Stat label="Findings in the project list" value={delivery.review_findings_total} hint={delivery.findings_boundary || "from the project list, not the AI review"} />
+            <Stat label="Overdue" value={delivery.overdue_alerts} hint="need chasing" tone={delivery.overdue_alerts ? (NEW_LOOK ? "late" : "warn") : "good"} />
+            <Stat label="Approved" value={delivery.deliverables_by_status?.approved ?? 0} hint="current revisions" tone="good" />
+          </div>
+        </section>
+      )}
+
+      {NEW_LOOK ? <InfoFold title="How the app itself is doing" className="mt-3">{figures}</InfoFold> : figures}
 
       {/* EVERYTHING BELOW IS STILL HERE - folded, not removed. A client
           opening this screen was met by thirty near-identical tiles in which
@@ -385,12 +397,44 @@ export function DashboardView({
           console, one click away, with every number intact. Nothing about
           the honesty rules changes: an unmeasured value still says so. */}
       {NEW_LOOK && (
-        <InfoFold title="About these figures" className="mt-8">
+        <InfoFold title="About these figures" className="mt-3">
           {boundaryLine}
         </InfoFold>
       )}
 
       <DashboardTechnicalDetails metrics={metrics} corpus={corpus} throughput={throughput} retrieval={retrieval} jobs={jobs} worker={worker} models={models} system={system} noSearchable={noSearchable} isAdmin={isAdmin} />
+  </>;
+
+  return (
+    <div className="aurora-field">
+      <div aria-hidden className="aurora-a" />
+      <div aria-hidden className="aurora-b" />
+      {NEW_LOOK ? opening : (
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div>
+          <h1 className="text-lg font-semibold text-slateish-200">{NEW_LOOK ? "Dashboard" : "System"}</h1>
+          <p className="text-xs text-slateish-500">
+            Every value is measured. Anything unmeasured says so rather than
+            showing a zero.
+          </p>
+          {/* THE BOUNDARY, STATED IN BOTH DIRECTIONS. This screen once
+              reported 12 documents to a reader whose Documents screen
+              correctly said "No documents yet", because /api/metrics resolved
+              an access scope and discarded it. The count was arithmetically
+              right and unreadable: a count with no stated boundary reads as
+              total. An admin is now deliberately allowed corpus-wide figures,
+              which is only defensible while the screen says so out loud. */}
+          {!NEW_LOOK && boundaryLine}
+        </div>
+        <p className="font-mono text-xs text-slateish-500">
+          refreshed {fetchedAt ? formatWhenDate(fetchedAt) : "—"} · every{" "}
+          {metrics.refresh_seconds}s
+        </p>
+      </div>
+      )}
+
+      {/* one closed line for the person who keeps the app (owner, 24 Dec 2026: the grey lines under the page looked unfinished) */}
+      {NEW_LOOK ? <SystemDetails toLook={metrics ? systemFindings(metrics.warnings).size : 0}>{keepersPart}</SystemDetails> : keepersPart}
     </div>
   );
 }
