@@ -151,6 +151,7 @@ def test_d3_the_consent_record_holds_a_paper_before_its_words_go_out_and_a_refus
 
     monkeypatch.setattr(claude_approved, "refusal", refusal)
     gate = D._Gate(item["id"], "u1")
+    monkeypatch.setattr(gate, "lets_out", lambda ids: ids)  # asked before anything goes out, for the code's own look at the cited clauses
     monkeypatch.setattr(D, "_Gate", lambda *a: gate)
     seen = []
     draft(item, readable, played(letter([PLAN, TESTED]), opens=(("read_pages", {"document_id": "spec", "first_page": 1}),
@@ -189,6 +190,24 @@ def test_d4_a_quote_that_is_not_there_is_labelled_holds_approval_and_its_sentenc
     assert "secret" not in answer and "INV-STD-999" not in answer
 
 
+def test_a_clause_found_in_one_named_part_is_not_missing_in_the_other_and_a_refused_contract_is_not_searched(library, monkeypatch):
+    item, readable = library
+    asked = []
+    rows = [{"clause": "4.1", "part": "Schedule K", "state": "not_found"}, {"clause": "4.1", "part": "Schedule L", "state": "found", "document_id": "spec"}]
+    monkeypatch.setattr(D.technical_query_clause_exists, "safe_check", lambda what, allowed: asked.append(allowed) or rows)
+    gate = D._Gate(item["id"], "u1")
+    assert D._cited(item, "q", "", readable, gate) == rows[1:] and not gate.given
+    assert asked[0]
+    monkeypatch.setattr(D._Gate, "_refusal", lambda self, ids: "no" if ids & asked[0] else None)
+    D._cited(item, "q", "", readable, gate)
+    assert not asked[1]
+
+
+@pytest.mark.parametrize("head", ["Papers contradict:", "**Papers contradict:**", "* Papers contradict:", "1. Papers contradict:", "\u2022 Papers contradict:", "[S1] Papers contradict:", "Papers contradict [S1]:"])
+def test_every_way_to_write_it_holds(head):
+    assert D._CONTRADICT.match(f"- {head} one says 10, one 20")
+
+
 def test_papers_that_contradict_wait_for_the_engineer(library):
     item, readable = library
     made = draft(item, readable, played(letter([PLAN, TESTED], notes="- **Papers contradict:** the sheet says 10, the list says 20.\n- Clause 7.3 agrees.")))
@@ -200,7 +219,9 @@ def test_papers_that_contradict_wait_for_the_engineer(library):
 
 @pytest.mark.parametrize(("says", "held"), [
     ("", True), ("Clause 11.9.9 governs. ", True), ("Clause 1.11.9.9 is not used. ", True),
-    ("Clause 11.9.9 was not found in the contract documents held (Schedule K). ", False),
+    ("Under clause 11.9.9 CONTRACTOR shall not claim extra cost. ", True), ("Clause 11.9.9 governs; no extra cost is due. ", True), ("COMPANY does not accept clause 11.9.9. ", True),
+    ("Clause 11.9.9 was not found in the contract documents held (Schedule K). ", False), ("Clause 11.9.9 wasn't found in Schedule K. ", False),
+    ("Schedule K does not contain clause 11.9.9. ", False), ("There is no clause 11.9.9 in Schedule K. ", False),
 ])  # fmt: skip
 def test_a_cited_clause_that_is_not_there_is_said_in_the_letter_or_holds(library, monkeypatch, says, held):
     item, readable = library
@@ -210,7 +231,7 @@ def test_a_cited_clause_that_is_not_there_is_said_in_the_letter_or_holds(library
     made = draft(item, readable, played(letter([PLAN, TESTED], evaluation=f"{says}Plan 53B is required for hazardous service [S1]. {COST}"), seen=seen))
     assert "no clause 11.9.9 was found in Schedule K" in seen[0]["task"] and missing["line"] in made["unresolved"]
     assert (technical_query_auto.DECIDED_REASON in technical_query_auto.approval_reasons(made["result"])) is held
-    if not held:
+    if "(Schedule K)" in says:
         assert "(Schedule K)." in made["result"]["answer"]  # no label: code itself found that it is not there
     assert set(given[0]) == {"subject", "extracted_question", "attachment_context"}  # only the words the session is given too
 
@@ -229,7 +250,7 @@ def test_d4_a_source_the_letter_names_but_does_not_give_is_labelled(library):
     ("is 5 bar or more", "it is 5 bar or more", "is 5 bar or more"), ("5 bar at the seal", "about 1.5 bar at the seal", None), ("it shall not exceed 5.", "it shall not exceed 5.5 bar", None),
     ("as in clause 7.2.", "as in clause 7.2.1 here", None), (".5 bar at the seal", "about 1.5 bar at the seal", None), ("2 inch valves are used", "1/2 inch valves are used", None),
     ("conforming seals are accepted", "non-conforming seals are accepted", None), ("it is so agreed here.", "It is so agreed here. Next", "It is so agreed here."), ("5 bar at the seal", "about -5 bar at the seal", None),
-    ("acceptable for sour service", "unacceptable for sour service, but acceptable for sour service water", "acceptable for sour service"), ("shall be", "it shall be so", None), ("as asked in XY-1016 for it", "as asked in XY- \n1016 for it", "as asked in XY-1016 for it"), ("short", "a short page", None), ("", "a page", None),
+    ("acceptable for sour service", "unacceptable for sour service, but acceptable for sour service water", "acceptable for sour service"), ("shall be", "it shall be so", None), ("short", "a short page", None), ("", "a page", None),
 ])  # fmt: skip
 def test_a_quote_may_differ_only_in_spacing_case_and_the_shape_of_marks(quote, page, found):
     assert D.on_page(quote, page) == found
@@ -288,11 +309,10 @@ def test_a_mark_after_the_full_stop_goes_with_its_sentence():
 
 @pytest.mark.parametrize(("line", "plain"), [
     ('SCHEDULE "J" applies.', "SCHEDULE J applies."), ('Lines of 4" and 6" are clad.', "Lines of 4 inch and 6 inch are clad."),
-    ('Mark it "to be confirmed later".', "Mark it to be confirmed later."), ('It says "nobody ever wrote this".', 'It says "nobody ever wrote this".'),
-    ('Use "Plan 53" for 2" lines.', "Use Plan 53 for 2 inch lines."), ("COMPANY's part.", "COMPANY's part."),
+    *[(x, x) for x in ('It is "acceptable for this service".', 'The seal is "not required".', 'states \u201cthe wall shall be 45"', 'says "valves of 4" size are used"', "COMPANY's part.")],
 ])  # fmt: skip
 def test_only_a_real_quotation_faces_the_quote_check(line, plain):
-    assert D.plain_quotes(line, "please mark it to be confirmed later") == plain
+    assert D.plain_quotes(line) == plain
 
 
 def test_words_round_the_list_and_a_loose_notes_line_are_said(library):

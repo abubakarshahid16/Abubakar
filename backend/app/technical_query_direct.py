@@ -35,7 +35,7 @@ BRIEF = """You are COMPANY's senior engineer on this project. Read the query and
 Before you decide:
 - For each kind of item the query is about, find which company standard governs it, by that standard's own scope, and read it.
 - When the answer needs facts or measured data that nobody holds yet, find the project's own route for getting them (find_documents for the interface, document or query procedure or plan, open it and follow it; other pages that only mention it are not enough) and say who gets them, from whom and by that route. Never confirm an assumed, typical or earlier design value in their place: say what it may be used for until then.
-- Two papers that seem to differ: say first whether both can be met, or whether the contract's own rule settles which one governs. If so there is no conflict: apply the rule and say so. Where it asks for the stricter requirement, take that one, also between two of the contractor's own papers; never accept the easier value.
+- Two papers that seem to differ: say first whether both can be met, or whether the contract's own rule settles which one governs. If so there is no conflict: apply the rule, say so, and give both values with their pages in the notes. Where it asks for the stricter requirement, take that one, also between two of the contractor's own papers; never accept the easier value.
 - Two design papers that really give different values or requirements for the same thing: the letter names both, each with its paper, applies the stricter one, and tells the contractor which paper to correct. COMPANY gives nothing away on its own reading: where the easier value is right only if a printed requirement is a mistake or means something else, the printed stricter one stands until the paper's author corrects it in writing, and the contractor asks for that. The first note for the engineer then begins with "Papers contradict:" and gives both values with their pages, what speaks for each, and what the engineer has to decide.
 - A standard binds as far as its own scope and the contract's applicability words say; ask for a waiver or deviation only where it really applies and is not met.
 - Answer every clause number, item and party the query names. A cited clause that is not found in the paper it is cited from, or that is about something else, is always corrected in the letter itself in one short sentence, with the clause that does govern: "Clause X was not found in the contract documents held (Schedule Y)", never that it does not exist. Where a licensor, vendor or another project holds the facts or the design duty, give them their part in settling it.
@@ -79,7 +79,7 @@ _STOP_THEN_MARK = re.compile(r"([.;])[ \t]*((?:\[S\d{1,3}\][ \t]*)*\[S\d{1,3}\])
 _ONLY_NUMBERS = re.compile(r"S?\s?\d{1,3}(?:\s*(?:,|;|&|and|to|-|\u2013|\u2014)\s*S?\s?\d{1,3})*\s*", re.IGNORECASE)
 _RANGE = re.compile(r"(\d{1,3})\s*(?:-|\u2013|\u2014|to)\s*S?\s?(\d{1,3})", re.IGNORECASE)
 #: How the session says that two design papers contradict each other: the engineer decides, so the note holds approval.
-_CONTRADICT = re.compile(r"^- [*_]{0,3}papers contradict[*_]{0,3}:[*_]{0,3}\s*", re.IGNORECASE)
+_CONTRADICT = re.compile(r"^- ((?:[\s*_\u2022-]|\d{1,2}[.)]|\[S\d{1,3}\])*)papers contradict\b([^:\n]{0,40}):[*_]{0,3}\s*", re.IGNORECASE)
 #: The fewest words of a quote that can prove anything ("shall be" stands on every page).
 QUOTE_WORDS = 4
 _SAME = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u2014": "-", "\u2212": "-", "\u00a0": " "})
@@ -131,23 +131,14 @@ def plain_marks(text: str) -> str:
     return _STOP_THEN_MARK.sub(lambda m: m.group(0) if re.fullmatch(r"\s*\(?\w{1,2}", text_before(m)) else f" {m.group(2)}{m.group(1)}", _BRACKET.sub(one, text))
 
 
-def plain_quotes(line: str, held: str) -> str:
-    """The line with an inch sign written out, and without quotation marks round a name of one or two words ("J") or round words that do stand in
-    what the session opened. Any other quotation stays and faces the quote check of every reply."""
-    out, inside = [], False
-    for at, c in enumerate(line):  # a sign after a digit is a closing quotation mark only when one was opened
-        if c == '"' and not inside and at and line[at - 1].isdigit():
-            out.append(" inch")
-            continue
-        inside = not inside if c == '"' else inside
-        out.append(c)
-
-    def one(m: re.Match) -> str:
-        words = m.group(1)
-        known = len(words.split()) <= 2 or " ".join(words.translate(_SAME).lower().split()).strip(" .,;:") in held
-        return words if known else m.group(0)
-
-    return re.sub(r'(?<!\w)["\u201c]([^"\u201c\u201d\n]{1,200})["\u201d](?!\w)', one, "".join(out))
+def plain_quotes(line: str) -> str:
+    """The line with its inch signs written out, only when every quotation mark in it stands right after a digit, and with no quotation marks
+    round a letter or two of a name ("J"). Every other quotation stays and faces the quote check of every reply."""
+    line = re.sub(r'(?<!\w)["\u201c]([A-Z]{1,2})["\u201d](?!\w)', r"\1", line)
+    marks = [m.start() for m in re.finditer(r'["\u201c\u201d]', line)]
+    if marks and all(line[at] == '"' and at and line[at - 1].isdigit() for at in marks):
+        return line.replace('"', " inch")
+    return line
 
 
 def text_before(m: re.Match) -> str:
@@ -210,8 +201,8 @@ def sources_of(lines: list[str]) -> dict[int, dict]:
 def on_page(quote: str, page: str) -> str | None:
     """The page's own words for `quote`: spacing, letter case and the shape of quotation marks and dashes may differ, nothing else. It must
     stand there as whole words and whole numbers: "acceptable" is not found in "unacceptable", nor "10 bar" in "110 bar" or "1.10 bar"."""
-    raw = _split_number(" ".join(page.split()))  # "XY- 1016" over a line's end is "XY-1016"
-    whole = _split_number(" ".join(quote.translate(_SAME).lower().split()))
+    raw = " ".join(page.split())
+    whole = " ".join(quote.translate(_SAME).lower().split())
     wanted = whole.strip(" .\"'")  # a full stop or quotation marks round the quote are the writer's, unless the page has them too
     if len(wanted) < 8 or len(wanted.split()) < QUOTE_WORDS:
         return None
@@ -230,10 +221,6 @@ def on_page(quote: str, page: str) -> str | None:
             return raw[places[start] : places[end - 1] + 1]
         start = page_words.find(wanted, start + 1)
     return None
-
-
-def _split_number(text: str) -> str:
-    return re.sub(r"(?<=[A-Za-z]-) (?=\d)", "", text)
 
 
 def _whole_words(text: str, start: int, end: int) -> bool:
@@ -305,6 +292,12 @@ class _Gate:
 
         with claude_approved.technical_query_lane(ids, own_attachments=ids & self.own), claude_approved.carrying(ids), claude_app_lane.app_request():
             return claude_approved.refusal()
+
+    def lets_out(self, ids: frozenset[str]) -> frozenset[str]:
+        """Which of them the gate would let out, asked without putting them in the consent record: nothing is handed over."""
+        if not ids or self._refusal(ids) is None:
+            return ids
+        return frozenset(d for d in ids if self._refusal(frozenset([d])) is None)
 
     def __call__(self, ids: frozenset[str]) -> frozenset[str]:
         from . import technical_query_claude
@@ -400,22 +393,31 @@ def written(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
 
 def _cited(item: dict[str, Any], question: str, material: str, readable: frozenset[str], gate) -> list[dict[str, Any]]:
     """Whether each clause the contractor cites is in the held contract, found by code. Only the words the session is given are read (COMPANY's
-    boxes are already out of them), and a contract the gate refuses is not named by its page."""
+    boxes are already out of them) and only the contracts the gate lets out. The check tries every clause of a sentence with every part it
+    names, so a number found in one of them is never said to be missing in another."""
+    from .technical_query_contracts import contract_ids
+
     found = technical_query_clause_exists.safe_check(
-        {"subject": item.get("subject"), "extracted_question": question, "attachment_context": [{"text": material}]}, readable)  # fmt: skip
-    held = frozenset(r["document_id"] for r in found if r.get("document_id"))
-    given = gate(held) if held else held
-    return [r for r in found if not r.get("document_id") or r["document_id"] in given]
+        {"subject": item.get("subject"), "extracted_question": question, "attachment_context": [{"text": material}]}, gate.lets_out(frozenset(contract_ids(readable))))  # fmt: skip
+    there = {r["clause"] for r in found if r["state"] == "found"}
+    return [r for r in found if r["state"] != "not_found" or r["clause"] not in there]
+
+
+#: How a sentence says that a clause ({n}) is not in a contract paper. "Clause 9.7 does not allow it" says no such thing.
+_WHERE = r"(?:in|part of|included in|contained in)\s+(?:the\s+|this\s+)?(?:held\s+)?(?:contract|schedule|appendix|annex|attachment|exhibit)"
+_NOT_THERE = (r"{n}(?![\d]|\.\d)[^;\n]{{0,80}}?\b(?:(?:is|was|has|can|could|does|did)\s*(?:not|n[\u2019']t)|cannot|can[\u2019']t)\s+(?:be(?:en)?\s+)?(?:found|exist|appear|located|" + _WHERE + ")"
+              r"|\bno\s+(?:sub-?)?clause\s+{n}(?![\d]|\.\d)|\b(?:not|cannot|n[\u2019']t|no)\s+(?:find|found|contain|include|have)\b[^;\n]{{0,60}}(?<![\d.]){n}(?![\d]|\.\d)")
 
 
 def _unsaid(clauses: list[dict[str, Any]], letter: str) -> list[str]:
     """A note, which holds approval, for each cited clause that code did not find in the contract and the letter does not say so about."""
     from .technical_query_decide import HELD
 
-    sentences = [s for s in re.split(r"(?<=[.;!?])\s+(?=[A-Z\[])|\n", letter) if re.search(r"\b(?:no|not|cannot|nor|absent|missing)\b", s, re.IGNORECASE)]
+    sentences = [s for s in re.split(r"(?<=[.;!?])\s+(?=[A-Z\[])|\n", letter) if s.strip()]
     out = []
     for r in clauses:
-        if r["state"] == "not_found" and not any(re.search(rf"(?<![\d.]){re.escape(r['clause'])}(?![\d]|\.\d)", s) for s in sentences):
+        says = re.compile(_NOT_THERE.format(n=rf"(?<![\d.]){re.escape(r['clause'])}"), re.IGNORECASE)
+        if r["state"] == "not_found" and not any(says.search(s) for s in sentences):
             out.append(f"- {HELD}clause {r['clause']} of {r['part']}, which the contractor cites, was not found in the contract documents held.")
     return out
 
@@ -466,11 +468,9 @@ def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[d
     for hit, row in zip(passages, rows, strict=True):
         hit["text"] = row["exact_quote"]
 
-    held = " ".join(f"{texts} {task}".translate(_SAME).lower().split())
-
     def marked(line: str) -> str:
         """The line with the reply's own source numbers; a mark whose quote was not found becomes the label that holds approval."""
-        out = _MARK.sub(lambda m: "" if numbers.get(int(m.group(1))) == 0 else f" [S{numbers[int(m.group(1))]}]" if int(m.group(1)) in numbers else f" {QUERY_QUOTE_LABEL}", plain_quotes(line, held))
+        out = _MARK.sub(lambda m: "" if numbers.get(int(m.group(1))) == 0 else f" [S{numbers[int(m.group(1))]}]" if int(m.group(1)) in numbers else f" {QUERY_QUOTE_LABEL}", plain_quotes(line))
         return re.sub(rf"(?:{re.escape(QUERY_QUOTE_LABEL)}\s*){{2,}}", f"{QUERY_QUOTE_LABEL} ", out).rstrip()
 
     head_evaluation, head_resolution, head_basis = HEADINGS["contractor"]
@@ -484,7 +484,7 @@ def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[d
         out += [head_basis, *listed, ""]
     if notes := [marked(line.strip()) for line in parts["notes"] if line.strip()]:
         notes = [x if x.startswith("- ") else f"- {x}" for x in notes]
-        notes = [_CONTRADICT.sub(f"- {CONFLICT_OPEN}", x) for x in notes]
+        notes = [_CONTRADICT.sub(lambda m: f"- {CONFLICT_OPEN}" + "".join(f"{k} " for k in re.findall(r"\[S\d{1,3}\]", m.group(1) + m.group(2))), x) for x in notes]
     if notes := [*_unsaid(clauses, "\n".join(letter_lines)), *notes]:
         out += [NOTES_HEADING, *notes]
     loose_notes = any(_LATE_NOTES.match(line) for line in letter_lines)
@@ -499,7 +499,7 @@ def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[d
         beside.append(CONTEXT_NOTE.format(names="; ".join(dict.fromkeys(context))))
     if unseen_clauses:
         beside.append(CLAUSE_NOTE.format(names="; ".join(dict.fromkeys(unseen_clauses))))
-    if lone := lone_numbers("\n".join(letter_lines), f"{texts} {task} " + " ".join(f"{s['page']} {s['clause']}" for s in named.values())):
+    if lone := lone_numbers("\n".join(letter_lines), f"{texts} {task} " + " ".join(f"{s['page']} {s['clause']}" for n, s in named.items() if n in numbers)):
         beside.append(NUMBERS_NOTE.format(numbers=", ".join(lone[:20])))
     result = {"answer_type": "generated", "answer": "\n".join(out).strip(), "cited": sorted({n for n in numbers.values() if n}), "passages": passages,
               "model": f"{claude_host.MODEL_PREFIX} {answer.model}".strip(), "not_found": not rows}  # fmt: skip
