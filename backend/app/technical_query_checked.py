@@ -33,7 +33,7 @@ _WHY = (
     ("clause", "Its clause number was not checked."),
     ("part", "Statements of this part have no source of their own."),
     ("recommendation", "It is a recommendation of the AI."),
-    ("cost", "It takes a position on cost or time. Check it against the clause it names."),
+    ("cost", "It takes a position on cost or time. Check it against its contract clause."),
     ("marked", "It is marked to be checked."),
 )
 #: No tick: wrong as they stand, a note over a whole part (older replies: it names none of its sentences), or a mark not known here.

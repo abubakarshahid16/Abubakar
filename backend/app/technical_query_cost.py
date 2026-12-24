@@ -23,7 +23,7 @@ _NAMES = re.compile(r"\b(?:prices?|costs?|lump[ -]?sum|payment)[ ](?:lists?|brea
                     r"|\bimpact[ ](?:tests?|testing|tested|energy|values?|resistance|strength|toughness|loads?|forces?)\b", re.IGNORECASE)  # fmt: skip
 _MONEY = r"costs?|financial[ ]\w+|expenses?|prices?|pay(?:s|ment|ments|able)?|paid|charges?|compensation|lump[ -]?sum"
 #: "schedule" as time: never "Schedule B", "schedule 80" or "coating schedule".
-_TIME = (r"programmes?|timelines?|extensions?[ ](?:is|are|will|shall)|(?:(?:project|completion|delivery|the|or|and|on|no|nor|any|contract)[ ])schedule\b(?![ ]\W?[a-z0-9]\b|[ ]\d)|(?:completion|delivery|handover|milestones?)[ ]dates?|time[ ]for[ ]completion(?![ ]of\b)|(?:effect|impact)s?[ ]on[ ](?:the[ ])?time(?![ ](?:to|of|constant|delay|for)\b|-)|time[ ]extensions?|extensions?[ ]of[ ]time"
+_TIME = (r"programmes?|timelines?|extensions?[ ](?:is|are|will|shall)|(?:(?:project|completion|delivery|the|or|and|on|no|nor|any|contract)[ ])schedule\b(?![ ]\W?[a-z0-9]\b|[ ]\d)|(?:completion|delivery|handover|milestones?)[ ]dates?|time[ ]for[ ]completion|(?:effect|impact)s?[ ]on[ ](?:the[ ])?time|time[ ]extensions?|extensions?[ ]of[ ]time"
          r"|delays?[ ](?:to|in|of)[ ](?:the[ ])?(?:project|completion|delivery|schedule|works?|programme)\b")  # fmt: skip
 #: Who has it, and that there is none or that nothing changes.
 _WHO = (r"responsib\w*|bears?|borne|carr(?:y|ies|ied)|covers?|covered|absorb\w*|meets?|lies?[ ]with|rests?[ ]with|falls?[ ](?:on|to)|included?|includes|within|account|risk[ ]and|own|sole|"

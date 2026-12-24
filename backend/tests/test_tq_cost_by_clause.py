@@ -111,10 +111,17 @@ def test_another_word_on_who_pays_elsewhere_in_the_letter_is_told():
 
 
 @pytest.mark.parametrize("said", [
-    "The change has no effect on the time to close the valve.", "The time for completion of the hydrotest is not less than 30 minutes.", "There is no impact on the time constant of the loop.",
-    "The coating has no effect on the time of curing."])  # fmt: skip
-def test_a_technical_time_is_no_schedule_position(said):
-    assert not K.unproved(said)
+    "The Time for Completion of the Works remains unchanged.", "There is no impact on the time for completion of the Works.", "There is no effect on the time to complete the Works."])  # fmt: skip
+def test_a_position_on_the_time_of_the_works_is_held(said):
+    assert K.unproved(said)
+    assert T.approval_reasons({"answer": said, "model": "m"})
+
+
+def test_a_sentence_decided_under_another_request_is_not_told_as_undecided():
+    letter = _letter_of(SAID)
+    kept = next(c["sentences"][0] for c in letter["carried"] if c["id"] == "R1")
+    letter["carried"] = [*(c for c in letter["carried"] if c["id"] != "K"), {"id": "K", "sentences": [SAID, kept], "answer": "no_impact"}]
+    assert D._with_decided_cost(D.settled(_sheet(), SOURCES), letter, letter["carried"])[2] == []
 
 
 @pytest.mark.parametrize("said", [
@@ -204,4 +211,4 @@ def test_the_words_beside_a_held_cost_never_say_a_named_clause_is_missing():
 
     why = dict(C._WHY)["cost"]
     assert "without a source" not in why and "no source" not in T.COST_REASON
-    assert "clause it names" in why and "clause it names" in T.COST_REASON
+    assert "its contract clause" in why and "its contract clause" in T.COST_REASON

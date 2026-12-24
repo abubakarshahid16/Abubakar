@@ -731,8 +731,9 @@ def _with_decided_cost(sheet: dict, letter: dict, carried: object) -> tuple[dict
     put = letter["position"] if isinstance(letter.get("position"), dict) else {}
     letter = {**letter, "position": {"proposal": cost["text"], "basis": put.get("basis") or ""}}
     others = [c for c in carried if not (isinstance(c, dict) and c.get("id") == "K")] if isinstance(carried, list) else []
+    elsewhere = {s for found, _answer in _carriers(letter, others).values() for s in found}  # decided under another id: not the cost's to report
     still = _carriers(letter, [{"id": "K", "sentences": own, "answer": cost.get("answer")}]).get("K", ([], ""))[0]
-    return letter, [*others, {"id": "K", "sentences": [cost["text"]], "answer": cost.get("answer")}], [s for s in still if s != cost["text"] and not technical_query_cost.states(s)]
+    return letter, [*others, {"id": "K", "sentences": [cost["text"]], "answer": cost.get("answer")}], [s for s in still if s != cost["text"] and s not in elsewhere and not technical_query_cost.states(s)]
 
 
 def _letter(sheet: dict, points: list[Point], request: str, most: int, ask: Callable[..., str]) -> _Try | None:

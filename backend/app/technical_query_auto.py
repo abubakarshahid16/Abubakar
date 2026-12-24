@@ -638,7 +638,7 @@ ABBREVIATION_REASON = "An abbreviation in this reply is given a meaning the AI w
 #: Each held sentence is named: "<reason>. Point N: “<sentence>”." (review of #2329: the reason must say WHICH sentence).
 _HELD_SENTENCE = "{reason}. Point {n}: “{sentence}”."
 #: A cost or schedule position the AI wrote, with or without its clause: a person confirms it (24 Dec 2026: it said "no source" beside a named clause) (#2301 review A).
-COST_REASON = "This AI reply takes a position on cost or time: check it against the clause it names, or change it."
+COST_REASON = "This AI reply takes a position on cost or time: check it against its contract clause, or change it."
 #: A clause number left unchecked by the quote check ("(clause not checked)"): held on its own.
 CLAUSE_REASON = "A clause number in this reply was not checked against its source (labelled \u201cclause not checked\u201d)."
 _CLAUSE_LABEL_LOOSE = re.compile(r"\(\s*clause\s++not\s++checked\s*\)", re.IGNORECASE)
