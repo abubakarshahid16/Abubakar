@@ -919,6 +919,10 @@ class SettingsExt(BaseModel):
     #: line tags read by code from a vector PDF's text layer, per page with their rectangles; searchable by tag and boxed on the
     #: page. Local only, sends nothing. The way-back switch. Env: DRAWING_TAGS_ENABLED.
     drawing_tags_enabled: bool = True
+    #: Owner, 24 Dec 2026 ("the library keeps growing; it must make the answers better"): each paper's own scope line and the held papers
+    #: it names, with their pages, read by code from stored text in idle time (`paper_covers`). They help to choose papers and never hide
+    #: one. No model, no request. The way-back switch. Env: PAPER_COVERS_ENABLED.
+    paper_covers_enabled: bool = True
     #: P&ID understanding (owner priority 3, 2 Dec 2026; `pid_graph`): a vector drawing page's symbols (shape and tag, the kind a
     #: guess), and the runs of line joining them with their line numbers, read by code and kept per page; a review gives a drawing
     #: page's summary to the reviewer as a labelled reading and names a drawing's pages with no lines "not read for connections".

@@ -484,6 +484,16 @@ class IngestionWorker(ReviewDrain):
             self.last_error = errors.record_failure(exc, stage="table_parts_backfill")
             return False
 
+    def _drain_paper_covers(self) -> bool:
+        """ONE paper's scope line and the papers it names (`paper_covers.backfill_one`), when nothing else waits; never raises."""
+        try:
+            from . import paper_covers
+
+            return paper_covers.backfill_one()
+        except Exception as exc:  # noqa: BLE001
+            self.last_error = errors.record_failure(exc, stage="paper_covers_backfill")
+            return False
+
     def _run(self) -> None:
         from . import local_model_gate
 
@@ -516,6 +526,9 @@ class IngestionWorker(ReviewDrain):
                         continue
                     # AND LAST: one held document gets its table rows (stored tables only; never re-chunked)
                     if self._drain_table_parts():
+                        continue
+                    # and what each paper covers and names, read from its stored text
+                    if self._drain_paper_covers():
                         continue
                     self._stop.wait(self.poll_seconds)
                     continue
