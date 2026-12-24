@@ -13,16 +13,16 @@ from .library import _fold, identifier_of, is_rule_book
 _SHEET = r"[-_](?:\d{1,2}(?:[-_]\d{1,2})+|[1-9]\d?[A-Za-z]?)(?![A-Za-z0-9])"
 
 
+_AFTER = re.compile(_SHEET)
+
+
 def _sheet(entry: dict, number: str) -> str:
     """The "-2" the file name puts after `number`, else empty; `identifier_of` leaves it out as if it were a revision."""
-    found = (
-        None
-        if entry.get("document_number")
-        else re.match(
-            re.escape(number) + f"({_SHEET})", entry.get("filename") or "", re.I
-        )
-    )
-    return found.group(1) if found else ""
+    name = entry.get("filename") or ""
+    if entry.get("document_number") or name[: len(number)].lower() != number.lower():
+        return ""
+    found = _AFTER.match(name, len(number))
+    return found.group(0) if found else ""
 
 
 def numbers_in_sheets(lib: list[dict]) -> frozenset[str]:
