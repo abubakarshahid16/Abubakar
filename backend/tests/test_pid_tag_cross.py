@@ -587,10 +587,10 @@ def test_check_fact_flags_a_value_that_is_not_codes_and_a_missing_revision():
 def test_document_text_patterns_stay_linear():
     """The patterns this check runs on stored strings (a tag token, a field name, a size, a comment) on 50,000 spaces and an 'x'."""
     junk = " " * 50_000 + "x"
-    t0 = time.perf_counter()
+    t0 = time.process_time()
     tag_cross._expand(junk)
     tag_cross._category(junk)
     tag_cross._inches(junk, "")
     tag_cross._inches("6", junk)
     tag_cross.revision_note({"revision": "B"}, junk)
-    assert time.perf_counter() - t0 < 0.1
+    assert time.process_time() - t0 < 0.1

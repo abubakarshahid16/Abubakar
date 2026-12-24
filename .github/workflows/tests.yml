@@ -17,7 +17,7 @@
 
 #
 # SPEED (owner decision 2026-10-08, #584). The backend suite runs in three
-# parallel shards (three then, twelve since 23 Dec 2026; whole files by measured duration, each with -n auto) beside one job for lint,
+# parallel shards (three then, twelve since 23 Dec 2026; whole files by measured duration, each with -n logical) beside one job for lint,
 # mutation anchors and benchmarks. `backend (pytest)` - the name `main`
 # requires - is now an AGGREGATE job that passes only if every shard and that
 # job pass, so branch protection still gates on the whole suite. The installed
