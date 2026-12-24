@@ -94,6 +94,8 @@ NOT_APPLICABLE_FLAG = {
     "why": "a letter, a technical query or a CFC has no issue status or discipline: those belong to a deliverable",
 }
 QUERY_RECORD = "technical query record"
+#: A standard with an issue date and no revision: the date IS its edition (owner), so nothing is missing.
+BY_DATE_FLAG = {"state": "by_date", "words": "known by its issue date", "why": "this standard prints no revision; its issue date is its edition"}
 NOT_FOUND_FLAG = {"state": "not_found", "words": "not found on the paper",
                   "why": "the app searched the file name, the first pages and the contract's document list and did not find it"}
 PAPER_WAITS_FLAG = {"state": "waiting", "words": "not read yet", "why": "the paper itself is still waiting to be read"}
@@ -301,6 +303,8 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
             # the paper was read and its first pages were searched: say so, never "not read yet"
             if name in row["flags"] and row["flags"][name]["state"] == "not_yet" and doc_id in blank:
                 row["flags"][name] = NOT_FOUND_FLAG if row["read"] else PAPER_WAITS_FLAG
+        if c.get("document_role") == "COMPANY_STANDARD" and row["date"] and row["flags"].get("revision", {}).get("state") == "not_found":
+            row["flags"]["revision"] = BY_DATE_FLAG
         # the Type column says what the button says: with no recorded type, the kind the one decision gave (never "Unknown" beside a tab)
         # a type that only repeats the role ("Contract" on every paper of the contract package) says nothing the button does not
         echo = row["type"] is not None and row["type"] == _TYPE_ECHOES_ROLE.get(row["role"] or "") and row["button"] != row["type"]

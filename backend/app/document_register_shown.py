@@ -470,16 +470,20 @@ def drawing_block(pages: list[tuple[int, str]]) -> dict[str, str] | None:
 _FORM_CODE = re.compile(r"^\s*CODE NUMBER:\s*(IR\d{6})\s*$", re.I | re.M)
 _FORM_SCOPE = re.compile(r"^\s*SCOPE:\s*(.+?)^\s*TEST AND INSPECTION PER", re.I | re.M | re.S)
 _FORM_TITLE = 160
+#: The form's own edition is the date beside its first "REVISION:" (month first); "REPLACES:" below it is the edition before.
+_FORM_DATE = re.compile(r"^\s*REVISION:\s*(\d\d)/(\d\d)/((?:19|20)\d\d)\s*$", re.I | re.M)
 
 
-def form_lines(pages: list[tuple[int, str]]) -> tuple[str, str | None, int] | None:
-    """(code number, scope, page) of an inspection requirement form, from its first page; None for any other paper."""
+def form_lines(pages: list[tuple[int, str]]) -> tuple[str, str | None, str | None, int] | None:
+    """(code number, scope, date, page) of an inspection requirement form, from its first page; None for any other paper."""
     page, text = pages[0] if pages else (1, "")
     code, scope = _FORM_CODE.search(text), _FORM_SCOPE.search(text)
     if not code:
         return None
     said = " ".join(scope[1].split()) if scope else ""
-    return code[1].upper(), said if 0 < len(said) <= _FORM_TITLE else None, page
+    dated = _FORM_DATE.search(text)
+    date = f"{dated[3]}-{dated[1]}-{dated[2]}" if dated and 1 <= int(dated[1]) <= 12 and 1 <= int(dated[2]) <= 31 else None
+    return code[1].upper(), said if 0 < len(said) <= _FORM_TITLE else None, date, page
 
 
 def read(filename: str, pages: list[tuple[int, str]], listed: tuple[str, str, int] | None = None) -> dict[str, tuple[str, str]]:
@@ -496,9 +500,7 @@ def read(filename: str, pages: list[tuple[int, str]], listed: tuple[str, str, in
                 out["title"] = (got[0], where.format(n=got[1]))
                 break
     if "number" not in out and (form := form_lines(pages)):
-        out["number"] = (form[0], WHERE_FORM.format(n=form[2]))
-        if form[1]:
-            out["title"] = (form[1], WHERE_FORM.format(n=form[2]))
+        out |= {field: (value, WHERE_FORM.format(n=form[3])) for field, value in zip(("number", "title", "date"), form) if value}
     if "number" not in out and (block := drawing_block(pages)):
         out |= {field: (value, WHERE_PAGE.format(n=pages[0][0])) for field, value in block.items()}
         return out

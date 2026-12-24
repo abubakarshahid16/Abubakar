@@ -95,10 +95,13 @@ def test_the_list_says_what_the_paper_does_not_print_and_the_register_says_who_s
 
 
 def test_an_inspection_form_says_its_code_and_scope_itself(listed):
-    page = "INSPECTION & TESTING\nCODE NUMBER:\n   IR990200\nPAGE:\n  1 of  1\nSCOPE:\nPosts and\nfences\nTEST AND INSPECTION PER: the order\n"
+    page = "INSPECTION & TESTING\nREVISION:   04/27/2021\nREPLACES: 12/31/2018\nCODE NUMBER:\n   IR990200\nPAGE:\n  1 of  1\nSCOPE:\nPosts and\nfences\nTEST AND INSPECTION PER: the order\n"
     got = I.add(S.read("990200.pdf", [(1, page)]), "990200.pdf")
     assert (got["number"][0], got["title"][0]) == ("IR990200", "Posts and fences")
-    assert "own heading on page 1" in got["title"][1]
+    assert "own heading on page 1" in got["title"][1] and got["date"][0] == "2021-04-27"
+    assert "date" not in S.read(
+        "990200.pdf", [(1, page.replace("04/27/2021", "27/04/2021"))]
+    )
     assert (
         S.form_lines([(1, "SCOPE: x\nTEST AND INSPECTION PER y")]) is None
         and S.form_lines([]) is None

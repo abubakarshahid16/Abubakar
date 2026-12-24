@@ -330,6 +330,14 @@ def test_an_issue_date_stands_in_for_a_revision():
     assert (got["count"], got["of"]) == (1, 2)
 
 
+def test_a_standard_with_a_date_and_no_revision_is_known_by_its_date():
+    _doc("d1", "SAES-Z-999.pdf", "SAES-Z-999\nInvented words", role="COMPANY_STANDARD")
+    assert _rows("d1")["d1"]["flags"]["revision"]["state"] == "not_found"
+    connect().execute("UPDATE document_classification SET document_date='2024-05-06' WHERE document_id='d1'")
+    row = _rows("d1")["d1"]
+    assert row["revision"] is None and row["flags"]["revision"]["state"] == "by_date"
+
+
 def test_a_kind_the_app_did_not_work_out_is_on_a_list_of_its_own():
     for doc_id, kind in (("known", "datasheet"), ("unclear", None)):
         _doc(doc_id, f"{doc_id}.pdf")
