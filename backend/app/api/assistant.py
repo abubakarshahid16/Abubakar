@@ -19,6 +19,12 @@ from ..api_utils import _require_identity_to_write, reject_unknown_params
 router = APIRouter()
 
 
+def _tables() -> None:
+    """With the queries switched on, their tables are there also on a database the start-up step never saw; off, nothing is shown."""
+    if technical_queries.enabled():
+        technical_queries.ensure_ready()
+
+
 class AssistantFigure(BaseModel):
     key: str
     name: str
@@ -43,6 +49,7 @@ class AssistantBriefOut(BaseModel):
 def assistant_brief(request: Request, scope: access.AccessScope = Depends(access.current_scope)):
     _require_identity_to_write(scope)  # signed in: the same 401 as everywhere
     reject_unknown_params(request, set())
+    _tables()
     found = chat_queries.brief(user_id=scope.user_id, is_admin=scope.is_admin, readable=None if scope.unrestricted else scope.readable_with_attachments)
     return {"on": found is not None, **(found or {})}
 
@@ -74,6 +81,7 @@ def assistant_findings_route(request: Request, scope: access.AccessScope = Depen
     """What the contractors' questions tell the business: counted by code, over the queries the caller may see."""
     _require_identity_to_write(scope)
     reject_unknown_params(request, set())
+    _tables()
     return assistant_findings.findings(user_id=scope.user_id, is_admin=scope.is_admin, readable=None if scope.unrestricted else scope.readable_with_attachments) or {}
 
 
@@ -102,6 +110,7 @@ def assistant_query(query_id: str, request: Request, scope: access.AccessScope =
 
     _require_identity_to_write(scope)
     reject_unknown_params(request, set())
+    technical_queries.ensure_ready()  # switched off: 404, as on the query's own page
     item = technical_queries.get(query_id, *_visible(scope))
     if item is None:
         raise HTTPException(status_code=404, detail="technical query not found")

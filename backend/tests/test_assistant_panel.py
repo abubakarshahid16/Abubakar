@@ -347,3 +347,14 @@ def test_a_count_of_one_discipline_says_how_many_have_none():
         conn.execute("UPDATE technical_queries SET discipline_code=NULL WHERE id='q02'")
         conn.execute("UPDATE technical_queries SET discipline_code='TO' WHERE id='q05'")
     assert "have no discipline recorded" in ask("how many PIPING queries do we have")["answer"] and "TO:" not in ask("queries per discipline")["answer"]
+
+
+def test_a_database_the_start_never_saw_gives_nothing_and_no_fault(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "db_path", tmp_path / "bare.sqlite")
+    db.reset_connection()
+    db.init_db()
+    client = TestClient(app, base_url="http://127.0.0.1", raise_server_exceptions=False)
+    assert client.get("/api/assistant/queries/any").status_code == 404
+    assert client.get("/api/assistant/brief").json()["figures"][0]["count"] == 0 and client.get("/api/assistant/findings").status_code == 200
+    monkeypatch.setattr(settings, "technical_queries_enabled", False)
+    assert client.get("/api/assistant/queries/q03").status_code == 404
