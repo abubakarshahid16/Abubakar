@@ -66,6 +66,7 @@ LEFT = {
     "chunks_fts": "the keyword index is built here from the moved passages",
     "chunks_fts_labelled": "the same",
     "keyword_index_documents": "written with the keyword index",
+    "keyword_index_rows": "the same",
     "vector_generation": "written by the library's own triggers when passages arrive",
     "paper_covers": "read again by the app from the stored words",
     "paper_refers": "the same",
