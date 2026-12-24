@@ -29,6 +29,8 @@ from .config import settings
 #: The parts of a text: a run of letters or a run of digits ("P-1001" and "P1001" have the same two).
 _PART = re.compile(r"[^\W\d_]+|\d+")
 _PID = re.compile(r"\bp\s?&\s?id(s?)\b", re.IGNORECASE)
+#: "P-1001 A/B" names two pumps: P-1001A and P-1001B.
+_TWINS = re.compile(r"((?:[a-z0-9]+-)*[a-z]*\d+)[ -]?([a-z](?:/[a-z])+)\b")
 #: What stands between two typed words.
 _BETWEEN = re.compile(r"[\s,;/]+")
 #: Words that say nothing about a paper; left out unless nothing else was typed.
@@ -89,7 +91,9 @@ def _joined(parts: list[str]) -> Text:
 @lru_cache(maxsize=60000)
 def _read(text: str) -> tuple[Text, Text, tuple[str, ...]]:
     """(the text as printed, the text in the form words are compared in, its parts)."""
-    parts = _PART.findall(_plain(text))
+    plain = _plain(text)
+    each = [m[1] + letter for m in _TWINS.finditer(plain) for letter in m[2].split("/")]
+    parts = _PART.findall(" ".join([plain, *each]))
     return _joined(parts), _joined([_stem(p) for p in parts]), tuple(parts)
 
 
@@ -99,16 +103,17 @@ def _has_digit(word: str) -> bool:
 
 def _at_a_start(word: str, text: Text, *, whole: bool) -> bool:
     """Does the word stand in the text from the start of a printed part: up to the end of a part (`whole`), or as the beginning of one?
-    Letters that run on into the next printed word must reach its end: "api" is not in "area a piping", "seat" not in "sea trial"."""
-    number = _has_digit(word)
+    It may run on into the middle of a later part only when that part is a number still being typed ("saes-z-00"): "api" is not in
+    "area a piping", "p-1001b" not in "p-1001 bearing"."""
     at = text.run.find(word)
     while at >= 0:
         end = at + len(word)
-        if at in text.starts and (
-            end in text.ends
-            or (not whole and (number or not any(at < s < end for s in text.starts)))
-        ):
+        if at in text.starts and end in text.ends:
             return True
+        if at in text.starts and not whole:
+            last = max(s for s in text.starts if s < end)
+            if last == at or text.run[last].isdigit():
+                return True
         at = text.run.find(word, at + 1)
     return False
 
