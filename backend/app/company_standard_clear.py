@@ -5,7 +5,7 @@ A standard that `company_standard_confirm` holds is CLEAR when all of this is so
   * its number is known: recorded, printed on it, in its file name, or in the publisher's list (`document_register_shown`);
   * its edition is known: a revision or an issue date the paper itself shows. The publisher's list does not count here: it says which
     edition was issued, not which one this file is;
-  * no other standard in the library carries that number. With two files somebody has to say which one governs, so neither moves. A file
+  * no other standard in the library carries that number, nor one that a review reads as the same (`_names`). With two files somebody has to say which one governs, so neither moves. A file
     set aside as the copy of another (`document_copies`), or marked as replaced, is no second file;
   * it is read to its end, has words to search, and came in at least `SETTLED_HOURS` ago: a load brings two editions hours apart, and
     the first one must not come into use because it was read first.
@@ -29,6 +29,7 @@ from . import (
     document_issuer_list,
     document_register_shown,
     errors,
+    standard_ids,
 )
 from . import document_register as R
 from .config import settings
@@ -50,6 +51,12 @@ _LOCK = threading.Lock()
 def _key(number: str | None) -> str | None:
     key = R.number_key(number)
     return key if key and re.search(r"\d", key) else None
+
+
+def _names(row: dict) -> set[str]:
+    """What a file answers to: the number shown, and the number a review reads in its file name (`standard_ids`), which can be shorter."""
+    read = standard_ids.parse(re.sub(r"\.[A-Za-z0-9]{1,5}$", "", row["filename"] or ""))
+    return {k for k in (_key(row["number"]), read and "read " + read.key()) if k}
 
 
 def look(conn=None) -> dict[str, dict]:
@@ -78,19 +85,16 @@ def look(conn=None) -> dict[str, dict]:
     copies = document_copies.aside(conn)
     files: dict[str, int] = {}
     for doc_id, row in rows.items():
-        if (
-            (key := _key(row["number"]))
-            and doc_id not in copies
-            and not row["superseded_by"]
-        ):
-            files[key] = files.get(key, 0) + 1
+        if doc_id not in copies and not row["superseded_by"]:
+            for name in _names(row):
+                files[name] = files.get(name, 0) + 1
     out = {}
     for doc_id in held & rows.keys():
         row = rows[doc_id]
         key, edition = _key(row["number"]), row["revision"] or row["date"]
         if not key:
             why = "its number is not known"
-        elif files.get(key, 0) > 1:
+        elif any(files.get(name, 0) > 1 for name in _names(row)):
             why = "another file carries the same number"
         elif not edition:
             why = "it shows no revision and no issue date"

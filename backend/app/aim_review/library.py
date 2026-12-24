@@ -308,6 +308,10 @@ def _fold(s: str) -> str:
     return re.sub(r"[^a-z0-9]", "", (s or "").lower())
 
 
+def _stem(entry: dict) -> str:
+    return re.sub(r"\.[A-Za-z0-9]{1,5}$", "", entry.get("filename") or "")
+
+
 def resolve(lib: list[dict], cited: str) -> dict | None:
     """The held document a citation names: by identifier (the app's `find_standard`), then by the cited name being the document's
     own file name (its stem, without a leading sequence number and a revision tail), compared whole. Never a partial name."""
@@ -316,9 +320,10 @@ def resolve(lib: list[dict], cited: str) -> dict | None:
     found = applicability.find_standard(
         [e for e in lib if (e.get("document_role") or "") == STANDARD_ROLE], cited
     )
-    if found:
-        return found
     want = _fold(cited)
+    if found:  # the file that is called just that goes before another sheet of the number
+        same = [e for e in lib if (e.get("document_role") or "") == STANDARD_ROLE and _fold(_stem(e)) == want]
+        return same[0] if same and not found.get("document_number") else found
     if len(want) < 6:
         return None
     best = None
@@ -546,6 +551,37 @@ class BookText:
 # ------------------------------------------------------------------ plan time: the books a review MAY use
 
 
+#: A last "-2" of a file name after the number: a sheet of a numbered set. "-02" is left as what it mostly is, a revision.
+_SHEET = r"[-_][1-9]\d?[A-Za-z]?(?![A-Za-z0-9])"
+
+
+def _sheet(entry: dict, number: str) -> str:
+    """The "-2" the file name puts after `number`, else empty; `identifier_of` leaves it out as if it were a revision."""
+    found = None if entry.get("document_number") else re.match(re.escape(number) + f"({_SHEET})", entry.get("filename") or "", re.I)
+    return found.group(1) if found else ""
+
+
+def numbers_in_sheets(lib: list[dict]) -> frozenset[str]:
+    """The numbers (folded) the library holds in sheets."""
+    return frozenset(_fold(n) for e in lib if (n := str(identifier_of(e) or "").strip()) and _sheet(e, n))
+
+
+def named_in(entry: dict, text: str, sheets: frozenset[str]) -> str | None:
+    """The number of this held book as `text` names it, whole, or None. For a number held in sheets (`numbers_in_sheets`) the sheet is
+    part of it: the sheet named is the sheet found, and the bare number counts only where no sheet follows it in the text (25 Dec 2026:
+    a paper naming sheet 3 was answered with sheet 1, and one naming a sheet not held as if it were held)."""
+    number = str(identifier_of(entry) or "").strip()
+    if not _number_in(number, text):
+        return None
+    if _fold(number) not in sheets:
+        return number
+    sheet = _sheet(entry, number)
+    if sheet and _number_in(number + sheet, text):
+        return number + sheet
+    loose = r"[\s\-_./]*".join(map(re.escape, re.findall(r"[A-Za-z0-9]+", number)))
+    return number if re.search(rf"(?<![A-Za-z0-9]){loose}(?![A-Za-z0-9]|{_SHEET})", text, re.IGNORECASE) else None
+
+
 def _paper_citations(conn, paper_id: str) -> list[str]:
     """The standards the paper names, read by code (names of standards only, never the paper's text): the known standard
     families (`standard_ids.cited_standards`), and the identifiers of the held rule books (`is_rule_book`: never a submittal, a
@@ -560,10 +596,10 @@ def _paper_citations(conn, paper_id: str) -> list[str]:
     pages = agent_review_standards.read_book(conn, str(paper_id)).pages
     text, lib = "\n".join(t for _n, t in sorted(pages.items())), kept_out_books.named_books(conn, frozenset({str(paper_id)}))  # fmt: skip
     names = standard_ids.cited_with_held(text, book_names.held_identifiers(lib))  # fmt: skip
-    have = {_fold(n) for n in names}
+    have, sheets = {_fold(n) for n in names}, numbers_in_sheets(lib)
     for e in lib:
-        number = str(identifier_of(e) or "").strip()  # the recorded number, else the identifier its file name records  # fmt: skip
-        if is_rule_book(e) and _fold(number) not in have and _number_in(number, text):
+        number = named_in(e, text, sheets) if is_rule_book(e) else None  # the recorded number, else the one its file name records
+        if number and _fold(number) not in have:
             names.append(number)
             have.add(_fold(number))
     return names

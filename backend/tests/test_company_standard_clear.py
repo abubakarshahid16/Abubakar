@@ -188,3 +188,67 @@ def test_its_text_does_not_leave_the_mac_by_the_app_s_own_confirmation():
             "UPDATE company_standard_confirmations SET confirmed_by_name='an administrator'"
         )
         assert not standards_lane._held_for_confirmation(conn, "a")
+
+
+def test_a_paper_is_answered_with_the_sheet_and_the_code_it_names():
+    """25 Dec 2026: 152 of 181 cited numbers opened another sheet or another code of the same first letters and digits."""
+    from app.aim_review import library as L
+
+    files = [
+        "SZ-7922-1.pdf",
+        "SZ-7922-3.PDF",
+        "ZN09SA0S01.PDF",
+        "ZN09SD0S01.PDF",
+        "SZ-8213-1A.pdf",
+        "SZ-7919-2.pdf",
+        "SZ-7919.PDF",
+        "XY-ENG-210-01.pdf",
+    ]
+    with db.connect() as conn:
+        for i, name in enumerate(["paper.pdf", *files]):
+            conn.execute(
+                "INSERT INTO documents (id,filename,sha256,size_bytes,stored_path,status,page_count,uploaded_at) VALUES (?,?,?,1,'x','ready',1,?)",
+                (f"d{i}", name, f"s{i}", "2026-10-19T09:00:00Z"),
+            )
+            conn.execute(
+                "INSERT INTO document_classification (document_id, suggested_by, document_role) VALUES (?, 'test', ?)",
+                (f"d{i}", "CONTRACTOR_SUBMITTAL" if i == 0 else "COMPANY_STANDARD"),
+            )
+        lib = L.library(conn)
+
+        def cited(words):
+            paper = f"p-{words}"  # a paper of its own: what a paper says is remembered
+            conn.execute(
+                "INSERT INTO documents (id,filename,sha256,size_bytes,stored_path,status,page_count,uploaded_at) VALUES (?,?,?,1,'x','ready',1,'2026-10-19')",
+                (paper, f"{paper}.pdf", paper),
+            )
+            conn.execute(
+                "INSERT INTO pages (document_id, page_no, text, char_count, batch_no) VALUES (?, 1, ?, 1, 0)",
+                (paper, f"in accordance with {words} and the drawings."),
+            )
+            conn.commit()
+            return [
+                (found and found["filename"])
+                for found, _name in L.cited_rule_books(conn, paper, lib)
+            ]
+
+        assert cited("SZ-7922-3") == ["SZ-7922-3.PDF"]
+        assert cited("SZ-7922-9") in ([], [None])
+        assert cited("ZN09SD0S01") == ["ZN09SD0S01.PDF"]
+        assert cited("SZ-8213-1A") == ["SZ-8213-1A.pdf"]
+        assert cited("SZ-7922") == ["SZ-7922-1.pdf"]
+        assert cited("SZ-7919") == ["SZ-7919.PDF"]
+        assert cited("SZ-7919-2") == ["SZ-7919-2.pdf"]
+        assert cited("SZ-7919-9") in ([], [None])
+        assert cited("XY-ENG-210-02") == ["XY-ENG-210-01.pdf"]  # a revision, as before
+
+
+def test_two_files_a_review_reads_as_one_number_wait_for_a_person():
+    _held("a", number="ZZ-000001-002")
+    _held("b", number="ZZ-000001-003")
+    with db.connect() as conn:
+        conn.execute("UPDATE documents SET filename='ZQ-1200 old.pdf' WHERE id='a'")
+        conn.execute("UPDATE documents SET filename='ZQ-1200 new.pdf' WHERE id='b'")
+    assert (
+        not C.step() and C.look()["a"]["why"] == "another file carries the same number"
+    )

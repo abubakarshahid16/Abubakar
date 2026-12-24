@@ -237,10 +237,10 @@ def _cited(conn, paper_id: str, pages: dict[int, str], lib: list[dict]) -> list[
 
     from . import library as L
     from . import references as R
-    from .citations import _number_in
 
     text = "\n".join(t for _n, t in sorted(pages.items()))
-    out = [e["id"] for e in lib if _number_in(str(L.identifier_of(e) or ""), text)]
+    sheets = L.numbers_in_sheets(lib)
+    out = [e["id"] for e in lib if L.named_in(e, text, sheets)]
     for name in standard_ids.cited_standards(text):
         hit = L.resolve(lib, name)
         out += [hit["id"]] if hit else []
