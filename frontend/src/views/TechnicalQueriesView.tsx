@@ -13,7 +13,7 @@ import { TechnicalQueryPosition, withPositionLine } from "./TechnicalQueryPositi
 
 import { TechnicalQueriesList } from "./TechnicalQueriesList";
 import { DeadlineLine } from "./TechnicalQueryDeadline";
-import { QUICK_VIEWS, inboxOf, quickMatch, recordWords, type QuickView } from "./technicalQueryInbox";
+import { QUICK_VIEWS, inboxOf, quickMatch, recordWords, statusWords, type QuickView } from "./technicalQueryInbox";
 import { Button, ButtonLink, Fold, LinkButton, Notice, StatusChip } from "../components/kit/Kit";
 import { OnItsWay } from "../components/kit/KitInsight";
 import { TechnicalQueryRemark } from "./TechnicalQueryRemark";
@@ -24,6 +24,7 @@ import { MadeFold, PointsToCheck, ReplyText, RevisionLines } from "./TechnicalQu
 import { HeldSentences } from "./TechnicalQueryHeldSentences";
 import { AtAGlance, PLACES } from "./TechnicalQueryAtAGlance";
 import { LetterWithEvidence, decideFirst } from "./TechnicalQueryLetter";
+import { TechnicalQueryCheckMail } from "./TechnicalQueryCheckMail";
 import { TechnicalQueryApprovalStatus } from "./TechnicalQueryApprovalStatus";
 import { TechnicalQueryBulkApproval } from "./TechnicalQueryBulkApproval";
 import type { ApprovalMode } from "../api/replyApproval";
@@ -859,7 +860,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
           <p data-testid="query-kind" className="text-sm font-semibold text-slateish-300">{QUERY_KIND[(selected.ref_type ?? "").toUpperCase()] ?? "Technical Query / CFC"}</p>
           <h2 className="kit-title mt-1">{[evenTag(queryTag(selected), numberWidth(items)), listSubject(selected)].filter(Boolean).join(": ")}</h2>
           <p data-testid="query-headline" className="mt-1 text-sm text-slateish-300">{queryHeadline(selected, questionDraft)}</p>
-          <p data-testid="query-status" className="mt-1 text-sm text-slateish-300">{selected.inbox ? `${selected.inbox.status}${selected.priority && selected.priority !== "normal" ? ` · ${selected.priority} priority` : ""}. Next: ${selected.inbox.next_action.toLowerCase()}.` : plainStatus(selected.status, selected.priority, selected.waiting_on_person)}</p>
+          <p data-testid="query-status" className="mt-1 text-sm text-slateish-300">{selected.inbox ? `${statusWords(selected.inbox.status)}${selected.priority && selected.priority !== "normal" ? ` · ${selected.priority} priority` : ""}. Next: ${selected.inbox.next_action.toLowerCase()}.` : plainStatus(selected.status, selected.priority, selected.waiting_on_person)}</p>
           {recorded ? <div data-testid="on-record" className="mt-3 text-sm">
             <Notice tone="quiet" title={recorded.state === "replied" ? "A reply to this question is already on record" : "The form already holds COMPANY\u2019s text, unsigned"}>
               {recorded.state === "replied" ? `${recordWords(recorded)}. If it answers the question, mark it as answered.` : "If that reply went out, mark the question as answered. If not, go on with the reply below."}{" "}
@@ -982,6 +983,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
           {replySources}
           {selected.evidence_job && (selected.evidence_job.state === "queued" || selected.evidence_job.state === "running") && <p role="status" className="mt-3 text-xs text-slateish-300" data-testid="evidence-progress">Finding the sources: {selected.evidence_job.label ?? "queued"}{selected.evidence_job.progress_total > 0 ? ` (${selected.evidence_job.progress_done} of ${selected.evidence_job.progress_total})` : ""}. You can leave this page; it carries on.</p>}
           {selected.evidence_job?.state === "failed" && <p role="alert" className="mt-3 text-xs text-warn-500">The sources could not be found: {selected.evidence_job.error}</p>}
+          <TechnicalQueryCheckMail mails={selected.check_mails ?? []} version={selected.drafts?.at(-1)?.version ?? null} />
           {/* THE ACTIONS, always on the page with their own names (owner, 23 Dec 2026): one that is not possible yet is shown off, with why */}
           <h3 className={PART_TITLE}>Actions</h3>
           {selected.drafts?.length ? <TechnicalQueryReturnedDocument queryId={selected.id} status={selected.status} draftId={selected.drafts.at(-1)?.id ?? null} onKind={setReturnedKind}

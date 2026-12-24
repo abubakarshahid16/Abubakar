@@ -20,7 +20,7 @@ describe("querySummary", () => {
     const base = { status: "awaiting_review", confirmed_question: "Invented?", evidence: [], drafts: [{}] };
     expect(querySummary({ ...base, due_at: "2026-11-20" }, "2026-11-26")).toMatch(/late: it was due on 2026-11-20\.$/);
     expect(querySummary({ ...base, due_at: "2026-11-30" }, "2026-11-26")).toMatch(/due on 2026-11-30\.$/);
-    expect(querySummary(base, "2026-11-26")).toBe("Answer waiting for an engineer's approval: no evidence found yet; an answer is written.");
+    expect(querySummary(base, "2026-11-26")).toBe("Answer written, an engineer must check it: no evidence found yet; an answer is written.");
   });
   it("a closed query says only that it is closed, never late", () => {
     expect(querySummary({ status: "resolved", due_at: "2026-01-01" }, "2026-11-26")).toBe("Closed: answered and confirmed.");

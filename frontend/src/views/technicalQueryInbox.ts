@@ -22,6 +22,11 @@ export function inboxOf(q: Partial<Row>): QueryInbox {
   };
 }
 
+/** A status as the page says it. "Awaiting approval" was read as the reader's own approval (owner, 25 Dec 2026); the server's word stays. */
+export const statusWords = (status: string): string => (status === "Awaiting approval" ? "An engineer must check it" : status);
+/** The same in the list's narrow column: two lines, not four. */
+export const chipStatus = (status: string): string => (status === "Awaiting approval" ? "Engineer to check" : status);
+
 /** The filters, by the name each has in the address (`?show=today`). */
 export type QuickView = "today" | "yesterday" | "week" | "due" | "overdue" | "waiting" | "approved" | "sent" | "record" | "soon" | "confirm" | "progress" | "draft" | "stopped" | "closed" | "person";
 
@@ -70,7 +75,7 @@ export function asksDeadline(line: QueryInbox): boolean {
  *  apart and never added (owner's live walk, 27 Nov 2026). */
 export function countLine(items: Array<Partial<Row>>): { total: number; parts: Array<{ view: QuickView; n: number; words: string }>; ofThem: { view: QuickView; n: number; words: string } | null; tests: number } {
   const parts = (Object.entries(OF_STATUS) as Array<[QuickView, InboxStatus]>)
-    .map(([view, status]) => ({ view, n: items.filter((q) => quickMatch(view, q, "")).length, words: status.toLowerCase() }));
+    .map(([view, status]) => ({ view, n: items.filter((q) => quickMatch(view, q, "")).length, words: view === "waiting" ? "for an engineer to check" : status.toLowerCase() }));
   const person = items.filter((q) => quickMatch("person", q, "")).length;
   const tests = items.filter((q) => inboxOf(q).test).length;
   return { tests, total: items.length - tests, parts: parts.filter((p) => p.n > 0), ofThem: person ? { view: "person", n: person, words: person === 1 ? "needs a query number" : "need a query number" } : null };

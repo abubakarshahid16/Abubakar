@@ -745,7 +745,7 @@ def _when(r: _Row) -> str:
 
 
 def _record(r: _Row, title: str) -> dict[str, Any]:
-    return {"id": r.row["id"], "ref": _ref(r), "title": title, "received": _date(r.came) if r.came else None, "status": r.status,
+    return {"id": r.row["id"], "ref": _ref(r), "short": re.sub(r"-0+(?=\d)", "-", _short(r)) or _ref(r), "title": title, "received": _date(r.came) if r.came else None, "status": r.status,
             "deadline": _when(r) or None, "late": (r.line["days_left"] or 0) < 0, "next_action": _next_step(r)}  # fmt: skip
 
 
@@ -772,12 +772,15 @@ def _result(question: str, lines: list[str], named: list[_Row] = (), *, view: st
     titles = _titles(first)
     shown = [_record(r, titles[r.row["id"]]) | ({"why": _why(r)} if n < start else {}) for n, r in enumerate(first)]
     more = len(named) - len(shown)
+    kinds = Counter((_short(r).partition("-")[0] or "Other") for r in named)
     body = [*(f"- {_line(one)}" for one in shown), *([f"- and {more} more on {PAGE}"] if more else [])]
     text = "\n".join(lines) + ("\n\n" + "\n".join(body) if body else "")
     return {
         "question": question, "retrieval_mode": "metadata", "reranked": False, "timings": {}, "candidates_considered": 0,
         "answer_type": "metadata", "answer": text, "reason": REASON, "input_kind": "records_question", "examples": [], "passages": [],
-        "seconds": 0.0, "query_records": {"summary": "\n".join(lines), "rows": shown, "more": more, "view": view, "view_count": view_count, "start": min(start, len(shown))},
+        "seconds": 0.0, "query_records": {"summary": "\n".join(lines), "rows": shown, "more": more, "view": view, "view_count": view_count, "start": min(start, len(shown)),
+                          "kinds": [{"kind": k, "count": n} for k, n in sorted(kinds.items(), key=lambda one: -one[1])], "how": [x for x in lines if x.startswith("Not counted: ")],
+                          "caution": [x for x in lines[1:] if CHECK_FIRST in x or x == _MAY_NOT_KNOW or "a reply on record" in x]},
     }  # fmt: skip
 
 
@@ -1298,7 +1301,7 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
             f"I could not work out this part of your question: \u201c{' '.join(got.left)}\u201d, so I give no number for it.",
             f"In all there are {_n(len(rows), kinds)}{_by_kind(rows, kinds)}. {_boundary(is_admin)}",
             "I can count them by date received, deadline, status, contractor and discipline.",
-        ])  # fmt: skip
+        ]) | {"part_unread": True}  # fmt: skip
     if got.mine and not user_id:
         return _result(question, ["Nobody is signed in, so I do not know which queries are assigned to you.", f"In all there are {_n(len(rows), kinds)}{_by_kind(rows, kinds)}. {_boundary(is_admin)}"])
     if got.period and DUE not in got.statuses and got.period.first > today:

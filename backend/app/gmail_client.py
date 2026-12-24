@@ -188,6 +188,27 @@ class GmailApiClient:
             body["threadId"] = thread_id
         return self._request("POST", "/messages/send", json=body)
 
+    def send_check(self, raw: bytes, *, mailbox_address: str, still: Callable[[], bool]) -> dict[str, Any]:
+        """Send one finished reply to COMPANY's own engineer for a check (owner, 25 Dec 2026) and nowhere else: whoever calls it, the bytes are read back
+        against the one stored address right before the request (`technical_query_check_mail.check_bytes`), and a token of another mailbox sends nothing."""
+        from . import technical_query_check_mail
+        from .technical_query_send import NotSent
+
+        try:
+            own = str(self.profile().get("emailAddress") or "")
+        except (httpx.HTTPError, ValueError) as exc:
+            raise NotSent(technical_query_check_mail.OFFLINE) from exc
+        if not own or own.lower() != mailbox_address.lower():
+            raise NotSent("Google answered for a different mailbox")
+        if not still():
+            raise NotSent("the reply changed or was decided meanwhile")
+        technical_query_check_mail.check_bytes(raw)
+        return self._request("POST", "/messages/send", json={"raw": base64.urlsafe_b64encode(raw).decode("ascii")})
+
+    def thread_message_ids(self, thread_id: str) -> list[str]:
+        payload = self._request("GET", f"/threads/{thread_id}", params={"format": "minimal"})
+        return [str(m["id"]) for m in payload.get("messages", []) if m.get("id")]
+
     def watch(self, topic_name: str, label_id: str) -> dict[str, Any]:
         return self._request(
             "POST",

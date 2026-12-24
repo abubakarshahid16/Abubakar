@@ -10,7 +10,7 @@ import { GENERAL_STARTERS, QUERY_STARTERS, withQueries } from "./suggestions";
 const records: QueryRecords = {
   summary: "**2 CFCs** overdue.\n1 open one has no confirmed deadline, so it is not in this count.",
   rows: [
-    { id: "q7", ref: "INV-CFC-00007", title: "Invented valve title", received: "21 Dec 2026", status: "Awaiting approval", deadline: "1 day overdue (23 Dec 2026)", late: true, next_action: "Read the reply and approve it" },
+    { id: "q7", ref: "INV-CFC-00007", title: "Invented valve title", received: "21 Dec 2026", status: "Awaiting approval", deadline: "1 day overdue (23 Dec 2026)", late: true, next_action: "Read the reply and check it" },
   ],
   more: 1, view: "overdue", view_count: 5,
 };
@@ -28,7 +28,7 @@ describe("an answer about the technical queries", () => {
     expect(row.getByRole("link", { name: "INV-CFC-00007" })).toHaveAttribute("href", "/technicalQueries/q7");
     expect(row.getByText("1 day overdue (23 Dec 2026)")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open the Overdue list" })).toHaveAttribute("href", "/technicalQueries?show=overdue");
-    expect(screen.getByText(/5 in it, TQs and CFCs together.*1 more is only in that list/)).toBeInTheDocument();
+    expect(screen.getByText(/5, TQs and CFCs together.*1 of this answer is only shown there/)).toBeInTheDocument();
   });
 
   it("reads a reopened chat's stored answer the same way", () => {

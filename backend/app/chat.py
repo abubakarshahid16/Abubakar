@@ -32,13 +32,14 @@ import json
 import re
 import time
 import uuid
+from collections.abc import Callable
 from datetime import datetime, timezone
 
 from . import answer as answer_mod
 from . import analysis as analysis_mod
 from . import chat_answers, chat_original_pages, chat_reference
 from . import chat_db_tools, chat_records
-from . import chat_agentic, chat_comparison, chat_continuation, chat_counts, chat_documents_compare, chat_library_counts, chat_queries, chat_query_reader
+from . import chat_agentic, chat_analyst, chat_comparison, chat_continuation, chat_counts, chat_documents_compare, chat_library_counts, chat_queries, chat_query_reader
 from . import chat_project_facts
 from . import family_search
 from . import chat_model
@@ -508,7 +509,7 @@ def _withhold(message: dict) -> dict:
 
 
 def get_messages(conversation_id: str, *, allowed_document_ids: frozenset[str],
-                 user_key: str | None = None) -> list[dict]:
+                 user_key: str | None = None, analysis_open: Callable[[dict], bool] | None = None) -> list[dict]:
     """Every turn, filtered by what the caller may read NOW.
 
     A stored answer is a copy of document text taken when it was asked. A
@@ -516,6 +517,8 @@ def get_messages(conversation_id: str, *, allowed_document_ids: frozenset[str],
     any document outside `allowed_document_ids` is withheld whole - text and
     payload - not partially redacted: its prose quotes the passages too.
     Required and keyword-only, like every other scope parameter.
+    `analysis_open`: for an answer of the side panel's analyst, which rests on contractor questions and their attachments too
+    (`chat_analyst.still_open`); not given, it is held to `allowed_document_ids` like any other (what a model reads as history).
     """
     get_conversation(conversation_id)
     rows = connect().execute(
@@ -525,8 +528,10 @@ def get_messages(conversation_id: str, *, allowed_document_ids: frozenset[str],
     messages = []
     for r in rows:
         message = _row_to_message(r)
-        if (message["role"] == "assistant"
-                and referenced_document_ids(message["payload"]) - allowed_document_ids):
+        shut = message["role"] == "assistant" and (
+            not analysis_open(message["payload"]) if analysis_open is not None and (message["payload"] or {}).get("analysis")
+            else bool(referenced_document_ids(message["payload"]) - allowed_document_ids))
+        if shut:
             message = _withhold(message)
         messages.append(message)
     # The caller's own "Was this right?" and any comment filed from an answer
@@ -746,6 +751,8 @@ _PAYLOAD_KEYS = (
     "library_counted",
     # the in-app assistant: the queries an answer names, for the screen's links (`chat_queries`); never read by a model
     "query_records",
+    # ... and what its analyst found, for the screen's cards (`chat_analyst`): its papers are `context_document_ids`, so a revoked grant withholds it
+    "analysis",
 )
 
 #: Payload keys lifted to the top of a message, so the Chat screen reads one
@@ -754,7 +761,7 @@ _LIFTED = ("answer_kind", "used_line", "sources", "verification", "steps",
            "suggestions", "draft", "notices", "model", "provider", "seconds", "cost_usd",
            "requested_provider", "provider_note", "paper_coverage", "review_offer", "document_comparison", "picked") + (
     "visual_checks", "unverified_points", "unverified_more", "page_pictures", "reference", "contract_coverage", "contract_job",
-    "weak_match", "engine", "query_records")  # the server's number check of each chart/diagram block (chat_visual_blocks)
+    "weak_match", "engine", "query_records", "analysis")  # the server's number check of each chart/diagram block (chat_visual_blocks)
 
 
 def picked_papers(conn, document_ids, allowed_document_ids: frozenset[str]) -> list[dict]:
@@ -883,11 +890,15 @@ def ask(
     asker_user_id: str | None = None,
     asker_unrestricted: bool = False,
     query_id: str | None = None,
+    analyst: bool = False,
 ) -> dict:
     """Answer a question inside a conversation and persist both turns.
 
     `query_id`: the technical query open beside the assistant. "Is it approved" is answered from its record; any other question that
     points at it is asked with the query named, its attachments' words only where this turn's engine may have them.
+
+    `analyst`: asked in the side panel. What code cannot count there is answered by `chat_analyst`, from every contractor question the person
+    may see and the papers it opens.
 
     `explain_of` is the Tier 2 path: it upgrades an existing extract answer
     rather than asking a new question, so the conversation does not grow a
@@ -1038,6 +1049,11 @@ def ask(
                 route_kind = intent_mod.DOCUMENT
             elif reference and reference.get("clarify"):
                 route_kind = intent_mod.GENERAL
+        # The side panel's own thinking answer came last: "why?" and "make it shorter" are about THAT answer, which its analyst reads again
+        # (`chat_analyst._earlier`); never about an older document answer, and never small talk.
+        of_analysis = analyst and app_turn is not None and not in_scope and not routed.get("command") and chat_analyst.came_last(conversation_id)
+        if of_analysis and routed.get("small_talk") == "not_a_question" and chat_analyst.ASKS_ON.search(question):
+            routed = {**routed, "small_talk": None}
         # W19 CONTINUATION: the previous answer was a document turn the person may still read -> ONE intent step on this turn's own
         # engine reads whether this message works on it (`chat_continuation.decide`); code validates the answer and keeps access.
         # Slash commands, small talk, the web, records, an action on the answer and the whole-contract sweep keep their own routes.
@@ -1052,7 +1068,7 @@ def ask(
         if (anchor is None and chat_continuation.enabled() and (short or set(routed["styles"]) & set(chat_continuation.VISUAL_FORMATS))
                 and not routed.get("command")):
             anchor = last_document_answer(conversation_id, allowed_document_ids=history_allowed)
-        if (of_open_query is None and chat_continuation.enabled() and anchor is not None and (not routed.get("small_talk") or short)
+        if (of_open_query is None and not of_analysis and chat_continuation.enabled() and anchor is not None and (not routed.get("small_talk") or short)
                 and not routed.get("command") and route_kind not in (intent_mod.WEB, intent_mod.RECORDS, intent_mod.ACTION)
                 and (not in_scope or set(routed["styles"]) & set(chat_continuation.VISUAL_FORMATS))
                 and not (reference and reference.get("clarify")) and not _sweep_asked(original, model, claude_document_selection,
@@ -1165,7 +1181,7 @@ def ask(
             role="user",
             text=typed,
             resolved_question=named.short if named else resolved,
-            carried_terms=carried,
+            carried_terms=[] if of_analysis else carried,  # the analyst reads the whole conversation: no word was added to a search
         )
         if conversation["message_count"] == 0:
             with conn:
@@ -1231,8 +1247,11 @@ def ask(
     # THE IN-APP ASSISTANT, STAGE 1 (owner, 24 Dec 2026): a question about the technical queries themselves (how many came this month,
     # which are overdue, what needs me, where TQ-9001 stands) is answered by code from the TQ and CFC page's own rows, before any model.
     asks_the_app = continuation is None and explain_of is None and not document_ids and document_id is None
-    counted = of_open_query or (
-        chat_queries.answer(
+    # "what should I decide today" asks for judgement, not a count: the panel's analyst first, the count only when it cannot answer
+    deciding = asks_the_app and analyst and app_turn is not None and chat_analyst.enabled() and chat_analyst.DECIDES.search(original) is not None
+
+    def from_the_records():
+        return chat_queries.answer(
             original,
             user_id=conversation.get("owner_user_id"),
             is_admin=include_unowned_records,
@@ -1240,9 +1259,12 @@ def ask(
             reader=reader,
             replying=asked_back is not None,
         )
-        if asks_the_app and not open_query  # beside an open query it was asked above
-        else None
-    )
+
+    # beside an open query it was asked above
+    counted = of_open_query or (from_the_records() if asks_the_app and not open_query and not deciding else None)
+    kept = None
+    if counted is not None and counted.get("part_unread") and analyst and app_turn is not None and chat_analyst.enabled():
+        counted, kept = None, counted  # "which subject causes most of them, and why": more than a count, so the panel's analyst is asked
     counted = counted or (
         chat_counts.answer(
             original,
@@ -1259,6 +1281,19 @@ def ask(
         counted = chat_library_counts.answer(original, allowed_document_ids=allowed_document_ids)
         if counted is None and corpus_mod.inventory_question(original) is None and ((reader and reader.unread) or chat_query_reader.app_away(model)):
             counted = chat_queries.not_read(original)  # "tq cnt" with Claude away: said at once, no search
+    if (counted is None and asks_the_app and analyst and app_turn is not None and not routed.get("small_talk") and not routed.get("command") and chat_analyst.enabled()
+            and corpus_mod.inventory_question(original) is None):  # "how many contracts are loaded" is counted by code below
+        # the side panel: what the records and the papers mean together (`chat_analyst`); None: the ways below answer as before
+        from . import chat_stream
+
+        live = chat_stream.current()
+        counted = chat_analyst.answer(
+            typed, user_id=conversation.get("owner_user_id"), is_admin=include_unowned_records, allowed=allowed_document_ids & app_turn.readable,
+            attachments=query_attachment_ids, beside=query_id, conversation_id=conversation_id, before=app_turn.transcript or "", before_papers=frozenset(app_turn.ids or ()),
+            stop=live.cancel if live is not None else None,
+            tell=(lambda words: live.emit("step", {"label": words, "count": None, "done": False})) if live is not None else None)
+        if counted is None:
+            counted = kept or (from_the_records() if deciding and not open_query else None)
     collection_result = continuation_result if continuation_result is not None else counted
     # the investigation's turn (decided below for a document question; for a whole-library summary here): its notices go with the answer
     agentic = chat_agentic.Turn()

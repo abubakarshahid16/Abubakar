@@ -27,34 +27,36 @@ export function OpenBar({ id, title, shares }: { id: string; title: string; shar
 }
 
 export interface Decision {
-  key: string; title: string; stake: string; /** The longer reason, said when pointed at. */ detail?: string; sign: ReactNode;
+  key: string; title: string; stake?: string; /** Who says so and when, under the card. */ note?: string; /** The longer reason, said when pointed at. */ detail?: string; sign?: ReactNode;
   /** By when, in two or three words. */ when?: string; tone?: "late" | "soon";
   /** What we recommend, in a line. */ advice?: string;
   /** Who has it; undefined while it is not known whether anybody is named. `onName`: nobody is, and this reader may name somebody. */ who?: string; onName?: () => void;
-  go: string; onGo: () => void;
+  go?: string; onGo?: () => void;
   /** The first few it is about, each opening its own page. */ about?: Array<{ key: string; name: string; title?: string; onOpen: () => void }>;
 }
 
 /** At most three decisions beside each other; what comes after them in one line. */
-export function Decisions({ id, title, decisions, then, aside }: {
-  id: string; title: string; decisions: Decision[]; then?: Array<{ key: string; title: string; detail?: string; onOpen: () => void }>; aside?: ReactNode;
+export function Decisions({ id, title, decisions, then, aside, children }: {
+  id: string; title: string; decisions: Decision[]; then?: Array<{ key: string; title: string; detail?: string; onOpen: () => void }>; aside?: ReactNode; /** Said of all of them together. */ children?: ReactNode;
 }) {
   return (
     <section className="kit-decide" aria-labelledby={id}>
       <div className="kit-decide__head"><h2 id={id} className="kit-part-title">{title}</h2>{aside ? <div className="kit-decide__aside">{aside}</div> : null}</div>
       <ol className="kit-decide__cards">
         {decisions.map((d) => (
-          <li key={d.key} className="kit-decision">
-            <div className="kit-decision__top"><span aria-hidden="true">{d.sign}</span>{d.when ? <span className={`kit-decision__when${d.tone ? ` kit-decision__when--${d.tone}` : ""}`}>{d.when}</span> : null}</div>
+          <li key={d.key} className={`kit-decision${!d.sign && d.tone === "late" ? " kit-decision--late" : ""}`}>
+            {d.sign || d.when ? <div className="kit-decision__top"><span aria-hidden="true">{d.sign}</span>{d.when ? <span className={`kit-decision__when${d.tone ? ` kit-decision__when--${d.tone}` : ""}`}>{d.when}</span> : null}</div> : null}
             <h3>{d.title}</h3>
-            <p className="kit-decision__stake" title={d.detail}>{d.stake}</p>
+            {d.stake ? <p className="kit-decision__stake" title={d.detail}>{d.stake}</p> : null}
             {d.about?.length ? <ul className="kit-decision__about">{d.about.map((a) => <li key={a.key}><button type="button" className="kit-open" title={a.title} onClick={a.onOpen}>{a.name}</button></li>)}</ul> : null}
             {d.advice ? <p className="kit-decision__advice"><strong>Our advice:</strong> {d.advice}</p> : null}
             {d.who ? <p className="kit-decision__who"><strong>Who:</strong> {d.onName ? <button type="button" className="kit-link kit-link--action" onClick={d.onName}>{d.who}</button> : d.who}</p> : null}
-            <button type="button" className="kit-btn kit-btn--primary kit-decision__go" onClick={d.onGo}>{d.go}</button>
+            {d.note ? <p className="kit-decision__who">{d.note}</p> : null}
+            {d.go ? <button type="button" className="kit-btn kit-btn--primary kit-decision__go" onClick={d.onGo}>{d.go}</button> : null}
           </li>
         ))}
       </ol>
+      {children}
       {then?.length ? <p className="kit-decide__then"><span>After that:</span>{then.map((t) => <button key={t.key} type="button" className="kit-link kit-link--action" title={t.detail} onClick={t.onOpen}>{t.title}</button>)}</p> : null}
     </section>
   );

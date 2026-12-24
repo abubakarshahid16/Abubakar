@@ -117,15 +117,21 @@ def _regrant_mailbox(mailbox_id: str, user_id: str | None):
     return box
 
 
+def _sending_offered() -> None:
+    """The send permission is asked for only while one of the two lanes that use it is open: the engineer's check, switched on by an administrator, or the test copy."""
+    from . import technical_query_check_mail, technical_query_send
+
+    if not technical_query_check_mail.switched_on():
+        technical_query_send.require_on()
+
+
 def start(user_id: str | None, sending_for: str | None = None) -> str:
     """The address of Google's consent page. `sending_for` (a mailbox already connected) asks for the send permission as well, only with
-    the test-send switch on; without it the request is read only, always."""
+    a lane that sends open (`_sending_offered`); without it the request is read only, always."""
     client_id, redirect_uri = _config()
     scopes, hint = SCOPES, {}
     if sending_for is not None:
-        from . import technical_query_send
-
-        technical_query_send.require_on()
+        _sending_offered()
         scopes = (*SCOPES, SEND_SCOPE)
         hint = {"login_hint": _regrant_mailbox(sending_for, user_id)["email"]}
     state = secrets.token_urlsafe(32)
@@ -220,9 +226,7 @@ def complete(
         raise ValueError("Gmail authorization state is invalid or expired")
     sending_for = _sending_for(state)
     if sending_for is not None:
-        from . import technical_query_send
-
-        technical_query_send.require_on()
+        _sending_offered()
     client_id, redirect_uri = _config()
     client_secret = _client_secret()
     if not client_secret:

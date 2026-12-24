@@ -60,8 +60,8 @@ describe("the query list page", () => {
     const line = await screen.findByTestId("count-line");
     // the status parts add up to the total; the one needing a person is said "of them", never added (owner's live walk, 27 Nov 2026)
     // owner's words, 27 Nov 2026; the count line names every state with its number (7 Dec 2026: no "(no label)" words)
-    expect(line.textContent).toBe("3 queries: 2 in progress, 1 awaiting approval. 1 of them needs a query number");
-    fireEvent.click(within(line).getByRole("button", { name: "1 awaiting approval" }));
+    expect(line.textContent).toBe("3 queries: 2 in progress, 1 for an engineer to check. 1 of them needs a query number");
+    fireEvent.click(within(line).getByRole("button", { name: "1 for an engineer to check" }));
     const list = screen.getByLabelText("Technical query list");
     expect(within(list).getAllByRole("button").length).toBe(1);
     expect(within(list).getByText("Invented coating question")).toBeTruthy();
@@ -110,7 +110,7 @@ describe("the query list page", () => {
     const all = [...list.querySelectorAll<HTMLElement>(".kit-grouped__row")];
     const first = all.find((b) => /CFC-00007/.test(b.textContent!))!, second = all.find((b) => /TQ-00012/.test(b.textContent!))!, third = all.find((b) => b !== first && b !== second)!;
     expect(within(first).getByTestId("query-tag").textContent).toBe("CFC-00007"); // one number style in one list (owner, 23 Dec 2026)
-    expect(within(first).getByTestId("status-chip").textContent).toBe("Awaiting approval");
+    expect(within(first).getByTestId("status-chip").textContent).toBe("Engineer to check");
     expect(within(second).getByTestId("query-tag").textContent).toBe("TQ-00012"); // the number as written (review of #1938)
     expect(second.textContent).toContain("Invented Builders · Invented Engineer");
     expect(within(second).getByTestId("row-deadline").textContent).toBe("3 Dec 2026");
@@ -162,7 +162,7 @@ describe("the query list page", () => {
     await waitFor(() => expect(within(list).getAllByRole("button").length).toBe(1)); // read back: only the one needing a person
     fireEvent.click(within(await screen.findByTestId("count-line")).getByRole("button", { name: "show all" }));
     expect(window.location.search).toBe("");
-    fireEvent.click(within(screen.getByTestId("count-line")).getByRole("button", { name: "1 awaiting approval" }));
+    fireEvent.click(within(screen.getByTestId("count-line")).getByRole("button", { name: "1 for an engineer to check" }));
     expect(window.location.search).toBe("?show=waiting");
     window.history.replaceState(null, "", "/");
   });
@@ -257,11 +257,11 @@ describe("the list page's words", () => {
     const statuses = ["received", "triage", "drafting", "awaiting_review", "changes_requested", "approved", "send_pending", "sent", "awaiting_confirmation", "resolved", "duplicate", "cancelled", "failed", "some_new_state"];
     const rows = statuses.flatMap((status) => [{ status, ref_type: "TQ", needs_person: 0 }, { status, ref_type: null, needs_person: 1 }]);
     const line = countLine(rows);
-    expect(line.parts.map((p) => `${p.n} ${p.words}`)).toEqual(["10 in progress", "2 awaiting approval", "4 approved", "4 sent", "2 failed", "6 closed"]);
+    expect(line.parts.map((p) => `${p.n} ${p.words}`)).toEqual(["10 in progress", "2 for an engineer to check", "4 approved", "4 sent", "2 failed", "6 closed"]);
     expect(line.parts.reduce((sum, p) => sum + p.n, 0)).toBe(line.total);
     for (const r of rows) {
       const parts = line.parts.filter((p) => quickMatch(p.view, r, ""));
-      expect(parts.map((p) => p.words)).toEqual([inboxOf(r).status.toLowerCase()]); // the word its chip says
+      expect(parts.map((p) => p.words)).toEqual([inboxOf(r).status.toLowerCase().replace("awaiting approval", "for an engineer to check")]); // its chip, as part of the count
     }
     expect(line.ofThem).toEqual({ view: "person" satisfies QuickView, n: statuses.length, words: "need a query number" });
   });
@@ -289,7 +289,7 @@ describe("easy to read (owner, 27 Nov 2026 12:32: 'hard to read, too much text')
     api.list.mockResolvedValue({ ok: true, data: { items: rows } }); // 1 awaiting approval, 2 in progress
     render(<TechnicalQueriesView />);
     expect((await screen.findByTestId("count-line")).textContent).toContain("2 in progress");
-    expect(screen.getAllByTestId("status-chip").map((c) => c.textContent).sort()).toEqual(["Awaiting approval", "In progress", "In progress"]);
+    expect(screen.getAllByTestId("status-chip").map((c) => c.textContent).sort()).toEqual(["Engineer to check", "In progress", "In progress"]);
   });
 
   it("a long title may take two lines before it is cut, and keeps its full text in the title", async () => {

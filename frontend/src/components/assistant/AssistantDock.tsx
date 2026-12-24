@@ -72,9 +72,10 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
   const { messages, writing, failure } = thread;
   const [text, setText] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
-  const end = useRef<HTMLDivElement>(null);
   const turn = useRef<HTMLDivElement>(null);
-  const top = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  /** to the very top or the very foot, where the question being answered stands with its steps and Stop */
+  const roll = (to: "top" | "foot") => { const el = body.current; if (el) el.scrollTop = to === "top" ? 0 : el.scrollHeight; };
   const queryId = technicalQueries && view === "technicalQueries" && recordId && recordId !== "gmail-return" ? recordId : null;
   const [query, readQuery] = useOpenQuery(open ? queryId : null);
   const [asides, setAsides] = useState<Aside[]>([]);
@@ -97,8 +98,10 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
   useEffect(() => { if (open) box.current?.focus(); }, [open]);
   // an answer is read from its question down, whoever gave it; one being written, from the foot
   useEffect(() => { if (messages.length + asides.length > 0) turn.current?.scrollIntoView?.({ block: "start" }); }, [messages.length, asides]);
-  useEffect(() => { if (failure) (fresh ? top : end).current?.scrollIntoView?.({ block: "nearest" }); }, [failure, fresh]);
-  useEffect(() => { if (writing) end.current?.scrollIntoView?.({ block: "nearest" }); }, [Boolean(writing), writing?.steps.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (failure) roll(fresh ? "top" : "foot"); }, [failure, fresh]);
+  useEffect(() => { if (writing) roll("foot"); }, [Boolean(writing)]); // eslint-disable-line react-hooks/exhaustive-deps
+  // a new step keeps Stop in sight, but never pulls down a person who went up to read
+  useEffect(() => { const el = body.current; if (writing && el && el.scrollHeight - el.scrollTop - el.clientHeight < 160) roll("foot"); }, [writing?.steps.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** `inside`: asked again after the papers' names were not what the person meant */
   const send = async (raw: string, paper = reading, inside = false) => {
@@ -126,6 +129,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
     const from = here.current;
     const answered = await thread.ask(asked, { documentIds: paper ? [paper.id] : [], queryId });
     const rows = answered && (answered.query_records ?? answered.payload?.query_records)?.rows;
+    if (answered) insideFor.current = null;
     if (!answered) setText((now) => now || asked); // the question is given back when no answer came
     else if (asksToOpen(asked) && rows?.length === 1 && here.current === from) onOpen(`/technicalQueries/${encodeURIComponent(rows[0].id)}`);
   };
@@ -143,7 +147,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
     ? <p className="assistant-unread" role="alert">I could not read this as a count or a list, and Claude, which reads the rest, is not connected now. Try a full sentence, such as &ldquo;How many CFCs are waiting for approval?&rdquo;</p>
     : <ErrorState error={failure} />);
   const inChat = () => onOpenChat(thread.id);
-  const startNew = () => { setAsides([]); thread.startNew(); };
+  const startNew = () => { insideFor.current = null; setAsides([]); thread.startNew(); };
   const last = asides[asides.length - 1];
   const asidesAfter = (n: number) => asides.filter((a) => a.after === n).map((a) => (
     <div key={`beside-${a.key}`} className="assistant-aside" ref={a === last && a.after === messages.length ? turn : undefined}>
@@ -165,8 +169,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
         <button type="button" aria-label="Close the assistant" onClick={onClose}>✕</button>
       </header>
 
-      <div className="assistant-dock__body">
-        <div ref={top} />
+      <div ref={body} className="assistant-dock__body">
         {fresh && failed}
         {fresh && query && <AssistantQueryCard query={query} />}
         {fresh && !queryId && brief && <AssistantToday brief={brief} limits onAsk={(q) => void send(q)} />}
@@ -191,7 +194,6 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
           <StreamingAnswer steps={writing.steps} text={writing.text} verification={writing.verification} onStop={thread.stop} stopping={writing.stopping} seconds={seconds} />
         </>}
         {!fresh && failed}
-        <div ref={end} />
       </div>
       <p className="assistant-dock__said" role="status">{busy ? "The assistant is answering." : messages.length + asides.length > 0 ? "The answer is ready." : ""}</p>
 

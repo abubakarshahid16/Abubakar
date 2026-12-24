@@ -20,7 +20,7 @@ const STAGE: Record<string, string> = {
   received: "New",
   triage: "Being sorted",
   drafting: "Being answered",
-  awaiting_review: "Answer waiting for an engineer's approval",
+  awaiting_review: "Answer written, an engineer must check it",
   changes_requested: "Answer sent back for changes",
   approved: "Answer approved, not sent yet",
   send_pending: "Answer being sent",
