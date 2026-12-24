@@ -85,8 +85,11 @@ class Reader:
     over as text or picture: {(document id, page)}."""
 
     def __init__(self, allowed: Iterable[str], *, hand_over: Callable[[frozenset[str]], frozenset[str]] | None = None,
-                 note: Callable[[Any, str], str] | None = None) -> None:  # fmt: skip
+                 note: Callable[[Any, str], str] | None = None, more: Iterable[tuple[dict, Callable[..., str]]] = ()) -> None:  # fmt: skip
         self._hand_over, self._note = hand_over or (lambda ids: ids), note
+        more = tuple(more)
+        self.more = {tool["name"]: call for tool, call in more}  # tools of one kind of task, with what answers them
+        self.tools = (*TOOLS, *(tool for tool, _call in more))
         self.opened: set[tuple[str, int]] = set()
         self.pictured: set[tuple[str, int]] = set()  # the ones seen as a picture
         self.withheld: set[str] = set()
@@ -147,7 +150,7 @@ class Reader:
 
         with self._lock:
             self.calls += 1
-        tool = next((t for t in TOOLS if t["name"] == name), None)
+        tool = next((t for t in self.tools if t["name"] == name), None)
         if tool is None:
             return [{"type": "text", "text": "This tool is not offered."}], True
         properties = tool["inputSchema"]["properties"]
@@ -155,7 +158,7 @@ class Reader:
         if missing := [k for k in tool["inputSchema"]["required"] if k not in given]:
             return [{"type": "text", "text": f"Give {' and '.join(missing)}."}], True
         try:
-            said = getattr(self, name)(**given)
+            said = (self.more.get(name) or getattr(self, name))(**given)
         except Refused as exc:
             return [{"type": "text", "text": str(exc)}], True
         except Exception as exc:  # noqa: BLE001 - said to the session and logged by its kind, never with a document's words

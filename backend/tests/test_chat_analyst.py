@@ -156,6 +156,17 @@ def test_a1_a_long_draft_is_given_whole_and_a_very_long_list_is_cut_the_same_for
     seen.clear()
     ask(seen=seen)
     assert "LASTWORD" not in seen[0] and " ..." in seen[0]
+    got = ask({"evidence": [{"n": 1, "question": "TQ-9052", "quote": "word word word word word LASTWORD"}]}, opens=(("read_question", {"number": "TQ-09052"}), ("read_question", {"number": "TQ-9099"})))
+    assert got["analysis"]["evidence"][0]["found"]  # held to the whole draft, not to what the list had room for
+
+
+def test_a1_a_cut_question_can_be_opened_whole_and_no_other(monkeypatch):
+    draft("q02", "word " * 800 + "LASTWORD")
+    records = chat_analyst.listed("u1", False, frozenset({"spec"}))
+    reader = chat_analyst.library_reader.Reader((), more=((chat_analyst.READ_QUESTION, lambda number: chat_analyst._read_question(records, number)),))
+    assert "LASTWORD" in reader.call("read_question", {"number": "TQ-9052"})[0][0]["text"]
+    assert "not on the list" in reader.call("read_question", {"number": "TQ-9099"})[0][0]["text"]
+    assert chat_analyst.READ_QUESTION["name"] in [t["name"] for t in reader.tools]
 
 
 def test_a3_counts_and_numbers_are_checked():

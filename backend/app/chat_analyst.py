@@ -171,6 +171,20 @@ def _rests_on(conn, ids: str) -> tuple[dict[str, str], dict[str, set[str]], dict
     return drafts, papers, earlier, unclear
 
 
+def _as_given(w: Words, asks: int, draft: int) -> str:
+    return "\n".join(p for p in (w.record, w.asks and f"ASKS: {_cut(w.asks, asks)}", w.draft and f"OUR DRAFT: {_cut(w.draft, draft)}") if p)
+
+
+#: What the list had to cut can be opened whole.
+READ_QUESTION = library_reader._tool("read_question", "Read one contractor question of the list whole: what it asks and our whole draft reply. For the ones the list cuts (...).",
+                                     {"number": {"type": "string"}}, ["number"])  # fmt: skip
+
+
+def _read_question(records: Listed, number: str) -> str:
+    named = _questions([number], records)
+    return _as_given(records.words[named[0]], 20_000, 20_000) if named else "This number is not on the list."
+
+
 def listed(user_id: str | None, is_admin: bool, readable: frozenset[str]) -> Listed:
     """Every contractor question the person may see, test records left out. A question with a file they may not open, or one the gate holds
     back, gives its number and standing only; a draft resting on something they may not see is left out."""
@@ -230,8 +244,8 @@ def listed(user_id: str | None, is_admin: bool, readable: frozenset[str]) -> Lis
     while sum(min(len(a), asks_most) + min(len(d), draft_most) for a, d in whole.values()) > LIST_MAX and draft_most > 200:
         asks_most, draft_most = max(300, int(asks_most * 0.9)), int(draft_most * 0.8)
     for short, words in out.words.items():
-        words.asks, words.draft = _cut(whole[short][0], asks_most), _cut(whole[short][1], draft_most)
-    out.text = "\n\n".join("\n".join(p for p in (w.record, w.asks and f"ASKS: {w.asks}", w.draft and f"OUR DRAFT: {w.draft}") if p) for w in out.words.values())
+        words.asks, words.draft = _cut(whole[short][0], len(whole[short][0])), _cut(whole[short][1], len(whole[short][1]))
+    out.text = "\n\n".join(_as_given(w, asks_most, draft_most) for w in out.words.values())
     return out
 
 
@@ -297,7 +311,7 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
     earlier, earlier_papers = _earlier(conversation_id, before, records, user_id=user_id, is_admin=is_admin, readable=allowed | attachments)
     with connect() as conn:
         readable, _not, _left = chat_agentic.scope(conn, allowed, None, app=True)
-    reader = library_reader.Reader(readable, hand_over=_hand_over)
+    reader = library_reader.Reader(readable, hand_over=_hand_over, more=((READ_QUESTION, lambda number: _read_question(records, number)),))
     with connect() as conn:
         in_force = technical_query_direct.in_force(conn, readable, reader, _hand_over)
     behind = records.papers | earlier_papers | before_papers
@@ -307,7 +321,7 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
     so_far = "\n\n".join(p for p in (before.strip()[-HISTORY_MAX:], earlier[-HISTORY_MAX:]) if p)
     task = "\n\n".join(p for p in (
         f"TODAY: {today:%A} {today.isoformat()} (Saudi time)",
-        f"THE CONTRACTOR'S QUESTIONS ({len(records.rows)}; TQ and CFC; test records left out; a text that ends with ... is cut):\n{records.text}" if records.rows else "No contractor question is open to this person.",
+        f"THE CONTRACTOR'S QUESTIONS ({len(records.rows)}; TQ and CFC; test records left out; a text that ends with ... is cut: read_question gives it whole):\n{records.text}" if records.rows else "No contractor question is open to this person.",
         f"Contract papers held in more than one revision; the ones in force are:\n{in_force}\nNever rely on an older one." if in_force else "",
         f"THE CONVERSATION SO FAR:\n{so_far}" if so_far else "",
         f"THE QUESTION OPEN BESIDE THE MANAGER (\"this\" and \"it\" can mean it): {open_one}" if open_one else "",

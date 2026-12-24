@@ -26,7 +26,7 @@ import sys
 import threading
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date
@@ -102,11 +102,11 @@ def sweep(root: Path | None = None, older_than: float = 3600.0) -> int:
     return gone
 
 
-def command(claude: str, system: str, config: Path, model: str) -> list[str]:
+def command(claude: str, system: str, config: Path, model: str, names: Iterable[str] = library_reader.NAMES) -> list[str]:
     """The program's command line. It holds the standing instructions only; the task itself goes through standard input."""
     return [claude, "-p", "--system-prompt", system, "--mcp-config", str(config), "--strict-mcp-config", "--setting-sources", "",
             "--tools", "", "--disable-slash-commands", "--no-session-persistence",
-            "--allowedTools", *(f"mcp__{SERVER}__{name}" for name in library_reader.NAMES),
+            "--allowedTools", *(f"mcp__{SERVER}__{name}" for name in names),
             "--model", model, "--effort", "high", "--output-format", "stream-json", "--verbose"]  # fmt: skip
 
 
@@ -244,11 +244,11 @@ def run(system: str, task: str, reader: library_reader.Reader, *, step: str, fea
     talk, over = _Talk(), threading.Event()
     process = None
     try:
-        _write(folder / "tools.json", library_reader.TOOLS)
+        _write(folder / "tools.json", reader.tools)
         _write(folder / "owner.json", {"pid": os.getpid()})  # the relay ends the session when this app is gone
         config = folder / "config.json"
         _write(config, {"mcpServers": {SERVER: {"command": sys.executable, "args": [str(RELAY), "--dir", str(folder)]}}})
-        process = subprocess.Popen(command(claude, system, config, model), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        process = subprocess.Popen(command(claude, system, config, model, [t["name"] for t in reader.tools]), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                    text=True, encoding="utf-8", cwd=folder / "work", env=_environment(claude), start_new_session=True)  # fmt: skip
 
         def listen() -> None:
