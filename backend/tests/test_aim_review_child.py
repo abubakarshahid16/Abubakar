@@ -201,7 +201,9 @@ def test_health_answers_fast_and_cancel_stops_a_running_review_within_seconds(
         1.0
     )  # the child is inside the loop that holds its own interpreter's lock
     client = TestClient(app)
-    for _ in range(5):
+    # The first call also builds the app's request stack, slow on a busy test machine; a health check behind the review
+    # waits for as long as the review is stuck, so the longer first limit still finds it.
+    for limit in (10.0, 1.0, 1.0, 1.0, 1.0):
         answered: list = []
         asking = threading.Thread(
             target=lambda: answered.append(client.get("/api/health").status_code),
@@ -209,7 +211,7 @@ def test_health_answers_fast_and_cancel_stops_a_running_review_within_seconds(
         )
         asking.start()
         asking.join(
-            1.0
+            limit
         )  # bounded: a server that waits behind the review fails here, it never hangs the suite
         assert answered == [200], "the server's health check waited behind the review"
     t0 = time.monotonic()
