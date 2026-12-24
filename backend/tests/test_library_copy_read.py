@@ -82,6 +82,7 @@ def test_it_rests_while_the_file_pause_stands_and_says_so(tmp_path, monkeypatch)
 def worker(monkeypatch):
     from app import helper_process, ingest
 
+    monkeypatch.setattr(R, "KEEP_FREE", 0)  # a test machine may have a small disk
     monkeypatch.setattr(helper_process, "open_all", lambda: None)
     monkeypatch.setattr(ingest, "IngestionWorker", lambda: type("W", (), {"_touch_claim": lambda self, doc: None})())
 
@@ -108,7 +109,6 @@ def test_one_bad_paper_does_not_end_it_but_ten_in_a_row_do(tmp_path, monkeypatch
 
 
 def test_the_file_stop_and_a_full_disk_end_it(tmp_path, monkeypatch, worker):
-    monkeypatch.setattr(R, "KEEP_FREE", 0)
     (tmp_path / "STOP").touch()
     assert _run(tmp_path, monkeypatch, ["ready"])[1] == 0
     (tmp_path / "STOP").unlink()
