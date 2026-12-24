@@ -68,7 +68,7 @@ export function managerLead(work: Work): { late: string; rest: string } {
   const signs = sum(others.filter(isReview), waits);
   const say = (c: number, single: string, several: string, rest: string) => (c > 0 ? `${n(c)} ${one(c, single, several)} ${rest}.` : "");
   return {
-    late: [say(late, approved ? "approved reply is" : "question is", approved ? "approved replies are" : "questions are", `past ${one(late, "its", "their")} date`),
+    late: [say(late, approved ? "approved reply is" : "question is", approved ? "approved replies are" : "questions are", `past ${one(late, "its", "their")} deadline`),
       ...others.map((k) => say(k.late, `${k.one} is`, `${k.many} are`, "late"))].filter(Boolean).join(" "),
     rest: [say(soon, "question is", "questions are", "due within a week"), say(signs, "review waits", "reviews wait", "for a signature"),
       ...others.map((k) => say(k.soon ? k.soon.app + k.soon.engineer + k.soon.send : 0, `${k.one} is`, `${k.many} are`, "due within a week")),
@@ -79,7 +79,7 @@ export function managerLead(work: Work): { late: string; rest: string } {
 export function doorWords(k: WorkKind): string {
   if (k.total === 0) return "none here yet";
   if (k.stages === null) return "in the app, answers not recorded";
-  if (k.late > 0) return k.late === k.late_to_send ? `${n(k.late)} past ${one(k.late, "its", "their")} date` : `${n(k.late)} late`;
+  if (k.late > 0) return k.late === k.late_to_send ? `${n(k.late)} past deadline` : `${n(k.late)} late`;
   const s = k.stages;
   if (s.engineer > 0) return isReview(k) || !isQuestion(k) ? `${n(s.engineer)} to sign` : `${n(s.engineer)} for an engineer to check`;
   if (s.send > 0) return `${n(s.send)} approved, sending not recorded`;
@@ -142,17 +142,17 @@ export function firstThings(work: Work, today: string, day: (iso: string) => str
       items: k.items.filter((i) => (i.days_left ?? 0) < 0).slice(0, ITEMS), search: filtered(k, "overdue"),
       ask: send ? `Did the ${k.late === 1 ? "late" : `${n(k.late)} late`} ${k.one} ${one(k.late, "reply", "replies")} go out?` : `Finish the ${k.late === 1 ? "" : `${n(k.late)} `}late ${nameOf(k, k.late)}`,
       stake: `${send ? `${one(k.late, "It is", "They are")} approved, but no sending is recorded.${held > 0 ? "" : " The contractor may be waiting."}` : !isQuestion(k) ? "A late one can hold up the work that follows it."
-        : k.late_to_send > 0 ? `${n(k.late_to_send)} ${one(k.late_to_send, "is", "are")} approved, the rest ${one(k.late - k.late_to_send, "has", "have")} no approved reply.` : "The contractor may still be waiting for an answer."}${held > 0 ? ` ${held === k.late ? one(held, "Its form", "Their forms") : `${n(held)} of the forms`} already ${one(held, "holds", "hold")} our text, unsigned.` : ""}`,
+        : k.late_to_send > 0 ? `${n(k.late_to_send)} ${one(k.late_to_send, "is", "are")} approved, the rest ${one(k.late - k.late_to_send, "has", "have")} no approved reply.` : "The contractor may still be waiting for an answer."}${held > 0 ? ` ${held === k.late ? one(held, "In its form", "In their forms") : `In ${n(held)} of the forms`} our answer is already filled in, unsigned.` : ""}`,
       when: k.late === 1 ? `${n(worst)} ${one(worst, "day", "days")} late` : `Up to ${n(worst)} ${one(worst, "day", "days")} late`, advice: k.late === 1 ? (isQuestion(k) ? `check first whether ${send ? "it" : "a reply"} already went out${send ? "; if not, send it after an engineer has read it" : ""}.` : "ask who has it, and agree a new date.") : send ? "check which went out already. Send the rest after an engineer has read them." : isQuestion(k) ? "check first whether a reply already went out, then finish the longest late one." : "ask who has the longest late one, and agree a new date.", go: `Check the ${k.late === 1 ? "" : `${n(k.late)} `}late ${nameOf(k, k.late)}`,
     });
   }
   for (const k of kinds.filter((x) => x.soon)) {
     const { engineer, send, app, first } = k.soon!;
     const left = daysBetween(today, first);
-    const parts = [engineer ? `${n(engineer)} written, an engineer must check ${one(engineer, "it", "them")}` : "", send ? `${n(send)} approved, not recorded as sent` : "", app ? `${n(app)} in work` : ""].filter(Boolean);
+    const parts = [engineer ? (isQuestion(k) ? `${n(engineer)} written, an engineer must check ${one(engineer, "it", "them")}` : `${n(engineer)} ${one(engineer, "waits", "wait")} for an engineer`) : "", send ? `${n(send)} approved, not recorded as sent` : "", app ? `${n(app)} in work` : ""].filter(Boolean);
     const all = engineer + send + app;
     out.push({ key: `soon-${k.id}`, kind: k, search: filtered(k, "soon"), title: `${n(all)} ${nameOf(k, all)} ${one(all, "is", "are")} due within a week`, why: `${parts.join("; ")}. The first is due ${left === 0 ? "today" : left === 1 ? "tomorrow" : `on ${day(first)}`}.`,
-      ask: `${n(all)} ${nameOf(k, all)} ${one(all, "is", "are")} due within a week`, stake: `${parts.join("; ")}.`, when: left === 0 ? "First today" : left === 1 ? "First tomorrow" : `First in ${n(left)} days`, advice: engineer ? `have the ${engineer === 1 ? "written one" : `${n(engineer)} written ones`} checked first.` : app ? "finish the ones in work first." : "check which went out. Send the others after an engineer has read them, before their date.", go: `Open the ${n(all)} ${nameOf(k, all)}` });
+      ask: `${n(all)} ${nameOf(k, all)} ${one(all, "is", "are")} due within a week`, stake: `${parts.join("; ")}.`, when: left === 0 ? "First today" : left === 1 ? "First tomorrow" : `First in ${n(left)} days`, advice: engineer ? !isQuestion(k) ? "name an engineer for the ones that wait." : `have the ${engineer === 1 ? "written one" : `${n(engineer)} written ones`} checked first.` : app ? "finish the ones in work first." : "check which went out. Send the others after an engineer has read them, before their date.", go: `Open the ${n(all)} ${nameOf(k, all)}` });
   }
   for (const k of kinds.filter((x) => x.stopped > 0)) {
     out.push({ key: `stopped-${k.id}`, kind: k, title: `See why ${n(k.stopped)} ${nameOf(k, k.stopped)} stopped`, why: `The app could not finish ${one(k.stopped, "it", "them")}. Nothing moves until a person looks.`, search: filtered(k, "stopped"),

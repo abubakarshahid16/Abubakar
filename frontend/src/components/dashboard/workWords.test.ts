@@ -31,7 +31,7 @@ describe("what a manager reads first (owner, 25 Dec 2026)", () => {
   it("counts only what surely waits for our approval; an approved reply may have gone out, so it stands apart", () => {
     expect(managerHeadline(work(cfc, sub))).toBe("16 replies to the contractor are written. An engineer must check them.");
     expect(openQuestions(work(cfc, sub))).toEqual({ app: 5, engineer: 16, send: 20, all: 41 }); // a review is no question
-    expect(managerLead(work(cfc, sub))).toEqual({ late: "7 approved replies are past their date.", rest: "8 questions are due within a week. 5 reviews wait for a signature." });
+    expect(managerLead(work(cfc, sub))).toEqual({ late: "7 approved replies are past their deadline.", rest: "8 questions are due within a week. 5 reviews wait for a signature." });
   });
   it("a quiet day says so, with nothing late", () => {
     expect(managerHeadline(work(kind("CFC", "CFC", 0)))).toBe("Nothing from a contractor waits");
@@ -46,7 +46,7 @@ describe("what a manager reads first (owner, 25 Dec 2026)", () => {
   it("one word under each door, the most pressing", () => {
     const at = (over: object) => ({ stages: { app: 0, engineer: 0, send: 0, record: 0, done: 1, ...over }, total: 1 });
     expect([cfc, sub, kind("TQ", "TQ", 3), kind("TQ", "TQ", 0, at({ send: 1 })), kind("TQ", "TQ", 0, at({ record: 1 })), kind("TQ", "TQ", 0, at({})), kind("t", "t", 0)].map(doorWords))
-      .toEqual(["7 past their date", "5 to sign", "3 for an engineer to check", "1 approved, sending not recorded", "1 to close", "all done", "none here yet"]);
+      .toEqual(["7 past deadline", "5 to sign", "3 for an engineer to check", "1 approved, sending not recorded", "1 to close", "all done", "none here yet"]);
   });
   it("replies that wait are always a thing to decide, also when one of them has a later date", () => {
     const [t] = firstThings(work(kind("TQ", "TQ", 10, { dated: 1 })), TODAY, day);
@@ -74,7 +74,8 @@ describe("what a manager reads first (owner, 25 Dec 2026)", () => {
   });
   it("a late form that already holds our text says so on the card; a late deliverable is no question", () => {
     const [form] = firstThings(work(kind("CFC", "CFC", 0, { late: 3, late_with_text: 1 })), TODAY, day);
-    expect(form.stake).toBe("The contractor may still be waiting for an answer. 1 of the forms already holds our text, unsigned.");
+    expect(form.stake).toBe("The contractor may still be waiting for an answer. In 1 of the forms our answer is already filled in, unsigned.");
+    expect(firstThings(work(kind("deliverable", "deliverable", 1, { page: "deliverables", soon: { app: 0, engineer: 1, send: 0, first: TODAY } })), TODAY, day)[0]).toMatchObject({ stake: "1 waits for an engineer.", advice: "name an engineer for the ones that wait." });
     const own = kind("deliverable", "deliverable", 2, { page: "deliverables", late: 1 });
     expect(firstThings(work(own), TODAY, day)[0]).toMatchObject({ stake: "A late one can hold up the work that follows it.", advice: "ask who has it, and agree a new date." });
     expect(managerLead(work(own))).toEqual({ late: "1 deliverable is late.", rest: "2 deliverables wait for an engineer." });
