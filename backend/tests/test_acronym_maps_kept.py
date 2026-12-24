@@ -146,7 +146,7 @@ def test_a_search_made_without_some_papers_is_not_kept(monkeypatch):
     search.clear_search_cache()
 
 
-@pytest.mark.parametrize("damage", ["cut", "noise", "empty", "rules", "database"])
+@pytest.mark.parametrize("damage", ["cut", "noise", "line", "empty", "rules", "database"])
 def test_a_damaged_or_foreign_file_is_read_again_from_the_text(read, monkeypatch, damage):
     papers = [_add(n) for n in range(4)]
     before = _ask(papers)
@@ -156,16 +156,18 @@ def test_a_damaged_or_foreign_file_is_read_again_from_the_text(read, monkeypatch
         file.write_bytes(whole[:-9])
     elif damage == "noise":
         file.write_bytes(whole.replace(b"\n", b"\n\xff\xfe[1, 2]\n{}\nnull\n", 2))
+    elif damage == "line":
+        file.write_bytes(whole.replace(b"\n[", b"\n[1, 2]\n{}\nnull\nnot json [", 1))
     elif damage == "empty":
         file.write_bytes(b"")
     elif damage == "rules":
-        monkeypatch.setattr(acronyms, "MAX_EXPANSION_WORDS", 7)
+        monkeypatch.setattr(acronyms, "_RULES", "another")
     else:
         file.write_bytes(whole.replace(b"t.sqlite", b"u.sqlite"))
     read.clear()
     _restart()
     assert _ask(papers) == before
-    assert len(read) == 1 if damage == "cut" else read
+    assert len(read) == 1 if damage in ("cut", "line") else read
     _restart()
     read.clear()
     assert _ask(papers) == before and read == [], "the repaired file was not kept"
@@ -193,8 +195,40 @@ def test_a_folder_that_cannot_be_written_changes_no_answer(tmp_path, caplog):
     (tmp_path / "acronym_maps").write_text("in the way")
     papers = [_add(n) for n in range(5)]
     assert len(_ask(papers)) == 5
-    assert caplog.text.count("not saved") <= 1
+    assert caplog.text.count("not saved") == 1
 
 
 def test_the_backup_leaves_the_file_out():
     assert acronyms._file().parent.name in backup_data.DERIVED_FOLDERS
+
+
+def test_a_paper_forgotten_while_its_list_is_saved_fails_no_question(monkeypatch):
+    papers = [_add(n) for n in range(2)]
+    _ask(papers[:1])
+    real = acronyms._save
+
+    def forgotten(document_id=None):  # the background tidies up right before the line is written
+        acronyms._doc_cache.pop((str(settings.db_path), document_id), None)
+        return real(document_id)
+
+    monkeypatch.setattr(acronyms, "_save", forgotten)
+    assert len(_ask(papers)) == 2
+
+
+def test_a_list_read_while_its_paper_was_changing_is_not_kept(monkeypatch):
+    papers = [_add(0), _add(1)]
+    _add(0, ordinal=1, phrase=50)
+    real = acronyms.read_document_map
+
+    def read(doc):
+        with connect() as conn:
+            conn.execute("UPDATE chunks SET retrievable = 0 WHERE id = 'p00000-1'")
+        return real(doc)
+
+    monkeypatch.setattr(acronyms, "read_document_map", read)
+    _ask(papers)
+    monkeypatch.setattr(acronyms, "read_document_map", real)
+    with connect() as conn:
+        conn.execute("UPDATE chunks SET retrievable = 1 WHERE id = 'p00000-1'")
+    _restart()
+    assert _phrase(50)[0] in _ask(papers)

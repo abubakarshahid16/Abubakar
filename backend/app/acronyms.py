@@ -305,13 +305,18 @@ def _file() -> Path:
     return settings.data_dir / "acronym_maps" / "maps.jsonl"
 
 
-def _about() -> dict:
-    """What the file must have been written for to be believed: this database, and the rules that read a text."""
+def _rules_mark() -> str:
+    """The rules that read a text, as one hash. Taken once, at import: a later look would read the source of an update not running yet."""
     rules = [inspect.getsource(f) for f in (looks_like_acronym, initials_match, normalise_expansion, _add, _parentheticals,
                                             _harvest_text, read_document_map)]
     rules += [p.pattern for p in (_ACRONYM, _PARENTHETICAL, _BRACKETED, _INVERSE, _GLOSSARY_ROW)]
     rules += [sorted(SKIPPABLE), sorted(_WORD_CHARS), _MAX_WORDS, MIN_ACRONYM_LENGTH, MAX_EXPANSION_WORDS]
-    return {"format": 1, "database": str(Path(settings.db_path).resolve()), "rules": hashlib.sha256(repr(rules).encode()).hexdigest()}
+    return hashlib.sha256(repr(rules).encode()).hexdigest()
+
+
+def _about() -> dict:
+    """What the file must have been written for to be believed: this database, and these rules."""
+    return {"format": 1, "database": str(Path(settings.db_path).resolve()), "rules": _RULES}
 
 
 def _line(document_id: str, signature: tuple, document_map: dict[str, frozenset[str]]) -> str:
@@ -360,9 +365,11 @@ def _save(document_id: str | None = None) -> None:
         try:
             if document_id is not None and lines is not None and path.is_file():
                 with _cache_lock:
-                    signature, document_map = _doc_cache[(database, document_id)]
+                    held = _doc_cache.get((database, document_id))
+                if held is None:  # forgotten meanwhile (`_tidy`): the next look reads it again
+                    return
                 with path.open("a", encoding="utf-8") as out:
-                    out.write(_line(document_id, signature, document_map))
+                    out.write(_line(document_id, *held))
                 _file_lines[database] = lines + 1
                 return
             with _cache_lock:
@@ -430,15 +437,20 @@ def read_document_map(document_id: str) -> dict[str, frozenset[str]]:
     return {acronym: frozenset(exp) for acronym, exp in found.items()}
 
 
+_RULES = _rules_mark()
+
+
 def _build_document_map(document_id: str, key: tuple, *, apart: bool = False) -> dict[str, frozenset[str]]:
     """Read and remembered. `apart` (the warm-up of the whole corpus): read in the low-priority look-up process, so the server's pages do
     not wait beside it (286 s of the server's own time after a start, 24 Dec 2026)."""
     from . import helper_process
 
     frozen = helper_process.LOOKUP.run(read_document_map, document_id) if apart else read_document_map(document_id)
-    with _cache_lock:
-        _doc_cache[key[:2]] = (key[2], frozen)
-    _save(document_id)
+    # a paper written to while its text was read: this list answers now and is not kept, here or in the file
+    if _signatures(document_id, frozenset({document_id})).get(document_id) == key[2]:
+        with _cache_lock:
+            _doc_cache[key[:2]] = (key[2], frozen)
+        _save(document_id)
     return frozen
 
 
