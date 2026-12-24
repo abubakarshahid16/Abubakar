@@ -159,3 +159,98 @@ def test_the_clause_list_joins_headings_and_clauses_and_leaves_out_a_stray_numbe
     got = P.contents("a", allowed={"a"})
     assert [r["clause"] for r in got] == ["1", "2", "2.1", "3", "3.1", "4"]
     assert P.contents("a", allowed=set()) == []
+
+
+def _company(doc_id, number=None):
+    with connect() as c:
+        c.execute("INSERT INTO document_classification (document_id, document_role, document_number, suggested_by) VALUES (?, 'COMPANY_STANDARD', ?, 'test')", (doc_id, number))
+
+
+def test_only_what_the_contents_page_confirms_is_proven_and_each_page_is_where_the_words_stand(conn):
+    pages = [*CONTRACT]
+    pages[2] += "\n2.2 The buyer shall pay."
+    chunks = [
+        ("2.1", 3, "2.1 The supplier shall paint."),
+        ("2.2", 4, "2.2 The buyer shall pay."),  # its heading stands at the foot of the page before
+        ("3.1", 4, "3.1 Paid monthly."),
+        ("3.2", 4, "3.2 Words that stand on no page."),
+        ("7.1", 4, "7.1 Relay row of a table"),
+    ]
+    _paper("a", "Contract.pdf", pages, chunks=chunks)
+    got = {r["clause"]: (r["page"], r["guessed"]) for r in P.contents("a", allowed={"a"})}
+    assert (got["2.1"], got["2.2"], got["3.1"]) == ((3, False), (3, False), (4, False))
+    assert got["3.2"][1] is True
+    assert "7.1" not in got or got["7.1"][1] is True
+
+
+def test_a_paper_without_a_contents_page_has_only_guessed_clauses(conn):
+    _paper("a", "Plain.pdf", ["1.1 The supplier shall paint."], chunks=[("1.1", 1, "1.1 The supplier shall paint.")])
+    assert [r["guessed"] for r in P.contents("a", allowed={"a"})] == [True]
+
+
+def test_the_edit_note_of_a_change_table_is_not_the_scope():
+    table = (2, "Summary of Changes\nScope\nModification: this standard now covers made-up tanks and also describes pipes.")
+    assert P.scope_of([table, (5, SCOPE)])[1:] == (5, False)
+    assert P.scope_of([table])[1:] == (2, True)
+
+
+def test_a_short_company_number_is_read_when_the_library_holds_its_family(conn):
+    _paper("p", "QWEP-12.pdf", [SCOPE])
+    _company("p", "QWEP-12")
+    _paper("a", "Notes.pdf", ["Follow QWEP-12, not ZZEP-13, and not QWEP-12.5 or tag 9-QWEP-12."])
+    for doc in ("p", "a"):
+        P.read(conn, doc)
+    (by,) = P.about(["p"], allowed={"a", "p"})["p"]["referred_by"]
+    assert (by["document_id"], by["number"]) == ("a", "QWEP-12")
+    assert conn.execute("SELECT number_key FROM paper_refers WHERE document_id = 'a'").fetchall()[0][0] == "QWEP12"
+
+
+def test_not_known_is_never_said_as_none(conn):
+    _paper("a", "Some notes.pdf", ["Only a table"])
+    _paper("b", "999999X-9999-JSS-9999-0002_0.pdf", [SCOPE])
+    _paper("c", "Later.pdf", [SCOPE])
+    P.read(conn, "a")
+    P.read(conn, "b")
+    got = P.about(["a", "b", "c"], allowed={"a", "b", "c"})
+    assert got["a"]["referred_by_count"] is None and got["b"]["referred_by_count"] == 0
+    assert (got["a"]["refers_to_count"], got["c"]["refers_to_count"]) == (0, None)
+
+
+def test_the_lines_of_an_older_file_are_not_given_as_the_present_ones(conn):
+    _paper("a", "999999X-9999-JSS-9999-0001_0.pdf", [SCOPE + "\nSee 999999X-9999-JSS-9999-0002."])
+    _paper("b", "999999X-9999-JSS-9999-0002_0.pdf", [SCOPE])
+    P.read(conn, "a")
+    P.read(conn, "b")
+    assert P.about(["b"], allowed={"a", "b"})["b"]["referred_by_count"] == 1
+    with connect() as c:
+        c.execute("UPDATE documents SET sha256 = 'changed' WHERE id = 'a'")
+    got = P.about(["a", "b"], allowed={"a", "b"})
+    assert (got["a"]["read"], got["a"]["scope"], got["b"]["referred_by_count"]) == (False, None, 0)
+
+
+def test_a_caller_s_open_transaction_stays_the_caller_s(conn):
+    _paper("a", "One.pdf", [SCOPE])
+    conn.execute("UPDATE documents SET filename = 'Changed.pdf' WHERE id = 'a'")
+    assert conn.in_transaction
+    P.about(["a"], allowed={"a"})
+    P.read(conn, "a")
+    assert conn.in_transaction
+    conn.rollback()
+    assert conn.execute("SELECT filename FROM documents WHERE id = 'a'").fetchone()[0] == "One.pdf"
+
+
+def test_reading_again_drops_the_old_links_and_the_switch_hides_the_lines(conn, monkeypatch):
+    _paper("a", "One.pdf", ["See 999999X-9999-JSS-9999-0002."])
+    P.read(conn, "a")
+    with connect() as c:
+        c.execute("UPDATE pages SET text = ? WHERE document_id = 'a'", (SCOPE,))
+    P.read(conn, "a")
+    assert conn.execute("SELECT COUNT(*) FROM paper_refers").fetchone()[0] == 0
+    assert P.about(["a"], allowed={"a"})["a"]["scope"]
+    monkeypatch.setattr(settings, "paper_covers_enabled", False)
+    assert P.about(["a"], allowed={"a"})["a"]["read"] is False and P.contents("a", allowed={"a"}) == []
+
+
+def test_a_part_of_a_longer_number_is_no_link():
+    text = "999999X-9999-JSS-9999-0002-ABCDEFGHIJ and 999999X-9999-JSS-9999-0003/2"
+    assert P.refers_of([(1, text)], "") == {}
