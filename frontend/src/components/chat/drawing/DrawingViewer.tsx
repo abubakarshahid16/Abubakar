@@ -18,7 +18,7 @@ import { FIT, STEP, clampPan, clampScale, percent, zoomAt, type View } from "./p
 
 const BTN = "min-h-0 rounded-[var(--radius-xs)] border border-ink-600 px-2 py-1 text-xs text-slateish-200 hover:border-ink-500 disabled:opacity-40";
 
-export function DrawingViewer({ image, alt, page, highlights, serverBoxed }: {
+export function DrawingViewer({ image, alt, page, highlights, serverBoxed, wholePage = false }: {
   image: PageImage;
   alt: string;
   page: number;
@@ -26,6 +26,8 @@ export function DrawingViewer({ image, alt, page, highlights, serverBoxed }: {
   highlights?: readonly PageHighlight[];
   /** the picture already carries a box the server drew (true), could not place one (false) or was not asked to (null) */
   serverBoxed?: boolean | null;
+  /** show the whole page at once, so an outline low on the page is in sight without moving it (zoom still works) */
+  wholePage?: boolean;
 }) {
   const [view, setView] = useState<View>(FIT);
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
@@ -136,21 +138,21 @@ export function DrawingViewer({ image, alt, page, highlights, serverBoxed }: {
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
         data-testid="drawing-frame"
-        className={`relative h-[min(62vh,40rem)] min-h-64 touch-none select-none overflow-hidden rounded-[var(--radius-md)] border border-ink-700 ${view.scale > 1 ? "cursor-grab active:cursor-grabbing" : ""}`}
+        className={`relative ${wholePage ? "h-[calc(100vh-15rem)]" : "h-[min(62vh,40rem)]"} min-h-64 touch-none select-none overflow-hidden rounded-[var(--radius-md)] border border-ink-700 ${view.scale > 1 ? "cursor-grab active:cursor-grabbing" : ""}`}
       >
         <div
           ref={content}
           data-testid="drawing-content"
           data-scale={view.scale}
           style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`, transformOrigin: "0 0" }}
-          className="relative w-full"
+          className={wholePage ? "relative mx-auto h-full w-fit" : "relative w-full"}
         >
           <img
             src={image.src}
             alt={alt}
             draggable={false}
             onLoad={(e) => setNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
-            className="block h-auto w-full bg-white"
+            className={wholePage ? "block h-full w-auto max-w-full object-contain bg-white" : "block h-auto w-full bg-white"}
           />
           {marked.map(({ h, box }, i) => (
             <div
