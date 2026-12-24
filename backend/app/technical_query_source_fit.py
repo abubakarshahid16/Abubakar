@@ -25,7 +25,7 @@ import logging
 import re
 from typing import Any
 
-from .sentence_guard import NOT_BEFORE_ITS_NUMBER
+from .sentence_guard import NOT_INSIDE_A_REVISION
 
 log = logging.getLogger(__name__)
 
@@ -49,7 +49,7 @@ _GENERIC = frozenset(
     review reviewed reviews approval approve approved submission submit submitted""".split()
 )
 _WORD = re.compile(r"[A-Za-z][A-Za-z0-9\-/.]{3,}")
-_SENTENCE = re.compile(r"(?<=[.!?])" + NOT_BEFORE_ITS_NUMBER + r"\s+")
+_SENTENCE = re.compile(r"(?<=[.!?])" + NOT_INSIDE_A_REVISION + r"\s+")
 _TAG = re.compile(r"\[S(\d+)[^\]]*\]")
 _NOT_FOUND = re.compile(r"not found in the documents|do(?:es)? not (?:contain|state|specify|mention)", re.IGNORECASE)
 #: A plain request ("Submit the extract of the lid drawing.") and a remark that a paper was not found claim nothing a source could say (scored on

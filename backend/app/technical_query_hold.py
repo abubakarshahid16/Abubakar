@@ -34,8 +34,10 @@ def email_hold(row: dict[str, Any]) -> str | None:
 
 
 def put(conn, row: dict[str, Any], reason: str | None, user_id: str | None) -> None:
-    """Hold the e-mail for `reason`; None: the point is settled."""
+    """Hold the e-mail for `reason`; None: the point is settled (nothing is written when none was open)."""
     from .technical_queries import _event
 
-    words = " ".join((reason or "").split())
-    _event(conn, row["id"], HELD_EVENT if words else SETTLED_EVENT, user_id, _head(row) + words)
+    if reason is not None:
+        _event(conn, row["id"], HELD_EVENT, user_id, _head(row) + " ".join(reason.split()))
+    elif why(row) is not None:
+        _event(conn, row["id"], SETTLED_EVENT, user_id, _head(row))

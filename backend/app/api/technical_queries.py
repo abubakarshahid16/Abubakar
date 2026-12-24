@@ -218,9 +218,11 @@ class ImportIn(BaseModel):
 
 
 class EmailHoldIn(BaseModel):
-    """`why`: the point to settle before the approved reply's e-mail is prepared; none: it is settled."""
+    """`why`: the point to settle before the approved reply's e-mail is prepared; null, said in so many words: it is settled."""
 
-    why: str | None = Field(default=None, max_length=technical_query_hold.MAX_CHARS)
+    model_config = ConfigDict(extra="forbid")
+
+    why: str | None = Field(max_length=technical_query_hold.MAX_CHARS, pattern=r"\S")
 
 
 class GenerateDraftIn(BaseModel):

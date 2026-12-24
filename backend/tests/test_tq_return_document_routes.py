@@ -377,6 +377,9 @@ def test_an_open_point_holds_the_email_of_an_approved_reply_and_leaves_the_appro
     held = client.get(f"{url}/returned-document").json()
     assert held["approved"] and held["email_held"] and not held["email_ready"] and held["reply_text"] is None and "invented pressure" in held["email_why_not"]
     assert client.get(f"{url}/reply-email.eml").status_code == 409
+    for settles_nothing in ({}, {"why": "  "}, {"reason": "x"}):
+        assert client.post(f"{url}/email-hold", json=settles_nothing).status_code == 422
+    assert client.get(f"{url}/returned-document").json()["email_held"]
     with db.connect() as conn:
         assert conn.execute("SELECT status FROM technical_queries WHERE id='q1'").fetchone()[0] == "approved"
     assert client.post(f"{url}/email-hold", json={"why": None}).status_code == 200
