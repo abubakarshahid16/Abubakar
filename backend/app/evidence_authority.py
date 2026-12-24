@@ -16,6 +16,7 @@ from RECORDED facts only, never from its words:
     not be read) -> correspondence_unapproved. A record with no known kind is no correspondence record and decides nothing;
   * no role: a technical query's INBOUND attachment (the contractor's own mail) -> contractor_proposal;
   * no role: a public standard by its identifier (`aim_review.library.is_public`) -> engineering_standard;
+  * a company or public standard that is a best practice (`aim_review.library.is_guidance`) -> best_practice, guidance only;
   * anything else -> unknown, never guessed.
 
 What it is used for:
@@ -48,6 +49,7 @@ COMPANY_APPROVED = "company_position_approved"
 CONTRACTOR = "contractor_proposal"
 CORRESPONDENCE = "correspondence_unapproved"
 AI = "ai_interpretation"
+GUIDANCE = "best_practice"
 UNKNOWN = "unknown"
 CLASSES = (
     CONTRACT,
@@ -56,6 +58,7 @@ CLASSES = (
     CONTRACTOR,
     CORRESPONDENCE,
     AI,
+    GUIDANCE,
     UNKNOWN,
 )
 
@@ -68,18 +71,20 @@ WORDS = {
     CONTRACTOR: "contractor's document, not a COMPANY requirement",
     CORRESPONDENCE: "correspondence, not a signed reply",
     AI: "AI reading, to be checked",
+    GUIDANCE: "best practice: guidance, not a requirement",
     UNKNOWN: "source type not recorded",
 }
 #: The classes that may never carry a requirement or a COMPANY position on their own.
-WEAK = frozenset({CONTRACTOR, CORRESPONDENCE, AI})
+WEAK = frozenset({CONTRACTOR, CORRESPONDENCE, AI, GUIDANCE})
 #: What a sentence resting only on such sources is (the mark's own words).
 RESTS_ON = {
     CONTRACTOR: "This rests only on the contractor's own document; it is not a COMPANY requirement until approved.",
     CORRESPONDENCE: "This rests only on correspondence that is not a signed reply; it is not a COMPANY requirement until approved.",
     AI: "This rests only on an AI reading; it is not a COMPANY requirement until an engineer checks it and COMPANY approves it.",
+    GUIDANCE: "This rests only on a best practice, which is guidance; it is a requirement only where the contract makes it one.",
 }
 RESTS_ON_MIXED = (
-    "This rests only on the contractor's documents, correspondence that is not a signed reply or an AI reading; it is not a COMPANY "
+    "This rests only on the contractor's documents, correspondence that is not a signed reply, an AI reading or a best practice; it is not a COMPANY "
     "requirement until approved."
 )
 #: Every authority mark starts with one of these (read back by `technical_query_auto.stored_reply_marks`).
@@ -121,7 +126,7 @@ def classify(facts: dict | None) -> str:
     if role == _CONTRACT_ROLE:
         return CONTRACT
     if role == _STANDARD_ROLE:
-        return STANDARD
+        return GUIDANCE if f.get("guidance") else STANDARD
     if role == _SUBMITTAL_ROLE:
         return CONTRACTOR
     if role not in _OPEN_ROLES:
@@ -139,7 +144,7 @@ def classify(facts: dict | None) -> str:
     if f.get("query_attachment"):
         return CONTRACTOR
     if f.get("public_standard"):
-        return STANDARD
+        return GUIDANCE if f.get("guidance") else STANDARD
     return UNKNOWN
 
 
@@ -176,6 +181,7 @@ def facts_of(conn, document_ids: Iterable[str]) -> dict[str, dict]:
         role = str(r[2] or "")
         out[r[0]].update(
             role=role,
+            guidance=L.is_guidance({"filename": r[1], "document_number": r[3]}),
             public_standard=not role
             and L.is_public({"filename": r[1], "document_number": r[3]}),
         )
@@ -601,7 +607,7 @@ def point_class(
 
 
 def label_points(conn, points: list[dict], paper_id: str | None = None) -> None:
-    """Each point gets `authority`, `authority_words` and, when it rests only on the contractor's own document or on correspondence
+    """Each point gets `authority`, `authority_words` and, when it rests only on the contractor's own document, a best practice or correspondence
     that is not a signed reply and its comment reads as a requirement, the TEAM-ONLY `authority_note` (shown in the Source cell).
     The comment is never changed: the contractor copy and a signed review keep their words. A point whose book is hidden from the
     viewer has no book id here and is not classed by it."""
@@ -618,7 +624,7 @@ def label_points(conn, points: list[dict], paper_id: str | None = None) -> None:
         cls = point_class(p, book_classes, paper_class)
         p["authority"], p["authority_words"] = cls, shown_words(cls)
         comment = str(p.get("comment") or "")
-        weak = cls in (CONTRACTOR, CORRESPONDENCE) and _REQUIRES.search(
+        weak = cls in (CONTRACTOR, CORRESPONDENCE, GUIDANCE) and _REQUIRES.search(
             _QUOTED.sub(" ", comment)
         )
         p["authority_note"] = RESTS_ON[cls] if weak else ""

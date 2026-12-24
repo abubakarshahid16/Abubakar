@@ -405,3 +405,16 @@ def test_a_book_gone_from_the_library_since_the_checklist_was_saved_is_not_usabl
     assert L.not_offered_company(aim_db, PAPER, {"doc_never_held"}) == frozenset(
         {"doc_never_held"}
     )
+
+
+def test_a_best_practice_gives_no_checklist_points_unless_the_paper_cites_it(aim_db, no_model):
+    from app.aim_review import checklist as CL
+
+    ident, listed = {"kind": "datasheet", "equipment_type": None}, frozenset({BOOK_A, COMPANY})
+    _company_book(aim_db, role=OWN)
+    with aim_db:
+        aim_db.execute("UPDATE documents SET filename = 'SABP-X-901.pdf' WHERE id = ?", (COMPANY,))
+        aim_db.execute("UPDATE document_classification SET document_number = NULL WHERE document_id = ?", (COMPANY,))
+    offered = [{c["book"] for c in CL._catalog(aim_db, PAPER, ident, listed, {"listed": {}}, lambda b: None, cited)[0]}
+               for cited in (frozenset(), frozenset({COMPANY}))]  # fmt: skip
+    assert COMPANY not in offered[0] and BOOK_A in offered[0] and COMPANY in offered[1]
