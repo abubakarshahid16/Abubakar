@@ -231,7 +231,7 @@ describe("what the reader needs while waiting", () => {
       await screen.findByText(/Can be found by its words/),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Fully ready, also for questions in your own words/),
+      screen.getByText(/Can also be found by meaning/),
     ).toBeInTheDocument();
     expect(
       screen.getByText(/You can ask questions about this document now/),
