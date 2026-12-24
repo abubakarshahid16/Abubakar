@@ -448,15 +448,16 @@ def named_in(text: str) -> list[str]:
 
 
 def _spoken_of(value: Any, records: Listed) -> list[str]:
-    """Every question any text of a part of the answer names, those without a number by the name the list gives them."""
+    """Every question a part of the answer may speak of: the name the list gives it, or its bare number in any sentence ("TQs 7, 9, and 12").
+    Too many is harmless, a missed one is not: this only decides when a kept reading is taken back."""
     def texts(v: Any) -> list[str]:
-        if isinstance(v, dict | list):
-            return [t for one in (v.values() if isinstance(v, dict) else v) for t in texts(one)]
-        return [str(v)]
+        if isinstance(v, dict):
+            return [t for k, one in v.items() if k not in ("quote", "clause", "document_id") for t in texts(one)]
+        return [t for one in v for t in texts(one)] if isinstance(v, list) else [v] if isinstance(v, str) else []
 
-    said = " \n ".join(texts(value))
-    also = [f"{m[1]}-{n}" for m in re.finditer(r"(?i)\b(TQ|CFC|IQ)[\s-]*\d+((?:\s*(?:,|and|or|&)+\s*\d+)+)", said) for n in re.findall(r"\d+", m[2])]  # "TQ-7 and 9"
-    return [*named_in(said), *also, *(s for s in records.rows if re.search(rf"(?<!\w){re.escape(s)}(?!\w)", said, re.IGNORECASE))]
+    said = " \n ".join(texts(value)).upper()
+    numbers = {int(n) for n in re.findall(r"(?<![\w.])[0-9]{1,6}(?!\w|[.,][0-9])", said)}
+    return [s for s in records.rows if s.upper() in said or ((m := re.search(r"-0*([0-9]+)(?:/|$)", s)) and int(m[1]) in numbers)]
 
 
 def _in_its_words(v: dict[str, Any], known: dict[str, str], records: Listed) -> bool:

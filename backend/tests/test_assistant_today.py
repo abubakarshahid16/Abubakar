@@ -173,7 +173,7 @@ def test_t4_an_approval_taken_back_is_not_said_to_stand(monkeypatch, client):
     assert "TQ-9054" not in client.get("/api/assistant/today").json()["note"]
 
 
-@pytest.mark.parametrize("headline", ("NO-NUMBER-q02 waits.", "First:\nTQ-9052 waits.", "TQ-9051 and 9052 wait."))
+@pytest.mark.parametrize("headline", ("NO-NUMBER-q02 waits.", "First:\nTQ-9052 waits.", "TQ-9051 and 9052 wait.", "TQs 9051, 9054, and 9052 wait.", "TQ-9051, 9054; 9052 wait", "TQ Nos. 9051/9052", "TQ\u20119051 (and 9052)"))
 def test_t4_a_question_without_a_number_or_after_another_counts_too(monkeypatch, client, headline):
     with db.connect() as conn:
         if "NO-NUMBER" in headline:
@@ -184,3 +184,12 @@ def test_t4_a_question_without_a_number_or_after_another_counts_too(monkeypatch,
     with db.connect() as conn:
         conn.execute("UPDATE technical_queries SET status='approved' WHERE id='q02'")
     assert client.get("/api/assistant/today").json()["headline"] is None
+
+
+def test_t4_a_question_the_answer_does_not_name_leaves_it_standing(monkeypatch, client):
+    says(monkeypatch)
+    press(client)
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET status='approved' WHERE id='q03'")
+    got = client.get("/api/assistant/today").json()
+    assert got["headline"] and len(got["cards"]) == 2 and "1 contractor question has changed or come in since." in got["note"]
