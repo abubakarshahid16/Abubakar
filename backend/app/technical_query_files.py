@@ -19,7 +19,7 @@ A file that was not read (a list, an old .doc) is named on every new query; one 
 The e-mail's query keeps its own form when it has one. When none is left it is closed, with a sentence that names the new queries; its
 e-mail, its files and any reply written for it stay there. Nothing is deleted and nothing is sent.
 
-A form COMPANY HAS ALREADY ANSWERED (`given_answer`) gets no new reply by itself: the page shows COMPANY's own words instead.
+A form COMPANY HAS ALREADY ANSWERED (`given_answer`) gets the app's own reply too (owner, 24 Dec 2026): the page shows COMPANY's own words beside it.
 
 Each stored e-mail is looked at once (`query_messages.files_checked_at`, set last, so a stop half way is taken up again). The way back:
 TECHNICAL_QUERY_BUNDLE_SPLIT_ENABLED=false."""
