@@ -10,7 +10,10 @@ its own and prints nothing but the protocol; the app removes the folder when the
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
+import os
+import signal
 import sys
 import threading
 import time
@@ -23,6 +26,8 @@ POLL = 0.03
 #: The longest one tool call waits for the app (seconds).
 LONGEST = 600.0
 AT_ONCE = 8
+#: How often it looks whether the app still runs (seconds).
+WATCH = 5.0
 
 
 def write_atomic(path: Path, body: dict) -> None:
@@ -49,6 +54,29 @@ def asked(folder: Path, name: str, arguments: dict, *, longest: float = LONGEST)
     return {"content": [{"type": "text", "text": "The app did not answer this call."}], "isError": True}
 
 
+def app_is_gone(folder: Path) -> bool:
+    """The app removed the session's folder, or is no longer running."""
+    if not folder.exists():
+        return True
+    try:
+        os.kill(int(json.loads((folder / "owner.json").read_text(encoding="utf-8"))["pid"]), 0)
+    except ProcessLookupError:
+        return True
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    return False
+
+
+def watch(folder: Path, session: int, every: float = WATCH) -> None:
+    """End the Claude session (this program's own parent) when the app that started it is gone: nobody could stop it any more."""
+    while not app_is_gone(folder):
+        time.sleep(every)
+    if os.getppid() == session and session > 1:
+        with contextlib.suppress(OSError):
+            os.kill(session, signal.SIGTERM)
+    os._exit(0)
+
+
 def handle(folder: Path, msg: dict) -> dict | None:
     method, mid = msg.get("method"), msg.get("id")
     if mid is None:
@@ -73,6 +101,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dir", required=True)
     folder = Path(parser.parse_args(argv).dir)
     out = threading.Lock()
+    threading.Thread(target=watch, args=(folder, os.getppid()), daemon=True).start()
 
     def answer(msg: dict) -> None:
         said = handle(folder, msg)

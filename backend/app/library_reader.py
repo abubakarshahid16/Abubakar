@@ -21,11 +21,15 @@ from typing import Any
 
 from .db import connect
 
-#: Pages of one `read_pages` call, and the characters of one answer: a longer one is cut with a visible word.
-PAGES_AT_ONCE = 15
-MAX_CHARS = 120_000
-TABLE_CHARS = 12_000
+#: Pages of one `read_pages` call, and the characters of one answer: a longer one is cut with a visible word. Kept small: in the test 23 of 25
+#: sessions filled their memory and went on from their own summary.
+PAGES_AT_ONCE = 10
+MAX_CHARS = 36_000
+TABLE_CHARS = 5_000
 MAX_HEADINGS = 600
+#: The longest answer of any tool, everything joined. The Claude program keeps an answer of about 50,000 characters or more back in a file and
+#: hands on its first lines only (seen 24 Dec 2026: 64 of 2,435 answers of the test, whole contract pages among them).
+ANSWER_CHARS = 45_000
 #: The longest edge of a page picture, and its largest size as PNG before it goes as JPEG.
 PICTURE_EDGE = 2000
 PICTURE_BYTES = 3_500_000
@@ -39,7 +43,7 @@ _INT, _NUM, _STR = {"type": "integer"}, {"type": "number"}, {"type": "string"}
 
 
 def _tool(name: str, description: str, properties: dict, required: list[str]) -> dict:
-    return {"name": name, "description": description, "annotations": {"readOnlyHint": True},
+    return {"name": name, "description": description, "annotations": {"readOnlyHint": True}, "_meta": {"anthropic/maxResultSizeChars": ANSWER_CHARS},
             "inputSchema": {"type": "object", "properties": properties, "required": required}}
 
 
@@ -84,6 +88,7 @@ class Reader:
                  note: Callable[[Any, str], str] | None = None) -> None:  # fmt: skip
         self._hand_over, self._note = hand_over or (lambda ids: ids), note
         self.opened: set[tuple[str, int]] = set()
+        self.pictured: set[tuple[str, int]] = set()  # the ones seen as a picture
         self.withheld: set[str] = set()
         self.calls = 0
         self._lock = threading.Lock()  # the counts above
@@ -194,18 +199,19 @@ class Reader:
         if len(asked) < 2:
             raise Refused("Give at least two characters.")
         within = [self._open(document_id)["id"]] if document_id else sorted(self.ids)
+        most = _limit(limit, 40, 100)
         like = "%" + re.sub(r"([%_\\])", r"\\\1", asked) + "%"
         with connect() as conn:
-            rows = conn.execute(
-                "SELECT p.document_id AS d, p.page_no AS n, COALESCE(p.text, '') || ' ' || COALESCE(o.text, '') AS t FROM pages p "
+            rows = conn.execute(  # line breaks and double spaces of the page count as one space
+                "SELECT p.document_id AS d, p.page_no AS n, COALESCE(p.text, '') || ' ' || COALESCE(o.text, '') AS t, COUNT(*) OVER () AS found FROM pages p "
                 "LEFT JOIN page_ocr o ON o.document_id = p.document_id AND o.page_no = p.page_no AND o.error IS NULL "
                 "WHERE p.document_id IN (SELECT value FROM json_each(?)) "
-                "AND replace(COALESCE(p.text, '') || ' ' || COALESCE(o.text, ''), char(10), ' ') LIKE ? ESCAPE '\\' ORDER BY p.document_id, p.page_no",
-                (json.dumps(within), like)).fetchall()  # fmt: skip
-        most = _limit(limit, 40, 100)
-        given = self._may_go(r["d"] for r in rows[:most])
-        out = [f"{len(rows)} page(s) have these words" + (f", the first {most}:" if len(rows) > most else ":")]
-        for r in rows[:most]:
+                "AND replace(replace(replace(COALESCE(p.text, '') || ' ' || COALESCE(o.text, ''), char(10), ' '), '  ', ' '), '  ', ' ') LIKE ? ESCAPE '\\' "
+                "ORDER BY p.document_id, p.page_no LIMIT ?", (json.dumps(within), like, most)).fetchall()  # fmt: skip
+        found = rows[0]["found"] if rows else 0
+        given = self._may_go(r["d"] for r in rows)
+        out = [f"{found} page(s) have these words" + (f", the first {most}:" if found > most else ":")]
+        for r in rows:
             if r["d"] in given:
                 text = _one_line(r["t"])
                 at = max(text.lower().find(asked.lower()), 0)
@@ -283,6 +289,7 @@ class Reader:
             picture.save(data, "JPEG", quality=88)
         with self._lock:
             self.opened.add((d["id"], int(page)))
+            self.pictured.add((d["id"], int(page)))
         return [{"type": "text", "text": f"{self.line(d['id'])}, page {int(page)}" + (", part of the page" if part else "")},
                 {"type": "image", "data": base64.b64encode(data.getvalue()).decode("ascii"), "mimeType": kind}]  # fmt: skip
 
@@ -296,4 +303,4 @@ def _page_words(text: str | None, recognised: str | None) -> str:
 
 
 def _whole(text: str) -> str:
-    return text if len(text) <= MAX_CHARS + 2 * TABLE_CHARS else text[: MAX_CHARS + 2 * TABLE_CHARS] + "\n(cut here: ask for less at a time)"
+    return text if len(text) <= ANSWER_CHARS else text[: ANSWER_CHARS - 200] + "\n(cut here, more follows: ask for less at a time, use find_words inside the document, or look at the page)"

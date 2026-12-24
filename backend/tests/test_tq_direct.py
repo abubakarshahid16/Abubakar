@@ -102,6 +102,11 @@ def test_d2_words_recognised_from_a_scan_are_found_read_and_said_to_be_recognise
     assert library_reader.RECOGNISED not in said(reader.call("read_pages", {"document_id": "spec", "first_page": 1}))
 
 
+def test_words_are_found_whatever_the_spacing_of_the_page(library):
+    _doc("gaps", "INV-GAPS-1.pdf", "The  blue valve \nshall stay   closed.")
+    assert said(library_reader.Reader({"gaps"}).call("find_words", {"words": "blue valve shall stay closed"})).startswith("1 page(s)")
+
+
 def test_a_paper_asked_for_by_its_number_comes_first_and_a_cut_list_says_so(library):
     for n in range(6):
         _doc(f"noise{n}", f"INV-NOTE-60{n} barrier fluid seal plan.pdf", "x")
@@ -194,7 +199,9 @@ def test_d4_a_source_the_letter_names_but_does_not_give_is_labelled(library):
 @pytest.mark.parametrize(("quote", "page", "found"), [
     ("the flush  plan shall be \u201cPlan 53B\u201d", 'x The flush plan shall be "Plan 53B" for', 'The flush plan shall be "Plan 53B"'),
     ("10 \u2013 12 bar at the seal", "about 10 - 12 bar at the seal.", "10 - 12 bar at the seal"),
-    ("12 bar at the seal", "about 112 bar at the pump", None), ("short", "a short page", None), ("", "a page", None),
+    ("12 bar at the seal", "about 112 bar at the seal", None), ("shall not exceed 12", "it shall not exceed 125 bar", None),
+    ("is 5 bar or more", "it is 5 bar or more", "is 5 bar or more"), ("5 bar at the seal", "about 1.5 bar at the seal", None), ("5 bar at the seal", "about -5 bar at the seal", None),
+    ("acceptable for sour service", "unacceptable for sour service, but acceptable for sour service water", "acceptable for sour service"), ("shall be", "it shall be so", None), ("short", "a short page", None), ("", "a page", None),
 ])  # fmt: skip
 def test_a_quote_may_differ_only_in_spacing_case_and_the_shape_of_marks(quote, page, found):
     assert D.on_page(quote, page) == found
@@ -202,12 +209,12 @@ def test_a_quote_may_differ_only_in_spacing_case_and_the_shape_of_marks(quote, p
 
 def test_d5_a_picture_and_a_number_nobody_can_find_are_said_beside_the_reply(library, monkeypatch):
     item, readable = library
-    monkeypatch.setattr(library_reader.Reader, "look_at_page", lambda self, document_id, page: self.opened.add((document_id, page)) or [{"type": "text", "text": "a page"}])
+    monkeypatch.setattr(library_reader.Reader, "look_at_page", lambda self, document_id, page: self.opened.add((document_id, page)) or self.pictured.add((document_id, page)) or [{"type": "text", "text": "a page"}])
     seen_there = {"n": 2, "document_id": "std", "page": 1, "clause": "", "quote": "the drawing shows two pumps", "picture": True}
     made = draft(item, readable, played(letter([PLAN, seen_there], evaluation="Plan 53B is required at 777 bar [S1]. Two pumps are shown [S2]."),
                                         opens=(("look_at_page", {"document_id": "std", "page": 1}), ("read_pages", {"document_id": "spec", "first_page": 1}))))  # fmt: skip
     beside = " ".join(made["unresolved"])
-    assert "Two pumps are shown." in made["result"]["answer"] and "(seen on the page's picture)" in made["result"]["answer"]
+    assert "Two pumps are shown." in made["result"]["answer"]
     assert "Read from the picture of a page" in beside and "777" in beside and "53" not in D.lone_numbers("Plan 53 [S1]", "Plan 53")
 
 
@@ -224,6 +231,60 @@ def test_the_forms_company_boxes_and_this_querys_own_reply_are_never_given(libra
                                                                          ("read_pages", {"document_id": "spec", "first_page": 1})), seen=seen), frozenset({"form"}))  # fmt: skip
     assert "The contractor asks which plan applies." in seen[0]["task"]
     assert "hidden invented answer" not in json.dumps([seen[0]["task"], seen[0]["answers"]])
+
+
+def test_a_picture_is_no_way_round_the_quote_check(library):
+    """A page read as text only, or opened by nobody, is not "seen on a picture"."""
+    from app.answer import QUERY_QUOTE_LABEL
+
+    item, readable = library
+    made = draft(item, readable, played(letter([PLAN, {**TESTED, "quote": "Seals need no test at all before shipment", "picture": True}])))
+    assert QUERY_QUOTE_LABEL in made["result"]["answer"]
+
+
+@pytest.mark.parametrize(("mark", "plain"), [
+    ("[S1, S2]", "[S1][S2]"), ("[S1-S3]", "[S1][S2][S3]"), ("[S1 and S2]", "[S1][S2]"), ("[S2, page 4]", "[S2]"), ("[S1; 3]", "[S1][S3]"),
+    ("[S1 to 3]", "[S1][S2][S3]"), ("[ S1 ]", "[S1]"), ("[s2]", "[S2]"), ("[S1, clause 7.2, page 1]", "[S1]"), ("[see page 4]", "[see page 4]"),
+])  # fmt: skip
+def test_every_shape_of_a_source_mark_is_read(mark, plain):
+    assert D.plain_marks(f"It is so {mark}.") == f"It is so {plain}."
+
+
+def test_the_marks_follow_their_source_when_the_numbers_change(library):
+    item, readable = library
+    oil = {"n": 1, "document_id": "std", "page": 1, "clause": "5.1", "quote": "The barrier fluid shall be a synthetic oil of grade 32."}
+    made = draft(item, readable, played(letter([oil, {**PLAN, "n": 2}, {**TESTED, "n": 3}],
+                 evaluation="Seals are tested at the works [S3]. Plan 53B is required [S2]. The oil grade is fixed [S1, page 1].").replace("Plan 53B [S1]", "Plan 53B [S2]"),
+                 opens=(("read_pages", {"document_id": "spec", "first_page": 1}), ("read_pages", {"document_id": "std", "first_page": 1}))))  # fmt: skip
+    quotes = [c["exact_quote"] for c in made["citations"]]
+    assert "The oil grade is fixed [S3]." in made["result"]["answer"] and quotes[2] == oil["quote"]
+
+
+def test_a_company_position_with_no_source_is_labelled_and_holds(library):
+    item, readable = library
+    made = draft(item, readable, played(letter([PLAN, TESTED], evaluation="Plan 53B is required [S1]. COMPANY accepts the deviation to use Plan 11.")))
+    stored = {"answer": made["result"]["answer"], "model": "claude", "citations_json": json.dumps(made["citations"])}
+    assert technical_query_auto.approval_reasons(stored)
+
+
+def test_words_outside_the_letter_are_kept_as_notes_and_never_go_into_it():
+    parts = D.parts_of("I checked all.\n\nCompany evaluation\nIt applies.\nNotes for COMPANY's engineer\n- internal one\nSources\n[]\nNotes\n- a late one")
+    assert parts["evaluation"] == ["It applies."] and parts["resolution"] == []
+    assert any("I checked all." in line for line in parts["notes"]) and {"- internal one", "- a late one"} <= set(parts["notes"])
+
+
+def test_a_second_press_never_starts_a_second_session(library):
+    from app.technical_query_agent import Investigation
+
+    item, readable = library
+    with Investigation.LOCK:
+        Investigation.STOPS[item["id"]] = threading.Event()
+    try:
+        with pytest.raises(D.NotWritten, match="already being written"):
+            draft(item, readable, lambda *a, **k: pytest.fail("no session"))
+        assert item["id"] in Investigation.STOPS  # the first one's Stop still works
+    finally:
+        Investigation.STOPS.pop(item["id"], None)
 
 
 @pytest.mark.parametrize("text", ["", "I could not find anything.", "Resolution / instruction\n- Do it."])
@@ -304,6 +365,51 @@ def test_d6_a_failed_stopped_late_or_paid_session_gives_no_answer(library, progr
     monkeypatch.setattr(claude_session, "program", lambda: None)
     assert _session().ended == claude_session.NOT_FOUND
     assert _left() == []
+
+
+def test_d6_the_relay_ends_a_session_whose_app_is_gone(tmp_path):
+    import importlib.util
+    import subprocess
+
+    spec = importlib.util.spec_from_file_location("relay", claude_session.RELAY)
+    relay = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(relay)
+    over = subprocess.Popen([sys.executable, "-c", "pass"])
+    over.wait()
+    (tmp_path / "owner.json").write_text(json.dumps({"pid": os.getpid()}))
+    assert not relay.app_is_gone(tmp_path) and claude_session._owned(tmp_path)
+    (tmp_path / "owner.json").write_text(json.dumps({"pid": over.pid}))
+    assert relay.app_is_gone(tmp_path) and relay.app_is_gone(tmp_path / "none") and not claude_session._owned(tmp_path)
+
+
+def test_every_tool_tells_the_program_how_long_its_answer_may_be(library):
+    """Without it the Claude program keeps a long answer back and hands on its first lines only."""
+    assert all(t["_meta"]["anthropic/maxResultSizeChars"] == library_reader.ANSWER_CHARS < 49_000 for t in library_reader.TOOLS)
+    with db.connect() as conn:
+        conn.execute("UPDATE documents SET page_count = 12 WHERE id = 'spec'")
+        conn.execute("INSERT INTO pages(document_id,page_no,text,char_count,batch_no) VALUES ('spec',12,?,1,0)", ("one very long page " * 5000,))
+    for n in range(2, 12):
+        with db.connect() as conn:
+            conn.execute("INSERT INTO pages(document_id,page_no,text,char_count,batch_no) VALUES ('spec',?,?,1,0)", (n, "word " * 4000))
+    page = said(library_reader.Reader({"spec"}).call("read_pages", {"document_id": "spec", "first_page": 1, "last_page": 11}))
+    assert len(page) <= library_reader.ANSWER_CHARS and "go on from page" in page
+    for name, arguments in (("read_pages", {"document_id": "spec", "first_page": 12}), ("find_words", {"words": "word word", "limit": 100})):
+        assert len(said(library_reader.Reader({"spec"}).call(name, arguments))) <= library_reader.ANSWER_CHARS
+    assert "cut here" in said(library_reader.Reader({"spec"}).call("read_pages", {"document_id": "spec", "first_page": 12}))
+
+
+def test_an_answer_the_program_kept_back_is_said_beside_the_reply(library):
+    item, readable = library
+
+    def run(*a, **k):
+        done = played(letter([PLAN, TESTED]))(*a, **k)
+        done.kept_back = 2
+        return done
+
+    assert any(line.startswith("2 answer(s) of the library were too long") for line in draft(item, readable, run)["unresolved"])
+    talk = claude_session._Talk()
+    talk.hear(json.dumps({"type": "user", "message": {"content": "Error: Output too large (81 KB). Full output saved to: /x"}}))
+    assert talk.kept_back == 1
 
 
 def test_d6_a_folder_left_by_a_stopped_app_is_removed(library, tmp_path):

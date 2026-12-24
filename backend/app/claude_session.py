@@ -17,6 +17,7 @@ import contextlib
 import json
 import logging
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -36,6 +37,8 @@ log = logging.getLogger(__name__)
 #: The smartest allowed engine (owner's standing order of 6 Dec 2026), by its full name: a short name follows the program's own choice.
 MODEL = "claude-opus-5-6"
 SERVER = "library"
+#: The program's own words in place of a tool answer it found too long to hand on.
+KEPT_BACK = "Output too large"
 RELAY = Path(__file__).resolve().parents[2] / "scripts" / "mcp_library_server.py"
 #: The only names of this process's environment the program is given: never a key, a token or a cloud setting.
 ENVIRONMENT = ("HOME", "USER", "LOGNAME", "PATH", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "SHELL")
@@ -50,6 +53,7 @@ DISCONNECTED = "Claude was disconnected"
 NOT_FOUND = "the Claude program was not found on this computer"
 PAID = "the Claude program was not on the subscription, so it was stopped"
 FAILED = "the Claude app ended without an answer"
+USED_UP = "the Claude subscription's allowance is used up for now"
 
 
 @dataclass
@@ -60,6 +64,7 @@ class Answer:
     requests: int = 0
     calls: int = 0
     seconds: float = 0.0
+    kept_back: int = 0  # tool answers the program did not hand on whole
 
 
 def program() -> str | None:
@@ -72,12 +77,23 @@ def _root() -> Path:
     return claude_host.queue_dir() / "sessions"
 
 
+def _owned(folder: Path) -> bool:
+    """Is the app that opened this session still running? A folder being made (no owner written yet) counts as owned."""
+    try:
+        os.kill(int(json.loads((folder / "owner.json").read_text(encoding="utf-8"))["pid"]), 0)
+    except ProcessLookupError:
+        return False
+    except (OSError, ValueError, KeyError, TypeError):
+        return True
+    return True
+
+
 def sweep(root: Path | None = None, older_than: float = 3600.0) -> int:
     """Remove the folders of sessions a stopped app left behind (they may hold words of a document)."""
     root, gone = root or _root(), 0
     for folder in root.iterdir() if root.is_dir() else ():
         with contextlib.suppress(OSError):
-            if time.time() - folder.stat().st_mtime > older_than:
+            if time.time() - folder.stat().st_mtime > older_than or not _owned(folder):
                 shutil.rmtree(folder, ignore_errors=True)
                 gone += 1
     return gone
@@ -109,8 +125,9 @@ class _Talk:
     def __init__(self) -> None:
         self.requests: set[str] = set()
         self.model = self.text = ""
-        self.paid = self.failed = False
+        self.paid = self.failed = self.used_up = False
         self.done = False
+        self.kept_back = 0
 
     def hear(self, line: str) -> None:
         try:
@@ -125,9 +142,12 @@ class _Talk:
             message = said.get("message") or {}
             self.requests.add(str(message.get("id")))
             self.model = str(message.get("model") or self.model)
+        elif said.get("type") == "user" and KEPT_BACK in line:
+            self.kept_back += 1
         elif said.get("type") == "result":
             self.done = True
             self.failed = bool(said.get("is_error"))
+            self.used_up = self.failed and bool(re.search(r"\blimit\b", str(said.get("result") or ""), re.IGNORECASE))
             self.text = str(said.get("result") or "")
 
 
@@ -182,6 +202,7 @@ def run(system: str, task: str, reader: library_reader.Reader, *, step: str, fea
     process = None
     try:
         _write(folder / "tools.json", library_reader.TOOLS)
+        _write(folder / "owner.json", {"pid": os.getpid()})  # the relay ends the session when this app is gone
         config = folder / "config.json"
         _write(config, {"mcpServers": {SERVER: {"command": sys.executable, "args": [str(RELAY), "--dir", str(folder)]}}})
         process = subprocess.Popen(command(claude, system, config, model), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -206,7 +227,7 @@ def run(system: str, task: str, reader: library_reader.Reader, *, step: str, fea
             if talk.paid:
                 answer.text, answer.ended = "", PAID
             elif talk.failed or not answer.text:
-                answer.text, answer.ended = "", FAILED
+                answer.text, answer.ended = "", USED_UP if talk.used_up else FAILED
     except OSError as exc:
         log.warning("claude_session: the Claude program could not be started (%s)", type(exc).__name__)
     finally:
@@ -214,11 +235,11 @@ def run(system: str, task: str, reader: library_reader.Reader, *, step: str, fea
         if process is not None:
             _end(process)
         shutil.rmtree(folder, ignore_errors=True)
-    answer.model, answer.requests, answer.calls = talk.model, len(talk.requests), reader.calls
+    answer.model, answer.requests, answer.calls, answer.kept_back = talk.model, len(talk.requests), reader.calls, talk.kept_back
     answer.seconds = round(time.monotonic() - began, 1)
     claude_host._usage({"at": round(time.time(), 3), "feature": feature, "step": step, "ok": answer.ended == FINISHED, "seconds": answer.seconds,
                         "prompt_chars": len(system) + len(task), "answer_chars": len(answer.text), "model": answer.model, "requests": answer.requests,
-                        "tool_calls": answer.calls, "documents": sorted({d for d, _page in set(reader.opened)})})  # fmt: skip
+                        "tool_calls": answer.calls, "kept_back": answer.kept_back, "documents": sorted({d for d, _page in set(reader.opened)})})  # fmt: skip
     return answer
 
 

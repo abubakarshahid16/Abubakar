@@ -1559,8 +1559,10 @@ def generate_query_draft(
                                               attachment_documents=attachment_documents)  # fmt: skip
     if rulings.passages:
         current = technical_queries.get(query_id, *_visible(scope)) or current
-    if automatic and technical_query_direct.enabled() and not technical_query_direction.is_interface(technical_query_direction.decide(current, ask=None)[0]):
-        return _direct_draft(query_id, current, question, readable, attachment_documents, scope)
+    if automatic and technical_query_direct.enabled():
+        direction, unread = _who_asks(current)
+        if not technical_query_direction.is_interface(direction):  # a letter to another project's contractor keeps its own form below
+            return _direct_draft(query_id, current, question, readable, attachment_documents, scope, direction, unread)
     investigated = None
     # where the contract puts design responsibility (technical_query_design_duty) and whether each clause the contractor cites is in
     # the held contract (technical_query_clause_exists): found by code for the app's reply; code never writes either into the reply
@@ -1807,7 +1809,20 @@ def generate_query_draft(
     return _safe_item(item, scope)
 
 
-def _direct_draft(query_id: str, current: dict, question: str, readable, attachment_documents, scope: access.AccessScope) -> dict:
+def _who_asks(current: dict) -> tuple[dict, str | None]:
+    """Who asks whom (`technical_query_direction`): from the query's type or number, else read by the connected Claude app from the query's own
+    subject and question alone (no document goes with it), else the contractor's, with a line that says so."""
+
+    def ask(system: str, prompt: str) -> str:
+        host = claude_host.HostProvider(claude_host.TECHNICAL_QUERY, step=technical_query_direction.STEP)
+        with claude_approved.technical_query_lane(()), claude_approved.carrying(()):
+            return chat_model.generate(system, prompt, temperature=0.0, engine=host, timeout=300,
+                                       json_schema=technical_query_direction.SCHEMA).get("response") or ""  # fmt: skip
+
+    return technical_query_direction.decide(current, ask=ask if technical_query_direction.ai_enabled() else None)
+
+
+def _direct_draft(query_id: str, current: dict, question: str, readable, attachment_documents, scope: access.AccessScope, direction: dict, unread: str | None) -> dict:
     """The reply written by one Claude session that opens the papers itself (`technical_query_direct`), checked and stored as every reply."""
     from .. import technical_query_app_draft, technical_query_refs
 
@@ -1821,7 +1836,7 @@ def _direct_draft(query_id: str, current: dict, question: str, readable, attachm
     except technical_query_direct.NotWritten as exc:
         raise _refuse(503, technical_query_direct.NOT_WRITTEN.format(why=exc), errors.MODEL_UNAVAILABLE) from exc
     result, citations = made["result"], made["citations"]
-    unresolved = [*made["unresolved"], *technical_query_auto.marks(current, {c["evidence_id"] for c in citations})]
+    unresolved = [*made["unresolved"], *([unread] if unread else []), *technical_query_auto.marks(current, {c["evidence_id"] for c in citations})]
     if gap := technical_query_auto.unanswered_mark(result["answer"], question):
         unresolved.append(gap)
     if named := technical_query_refs.mark(current.get("cross_refs") or []):
@@ -1829,7 +1844,7 @@ def _direct_draft(query_id: str, current: dict, question: str, readable, attachm
     try:
         technical_query_auto.reopen_for_new_draft(query_id, *_visible(scope))  # a model's draft is replaced, an engineer's own never
         item = technical_queries.add_draft(query_id, result["answer"], [], unresolved, scope.user_id, *_visible(scope), citations=citations,
-                                           model=result["model"], question=question, earlier_rulings=made["earlier"])  # fmt: skip
+                                           model=result["model"], question=question, earlier_rulings=made["earlier"], direction=direction)  # fmt: skip
     except ValueError as exc:
         raise _refuse(409, f"{exc}. The reply that was written is not saved; it was written after the query moved on, so ask for it again if it is still needed.") from exc
     if item is None:
