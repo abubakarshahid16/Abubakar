@@ -720,6 +720,22 @@ class _Try(NamedTuple):
                 *(LEFT_OUT + p.text for p in self.left if not p.holds), *(ADDED + s for s in self.more)]  # fmt: skip
 
 
+def _with_decided_cost(sheet: dict, letter: dict, carried: object) -> tuple[dict, object, list[str]]:
+    """(the letter, its `carried`, what speaks of the cost apart from it). A cost position taken from a clause stands in the letter as it was decided, put by code
+    before anything is compared: the hold on it knows this one sentence, a rewording could slip past it (two reviews, 24 Dec 2026), and another decision that the
+    writer had put into the sentence it replaces is then seen to be missing."""
+    cost = sheet.get("cost")
+    if not isinstance(cost, dict) or not cost.get("by_clause"):
+        return letter, carried, []
+    own = [s for s in _carriers(letter, carried).get("K", ([], ""))[0]]
+    put = letter["position"] if isinstance(letter.get("position"), dict) else {}
+    letter = {**letter, "position": {"proposal": cost["text"], "basis": put.get("basis") or ""}}
+    others = [c for c in carried if not (isinstance(c, dict) and c.get("id") == "K")] if isinstance(carried, list) else []
+    elsewhere = {s for found, _answer in _carriers(letter, others).values() for s in found}  # decided under another id: not the cost's to report
+    still = _carriers(letter, [{"id": "K", "sentences": own, "answer": cost.get("answer")}]).get("K", ([], ""))[0]
+    return letter, [*others, {"id": "K", "sentences": [cost["text"]], "answer": cost.get("answer")}], [s for s in still if s != cost["text"] and s not in elsewhere and not technical_query_cost.states(s)]
+
+
 def _letter(sheet: dict, points: list[Point], request: str, most: int, ask: Callable[..., str]) -> _Try | None:
     """The letter, sent back once with what code found; the better of the two. A second try that fails leaves the first one."""
     from .aim_review.prompts import parse_json
@@ -739,7 +755,8 @@ def _letter(sheet: dict, points: list[Point], request: str, most: int, ask: Call
             refusal = refusal or "\n\nYour last answer was not the JSON object asked for."
             continue
         letter = marks_inside(_with_basis(_with_position({k: v for k, v in got.items() if k != "carried"}), points))
-        now = _filled(_Try(letter, *compared(points, letter, got.get("carried")), added(sheet, letter), words(letter_lines(letter)) > most * FAR_TOO_LONG), got.get("carried"))
+        letter, carried, apart = _with_decided_cost(sheet, letter, got.get("carried"))
+        now = _filled(_Try(letter, *compared(points, letter, carried), [*added(sheet, letter), *apart], words(letter_lines(letter)) > most * FAR_TOO_LONG), carried)
         best = now if best is None or now.faults() <= best.faults() else best
         if not any(now.faults()):
             break
@@ -785,12 +802,6 @@ def written(question: str, prompt: str, ask: Callable[..., str], beside: Callabl
         done = _letter(sheet, points, request, most, ask)
         if done is None:
             return None
-        if isinstance(sheet.get("cost"), dict) and sheet["cost"].get("by_clause"):
-            # the position as it was decided, put by code: the hold on it knows this one sentence, a rewording could slip past it (two reviews, 24 Dec 2026)
-            put = done.letter["position"] if isinstance(done.letter.get("position"), dict) else {}
-            gone = " ".join(_texts(put, "proposal"))
-            done = done._replace(letter={**done.letter, "position": {"proposal": sheet["cost"]["text"], "basis": put.get("basis") or ""}},
-                                 left=[p for p in done.left if p.id != "K"], turned=[p for p in done.turned if p.id != "K"], more=[m for m in done.more if m not in gone])  # fmt: skip
         asked = _asked(sheet)
         told = [BACKGROUND + str(r.get("asks") or "").strip() for r in sheet.get("requests") or [] if isinstance(r, dict) and r not in asked]
         applies = [EXCEPTION_APPLIES + str(e.get("text") or "").strip() for e in sheet.get("exceptions") or [] if isinstance(e, dict) and e.get("here") == "applies" and str(e.get("text") or "").strip()]

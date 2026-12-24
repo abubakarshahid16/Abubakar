@@ -20,7 +20,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 
-from . import applicability, datasheets, document_names, picture_sources, standards, stored_paths
+from . import applicability, datasheets, document_names, picture_sources, standards, stored_paths, technical_query_revisions
 from . import search as search_mod
 from .db import connect
 from .pdf_guard import open_pdf
@@ -317,10 +317,11 @@ def run_search_documents(input: dict, *, allowed_document_ids: frozenset[str]) -
         found = search_mod.search(query, limit=6, allowed_document_ids=scope, labelled=True)
         hits = found.get("hits") or []
         labelled = found.get("labelled_passages") or []
+    hits = technical_query_revisions.told_older(connect(), hits, scope)
     sources = [{
         "chunk_id": h["chunk_id"], "document_id": h["document_id"], "filename": h["filename"],
         "page_start": h["page_start"], "page_end": h["page_end"], "section": h.get("section"),
-        "text": h["text"], "score": h.get("score") or 0.0,
+        "text": h["text"], "score": h.get("score") or 0.0, **({"revision_note": h["revision_note"]} if h.get("revision_note") else {}),
     } for h in hits]
     # owner C.3: a contents page, a header or a short fragment holding the words, after the passages and labelled as what it is
     extra = labelled_sources(labelled)

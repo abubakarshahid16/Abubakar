@@ -96,7 +96,7 @@ _BY_COMPANY = (r"\bcompany[ ](?:\w+[ ]){0,3}?(?:reimburses?|compensates?|(?:bear
 _DECIDES = {"contractor": re.compile(rf"{_NO_MORE}|{_OWN_COST}", re.IGNORECASE), "company": re.compile(_BY_COMPANY, re.IGNORECASE)}
 _DECIDES["no_impact"] = _DECIDES["contractor"]
 #: Words that turn the party round: "CONTRACTOR shall not bear any additional costs", and any "not" beside COMPANY's duty to pay.
-_TURNED = {"contractor": re.compile(r"\bcontractor[ ](?:shall|will|is|does|must)[ ]not[ ](?:be[ ])?(?:\w+[ ]){0,2}?(?:bear|absorb|pay|liable|responsible|required)\b|\bcontractor[ ]shall[ ](?:bear|pay|absorb)[ ]no\b|\bcosts?[ ]to[ ](?:the[ ])?contractor\b", re.IGNORECASE),
+_TURNED = {"contractor": re.compile(r"\bcontractor[ ](?:shall|will|is|does|must)[ ]not[ ](?:be[ ])?(?:\w+[ ]){0,2}?(?:bear|absorb|pay|liable|responsible|required)\b|\bcontractor[ ](?:shall[ ])?(?:bears?|pays?|absorbs?)[ ]no\b|\bcontractor[ ]shall[ ]not[ ](?:incur|proceed|submit)\b|\bcompany[ ]shall[ ]not[ ](?:refuse|withhold|be[ ]entitled)\b|\bcompany[ ][^.;]{0,80}\bat[ ]its[ ]own\b|\b(?:charged|paid)[ ]to[ ](?:the[ ])?contractor\b|\bcosts?[ ]to[ ](?:the[ ])?contractor\b", re.IGNORECASE),
            "company": re.compile(r"\b(?:no|not|never|without|neither|nor)\b", re.IGNORECASE)}  # fmt: skip
 _TURNED["no_impact"] = _TURNED["contractor"]
 #: Quoted words with a condition of their own decide nothing until somebody says that it is met.

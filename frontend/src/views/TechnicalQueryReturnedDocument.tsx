@@ -289,7 +289,8 @@ export function TechnicalQueryReturnedDocument({ queryId, status, draftId, onKin
         </>;
       })()}
     </section>}
-    {letter}
+    {/* never while the form is still being made: its "Download Word" gave the plain letter to a person who pressed early (24 Dec 2026) */}
+    {load.state !== "loading" && letter}
     {ready && <InternalReviewEmail queryId={queryId} doc={ready} onChanged={() => setAddressChanges((n) => n + 1)} />}
     {approval}
     <div data-testid="prepare-email" className="mt-6 text-base text-slateish-100">
