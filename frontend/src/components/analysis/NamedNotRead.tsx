@@ -16,3 +16,16 @@ export function NamedNotRead({ names, what }: { names: readonly string[]; what: 
     </p>
   );
 }
+
+/** Papers among the passages found that Claude may not read (a blocked file, an attachment not filed yet): named, never silent. */
+export function NotGiven({ names }: { names: readonly string[] }) {
+  const seen = [...new Set(names.map((n) => n.trim()).filter(Boolean))];
+  if (seen.length === 0) return null;
+  return (
+    <p role="status" data-testid="papers-not-given"
+      className="rounded-[var(--radius-sm)] border border-warn-500/40 bg-warn-500/10 px-3 py-2 text-sm text-warn-500">
+      Claude may not read {seen.length === 1 ? "this paper" : "these papers"}, so the answer was written without{" "}
+      {seen.length === 1 ? "it" : "them"}: <span className="font-semibold">{seen.join(", ")}</span>
+    </p>
+  );
+}

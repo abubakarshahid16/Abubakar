@@ -1004,7 +1004,7 @@ def _analysis_or_503(fn, *args, **kwargs):
             status_code=503,
             detail=errors.safe_error(
                 errors.MODEL_UNAVAILABLE,
-                f"the local answer model could not be reached ({exc})"),
+                exc.words or f"the answer model could not be reached ({exc})"),
         ) from exc
 
 

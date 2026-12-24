@@ -39,6 +39,8 @@ export interface SummarySlotData {
   ledger: EvidenceItem[];
   /** #633: documents the question named that the answer could not read. */
   namedNotRead: string[];
+  /** Papers among the passages found that Claude may not read. */
+  notGiven?: string[];
 }
 
 export interface GapsSlotData {
@@ -362,6 +364,7 @@ export async function runAnalysis(overrideBaseline?: string | null): Promise<voi
               removed,
               ledger: Array.isArray(d.evidence_ledger) ? d.evidence_ledger : [],
               namedNotRead,
+              notGiven: toNames((d as { papers_not_given?: unknown }).papers_not_given),
             };
           }),
         });

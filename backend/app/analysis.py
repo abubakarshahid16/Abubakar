@@ -772,6 +772,37 @@ def ollama_generate(system: str, prompt: str) -> synthesis.Generation:
         model_transport.post_json("/api/generate", body, timeout=180.0))
 
 
+def _may_go(ids: frozenset[str]) -> frozenset[str]:
+    """Of these papers (each one the person may open), those the app's own send gate lets the connected Claude app read now."""
+    from . import claude_app_lane, claude_approved
+
+    def held(some: frozenset[str]) -> bool:
+        with claude_app_lane.chat_documents(some), claude_approved.carrying(some), claude_app_lane.app_request():
+            return claude_approved.refusal() is not None
+
+    return ids if not ids or not held(ids) else frozenset(d for d in ids if not held(frozenset([d])))
+
+
+def app_generate(document_ids: frozenset[str]):
+    """The `Generate` protocol, backed by the Claude app connected to this computer (never the Claude API, never the local model).
+
+    The page said "Claude writes an answer" while the route still asked the local model, which Claude-only reasoning refuses: every
+    written answer of the Analysis Hub ended in "Something went wrong" (live walk, 25 Dec 2026). `document_ids`: the papers whose
+    passages the prompts carry, inside the person's access; the gate is asked again before each request (`HostProvider`).
+    """
+    from . import chat_model, claude_app_lane, claude_approved, reasoning_provider
+
+    def generate(system: str, prompt: str) -> synthesis.Generation:
+        packet = reasoning_provider.Packet(
+            prompt=prompt, system=system, num_ctx=settings.num_ctx, num_predict=settings.chat_max_output_tokens,
+            temperature=settings.temperature, step=chat_model.CHAT_STEP, prompt_version="analysis-summary-v1")
+        with claude_app_lane.chat_documents(document_ids), claude_approved.carrying(document_ids):
+            response = chat_model.provider(chat_model.CLAUDE).reason(packet)
+        return synthesis.Generation(response.text, truncated=response.truncated, model=response.model_tag)
+
+    return generate
+
+
 def requested_summary_words(question: str) -> int:
     """Translate a reader's requested length into a bounded writing target."""
     words = _SUMMARY_WORDS.search(question)
@@ -1278,10 +1309,20 @@ def _app_tag() -> str:
 
 
 class ModelUnavailable(Exception):
-    """The local model could not be reached. Not a crash, and not an answer."""
+    """The model could not be reached. Not a crash, and not an answer. `words`: what the screen says instead, when it is known."""
+
+    def __init__(self, why: str, words: str | None = None) -> None:
+        super().__init__(why)
+        self.words = words
+
+
+CLAUDE_DID_NOT_WRITE = "Claude did not write the answer this time. Check in Settings that the Claude app is connected, then ask again."
+CLAUDE_TOOK_TOO_LONG = "Claude did not answer in time. Ask again, or choose fewer papers."
 
 
 def _generate_or_refuse(fn, *args, **kwargs):
+    from . import claude_host, claude_spend, reasoning_provider
+
     try:
         return fn(*args, **kwargs)
     except httpx.HTTPError as exc:
@@ -1290,6 +1331,9 @@ def _generate_or_refuse(fn, *args, **kwargs):
         # is a privacy-boundary misconfiguration, and downgrading it to "the
         # model is unavailable" would hide the one failure that must be loud.
         raise ModelUnavailable(type(exc).__name__) from exc
+    except (reasoning_provider.ProviderRefused, claude_spend.StopRun) as exc:  # Claude is away, took too long, or may not read it
+        words = CLAUDE_TOOK_TOO_LONG if isinstance(exc, claude_host.HostTimeout) else CLAUDE_DID_NOT_WRITE
+        raise ModelUnavailable(type(exc).__name__, getattr(exc, "app_words", None) or words) from exc
 
 
 # ------------------------------------------------------------------ stage 3
@@ -1305,14 +1349,28 @@ def summary(question: str, scope: access.AccessScope, *, limit: int = 8,
     handing it more passages.
     """
     evidence, raw = gather(question, scope, limit=limit)
-    result = _synthesise(question, evidence, limit, generate)
+    given, held_back = _for_the_writer(evidence, generate)
+    result = _synthesise(question, given, limit, generate)
     return {
         "question": question,
         "evidence_ledger": evidence,
+        "papers_not_given": held_back,
         "named_documents_not_read": raw.get("analysis_named_not_read") or [],
         **synthesis.summary_to_api(result),
         "not_implemented_sections": not_implemented_sections(),
     }
+
+
+def _for_the_writer(evidence: list[dict], generate) -> tuple[list[dict], list[str]]:
+    """(the evidence the writer may be given, the names of the papers held back). A paper the send gate holds back (a file the owner
+    blocked, an attachment not filed yet) is left out and named; it never stops the answer from the others."""
+    from . import claude_only
+
+    if generate is not None or not claude_only.on():
+        return evidence, []
+    may = _may_go(frozenset(e["document_id"] for e in evidence))
+    return ([e for e in evidence if e["document_id"] in may],
+            sorted({str(e["filename"]) for e in evidence if e["document_id"] not in may}))
 
 
 def _synthesise(question: str, evidence: list[dict], limit: int,
@@ -1320,6 +1378,15 @@ def _synthesise(question: str, evidence: list[dict], limit: int,
     """The one place the mode is decided, so the summary route and the
     recommendation route cannot drift into running different engines over the
     same question."""
+    from . import claude_only
+
+    if generate is None and claude_only.on():
+        # one request for the short and the wide answer alike: Claude reads all of these passages together, so nothing is gained by
+        # a request a paper, each a minute long
+        shown = evidence if is_comprehensive(limit) else evidence[:QUICK_PASSAGES]
+        with synthesis.provider_window(CLAUDE_COLLECTION_PROMPT_TOKENS):
+            return _generate_or_refuse(
+                synthesis.summarise, question, shown, app_generate(frozenset(e["document_id"] for e in shown)))
     model = generate or ollama_generate
     if is_comprehensive(limit):
         return _generate_or_refuse(synthesis.map_reduce, question, evidence, model)
@@ -1702,7 +1769,8 @@ def recommendation(question: str, scope: access.AccessScope, *, limit: int = 8,
     evidence, _raw = gather(question, scope, limit=limit)
     gap = gaps(question, scope, limit=limit,
                baseline_document_id=baseline_document_id)
-    summarised = _synthesise(question, evidence, limit, generate)
+    given, _held_back = _for_the_writer(evidence, generate)
+    summarised = _synthesise(question, given, limit, generate)
 
     checks = synthesis.confidence_checks(
         gaps_applicability=gap["gaps"]["applicability"],
@@ -1731,10 +1799,10 @@ def recommendation(question: str, scope: access.AccessScope, *, limit: int = 8,
     why = advisory_refusal(summarised)
     preface = None
     if why is None:
-        rec_evidence = evidence
+        rec_evidence = given
     else:
         cited = set(gap_evidence_ids(gap))
-        rec_evidence = [e for e in evidence if e["evidence_id"] in cited]
+        rec_evidence = [e for e in given if e["evidence_id"] in cited]
         preface = GAP_EVIDENCE_PREFACE
     if not rec_evidence:
         return {
@@ -1747,9 +1815,13 @@ def recommendation(question: str, scope: access.AccessScope, *, limit: int = 8,
         }
 
     removed: list[tuple[str, str]] = []
-    rec = _generate_or_refuse(
-        synthesis.recommend, question, rec_evidence, generate or ollama_generate,
-        checks=checks, basis="documents_only", preface=preface, removed_out=removed)
+    from . import claude_only
+
+    writer = generate or (app_generate(frozenset(e["document_id"] for e in rec_evidence)) if claude_only.on() else ollama_generate)
+    with synthesis.provider_window(CLAUDE_COLLECTION_PROMPT_TOKENS if generate is None and claude_only.on() else 0):
+        rec = _generate_or_refuse(
+            synthesis.recommend, question, rec_evidence, writer,
+            checks=checks, basis="documents_only", preface=preface, removed_out=removed)
     return {
         "question": question,
         "evidence_ledger": evidence,
