@@ -47,7 +47,7 @@ import sqlite3
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from . import chunker, claims, classification, orphan_guard, provenance, requirement_quality, requirements_3b
+from . import chunker, claims, classification, document_copies, orphan_guard, provenance, requirement_quality, requirements_3b
 from . import recommendations, rule_equipment_scope, submittal_review, table_cells
 from .config import settings
 from . import tables as tables_mod
@@ -1858,7 +1858,7 @@ def list_requirements(
 
 
 def list_standards(*, allowed_document_ids: frozenset[str],
-                   include_superseded: bool = True) -> list[dict]:
+                   include_superseded: bool = True, asked: str | None = None) -> list[dict]:
     """Every COMPANY_STANDARD the caller may read.
 
     Filtered IN THE QUERY, on the document id, against the caller's grants -
@@ -1875,7 +1875,9 @@ def list_standards(*, allowed_document_ids: frozenset[str],
     real answer and the UI must render it as "none extracted", never as
     "none required" and never as readiness.
     """
-    where, args = _scope_clause(allowed_document_ids, "d.id")
+    # a paper held twice is one row (`document_copies`); the paper `asked` for by its id is there also when it is the copy
+    rows_of = document_copies.without_copies(connect(), allowed_document_ids) | (frozenset(allowed_document_ids) & {asked})
+    where, args = _scope_clause(rows_of, "d.id")
     sql = (
         "SELECT d.id, d.filename, d.status, d.page_count, d.uploaded_at,"
         "       c.title, c.document_number, c.revision, c.effective_date,"
@@ -1937,7 +1939,8 @@ def selectable_standard_ids(*, allowed_document_ids: frozenset[str]) -> frozense
         )
         .fetchall()
     )
-    return frozenset(row["id"] for row in rows)
+    # a paper held twice is offered once (`document_copies`)
+    return frozenset(row["id"] for row in rows) - frozenset(document_copies.aside(connect()))
 
 
 def revision_history(document_id: str, *,
@@ -1964,10 +1967,10 @@ def revision_history(document_id: str, *,
         return []
     number = row["document_number"]
     if not number:
-        return [r for r in list_standards(allowed_document_ids=allowed_document_ids)
+        return [r for r in list_standards(allowed_document_ids=allowed_document_ids, asked=document_id)
                 if r["id"] == document_id]
     return [
-        r for r in list_standards(allowed_document_ids=allowed_document_ids)
+        r for r in list_standards(allowed_document_ids=allowed_document_ids, asked=document_id)
         if r["document_number"] == number
     ]
 

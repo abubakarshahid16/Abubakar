@@ -160,7 +160,7 @@ MUTATIONS: tuple[Mutation, ...] = (
         id="M1281", phase=PHASE,
         description="document_id widens the scope instead of narrowing it",
         path=_VS,
-        anchor="        scope = scope & {document_id}   # a filter only ever NARROWS (rule 5)\n",
+        anchor="        scope = scope & {document_id}   # a filter only ever NARROWS (rule 5); first, so a copy asked for by itself is searched\n",
         replacement="        scope = scope | {document_id}\n",
         target=_T, keyword="only_narrows", tags=("access",),
     ),

@@ -359,6 +359,10 @@ class Settings(SettingsExt, BaseSettings):
     ocr_threads: int = 1
     ocr_rec_batch: int = 2
     ocr_max_side_len: int = 2000
+    #: A drawing sheet (A3 side or longer) is recognised in parts at full size, with the English recogniser (`sheet_ocr`): made 2,000
+    #: dots long as a whole, its tags cannot be read. The way back: OCR_SHEETS_IN_PARTS=false.
+    ocr_sheets_in_parts: bool = True
+    ocr_sheet_rec_model: str = "en_PP-OCRv5_rec_mobile.onnx"
     #: Memory-bound, not CPU-bound, and ONE - corrected by measuring the real
     #: stage rather than one worker in isolation. Isolated workers peaked at
     #: 524-549 MB, which suggested two would fit in the 1.15 GiB free at demo
@@ -812,6 +816,9 @@ class Settings(SettingsExt, BaseSettings):
     #: 18 Oct data were granted by a non-admin, so "every" would hold them).
     #: Env: COMPANY_STANDARD_CONFIRM_FROM (ISO time, UTC).
     company_standard_confirm_from: str = "2026-10-18T00:00:00"
+    #: A held standard whose number and edition are clear, the only file of its number, comes into use by itself (owner, 24 Dec 2026;
+    #: `company_standard_clear`). False: every held one waits for an administrator. Env: COMPANY_STANDARD_CLEAR_BY_ITSELF.
+    company_standard_clear_by_itself: bool = True
     #: WHICH AI READING runs inside extraction (the engine is still
     #: DATASHEET_AI_READER; with that "off" no AI reading runs in any mode):
     #:   "form"  - THE DEFAULT (planner 17 Oct, #882): TWO model passes per

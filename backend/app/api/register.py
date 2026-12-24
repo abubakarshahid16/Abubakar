@@ -42,6 +42,13 @@ class SameNumberOut(BaseModel):
     uploaded_at: str | None = None
 
 
+class RegisterCopy(BaseModel):
+    id: str
+    filename: str
+    difference: str
+    set_at: str
+
+
 class RoleSuggestionOut(BaseModel):
     role: str
     label: str
@@ -70,6 +77,8 @@ class RegisterRowOut(BaseModel):
     #: The page's lists this paper stands on (`document_register_list.NEEDS`).
     needs: list[str]
     same_number_why: str | None = None
+    #: the copies of this paper set aside for it (`document_copies`), each with the words that differ; only those the reader may open
+    copies: list[RegisterCopy] = []
     role_suggestion: RoleSuggestionOut | None = None
     teams: list[str]
     button: str

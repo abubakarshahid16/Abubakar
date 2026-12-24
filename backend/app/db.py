@@ -618,6 +618,17 @@ CREATE TABLE IF NOT EXISTS company_standard_confirmations (
     confirmed_by_name TEXT,
     confirmed_at      TEXT NOT NULL
 );
+
+-- The same paper held twice: `document_id` is set aside as the copy of `kept_id` (`document_copies`). Nothing is deleted.
+CREATE TABLE IF NOT EXISTS document_copies (
+    document_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+    kept_id     TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    difference  TEXT NOT NULL DEFAULT '',
+    set_by_name TEXT NOT NULL,
+    set_at      TEXT NOT NULL,
+    CHECK (document_id <> kept_id)
+);
+CREATE INDEX IF NOT EXISTS idx_document_copies_kept ON document_copies(kept_id);
 CREATE INDEX IF NOT EXISTS idx_user_roles_user ON user_roles(user_id);
 
 -- Append-only record of who did what. `actor_user_id` is nullable and
