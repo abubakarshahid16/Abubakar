@@ -326,6 +326,29 @@ def _fold(text: str | None) -> str:
     return "".join(ch for ch in (text or "").lower() if ch.isalnum())
 
 
+def _across_a_number(conn: sqlite3.Connection, document_id: str, page: int | None, needle: str, chunks: list, folded: dict[str, str]) -> str | None:
+    """The new chunk a sentence begins in, when it stands on its page except that a clause number printed as a picture now runs through
+    it (`number_pictures`); None when the sentence is not on the page even without those numbers."""
+    from .number_pictures import without
+
+    row = conn.execute("SELECT text FROM pages WHERE document_id = ? AND page_no = ?", (document_id, page)).fetchone()
+    if row is None or needle not in _fold(without(row[0])):
+        return None
+    here = [c["id"] for c in chunks if c["page_start"] <= page <= c["page_end"]]
+    def held(chunk: str) -> int:
+        """How many letters of the sentence, from its beginning, stand in this chunk."""
+        low, high = 0, len(needle)
+        while low < high:
+            middle = (low + high + 1) // 2
+            low, high = (middle, high) if needle[:middle] in folded[chunk] else (low, middle - 1)
+        return low
+
+    most = sorted(((held(i), i) for i in here), reverse=True)
+    if not most or most[0][0] < 24 or (len(most) > 1 and most[1][0] == most[0][0]):
+        return None  # two passages begin alike and hold as much of it: not known which one
+    return most[0][1]
+
+
 def reattach_requirements_after_rechunk(conn: sqlite3.Connection, document_id: str,
                                         detached: list[dict],
                                         actor: dict | None = None) -> dict:
@@ -366,6 +389,9 @@ def reattach_requirements_after_rechunk(conn: sqlite3.Connection, document_id: s
                         target = c["id"]
                         counts["repointed"] += 1
                         break
+                else:
+                    if target := _across_a_number(conn, document_id, r["page"], needle, new_chunks, folded):
+                        counts["repointed"] += 1
         if target is not None:
             conn.execute("UPDATE standard_requirements SET chunk_id = ? WHERE id = ?",
                          (target, r["id"]))

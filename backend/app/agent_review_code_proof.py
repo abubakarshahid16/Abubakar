@@ -25,6 +25,7 @@ from collections.abc import Mapping
 from . import agent_review_approved_code as approved
 from . import agent_review_pass_guards as guards
 from . import comparison, hold_reason, numparse, table_cell
+from .number_pictures import readings
 from .reader_api import _fold
 
 BY_CODE = (
@@ -497,9 +498,11 @@ def paper_ok(line: Mapping) -> bool:
     if isinstance(line.get("cell_ref"), Mapping):
         return _cell_ok(line, label, text)
     quote = line.get("paper_quote")
-    if not (stored_text(quote) and _fold(str(quote)) in _fold(text)):
-        return False
-    return guards.belongs({"field_roles": [label]}, quote, text)[0]
+    return bool(stored_text(quote)) and any(
+        _fold(str(quote)) in _fold(page)
+        and guards.belongs({"field_roles": [label]}, quote, page)[0]
+        for page in readings(text)
+    )
 
 
 def numeric_proven(line: Mapping) -> bool:

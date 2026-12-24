@@ -44,6 +44,7 @@ from .agent_review_request import (
     held_texts,
     pages_for,
 )
+from .number_pictures import readings
 from .reader_api import _fold
 
 REREAD_MAX_PAGES = 3
@@ -475,7 +476,11 @@ class RereadMixin:
         quote = str(got.get("paper_quote") or "").strip()
         if len(quote) < verdict.MIN_QUOTE_CHARS:
             return None
-        hits = [n for n, t in texts.items() if _fold(quote) in _fold(str(t))]
+        hits = [
+            n
+            for n, t in texts.items()
+            if any(_fold(quote) in _fold(page) for page in readings(str(t)))
+        ]
         named = verdict._page_no(got.get("paper_page"))
         if named in hits:
             return named

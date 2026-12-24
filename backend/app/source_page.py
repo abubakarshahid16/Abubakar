@@ -24,6 +24,7 @@ from fastapi.responses import HTMLResponse
 from . import stored_paths, word_render
 from .datasheet_inputs import KIND_DOCX, office_kind
 from .db import connect
+from .number_pictures import readings
 
 FILE_GONE = "the stored original is no longer on disk"
 NO_PAGES = "this kind of file has no printed pages to show"
@@ -78,7 +79,7 @@ def quoted_page(document_id: str, stated: int | None, quote: str | None) -> int 
     try:
         rows = connect().execute(
             "SELECT page_no, text FROM pages WHERE document_id = ? ORDER BY ABS(page_no - ?), page_no", (document_id, stated or 1))
-        return next((int(r["page_no"]) for r in rows if words in _letters(r["text"])), None)
+        return next((int(r["page_no"]) for r in rows if any(words in _letters(t) for t in readings(r["text"]))), None)
     except sqlite3.OperationalError:  # the page texts cannot be read now: the stated page is shown as before
         return None
 

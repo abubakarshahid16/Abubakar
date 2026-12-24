@@ -14,7 +14,7 @@ MUTATIONS: tuple[Mutation, ...] = (
         description="drop the whitespace collapse, so a real quotation that "
                     "the page breaks across two lines is rejected",
         path=APP / "model_evidence.py",
-        anchor="    return needle in _collapse(source_text)",
+        anchor="    return any(needle in _collapse(text) for text in readings(source_text))",
         replacement="    return (quote or '') in (source_text or '')",
         target="tests/test_model_evidence.py",
         keyword="a_quote_joining_a_line_break_is_verified",

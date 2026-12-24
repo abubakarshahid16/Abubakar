@@ -56,6 +56,7 @@ from . import clause_review_status, job_progress, local_engine_bar, scope_quote
 from .config import settings
 from .crs_draft_lanes import CLAUSE_ORIGIN
 from .db import connect
+from .number_pictures import readings
 
 log = logging.getLogger(__name__)
 
@@ -185,7 +186,7 @@ def verify_quote(quote, page_text) -> bool:
     letters = sum(ch.isalpha() for ch in folded)
     if letters / max(1, len(folded.replace(" ", ""))) < scope_quote.MIN_LETTER_SHARE:
         return False
-    return folded in _fold(page_text)
+    return any(folded in _fold(text) for text in readings(page_text))
 
 
 _STOP = frozenset((

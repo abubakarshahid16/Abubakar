@@ -25,6 +25,8 @@ from __future__ import annotations
 import bisect
 import re
 
+from .number_pictures import readings
+
 _WHITESPACE = re.compile(r"\s+")
 
 #: The owner's closed list, items 1-3. Item 4 is `_WHITESPACE`.
@@ -49,7 +51,7 @@ def quote_verified(quote: str | None, source_text: str | None) -> bool:
     needle = _collapse(quote)
     if not needle:
         return False
-    return needle in _collapse(source_text)
+    return any(needle in _collapse(text) for text in readings(source_text))
 
 
 # ------------------------------------------- a quote offered as a CLAIM's proof
@@ -136,7 +138,7 @@ def claim_quote_verified(quote: str | None, source_text: str | None) -> bool:
         return False
     if len(fragments) > 1 and min(counts) < MIN_ELLIPSIS_FRAGMENT_WORDS:
         return False
-    if any(_fragments_in_order(fragments, page, starts) for page, starts in _source_variants(source_text)):
+    if any(_fragments_in_order(fragments, page, starts) for text in readings(source_text) for page, starts in _source_variants(text)):
         return True
     return INNER_QUOTE in (quote or "") and claim_quote_verified((quote or "").replace(INNER_QUOTE, '"'), source_text)
 

@@ -40,7 +40,7 @@ MUTATIONS: tuple[Mutation, ...] = (
     _m(4710, "a trailing * is not a wildcard", APP / P,
        'parts.append(re.escape(w) + (r"[a-z0-9]*" if stem else ""))', 'parts.append(re.escape(w) + "")',
        "cues_match_whole_words"),
-    _m(4712, "an empty quote is accepted as verified", APP / P, "    return bool(q) and q in ", "    return q in ",
+    _m(4712, "an empty quote is accepted as verified", APP / P, "    return bool(q) and any(q in ", "    return any(q in ",
        "quote_is_checked"),
     _m(4713, "every standard is held", APP / P, "    return find_standard(library, identifier) is not None\n",
        "    return True\n", "not_held or held_standard_is_matched"),

@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 
 import pymupdf  # PyMuPDF
 
-from . import ocr, reading_control, states
+from . import number_pictures, ocr, reading_control, states
 from . import stored_paths
 from .config import settings
 from .pdf_guard import open_pdf
@@ -260,7 +260,7 @@ def extract_batch(pdf_path: str, first_page: int, last_page: int
             # Normalise here, once, so symbol-font control characters never
             # reach chunking. Leaving them in made real content look like
             # gibberish to the quality gate and silently excluded it.
-            text = normalise_text(raw)
+            text = number_pictures.text_with_numbers(page, raw, normalise_text(raw), _raw_lines)
             route = ocr.route_page(page, text)
             eq_heavy = equation_density(text) >= EQUATION_PAGE_RATIO
             out.append((pno + 1, text, route.needs_ocr, eq_heavy, route.reason,

@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import agent_claude, agent_run_second
+from .number_pictures import readings
 from .reader_api import _fold
 
 MIN_QUOTE_CHARS = 12
@@ -59,7 +60,7 @@ def fingerprint(rule_text: Any, paper_quotes: Any) -> str:
 def quote_on_page(quote: Any, page_text: Any) -> bool:
     """The rule quote stands (folded) on its own rule-book page."""
     q = _fold(str(quote or ""))
-    return bool(q) and q in _fold(str(page_text or ""))
+    return bool(q) and any(q in _fold(text) for text in readings(str(page_text or "")))
 
 
 def neighbour_pages(page: int, text: str, rule_text: str | None) -> list[int]:

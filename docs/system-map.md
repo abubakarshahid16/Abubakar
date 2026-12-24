@@ -574,6 +574,7 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `numparse` | The one place numbers, signs and exponents are read (W2, issue #445) |
 | `word_fold` | How a reader reads a WORD whatever the spelling: styled, accented, circled, parenthesised, regional-indicator and look-alike letters to plain Latin, marks and invisible characters dropped (the verdict-word and number-word filters; not a number reader) |
 | `ocr` | Step 2b - resumable page-batch recognition for scanned pages |
+| `number_pictures` | Clause numbers that a paper prints as small pictures in the left margin, read with the local recogniser and put in front of their line; an unsure one is left out |
 | `okf` | OKF v1 (#513): one cited concept per standard, clause, requirement and equipment type, from stored facts only; no link without a resolving citation (`docs/okf.md`) |
 | `orphan_guard` | B38: stop NEW findings being orphaned. Record, then refuse by default |
 | `pump_kit` | #1478 preparation: the pump kit's name, data file and public names over `kit_core`; box list and DRAFT pump cards from held standards, read only behind `pump_kit_draft_enabled` (off by default); never decide |

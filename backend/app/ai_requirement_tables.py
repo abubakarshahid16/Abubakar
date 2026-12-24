@@ -39,6 +39,7 @@ import re
 
 from . import ai_requirements as air
 from . import numparse
+from .number_pictures import readings
 
 COMPARATOR_NOT_STATED = "the quote states no comparator, so it stays unknown"
 CELLS_NOT_ON_PAGE = "a header or row cell is not on the page, in reading order"
@@ -359,9 +360,9 @@ def _row_run(conn, row, lines: list[str]) -> int:
 def quote_on_page(quote: str, page_text: str | None) -> bool:
     """The whole quote stands in the page's own text (whitespace and case
     folded, whole words)."""
-    want, page = air._squash(quote), air._squash(page_text)
+    want = air._squash(quote)
     rx = r"(?<!\w)" + re.escape(want) + r"(?!\w)"
-    return bool(want) and re.search(rx, page) is not None
+    return bool(want) and any(re.search(rx, air._squash(text)) for text in readings(page_text))
 
 
 def recheck_on_page(conn, row) -> None:

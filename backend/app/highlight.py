@@ -42,6 +42,7 @@ MAX_COVERAGE = 0.6
 
 _WS = re.compile(r"\s+")
 _SENTENCE = re.compile(r"(?<=[.!?])\s+")
+_LEADING_NUMBER = re.compile(r"^\s*(?:\d{1,2}(?:\.\d{1,3})*[.)]?|[A-Z](?:\.\d{1,3})+|[A-Za-z][.)])\s+")
 
 
 def _candidates(span_text: str) -> list[str]:
@@ -93,6 +94,8 @@ def locate(
     not be located, which the caller must report rather than paper over.
     """
     fragments = _candidates(span_text)
+    # a clause number that is a picture on the page (`number_pictures`) is in the stored text and not in the PDF's own: search without it too
+    fragments += [f for f in _candidates(_LEADING_NUMBER.sub("", span_text or "")) if f not in fragments]
     if not fragments:
         return [], None
 
