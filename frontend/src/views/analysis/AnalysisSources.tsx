@@ -20,7 +20,7 @@ export function AnalysisSources({ selectedItem, sourcesRef }: { selectedItem: Ev
           </blockquote>
           {selectedItem.relevance_score !== null && (
             <details className="mt-3 rounded-[var(--kit-radius)] border border-ink-700 px-2.5 py-2 text-xs text-slateish-400">
-              <summary className="cursor-pointer">Retrieval details</summary>
+              <summary className="cursor-pointer">Why this part was found</summary>
               <p className="mt-1">This part’s {selectedItem.relevance_score_type ?? "retrieval"} score was {selectedItem.relevance_score.toFixed(3)}. It is a ranking diagnostic, not a quality verdict.</p>
             </details>
           )}
@@ -28,7 +28,7 @@ export function AnalysisSources({ selectedItem, sourcesRef }: { selectedItem: Ev
       ) : (
         <section className="surface-card rounded-[var(--radius-md)] border border-ink-600 bg-ink-850 p-4">
           <h2 className="text-xs font-semibold uppercase tracking-wide text-slateish-400">Sources</h2>
-          <p className="mt-2 text-sm text-slateish-500">Select a citation or evidence row to see the exact part of the page here.</p>
+          <p className="mt-2 text-sm text-slateish-500">Press a source in the answer to see the exact words of the page here.</p>
         </section>
       )}
     </div>

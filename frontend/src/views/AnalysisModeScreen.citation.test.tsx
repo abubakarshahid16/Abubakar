@@ -97,9 +97,9 @@ function routeGaps() {
  *  citation surface on screen and there is one row to reason about. */
 async function runQuoteAnalysis(user: ReturnType<typeof userEvent.setup>) {
   render(<AnalysisModeScreen />);
-  await user.click(screen.getByRole("radio", { name: /Quote/ }));
+  await user.click(screen.getByRole("radio", { name: /Quotes only/ }));
   await user.type(screen.getByLabelText("Question"), "what is the pressure floor");
-  await user.click(screen.getByRole("button", { name: "Run analysis" }));
+  await user.click(screen.getByRole("button", { name: "Get the answer" }));
   return await screen.findByRole("button", { name: /Show the source from doc17\.pdf, page 12/ });
 }
 
@@ -149,7 +149,7 @@ describe("citation row: the whole row is the click target", () => {
 
     const row = await runQuoteAnalysis(user);
     // Nothing is selected yet: the placeholder is what the rail shows.
-    expect(screen.getByText(/Select a citation or evidence row/)).toBeInTheDocument();
+    expect(screen.getByText(/Press a source in the answer/)).toBeInTheDocument();
 
     // The passage is inside the row and is NOT itself a control - clicking it
     // must still reach the row.
@@ -157,7 +157,7 @@ describe("citation row: the whole row is the click target", () => {
 
     const panel = await screen.findByRole("region", { name: "Selected part of a page" });
     expect(within(panel).getByText(PASSAGE)).toBeInTheDocument();
-    expect(screen.queryByText(/Select a citation or evidence row/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Press a source in the answer/)).not.toBeInTheDocument();
   });
 
   it("selects the citation when the PAGE NUMBER is clicked", async () => {
@@ -225,7 +225,7 @@ describe("citation row: keyboard activation", () => {
     row.focus();
     await user.keyboard("a");
 
-    expect(screen.getByText(/Select a citation or evidence row/)).toBeInTheDocument();
+    expect(screen.getByText(/Press a source in the answer/)).toBeInTheDocument();
   });
 });
 

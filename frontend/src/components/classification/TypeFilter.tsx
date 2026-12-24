@@ -41,6 +41,8 @@ import { Button } from "../kit/Kit";
  *  behind it works exactly as it did before classification existed. */
 export interface TypeVocabulary {
   types: string[];
+  /** What the papers are: the Documents page's own types, their words and THE one count of each (`by_kind`). */
+  kinds: { kind: string; label: string; count: number }[];
   /** `uploaded` per type, from `/classification/coverage`. One request for
    *  every type, rather than asking each document what it is. */
   countByType: Record<string, number>;
@@ -118,6 +120,7 @@ export function useTypeVocabularyLoad(): TypeVocabularyLoad {
     settled,
     vocabulary: {
       types: vocab.types,
+      kinds: Array.isArray(coverage?.by_kind) ? coverage.by_kind : [],
       countByType,
       unconfirmedByType,
       needsClassification: vocab.needs_classification,
@@ -178,7 +181,9 @@ export function TypeFilter({
   layout?: "row" | "column";
 }) {
   // RULE 1: no vocabulary, no control. Not a hardcoded fallback.
-  if (!vocabulary || vocabulary.types.length === 0) return null;
+  // A type no paper has is left out, unless it is ticked: choosing it could only ever find nothing.
+  const offered = (vocabulary?.kinds ?? []).filter((k) => k.count > 0 || selected.includes(k.kind));
+  if (offered.length === 0) return null;
 
   return (
     <div
@@ -188,12 +193,13 @@ export function TypeFilter({
           : "flex flex-col gap-1.5"
       }
     >
-      <span className="me-1 text-xs font-semibold uppercase tracking-wide text-slateish-400">
-        {label}
-      </span>
-      {vocabulary.types.map((type) => {
+      {label && (
+        <span className="me-1 text-xs font-semibold uppercase tracking-wide text-slateish-400">
+          {label}
+        </span>
+      )}
+      {offered.map(({ kind: type, label: words, count }) => {
         const on = selected.includes(type);
-        const count = vocabulary.countByType[type];
         const inner = (
           <>
             <span
@@ -203,13 +209,8 @@ export function TypeFilter({
                 on ? "border-signal-400 bg-signal-400" : "border-slateish-500",
               ].join(" ")}
             />
-            {type}
-            {/* A COUNT ONLY WHEN COVERAGE ANSWERED. Rendering 0 for "we do not
-                know" reads as "there are none of these", which is a different
-                claim and sometimes a false one. */}
-            {count != null && (
-              <span className="text-xs text-slateish-300">{count}</span>
-            )}
+            {words}
+            <span className="text-xs text-slateish-300">{count}</span>
           </>
         );
         // A ROW STAYS A ROW (H's gate on 5c142650): in a column (Analysis, "Search in") each type is a left-aligned list row with its
@@ -250,8 +251,8 @@ export function TypeFilter({
       {/* RULE 3: the server's number, or no number. */}
       {applied?.applied && (
         <span className="ms-auto font-mono text-xs tabular-nums text-slateish-400">
-          {applied.documents_in_scope} document
-          {applied.documents_in_scope === 1 ? "" : "s"} covered
+          {applied.documents_in_scope} paper
+          {applied.documents_in_scope === 1 ? "" : "s"} searched
         </span>
       )}
     </div>
@@ -261,7 +262,8 @@ export function TypeFilter({
 /** The sentence a screen shows when a filter is on but the last run predates
  *  it, so no `applied_scope` exists yet. Kept here so every screen says the
  *  same thing. */
-export function pendingFilterNotice(selected: string[]): string | null {
+export function pendingFilterNotice(selected: string[], vocabulary: TypeVocabulary | null): string | null {
   if (selected.length === 0) return null;
-  return `Filter set to ${selected.join(", ")}. Run again to apply it.`;
+  const words = selected.map((s) => vocabulary?.kinds.find((k) => k.kind === s)?.label ?? s);
+  return `The next answer looks only in: ${words.join(", ")}.`;
 }

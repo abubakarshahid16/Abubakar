@@ -3068,6 +3068,8 @@ export interface ClassificationScope {
   types?: string[];
   disciplines?: string[];
   subject_ids?: string[];
+  /** What the papers are, by the ids of `by_kind` above. */
+  kinds?: string[];
 }
 
 /** What the backend actually applied, echoed back. The screen renders the
@@ -3080,6 +3082,7 @@ export interface AppliedScope {
   types: string[];
   disciplines: string[];
   subject_ids: string[];
+  kinds?: string[];
   documents_in_scope: number;
 }
 

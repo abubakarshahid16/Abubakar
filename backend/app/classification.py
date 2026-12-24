@@ -1735,18 +1735,22 @@ class ScopeFilter:
     roles: tuple[str, ...] = ()
     equipment_types: tuple[str, ...] = ()
     projects: tuple[str, ...] = ()
+    #: What a paper IS, as the Documents page's type buttons say it (`document_register.BUTTON_IDS`).
+    kinds: tuple[str, ...] = ()
 
     @property
     def is_empty(self) -> bool:
         return not (self.types or self.disciplines or self.subject_ids
-                    or self.roles or self.equipment_types or self.projects)
+                    or self.roles or self.equipment_types or self.projects
+                    or self.kinds)
 
     def as_api(self) -> dict:
         return {"types": list(self.types), "disciplines": list(self.disciplines),
                 "subject_ids": list(self.subject_ids),
                 "roles": list(self.roles),
                 "equipment_types": list(self.equipment_types),
-                "projects": list(self.projects)}
+                "projects": list(self.projects),
+                "kinds": list(self.kinds)}
 
 
 def narrow_to_scope(
@@ -1815,6 +1819,17 @@ def narrow_to_scope(
         clauses.append(f"c.project IN ({marks})")
         params.extend(wanted.projects)
 
+    of_kind = None
+    if wanted.kinds:
+        # THE one answer to "what is this paper" (owner C.6), so a filter finds exactly the papers its button counted. It covers
+        # papers with no classification row too, so it is not one more clause over that table.
+        from . import document_register, document_register_list
+
+        of_kind = {d for d, kind in document_register_list.kinds(scope.allowed_document_ids).items()
+                   if document_register.SHOWN_AS.get(kind, kind) in wanted.kinds}
+        if not (clauses or wanted.subject_ids):
+            return frozenset(of_kind & set(scope.allowed_document_ids)), True
+
     sql = ["SELECT DISTINCT c.document_id FROM document_classification c"]
     if wanted.subject_ids:
         marks = ",".join("?" * len(wanted.subject_ids))
@@ -1826,6 +1841,8 @@ def narrow_to_scope(
         sql.append(" WHERE " + " AND ".join(clauses))
 
     matched = {r[0] for r in connect().execute("".join(sql), params)}
+    if of_kind is not None:
+        matched &= of_kind
     # THE INTERSECTION. Never a union, and never the matched set on its own:
     # a classification says nothing about who may read a document.
     return frozenset(matched & set(scope.allowed_document_ids)), True

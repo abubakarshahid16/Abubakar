@@ -6,7 +6,7 @@
  * after the feature is deleted, so every assertion below is anchored to
  * something a deleted feature could not produce:
  *
- *  - ticking a type puts `scope.types` in the body of ALL THREE analysis
+ *  - ticking a type puts `scope.kinds` in the body of ALL THREE analysis
  *    calls (summary, gaps, recommendations) - the same scope to every engine,
  *    because the backend's shared narrowing function exists so two panels on
  *    one screen can never answer about different slices of the corpus.
@@ -127,6 +127,12 @@ const COVERAGE = {
     { type: "Drawing", in_register: 10, uploaded: 4, unconfirmed: 0 },
     { type: "Specification", in_register: 20, uploaded: 16, unconfirmed: 0 },
   ],
+  // THE one count by kind, as the Documents page's buttons say it; nobody holds a P&ID here
+  by_kind: [
+    { kind: "drawing", label: "Drawing", count: 4 },
+    { kind: "pid", label: "P&ID", count: 0 },
+    { kind: "specification", label: "Specification", count: 16 },
+  ],
   by_discipline: [],
   by_subject: [],
   needs_classification: 0,
@@ -190,16 +196,16 @@ async function waitForVocabulary() {
 async function askWithBothToggles(user: ReturnType<typeof userEvent.setup>) {
   // Turn on every engine that takes a scope: summary (the default, via
   // "focused" mode), gaps and recommendation.
-  await user.click(screen.getByRole("checkbox", { name: /gap analysis/i }));
-  await user.click(screen.getByRole("checkbox", { name: /generate recommendation/i }));
+  await user.click(screen.getByRole("checkbox", { name: /compare the papers/i }));
+  await user.click(screen.getByRole("checkbox", { name: /add advice/i }));
   await user.type(screen.getByLabelText("Question"), "what is the pressure floor");
-  await user.click(screen.getByRole("button", { name: "Run analysis" }));
+  await user.click(screen.getByRole("button", { name: "Get the answer" }));
 }
 
 // -------------------------------------------------------------- the request
 
 describe("AnalysisModeScreen: the Search in filter reaches every engine identically", () => {
-  it("puts scope.types in the body of the summary, gaps AND recommendation calls", async () => {
+  it("puts scope.kinds in the body of the summary, gaps AND recommendation calls", async () => {
     const user = userEvent.setup();
     const { bodies } = mockFetch({
       "/analysis/summary": () => Promise.resolve(json(summaryBody())),
@@ -222,8 +228,8 @@ describe("AnalysisModeScreen: the Search in filter reaches every engine identica
     // ones, which is exactly the defect the backend's shared narrowing
     // function was written to make impossible from its side.
     for (const route of ["/analysis/summary", "/analysis/gaps", "/analysis/recommendations"]) {
-      expect((bodies[route][0] as { scope?: { types: string[] } }).scope).toEqual({
-        types: ["Drawing"],
+      expect((bodies[route][0] as { scope?: { kinds: string[] } }).scope).toEqual({
+        kinds: ["drawing"],
       });
     }
   });
@@ -237,7 +243,7 @@ describe("AnalysisModeScreen: the Search in filter reaches every engine identica
     await waitForVocabulary();
 
     await user.type(screen.getByLabelText("Question"), "what is the pressure floor");
-    await user.click(screen.getByRole("button", { name: "Run analysis" }));
+    await user.click(screen.getByRole("button", { name: "Get the answer" }));
 
     await waitFor(() => expect(bodies["/analysis/summary"]).toHaveLength(1));
     // Not `scope: undefined` reaching JSON.stringify (which would also drop
@@ -250,6 +256,16 @@ describe("AnalysisModeScreen: the Search in filter reaches every engine identica
 });
 
 // -------------------------------------------------------------- the render
+
+describe("AnalysisModeScreen: the types offered are the Documents page's own", () => {
+  it("offers each type with its count, and leaves out a type no paper has", async () => {
+    mockFetch({});
+    render(<AnalysisModeScreen />);
+    await waitForVocabulary();
+    expect(screen.getByRole("checkbox", { name: /^Specification\s*16$/ })).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: /P&ID/ })).toBeNull();
+  });
+});
 
 describe("AnalysisModeScreen: the rendered scope count is the server's, never a local count", () => {
   it("renders documents_in_scope from applied_scope even though it differs from the ledger's document count", async () => {
@@ -279,9 +295,9 @@ describe("AnalysisModeScreen: the rendered scope count is the server's, never a 
 
     await user.click(screen.getByRole("checkbox", { name: /^Drawing/ }));
     await user.type(screen.getByLabelText("Question"), "what is the pressure floor");
-    await user.click(screen.getByRole("button", { name: "Run analysis" }));
+    await user.click(screen.getByRole("button", { name: "Get the answer" }));
 
-    expect(await screen.findByText(/7 documents covered/)).toBeInTheDocument();
+    expect(await screen.findByText(/7 papers searched/)).toBeInTheDocument();
   });
 
   it("shows the pending notice, not a stale count, once the ticks change after a run", async () => {
@@ -307,16 +323,16 @@ describe("AnalysisModeScreen: the rendered scope count is the server's, never a 
 
     await user.click(screen.getByRole("checkbox", { name: /^Drawing/ }));
     await user.type(screen.getByLabelText("Question"), "what is the pressure floor");
-    await user.click(screen.getByRole("button", { name: "Run analysis" }));
-    expect(await screen.findByText(/3 documents covered/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Get the answer" }));
+    expect(await screen.findByText(/3 papers searched/)).toBeInTheDocument();
 
     // Reticking after the run - the count it described no longer describes
     // what a fresh run would search.
     await user.click(screen.getByRole("checkbox", { name: /^Specification/ }));
 
-    expect(screen.queryByText(/3 documents covered/)).toBeNull();
+    expect(screen.queryByText(/3 papers searched/)).toBeNull();
     expect(
-      screen.getByText(/Filter set to Drawing, Specification\. Run again to apply it\./),
+      screen.getByText(/The next answer looks only in: Drawing, Specification\./),
     ).toBeInTheDocument();
   });
 });
@@ -347,13 +363,13 @@ describe("AnalysisModeScreen: an empty result under an active filter explains wh
 
     await user.click(screen.getByRole("checkbox", { name: /^Drawing/ }));
     await user.type(screen.getByLabelText("Question"), "what is the pressure floor");
-    await user.click(screen.getByRole("button", { name: "Run analysis" }));
+    await user.click(screen.getByRole("button", { name: "Get the answer" }));
 
     expect(
-      await screen.findByText(/The type filter narrowed the search, and nothing it covers matched/),
+      await screen.findByText(/Only the types you chose were searched, and nothing in them matched/),
     ).toBeInTheDocument();
     // The claim this screen must never make when a filter hid the answer.
-    expect(screen.queryByText(/Nothing the retrieval found could be summarised/)).toBeNull();
+    expect(screen.queryByText(/Nothing was found that could be written/)).toBeNull();
   });
 
   it("keeps the unfiltered empty wording when no filter is active", async () => {
@@ -375,10 +391,10 @@ describe("AnalysisModeScreen: an empty result under an active filter explains wh
     await waitForVocabulary();
 
     await user.type(screen.getByLabelText("Question"), "what is the pressure floor");
-    await user.click(screen.getByRole("button", { name: "Run analysis" }));
+    await user.click(screen.getByRole("button", { name: "Get the answer" }));
 
     expect(
-      await screen.findByText(/Nothing the retrieval found could be summarised/),
+      await screen.findByText(/Nothing was found that could be written/),
     ).toBeInTheDocument();
     expect(screen.queryByText(/The type filter narrowed the search/)).toBeNull();
   });

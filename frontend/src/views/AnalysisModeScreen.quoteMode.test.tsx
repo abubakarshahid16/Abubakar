@@ -1,7 +1,7 @@
 /**
  * #607: Quote mode runs only what its label says. Choosing Quote does not
  * switch Gap analysis on: the Gap analysis toggle stays off, the run plan
- * lists it as Off, and the result is a "Quoted evidence" section, not a
+ * lists it as Off, and the result is a "The papers' own words" section, not a
  * "Gap analysis" one. A truncated (work-budget) result says so.
  */
 import { render, screen, within } from "@testing-library/react";
@@ -59,11 +59,11 @@ describe("Quote mode does not switch Gap analysis on", () => {
   it("leaves the Gap analysis checkbox unchecked after Quote is chosen", async () => {
     const user = userEvent.setup();
     render(<AnalysisModeScreen />);
-    await user.click(screen.getByRole("radio", { name: /Quote/ }));
-    const box = screen.getByRole("checkbox", { name: /gap analysis/i }) as HTMLInputElement;
+    await user.click(screen.getByRole("radio", { name: /Quotes only/ }));
+    const box = screen.getByRole("checkbox", { name: /compare the papers/i }) as HTMLInputElement;
     expect(box.checked).toBe(false);
-    const plan = screen.getByRole("region", { name: "Selected analysis work" });
-    expect(within(plan).getByText("Quoted evidence")).toBeInTheDocument();
+    const plan = screen.getByRole("region", { name: "What you will get" });
+    expect(within(plan).getByText("Papers' own words")).toBeInTheDocument();
   });
 
   it("shows Quoted evidence after a Quote run and no Gap analysis section", async () => {
@@ -71,12 +71,12 @@ describe("Quote mode does not switch Gap analysis on", () => {
     route(calls);
     const user = userEvent.setup();
     render(<AnalysisModeScreen />);
-    await user.click(screen.getByRole("radio", { name: /Quote/ }));
+    await user.click(screen.getByRole("radio", { name: /Quotes only/ }));
     await user.type(screen.getByLabelText("Question"), "what is the pressure floor");
-    await user.click(screen.getByRole("button", { name: "Run analysis" }));
-    expect(await screen.findByRole("region", { name: "Quoted evidence" })).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Gap analysis" })).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Gap analysis" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Get the answer" }));
+    expect(await screen.findByRole("region", { name: "The papers' own words" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Comparison of the papers" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Comparison of the papers" })).toBeNull();
     expect(calls.filter((url) => url.includes("/analysis/summary"))).toHaveLength(0);
   });
 
@@ -85,11 +85,11 @@ describe("Quote mode does not switch Gap analysis on", () => {
     route(calls, gapsBody({ truncated: true, truncation_reason: "time budget of 25 s reached" }));
     const user = userEvent.setup();
     render(<AnalysisModeScreen />);
-    await user.click(screen.getByRole("radio", { name: /Quote/ }));
+    await user.click(screen.getByRole("radio", { name: /Quotes only/ }));
     await user.type(screen.getByLabelText("Question"), "what is the pressure floor");
-    await user.click(screen.getByRole("button", { name: "Run analysis" }));
-    const section = await screen.findByRole("region", { name: "Quoted evidence" });
-    expect(within(section).getByText(/Partial result: time budget of 25 s reached/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Get the answer" }));
+    const section = await screen.findByRole("region", { name: "The papers' own words" });
+    expect(within(section).getByText(/Not complete: time budget of 25 s reached/)).toBeInTheDocument();
   });
 
   it("does not claim a partial result when the run finished", async () => {
@@ -97,10 +97,10 @@ describe("Quote mode does not switch Gap analysis on", () => {
     route(calls, gapsBody({ truncated: false, truncation_reason: null }));
     const user = userEvent.setup();
     render(<AnalysisModeScreen />);
-    await user.click(screen.getByRole("radio", { name: /Quote/ }));
+    await user.click(screen.getByRole("radio", { name: /Quotes only/ }));
     await user.type(screen.getByLabelText("Question"), "what is the pressure floor");
-    await user.click(screen.getByRole("button", { name: "Run analysis" }));
-    const section = await screen.findByRole("region", { name: "Quoted evidence" });
+    await user.click(screen.getByRole("button", { name: "Get the answer" }));
+    const section = await screen.findByRole("region", { name: "The papers' own words" });
     expect(within(section).queryByText(/Partial result/)).toBeNull();
   });
 });

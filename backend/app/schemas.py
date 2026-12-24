@@ -1501,6 +1501,8 @@ class ClassificationScope(BaseModel):
     types: list[str] = Field(default_factory=list)
     disciplines: list[str] = Field(default_factory=list)
     subject_ids: list[str] = Field(default_factory=list)
+    #: what the papers ARE, by the ids of the Documents page's type buttons (`document_register.BUTTONS`)
+    kinds: list[str] = Field(default_factory=list, max_length=30)
 
 
 class AppliedScope(BaseModel):
@@ -1517,6 +1519,7 @@ class AppliedScope(BaseModel):
     types: list[str] = Field(default_factory=list)
     disciplines: list[str] = Field(default_factory=list)
     subject_ids: list[str] = Field(default_factory=list)
+    kinds: list[str] = Field(default_factory=list)
     documents_in_scope: int = Field(
         description="how many documents the search could actually reach after "
                     "the filter and the caller's own grants were intersected")

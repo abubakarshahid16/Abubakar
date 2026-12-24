@@ -24,7 +24,7 @@ function descriptions(): string[] {
       onToggle={() => {}}
     />,
   );
-  const group = screen.getByRole("group", { name: /analysis mode/i });
+  const group = screen.getByRole("group", { name: /kind of answer/i });
   return Array.from(group.querySelectorAll("input[type=radio]")).map((input) => {
     const descId = input.getAttribute("aria-describedby");
     expect(descId).toBeTruthy();

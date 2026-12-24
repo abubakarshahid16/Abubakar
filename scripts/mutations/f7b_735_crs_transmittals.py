@@ -31,7 +31,7 @@ MUTATIONS: tuple[Mutation, ...] = (
        '    clean = lambda v: (" ".join(v.split()) or None) if isinstance(v, str) else None  # noqa: E731',
        "    clean = lambda v: v  # noqa: E731", "printed_on_the_sheet or clears_a_number"),
     _m(7206, "the Reports page list renders nothing", FRONTEND_SRC / "views" / "ReviewCrsList.tsx",
-       "        {runs !== null && runs.length > 0 && !narrow && (", "        {false && (", "lists each run",
+       "        {groups.length > 0 && !narrow && (", "        {false && (", "lists each run",
        target=_F, runner="vitest"),
     _m(7207, "the transmittal form does not save", FRONTEND_SRC / "components" / "review" / "CrsPreviewSheet.tsx",
        "    const res = await reviewsApi.setCrsTransmittals(runId, {\n      company_transmittal: company, contractor_transmittal: contractor,\n    });",
