@@ -6,7 +6,7 @@ answers it. A question given to a person on the TQ and CFC page (`assignee_user_
 
 THE CLAUSES are read by code from the form's REFERENCE lines only (`technical_query_cited.reference_lines`): the rest of a form quotes the
 contract's procedure for asking, which says nothing about the question. A clause counts only when the whole
-entry says nothing but a schedule and its clause ("Schedule B, Attachment V, Rev 6, Section 7.2"; "clause 4.2 of Schedule B"): each part numbers
+entry says nothing but a schedule and its clause ("Schedule B, Attachment V, Rev 6, Section 7.2"): each part numbers
 its own clauses, and a wrong pair would be an invented reference. Any other is left out, and the page says how many questions gave one. No model, nothing leaves the computer.
 
 ACCESS (rule 5). Only the questions the caller may open are counted, and a question with a paper the caller may not open gives no clause.
@@ -89,31 +89,30 @@ def _people(conn, owed: list[dict]) -> list[dict]:
 
 _NO = r"(?!0)(\d{1,3}(?:\.\d{1,3}){0,4})"
 _WORD = r"(?i:sub-?clause|clause|section|article|para(?:graph)?)s?\s*(?:(?i:no)\.?\s*)?"
-_LABEL = r"[\"\u201c']?([A-Z]{1,5}|\d{1,2})[\"\u201d']?"
+_LABEL = r"[\"\u201c']?([A-Z]|[IVX]{1,5}|\d{1,2})[\"\u201d']?"
 _SCHEDULE = rf"(?i:schedule)\s+{_LABEL}"
 _LOWER = rf"(?i:(attachment|appendix|annex|exhibit))\s+{_LABEL}"
 _REV = r"(?:[\s,\u2013-]*\(?(?i:rev(?:ision)?)\.?\s*\d{1,3}\)?)?"
 _GAP = r"[\s,:\u2013-]+"
-#: The two ways a reference is written that leave no doubt whose clause it is.
-_FORMS = (
-    re.compile(rf"{_SCHEDULE}{_REV}(?:{_GAP}{_LOWER}{_REV})?{_GAP}{_WORD}{_NO}"),
-    re.compile(rf"{_WORD}{_NO}\s+(?i:of|in)\s+{_SCHEDULE}{_REV}"),
-)
+#: The one way a reference is written that leaves no doubt whose clause it is: the part first, its clause straight after it.
+_PLACED = re.compile(rf"{_SCHEDULE}{_REV}(?:{_GAP}{_LOWER}{_REV})?{_GAP}{_WORD}{_NO}")
+#: An entry that goes on over the end of its line.
+_GOES_ON = re.compile(r"(?:[,:\u2013-]|\b(?i:of|to|in|under|and|the|no\.?))[\s|]*$")
 _ENTRY = re.compile(r"^[\s|]*(?:(?i:ref)\.?\s*\d{1,2}\b[\s|.:)\u2013-]*)?")
 
 
-def placed(line: str) -> list[str]:
-    """The clauses of a reference line, each once: "Schedule B, Attachment V, clause 7.2". The WHOLE entry (between semicolons) must be one of the
-    two forms: one schedule and one clause. With a list, a bracket or any other word in it, whose clause it is would be a guess
-    (four reviews of 24 Dec 2026 each found such a pair)."""
-    out = []
-    for piece in _ENTRY.sub("", line).split(";"):
-        piece = piece.strip(" \t|.,")
-        if m := _FORMS[0].fullmatch(piece):
-            schedule, word, lower, number = m.groups()
-            out.append(f"Schedule {schedule}{f', {word.capitalize()} {lower}' if word else ''}, clause {number}")
-        elif m := _FORMS[1].fullmatch(piece):
-            out.append(f"Schedule {m.group(2)}, clause {m.group(1)}")
+def placed(lines: list[str]) -> list[str]:
+    """The clauses of a form's reference lines, each once: "Schedule B, Attachment V, clause 7.2". The WHOLE entry (a line, or its part between
+    semicolons) must be one schedule and then one clause, and neither it nor the line before may run on. In any other wording, whose clause it is
+    would be a guess (five reviews of 24 Dec 2026 each found such a pair)."""
+    out, before = [], ""
+    for line in lines:
+        whole = not (_GOES_ON.search(before) or _GOES_ON.search(line))
+        before = line
+        for piece in _ENTRY.sub("", line).split(";") if whole else ():
+            if m := _PLACED.fullmatch(piece.strip(" \t|.")):
+                schedule, word, lower, number = m.groups()
+                out.append(f"Schedule {schedule}{f', {word.capitalize()} {lower}' if word else ''}, clause {number}")
     return list(dict.fromkeys(out))
 
 
@@ -132,7 +131,7 @@ def _named(row: dict) -> list[str]:
     pages = technical_query_company_words.context([p for p in pages if isinstance(p, dict)], row["ref_key"])
     pages = technical_query_company_words.for_the_app(pages, row["ref_key"])[0]  # whose words are not certain: only what stands before COMPANY's box
     texts = [str(p.get("text") or "") for p in pages]  # the forms only: whose words an e-mail's are is less certain
-    found = list(dict.fromkeys(c for line in technical_query_cited.reference_lines(texts) for c in placed(line)))
+    found = placed(technical_query_cited.reference_lines(texts))
     _kept[row["id"]] = (mark, found)
     return found
 

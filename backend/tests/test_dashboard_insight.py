@@ -65,12 +65,13 @@ B42 = "Schedule B, clause 4.2"
     ("| Ref 2: | Schedule B, Section 4.2 |", [B42]),
     ("Schedule \u201cB\u201d Rev. 07, Clause No. 4.2.", [B42]),
     ("Schedule B - Attachment V, Rev 6, Section 7.2", ["Schedule B, Attachment V, clause 7.2"]),
-    ("Schedule C clause 1.1; clause 4.2 of Schedule B", ["Schedule C, clause 1.1", B42]),
+    ("Schedule C clause 1.1; Schedule B clause 4.2", ["Schedule C, clause 1.1", B42]),
     # anything else in the entry: whose clause it is would be a guess
     *((x, []) for x in (
         "Schedule B clause 4.2, Schedule C clause 1.1", "Schedule A and Schedule B clause 4.2", "Schedule B clause 4.2, Attachment V clause 1.1",
         "Schedule B clause 4.2 and Attachment V", "Attachment V, clause 4.2", "Schedule B clause 4.2, meeting minutes section 9.1",
-        "Schedule B, clause 7.1 of the Agreement", "Schedule B, clause 7.1 (of the Agreement)", "Schedule B (see DS-100) clause 3.1", "clause 4.2 of Schedule B, Attachment V",
+        "Schedule B, clause 7.1 of the Agreement", "Schedule B, clause 7.1 (of the Agreement)", "Schedule B (see DS-100) clause 3.1", "clause 4.2 of Schedule B, Attachment V", "Section 7.2 of Schedule B,\nAttachment V", "Section 7.2 of Schedule B\nAttachment V, Rev 6",
+        "Attachment V of\nSchedule B, Section 7.2", "Schedule B, Section 7.2,\n8.1 of Schedule C", "Section 7.2 of Schedule B; Attachment V", "SCHEDULE DELAY, CLAUSE 8.2", "SCHEDULE OF SECTION 4.2",
         "schedule of works, clause 4.2", "Clause 4.2, Schedule B, Clause 5.1, Schedule C", "Section 7.2 - Schedule B - Section 8.1 - Schedule C",
         "Attachment V of Schedule B, Rev 6, Section 7.2", "Attachment V, clause 4.2 of Schedule B", "Section 7.2 of Schedule B Scope of Work Attachment V",
         "clause 4.2 of Schedule B, Att. V", "Schedule B clause 4.2, 5.1 & 6.1 of Schedule C", "Schedule B clause 4.2 and clause 5.1, Schedule C",
@@ -81,7 +82,7 @@ B42 = "Schedule B, clause 4.2"
     ("Schedule B; clause 7.1 of the Agreement", []),
 ])  # fmt: skip
 def test_a_clause_is_never_given_to_a_part_its_line_does_not_write_beside_it(line, said):
-    assert dashboard_insight.placed(line) == said
+    assert dashboard_insight.placed(line.split("\n")) == said
 
 
 def test_a_closed_question_names_no_clause_and_a_changed_form_is_read_again():
