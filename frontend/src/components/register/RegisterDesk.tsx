@@ -127,12 +127,15 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
   }, [initialSearch, visit]);
 
   // the paper just settled stays in view though its list no longer holds it: a second press never lands on the next paper's button
-  const saved = (id: string, role: DocumentRole) => { setView((v) => ({ ...v, open: id })); onRole(id, role); };
+  // (a save can end after the person went on to another paper: that one stays)
+  const inView = useRef<string | null>(null);
+  const saved = (id: string, role: DocumentRole) => { if (inView.current === id) setView((v) => ({ ...v, open: id })); onRole(id, role); };
   const page = answer?.page ?? null;
   const loading = shown === "desk" && answered !== null && answered !== asking && !failed;
   const rows = page?.rows ?? [];
   const first = rows.some((r) => r.document_id === held) ? held : rows[0]?.document_id ?? null;
   const chosenId = open ?? (wide() ? first : null);
+  useEffect(() => { inView.current = chosenId; }, [chosenId]);
   if (held !== first) setHeld(first); // during the draw, not after it: a newer paper can arrive before an effect has run
   const listed = shown === "columns" ? columns ?? answer : answer; // what the tiles, the types and the heading speak of
   const onColumns = useCallback((p: RegisterPage) => setColumns({ page: p, button, need, q }), [button, need, q]);

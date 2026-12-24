@@ -309,9 +309,9 @@ export function ListBar({ children, views, label }: { children: ReactNode; views
 export function ListAndRecord({ list, record, label, busy }: { list: ReactNode; record: ReactNode; label: string; busy?: string }) {
   return (
     <div className="kit-desk">
-      <div className={busy ? "kit-desk__list kit-desk__list--busy" : "kit-desk__list"} aria-busy={busy ? true : undefined}>
+      <div className={busy ? "kit-desk__list kit-desk__list--busy" : "kit-desk__list"}>
         <p className="kit-busy" role="status">{busy ? <><i aria-hidden="true" />{busy}</> : null}</p>
-        {list}
+        <div aria-busy={busy ? true : undefined}>{list}</div>
       </div>
       {record ? <aside className="kit-desk__record" aria-label={label}>{record}</aside> : null}
     </div>

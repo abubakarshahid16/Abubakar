@@ -22,9 +22,10 @@ let calls: URL[] = [];
 let status = 200;
 let extra: RegisterRow[] | null = null;
 let recordStatus = 200;
+let hold: Promise<void> = Promise.resolve(); // a save that is still on its way
 
 beforeEach(() => {
-  calls = []; status = 200; extra = null; recordStatus = 200;
+  calls = []; status = 200; extra = null; recordStatus = 200; hold = Promise.resolve();
   vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
     const url = new URL(String(input), "http://x");
     calls.push(url);
@@ -33,7 +34,7 @@ beforeEach(() => {
     if (recordStatus !== 200 && !url.searchParams.has("limit")) {
       return Promise.resolve(new Response(JSON.stringify({ detail: { code: recordStatus === 404 ? "not_found" : "internal", message: "Invented reason." } }), { status: recordStatus, headers: { "Content-Type": "application/json" } }));
     }
-    if (url.pathname.endsWith("/bulk/role")) return json({ updated: ["c"], unchanged: [], failed: [] });
+    if (url.pathname.endsWith("/bulk/role")) return hold.then(() => json({ updated: ["c"], unchanged: [], failed: [] }));
     const need = url.searchParams.get("needs"), button = url.searchParams.get("button") ?? "all";
     const base = ROWS.filter((r) => !need || r.needs!.includes(need as never));
     if (button === "nonsense") { status = 422; const refused = json({ detail: { code: "invalid_parameter", message: "No such type." } }); status = 200; return refused; }
@@ -294,6 +295,25 @@ it("the app's suggestion is one press, never a choice already made; what tells s
   expect(props.onRole).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Yes, use it as contract document" }));
   await waitFor(() => expect(props.onRole).toHaveBeenCalledWith("c", "CONTRACT_DOCUMENT"));
+});
+
+it("the paper just settled stays in view, but a save that ends late never takes the place of the paper chosen since", async () => {
+  const use = { role: "CONTRACT_DOCUMENT", label: "Contract document", reason: "an invented reason" };
+  extra = [row("a", { role: null, needs: ["role"], role_suggestion: use }), row("b", { role: null, needs: ["role"], role_suggestion: use })];
+  const props = show();
+  const yes = () => screen.getByRole("button", { name: "Yes, use it as contract document" });
+  const record = await screen.findByRole("complementary", { name: "The chosen paper" });
+  let done = () => {};
+  hold = new Promise((resolve) => { done = resolve; });
+  fireEvent.click(yes());
+  fireEvent.click(screen.getByRole("button", { name: /Title b/ }));
+  done();
+  await waitFor(() => expect(props.onRole).toHaveBeenCalledWith("a", "CONTRACT_DOCUMENT"));
+  expect(within(record).getByRole("heading", { level: 2 })).toHaveTextContent("Title b");
+  extra = [row("a", { role: null, needs: ["role"], role_suggestion: use })]; // b leaves the list once its use is saved
+  fireEvent.click(yes());
+  await waitFor(() => expect(props.onRole).toHaveBeenLastCalledWith("b", "CONTRACT_DOCUMENT"));
+  expect(within(record).getByRole("heading", { level: 2 })).toHaveTextContent("Title b");
 });
 
 it("nothing stands chosen that is not saved: no use shows \u201cChoose one\u201d and no Save; a saved use is said in words and changed on purpose", async () => {
