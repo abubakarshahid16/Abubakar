@@ -71,7 +71,9 @@ def backup(live_path: str, backup_dir: str) -> str:
     dest_path = str(dest_file)
     dest = sqlite3.connect(dest_path)
     with dest:
-        src.backup(dest)  # WAL-safe online copy of EVERYTHING
+        # WAL-safe online copy of EVERYTHING, in ONE step (`pages=-1`). A copy made in small steps (the sqlite3 program's `.backup`,
+        # or `pages=100`) starts over at every write of another connection: beside a working app it never ends (25 Dec 2026).
+        src.backup(dest, pages=-1)
     # The copy inherits WAL mode from the source, so the backup would grow
     # its own -wal sidecar the moment it is touched - recreating the very
     # three-file trap this tool exists to avoid. DELETE mode checkpoints

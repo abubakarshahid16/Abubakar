@@ -1111,6 +1111,7 @@ def connect() -> sqlite3.Connection:
         # can roll back the last few transactions committed before it.
         # `SQLITE_SYNCHRONOUS=FULL` in backend/.env restores the old behaviour.
         conn.execute(f"PRAGMA synchronous = {sqlite_synchronous()}")
+        conn.execute(f"PRAGMA journal_size_limit = {WAL_KEPT_BYTES}")
         _local.conn = conn
     return conn
 
@@ -1139,6 +1140,11 @@ def _enable_wal(conn: sqlite3.Connection) -> None:
                 raise
             time.sleep(0.02)
 
+
+#: A write-ahead file that grew while a long read held it (a copy of a big database) is cut back to this when it starts over. Without a
+#: limit SQLite keeps the largest size it ever had: 5.8 GB on the live app after a night of unfinished copies (25 Dec 2026). Nothing is
+#: lost: SQLite cuts it only after everything in it stands in the database.
+WAL_KEPT_BYTES = 256 * 1024 * 1024
 
 #: The two values `settings.sqlite_synchronous` may take. Anything else would
 #: be interpolated into a PRAGMA, so it is refused rather than passed through.
