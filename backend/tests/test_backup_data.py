@@ -46,6 +46,16 @@ def world(tmp_path):
     conn.close()
 
 
+def test_the_search_table_is_named_and_not_copied(world):
+    data, root = world
+    (data / "vector_table").mkdir()
+    (data / "vector_table" / "table-1.f32").write_bytes(b"x" * 64)
+    made = backup(data, root)
+    manifest = json.loads((made / "MANIFEST.json").read_text(encoding="utf-8"))
+    assert not (made / "vector_table").exists()
+    assert [d["path"] for d in manifest["not_backed_up"]] == ["vector_table/table-1.f32"]
+
+
 def test_the_whole_folder_is_backed_up_with_the_wal_rows_and_no_sidecars(world):
     data, root = world
     made = backup(data, root)

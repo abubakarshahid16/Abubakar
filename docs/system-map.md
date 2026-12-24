@@ -850,6 +850,7 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `merged_state` | Where a merged PDF's split stands, in one place: which splits run now (switch on, no error, accepted or not yet read in), which files every count leaves out, when an offer is shown (five parts or more), accept, stop and give up (WP008) |
 | `merged_view` | What the screens are told about a merged PDF and its parts: counts, and where a part's pages sit in the merged file; never names a document the caller may not read (WP008) |
 | `vector_store` | The dense-search vector store: ONE interface, two EXACT backends |
+| `vector_table` | Every search vector in one mapped table: the quick half of the search by meaning; a paper that changed since is asked in the index |
 | `vectorcache` | The exact numpy backend of the vector store: one memory-mapped matrix |
 | `vision_reader` | Read a contractor datasheet into facts |
 | `warmup` | Background warm-up at startup: models and acronym maps, off the request path |
