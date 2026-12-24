@@ -27,7 +27,7 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `agent_subject` | Subject check for compare_number: a figure is compared only with the same subject (#1690) |
 | `absence` | ONE RULE FOR ABSENCE (#450, #451): not found is never a positive outcome |
 | `access` | Request-scoped authorisation. Computed once, server-side, per request |
-| `acronyms` | Acronym expansions harvested from the documents themselves |
+| `acronyms` | Acronym expansions harvested from the documents themselves; one list a paper, kept in a file over a restart |
 | `admin` | Administration: users, disciplines and document grants |
 | `admin_test_accounts` | Which accounts are test accounts (a reserved test e-mail domain or a name that is a test marker); moved out of `admin.py`. |
 | `admin_explorer` | Read-only database explorer for the Administration page. Phase 8 |
