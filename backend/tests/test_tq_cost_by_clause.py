@@ -11,7 +11,7 @@ from app import technical_query_reply_format as F
 from tests.test_tq_decide_first import (  # noqa: F401 - fixture
     LETTER,
     PROMPT,
-    SHEET,
+    SHEET, WIDE,
     _asks,
     _held,
     _on,
@@ -62,11 +62,17 @@ def test_words_on_a_price_or_on_precedence_decide_nothing(quote):
     assert not any(K.clause_decides(answer, "It is at no cost.", quote) for answer in ("no_impact", "contractor", "company"))
 
 
-def _written(said: str) -> dict:
-    """The letter of `_sheet`, its cost sentence as the writer worded it, as a stored AI draft."""
+def _letter_of(said: str) -> dict:
+    """The writer's letter for `_sheet`, with its cost sentence as it worded it."""
     letter = {**LETTER, "evaluation": ["There is no conflict.", *LETTER["evaluation"]], "position": {"proposal": said, "basis": "terms"},
               "stances": [{**LETTER["stances"][0], "paragraph": 2}]}  # fmt: skip
     letter["carried"] = [*(c for c in LETTER["carried"] if c["id"] != "K"), {"id": "K", "sentences": [said], "answer": "no_impact"}, {"id": "C", "sentences": ["There is no conflict."], "answer": "none"}]
+    return letter
+
+
+def _written(said: str) -> dict:
+    """That letter as a stored AI draft."""
+    letter = _letter_of(said)
     return {"answer": F.assemble(D.written("q", SOURCES, _asks(_sheet(), letter, letter)[1])), "citations": [], "model": "m"}
 
 
@@ -83,6 +89,39 @@ def test_the_writers_own_wording_of_the_position_is_never_used(said):
     draft = _written(said)
     assert "at no additional cost to COMPANY" in F.letter_part(draft["answer"]) and said.split(" [")[0] not in draft["answer"]
     assert T.COST_REASON in T.approval_reasons(draft) and T.DECIDED_REASON not in T.approval_reasons(draft)
+
+
+def test_a_condition_the_writer_put_into_the_replaced_sentence_is_seen_to_be_missing():
+    sheet = _sheet()
+    sheet["requests"] = [{**SHEET["requests"][0], "conditions": [f"The lid shall have two locks {WIDE}."]}]
+    both = f"The lid shall have two locks {WIDE} and it applies at no additional cost to COMPANY {MARK}."
+    letter = _letter_of(both)
+    letter["carried"].append({"id": "R1.C1", "sentences": [both], "answer": "point"})
+    draft = {"answer": F.assemble(D.written("q", SOURCES, _asks(sheet, letter, letter)[1])), "citations": [], "model": "m"}
+    assert T.DECIDED_REASON in T.approval_reasons(draft) and "two locks" in draft["answer"]
+
+
+def test_another_word_on_who_pays_elsewhere_in_the_letter_is_told():
+    letter = _letter_of(SAID)
+    other = f"COMPANY takes the difference {MARK}."
+    letter["evaluation"] = [*letter["evaluation"], other]
+    letter["position"] = None
+    letter["carried"] = [*(c for c in letter["carried"] if c["id"] != "K"), {"id": "K", "sentences": [other], "answer": "no_impact"}]
+    assert "COMPANY takes the difference" in D.written("q", SOURCES, _asks(_sheet(), letter, letter)[1]).split('"notes"')[1]
+
+
+@pytest.mark.parametrize("said", [
+    "The Time for Completion of the Works remains unchanged.", "There is no impact on the time for completion of the Works.", "There is no effect on the time to complete the Works."])  # fmt: skip
+def test_a_position_on_the_time_of_the_works_is_held(said):
+    assert K.unproved(said)
+    assert T.approval_reasons({"answer": said, "model": "m"})
+
+
+def test_a_sentence_decided_under_another_request_is_not_told_as_undecided():
+    letter = _letter_of(SAID)
+    kept = next(c["sentences"][0] for c in letter["carried"] if c["id"] == "R1")
+    letter["carried"] = [*(c for c in letter["carried"] if c["id"] != "K"), {"id": "K", "sentences": [SAID, kept], "answer": "no_impact"}]
+    assert D._with_decided_cost(D.settled(_sheet(), SOURCES), letter, letter["carried"])[2] == []
 
 
 @pytest.mark.parametrize("said", [
@@ -102,7 +141,8 @@ def test_a_not_that_the_quoted_words_left_out_is_seen():
     ("company", "CONTRACTOR bears the cost", "COMPANY shall issue a Change Order"), ("no_impact", "COMPANY shall bear the additional cost", "at no additional cost to COMPANY"),
     ("no_impact", "There is no additional cost", "No additional time shall be granted"), ("no_impact", "There is no additional cost and no change to the Time for Completion", "at no additional cost to COMPANY"),
     ("company", "COMPANY bears the cost", "COMPANY may change the Work at any time by Change Order"), ("company", "COMPANY bears the cost", "CONTRACTOR shall request it through a Change Order"),
-    ("contractor", "CONTRACTOR bears the cost", "at no additional cost to CONTRACTOR"),
+    ("contractor", "CONTRACTOR bears the cost", "at no additional cost to CONTRACTOR"), ("contractor", "CONTRACTOR bears the cost", "COMPANY shall supply the lid at its own expense"),
+    ("contractor", "CONTRACTOR bears the cost", "CONTRACTOR bears no additional cost"), ("no_impact", "There is no additional cost", "COMPANY shall not refuse the additional costs"),
 ])  # fmt: skip
 def test_the_sentence_and_its_words_have_to_say_the_same(answer, said, quote):
     assert not K.clause_decides(answer, said, quote)
@@ -164,3 +204,11 @@ def test_a_change_order_to_ask_for_stays_when_company_bears_it():
     sheet = _sheet("company", 'The other lid is settled by a Change Order [S3 "the difference is settled by a Change Order"].')
     sheet["requests"] = [{**SHEET["requests"][0], "to_do": ["Request a Change Order before the work starts."]}]
     assert D.without_claims(D.settled(sheet, SOURCES))["requests"][0]["to_do"] == ["Request a Change Order before the work starts."]
+
+
+def test_the_words_beside_a_held_cost_never_say_a_named_clause_is_missing():
+    from app import technical_query_checked as C
+
+    why = dict(C._WHY)["cost"]
+    assert "without a source" not in why and "no source" not in T.COST_REASON
+    assert "its contract clause" in why and "its contract clause" in T.COST_REASON

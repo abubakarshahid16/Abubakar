@@ -174,6 +174,8 @@ def _source_block(n: int, s: dict, kind: str = "") -> str:
              else f"{s['filename']}, pages {s.get('page_start')}-{s.get('page_end')}")
     if s.get("ai_reading"):
         kind = f"; {chat_tools.AI_READING_WORDS}"
+    if s.get("revision_note"):
+        kind = f"; {s['revision_note']}{kind}"
     return f'[S{n}] ({where}{kind})\n{s["text"]}'
 
 

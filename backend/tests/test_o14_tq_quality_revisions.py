@@ -241,3 +241,47 @@ def test_the_copy_in_the_contract_book_is_no_doubt_and_a_higher_loose_number_doe
         assert _standing("b7", "b8") == {"b7": R.OLDER, "b8": R.NEWEST}
         conn.execute("UPDATE merged_pdf_parts SET child_id='b7' WHERE child_id='b8'")
         assert R.standings(conn, {"b7", "b8"}) == {"b7": R.UNKNOWN, "b8": R.UNKNOWN} and R.older_copies(conn, {"b7", "b8"}) == frozenset()
+
+
+def test_chat_says_of_an_older_copy_what_it_is_and_neither_moves_nor_drops_it():
+    from app import chat_claude_first
+    from app.answer import _build_prompt as build_prompt
+
+    _facts("s7", document_number="ZQ-SCH-007", revision="7")
+    _facts("s8", document_number="ZQ-SCH-007", revision="8")
+    every = frozenset({"s7", "s8"})
+    R._OLD.clear()
+    rows = [{"document_id": d, "filename": f"{d}.pdf", "page_start": 1, "page_end": 1, "text": "Notice within some days."} for d in ("s7", "s8")]
+    with db.connect() as conn:
+        got = R.told_older(conn, rows, every)
+        assert [r["document_id"] for r in got] == ["s7", "s8"] and got[0]["revision_note"] == R.OLDER_WORDS and "revision_note" not in got[1]
+        line = R.OLDER_CITED.format(names="s7.pdf")
+        for result, said in (({"answer": "x [S1]"}, line), ({"answer": "x [S2]"}, None), ({"answer": "x", "cited": [1]}, line), ({"answer": "x"}, None),
+                             ({"answer": "x", "answer_type": "extract"}, line), ({"answer": 'x [S1 "some days"]'}, line)):  # fmt: skip
+            assert R.older_cited(conn, result, rows, every) == said
+        assert R.told_older(conn, rows, frozenset({"s7"})) == rows  # the newer one may not be read: nothing is said of it
+    assert R.OLDER_WORDS in build_prompt("How many days?", got).split("[S2]")[0]
+    assert R.OLDER_WORDS in chat_claude_first._source_block(1, got[0]) and R.OLDER_WORDS not in chat_claude_first._source_block(2, got[1])
+
+
+def test_copies_that_cannot_be_compared_are_given_as_before(monkeypatch):
+    def broken(*_a, **_k):
+        raise RuntimeError("invented")
+
+    R._OLD.clear()
+    monkeypatch.setattr(R, "older_copies", broken)
+    rows = [{"document_id": "s7", "filename": "s7.pdf"}]
+    with db.connect() as conn:
+        assert R.told_older(conn, rows, frozenset({"s7"})) is rows and R.older_cited(conn, {"answer": "x [S1]"}, rows, frozenset({"s7"})) is None
+
+
+def test_two_papers_under_one_number_whose_texts_differ_are_not_two_revisions():
+    _facts("n5", document_number="ZQ-CON-001", revision="5")
+    _facts("n8", document_number="ZQ-CON-001", revision="8")
+    with db.connect() as conn:
+        for doc, word in (("n5", "lid"), ("n8", "door")):
+            conn.execute("DELETE FROM pages WHERE document_id=?", (doc,))
+            conn.execute("INSERT INTO pages(document_id,page_no,text,char_count,needs_ocr,batch_no) VALUES (?,1,?,9000,0,1)", (doc, " ".join(f"{word}{i}" for i in range(2000))))
+        R._READ.clear(), R._HELD.clear(), R._OLD.clear()
+        rows = [{"document_id": "n5", "filename": "n5.pdf"}]
+        assert R.told_older(conn, rows, frozenset({"n5", "n8"})) == rows

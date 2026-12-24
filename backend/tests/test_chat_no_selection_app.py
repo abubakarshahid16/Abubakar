@@ -371,3 +371,15 @@ def test_n3_the_library_is_consented_for_the_app_only_and_never_beyond_the_reada
         with claude_app_lane.app_request():
             assert claude_app_lane.chat_consented() == frozenset({"ctr", "std"})
     assert claude_app_lane._CHAT.get() == frozenset()
+
+
+def test_an_answer_that_cites_an_older_copy_says_so(connected, spies, monkeypatch):
+    from app import technical_query_revisions
+
+    old = sorted(ALL)[0]
+    monkeypatch.setattr(technical_query_revisions, "_OLD", {})
+    monkeypatch.setattr(technical_query_revisions, "older_copies", lambda conn, among, question=None, **_k: frozenset({old}))
+    row = {"document_id": old, "filename": "older.pdf", "page_start": 1, "page_end": 1, "text": "Notice.", "chunk_id": "c", "section": None}
+    monkeypatch.setattr(chat_agentic, "answer", lambda question, **kw: _answer("Notice [S1].", passages=[row], cited=[1], provider="claude", notices=[]))
+    told = _ask("What does the invented contract say on the notice period?")
+    assert technical_query_revisions.OLDER_CITED.format(names="older.pdf") in json.dumps(told)

@@ -117,6 +117,16 @@ describe("the reply inside the contractor's own document", () => {
     await waitFor(() => expect(onKind).toHaveBeenLastCalledWith("letter"));
   });
 
+  it("offers no reply letter while the form is still being made", async () => {
+    let done: (value: unknown) => void = () => {};
+    api.returnedDocument.mockReturnValue(new Promise((resolve) => { done = resolve; }));
+    render(<TechnicalQueryReturnedDocument queryId="q1" status="approved" draftId="d1" letter={<a href="#letter">Plain letter</a>} />);
+    expect(await screen.findByText("Making the document\u2026", { selector: "p.mt-2" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Plain letter" })).toBeNull();
+    done({ ok: true, data: APPROVED });
+    expect(await screen.findByRole("link", { name: "Plain letter" })).toHaveAttribute("href", "#letter");
+  });
+
   it("opens the document's pages in the app", async () => {
     api.returnedDocument.mockResolvedValue({ ok: true, data: APPROVED });
     api.returnedDocumentView.mockResolvedValue({ ok: true, data: { pages: ["data:image/png;base64,AAAA", "data:image/png;base64,BBBB"], total_pages: 2, html: null, note: null } });

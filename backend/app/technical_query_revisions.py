@@ -142,7 +142,6 @@ def _facts(conn, ids: list[str]) -> dict[str, dict[str, Any]]:
 
 def _part_keys(conn, document_id: str, facts: dict[str, Any]) -> set[tuple]:
     from . import contract_checks as CC
-    from .technical_query_cited import _page_one
 
     keys: set[tuple] = set()
     number = _number_key(facts.get("document_number"))
@@ -152,10 +151,10 @@ def _part_keys(conn, document_id: str, facts: dict[str, Any]) -> set[tuple]:
     if title:
         keys.add(("title", title))
     try:
-        parts = CC.package_part([(1, _page_one(conn, document_id))])
+        parts = _once(conn, "part", document_id, lambda texts: tuple(CC.package_part([(1, texts[0] if texts else "")])))
     except Exception as exc:  # noqa: BLE001 - a page that cannot be read gives no part key; the other keys stand
         log.info("revision check: page 1 not read for its part (%s)", type(exc).__name__)
-        parts = []
+        parts = ()
     if parts:
         keys.add(("part", tuple(sorted(str(p) for p in parts))))
     return keys
@@ -258,18 +257,22 @@ def standings(conn, among) -> dict[str, str]:
     return out
 
 
-def older_copies(conn, among, question: str | None = None) -> frozenset[str]:
+def older_copies(conn, among, question: str | None = None, *, by_text: bool = False) -> frozenset[str]:
     """The older revisions among `among` whose newer one is there too: a new reply never reads them. One the question itself names by its
-    revision ("... of Rev 07") stays, so that a query about the change can be answered."""
+    revision ("... of Rev 07") stays, so that a query about the change can be answered. `by_text`: one recorded number is no proof by itself
+    when both texts were read and do not agree (two annexes filed under one contract number)."""
     standing = standings(conn, among)
     facts = _facts(conn, sorted(standing))
     newest = [d for d, s in standing.items() if s == NEWEST]
 
     def proven(d: str, n: str) -> bool:  # a paper is left out only for one with its own number, or whose text was compared and largely agrees both ways
         number = _number_key(facts[d].get("document_number"))
-        if number and number == _number_key(facts[n].get("document_number")):
+        same = bool(number) and number == _number_key(facts[n].get("document_number"))
+        if same and not by_text:
             return True
         x, y = (_once(conn, "words", doc, _groups_of_words) for doc in (d, n))
+        if same and min(len(x), len(y)) < FEWEST:
+            return True
         return min(len(x), len(y)) >= FEWEST and len(x & y) >= AGREE * max(len(x), len(y))
 
     old = {d for d, s in standing.items() if s == OLDER and any(proven(d, n) for n in newest)}
@@ -284,6 +287,45 @@ def older_copies(conn, among, question: str | None = None) -> frozenset[str]:
         return str(r[1] if isinstance(r, tuple) else "" if r is None else r)
 
     return frozenset(d for d in old if mark(d) not in named)
+
+
+#: Said in Chat beside an answer that rests on an older copy.
+OLDER_CITED = "This answer uses an older revision: {names}. A newer revision of it is held, so check there before you rely on it."
+
+
+#: The older copies among one set of readable papers, kept this long (seconds): Chat asks several times in one turn.
+_OLD: dict[frozenset[str], tuple[float, frozenset[str]]] = {}
+OLD_FOR = 60
+
+
+def _older(conn, allowed) -> frozenset[str]:
+    key = frozenset(str(d) for d in allowed or ())
+    seen = _OLD.get(key)
+    if seen is None or time.monotonic() - seen[0] > OLD_FOR:
+        if len(_OLD) > 50:
+            _OLD.clear()
+        seen = _OLD[key] = (time.monotonic(), older_copies(conn, key, by_text=True))
+    return seen[1]
+
+
+def told_older(conn, rows: list[dict[str, Any]], allowed) -> list[dict[str, Any]]:
+    """The passages, in their order, those of an older copy each saying that a newer revision is held (24 Dec 2026: Chat mixed an older revision with the one that
+    replaced it). None is left out or moved: the question may ask for that very copy. Copies that cannot be compared are given as before."""
+    try:
+        old = _older(conn, allowed) if rows else frozenset()
+    except Exception as exc:  # noqa: BLE001 - logged by its kind
+        log.warning("revision check: the older copies could not be told (%s)", type(exc).__name__)
+        return rows
+    return [{**r, "revision_note": OLDER_WORDS} if str(r.get("document_id")) in old else r for r in rows] if old else rows
+
+
+def older_cited(conn, result: dict[str, Any], passages: list[dict[str, Any]], allowed) -> str | None:
+    """The line under a Chat answer that rests on an older copy, naming it, or None. `passages`: what the answer was given, numbered from 1; it rests on those it
+    cites, and an answer that is a quotation on all of them."""
+    cited = {int(n) for n in re.findall(r"\[S(\d{1,3})\b", str(result.get("answer") or ""))} | {n for n in result.get("cited") or [] if isinstance(n, int)}
+    used = passages if result.get("answer_type") == "extract" else [p for n, p in enumerate(passages, start=1) if n in cited]
+    names = sorted({str(r.get("filename") or "") for r in told_older(conn, used, allowed) if r.get("revision_note")} - {""})
+    return OLDER_CITED.format(names=", ".join(names)) if names else None
 
 
 def words(standing: str | None) -> str | None:

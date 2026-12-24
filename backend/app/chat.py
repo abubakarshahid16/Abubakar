@@ -48,6 +48,7 @@ from . import corpus as corpus_mod
 from . import intent as intent_mod
 from . import fts_index
 from . import search as search_mod
+from . import technical_query_revisions
 from . import understanding as understanding_mod
 from .config import settings
 from .db import connect
@@ -1632,6 +1633,10 @@ def ask(
         marks = evidence_authority.check_answer(result["answer"], chat_presentation.used_passages(result), allowed_document_ids)
         if marks:
             result["notices"] = [*(result.get("notices") or []), *marks]
+    if result.get("answer"):
+        older = technical_query_revisions.older_cited(conn, result, chat_presentation.used_passages(result), allowed_document_ids)
+        if older:
+            result["notices"] = [*(result.get("notices") or []), older]
     if document_ids:
         result["picked"] = picked_papers(conn, document_ids, allowed_document_ids)
     if reference and reference.get("item") and explain_of is None:
