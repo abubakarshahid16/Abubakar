@@ -32,8 +32,8 @@ def test_the_scope_clause_ends_at_the_next_heading_and_runs_over_the_page():
 
 def test_numbered_points_of_a_list_do_not_end_the_clause():
     """Cut there, "It does not apply to:" would stand alone and what is left out would be lost unsaid."""
-    lines = ["1 Scope", "It does not apply to:", "1. Toy pumps", "2. Wheel pumps.", "2 Fire Pumps", "3 Paint Rules"]
-    assert G.scope_clause(lines, 0) == ("It does not apply to:\n1. Toy pumps\n2. Wheel pumps.", False)
+    lines = ["1 Scope", "It does not apply to:", "1. Toy pumps", "2. Wheel Pumps", "3. Fire pumps.", "2 Fire Pumps", "3 Paint Rules"]
+    assert G.scope_clause(lines, 0) == ("It does not apply to:\n1. Toy pumps\n2. Wheel Pumps\n3. Fire pumps.", False)
 
 
 def test_the_references_end_the_clause_though_their_number_follows_a_point():
@@ -41,7 +41,7 @@ def test_the_references_end_the_clause_though_their_number_follows_a_point():
     assert G.scope_clause(lines, 0) == ("It does not apply to:\n1. Toy pumps.", False)
 
 
-@pytest.mark.parametrize("line", ["general requirements", "references", "conflicts between the yard rules.", "definitions given in the yard book.", "applicable codes and standards.", "2. Intent and Exclusions"])
+@pytest.mark.parametrize("line", ["general requirements", "references", "Conflicts with the yard rules.", "conflicts between the yard rules.", "definitions given in the yard book.", "applicable codes and standards.", "2. Intent and Exclusions"])
 def test_a_line_of_running_text_or_a_part_on_exclusions_does_not_end_the_clause(line):
     lines = ["1 Scope", "This standard covers gates and their", line, "It does not apply to toy gates.", "3 Paint Rules"]
     text, is_cut = G.scope_clause(lines, 0)
