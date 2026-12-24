@@ -351,6 +351,16 @@ def test_the_waiting_line_leaves_a_reply_that_another_press_is_writing(library, 
     assert AD.write(item["id"], {}) == "skipped" and noted == [None]
 
 
+@pytest.mark.parametrize(("paper", "shown"), [("INVENTED PIPING SCHEDULE K", "INVENTED PIPING SCHEDULE K"), ("Schedule Z of another paper", "merged pages"), ("", "merged pages"),
+                                                 ("INV-900 welding of pipes", "merged pages"), ("Piping schedule", "merged pages"), ("Part two valves", "Part two valves")])
+def test_a_part_the_app_named_itself_is_called_by_its_printed_title(library, paper, shown):
+    item, readable = library
+    _doc("part", "Part 3 - merged pages 10-20.pdf", "Invented piping schedule K\nPart two\nValves\nSee also INV-900 welding of pipes.\nThe blue valve shall stay closed at all times.", role="CONTRACT_DOCUMENT")
+    source = {"n": 1, "document_id": "part", "page": 1, "paper": paper, "clause": "", "quote": "The blue valve shall stay closed at all times."}
+    made = draft(item, readable | {"part"}, played(letter([source], evaluation="The valve stays closed [S1]."), opens=(("read_pages", {"document_id": "part", "first_page": 1}),)))
+    assert shown in made["result"]["answer"].split("**Basis**")[1].split("Notes")[0]
+
+
 def test_the_marks_follow_their_source_when_the_numbers_change(library):
     item, readable = library
     oil = {"n": 1, "document_id": "std", "page": 1, "clause": "5.1", "quote": "The barrier fluid shall be a synthetic oil of grade 32."}
@@ -693,6 +703,14 @@ def test_d8_a_remark_goes_to_claude_with_the_present_reply_and_the_new_one_stays
     assert "REMARK" not in told[1]
 
 
+def test_d8_an_old_letter_with_working_notes_is_no_pattern_for_the_new_one():
+    old = {"id": "d1", "model": "claude-x", "answer": "Refused (cited words: shall not be used).", "citations_json": '[{"document_id": "std"}]', "earlier_rulings_json": '{"queries": []}'}
+    for draft_, goes in ((old, False), ({**old, "answer": "Refused."}, True)):
+        item = {"id": "q", "status": "awaiting_review", "drafts": [draft_], "events": [{"event": technical_query_remark.EVENT, "detail": "draft=d1; Shorter.", "actor_user_id": "u1"}]}
+        said, papers, _replies = technical_query_remark.task(item, lambda ids: ids, "u1")
+        assert "Shorter." in said and ("Refused" in said) is goes and bool(papers) is goes
+
+
 def test_d8_a_failed_try_keeps_the_remark_for_the_next(library, monkeypatch):
     from fastapi import HTTPException
 
@@ -774,6 +792,33 @@ def test_d9_a_reply_of_the_small_ai_is_never_ready_for_approval_while_claude_wri
         for other in (claude, word, typed):
             assert not technical_query_approval.small_ai(other)
             assert technical_query_inbox.delivery_status(row, other, []) == technical_query_inbox.AWAITING
+
+
+def test_d9_an_old_letter_with_working_notes_in_it_is_never_offered_for_approval():
+    from app import technical_query_approval, technical_query_inbox
+    from app.technical_query_reply_format import NOTES_HEADING
+
+    row, note = {"status": "awaiting_review"}, "The tank is refused (cited words: shall not be used)."
+    old = {"id": "d", "model": "claude-x", "answer": note, "earlier_rulings_json": '{"queries": []}'}
+    assert technical_query_approval.old_reply(old) and technical_query_auto.WORKING_NOTES_REASON in technical_query_auto.approval_reasons(old)
+    assert technical_query_inbox.delivery_status(row, old, []) == technical_query_inbox.DRAFT
+    assert technical_query_approval.working_notes({**old, "earlier_rulings_json": "{bad"})
+    for other in ({**old, "earlier_rulings_json": '{"named": []}'}, {**old, "model": None}, {**old, "prompt_version": "word-import-1"},
+                  {**old, "answer": f"The tank is refused.\n\n{NOTES_HEADING}\n- {note}"}, {**old, "answer": None}, None):  # fmt: skip
+        assert not technical_query_approval.working_notes(other)
+    assert technical_query_inbox.delivery_status(row, {**old, "answer": "The tank is refused."}, []) == technical_query_inbox.AWAITING
+
+
+def test_d9_the_list_says_old_reply_for_such_a_letter(library):
+    from app import technical_query_inbox
+
+    item, _readable = library
+    with db.connect() as conn:
+        conn.execute("INSERT INTO query_drafts(id,query_id,version,answer,model,created_at) VALUES ('o1',?,1,'Refused (cited words: shall not be used).','claude-x','2026')", (item["id"],))
+        conn.execute("UPDATE technical_queries SET status='awaiting_review' WHERE id=?", (item["id"],))
+        lines = technical_query_inbox.describe(conn, [{**item, "status": "awaiting_review"}], read=False)
+    assert next(r for r in tq.list_queries("u1", False, True) if r["id"] == item["id"])["reply_by"] == "old"
+    assert lines[item["id"]]["status"] == technical_query_inbox.DRAFT
 
 
 @pytest.mark.parametrize("text", ["COMPANY confirms that the invented sheet Rev. 00 governs the tank.", "COMPANY confirms the invented drawing Rev. B for the tank.",

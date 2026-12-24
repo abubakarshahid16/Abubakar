@@ -114,7 +114,7 @@ def _fit(cell, row: int) -> bool:
         if max(top, 0) + tall * _LEAST > row:
             continue
         found = True
-        if 0 <= top < row < top + tall:
+        if top < row < top + tall:  # also one that begins a little above its cell
             for box in [size, *(e for e in anchor.getElementsByTagNameNS("*", "ext") if e.hasAttribute("cx"))]:
                 for side in ("cx", "cy"):
                     if (length := _number(box.getAttribute(side))) is not None:
