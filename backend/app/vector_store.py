@@ -476,15 +476,52 @@ def status(include_counts: bool = False) -> dict:
         "stale_vectors": None,
     }
     if include_counts:
-        tags = searchable_tags()
-        row = connect().execute(
-            f"""SELECT COUNT(*), COALESCE(SUM(v.model IN ({",".join("?" * len(tags))})), 0)
-               FROM chunk_vectors v
-               JOIN chunks c ON c.id = v.chunk_id AND c.document_id = v.document_id
-               WHERE c.retrievable = 1""", tags).fetchone()
-        out["current_vectors"] = int(row[1])
-        out["stale_vectors"] = int(row[0]) - int(row[1])
+        out["current_vectors"], out["stale_vectors"] = _counts()
     return out
+
+
+#: with more documents than this out of level, counting them one by one is no quicker than counting everything
+_COUNT_ONE_BY_ONE = 200
+
+
+def _counts() -> tuple[int, int]:
+    """(current, stale) vectors of the library. The index keeps both per document beside the document's token, so only a document
+    that changed since is counted from its vectors: reading all of them took the Dashboard seconds at 290,000 (24 Dec 2026)."""
+    main = connect()
+    known = _counted_in_index()
+    want = {r[0]: r[1] for r in main.execute("SELECT document_id, token FROM vector_generation WHERE document_id != ''")} if known else {}
+    behind = [d for d, token in want.items() if d not in known or known[d][0] != token]
+    if not known or len(behind) > _COUNT_ONE_BY_ONE:
+        return _count_vectors(main, None)
+    current, stale = _count_vectors(main, behind) if behind else (0, 0)
+    level = [known[d] for d in want.keys() - set(behind)]
+    return current + sum(k[1] for k in level), stale + sum(k[2] for k in level)
+
+
+def _counted_in_index() -> dict[str, tuple[int, int, int]]:
+    """document -> (token, vectors, stale) as the index holds them; empty when there is no index, or one of another model or layout."""
+    if backend()[0] != "sqlite_vec" or not index_path().exists():
+        return {}
+    try:
+        idx = _index_conn()
+        have = dict(idx.execute("SELECT key, value FROM index_meta WHERE key != 'corpus_token'"))
+        if have != _wanted_meta():
+            return {}
+        return {r[0]: (r[1], r[2], r[3]) for r in idx.execute("SELECT document_id, token, vectors, stale FROM index_docs")}
+    except sqlite3.Error as exc:
+        log.debug("dense search: the index's own counts were not readable (%s)", type(exc).__name__)
+        return {}
+
+
+def _count_vectors(main: sqlite3.Connection, document_ids: list[str] | None) -> tuple[int, int]:
+    tags = searchable_tags()
+    only = "" if document_ids is None else f" AND v.document_id IN ({','.join('?' * len(document_ids))})"
+    row = main.execute(
+        f"""SELECT COUNT(*), COALESCE(SUM(v.model IN ({",".join("?" * len(tags))})), 0)
+           FROM chunk_vectors v
+           JOIN chunks c ON c.id = v.chunk_id AND c.document_id = v.document_id
+           WHERE c.retrievable = 1{only}""", [*tags, *(document_ids or [])]).fetchone()
+    return int(row[1]), int(row[0]) - int(row[1])
 
 
 def reset() -> None:

@@ -167,6 +167,7 @@ async def lifespan(app: FastAPI):
             "keyword index rebuilt to version %s (was %s): %d documents, "
             "%d chunks, %.1f s", _fts["version"], _fts["from_version"],
             _fts["documents"], _fts["chunks"], _fts["seconds"])
+    keyword_mod.recount_documents()  # the passages per paper, written down once before the pages and the worker ask
     for _module in (review_mod, deliverables_mod, risks_mod, submittal_review_mod):
         _module.ensure_schema()
     if technical_queries_mod.enabled():  # the way-back switch (default off): no tables, no poller, no routes

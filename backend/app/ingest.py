@@ -219,6 +219,8 @@ class IngestionWorker(ReviewDrain):
         beat_age = now - self.last_beat
         progress_age = now - self.last_progress
         pending, oldest_age = self.backlog()
+        if oldest_age is not None:  # a quiet evening is not a standstill: work that came in just now has waited only since then
+            progress_age = min(progress_age, max(oldest_age, 0.0))
 
         from . import local_model_gate
 

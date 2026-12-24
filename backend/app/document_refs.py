@@ -138,6 +138,8 @@ REGISTRY: dict[tuple[str, str], tuple[str, str]] = {
     # ---- removed by the delete route itself ------------------------------
     ("chunks_fts", "document_id"): (
         DELETED_BY_ROUTE, "keyword index rows; a virtual table has no foreign key"),
+    ("keyword_index_documents", "document_id"): (
+        DELETED_BY_ROUTE, "how many keyword rows this document has; removed with them (`fts_index.delete_document_rows`)"),
     ("chunks_fts_labelled", "document_id"): (
         DELETED_BY_ROUTE, "keyword rows of labelled passages (contents pages, fragments); a virtual table has no foreign key"),
 

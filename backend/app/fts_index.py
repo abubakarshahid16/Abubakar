@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import difflib
 import json
+import logging
 import re
 import sqlite3
 from functools import lru_cache
@@ -35,6 +36,8 @@ from pathlib import Path
 from .db import connect, schema_once
 from .rates import Timer, rate
 from . import acronyms, states
+
+log = logging.getLogger("uvicorn.error")
 
 #: Keep `.`, `-`, `/` and `_` inside tokens so identifiers survive intact.
 #: The tokenizer cannot say "only between two alphanumerics", which is why
@@ -56,6 +59,10 @@ TOKENIZER = "unicode61 remove_diacritics 2 tokenchars '.-/_'"
 INDEX_VERSION = "3"
 
 META_SCHEMA = """
+CREATE TABLE IF NOT EXISTS keyword_index_documents (
+    document_id TEXT PRIMARY KEY,
+    passages    INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS keyword_index_meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -344,6 +351,7 @@ def delete_document_rows(conn: sqlite3.Connection, document_id: str) -> None:
     ensure_schema(conn)
     for table in TABLES:
         conn.execute(f"DELETE FROM {table} WHERE document_id = ?", (document_id,))
+    _note_count(conn, document_id, 0)
 
 
 def _write_table(conn: sqlite3.Connection, document_id: str, table: str, value: int) -> int:
@@ -364,6 +372,8 @@ def _write_table(conn: sqlite3.Connection, document_id: str, table: str, value: 
         [(index_text(r["text"]), index_text(r["context"] or r["section"] or ""),
           index_text(r["filename"]), r["id"], document_id) for r in rows],
     )
+    if table == "chunks_fts":
+        _note_count(conn, document_id, len(rows))
     return len(rows)
 
 
@@ -510,18 +520,53 @@ def indexed_count(
         # for them. The gate treats 0 as "abstain", which is the safe
         # direction - it never becomes a claim that a term is absent.
         return 0
-    scope_sql, scope_params = _scope_predicate(allowed_document_ids)
-    params: list[object] = []
-    where = "1 = 1"
+    counts = counts_by_document(conn)
     if document_id is not None:
-        where += " AND document_id = ?"
-        params.append(document_id)
-    where += scope_sql
-    params.extend(scope_params)
-    return conn.execute(
-        f"SELECT COUNT(*) FROM chunks_fts WHERE {where}", params
-    ).fetchone()[0]
+        return counts.get(document_id, 0) if document_id in allowed_document_ids else 0
+    return sum(n for d, n in counts.items() if d in allowed_document_ids)
 
+
+def counts_by_document(conn: sqlite3.Connection) -> dict[str, int]:
+    """How many passages of each document the keyword index holds. Internal: a caller filters by the scope it was given.
+
+    The index table has no index on the document, so a count read ALL of it (seconds on a large library, at every Dashboard and at
+    every question; 24 Dec 2026). The number is written beside the rows, in the same transaction (`_write_table`,
+    `delete_document_rows`), and all of them once at the server's start (`recount_documents`). When the numbers do not add up to the
+    index's own rows, everything is counted for this answer; a read never writes."""
+    try:
+        counts = {r[0]: r[1] for r in conn.execute("SELECT document_id, passages FROM keyword_index_documents")}
+    except sqlite3.OperationalError:  # a database this code has not opened for indexing yet: no such table
+        counts = {}
+    return counts if sum(counts.values()) == _index_state(conn)[0] else _count_every_row(conn)
+
+
+def recount_documents() -> int:
+    """Count every document's passages and write the numbers down: once at the server's start, before the worker. An index from
+    before the table existed gets its numbers, and changes made by an older version of the app (which does not keep them) are seen
+    even when the total stayed the same. One transaction: nobody writes the index between the counting and the writing down."""
+    conn = connect()
+    ensure_schema(conn)
+    try:
+        with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            counts = _count_every_row(conn)
+            conn.execute("DELETE FROM keyword_index_documents")
+            conn.executemany("INSERT INTO keyword_index_documents (document_id, passages) VALUES (?, ?)", counts.items())
+    except sqlite3.Error as exc:  # the app opens all the same: `counts_by_document` counts by itself when the sum is off
+        log.warning("keyword index: the passages per paper were not counted at the start (%s)", exc)
+        return 0
+    return len(counts)
+
+
+def _count_every_row(conn: sqlite3.Connection) -> dict[str, int]:
+    return {r[0]: r[1] for r in conn.execute("SELECT document_id, COUNT(*) FROM chunks_fts GROUP BY document_id")}
+
+
+def _note_count(conn: sqlite3.Connection, document_id: str, passages: int) -> None:
+    """The document's number in `keyword_index_documents`, in the transaction that writes its rows."""
+    conn.execute("DELETE FROM keyword_index_documents WHERE document_id = ?", (document_id,))
+    if passages:
+        conn.execute("INSERT INTO keyword_index_documents (document_id, passages) VALUES (?, ?)", (document_id, passages))
 
 
 # ------------------------------------------------------------------ querying

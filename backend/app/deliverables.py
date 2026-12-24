@@ -306,28 +306,84 @@ def configure_expectation(payload: dict) -> dict:
     return item
 
 
+#: (database, paper) -> (its text's mark, what its passages ask for): read again only when the paper's text changed. Reading the whole
+#: library's text at every opening of the page took seconds, and more with every paper (24 Dec 2026).
+_asked: dict[tuple[str, str], tuple[tuple, list[tuple[str, str, int | None]]]] = {}
+
+
 def infer_expectations(*, allowed_document_ids: frozenset[str] | None = None) -> list[dict]:
     """Infer expected deliverables from requirement passages using claim text."""
+    from . import helper_process
+    from .config import settings
+
     ensure_schema()
-    sql = "SELECT c.document_id, c.page_start, c.text FROM chunks c JOIN documents d ON d.id=c.document_id WHERE d.status IN ('ready','partially_searchable') AND (lower(c.text) LIKE '%submit%' OR lower(c.text) LIKE '%deliverable%')"
-    args: list[str] = []
-    if allowed_document_ids is not None:
-        if not allowed_document_ids: return []
-        marks=",".join("?" for _ in allowed_document_ids); sql += f" AND c.document_id IN ({marks})"; args.extend(sorted(allowed_document_ids))
+    conn = connect()
+    base = str(settings.db_path)
+    papers = {
+        r[0]: (r[1], r[2])
+        for r in conn.execute(
+            "SELECT d.id, d.chunk_signature, (SELECT COUNT(*) || ':' || COALESCE(MAX(c.rowid), 0) FROM chunks c WHERE c.document_id = d.id)"
+            " FROM documents d WHERE d.status IN ('ready','partially_searchable') ORDER BY d.id"
+        ).fetchall()
+        if allowed_document_ids is None or r[0] in allowed_document_ids
+    }
+    changed = [d for d, mark in papers.items() if _asked.get((base, d), (None,))[0] != mark]
+    for at in range(0, len(changed), READ_AT_ONCE):
+        batch = changed[at : at + READ_AT_ONCE]
+        found = helper_process.LOOKUP.run(read_asked, batch)
+        for document_id in batch:
+            _asked[(base, document_id)] = (papers[document_id], found.get(document_id, []))
+
+    wanted: dict[tuple[str, str], tuple[str, int | None]] = {}  # the last passage that asks for it is its source, as before
+    for document_id in papers:
+        for wbs_code, deliverable_type, page in _asked[(base, document_id)][1]:
+            wanted[(wbs_code, deliverable_type)] = (document_id, page)
+    held = {
+        (r[0], r[1]): (r[2], r[3], r[4])
+        for r in conn.execute("SELECT wbs_code, deliverable_type, inferred, source_document_id, source_page FROM deliverable_expectations")
+    }
+    items = [
+        {"wbs_code": code, "deliverable_type": kind, "title": f"Inferred {kind} requirement", "required": 1, "inferred": 1,
+         "source_document_id": document_id, "source_page": page, "id": str(uuid.uuid4()), "created_at": _now()}
+        for (code, kind), (document_id, page) in wanted.items()
+    ]  # fmt: skip
+    new = [i for i in items if held.get((i["wbs_code"], i["deliverable_type"])) != (1, i["source_document_id"], i["source_page"])]
+    if new:
+        with conn:
+            conn.executemany(
+                "INSERT INTO deliverable_expectations(id,wbs_code,deliverable_type,title,required,inferred,source_document_id,source_page,created_at)"
+                " VALUES (:id,:wbs_code,:deliverable_type,:title,:required,:inferred,:source_document_id,:source_page,:created_at)"
+                " ON CONFLICT(wbs_code,deliverable_type) DO UPDATE SET inferred=1, source_document_id=excluded.source_document_id,"
+                " source_page=excluded.source_page",
+                new,
+            )
+    return items
+
+
+#: papers read in one go (under SQLite's limit of values in a statement)
+READ_AT_ONCE = 500
+
+
+def read_asked(document_ids: list[str]) -> dict[str, list[tuple[str, str, int | None]]]:
+    """paper -> (WBS code, kind of deliverable, page) of each passage that asks for one, in reading order (in the look-up process
+    when the server asks)."""
     import re
-    results=[]
-    for row in connect().execute(sql,args).fetchall():
-        text=row["text"]
-        wbs = re.search(r"\b(?:WBS|package|section)\s*([0-9]+(?:\.[0-9]+)+)", text, re.I)
-        if not wbs: continue
-        lowered=text.lower()
-        deliverable_type = "drawing" if "drawing" in lowered else "report" if "report" in lowered else "engineering submittal"
-        title = f"Inferred {deliverable_type} requirement"
-        item={"wbs_code": wbs.group(1), "deliverable_type": deliverable_type, "title": title, "required": 1, "inferred": 1, "source_document_id": row["document_id"], "source_page": row["page_start"], "id": str(uuid.uuid4()), "created_at": _now()}
-        with connect() as conn:
-            conn.execute("""INSERT INTO deliverable_expectations(id,wbs_code,deliverable_type,title,required,inferred,source_document_id,source_page,created_at) VALUES (:id,:wbs_code,:deliverable_type,:title,:required,:inferred,:source_document_id,:source_page,:created_at) ON CONFLICT(wbs_code,deliverable_type) DO UPDATE SET inferred=1, source_document_id=excluded.source_document_id, source_page=excluded.source_page""", item)
-        results.append(item)
-    return results
+
+    marks = ",".join("?" for _ in document_ids)
+    rows = connect().execute(
+        f"SELECT document_id, page_start, text FROM chunks WHERE document_id IN ({marks})"
+        " AND (lower(text) LIKE '%submit%' OR lower(text) LIKE '%deliverable%') ORDER BY document_id, ordinal",
+        document_ids,
+    ).fetchall()
+    found: dict[str, list[tuple[str, str, int | None]]] = {}
+    for row in rows:
+        wbs = re.search(r"\b(?:WBS|package|section)\s*([0-9]+(?:\.[0-9]+)+)", row["text"], re.I)
+        if not wbs:
+            continue
+        lowered = row["text"].lower()
+        kind = "drawing" if "drawing" in lowered else "report" if "report" in lowered else "engineering submittal"
+        found.setdefault(row["document_id"], []).append((wbs.group(1), kind, row["page_start"]))
+    return found
 
 
 def get(item_id: str) -> dict | None:
