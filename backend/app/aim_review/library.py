@@ -312,29 +312,23 @@ def _fold(s: str) -> str:
     return re.sub(r"[^a-z0-9]", "", (s or "").lower())
 
 
-def _stem(entry: dict) -> str:
-    return re.sub(r"\.[A-Za-z0-9]{1,5}$", "", entry.get("filename") or "")
-
-
 def resolve(lib: list[dict], cited: str) -> dict | None:
     """The held document a citation names: by identifier (the app's `find_standard`), then by the cited name being the document's
     own file name (its stem, without a leading sequence number and a revision tail), compared whole. Never a partial name."""
     from app import applicability
 
+    from . import cited_sheets
+
     found = applicability.find_standard(
         [e for e in lib if (e.get("document_role") or "") == STANDARD_ROLE], cited
     )
     want = _fold(cited)
-    if (
-        found
-    ):  # the file that is called just that goes before another sheet of the number
-        same = [
-            e
-            for e in lib
-            if (e.get("document_role") or "") == STANDARD_ROLE
-            and _fold(_stem(e)) == want
-        ]
-        return same[0] if same and not found.get("document_number") else found
+    if found:
+        return (
+            found
+            if found.get("document_number")
+            else cited_sheets.exactly(lib, want) or found
+        )
     if len(want) < 6:
         return None
     best = None

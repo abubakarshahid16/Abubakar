@@ -6,7 +6,7 @@ from __future__ import annotations
 import re
 
 from .citations import _number_in
-from .library import _fold, identifier_of, is_rule_book
+from .library import STANDARD_ROLE, _fold, identifier_of, is_rule_book
 
 #: What a file name puts after the number: a sheet of a numbered set ("-2", "-1A", "-11-02"). A lone "-02" is left as what it mostly is,
 #: a revision.
@@ -23,6 +23,19 @@ def _sheet(entry: dict, number: str) -> str:
         return ""
     found = _AFTER.match(name, len(number))
     return found.group(0) if found else ""
+
+
+def exactly(lib: list[dict], want: str) -> dict | None:
+    """The company standard whose file is called just `want` (folded), else the one whose number with its sheet is `want`: it goes before
+    another sheet of the number ("-11-02 Reporting.pdf" before "-11-01 Training.pdf")."""
+    books = [e for e in lib if (e.get("document_role") or "") == STANDARD_ROLE]
+    stems = (
+        e
+        for e in books
+        if _fold(re.sub(r"\.[A-Za-z0-9]{1,5}$", "", e.get("filename") or "")) == want
+    )
+    whole = (e for e in books if _fold((n := identifier_of(e)) + _sheet(e, n)) == want)
+    return next(stems, None) or next(whole, None)
 
 
 def numbers_in_sheets(lib: list[dict]) -> frozenset[str]:

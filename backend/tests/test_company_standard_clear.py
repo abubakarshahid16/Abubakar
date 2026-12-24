@@ -204,8 +204,8 @@ def test_a_paper_is_answered_with_the_sheet_and_the_code_it_names():
         "SZ-7919.PDF",
         "XY-ENG-210-01.pdf",
         "QX-6400-00-00.pdf",
-        "QX-6400-11-01.pdf",
-        "QX-6400-11-02.pdf",
+        "QX-6400-11-01 Training.pdf",
+        "QX-6400-11-02 Reporting.pdf",
     ]
     with db.connect() as conn:
         for i, name in enumerate(["paper.pdf", *files]):
@@ -237,7 +237,7 @@ def test_a_paper_is_answered_with_the_sheet_and_the_code_it_names():
 
         assert cited("SZ-7922-3") == ["SZ-7922-3.PDF"]
         assert cited("SZ-7922-9") in ([], [None])
-        assert cited("QX-6400-11-02") == ["QX-6400-11-02.pdf"]
+        assert cited("QX-6400-11-02") == ["QX-6400-11-02 Reporting.pdf"]
         assert cited("QX-6400-11-03") in ([], [None])
         assert cited("ZN09SD0S01") == ["ZN09SD0S01.PDF"]
         assert cited("SZ-8213-1A") == ["SZ-8213-1A.pdf"]
