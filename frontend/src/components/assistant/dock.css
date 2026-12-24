@@ -79,10 +79,5 @@ button.assistant-icon {
   :root[data-assistant="open"] [aria-labelledby="technical-queries-title"][class*="xl:grid-cols"] { grid-template-columns: minmax(0, 1fr); }
   :root[data-assistant="open"] [aria-labelledby="technical-queries-title"][class*="xl:grid-cols"] > section:first-of-type { display: none; }
 }
-/* the Dashboard's two columns stand under each other while the panel takes their room, as they do on a narrower screen */
-@media (min-width: 1181px) and (max-width: 1580px) {
-  :root[data-assistant="open"] main#main .kit-band-pair { grid-template-columns: minmax(0, 1fr); }
-  :root[data-assistant="open"] main#main .kit-band-pair > .kit-first { order: -1; }
-}
 @media print { .assistant-icon, .assistant-dock { display: none !important; } :root[data-assistant="open"] main#main { margin-inline-end: 0; } }
 .assistant-unread { margin: 0; padding: var(--kit-space-3); border: 1px solid var(--color-ink-600); border-radius: var(--kit-radius-lg); font-size: var(--size-list, 15px); line-height: 1.5; color: var(--color-slateish-100); }

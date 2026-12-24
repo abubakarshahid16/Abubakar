@@ -6,7 +6,7 @@
  */
 import { MISSING_SEARCH } from "../standards/missingAddress";
 import { READING_CITED } from "../standards/MissingStandards";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { dashboardBrief, type BriefQuery, type DashboardBrief as Brief } from "../../api/dashboardBrief";
 import { documentsApi, reviews as reviewsApi } from "../../api/client";
@@ -15,11 +15,16 @@ import { usePoll } from "../../hooks/usePoll";
 import type { ManagementSummary, MissingStandard, ReviewDashboard } from "../../types/api";
 import { Button, LinkButton, Notice, OpenButton, Small, Stack } from "../kit/Kit";
 import { Band, BandPart, Columns, DayBars, DueList, Feed, Files, Horizon, Insight, NeedsBoard, PairBars, ProgressRows, RankBars, Reason, type DueRow, type HorizonDay, type HorizonMark } from "../kit/KitInsight";
-import { BandPair, FirstThings, StackBars, Steps, WorkBoard, type WorkStage } from "../kit/KitWork";
+import { OnCard, Pair } from "../kit/KitManager";
+import { StackBars, Steps } from "../kit/KitWork";
 import { PaperSign } from "../kit/PaperSign";
-import type { Work, WorkItem, WorkKind } from "../../api/dashboardWork";
-import { busyWeeks, firstThings, inOrder, outsideNote, waitNote, waitOf, weeksWords, wordsOf, workHeadline } from "./workWords";
-import { WhoAndWhy } from "./WhoAndWhy";
+import { dashboardInsight, type Insight as Figures } from "../../api/dashboardInsight";
+import type { Work, WorkKind } from "../../api/dashboardWork";
+import { visit } from "./lastVisit";
+import { DecisionPart, DoorsPart, ManagerBand, SinceLast } from "./ManagerPage";
+import { openItem, shortDay } from "./workTargets";
+import { busyWeeks, weeksWords } from "./workWords";
+import { Trend, WhoAndWhy } from "./WhoAndWhy";
 import { familyOf } from "../register/typeFamily";
 import {
   addedTitle, changeWords, dayParts, dueNote, dueTitle, weekTitle, headline, MISSING_SHOWN, missingFigures, missingFirst, missingNote, missingTitle, needOf, needs, plural, readingNote, readingTitle,
@@ -58,14 +63,21 @@ export function DashboardBrief({ delivery, isAdmin, onRetry, onOpen, actions }: 
   const [missing, setMissing] = useState<MissingStandard[] | null | undefined>(undefined);
   const [chosen, setChosen] = useState<string | null>(null);
 
+  const [people, setPeople] = useState<Figures | null>(null);
+  const [naming, setNaming] = useState<string | null>(null);
+  const [before, setBefore] = useState<string | null>(null);
+  const seen = useRef(false);
+
   const load = useCallback(() => Promise.all([
-    dashboardBrief().then((r) => setBrief(r.ok ? r.data : null)),
+    dashboardBrief().then((r) => { if (r.ok && !seen.current) { seen.current = true; setBefore(visit(r.data.as_of)); } setBrief(r.ok ? r.data : null); }),
     reviewsApi.dashboard().then((r) => setReviews(r.ok ? r.data : null)),
   ]), []);
   usePoll(load, false);
   // the list of missing standards reads every citation: once per visit is enough
   const loadMissing = useCallback(() => documentsApi.missingStandards().then((r) => setMissing(r.ok ? r.data : null)), []);
   useEffect(() => { void loadMissing(); }, [loadMissing]);
+  // who has the work, once a visit; when it cannot be read its parts stay away, and the rest of the page stands
+  useEffect(() => { let here = true; void dashboardInsight().then((r) => { if (here && r.ok) setPeople(r.data); }); return () => { here = false; }; }, []);
 
   const figures = { brief, reviews, missing, delivery, isAdmin };
   const work = brief?.work;
@@ -73,14 +85,17 @@ export function DashboardBrief({ delivery, isAdmin, onRetry, onOpen, actions }: 
     const list = needs(figures);
     return (
       <>
-        <Band titleId="dashboard-title" title={workHeadline(work)} eyebrow={readAt(brief)} actions={actions} lead={isAdmin ? undefined : OWN_FIGURES}>
-          <WorkPart brief={brief} work={work} today={brief.today} onOpen={onOpen} />
-          <BandPair>
-            {brief.queries ? <Deadlines queries={brief.queries} onOpen={onOpen} ahead /> : null}
-            <Changed brief={brief} onOpen={onOpen} />
-          </BandPair>
-        </Band>
-        <Findings brief={brief} missing={missing} onOpen={onOpen} library={list.filter((x) => QUIET.has(x.id))} />
+        <ManagerBand work={work} eyebrow={readAt(brief)} note={isAdmin ? undefined : OWN_FIGURES}><SinceLast brief={brief} before={before} onOpen={onOpen} /></ManagerBand>
+        <div className="kit-manager">
+          <DecisionPart actions={actions} work={work} today={brief.today} people={people} onName={setNaming} onOpen={onOpen} />
+          <DoorsPart brief={brief} work={work} onOpen={onOpen} />
+          <Pair>
+            <Trend brief={brief} />
+            {brief.queries ? <OnCard><Deadlines queries={brief.queries} onOpen={onOpen} ahead /></OnCard> : null}
+          </Pair>
+          <Findings brief={brief} missing={missing} onOpen={onOpen} library={list.filter((x) => QUIET.has(x.id))}
+            who={<WhoAndWhy brief={brief} figures={people} onFigures={setPeople} naming={naming} onNamed={() => setNaming(null)} onOpen={onOpen} />} />
+        </div>
       </>
     );
   }
@@ -108,38 +123,15 @@ export function DashboardBrief({ delivery, isAdmin, onRetry, onOpen, actions }: 
   );
 }
 
-const STAGES: Record<WorkStage, string> = { app: "In work", engineer: "Waits for an engineer", send: "Approved, to be sent", record: "Reply on record, to close", done: "Done" };
 const ROWS_SHOWN = 5;
-const shortDay = (day: string) => { const p = dayParts(day.slice(0, 10)); return `${p.date} ${p.month.slice(0, 3)}`; };
-const longDay = (day: string) => { const p = dayParts(day.slice(0, 10)); return `${p.name} ${p.date} ${p.month}`; };
-const openKind = (k: WorkKind, search?: string): Target => ({ view: k.page, search: search ?? k.search ?? (k.page === "review" ? `?of=${k.id}` : undefined) });
-const openItem = (k: WorkKind, i: WorkItem): Target => (k.page === "deliverables" ? { view: "deliverables" } : k.page === "documents" ? { view: "documents", search: `?open=${encodeURIComponent(i.id)}` }
-  : k.page === "review" && !i.reviewed_run ? { view: "review", search: `?document=${encodeURIComponent(i.document_id ?? i.id)}` } : { view: k.page, id: i.id });
-
-/** Every kind of work a contractor sends or asks for, and beside it what to do first. */
-function WorkPart({ brief, work, today, onOpen }: { brief: Brief; work: Work; today: string; onOpen: (to: Target) => void }) {
-  const things = firstThings(work, today, longDay);
-  return (
-    <BandPair>
-      <WorkBoard id="work-title" title="All contractor work" stages={STAGES} foot={[outsideNote(work), waitNote(work), brief.queries?.tests ? `${brief.queries.tests} test ${plural(brief.queries.tests, "record is", "records are")} left out.` : ""].filter(Boolean).join(" ") || undefined}
-        rows={inOrder(work.kinds).map((k) => ({ id: k.id, name: k.label, sign: <PaperSign type={k.sign} family={familyOf(k.sign)} />, parts: k.stages ?? {}, words: wordsOf(k), late: k.late, wait: waitOf(k, today),
-          onOpen: k.total > 0 ? () => onOpen(openKind(k)) : undefined }))} />
-      {things.length > 0 ? <FirstThings id="first-title" title="What to do first" things={things.map((t) => ({
-        key: t.key, title: t.title, why: t.why, late: t.late,
-        rows: t.items?.map((i) => ({ key: i.id, name: i.query ? shortTag(i.query) : i.name, text: i.query ? subjectOf(i.query) : i.text ?? "", note: i.days_left !== null && i.days_left < 0 ? `${-i.days_left} ${plural(-i.days_left, "day", "days")}` : i.came ? `came ${shortDay(i.came)}` : undefined, late: (i.days_left ?? 0) < 0, onOpen: () => onOpen(openItem(t.kind, i)) })),
-        more: t.more, onOpen: () => onOpen(openKind(t.kind, t.search)),
-      }))} /> : null}
-    </BandPair>
-  );
-}
 
 /** What happened today and yesterday over every kind of work, the same happenings of a day as one line. */
 function Changed({ brief, onOpen }: { brief: Brief; onOpen: (to: Target) => void }) {
   const rows = groupChanges(brief.changes, saudiDay).slice(0, ROWS_SHOWN);
   return (
-    <BandPart id="changed-title" testId="changes" title="What changed since yesterday">
+    <Insight testId="changes" title="What changed since yesterday">
       {rows.length === 0 ? <Small>Nothing new since yesterday.</Small> : <Feed rows={rows.map((c) => ({ key: c.key, when: changedAt(c.at, brief.today), text: c.query_id ? <OpenButton onClick={() => onOpen({ view: "technicalQueries", id: c.query_id! })}>{c.words}</OpenButton> : c.words }))} />}
-    </BandPart>
+    </Insight>
   );
 }
 
@@ -232,7 +224,7 @@ function Reviewed({ work, onOpen }: { work: Work; onOpen: (to: Target) => void }
   );
 }
 
-function Findings({ brief, missing, onOpen, library = [] }: { brief: Brief; missing: MissingStandard[] | null | undefined; onOpen: (to: Target) => void; library?: Need[] }) {
+function Findings({ brief, missing, onOpen, library = [], who }: { brief: Brief; missing: MissingStandard[] | null | undefined; onOpen: (to: Target) => void; library?: Need[]; who?: ReactNode }) {
   const { queries: q, documents: d } = brief;
   const spread = d.added.filter((x) => x.count > 0).length > 2; // papers of one or two days are a line of "What changed", not a chart
   const kinds = [...d.kinds].sort((a, b) => b.total - a.total);
@@ -243,7 +235,8 @@ function Findings({ brief, missing, onOpen, library = [] }: { brief: Brief; miss
   return (
     <Stack gap={12}>
       <Columns>
-        {brief.work ? <WhoAndWhy brief={brief} onOpen={onOpen} /> : null}
+        {brief.work ? <Changed brief={brief} onOpen={onOpen} /> : null}
+        {who}
         {brief.work && brief.work.kinds.some((k) => k.page !== "technicalQueries" && brief.work!.weeks.some((w) => (w.counts[k.id] ?? 0) > 0)) ? <WorkWeeks work={brief.work} /> : null}
         {brief.work ? <Reviewed work={brief.work} onOpen={onOpen} /> : null}
         {!brief.work && flow.some((w) => w.received + w.approved > 0) ? <Insight testId="weeks" title={weeksTitle(flow)} note={weeksNote(flow)}>

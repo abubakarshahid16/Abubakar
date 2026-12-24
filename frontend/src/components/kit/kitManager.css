@@ -1,0 +1,79 @@
+/* The parts of a manager's page (KitManager.tsx), in the kit's colours. Sizes follow the page's own width, never the window's: the assistant
+   can stand beside it. */
+:root { --kit-soon-bg: #e6effd; --kit-soon-fg: #1f4b94; --kit-overdue-bg: #fde7e2; --kit-overdue-fg: #9c2a16; }
+:root[data-theme="dark"] { --kit-soon-bg: #1c3357; --kit-soon-fg: #b9d3ff; --kit-overdue-bg: #4a2119; --kit-overdue-fg: #ffc2b3; }
+
+:root[data-look="new"] main {
+  & .kit-manager { container: kit-manager / inline-size; display: grid; gap: 28px; margin-top: 18px; }
+  & h2.kit-part-title { margin: 0; font-size: var(--size-head); line-height: 1.3; font-weight: var(--weight-head); letter-spacing: -0.012em; color: var(--color-slateish-100); }
+
+  /* the band: what is wrong on the left, how much waits for us on the right */
+  & .kit-band:has(.kit-open-bar) { container: kit-open-band / inline-size; padding-block: 22px 18px; }
+  & .kit-band__pair { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 24px 56px; align-items: center; }
+  & .kit-band__pair h1.kit-band__title { max-width: 24ch; }
+  & .kit-band__pair .kit-band__lead { font-size: var(--size-lead); }
+  & .kit-band__late { font-weight: var(--weight-strong); color: var(--kit-band-late); }
+  & .kit-open-bar { display: grid; grid-template-columns: var(--kit-parts); gap: 0 4px; min-width: 0; }
+  & .kit-open-bar h2[id] { grid-column: 1 / -1; margin: 0 0 10px; font-size: var(--size-text); line-height: 1.4; font-weight: var(--weight-strong); color: var(--kit-band-fg); }
+  & .kit-open-bar p { margin: 0; }
+  & .kit-open-bar__share { min-width: 0; font-size: var(--size-note); line-height: 1.35; color: var(--kit-band-fg); font-weight: var(--weight-strong); }
+  & .kit-open-bar__share > strong { display: flex; align-items: center; height: 52px; margin-bottom: 8px; padding: 0 clamp(8px, 2cqi, 14px); border-radius: 9px; font-size: 28px; font-weight: 740; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--kit-portion-fg); }
+  & .kit-open-bar__share > :is(span, small) { display: block; max-width: 15ch; }
+  & .kit-open-bar__share > small { font-size: inherit; font-weight: 400; color: var(--kit-band-soft); }
+
+  /* the decisions */
+  & .kit-decide__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; }
+  & .kit-decide__aside { display: flex; flex-wrap: wrap; gap: 10px; }
+  & .kit-decide__cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 16px; margin: 12px 0 0; padding: 0; list-style: none; }
+  & .kit-decision { display: flex; flex-direction: column; min-width: 0; padding: 14px 18px 16px; border-radius: 16px; background: var(--kit-card); box-shadow: var(--kit-card-edge); }
+  & .kit-decision__top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+  & .kit-decision__top .kit-sign { width: 28px; }
+  & .kit-decision__when { padding: 5px 13px; border-radius: 20px; background: var(--color-ink-700); font-size: var(--size-note); line-height: 1.5; font-weight: var(--weight-strong); color: var(--color-slateish-200); }
+  & .kit-decision__when--late { background: var(--kit-overdue-bg); color: var(--kit-overdue-fg); }
+  & .kit-decision__when--soon { background: var(--kit-soon-bg); color: var(--kit-soon-fg); }
+  & .kit-decision h3 { margin: 0; font-size: var(--size-lead); line-height: 1.3; font-weight: var(--weight-head); letter-spacing: -0.01em; color: var(--color-slateish-100); }
+  & .kit-decision__stake { margin: 4px 0 10px; font-size: var(--size-list); line-height: 1.45; color: var(--color-slateish-300); }
+  & .kit-decision__about { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; padding: 0; list-style: none; }
+  & .kit-decision__about button.kit-open { padding: 3px 11px; border-radius: 14px; background: var(--kit-soon-bg); font-size: var(--size-note); line-height: 1.6; font-weight: var(--weight-strong); color: var(--kit-soon-fg); }
+  & .kit-decision__advice { margin: 0 0 12px; padding: 8px 12px; border-radius: 10px; background: color-mix(in oklab, var(--kit-panel-accent) 9%, var(--kit-card)); font-size: var(--size-list); line-height: 1.45; color: var(--color-slateish-200); }
+  & .kit-decision__advice strong { font-weight: var(--weight-strong); color: var(--kit-panel-accent); }
+  & .kit-decision__who { margin: auto 0 0; padding-top: 10px; border-top: 1px solid var(--color-ink-700); font-size: var(--size-list); color: var(--color-slateish-300); }
+  & .kit-decision__who strong { font-weight: var(--weight-strong); color: var(--color-slateish-100); }
+  & button.kit-decision__go { align-self: flex-start; margin-top: 12px; }
+  & .kit-decision__stake + button.kit-decision__go, & .kit-decision__about + button.kit-decision__go, & .kit-decision__advice + button.kit-decision__go { margin-top: auto; }
+  & .kit-decide__then { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 16px 0 0; font-size: var(--size-text); color: var(--color-slateish-300); }
+
+  /* what is new since the last visit */
+  & .kit-new { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 18px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--kit-band-hover); font-size: var(--size-list); line-height: 1.5; color: var(--kit-band-soft); }
+  & .kit-new h2 { margin: 0; font-size: inherit; line-height: inherit; font-weight: var(--weight-strong); color: var(--kit-band-accent); }
+  & .kit-new ul { display: flex; flex-wrap: wrap; gap: 2px 18px; margin: 0; padding: 0; list-style: none; }
+  & .kit-new button.kit-open { font: inherit; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+
+  /* one door a list */
+  & .kit-doors > ul { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin: 14px 0 12px; padding: 0; list-style: none; }
+  & .kit-doors > ul > li { display: grid; }
+  & .kit-door { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 84px; padding: 12px 14px; border: 0; border-radius: 14px; background: var(--kit-card); box-shadow: var(--kit-card-edge); text-align: left; color: var(--color-slateish-100); }
+  & button.kit-door { cursor: pointer; }
+  & button.kit-door:hover { outline: 2px solid var(--kit-panel-accent); }
+  & .kit-door--shut { box-shadow: inset 0 0 0 1px var(--color-ink-600); background: transparent; }
+  & .kit-door__text { display: grid; min-width: 0; }
+  & .kit-door__name { font-size: var(--size-note); line-height: 1.35; font-weight: var(--weight-strong); color: var(--color-slateish-200); }
+  & .kit-door strong { font-size: var(--size-head); line-height: 1.2; font-weight: var(--weight-head); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  & .kit-door__words { font-size: var(--size-note); line-height: 1.35; color: var(--color-slateish-300); }
+  & .kit-door__words--late { font-weight: var(--weight-strong); color: var(--kit-panel-late); }
+
+  & .kit-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 20px; }
+  @container kit-manager (width < 860px) { & .kit-two { grid-template-columns: minmax(0, 1fr); } }
+  @container kit-manager (width < 760px) { & .kit-doors > ul { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  @container kit-manager (width < 540px) { & .kit-doors > ul { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @container kit-open-band (width < 760px) { & .kit-band__pair { grid-template-columns: minmax(0, 1fr); } }
+
+  /* a part of the dark band on a light card: the same part with the page's own colours */
+  & .kit-on-card, & .kit-board-card { --kit-band-fg: var(--color-slateish-100); --kit-band-soft: var(--color-slateish-300); --kit-band-item: var(--color-ink-700); --kit-band-hover: var(--color-ink-800); --kit-band-accent: var(--kit-panel-accent); --kit-band-late: var(--kit-panel-late); --kit-band-bg: var(--kit-card); }
+  & .kit-on-card .kit-band-part { margin: 0; }
+  & .kit-on-card .kit-band-part__head h2[id] { font-size: var(--size-head); line-height: 1.3; font-weight: var(--weight-head); letter-spacing: -0.012em; }
+  & .kit-on-card .kit-horizon__stack { background: var(--color-ink-700); min-height: 230px; }
+  & .kit-on-card .kit-horizon__day--slim .kit-horizon__stack { background: color-mix(in oklab, var(--color-ink-700) 45%, transparent); }
+  & .kit-on-card .kit-band-part__panel { padding-inline: 0; }
+  & .kit-board-card { container: kit-work-band / inline-size; padding: 4px 6px; }
+}
