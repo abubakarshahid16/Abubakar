@@ -176,11 +176,18 @@ class Reader:
 
     def find_documents(self, words: str, limit: int | None = None) -> str:
         asked = {w.lower() for w in re.findall(r"[\w.&/-]+", str(words))}
-        ranked = sorted(((sum(w in self.line(d).lower() for w in asked), d) for d in self.ids), key=lambda t: (-t[0], self.line(t[1])))
-        ranked = [d for n, d in ranked if n][: _limit(limit, 40, 100)]
-        given = self._may_go(ranked)
+        lines = {d: self.line(d) for d in self.ids}
+        # a word with a number in it ("ABC-A-100") says more than any other word, so a paper asked for by number comes first
+        weight = {w: 10 if re.search(r"\d", w) else 1 for w in asked}
+        ranked = sorted(((sum(weight[w] for w in asked if w in line.lower()), d) for d, line in lines.items()), key=lambda t: (-t[0], lines[t[1]]))
+        ranked = [d for n, d in ranked if n]
+        most = _limit(limit, 40, 100)
+        given = self._may_go(ranked[:most])
         with connect() as conn:
-            return "\n".join(self._head(conn, d) for d in ranked if d in given) or "No document has these words in its name, title or number."
+            out = [self._head(conn, d) for d in ranked[:most] if d in given]
+        if not out:
+            return "No document has these words in its name, title or number. Try the number alone, or find_words."
+        return "\n".join([*out, *([f"({len(ranked) - most} more: give the number, or fewer and rarer words)"] if len(ranked) > most else [])])
 
     def find_words(self, words: str, document_id: str | None = None, limit: int | None = None) -> str:
         asked = _one_line(words)

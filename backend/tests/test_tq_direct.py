@@ -102,6 +102,15 @@ def test_d2_words_recognised_from_a_scan_are_found_read_and_said_to_be_recognise
     assert library_reader.RECOGNISED not in said(reader.call("read_pages", {"document_id": "spec", "first_page": 1}))
 
 
+def test_a_paper_asked_for_by_its_number_comes_first_and_a_cut_list_says_so(library):
+    for n in range(6):
+        _doc(f"noise{n}", f"INV-NOTE-60{n} barrier fluid seal plan.pdf", "x")
+    reader = library_reader.Reader({"spec", "std", *(f"noise{n}" for n in range(6))})
+    found = said(reader.call("find_documents", {"words": "INV-STD-200 barrier fluid seal plan", "limit": 3}))
+    assert found.startswith("std |") and found.splitlines()[-1].startswith("(4 more")
+    assert "more:" not in said(reader.call("find_documents", {"words": "INV-STD-200"}))
+
+
 def test_a_wrong_call_is_answered_in_plain_words_and_never_ends_the_session(library, monkeypatch):
     reader = library_reader.Reader({"spec"})
     assert reader.call("delete_everything", {}) == ([{"type": "text", "text": "This tool is not offered."}], True)
