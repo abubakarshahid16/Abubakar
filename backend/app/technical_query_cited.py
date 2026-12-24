@@ -417,12 +417,13 @@ MOST_PASSAGE, FOOT_LINES = 3000, 4
 
 
 def run_on(conn, passage: dict) -> dict:
-    """A found passage that stops at a colon, or inside a sentence at the foot of its page, with the rest of its clause; else unchanged."""
+    """A found passage that stops at a colon, or at the foot of its page, with the rest of its clause (`_rest`: only where the next page is shown to be
+    the same clause's, or the sentence is not finished); else unchanged."""
     text, doc = str(passage.get("text") or "").strip(), passage.get("document_id")
     start = passage.get("page_start")
     end = passage.get("page_end") or start
     words = " ".join(text.split())
-    if not doc or start is None or passage.get("evidence_kind") or passage.get("whole_entry") or passage.get("cited") or "|" in text or not words or _ENDED.search(words) or len(text) >= MOST_PASSAGE:
+    if not doc or start is None or passage.get("evidence_kind") or passage.get("whole_entry") or passage.get("cited") or "|" in text or not words or len(text) >= MOST_PASSAGE:
         return passage
     pages = [(no, said) for no, said in _part_pages(conn, doc) if start <= no <= end + PAGES_ON]
     lines = next(((said or "").splitlines() for no, said in pages if no == end), [])
@@ -430,8 +431,13 @@ def run_on(conn, passage: dict) -> dict:
     at = next((i for i in range(len(lines) - 1, -1, -1) if tail in " ".join(" ".join(lines[max(0, i - 8) : i + 1]).split())), None)
     while at and tail in " ".join(" ".join(lines[max(0, at - 9) : at]).split()):
         at -= 1  # the line on which it ends, not one below it
-    if at is None or (not words.endswith(":") and len([x for x in lines[at + 1 :] if x.strip()]) > FOOT_LINES):
+    below = [x for x in lines[at + 1 :] if x.strip()] if at is not None else []
+    if at is None or (not words.endswith(":") and len(below) > FOOT_LINES):
         return passage
+    if _ENDED.search(words):  # a finished sentence: only where nothing but what every page prints stands under it
+        printed = {re.sub(r"\d+", "#", x.strip()) for no, said in pages if no != end for x in (said or "").splitlines()}
+        if any(not _PAGE_NO.match(x) and re.sub(r"\d+", "#", x.strip()) not in printed for x in below):
+            return passage
     from .technical_query_match import _headings
 
     opens = {i: n for i, h in _headings(lines[: at + 1]) if (n := _number_of(h)) and not (i and _REFERS.search(lines[i - 1]))} | dict(_opening_lines(lines[: at + 1]))
@@ -439,6 +445,31 @@ def run_on(conn, passage: dict) -> dict:
     ending = " ".join(" ".join(lines[max(0, at - 8) : at + 1]).split())
     rest = " ".join(f"{ending[ending.rindex(tail) + len(tail) :]} {' '.join(kept[1:])}".split())
     return {**passage, "text": f"{text} {rest}", "page_end": last} if rest and (last > end or words.endswith(":")) else passage
+
+
+def begun(conn, passage: dict) -> dict:
+    """A found passage that starts inside a clause which opened on a page before, with the beginning of that clause; else unchanged (24 Dec 2026: of a rate
+    in three steps only the last one was given, the first two stood on the page before)."""
+    text, doc, start = str(passage.get("text") or "").strip(), passage.get("document_id"), passage.get("page_start")
+    words = " ".join(text.split())
+    if not doc or start is None or passage.get("evidence_kind") or passage.get("whole_entry") or passage.get("cited") or "|" in text or not words or len(text) >= MOST_PASSAGE:
+        return passage
+    pages = [(no, said) for no, said in _part_pages(conn, doc) if start - PAGES_ON <= no <= start + PAGES_ON]
+    from .technical_query_match import _headings
+
+    for page, said in reversed([x for x in pages if x[0] < start]):
+        lines = (said or "").splitlines()
+        opens = {i: n for i, h in _headings(lines) if (n := _number_of(h)) and not (i and _REFERS.search(lines[i - 1]))} | dict(_opening_lines(lines))
+        if not opens:
+            continue
+        at = max(opens)
+        kept, _last, _cut = _rest(pages, page, at, opens[at], inside=False, max_chars=MOST_PASSAGE)
+        clause = " ".join(" ".join(kept).split())
+        where = clause.find(words[:80])
+        if where <= 0 or where + len(words) > MOST_PASSAGE:
+            return passage
+        return {**passage, "text": f"{clause[:where].rstrip()} {words}", "page_start": page}
+    return passage
 
 
 def _clause_by_number(pages: list[tuple[int, str]], number: str, max_chars: int) -> dict | None:

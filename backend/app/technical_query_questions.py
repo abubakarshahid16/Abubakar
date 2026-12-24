@@ -105,11 +105,17 @@ def _unit_key(text: str | None) -> str:
     return _BROKEN_HYPHEN.sub("-", _squash(_UNIT_MARK.sub("", text or "", count=1))).rstrip(" .;:?!")
 
 
+#: The page's own line ("Page 2 of 3") in front of the request that stands right under it (live walk of 24 Dec 2026).
+_PAGE_LINE = re.compile(r"^\s*page\s{1,3}\d{1,3}\s{1,3}of\s{1,3}\d{1,3}\b[ \t.:|-]{0,5}(?:\n\s*(?=\S)|\s*(?=(?-i:[A-Z(\d\u201c\"])))", re.IGNORECASE)
+
+
 def _merge(out: list[dict[str, Any]], item: dict[str, Any]) -> bool:
     """Add `item` to `out` unless the SAME request is listed already (its words equal after case, spacing and the opening item mark:
     `_unit_key`). Nothing else is ever dropped here (lead decision on #2329, round 5: a lost item is an unanswered question, worse than
     a doubled one); a request wholly inside another is joined to it afterwards, for showing and counting only (`fold`). True when
     `item` was added."""
+    if item.get("question") and _PAGE_LINE.match(item["question"]):
+        item = {**item, "question": _PAGE_LINE.sub("", item["question"], count=1)}
     key, plain = _unit_key(item.get("question")), _item_key(item.get("question"))
     if not key or not plain:
         return False

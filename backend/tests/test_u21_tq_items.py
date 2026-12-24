@@ -344,6 +344,13 @@ def test_an_item_answered_in_prose_without_its_number_is_not_marked_unanswered()
     ) == ("The reply does not answer question 3. Check it by hand.")
 
 
+def test_the_pages_own_line_is_no_part_of_the_request_under_it():
+    out = []
+    assert Q._merge(out, {"question": "Page 2 of 3\nMay the lid be round?", "page": 2}) and not Q._merge(out, {"question": "May the lid be round?"})
+    assert Q._merge(out, {"question": "Page 2 of 3 drawings is missing. Send it."}) and Q._merge(out, {"question": "Is page 2 of 3 valid?"})
+    assert [i["question"] for i in out] == ["May the lid be round?", "Page 2 of 3 drawings is missing. Send it.", "Is page 2 of 3 valid?"]
+
+
 def test_a_word_broken_at_its_hyphen_does_not_make_a_second_question():
     assert Q._unit_key("1. Is the non- essential lid needed?") == Q._unit_key("Is the non-essential lid needed?")
     assert Q._unit_key("Is the lid - 20 mm?") != Q._unit_key("Is the lid -20 mm?")
