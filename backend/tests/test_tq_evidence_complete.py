@@ -60,6 +60,18 @@ def test_the_exception_is_searched_in_its_own_paper_with_the_queries_subject_and
     assert len(run.asked) == 1  # looked up once, also when the points are given again
 
 
+def test_the_forbidden_thing_is_searched_too_after_the_exception_itself():
+    run = _Run("7.6.6 Blue lids are not allowed, except as required by this invented book.")
+    got = C.follow_up(run, None, [1], "Gate lids")
+    assert [q for q, _within in run.asked] == ["Gate lids except as required by this invented book", "Gate lids Blue lids"]
+    assert 'forbids "Blue lids"' in got.found[-1][0]
+    assert C.forbidden("Lids shall be red, except as noted.", "except as noted") == ""
+    contract = _Run("7.6.6 Blue lids are not allowed, except as required by this invented book.")
+    contract.sources[0]["label"] = "contract: invented terms"
+    C.follow_up(contract, None, [1], "Gate lids")
+    assert len(contract.asked) == 1
+
+
 @pytest.mark.parametrize("label, read", [("standard: an invented book", C.HITS), ("contract: invented terms", C.GENERAL_HITS)])
 def test_all_passages_of_a_standards_exception_are_read_and_few_of_the_contracts_general_terms(label, read):
     run = _Run("7.6.6 Lids shall be red, except as required by this invented book.")
