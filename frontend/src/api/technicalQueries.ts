@@ -74,7 +74,7 @@ export interface TechnicalQuery {
   extracted_question_main?: string | null;
   extracted_question_folded?: string | null;
   email_question_note?: string | null;
-  messages?: Array<{ id: string; is_inbound?: number | boolean; body_main?: string; body_folded?: string; from_address: string; to_addresses: string[]; cc_addresses: string[]; sent_at: string | null; received_at: string; subject: string; body: string; raw_message_hash: string | null; attachments: Array<{ id: string; filename: string; media_type?: string | null; inline_picture?: number | boolean; size_bytes: number; document_id: string | null; filed_at?: string | null; scan_status: string; scan_detail?: string | null; parse_status: string }> }>;
+  messages?: Array<{ id: string; is_inbound?: number | boolean; internal_review?: boolean; body_main?: string; body_folded?: string; from_address: string; to_addresses: string[]; cc_addresses: string[]; sent_at: string | null; received_at: string; subject: string; body: string; raw_message_hash: string | null; attachments: Array<{ id: string; filename: string; media_type?: string | null; inline_picture?: number | boolean; size_bytes: number; document_id: string | null; filed_at?: string | null; scan_status: string; scan_detail?: string | null; parse_status: string }> }>;
   /** What a Claude draft may use, by the draft route's own rule (kept, current revision, not an attached file, readable): the contracts
    *  the engineer may tick, the held standards that go with them, and kept documents still waiting for their revision to be confirmed. */
   claude_documents?: { contracts: Array<{ document_id: string; name: string }>; standards: Array<{ document_id: string; name: string }>; waiting_revision: number } | null;

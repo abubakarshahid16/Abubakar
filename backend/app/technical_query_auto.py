@@ -1348,6 +1348,10 @@ def ready(item: dict[str, Any]) -> dict[str, Any]:
     )  # another held query the request names: "see it before replying"
     if named:
         found_marks.append(named)
+    from .technical_query_files import number_note
+
+    if number := number_note(item):
+        found_marks.append(number)
     for stored in stored_reply_marks(
         latest
     ):  # the marks written beside the reply when it was drafted (builder H, 27 Nov 2026: never shown)

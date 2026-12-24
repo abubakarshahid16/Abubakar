@@ -397,6 +397,13 @@ describe("Technical Queries screen", () => {
     expect((await screen.findAllByTestId("sent-by-us")).length).toBe(1);
   });
 
+  it("marks our mail to the reviewing engineer as an internal review, never as sent to the contractor", async () => {
+    const message = (id: string, more: object) => ({ id, is_inbound: 0, from_address: "x@example.test", to_addresses: [], cc_addresses: [], sent_at: null, received_at: "x", subject: "s", body: "b", raw_message_hash: null, attachments: [], ...more });
+    api.get.mockResolvedValue({ ok: true, data: { ...query, messages: [message("a", { internal_review: true }), message("b", { internal_review: false })] } });
+    render(<TechnicalQueriesView queryId="q1" />);
+    expect((await screen.findAllByTestId("sent-by-us")).map((e) => e.textContent)).toEqual(["Internal review. Not sent to the contractor", "Sent by us"]);
+  });
+
   it("imports the label again only after saying what it will do, in the page", async () => {
     const active = { id: "mb", email: "box@example.test", connection_state: "active", label_id: "L1", last_checked_at: null, import_job: { id: "j", kind: "import", state: "done", total: 77, done: 77, failed: 0, error: null, failures: [] } };
     api.mailboxes.mockResolvedValue({ ok: true, data: { items: [active] } });

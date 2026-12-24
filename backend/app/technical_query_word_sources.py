@@ -5,6 +5,7 @@ evidence requirements"). The loaded letter carries no source marks, so code link
     paper with the app's own clause finder and taken only when its text is about the same thing; a quantity ("3.2 mm") and a table of changes at the
     front of a standard are no clause. Of several held copies that read differently, the one no other is newer than is suggested; which revision governs is a person's to say.
   * A QUOTATION is taken where it stands word for word on a page of a paper the letter names, or of one already found for the query.
+    Where it stands in none of these, it is looked for in every contract paper in use: found there it is a SUGGESTION too, for the letter does not say it is that paper.
   * A PASSAGE the corrected reply cited stays when the letter still names its paper; a passage a person kept for this query always stays.
 A CLAUSE FOUND BY ITS NUMBER IS ONLY A SUGGESTION (`suggested`): wording can always mislead a rule, so it counts for nothing until a person looks at
 it and presses Keep or Do not use beside it; the approval waits for that and never presses it for them. A missing link is said and holds the approval.
@@ -80,6 +81,7 @@ class _Papers:
         self.families = frozenset(f for e in self.standards if (f := standard_ids.company_family(L.identifier_of(e))))
         self._pages: dict[str, list[tuple[int, str]]] = {}
         self._part: dict[Any, tuple[str, ...]] = {}
+        self._in_use: list[str] | None = None
         self._named = {d: names[d].upper() for d in self.contracts}
         scopes = tuple(d for d in self.contracts if _SCOPE.search(names[d]) or re.search(r"(?<![A-Z])SOW(?![A-Z])", names[d]))
         numbers = {m.group(0) for m in _LIKE_A_NUMBER.finditer(letter) if re.search(r"\d", m.group(0))}
@@ -94,6 +96,27 @@ class _Papers:
             with connect() as conn:
                 self._pages[document] = TQC._part_pages(conn, document)
         return self._pages[document]
+
+    def in_use(self) -> list[str]:
+        """The held contract papers that no newer held copy replaces."""
+        from . import technical_query_revisions as REV
+        from .db import connect
+
+        if self._in_use is None:
+            with connect() as conn:
+                old = REV.older_copies(conn, self.contracts)
+            self._in_use = [d for d in self.contracts if d not in old]
+        return self._in_use
+
+    def quoted(self, documents, quote: str, add) -> str | None:
+        """The first of these papers with the quote word for word on a page, once `add` has taken it as a source."""
+        from . import technical_queries as tq
+
+        for document in documents:
+            on = next((n for n, words in self.pages(document) if quote in tq._squash(words)), None)
+            if on is not None and add(document, on, quote, None):
+                return document
+        return None
 
     def _held(self, part: Any) -> tuple[str, ...]:
         from . import technical_query_cited as TQC
@@ -282,10 +305,9 @@ def sources_for(item: dict[str, Any], answer: str, *, user_id: str | None, visib
         if held := next((r["id"] for r in solid if _found_in(quote, r["exact_quote"])), None):
             chosen.append(held)
         elif len(quote.split()) >= 4 or "/" in quote:
-            for document in dict.fromkeys([*named, *(r["document_id"] for r in solid)]):
-                on = next((n for n, words in papers.pages(document) if quote in tq._squash(words)), None)
-                if on is not None and add(document, on, quote, None):
-                    break
+            near = dict.fromkeys([*named, *(r["document_id"] for r in solid)])
+            if papers.quoted(near, quote, add) is None and papers.quoted([d for d in papers.in_use() if d not in near], quote, add):
+                by_number.add(chosen[-1])
     before = set(_cited((item.get("drafts") or [{}])[-1].get("citations_json")))
     for draft in item.get("drafts") or []:  # found by its number for an earlier version and still not answered: it stays a suggestion
         by_number |= suggested_in(draft.get("citations_json"))
