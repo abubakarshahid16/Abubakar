@@ -26,8 +26,8 @@ BACKEND = Path(__file__).resolve().parents[1] / "backend"
 #: Seconds to import one test file, on top of its tests.
 PER_FILE = 0.05
 #: Group 1 also collects the whole suite once, for the audit. In test seconds: that
-#: step is one process, the tests run on four workers.
-AUDIT = 14 * 4
+#: step is one process, the tests run on two workers.
+AUDIT = 14 * 2
 
 
 def test_files(tests: Path) -> list[Path]:

@@ -326,9 +326,9 @@ How it is built: `backend/app/crs_completeness.py` is the one home of the compar
 
 ## Speed
 **One full test run per change** (measured 24 Dec 2026: 31 merged changes used about 125 runs, two thirds of the machine time avoidable):
-1. Push a branch as often as needed WITHOUT a pull request: that starts no tests. Open it only when the change is finished and the reviewer has said yes.
-2. After that, no push while its tests run, unless they are already red. Collect all fixes into one push.
-3. Run `bash scripts/session_hooks.sh` once in every clone: 13 of 17 red runs broke a rule that check finds in about 15 seconds.
+1. Run `bash scripts/session_hooks.sh` once in every clone, before the first push. The repository is public, and until a pull request is open these hooks are the ONLY check for secrets and client data. They also find in about 15 seconds what broke 13 of 17 red runs.
+2. Then push a branch as often as needed WITHOUT a pull request: that starts no tests. Open it only when the change is finished and the reviewer has said yes.
+3. After that, push once (delivery rule 5): no push while its tests run, unless they are already red. Collect all fixes into one push.
 4. The same fault red twice: stop and find the cause.
 
 - Per change: tests of the touched files only. Full suite and the full GitHub checks once, before a live update.

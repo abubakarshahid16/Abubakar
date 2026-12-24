@@ -221,7 +221,7 @@ jobs:
       # groups, so a shard does not spend 45 s collecting the whole suite first;
       # pytest.ini's default `-m "not slow and not benchmark"` applies.
       # `-n auto` counts physical cores (psutil is installed): 2 of these runners' 4.
-      # `-n logical` was 40% faster, but tests with a time limit then failed at random.
+      # `-n logical` was about 30% faster, but tests with a time limit then failed at random.
       # scripts/ci_test_ids.py records the node id of every test that RAN, so
       # the aggregate job can prove none was dropped or run twice. On the
       # nightly and on-demand runs each shard also stores its durations.
