@@ -147,7 +147,7 @@ def test_a_negative_temperature_is_a_real_value_and_is_still_compared():
 TOXIC = "If the fluid is toxic, the operating temperature shall not exceed 80 °C."
 
 
-@pytest.mark.parametrize("mark", ["6.1 ", "6.1. ", "C.5.2 ", "a. ", "a) ", "(iv) ", "(3) ", "3) ", "3 ", "6.1 a. "])
+@pytest.mark.parametrize("mark", ["6.1 ", "6.1. ", "C.5.2 ", "a. ", "a) ", "(iv) ", "(3) ", "3) ", "3 ", "6.1 a. ", "C.5 ", "6.1(a) ", "6.1: ", "(-4) "])
 @pytest.mark.parametrize("value", ["30", "95"])
 def test_a_numbered_sentence_keeps_its_condition(mark, value):
     """Found in the app's own rules: "If ..., the limit is X" was asked of the engineer, "6.1 If ..., the limit is X" was decided."""
@@ -169,6 +169,22 @@ def test_a_stored_rule_whose_condition_the_number_hid_is_judged_as_if_it_had_bee
                                           "N/A": conditions.UNKNOWN}[material]
 
 
+@pytest.mark.parametrize("material", ["carbon steel", "stainless steel"])
+@pytest.mark.parametrize("value", ["30", "90"])
+def test_a_numbered_sentence_with_a_limit_for_each_case_stays_with_the_engineer(value, material):
+    text = "6.1 For carbon steel, the operating temperature shall not exceed 80 °C for grade A, and 100 °C for grade B."
+    facts = [{**_fact(name="shell material"), "field_value": material, "raw_value": material, "raw_unit": None}]
+    out = comparison.compare(_requirement(text), _fact(value), submittal_facts=facts)
+    assert out["status"] == comparison.NEEDS_ENGINEER_REVIEW and "several limits" in out["rationale"]
+
+
+@pytest.mark.parametrize("opening", ["In acid gas environments", "Under cyclic service"])
+def test_a_numbered_circumstance_only_the_safety_net_reads_is_asked_too(opening):
+    text = f"6.1 {opening}, the operating temperature shall not exceed 80 °C."
+    out = comparison.compare(_requirement(text), _fact("30"))
+    assert out["status"] == comparison.NEEDS_ENGINEER_REVIEW and opening in out["rationale"]
+
+
 def test_a_numbered_plain_limit_is_still_decided():
     text = "6.1 The operating temperature shall not exceed 80 °C."
     assert comparison.compare(_requirement(text), _fact("30"))["status"] == comparison.COMPLIANT
@@ -177,7 +193,45 @@ def test_a_numbered_plain_limit_is_still_decided():
 
 @pytest.mark.parametrize("text", [
     "5.5 mm shall be the smallest thickness.", "5.5 MPa for one hour shall be held.", "10 bar if the vessel is new.",
-    "In general, gates shall open.", "Section 6.1 If a gate is open, it shall be locked.", "",
+    "1.5 for carbon steel, 3.0 for stainless steel, shall be the minimum.", "100 where the pressure is above 10 bar, shall be the limit.",
+    "24 VDC for control.", "10 A for motors.", "(mm) If a gate is open, it shall be locked.", "In general, gates shall open.", "Section 6.1 If a gate is open, it shall be locked.", "",
 ])  # fmt: skip
 def test_a_value_or_a_word_in_front_is_not_a_mark(text):
     assert requirements_3b.without_mark(text) == text
+
+
+# ---------------------------------------- what may not excuse a rule
+
+
+def _sheet(**fields):
+    return [{**_fact(name=n.replace("_", " ")), "field_value": v, "raw_value": v, "raw_unit": None} for n, v in fields.items()]
+
+
+@pytest.mark.parametrize("mark", ["", "7.8 "])
+@pytest.mark.parametrize("opening, sheet", [
+    ("When corrosion resistant weld overlay is specified", {"shell_material": "carbon steel"}),
+    ("For partially clad vessels", {"shell_material": "carbon steel", "cladding_material": "316L stainless steel"}),
+    ("For galvanized parts", {"shell_material": "carbon steel"}),
+    ("Unless the shell is clad", {"shell_material": "carbon steel"}),
+    ("Unless the shell is stainless steel", {"shell_material": "carbon steel"}),
+    ("Unless the shell is stainless steel", {"shell_material": "stainless steel"}),
+    ("Where valve spindles pass through the floor", {"equipment_type": "centrifugal pump"}),
+    ("For motor control center rooms", {"equipment_type": "compressor"}),
+])  # fmt: skip
+def test_a_rule_is_not_excused_by_a_base_metal_an_exception_or_a_part_of_something(mark, opening, sheet):
+    text = f"{mark}{opening}, the operating temperature shall not exceed 80 °C."
+    condition = requirements_3b.parse_condition(text)
+    assert condition
+    for stored in (condition, None) if mark else (condition,):
+        out = comparison.compare(_requirement(text, condition=stored), _fact("95"), submittal_facts=_sheet(**sheet))
+        assert out["status"] == comparison.NEEDS_ENGINEER_REVIEW
+
+
+@pytest.mark.parametrize("condition, sheet", [
+    ("carbon steel", {"shell_material": "duplex"}), ("a pump", {"equipment_type": "storage tank"}),
+    ("each pump with a driver", {"equipment_type": "storage tank"}), ("zone 1", {"area_class": "zone 2"}),
+])  # fmt: skip
+def test_a_stated_other_kind_still_excuses_a_rule(condition, sheet):
+    out = comparison.compare(_requirement("The operating temperature shall not exceed 80 °C.", condition=condition), _fact("95"),
+                             submittal_facts=_sheet(**sheet))
+    assert out["status"] == comparison.NOT_APPLICABLE

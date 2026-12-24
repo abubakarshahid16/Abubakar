@@ -127,7 +127,8 @@ _FIELD_HINTS = {
 #: stream is both), and an equipment kind says nothing about the area it stands
 #: in, so a term outside every family can never excuse a clause.
 _EXCLUSIVE_FAMILIES: dict[str, tuple[tuple[str, ...], ...]] = {
-    SHAPE_MATERIAL: (_MATERIAL_TERMS,),
+    # A layer is not another metal: an overlay, a cladding or a zinc coat sits ON carbon steel.
+    SHAPE_MATERIAL: (tuple(t for t in _MATERIAL_TERMS if t not in ("clad", "overlay", "galvanised", "galvanized")),),
     SHAPE_SERVICE: (
         # One stream is one of these; "fire water" may be sea water and "crude"
         # is a hydrocarbon, so neither is a member.
@@ -146,6 +147,20 @@ _EXCLUSIVE_FAMILIES: dict[str, tuple[tuple[str, ...], ...]] = {
          "thermocouple", "cable", "cables"),
     ),
 }
+
+
+#: The family of equipment kinds.
+_EQUIPMENT = frozenset(_EXCLUSIVE_FAMILIES[SHAPE_CLASS][-1])
+#: What may follow an equipment word that the condition is ABOUT: "pumps with ...", "vessels in ...". In "valve spindles" and "motor
+#: control center" the word only describes something else, which a pump may well have.
+_ABOUT_IT = re.compile(
+    r"(?:s|es)?\s*(?:$|[,;.()]|\b(?:and|or|with|without|having|that|which|whose|where|when|is|are|was|has|have|of|in|on|at|to|for|from|by|"
+    r"above|below|over|under|up|larger|smaller|greater|less|more|exceeding|handling|operating|operated|designed|used|installed|located|"
+    r"constructed|fabricated|made|built|driven|containing|requiring|rated|sized|intended|subject|not)\b)")
+
+
+def _is_about(condition: str, term: str) -> bool:
+    return any(_ABOUT_IT.match(condition, m.end()) for m in re.finditer(r"(?<!\w)" + re.escape(term), condition))
 
 
 def _names_another_of_the_family(value: str, terms: list[str], shape: str) -> str | None:
@@ -340,7 +355,8 @@ def _evaluate_terms(shape: str, condition: str, facts: list[dict]) -> dict:
     # #899: a field that does not repeat the condition's word is NOT contrary evidence;
     # only a stated value naming SOMETHING ELSE of the same kind excuses a clause.
     for said in stated:
-        other = _names_another_of_the_family(_fold(said.get("field_value")), terms, shape)
+        about = terms if shape != SHAPE_CLASS else [t for t in terms if t not in _EQUIPMENT or _is_about(_fold(condition), t)]
+        other = _names_another_of_the_family(_fold(said.get("field_value")), about, shape)
         if other is not None:
             return _result(
                 NOT_SATISFIED, shape, condition,
@@ -967,7 +983,9 @@ def _condition_of(requirement: dict) -> str | None:
 
     if _fold(requirement.get("condition")):
         return requirement.get("condition")
-    text = str(requirement.get("source_text") or requirement.get("requirement_text") or "")
+    text = " ".join(str(requirement.get("source_text") or requirement.get("requirement_text") or "").split())
+    if len(_LIMIT_FOR_A_CASE.findall(text)) >= 2:
+        return None  # several limits, each for its own case: `unread_condition` asks the engineer
     return requirements_3b.parse_condition(text) if requirements_3b.without_mark(text) != text else None
 
 
@@ -996,6 +1014,9 @@ def _evaluate_v1(requirement, facts, about=None) -> dict | None:
     condition = _condition_of(requirement)
     if not _fold(condition):
         return None
+    if _fold(condition).startswith("unless "):
+        return _result(UNKNOWN, SHAPE_UNRECOGNISED, condition,
+                       "the rule holds unless this is so, and the reader does not decide an exception")
     reading = read_condition(condition)
     if reading is not None:
         shape = "read:" + "+".join(sorted({n.kind for n in reading.needs}))
