@@ -110,7 +110,7 @@ export function UsedLine({
   /** Which engine wrote the answer, in the server's words (`chat_presentation.engine`): said on every answer that has it. */
   engine?: { words: string } | null;
 }) {
-  const hasDetail = (steps?.length ?? 0) > 0 || Boolean(verification);
+  const hasDetail = (steps?.length ?? 0) > 0 || (verification?.total ?? 0) > 0;
   if (!text && !verification && !hasDetail && !label && !engine?.words) return null;
   return (
     <div className="mb-2">
@@ -125,7 +125,7 @@ export function UsedLine({
       {hasDetail && (
         <div className="mt-2 rounded-[var(--radius-sm)] border border-ink-700 bg-ink-850 px-3 py-2.5">
           {(steps?.length ?? 0) > 0 && <StepList steps={steps!} />}
-          {verification && (
+          {verification && verification.total > 0 && (
             <p className="mt-2 text-xs text-slateish-400">
               {verification.method === "verbatim quotation"
                 ? "The answer is the document's own words, so each quote is on its page."

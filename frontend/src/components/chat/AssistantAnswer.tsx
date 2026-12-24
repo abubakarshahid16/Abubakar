@@ -232,7 +232,7 @@ export function AssistantAnswer({
   const notUsed = type === "generated" ? unused(m) : [];
   const rest = (
     <>
-      {type === "generated" && <p className="mb-2">{MODEL_WORDS_LABEL()}. Each quoted word was looked up on its page.</p>}
+      {type === "generated" && <p className="mb-2">{MODEL_WORDS_LABEL()}.</p>}
       <UsedLine text={m.used_line} verification={m.verification} steps={m.steps} engine={m.engine ?? null} />
       {reasons.length > 0 && <p className="mb-2">Not confirmed, because: {[...new Set(reasons)].join("; ")}.</p>}
       <UnverifiedPoints points={m.unverified_points} more={m.unverified_more ?? 0} />
