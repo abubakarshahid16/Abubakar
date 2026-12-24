@@ -248,6 +248,9 @@ export type ReturnedDocument = {
   email_why_not: string | null;
   /** Held only because a reply is already on record outside the app: the person may say they looked at it. */
   email_on_record?: boolean;
+  /** An open point holds the e-mail of this approved reply; `email_may_hold`: this person may put or settle one. */
+  email_held?: boolean;
+  email_may_hold?: boolean;
   email_how: string;
   reply_text: string | null;
   /** The reply email's one address: the original sender of this query (null: none usable). */
@@ -383,6 +386,7 @@ export const technicalQueriesApi = {
   /** A reviewer read one held sentence beside its source: a new version of the reply without that sentence's label. Nothing is approved. */
   checkSentence: (id: string, draftId: string, point: { n: number; sentence: string }): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/drafts/${encodeURIComponent(draftId)}/checked`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(point) }),
   lookedAtRecord: (id: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/on-record-looked`, { method: "POST" }),
+  holdEmail: (id: string, why: string | null): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/email-hold`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ why }) }),
   createDraft: (id: string, answer: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/drafts`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ answer }) }),
   decide: (id: string, decision: string, draftId?: string, comment?: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/decisions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(comment ? { decision, draft_id: draftId, comment } : { decision, draft_id: draftId }) }),
   /** A corrected Word form: the server finds its query by the number printed in it and stores it as the newest reply. */

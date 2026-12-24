@@ -1,0 +1,101 @@
+/**
+ * THE MANAGER'S PAGE (owner, 25 Dec 2026: the status board was too difficult and added no value). First what is wrong, in one sentence of what
+ * is sure; then at most three decisions, each with what is at stake, our advice, who has it and one button; then one door to every list. The
+ * board of every step stays, folded, for the document controller. Every figure is the server's; the sentences are `workWords.ts`.
+ */
+import type { ReactNode } from "react";
+
+import type { DashboardBrief as Brief } from "../../api/dashboardBrief";
+import type { Insight as Figures } from "../../api/dashboardInsight";
+import type { Work, WorkKind } from "../../api/dashboardWork";
+import { formatSaudi, saudiDay } from "../../format/when";
+import { Fold, LinkButton, Small } from "../kit/Kit";
+import { Decisions, Doors, News, OpenBar, type Door } from "../kit/KitManager";
+import { WorkBoard, type WorkStage } from "../kit/KitWork";
+import { PaperSign } from "../kit/PaperSign";
+import { familyOf } from "../register/typeFamily";
+import { newsLines, sinceVisit } from "./lastVisit";
+import { plural, shortTag, subjectOf, tagOf, type Target } from "./needsYou";
+import { loads } from "./insightWords";
+import { longDay, openItem, openKind } from "./workTargets";
+import { doorWords, firstThings, inOrder, managerHeadline, managerLead, openQuestions, outsideNote, trackOrder, waitNote, waitOf, wordsOf } from "./workWords";
+
+type Open = (to: Target) => void;
+const STAGES: Record<WorkStage, string> = { app: "In work", engineer: "Waits for an engineer", send: "Approved, not recorded as sent", record: "Reply on record, to close", done: "Done" };
+const DECISIONS = 3;
+const NEW_SHOWN = 3;
+const NOBODY = "nobody named yet";
+
+/** What is wrong, and beside it how the open questions stand. */
+export function ManagerBand({ work, eyebrow, note, children }: { work: Work; eyebrow: string; note?: string; children?: ReactNode }) {
+  const lead = managerLead(work), q = openQuestions(work);
+  return (
+    <section className="kit-band" aria-labelledby="dashboard-title">
+      <div className="kit-band__pair">
+        <div className="kit-band__text">
+          <p className="kit-band__eyebrow">{eyebrow}</p>
+          <h1 id="dashboard-title" className="kit-band__title">{managerHeadline(work)}</h1>
+          {lead.late || lead.rest ? <p className="kit-band__lead">{lead.late ? <span className="kit-band__late">{lead.late}</span> : null}{lead.late && lead.rest ? " " : null}{lead.rest}</p> : null}
+          {note ? <p className="kit-band__updated">{note}</p> : null}
+        </div>
+        {q.all > 0 ? <OpenBar id="open-title" title={q.all === 1 ? "Where the 1 open contractor question stands" : `Where the ${q.all.toLocaleString("en-US")} open contractor questions stand`} shares={[
+          { key: "app", value: q.app, words: "In work" }, { key: "engineer", value: q.engineer, words: "Wait for our approval" }, { key: "send", value: q.send, words: "Approved", note: "check whether they went out" },
+        ]} /> : null}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+const time = (iso: string) => formatSaudi(iso).split(", ")[1] ?? "";
+/** What is new since this reader was last here. */
+export function SinceLast({ brief, before, onOpen }: { brief: Brief; before: string | null; onOpen: Open }) {
+  const yesterday = new Date(Date.parse(`${brief.today}T00:00:00+03:00`) - 86_400_000).toISOString(); // the days of this page are Saudi days
+  const { rows, since } = sinceVisit(brief.changes, before, yesterday);
+  const when = since === null ? "yesterday" : saudiDay(since) === brief.today ? `the last visit at ${time(since)}` : `the last visit yesterday at ${time(since)}`;
+  const lines = newsLines(rows, since, brief.today), more = lines.length - NEW_SHOWN;
+  return <News title={lines.length > 0 ? `New since ${when}:` : `Nothing new since ${when}.`} more={more > 0 ? `And ${more} more.` : undefined}
+    items={lines.slice(0, NEW_SHOWN).map((c) => ({ key: c.key, text: c.words, onOpen: c.query_id ? () => onOpen({ view: "technicalQueries", id: c.query_id! }) : undefined }))} />;
+}
+
+const sign = (k: WorkKind) => <PaperSign type={k.sign} family={familyOf(k.sign)} />;
+
+/** The three things to decide, most urgent first, and what comes after them. */
+export function DecisionPart({ work, today, people, actions, onName, onOpen }: { actions?: ReactNode; work: Work; today: string; people: Figures | null; onName: (kind: string) => void; onOpen: Open }) {
+  const things = firstThings(work, today, longDay);
+  if (things.length === 0) return <Decisions id="first-title" title="Nothing waits for you today, as far as the app can see" decisions={[]} aside={actions} />;
+  const first = things.slice(0, DECISIONS), then = things.slice(DECISIONS);
+  const named = new Set(loads(work.kinds).map((r) => r.id)); // only work that still waits has somebody named for it
+  const whoOf = (k: WorkKind) => (people && named.has(k.id) ? people.people[k.id] ?? NOBODY : undefined);
+  return (
+    <Decisions id="first-title" title={first.length === 1 ? "1 thing for you to do" : `${first.length} things for you to do first`} aside={actions}
+      decisions={first.map((t) => { const who = t.key === "record" ? undefined : whoOf(t.kind), ask = who === NOBODY && people?.may_name === true; return {
+        key: t.key, title: t.ask, stake: t.stake, detail: t.why, advice: t.advice, when: t.when, tone: t.late ? "late" as const : t.key.startsWith("soon") ? "soon" as const : undefined, sign: sign(t.kind),
+        who: ask ? "name a person" : who, onName: ask ? () => onName(t.kind.id) : undefined,
+        about: t.items?.map((i) => ({ key: i.id, name: i.query ? shortTag(i.query) : i.name, title: i.query && subjectOf(i.query) !== tagOf(i.query) ? subjectOf(i.query) : i.text ?? undefined, onOpen: () => onOpen(openItem(t.kind, i)) })),
+        go: t.go, onGo: () => onOpen(openKind(t.kind, t.search)),
+      }; })}
+      then={then.map((t) => ({ key: t.key, title: t.title, detail: t.why, onOpen: () => onOpen(openKind(t.kind, t.search)) }))} />
+  );
+}
+
+/** One door to every list, and folded under it the board with every step of every kind. */
+export function DoorsPart({ brief, work, onOpen }: { brief: Brief; work: Work; onOpen: Open }) {
+  const kinds = inOrder(work.kinds), rules = brief.documents.kinds.find((k) => k.id === "standard");
+  const doors: Door[] = [
+    ...trackOrder(work.kinds).map((k) => ({ key: k.id, name: k.label, value: k.total, sign: sign(k), words: doorWords(k), late: k.late > 0, onOpen: k.total > 0 ? () => onOpen(openKind(k)) : undefined })),
+    ...(rules ? [{ key: "standard", name: "Standards", value: rules.total, sign: <PaperSign type="standard" family={familyOf("standard")} />, words: rules.ready === rules.total ? "all can be searched" : `${rules.ready.toLocaleString("en-US")} can be searched`, onOpen: () => onOpen({ view: "documents" as const, search: "?kind=standard" }) }] : []),
+    { key: "papers", name: "All documents", value: brief.documents.total, sign: <PaperSign type="list" family={familyOf("list")} />, words: "find any paper", onOpen: () => onOpen({ view: "documents" as const }) },
+  ];
+  return (
+    <Doors id="work-title" title={["TQ", "CFC", "letter"].every((id) => kinds.some((k) => k.id === id)) ? "Track TQs, CFCs, letters and every other paper" : "All contractor work and papers"} doors={doors}>
+      <Fold title="Show every step of every kind of work" testId="work-steps-fold">
+        <div className="kit-board-card">
+          <WorkBoard id="board-title" title="Every step of every kind of work" stages={STAGES} foot={[outsideNote(work), waitNote(work), brief.queries?.tests ? `${brief.queries.tests} test ${plural(brief.queries.tests, "record is", "records are")} left out.` : ""].filter(Boolean).join(" ") || undefined}
+            rows={kinds.map((k) => ({ id: k.id, name: k.label, sign: sign(k), parts: k.stages ?? {}, words: wordsOf(k), late: k.late, wait: waitOf(k, brief.today), onOpen: k.total > 0 ? () => onOpen(openKind(k)) : undefined }))} />
+        </div>
+      </Fold>
+      {outsideNote(work) ? <Small>{outsideNote(work)} <LinkButton onClick={() => onOpen({ view: "technicalQueries" })}>See all questions</LinkButton></Small> : null}
+    </Doors>
+  );
+}

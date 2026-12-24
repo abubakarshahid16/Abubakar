@@ -26,7 +26,7 @@ from .db import connect
 log = logging.getLogger(__name__)
 
 STEP = "tq-direct"
-PROMPT_VERSION = "tq-direct-v1"
+PROMPT_VERSION = "tq-direct-v2"
 #: The longest one reply may take (seconds). The test's replies took 2 to 7 minutes.
 SECONDS = 20 * 60.0
 
@@ -38,6 +38,7 @@ Before you decide:
 - Two papers that seem to differ: say first whether both can be met, or whether the contract's own rule settles which one governs. If so there is no conflict: apply the rule, say so, and give both values with their pages in the notes. Where it asks for the stricter requirement, take that one, also between two of the contractor's own papers; never accept the easier value.
 - Two design papers that really give different values or requirements for the same thing: the letter names both, each with its paper, applies the stricter one, and tells the contractor which paper to correct. COMPANY gives nothing away on its own reading: where the easier value is right only if a printed requirement is a mistake or means something else, the printed stricter one stands until the paper's author corrects it in writing, and the contractor asks for that. The first note for the engineer then begins with "Papers contradict:" and gives both values with their pages, what speaks for each, and what the engineer has to decide.
 - A standard binds as far as its own scope and the contract's applicability words say; ask for a waiver or deviation only where it really applies and is not met.
+- Read the values in the form and in its attachments' tables: pressure, temperature, flow, flash point, toxic or flammable content. Use what the contractor already gave; never ask for it again. Compare it with the design values on the data sheets of the equipment named, and with what the contractor gave for the same equipment in the other papers of this query. A value above the design, two values that do not fit together, or a hazard the request does not speak of is said in the letter in one short sentence, with what the contractor has to show before ordering or building; the figures compared go to the notes.
 - Answer every clause number, item and party the query names. A cited clause that is not found in the paper it is cited from, or that is about something else, is always corrected in the letter itself in one short sentence, with the clause that does govern. For one that is not found write exactly "Clause X of Schedule Y was not found in the contract documents held.", never that it does not exist. Where a licensor, vendor or another project holds the facts or the design duty, give them their part in settling it.
 - Before you say that a paper is not held, ask find_documents for its number alone. Not finding a page is no proof that nothing decides the point.
 - Decide cost and time from the contract's own clauses on them: open those clauses for every query, the ones on design responsibility, conflicting papers, changes and notice among them.

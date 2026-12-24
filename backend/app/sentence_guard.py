@@ -28,3 +28,8 @@ NOT_AN_ABBREVIATION = (
     "".join(rf"(?<!\b{a}\.)" for a in _ABBREVIATIONS)
     + r"(?<!\be\.g\.)(?<!\bi\.e\.)"
 )
+
+#: For the checks of a formal reply: no cut between "Rev." and its number or letter ("Rev. 00", "Rev. C01", "Rev. B"; 25 Dec 2026: a label
+#: stood in the middle of a revision number). Only "Rev.", and never before the article "A": after "5 bar Max." or "the answer is No." a new
+#: sentence begins, and one joined to its neighbour would borrow that one's source.
+NOT_INSIDE_A_REVISION = r"(?!(?<=\bRev\.)[ \t]+(?:[A-Z]{0,3}\d|[B-Z]\b))"

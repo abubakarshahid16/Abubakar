@@ -43,6 +43,7 @@ from .. import (
     technical_query_inbox,
     technical_query_jobs,
     technical_query_records,
+    technical_query_hold,
     technical_query_remark,
     technical_query_return,
     technical_query_send,
@@ -214,6 +215,14 @@ class ImportIn(BaseModel):
     received_at: str | None = None
     raw_message_hash: str | None = None
     attachments: list[AttachmentIn] = Field(default_factory=list, max_length=20)
+
+
+class EmailHoldIn(BaseModel):
+    """`why`: the point to settle before the approved reply's e-mail is prepared; null, said in so many words: it is settled."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    why: str | None = Field(max_length=technical_query_hold.MAX_CHARS, pattern=r"\S")
 
 
 class GenerateDraftIn(BaseModel):
@@ -510,8 +519,8 @@ def _drafts_hidden(item: dict) -> dict:
     added. Nothing of a hidden draft's text, lines or dates stays in the item."""
     hidden = len(item.get("drafts") or [])
     shown = {**item, "drafts": []}
-    if item.get("events"):  # an engineer's remark speaks of the reply and may quote it
-        shown["events"] = [e for e in item["events"] if e.get("event") != technical_query_remark.EVENT]
+    if item.get("events"):  # an engineer's remark or open point speaks of the reply and may quote it
+        shown["events"] = [e for e in item["events"] if e.get("event") not in (technical_query_remark.EVENT, technical_query_hold.HELD_EVENT)]
     try:
         ready = technical_query_auto.ready(shown)
     except Exception as exc:  # noqa: BLE001 - never fall back to the old block: it may carry the hidden draft's lines
@@ -2315,6 +2324,8 @@ class ReturnedDocumentOut(BaseModel):
     email_caution: str | None
     email_ready: bool
     email_why_not: str | None
+    email_held: bool = False  # an open point holds the e-mail: a person says when it is settled
+    email_may_hold: bool = False
     email_on_record: bool = False  # held only because a reply is on record: the person may say they looked
     email_how: str
     reply_text: str | None
@@ -2372,7 +2383,7 @@ def _email_state(item: dict, made: dict, scope: access.AccessScope) -> str | Non
         return technical_query_eml.NOT_PERMITTED_WORDS
     if technical_query_eml.original_sender(item, made["attachment_id"]) is None:
         return technical_query_eml.NO_SENDER_WORDS
-    return technical_query_records.email_hold(item)
+    return technical_query_hold.email_hold(item) or technical_query_records.email_hold(item)
 
 
 @router.post("/api/technical-queries/{query_id}/on-record-looked", response_model=QueryOut)
@@ -2387,6 +2398,20 @@ def reply_on_record_looked_at(query_id: str, scope: access.AccessScope = Depends
         raise _refuse(409, "no reply is on record for this question, or this reply is not approved yet")
     with connect() as conn:
         technical_queries._event(conn, query_id, technical_query_records.LOOKED_EVENT, scope.user_id, technical_query_records.mark(known, item))
+    return _safe_item(technical_queries.get(query_id, *_visible(scope)), scope)
+
+
+@router.post("/api/technical-queries/{query_id}/email-hold", response_model=QueryOut)
+def hold_reply_email(query_id: str, body: EmailHoldIn, scope: access.AccessScope = Depends(access.current_scope)):
+    """An open point holds the e-mail of an approved reply, or is settled. The approval is not touched and nothing is sent."""
+    _require_identity_to_write(scope)
+    item, made = _returned(query_id, None, scope)
+    if not _may_make_email(item, scope):
+        raise _refuse(403, technical_query_eml.NOT_PERMITTED_WORDS)
+    if not made["approved"]:
+        raise _refuse(409, "this reply is not approved yet, so no e-mail can be prepared from it")
+    with connect() as conn:
+        technical_query_hold.put(conn, item, body.why, scope.user_id)
     return _safe_item(technical_queries.get(query_id, *_visible(scope)), scope)
 
 
@@ -2414,6 +2439,8 @@ def query_returned_document(
         "email_caution": technical_query_eml.caution(item, made["attachment_id"]) if why_not is None else None,
         "email_ready": why_not is None,
         "email_why_not": why_not,
+        "email_held": made["approved"] and technical_query_hold.why(item) is not None,
+        "email_may_hold": made["approved"] and _may_make_email(item, scope),
         "email_on_record": why_not in technical_query_records.HOLD.values(),
         "email_how": technical_query_return.EMAIL_HOW,
         "reply_text": text,

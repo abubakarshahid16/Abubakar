@@ -39,6 +39,7 @@ from functools import lru_cache
 from typing import Any
 
 from . import technical_query_cost
+from .sentence_guard import NOT_INSIDE_A_REVISION
 
 #: The one line above every model-written letter (the model from the draft's own run record, `model_words`).
 HEADER = "Draft by {who} — an engineer checks and signs before it is sent."
@@ -414,7 +415,7 @@ _COUNT_BOUNDARY = re.compile(r"[ \t]?\((counted in the \d+ passages? retrieved f
 _HELD = "\x01"
 _ANY_MARK = re.compile(r"\[[ \t]{0,3}S\d{1,3}(?!\w)[^\[\]\n]{0,600}\]|\([ \t]{0,3}(?:see[ \t]{1,3})?S\d{1,3}(?!\w)[^()\n]{0,80}\)"
                        r"|[\"“][^\"“”\n]{1,600}[\"”]", re.IGNORECASE)  # fmt: skip
-_BREAK_INSIDE = re.compile(r"(?<=[.!?])[ \t]++")
+_BREAK_INSIDE = re.compile(r"(?<=[.!?])" + NOT_INSIDE_A_REVISION + r"[ \t]++")
 
 
 def _protect(line: str) -> str:

@@ -144,8 +144,10 @@ test("the Dashboard's bars show every figure at any width, beside the assistant 
   });
   await page.setViewportSize({ width: 1290, height: 740 });
   await page.goto("/dashboard");
+  await page.getByText("Show every step of every kind of work").click();
+  await expect(page.locator(".kit-open-bar .kit-portion")).toHaveCount(3);
   await expect(page.locator(".kit-work__bar .kit-portion")).toHaveCount(7, { timeout: 20_000 });
-  const cut = () => page.locator(".kit-work__bar").evaluateAll((bars) => bars.flatMap((bar) => {
+  const cut = () => page.locator(".kit-work__bar, .kit-open-bar").evaluateAll((bars) => bars.flatMap((bar) => {
     const end = bar.getBoundingClientRect().right;
     return [...bar.querySelectorAll<HTMLElement>(".kit-portion")].filter((e) => e.scrollWidth > e.clientWidth || e.getBoundingClientRect().right > end + 1).map((e) => e.textContent);
   }));

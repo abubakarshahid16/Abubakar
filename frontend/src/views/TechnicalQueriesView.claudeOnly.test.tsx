@@ -104,6 +104,14 @@ describe("Claude only, and a page that reads easily", () => {
     expect(screen.queryByTestId("claude-writing")).toBeNull();
   });
 
+  it("a press the app refused never goes on saying that Claude is writing", async () => {
+    await open({ drafts: [localDraft] });
+    api.generateDraft.mockResolvedValue({ ok: false, disconnected: false, error: { message: "An invented refusal." } });
+    fireEvent.click(within(screen.getByTestId("claude-offer")).getByRole("button", { name: "Write this reply with Claude" }));
+    expect(await screen.findByText(/An invented refusal/)).toBeTruthy();
+    expect(screen.queryByTestId("claude-writing")).toBeNull();
+  });
+
   it("a press answered at once whose reply is then not written says why, and never goes on saying that Claude is writing", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const base = { question: "Please confirm the invented room height?", evidence: "ready", draft_fresh: true, marks: [] };
