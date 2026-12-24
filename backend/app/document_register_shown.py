@@ -72,7 +72,8 @@ WHERE_ISSUE = "issue date printed on page {n} (shown only, not stored)"
 WHERE_FORM = "the form's own heading on page {n} (shown only, not stored)"
 WHERE_REVISION = "revision printed on page {n} (shown only, not stored)"
 #: A line that is ONLY a revision ("Rev. 00", "Rev. No. 02", "Revision 3"): the paper's own footer or title block.
-_REVISION_LINE = re.compile(r"^rev(?:ision)?\.?(?: ?no\.?)? ?[:.]? ?(?P<r>\d{1,2}|[A-Z]\d?)$", re.I)
+#: A letter stands apart: the heading "REVISIONS" of a drawing's revision table is not revision "S".
+_REVISION_LINE = re.compile(r"^rev(?:ision)?\.?(?: ?no\.?)? ?[:.]? ?(?P<r>\d{1,2}|(?<![a-z])[A-Z]\d?)$", re.I)
 
 
 def _name_match(filename: str) -> re.Match | None:

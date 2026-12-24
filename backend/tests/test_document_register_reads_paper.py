@@ -132,6 +132,8 @@ def test_a_very_long_line_does_not_hold_the_page_up():
 
 def test_a_revision_line_counts_only_when_every_page_says_the_same():
     assert shown.page_revision([(1, "a\nRev. No. 02\nb"), (2, "Rev. 02")]) == ("02", 1)
+    assert shown.page_revision([(1, "BY\nREVISIONS\nDATE")]) is None  # the heading of the revision table, not revision "S"
+    assert shown.page_revision([(1, "Revision S")]) == ("S", 1) == shown.page_revision([(1, "Rev.S")])
     assert shown.page_revision([(1, "Rev 00\nRev 01")]) is None and shown.page_revision([(1, "see Rev 02 of it")]) is None
     assert shown.page_revision([(1, "a"), (2, "b"), (3, "Rev. A")]) is None  # one page of three: another paper's sheet
     assert "revision" not in shown.read("Part 9 - merged pages 1-2.pdf", [(1, "Rev. A")])
