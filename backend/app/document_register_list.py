@@ -21,12 +21,14 @@ import sqlite3
 
 from . import access, document_names, merged_state, states
 from . import document_register as R
+from . import document_register_search as search
 from . import document_register_shown as shown_only
 from .db import connect
 
 log = logging.getLogger(__name__)
 
-SORTS = ("number", "title", "revision", "type", "discipline", "originator", "status", "date", "state", "name", "uploaded_at")
+SORTS = ("number", "title", "revision", "type", "discipline", "originator", "status", "date", "state", "name", "uploaded_at", "best")
+BEST = "best"  # best match first: only with words in the find box; without them, by number
 FILTERS = ("number", "title", "revision", "type", "discipline", "originator", "status", "date", "state", "name")
 MAX_LIMIT = 200
 NOT_YET = "not recorded"  # of the value, not the paper: the reader has not come to it, or it stores nothing for a contract or a standard
@@ -433,15 +435,16 @@ def listing(
     """The register page: the buttons with their counts and the page of rows, from ONE set of rows (see the module docstring)."""
     rows = all_rows(scope)
     wanted = {k: str(v).strip().casefold() for k, v in (filters or {}).items() if k in FILTERS and str(v or "").strip()}
-    words = str(q or "").strip().casefold()
 
     def passes(row: dict) -> bool:
-        if words and not any(words in _shown(row, c).casefold() for c in ("name", "number", "title")):
-            return False
         return all(v in _shown(row, k).casefold() for k, v in wanted.items())
 
     on_teams = [t for t in (teams or []) if t]
     found = [r for r in rows if passes(r)]
+    matches, partial = None, False
+    if str(q or "").strip():
+        matches, partial = search.rank(connect(), found, str(q), dict(R.BUTTONS))
+        found = [r for r in found if r["document_id"] in matches]
     base = [r for r in found if not needs or in_need(r, needs)]
     with_team = [r for r in base if not on_teams or set(r["teams"]) & set(on_teams)]
     button = R.SHOWN_AS.get(button or "", button)
@@ -454,19 +457,22 @@ def listing(
         hidden = every - count if on_teams else 0
         buttons.append({"id": bid, "label": label, "count": count, "hidden_by_team": hidden})
     listed = [r for r in with_team if not button or button == "all" or r["button"] == button]
-    column = sort if sort in SORTS else "number"
+    column = sort if sort in SORTS and sort != BEST else "number"
     key = _sort_key(column)
     filled = [r for r in listed if _shown(r, column) != ""]
     blank = [r for r in listed if _shown(r, column) == ""]
     filled.sort(key=lambda r: (key(r), r["document_id"]), reverse=direction == "desc")
     blank.sort(key=lambda r: r["name"].casefold())
     ordered = filled + blank  # an empty value sorts last either way: it is not "smallest"
+    if sort == BEST and matches is not None:
+        ordered = sorted(listed, key=lambda r: (-matches[r["document_id"]], (r["title"] or r["name"]).casefold(), r["document_id"]))
     limit = max(1, min(int(limit), MAX_LIMIT))
     offset = max(0, int(offset))
     return {
         "enabled": True,
         "buttons": buttons,
         "button": button or "all",
+        "partial_match": partial,  # no paper has every word that was typed: these miss one of them
         "total": len(listed),
         "offset": offset,
         "limit": limit,

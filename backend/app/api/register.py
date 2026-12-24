@@ -102,6 +102,8 @@ class RegisterPageOut(BaseModel):
     enabled: bool
     buttons: list[RegisterButtonOut]
     button: str
+    #: No paper has every word typed in the find box: these miss one of them.
+    partial_match: bool = False
     total: int
     offset: int
     limit: int
