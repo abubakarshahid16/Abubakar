@@ -56,10 +56,10 @@ function Rows({ rows, label }: { rows: Row[]; label: string }) {
 }
 
 export function QueryRecordsAnswer({ records }: { records: QueryRecords }) {
-  const { summary, rows, more, view, view_count: held, start = 0, caution = [], kinds = [] } = records;
+  const { summary, rows, more, view, view_count: held, start = 0, caution = [], how = [], kinds = [] } = records;
   const [headline, ...said] = summary.split("\n").filter(Boolean);
-  const list = rows.length > 1; // of one question the lines ARE the answer
-  const notes = said.filter((line) => !caution.includes(line) && !(list && line.includes(OVER)));
+  const list = rows.length > 1;
+  const notes = said.filter((line) => !caution.includes(line) && !how.includes(line) && !(list && line.includes(OVER)));
   const over = list && said.find((line) => line.includes(OVER)); // whose questions were counted stays in view
   const open = start > 0 ? start : CARDS;
   const left = rows.length - Math.min(open, rows.length);
@@ -67,7 +67,7 @@ export function QueryRecordsAnswer({ records }: { records: QueryRecords }) {
   return (
     <section aria-label="Technical queries" {...{ [SCROLL_START]: "" }} className="insight">
       <Markdown className="insight__head" text={headline ?? ""} />
-      {!list && notes.length > 0 && <Markdown className="insight__text mt-3" text={notes.join("\n\n")} />}
+      {notes.length > 0 && <Markdown className="insight__text mt-3" text={notes.join("\n\n")} />}
       {kinds.length > 1 && total > CARDS && <InsightBar title="" parts={kinds.map((k) => ({ label: KINDS[k.kind] ?? k.kind, count: k.count }))} />}
       {start > 0 && <h3 className="insight__label">Start with {start === 1 ? "this one" : `these ${start}`}</h3>}
       {rows.length > 0 && <Cards rows={rows.slice(0, open)} label={start > 0 ? "Start with" : "Queries in this answer"} />}
@@ -78,11 +78,11 @@ export function QueryRecordsAnswer({ records }: { records: QueryRecords }) {
         </details>
       )}
       {caution.length > 0 && <Markdown className="insight__call" text={caution.join("\n\n")} />}
-      {list && notes.length > 0 && <details><summary>How this was counted</summary><Markdown className="insight__text" text={notes.join("\n\n")} /></details>}
+      {how.length > 0 && <details><summary>How this was counted</summary><Markdown className="insight__text" text={how.join("\n\n")} /></details>}
       <p className="insight__foot">
         <a href={view ? `${PAGE}?show=${view}` : PAGE}>{view ? `Open the ${VIEW_WORDS[view] ?? view} list` : "Open Technical Queries and CFCs"}</a>
-        {view && held !== null ? ` (${held} in it, TQs and CFCs together)` : ""}
-        {more > 0 ? `. ${more} more ${more === 1 ? "is" : "are"} only in that list.` : ""}
+        {view && held !== null ? ` (${held}, TQs and CFCs together)` : ""}
+        {more > 0 ? `. ${more} of this answer ${more === 1 ? "is" : "are"} only shown there.` : ""}
         {over && <span className="insight__small">{more > 0 || view ? " " : ". "}{over}</span>}
       </p>
     </section>

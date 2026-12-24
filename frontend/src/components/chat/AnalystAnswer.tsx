@@ -10,6 +10,8 @@ import "./insight.css";
 
 const query = (id: string) => `/technicalQueries/${encodeURIComponent(id)}`;
 
+const WHERE: Record<string, string> = { asks: "The contractor asks in", draft: "Our draft reply to", record: "The app's record of", "": "The question" };
+
 function Refs({ of }: { of: { id: string; ref: string }[] }) {
   return <>{of.map((q, n) => <span key={q.id}>{n > 0 && ", "}<a href={query(q.id)}>{q.ref}</a></span>)}</>;
 }
@@ -28,7 +30,7 @@ function Card({ card }: { card: Analysis["cards"][number] }) {
       {!one && many > 0 && (many > 4
         ? <details className="insight__refs"><summary>{many} questions</summary><p><Refs of={card.questions} /></p></details>
         : <p className="insight__refs"><Refs of={card.questions} /></p>)}
-      {!card.proven && <p className="insight__small">No quote proves this yet: read it as a hint.</p>}
+      {!card.proven && <p className="insight__small">No contract, standard or contractor text is quoted for this yet.</p>}
     </li>
   );
 }
@@ -36,9 +38,10 @@ function Card({ card }: { card: Analysis["cards"][number] }) {
 function Evidence({ of }: { of: AnalysisEvidence }) {
   return (
     <li>
-      {of.question ? <>The contractor question <a href={query(of.question.id)}>{of.name}</a> and our draft</>
+      {of.question ? <>{WHERE[of.where ?? ""]} <a href={query(of.question.id)}>{of.name}</a></>
         : <PageLink source={{ name: of.name, documentId: of.document_id!, page: of.page ?? null, quote: of.found ? of.quote : undefined }}>{of.name}</PageLink>}
       <blockquote>&ldquo;{of.quote}&rdquo;</blockquote>
+      {of.found && of.where === "draft" && <p className="insight__small">Our own draft is not proof.</p>}
       {!of.found && <p className="insight__small"><strong>These words were not found there.</strong> Do not rely on them.</p>}
     </li>
   );
@@ -58,10 +61,11 @@ export function AnalystAnswer({ analysis: a }: { analysis: Analysis }) {
         <details><summary>Evidence: the exact words{missing > 0 ? ` (${missing} not found)` : ""}</summary><ul className="insight__list">{a.evidence.map((e) => <Evidence key={e.n} of={e} />)}</ul></details>
       )}
       {a.against && <details><summary>What speaks against this</summary><p className="insight__text">{a.against}</p></details>}
-      {(a.limits || a.closed > 0) && (
+      {(a.limits || a.closed > 0 || (a.drafts_out ?? 0) > 0) && (
         <details><summary>What I could not check</summary>
           {a.limits && <p className="insight__text">{a.limits}</p>}
           {a.closed > 0 && <p className="insight__text">{a.closed} {a.closed === 1 ? "question has" : "questions have"} a file that may not be used for this answer. Only the number and status were read.</p>}
+          {(a.drafts_out ?? 0) > 0 && <p className="insight__text">{a.drafts_out} of our drafts {a.drafts_out === 1 ? "was" : "were"} left out: {a.drafts_out === 1 ? "it rests" : "they rest"} on a paper that may not be used here.</p>}
         </details>
       )}
     </section>

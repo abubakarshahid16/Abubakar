@@ -90,6 +90,7 @@ class Reader:
         self.opened: set[tuple[str, int]] = set()
         self.pictured: set[tuple[str, int]] = set()  # the ones seen as a picture
         self.withheld: set[str] = set()
+        self.given: set[str] = set()  # papers whose words the task itself holds: for the usage line
         self.calls = 0
         self._lock = threading.Lock()  # the counts above
         self._heavy = threading.Lock()  # one search or page picture at a time: the models and the PDF reader are shared

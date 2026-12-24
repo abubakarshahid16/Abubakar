@@ -15,7 +15,8 @@ const analysis: Analysis = {
   why: "It fixes what is bought.", decide: { what: "Sign one material list.", who: "Materials lead" }, against: "The licensor may differ.", limits: "", chart: { title: "By subject", parts: [{ label: "Pipe", count: 4 }, { label: "Civil", count: 2 }] },
   evidence: [
     { n: 1, name: "INV-SPEC-100, clause 7.2, page 3", document_id: "spec", page: 3, clause: "7.2", quote: "The header shall be alloy steel.", found: true },
-    { n: 2, name: "CFC-7", question: { id: "q2", ref: "CFC-7" }, quote: "Nobody wrote this.", found: false },
+    { n: 2, name: "CFC-7", question: { id: "q2", ref: "CFC-7" }, quote: "Nobody wrote this.", found: false, where: "" },
+    { n: 3, name: "CFC-9", question: { id: "q9", ref: "CFC-9" }, quote: "We allow the old revision.", found: true, where: "draft" },
   ],
   unchecked: ["450"], seconds: 90, papers: 2, pages: 5, questions: 12, closed: 1,
 };
@@ -40,12 +41,13 @@ describe("the thinking answer", () => {
     expect(screen.getByRole("link", { name: analysis.evidence[0].name })).toHaveAttribute("href", "/api/documents/spec/original#page=3");
     expect(screen.getByText("Evidence: the exact words (1 not found)")).toBeInTheDocument();
     expect(screen.getByText("These words were not found there.")).toBeInTheDocument();
+    expect(screen.getByText("Our own draft is not proof.")).toBeInTheDocument();
     expect(screen.getByText("What speaks against this")).toBeInTheDocument();
   });
 
   it("never lets an unproven card or number look proven", () => {
     show();
-    expect(screen.getAllByText(/No quote proves this yet/)).toHaveLength(1);
+    expect(screen.getAllByText(/No contract, standard or contractor text is quoted/)).toHaveLength(1);
     expect(screen.getByText("450").closest("p")).toHaveTextContent("Not proven: 450");
     expect(screen.getByText(/1 question has a file that may not be used/)).toBeInTheDocument();
   });
@@ -59,8 +61,8 @@ describe("the thinking answer", () => {
 describe("a counted answer", () => {
   const row = (n: number) => ({ id: `q${n}`, ref: `INV-ABC-TQ-0000${n}`, short: `TQ-${n}`, title: `Invented title ${n}`, received: null, status: "Awaiting approval", deadline: null, late: false, next_action: "" });
   const records: QueryRecords = {
-    summary: "**5 contractor questions** wait.\nCheck first.\nNot counted: 1 test record.\nCounted on 24 Dec 2026 over every contractor question in the app.",
-    rows: [1, 2, 3, 4, 5].map(row), more: 0, view: "waiting", view_count: 5, start: 0, caution: ["Check first."], kinds: [{ kind: "TQ", count: 4 }, { kind: "CFC", count: 1 }],
+    summary: "**5 contractor questions** wait.\n1 open one has no confirmed deadline.\nCheck first.\nNot counted: 1 test record.\nCounted on 24 Dec 2026 over every contractor question in the app.",
+    rows: [1, 2, 3, 4, 5].map(row), more: 0, view: "waiting", view_count: 5, start: 0, caution: ["Check first."], how: ["Not counted: 1 test record."], kinds: [{ kind: "TQ", count: 4 }, { kind: "CFC", count: 1 }],
   };
   it("shows three cards with short numbers, the bar, the warning and whose questions were counted", () => {
     render(<QueryRecordsAnswer records={records} />);
@@ -69,6 +71,7 @@ describe("a counted answer", () => {
     expect(cards.getByRole("link", { name: "TQ-1" })).toHaveAttribute("title", "INV-ABC-TQ-00001");
     expect(screen.getByText("Show 2 more")).toBeInTheDocument();
     expect(screen.getByText("4 TQs")).toBeInTheDocument();
+    expect(screen.getByText("1 open one has no confirmed deadline.").closest("details")).toBeNull();
     expect(screen.getByText("Check first.").closest("details")).toBeNull();
     expect(screen.getByText(/Counted on 24 Dec 2026/).closest("details")).toBeNull();
     expect(screen.getByText(/1 test record/).closest("details")).not.toBeNull();

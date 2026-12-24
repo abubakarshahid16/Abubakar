@@ -10,10 +10,12 @@ not found and proves nothing. A card with no proven evidence is marked. A count 
 nothing the session read is named. A question that has a KJO reply on record is marked by code: our draft no longer counts there. The whole
 answer is an AI reading, to be checked by an engineer; nothing is approved, sent or changed.
 
-ACCESS AND THE SEND GATE. Only the questions of the person's own list; the words of one with a file they may not open stay out. The list passes
-`claude_approved.refusal` with the attachments its words were read from (the same lane as a reply to that question), every paper passes it
-again when it is opened. The session is the connected Claude app's (USD 0), never the Claude API. COMPANY's words in a form are never given.
-Way back: ASSISTANT_ANALYST_ENABLED."""
+ACCESS AND THE SEND GATE. Only the questions of the person's own list. The words of one with a file they may not open stay out; so does our
+draft when it rests on a paper or an earlier question they may not see (the rule of the question's own page). Each question's words pass
+`claude_approved.refusal` with its own attachments (the lane of a reply to it), the papers a draft rests on pass it too, and every paper again
+when it is opened. What went out is in the usage line (ids only) and kept with the answer: a right taken away later withholds it
+(`still_open`). The session is the connected Claude app's (USD 0), never the Claude API. The list never gives COMPANY's text in a form; a signed
+reply filed in the library can be opened like any other paper the person may read. Way back: ASSISTANT_ANALYST_ENABLED."""
 
 from __future__ import annotations
 
@@ -34,10 +36,21 @@ STEP = "assistant-analyst"
 #: The longest one answer may take (seconds).
 SECONDS = 8 * 60.0
 CARDS, EVIDENCE = 3, 8
-ASKS_MAX, REPLY_MAX = 700, 600
+PAGE_MAX = 100_000
+#: The longest question and draft as given whole, and the longest list: a longer one is cut the same for all, and says "..." where.
+ASKS_MAX, REPLY_MAX, LIST_MAX = 1_500, 5_000, 420_000
 HISTORY_MAX = 6_000
-#: One session at a time: each reads much, and a reply being written needs the same subscription.
+#: One session at a time: each reads much, and a reply being written needs the same subscription. A second question waits this long (seconds).
 _ONE = threading.Semaphore(1)
+WAIT = 15.0
+#: Ends of a session after which a second long search would not help: said at once.
+SAID_AT_ONCE = {
+    claude_session.TOO_LONG: "I read for {minutes} minutes and did not finish. Ask about one subject or a few questions, and I will be faster.",
+    claude_session.USED_UP: "Claude's allowance is used up for now, so I cannot think this through. Counts and lists still work.",
+    claude_session.NOT_SIGNED_IN: "Claude is not signed in on this computer, so I cannot think this through. Counts and lists still work.",
+    claude_session.PAID: "Claude was not on the subscription, so I stopped it. Counts and lists still work.",
+}
+BUSY = "I am still working on another question. Ask this one again in a few minutes."
 
 BRIEF = """You are the analyst of COMPANY (KJO) on a large gas project. A busy manager asks you one question. You get the list of the contractor's questions (TQ: technical query, CFC: conflict finding clarification) with our latest draft reply to each, and tools to open the contract, design papers and standards. Think across all of it: what several records mean together is worth more than any single one.
 
@@ -62,11 +75,22 @@ Your last message is ONE JSON object and nothing else:
  "against": "what speaks against this answer, at most 45 words",
  "limits": "what you could not check, at most 30 words, or empty",
  "chart": null, or {"title": "...", "parts": [{"label": "...", "questions": ["TQ-1", ...]}]} with 2 to 5 parts when groups of questions say more than words,
- "counts": [{"number": 6, "questions": [the questions it counts]}] for every number of questions you state,
+ "counts": [{"number": 6, "questions": [the questions it counts]}] for EVERY number of questions, drafts or replies you state,
  "evidence": [at most 8: {"n": 1, "document_id": "...", "page": 12, "clause": "2.2", "quote": "..."} for a page you opened, or {"n": 2, "question": "CFC-14", "quote": "..."} for the list]}
+A card's sources point to a page you opened or to the contractor's own words. Our draft is no proof of anything but itself.
 A quote is copied word for word, one unbroken passage of 6 to 60 words. A question is named by its short number as in the list. Leave cards empty when one sentence says it all."""
 
 LABEL = "Claude's reading of the records and papers. An engineer checks it before anyone acts on it."
+
+
+@dataclass
+class Words:
+    """One question as the session gets it, its parts kept apart: only a paper or the contractor's own words can prove a point."""
+
+    #: the app's own line of it: number, title, standing, days
+    record: str
+    asks: str = ""
+    draft: str = ""
 
 
 @dataclass
@@ -76,11 +100,12 @@ class Listed:
     text: str = ""
     #: short number -> its row, its words
     rows: dict[str, Any] = field(default_factory=dict)
-    words: dict[str, str] = field(default_factory=dict)
-    #: the attachments the words were read from
+    words: dict[str, Words] = field(default_factory=dict)
+    #: the papers the words were read from or rest on
     papers: frozenset[str] = frozenset()
+    #: questions given with their number and standing only; drafts left out
     closed: int = 0
-    refused: int = 0
+    drafts_out: int = 0
 
 
 def enabled() -> bool:
@@ -90,7 +115,7 @@ def enabled() -> bool:
 
 
 def _refused(ids: frozenset[str], *, attachments: bool = False) -> bool:
-    """Would the app's own send gate hold these documents back now?"""
+    """Would the app's own send gate hold these documents back now? `attachments`: they are given with the words of their own question."""
     from . import claude_app_lane, claude_approved
 
     if not ids:
@@ -107,46 +132,89 @@ def _hand_over(ids: frozenset[str]) -> frozenset[str]:
 
 
 def _cut(text: str, most: int) -> str:
-    said = " ".join(str(text or "").split())
+    # half a character pair cannot be stored
+    said = " ".join(str(text or "").encode("utf-8", "ignore").decode("utf-8").split())
     return said if len(said) <= most else said[:most].rsplit(" ", 1)[0] + " ..."
+
+
+def _attachments(conn, ids: str) -> dict[str, set[str]]:
+    held: dict[str, set[str]] = {}
+    for q, d in conn.execute("SELECT m.query_id, a.document_id FROM query_attachments a JOIN query_messages m ON m.id=a.message_id "
+                             "WHERE a.document_id IS NOT NULL AND m.query_id IN (SELECT value FROM json_each(?))", (ids,)):  # fmt: skip
+        held.setdefault(q, set()).add(d)
+    return held
+
+
+def _rests_on(conn, ids: str) -> tuple[dict[str, str], dict[str, set[str]], dict[str, set[str]], set[str]]:
+    """The newest draft of each question; the papers and the earlier questions its drafts rest on (as the question's own page reads them:
+    evidence, earlier rulings) with the newest one's citations; the questions whose record of that cannot be read."""
+    drafts: dict[str, str] = {}
+    papers: dict[str, set[str]] = {}
+    earlier: dict[str, set[str]] = {}
+    unclear: set[str] = set()
+    for q, d in conn.execute("SELECT query_id, document_id FROM query_evidence WHERE query_id IN (SELECT value FROM json_each(?))", (ids,)):
+        papers.setdefault(q, set()).add(d)
+    cited: dict[str, set[str]] = {}
+    for r in conn.execute("SELECT query_id, answer, citations_json, earlier_rulings_json FROM query_drafts WHERE query_id IN (SELECT value FROM json_each(?)) "
+                          "ORDER BY version", (ids,)):  # fmt: skip
+        q = r["query_id"]
+        drafts[q] = r["answer"]
+        try:
+            refs = json.loads(r["earlier_rulings_json"] or "{}") or {}
+            papers.setdefault(q, set()).update(str(d) for d in refs.get("documents") or [])
+            earlier.setdefault(q, set()).update(str(x) for x in refs.get("queries") or [])
+            cited[q] = {str(c["document_id"]) for c in json.loads(r["citations_json"] or "[]") if isinstance(c, dict) and c.get("document_id")}
+        except (TypeError, ValueError, AttributeError):
+            unclear.add(q)
+    for q, docs in cited.items():
+        papers.setdefault(q, set()).update(docs)
+    return drafts, papers, earlier, unclear
 
 
 def listed(user_id: str | None, is_admin: bool, readable: frozenset[str]) -> Listed:
     """Every contractor question the person may see, test records left out. A question with a file they may not open, or one the gate holds
-    back, gives its number and standing only."""
+    back, gives its number and standing only; a draft resting on something they may not see is left out."""
     from . import chat_queries as Q
     from . import technical_query_auto, technical_query_letter
 
     out = Listed()
-    rows = [r for r in Q._rows(user_id, is_admin, readable) if not r.test]
+    every = Q._rows(user_id, is_admin, readable)
+    rows = [r for r in every if not r.test]
     if not rows:
         return out
     ids = json.dumps([r.row["id"] for r in rows])
-    held: dict[str, set[str]] = {}
     with connect() as conn:
-        for q, d in conn.execute("SELECT m.query_id, a.document_id FROM query_attachments a JOIN query_messages m ON m.id=a.message_id "
-                                 "WHERE a.document_id IS NOT NULL AND m.query_id IN (SELECT value FROM json_each(?))", (ids,)):  # fmt: skip
-            held.setdefault(q, set()).add(d)
-        drafts = {r["query_id"]: r["answer"] for r in conn.execute(
-            "SELECT query_id, answer FROM query_drafts WHERE query_id IN (SELECT value FROM json_each(?)) ORDER BY version", (ids,))}  # fmt: skip
+        held = _attachments(conn, ids)
+        drafts, rests, earlier, unclear = _rests_on(conn, ids)
     closed = {q for q, docs in held.items() if not docs <= readable}
-    papers = frozenset(d for q, docs in held.items() if q not in closed for d in docs)
-    if _refused(papers, attachments=True):
-        kept_back = {q for q, docs in held.items() if q not in closed and _refused(frozenset(docs), attachments=True)}
-        out.refused = len(kept_back)
-        closed |= kept_back
-        papers = frozenset(d for q, docs in held.items() if q not in closed for d in docs)
-    out.papers = papers
-    out.closed = len(closed)
+    if _refused(frozenset(d for q, docs in held.items() if q not in closed for d in docs), attachments=True):
+        closed |= {q for q, docs in held.items() if q not in closed and _refused(frozenset(docs), attachments=True)}
+    seen = {r.row["id"] for r in every}
+    apart = {q: frozenset(docs - held.get(q, set())) for q, docs in rests.items()}  # its own attachments were asked for above
+    hidden = closed | unclear | {q for q in drafts if not apart.get(q, frozenset()) <= readable or not earlier.get(q, set()) <= seen}
+    wanted = frozenset(d for q in drafts if q not in hidden for d in apart.get(q, ()))
+    held_back = wanted - _hand_over(wanted)
+    hidden |= {q for q in drafts if apart.get(q, frozenset()) & held_back}
+    out.closed, out.drafts_out = len(closed), len((set(drafts) & hidden) - closed)
+    out.papers = frozenset(d for q, docs in held.items() if q not in closed for d in docs) | frozenset(d for q in drafts if q not in hidden for d in apart.get(q, ()))
     titles = Q._titles([r for r in rows if r.row["id"] not in closed])
-    lines = []
+
+    def letter(q: str) -> str:
+        lines = []
+        for line in str(drafts.get(q) or "").splitlines():
+            shown, labels, _cites, _notes = technical_query_letter.letter_words(line)
+            lines.append(shown.replace("*", "").lstrip("# ") + (" [to be checked]" if labels else ""))
+        return " ".join(lines)
+
+    whole: dict[str, tuple[str, str]] = {}
     for r in rows:
-        short = re.sub(r"-0+(?=\d)", "-", Q._short(r)) or f"NO-NUMBER-{r.row['id'][:6]}"
+        q = r.row["id"]
+        short = re.sub(r"-0+(?=\d)", "-", Q._short(r)) or f"NO-NUMBER-{q[:6]}"
         if short in out.rows:
-            short = f"{short}/{r.row['id'][:4]}"  # two records of one number: each its own
+            short = f"{short}/{q[:4]}"  # two records of one number: each its own
         out.rows[short] = r
-        open_ = r.row["id"] not in closed
-        said = [short, titles.get(r.row["id"]) if open_ else "(it has a file this person may not open: its words are not given)", f"status: {r.status}"]
+        open_ = q not in closed
+        said = [short, titles.get(q) if open_ else "(it has a file that may not be used here: its words are not given)", f"status: {r.status}"]
         said.append("arrival date not known (loaded from the library)" if r.loaded or r.came is None else f"came {r.came.isoformat()} (days ago: {(inbox.today() - r.came).days})")
         if when := Q._when(r):
             said.append(when)
@@ -154,71 +222,125 @@ def listed(user_id: str | None, is_admin: bool, readable: frozenset[str]) -> Lis
             said.append(f"discipline {r.discipline}")
         if r.status == inbox.ON_RECORD:
             said.append("A KJO REPLY IS ON RECORD: our draft no longer counts")
-        words = [" | ".join(str(p) for p in said if p)]
-        if open_:
-            if asks := _cut(technical_query_auto.working(r.row)[0], ASKS_MAX):
-                words.append(f"ASKS: {asks}")
-            letter = [technical_query_letter.letter_words(line)[0].replace("*", "").lstrip("# ") for line in str(drafts.get(r.row["id"]) or "").splitlines()]
-            if reply := _cut(" ".join(letter), REPLY_MAX):
-                words.append(f"OUR DRAFT: {reply}")
-        out.words[short] = "\n".join(words)
-        lines.append(out.words[short])
-    out.text = "\n\n".join(lines)
+        if q in drafts and q in hidden and open_:
+            said.append("our draft may not be used here")
+        out.words[short] = Words(" | ".join(str(p) for p in said if p))
+        whole[short] = (technical_query_auto.working(r.row)[0] or "", letter(q) if q not in hidden else "") if open_ else ("", "")
+    asks_most, draft_most = ASKS_MAX, REPLY_MAX
+    while sum(min(len(a), asks_most) + min(len(d), draft_most) for a, d in whole.values()) > LIST_MAX and draft_most > 200:
+        asks_most, draft_most = max(300, int(asks_most * 0.9)), int(draft_most * 0.8)
+    for short, words in out.words.items():
+        words.asks, words.draft = _cut(whole[short][0], asks_most), _cut(whole[short][1], draft_most)
+    out.text = "\n\n".join("\n".join(p for p in (w.record, w.asks and f"ASKS: {w.asks}", w.draft and f"OUR DRAFT: {w.draft}") if p) for w in out.words.values())
     return out
 
 
+# ---------------------------------------------------------------- a stored answer: may it still be shown, and what of it is read again
+
+
+def still_open(payload: dict[str, Any], *, user_id: str | None, is_admin: bool, readable: frozenset[str]) -> bool:
+    """May the person still see everything a stored answer rests on: each paper (`readable` with the attachments of their questions) and
+    each question it was given?"""
+    from . import technical_queries
+
+    if not frozenset(payload.get("context_document_ids") or ()) <= readable:
+        return False
+    given = set((payload.get("analysis") or {}).get("given") or ())
+    return not given or given <= {r["id"] for r in technical_queries.list_queries(user_id, is_admin, False)}
+
+
+def _earlier(conversation_id: str | None, before: str, records: Listed, *, user_id: str | None, is_admin: bool, readable: frozenset[str]) -> tuple[str, frozenset[str]]:
+    """This conversation's own last analyst answers, which Chat's history leaves out when they rest on a question's attachments: only
+    those still open to the person whose papers may go out now."""
+    from . import chat
+
+    if not conversation_id:
+        return "", frozenset()
+    messages = chat.get_messages(conversation_id, allowed_document_ids=readable, analysis_open=lambda p: still_open(p, user_id=user_id, is_admin=is_admin, readable=readable))
+    said, papers = [], set()
+    for n, m in enumerate(messages):
+        payload = m.get("payload") or {}
+        ids = frozenset(payload.get("context_document_ids") or ())
+        if not payload.get("analysis") or payload["analysis"]["headline"] in before or _refused(ids - records.papers):
+            continue
+        asked = messages[n - 1]["text"] if n and messages[n - 1]["role"] == "user" else ""
+        said.append((f"THE MANAGER ASKED: {asked}\nYOU ANSWERED: {m.get('text')}", ids))
+    for _words, ids in said[-2:]:
+        papers |= ids
+    return "\n\n".join(words for words, _ids in said[-2:]), frozenset(papers)
+
+
 def answer(question: str, *, user_id: str | None, is_admin: bool, allowed: frozenset[str], attachments: frozenset[str] = frozenset(), beside: str | None = None,
-           before: str = "", before_papers: frozenset[str] = frozenset(), stop: threading.Event | None = None, tell=None, run=claude_session.run) -> dict[str, Any] | None:  # fmt: skip
+           conversation_id: str | None = None, before: str = "", before_papers: frozenset[str] = frozenset(), stop: threading.Event | None = None, tell=None,
+           run=claude_session.run) -> dict[str, Any] | None:  # fmt: skip
     """The answer in chat's own form with `analysis` for the screen; None: it could not be given and the usual ways answer.
     `allowed`: the library papers the person may open; `attachments`: files of questions they may open. `beside`: the question open beside the
     panel. `before`: this conversation so far, already held to what the person may read and the app may have."""
-    from . import chat_agentic, technical_query_direct
-
-    say = tell or (lambda _words: None)
-    if not enabled() or claude_session.program() is None or not _ONE.acquire(blocking=False):
+    if not enabled() or claude_session.program() is None:
         return None
+    if not _ONE.acquire(timeout=WAIT):
+        return _says(question, BUSY)
     try:
-        say("Reading all contractor questions you may see")
-        records = listed(user_id, is_admin, allowed | attachments)
-        with connect() as conn:
-            readable, _not, _left = chat_agentic.scope(conn, allowed, None, app=True)
-        reader = library_reader.Reader(readable, hand_over=_hand_over)
-        with connect() as conn:
-            in_force = technical_query_direct.in_force(conn, readable, reader, _hand_over)
-        today = inbox.today()
-        open_one = next((s for s, r in records.rows.items() if beside and r.row["id"] == beside), None)
-        task = "\n\n".join(p for p in (
-            f"TODAY: {today:%A} {today.isoformat()} (Saudi time)",
-            f"THE CONTRACTOR'S QUESTIONS ({len(records.rows)}; TQ and CFC; test records left out; long texts end with ...):\n{records.text}" if records.rows else "No contractor question is open to this person.",
-            f"Contract papers held in more than one revision; the ones in force are:\n{in_force}\nNever rely on an older one." if in_force else "",
-            f"THE CONVERSATION SO FAR:\n{before[-HISTORY_MAX:]}" if before.strip() else "",
-            f"THE QUESTION OPEN BESIDE THE MANAGER (\"this\" and \"it\" can mean it): {open_one}" if open_one else "",
-            f"THE MANAGER ASKS:\n{question}") if p)  # fmt: skip
-        told = [0]
-
-        def heard(_requests: int, calls: int) -> None:
-            if calls and calls != told[0]:
-                told[0] = calls
-                say(f"Opening the papers that decide it ({calls} look-up{'' if calls == 1 else 's'})")
-
-        got = run(BRIEF, task, reader, step=STEP, feature=claude_host.CHAT, seconds=SECONDS, stop=stop, heard=heard)
-        if got.ended == claude_session.STOPPED:
-            return _chat(question, {}, got, "cancelled")
-        if got.ended != claude_session.FINISHED:
-            log.info("analyst: no answer (%s)", got.ended)
-            return None
-        say("Checking every quote and number")
-        analysis = checked(got.text, records, reader, task)
-        if analysis is None:
-            log.info("analyst: its answer was not in the form asked for")
-            return None
-        analysis |= {"seconds": round(got.seconds), "papers": len({d for d, _p in reader.opened}), "pages": len(reader.opened),
-                     "questions": len(records.rows), "closed": records.closed}  # fmt: skip
-        out = _chat(question, analysis, got, "generated")
-        out["context_document_ids"] = sorted(records.papers | {d for d, _p in reader.opened} | before_papers)
-        return out
+        return _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, tell or (lambda _words: None), run)
+    except Exception as exc:  # noqa: BLE001 - the person's question is still answered, by the ways below; only the kind of fault is logged
+        log.warning("analyst: no answer (%s)", type(exc).__name__)
+        return None
     finally:
         _ONE.release()
+
+
+def _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, say, run) -> dict[str, Any] | None:
+    from . import chat_agentic, technical_query_direct
+
+    say("Reading all contractor questions you may see")
+    records = listed(user_id, is_admin, allowed | attachments)
+    earlier, earlier_papers = _earlier(conversation_id, before, records, user_id=user_id, is_admin=is_admin, readable=allowed | attachments)
+    with connect() as conn:
+        readable, _not, _left = chat_agentic.scope(conn, allowed, None, app=True)
+    reader = library_reader.Reader(readable, hand_over=_hand_over)
+    with connect() as conn:
+        in_force = technical_query_direct.in_force(conn, readable, reader, _hand_over)
+    behind = records.papers | earlier_papers | before_papers
+    reader.given |= behind
+    today = inbox.today()
+    open_one = next((s for s, r in records.rows.items() if beside and r.row["id"] == beside), None)
+    so_far = "\n\n".join(p for p in (before.strip()[-HISTORY_MAX:], earlier[-HISTORY_MAX:]) if p)
+    task = "\n\n".join(p for p in (
+        f"TODAY: {today:%A} {today.isoformat()} (Saudi time)",
+        f"THE CONTRACTOR'S QUESTIONS ({len(records.rows)}; TQ and CFC; test records left out; a text that ends with ... is cut):\n{records.text}" if records.rows else "No contractor question is open to this person.",
+        f"Contract papers held in more than one revision; the ones in force are:\n{in_force}\nNever rely on an older one." if in_force else "",
+        f"THE CONVERSATION SO FAR:\n{so_far}" if so_far else "",
+        f"THE QUESTION OPEN BESIDE THE MANAGER (\"this\" and \"it\" can mean it): {open_one}" if open_one else "",
+        f"THE MANAGER ASKS:\n{question}") if p)  # fmt: skip
+    told = [0]
+
+    def heard(_requests: int, calls: int) -> None:
+        if calls and calls != told[0]:
+            told[0] = calls
+            say(f"Opening the papers that decide it ({calls} look-up{'' if calls == 1 else 's'})")
+
+    got = run(BRIEF, task, reader, step=STEP, feature=claude_host.CHAT, seconds=SECONDS, stop=stop, heard=heard)
+    if got.ended == claude_session.STOPPED:
+        return _chat(question, {}, got, "cancelled")
+    if got.ended != claude_session.FINISHED:
+        log.info("analyst: no answer (%s)", got.ended)
+        words = SAID_AT_ONCE.get(got.ended)
+        return _says(question, words.format(minutes=round(SECONDS / 60))) if words else None
+    say("Checking every quote and number")
+    analysis = checked(got.text, records, reader, task)
+    if analysis is None:
+        log.info("analyst: its answer was not in the form asked for")
+        return None
+    analysis |= {"seconds": round(got.seconds), "papers": len({d for d, _p in reader.opened}), "pages": len(reader.opened), "questions": len(records.rows),
+                 "closed": records.closed, "drafts_out": records.drafts_out, "given": sorted(r.row["id"] for r in records.rows.values())}  # fmt: skip
+    out = _chat(question, analysis, got, "generated")
+    out["context_document_ids"] = sorted(behind | {d for d, _p in reader.opened})
+    return out
+
+
+def _says(question: str, words: str) -> dict[str, Any]:
+    """One plain line in place of an answer: what happened, and what works now."""
+    return _chat(question, {}, claude_session.Answer(), "guidance") | {"answer": words, "analysis": None, "notices": [], "provider": None, "model": None}
 
 
 def _chat(question: str, analysis: dict[str, Any], got, kind: str) -> dict[str, Any]:
@@ -265,6 +387,25 @@ def _whole(value: Any) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
+def _clause_there(conn, source: dict[str, Any]) -> bool:
+    """A clause is shown only when the quote was found and the clause's own words stand on its page or a neighbour."""
+    from . import technical_query_direct as D
+
+    if source["words"] is None or not source["clause_seen"]:
+        return False
+    near = " ".join(D._page_text(conn, source["document_id"], max(1, source["page"] - 1), source["page"] + 1).lower().split())
+    return bool(re.match(r"\d", source["clause"])) or bool(re.search(rf"(?<!\w){re.escape(source['clause'].lower())}(?!\w)", near))
+
+
+_WORD_NUMBERS = {w: n for n, w in enumerate(["two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"], 2)}
+#: "9 questions", "six open pipe questions", "14 of the CFCs": a number of contractor questions stated in words.
+_CLAIM = re.compile(rf"(?<![\w.,-])(\d{{1,4}}|{'|'.join(_WORD_NUMBERS)})(?:\s+(?:of\s+)?[a-z][\w-]*){{0,3}}?\s+(?:questions?|quer(?:y|ies)|drafts?|replies|reply|TQs?|CFCs?)\b", re.IGNORECASE)
+
+
+def _claims(text: str) -> list[tuple[str, int]]:
+    return [(m[1], _WORD_NUMBERS.get(m[1].lower()) or int(m[1])) for m in _CLAIM.finditer(text)]
+
+
 def checked(text: str, records: Listed, reader, task: str) -> dict[str, Any] | None:
     from . import technical_query_direct as D
 
@@ -278,13 +419,16 @@ def checked(text: str, records: Listed, reader, task: str) -> dict[str, Any] | N
             if n is None or not quote:
                 continue
             if named := _questions([e.get("question")], records):
-                words = D.on_page(quote, records.words[named[0]])
-                evidence.append({"n": n, "question": _link(named[0], records), "name": named[0], "quote": words or quote, "found": words is not None})
+                held = records.words[named[0]]
+                where, words = next(((w, x) for w in ("asks", "draft", "record") if (x := D.on_page(quote, getattr(held, w)))), ("", None))
+                evidence.append({"n": n, "question": _link(named[0], records), "name": named[0], "quote": words or quote, "found": words is not None, "where": where})
+                if where != "asks":  # our own draft and a line of the app say what they say; they prove nothing about the project
+                    continue
             elif str(e.get("document_id") or "") in reader.ids:
-                source = {"document_id": str(e["document_id"]), "page": _whole(e.get("page")) or 0, "clause": _said(e.get("clause"), 40), "quote": quote, "picture": False}
+                source = {"document_id": str(e["document_id"]), "page": min(max(_whole(e.get("page")) or 0, 0), PAGE_MAX), "clause": _said(e.get("clause"), 40), "quote": quote, "picture": False}
                 source = D.checked_source(conn, source, reader)
-                if not source["clause_seen"]:
-                    source["clause"] = ""  # a clause number that does not stand near the words is not shown
+                if not _clause_there(conn, source):
+                    source["clause"] = ""  # a clause that does not stand near the words is not shown
                 evidence.append({"n": n, "document_id": source["document_id"], "page": source["page"], "clause": source["clause"], "name": D._name(conn, source),
                                  "quote": source["words"] or quote, "found": source["words"] is not None})  # fmt: skip
             else:
@@ -323,6 +467,8 @@ def checked(text: str, records: Listed, reader, task: str) -> dict[str, Any] | N
     told = " ".join([out["headline"], out["why"], out["decide"]["what"], out["against"], *(f"{c['title']} {c['text']} {c['tag']}" for c in cards)])
     unproven = D.lone_numbers(told, " ".join([task, *texts, " ".join(map(str, counts))]))
     unproven += [str(n) for n, _real in wrong if re.search(rf"(?<!\d){n}(?!\d)", told)]
+    counts |= {len(c["questions"]) for c in cards} | {p["count"] for p in (chart or {"parts": []})["parts"]}
+    unproven += [raw for raw, n in _claims(told) if n not in counts]
     out["unchecked"] = list(dict.fromkeys(unproven))[:8]
     return out
 
@@ -345,6 +491,6 @@ def as_text(a: dict[str, Any]) -> str:
         lines.append(f"\nWhat speaks against this: {a['against']}")
     if a["evidence"]:
         lines.append("\nEvidence:")
-        lines += [f"- {e['name']}: \"{e['quote']}\"" + ("" if e["found"] else " (these words were not found there)") for e in a["evidence"]]
+        lines += [f"- {e['name']}: \"{e['quote']}\"" + ("" if e["found"] else " (these words were not found there)") + (" (our own draft)" if e.get("where") == "draft" else "") for e in a["evidence"]]
     return "\n".join(lines)
 

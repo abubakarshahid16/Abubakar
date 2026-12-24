@@ -16,6 +16,7 @@ from . import sealed_access as sealed_access_mod, source_page
 from . import document_names as document_names_mod
 from . import review_model_setting as review_model_setting_mod
 from . import chat as chat_mod
+from . import chat_analyst
 from . import aim_review_runs as aim_review_runs_mod
 from . import citations_ahead as citations_ahead_mod
 from . import document_names
@@ -2336,8 +2337,8 @@ def get_conversation(conversation_id: str, request: Request,
     reject_unknown_params(request, set())
     conversation = _require_owned_conversation(conversation_id, scope)
     return {"conversation": conversation, "messages": chat_mod.get_messages(
-        conversation_id, allowed_document_ids=scope.allowed_document_ids,
-        user_key=scope.user_id or "")}
+        conversation_id, allowed_document_ids=scope.allowed_document_ids, user_key=scope.user_id or "",
+        analysis_open=lambda payload: chat_analyst.still_open(payload, user_id=scope.user_id, is_admin=scope.is_admin, readable=scope.readable_with_attachments))}
 
 
 @app.delete("/api/conversations/{conversation_id}", response_model=schemas.DeletedConversation,

@@ -3357,7 +3357,7 @@ export interface AssistantBrief {
   boundary: string | null;
 }
 
-export interface AnalysisEvidence { n: number; name: string; quote: string; found: boolean; document_id?: string; page?: number; clause?: string; question?: { id: string; ref: string } }
+export interface AnalysisEvidence { n: number; name: string; quote: string; found: boolean; document_id?: string; page?: number; clause?: string; question?: { id: string; ref: string }; /** which words of a contractor question: only "asks" proves anything */ where?: "" | "asks" | "draft" | "record" }
 
 export interface Analysis {
   headline: string;
@@ -3370,7 +3370,7 @@ export interface Analysis {
   evidence: AnalysisEvidence[];
   /** numbers in the answer that code found nowhere */
   unchecked: string[];
-  seconds: number; papers: number; pages: number; questions: number; closed: number;
+  seconds: number; papers: number; pages: number; questions: number; closed: number; drafts_out?: number;
 }
 
 export interface QueryRecords {
@@ -3378,6 +3378,8 @@ export interface QueryRecords {
   rows: { id: string; ref: string; title: string; received: string | null; status: string; deadline: string | null; late: boolean; next_action: string; why?: string; short?: string }[];
   /** the sentences of the summary a reader must see before acting (absent in older answers) */
   caution?: string[];
+  /** the lines about how it was counted, not needed at the first look */
+  how?: string[];
   /** how many of each kind the answer names, counted by code */
   kinds?: { kind: string; count: number }[];
   /** how many of the first rows are shown open, each with why it comes first; 0: all of them (absent in older answers) */

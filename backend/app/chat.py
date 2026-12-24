@@ -32,6 +32,7 @@ import json
 import re
 import time
 import uuid
+from collections.abc import Callable
 from datetime import datetime, timezone
 
 from . import answer as answer_mod
@@ -508,7 +509,7 @@ def _withhold(message: dict) -> dict:
 
 
 def get_messages(conversation_id: str, *, allowed_document_ids: frozenset[str],
-                 user_key: str | None = None) -> list[dict]:
+                 user_key: str | None = None, analysis_open: Callable[[dict], bool] | None = None) -> list[dict]:
     """Every turn, filtered by what the caller may read NOW.
 
     A stored answer is a copy of document text taken when it was asked. A
@@ -516,6 +517,8 @@ def get_messages(conversation_id: str, *, allowed_document_ids: frozenset[str],
     any document outside `allowed_document_ids` is withheld whole - text and
     payload - not partially redacted: its prose quotes the passages too.
     Required and keyword-only, like every other scope parameter.
+    `analysis_open`: for an answer of the side panel's analyst, which rests on contractor questions and their attachments too
+    (`chat_analyst.still_open`); not given, it is held to `allowed_document_ids` like any other (what a model reads as history).
     """
     get_conversation(conversation_id)
     rows = connect().execute(
@@ -525,8 +528,10 @@ def get_messages(conversation_id: str, *, allowed_document_ids: frozenset[str],
     messages = []
     for r in rows:
         message = _row_to_message(r)
-        if (message["role"] == "assistant"
-                and referenced_document_ids(message["payload"]) - allowed_document_ids):
+        shut = message["role"] == "assistant" and (
+            not analysis_open(message["payload"]) if analysis_open is not None and (message["payload"] or {}).get("analysis")
+            else bool(referenced_document_ids(message["payload"]) - allowed_document_ids))
+        if shut:
             message = _withhold(message)
         messages.append(message)
     # The caller's own "Was this right?" and any comment filed from an answer
@@ -1272,7 +1277,7 @@ def ask(
         live = chat_stream.current()
         counted = chat_analyst.answer(
             typed, user_id=conversation.get("owner_user_id"), is_admin=include_unowned_records, allowed=allowed_document_ids & app_turn.readable,
-            attachments=query_attachment_ids, beside=query_id, before=app_turn.transcript or "", before_papers=frozenset(app_turn.ids or ()),
+            attachments=query_attachment_ids, beside=query_id, conversation_id=conversation_id, before=app_turn.transcript or "", before_papers=frozenset(app_turn.ids or ()),
             stop=live.cancel if live is not None else None,
             tell=(lambda words: live.emit("step", {"label": words, "count": None, "done": False})) if live is not None else None)
     collection_result = continuation_result if continuation_result is not None else counted

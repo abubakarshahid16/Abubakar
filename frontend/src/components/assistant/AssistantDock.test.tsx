@@ -102,7 +102,7 @@ describe("the assistant beside every page", () => {
     const places = ["what is this about?", "Counted.", "what is missing here?"].map((t) => said.indexOf(t));
     expect(places[0]).toBeGreaterThan(-1);
     expect(places).toEqual([...places].sort((a, b) => a - b));
-    expect(seen.mock.contexts[seen.mock.contexts.length - 1]).toHaveTextContent(/^.*what is missing here\?/);
+    await waitFor(() => expect(seen.mock.contexts[seen.mock.contexts.length - 1]).toHaveTextContent(/^.*what is missing here\?/)); // the scroll follows the drawing
     fireEvent.click(screen.getByRole("button", { name: "New" }));
     expect(screen.queryByText("what is missing here?")).toBeNull();
   });

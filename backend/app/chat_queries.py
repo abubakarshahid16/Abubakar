@@ -779,7 +779,8 @@ def _result(question: str, lines: list[str], named: list[_Row] = (), *, view: st
         "question": question, "retrieval_mode": "metadata", "reranked": False, "timings": {}, "candidates_considered": 0,
         "answer_type": "metadata", "answer": text, "reason": REASON, "input_kind": "records_question", "examples": [], "passages": [],
         "seconds": 0.0, "query_records": {"summary": "\n".join(lines), "rows": shown, "more": more, "view": view, "view_count": view_count, "start": min(start, len(shown)),
-                          "kinds": [{"kind": k, "count": n} for k, n in sorted(kinds.items(), key=lambda one: -one[1])], "caution": [x for x in lines[1:] if CHECK_FIRST in x or x == _MAY_NOT_KNOW or "a reply on record" in x]},
+                          "kinds": [{"kind": k, "count": n} for k, n in sorted(kinds.items(), key=lambda one: -one[1])], "how": [x for x in lines if x.startswith("Not counted: ")],
+                          "caution": [x for x in lines[1:] if CHECK_FIRST in x or x == _MAY_NOT_KNOW or "a reply on record" in x]},
     }  # fmt: skip
 
 
