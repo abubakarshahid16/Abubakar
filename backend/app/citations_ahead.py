@@ -14,7 +14,7 @@ from __future__ import annotations
 import logging
 import threading
 
-from . import db, standards, standards_inventory
+from . import access, db, helper_process, standards, standards_inventory
 from .config import settings
 
 log = logging.getLogger("uvicorn.error")
@@ -41,34 +41,43 @@ def _library_mark() -> tuple:
     )
 
 
+def _families(papers: frozenset[str]) -> frozenset[str]:
+    return standards_inventory.held_families(
+        standards.list_standards(allowed_document_ids=papers, include_superseded=True)
+    )
+
+
 def read_ahead(stop: threading.Event | None = None) -> int:
-    """Read every citing paper not read yet; how many were looked at. Ends early when `stop` is set."""
-    everything = frozenset(
-        r[0] for r in db.connect().execute("SELECT id FROM documents").fetchall()
-    )
-    library = standards.list_standards(
-        allowed_document_ids=everything, include_superseded=True
-    )
-    families = standards_inventory.held_families(library)
-    looked = 0
-    for row in standards_inventory._citing_papers(everything):
+    """Read every citing paper not read yet, for a caller who may open the whole library; how many could not be read (one paper that
+    cannot be read never keeps the others back). Ends early when `stop` is set or the app is closing."""
+    papers = access.unrestricted_scope().allowed_document_ids
+    families, failed = _families(papers), 0
+    for row in standards_inventory._citing_papers(papers):
         if stop is not None and stop.is_set():
             break
-        if (
-            standards_inventory._cited_in(
+        try:
+            read_now = standards_inventory._cited_in(
                 row["id"], (row["chunk_signature"], row["held"]), families
             )[1]
-            and stop is not None
-        ):
+        except helper_process.ServerStopping:
+            break
+        except Exception as exc:  # noqa: BLE001 - the list then reads this paper when it is opened, as before
+            failed += 1
+            log.warning(
+                "the standards named in %s were not read ahead (%s)",
+                row["id"],
+                type(exc).__name__,
+            )
+            continue
+        if read_now and stop is not None:
             stop.wait(PAUSE_SECONDS)
-        looked += 1
-    return looked
+    return failed
 
 
 def start() -> threading.Thread | None:
     global _thread
-    if not settings.startup_warmup:
-        return None
+    if not settings.startup_warmup or not settings.reading_process_enabled:
+        return None  # without the look-up process the reading would run beside the pages and slow them
     if _thread is not None and _thread.is_alive():
         return _thread
     _stop.clear()
@@ -78,7 +87,11 @@ def start() -> threading.Thread | None:
         try:
             while not _stop.is_set():
                 try:
-                    mark = _library_mark()
+                    # the families too: a rule book whose number was corrected can bring a new one
+                    mark = (
+                        *_library_mark(),
+                        _families(access.unrestricted_scope().allowed_document_ids),
+                    )
                     if mark != seen:
                         read_ahead(_stop)
                         seen = mark

@@ -184,7 +184,7 @@ def test_the_papers_are_read_ahead_so_opening_the_list_reads_nothing(
     from app import citations_ahead
 
     read = _count_reads(monkeypatch)
-    assert citations_ahead.read_ahead() == 2 and sorted(read) == ["p1", "p2"]
+    assert citations_ahead.read_ahead() == 0 and sorted(read) == ["p1", "p2"]
     assert _names({"p1", "p2"}) == ["API 610", "ASME B16.5", "ISO 15156"]
     assert _names({"p2"}) == ["ASME B16.5"] and _names(set()) == []
     assert len(read) == 2
@@ -259,4 +259,33 @@ def test_reading_ahead_starts_with_the_app_and_stops_with_it(papers, monkeypatch
         source.index("citations_ahead_mod.start()")
         < source.index("yield")
         < source.index("citations_ahead_mod.stop()")
+    )
+
+
+def test_a_paper_that_cannot_be_read_keeps_no_other_back(papers, monkeypatch):
+    from app import citations_ahead
+
+    real = standards_inventory.read_citations
+
+    def broken(document_id, families):
+        if document_id == "p1":
+            raise RuntimeError("no")
+        return real(document_id, families)
+
+    monkeypatch.setattr(standards_inventory, "read_citations", broken)
+    assert citations_ahead.read_ahead() == 1
+    assert [key[1] for key in standards_inventory._citations] == ["p2"]
+    monkeypatch.setattr(standards_inventory, "read_citations", real)
+    assert (
+        citations_ahead.read_ahead() == 0 and len(standards_inventory._citations) == 2
+    )
+
+
+def test_only_a_few_family_sets_are_remembered(papers):
+    for n in range(9):
+        standards_inventory._cited_in("p1", ("m",), frozenset({f"ZZZ{n}"}))
+    kept = next(iter(standards_inventory._citations.values()))[1]
+    assert (
+        len(kept) == standards_inventory.MOST_FAMILY_SETS
+        and frozenset({"ZZZ8"}) in kept
     )

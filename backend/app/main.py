@@ -296,8 +296,8 @@ async def lifespan(app: FastAPI):
 
     chat_contract_jobs.recover_interrupted()  # a whole-contract investigation cut off by a restart is said so in its chat
     chat_contract_jobs.start()
-    warmup_mod.start()
     citations_ahead_mod.start()  # the standards each paper names, read ahead for the missing-standards list
+    warmup_mod.start()
     yield
     citations_ahead_mod.stop()
     gmail_sync_mod.stop()

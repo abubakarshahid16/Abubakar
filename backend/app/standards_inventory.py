@@ -509,6 +509,7 @@ def _citing_papers(allowed_document_ids: frozenset[str]) -> list:
 #: held all other pages up (24 Dec 2026). Names only, for a paper the caller may read (the caller's scope chooses the papers above; nothing
 #: here widens it). `citations_ahead` fills it after a start.
 _citations: dict[tuple[str, str], tuple[tuple, dict[frozenset[str], list[str]]]] = {}
+MOST_FAMILY_SETS = 4  # sets of families remembered per paper, the oldest goes first
 _reading = threading.Lock()  # two requests never read one paper twice
 
 
@@ -530,7 +531,8 @@ def _cited_in(document_id: str, mark: tuple, families: frozenset[str]) -> tuple[
             return names, False
         names = helper_process.LOOKUP.run(read_citations, document_id, families)
         known = _citations.get(key)
-        _citations[key] = (mark, {**(known[1] if known is not None and known[0] == mark else {}), families: names})
+        others = known[1] if known is not None and known[0] == mark else {}
+        _citations[key] = (mark, {**dict(list(others.items())[1 - MOST_FAMILY_SETS:]), families: names})
     return names, True
 
 
