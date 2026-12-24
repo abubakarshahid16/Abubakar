@@ -53,7 +53,7 @@ MUTATIONS: tuple[Mutation, ...] = (
     Mutation(
         id="M795", phase=67, description="B6: dense permission filter removed - every chunk is in scope",
         path=APP / "vector_store.py",
-        anchor="    ranked = sorted((r for r in rows if r[1] in scope), key=lambda r: (r[2], r[0]))\n",
+        anchor="    ranked = sorted((r for r in rows if r[1] in wanted), key=lambda r: (r[2], r[0]))\n",
         replacement="    ranked = sorted((r for r in rows), key=lambda r: (r[2], r[0]))\n",
         target=_T, keyword="grants or mask", tags=("access",),
     ),

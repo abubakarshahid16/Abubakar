@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { RegisterRow } from "../../api/register";
 import { EMPTY_MARK, RegisterTable, buttonWords, legendWords } from "./RegisterTable";
+import { emptyWords } from "./needWords";
 
 const BUTTONS = [["all", "All"], ["contract", "Contract"], ["drawing", "Drawing"], ["other", "Other"]] as const;
 
@@ -117,6 +118,9 @@ it("a field this kind of paper does not carry is a dash, never 'could not be rea
   const row = { flags: { revision: { state: "not_applicable", words: "not on this kind of paper", why: "a query has no revision" } } } as unknown as RegisterRow;
   expect(legendWords([row])).toBe("In the table: – not on this kind of paper (a query or a letter has no revision or status). Point at a mark for the reason. Nothing is filled in.");
   expect(EMPTY_MARK.not_applicable).not.toBe(EMPTY_MARK.not_read);
+  const standard = { flags: { revision: { state: "by_date", words: "known by its issue date", why: "no revision" } } } as unknown as RegisterRow;
+  expect(legendWords([standard])).toContain("known by its issue date");
+  expect(emptyWords(standard.flags.revision)).toBe("By its date");
   expect(legendWords([{ flags: {} } as unknown as RegisterRow])).toBeNull();
 });
 
