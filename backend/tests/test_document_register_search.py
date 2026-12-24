@@ -202,7 +202,7 @@ def test_marks_alone_do_not_stop_the_page():
 def test_one_form_with_every_word_does_not_hide_the_standard_on_the_subject():
     """Live, 25 Dec 2026: after 3,500 forms came in, one of them held all the words and the standard was gone."""
     rows = [{"document_id": d, "name": f"{d}.pdf", "title": t, "number": None, "button": "standard", "type_words": "Standard"} for d, t in (
-        ("standard", "Boat Water System Design"), ("form", "Boat water pumps inspection requirements"), ("other", "Rope store"))]
-    found = search.rank(connect(), rows, "boat water pumps", {}, {"standard": "This standard covers boat water systems."})
-    assert sorted(found.scores, key=lambda d: -found.scores[d]) == ["form", "standard"] and not found.partial
+        ("standard", "Boat Water System Design"), ("form", "Boat water pumps inspection requirements"), ("other", "Rope store"), ("far", "Rope engines"))]
+    found = search.rank(connect(), rows, "boat water pumps", {}, {"standard": "This standard covers boat water systems.", "far": "Engines of a boat, of water makers and of pumps."})
+    assert sorted(found.scores, key=lambda d: -found.scores[d]) == ["form", "standard", "far"] and not found.partial
     assert set(search.rank(connect(), rows, "boat water pumps", {}).scores) == {"form"}  # the Documents page keeps to every word

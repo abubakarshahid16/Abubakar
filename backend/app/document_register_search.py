@@ -315,7 +315,7 @@ def _rank(conn, rows: list[dict], words: list[Word], raw: str, kind_words: dict[
     nearly: dict[str, float] = {}
     misses: dict[str, str] = {}
     by_name: dict[str, float] = {}  # all words but one, every one of them in the paper's own name
-    named = False  # a paper has every word without the help of `about`
+    whole: set[str] = set()  # the papers that have every word without the help of `about`
     begun: dict[int, bool] = {}  # {word found: a printed word begins with it}
     for row in rows:
         doc = row["document_id"]
@@ -369,15 +369,16 @@ def _rank(conn, rows: list[dict], words: list[Word], raw: str, kind_words: dict[
             score += _PHRASE / 2
         if not missing or _as_typed(row, raw):
             full[doc] = score
-            named = named or not left_out(own)
+            if not left_out(own):
+                whole.add(doc)
         elif all_but_one(missing):
             nearly[doc], misses[doc] = score, missing[0].typed
         if about and all_but_one(left_out(own)):
             by_name[doc] = score
     unknown = {w: i in begun for i, w in enumerate(words) if not begun.get(i) and not w.extra}
-    if full and not named:
+    if full and not whole:
         full = {**by_name, **full}
     elif full and about and len(full) < _FEW:  # one form with every word does not hide the standards on the subject: they follow it
-        least = min(full.values())
-        full = {**{d: least - 1 + s / 1000 for d, s in by_name.items()}, **full}
+        least = min(full[d] for d in whole)
+        full = {**{d: min(s, least - 1 + s / 1000) for d, s in by_name.items()}, **full}
     return (Found(full) if full or not nearly else Found(nearly, True, (), misses)), unknown
