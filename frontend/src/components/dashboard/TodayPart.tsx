@@ -41,12 +41,13 @@ function useToday() {
 
 /** What Claude says of it as a whole; what speaks against it is never folded away. */
 function Said({ t }: { t: Today }) {
+  const withheld = t.headline === null || t.dropped > 0; // the server takes back every sentence over all points once one question changed
   return (
     <div className="kit-reading">
       {t.cards.length === 0 ? <p>Claude&#8217;s reading at {time(t.made_at!)} has no point left to decide now. An engineer checks it.</p> : null}
       {t.headline ? <p><strong>{t.headline}</strong></p> : null}
       {t.decide?.what ? <p><strong>To decide:</strong> {t.decide.what}{t.decide.who ? ` (${t.decide.who})` : ""}</p> : null}
-      <p><strong>What speaks against this:</strong> {t.against || "Claude named nothing. Read the questions before you decide."}</p>
+      <p><strong>What speaks against this:</strong> {t.against || (withheld ? "Left out, because a question has changed since. Read the questions before you decide, or ask again." : "Claude named nothing. Read the questions before you decide.")}</p>
       {t.limits ? <p><strong>What Claude could not check:</strong> {t.limits}</p> : null}
       {t.dropped > 0 ? <p>{left(t.dropped)}</p> : null}
       {t.note ? <p>{t.note}</p> : null}
@@ -70,7 +71,7 @@ export function TodayPart({ day, actions, counted, onOpen }: { day: string; acti
   return (
     <div>
       <Decisions id="today-title" title="What to decide today" aside={actions}
-        decisions={t.cards.slice(0, 3).map((c, i) => ({ key: `${i}-${c.title}`, title: c.title, stake: c.text ?? undefined, tone: c.tone === "risk" ? "late" as const : undefined, note: by,
+        decisions={t.cards.slice(0, 3).map((c, i) => ({ key: `${i}-${c.title}`, title: c.title, stake: c.text ?? undefined, tone: c.tone === "risk" ? "late" as const : undefined, note: c.proven === false ? `${by}. No contract, standard or contractor text is quoted for this point` : by,
           about: c.questions.map((q) => ({ key: q.id, name: q.ref, onOpen: () => onOpen({ view: "technicalQueries", id: q.id }) })) }))}>
         <Said t={t} />
       </Decisions>

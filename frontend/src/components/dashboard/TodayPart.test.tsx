@@ -87,3 +87,16 @@ it("stops asking after ten minutes and says so", async () => {
   await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
   expect(calls.length).toBe(asked);
 });
+
+it("what was taken back because a question changed is never called 'Claude named nothing'; a point with no quoted text says so", async () => {
+  serve({ headline: null, against: null, decide: null, dropped: 0, note: "A question changed since this was written.", cards: [{ ...READY.cards[0]!, proven: false }] }); show();
+  expect(await screen.findByText(/Left out, because a question has changed since/)).toBeVisible();
+  expect(screen.getByText("A question changed since this was written.")).toBeVisible();
+  expect(screen.queryByText(/Claude named nothing/)).toBeNull();
+  expect(screen.getByText(/an engineer checks\. No contract, standard or contractor text is quoted for this point/)).toBeVisible();
+});
+
+it("a reading that names nothing against it says that", async () => {
+  serve({ against: null }); show();
+  expect(await screen.findByText(/Claude named nothing/)).toBeVisible();
+});
