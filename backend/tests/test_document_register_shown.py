@@ -294,6 +294,25 @@ def test_only_a_paper_that_is_itself_a_query_needs_no_role_or_revision(where, as
         assert (got["count"], got["of"]) == ((1, 1) if asked else (0, 0)), need
 
 
+def test_an_issue_date_stands_in_for_a_revision():
+    """Many papers print an issue date and no revision number: that is no gap (owner, 24 Dec 2026: "why 1,074 have no revision")."""
+    for doc_id, date in (("dated", "2026-03-02"), ("bare", None)):
+        _doc(doc_id, f"Widget paper {doc_id}.pdf")
+        with connect() as c:
+            c.execute(f"INSERT OR REPLACE INTO document_classification (document_id, {R.FIELDS['date']}, suggested_by) VALUES (?, ?, 'test')", (doc_id, date))
+    got = _need(("dated", "bare"), "revision")
+    assert (got["count"], got["of"]) == (1, 2)
+
+
+def test_a_kind_the_app_did_not_work_out_is_on_a_list_of_its_own():
+    for doc_id, kind in (("known", "datasheet"), ("unclear", None)):
+        _doc(doc_id, f"{doc_id}.pdf")
+        with connect() as c:
+            c.execute("INSERT OR REPLACE INTO document_classification (document_id, register_kind, suggested_by) VALUES (?, ?, 'test')", (doc_id, kind))
+    got = _need(("known", "unclear"), "kind")
+    assert (got["count"], got["of"]) == (1, 2)
+
+
 def test_the_route_takes_needs_and_refuses_an_unknown_one():
     from fastapi.testclient import TestClient
 
@@ -304,7 +323,7 @@ def test_the_route_takes_needs_and_refuses_an_unknown_one():
     page = client.get("/api/register", params={"needs": "revision"})
     assert page.status_code == 200, page.text
     assert page.json()["total"] == 1
-    assert page.json()["needs"][2] == {"id": "revision", "count": 1, "of": 1, "numbers": None}
+    assert {n["id"]: n for n in page.json()["needs"]}["revision"] == {"id": "revision", "count": 1, "of": 1, "numbers": None}
     assert client.get("/api/register", params={"needs": "anything"}).status_code == 422
 
 

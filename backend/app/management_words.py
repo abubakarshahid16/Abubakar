@@ -301,8 +301,8 @@ def _same_number(brief: dict | None) -> dict | None:
         "count": numbers,
         "what": plural(
             numbers,
-            "document number is held in several files",
-            "document numbers are held in several files",
+            "document number is used by more than one file",
+            "document numbers are used by more than one file",
         ),
         "title": "The app does not guess which file governs",
         "why": f"{n(numbers)} {plural(numbers, 'number appears', 'numbers appear')} in {n(shared['count'])} files, often as two revisions. Until a person looks, any of them could be the one that counts.",
@@ -399,7 +399,7 @@ def _role(brief: dict | None, roles: dict | None) -> dict | None:
     elif roles:
         title = "The app has no suggestion for these papers"
     else:
-        title = "Each paper needs a role before it can be used"
+        title = "Say what each paper is for, so the app can use it"
     return {
         "id": "role",
         "count": count,
@@ -409,12 +409,12 @@ def _role(brief: dict | None, roles: dict | None) -> dict | None:
             "papers still need a person to say what they are for",
         ),
         "title": title,
-        "why": "A role says how a paper is used: as contract, as standard, or as something to review. Without one it is not used as any of them.",
+        "why": "The app uses a paper as the contract, as a standard, or as something to review. Until a person says which, it uses the paper as none of them.",
         "decide": "What is each paper for: the contract, a standard, or something to review?",
         "rows": [
             {
                 "name": f"{n(g['count'])} {plural(g['count'], 'paper', 'papers')}",
-                "text": f"Suggested role: {ROLE_WORDS.get(g['role'], g['role'])}",
+                "text": f"Suggested: {ROLE_WORDS.get(g['role'], g['role'])}",
                 "note": "",
             }
             for g in groups[:ROWS]
@@ -432,10 +432,10 @@ def _system(warnings: list[dict] | None) -> dict | None:
         "id": "system",
         "count": count,
         "what": plural(
-            count, "system check needs a look", "system checks need a look"
+            count, "part of the app needs a technical check", "parts of the app need a technical check"
         ),
         "title": "The app found something about itself to look at",
-        "why": "These are about the app and how it reads papers, not about a reply. Each one is listed under \u201cHow the app itself is doing\u201d, lower on this page.",
+        "why": "These are about the app and how it reads papers, not about a reply. Each one is listed under \u201cSystem details\u201d at the bottom of the Dashboard.",
         "decide": None,
         "rows": [],
         "foot": None,
@@ -480,7 +480,7 @@ def missing_figures(f: dict[str, Any]) -> list[str]:
         ("missing standards", "missing"),
         ("deliverables", "delivery"),
         ("system checks", "warnings"),
-        ("suggested roles", "roles"),
+        ("suggested uses of papers", "roles"),
     )
     return [words for words, key in parts if f.get(key) is None]
 

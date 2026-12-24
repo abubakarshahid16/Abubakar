@@ -593,14 +593,14 @@ export function DocumentsView({
             {selectedIds.length} selected
           </p>
           <label className="text-xs font-semibold uppercase tracking-wide text-slateish-400">
-            Set role
+            Use them as
             <select
               value={bulkRole}
-              aria-label="Role to apply"
+              aria-label="Use them as"
               onChange={(e) => setBulkRole(e.target.value as DocumentRole | "")}
               className="mt-1 block rounded-[var(--radius-sm)] border border-ink-600 bg-ink-900 px-3 py-2 text-sm font-normal text-slateish-200"
             >
-              <option value="">Choose a role</option>
+              <option value="">Choose one</option>
               {ROLE_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>{option.label}</option>
               ))}

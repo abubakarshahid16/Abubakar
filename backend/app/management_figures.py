@@ -33,7 +33,8 @@ def collect(scope: access.AccessScope) -> dict[str, Any]:
         "delivery": lambda: deliverables_api.management_summary(scope),
         "warnings": lambda: metrics.all_warnings(*main.metrics_scope(scope)),
     }
-    out: dict[str, Any] = {}
+    # said on page one: a manager must not take a part for the whole project (only an administrator opens every question)
+    out: dict[str, Any] = {"own_only": not scope.is_admin}
     for name, read in parts.items():
         try:
             out[name] = read()

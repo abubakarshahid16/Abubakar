@@ -36,6 +36,16 @@ export function answersLine(models: { answer_model: string; answer_model_reachab
     : "Answers: Claude, through the Claude app. The reading and search program on this computer is not running right now.";
 }
 
+/** What a manager does not need on the page, under one plain name; nothing is taken away. */
+function SystemDetails({ children }: { children: ReactNode }) {
+  return (
+    <details className="kit-fold mt-12 border-t border-ink-700 pt-5" data-testid="system-details">
+      <summary className="kit-fold__title text-base">System details <span className="ms-2 text-sm font-normal text-slateish-300">for the person who looks after the app</span></summary>
+      <div className="mt-5">{children}</div>
+    </details>
+  );
+}
+
 export function DashboardView({
   connection,
   onRetryConnection,
@@ -301,40 +311,14 @@ export function DashboardView({
       )}
   </>;
 
-  return (
-    <div className="aurora-field">
-      <div aria-hidden className="aurora-a" />
-      <div aria-hidden className="aurora-b" />
-      {NEW_LOOK ? opening : (
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <div>
-          <h1 className="text-lg font-semibold text-slateish-200">{NEW_LOOK ? "Dashboard" : "System"}</h1>
-          <p className="text-xs text-slateish-500">
-            Every value is measured. Anything unmeasured says so rather than
-            showing a zero.
-          </p>
-          {/* THE BOUNDARY, STATED IN BOTH DIRECTIONS. This screen once
-              reported 12 documents to a reader whose Documents screen
-              correctly said "No documents yet", because /api/metrics resolved
-              an access scope and discarded it. The count was arithmetically
-              right and unreadable: a count with no stated boundary reads as
-              total. An admin is now deliberately allowed corpus-wide figures,
-              which is only defensible while the screen says so out loud. */}
-          {!NEW_LOOK && boundaryLine}
-        </div>
-        <p className="font-mono text-xs text-slateish-500">
-          refreshed {fetchedAt ? formatWhenDate(fetchedAt) : "—"} · every{" "}
-          {metrics.refresh_seconds}s
-        </p>
-      </div>
-      )}
-
+  // everything that is for the person who looks after the app
+  const keepersPart = <>
       {/* RULE 10'S PRIMARY WORKFLOW, and the only thing this screen gained.
           Four cards, one button, one Recent Reviews table - the rule names
           exactly that, and the whole block lives in one component so a fifth
           tile cannot appear here without editing the rule first. */}
       {NEW_LOOK ? (
-        <div className="mt-12 space-y-3">
+        <div className="space-y-3">
           <InfoFold lazy title="Waiting, late and done for each kind of work"><AtAGlance /></InfoFold>
           {onOpenReview && onOpenDocuments && (
             <InfoFold lazy title="Reviews: start one and see the latest"><ReviewDashboardPanel onOpenReview={onOpenReview} onOpenDocuments={onOpenDocuments} isAdmin={isAdmin} /></InfoFold>
@@ -417,6 +401,38 @@ export function DashboardView({
       )}
 
       <DashboardTechnicalDetails metrics={metrics} corpus={corpus} throughput={throughput} retrieval={retrieval} jobs={jobs} worker={worker} models={models} system={system} noSearchable={noSearchable} isAdmin={isAdmin} />
+  </>;
+
+  return (
+    <div className="aurora-field">
+      <div aria-hidden className="aurora-a" />
+      <div aria-hidden className="aurora-b" />
+      {NEW_LOOK ? opening : (
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div>
+          <h1 className="text-lg font-semibold text-slateish-200">{NEW_LOOK ? "Dashboard" : "System"}</h1>
+          <p className="text-xs text-slateish-500">
+            Every value is measured. Anything unmeasured says so rather than
+            showing a zero.
+          </p>
+          {/* THE BOUNDARY, STATED IN BOTH DIRECTIONS. This screen once
+              reported 12 documents to a reader whose Documents screen
+              correctly said "No documents yet", because /api/metrics resolved
+              an access scope and discarded it. The count was arithmetically
+              right and unreadable: a count with no stated boundary reads as
+              total. An admin is now deliberately allowed corpus-wide figures,
+              which is only defensible while the screen says so out loud. */}
+          {!NEW_LOOK && boundaryLine}
+        </div>
+        <p className="font-mono text-xs text-slateish-500">
+          refreshed {fetchedAt ? formatWhenDate(fetchedAt) : "—"} · every{" "}
+          {metrics.refresh_seconds}s
+        </p>
+      </div>
+      )}
+
+      {/* one closed line for the person who keeps the app (owner, 24 Dec 2026: the grey lines under the page looked unfinished) */}
+      {NEW_LOOK ? <SystemDetails>{keepersPart}</SystemDetails> : keepersPart}
     </div>
   );
 }

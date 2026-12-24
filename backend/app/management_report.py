@@ -40,6 +40,8 @@ TEAL, TEAL_SOFT = _rgb("0b7a6f"), _rgb("e8f2f1")
 RED, GREY_BAR, PALE = _rgb("a3201a"), _rgb("aab4c1"), _rgb("e9edf2")
 
 TEAM_COPY = "Team copy: AI, to be checked. Not for the contractor."
+#: The Dashboard says the same at its top (`DashboardBrief.OWN_FIGURES`).
+OWN_FIGURES = "These figures cover only the questions and papers you may open. The project can have more."
 #: Rows of a long list printed in full; the rest are counted in a sentence and stay in the app.
 LONG_LIST = 30
 
@@ -193,6 +195,9 @@ def _cover(s: _Sheet, figures: dict[str, Any], found: list[dict], made: datetime
         s.write(LEFT, y, part, size, bold=True, colour=WHITE)
         y += size * 1.22
     s.y = high + 14
+    if figures.get("own_only"):
+        s.lines(LEFT, RIGHT - LEFT, OWN_FIGURES, 10, bold=True)
+        s.y += 6
     _key_figures(s, figures)
     gone = W.missing_figures(figures)
     if gone:

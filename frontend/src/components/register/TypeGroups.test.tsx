@@ -9,7 +9,7 @@ const b = (id: string, count: number, hidden_by_team = 0) => ({ id, label: id.to
 it("a group's figure is the sum of its own buttons, and no paper is lost between the groups", () => {
   const buttons = [b("all", 20), b("contract", 3), b("datasheet", 5), b("standard", 7), b("company", 2), b("other", 1), b("brand_new_type", 2)];
   const got = typeGroups(buttons);
-  expect(got.map((g) => [g.name, g.count])).toEqual([["Contract and contractor", 3], ["Design", 5], ["Standards and company rules", 9], ["Not sorted yet", 3]]);
+  expect(got.map((g) => [g.name, g.count])).toEqual([["Contract and contractor", 3], ["Design", 5], ["Standards and company rules", 9], ["Still being sorted", 3]]);
   expect(got.reduce((sum, g) => sum + g.count, 0)).toBe(20);
 });
 
@@ -24,10 +24,10 @@ it("a type with no paper is not offered, one hidden by the team filter still say
   expect(onChoose).toHaveBeenCalledWith("datasheet");
 });
 
-it("every type the server knows has a group of its own choosing: only 'other' waits to be sorted", () => {
+it("every type the server knows has a group of its own choosing: only a design paper of no known type and 'other' wait to be sorted", () => {
   const source = readFileSync("../backend/app/document_register.py", "utf8");
   const block = /^BUTTONS[^=]*= \(\n([\s\S]*?)^\)/m.exec(source)![1];
   const ids = [...block.matchAll(/\("([a-z]+)",/g)].map((m) => m[1]);
   expect(ids.length).toBeGreaterThan(10);
-  expect(typeGroups(ids.map((id) => b(id, 1))).at(-1)!.buttons.map((x) => x.id)).toEqual(["other"]);
+  expect(typeGroups(ids.map((id) => b(id, 1))).at(-1)!.buttons.map((x) => x.id)).toEqual(["design", "other"]);
 });

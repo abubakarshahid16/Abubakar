@@ -3,36 +3,85 @@
  * is the server's (`needs` of `/api/register`), and a tile's figure is the number of rows its list holds.
  */
 import type { RegisterNeed, RegisterNeedId, RegisterPage, RegisterRow, RegisterSort } from "../../api/register";
+import { formatDay } from "../../format/when";
 
 const n = (value: number) => value.toLocaleString("en-US");
 
-/** The tile: what the papers lack, and how far that work has come. */
-export const NEED_WORDS: Record<RegisterNeedId, { one: string; many: string; done: (x: RegisterNeed) => string; of: string; about: string }> = {
+/** What only a person can settle, and what the app reads from the papers by itself: the page never mixes the two (owner, 24 Dec 2026: a
+ *  bare "1,074 papers have no revision" says neither what it means nor who mends it). */
+export const TO_DECIDE: readonly RegisterNeedId[] = ["role", "same_number"];
+export const READ_BY_APP: readonly RegisterNeedId[] = ["kind", "number", "title", "revision", "not_read_yet"];
+
+/** `one`/`many` head the list; `about` says what it means, why it is so and what to do. */
+export const NEED_WORDS: Record<RegisterNeedId, { one: string; many: string; of: string; about: string }> = {
   role: {
-    one: "paper has no role", many: "papers have no role", done: (x) => `${n(x.of - x.count)} of ${n(x.of)} have one`, of: "papers with no role",
-    about: "A role says how a paper is used: as contract, as standard, or as something to review.",
+    one: "paper waits for you to say what it is for", many: "papers wait for you to say what they are for", of: "papers with no use chosen",
+    about: "Choose one for each: the contract, a standard, or something to review. Until then the app does not use the paper as any of them.",
   },
   same_number: {
-    one: "file shares its number", many: "files share a number", done: (x) => `${n(x.numbers ?? 0)} ${x.numbers === 1 ? "number" : "numbers"} to look at`, of: "files that share a document number",
-    about: "Two or more files carry the same document number. The app does not say which one governs: a person decides. Files whose revisions are already linked are left out.",
+    one: "file uses a number that another file has too", many: "files use a number that another file has too", of: "files that share a document number",
+    about: "Often these are two revisions, or the same paper sent twice. Open them and compare. The app does not say which one governs: a person decides. Files whose revisions are already linked are left out.",
+  },
+  kind: {
+    one: "paper whose type is not clear yet", many: "papers whose type is not clear yet", of: "papers whose type is not clear yet",
+    about: "The app could not tell yet if these are a datasheet, a procedure, a drawing or something else. Some are still waiting to be read. If you can see the type at once, open the paper\u2019s record and set it.",
   },
   revision: {
-    one: "paper has no revision", many: "papers have no revision", done: (x) => `${n(x.of - x.count)} of ${n(x.of)} have one`, of: "papers with no revision",
-    about: "No revision was found in the file name or on the first page. Letters and queries have none and are not counted.",
+    one: "paper with no revision and no issue date found", many: "papers with no revision and no issue date found", of: "papers with no revision and no issue date found",
+    about: "The app looks in the file name and on the first page. A paper that carries an issue date in place of a revision is not counted here. If you can see one that the app missed, open the paper\u2019s record and type it in. Letters and queries carry none and are left out.",
   },
   number: {
-    one: "paper has no number", many: "papers have no number", done: (x) => `${n(x.of - x.count)} of ${n(x.of)} have one`, of: "papers with no document number",
-    about: "No document number was found in the file name or on the first page.",
+    one: "paper where no document number was found", many: "papers where no document number was found", of: "papers where no document number was found",
+    about: "The app looks in the file name and on the first page. If you can see a number that the app missed, open the paper\u2019s record and type it in.",
   },
   title: {
-    one: "paper has no title", many: "papers have no title", done: (x) => `${n(x.of - x.count)} of ${n(x.of)} have one`, of: "papers with no title",
-    about: "No title was found on the first page, so the file name is shown instead.",
+    one: "paper where no title was found", many: "papers where no title was found", of: "papers where no title was found",
+    about: "The app looks on the first page. The paper can still be opened and searched by its number and file name. If you can see a title that the app missed, open the paper\u2019s record and type it in.",
   },
   not_read_yet: {
-    one: "paper is not read", many: "papers are not read", done: (x) => `${n(x.of - x.count)} of ${n(x.of)} are read`, of: "papers that are not read",
-    about: "These are waiting, being read, or could not be read. A workbook kept on purpose without reading is left out. Search and reviews cannot use them yet.",
+    one: "paper that is not read", many: "papers that are not read", of: "papers that are not read",
+    about: "These wait for their turn, are being read now, or could not be read. Search and reviews cannot use them yet. A workbook kept on purpose without reading is left out.",
   },
 };
+
+/** A tile for a person: the figure is what there is to settle. Files are counted by their numbers, as on the Dashboard. */
+export function decideTile(x: RegisterNeed): { count: number; what: string; words: string } {
+  if (x.id === "same_number") {
+    const numbers = x.numbers ?? 0;
+    return { count: numbers, what: numbers === 1 ? "document number is used by more than one file" : "document numbers are used by more than one file",
+      words: `${n(x.count)} files to compare` };
+  }
+  return { count: x.count, what: x.count === 1 ? NEED_WORDS[x.id].one : NEED_WORDS[x.id].many, words: "The contract, a standard, or something to review" };
+}
+
+const READ_NAME: Partial<Record<RegisterNeedId, string>> = { kind: "Type of paper", number: "Document number", title: "Title", revision: "Revision or issue date", not_read_yet: "Text of the paper" };
+/** What the app read from the papers, said as how far it came, with the rest beside it. */
+export function readTile(x: RegisterNeed): { what: string; words: string; rest: string } {
+  const done = `${n(x.of - x.count)} of ${n(x.of)}`;
+  return { what: READ_NAME[x.id] ?? x.id, words: x.id === "not_read_yet" ? `Read for ${done}` : x.id === "kind" ? `Clear for ${done}` : `Found on ${done}`,
+    rest: x.count === 0 ? "" : `See the other ${n(x.count)}` };
+}
+
+/** The Type column: a paper that is not read yet says so, never a kind that sounds like an answer. */
+export function kindWords(row: RegisterRow, typed: string | null): string {
+  if (!row.needs?.includes("kind")) return typed?.replace(" (read from the paper)", "") ?? "Type not clear yet";
+  return row.needs.includes("not_read_yet") ? "Not read yet" : "Type not clear yet";
+}
+
+/** The Revision column: the revision, else the date the paper was issued. */
+export function issueWords(row: RegisterRow): string | null {
+  if (row.revision) return row.revision;
+  return row.date ? `Issued ${formatDay(row.date) || row.date}` : null;
+}
+
+const bare = (text: string) => text.toLowerCase().replace(/\.[a-z0-9]{2,5}$/, "").replace(/[^a-z0-9]+/g, "");
+/** The line under a paper's number: its title, or its file name when that says more than the number and revision already shown. */
+export function titleLine(row: Pick<RegisterRow, "number" | "title" | "name" | "revision">): string {
+  if (row.title) return row.title;
+  const number = bare(row.number ?? ""), name = bare(row.name), rev = bare(row.revision ?? "");
+  const repeats = number !== "" && [number, number + rev, `${number}rev${rev}`, `${number}r${rev}`].includes(name);
+  return repeats ? "Title not found" : row.name;
+}
 
 /** How a list is best read: files sharing a number stand together; everything else, newest first. */
 export const firstSort = (need: RegisterNeedId | null): { sort: RegisterSort; direction: "asc" | "desc" } =>
@@ -58,6 +107,6 @@ export function standing(row: RegisterRow): { word: string; why: string } | null
   if (row.state === "current") return { word: "Current", why: "A person recorded that this paper replaces an earlier one" };
   if (row.needs?.includes("same_number")) return { word: "Shared number", why: `${others} other ${others === 1 ? "file has" : "files have"} the same document number` };
   if (row.duplicate_of.length > 0) return { word: "Same content", why: "Another file holds the same content" };
-  if (row.needs?.includes("role")) return { word: "No role", why: "Nobody has said how this paper is used" };
+  if (row.needs?.includes("role")) return { word: "Say what it is for", why: "Nobody has said how this paper is used: the contract, a standard, or something to review" };
   return null;
 }

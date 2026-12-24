@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { REGISTER_NEEDS, type RegisterRow } from "../../api/register";
 import { RegisterDesk, searchOf, viewFrom, type RegisterDeskProps } from "./RegisterDesk";
-import { listWords, standing } from "./needWords";
+import { decideTile, issueWords, kindWords, listWords, readTile, standing, titleLine } from "./needWords";
 
 const row = (id: string, over: Partial<RegisterRow> = {}): RegisterRow => ({
   document_id: id, name: `${id}.pdf`, uploaded_at: "2026-03-01T00:00:00Z", role: "CONTRACT_DOCUMENT", number: `INV-${id}`, title: `Title ${id}`, revision: "1",
@@ -61,11 +61,11 @@ it("a tile opens a list of exactly its own figure, whatever type was chosen befo
   fireEvent.click(await screen.findByTestId("register-button-drawing"));
   await waitFor(() => expect(listed()).toBe(1));
   const tile = screen.getByTestId("need-same_number");
-  expect(tile).toHaveTextContent(/^2 files share a number/);
+  expect(tile).toHaveTextContent(/^1 document number is used by more than one file 2 files to compare/);
   fireEvent.click(tile);
   await waitFor(() => expect(listed()).toBe(2));
   expect(tile).toHaveAttribute("aria-pressed", "true");
-  expect(screen.getByTestId("desk-list-words")).toHaveTextContent("2 files share a number");
+  expect(screen.getByTestId("desk-list-words")).toHaveTextContent("2 files use a number that another file has too");
   expect(calls.at(-1)!.searchParams.get("sort")).toBe("number"); // the files of one number stand together
   fireEvent.click(screen.getByTestId("register-button-drawing"));
   await waitFor(() => expect(screen.getByTestId("desk-list-words")).toHaveTextContent("1 under Drawing, of the 2 files that share a document number"));
@@ -94,14 +94,14 @@ it("the record names the other files of a shared number and says that nobody has
 
 it("an administrator gives a paper its role from the record; nobody else is offered it", async () => {
   const props = show({ initialSearch: "?needs=role" });
-  fireEvent.change(await screen.findByLabelText("Role"), { target: { value: "SPECIFICATION" } });
-  fireEvent.click(screen.getByRole("button", { name: "Save role" }));
+  fireEvent.change(await screen.findByLabelText("Use it as"), { target: { value: "SPECIFICATION" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(props.onRole).toHaveBeenCalledWith("c", "SPECIFICATION"));
 });
 it("a reader who may not set a role sees no control for it", async () => {
   show({ isAdmin: false, initialSearch: "?needs=role" });
   await screen.findByRole("complementary", { name: "The chosen paper" });
-  expect(screen.queryByLabelText("Role")).toBeNull();
+  expect(screen.queryByLabelText("Use it as")).toBeNull();
 });
 
 it("tells the page when the server has no register", async () => {
@@ -161,11 +161,11 @@ it("a role picked and not yet saved stays when a newer paper arrives, also after
   const { rerender } = render(<RegisterDesk {...props} refreshKey={0} />);
   fireEvent.click(await screen.findByTestId("register-button-contract"));
   await waitFor(() => expect(calls.at(-1)!.searchParams.get("button")).toBe("contract"));
-  fireEvent.change(await screen.findByLabelText("Role"), { target: { value: "SPECIFICATION" } });
+  fireEvent.change(await screen.findByLabelText("Use it as"), { target: { value: "SPECIFICATION" } });
   extra = [row("newer", { role: null, needs: ["role"] }), ...extra];
   rerender(<RegisterDesk {...props} refreshKey={1} />);
   await waitFor(() => expect(listed()).toBe(2));
-  expect(screen.getByLabelText("Role")).toHaveValue("SPECIFICATION");
+  expect(screen.getByLabelText("Use it as")).toHaveValue("SPECIFICATION");
 });
 
 it("an empty search never turns into \u201cnothing is left\u201d when the next list cannot be read", async () => {
@@ -202,11 +202,11 @@ it("a role picked for the last paper of the page stays when a newer paper pushes
   extra = Array.from({ length: 50 }, (_, i) => row(`p${i}`, { role: null, needs: ["role"] }));
   const { rerender } = render(<RegisterDesk {...props} refreshKey={0} />);
   fireEvent.click(await screen.findByRole("button", { name: /INV-p49/ }));
-  fireEvent.change(await screen.findByLabelText("Role"), { target: { value: "SPECIFICATION" } });
+  fireEvent.change(await screen.findByLabelText("Use it as"), { target: { value: "SPECIFICATION" } });
   extra = [row("newer"), ...extra];
   rerender(<RegisterDesk {...props} refreshKey={1} />);
   await waitFor(() => expect(screen.queryByRole("button", { name: /INV-p49/ })).toBeNull());
-  expect(screen.getByLabelText("Role")).toHaveValue("SPECIFICATION");
+  expect(screen.getByLabelText("Use it as")).toHaveValue("SPECIFICATION");
 });
 
 it.each([[404, false], [500, true]])("a chosen paper that left the list and cannot be read (%i) says so; its old record stays only when it may still exist", async (code, stays) => {
@@ -232,9 +232,42 @@ it("one paper's problem is never said of the next: a role typed there stays", as
   await screen.findByText(/Invented reason/);
   recordStatus = 500;
   fireEvent.click(screen.getByRole("button", { name: /INV-a/ }));
-  fireEvent.change(await screen.findByLabelText("Role"), { target: { value: "SPECIFICATION" } });
+  fireEvent.change(await screen.findByLabelText("Use it as"), { target: { value: "SPECIFICATION" } });
   extra = [row("newer")];
   rerender(<RegisterDesk {...props} refreshKey={2} />);
   await waitFor(() => expect(screen.queryByRole("button", { name: /INV-a/ })).toBeNull());
-  expect(screen.getByLabelText("Role")).toHaveValue("SPECIFICATION");
+  expect(screen.getByLabelText("Use it as")).toHaveValue("SPECIFICATION");
+});
+
+it("says what a figure means and who mends it: a person's choices apart from what the app reads by itself", async () => {
+  show();
+  const mine = await screen.findByRole("group", { name: "For you to settle" });
+  const apps = screen.getByRole("group", { name: "What the app has read from the papers" });
+  expect(within(mine).getAllByRole("button")).toHaveLength(2);
+  expect(within(apps).getByTestId("need-revision")).toHaveTextContent("Found on 3 of 3");
+  expect(within(apps).getByTestId("need-revision")).toBeDisabled(); // nothing is left there to open
+  expect(decideTile({ id: "same_number", count: 251, of: 900, numbers: 125 })).toMatchObject({ count: 125, words: "251 files to compare" }); // the Dashboard's own figure
+  expect(readTile({ id: "title", count: 605, of: 2017, numbers: null })).toEqual({ what: "Title", words: "Found on 1,412 of 2,017", rest: "See the other 605" });
+});
+
+it("nothing to settle: no tile asks for it", async () => {
+  extra = [];
+  const kept = ROWS.map((r) => r.needs);
+  ROWS.forEach((r) => { r.needs = []; });
+  show();
+  await screen.findByRole("group", { name: "What the app has read from the papers" });
+  expect(screen.queryByRole("group", { name: "For you to settle" })).toBeNull();
+  ROWS.forEach((r, i) => { r.needs = kept[i]; });
+});
+
+it("a row never repeats itself, and never names a kind that is not known", () => {
+  const no = { title: null, number: "INV-0012-SP-7", revision: "00" };
+  expect(titleLine(row("x", { ...no, name: "INV-0012-SP-7_00.pdf" }))).toBe("Title not found");
+  expect(titleLine(row("x", { ...no, name: "INV-0012-SP-7 lid study.pdf" }))).toBe("INV-0012-SP-7 lid study.pdf");
+  expect(titleLine(row("x", { ...no, number: null, name: "scan 1.pdf" }))).toBe("scan 1.pdf");
+  expect(issueWords(row("x", { revision: null, date: "2026-03-02" }))).toBe("Issued 2 Mar 2026");
+  expect(issueWords(row("x", { revision: null }))).toBeNull();
+  expect(kindWords(row("x", { needs: ["kind", "not_read_yet"] }), "Anything")).toBe("Not read yet");
+  expect(kindWords(row("x", { needs: ["kind"] }), "Anything")).toBe("Type not clear yet");
+  expect(kindWords(row("x"), "Datasheet (read from the paper)")).toBe("Datasheet");
 });

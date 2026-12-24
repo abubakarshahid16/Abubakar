@@ -148,6 +148,15 @@ def test_a_reader_with_no_grants_gets_no_name_and_no_number_of_another_ones_pape
     assert "There are no papers you can open yet" in text
 
 
+def test_a_part_of_the_project_is_never_taken_for_the_whole():
+    """The report and the Dashboard say it at the top, in the same words, to everybody but an administrator."""
+    first = lambda scope: _flat(_read(management_report.render(management_figures.collect(scope)))[0][:1])  # noqa: E731
+    assert management_report.OWN_FIGURES in first(access.empty_scope("nobody"))
+    assert management_report.OWN_FIGURES not in first(access.unrestricted_scope())
+    page = Path(__file__).parents[2] / "frontend/src/components/dashboard/DashboardBrief.tsx"
+    assert f'OWN_FIGURES = "{management_report.OWN_FIGURES}"' in page.read_text("utf-8")
+
+
 def test_the_file_goes_to_the_data_folder():
     path = management_report.render(_figures("nothing at all"))
     assert path.parent == settings.data_dir / "management_reports"

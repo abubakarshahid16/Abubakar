@@ -1874,13 +1874,13 @@
    "warnings": []
   },
   "says": {
-   "headline": "2 document numbers are held in several files",
+   "headline": "2 document numbers are used by more than one file",
    "missing": [],
    "needs": [
     {
      "id": "same_number",
      "count": 2,
-     "what": "document numbers are held in several files",
+     "what": "document numbers are used by more than one file",
      "title": "The app does not guess which file governs",
      "why": "2 numbers appear in 4 files, often as two revisions. Until a person looks, any of them could be the one that counts.",
      "decide": "Which file should everyone use?",
@@ -1929,18 +1929,18 @@
      "count": 5,
      "what": "papers still need a person to say what they are for",
      "title": "The app has a suggestion for 5 of the 5",
-     "why": "A role says how a paper is used: as contract, as standard, or as something to review. Without one it is not used as any of them.",
+     "why": "The app uses a paper as the contract, as a standard, or as something to review. Until a person says which, it uses the paper as none of them.",
      "decide": "What is each paper for: the contract, a standard, or something to review?",
      "foot": "You confirm each group before it is saved.",
      "rows": [
       {
        "name": "7 papers",
-       "text": "Suggested role: ODD",
+       "text": "Suggested: ODD",
        "note": ""
       },
       {
        "name": "2 papers",
-       "text": "Suggested role: specification",
+       "text": "Suggested: specification",
        "note": ""
       }
      ]
@@ -2024,7 +2024,7 @@
   "says": {
    "headline": "1 cited standard is missing and not asked for yet",
    "missing": [
-    "suggested roles"
+    "suggested uses of papers"
    ],
    "needs": [
     {
@@ -2047,8 +2047,8 @@
      "id": "role",
      "count": 1,
      "what": "paper still needs a person to say what it is for",
-     "title": "Each paper needs a role before it can be used",
-     "why": "A role says how a paper is used: as contract, as standard, or as something to review. Without one it is not used as any of them.",
+     "title": "Say what each paper is for, so the app can use it",
+     "why": "The app uses a paper as the contract, as a standard, or as something to review. Until a person says which, it uses the paper as none of them.",
      "decide": "What is each paper for: the contract, a standard, or something to review?",
      "foot": null,
      "rows": []
@@ -2130,7 +2130,7 @@
      "count": 3,
      "what": "papers still need a person to say what they are for",
      "title": "The app has no suggestion for these papers",
-     "why": "A role says how a paper is used: as contract, as standard, or as something to review. Without one it is not used as any of them.",
+     "why": "The app uses a paper as the contract, as a standard, or as something to review. Until a person says which, it uses the paper as none of them.",
      "decide": "What is each paper for: the contract, a standard, or something to review?",
      "foot": null,
      "rows": []
@@ -2334,15 +2334,15 @@
    ]
   },
   "says": {
-   "headline": "1 system check needs a look",
+   "headline": "1 part of the app needs a technical check",
    "missing": [],
    "needs": [
     {
      "id": "system",
      "count": 1,
-     "what": "system check needs a look",
+     "what": "part of the app needs a technical check",
      "title": "The app found something about itself to look at",
-     "why": "These are about the app and how it reads papers, not about a reply. Each one is listed under “How the app itself is doing”, lower on this page.",
+     "why": "These are about the app and how it reads papers, not about a reply. Each one is listed under “System details” at the bottom of the Dashboard.",
      "decide": null,
      "foot": null,
      "rows": []

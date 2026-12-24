@@ -120,7 +120,7 @@ export function needs(f: Figures): Need[] {
   if (f.brief && shared && shared.count > 0) {
     const numbers = shared.numbers ?? 0;
     out.push({
-      id: "same_number", count: numbers, what: plural(numbers, "document number is held in several files", "document numbers are held in several files"), where: "Documents",
+      id: "same_number", count: numbers, what: plural(numbers, "document number is used by more than one file", "document numbers are used by more than one file"), where: "Documents",
       title: "The app does not guess which file governs",
       why: `${n(numbers)} ${plural(numbers, "number appears", "numbers appear")} in ${n(shared.count)} files, often as two revisions. Until a person looks, any of them could be the one that counts.`,
       decide: "Which file should everyone use?",
@@ -165,19 +165,19 @@ export function needs(f: Figures): Need[] {
     const groups = [...(f.roles?.groups ?? [])].sort((a, b) => b.count - a.count);
     out.push({
       id: "role", count: role.count, what: plural(role.count, "paper still needs a person to say what it is for", "papers still need a person to say what they are for"), where: "Documents",
-      title: ready > 0 ? `The app has a suggestion for ${n(ready)} of the ${n(role.count)}` : f.roles ? "The app has no suggestion for these papers" : "Each paper needs a role before it can be used",
-      why: "A role says how a paper is used: as contract, as standard, or as something to review. Without one it is not used as any of them.",
+      title: ready > 0 ? `The app has a suggestion for ${n(ready)} of the ${n(role.count)}` : f.roles ? "The app has no suggestion for these papers" : "Say what each paper is for, so the app can use it",
+      why: "The app uses a paper as the contract, as a standard, or as something to review. Until a person says which, it uses the paper as none of them.",
       decide: "What is each paper for: the contract, a standard, or something to review?",
-      rows: groups.slice(0, ROWS).map((g, i) => ({ key: `${g.role}-${g.kind}-${g.parent_id ?? i}`, name: `${n(g.count)} ${plural(g.count, "paper", "papers")}`, text: `Suggested role: ${ROLE_WORDS[g.role] ?? g.role}` })),
-      action: { words: "Set the roles", to: { view: "documents", search: "?needs=role" } }, foot: ready > 0 ? "You confirm each group before it is saved." : undefined,
+      rows: groups.slice(0, ROWS).map((g, i) => ({ key: `${g.role}-${g.kind}-${g.parent_id ?? i}`, name: `${n(g.count)} ${plural(g.count, "paper", "papers")}`, text: `Suggested: ${ROLE_WORDS[g.role] ?? g.role}` })),
+      action: { words: "Say what they are for", to: { view: "documents", search: "?needs=role" } }, foot: ready > 0 ? "You confirm each group before it is saved." : undefined,
     });
   }
   const kinds = systemFindings(f.warnings);
   if (kinds.size > 0) {
     const found = [...kinds.values()].sort((a, b) => Number(b[0].severity === "error") - Number(a[0].severity === "error") || b.length - a.length);
     out.push({
-      id: "system", count: found.length, what: plural(found.length, "system check needs a look", "system checks need a look"), where: "This computer",
-      title: "The app found something about itself to look at", why: "These are about the app and how it reads papers, not about a reply. Each one is listed under \u201cHow the app itself is doing\u201d, lower on this page.",
+      id: "system", count: found.length, what: plural(found.length, "part of the app needs a technical check", "parts of the app need a technical check"), where: "For the person who looks after the app",
+      title: "The app found something about itself to look at", why: "These are about the app and how it reads papers, not about a reply. Each one is listed under \u201cSystem details\u201d at the bottom of the Dashboard.",
       rows: found.slice(0, ROWS).map((same) => ({ key: same[0].code, text: plainWarningFor(same[0], f.isAdmin), note: same.length > 1 ? `and ${n(same.length - 1)} more like it` : undefined })),
       foot: found.length > ROWS ? `${ROWS} of ${n(found.length)} are shown.` : undefined,
     });
@@ -208,7 +208,7 @@ export function headline(f: Figures, list: Need[]): string {
 
 /** The parts of the list that could not be read, in words. */
 export function missingFigures(f: Figures): string[] {
-  return ([["queries and papers", f.brief], ["reviews", f.reviews], ["missing standards", f.missing], ["deliverables", f.delivery], ["system checks", f.warnings], ["suggested roles", f.roles]] as const)
+  return ([["queries and papers", f.brief], ["reviews", f.reviews], ["missing standards", f.missing], ["deliverables", f.delivery], ["system checks", f.warnings], ["suggested uses of papers", f.roles]] as const)
     .filter(([, value]) => value === null).map(([words]) => words);
 }
 
@@ -233,6 +233,13 @@ export function dueTitle(due: Array<{ day: string; queries: unknown[] }>): strin
   const next = due.find((d) => d.queries.length > 0)!;
   const at = dayParts(next.day);
   return `The next reply is due ${next === due[0] ? "today" : `on ${at.name} ${at.date} ${at.month}`}`;
+}
+
+/** What the list of due days holds and what it cannot hold. */
+export function dueNote(q: NonNullable<DashboardBrief["queries"]>): string {
+  const later = q.due_later ? ` ${n(q.due_later)} more ${plural(q.due_later, "is", "are")} due after the next ${q.due.length} days.` : "";
+  const undated = q.undated ? ` ${n(q.undated)} open ${plural(q.undated, "question has", "questions have")} no clear deadline. Open ${plural(q.undated, "it", "one")} to set its date; until then the app cannot warn you.` : "";
+  return `Only days with something due are listed.${later}${undated}`;
 }
 
 export function readingTitle(d: DashboardBrief["documents"]): string {

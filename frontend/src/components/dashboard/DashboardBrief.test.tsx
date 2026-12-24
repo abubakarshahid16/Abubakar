@@ -90,9 +90,9 @@ describe("the list of what needs a person", () => {
   it("claims no more than was read: suggestions still missing, a stopped reply, a reader with no papers", () => {
     const papers = figures(brief({ role: 5 }));
     const title = (roles: Figures["roles"]) => needs({ ...papers, roles }).find((x) => x.id === "role")!.title;
-    expect(title(undefined)).toBe("Each paper needs a role before it can be used");
+    expect(title(undefined)).toBe("Say what each paper is for, so the app can use it");
     expect(title({ total: 0, groups: [] } as never)).toBe("The app has no suggestion for these papers");
-    expect(missingFigures({ ...papers, roles: null })).toContain("suggested roles");
+    expect(missingFigures({ ...papers, roles: null })).toContain("suggested uses of papers");
     expect(needs(figures(brief({ late: [q("1", -3, "Failed")] })))[0].title).toBe("The late question has stopped and needs a look");
     const none = { ...brief().documents, total: 0, ready: 0, reading: 0, not_searchable: 0 };
     expect([readingTitle(none), readingNote(none)]).toEqual(["There are no papers you can open yet", undefined]);

@@ -512,8 +512,8 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
         <section className="mx-auto w-full max-w-3xl px-4 py-10" role="alert" aria-labelledby="forbidden-title">
           <h1 id="forbidden-title" className="text-2xl font-semibold text-slateish-100">This address cannot be opened</h1>
           <p className="mt-2 text-sm text-slateish-300">
-            The address <code className="rounded bg-ink-800 px-1.5 py-0.5">{route.path}</code> is not an available workspace route.
-            The backend still enforces authorization; no data was exposed.
+            The address <code className="rounded bg-ink-800 px-1.5 py-0.5">{route.path}</code> is not a page of this app.
+            Choose a page from the menu.
           </p>
         </section>
       ) : (

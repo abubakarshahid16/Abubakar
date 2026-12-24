@@ -174,7 +174,7 @@ function DocumentProgress({ doc }: { doc: DocumentRecord }) {
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <p className="text-sm font-medium text-slateish-200">{doc.filename}</p>
         <p className={NEW_LOOK ? "tabular-nums text-xs text-slateish-400" : "font-mono text-xs text-slateish-400"}>
-          {doc.page_count != null ? `${nf.format(doc.page_count)} pages` : "reading the manifest"}
+          {doc.page_count != null ? `${nf.format(doc.page_count)} pages` : "counting its pages"}
         </p>
       </div>
 

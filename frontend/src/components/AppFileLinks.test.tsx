@@ -54,6 +54,21 @@ describe("a link to one of the app's own files", () => {
     expect(asked).toEqual(["/api/documents/doc_1/pages/5/image"]);
   });
 
+  it("a file that takes long says it is being prepared, and a second press asks for no second one", async () => {
+    let done: (v: Awaited<ReturnType<typeof core.downloadReport>>) => void = () => undefined;
+    const ask = vi.spyOn(core, "downloadReport").mockImplementation(() => new Promise((resolve) => { done = resolve; }));
+    render(page);
+    fireEvent.click(screen.getByText("form.docx"));
+    fireEvent.click(screen.getByText("form.docx"));
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(/^Preparing your file/, {}, { timeout: 2000 })).toBeInTheDocument();
+    done({ ok: false, failure: { kind: "server" } } as never);
+    expect(await screen.findByText(/The file could not be made/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Preparing your file/)).toBeNull();
+    fireEvent.click(screen.getByText("form.docx"));
+    expect(ask).toHaveBeenCalledTimes(2); // after a failure it can be asked for again
+  });
+
   it("shows the plain page when the marked one cannot be had", async () => {
     vi.spyOn(client, "fetchImageObjectUrl").mockResolvedValue({ url: "blob:plain", answerLocated: null, marksLocated: null, marksTotal: null });
     vi.mocked(fetchEvidencePage).mockResolvedValue(NONE);

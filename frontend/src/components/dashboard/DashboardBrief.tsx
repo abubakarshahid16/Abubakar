@@ -13,14 +13,17 @@ import { formatSaudi, saudiDay } from "../../format/when";
 import { usePoll } from "../../hooks/usePoll";
 import type { ManagementSummary, MetricWarning, MissingStandard, ReviewDashboard } from "../../types/api";
 import { Button, LinkButton, Notice, OpenButton, Small, Stack } from "../kit/Kit";
-import { Band, Columns, DayBars, DayStrip, Feed, Insight, NeedsBoard, ProgressRows, RankBars, Reason, type DayCell } from "../kit/KitInsight";
+import { Band, Columns, DayBars, DueList, Feed, Insight, NeedsBoard, ProgressRows, RankBars, Reason, type DueRow } from "../kit/KitInsight";
 import {
-  addedTitle, changeWords, dayParts, dueTitle, headline, missingFigures, missingFirst, missingNote, missingTitle, needs, plural, readingNote, readingTitle,
+  addedTitle, changeWords, dayParts, dueNote, dueTitle, headline, missingFigures, missingFirst, missingNote, missingTitle, needs, plural, readingNote, readingTitle,
   subjectOf, tagOf, type Target,
 } from "./needsYou";
 
+/** Said at the top to everybody but an administrator: a manager must not take a part for the whole project. */
+export const OWN_FIGURES = "These figures cover only the questions and papers you may open. The project can have more.";
+
 const CHANGES = 7;
-const ON_A_DAY = 4;
+const ON_A_DAY = 10;
 
 /** "14:20" in Saudi time, as everywhere in the TQ and CFC inbox: the days on this page are Saudi days, so its times are too. */
 const clock = (iso: string) => formatSaudi(iso).split(", ")[1] ?? "";
@@ -66,7 +69,8 @@ export function DashboardBrief({ delivery, warnings, isAdmin, onRetry, onOpen, a
 
   return (
     <>
-      <Band titleId="dashboard-title" title={headline(figures, list)} eyebrow={brief ? readAt(brief) : "Dashboard"} actions={actions}>
+      <Band titleId="dashboard-title" title={headline(figures, list)} eyebrow={brief ? readAt(brief) : "Dashboard"} actions={actions}
+        lead={isAdmin ? undefined : OWN_FIGURES}>
         {gone.length > 0 ? <Notice tone="problem" title="Some figures are missing">Not known right now: {gone.join(", ")}. This is not a count of zero. <LinkButton tone="inherit" onClick={() => { void load(); if (missing === null) void loadMissing(); onRetry(); }}>Try again</LinkButton></Notice> : null}
         {current ? (
           <NeedsBoard label="What needs a person, most urgent first" chosen={current.id} onChoose={setChosen}
@@ -85,12 +89,12 @@ export function DashboardBrief({ delivery, warnings, isAdmin, onRetry, onOpen, a
 function Findings({ brief, missing, onOpen }: { brief: Brief; missing: MissingStandard[] | null | undefined; onOpen: (to: Target) => void }) {
   const { queries: q, documents: d } = brief;
   const query = (x: BriefQuery) => ({ key: x.id, label: tagOf(x) || "Query", title: `${tagOf(x)} ${subjectOf(x)}`.trim(), onOpen: () => onOpen({ view: "technicalQueries", id: x.id }) });
-  const cell = (rows: BriefQuery[]) => ({ items: rows.slice(0, ON_A_DAY).map(query), more: Math.max(0, rows.length - ON_A_DAY) });
-  const days: DayCell[] = q ? [
-    ...(q.late.count > 0 ? [{ key: "late", first: "Late", second: "already", tone: "late" as const, ...cell(q.late.rows) }] : []),
-    ...q.due.map((x, i) => {
+  const row = (rows: BriefQuery[], count = rows.length) => ({ items: rows.slice(0, ON_A_DAY).map(query), more: Math.max(0, count - Math.min(rows.length, ON_A_DAY)) });
+  const days: DueRow[] = q ? [
+    ...(q.late.count > 0 ? [{ key: "late", day: "Already late", when: `${q.late.count} ${plural(q.late.count, "question", "questions")}`, tone: "late" as const, ...row(q.late.rows, q.late.count) }] : []),
+    ...q.due.flatMap((x, i) => {
       const p = dayParts(x.day);
-      return { key: x.day, first: i === 0 ? "Today" : p.short, second: `${p.date} ${p.month.slice(0, 3)}`, tone: i === 0 ? "today" as const : p.weekend ? "off" as const : undefined, ...cell(x.queries) };
+      return x.queries.length === 0 ? [] : [{ key: x.day, day: `${p.name} ${p.date} ${p.month}`, when: i === 0 ? "Today" : i === 1 ? "Tomorrow" : `In ${i} days`, tone: i === 0 ? "today" as const : undefined, ...row(x.queries) }];
     }),
   ] : [];
   const kinds = [...d.kinds].sort((a, b) => b.total - a.total);
@@ -100,8 +104,8 @@ function Findings({ brief, missing, onOpen }: { brief: Brief; missing: MissingSt
     <Stack gap={12}>
       {q ? (
         <Insight testId="due-days" title={dueTitle(q.due)}
-          note={`Contractor questions by deadline: ${q.dated} ${plural(q.dated, "has", "have")} a clear one${q.due_later ? `, ${q.due_later} of them later than this` : ""}.${q.undated ? ` ${q.undated} more ${plural(q.undated, "has", "have")} none, so the app cannot tell when ${plural(q.undated, "it is", "they are")} late.` : ""}`}>
-          <DayStrip label="Open queries by deadline" days={days} />
+note={dueNote(q)}>
+          {days.length > 0 ? <DueList label="Open questions by deadline" days={days} /> : null}
         </Insight>
       ) : null}
       <Columns>
@@ -132,7 +136,7 @@ function Findings({ brief, missing, onOpen }: { brief: Brief; missing: MissingSt
           {changes.length > CHANGES ? <Small>The newest {CHANGES} of {changes.length} are shown.</Small> : null}
         </Insight>
       </Columns>
-      <Small>{d.boundary} Queries: the ones you may open. A figure that could not be read says so; it is never shown as 0.</Small>
+      <Small>Only the papers and questions you may open are counted here.</Small>
     </Stack>
   );
 }

@@ -13,11 +13,11 @@ import { formatDay } from "../../format/when";
 import { IDLE_MS, tabHidden } from "../../hooks/usePoll";
 import type { DocumentRole } from "../../types/api";
 import { Button, LinkButton, Notice, Row, Small, Stack, StatusChip } from "../kit/Kit";
-import { Band, BandSearch, ListAndRecord, ListBar, NeedTiles, RecordTable } from "../kit/KitInsight";
+import { Band, BandSearch, ListAndRecord, ListBar, NeedTiles, ReadTiles, RecordTable } from "../kit/KitInsight";
 import { RegisterDeskRecord } from "./RegisterDeskRecord";
 import { RegisterTable, typeCell } from "./RegisterTable";
 import { TypeGroups } from "./TypeGroups";
-import { NEED_WORDS, firstSort, listWords, standing } from "./needWords";
+import { NEED_WORDS, READ_BY_APP, TO_DECIDE, decideTile, firstSort, issueWords, kindWords, listWords, readTile, standing, titleLine } from "./needWords";
 
 const PAGE = 50;
 type Shown = "desk" | "columns" | "cards";
@@ -160,19 +160,26 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
     key: sort, label, onSort: () => sortBy(sort), sort: order.sort === sort ? (order.direction === "asc" ? "ascending" as const : "descending" as const) : null,
   });
 
+  const pressed = (id: RegisterNeedId) => need === id && shown !== "cards";
+  const needsNow = listed?.page.needs ?? [];
+  const inOrder = (ids: readonly RegisterNeedId[]) => ids.flatMap((id) => needsNow.filter((x) => x.id === id));
+  const toDecide = inOrder(TO_DECIDE).filter((x) => x.count > 0 || pressed(x.id)); // nothing to settle: no tile
+  const readByApp = inOrder(READ_BY_APP);
   const last = page ? page.offset + rows.length : 0;
   return (
     <>
       <Band titleId="documents-title" title="Documents"
-        lead={page ? "Clear these lists and every paper can be found, trusted and used." : "Reading the register"}
+        lead={page ? "The app reads each paper and fills in its number, title and revision. You settle only what it cannot." : "Reading the register"}
         actions={<>
           {shown === "cards" ? null : <BandSearch id="desk-find" label="Find a paper" placeholder="Number, title or file name" value={q} onChange={(v) => change({ q: v })} />}
           <Button variant="primary" aria-expanded={addOpen} onClick={() => setAddOpen((x) => !x)}>{addOpen ? "Close adding" : "Add papers"}</Button>
         </>}>
-        {listed?.page.needs ? (
-          <NeedTiles label="Papers that still need a person" tiles={listed.page.needs.filter((x) => x.id in NEED_WORDS).map((x) => ({
-            id: x.id, count: x.count, what: x.count === 1 ? NEED_WORDS[x.id].one : NEED_WORDS[x.id].many, done: x.of - x.count, of: x.of,
-            words: NEED_WORDS[x.id].done(x), pressed: need === x.id && shown !== "cards", onPress: () => chooseNeed(x.id),
+        {toDecide.length > 0 ? (
+          <NeedTiles label="For you to settle" tiles={toDecide.map((x) => ({ id: x.id, ...decideTile(x), pressed: pressed(x.id), onPress: () => chooseNeed(x.id) }))} />
+        ) : null}
+        {readByApp.length > 0 ? (
+          <ReadTiles label="What the app has read from the papers" tiles={readByApp.map((x) => ({
+            id: x.id, ...readTile(x), done: x.of - x.count, of: x.of, pressed: pressed(x.id), onPress: x.count > 0 || pressed(x.id) ? () => chooseNeed(x.id) : undefined,
           }))} />
         ) : null}
       </Band>
@@ -204,10 +211,10 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
                     const stand = standing(r);
                     return {
                       key: r.document_id, chosen: r.document_id === chosenId, onChoose: () => choose(r.document_id),
-                      first: r.number ?? "No number", second: r.title || r.name, mark: stand ? <StatusChip word={stand.word} why={stand.why} /> : null,
+                      first: r.number ?? "No number", second: titleLine(r), mark: stand ? <StatusChip word={stand.word} why={stand.why} /> : null,
                       cells: [
-                        r.revision ?? (r.flags.revision?.state === "not_applicable" ? "" : <Small key="r">{r.flags.revision?.state === "not_yet" ? "Not recorded" : "Not found"}</Small>),
-                        typeCell(r)?.replace(" (read from the paper)", "") ?? "Unknown",
+                        issueWords(r) ?? (r.flags.revision?.state === "not_applicable" ? "" : <Small key="r">{r.flags.revision?.state === "not_yet" ? "Not recorded" : "Not found"}</Small>),
+                        kindWords(r, typeCell(r)),
                         formatDay(r.uploaded_at),
                       ],
                     };

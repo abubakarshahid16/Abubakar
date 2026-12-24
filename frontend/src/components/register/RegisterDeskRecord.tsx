@@ -13,7 +13,7 @@ import type { DocumentRole } from "../../types/api";
 import { Button, Notice, Row, SelectField, Small, StatusChip } from "../kit/Kit";
 import { Facts, Files, RecordHead, RecordPart } from "../kit/KitInsight";
 import { COLUMN_WORDS, readFrom, typeCell } from "./RegisterTable";
-import { standing } from "./needWords";
+import { standing, titleLine } from "./needWords";
 
 const FACTS = REGISTER_FIELDS.filter((f) => f !== "number" && f !== "title");
 
@@ -51,7 +51,7 @@ export function RegisterDeskRecord({ row, isAdmin, asked, onOpen, onReview, onDe
     const r = await classification.setRoleBulk({ document_ids: [row.document_id], document_role: role as DocumentRole });
     setSaving(false);
     if (!r.ok) setProblem(r.error.message);
-    else if (r.data.failed.length > 0) setProblem("The role was not saved. Try again.");
+    else if (r.data.failed.length > 0) setProblem("This was not saved. Try again.");
     else { setProblem(null); onRole(row.document_id, role as DocumentRole); }
   };
 
@@ -60,12 +60,12 @@ export function RegisterDeskRecord({ row, isAdmin, asked, onOpen, onReview, onDe
   const roleWords = ROLE_OPTIONS.find((o) => o.value === row.role)?.label;
   return (
     <>
-      <RecordHead number={row.number ?? "No document number"} title={row.title || row.name} titleRef={title}
+      <RecordHead number={row.number ?? "No document number"} title={titleLine(row)} titleRef={title}
         actions={<>
           <Button variant="primary" onClick={() => onOpen(row.document_id)}>Open the paper</Button>
           {onReview ? <Button onClick={() => onReview(row.document_id)}>Review it</Button> : null}
         </>}>
-        {row.title ? <>{row.name}. </> : null}Added {formatDay(row.uploaded_at)}. {stand ? <StatusChip word={stand.word} why={stand.why} /> : null}
+        {titleLine(row) !== row.name ? <>{row.name}. </> : null}Added {formatDay(row.uploaded_at)}. {stand ? <StatusChip word={stand.word} why={stand.why} /> : null}
       </RecordHead>
       {row.state_words && row.state_words !== "Current" ? <Small>{row.state_words}.</Small> : null}
 
@@ -79,14 +79,14 @@ export function RegisterDeskRecord({ row, isAdmin, asked, onOpen, onReview, onDe
         </RecordPart>
       ) : null}
 
-      <RecordPart title="How it is used" note={!row.needs?.includes("role") ? undefined : "No role yet. Until it has one, the app does not use it as contract, as standard or as something to review."}>
+      <RecordPart title="What this paper is for" note={!row.needs?.includes("role") ? undefined : "Nobody has said yet. Until then the app does not use it as the contract, as a standard or as something to review."}>
         {isAdmin ? (
           <Row gap={2}>
-            <SelectField id="desk-role" label="Role" value={role} onChange={(e) => setRole(e.target.value)}>
-              {row.role ? null : <option value="">Choose a role</option>}
+            <SelectField id="desk-role" label="Use it as" value={role} onChange={(e) => setRole(e.target.value)}>
+              {row.role ? null : <option value="">Choose one</option>}
               {ROLE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </SelectField>
-            {role && role !== row.role ? <Button variant="primary" disabled={saving} onClick={() => void save()}>{saving ? "Saving…" : "Save role"}</Button> : null}
+            {role && role !== row.role ? <Button variant="primary" disabled={saving} onClick={() => void save()}>{saving ? "Saving…" : "Save"}</Button> : null}
           </Row>
         ) : roleWords ? <Small>{roleWords}</Small> : null}
         {problem ? <Notice tone="problem">{problem}</Notice> : null}

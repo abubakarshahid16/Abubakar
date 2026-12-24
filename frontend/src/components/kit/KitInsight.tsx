@@ -3,7 +3,7 @@
  * "far better", design approved 16:42 PKT). Same rule as Kit.tsx: a page takes its look from these parts and styles nothing itself.
  * Styling lives in kitInsight.css, in the kit's own colours, for light and dark.
  */
-import type { ReactNode, Ref } from "react";
+import type { CSSProperties, ReactNode, Ref } from "react";
 
 import "./kitInsight.css";
 
@@ -33,8 +33,10 @@ export function NeedsBoard({ label, items, chosen, onChoose, children }: {
   label: string; items: NeedItem[]; chosen: string; onChoose: (id: string) => void; children: ReactNode;
 }) {
   const at = items.findIndex((i) => i.id === chosen);
+  // the figures' column is as wide as the longest figure, so none runs into its words
+  const digits = Math.max(2, ...items.map((i) => i.count.toLocaleString("en-US").length));
   return (
-    <div className="kit-needs">
+    <div className="kit-needs" style={{ "--kit-digits": digits } as CSSProperties}>
       <div className="kit-needs__list" role="group" aria-label={label}>
         {items.map((it, i) => (
           <button key={it.id} type="button" className="kit-part kit-need" aria-pressed={it.id === chosen} style={{ order: i * 2 }} onClick={() => onChoose(it.id)}>
@@ -87,24 +89,22 @@ export function Insight({ title, note, children, testId }: { title: string; note
   );
 }
 
-export interface DayCell { key: string; first: string; second: string; tone?: "late" | "today" | "off"; items: Array<{ key: string; label: string; title: string; onOpen: () => void }>; more?: number }
+export interface DueRow { key: string; day: string; when: string; tone?: "late" | "today"; items: Array<{ key: string; label: string; title: string; onOpen: () => void }>; more?: number }
 
-/** The coming days in a row, each with what is due on it. */
-export function DayStrip({ label, days }: { label: string; days: DayCell[] }) {
+/** The days on which something is due, soonest first: a day with nothing takes no room. */
+export function DueList({ label, days }: { label: string; days: DueRow[] }) {
   return (
-    <div className="kit-days-wrap" role="region" aria-label={label} tabIndex={0}>
-      <ol className="kit-days">
-        {days.map((d) => (
-          <li key={d.key} className={d.tone ? `kit-day kit-day--${d.tone}` : "kit-day"}>
-            <span className="kit-day__box">
-              {d.items.map((q) => <button key={q.key} type="button" className="kit-part kit-day__item" title={q.title} onClick={q.onOpen}>{q.label}</button>)}
-              {d.more ? <span className="kit-day__more">{d.more} more</span> : null}
-            </span>
-            <span className="kit-day__name"><span>{d.first}</span> <span>{d.second}</span></span>
-          </li>
-        ))}
-      </ol>
-    </div>
+    <ol className="kit-due" aria-label={label}>
+      {days.map((d) => (
+        <li key={d.key} className={d.tone ? `kit-due__row kit-due__row--${d.tone}` : "kit-due__row"}>
+          <span className="kit-due__day"><strong>{d.day}</strong> <span>{d.when}</span></span>
+          <span className="kit-due__items">
+            {d.items.map((q) => <button key={q.key} type="button" className="kit-part kit-due__item" title={q.title} onClick={q.onOpen}>{q.label}</button>)}
+            {d.more ? <span className="kit-due__more">and {d.more} more</span> : null}
+          </span>
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -174,18 +174,38 @@ export function Feed({ rows }: { rows: Array<{ key: string; when: string; text: 
   return <ol className="kit-feed">{rows.map((r) => <li key={r.key}><span className="kit-feed__when">{r.when}</span> <span>{r.text}</span></li>)}</ol>;
 }
 
-/** The lists a page still needs a person for, each one button that filters the list under it, with how far it has come. */
-export function NeedTiles({ label, tiles }: { label: string; tiles: Array<{ id: string; count: number; what: string; done: number; of: number; words: string; pressed: boolean; onPress: () => void }> }) {
+/** What a person has to settle: one tile each, the figure first. */
+export function NeedTiles({ label, tiles }: { label: string; tiles: Array<{ id: string; count: number; what: string; words: string; pressed: boolean; onPress: () => void }> }) {
   return (
-    <div className="kit-need-tiles" role="group" aria-label={label}>
-      {tiles.map((t) => (
-        <button key={t.id} type="button" className="kit-part kit-need-tile" aria-pressed={t.pressed} onClick={t.onPress} data-testid={`need-${t.id}`}>
-          <span className="kit-need-tile__count">{t.count.toLocaleString("en-US")}</span>{" "}
-          <span className="kit-need-tile__what">{t.what}</span>{" "}
-          <span className="kit-need-tile__track" aria-hidden="true"><span style={{ width: share(t.done, t.of) }} /></span>
-          <span className="kit-need-tile__words">{t.words}</span>
-        </button>
-      ))}
+    <div className="kit-tile-group" role="group" aria-label={label}>
+      <h2 className="kit-tile-group__name">{label}</h2>
+      <div className="kit-need-tiles">
+        {tiles.map((t) => (
+          <button key={t.id} type="button" className="kit-part kit-need-tile" aria-pressed={t.pressed} onClick={t.onPress} data-testid={`need-${t.id}`}>
+            <span className="kit-need-tile__count">{t.count.toLocaleString("en-US")}</span>{" "}
+            <span className="kit-need-tile__text"><span className="kit-need-tile__what">{t.what}</span>{" "}<span className="kit-need-tile__words">{t.words}</span></span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** What the app does by itself, said as how far it came. A tile with nothing left opens nothing. */
+export function ReadTiles({ label, tiles }: { label: string; tiles: Array<{ id: string; what: string; words: string; rest: string; done: number; of: number; pressed: boolean; onPress?: () => void }> }) {
+  return (
+    <div className="kit-tile-group" role="group" aria-label={label}>
+      <h2 className="kit-tile-group__name">{label}</h2>
+      <div className="kit-read-tiles">
+        {tiles.map((t) => (
+          <button key={t.id} type="button" className="kit-part kit-read-tile" aria-pressed={t.pressed} disabled={!t.onPress} onClick={t.onPress} data-testid={`need-${t.id}`}>
+            <span className="kit-need-tile__what">{t.what}</span>{" "}
+            <span className="kit-need-tile__words">{t.words}</span>{" "}
+            <span className="kit-need-tile__track" aria-hidden="true"><span style={{ width: share(t.done, t.of) }} /></span>
+            {t.rest ? <span className="kit-read-tile__rest">{t.rest}</span> : null}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
