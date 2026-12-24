@@ -38,7 +38,7 @@ it("closing what has a reply on record offers no name: that work is not in the l
 
 it("a quiet day says that nothing waits", () => {
   show(kind({ total: 0, stages: { app: 0, engineer: 0, send: 0, record: 0, done: 0 } }), people(true));
-  expect(screen.getByRole("heading", { name: "Nothing for you to do today" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Nothing waits for you today, as far as the app can see" })).toBeInTheDocument();
 });
 
 it("says what is new since the last visit, in Saudi time, and how much more stands below", () => {

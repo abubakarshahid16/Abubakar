@@ -78,7 +78,7 @@ export function managerLead(work: Work): { late: string; rest: string } {
 /** The one thing worth knowing about a kind before its list is opened. */
 export function doorWords(k: WorkKind): string {
   if (k.total === 0) return "none here yet";
-  if (k.stages === null) return "answers not recorded";
+  if (k.stages === null) return "in the app, answers not recorded";
   if (k.late > 0) return k.late === k.late_to_send ? `${n(k.late)} past ${one(k.late, "its", "their")} date` : `${n(k.late)} late`;
   const s = k.stages;
   if (s.engineer > 0) return isReview(k) || !isQuestion(k) ? `${n(s.engineer)} to sign` : `${n(s.engineer)} to approve`;
@@ -125,7 +125,6 @@ export interface First {
   ask: string; stake: string; when?: string; go: string;
   /** What the app advises, once the check is made. */ advice?: string;
 }
-const MOST = 6;
 const ITEMS = 3;
 const OLDEST = 2;
 
@@ -161,10 +160,12 @@ export function firstThings(work: Work, today: string, day: (iso: string) => str
   }
   const mine = (k: WorkKind) => waits(k) - (k.twice ?? 0); // a paper that already waits as a submittal is named there
   // the biggest pile that no line above names in full stands before the signatures (the longest list a person can shorten), the smaller ones after them
-  const piles = kinds.filter((x) => !isReview(x) && mine(x) > (x.soon?.engineer ?? 0) + Math.max(0, x.late - x.late_to_send)).sort((a, b) => mine(b) - mine(a));
+  const piles = kinds.filter((x) => !isReview(x) && mine(x) > (x.soon?.engineer ?? 0)).sort((a, b) => mine(b) - mine(a));
   const pile = (k: WorkKind) => {
-    const c = mine(k), d = k.since ? daysBetween(k.since, today) : null, ready = isQuestion(k) ? one(c, "Its reply is written", "The replies are written") : `${one(c, "It waits", "They wait")} for an engineer`;
+    const c = mine(k), ready = isQuestion(k) ? one(c, "Its reply is written", "The replies are written") : `${one(c, "It waits", "They wait")} for an engineer`;
     const oldest = k.items.filter((i) => i.stage === "engineer" && i.came).slice(0, OLDEST);
+    // `since` is the oldest of every open one, also of those in work or approved: it is this pile's age only when nothing else is open
+    const from = (k.dated === 0 ? oldest[0]?.came : null) ?? ((k.stages?.app ?? 0) + toSend(k) === 0 ? k.since : null), d = from ? daysBetween(from, today) : null;
     out.push({ key: `order-${k.id}`, kind: k, title: `Approve ${n(c)} ${nameOf(k, c)}, the oldest first`, why: `${ready}${k.dated === 0 ? `, and nothing reminds anybody: ${one(c, "it has", "they have")} no deadline` : ""}.${d ? ` The oldest came ${n(d)} ${one(d, "day", "days")} ago.` : ""}`,
       ask: `Approve ${n(c)} ${nameOf(k, c)}${c === 1 ? "" : ", the oldest first"}`, stake: `${ready}.${k.dated === 0 ? ` With no deadline, nothing reminds anybody of ${one(c, "it", "them")}.` : ""}`, when: d ? `Oldest ${n(d)} ${one(d, "day", "days")}` : undefined, advice: c === 1 ? "give it a name and a day." : "share them out by name and day, the oldest first.",
       go: isQuestion(k) ? `Read the ${c === 1 ? "reply" : `${n(c)} replies`}` : `Open the ${c === 1 ? "" : `${n(c)} `}${nameOf(k, c)}`,
@@ -194,7 +195,7 @@ export function firstThings(work: Work, today: string, day: (iso: string) => str
       ask: `Did ${n(c)} approved ${k.one} ${one(c, "reply", "replies")} go out?`, stake: `No sending is recorded for ${one(c, "it", "them")}. ${CHECK_FIRST}`, go: c === 1 ? "Check it" : `Check the ${n(c)}` });
   }
   piles.slice(1).forEach(pile);
-  return out.slice(0, MOST);
+  return out;
 }
 
 /** The weeks in which something came in, newest first; null when most weeks were busy, so that a chart says more than a list. */

@@ -202,7 +202,7 @@ describe("the page", () => {
     } } as unknown as Brief;
     const open = vi.fn();
     render(<DashboardBrief delivery={undefined} isAdmin onRetry={() => undefined} onOpen={open} />);
-    const doors = await screen.findByRole("region", { name: "Track TQs, CFCs, letters and every other paper" });
+    const doors = await screen.findByRole("region", { name: "All contractor work and papers" });
     const list = within(doors).getAllByRole("list")[0]!;
     fireEvent.click(within(list).getByRole("button", { name: /Technical queries/ }));
     expect(open).toHaveBeenLastCalledWith({ view: "technicalQueries", search: "?kind=TQ" });
@@ -212,7 +212,7 @@ describe("the page", () => {
     expect(open).toHaveBeenLastCalledWith({ view: "documents", search: "?kind=standard" });
     fireEvent.click(within(list).getByRole("button", { name: /All documents/ }));
     expect(open).toHaveBeenLastCalledWith({ view: "documents" });
-    expect(within(list).getByText("answers not recorded")).toBeInTheDocument();
+    expect(within(list).getByText("in the app, answers not recorded")).toBeInTheDocument();
     expect(within(list).queryByRole("button", { name: /Transmittals/ })).toBeNull(); // nothing to open
     // the board of every step is kept, one press away
     fireEvent.click(within(doors).getByText("Show every step of every kind of work"));

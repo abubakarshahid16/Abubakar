@@ -62,6 +62,10 @@ describe("what a manager reads first (owner, 25 Dec 2026)", () => {
   it("replies that wait stay a thing to do beside an approved late one; a paper already named as a submittal is not named twice", () => {
     const cfc15 = kind("CFC", "CFC", 15, { stages: { app: 0, engineer: 15, send: 1, record: 0, done: 0 }, late: 1, late_to_send: 1, dated: 1 });
     expect(firstThings(work(cfc15), TODAY, day).map((t) => t.ask)).toEqual(["Did the late CFC reply go out?", "Approve 15 CFCs, the oldest first"]);
+    // the oldest open one is the approved one: its age is not said of those that wait
+    expect(firstThings(work({ ...cfc15, since: "2026-01-20" }), TODAY, day)[1]!.when).toBeUndefined();
+    // some are late in work, others wait: the waiting ones are still named
+    expect(firstThings(work(kind("TQ", "TQ", 3, { stages: { app: 3, engineer: 3, send: 0, record: 0, done: 0 }, late: 3, dated: 3 })), TODAY, day).map((t) => t.key)).toEqual(["late-TQ", "order-TQ"]);
     expect(firstThings(work(kind("deliverable", "deliverable", 1, { page: "deliverables", twice: 1 })), TODAY, day)).toEqual([]);
   });
   it("to track: questions first, then letters, then the rest, and what holds nothing at the end", () => {

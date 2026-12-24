@@ -63,7 +63,7 @@ const sign = (k: WorkKind) => <PaperSign type={k.sign} family={familyOf(k.sign)}
 /** The three things to decide, most urgent first, and what comes after them. */
 export function DecisionPart({ work, today, people, actions, onName, onOpen }: { actions?: ReactNode; work: Work; today: string; people: Figures | null; onName: (kind: string) => void; onOpen: Open }) {
   const things = firstThings(work, today, longDay);
-  if (things.length === 0) return <Decisions id="first-title" title="Nothing for you to do today" decisions={[]} aside={actions} />;
+  if (things.length === 0) return <Decisions id="first-title" title="Nothing waits for you today, as far as the app can see" decisions={[]} aside={actions} />;
   const first = things.slice(0, DECISIONS), then = things.slice(DECISIONS);
   const named = new Set(loads(work.kinds).map((r) => r.id)); // only work that still waits has somebody named for it
   const whoOf = (k: WorkKind) => (people && named.has(k.id) ? people.people[k.id] ?? NOBODY : undefined);
@@ -88,7 +88,7 @@ export function DoorsPart({ brief, work, onOpen }: { brief: Brief; work: Work; o
     { key: "papers", name: "All documents", value: brief.documents.total, sign: <PaperSign type="list" family={familyOf("list")} />, words: "find any paper", onOpen: () => onOpen({ view: "documents" as const }) },
   ];
   return (
-    <Doors id="work-title" title="Track TQs, CFCs, letters and every other paper" doors={doors}>
+    <Doors id="work-title" title={["TQ", "CFC", "letter"].every((id) => kinds.some((k) => k.id === id)) ? "Track TQs, CFCs, letters and every other paper" : "All contractor work and papers"} doors={doors}>
       <Fold title="Show every step of every kind of work" testId="work-steps-fold">
         <div className="kit-board-card">
           <WorkBoard id="board-title" title="Every step of every kind of work" stages={STAGES} foot={[outsideNote(work), waitNote(work), brief.queries?.tests ? `${brief.queries.tests} test ${plural(brief.queries.tests, "record is", "records are")} left out.` : ""].filter(Boolean).join(" ") || undefined}
