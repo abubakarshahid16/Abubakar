@@ -14,6 +14,7 @@ import {
   registerPage,
   type RegisterField,
   type RegisterFlag,
+  type RegisterNeedId,
   type RegisterPage,
   type RegisterRow,
   type RegisterSort,
@@ -99,7 +100,10 @@ export function RegisterTable({
   onDetails,
   onReview,
   refreshKey = 0,
+  scope,
 }: {
+  /** The page around the table already chose the kind, the need and the words to find: its own buttons and Find field are left out. */
+  scope?: { button: string; needs: RegisterNeedId | null; q: string };
   /** Walk finding W18: go to the review page with this document chosen. Absent: no button. */
   onReview?: (documentId: string) => void;
   onAvailable?: (available: boolean) => void;
@@ -112,19 +116,21 @@ export function RegisterTable({
 }) {
   const [page, setPage] = useState<RegisterPage | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
-  const [button, setButton] = useState("all");
+  const [ownButton, setButton] = useState("all");
   const [sort, setSort] = useState<RegisterSort>("number");
   const [direction, setDirection] = useState<"asc" | "desc">("asc");
   const [offset, setOffset] = useState(0);
-  const [q, setQ] = useState("");
+  const [ownQ, setQ] = useState("");
+  const button = scope?.button ?? ownButton, q = scope?.q ?? ownQ, need = scope?.needs ?? null;
   const [teams, setTeams] = useState<string[]>([]);
   const [filters, setFilters] = useState<Partial<Record<FilterColumn, string>>>({});
+  useEffect(() => setOffset(0), [scope?.button, scope?.needs, scope?.q]);
   const seq = useRef(0);
   const told = useRef(false);
 
   const read = useCallback(async () => {
     const mine = ++seq.current;
-    const r = await registerPage({ button, sort, direction, offset, limit: PAGE, q, team: teams, filters });
+    const r = await registerPage({ button, needs: need, sort, direction, offset, limit: PAGE, q, team: teams, filters });
     if (mine !== seq.current) return;
     if (r.ok) {
       setPage(r.data);
@@ -136,7 +142,7 @@ export function RegisterTable({
     } else {
       setFailed(r.error.message);
     }
-  }, [button, sort, direction, offset, q, teams, filters, onAvailable]);
+  }, [button, need, sort, direction, offset, q, teams, filters, onAvailable]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => { void read(); }, page ? 200 : 0);
@@ -154,7 +160,7 @@ export function RegisterTable({
 
   return (
     <Stack gap={3}>
-      <Row gap={2} label="Document types">
+      {scope ? null : <><Row gap={2} label="Document types">
         {page.buttons.map((b) => (
           <Button key={b.id} size="sm" aria-pressed={button === b.id} onClick={() => choose(b.id)}
             data-testid={`register-button-${b.id}`}>
@@ -162,10 +168,10 @@ export function RegisterTable({
           </Button>
         ))}
       </Row>
-      <Small>{page.boundary} Each number is the number of documents its list shows.</Small>
+      <Small>{page.boundary} Each number is the number of documents its list shows.</Small></>}
       <Row gap={3} label="Find and sort">
-        <TextField id="register-find" label="Find" placeholder="Number, title or file name" value={q}
-          onChange={(e) => { setQ(e.target.value); setOffset(0); }} />
+        {scope ? null : <TextField id="register-find" label="Find" placeholder="Number, title or file name" value={q}
+          onChange={(e) => { setQ(e.target.value); setOffset(0); }} />}
         <SelectField id="register-sort" label="Sort by" value={sort} onChange={(e) => { setSort(e.target.value as RegisterSort); setOffset(0); }}>
           {FILTER_COLUMNS.map((c) => <option key={c} value={c}>{COLUMN_WORDS[c]}</option>)}
           <option value="name">File name</option>

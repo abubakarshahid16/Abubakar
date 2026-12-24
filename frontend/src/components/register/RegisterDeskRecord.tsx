@@ -1,0 +1,101 @@
+/**
+ * THE CHOSEN PAPER'S RECORD beside the register's list (owner, 24 Dec 2026): what it is, what can be done with it, its role, every value
+ * with where it was read (or why it is empty), and the other files that carry its number. It never says which of those governs. A value
+ * is corrected in the full record (`onDetails`). Kit parts only (kitPages).
+ */
+import { useEffect, useRef, useState } from "react";
+
+import { classification } from "../../api/documents";
+import { REGISTER_FIELDS, type RegisterField, type RegisterRow } from "../../api/register";
+import { ROLE_OPTIONS } from "../classification/roleOptions";
+import { formatDay } from "../../format/when";
+import type { DocumentRole } from "../../types/api";
+import { Button, Notice, Row, SelectField, Small, StatusChip } from "../kit/Kit";
+import { Facts, Files, RecordHead, RecordPart } from "../kit/KitInsight";
+import { COLUMN_WORDS, readFrom, typeCell } from "./RegisterTable";
+import { standing } from "./needWords";
+
+const FACTS = REGISTER_FIELDS.filter((f) => f !== "number" && f !== "title");
+
+function fact(row: RegisterRow, field: RegisterField) {
+  const value = field === "type" ? typeCell(row) : field === "date" ? formatDay(row.date) || row.date : row[field];
+  const flag = row.flags[field];
+  if (value) return { key: field, name: COLUMN_WORDS[field], value, from: row.where[field] ? readFrom(row.where[field]) : undefined };
+  if (flag?.state === "not_applicable") return { key: field, name: COLUMN_WORDS[field], value: "Not on this kind of paper" };
+  const words = flag?.state === "not_yet" ? "Not read yet" : "Not found";
+  return { key: field, name: COLUMN_WORDS[field], value: words, missing: true, from: flag && flag.state !== "not_yet" ? (flag.seen ? `${flag.why} (seen: ${flag.seen})` : flag.why) : undefined };
+}
+
+export interface DeskRecordProps {
+  row: RegisterRow;
+  isAdmin: boolean;
+  /** Bumped when a person chose this paper: the record's title takes the focus, so a reader on a phone or a screen reader is brought to it. */
+  asked: number;
+  onOpen: (id: string) => void;
+  onReview?: (id: string) => void;
+  onDetails: (id: string) => void;
+  onChoose: (id: string) => void;
+  onRole: (id: string, role: DocumentRole) => void;
+}
+
+export function RegisterDeskRecord({ row, isAdmin, asked, onOpen, onReview, onDetails, onChoose, onRole }: DeskRecordProps) {
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { if (asked > 0) title.current?.focus(); }, [asked]);
+  const [role, setRole] = useState<string>(row.role ?? "");
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => { setRole(row.role ?? ""); setProblem(null); }, [row.document_id, row.role]);
+
+  const save = async () => {
+    setSaving(true);
+    const r = await classification.setRoleBulk({ document_ids: [row.document_id], document_role: role as DocumentRole });
+    setSaving(false);
+    if (!r.ok) setProblem(r.error.message);
+    else if (r.data.failed.length > 0) setProblem("The role was not saved. Try again.");
+    else { setProblem(null); onRole(row.document_id, role as DocumentRole); }
+  };
+
+  const stand = standing(row);
+  const shared = row.same_number ?? [];
+  const roleWords = ROLE_OPTIONS.find((o) => o.value === row.role)?.label;
+  return (
+    <>
+      <RecordHead number={row.number ?? "No document number"} title={row.title || row.name} titleRef={title}
+        actions={<>
+          <Button variant="primary" onClick={() => onOpen(row.document_id)}>Open the paper</Button>
+          {onReview ? <Button onClick={() => onReview(row.document_id)}>Review it</Button> : null}
+        </>}>
+        {row.title ? <>{row.name}. </> : null}Added {formatDay(row.uploaded_at)}. {stand ? <StatusChip word={stand.word} why={stand.why} /> : null}
+      </RecordHead>
+      {row.state_words && row.state_words !== "Current" ? <Small>{row.state_words}.</Small> : null}
+
+      {shared.length > 0 ? (
+        <RecordPart title={`${shared.length} other ${shared.length === 1 ? "file has" : "files have"} this number`}
+          note="The app does not say which one governs. Open them side by side before you rely on one.">
+          <Files rows={shared.map((s) => ({
+            key: s.document_id, name: s.name, onOpen: () => onChoose(s.document_id),
+            note: [s.revision ? `Rev ${s.revision}` : "No revision found", s.date ? `dated ${formatDay(s.date) || s.date}` : "", s.uploaded_at ? `added ${formatDay(s.uploaded_at)}` : ""].filter(Boolean).join(", "),
+          }))} />
+        </RecordPart>
+      ) : null}
+
+      <RecordPart title="How it is used" note={row.role ? undefined : "No role yet. Until it has one, the app does not use it as contract, as standard or as something to review."}>
+        {isAdmin ? (
+          <Row gap={2} label="Role">
+            <SelectField id="desk-role" label="Role" value={role} onChange={(e) => setRole(e.target.value)}>
+              {row.role ? null : <option value="">Choose a role</option>}
+              {ROLE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </SelectField>
+            {role && role !== row.role ? <Button variant="primary" disabled={saving} onClick={() => void save()}>{saving ? "Saving…" : "Save role"}</Button> : null}
+          </Row>
+        ) : roleWords ? <Small>{roleWords}</Small> : null}
+        {problem ? <Notice tone="problem">{problem}</Notice> : null}
+      </RecordPart>
+
+      <RecordPart title="What the paper says about itself">
+        <Facts rows={FACTS.map((f) => fact(row, f))} />
+        <div><Button size="sm" onClick={() => onDetails(row.document_id)}>Correct a value or see its history</Button></div>
+      </RecordPart>
+    </>
+  );
+}

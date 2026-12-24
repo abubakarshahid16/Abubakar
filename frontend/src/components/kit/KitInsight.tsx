@@ -1,0 +1,281 @@
+/**
+ * THE SHARED KIT, second file: the parts of the pages that say what needs a person (owner, 24 Dec 2026: the Dashboard and Documents
+ * "far better", design approved 16:42 PKT). Same rule as Kit.tsx: a page takes its look from these parts and styles nothing itself.
+ * Styling lives in kitInsight.css, in the kit's own colours, for light and dark.
+ */
+import type { ReactNode, Ref } from "react";
+
+import "./kitInsight.css";
+
+/** The dark band a page opens with: its title (a plain sentence on the Dashboard), one line over it, and its main actions. */
+export function Band({ title, titleId, eyebrow, lead, actions, children }: {
+  title: ReactNode; titleId?: string; eyebrow?: ReactNode; lead?: ReactNode; actions?: ReactNode; children?: ReactNode;
+}) {
+  return (
+    <section className="kit-band" aria-labelledby={titleId}>
+      <div className="kit-band__head">
+        <div className="kit-band__text">
+          {eyebrow ? <p className="kit-band__eyebrow">{eyebrow}</p> : null}
+          <h1 id={titleId} className="kit-band__title">{title}</h1>
+          {lead ? <p className="kit-band__lead">{lead}</p> : null}
+        </div>
+        {actions ? <div className="kit-band__actions">{actions}</div> : null}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+export interface NeedItem { id: string; count: number; late?: boolean; what: string; where: string }
+
+/** What needs a person, most urgent first, with the reason for the chosen one beside it (on a phone: right under it). */
+export function NeedsBoard({ label, items, chosen, onChoose, children }: {
+  label: string; items: NeedItem[]; chosen: string; onChoose: (id: string) => void; children: ReactNode;
+}) {
+  const at = items.findIndex((i) => i.id === chosen);
+  return (
+    <div className="kit-needs">
+      <div className="kit-needs__list" role="group" aria-label={label}>
+        {items.map((it, i) => (
+          <button key={it.id} type="button" className="kit-part kit-need" aria-pressed={it.id === chosen} style={{ order: i * 2 }} onClick={() => onChoose(it.id)}>
+            <span className={`kit-need__count${it.late ? " kit-need__count--late" : ""}`}>{it.count.toLocaleString("en-US")}</span>{" "}
+            <span className="kit-need__words"><span className="kit-need__what">{it.what}</span>{" "}<span className="kit-need__where">{it.where}</span></span>
+          </button>
+        ))}
+      </div>
+      <div className="kit-needs__why" aria-live="polite" style={{ order: at * 2 + 1 }}>{children}</div>
+    </div>
+  );
+}
+
+export interface ReasonRow { key: string; name?: ReactNode; text: ReactNode; note?: ReactNode; tone?: "late" | "check"; onOpen?: () => void }
+
+/** Why one thing needs a person: the finding, what it means, the few rows to start with, and the one action. */
+export function Reason({ title, why, rows, action, foot }: { title: string; why: string; rows: ReasonRow[]; action?: ReactNode; foot?: ReactNode }) {
+  return (
+    <>
+      <h2 className="kit-reason__title">{title}</h2>
+      <p className="kit-reason__why">{why}</p>
+      <ul className="kit-reason__rows">
+        {rows.map((r) => (
+          <li key={r.key}>
+            {r.name ? <span className="kit-reason__name">{r.name}</span> : null}
+            {r.onOpen ? <button type="button" className="kit-reason__text kit-open" onClick={r.onOpen}>{r.text}</button> : <span className="kit-reason__text">{r.text}</span>}
+            {r.note ? <span className={r.tone ? `kit-reason__note kit-${r.tone}` : "kit-reason__note"}>{r.note}</span> : null}
+          </li>
+        ))}
+      </ul>
+      {action || foot ? <div className="kit-reason__foot">{action}{foot ? <span className="kit-small">{foot}</span> : null}</div> : null}
+    </>
+  );
+}
+
+/** Sections side by side on a wide window, one under another on a narrow one. */
+export function Columns({ children }: { children: ReactNode }) {
+  return <div className="kit-columns">{children}</div>;
+}
+
+/** One finding of a page: its title says what was found, the line under it what it is counted over. */
+export function Insight({ title, note, children, testId }: { title: string; note?: ReactNode; children: ReactNode; testId?: string }) {
+  return (
+    <section className="kit-insight" data-testid={testId}>
+      <h2 className="kit-insight__title">{title}</h2>
+      {note ? <p className="kit-insight__note">{note}</p> : null}
+      <div className="kit-insight__body">{children}</div>
+    </section>
+  );
+}
+
+export interface DayCell { key: string; first: string; second: string; tone?: "late" | "today" | "off"; items: Array<{ key: string; label: string; title: string; onOpen: () => void }>; more?: number }
+
+/** The coming days in a row, each with what is due on it. */
+export function DayStrip({ label, days }: { label: string; days: DayCell[] }) {
+  return (
+    <div className="kit-days-wrap" role="region" aria-label={label} tabIndex={0}>
+      <ol className="kit-days">
+        {days.map((d) => (
+          <li key={d.key} className={d.tone ? `kit-day kit-day--${d.tone}` : "kit-day"}>
+            <span className="kit-day__box">
+              {d.items.map((q) => <button key={q.key} type="button" className="kit-part kit-day__item" title={q.title} onClick={q.onOpen}>{q.label}</button>)}
+              {d.more ? <span className="kit-day__more">{d.more} more</span> : null}
+            </span>
+            <span className="kit-day__name"><span>{d.first}</span> <span>{d.second}</span></span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+const share = (value: number, of: number) => `${of > 0 ? Math.max(0, Math.min(100, (value / of) * 100)) : 0}%`;
+
+/** How far each kind has come: one bar per row, all to one scale, with the figures in words. */
+export function ProgressRows({ rows, most, legend }: {
+  rows: Array<{ key: string; name: string; words: string; done: number; doing: number; left: number }>; most: number;
+  legend: { done: string; doing: string; left: string };
+}) {
+  const used = (k: "doing" | "left") => rows.some((r) => r[k] > 0);
+  return (
+    <>
+      <ul className="kit-progress">
+        {rows.map((r) => (
+          <li key={r.key}>
+            <span className="kit-progress__line"><span className="kit-progress__name">{r.name}</span> <span>{r.words}</span></span>
+            <span className="kit-progress__bar" aria-hidden="true">
+              {(["done", "doing", "left"] as const).map((k) => (r[k] > 0 ? <span key={k} className={`kit-fill kit-fill--${k}`} style={{ width: share(r[k], most) }} /> : null))}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="kit-legend" aria-hidden="true">
+        <span><i className="kit-fill kit-fill--done" />{legend.done}</span>
+        {used("doing") ? <span><i className="kit-fill kit-fill--doing" />{legend.doing}</span> : null}
+        {used("left") ? <span><i className="kit-fill kit-fill--left" />{legend.left}</span> : null}
+      </p>
+    </>
+  );
+}
+
+/** One upright bar per day; the figure stands over its bar. */
+export function DayBars({ label, days }: { label: string; days: Array<{ key: string; name: string; value: number; strong?: boolean }> }) {
+  const most = Math.max(1, ...days.map((d) => d.value));
+  return (
+    <ol className="kit-bars" aria-label={label}>
+      {days.map((d) => (
+        <li key={d.key} className={d.strong ? "kit-bar kit-bar--strong" : "kit-bar"}>
+          <span className="kit-bar__value">{d.value.toLocaleString("en-US")}</span>
+          <span className="kit-bar__track" aria-hidden="true"><span style={{ height: share(d.value, most) }} /></span>
+          <span className="kit-bar__name">{d.name}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** Names ranked by a count, the longest bar first. */
+export function RankBars({ rows }: { rows: Array<{ key: string; name: string; value: number; words: string }> }) {
+  const most = Math.max(1, ...rows.map((r) => r.value));
+  return (
+    <ol className="kit-rank">
+      {rows.map((r) => (
+        <li key={r.key}>
+          <span className="kit-rank__name">{r.name}</span>
+          <span className="kit-rank__track" aria-hidden="true"><span style={{ width: share(r.value, most) }} /></span>
+          <span className="kit-rank__words">{r.words}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** What happened, newest first. */
+export function Feed({ rows }: { rows: Array<{ key: string; when: string; text: ReactNode }> }) {
+  return <ol className="kit-feed">{rows.map((r) => <li key={r.key}><span className="kit-feed__when">{r.when}</span> <span>{r.text}</span></li>)}</ol>;
+}
+
+/** The lists a page still needs a person for, each one button that filters the list under it, with how far it has come. */
+export function NeedTiles({ label, tiles }: { label: string; tiles: Array<{ id: string; count: number; what: string; done: number; of: number; words: string; pressed: boolean; onPress: () => void }> }) {
+  return (
+    <div className="kit-need-tiles" role="group" aria-label={label}>
+      {tiles.map((t) => (
+        <button key={t.id} type="button" className="kit-part kit-need-tile" aria-pressed={t.pressed} onClick={t.onPress} data-testid={`need-${t.id}`}>
+          <span className="kit-need-tile__count">{t.count.toLocaleString("en-US")}</span>{" "}
+          <span className="kit-need-tile__what">{t.what}</span>{" "}
+          <span className="kit-need-tile__track" aria-hidden="true"><span style={{ width: share(t.done, t.of) }} /></span>
+          <span className="kit-need-tile__words">{t.words}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** The search field of a band. */
+export function BandSearch({ id, label, value, placeholder, onChange }: { id: string; label: string; value: string; placeholder?: string; onChange: (value: string) => void }) {
+  return (
+    <div className="kit-band-search">
+      <label htmlFor={id}>{label}</label>
+      <input id={id} type="search" value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
+    </div>
+  );
+}
+
+/** The line over a list: what it holds, and at the other end how it is shown. */
+export function ListBar({ children, views, label }: { children: ReactNode; views: ReactNode; label: string }) {
+  return <div className="kit-list-bar"><div>{children}</div><div role="group" aria-label={label}>{views}</div></div>;
+}
+
+/** A list with the record of the chosen row beside it (under it on a narrow window). */
+export function ListAndRecord({ list, record, label }: { list: ReactNode; record: ReactNode; label: string }) {
+  return (
+    <div className="kit-desk">
+      <div className="kit-desk__list">{list}</div>
+      {record ? <aside className="kit-desk__record" aria-label={label}>{record}</aside> : null}
+    </div>
+  );
+}
+
+/** A table whose rows open a record: the chosen row is marked, its first cell is the button; a press anywhere on the row opens it too. */
+export function RecordTable({ caption, columns, rows }: {
+  caption: string; columns: Array<{ key: string; label: string; sort?: "ascending" | "descending" | null; onSort?: () => void }>;
+  rows: Array<{ key: string; chosen: boolean; onChoose: () => void; first: ReactNode; second: ReactNode; cells: ReactNode[] }>;
+}) {
+  return (
+    <div className="kit-record-wrap">
+      <table className="kit-table kit-record-table">
+        <caption className="sr-only">{caption}</caption>
+        <thead><tr>{columns.map((c) => (
+          <th key={c.key} scope="col" aria-sort={c.sort ?? undefined}>
+            {c.onSort ? <button type="button" className="kit-part kit-sort" onClick={c.onSort}>{c.label}<span aria-hidden="true">{c.sort === "ascending" ? " ↑" : c.sort === "descending" ? " ↓" : ""}</span></button> : c.label}
+          </th>
+        ))}</tr></thead>
+        <tbody>{rows.map((r) => (
+          <tr key={r.key} data-chosen={r.chosen || undefined} onClick={(e) => { if (!(e.target as Element).closest("button, a, input, label")) r.onChoose(); }}>
+            <td>
+              <button type="button" className="kit-part kit-record-open" aria-current={r.chosen ? "true" : undefined} onClick={r.onChoose}>
+                <span className="kit-record-open__first">{r.first}</span>{" "}<span className="kit-record-open__second">{r.second}</span>
+              </button>
+            </td>
+            {r.cells.map((cell, i) => <td key={i} data-label={columns[i + 1]?.label}>{cell}</td>)}
+          </tr>
+        ))}</tbody>
+      </table>
+    </div>
+  );
+}
+
+/** The head of a record: its number, its title, one line on what it is, and what can be done with it. */
+export function RecordHead({ number, title, children, actions, titleRef }: { number: ReactNode; title: string; children?: ReactNode; actions?: ReactNode; titleRef?: Ref<HTMLHeadingElement> }) {
+  return (
+    <header className="kit-record-head">
+      <p className="kit-record-head__number">{number}</p>
+      <h2 className="kit-record-head__title" ref={titleRef} tabIndex={-1}>{title}</h2>
+      {children ? <p className="kit-record-head__about">{children}</p> : null}
+      {actions ? <div className="kit-row kit-gap-2">{actions}</div> : null}
+    </header>
+  );
+}
+
+/** A part of a record with its small heading. */
+export function RecordPart({ title, note, children }: { title: string; note?: ReactNode; children: ReactNode }) {
+  return <section className="kit-record-part"><h3>{title}</h3>{note ? <p className="kit-small">{note}</p> : null}{children}</section>;
+}
+
+/** Names and values, each value with where it was read (or why it is empty). */
+export function Facts({ rows }: { rows: Array<{ key: string; name: string; value: ReactNode; from?: ReactNode; missing?: boolean }> }) {
+  return (
+    <dl className="kit-facts">
+      {rows.map((r) => (
+        <div key={r.key}><dt>{r.name}</dt><dd><span className={r.missing ? "kit-facts__missing" : "kit-facts__value"}>{r.value}</span>{r.from ? <span className="kit-facts__from">{r.from}</span> : null}</dd></div>
+      ))}
+    </dl>
+  );
+}
+
+/** Files side by side in one record: each opens its own, with what tells them apart. */
+export function Files({ rows }: { rows: Array<{ key: string; name: string; note: string; onOpen: () => void }> }) {
+  return (
+    <ul className="kit-files">
+      {rows.map((r) => <li key={r.key}><button type="button" className="kit-open" onClick={r.onOpen}>{r.name}</button><span className="kit-small">{r.note}</span></li>)}
+    </ul>
+  );
+}

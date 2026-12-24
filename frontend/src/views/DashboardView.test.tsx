@@ -445,7 +445,8 @@ describe("warnings", () => {
       }),
     );
     await openDashboard();
-    expect(await screen.findByText(/OCR is detected but NOT implemented/)).toBeInTheDocument();
+    // new look: also the reason beside "system checks need a look"
+    expect((await screen.findAllByText(/OCR is detected but NOT implemented/))[0]).toBeInTheDocument();
   });
 });
 
@@ -638,7 +639,7 @@ describe("the required fields", () => {
     mockApi();
     await openDashboard();
     if (NEW_LOOK) {
-      expect(await screen.findByText(/^Updated (just now|\d+ min ago)$/)).toBeInTheDocument();
+      expect(await screen.findByText(/, updated \d{1,2}:\d{2} [AP]M$/)).toBeInTheDocument();
       expect(screen.queryByText(/every 15s/)).toBeNull();
     } else {
       expect(await screen.findByText(/every 15s/)).toBeInTheDocument();
@@ -682,6 +683,7 @@ describe("audit 2026-09-30: every block's label is true of that block", () => {
   it("names the system's warnings tile for what it counts, apart from the review tile", async () => {
     mockApi(makeMetrics(), makeCoverage(), { "/reviews/dashboard": reviewDashboard });
     await openDashboard();
+    if (NEW_LOOK) await userEvent.click(await screen.findByText("Reviews: start one and see the latest")); // its figures are read once opened
     // The review block's tile keeps its rule-10 name...
     expect(await screen.findByText("Needs attention")).toBeInTheDocument();
     // ...and the system one no longer shares it with a different number.
@@ -695,6 +697,7 @@ describe("audit 2026-09-30: every block's label is true of that block", () => {
     await openDashboard();
     expect(await screen.findByText(/The AI Submittal Review counts are not library-wide/))
       .toBeInTheDocument();
+    if (NEW_LOOK) await userEvent.click(await screen.findByText("Reviews: start one and see the latest")); // its figures are read once opened
     expect(await screen.findByTestId("review-boundary"))
       .toHaveTextContent("only the documents you can open");
   });

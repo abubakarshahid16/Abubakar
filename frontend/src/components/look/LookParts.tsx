@@ -26,14 +26,17 @@ export function TileLine({ text, className = "", inverted = false }: { text: Rea
 }
 
 /** A paragraph of background moved out of the way (owner: "move it to the bottom or behind an info icon"): an info button that opens it. */
-export function InfoFold({ title, children, className = "" }: { title: string; children: ReactNode; className?: string }) {
+export function InfoFold({ title, children, className = "", lazy = false }: { title: string; children: ReactNode; className?: string;
+  /** Its content asks the server for figures: drawn only once it is opened. */
+  lazy?: boolean }) {
+  const [opened, setOpened] = useState(!lazy);
   return (
-    <details className={`look-details text-sm text-slateish-300 ${className}`}>
+    <details className={`look-details text-sm text-slateish-300 ${className}`} onToggle={(e) => { if (e.currentTarget.open) setOpened(true); }}>
       <summary className="inline-flex cursor-pointer select-none items-center gap-1.5 text-xs font-semibold text-slateish-400 hover:text-slateish-200">
         <InfoIcon />
         {title}
       </summary>
-      <div className="mt-2 max-w-3xl leading-relaxed">{children}</div>
+      <div className={lazy ? "mt-3" : "mt-2 max-w-3xl leading-relaxed"}>{opened ? children : null}</div>
     </details>
   );
 }

@@ -92,11 +92,11 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
   // the reader takes back (unsaved decisions, "Stay here") can put it back.
   const shownAddress = useRef<string>(
     import.meta.env.MODE === "test" ? "/" : window.location.pathname + window.location.search);
-  const onNavigate = useCallback((next: ViewId, recordId?: string, panel?: string) => {
-    const nextPath = pathForView(next, recordId, panel);
+  const onNavigate = useCallback((next: ViewId, recordId?: string, panel?: string, nextSearch = "") => {
+    const nextPath = pathForView(next, recordId, panel) + nextSearch;
     if (import.meta.env.MODE !== "test") window.history.pushState({ __epcRoute: true }, "", nextPath);
     shownAddress.current = nextPath;
-    setSearch("");
+    setSearch(nextSearch);
     setRoute({ kind: "view", view: next, recordId, ...(panel ? { panel } : {}) });
   }, []);
   // The owner replaced the old review design permanently (19 Oct 2026):
@@ -522,7 +522,7 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
           <CommandPalette onNavigate={guardedNavigate} auth={authStatus} connection={connection} />
           {view === "documents" && (
             <DocumentsView connection={connection} onRetryConnection={recheck} isAdmin={canAdmin}
-              initialDocumentId={route.kind === "view" ? route.recordId : undefined}
+              initialDocumentId={route.kind === "view" ? route.recordId : undefined} initialSearch={search}
               onReviewDocument={(id) => guardedReviewDocument(id)} />
           )}
           {view === "ingestion" && (
@@ -538,6 +538,7 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
               onOpenReview={(runId) => onNavigate("review", runId)}
               onOpenDocuments={() => onNavigate("documents")}
               onOpenDeliverables={() => onNavigate("deliverables")}
+              onOpenTarget={(to) => onNavigate(to.view, to.id, undefined, to.search)}
               isAdmin={canAdmin}
             />
           )}

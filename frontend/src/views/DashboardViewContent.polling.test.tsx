@@ -15,7 +15,12 @@ vi.mock("../api/client", () => ({
   api: { metrics: vi.fn(async () => { calls.metrics += 1; return { ok: false, error: { code: "x", message: "not now" }, disconnected: false }; }) },
   classification: { coverage: vi.fn(async () => ({ ok: false })) },
   management: { summary: vi.fn(async () => ({ ok: false })) },
+  reviews: { dashboard: vi.fn(async () => ({ ok: false })) },
+  documentsApi: { missingStandards: vi.fn(async () => ({ ok: false })) },
 }));
+
+vi.mock("../api/dashboardBrief", () => ({ dashboardBrief: vi.fn(async () => ({ ok: false })) }));
+vi.mock("../api/roleSuggestion", async (original) => ({ ...(await original<object>()), pendingRoleSuggestions: vi.fn(async () => null) }));
 
 function setVisibility(v: "visible" | "hidden") {
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => v });

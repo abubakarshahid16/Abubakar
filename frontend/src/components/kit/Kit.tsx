@@ -193,8 +193,8 @@ export function Small({ children }: { children: ReactNode }) {
   return <p className="kit-small">{children}</p>;
 }
 
-type Gap = 2 | 3 | 4 | 6;
-/** Parts one under another, with one of the scale's gaps (8, 12, 16 or 24 px): the only way a page spaces its parts. */
+type Gap = 2 | 3 | 4 | 6 | 12;
+/** Parts one under another, with one of the scale's gaps (8, 12, 16, 24 or, between a page's sections, 44 px): the only way a page spaces its parts. */
 export function Stack({ gap = 4, children, label }: { gap?: Gap; children: ReactNode; label?: string }) {
   return <div className={`kit-stack kit-gap-${gap}`} aria-label={label}>{children}</div>;
 }

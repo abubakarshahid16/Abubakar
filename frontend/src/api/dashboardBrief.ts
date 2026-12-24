@@ -1,0 +1,60 @@
+/** The Dashboard's brief (`GET /api/dashboard/brief`): each count is the number of rows its own page lists. Only the Dashboard calls it. */
+import { request, type ShapeCheck } from "./core";
+import type { RegisterNeed } from "./register";
+
+export interface BriefQuery {
+  id: string;
+  ref: string | null;
+  kind: string | null;
+  subject: string;
+  title_short: string | null;
+  about: string | null;
+  deadline: string | null;
+  /** Below 0: that many days past its deadline. */
+  days_left: number | null;
+  next_action: string;
+}
+
+export interface BriefQueries {
+  open: number;
+  dated: number;
+  undated: number;
+  late: { count: number; rows: BriefQuery[] };
+  waiting: { count: number; by_kind: Record<string, number>; rows: BriefQuery[] };
+  due: Array<{ day: string; queries: BriefQuery[] }>;
+  due_later: number;
+}
+
+export interface BriefDocuments {
+  total: number;
+  ready: number;
+  reading: number;
+  not_searchable: number;
+  kinds: Array<{ id: string; label: string; total: number; ready: number; reading: number; not_searchable: number }>;
+  added: Array<{ day: string; count: number }>;
+  needs: RegisterNeed[];
+  same_number: Array<{ document_id: string; number: string; title: string; files: number }>;
+  boundary: string;
+}
+
+export interface BriefChange {
+  at: string;
+  what: "papers_added" | "values_corrected" | "query_received" | "follow_up_received" | "reply_written" | "reply_approved" | (string & {});
+  count: number | null;
+  ref: string | null;
+  query_id: string | null;
+}
+
+export interface DashboardBrief {
+  as_of: string;
+  today: string;
+  /** null: technical queries are switched off on this computer. */
+  queries: BriefQueries | null;
+  documents: BriefDocuments;
+  changes: BriefChange[];
+}
+
+const isBrief: ShapeCheck = (b) =>
+  !!b && typeof b === "object" && !!(b as DashboardBrief).documents && Array.isArray((b as DashboardBrief).documents.kinds) && Array.isArray((b as DashboardBrief).changes);
+
+export const dashboardBrief = () => request<DashboardBrief>("/dashboard/brief", undefined, isBrief);

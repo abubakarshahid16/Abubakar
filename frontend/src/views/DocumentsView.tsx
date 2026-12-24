@@ -37,6 +37,7 @@ import {
 } from "./documentTypeGroups";
 import { NOT_IN_REGISTER_LABEL } from "../components/classification/registerLabels";
 import { Button, LinkButton, SelectField, TextField } from "../components/kit/Kit";
+import { RegisterDesk } from "../components/register/RegisterDesk";
 import { RegisterTable } from "../components/register/RegisterTable";
 import { RegisterRecordPanel } from "../components/register/RegisterRecord";
 
@@ -118,8 +119,11 @@ export function DocumentsView({
   isAdmin = false,
   polling = true,
   initialDocumentId,
+  initialSearch,
   onReviewDocument,
 }: {
+  /** The address's query: which list the register opens on ("?needs=role"). */
+  initialSearch?: string;
   /** Walk finding W18: "Review" on a row or card opens the review page for that document (`/review?document=<id>`). Absent: no button. */
   onReviewDocument?: (documentId: string) => void;
   connection: Connection;
@@ -556,64 +560,31 @@ export function DocumentsView({
       />
     </>
   );
-  const uploader = <Uploader onUploaded={refresh} />;
+  const uploader = <Uploader onUploaded={() => { setRegisterRefresh((n) => n + 1); void refresh(); }} />;
+  // THE DESK (owner, 24 Dec 2026): the new look's page while the server has a register; without one, the earlier list below
+  const desk = NEW_LOOK && register !== "off";
+  const roleSet = (ids: string[], role: DocumentRole) => {
+    // a role set here moves every count at once: the cards, the list and the register's buttons and Type column
+    for (const id of ids) {
+      const current = classificationsRef.current[id];
+      if (current) setOneClassification(id, { ...current, document_role: role });
+    }
+    setRegisterRefresh((n) => n + 1);
+    void refresh();
+  };
+  const offers = <PendingRoleOffers onDone={roleSet} />;
 
-  return (
-    <div className="aurora-field space-y-6">
-      <div aria-hidden className="aurora-a" />
-      <div aria-hidden className="aurora-b" />
-      <header>
-        <h1 className="text-xl font-semibold text-slateish-200">Documents</h1>
-        {/* ONE LEAD LINE in the new look (owner, 22 Dec 2026: two stacked sentences said the same job twice) */}
-        {NEW_LOOK ? (
-          <p data-testid="documents-summary" className="mt-1 text-base text-slateish-300">
-            Upload contractor documents, standards and contracts. Each one is read so it can be searched and reviewed.
-          </p>
-        ) : (
-          <p className="mt-1 text-sm text-slateish-400">
-            Add documents to the library and check that each one was read.
-          </p>
-        )}
-      </header>
-
-      {NEW_LOOK ? (
-        <>
-          {uploader}
-          {showCards && finder}
-          <InfoFold title="What is being read now">{workerPanel}</InfoFold>
-        </>
-      ) : (
-        <>
-          {showCards && finder}
-          {workerPanel}
-          {uploader}
-        </>
-      )}
-
-      <PendingRoleOffers
-        onDone={(ids, role) => {
-          // a role set here moves every count at once: the cards, the list and the register's buttons and Type column
-          for (const id of ids) {
-            const current = classificationsRef.current[id];
-            if (current) setOneClassification(id, { ...current, document_role: role });
-          }
-          setRegisterRefresh((n) => n + 1);
-          void refresh();
-        }}
-      />
-
-      {notice && (
+  const noticeLine = notice && (
         <p role="status" aria-live="polite" className="text-xs text-slateish-400">
           {notice}
         </p>
-      )}
-
-      {/* THE BULK ROLE BAR. Only for an administrator, and only once something
+      );
+  /* THE BULK ROLE BAR. Only for an administrator, and only once something
           is selected - the endpoint 404s everyone else, and a control that
           always fails is worse than no control. The count is always on screen
           beside the button, because "Set role" with a selection the reader has
-          scrolled away from is an action whose size they cannot see. */}
-      {isAdmin && selectedIds.length > 0 && (
+          scrolled away from is an action whose size they cannot see. */
+  const bulkBar = isAdmin && selectedIds.length > 0 && (
         <div className="flex flex-wrap items-end gap-3 rounded-[var(--radius-md)] border border-ink-700 bg-ink-850 p-3">
           <p className="text-xs font-semibold uppercase tracking-wide text-slateish-400">
             {selectedIds.length} selected
@@ -650,37 +621,8 @@ export function DocumentsView({
             Clear selection
           </Button>
         </div>
-      )}
-
-      {register !== "off" && (
-        <section aria-label="Document register" className="space-y-3">
-          {/* SAID ONCE (walk of 22 Dec 2026: "Document register / Register / Document cards" read as three headings): one small choice of
-              how the same documents are shown; the section is named to a screen reader by its own label */}
-          {register === "on" && (
-            <div role="group" aria-label="Show the documents as" className="flex flex-wrap items-center gap-2" data-testid="documents-view-choice">
-              <span className="text-sm text-slateish-300" aria-hidden="true">Show as</span>
-              <Button size="sm" aria-pressed={view === "register"} onClick={() => setView("register")}>Table</Button>
-              <Button size="sm" aria-pressed={view === "cards"} onClick={() => setView("cards")}>Cards</Button>
-            </div>
-          )}
-          {view === "register" && (
-            <RegisterTable
-              onAvailable={onRegisterAvailable}
-              onOpen={openFromRegister}
-              onDetails={setRegisterDetails}
-              onReview={onReviewDocument}
-              refreshKey={registerRefresh}
-            />
-          )}
-        </section>
-      )}
-      {registerDetails && (
-        <Drawer title="Register record" onClose={() => setRegisterDetails(null)}>
-          <RegisterRecordPanel documentId={registerDetails} onChanged={() => setRegisterRefresh((n) => n + 1)} />
-        </Drawer>
-      )}
-
-      {showCards && (<>
+      );
+  const cards = (<>
       {/* THE METADATA FILTERS, and note the difference from the type filter
           below: these are sent to the SERVER, which intersects them with the
           caller's grants and returns a narrower list. The type filter under it
@@ -907,8 +849,82 @@ export function DocumentsView({
           </div>
         )}
       </section>
+  </>);
 
-      </>)}
+  return (
+    <div className="aurora-field space-y-6">
+      <div aria-hidden className="aurora-a" />
+      <div aria-hidden className="aurora-b" />
+      {desk ? null : <>
+      <header>
+        <h1 className="text-xl font-semibold text-slateish-200">Documents</h1>
+        {/* ONE LEAD LINE in the new look (owner, 22 Dec 2026: two stacked sentences said the same job twice) */}
+        {NEW_LOOK ? (
+          <p data-testid="documents-summary" className="mt-1 text-base text-slateish-300">
+            Upload contractor documents, standards and contracts. Each one is read so it can be searched and reviewed.
+          </p>
+        ) : (
+          <p className="mt-1 text-sm text-slateish-400">
+            Add documents to the library and check that each one was read.
+          </p>
+        )}
+      </header>
+
+      {NEW_LOOK ? (
+        <>
+          {uploader}
+          {showCards && finder}
+          <InfoFold title="What is being read now">{workerPanel}</InfoFold>
+        </>
+      ) : (
+        <>
+          {showCards && finder}
+          {workerPanel}
+          {uploader}
+        </>
+      )}
+
+      {offers}
+      </>}
+
+      {!desk && noticeLine}
+      {!desk && bulkBar}
+
+      {desk && (
+        <RegisterDesk initialSearch={initialSearch} isAdmin={isAdmin} onAvailable={onRegisterAvailable} onOpen={openFromRegister}
+          onDetails={setRegisterDetails} onReview={onReviewDocument} onRole={(id, role) => roleSet([id], role)} refreshKey={registerRefresh}
+          notice={noticeLine} offers={offers} adding={<>{uploader}<InfoFold title="What is being read now">{workerPanel}</InfoFold></>}
+          cards={<>{finder}{bulkBar}{cards}</>} />
+      )}
+      {!desk && register !== "off" && (
+        <section aria-label="Document register" className="space-y-3">
+          {/* SAID ONCE (walk of 22 Dec 2026: "Document register / Register / Document cards" read as three headings): one small choice of
+              how the same documents are shown; the section is named to a screen reader by its own label */}
+          {register === "on" && (
+            <div role="group" aria-label="Show the documents as" className="flex flex-wrap items-center gap-2" data-testid="documents-view-choice">
+              <span className="text-sm text-slateish-300" aria-hidden="true">Show as</span>
+              <Button size="sm" aria-pressed={view === "register"} onClick={() => setView("register")}>Table</Button>
+              <Button size="sm" aria-pressed={view === "cards"} onClick={() => setView("cards")}>Cards</Button>
+            </div>
+          )}
+          {view === "register" && (
+            <RegisterTable
+              onAvailable={onRegisterAvailable}
+              onOpen={openFromRegister}
+              onDetails={setRegisterDetails}
+              onReview={onReviewDocument}
+              refreshKey={registerRefresh}
+            />
+          )}
+        </section>
+      )}
+      {registerDetails && (
+        <Drawer title="Register record" onClose={() => setRegisterDetails(null)}>
+          <RegisterRecordPanel documentId={registerDetails} onChanged={() => setRegisterRefresh((n) => n + 1)} />
+        </Drawer>
+      )}
+
+      {showCards && cards}
 
       {drawer.kind === "chunks" && (
         <ChunkInspector doc={drawer.doc} onClose={() => setDrawer({ kind: "none" })} />

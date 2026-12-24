@@ -19,6 +19,28 @@ export interface RegisterFlag {
   seen?: string | null;
 }
 
+/** Another paper with the same document number. Which one governs is a person's decision: nothing here says it. */
+export interface SameNumber {
+  document_id: string;
+  name: string;
+  revision: string | null;
+  date: string | null;
+  uploaded_at: string | null;
+}
+
+/** What a paper may still need from a person, in the page's order. */
+export const REGISTER_NEEDS = ["role", "same_number", "revision", "number", "title", "not_read_yet"] as const;
+export type RegisterNeedId = (typeof REGISTER_NEEDS)[number];
+export interface RegisterNeed {
+  id: RegisterNeedId;
+  /** The papers in need: the length of the list it opens. */
+  count: number;
+  /** The papers it can be said of. */
+  of: number;
+  /** same_number only: how many different numbers those papers carry. */
+  numbers: number | null;
+}
+
 export interface RegisterRow {
   document_id: string;
   name: string;
@@ -37,6 +59,7 @@ export interface RegisterRow {
   state_words: string | null;
   superseded_by: string | null;
   duplicate_of: string[];
+  same_number?: SameNumber[];
   teams: string[];
   button: string;
   flags: Partial<Record<RegisterField, RegisterFlag>>;
@@ -68,6 +91,8 @@ export interface RegisterPage {
   teams_on: string[];
   types: RegisterType[];
   boundary: string;
+  /** Counted over the same rows as the buttons, before the button or the need narrows them. Absent on an older server. */
+  needs?: RegisterNeed[];
 }
 
 export interface RegisterHistoryEntry {
@@ -89,6 +114,7 @@ export interface RegisterRecord {
 
 export interface RegisterQuery {
   button?: string;
+  needs?: RegisterNeedId | null;
   sort?: RegisterSort;
   direction?: "asc" | "desc";
   limit?: number;
@@ -106,6 +132,7 @@ const isRecord: ShapeCheck = (b) =>
 export function registerQueryString(q: RegisterQuery): string {
   const p = new URLSearchParams();
   if (q.button && q.button !== "all") p.set("button", q.button);
+  if (q.needs) p.set("needs", q.needs);
   if (q.sort) p.set("sort", q.sort);
   if (q.direction) p.set("direction", q.direction);
   if (q.limit) p.set("limit", String(q.limit));
