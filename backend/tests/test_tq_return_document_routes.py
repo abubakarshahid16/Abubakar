@@ -3,6 +3,7 @@ after approval. Invented query, invented forms; nothing is sent (no SMTP, no Gma
 
 from __future__ import annotations
 
+import json
 import email
 import io
 import zipfile
@@ -288,3 +289,80 @@ def _reply_email_switch_on(monkeypatch):
     from app.config import settings as _s
 
     monkeypatch.setattr(_s, "tq_eml_export_enabled", True)
+
+
+# ---- a reply already on record outside the app holds the contractor's e-mail until a person has looked (24 Dec 2026)
+
+
+def _on_record(tmp_path, monkeypatch, **entry):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    record = {"number": "TQ-90012", "state": "replied", "replied_on": "2999-01-01", "held": True, "source": "an invented register", **entry}
+    (tmp_path / "query_records.json").write_text(json.dumps({"records": [record]}), "utf-8")
+
+
+def _numbered():
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET ref_type='TQ', ref_number='90012' WHERE id='q1'")
+
+
+@pytest.mark.parametrize("entry", [{}, {"state": "company_text", "replied_on": None}])
+def test_a_reply_on_record_holds_the_email_until_a_person_has_looked(tmp_path, client, monkeypatch, entry):
+    _seed(tmp_path, form=docx(FORM_A))
+    _numbered()
+    _on_record(tmp_path, monkeypatch, **entry)
+    body = client.get("/api/technical-queries/q1/returned-document").json()
+    assert body["approved"] and not body["email_ready"] and body["email_on_record"] and body["reply_text"] is None
+    assert client.get("/api/technical-queries/q1/reply-email.eml").status_code == 409
+    assert client.post("/api/technical-queries/q1/on-record-looked").status_code == 200
+    assert client.get("/api/technical-queries/q1/returned-document").json()["email_ready"]
+    assert client.get("/api/technical-queries/q1/reply-email.eml").status_code == 200
+    # a newer reply is another one to compare, another source another record
+    with db.connect() as conn:
+        looked = conn.execute("SELECT detail FROM query_events WHERE event='reply_on_record_looked_at'").fetchone()[0]
+    assert "draft=d-q1" in looked
+    _on_record(tmp_path, monkeypatch, **entry, source="somebody else")
+    assert not client.get("/api/technical-queries/q1/returned-document").json()["email_ready"]
+    # another record of the same query is another reply: they look again
+    _on_record(tmp_path, monkeypatch, replied_on="2999-02-02", source="a later invented register")
+    assert not client.get("/api/technical-queries/q1/returned-document").json()["email_ready"]
+
+
+@pytest.mark.parametrize("status", ["sent", "awaiting_confirmation", "resolved"])
+def test_a_query_marked_as_answered_keeps_the_hold(tmp_path, client, monkeypatch, status):
+    _seed(tmp_path, status=status, form=docx(FORM_A))
+    _numbered()
+    _on_record(tmp_path, monkeypatch, replied_on="2000-01-01")  # and a later e-mail of the contractor does not lift it
+    body = client.get("/api/technical-queries/q1/returned-document").json()
+    assert not body["email_ready"] and body["reply_text"] is None
+    assert client.get("/api/technical-queries/q1/reply-email.eml").status_code == 409
+
+
+def test_a_damaged_list_holds_and_a_missing_one_does_not(tmp_path, client, monkeypatch):
+    _seed(tmp_path, form=docx(FORM_A))
+    _numbered()
+    _on_record(tmp_path, monkeypatch, number="TQ-7")
+    assert client.get("/api/technical-queries/q1/returned-document").json()["email_ready"]
+    _on_record(tmp_path, monkeypatch, replied_on="30/11/2026")  # this query's own line is damaged
+    assert not client.get("/api/technical-queries/q1/returned-document").json()["email_ready"]
+    (tmp_path / "query_records.json").write_text("{", "utf-8")
+    assert not client.get("/api/technical-queries/q1/returned-document").json()["email_ready"]
+    (tmp_path / "query_records.json").unlink()
+    assert client.get("/api/technical-queries/q1/returned-document").json()["email_ready"]
+
+
+def test_looking_at_a_record_needs_a_record(tmp_path, client):
+    _seed(tmp_path, form=docx(FORM_A))
+    _numbered()
+    assert client.post("/api/technical-queries/q1/on-record-looked").status_code == 409
+
+
+def test_a_company_address_is_said_beside_the_email(tmp_path, client, monkeypatch):
+    from app import technical_query_eml
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    (tmp_path / "register_series.local.json").write_text(json.dumps({"company": ["ABC"], "mail_domains": ["Company.test"]}), "utf-8")
+    _seed(tmp_path, form=docx(FORM_A), sender="Bo <bo@company.test>")
+    assert client.get("/api/technical-queries/q1/returned-document").json()["email_caution"] == technical_query_eml.CAUTION_COMPANY

@@ -42,6 +42,7 @@ from .. import (
     technical_query_files,
     technical_query_inbox,
     technical_query_jobs,
+    technical_query_records,
     technical_query_return,
     technical_query_send,
     technical_query_unfinished,
@@ -388,7 +389,7 @@ def _draft_engines() -> dict:
     """Which engine may write a draft now (owner, 27 Nov 2026 00:02: "Claude shown unavailable + why"): the same two checks the draft
     route makes before any request (the draft-engine setting, then the lane), read only. The account's own credit is not known here:
     a press that the account refuses still shows the server's refusal."""
-    from .. import claude_host, reasoning_provider
+    from .. import claude_host, claude_session, reasoning_provider
 
     via_app, app_why = claude_host.ready(claude_host.TECHNICAL_QUERY)
     if claude_host.lane_on(claude_host.TECHNICAL_QUERY):
@@ -396,7 +397,7 @@ def _draft_engines() -> dict:
         # `why` says why) and the AI on this computer is not offered (`local`); the way back is the lane's own switch
         minutes = settings.technical_query_agent_minutes if technical_query_agent.enabled() else None
         return {"claude": {"available": True, "why": None if via_app else app_why, "via": "mcp", "note": CLAUDE_APP_NOTE,
-                           "look_minutes": minutes, "connected": bool(via_app)},
+                           "look_minutes": minutes, "connected": bool(via_app), "sign_in_ends": claude_session.sign_in_ends()},
                 "local": {"available": False}, "claude_only": True}  # fmt: skip
     if claude_host.lane_on(claude_host.TECHNICAL_QUERY) and settings.technical_query_draft_engine.strip().lower() != "claude":
         return {"claude": {"available": False, "why": app_why}}
@@ -1500,6 +1501,19 @@ def generate_query_draft(
     the ordinary Claude path under the spend caps, and only when the server's draft-engine setting says claude. Never a submittal, the
     register or any other document. Any other vendor is refused. Chat's per-request consent is chat's lane only and is never used here."""
     _require_identity_to_write(scope)
+    reopened: list[tuple[str, str]] = []
+    try:
+        return _generated(query_id, scope, body, reopened)
+    except BaseException:  # whatever stopped it: the earlier reply waits for approval again, as it did before the press
+        from ..technical_query_redraft import _put_back
+
+        for status, draft_id in reopened:
+            _put_back(query_id, status, draft_id)
+        raise
+
+
+def _generated(query_id: str, scope: access.AccessScope, body: GenerateDraftIn | None, reopened: list[tuple[str, str]]) -> dict:
+    """The press itself. `reopened` takes the status and reply of a query it set back to drafting."""
     engine = (body.engine if body else "local").strip().lower()
     if engine not in {"local", "claude"}:
         raise _refuse(409, f"The engine {engine!r} is not approved by the owner: only the local model and Claude can write a draft.")
@@ -1537,7 +1551,9 @@ def generate_query_draft(
     # the wording is settled from the form's own pages first: never a reply to a cut, doubled or older wording (23 Dec 2026)
     if via_app and technical_query_agent.enabled() and technical_query_wording.renew(query_id):
         current = technical_queries.get(query_id, *_visible(scope)) or current
-    technical_query_auto.reopen(current)  # a new draft replaces a model-written one that is awaiting review
+    was = current["status"]
+    if technical_query_auto.reopen(current):  # a new draft replaces a model-written one that is awaiting review
+        reopened.append((was, current["drafts"][-1]["id"]))
     with connect() as conn:
         attachment_documents = technical_queries.query_attachment_document_ids(conn)
     # the wording the system works from: confirmed, else the engineer's own, else the proposal (confirming is never needed first)
@@ -2286,6 +2302,7 @@ class ReturnedDocumentOut(BaseModel):
     email_caution: str | None
     email_ready: bool
     email_why_not: str | None
+    email_on_record: bool = False  # held only because a reply is on record: the person may say they looked
     email_how: str
     reply_text: str | None
     email_to: str | None
@@ -2342,7 +2359,22 @@ def _email_state(item: dict, made: dict, scope: access.AccessScope) -> str | Non
         return technical_query_eml.NOT_PERMITTED_WORDS
     if technical_query_eml.original_sender(item, made["attachment_id"]) is None:
         return technical_query_eml.NO_SENDER_WORDS
-    return None
+    return technical_query_records.email_hold(item)
+
+
+@router.post("/api/technical-queries/{query_id}/on-record-looked", response_model=QueryOut)
+def reply_on_record_looked_at(query_id: str, scope: access.AccessScope = Depends(access.current_scope)):
+    """A person looked at the reply on record and wants an e-mail prepared all the same. Recorded with their name; nothing is sent."""
+    _require_identity_to_write(scope)
+    item, made = _returned(query_id, None, scope)
+    if not _may_make_email(item, scope):
+        raise _refuse(403, technical_query_eml.NOT_PERMITTED_WORDS)
+    known = technical_query_records.for_email(item)
+    if known is None or not made["approved"]:
+        raise _refuse(409, "no reply is on record for this question, or this reply is not approved yet")
+    with connect() as conn:
+        technical_queries._event(conn, query_id, technical_query_records.LOOKED_EVENT, scope.user_id, technical_query_records.mark(known, item))
+    return _safe_item(technical_queries.get(query_id, *_visible(scope)), scope)
 
 
 @router.get("/api/technical-queries/{query_id}/returned-document", response_model=ReturnedDocumentOut)
@@ -2369,6 +2401,7 @@ def query_returned_document(
         "email_caution": technical_query_eml.caution(item, made["attachment_id"]) if why_not is None else None,
         "email_ready": why_not is None,
         "email_why_not": why_not,
+        "email_on_record": why_not in technical_query_records.HOLD.values(),
         "email_how": technical_query_return.EMAIL_HOW,
         "reply_text": text,
         "email_to": people["to"],

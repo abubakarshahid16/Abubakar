@@ -3,6 +3,7 @@
  *  panel, one entry per sentence (its class, sources, quotes and checks), keyed by the small number after the sentence. A sentence a
  *  check failed on is counted under the letter, and highlighted and marked in the panel once the checks are shown: it never disappears (rule 4). Words come from the server
  *  (`technical_query_letter`); this view only lays them out. */
+import { Notice } from "../components/kit/Kit";
 import { useState } from "react";
 
 import type { LetterEvidence, LetterPiece, ReplyLetter } from "../api/technicalQueries";
@@ -113,6 +114,9 @@ function Entry({ e, active }: { e: LetterEvidence; active: boolean }) {
 const opening = (note: LetterPiece[]) => (bulletText(note[0]?.t ?? "") ?? note[0]?.t ?? "").trimStart();
 const wasBefore = (note: LetterPiece[]) => opening(note).startsWith(BEFORE.trim());
 
+/** A point COMPANY's engineer settles before anything else: in plain sight above the letter, never only in the closed notes (24 Dec 2026). */
+const decideFirst = (note: LetterPiece[]) => /\bdecide\s+(this\s+)?first\b/i.test(note.map((p) => p.t).join(" ").replace(/[*_]/g, ""));
+
 function Notes({ notes }: { notes: LetterPiece[][] }) {
   return (
     <ul className="mt-2 max-w-prose list-disc space-y-1 pl-5">{notes.map((pieces, i) => (
@@ -140,6 +144,7 @@ export function LetterWithEvidence({ letter }: { letter: ReplyLetter }) {
       {/* THE ANSWER ALONE FIRST (owner, 22 Dec 2026: "I can't understand anything because it is too long and the text is not written
           cleanly"): the letter with no marks in it; how many sentences need a check always in plain sight (rule 4: never hidden from the
           person who approves), and the marks with their evidence one click away */}
+      {letter.notes?.some(decideFirst) && <div data-testid="decide-first" className="mt-3"><Notice tone="warn" title="Decide this before you approve"><Notes notes={letter.notes.filter(decideFirst)} /></Notice></div>}
       <div className={`mt-4 grid gap-6${checking ? " lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]" : ""}`}>
         <div className="min-w-0">
           <Letter letter={letter} active={active} onPick={pick} checking={checking} />
@@ -152,7 +157,7 @@ export function LetterWithEvidence({ letter }: { letter: ReplyLetter }) {
           {(letter.notes?.length ?? 0) > 0 && (
             <details data-testid="engineer-notes" className="mt-4 text-sm text-slateish-300">
               <summary className="cursor-pointer font-semibold text-slateish-200">{ENGINEER_NOTES}</summary>
-              <Notes notes={letter.notes!.filter((n) => !wasBefore(n))} />
+              <Notes notes={letter.notes!.filter((n) => !wasBefore(n) && !decideFirst(n))} />
               {letter.notes!.some(wasBefore) && (
                 <details data-testid="shortened-notes" className="mt-3">
                   <summary className="cursor-pointer font-semibold text-slateish-200">{SHORTENED(letter.notes!.filter(wasBefore).length)}</summary>
