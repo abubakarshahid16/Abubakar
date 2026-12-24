@@ -221,3 +221,10 @@ def test_it_reads_and_never_writes():
 def test_an_unknown_parameter_is_refused():
     assert TestClient(app).get("/api/dashboard/brief?days=3").status_code == 422
     assert L.needs_counts([])[0]["count"] == 0
+
+
+def test_a_value_with_no_evidence_is_said_to_be_not_recorded_never_that_the_paper_was_not_read():
+    # true both before the register reader came and for a contract or a standard, for which it stores nothing
+    from app import document_register_list as L
+
+    assert L.NOT_YET == "not recorded"

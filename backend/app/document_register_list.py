@@ -29,7 +29,7 @@ log = logging.getLogger(__name__)
 SORTS = ("number", "title", "revision", "type", "discipline", "originator", "status", "date", "state", "name", "uploaded_at")
 FILTERS = ("number", "title", "revision", "type", "discipline", "originator", "status", "date", "state", "name")
 MAX_LIMIT = 200
-NOT_YET = "not looked up yet"  # the value, not the paper: a paper can be read and searchable long before the register reader comes to it
+NOT_YET = "not recorded"  # of the value, not the paper: the reader has not come to it, or it stores nothing for a contract or a standard
 
 
 def _evidence(raw) -> dict:
@@ -77,7 +77,7 @@ def _flag(evidence: dict, column: str, value) -> dict | None:
     e = evidence.get(column)
     if isinstance(e, dict) and e.get("read") is False:
         return {"state": "not_read", "words": R.NOT_READ, "why": e.get("why") or R.NOT_READ, "seen": e.get("seen")}
-    return {"state": "not_yet", "words": NOT_YET, "why": "the app has not looked for this in the document yet"}
+    return {"state": "not_yet", "words": NOT_YET, "why": "no value has been recorded for this document"}
 
 
 #: Live walk finding W32 (6 Dec 2026): what a correspondence paper (a TQ, a CFC, an IQ, a letter) does not carry - an issue status
