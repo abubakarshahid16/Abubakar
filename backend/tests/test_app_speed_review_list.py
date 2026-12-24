@@ -11,6 +11,8 @@ import pytest
 from app import aim_review_runs, helper_process, live_guard
 from tests.test_crs_endpoint import temp_db  # noqa: F401 - fixture
 
+SEAL = "INSERT INTO record_seals (run_id, cause_document_id, cause, sealed_at) VALUES (?, ?, 'book', '2026-12-24T10:00:00Z')"
+
 
 class Conn:
     """What `counts_of` asks a connection for."""
@@ -143,3 +145,51 @@ def test_the_numbers_from_the_look_up_process_are_the_ones_of_the_request(
     )
     assert [k[1] for k in aim_review_runs._counts_kept] == ["gen_a"]
     assert aim_review_runs.counts_of(conn, "gen_a") == truth and truth["points"] > 0
+
+
+def test_a_sealed_review_never_shows_its_old_numbers(temp_db, monkeypatch):
+    from app import db
+    from tests import test_aim_sheet_rule as sheet
+
+    sheet._doc(sheet.PAPER, "invented-paper.pdf")
+    sheet._doc(sheet.BOOK, "invented-book.pdf")
+    sheet.make_run("gen_a", created="2026-11-17T10:00:00Z")
+    monkeypatch.setattr(aim_review_runs, "_counts_kept", {})
+    monkeypatch.setattr(aim_review_runs, "_count_again", lambda _keys: True)
+    conn = db.connect()
+    assert aim_review_runs.counts_of(conn, "gen_a")["points"] > 0
+    with conn:
+        conn.execute(SEAL, ("gen_a", sheet.BOOK))
+    assert aim_review_runs.counts_of(conn, "gen_a") is None
+    assert aim_review_runs.counts_now("gen_a") == (None, None)
+
+
+def test_a_thread_that_could_not_start_is_tried_again(lane, monkeypatch):
+    state, here, asked, gate = lane
+    _points(state)
+    with monkeypatch.context() as full:
+
+        def no_thread(_self):
+            raise RuntimeError("can't start new thread")
+
+        full.setattr(threading.Thread, "start", no_thread)
+        assert _points(state) == 1 and here == ["r", "r"]  # the page counted by itself
+    gate.set()
+    _points(state)
+    _settled()
+    assert asked == ["r"]
+
+
+def test_the_app_opens_when_the_reviews_cannot_be_counted_ahead(monkeypatch):
+    from app import aim_review_store
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "startup_warmup", True)
+
+    def broken(_conn):
+        raise OSError("disk")
+
+    monkeypatch.setattr(aim_review_store, "has_tables", broken)
+    assert aim_review_runs.count_ahead() is False
+    monkeypatch.setattr(settings, "startup_warmup", False)
+    assert aim_review_runs.count_ahead() is False

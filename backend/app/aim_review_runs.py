@@ -76,6 +76,8 @@ def _rows(conn, allowed: frozenset[str], document_id: str | None = None, scope=N
 #: signature of those rows, for a short time; a changed run (new status, line, decision, sign-off or issued copy) is rebuilt at once.
 #: In the live server an older count of an unchanged run is shown at once and counted again beside the pages, in the look-up process
 #: (`_count_again`): every opening of the list after a quiet half minute waited about 3 seconds for its page of runs (24 Dec 2026).
+#: So a change OUTSIDE the run's own rows (a comment rejected on an earlier review, a book now held) shows at the next opening. The
+#: review's own page and every file count by themselves, never from here.
 COUNTS_KEPT_SECONDS = 30.0
 _counts_kept: dict[tuple, tuple[float, tuple, dict | None]] = {}
 _counts_lock = threading.Lock()
@@ -88,11 +90,12 @@ _TABLE_KEYS = (
     (aim_review_store.DECISIONS, "rowid"),
     (aim_review_store.SIGNOFFS, "rowid"),
     (aim_review_store.ISSUED, "rowid"),
+    ("record_seals", "rowid"),  # a sealed review shows no numbers any more (`sealed_access`)
 )
 
 
 def _signatures(conn, run_ids: list[str]) -> dict[str, tuple]:
-    """{run id: fingerprint} of every stored row `counts_of` reads for each run, for ALL the runs in five grouped queries (not five per
+    """{run id: fingerprint} of every stored row `counts_of` reads for each run, for ALL the runs in six grouped queries (not six per
     run: 300 runs at 20 users was most of the time). A run it cannot fingerprint is left out (and is then built, never kept)."""
     out: dict[str, list] = {}
     try:
@@ -155,7 +158,8 @@ def counts_now(run_id: str) -> tuple[tuple | None, dict | None]:
     from .db import connect
 
     conn = connect()
-    return _signatures(conn, [run_id]).get(run_id), _counts_of(conn, run_id)
+    sig, value = _signatures(conn, [run_id]).get(run_id), _counts_of(conn, run_id)
+    return (sig, value) if value is not None else (None, None)  # sealed or a fault while reading: not kept
 
 
 def _count_again(keys: list[tuple]) -> bool:
@@ -168,12 +172,26 @@ def _count_again(keys: list[tuple]) -> bool:
     with _counts_lock:
         _again.update(dict.fromkeys(keys))
         if _again and _again_thread is None:
-            _again_thread = threading.Thread(target=_count_waiting, name="review-counts", daemon=True)
-            _again_thread.start()
+            line = threading.Thread(target=_count_waiting, name="review-counts", daemon=True)
+            try:
+                line.start()
+            except RuntimeError:  # no thread to be had: the page counts by itself, and the next one tries again
+                _again.clear()
+                return False
+            _again_thread = line
     return True
 
 
 def _count_waiting() -> None:
+    from . import db
+
+    try:
+        _count_each()
+    finally:
+        db.close_thread_connection()  # opened only when the look-up process could not be started
+
+
+def _count_each() -> None:
     from . import helper_process
 
     global _again_thread
@@ -199,6 +217,7 @@ def _count_waiting() -> None:
                 _counts_kept.pop(key, None)
             else:
                 _counts_kept[key] = (time.monotonic(), sig, value)
+        time.sleep(0.02)  # a page that needs the look-up process gets its turn
 
 
 def count_ahead() -> bool:
@@ -208,13 +227,17 @@ def count_ahead() -> bool:
 
     if not settings.startup_warmup:
         return False
-    conn = connect()
-    if not aim_review_store.has_tables(conn):
+    try:
+        conn = connect()
+        if not aim_review_store.has_tables(conn):
+            return False
+        marks = ",".join("?" * len(ENDED_WITH_LINES))
+        runs = conn.execute(f"SELECT run_id FROM {aim_review_store.RUNS} WHERE status IN ({marks}) ORDER BY created_at DESC", ENDED_WITH_LINES)
+        path = _database(conn)
+        return _count_again([(path, str(r[0])) for r in runs])
+    except Exception as exc:  # noqa: BLE001 - the app opens all the same: the list then counts by itself
+        log.warning("the reviews were not counted ahead (%s)", type(exc).__name__)
         return False
-    marks = ",".join("?" * len(ENDED_WITH_LINES))
-    runs = conn.execute(f"SELECT run_id FROM {aim_review_store.RUNS} WHERE status IN ({marks}) ORDER BY created_at DESC", ENDED_WITH_LINES)
-    path = _database(conn)
-    return _count_again([(path, str(r[0])) for r in runs])
 
 
 def _database(conn) -> str:
