@@ -17,7 +17,7 @@ import { Band, BandPart, Columns, DayBars, DueList, Feed, Horizon, Insight, Need
 import { BandPair, FirstThings, StackBars, Steps, WorkBoard, type WorkStage } from "../kit/KitWork";
 import { PaperSign } from "../kit/PaperSign";
 import type { Work, WorkItem, WorkKind } from "../../api/dashboardWork";
-import { firstThings, inOrder, waitNote, waitOf, weeksWords, wordsOf, workHeadline } from "./workWords";
+import { firstThings, inOrder, outsideNote, waitNote, waitOf, weeksWords, wordsOf, workHeadline } from "./workWords";
 import { familyOf } from "../register/typeFamily";
 import {
   addedTitle, changeWords, dayParts, dueNote, dueTitle, weekTitle, headline, missingFigures, missingFirst, missingNote, missingTitle, needOf, needs, plural, readingNote, readingTitle,
@@ -119,7 +119,7 @@ function WorkPart({ brief, work, today, onOpen }: { brief: Brief; work: Work; to
   const things = firstThings(work, today, longDay);
   return (
     <BandPair>
-      <WorkBoard id="work-title" title="All contractor work" stages={STAGES} foot={[waitNote(work), brief.queries?.tests ? `${brief.queries.tests} test ${plural(brief.queries.tests, "record is", "records are")} left out.` : ""].filter(Boolean).join(" ") || undefined}
+      <WorkBoard id="work-title" title="All contractor work" stages={STAGES} foot={[outsideNote(work), waitNote(work), brief.queries?.tests ? `${brief.queries.tests} test ${plural(brief.queries.tests, "record is", "records are")} left out.` : ""].filter(Boolean).join(" ") || undefined}
         rows={inOrder(work.kinds).map((k) => ({ id: k.id, name: k.label, sign: <PaperSign type={k.sign} family={familyOf(k.sign)} />, parts: k.stages ?? {}, words: wordsOf(k), late: k.late, wait: waitOf(k, today),
           onOpen: k.total > 0 ? () => onOpen(openKind(k)) : undefined }))} />
       {things.length > 0 ? <FirstThings id="first-title" title="What to do first" things={things.map((t) => ({

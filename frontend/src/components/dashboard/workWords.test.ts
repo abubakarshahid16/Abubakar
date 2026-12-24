@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { WorkItem, WorkKind } from "../../api/dashboardWork";
-import { firstThings, inOrder, waitNote, waitOf, weeksWords, wordsOf, workHeadline } from "./workWords";
+import { firstThings, inOrder, outsideNote, waitNote, waitOf, weeksWords, wordsOf, workHeadline } from "./workWords";
 
 const TODAY = "2026-03-10";
 const item = (over: Partial<WorkItem>): WorkItem => ({ id: "i", name: "INV-1", text: "Invented", days_left: null, stage: "engineer", ...over });
@@ -35,6 +35,20 @@ describe("a line of the board", () => {
     const tq = kind("TQ", "TQ", 3, { since: "2026-03-01", not_timed: 2 });
     expect([waitOf(tq, TODAY), waitOf(kind("TQ", "TQ", 3), TODAY)]).toEqual(["oldest 9 days", undefined]);
     expect(waitNote(work(tq))).toContain("2 questions from papers loaded into the app are left out");
+  });
+});
+
+describe("replies the app cannot see (coordinator, 24 Dec 2026)", () => {
+  const late = kind("CFC", "CFC", 0, { late: 2, late_to_send: 2 });
+  const on = (record: number) => ({ stages: { app: 0, engineer: 0, send: 0, record, done: 0 } });
+  it("a late question is never a sure fact: check first, unless its form's own text is already named", () => {
+    expect(firstThings(work(late), TODAY, day)[0].why).toContain("Some may already be answered outside the app: check before anything is sent.");
+    expect(firstThings(work({ ...late, late_with_text: 1 }), TODAY, day)[0].why).not.toContain("Some may already");
+  });
+  it("under the board it is said until replies from outside are on record", () => {
+    expect(outsideNote(work(late, kind("TQ", "TQ", 4)))).toContain("already be answered outside the app");
+    expect(outsideNote(work(late, kind("TQ", "TQ", 4, on(1))))).toBe("");
+    expect(outsideNote(work(kind("submittal", "submittal", 4, { page: "review" })))).toBe("");
   });
 });
 

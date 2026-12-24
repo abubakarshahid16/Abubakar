@@ -61,8 +61,14 @@ export function waitNote(work: Work): string | undefined {
 /** Late ones whose form already holds COMPANY's text: only a person knows whether it was sent. */
 function text(k: WorkKind): string {
   const c = k.late_with_text ?? 0;
-  if (c === 0) return "";
+  if (c === 0) return isQuestion(k) ? " Some may already be answered outside the app: check before anything is sent." : "";
   return ` ${c === k.late ? one(c, "Its form", "Their forms") : `${n(c)} of the forms`} already ${one(c, "holds", "hold")} our text, unsigned: ask whether it went out before anything is sent.`;
+}
+
+/** Without a record of replies from outside, the app counts a question as open until its reply is sent from here: said under the board. */
+export function outsideNote(work: Work): string {
+  const asked = work.kinds.filter(isQuestion);
+  return asked.some((k) => k.total > 0) && !asked.some((k) => recorded(k) > 0) ? "Some questions counted here may already be answered outside the app. It cannot see that yet." : "";
 }
 
 export interface First { key: string; kind: WorkKind; title: string; why: string; late?: boolean; items?: WorkItem[]; more?: string; search?: string }
