@@ -106,6 +106,38 @@ def test_a1_an_approved_reply_is_not_called_a_draft():
     assert "OUR APPROVED REPLY:" in chat_analyst._read_question(records, "TQ-9054") and "OUR DRAFT:" in chat_analyst._read_question(records, "TQ-9052")
 
 
+def _q06(*statements):
+    with db.connect() as conn:
+        for statement in statements:
+            conn.execute(statement)
+    records = chat_analyst.listed("u1", False, frozenset({"spec"}))
+    return records.stands["TQ-9056"], chat_analyst._read_question(records, "TQ-9056")
+
+
+SENT = "INSERT INTO query_sends(id,query_id,draft_id,idempotency_key,to_addresses,cc_addresses,state,created_at,is_test) VALUES ('s9','q06',{},'k9','[]','[]','sent','2026-11-27T09:00:00Z',{})"
+APPROVED = "INSERT INTO query_decisions(id,query_id,draft_id,actor_user_id,decision,created_at) VALUES ('d9','q06','{}','u1','approve','2026-11-27T09:00:00Z')"
+
+
+@pytest.mark.parametrize("known", ([], [SENT.format("'d-q06'", 1)], [APPROVED.format("d-q05")], ["UPDATE technical_queries SET status='duplicate' WHERE id='q06'"]))
+def test_a1_a_closed_question_nobody_answered_is_no_reply(known):
+    """Closing a record approves nothing, nor does a test copy or the approval of another version: its draft must not be held against another reply."""
+    stands, given = _q06("DELETE FROM query_decisions WHERE query_id='q06'", "DELETE FROM query_sends WHERE query_id='q06'", *known)
+    assert stands == chat_analyst.NO_REPLY and f"status: {chat_analyst.NO_REPLY}" in given and chat_analyst.NEVER_SENT in given and "APPROVED REPLY" not in given
+    got = ask({"cards": [SAID["cards"][0] | {"questions": [{"q": "TQ-9056", "words": chat_analyst.NO_REPLY}]}]})["analysis"]
+    assert got["cards"][0]["questions"] == [{"id": "q06", "ref": "TQ-9056", "status": chat_analyst.NO_REPLY}]
+    assert "1 closed without a known reply" in chat_analyst.as_text(got) and got["settled"] == ["TQ-9056"]
+
+
+@pytest.mark.parametrize("known,said", (
+    ([APPROVED.format("d-q06")], "OUR APPROVED REPLY:"), ([SENT.format("'d-q06'", 0)], "OUR APPROVED REPLY:"), ([SENT.format("'d-old'", 0)], "not known that it had these words"),
+))  # fmt: skip
+def test_a1_a_closed_question_keeps_the_reply_that_was_approved_or_sent(known, said):
+    if "d-old" in known[0]:
+        known = ["INSERT INTO query_drafts(id,query_id,version,answer,created_at) VALUES ('d-old','q06',0,'An earlier invented reply.','x')", *known]
+    stands, given = _q06("DELETE FROM query_decisions WHERE query_id='q06'", "DELETE FROM query_sends WHERE query_id='q06'", *known)
+    assert stands == "Closed" and said in given and chat_analyst.NEVER_SENT not in given
+
+
 def test_a2_a_quote_is_found_only_where_it_stands():
     got = ask()["analysis"]
     assert got["evidence"][0] | {"name": ""} == {"n": 1, "document_id": "spec", "page": 1, "clause": "7.2", "quote": QUOTE, "found": True, "name": ""}
