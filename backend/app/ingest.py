@@ -521,14 +521,15 @@ class IngestionWorker(ReviewDrain):
                     # THEN one READY document whose vectors dense search cannot use (library health, 16 Dec 2026)
                     if self._drain_re_embed():
                         continue
+                    # What each paper covers and names, from its stored text: about 0.03 s a paper, so it goes before the drawings, whose
+                    # lines take minutes each (24 Dec 2026: on live it stood behind them and had not begun)
+                    if self._drain_paper_covers():
+                        continue
                     # LOWER STILL: one already-held document looked at for drawing tags, then back to real work first
                     if self._drain_drawing_tags():
                         continue
                     # AND LAST: one held document gets its table rows (stored tables only; never re-chunked)
                     if self._drain_table_parts():
-                        continue
-                    # and what each paper covers and names, read from its stored text
-                    if self._drain_paper_covers():
                         continue
                     self._stop.wait(self.poll_seconds)
                     continue

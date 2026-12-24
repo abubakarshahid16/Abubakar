@@ -425,3 +425,33 @@ def test_words_recognised_again_are_read_again(conn):
     with connect() as c:
         c.execute("UPDATE page_ocr SET text = ?, recognised_at = 'then'", (SCOPE,))
     assert P.pending(conn, limit=9) == ["a"]
+
+
+def test_the_quick_reading_goes_before_the_slow_drawings_and_after_a_waiting_document(monkeypatch):
+    """24 Dec 2026, live: the lines of 291 drawings stood before it, so it had not begun."""
+    from app import ingest
+
+    worker = ingest.IngestionWorker(poll_seconds=0.01)
+    order: list[str] = []
+    waiting = ["doc-1"]
+    covers = iter([True, True, False])
+    monkeypatch.setattr(worker, "_next_document", lambda: waiting.pop(0) if waiting else None)
+    monkeypatch.setattr(worker, "process", lambda doc: order.append(doc))
+    monkeypatch.setattr(worker, "_is_finished", lambda doc: True)
+    monkeypatch.setattr(worker, "_release", lambda doc: None)
+    for name in ("_drain_standard_extraction", "_drain_re_embed", "_drain_table_parts"):
+        monkeypatch.setattr(worker, name, lambda: False)
+
+    def lines():
+        order.append("covers")
+        return next(covers)
+
+    def drawings():
+        order.append("drawings")
+        worker._stop.set()
+        return True
+
+    monkeypatch.setattr(worker, "_drain_paper_covers", lines)
+    monkeypatch.setattr(worker, "_drain_drawing_tags", drawings)
+    worker._upload_run()
+    assert order == ["doc-1", "covers", "covers", "covers", "drawings"]
