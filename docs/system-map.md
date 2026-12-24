@@ -524,6 +524,7 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `geometry_index_cells` | A side-by-side numbered form is read as two lists; a lone index number is never an answer (order 228.9b) |
 | `page_columns` | A header line of unit-bearing names over lines of numbers gives label/value rows; stacked label lines in a cell are never joined (#1478, off by default) |
 | `glossary` | Engineering synonyms: the words people type -> the words documents print |
+| `helper_process` | The heavy steps of reading a paper, and the library's long read-only scans, in one quiet process beside the server, so the pages never wait for them; the same functions, the same results; way back `reading_process_enabled` |
 | `held_standards` | Marks and counts the standards a review held for the engineer (equipment type unsure), with the caller's boundary |
 | `heavy_lock` | One lock for the heavy jobs on a machine (#680) |
 | `agent_skills` | Loads the local playbook per document kind for the agent review (#1690); refuses files inside the repo |
@@ -777,6 +778,7 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `slot_options` | #882: a heading over options that each have a drawn slot is filed as "<heading> - <option>", not as the heading's value and a fragment |
 | `standard_ids` | ONE matcher for standard identifiers (W3, #452; audit A02, A03) |
 | `standards` | The Standards Library: clause hierarchy, atomic requirements, revisions |
+| `standard_finder` | Many cited standards looked up among the held ones: `applicability.find_standard`'s answer, with each held name read once |
 | `standards_acquisition` | Standards beyond the client's own: WHERE to get a missing one, and a record of getting it |
 | `standards_inventory` | Standards inventory (B5 part 2): family, edition/revision, licence status, cover-page backfill, and which stan |
 | `stated_value` | Order 124 item 9: a long stated value is quoted in a finding's text as a marked excerpt ending " …", never a raw table chunk; verdicts still use the whole value |

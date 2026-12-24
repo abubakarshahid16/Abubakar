@@ -1723,7 +1723,7 @@ def run_extraction_job(document_id: str, worker_id: str | None = None) -> dict:
     defaulted into by omitting an argument. The read paths still require the
     parameter; nothing here relaxes them.
     """
-    from . import errors, job_queue
+    from . import errors, helper_process, job_queue
     from .config import settings
     me = worker_id or job_queue.worker_id()
     conn = connect()
@@ -1754,10 +1754,11 @@ def run_extraction_job(document_id: str, worker_id: str | None = None) -> dict:
     every_document = frozenset(
         r["id"] for r in conn.execute("SELECT id FROM documents"))
     try:
-        sentences = extract_requirements(
-            document_id, allowed_document_ids=every_document)
-        tabular = extract_table_values(
-            document_id, allowed_document_ids=every_document)
+        # in the reading process, so the pages do not wait for it
+        sentences = helper_process.READING.run(
+            extract_requirements, document_id, allowed_document_ids=every_document)
+        tabular = helper_process.READING.run(
+            extract_table_values, document_id, allowed_document_ids=every_document)
     except Exception as exc:  # noqa: BLE001 - a failed job must not kill the worker
         safe = errors.record_failure(exc, document_id=document_id,
                                      stage=EXTRACTION_STAGE)

@@ -482,27 +482,46 @@ def _submittal_citations(*, allowed_document_ids: frozenset[str],
     marks = ",".join("?" for _ in allowed_document_ids)
     roles = ",".join("?" for _ in _CITING_ROLES)
     rows = connect().execute(
-        f"""SELECT ch.document_id, d.filename, c.document_role, ch.text FROM chunks ch
-            JOIN document_classification c ON c.document_id = ch.document_id
-            JOIN documents d ON d.id = ch.document_id
-            WHERE ch.document_id IN ({marks})
-              AND c.document_role IN ({roles})""",
+        f"""SELECT d.id, d.filename, d.chunk_signature, c.document_role,
+                   (SELECT COUNT(*) || ':' || COALESCE(MAX(ch.rowid), 0) FROM chunks ch WHERE ch.document_id = d.id) AS held
+            FROM documents d JOIN document_classification c ON c.document_id = d.id
+            WHERE d.id IN ({marks})
+              AND c.document_role IN ({roles})
+            ORDER BY d.rowid""",
         [*sorted(allowed_document_ids), *_CITING_ROLES]).fetchall()
-    by_doc: dict[str, dict] = {}
-    for row in rows:
-        entry = by_doc.setdefault(
-            row["document_id"], {"filename": row["filename"], "role": row["document_role"], "chunks": []})
-        entry["chunks"].append(row["text"] or "")
 
     out: list[dict] = []
-    for document_id, entry in by_doc.items():
-        text = " ".join(entry["chunks"])
-        for identifier in standard_ids_cited(text, families):
+    for row in rows:
+        for identifier in _cited_in(row["id"], (row["chunk_signature"], row["held"]), families):
             out.append({
-                "identifier": identifier, "source_type": _CITING_ROLES[entry["role"]],
-                "document_id": document_id, "filename": entry["filename"],
+                "identifier": identifier, "source_type": _CITING_ROLES[row["document_role"]],
+                "document_id": row["id"], "filename": row["filename"],
             })
     return out
+
+
+#: (database, paper) -> (its text's mark, the held families, the standards it names). A paper is read again only when its text or the
+#: families changed: reading every contract at every opening of the page held all other pages up (24 Dec 2026). Names only, for a paper
+#: the caller may read (the caller's scope chooses the papers above; nothing here widens it).
+_citations: dict[tuple[str, str], tuple[tuple, frozenset[str], list[str]]] = {}
+
+
+def _cited_in(document_id: str, mark: tuple, families: frozenset[str]) -> list[str]:
+    from . import helper_process
+    from .config import settings
+
+    key = (str(settings.db_path), document_id)
+    known = _citations.get(key)
+    if known is None or known[:2] != (mark, families):
+        known = (mark, families, helper_process.LOOKUP.run(read_citations, document_id, families))
+        _citations[key] = known
+    return known[2]
+
+
+def read_citations(document_id: str, families: frozenset[str]) -> list[str]:
+    """The standards one paper's text names, in reading order (in the look-up process when the server asks)."""
+    rows = connect().execute("SELECT text FROM chunks WHERE document_id = ? ORDER BY ordinal", (document_id,)).fetchall()
+    return list(standard_ids_cited(" ".join(r["text"] or "" for r in rows), families))
 
 
 def standard_ids_cited(text: str, families: frozenset[str]) -> list[str]:
@@ -633,7 +652,7 @@ def cited_but_not_held(*, allowed_document_ids: frozenset[str]) -> list[dict]:
     spellings of one standard ("API RP 520 Pt-1", "API 520 Part 1") are one row.
     """
     from . import standard_ids
-    from .applicability import find_standard
+    from .standard_finder import StandardFinder
 
     library = standards.list_standards(
         allowed_document_ids=allowed_document_ids, include_superseded=True)
@@ -642,13 +661,14 @@ def cited_but_not_held(*, allowed_document_ids: frozenset[str]) -> list[dict]:
         + _requirement_citations(allowed_document_ids=allowed_document_ids)
         + _review_citations(allowed_document_ids=allowed_document_ids))
 
+    held = StandardFinder(library)  # `applicability.find_standard`'s answer, each held name read once
     by_key: dict[str, dict] = {}
     for citation in citations:
         identifier = citation["identifier"]
         key = standard_ids.key(identifier)
         if not key:
             continue
-        if find_standard(library, identifier) is not None:
+        if held.find(identifier) is not None:
             continue  # held - not a gap
         entry = by_key.setdefault(key, {
             "identifier": identifier,

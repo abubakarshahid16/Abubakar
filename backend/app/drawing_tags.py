@@ -369,8 +369,25 @@ def backfill_one(conn=None) -> bool:
         return False
     # every page is looked at for its own features (a drawing sheet deep inside a contract, or a sheet whose text is drawn as lines,
     # is found); a document with no drawing page is recorded as no drawing; gives way between slices when real work arrives
-    read_document(conn, pending[0], should_stop=lambda: work_waiting(conn), by_pages=True)
+    from . import helper_process
+
+    try:
+        state = helper_process.READING.run(read_waiting, pending[0])["state"] if helper_process.apart() else \
+            read_document(conn, pending[0], should_stop=lambda: work_waiting(conn), by_pages=True)["state"]  # fmt: skip
+    except helper_process.HelperStopped as exc:  # this file ended the reading process: not again at once, or nothing else is read
+        log.warning("drawing tags: a document was set aside for an hour (%s)", exc)
+        state = "failed"
+    if state == "failed" and not _current(conn, pending[0]):
+        _BACK_OFF[pending[0]] = time.monotonic() + BACK_OFF_SECONDS
     return True
+
+
+def read_waiting(document_id: str) -> dict:
+    """The backfill's reading of one document, in the reading process: page by page, giving way when a document waits to be read in."""
+    from .db import connect
+
+    conn = connect()
+    return read_document(conn, document_id, should_stop=lambda: work_waiting(conn), by_pages=True)
 
 
 def backfill_progress(conn) -> dict:

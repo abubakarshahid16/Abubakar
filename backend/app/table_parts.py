@@ -666,7 +666,9 @@ def backfill_one() -> bool:
         ).fetchone()
         if row is None:
             return False
-        if read_document(row["id"]) is None:
+        from . import helper_process
+
+        if helper_process.READING.run(read_document, row["id"]) is None:
             tries = [
                 p["part_no"]
                 for p in DP.of(conn, row["id"])

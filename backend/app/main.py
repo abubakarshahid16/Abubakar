@@ -243,13 +243,16 @@ async def lifespan(app: FastAPI):
         _logging.getLogger("uvicorn.error").warning("the sweep of unfinished uploads failed (%s)", type(exc).__name__)
     # THE DENSE-SEARCH INDEX: say which backend is active (sqlite-vec, or the
     # exact numpy fallback and why), and backfill/sync the vec0 index from
-    # chunk_vectors before the first question pays for it. Never raises.
-    vector_store_mod.startup()
+    # chunk_vectors before the first question pays for it. Never raises. On a line of its own: the app opens first (24 Dec 2026).
     # LIBRARY HEALTH: a READY document whose vectors dense search cannot use is queued for the worker's own embed step (one job per
     # document, idempotent, counts logged; the worker runs them one at a time in idle time). Never raises.
     from . import library_health as _library_health
 
-    _library_health.queue_at_startup()
+    if settings.startup_warmup:
+        vector_store_mod.startup_in_background(then=_library_health.queue_at_startup)
+    else:  # no background jobs (the test suite)
+        vector_store_mod.startup()
+        _library_health.queue_at_startup()
     # Correspondence items read by an older recogniser: their reply state read again once, on a background line (state only, never
     # the work queue). Off with the background jobs (the test suite pins `startup_warmup` off).
     if settings.startup_warmup:
