@@ -222,6 +222,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
           {need ? <LinkButton tone="action" onClick={() => chooseNeed(need)}>Show every paper</LinkButton> : type ? <LinkButton tone="action" onClick={() => change({ type: undefined })}>Show every type here</LinkButton> : null}
         </ListBar>
         {need ? <Small>{NEED_WORDS[need].about}</Small> : null}
+        {listed?.page.read_as?.length && listed.q.trim() !== "" ? <Small>{listed.page.read_as.map((w) => `"${w.typed}" was read as "${w.read}".`).join(" ")}</Small> : null}
         {listed?.page.partial_match && listed.q.trim() !== "" ? <Small>No paper has all of these words. These have all but one.</Small> : null}
         {failed ? <Notice tone="problem" title="The list could not be read again">{failed} What you see is the last answer.</Notice> : null}
 

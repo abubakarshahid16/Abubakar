@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { displayName, familyAbout, familyOf, groupByFamily, kindsLine, searchStandards } from "./standardsLibrary";
+import { displayName, familyAbout, familyOf, foundStandards, groupByFamily, kindsLine, searchStandards } from "./standardsLibrary";
 import type { StandardSummary } from "../types/api";
 
 const row = (over: Partial<StandardSummary>): StandardSummary => ({
@@ -80,5 +80,23 @@ describe("groupByFamily", () => {
     expect(groups.map((g) => g.family)).toEqual(["SAES", "API", "Other"]);
     expect(groups[0].rows.map((r) => r.id)).toEqual(["b", "c"]);
     expect(groups.reduce((n, g) => n + g.rows.length, 0)).toBe(rows.length);
+  });
+});
+
+describe("foundStandards", () => {
+  const book = (id: string, more: Partial<StandardSummary> = {}) => ({ id, filename: `${id}.pdf`, document_number: null, title: null, ...more }) as StandardSummary;
+  const rows = [book("API 610"), book("ISO 1", { discipline: "Fire" }), book("SAES-Z-9")];
+  const answer = (ids: string[], more = {}) => ({ ids, partial_match: false, read_as: [], ...more });
+
+  it("puts the server's rows first in its order, then those only this list's words find, and never a row that is not in the list", () => {
+    expect(foundStandards(rows, "fire", answer(["SAES-Z-9", "gone", "API 610"])).map((r) => r.id)).toEqual(["SAES-Z-9", "API 610", "ISO 1"]);
+  });
+  it("answers from the list's own words before the server has answered, or when nothing is typed", () => {
+    expect(foundStandards(rows, "fire", null).map((r) => r.id)).toEqual(["ISO 1"]);
+    expect(foundStandards(rows, " ", answer(["API 610"]))).toHaveLength(3);
+  });
+  it("prefers a row with every word as typed to the server's nearest ones", () => {
+    expect(foundStandards(rows, "fire", answer(["API 610"], { partial_match: true })).map((r) => r.id)).toEqual(["ISO 1"]);
+    expect(foundStandards(rows, "fier", answer(["API 610"], { partial_match: true })).map((r) => r.id)).toEqual(["API 610"]);
   });
 });

@@ -98,12 +98,21 @@ class NeedOut(BaseModel):
     suggested: int | None = None
 
 
+class ReadAsOut(BaseModel):
+    """A mistyped word of a search and the printed word it was read as."""
+
+    typed: str
+    read: str
+
+
 class RegisterPageOut(BaseModel):
     enabled: bool
     buttons: list[RegisterButtonOut]
     button: str
     #: No paper has every word typed in the find box: these miss one of them.
     partial_match: bool = False
+    #: Words that stand in no paper, and what they were read as.
+    read_as: list[ReadAsOut] = []
     total: int
     offset: int
     limit: int

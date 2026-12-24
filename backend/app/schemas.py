@@ -655,6 +655,9 @@ class StandardSummary(BaseModel):
     kind: str | None = Field(
         None, description="what the paper itself is, in the Documents page's own words: a paper used as a standard can be a company "
                           "procedure. null on a list that does not say")
+    shown_title: str | None = Field(
+        None, description="the title read from its own cover or file name when none is stored (shown only, never stored). null when "
+                          "neither states one, or on a list that does not say")
 
 
 class StandardInventoryEntry(StandardSummary):

@@ -273,6 +273,18 @@ def scopes(document_ids, *, allowed) -> dict[str, dict]:
     return out
 
 
+def clause_texts(document_ids) -> dict[str, str]:
+    """{document id: its scope clause} for a search, of papers the caller may open (the caller's own list); one without a clause is left out."""
+    from . import paper_covers as covers
+    from .db import connect
+
+    conn = connect()
+    if not covers.enabled() or not covers._made(conn):
+        return {}
+    asked = set(document_ids)
+    return {r[0]: r[1] for r in conn.execute("SELECT document_id, clause FROM paper_governs WHERE clause <> ''") if r[0] in asked}
+
+
 def procedures_for(request: str, *, allowed, limit: int = 8) -> list[dict]:
     """[{"document_id", "request", "why", "page", "guessed", "named_by", "named_at"}]: the held plans and procedures for a kind of request, the best
     shown first. `why` "title" (the paper's own title says it), "named" (at least `NAMED_BY` papers send that request to it, `named_by` of them, copies of one paper counted once; `named_at` has three of the

@@ -93,12 +93,13 @@ it("words in the box bring the best match first, a server that does not know tha
     calls.push(url);
     if (old) return new Response(JSON.stringify({ detail: { code: "invalid_parameter", message: "Invented." } }), { status: 422, headers: { "Content-Type": "application/json" } });
     const body = await (await inner(input, init)).json();
-    return new Response(JSON.stringify({ ...body, partial_match: true }), { status: 200, headers: { "Content-Type": "application/json" } });
+    return new Response(JSON.stringify({ ...body, partial_match: true, read_as: [{ typed: "pmup", read: "pump" }] }), { status: 200, headers: { "Content-Type": "application/json" } });
   });
   const box = screen.getByLabelText("Find a paper"), order = screen.getByLabelText("Order") as HTMLSelectElement;
   const only = "No paper has all of these words. These have all but one.";
   fireEvent.change(box, { target: { value: "invented pump sheet" } });
   expect(await screen.findByText(only)).toBeInTheDocument();
+  expect(screen.getByText('"pmup" was read as "pump".')).toBeInTheDocument();
   expect(order.selectedOptions[0].textContent).toBe("Best match");
   old = true;
   fireEvent.change(box, { target: { value: "invented pump" } });

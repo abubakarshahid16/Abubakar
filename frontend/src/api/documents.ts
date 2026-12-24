@@ -24,6 +24,7 @@ import type {
   StructuredSearchResult,
   WorkbookPreview,
   StandardSummary,
+  StandardSearch,
   StandardClause,
   StandardRequirement,
   StandardExtraction,
@@ -315,6 +316,9 @@ export const documentsApi = {
     return request<StandardSummary[]>(
       `/standards${q.toString() ? `?${q}` : ""}`, undefined, isArrayBody);
   },
+  /** Which standards the words find, best match first: number, title, kind, file name and the standard's own scope clause. */
+  searchStandards: (q: string) =>
+    request<StandardSearch>(`/standards/search?${new URLSearchParams({ q })}`, undefined, hasArrayField("ids")),
   standardClauses: (id: string) =>
     request<StandardClause[]>(
       `/standards/${encodeURIComponent(id)}/clauses`, undefined, isArrayBody),
