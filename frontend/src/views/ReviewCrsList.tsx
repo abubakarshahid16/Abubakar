@@ -10,7 +10,7 @@
  * while a review is still going, "Show more" that copes with reviews started while the page is open, a rough draft's files ask for the
  * reader's word first, and the contractor copy is not drawn for a reader who may not download it.
  */
-import { Fragment, useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 
 import { reviews as reviewsApi } from "../api/client";
 import { downloadGeneralSheetWithCode, type SheetCopy } from "../api/generalReview";
@@ -19,7 +19,7 @@ import { formatWhen } from "../format/when";
 import { OpenSheet } from "../components/viewer/SheetViewer";
 import { runStatusLabel } from "../components/review/reviewFormat";
 import type { ReviewRunSummary } from "../types/api";
-import { Button, Notice, Row, SectionTitle, ShowMore, Small, Stack, StatusChip, Table, TextField } from "../components/kit/Kit";
+import { Button, Fold, MoreMenu, Notice, Row, SectionTitle, ShowMore, Small, Stack, StatusChip, Table, TextField } from "../components/kit/Kit";
 
 /** Runs fetched per page (#1131). */
 export const RUNS_PAGE = 50;
@@ -34,7 +34,7 @@ export const RUN_CRS_OFF_LINE =
 
 /** The one line that opens the list (owner, 17 Dec 2026). */
 export const INTRO_LINE =
-  "Every finished review and its comment sheet (CRS). Download the team copy any time. The contractor copy appears once an engineer signs.";
+  "Each paper once, with its newest review that has a comment sheet (CRS). Open the team copy any time. The contractor copy appears once an engineer signs.";
 
 /** Under this panel width the list is drawn as cards, so the download buttons stay in view without a sideways scroll. */
 export const NARROW_PX = 900;
@@ -74,6 +74,26 @@ export function groupByDocument(runs: ReviewRunSummary[]): Array<{ latest: Revie
   return [...groups.values()].map(([latest, ...earlier]) => ({ latest, earlier }));
 }
 
+const isGoing = (run: ReviewRunSummary) => run.status === "queued" || run.status === "running";
+
+/** The review a paper's row shows: the newest that is still going or has a file, else simply the newest. A cancelled or failed try never
+ *  hides the finished review under it (walk of 24 Dec 2026); `newer` are the tries after the one shown. */
+export function shownOf(group: { latest: ReviewRunSummary; earlier: ReviewRunSummary[] }, olderOffered: boolean) {
+  const all = [group.latest, ...group.earlier];
+  const at = all.findIndex((run) => isGoing(run) || filesOf(run, olderOffered).length > 0);
+  const place = Math.max(0, at);
+  return { shown: all[place]!, newer: all.slice(0, place), others: all.filter((_, i) => i !== place), empty: at < 0 };
+}
+
+/** What became of the tries after the review shown, in one line. */
+export function newerWords(newer: ReviewRunSummary[]): string | null {
+  const last = newer[0];
+  if (!last) return null;
+  const what = last.status === "failed" ? "failed" : last.status === "cancelled" ? "was cancelled" : "has no file";
+  const when = last.created_at ? ` of ${formatWhen(last.created_at)}` : "";
+  return newer.length === 1 ? `A newer review${when} ${what}.` : `${newer.length} newer reviews have no file. The last one${when} ${what}.`;
+}
+
 /** True while the element is narrower than `limit` px. A browser without ResizeObserver is taken as wide. */
 function useNarrow(ref: RefObject<HTMLElement | null>, limit: number): boolean {
   const [narrow, setNarrow] = useState(false);
@@ -105,12 +125,14 @@ export function registerStatus(run: ReviewRunSummary): string {
   return run.engineer_final_code ? "Final code recorded, not signed" : "Not signed off yet"; // the review page's own words
 }
 
+const CLIENT_LABEL = "Client format (team draft)";
+
 /** Which files a run has, by the facts the list carries: a finished general review has its team copy and client sheet, and its
  *  contractor copy only once signed; a finished earlier review has its one internal copy (while the server offers it). */
 export function filesOf(run: ReviewRunSummary, olderOffered: boolean): Array<{ copy: SheetCopy | "older"; label: string }> {
   if (run.status !== "completed" && !(isGeneral(run) && countsOf(run) !== null)) return [];
   if (isGeneral(run)) {
-    const files: Array<{ copy: SheetCopy; label: string }> = [{ copy: "team", label: "Team copy" }, { copy: "crs", label: "Client format (team draft)" }];
+    const files: Array<{ copy: SheetCopy; label: string }> = [{ copy: "team", label: "Team copy" }, { copy: "crs", label: CLIENT_LABEL }];
     if (signoffOf(run) === "signed") files.push({ copy: "contractor", label: "Contractor copy" });
     return files;
   }
@@ -121,6 +143,8 @@ export function filesOf(run: ReviewRunSummary, olderOffered: boolean): Array<{ c
 const NO_CLIENT_SHEET = /^No client comment sheet/i;
 /** Each "Open" says which file it opens (two buttons named just "Open" in one row told a manager nothing). */
 const OPEN_WORDS: Record<string, string> = { team: "Open team copy", crs: "Open client format", contractor: "Open contractor copy" };
+
+const SAVE_WORDS: Record<SheetCopy | "older", string> = { team: "Save team copy", crs: "Save client format", contractor: "Save contractor copy", older: "Save team copy" };
 
 function noFileWords(run: ReviewRunSummary, olderOffered: boolean): string {
   if (run.status === "failed") return "No file: this review failed.";
@@ -291,7 +315,17 @@ export function ReviewCrsList({ isAdmin }: {
     ].filter(Boolean).join(" · ");
   };
 
-  /** The download buttons of one review, with the rough-draft question, the refusal sentence and the stopped-early words. */
+  const saver = (run: ReviewRunSummary, copy: SheetCopy | "older") => (
+    <Button size="sm" disabled={busy !== null} aria-label={`${SAVE_WORDS[copy]} of ${nameOf(run)}`} onClick={() => press(run, copy)}>{SAVE_WORDS[copy]}</Button>
+  );
+  /** "Open": the same file, shown in the app (owner, 17 Dec 2026); the older engine's file has no viewer. */
+  const opener = (run: ReviewRunSummary, copy: SheetCopy, label: string) => (
+    <OpenSheet documentId={run.submittal_document_id} runId={run.review_run_id} copy={copy} title={`${label}: ${nameOf(run)}`}
+      label={OPEN_WORDS[copy] ?? "Open"} ariaLabel={`Open ${label} of ${nameOf(run)}`} disabled={busy !== null}
+      onRefused={copy === "crs" ? (m) => { if (NO_CLIENT_SHEET.test(m)) setNoClient((r) => ({ ...r, [run.review_run_id]: m })); } : undefined} />
+  );
+
+  /** The buttons of one review: open the team copy; the rest under one menu; with the rough-draft question, the refusal sentence and the stopped-early words. */
   const files = (run: ReviewRunSummary) => {
     const list = filesOf(run, olderOffered).filter((f) => f.copy !== "contractor" || isAdmin !== false);
     const name = nameOf(run);
@@ -300,24 +334,21 @@ export function ReviewCrsList({ isAdmin }: {
       <Stack gap={2}>
         {list.length > 0 ? (
           <Row gap={2}>
-            {list.map((f) => f.copy === "crs" && noClient[run.review_run_id] ? (
-              <Fragment key={f.copy}>
-                <Button size="sm" disabled aria-label={`${f.label} of ${name}: not issued`} title={noClient[run.review_run_id]}>Client format: not issued</Button>
-                <span className="text-sm text-slateish-100">{noClient[run.review_run_id].replace(/^No client comment sheet:\s*/, "").replace(/\s*Download the team file\.?$/, "")}</span>
-              </Fragment>
-            ) : (
-              <Fragment key={f.copy}>
-                <Button size="sm" disabled={busy !== null} aria-label={`${f.label} of ${name}`} onClick={() => press(run, f.copy)}>
-                  {f.label}
-                </Button>
-                {/* "Open": the same file, shown in the app (owner, 17 Dec 2026); the older engine's file has no viewer */}
-                {f.copy !== "older" && (
-                  <OpenSheet documentId={run.submittal_document_id} runId={run.review_run_id} copy={f.copy} title={`${f.label}: ${name}`}
-                    label={OPEN_WORDS[f.copy] ?? "Open"} ariaLabel={`Open ${f.label} of ${name}`} disabled={busy !== null}
-                    onRefused={f.copy === "crs" ? (m) => { if (NO_CLIENT_SHEET.test(m)) setNoClient((r) => ({ ...r, [run.review_run_id]: m })); } : undefined} />
-                )}
-              </Fragment>
-            ))}
+            {list.some((f) => f.copy === "team") ? opener(run, "team", "Team copy") : null}
+            {list.some((f) => f.copy === "contractor") ? opener(run, "contractor", "Contractor copy") : null}
+            {list.some((f) => f.copy === "older") ? saver(run, "older") : null}
+            {list.some((f) => f.copy === "crs") ? (
+              <MoreMenu label="More copies">
+                {list.some((f) => f.copy === "contractor") ? saver(run, "contractor") : null}
+                {saver(run, "team")}
+                {noClient[run.review_run_id] ? (
+                  <>
+                    <Button size="sm" disabled aria-label={`Client format of ${name}: not issued`} title={noClient[run.review_run_id]}>Client format: not issued</Button>
+                    <Small>{noClient[run.review_run_id].replace(/^No client comment sheet:\s*/, "").replace(/\s*Download the team file\.?$/, "")}</Small>
+                  </>
+                ) : <>{opener(run, "crs", CLIENT_LABEL)}{saver(run, "crs")}</>}
+              </MoreMenu>
+            ) : null}
           </Row>
         ) : <Small>{noFileWords(run, olderOffered)}</Small>}
         {stopped ? <span data-testid="crs-stopped" className="kit-small">{stopped}</span> : null}
@@ -335,10 +366,10 @@ export function ReviewCrsList({ isAdmin }: {
     );
   };
 
-  /** Earlier reviews of the same document, folded under its latest one. */
+  /** The other reviews of the same document, folded under the one shown. */
   const earlierFold = (earlier: ReviewRunSummary[]) => earlier.length === 0 ? null : (
     <details className="kit-fold" data-testid="crs-earlier">
-      <summary className="kit-fold__title">Earlier reviews ({earlier.length})</summary>
+      <summary className="kit-fold__title">Other reviews of this paper ({earlier.length})</summary>
       <ul className="crs-earlier">
         {earlier.map((run) => (
           <li key={run.review_run_id} data-testid="crs-earlier-run">
@@ -354,7 +385,8 @@ export function ReviewCrsList({ isAdmin }: {
     </details>
   );
 
-  const groups = groupByDocument(runs ?? []);
+  const papers = groupByDocument(runs ?? []).map((g) => shownOf(g, olderOffered));
+  const groups = papers.filter((g) => !g.empty), empty = papers.filter((g) => g.empty);
   const searching = query.trim() !== "";
   return (
     <section aria-label="Register of reviews" ref={box}>
@@ -367,9 +399,9 @@ export function ReviewCrsList({ isAdmin }: {
         {error !== null && <p role="alert" className="kit-small">{noStop(error)}. <Button size="sm" onClick={() => void load(query, shownCount)}>Try again</Button></p>}
         {runs === null && error === null && <Small>Loading your reviews…</Small>}
         {runs !== null && runs.length === 0 && <Notice tone="quiet">{searching ? "No review matches those words." : "No reviews on documents you can read yet."}</Notice>}
-        {runs !== null && runs.length > 0 && narrow && (
+        {groups.length > 0 && narrow && (
           <ul className="crs-cards" aria-label="Reviews, newest first, with their CRS files">
-            {groups.map(({ latest, earlier }) => (
+            {groups.map(({ shown: latest, newer, others }) => (
               <li key={latest.review_run_id} className="kit-card crs-card" data-testid="crs-card">
                 <span className="crs-name" title={nameOf(latest)}>{nameOf(latest)}</span>
                 <Row gap={2}>
@@ -378,26 +410,40 @@ export function ReviewCrsList({ isAdmin }: {
                 </Row>
                 {countsLine(latest) ? <span className="kit-small">{countsLine(latest)}</span> : null}
                 {files(latest)}
-                {earlierFold(earlier)}
+                {newer.length > 0 ? <Small>{newerWords(newer)}</Small> : null}
+                {earlierFold(others)}
               </li>
             ))}
           </ul>
         )}
-        {runs !== null && runs.length > 0 && !narrow && (
+        {groups.length > 0 && !narrow && (
           <Table caption="Reviews, newest first, with their CRS files" scroll
             columns={["Document", "CRS files", "Date", "Status", "Comments", "Points"]} numeric={["Comments", "Points"]}
-            rows={groups.map(({ latest, earlier }) => ({
+            rows={groups.map(({ shown: latest, newer, others }) => ({
               key: latest.review_run_id,
               cells: [
                 <span key="n" className="crs-name" title={nameOf(latest)}>{nameOf(latest)}</span>,
-                <Stack key="f" gap={2}>{files(latest)}{earlierFold(earlier)}</Stack>,
-                latest.created_at ? formatWhen(latest.created_at) : "",
+                <Stack key="f" gap={2}>{files(latest)}{newer.length > 0 ? <Small>{newerWords(newer)}</Small> : null}{earlierFold(others)}</Stack>,
+                latest.created_at ? <span key="d" className="crs-date" title={formatWhen(latest.created_at)}>{formatWhen(latest.created_at).split(",")[0]}</span> : "",
                 <StatusChip key="s" word={registerStatus(latest)} />,
                 num(commentsOf(latest)),
                 num(pointsOf(latest)),
               ],
             }))} />
         )}
+        {empty.length > 0 ? (
+          <Fold testId="crs-empty" title={empty.length === 1 ? "1 paper has no review with a file" : `${empty.length} papers have no review with a file`}>
+            <Stack gap={3}>
+              {empty.map(({ shown, others }) => (
+                <Stack key={shown.review_run_id} gap={2}>
+                  <span className="crs-name" title={nameOf(shown)}>{nameOf(shown)}</span>
+                  <Small>{[shown.created_at ? formatWhen(shown.created_at) : "", noFileWords(shown, olderOffered)].filter(Boolean).join(". ")}</Small>
+                  {earlierFold(others)}
+                </Stack>
+              ))}
+            </Stack>
+          </Fold>
+        ) : null}
         {runs !== null && runs.length > 0 && total !== null && (
           <Stack gap={2}>
             <span data-testid="crs-runs-count" className="kit-small">
