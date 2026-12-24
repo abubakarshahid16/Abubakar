@@ -44,10 +44,10 @@ function Said({ t }: { t: Today }) {
   const withheld = t.headline === null || t.dropped > 0; // the server takes back every sentence over all points once one question changed
   return (
     <div className="kit-reading">
-      {t.cards.length === 0 ? <p>{t.dropped > 0 ? `No point of Claude\u2019s reading at ${time(t.made_at!)} can be shown now. Ask again for a new one.` : `Claude\u2019s reading at ${time(t.made_at!)} names no point to decide. An engineer checks it.`}</p> : null}
+      {t.cards.length === 0 ? <p>{withheld ? `No point of Claude\u2019s reading at ${time(t.made_at!)} can be shown now. Ask again for a new one.` : `Claude\u2019s reading at ${time(t.made_at!)}; an engineer checks it.`}</p> : null}
       {t.headline ? <p><strong>{t.headline}</strong></p> : null}
       {t.decide?.what ? <p><strong>To decide:</strong> {t.decide.what}{t.decide.who ? ` (${t.decide.who})` : ""}</p> : null}
-      <p><strong>What speaks against this:</strong> {t.against || (withheld ? "Left out, because a question has changed since. Read the questions before you decide, or ask again." : "Claude named nothing. Read the questions before you decide.")}</p>
+      <p><strong>What speaks against this:</strong> {t.against || (withheld ? "Not shown, because a question has changed since. Read the questions before you decide, or ask again." : "Claude named nothing. Read the questions before you decide.")}</p>
       {t.limits ? <p><strong>What Claude could not check:</strong> {t.limits}</p> : null}
       {t.dropped > 0 ? <p>{left(t.dropped)}</p> : null}
       {t.note ? <p>{t.note}</p> : null}
