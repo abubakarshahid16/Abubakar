@@ -546,3 +546,99 @@ def test_r5_a_read_that_fails_part_way_keeps_nothing_current_and_says_where_it_s
         assert found["hits"] == [] and found["not_read_yet"] == 1
     scope = AccessScope("u1", frozenset({"pid-y"}), capabilities=frozenset())
     assert api.search_tags("P-101A", scope)["not_read_words"].startswith("1 drawing(s) not read for tags yet")
+
+
+# ------------------------------------------------------------------ pages stored turned, plant-led line numbers, alarm letters
+
+
+def _turned(path, turn: int):
+    """An invented sheet that LOOKS the same whatever `turn` it is stored with: two circles one above the other, one with alarm letters
+    at its shoulder, a line number, an equipment tag and a table's header row over its numbers. Returns (words, rotation)."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=842, height=1190) if turn in (90, 270) else doc.new_page(width=1190, height=842)
+    page.set_rotation(turn)
+
+    def text(x, y, s, size=8):
+        page.insert_text(pymupdf.Point(x, y) * page.derotation_matrix, s, fontsize=size, rotate=turn)
+
+    for y, letters, num in ((200, "FIC", "10101"), (400, "PIT", "10102")):
+        text(300, y - 3, letters, 7)
+        text(297, y + 9, num, 7)
+    text(318, 200, "H", 7)
+    text(318, 209, "LL", 7)
+    text(500, 300, '1200-55-3"-CW-9901-4AB5C06')
+    text(105, 440, "V-2001")
+    for x, head, value in ((700, "PT", "501"), (716, "FT", "502"), (732, "LT", "503")):
+        text(x, 600, head)
+        text(x, 609, value)
+    doc.save(str(path))
+    with pymupdf.open(str(path)) as opened:
+        return opened[0].get_text("words"), opened[0].rotation
+
+
+@pytest.mark.parametrize("turn", [0, 90, 180, 270])
+def test_a_page_stored_turned_gives_the_tags_it_shows(tmp_path, turn):
+    words, rotation = _turned(tmp_path / "t.pdf", turn)
+    assert rotation == turn
+    tags = D.read_words(words, rotation)
+    assert {t.tag for t in tags} == {"FIC-10101", "PIT-10102", '1200-55-3"-CW-9901-4AB5C06', "V-2001"}  # never the table's row
+    # the rectangle stays in the frame the words came in, so the viewer's box and the drawing's lines still match it
+    fic = next(t for t in tags if t.tag == "FIC-10101")
+    parts = [w for w in words if w[4] in ("FIC", "10101")]
+    assert fic.rect == (min(w[0] for w in parts), min(w[1] for w in parts), max(w[2] for w in parts), max(w[3] for w in parts))
+
+
+@pytest.mark.parametrize("word", ['1200-55-3"-CW-9901-4AB5C06', '55-2"-C-9902-6XY7Z08', "1200-55-FL-9903-6XY7Z08", '6"-P-1001-A1A', "2-CW-2003-B1"])
+def test_a_line_number_is_read_with_or_without_its_plant_and_unit(word):
+    assert D.kind_of(word) == "line"
+
+
+@pytest.mark.parametrize("word", ["1200-PID-9904-8001-001", "1300-55-CN-9905-0001", "123456Z-1200-PID-9904", "1200-99-S-0102A", "2026-12-24", '1200-55-2"-DWG-9901-4AB5C06',
+                                  "1200-PID-9904-REV1", "1200-PID-9904-001A", "1200-55-CN-9905-0001A", "1200-55-DS-9905-SHT1",
+                                  "12-34-ABC-123456-7X9Z", "55-99-FIC-10101-LOOP1"])
+def test_a_document_number_a_date_or_an_equipment_number_is_no_line(word):
+    assert D.kind_of(word) != "line"
+
+
+@pytest.mark.parametrize("turn", [0, 90, 180, 270])
+def test_every_reader_is_told_how_the_page_is_turned(library, tmp_path, monkeypatch, turn):
+    """Not only `read_words`: the tag store, the line reader and the page reader each hand it the page's own rotation."""
+    from app import pid_graph, pid_reading
+
+    library("turned")
+    _turned(tmp_path / "turned.pdf", turn)
+    with db.connect() as conn:
+        D.read_document(conn, "turned")
+        stored = {r[0] for r in conn.execute("SELECT tag FROM drawing_tags WHERE document_id = 'turned'")}
+    assert {"FIC-10101", "PIT-10102"} <= stored
+    _rect, _words, tags, _graph = pid_reading._page_facts(tmp_path / "turned.pdf", 1, False)
+    assert {"FIC-10101", "PIT-10102"} <= {t.tag for t in tags}
+    turns = []
+    real = D.read_words
+    monkeypatch.setattr(D, "read_words", lambda words, turn=0: turns.append(turn) or real(words, turn))
+    with pymupdf.open(str(tmp_path / "turned.pdf")) as doc:
+        raw = pid_graph.raw_page(doc[0])
+    assert raw["turn"] == turn
+    turns.clear()
+    pid_graph.graph_of({**raw, "items": pid_graph.MIN_VECTOR_ITEMS, "paths": []})
+    assert turns == [turn]
+
+
+@pytest.mark.parametrize(("heads", "value_under"), [(("HH", "H", "L", "LL"), 3), (("FT", "H", "L"), 0), (("SIZE", "LL", "H"), 1)])
+def test_a_table_with_alarm_columns_and_one_value_gives_no_tag(heads, value_under):
+    words = [(100 + 20 * i, 100, 112 + 20 * i, 108, h) for i, h in enumerate(heads)]
+    x = words[value_under][0]
+    assert D.read_words([*words, (x, 110, x + 12, 118, "150")]) == []
+
+
+def test_an_alarm_level_never_takes_the_number_of_the_circle_it_stands_beside():
+    words = [(100, 100, 114, 107, "PIT"), (118, 104, 126, 109, "LL"), (98, 110, 118, 117, "10102")]
+    assert [t.tag for t in D.read_words(words)] == ["PIT-10102"]
+
+
+def test_two_circles_close_together_with_alarm_levels_between_them_are_both_read():
+    def row(y, *w):
+        return [(x, y, x + 3 * len(t), y + 6, t) for x, t in w]
+
+    words = row(100, (104, "AI"), (115, "H"), (132, "PI"), (143, "H")) + row(107, (100, "10101"), (117, "L"), (128, "10102"), (145, "L"))
+    assert {t.tag for t in D.read_words(words)} == {"AI-10101", "PI-10102"}

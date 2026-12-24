@@ -31,6 +31,9 @@ def test_the_line_is_the_request_in_its_own_words(question, line):
 
 
 @pytest.mark.parametrize(("question", "line"), [
+    ("Prepared by: A. Example | | Date", None), ("Originator: A. Example", None), ("Valve list | | A. Example", None),
+    ("1. Attention: A. Example\n2. Please confirm the lid colour.", "Confirm the lid colour"),
+    ("Please confirm the drawing approved by COMPANY still applies.", "Confirm the drawing approved by COMPANY still applies"),
     ("ITEM TYPE AREA REF", None), ("Drawing / Rev / Date", None), ("Confirm: 1", None), ("Please confirm item 2.", None),
     ("Docusign Envelope ID: 1A2B3C4D-0000-4E5F-8A9B-00112233AABB", None), ("DocuSign Envelope ID", None),
     ("DocuSign Envelope ID: 1A2B3C4D-0000-4E5F-8A9B-00112233AABB\nPlease confirm the lid colour.", "Confirm the lid colour"),

@@ -49,7 +49,7 @@ from dataclasses import dataclass, field
 
 log = logging.getLogger(__name__)
 
-READ_VERSION = "pid-graph-5"  # 5: a sheet whose text is drawn as lines is read with its recognised words (OCR); 4: radial nozzle lines keep stacked instruments, a tag level with one of two symbols, re-read on a class change (every older reading is read again)
+READ_VERSION = "pid-graph-6"  # 6: tags of a page stored turned, line numbers led by plant and unit (`drawing_tags`); 5: a sheet whose text is drawn as lines is read with its recognised words (OCR); 4: radial nozzle lines keep stacked instruments, a tag level with one of two symbols, re-read on a class change (every older reading is read again)
 LABEL = "read by code from the drawing's lines, AI, to be checked"
 NOT_READ = "not read for connections"
 READ, NO_VECTORS, NOT_PID, TOO_DENSE = (
@@ -307,6 +307,7 @@ def raw_page(page) -> dict:
         "drawn_tiles": len(per_tile),
         "paths": paths,
         "words": [tuple(w[:5]) for w in page.get_text("words")],
+        "turn": page.rotation,
         "picture_share": min(1.0, pictures / area),
         "chars": len(str(page.get_text("text") or "").strip()),
     }
@@ -649,7 +650,7 @@ def _graph_of(raw: dict, relaxed: bool, deadline: float) -> PageGraph:
     L._lists(shapes, segs[PROCESS] + segs[SIGNAL])
     L._form_fields(shapes, words, _index([tuple(w[:4]) for w in words]))
     shapes = [s for s in shapes if s.shape != IGNORED]
-    tags = drawing_tags.read_words(words)
+    tags = drawing_tags.read_words(words, int(raw.get("turn") or 0))
     owner, _unplaced = _name_shapes(shapes, [t for t in tags if t.kind != "line"])
     at = _index([s.rect for s in shapes])
     # an untagged box round a tagged symbol (a shared-display square round a bubble) is part of that symbol
