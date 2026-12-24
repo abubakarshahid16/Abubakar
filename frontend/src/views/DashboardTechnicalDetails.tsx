@@ -54,7 +54,10 @@ export function DashboardTechnicalDetails({ metrics, corpus, throughput, retriev
           <Stat
             label="Documents"
             value={corpus.documents}
-            hint={corpus.merged_files_kept ? `and ${nf.format(corpus.merged_files_kept)} combined ${corpus.merged_files_kept === 1 ? "file" : "files"} kept as the original, split into these documents` : undefined}
+            hint={[
+              corpus.merged_files_kept ? `and ${nf.format(corpus.merged_files_kept)} combined ${corpus.merged_files_kept === 1 ? "file" : "files"} kept as the original, split into these documents` : "",
+              corpus.copies_set_aside ? `and ${nf.format(corpus.copies_set_aside)} ${corpus.copies_set_aside === 1 ? "copy" : "copies"} of a paper held twice` : "",
+            ].filter(Boolean).join("; ") || undefined}
           />
           <Stat
             label="Pages extracted"

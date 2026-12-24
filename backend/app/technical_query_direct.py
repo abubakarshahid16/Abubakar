@@ -326,9 +326,9 @@ def in_force(conn, readable: frozenset[str], reader, gate) -> str:
     """The contract papers held in several revisions, the newest of each, as the register and the papers themselves say. Their names leave
     too, so the gate is asked for them like for a page."""
     from . import technical_query_revisions as R
-    from .technical_query_contracts import contract_ids
+    from .technical_query_contracts import contracts_in_use
 
-    standing = R.standings(conn, contract_ids(readable))
+    standing = R.standings(conn, contracts_in_use(readable))
     names = []
     newest = frozenset(d for d, s in standing.items() if s == R.NEWEST and d in reader.ids)
     for doc in sorted(gate(newest) if newest else ()):

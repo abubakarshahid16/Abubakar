@@ -40,7 +40,7 @@ def picker(scope, exclude_roles: tuple[str, ...] = ()) -> dict:
     # THE ONE BOUNDARY (17 Dec 2026): the Documents page counts the library less the merged files kept as the original (their parts are
     # the documents); the picker counted them too and said 2 more. The same set now, and the sentence says what it leaves out.
     counted = document_register_list.library_ids(allowed)
-    kept = len(allowed) - len(counted)
+    kept, copies = document_register_list.counted_apart(allowed)
     buckets: dict[str, list[dict]] = {g: [] for g in GROUPS}
     for r in rows:
         if r["id"] not in counted:
@@ -58,7 +58,8 @@ def picker(scope, exclude_roles: tuple[str, ...] = ()) -> dict:
         "total": total,
         "boundary": f"{total:,} document{'s' if total != 1 else ''} you may open"
         + (", not counting the CRS template" if skip else "")
-        + (f"; {kept} merged file{'' if kept == 1 else 's'} kept as the original {'is' if kept == 1 else 'are'} left out (the parts are listed)" if kept else ""),
+        + (f"; {kept} merged file{'' if kept == 1 else 's'} kept as the original {'is' if kept == 1 else 'are'} left out (the parts are listed)" if kept else "")
+        + (f"; {document_register_list.copy_words(copies)}" if copies else ""),
     }
 
 

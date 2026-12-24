@@ -78,12 +78,12 @@ def counts(allowed_document_ids) -> dict:
         pairs[(kind, role)] = pairs.get((kind, role), 0) + 1
     order = {k: i for i, k in enumerate(R.BUTTON_IDS)}
     total = int(counted["documents"])
-    kept = int(counted["merged_files_kept"])
+    left_out = L.kept_words(int(counted["merged_files_kept"]), int(counted["copies_set_aside"]))
     fields = L.recorded_fields(allowed)  # the same documents again: the Documents page's Discipline and Status columns
     return {
         "documents": total,
         # rule 4: the boundary, and the merged copies it leaves out (the Documents page's own count, `document_register_list.total`)
-        "boundary": f"documents you can open: {total}" + (f", {L.kept_words(kept)}" if kept else ""),
+        "boundary": f"documents you can open: {total}" + (f", {left_out}" if left_out else ""),
         "by_discipline": L.tally(fields, "discipline"),
         "by_status": L.tally(fields, "status"),
         "by_kind": [dict(row) for row in counted["by_kind"]],

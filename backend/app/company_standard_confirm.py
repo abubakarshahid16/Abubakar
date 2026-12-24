@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime
 
+from . import document_copies
 from .config import settings
 from .db import connect
 
@@ -112,7 +113,8 @@ def _held_current(allowed_document_ids: frozenset[str] | None) -> list[dict]:
         )
         .fetchall()
     )
-    return [dict(r) for r in rows]
+    copies = document_copies.aside(connect())  # its other file is used: nothing to confirm, nothing left out
+    return [dict(r) for r in rows if r["id"] not in copies]
 
 
 def held_readable(allowed_document_ids: frozenset[str]) -> list[str]:

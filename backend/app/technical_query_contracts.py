@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from . import document_copies
 from .db import connect
 
 log = logging.getLogger(__name__)
@@ -50,6 +51,12 @@ def contract_ids(allowed: frozenset[str]) -> list[str]:
     return [r["document_id"] for r in rows]
 
 
+def contracts_in_use(allowed: frozenset[str]) -> list[str]:
+    """`contract_ids` less the copies of a paper held twice (`document_copies`): what is searched, listed and taken as a new source."""
+    with connect() as conn:
+        return contract_ids(document_copies.without_copies(conn, [str(d) for d in allowed if d]))
+
+
 #: The held standards are searched TOGETHER (one search over all of them; the owner, 26 Nov 2026: technical-query evidence includes
 #: company standards and the standards we hold): at most this many of their passages join the fair-share pool.
 STANDARD_HITS = 12
@@ -57,7 +64,8 @@ STANDARD_HITS = 12
 
 def standard_entries(allowed: frozenset[str]) -> list[dict]:
     """The held standards among `allowed` (ids the caller may read): the general review's own definition of a rule book
-    (`aim_review.library.usable`: a company standard by its recorded role, or an unroled public standard), as library entries."""
+    (`aim_review.library.usable`: a company standard by its recorded role, or an unroled public standard), as library entries. What a paper
+    IS, also of a copy set aside (a reply that cites it keeps its source); a search leaves the copies out itself (`search_all`)."""
     from .aim_review import library as L
 
     ids = frozenset(str(d) for d in allowed if d)
@@ -247,6 +255,8 @@ def search_all(
     listed first is not listed twice. A search that fails is counted, logged by type, and never stops the others. No form: as before."""
     from . import technical_query_cited
 
+    with connect() as conn:
+        allowed = document_copies.without_copies(conn, allowed)  # a paper held twice is searched and counted once
     contracts = contract_ids(allowed)
     replies = approved_reply_ids(frozenset(allowed) - frozenset(contracts))
     standards = standard_entries(frozenset(allowed) - frozenset(contracts) - frozenset(replies))

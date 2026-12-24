@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 #: Settings that change a review's answer only when moved off their default. They join
 #: `config_version` only then, so adding one leaves every recorded hash and baseline as it was.
-ANSWER_AFFECTING_WHEN_CHANGED = ("ai_division_scope_engine",)
+ANSWER_AFFECTING_WHEN_CHANGED = ("ai_division_scope_engine", "ocr_sheets_in_parts", "ocr_sheet_rec_model")
 
 
 def answer_affecting_when_changed(settings) -> dict:

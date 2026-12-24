@@ -326,6 +326,16 @@ it("the app's suggestion is one press, never a choice already made; what tells s
   await waitFor(() => expect(props.onRole).toHaveBeenCalledWith("c", "CONTRACT_DOCUMENT"));
 });
 
+it("a paper held twice shows its copy, what differs, and still opens it", async () => {
+  extra = [row("c", { copies: [{ id: "old", filename: "GATE-1 old.pdf", difference: "manager, coordinator", set_at: "2026-12-24T10:00:00+00:00" }] })];
+  const props = show();
+  const record = await screen.findByRole("complementary", { name: "The chosen paper" });
+  expect(record).toHaveTextContent("The same paper, held twice");
+  expect(record).toHaveTextContent("Different words: manager, coordinator");
+  fireEvent.click(screen.getByRole("button", { name: /GATE-1 old\.pdf/ }));
+  expect(props.onOpen).toHaveBeenCalledWith("old");
+});
+
 it("the paper just settled stays in view, but a save that ends late never takes the place of the paper chosen since", async () => {
   const use = { role: "CONTRACT_DOCUMENT", label: "Contract document", reason: "an invented reason" };
   extra = [row("a", { role: null, needs: ["role"], role_suggestion: use }), row("b", { role: null, needs: ["role"], role_suggestion: use })];
