@@ -16,6 +16,7 @@ from . import sealed_access as sealed_access_mod, source_page
 from . import document_names as document_names_mod
 from . import review_model_setting as review_model_setting_mod
 from . import chat as chat_mod
+from . import citations_ahead as citations_ahead_mod
 from . import document_names
 from . import classification as classification_mod
 from . import absence as absence_mod
@@ -296,7 +297,9 @@ async def lifespan(app: FastAPI):
     chat_contract_jobs.recover_interrupted()  # a whole-contract investigation cut off by a restart is said so in its chat
     chat_contract_jobs.start()
     warmup_mod.start()
+    citations_ahead_mod.start()  # the standards each paper names, read ahead for the missing-standards list
     yield
+    citations_ahead_mod.stop()
     gmail_sync_mod.stop()
     from . import chat_contract_jobs as _contract_jobs
 

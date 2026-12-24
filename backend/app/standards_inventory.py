@@ -51,6 +51,7 @@ source. Nothing in this system downloads a standard.
 from __future__ import annotations
 
 import re
+import threading
 from dataclasses import dataclass
 from typing import Sequence
 
@@ -477,11 +478,23 @@ def _submittal_citations(*, allowed_document_ids: frozenset[str],
     CONTRACT_DOCUMENT or a SPECIFICATION the caller may read, attributed to the
     document it was read from. `families`: the held rule books' families, read
     in the paper too (`standard_ids.held_family`)."""
+    out: list[dict] = []
+    for row in _citing_papers(allowed_document_ids):
+        for identifier in _cited_in(row["id"], (row["chunk_signature"], row["held"]), families)[0]:
+            out.append({
+                "identifier": identifier, "source_type": _CITING_ROLES[row["document_role"]],
+                "document_id": row["id"], "filename": row["filename"],
+            })
+    return out
+
+
+def _citing_papers(allowed_document_ids: frozenset[str]) -> list:
+    """The papers among these whose citations count (`_CITING_ROLES`), each with the mark of its text."""
     if not allowed_document_ids:
         return []
     marks = ",".join("?" for _ in allowed_document_ids)
     roles = ",".join("?" for _ in _CITING_ROLES)
-    rows = connect().execute(
+    return connect().execute(
         f"""SELECT d.id, d.filename, d.chunk_signature, c.document_role,
                    (SELECT COUNT(*) || ':' || COALESCE(MAX(ch.rowid), 0) FROM chunks ch WHERE ch.document_id = d.id) AS held
             FROM documents d JOIN document_classification c ON c.document_id = d.id
@@ -490,32 +503,35 @@ def _submittal_citations(*, allowed_document_ids: frozenset[str],
             ORDER BY d.id""",
         [*sorted(allowed_document_ids), *_CITING_ROLES]).fetchall()
 
-    out: list[dict] = []
-    for row in rows:
-        for identifier in _cited_in(row["id"], (row["chunk_signature"], row["held"]), families):
-            out.append({
-                "identifier": identifier, "source_type": _CITING_ROLES[row["document_role"]],
-                "document_id": row["id"], "filename": row["filename"],
-            })
-    return out
+
+#: (database, paper) -> its text's mark, and for each set of held families asked with (two callers may hold different rule books) the
+#: standards it names. A paper is read again only when its text or the families changed: reading every contract at every opening of the page
+#: held all other pages up (24 Dec 2026). Names only, for a paper the caller may read (the caller's scope chooses the papers above; nothing
+#: here widens it). `citations_ahead` fills it after a start.
+_citations: dict[tuple[str, str], tuple[tuple, dict[frozenset[str], list[str]]]] = {}
+_reading = threading.Lock()  # two requests never read one paper twice
 
 
-#: (database, paper) -> (its text's mark, the held families, the standards it names). A paper is read again only when its text or the
-#: families changed: reading every contract at every opening of the page held all other pages up (24 Dec 2026). Names only, for a paper
-#: the caller may read (the caller's scope chooses the papers above; nothing here widens it).
-_citations: dict[tuple[str, str], tuple[tuple, frozenset[str], list[str]]] = {}
-
-
-def _cited_in(document_id: str, mark: tuple, families: frozenset[str]) -> list[str]:
+def _cited_in(document_id: str, mark: tuple, families: frozenset[str]) -> tuple[list[str], bool]:
+    """(the standards this paper names, whether it had to be read now)."""
     from . import helper_process
     from .config import settings
 
     key = (str(settings.db_path), document_id)
-    known = _citations.get(key)
-    if known is None or known[:2] != (mark, families):
-        known = (mark, families, helper_process.LOOKUP.run(read_citations, document_id, families))
-        _citations[key] = known
-    return known[2]
+
+    def remembered() -> list[str] | None:
+        known = _citations.get(key)
+        return known[1].get(families) if known is not None and known[0] == mark else None
+
+    if (names := remembered()) is not None:
+        return names, False
+    with _reading:
+        if (names := remembered()) is not None:
+            return names, False
+        names = helper_process.LOOKUP.run(read_citations, document_id, families)
+        known = _citations.get(key)
+        _citations[key] = (mark, {**(known[1] if known is not None and known[0] == mark else {}), families: names})
+    return names, True
 
 
 def read_citations(document_id: str, families: frozenset[str]) -> list[str]:

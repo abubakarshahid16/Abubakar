@@ -165,3 +165,98 @@ def test_a_missing_standard_keeps_the_spelling_an_engineers_request_was_recorded
     order = [r["id"] for r in papers.execute("SELECT id FROM documents ORDER BY rowid")]
     assert order == ["p2", "p1"]
     assert _names({"p1", "p2"}) == ["API 520 Part 1"]
+
+
+def _count_reads(monkeypatch) -> list:
+    read, real = [], standards_inventory.read_citations
+
+    def read_citations(document_id, families):
+        read.append(document_id)
+        return real(document_id, families)
+
+    monkeypatch.setattr(standards_inventory, "read_citations", read_citations)
+    return read
+
+
+def test_the_papers_are_read_ahead_so_opening_the_list_reads_nothing(
+    papers, monkeypatch
+):
+    from app import citations_ahead
+
+    read = _count_reads(monkeypatch)
+    assert citations_ahead.read_ahead() == 2 and sorted(read) == ["p1", "p2"]
+    assert _names({"p1", "p2"}) == ["API 610", "ASME B16.5", "ISO 15156"]
+    assert _names({"p2"}) == ["ASME B16.5"] and _names(set()) == []
+    assert len(read) == 2
+    before = citations_ahead._library_mark()
+    with papers:
+        _chunk(papers, "p2", 1, "Tanks to API 650.")
+    assert citations_ahead._library_mark() != before
+    citations_ahead.read_ahead()
+    assert read[2:] == ["p2"]
+    with papers:
+        papers.execute(
+            "UPDATE document_classification SET document_role = 'OTHER' WHERE document_id = 'p1'"
+        )
+    assert citations_ahead._library_mark()[2] != before[2]
+
+
+def test_two_openings_at_once_read_each_paper_once(papers, monkeypatch):
+    import threading
+    import time
+
+    read, real = [], standards_inventory.read_citations
+
+    def slow(document_id, families):
+        read.append(document_id)
+        time.sleep(0.05)
+        return real(document_id, families)
+
+    monkeypatch.setattr(standards_inventory, "read_citations", slow)
+    answers = []
+    lines = [
+        threading.Thread(target=lambda: answers.append(_names({"p1", "p2"})))
+        for _ in range(4)
+    ]
+    [t.start() for t in lines]
+    [t.join() for t in lines]
+    assert (
+        sorted(read) == ["p1", "p2"]
+        and answers == [["API 610", "ASME B16.5", "ISO 15156"]] * 4
+    )
+
+
+def test_two_readers_with_different_rule_books_do_not_undo_each_other(
+    papers, monkeypatch
+):
+    read = _count_reads(monkeypatch)
+    mark = ("m",)
+    for _ in range(3):
+        for families in (frozenset(), frozenset({"ZZZZ"})):
+            standards_inventory._cited_in("p1", mark, families)
+    assert read == ["p1", "p1"]
+
+
+def test_reading_ahead_starts_with_the_app_and_stops_with_it(papers, monkeypatch):
+    import inspect
+    import time
+
+    from app import citations_ahead, main
+    from app.config import settings
+
+    assert citations_ahead.start() is None, "off with the background jobs"
+    monkeypatch.setattr(settings, "startup_warmup", True)
+    line = citations_ahead.start()
+    assert citations_ahead.start() is line
+    until = time.monotonic() + 10
+    while len(standards_inventory._citations) < 2 and time.monotonic() < until:
+        time.sleep(0.02)
+    citations_ahead.stop()
+    line.join(5)
+    assert not line.is_alive() and len(standards_inventory._citations) == 2
+    source = inspect.getsource(main.lifespan)
+    assert (
+        source.index("citations_ahead_mod.start()")
+        < source.index("yield")
+        < source.index("citations_ahead_mod.stop()")
+    )
