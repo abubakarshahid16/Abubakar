@@ -172,20 +172,27 @@ def _by_clause(cost: dict, sheet: dict, prompt: str) -> str | None:
     """The clause's own sentence and the one after it, when the cost position ends on words of a contract source that decide who bears it
     (`technical_query_cost.clause_decides`), those words stand in it, and no exception of that source is still open; else None."""
     from .technical_query_complete import sentences_of
+    from .technical_query_reply_checks import split_unsourced_cost
     from .technical_query_rule_fit import blocks_of
     from .technical_query_second_look import _MARK, _plain_words
 
     said, blocks = " ".join(_strings(cost.get("text"))), blocks_of(prompt)
+    rest, held = split_unsourced_cost(said)
+    if held is None or rest.strip():  # all of it is what the hold on a cost position sees, read the way that hold reads it
+        return None
+    numbers = {c for e in sheet.get("exceptions") or [] if isinstance(e, dict) and e.get("here") == "open" for c in re.findall(r"\b\d{1,3}(?:\.\d{1,3}){1,5}\b", str(e.get("clause") or ""))}
+    if numbers & set(re.findall(r"\b\d{1,3}(?:\.\d{1,3}){1,5}\b", _unmarked_words(said))):
+        return None
     unsettled = {n for e in sheet.get("exceptions") or [] if isinstance(e, dict) and e.get("here") == "open" for n, _q in _proofs(" ".join(_strings([e.get("words"), e.get("text"), e.get("clause")])))}
-    for m in _MARK.finditer(said):
+    for m in list(_MARK.finditer(said))[:12]:
         head, _, body = blocks.get(int(m.group(1)), "").partition("\n")
         quote = _plain_words(m.group(2))
         if "; contract requirement" not in head.casefold() or int(m.group(1)) in unsettled or not quote.strip() or not technical_query_cost.clause_decides(cost.get("answer"), said, m.group(2)):
             continue
         there = sentences_of(body)
         at = next((k for k, s in enumerate(there) if quote in _plain_words(s)), None)
-        if at is not None:
-            return " ".join(there[at : at + 2])
+        if at is not None:  # the clause's own sentence may hold the "not" that the quoted words left out
+            return None if technical_query_cost.turned(str(cost.get("answer")), there[at]) else " ".join(there[at : at + 2])
         if quote in _plain_words(body):
             return " ".join(body.split())[:600]
     return None
@@ -778,11 +785,13 @@ def written(question: str, prompt: str, ask: Callable[..., str], beside: Callabl
         done = _letter(sheet, points, request, most, ask)
         if done is None:
             return None
+        if isinstance(sheet.get("cost"), dict) and sheet["cost"].get("by_clause"):
+            # the position as it was decided, put by code: the hold on it knows this one sentence, a rewording could slip past it (two reviews, 24 Dec 2026)
+            put = done.letter["position"] if isinstance(done.letter.get("position"), dict) else {}
+            gone = " ".join(_texts(put, "proposal"))
+            done = done._replace(letter={**done.letter, "position": {"proposal": sheet["cost"]["text"], "basis": put.get("basis") or ""}},
+                                 left=[p for p in done.left if p.id != "K"], turned=[p for p in done.turned if p.id != "K"], more=[m for m in done.more if m not in gone])  # fmt: skip
         asked = _asked(sheet)
-        # the hold on a cost position reads the letter's own words: a position worded so that it does not see it is held here
-        said = done.letter.get("position")
-        if isinstance(sheet.get("cost"), dict) and sheet["cost"].get("by_clause") and not any(technical_query_cost.states(s) for s in (_texts(said, "proposal") if isinstance(said, dict) else [])):
-            unsettled.insert(0, HELD + sheet["cost"]["text"])
         told = [BACKGROUND + str(r.get("asks") or "").strip() for r in sheet.get("requests") or [] if isinstance(r, dict) and r not in asked]
         applies = [EXCEPTION_APPLIES + str(e.get("text") or "").strip() for e in sheet.get("exceptions") or [] if isinstance(e, dict) and e.get("here") == "applies" and str(e.get("text") or "").strip()]
         notes = list(dict.fromkeys([*unsettled, *done.notes(), *_texts(done.letter, "notes"), *listed["notes"], *applies, *missing, *told]))

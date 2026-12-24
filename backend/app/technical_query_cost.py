@@ -23,7 +23,7 @@ _NAMES = re.compile(r"\b(?:prices?|costs?|lump[ -]?sum|payment)[ ](?:lists?|brea
                     r"|\bimpact[ ](?:tests?|testing|tested|energy|values?|resistance|strength|toughness|loads?|forces?)\b", re.IGNORECASE)  # fmt: skip
 _MONEY = r"costs?|financial[ ]\w+|expenses?|prices?|pay(?:s|ment|ments|able)?|paid|charges?|compensation|lump[ -]?sum"
 #: "schedule" as time: never "Schedule B", "schedule 80" or "coating schedule".
-_TIME = (r"programmes?|timelines?|extensions?[ ](?:is|are|will|shall)|(?:(?:project|completion|delivery|the|or|and|on|no|nor|any|contract)[ ])schedule\b(?![ ]\W?[a-z0-9]\b|[ ]\d)|(?:completion|delivery|handover)[ ]dates?|time[ ]extensions?|extensions?[ ]of[ ]time"
+_TIME = (r"programmes?|timelines?|extensions?[ ](?:is|are|will|shall)|(?:(?:project|completion|delivery|the|or|and|on|no|nor|any|contract)[ ])schedule\b(?![ ]\W?[a-z0-9]\b|[ ]\d)|(?:completion|delivery|handover|milestones?)[ ]dates?|time[ ]for[ ]completion|(?:effect|impact)s?[ ]on[ ](?:the[ ])?time|time[ ]extensions?|extensions?[ ]of[ ]time"
          r"|delays?[ ](?:to|in|of)[ ](?:the[ ])?(?:project|completion|delivery|schedule|works?|programme)\b")  # fmt: skip
 #: Who has it, and that there is none or that nothing changes.
 _WHO = (r"responsib\w*|bears?|borne|carr(?:y|ies|ied)|covers?|covered|absorb\w*|meets?|lies?[ ]with|rests?[ ]with|falls?[ ](?:on|to)|included?|includes|within|account|risk[ ]and|own|sole|"
@@ -85,17 +85,18 @@ def states(segment: str) -> bool:
 
 
 _NO_MORE = (rf"\b(?:no|without|not)[ ](?:\w+[ ]){{0,4}}?(?:additional|extra|increase[ds]?|adjustments?|further)[ ](?:\w+[ ]){{0,3}}?(?:{_MONEY}|{_TIME}|time|amounts?)\b"
-            r"|\b(?:at[ ]no|without(?:[ ]any)?)[ ](?:costs?|expense|charge)[ ](?:whatsoever[ ])?to[ ](?:the[ ])?company\b|\bfree[ ]of[ ]charge[ ]to[ ](?:the[ ])?company\b"
+            r"|\b(?:at[ ]no|without(?:[ ]any)?)[ ](?:costs?|expense|charge)[ ](?:(?:or|and)[ ](?:schedule|time)[ ])?(?:impacts?[ ])?(?:whatsoever[ ])?to[ ](?:the[ ])?company\b|\bfree[ ]of[ ]charge[ ]to[ ](?:the[ ])?company\b"
             r"|\bcontract[ ]price[ ]shall[ ](?:not[ ]be[ ](?:adjusted|increased|changed)|remain[ ]unchanged)\b|\bno[ ](?:change|adjustment|increase)[ ](?:to|in|of)[ ](?:the[ ])?contract[ ]price\b"
-            r"|\bnot[ ](?:be[ ])?(?:entitled[ ]to|(?:constitute|be|give)[ ](?:any[ ]|a[ ])?(?:grounds?|basis)[ ]for)[ ](?:an?[ ]|any[ ])?(?:change|variation)[ ]orders?\b")  # fmt: skip
-_OWN_COST = (r"\b(?:at|to)[ ](?:the[ ])?(?:contractor(?:['\u2019]?s)?|its)[ ](?:own[ ]|sole[ ]){0,2}(?:costs?|expenses?|account)\b|\bcontractor[ ]shall[ ](?:(?!not\b)\w+[ ]){0,3}?(?:bear|absorb)[ ](?:\w+[ ]){0,4}?(?:costs?|expenses?)\b"
+            r"|\bnot[ ](?:be[ ])?(?:entitled[ ]to|(?:constitute|be|give)[ ](?:any[ ]|a[ ])?(?:grounds?|basis)[ ]for)[ ](?:an?[ ]|any[ ])?(?:change|variation)[ ]orders?\b|\bno[ ](?:change|variation)[ ]order[ ]shall[ ]be[ ](?:issued|given|made)\b")  # fmt: skip
+_OWN_COST = (r"\b(?:at|to)[ ](?:the[ ])?(?:contractor(?:['\u2019]?s)?|its)[ ](?:own[ ]|sole[ ]){0,2}(?:costs?|expenses?|account)\b|\bcontractor[ ](?:(?!not\b)\w+[ ]){0,3}?(?:bears?|absorbs?)[ ](?:\w+[ ]){0,4}?(?:costs?|expenses?)\b"
              r"|\bborne[ ](?:solely[ ])?by[ ](?:the[ ])?contractor\b|\bfor[ ](?:the[ ])?contractor(?:['\u2019]?s)[ ](?:own[ ]|sole[ ])?account\b")  # fmt: skip
-_BY_COMPANY = (r"\bcompany[ ]shall[ ](?:\w+[ ]){0,3}?(?:reimburse|compensate|(?:bear|pay)[ ](?:\w+[ ]){0,4}?(?:additional|extra|difference|costs?|expenses?))\b|\bat[ ](?:the[ ])?company(?:['\u2019]?s)?[ ](?:own[ ]|sole[ ]){0,2}(?:costs?|expenses?)\b"
-               r"|\bborne[ ](?:solely[ ])?by[ ](?:the[ ])?company\b|\b(?:by|through|with|under|via|in|issue|entitled[ ]to)[ ](?:an?[ ]|the[ ])?(?:change|variation)[ ]orders?\b")  # fmt: skip
+_BY_COMPANY = (r"\bcompany[ ](?:\w+[ ]){0,3}?(?:reimburses?|compensates?|(?:bears?|pays?)[ ](?:\w+[ ]){0,4}?(?:additional|extra|difference|costs?|expenses?))\b|\bat[ ](?:the[ ])?company(?:['\u2019]?s)?[ ](?:own[ ]|sole[ ]){0,2}(?:costs?|expenses?)\b"
+               r"|\bborne[ ](?:solely[ ])?by[ ](?:the[ ])?company\b|\bcompany[ ]shall[ ]issue[ ](?:an?[ ]|the[ ])?(?:change|variation)[ ]orders?\b|\bentitled[ ]to[ ](?:an?[ ]|the[ ])?(?:change|variation)[ ]orders?\b"
+               r"|\b(?:adjusted|settled|paid|compensated|reimbursed)[ ](?:for[ ])?(?:by|through|with|under|via)[ ](?:an?[ ]|the[ ])?(?:change|variation)[ ]orders?\b")  # fmt: skip
 _DECIDES = {"contractor": re.compile(rf"{_NO_MORE}|{_OWN_COST}", re.IGNORECASE), "company": re.compile(_BY_COMPANY, re.IGNORECASE)}
 _DECIDES["no_impact"] = _DECIDES["contractor"]
 #: Words that turn the party round: "CONTRACTOR shall not bear any additional costs", and any "not" beside COMPANY's duty to pay.
-_TURNED = {"contractor": re.compile(r"\bcontractor[ ](?:shall|will|is|does|must)[ ]not[ ](?:be[ ])?(?:\w+[ ]){0,2}?(?:bear|absorb|pay|liable|responsible|required)\b", re.IGNORECASE),
+_TURNED = {"contractor": re.compile(r"\bcontractor[ ](?:shall|will|is|does|must)[ ]not[ ](?:be[ ])?(?:\w+[ ]){0,2}?(?:bear|absorb|pay|liable|responsible|required)\b|\bcontractor[ ]shall[ ](?:bear|pay|absorb)[ ]no\b|\bcosts?[ ]to[ ](?:the[ ])?contractor\b", re.IGNORECASE),
            "company": re.compile(r"\b(?:no|not|never|without|neither|nor)\b", re.IGNORECASE)}  # fmt: skip
 _TURNED["no_impact"] = _TURNED["contractor"]
 #: Quoted words with a condition of their own decide nothing until somebody says that it is met.
@@ -104,13 +105,24 @@ CONDITION = re.compile(r"\b(?:unless|except(?:ion|ions|ed)?|if|whether|provided[
 _OF_TIME = re.compile(rf"\b(?:{_TIME}|extensions?|(?:additional|extra|more|further|or|and)[ ]time|time[ ](?:or|and|impact)|milestones?|schedule(?![ ]\W?[a-z0-9]\b|[ ]\d)|delay(?:s|ed)?)\b", re.IGNORECASE)
 
 
+_OF_MONEY = re.compile(rf"\b(?:{_MONEY}|(?:change|variation)[ ]orders?)\b", re.IGNORECASE)
+
+
+def turned(kind: str, words: str) -> bool:
+    """The words say the opposite of `kind`."""
+    return _TURNED[kind].search(words) is not None
+
+
 def clause_decides(answer: object, said: str, quote: str) -> bool:
     """The quoted contract words say themselves who bears the cost, without a condition, and it is the one that `answer` names. Words on what a price includes,
     or that a paper governs, never do. `said` has to be a position by its own words too (`states`: that is what holds approval), and speaks of time only
     where the quoted words do."""
     kind = str(answer)
-    if kind not in _DECIDES or not _DECIDES[kind].search(quote) or _TURNED[kind].search(quote) or CONDITION.search(quote) or not states(said):
+    if kind not in _DECIDES or not _DECIDES[kind].search(quote) or turned(kind, quote) or CONDITION.search(quote) or not states(said):
         return False
+    own = _CITED.sub(" ", said)
+    if _DECIDES["contractor" if kind == "company" else "company"].search(own) or turned(kind, own) or (_OF_MONEY.search(own) and not _OF_MONEY.search(quote)):
+        return False  # the sentence says the other party's position, or speaks of money on words that speak of time only
     return not _OF_TIME.search(_NAMES.sub(" ", _CITED.sub(" ", said))) or _OF_TIME.search(quote) is not None
 
 

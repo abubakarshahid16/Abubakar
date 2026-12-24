@@ -76,10 +76,40 @@ def test_the_letter_says_it_and_a_person_still_confirms_it():
     assert T.COST_REASON in T.approval_reasons(draft) and T.DECIDED_REASON not in T.approval_reasons(draft)
 
 
-@pytest.mark.parametrize("said", [f"The design package holds the stricter lid, so this clause applies {MARK}.", f"CONTRACTOR takes the difference {MARK}."])
-def test_a_position_reworded_so_that_its_hold_does_not_see_it_is_held_all_the_same(said):
-    assert not K.states(said)
-    assert {T.COST_REASON, T.DECIDED_REASON} & set(T.approval_reasons(_written(said)))
+@pytest.mark.parametrize("said", [
+    f"The design package holds the stricter lid, so this clause applies {MARK}.", f"CONTRACTOR takes the difference {MARK}.",
+    f"The stricter lid was included in the design package. CONTRACTOR has to pay the difference {MARK}.", f"The stricter lid is within the design package. CONTRACTOR takes the cost difference {MARK}."])  # fmt: skip
+def test_the_writers_own_wording_of_the_position_is_never_used(said):
+    draft = _written(said)
+    assert "at no additional cost to COMPANY" in F.letter_part(draft["answer"]) and said.split(" [")[0] not in draft["answer"]
+    assert T.COST_REASON in T.approval_reasons(draft) and T.DECIDED_REASON not in T.approval_reasons(draft)
+
+
+@pytest.mark.parametrize("said", [
+    "The stricter lid was included in the design package. CONTRACTOR has to pay the difference", "The stricter lid is within the design package. CONTRACTOR takes the cost difference",
+    "There is no additional cost to COMPANY. The lid is stricter"])  # fmt: skip
+def test_a_position_in_two_sentences_stays_open(said):
+    assert D.settled(_sheet("contractor", f"{said} {MARK}."), SOURCES)["cost"]["text"] == f"{K.COST_OPEN}."
+
+
+def test_a_not_that_the_quoted_words_left_out_is_seen():
+    source = SOURCES.replace(PAID, "CONTRACTOR shall not be entitled to a Change Order.")
+    got = D.settled(_sheet("company", 'COMPANY bears the cost by a Change Order [S3 "be entitled to a Change Order"].'), source)
+    assert got["cost"]["text"] == f"{K.COST_OPEN}."
+
+
+@pytest.mark.parametrize(("answer", "said", "quote"), [
+    ("company", "CONTRACTOR bears the cost", "COMPANY shall issue a Change Order"), ("no_impact", "COMPANY shall bear the additional cost", "at no additional cost to COMPANY"),
+    ("no_impact", "There is no additional cost", "No additional time shall be granted"), ("no_impact", "There is no additional cost and no change to the Time for Completion", "at no additional cost to COMPANY"),
+    ("company", "COMPANY bears the cost", "COMPANY may change the Work at any time by Change Order"), ("company", "COMPANY bears the cost", "CONTRACTOR shall request it through a Change Order"),
+    ("contractor", "CONTRACTOR bears the cost", "at no additional cost to CONTRACTOR"),
+])  # fmt: skip
+def test_the_sentence_and_its_words_have_to_say_the_same(answer, said, quote):
+    assert not K.clause_decides(answer, said, quote)
+
+
+def test_dates_that_do_not_move_are_a_position_that_a_person_confirms():
+    assert K.unproved("This response is not a Change and gives no adjustment of the Critical Milestone Dates or the Scheduled Completion Date.")
 
 
 @pytest.mark.parametrize("said", ["The design package holds the stricter lid, so this clause applies", "The stricter lid is within the CONTRACTOR's scope"])
@@ -97,12 +127,12 @@ def test_the_other_party_or_a_condition_decides_nothing(answer, quote):
 
 
 @pytest.mark.parametrize(("answer", "quote"), [
-    ("no_impact", "at no cost to COMPANY"), ("no_impact", "The Contract Price shall not be adjusted"), ("contractor", "all costs shall be borne by CONTRACTOR"),
+    ("no_impact", "at no cost to COMPANY"), ("no_impact", "without cost or schedule impact to COMPANY"), ("no_impact", "No Change Order shall be issued"), ("no_impact", "The Contract Price shall not be adjusted"), ("contractor", "all costs shall be borne by CONTRACTOR"),
     ("no_impact", "CONTRACTOR shall not be entitled to a Change Order"), ("contractor", "correct its design at its own expense"), ("company", "COMPANY shall issue a Change Order"),
     ("company", "COMPANY shall bear the additional cost"),
 ])  # fmt: skip
 def test_the_usual_contract_wordings_decide(answer, quote):
-    assert K.clause_decides(answer, "It is at no additional cost to COMPANY.", quote)
+    assert K.clause_decides(answer, "COMPANY bears the cost." if answer == "company" else "It is at no additional cost to COMPANY.", quote)
 
 
 def test_a_part_of_the_contract_named_schedule_is_not_time():
@@ -124,7 +154,7 @@ def test_a_position_given_as_a_list_is_told_as_a_sentence():
 
 
 def test_with_a_position_the_letter_asks_for_no_claim():
-    sheet = _sheet()
+    sheet = {**_sheet("contractor"), "conflict": {"asked": True, "answer": "real", "text": "There is a conflict."}}
     sheet["requests"] = [{**SHEET["requests"][0], "to_submit": ["Submit a separate cost claim.", "Send the lid list."]}]
     got = D.without_claims(D.settled(sheet, SOURCES))
     assert got["requests"][0]["to_submit"] == ["Send the lid list."] and any(D.ASIDE in n for n in got["notes"])
