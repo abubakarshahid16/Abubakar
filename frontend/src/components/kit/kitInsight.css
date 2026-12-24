@@ -243,7 +243,7 @@
   }
   @media (width < 40rem) {
     /* the types stand in one row that moves sideways, so the papers begin on the first screen */
-    & .kit-chip-groups { flex-wrap: nowrap; margin-inline: calc(-1 * var(--kit-gutter)); padding: 3px var(--kit-gutter); overflow-x: auto; scrollbar-width: none; }
+    & .kit-chip-groups { flex-wrap: nowrap; margin-inline: calc(-1 * var(--kit-gutter)); padding: 5px var(--kit-gutter); overflow-x: auto; scrollbar-width: none; }
     & .kit-chip-groups > *, & .kit-chip-group > * { flex: none; white-space: nowrap; }
     & .kit-due__row { grid-template-columns: minmax(0, 1fr); }
     /* a row of the list becomes a short block: its number and title, then its values on one line */

@@ -345,3 +345,56 @@ def test_capital_letters_keep_every_letter_in_its_place():
     assert standard_ids._same_length_upper(letters) == one_by_one
     text = "o\ufb03ce stra\u00dfe to api 610 and saes-l-105"
     assert [text[a:b] for _n, a, b in standard_ids.find_citations(text)] == ["api 610", "saes-l-105"]
+
+
+def test_every_module_that_decides_what_a_paper_names_is_in_the_readers_mark():
+    import sys
+    from pathlib import Path
+
+    from app import standard_ids
+
+    home, entered = Path(standard_ids.__file__).parent, set()
+
+    def watch(frame, _event, _arg):
+        file = Path(frame.f_code.co_filename)
+        if file.parent == home:
+            entered.add(file.stem)
+
+    standard_ids.reload_vocabulary()
+    sys.setprofile(watch)
+    try:
+        named = standard_ids.cited_standards(
+            "API RP 520 Pt-1 and 2 zorks, API 521 Part 1 and 3 bar, Part 1 and 2 m3/h, IEC 60534-2-1, ZQEP-316, stra\u00dfe 2 kPa(g)",
+            frozenset({"ZQEP"}),
+        )
+    finally:
+        sys.setprofile(None)
+    assert "ZQEP-316" in named and "claims" in entered
+    assert entered <= set(standards_inventory.CITATION_READER)
+
+
+def test_a_busy_database_costs_a_page_almost_nothing(papers, monkeypatch):
+    import sqlite3
+    import time
+
+    from app.config import settings
+
+    standards_inventory.ensure_citations_schema()
+    other = sqlite3.connect(settings.db_path, isolation_level=None)
+    other.execute("BEGIN IMMEDIATE")
+    try:
+        begun = time.monotonic()
+        assert len(_names({"p1", "p2"})) == 3
+        assert time.monotonic() - begun < 5, "two short tries, never the 30 seconds of a normal write"
+    finally:
+        other.execute("ROLLBACK")
+        other.close()
+    assert papers.execute("PRAGMA busy_timeout").fetchone()[0] == 30000
+    assert papers.execute("SELECT COUNT(*) FROM paper_citations").fetchone()[0] == 0
+
+    def no_table() -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(standards_inventory, "ensure_citations_schema", no_table)
+    _restart()
+    assert len(_names({"p1", "p2"})) == 3
