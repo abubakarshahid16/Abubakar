@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Result } from "../../api/client";
 import { lettersApi, type Letter, type LetterKind, type LetterReply, type Letters } from "../../api/letters";
-import { formatDay } from "../../format/when";
+import { formatDay, formatSaudi } from "../../format/when";
 import { Button, ButtonLink, Notice, Row, SelectField, Small, Stack, StatusChip, TextField } from "../kit/Kit";
 import { Facts, RecordHead, RecordPart } from "../kit/KitInsight";
 import { PaperSign } from "../kit/PaperSign";
@@ -33,6 +33,10 @@ export function LetterDetail({ letter: x, mayChange, onChange, onClose }: { lett
       ]} />
       {theirs && (x.kind !== "technical" || x.signs.length > 0) ? <Notice tone="quiet" title="A person decides this letter">{x.signs.length > 0 ? `It speaks of: ${x.signs.join(", ")}. ` : ""}The app writes no reply to it.</Notice> : null}
       {x.replies.length > 0 ? <RecordPart title="Replies"><Stack gap={3}>{x.replies.map((r) => <Reply key={r.letter} r={r} busy={busy} mayChange={mayChange} onSay={(yes) => void save(lettersApi.reply(x.letter, r.letter, yes))} />)}</Stack></RecordPart> : null}
+      {x.mails.length > 0 ? <RecordPart title="Came by e-mail"><Stack gap={2}>{x.mails.map((m, i) => <div key={`${m.at}-${i}`}>
+        <span>{formatSaudi(m.at)}: {m.subject || "no subject"}</span>
+        {m.left_out.length > 0 ? <><br /><Small>Not in the app: {m.left_out.join(", ")}. Open the e-mail to read {m.left_out.length === 1 ? "it" : "them"}.</Small></> : null}
+      </div>)}</Stack></RecordPart> : null}
       {mayChange && theirs ? <RecordPart title="Change">
         <Stack gap={3}>
           <SelectField id="letter-kind" label="Kind" value={x.kind} disabled={busy} onChange={(e) => void save(lettersApi.choose(x.letter, { kind: e.target.value as LetterKind }))} hint={x.kind_by_person ? "Set by a person" : "Suggested by the app"}>

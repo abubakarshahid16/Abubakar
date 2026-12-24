@@ -3,11 +3,13 @@ import { request, type ShapeCheck } from "./client";
 
 export type LetterKind = "contract" | "subcontractor" | "staff" | "vendor_list" | "access" | "admin" | "technical" | "unsure";
 export interface LetterReply { letter: string; reference: string; link: "proposed" | "confirmed"; /** What still has to happen to this reply before it answers anything. */ step: string | null; document_id: string | null }
+export interface LetterMail { at: string | null; subject: string | null; left_out: string[] }
 export interface Letter {
   letter: string; reference: string; /** in: to the company; out: from it; null: the numbers do not say. */ side: "in" | "out" | null;
   subject: string | null; dated: string | null; date_doubt: boolean; kind: LetterKind; kind_by_person: boolean; /** What in the letter speaks of contract, money or law: then a person reads it, whatever its kind. */ signs: string[]; person: string | null;
   state: string | null; soon: boolean; due: string | null; due_from: string | null; /** Before the letter's own date: one of the two is wrong, and it is never counted as late. */ due_doubt: boolean; days_late: number; replies: LetterReply[];
   document_id: string | null; attachments: number; in_log: boolean; log_status: string | null;
+  /** The e-mails kept with it, the newest first; `left_out`: their files that are not in the app. */ mails: LetterMail[];
 }
 export interface Letters {
   rows: Letter[]; counts: Record<string, number>; late: number; /** Letters this person may not open: counted, never named. */ hidden: number;

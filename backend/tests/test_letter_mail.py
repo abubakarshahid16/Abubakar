@@ -1,0 +1,131 @@
+"""A letter that comes by e-mail goes to the letters list; an e-mail that may hold a question stays with the questions, exactly as before
+(owner, 25 Dec 2026). Invented numbers and text; no network."""
+
+from __future__ import annotations
+
+import pytest
+
+from app import access, db, letters
+from app import letter_mail as LM
+from tests.test_letter_reader import MINE
+from tests.test_letters import TODAY, A, _in, _paper
+from tests.test_tq_bundle_split import (  # noqa: F401 - `store` is the fixture
+    PRE,
+    _pdf,
+    _queries,
+    store,
+)
+from tests.test_tq_files_split import _form
+from tests.test_tq_zip_attachments import (  # noqa: F401 - `prepared` is a fixture
+    _bring,
+    _Client,
+    _zip,
+    prepared,
+)
+
+pytestmark = pytest.mark.usefixtures("store", "prepared")
+LETTER = f"{MINE}00031"
+
+
+def _mail(files: dict[str, bytes], subject: str, body_only: bool = False, **more) -> _Client:
+    client = _Client(files, subject)
+    for key, value in more.items():
+        setattr(client.message, key, value)
+    if body_only:
+        client.message.attachments = []
+    return client
+
+
+def _count(table: str) -> int:
+    with db.connect() as conn:
+        letters.ensure(conn)
+        return conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+
+
+def _row(letter: str = A + "31") -> dict:
+    return next(r for r in letters.overview(access.unrestricted_scope(), TODAY)["rows"] if r["letter"] == letter)
+
+
+@pytest.mark.parametrize("zipped", [False, True])
+def test_a_letter_by_mail_is_a_letter_and_never_a_question(zipped, prepared):  # noqa: F811
+    paper = {f"{LETTER}.pdf": _pdf(["Subject: PUMPS"])}
+    client = _mail({"letters.zip": _zip(paper)} if zipped else paper, "New letter from us")
+    done = _bring(client)
+    assert (done["letter"], done["duplicate"]) == (A + "31", False)
+    assert (_count("technical_queries"), _count("query_messages"), _count("documents"), prepared) == (0, 0, 1, [])
+    row = _row()  # it stands in the list at once, before its file is read
+    assert (row["subject"], row["state"], row["mails"][0]["left_out"]) == ("New letter from us", "No reply yet", [])
+    assert _bring(client)["duplicate"] and _count("letter_mail") == 1 and _count("documents") == 1
+
+
+def test_files_without_a_number_are_filed_under_their_letter_and_an_unread_one_is_named():
+    _bring(_mail({f"{LETTER}.pdf": _pdf(["Subject: PUMPS"]), "annex.pdf": _pdf(["Annex"]), "list.xlsx": b"x"}, f"{LETTER} Pumps"))
+    with db.connect() as conn:
+        names = {r[0] for r in conn.execute("SELECT filename FROM documents")}
+    assert names == {f"{LETTER}.pdf", f"{LETTER} annex.pdf"} and _row()["mails"][0]["left_out"] == ["list.xlsx"]
+
+
+def test_a_later_mail_of_the_same_thread_stays_with_its_letter():
+    _bring(_mail({f"{LETTER}.pdf": _pdf(["Subject: PUMPS"])}, f"{LETTER} Pumps"))
+    _bring(_mail({}, "RE: Pumps, a reminder", body_only=True, provider_message_id="g2", received_at="2026-12-24T08:00:00Z"))
+    assert [m["subject"] for m in _row()["mails"]] == ["RE: Pumps, a reminder", f"{LETTER} Pumps"] and _count("technical_queries") == 0
+
+
+def test_a_mail_about_a_letter_the_app_knows_is_kept_with_it_and_an_unknown_one_stays_a_question():
+    _bring(_mail({}, f"Reminder {LETTER}", body_only=True))
+    assert _count("technical_queries") == 1 and _count("letter_mail") == 0
+    _paper("d15", f"{MINE}00015.pdf", _in())
+    letters.read_files()
+    _bring(_mail({}, f"Reminder {MINE}00015", body_only=True, provider_message_id="g2", thread_id="t2"))
+    assert _count("technical_queries") == 1 and _row(A + "15")["mails"]
+
+
+@pytest.mark.parametrize(
+    ("files", "subject"),
+    [
+        ({f"{PRE}TQ-00004.pdf": _form("TQ-00004", "Please confirm the pipe."), f"{LETTER}.pdf": _pdf(["A letter"])}, "Papers"),
+        ({f"{LETTER}.pdf": _pdf(["A letter"])}, f"{PRE}CFC-00007 Pipe"),
+        ({f"{LETTER}_TQ_answers.pdf": _pdf(["A letter"])}, "Papers"),
+        ({f"{LETTER}.pdf": _pdf(["A letter"])}, "Technical query about the pumps"),
+        ({f"{LETTER}.pdf": _pdf(["A letter"]), "form.pdf": _form("TQ-00004", "Please confirm the pipe.")}, "Papers"),
+        ({"papers.zip": _zip({f"{LETTER}.pdf": _pdf(["A letter"]), f"{PRE}TQ-00004.pdf": _form("TQ-00004", "Please confirm.")})}, "Papers"),
+        ({"question.pdf": _pdf(["Which pipe?"])}, "A question"),
+    ],
+)  # fmt: skip
+def test_a_mail_that_may_hold_a_question_stays_with_the_questions(files, subject):
+    done = _bring(_mail(files, subject))
+    assert done["query_id"] and _count("letter_mail") == 0 and _count("technical_queries") >= 1
+
+
+def test_a_thread_that_is_a_question_stays_one_and_a_mail_held_before_is_not_moved():
+    first = _bring(_mail({}, f"{PRE}TQ-00005 Pipe", body_only=True))
+    later = _bring(_mail({f"{LETTER}.pdf": _pdf(["A letter"])}, "RE: Pipe", provider_message_id="g2"))
+    assert later["query_id"] == first["query_id"] and _count("letter_mail") == 0
+
+
+def test_a_letter_the_safety_check_refuses_is_not_lost(monkeypatch):
+    monkeypatch.setattr(LM.attachment_safety, "check_before_library", lambda _data: {"status": "flagged", "findings": ["macro"]})
+    done = _bring(_mail({f"{LETTER}.pdf": _pdf(["A letter"])}, f"{LETTER} Pumps"))
+    assert done["query_id"] and _count("letter_mail") == 0
+
+
+def test_somebody_who_may_not_open_a_letter_reads_nothing_of_its_mail():
+    _bring(_mail({f"{LETTER}.pdf": _pdf(["Subject: PUMPS"])}, f"{LETTER} Pumps"))
+    nobody = access.AccessScope(user_id="u9", allowed_document_ids=frozenset())
+    assert letters.overview(nobody, TODAY)["rows"] == []
+
+
+def test_the_questions_are_word_for_word_the_same_before_and_after_the_letters_are_in():
+    _bring(_mail({}, f"{PRE}TQ-00005 Pipe", body_only=True))
+    _bring(_mail({f"{PRE}CFC-00006.pdf": _form("CFC-00006", "Please confirm.")}, f"{PRE}CFC-00006 Tank", provider_message_id="g2", thread_id="t2"))
+
+    def held() -> list:
+        with db.connect() as conn:
+            return [[tuple(r) for r in conn.execute(f"SELECT * FROM {t} ORDER BY 1")] for t in ("technical_queries", "query_messages", "query_attachments")]
+
+    before = held()
+    _bring(_mail({f"{LETTER}.pdf": _pdf(["Subject: PUMPS"])}, "A letter", provider_message_id="g3", thread_id="t3"))
+    _paper("d15", f"{MINE}00015.pdf", _in())
+    letters.read_files()
+    letters.choose(A + "15", "u1", person="AB")
+    assert held() == before and len(before[0]) == 2

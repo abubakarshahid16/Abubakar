@@ -99,3 +99,11 @@ export function Pair({ children }: { children: ReactNode }) {
 export function OnCard({ children }: { children: ReactNode }) {
   return <div className="kit-insight kit-on-card">{children}</div>;
 }
+/** Which of a page's lists stands under it: over the page's own title, one press each. */
+export function PageSwitch({ label, choices }: { label: string; choices: Array<{ name: string; chosen: boolean; onChoose: () => void }> }) {
+  return (
+    <div className="kit-page-switch" role="group" aria-label={label}>
+      {choices.map((c) => <button key={c.name} type="button" className="kit-part kit-count-chip" aria-pressed={c.chosen} onClick={c.onChoose}>{c.name}</button>)}
+    </div>
+  );
+}

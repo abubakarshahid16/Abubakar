@@ -59,6 +59,10 @@ CREATE TABLE IF NOT EXISTS letter_choices (letter TEXT PRIMARY KEY, kind TEXT, p
 CREATE TABLE IF NOT EXISTS letter_history (
     id INTEGER PRIMARY KEY AUTOINCREMENT, letter TEXT NOT NULL, what TEXT NOT NULL, set_by TEXT, set_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS letter_mail (
+    mailbox_id TEXT NOT NULL, provider_message_id TEXT NOT NULL, thread_id TEXT, letter TEXT NOT NULL, subject TEXT, received_at TEXT,
+    left_out TEXT NOT NULL, raw_hash TEXT NOT NULL, raw_ref TEXT NOT NULL, kept_at TEXT NOT NULL, PRIMARY KEY (mailbox_id, provider_message_id)
+);
 """
 #: Raised when the reader changes what it reads: every file is then read again.
 READER = 2
@@ -68,7 +72,7 @@ def ensure(conn) -> None:
     conn.executescript(_SCHEMA)
 
 
-def _now() -> str:
+def now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
@@ -141,7 +145,7 @@ def read_files() -> int:
                     own,
                     json.dumps(_facts(found)) if own else None,
                     READER,
-                    _now(),
+                    now(),
                 ),
             )
     return len(todo)
@@ -167,7 +171,7 @@ def load_log(rows: list, actor: str | None) -> int:
             conn.execute(
                 "INSERT INTO letter_log(letter,facts,loaded_by,loaded_at) VALUES (?,?,?,?) ON CONFLICT(letter) DO UPDATE"
                 " SET facts=excluded.facts, loaded_by=excluded.loaded_by, loaded_at=excluded.loaded_at",
-                (key(row.reference), json.dumps(facts), actor, _now()),
+                (key(row.reference), json.dumps(facts), actor, now()),
             )
     return len({key(r.reference) for r in rows})
 
@@ -175,12 +179,12 @@ def load_log(rows: list, actor: str | None) -> int:
 # ------------------------------------------------------------------------------------------------------------- what a person decides
 
 
-def _known(conn, letter: str) -> bool:
+def known(conn, letter: str) -> bool:
     ensure(conn)
     return bool(
         conn.execute(
-            "SELECT 1 FROM letter_files WHERE letter=? UNION SELECT 1 FROM letter_log WHERE letter=?",
-            (letter, letter),
+            "SELECT 1 FROM letter_files WHERE letter=? UNION SELECT 1 FROM letter_log WHERE letter=? UNION SELECT 1 FROM letter_mail WHERE letter=?",
+            (letter, letter, letter),
         ).fetchone()
     )
 
@@ -199,7 +203,7 @@ def choose(
     if kind and kind not in letter_reader.KINDS:
         raise ValueError("this kind is not known")
     with connect() as conn:
-        if not _known(conn, letter):
+        if not known(conn, letter):
             raise LookupError(letter)
         old = conn.execute(
             "SELECT kind, person FROM letter_choices WHERE letter=?", (letter,)
@@ -211,7 +215,7 @@ def choose(
         conn.execute(
             "INSERT INTO letter_choices(letter,kind,person,set_by,set_at) VALUES (?,?,?,?,?) ON CONFLICT(letter) DO UPDATE"
             " SET kind=excluded.kind, person=excluded.person, set_by=excluded.set_by, set_at=excluded.set_at",
-            (letter, *new, actor, _now()),
+            (letter, *new, actor, now()),
         )
         _note(
             conn,
@@ -226,13 +230,13 @@ def choose(
 def link(letter: str, reply: str, agreed: bool, actor: str | None) -> None:
     """A person confirms, makes or refuses the link between a letter and a reply."""
     with connect() as conn:
-        if letter == reply or not _known(conn, letter) or not _known(conn, reply):
+        if letter == reply or not known(conn, letter) or not known(conn, reply):
             raise LookupError(letter)
         state = CONFIRMED if agreed else REFUSED
         conn.execute(
             "INSERT INTO letter_links(reply,letter,state,set_by,set_at) VALUES (?,?,?,?,?) ON CONFLICT(reply,letter) DO UPDATE"
             " SET state=excluded.state, set_by=excluded.set_by, set_at=excluded.set_at",
-            (reply, letter, state, actor, _now()),
+            (reply, letter, state, actor, now()),
         )
         _note(conn, letter, f"reply {reply}: {state}", actor)
 
@@ -240,7 +244,7 @@ def link(letter: str, reply: str, agreed: bool, actor: str | None) -> None:
 def _note(conn, letter: str, what: str, actor: str | None) -> None:
     conn.execute(
         "INSERT INTO letter_history(letter,what,set_by,set_at) VALUES (?,?,?,?)",
-        (letter, what, actor, _now()),
+        (letter, what, actor, now()),
     )
 
 
@@ -352,6 +356,27 @@ def _read_all(conn, scope: access.AccessScope):
     return files, papers, log, twice, hidden - set(files)
 
 
+def _mails(conn, scope: access.AccessScope, files: dict) -> dict[str, list[dict]]:
+    """The e-mails kept with each letter, the newest first; like the log, their words go only with a letter the caller may open."""
+    if not conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='letter_mail'"
+    ).fetchone():
+        return {}
+    out: dict[str, list[dict]] = defaultdict(list)
+    for r in conn.execute(
+        "SELECT letter, subject, received_at, left_out FROM letter_mail ORDER BY received_at DESC"
+    ):
+        if scope.is_admin or r["letter"] in files:
+            out[r["letter"]].append(
+                {
+                    "at": r["received_at"],
+                    "subject": r["subject"],
+                    "left_out": json.loads(r["left_out"]),
+                }
+            )
+    return dict(out)
+
+
 def _same(subject: str | None) -> str:
     return re.sub(r"[^a-z0-9]", "", (subject or "").lower())[:40]
 
@@ -390,6 +415,7 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
                 "log_loaded_at": None,
             }
         files, papers, log, twice, hidden = _read_all(conn, scope)
+        mails = _mails(conn, scope, files)
         choices = {
             r["letter"]: r
             for r in conn.execute("SELECT letter, kind, person FROM letter_choices")
@@ -403,12 +429,20 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
             if scope.is_admin
             else None
         )
-    letters = set(files) | set(log)
+    letters = set(files) | set(log) | set(mails)
     side, linked = sides(letters), _links(files, log, decided)
-    shown = {x: (files.get(x) or log[x]).get("reference") or x for x in letters}
+    shown = {
+        x: (files.get(x) or log.get(x) or {}).get("reference") or x for x in letters
+    }
     rows = []
     for x in letters:
-        facts, line, choice = files.get(x, {}), log.get(x, {}), choices.get(x)
+        facts, choice, mail = files.get(x, {}), choices.get(x), mails.get(x, [])
+        # a letter known only by its e-mail (its file is still being read, or could not be) stands in the list from the first minute
+        first = mail[-1] if mail else {}
+        line = log.get(x) or {
+            "subject": first.get("subject"),
+            "dated": str(first.get("at") or "")[:10] or None,
+        }
         replies = [
             {
                 "letter": r,
@@ -459,6 +493,7 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
                 "attachments": len(papers.get(x, [])) - (x in files),
                 "in_log": x in log,
                 "log_status": line.get("status"),
+                "mails": mail,
             }
         )
     rows.sort(key=lambda r: (r["dated"] or "", _parts(r["letter"])), reverse=True)

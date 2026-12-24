@@ -3,7 +3,6 @@ decides. Nothing here writes, approves or sends a reply."""
 
 from __future__ import annotations
 
-from io import BytesIO
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
@@ -11,15 +10,14 @@ from pydantic import BaseModel, Field
 
 from .. import (
     access,
-    attachment_safety,
     letter_log,
+    letter_mail,
     letter_reader,
     letters,
     schemas,
     technical_queries,
     technical_query_inbox,
 )
-from .. import upload as upload_mod
 from ..api_utils import _require_identity_to_write, reject_unknown_params
 
 router = APIRouter()
@@ -32,6 +30,13 @@ class LetterReplyOut(BaseModel):
     link: str  # proposed / confirmed
     step: str | None = None
     document_id: str | None = None
+
+
+class LetterMailOut(BaseModel):
+    at: str | None = None
+    subject: str | None = None
+    #: Files of the e-mail that are not in the app.
+    left_out: list[str]
 
 
 class LetterOut(BaseModel):
@@ -59,6 +64,8 @@ class LetterOut(BaseModel):
     attachments: int
     in_log: bool
     log_status: str | None = None
+    #: The e-mails kept with it, the newest first.
+    mails: list[LetterMailOut]
 
 
 class LettersOut(BaseModel):
@@ -161,27 +168,13 @@ def load_letter_file(
             name,
             "its name has no letter number; load it on the Documents page if it is needed",
         )
-    if (
-        attachment_safety.check_before_library(BytesIO(data))["status"]
-        != attachment_safety.CLEAN
-    ):
-        return _refused(name, "the safety check did not pass this file")
-    grants = None
-    if scope.user_id is not None:
-        role, _ = access.upload_admin_role(scope.user_id)
-        grants = upload_mod.UploadGrants(role, [], scope.user_id)
-    try:
-        _, _, known = upload_mod.ingest(
-            BytesIO(data), name, split_merged=False, grants=grants
-        )
-    except upload_mod.UploadError as exc:
-        return _refused(name, exc.message)
-    words = (
-        "the app already holds this file" if known else "loaded; the app reads it now"
-    )
+    role = access.upload_admin_role(scope.user_id)[0] if scope.user_id else None
+    ok, words = letter_mail.store(name, data, role, scope.user_id)
+    if not ok:
+        return _refused(name, words)
     return {
         "filename": name,
-        "state": "known" if known else "loaded",
+        "state": "known" if words.startswith("the app already") else "loaded",
         "words": words,
         "letter": numbers[0],
     }

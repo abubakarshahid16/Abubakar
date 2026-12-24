@@ -11,7 +11,7 @@ import { calmTitle, tasks, trend, weeks, type Week } from "./letterWords";
 const letter = (n: number, more: Partial<Letter> = {}): Letter => ({
   letter: `99001-ABCDE-XYZ-L-${n}`, reference: `99001-ABCDE-XYZ-L-000${n}`, side: "in", subject: `MATTER ${n}`, dated: "2031-12-01", date_doubt: false, kind: "technical",
   kind_by_person: false, signs: [], person: null, state: "No reply yet", soon: false, due: null, due_from: null, due_doubt: false, days_late: 0, replies: [], document_id: `d${n}`, attachments: 0,
-  in_log: true, log_status: "Open", ...more,
+  in_log: true, log_status: "Open", mails: [], ...more,
 });
 const FOUND = { letter: "XYZ-AB-PKG9-L-14-31", reference: "XYZ-AB-PKG9-L-0014-31", link: "proposed" as const, step: null, document_id: "r14" };
 const DATA: Letters = {
@@ -157,4 +157,13 @@ it("someone who may not change anything sees the list and no way to change it", 
   choose(17);
   expect(screen.queryByRole("button", { name: "Yes, it answers it" })).toBeNull();
   expect(screen.queryByLabelText("Who has it")).toBeNull();
+});
+
+it("shows the e-mails a letter came with, and names their files that are not in the app", async () => {
+  api.list.mockImplementation(() => ok({ ...DATA, rows: [letter(15, { mails: [{ at: "2031-12-02T08:00:00Z", subject: "Pumps", left_out: ["list.xlsx"] }] })] }));
+  render(<LettersList />);
+  await screen.findByRole("table", { name: "Letters" });
+  choose(15);
+  expect(screen.getByText("2 Dec 2031, 11:00: Pumps")).toBeTruthy();
+  expect(screen.getByText("Not in the app: list.xlsx. Open the e-mail to read it.")).toBeTruthy();
 });
