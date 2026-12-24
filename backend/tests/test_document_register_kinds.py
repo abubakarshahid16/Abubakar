@@ -57,7 +57,9 @@ def _title_page(code: str, title: str) -> str:
     ("PDS", None, "datasheet"), ("PID", None, "pid"), ("PFD", None, "drawing"), ("SOW", None, "contract"),
     # a code used for several kinds, and an unknown one: nothing is guessed until a title is read
     ("SP", None, "design"), ("CN", None, "design"), ("RT", None, "design"), ("NM", None, "design"), ("PP", None, "design"), ("QQ", None, "design"),
-    ("CN", "WIDGET PROCESS DESCRIPTION", "design"), ("PDS", "WIDGET PROCESS DESCRIPTION", "design"),  # a title that names no kind: not the code
+    ("CN", "WIDGET PROCESS DESCRIPTION", "specification"), ("RT", "TECHNICAL NOTE FOR WIDGETS", "study"),
+    ("NM", "LINE DESIGNATION TABLE FOR WIDGETS", "list"),
+    ("CN", "WIDGET STORY", "design"), ("PDS", "WIDGET STORY", "design"),  # a title that names no kind: not the code
     ("SP", "WIDGET SYSTEM SPECIFICATION", "specification"), ("SP", "MECHANICAL DATASHEET WIDGET", "datasheet"),
     ("CN", "WIDGET DESIGN CRITERIA & PHILOSOPHY", "specification"),
     ("RT", "WIDGET SIZING REPORT", "calculation"), ("RT", "WIDGET REGISTER", "list"), ("RT", "WIDGET REPORT", "study"),
@@ -74,7 +76,7 @@ def test_a_feed_paper_is_what_its_title_or_its_code_says_never_a_contract_for_it
 def test_a_design_paper_without_its_number_in_the_file_name_is_not_the_contract():
     page = "INVENTED PROGRAM\nCONTRACT NO: ZZ99\nRev. 00\nUncontrolled When Printed\n{}\nCONTRACTOR DOC NO: 999999X-1234-JSD-0001\n"
     _doc("a", "Widget Basis.pdf", CON, page.format("WIDGET BASIS OF DESIGN"), kind="contract")
-    _doc("b", "Widget Story.pdf", CON, page.format("WIDGET PROCESS DESCRIPTION"), kind="contract")
+    _doc("b", "Widget Story.pdf", CON, page.format("WIDGET STORY"), kind="contract")
     _doc("c", "09 - SCHEDULE Z - Att 9 Widgets.pdf", CON, page.format("WIDGET MATRIX"), kind="contract")
     assert [_button(d) for d in "abc"] == ["specification", "design", "contract"]
 

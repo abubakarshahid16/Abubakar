@@ -42,6 +42,12 @@ class SameNumberOut(BaseModel):
     uploaded_at: str | None = None
 
 
+class RoleSuggestionOut(BaseModel):
+    role: str
+    label: str
+    reason: str
+
+
 class RegisterRowOut(BaseModel):
     document_id: str
     name: str
@@ -63,6 +69,8 @@ class RegisterRowOut(BaseModel):
     same_number: list[SameNumberOut]
     #: The page's lists this paper stands on (`document_register_list.NEEDS`).
     needs: list[str]
+    same_number_why: str | None = None
+    role_suggestion: RoleSuggestionOut | None = None
     teams: list[str]
     button: str
     flags: dict[str, RegisterFlagOut]
