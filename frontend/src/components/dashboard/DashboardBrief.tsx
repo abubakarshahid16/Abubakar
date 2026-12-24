@@ -4,6 +4,7 @@
  * are cited most and what changed. Every figure is the server's (`/api/dashboard/brief` and the pages' own answers); the sentences are
  * `needsYou.ts`. Each part is drawn as soon as its figures are here. Kit parts only (kitPages).
  */
+import { READING_CITED } from "../standards/MissingStandards";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 
 import { dashboardBrief, type BriefQuery, type DashboardBrief as Brief } from "../../api/dashboardBrief";
@@ -165,7 +166,7 @@ function Findings({ brief, missing, onOpen }: { brief: Brief; missing: MissingSt
           {changes.length > CHANGES ? <Small>The newest {CHANGES} of {changes.length} are shown.</Small> : null}
         </Insight>
         <Insight testId="missing-standards" title={missing === undefined ? "Missing standards" : missing === null ? "The missing standards could not be read" : missingTitle(gaps, missing.length)} note={missingNote(gaps, missing?.length ?? 0)}>
-          {missing === undefined ? <Small>Reading which standards our papers cite</Small> : (
+          {missing === undefined ? <Small>{READING_CITED}.</Small> : (
             <Stack gap={4}>
               <RankBars rows={gaps.slice(0, 5).map((g) => ({ key: g.identifier, name: g.identifier, value: g.cited_by.length, words: `${g.cited_by.length} ${plural(g.cited_by.length, "citation", "citations")}` }))} />
               <div><LinkButton tone="action" weight="semibold" onClick={() => onOpen({ view: "standards" })}>Open the Standards Library</LinkButton></div>

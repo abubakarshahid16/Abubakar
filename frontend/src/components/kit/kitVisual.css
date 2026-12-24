@@ -97,6 +97,7 @@
   & .kit-busy:empty { display: none; }
   & .kit-busy { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; font-size: var(--size-text); font-weight: var(--weight-strong); color: var(--color-slateish-100); }
   & .kit-busy i { width: 18px; height: 18px; border: 3px solid color-mix(in oklab, var(--kit-panel-accent) 30%, transparent); border-top-color: var(--kit-panel-accent); border-radius: 50%; }
+  & .kit-on-its-way { position: fixed; z-index: 30; top: 18px; left: 50%; translate: -50% 0; margin: 0; padding: 12px 18px; border: 1px solid var(--color-ink-500); border-radius: 12px; background: var(--kit-card); box-shadow: 0 10px 30px rgb(0 0 0 / 0.28); animation: kit-appear 0.01s 0.35s both; }
   & .kit-desk__list--busy > :not(.kit-busy) { opacity: 0.45; transition: opacity 0.2s ease-out 0.25s; }
 
   /* ---- two counts a week ---- */
@@ -125,3 +126,5 @@
   @keyframes kit-grow { from { transform: scaleY(0); } }
   @keyframes kit-reach { from { transform: scaleX(0); } }
 }
+/* waits a moment before it shows; no movement, so it holds with reduced motion too */
+@keyframes kit-appear { from { visibility: hidden; } to { visibility: visible; } }

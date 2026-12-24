@@ -1558,7 +1558,12 @@
       {
        "document_id": "2"
       }
-     ]
+     ],
+     "obtain": {
+      "publisher": "Invented publisher",
+      "url": null,
+      "note": ""
+     }
     },
     {
      "identifier": "INV 2",
@@ -1592,7 +1597,12 @@
       {
        "document_id": "8"
       }
-     ]
+     ],
+     "obtain": {
+      "publisher": "Invented publisher",
+      "url": null,
+      "note": ""
+     }
     },
     {
      "identifier": "INV 3",
@@ -1626,7 +1636,12 @@
       {
        "document_id": "8"
       }
-     ]
+     ],
+     "obtain": {
+      "publisher": "Invented publisher",
+      "url": null,
+      "note": ""
+     }
     },
     {
      "identifier": "INV 4",
@@ -1636,7 +1651,12 @@
       {
        "document_id": "0"
       }
-     ]
+     ],
+     "obtain": {
+      "publisher": "Invented publisher",
+      "url": null,
+      "note": ""
+     }
     },
     {
      "identifier": "INV 5",
@@ -1646,7 +1666,12 @@
       {
        "document_id": "0"
       }
-     ]
+     ],
+     "obtain": {
+      "publisher": "Invented publisher",
+      "url": null,
+      "note": ""
+     }
     },
     {
      "identifier": "INV 6",
@@ -1803,7 +1828,12 @@
       {
        "document_id": "49"
       }
-     ]
+     ],
+     "obtain": {
+      "publisher": "Invented publisher",
+      "url": null,
+      "note": ""
+     }
     }
    ],
    "delivery": {
@@ -1843,22 +1873,22 @@
      "rows": [
       {
        "name": "INV 2",
-       "text": "INV",
+       "text": "Invented publisher",
        "note": "9 citations"
       },
       {
        "name": "INV 3",
-       "text": "INV",
+       "text": "Invented publisher",
        "note": "9 citations"
       },
       {
        "name": "INV 1",
-       "text": "INV",
+       "text": "Invented publisher",
        "note": "3 citations"
       },
       {
        "name": "INV 4",
-       "text": "INV",
+       "text": "Invented publisher",
        "note": "1 citation"
       }
      ]
@@ -1939,7 +1969,12 @@
       {
        "document_id": "0"
       }
-     ]
+     ],
+     "obtain": {
+      "publisher": "Invented publisher",
+      "url": null,
+      "note": ""
+     }
     }
    ],
    "delivery": {
@@ -1963,7 +1998,7 @@
      "rows": [
       {
        "name": "INV 1",
-       "text": "INV",
+       "text": "Invented publisher",
        "note": "1 citation"
       }
      ]

@@ -34,6 +34,9 @@ const STATUS_LABEL: Record<string, string> = {
 export const mostCited = (rows: readonly MissingStandard[]) =>
   [...rows].sort((a, b) => Number(a.status !== "MISSING_LOCALLY") - Number(b.status !== "MISSING_LOCALLY") || b.cited_by.length - a.cited_by.length || (a.identifier < b.identifier ? -1 : 1));
 
+/** Said while the list is made: the first reading of a paper after it arrived, or after an update of the reader, takes time. */
+export const READING_CITED = "Reading which standards our papers cite. This can take a few minutes after the app was restarted; the rest of the app can be used meanwhile";
+
 export function MissingStandards() {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [busy, setBusy] = useState<string | null>(null);
@@ -59,7 +62,7 @@ export function MissingStandards() {
     await refresh();
   };
 
-  if (load.state === "loading") return <Spinner />;
+  if (load.state === "loading") return <Spinner label={READING_CITED} />;
   if (load.state === "error") {
     return <ErrorState error={load.error} onRetry={() => void refresh()} />;
   }

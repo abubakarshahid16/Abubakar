@@ -304,17 +304,21 @@ def configure_expectation(payload: dict) -> dict:
 _asked: dict[tuple[str, str], tuple[tuple, list[tuple[str, str, int | None]]]] = {}
 
 
-def infer_expectations(*, allowed_document_ids: frozenset[str] | None = None) -> list[dict]:
-    """Infer expected deliverables from requirement passages using claim text."""
+def read_ahead() -> None:
+    """What every paper asks for, read once after a start, so the first opening of the page does not wait (6 to 9 seconds in the live
+    app, 24 Dec 2026). Reads only: the expectations themselves are written when the page is opened, from the papers its reader may open."""
+    _asked_now(None)
+
+
+def _asked_now(allowed_document_ids: frozenset[str] | None) -> dict[str, list[tuple[str, str, int | None]]]:
+    """paper -> what its passages ask for, in the order of the papers; only a paper whose text changed is read again."""
     from . import helper_process
     from .config import settings
 
-    ensure_schema()
-    conn = connect()
     base = str(settings.db_path)
     papers = {
         r[0]: (r[1], r[2])
-        for r in conn.execute(
+        for r in connect().execute(
             "SELECT d.id, d.chunk_signature, (SELECT COUNT(*) || ':' || COALESCE(MAX(c.rowid), 0) FROM chunks c WHERE c.document_id = d.id)"
             " FROM documents d WHERE d.status IN ('ready','partially_searchable') ORDER BY d.id"
         ).fetchall()
@@ -326,10 +330,16 @@ def infer_expectations(*, allowed_document_ids: frozenset[str] | None = None) ->
         found = helper_process.LOOKUP.run(read_asked, batch)
         for document_id in batch:
             _asked[(base, document_id)] = (papers[document_id], found.get(document_id, []))
+    return {document_id: _asked[(base, document_id)][1] for document_id in papers}
 
+
+def infer_expectations(*, allowed_document_ids: frozenset[str] | None = None) -> list[dict]:
+    """Infer expected deliverables from requirement passages using claim text."""
+    ensure_schema()
+    conn = connect()
     wanted: dict[tuple[str, str], tuple[str, int | None]] = {}  # the last passage that asks for it is its source, as before
-    for document_id in papers:
-        for wbs_code, deliverable_type, page in _asked[(base, document_id)][1]:
+    for document_id, asked in _asked_now(allowed_document_ids).items():
+        for wbs_code, deliverable_type, page in asked:
             wanted[(wbs_code, deliverable_type)] = (document_id, page)
     held = {
         (r[0], r[1]): (r[2], r[3], r[4])
@@ -353,8 +363,8 @@ def infer_expectations(*, allowed_document_ids: frozenset[str] | None = None) ->
     return items
 
 
-#: papers read in one go (under SQLite's limit of values in a statement)
-READ_AT_ONCE = 500
+#: papers read in one go: few enough that a page which needs the look-up process meanwhile gets its turn
+READ_AT_ONCE = 50
 
 
 def read_asked(document_ids: list[str]) -> dict[str, list[tuple[str, str, int | None]]]:

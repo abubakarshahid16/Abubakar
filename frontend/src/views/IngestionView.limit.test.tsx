@@ -30,6 +30,7 @@ const json = (body: unknown, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json", ...headers } });
 
 let docUrls: URL[] = [];
+let papersTotal: number | null = null; // what the Dashboard and the register count
 function stub(count: number, total: string | null) {
   docUrls = [];
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
@@ -39,6 +40,7 @@ function stub(count: number, total: string | null) {
       return json(Array.from({ length: count }, (_, i) => doc(i)), total ? { "X-Total-Count": total } : {});
     }
     if (url.pathname.includes("/metrics")) return json(metrics);
+    if (url.pathname.endsWith("/dashboard/brief") && papersTotal !== null) return json({ documents: { ready: 400, total: papersTotal, reading: 48, not_searchable: 0, kinds: [] }, changes: [] });
     return json({ recent: [] });
   }));
 }
@@ -53,6 +55,14 @@ describe("Ingestion document list", () => {
     expect(await screen.findByTestId("ingestion-boundary"))
       .toHaveTextContent("newest 200 of 450 documents you can open");
     expect(docUrls[0].searchParams.get("limit")).toBe("200");
+  });
+
+  it("says why its number is higher than the papers counted elsewhere", async () => {
+    papersTotal = 448;
+    stub(200, "450");
+    mount();
+    expect(await screen.findByText(/2 of them are combined files whose parts are counted as papers of their own/)).toBeInTheDocument();
+    papersTotal = null;
   });
 
   it("states no cut when everything was read", async () => {

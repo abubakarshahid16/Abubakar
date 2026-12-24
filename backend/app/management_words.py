@@ -357,7 +357,7 @@ def _missing(missing: list[dict] | None) -> dict | None:
         "rows": [
             {
                 "name": g["identifier"],
-                "text": g["standard_family"],
+                "text": (g.get("obtain") or {}).get("publisher") or "",
                 "note": f"{n(len(g['cited_by']))} {plural(len(g['cited_by']), 'citation', 'citations')}",
             }
             for g in gaps[:ROWS]
