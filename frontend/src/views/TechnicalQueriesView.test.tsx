@@ -308,6 +308,16 @@ describe("Technical Queries screen", () => {
     expect(screen.queryByText("Gmail is connected. Choose the label to import below.")).toBeNull();
   });
 
+  it("says the list is loading, never that nothing was imported, until the list has come", async () => {
+    let arrive: (value: unknown) => void = () => undefined;
+    api.list.mockReturnValue(new Promise((resolve) => { arrive = resolve; }));
+    render(<TechnicalQueriesView />);
+    expect(await screen.findByText("Loading queries")).toBeTruthy();
+    expect(screen.queryByText("No technical queries have been imported.")).toBeNull();
+    arrive({ ok: true, data: { items: [], visible_total: 0 } });
+    expect(await screen.findByText("No technical queries have been imported.")).toBeTruthy();
+  });
+
   it("fills the list while the import runs, and never says nothing was imported then", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {

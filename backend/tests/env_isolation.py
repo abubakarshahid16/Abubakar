@@ -119,6 +119,8 @@ TEST_PINS: dict[str, object] = {
     # 2 Dec 2026: the investigation of a technical query (ON in production, behind the query lane) would be rounds of app requests
     # before every app draft a test plays; its own tests (`test_wp009_tq_agent.py`) turn it on.
     "technical_query_agent_enabled": False,
+    # 24 Dec 2026: a reply written by one Claude session (ON in production) would start the Claude program; `test_tq_direct.py` turns it on.
+    "technical_query_direct_enabled": False,
     # 16 Dec 2026: the AI reading of who asks whom (ON in production, behind the query lane) would be one app request before every
     # app draft a test plays; its own tests (`test_tq_query_direction.py`) turn it on.
     "technical_query_direction_ai_enabled": False,
@@ -247,6 +249,7 @@ EGRESS_SAFE: dict[str, object] = {
     # the investigation (ON in code) needs the query lane, so the host switch above; off here too, so a test that plays the app
     # for one draft request is not asked investigation rounds first; its own tests turn it on
     "technical_query_agent_enabled": False,
+    "technical_query_direct_enabled": False,
     "technical_query_direction_ai_enabled": False,  # the same: one app request before a draft; its own tests turn it on
     "technical_query_agent_minutes": 15,
     # agentic chat (ON in code) needs chat's app lane, so the host switch above; off here too, its own tests turn it on

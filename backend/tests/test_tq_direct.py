@@ -1,0 +1,338 @@
+"""A TQ / CFC reply written by one Claude session that opens the papers itself (`technical_query_direct`, `claude_session`, `library_reader`; 24 Dec
+2026). Invented documents and queries only. The Claude program is played by a small script that talks to the real relay; no model, no network.
+
+Acceptance points, written before the build:
+  D1 the tools show only what the asking person may read: another document, a held-out one, a blocked one is neither found, listed nor opened,
+     and a refusal never says that it exists;
+  D2 words recognised from a scan are found and read, and said to be recognised;
+  D3 every paper is in the query's consent record before its words go out, and one the send gate refuses stays inside;
+  D4 the letter's sources are found on their pages by code; a quote that is not there is labelled in place and holds approval, and its
+     sentence stays; the decision and the cost position are never taken out or changed;
+  D5 a picture's words and a number nobody can find are said beside the reply;
+  D6 a session that fails, is stopped or is not on the subscription gives no reply and leaves nothing on disk;
+  D7 the draft route uses it for a TQ / CFC and stores the reply; with the way-back switch off it never runs."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import threading
+
+import pytest
+
+from app import claude_host, claude_session, db, library_reader, technical_query_auto
+from app import technical_queries as tq
+from app import technical_query_direct as D
+from app.access import AccessScope
+from app.api import technical_queries as api
+from app.config import settings
+from tests.test_tq_g_feature_off import REVIEWER, storage  # noqa: F401 - storage: the autouse database fixture
+from tests.test_wp009_tq_agent import _doc, library  # noqa: F401 - library: the invented query and papers
+
+COST = "The change is at CONTRACTOR's cost and gives no extra time [S2]."
+
+
+def letter(sources, *, evaluation="Plan 53B is required for hazardous service [S1]. " + COST, notes="- Clause 7.3 agrees."):
+    return (f"Company evaluation\n{evaluation}\n\nResolution / instruction\n- CONTRACTOR shall supply Plan 53B [S1].\n\nNotes for the engineer\n{notes}\n\n"
+            f"Sources\n```json\n{json.dumps(sources)}\n```")  # fmt: skip
+
+
+PLAN = {"n": 1, "document_id": "spec", "page": 1, "clause": "7.2", "quote": "The flush plan shall be Plan 53B for hazardous service."}
+TESTED = {"n": 2, "document_id": "spec", "page": 1, "clause": "7.3", "quote": "Every seal shall be tested at the vendor works before shipment."}
+
+
+def played(text, opens=(("read_pages", {"document_id": "spec", "first_page": 1}),), seen=None):
+    """A session that makes `opens` tool calls and answers `text`."""
+
+    def run(system, task, reader, **kw):
+        answers = [reader.call(name, arguments) for name, arguments in opens]
+        if seen is not None:
+            seen.append({"task": task, "reader": reader, "answers": answers, **kw})
+        return claude_session.Answer(text=text, ended=claude_session.FINISHED, model="claude-invented", requests=2, calls=len(answers), seconds=1.0)
+
+    return run
+
+
+def draft(item, readable, run, attachments=frozenset()):
+    question, _ = technical_query_auto.working(item)
+    return D.drafted(item["id"], item, question, allowed=readable, attachment_documents=attachments, user_id="u1",
+                     evidence_of=lambda: tq.get(item["id"], "u1", False, True), run=run)  # fmt: skip
+
+
+def said(answer):
+    return answer[0][0]["text"]
+
+
+# ---------------------------------------------------------------- D1, D2: the reading tools
+
+
+def test_d1_a_paper_outside_the_persons_rights_is_never_found_listed_or_opened(library):
+    reader = library_reader.Reader({"spec", "std"})
+    assert "spec" in said(reader.call("search_library", {"query": "barrier fluid grade"}))
+    for name, arguments in (("search_library", {"query": "barrier fluid grade"}), ("find_documents", {"words": "INV-STD-999 INV-STD-200"}),
+                            ("find_words", {"words": "Barrier fluid grade"})):  # fmt: skip
+        assert "secret" not in said(reader.call(name, arguments)) and "999" not in said(reader.call(name, arguments))
+    unknown = reader.call("read_pages", {"document_id": "never-held", "first_page": 1})
+    for name in ("read_pages", "list_contents", "look_at_page"):
+        got = reader.call(name, {"document_id": "secret", "first_page": 1, "page": 1})
+        assert got == unknown and got[1] is True  # the same words as for an id nobody holds
+
+
+def test_d1_a_paper_that_may_not_go_out_is_left_out_everywhere(library):
+    reader = library_reader.Reader({"spec", "std"}, hand_over=lambda ids: ids - {"std"})
+    for name, arguments in (("search_library", {"query": "barrier fluid grade"}), ("find_documents", {"words": "INV-STD-200 INV-SPEC-100"}),
+                            ("find_words", {"words": "barrier fluid"})):  # fmt: skip
+        got = said(reader.call(name, arguments))
+        assert "synthetic oil of grade" not in got and "INV-STD-200.pdf" not in got
+    assert said(reader.call("read_pages", {"document_id": "std", "first_page": 1})) == library_reader.NOT_OPEN
+    assert reader.withheld == {"std"} and not reader.opened
+
+
+def test_d2_words_recognised_from_a_scan_are_found_read_and_said_to_be_recognised(library):
+    _doc("scan", "INV-PROC-7.pdf", "", role="CONTRACT_DOCUMENT", number="INV-PROC-7")
+    with db.connect() as conn:
+        conn.execute("INSERT INTO page_ocr(document_id, page_no, text, char_count, engine, model, dpi, mean_conf, low_conf_boxes, box_count, seconds, recognised_at, batch_no) "
+                     "VALUES ('scan', 1, 'Every deviation is asked for on the invented blue form.', 55, 'e', 'm', 300, 0.9, 0, 1, 1, 'x', 0)")
+    reader = library_reader.Reader({"scan", "spec"})
+    assert "scan" in said(reader.call("find_words", {"words": "deviation is asked"}))
+    page = said(reader.call("read_pages", {"document_id": "scan", "first_page": 1}))
+    assert "invented blue form" in page and library_reader.RECOGNISED in page
+    assert "Every deviation" in said(reader.call("list_contents", {"document_id": "scan"}))
+    assert library_reader.RECOGNISED not in said(reader.call("read_pages", {"document_id": "spec", "first_page": 1}))
+
+
+def test_a_wrong_call_is_answered_in_plain_words_and_never_ends_the_session(library, monkeypatch):
+    reader = library_reader.Reader({"spec"})
+    assert reader.call("delete_everything", {}) == ([{"type": "text", "text": "This tool is not offered."}], True)
+    assert said(reader.call("read_pages", {"document_id": "spec"})) == "Give first_page."
+    assert said(reader.call("read_pages", {"document_id": "spec", "first_page": 40})).startswith("This document has pages 1 to")
+    monkeypatch.setattr("app.search.search", lambda *a, **k: 1 / 0)
+    assert said(reader.call("search_library", {"query": "seal"})) == "This could not be opened (ZeroDivisionError)."
+
+
+# ---------------------------------------------------------------- D3 to D5: one reply
+
+
+def test_d3_the_consent_record_holds_a_paper_before_its_words_go_out_and_a_refused_one_stays(library, monkeypatch):
+    from app import claude_approved
+
+    item, readable = library
+    at_gate = []
+
+    def refusal():
+        ids = claude_approved.carried()
+        with db.connect() as conn:
+            held = {d for r in conn.execute("SELECT document_ids_json FROM query_claude_consent WHERE query_id = ?", (item["id"],)) for d in json.loads(r[0])}
+        at_gate.append(ids <= held)
+        return ("blocked", "invented") if "std" in ids else None
+
+    monkeypatch.setattr(claude_approved, "refusal", refusal)
+    gate = D._Gate(item["id"], "u1")
+    monkeypatch.setattr(D, "_Gate", lambda *a: gate)
+    seen = []
+    draft(item, readable, played(letter([PLAN, TESTED]), opens=(("read_pages", {"document_id": "spec", "first_page": 1}),
+                                                                ("read_pages", {"document_id": "std", "first_page": 1})), seen=seen))  # fmt: skip
+    assert at_gate and all(at_gate)
+    assert "Plan 53B" in said(seen[0]["answers"][0]) and said(seen[0]["answers"][1]) == library_reader.NOT_OPEN
+    assert "std" in gate.refused and "std" not in gate.given
+
+
+def test_d4_the_sources_are_found_on_their_pages_and_the_cost_position_stays_as_written(library):
+    item, readable = library
+    made = draft(item, readable, played(letter([PLAN, TESTED])))
+    answer = made["result"]["answer"]
+    assert "**Company evaluation**" in answer and "**Resolution / instruction**" in answer and "**Notes for the engineer (not sent)**" in answer
+    assert COST in answer and "document_id" not in answer and "Sources" not in answer
+    assert [c["exact_quote"] for c in made["citations"]] == [PLAN["quote"], TESTED["quote"]]
+    assert "clause 7.2, page 1 [S1]" in answer
+    assert made["result"]["model"].startswith("claude")
+    assert D._MARK.search(answer) and "to be checked" not in answer
+
+
+@pytest.mark.parametrize("wrong", [
+    {**TESTED, "quote": "Every seal shall be tested twice at the vendor works before shipment."},  # a word that is not on the page
+    {**TESTED, "document_id": "secret", "quote": "Barrier fluid grade 46 is required."},  # a paper the person may not read
+    {**TESTED, "document_id": "held", "quote": "Barrier fluid grade 68 is required."},
+    {**TESTED, "page": 9, "picture": True},  # "seen on a picture" of a page never opened
+])  # fmt: skip
+def test_d4_a_quote_that_is_not_there_is_labelled_holds_approval_and_its_sentence_stays(library, wrong):
+    from app.answer import QUERY_QUOTE_LABEL
+
+    item, readable = library
+    made = draft(item, readable, played(letter([PLAN, wrong])))
+    answer = made["result"]["answer"]
+    assert f"The change is at CONTRACTOR's cost and gives no extra time {QUERY_QUOTE_LABEL}." in answer
+    assert technical_query_auto.QUOTE_REASON in technical_query_auto.approval_reasons({"answer": answer, "model": "claude", "citations_json": json.dumps(made["citations"])})
+    assert "secret" not in answer and "INV-STD-999" not in answer
+
+
+def test_d4_a_source_the_letter_names_but_does_not_give_is_labelled(library):
+    from app.answer import QUERY_QUOTE_LABEL
+
+    item, readable = library
+    assert QUERY_QUOTE_LABEL in draft(item, readable, played(letter([PLAN])))["result"]["answer"]
+
+
+@pytest.mark.parametrize(("quote", "page", "found"), [
+    ("the flush  plan shall be \u201cPlan 53B\u201d", 'x The flush plan shall be "Plan 53B" for', 'The flush plan shall be "Plan 53B"'),
+    ("10 \u2013 12 bar at the seal", "about 10 - 12 bar at the seal.", "10 - 12 bar at the seal"),
+    ("12 bar at the seal", "about 112 bar at the pump", None), ("short", "a short page", None), ("", "a page", None),
+])  # fmt: skip
+def test_a_quote_may_differ_only_in_spacing_case_and_the_shape_of_marks(quote, page, found):
+    assert D.on_page(quote, page) == found
+
+
+def test_d5_a_picture_and_a_number_nobody_can_find_are_said_beside_the_reply(library, monkeypatch):
+    item, readable = library
+    monkeypatch.setattr(library_reader.Reader, "look_at_page", lambda self, document_id, page: self.opened.add((document_id, page)) or [{"type": "text", "text": "a page"}])
+    seen_there = {"n": 2, "document_id": "std", "page": 1, "clause": "", "quote": "the drawing shows two pumps", "picture": True}
+    made = draft(item, readable, played(letter([PLAN, seen_there], evaluation="Plan 53B is required at 777 bar [S1]. Two pumps are shown [S2]."),
+                                        opens=(("look_at_page", {"document_id": "std", "page": 1}), ("read_pages", {"document_id": "spec", "first_page": 1}))))  # fmt: skip
+    beside = " ".join(made["unresolved"])
+    assert "Two pumps are shown." in made["result"]["answer"] and "(seen on the page's picture)" in made["result"]["answer"]
+    assert "Read from the picture of a page" in beside and "777" in beside and "53" not in D.lone_numbers("Plan 53 [S1]", "Plan 53")
+
+
+def test_the_forms_company_boxes_and_this_querys_own_reply_are_never_given(library, monkeypatch):
+    from app import technical_query_material as M
+
+    item, readable = library
+    _doc("form", "INV-TQ-0002.pdf", "The contractor asks which plan applies. COMPANY writes: the hidden invented answer.")
+    monkeypatch.setattr(M, "material", lambda conn, query_id, allowed: ("The contractor asks which plan applies.", frozenset({"form"})))
+    monkeypatch.setattr(M, "form_begun", lambda document_id: True)
+    monkeypatch.setattr(D._Gate, "_refusal", lambda self, ids: None)
+    seen = []
+    draft(item, readable | {"form"}, played(letter([PLAN, TESTED]), opens=(("read_pages", {"document_id": "form", "first_page": 1}), ("find_words", {"words": "hidden invented"}),
+                                                                         ("read_pages", {"document_id": "spec", "first_page": 1})), seen=seen), frozenset({"form"}))  # fmt: skip
+    assert "The contractor asks which plan applies." in seen[0]["task"]
+    assert "hidden invented answer" not in json.dumps([seen[0]["task"], seen[0]["answers"]])
+
+
+@pytest.mark.parametrize("text", ["", "I could not find anything.", "Resolution / instruction\n- Do it."])
+def test_an_answer_without_an_evaluation_is_no_reply(library, text):
+    item, readable = library
+    with pytest.raises(D.NotWritten):
+        draft(item, readable, played(text))
+
+
+# ---------------------------------------------------------------- D6: the session itself, with a played program and the real relay
+
+PROGRAM = r'''
+import json, os, subprocess, sys, time
+config = json.load(open(sys.argv[sys.argv.index("--mcp-config") + 1]))["mcpServers"]["library"]
+task = sys.stdin.read()
+def out(**body): print(json.dumps(body), flush=True)
+out(type="system", subtype="init", apiKeySource=os.environ.get("PLAY_KEY", "none"))
+relay = subprocess.Popen([config["command"], *config["args"]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+def ask(mid, method, **params):
+    relay.stdin.write(json.dumps({"jsonrpc": "2.0", "id": mid, "method": method, "params": params}) + "\n"); relay.stdin.flush()
+    return json.loads(relay.stdout.readline())["result"]
+ask(1, "initialize")
+names = [t["name"] for t in ask(2, "tools/list")["tools"]]
+page = ask(3, "tools/call", name="read_pages", arguments={"document_id": "spec", "first_page": 1})
+out(type="assistant", message={"id": "m1", "model": "claude-invented", "content": []})
+if "WAIT" in task: time.sleep(60)
+secrets = sorted(k for k in os.environ if "KEY" in k or "TOKEN" in k and k != "MAX_MCP_OUTPUT_TOKENS")
+out(type="result", subtype="success", is_error="FAIL" in task, result=json.dumps({"tools": names, "page": page["content"][0]["text"], "secrets": secrets, "argv": sys.argv}))
+'''
+
+
+@pytest.fixture
+def program(tmp_path, monkeypatch):
+    path = tmp_path / "claude"
+    path.write_text(f"#!{sys.executable}\n{PROGRAM}")
+    path.chmod(0o755)
+    monkeypatch.setattr(claude_session, "program", lambda: str(path))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "invented")
+    monkeypatch.setenv("SOME_TOKEN", "invented")
+    return path
+
+
+def _session(task="Which plan?", **kw):
+    return claude_session.run("Be brief.", task, library_reader.Reader({"spec"}), step="test", feature=claude_host.TECHNICAL_QUERY, **{"seconds": 30, **kw})
+
+
+def _left():
+    root = claude_host.queue_dir() / "sessions"
+    return list(root.iterdir()) if root.is_dir() else []
+
+
+def test_d6_a_session_reads_through_the_relay_without_a_key_and_leaves_nothing_on_disk(library, program):
+    heard = []
+    answer = _session(heard=lambda *counts: heard.append(counts))
+    got = json.loads(answer.text)
+    assert answer.ended == claude_session.FINISHED and answer.model == "claude-invented" and (answer.requests, answer.calls) == (1, 1)
+    assert got["tools"] == list(library_reader.NAMES) and "Plan 53B" in got["page"] and got["secrets"] == []
+    assert "Which plan?" not in " ".join(got["argv"])  # the task goes through standard input, never on the command line
+    assert got["argv"][got["argv"].index("--tools") + 1] == ""  # no built-in tool at all
+    assert _left() == []
+    line = json.loads((settings.data_dir / "logs" / "mcp-usage.jsonl").read_text().splitlines()[-1])
+    assert line["documents"] == ["spec"] and "Plan" not in json.dumps(line)
+
+
+def test_d6_a_failed_stopped_late_or_paid_session_gives_no_answer(library, program, monkeypatch):
+    failed = _session("FAIL")
+    assert (failed.ended, failed.text) == (claude_session.FAILED, "")
+    late = _session("WAIT", seconds=1.5)
+    assert (late.ended, late.text) == (claude_session.TOO_LONG, "")
+    stop = threading.Event()
+    threading.Timer(1.0, stop.set).start()
+    stopped = _session("WAIT", stop=stop)
+    assert stopped.ended == claude_session.STOPPED and stopped.seconds < 15
+    monkeypatch.setattr(claude_session, "ENVIRONMENT", (*claude_session.ENVIRONMENT, "PLAY_KEY"))
+    monkeypatch.setenv("PLAY_KEY", "ANTHROPIC_API_KEY")
+    paid = _session("WAIT")
+    assert (paid.ended, paid.text) == (claude_session.PAID, "")
+    monkeypatch.setattr(claude_session, "program", lambda: None)
+    assert _session().ended == claude_session.NOT_FOUND
+    assert _left() == []
+
+
+def test_d6_a_folder_left_by_a_stopped_app_is_removed(library, tmp_path):
+    old, new = tmp_path / "old", tmp_path / "new"
+    old.mkdir()
+    new.mkdir()
+    os.utime(old, (1, 1))
+    assert claude_session.sweep(tmp_path) == 1 and not old.exists() and new.exists()
+
+
+# ---------------------------------------------------------------- D7: the draft route
+
+
+def _press(monkeypatch, item, readable, run):
+    monkeypatch.setattr(settings, "aim_mcp_host_enabled", True)
+    monkeypatch.setattr(settings, "technical_query_mcp_enabled", True)
+    monkeypatch.setattr(claude_host, "ready", lambda feature, root=None: (True, None))
+    monkeypatch.setattr(claude_host, "state", lambda feature, root=None: "ready")
+    monkeypatch.setattr(claude_host, "busy_with_review", lambda root=None: False)
+    monkeypatch.setattr(D.drafted, "__kwdefaults__", {**D.drafted.__kwdefaults__, "run": run})
+    return api.generate_query_draft(item["id"], AccessScope("u1", readable, capabilities=REVIEWER), api.GenerateDraftIn(engine="claude"))
+
+
+def test_d7_the_route_stores_the_sessions_reply(library, monkeypatch):
+    item, readable = library
+    monkeypatch.setattr(settings, "technical_query_direct_enabled", True)
+    out = _press(monkeypatch, item, readable, played(letter([PLAN, TESTED])))
+    assert COST in out["drafts"][-1]["answer"] and out["drafts"][-1]["model"].startswith("claude")
+    assert out["status"] == "awaiting_review" or out["drafts"][-1]["answer"]
+
+
+def test_d7_a_session_that_did_not_finish_saves_nothing_and_says_so(library, monkeypatch):
+    from fastapi import HTTPException
+
+    item, readable = library
+    monkeypatch.setattr(settings, "technical_query_direct_enabled", True)
+    with pytest.raises(HTTPException) as refused:
+        _press(monkeypatch, item, readable, lambda *a, **k: claude_session.Answer(ended=claude_session.TOO_LONG))
+    assert refused.value.status_code == 503 and claude_session.TOO_LONG in str(refused.value.detail)
+    assert not tq.get(item["id"], "u1", False, True)["drafts"]
+
+
+def test_d7_with_the_way_back_switch_off_no_session_starts(library, monkeypatch):
+    item, readable = library
+    monkeypatch.setattr("app.verified_passages.answer", lambda *a, **k: {"answer_type": "model_unavailable"})
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException):
+        _press(monkeypatch, item, readable, lambda *a, **k: pytest.fail("no session is started"))
