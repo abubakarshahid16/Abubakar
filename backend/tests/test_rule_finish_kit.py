@@ -74,12 +74,12 @@ def make_copy(
 def make_pages_db(path: Path, pages: dict[int, str], document="d") -> Path:
     conn = sqlite3.connect(path)
     conn.executescript(
-        """CREATE TABLE pages (document_id TEXT, page_no INT, text TEXT);
+        """CREATE TABLE pages (document_id TEXT, page_no INT, text TEXT, needs_ocr INT DEFAULT 0);
         CREATE TABLE page_ocr (document_id TEXT, page_no INT, text TEXT, min_conf REAL, alphabet_violations INT,
           alphabet_sample TEXT);"""
     )
     conn.executemany(
-        "INSERT INTO pages VALUES (?,?,?)", [(document, n, t) for n, t in pages.items()]
+        "INSERT INTO pages (document_id, page_no, text) VALUES (?,?,?)", [(document, n, t) for n, t in pages.items()]
     )
     conn.commit()
     conn.close()
