@@ -27,7 +27,7 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime
 
-from . import document_copies
+from . import document_copies, evidence_authority
 from .config import settings
 from .db import connect
 
@@ -103,7 +103,7 @@ def _held_current(allowed_document_ids: frozenset[str] | None) -> list[dict]:
     rows = (
         connect()
         .execute(
-            "SELECT d.id, d.filename,"
+            "SELECT d.id, d.filename, c.document_number,"
             " (SELECT MIN(a.granted_at) FROM document_role_access a"
             "   WHERE a.document_id = d.id AND a.granted_by IS NOT NULL) AS uploaded_at"
             " FROM documents d JOIN document_classification c ON c.document_id = d.id"
@@ -116,7 +116,8 @@ def _held_current(allowed_document_ids: frozenset[str] | None) -> list[dict]:
         .fetchall()
     )
     copies = document_copies.aside(connect())  # its other file is used: nothing to confirm, nothing left out
-    return [dict(r) for r in rows if r["id"] not in copies]
+    # a best practice is guidance, not a rule: no review judges by it (it stays held), so nobody is asked to confirm it and no review leaves it out
+    return [dict(r) for r in rows if r["id"] not in copies and not evidence_authority.is_guidance(dict(r))]
 
 
 def held_readable(allowed_document_ids: frozenset[str]) -> list[str]:

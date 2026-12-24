@@ -264,3 +264,12 @@ def test_a_number_with_a_grade_is_still_read():
 
     assert standard_ids.parse("ASTM A193B7M") is not None
     assert standard_ids.parse("DIN 2632C22N") is not None
+
+
+def test_a_best_practice_is_guidance_nobody_confirms_and_no_review_judges_by():
+    _held("practice", number="SABP-X-901")
+    _held("rule", number="SAEX-X-901")
+    assert C.confirm_clear() == 1 and _selectable("practice", "rule") == {"rule"}
+    both = frozenset({"practice", "rule"})
+    assert csc.list_held() == csc.held_readable(both) == []  # nobody is asked, no review says it left one out
+    assert csc.held_ids(both) == {"practice"}
