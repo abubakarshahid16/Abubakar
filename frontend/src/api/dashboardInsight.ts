@@ -1,7 +1,7 @@
 /** Who is named for each kind of work, and the standards the open questions name most often (`GET /api/dashboard/insight`). */
 import { request, type ShapeCheck } from "./client";
 
-export interface StandardRow { standard: string; /** Whether the Standards Library holds it; null: not said to who may not open every paper. */ held?: boolean | null; queries: Array<{ id: string; ref: string | null; kind: string | null }> }
+export interface StandardRow { standard: string; /** Whether the app holds a copy of it; null: not said to who may not open every paper. */ held?: boolean | null; queries: Array<{ id: string; ref: string | null; kind: string | null }> }
 export interface NamedStandards {
   /** `naming` of `of` open questions with a readable form name a standard at all; `unread` have no such form; `closed` more hold a paper this person may not open and were not read. */
   rows: StandardRow[]; naming: number; of: number; unread: number; closed: number;

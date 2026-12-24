@@ -78,7 +78,7 @@ function Standards({ standards, onOpen }: { standards: NamedStandards; onOpen: (
         <RankBars rows={standards.rows.map((r) => ({ key: r.standard, name: r.standard, value: r.queries.length,
           words: <LinkButton weight="semibold" tone="action" aria-expanded={shown === r.standard} onClick={() => setShown(shown === r.standard ? null : r.standard)}>{r.queries.length} questions{" "}<span className="sr-only">naming {r.standard}</span></LinkButton> }))} />
         {open ? <Small>{open.queries.map((q, i) => <span key={q.id}>{i ? ", " : ""}<LinkButton onClick={() => onOpen({ view: "technicalQueries", id: q.id })}>{tagOf({ ref: q.ref } as never) || "A question"}</LinkButton></span>)}</Small> : null}
-        {absent.length > 0 ? <Small>Not in the Standards Library: {absent.join(", ")}. The app cannot check an answer against {absent.length === 1 ? "it" : "them"}.</Small> : null}
+        {absent.length > 0 ? <Small>The app holds no copy of {absent.join(", ")}, so it cannot check an answer against {absent.length === 1 ? "it" : "them"}.</Small> : null}
         <Small>Questions about one standard are worth reading together: one clear answer may help with several.</Small>
       </Stack>
     </Insight>

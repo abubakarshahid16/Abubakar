@@ -75,13 +75,14 @@ def insight(scope: access.AccessScope) -> dict[str, Any]:
 
 
 def _say_held(conn, shown: list[dict]) -> None:
-    """Writes `held` on each standard shown: whether the Standards Library holds it, by the library's own look-up (`StandardFinder`)."""
+    """Writes `held` on each standard shown: whether the app holds a copy, by the library's own look-up (`StandardFinder`). A paper nobody
+    has said the use of yet counts too: it may be the standard itself, and a held one must never be called missing."""
     global _library
     from .standards import COMPANY_STANDARD
     from .standard_finder import StandardFinder
 
     rows = conn.execute(
-        "SELECT d.filename, c.document_number FROM documents d JOIN document_classification c ON c.document_id=d.id WHERE c.document_role=? ORDER BY d.id",
+        "SELECT d.filename, c.document_number FROM documents d JOIN document_classification c ON c.document_id=d.id WHERE c.document_role=? OR c.document_role IS NULL ORDER BY d.id",
         (COMPANY_STANDARD,),
     ).fetchall()
     mark = hash(tuple(tuple(r) for r in rows))
@@ -105,7 +106,7 @@ def _named(row: dict) -> dict[str, str] | None:
         pages = []
     pages = technical_query_company_words.context([p for p in pages if isinstance(p, dict)], row["ref_key"])
     pages = technical_query_company_words.for_the_app(pages, row["ref_key"])[0]  # whose words are not certain: only what stands before COMPANY's box
-    found: dict[str, str] | None = {} if any(str(p.get("text") or "").strip() for p in pages) else None
+    found: dict[str, str] | None = {} if any(str(p.get("text") or "").replace(f"({technical_query_company_words.NOT_GIVEN}.)", "").strip() for p in pages) else None
     for page in pages:
         for written in standard_ids.cited_standards(str(page.get("text") or "")):
             if found is not None and (ident := standard_ids.parse(written)):

@@ -74,7 +74,7 @@ it("a standard opens the very questions it counts", async () => {
   render(<WhoAndWhy brief={brief()} onOpen={onOpen} />);
   const part = await screen.findByTestId("named-standards");
   expect(part).toHaveTextContent("3 of the 7 open questions read name a standard.");
-  expect(part).toHaveTextContent("Not in the Standards Library: API 610.");
+  expect(part).toHaveTextContent("The app holds no copy of API 610, so it cannot check an answer against it.");
   fireEvent.click(within(part).getByRole("button", { name: /^2 questions/ }));
   fireEvent.click(within(part).getByRole("button", { name: "TQ-0002" }));
   expect(onOpen).toHaveBeenCalledWith({ view: "technicalQueries", id: "q2" });
@@ -85,7 +85,7 @@ it("says how many questions have no readable form, and calls no standard absent 
   render(<WhoAndWhy brief={brief()} onOpen={() => undefined} />);
   const part = await screen.findByTestId("named-standards");
   expect(part).toHaveTextContent("2 more have no form the app could read.");
-  expect(part).not.toHaveTextContent("Not in the Standards Library");
+  expect(part).not.toHaveTextContent("holds no copy");
 });
 
 it("without the server's answer, or from an older server, the parts stay away and nothing reads 0", async () => {

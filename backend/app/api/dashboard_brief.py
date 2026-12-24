@@ -226,7 +226,7 @@ class NamingQueryOut(BaseModel):
 class NamedStandardOut(BaseModel):
     standard: str
     queries: list[NamingQueryOut]
-    #: Whether the Standards Library holds it. null: this person may not open every paper, so the page does not say.
+    #: Whether the app holds a copy of it. null: this person may not open every paper, so the page does not say.
     held: bool | None = None
 
 

@@ -125,15 +125,20 @@ def test_words_that_may_be_companys_are_not_read_and_a_question_without_a_form_i
     got = _standards()
     assert (got["naming"], got["of"], got["unread"]) == (2, 2, 1)
     dashboard_insight._kept.clear()
+    monkeypatch.setattr(words, "separate", lambda *a: None)  # nobody can tell whose words these are, and the answer box comes first
+    monkeypatch.setattr(words, "before_the_boxes", lambda pages: [f"({words.NOT_GIVEN}.)" for _ in pages])
+    assert (_standards()["of"], _standards()["unread"]) == (0, 3)
+    dashboard_insight._kept.clear()
     monkeypatch.setattr(words, "for_the_app", lambda pages, own: ([{**p, "text": "The question."} for p in pages], {"form.pdf"}))
     assert _standards()["naming"] == 0
 
 
-def test_a_standard_the_library_holds_is_never_called_missing_however_it_is_spelt():
+@pytest.mark.parametrize("role", ["COMPANY_STANDARD", None])
+def test_a_standard_the_library_holds_is_never_called_missing_however_it_is_spelt(role):
     for q in (_query(1, None), _query(2, None)):
         _pages(q, "As API Std 610 and API 682 say.")
     assert {r["standard"]: r["held"] for r in _standards()["rows"]} == {"API Std 610": False, "API 682": False}
-    _paper("book", role="COMPANY_STANDARD")
+    _paper("book", role=role)
     with db.connect() as conn:
         conn.execute("UPDATE document_classification SET document_number='API 610' WHERE document_id='book'")
         conn.commit()
