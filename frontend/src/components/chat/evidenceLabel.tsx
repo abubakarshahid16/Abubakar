@@ -51,19 +51,47 @@ export function placeLabels(lines: readonly string[], sections: readonly ChatEvi
 
 function tone(label: EvidenceClass): string {
   if (label === "verified contract fact" || label === "verified standard requirement" || label === "calculated by code") {
-    return "border-signal-500/40 text-signal-300";
+    return "text-signal-300";
   }
-  if (label === "unverified, needs confirmation") return "border-warn-500/50 text-warn-500";
-  return "border-info-500/40 text-info-500";
+  if (label === "unverified, needs confirmation") return "text-warn-500";
+  return "text-slateish-400";
 }
 
+/** Each class in a manager's words (owner, 25 Dec 2026: the boxed "Basis: ..." lines stood before every answer). */
+export const PLAIN_BASIS: Record<EvidenceClass, string> = {
+  "verified contract fact": "From the contract, words found on the page",
+  "verified standard requirement": "From the standard, words found on the page",
+  "source-supported AI interpretation": "AI reading of the papers, to be checked",
+  "general engineering knowledge": "General engineering knowledge, not from your papers",
+  "AI recommendation/opinion": "AI advice",
+  "calculated by code": "Worked out by the app",
+  "owner assumption": "Your assumption",
+  "unverified, needs confirmation": "Not confirmed: check before using",
+};
+
+/** One small quiet line for the part it belongs to; the full class and the reason stand in the closed "How I got this". */
 export function EvidenceLabel({ label, why }: PlacedLabel) {
   return (
-    <p className="mt-1 text-xs" data-evidence={label}>
-      <span className={`inline-block rounded-[var(--radius-sm)] border px-1.5 py-0.5 font-medium ${tone(label)}`}>
-        Basis: {label}
-      </span>
-      {why ? <span className="ms-1.5 text-slateish-500">({why})</span> : null}
+    <p className={`answer-basis ${tone(label)}`} data-evidence={label} title={why ?? undefined}>
+      {PLAIN_BASIS[label]}
     </p>
   );
+}
+
+export const UNCONFIRMED: EvidenceClass = "unverified, needs confirmation";
+
+/** The labels where they are read: a doubt stands before its part, every other label after it, and one that repeats is said once, at the
+ *  end of its last part. `blocks` in the order they are drawn. */
+export function quietLabels<B extends { kind: string }>(blocks: readonly B[]): B[] {
+  type Evidence = B & PlacedLabel;
+  const parts: { label: Evidence | null; body: B[] }[] = [{ label: null, body: [] }];
+  for (const b of blocks) {
+    if (b.kind === "evidence") parts.push({ label: b as Evidence, body: [] });
+    else parts[parts.length - 1].body.push(b);
+  }
+  return parts.flatMap(({ label, body }, i) => {
+    if (!label) return body;
+    if (label.label === UNCONFIRMED) return [label, ...body];
+    return parts[i + 1]?.label?.label === label.label ? body : [...body, label];
+  });
 }

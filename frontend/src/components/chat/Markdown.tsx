@@ -23,7 +23,7 @@ import {
   type BlockKind,
 } from "./visual/visualSpec";
 import type { ChatEvidenceSection, VisualCheck } from "../../types/api";
-import { EvidenceLabel, type EvidenceClass, placeLabels } from "./evidenceLabel";
+import { EvidenceLabel, type EvidenceClass, placeLabels, quietLabels } from "./evidenceLabel";
 
 type Block =
   | { kind: "visual"; visual: BlockKind | "table"; raw: string }
@@ -34,6 +34,8 @@ type Block =
   | { kind: "list"; ordered: boolean; items: string[] }
   | { kind: "paragraph"; lines: string[] };
 
+/** A first paragraph longer than this is prose, not the answer in one sentence. */
+const LEAD_LONGEST = 240;
 const BULLET = /^\s*[-*•]\s+(.*)$/;
 const NUMBERED = /^\s*\d+[.)]\s+(.*)$/;
 const HEADING = /^\s*(#{1,3})\s+(.*)$/;
@@ -282,7 +284,10 @@ export function Markdown({
   evidenceSections?: readonly ChatEvidenceSection[] | null;
   className?: string;
 }) {
-  const blocks = blocksOf(text, evidenceSections);
+  const blocks = quietLabels(blocksOf(text, evidenceSections));
+  // the answer itself, when it comes in one short paragraph: read first, so drawn larger
+  const opening = blocks.find((b) => b.kind !== "evidence");
+  const lead = opening?.kind === "paragraph" && opening.lines.join(" ").replace(/\[S\d[^\]]*\]/g, "").length <= LEAD_LONGEST ? opening : null;
   const calcTotal = answerCalcCounts(blocks, visualChecks);
   return (
     <div className={`chat-markdown space-y-3 text-[15px] leading-7 text-slateish-200 ${className}`}>
@@ -311,7 +316,7 @@ export function Markdown({
           );
         }
         return (
-          <p key={i}>
+          <p key={i} className={b === lead ? "answer-lead" : undefined}>
             {b.lines.map((line, j) => (
               <span key={j}>
                 {j > 0 && <br />}

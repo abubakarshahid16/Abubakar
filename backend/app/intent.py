@@ -497,6 +497,9 @@ def is_spec_shaped(text: str) -> bool:
 SMALL_TALK = ("greeting", "thanks", "acknowledgement", "farewell", "about_the_assistant",
               "empty", "not_a_question")
 
+#: Of these, what code answers at once in one friendly line on every engine.
+SAID_BY_CODE = frozenset({"greeting", "thanks", "acknowledgement", "farewell", "empty"})
+
 #: Rewrite styles, in the words the chips and the reader use.
 STYLES = {
     "points": r"\b(?:in|as|into)\s+(?:bullet\s+)?points\b|\bbullet(?:ed)?\s*(?:points|list)?\b|\bas\s+a\s+list\b",
@@ -720,10 +723,10 @@ def is_collection_summary(message: str, *, selected_document_count: int = 0) -> 
 def small_talk_reply(kind: str, *, provider_line: str) -> str:
     """A natural reply to small talk. `provider_line` says honestly who answers."""
     replies = {
-        "greeting": "Hi! Ask me anything - about your documents, a standard, or engineering in general.",
+        "greeting": "Hello! What would you like to know?",
         "thanks": "You're welcome. Anything else?",
         "acknowledgement": "Okay. What would you like to look at next?",
-        "farewell": "Goodbye - your conversation is saved here if you want to pick it up later.",
+        "farewell": "Goodbye. Your conversation is saved here.",
         "about_the_assistant": (
             "I'm the chat in RAG Intelligence. I answer from your documents and show the page each "
             "point came from, and I can answer general engineering questions too - those are "

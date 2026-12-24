@@ -62,6 +62,7 @@ CLASSES = (
 #: Why code relabelled a section (fixed words, never document text).
 WHY_QUOTE = "a quote was not found on the cited page"
 WHY_UNCITED = "a figure, code, clause or obligation with no quoted source"
+WHY_READING = "a sentence of it has no quote of its own"
 WHY_UNQUOTED = "words in quotation marks with no checked source"
 WHY_CLAUSE = "a clause number was not found in the cited source"
 WHY_NO_QUOTE = "no quoted source"
@@ -93,6 +94,37 @@ A "verified" section quotes every statement as [Sn "exact words"], with every fi
 Your own reasoning, engineering knowledge and advice are wanted: give them in their own section with their label instead of leaving
 them out. Never invent a quote, a clause number or a reference: code checks them and relabels a section that does not pass. Never
 label anything "calculated by code": only code does that."""
+
+#: How a chat answer is written (owner, 25 Dec 2026: "not easy to read", "too slow"; a contract question came back as 2,500 words, the same
+#: list twice, with the direct answer last). Told to every route of chat that writes from the documents.
+WRITE = """
+
+HOW TO WRITE: a busy manager reads this in ten seconds.
+- The FIRST line answers the question directly in one short bold sentence with the figure, the date or yes / no in it, and its citation. Put
+  there only what a source you quote says; a point you could not confirm is never the first line.
+- Then at most three short points (one line each) with what changes the decision: the exception, the condition, what to check. Then stop.
+- Longer only when the question asks for a list, a comparison, a summary or details. Then give the list ONCE: never a list and a table of the same.
+- Plain words. No introduction, no "let me check", no account of how you searched, no closing summary, no repeated point.
+- A real doubt is one short sentence beside the point it concerns.
+- A source is written only as [S3 "exact words"]: never its title or name inside the brackets."""
+
+#: Where to look, and when "not found" may be said (live, 25 Dec 2026: "delay penalties" was refused although the contract answers it).
+SEARCH_RULE = """
+
+BEFORE YOU SAY SOMETHING IS NOT THERE: people ask in everyday words and documents use their own. Think which words a contract or a standard uses
+for the thing asked, and search those too (a penalty for delay stands as liquidated damages or a reduction in contract price; a cap as a limit or
+aggregate liability; a guarantee as warranty or defects liability; who wins in a conflict as order of precedence). A question about money, time,
+duties or risk is settled by the contract's own agreement and schedules: look there first and read the whole article. A source
+marked "older revision" is not in force: open the same article in the newer copy and answer from that; when you cannot, say so in one sentence. Only after at least three searches with different words may you say it was not found, and then say which words you tried. Never tell the
+person to upload a document.
+BEFORE YOU SAY SOMETHING WAITS, IS NEW OR HAS NO ANSWER: read that letter or form whole, every page, and look for the other papers with the same
+number and the later ones on the same subject; the answer often stands on its other page or in the next letter. Give the date of what you report;
+when that date has passed, say so. Stop searching as soon as the deciding text is read whole."""
+
+
+def writing() -> str:
+    return SEARCH_RULE + WRITE
+
 
 _NEWLINES = re.compile("\r\n|[\r\u2028\u2029\u0085]")
 _SPACES = re.compile("[\t\v\f\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\ufeff\u200b-\u200d\u2060]")
@@ -136,6 +168,8 @@ _OBLIGATION = re.compile(
 #: Words in quotation marks (two words or more) in a sentence that cites nothing.
 _QUOTED_WORDS = re.compile(r'"([^"\n]{3,400}+)"|“([^”\n]{3,400}+)”')
 SEGMENT_CAP = 2000
+#: A word with a digit in it: "90", "7.4", "S-101".
+_FIGURE = re.compile(r"(?<![\w.\-/])(?=[\w.,\-/]{0,39}\d)[\w.,\-/]{1,40}")
 SOURCE_CAP = 200_000
 
 #: What a failed citation leaves behind, tidied: a lead-in that pointed at it, empty brackets, double spaces, an emptied bold.
@@ -336,6 +370,18 @@ class Section:
     unresolved: int = 0  # a clause number not found in the cited source
     content: bool = False  # anything of it is shown
     cited: list[dict] = field(default_factory=list)
+    #: the uncited sentences counted in `unchecked`
+    loose: list[str] = field(default_factory=list)
+
+    def borne_out(self) -> bool:
+        """Every figure and code of the uncited sentences stands in a source this section quotes, and a quote of it passed: the sentences are
+        the AI's reading of that source, not a claim from nowhere. Nearly every part read "unverified" although 13 of 13 points were found on
+        their pages (live, 25 Dec 2026), so the word had lost its meaning."""
+        if not self.verified or len(self.loose) != self.unchecked:
+            return False
+        text = " ".join(str(p.get("text") or "")[:SOURCE_CAP] for p in self.cited)
+        there = {t.strip(".,") for t in _FIGURE.findall(text)}
+        return all(t.strip(".,") in there for words in self.loose for t in _FIGURE.findall(words))
 
     def label(self) -> tuple[str | None, str | None]:
         """(the label shown, why code changed it or None)."""
@@ -346,13 +392,16 @@ class Section:
             problems.append(WHY_QUOTE)
         if self.unresolved:
             problems.append(WHY_CLAUSE)
-        if self.unchecked:
+        reading = bool(self.unchecked) and self.borne_out()
+        if self.unchecked and not reading:
             problems.append(WHY_UNCITED)
         if self.unquoted:
             problems.append(WHY_UNQUOTED)
         claimed = self.claimed
         if claimed == UNVERIFIED:
             return UNVERIFIED, None
+        if reading and not problems and claimed in (CONTRACT, STANDARD):
+            return INTERPRETATION, _why(claimed, [WHY_READING])
         if claimed == CALCULATED:
             return UNVERIFIED, _why(claimed, [WHY_CODE, *problems])
         if claimed in (CONTRACT, STANDARD) and not problems and not self.verified:

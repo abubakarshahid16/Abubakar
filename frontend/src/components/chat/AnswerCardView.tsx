@@ -6,6 +6,7 @@ import { ComparisonScopeNotice as ComparisonScopeNoticeView } from "./Comparison
 import { type AnswerView, type UpgradeFailure, asksForComparison, documentsAnsweredFrom, sourcesOf, asSentence, formatDuration, Chip, ChipMark, CitedProse, Label, ReportAction, UpgradeFailureNotice } from "./AnswerCardContent";
 import { CorpusPart, CountsBoundedNote, GuidanceAnswer, MetadataAnswer } from "./AnswerNonDocument";
 import { AnalystAnswer } from "./AnalystAnswer";
+import { QuickAnswer } from "./QuickAnswer";
 import { QueryRecordsAnswer } from "./QueryRecordsAnswer";
 import { InsufficientAnswer } from "./AnswerInsufficient";
 import { ComparisonAnswer } from "./AnswerComparison";
@@ -94,6 +95,8 @@ function AnswerCardBody({
   presentationSources,
   explainNote,
   explainingNote,
+  onAsk,
+  asking,
 }: {
   view: AnswerView;
   onSelectSource: (i: number) => void;
@@ -125,6 +128,9 @@ function AnswerCardBody({
   /** What pressing Explain costs, for the engine that will answer it. */
   explainNote?: string;
   explainingNote?: string;
+  /** asks the next question an answer offers */
+  onAsk?: (question: string) => void;
+  asking?: boolean;
 }) {
   const sources = sourcesOf(view);
   // Counted from this answer's own evidence. The notice renders only at
@@ -158,6 +164,8 @@ function AnswerCardBody({
     // split back apart on the heading rather than shown twice.
     return <GuidanceAnswer view={view} />;
   }
+
+  if (view.quick && !view.withheld) return <QuickAnswer quick={view.quick} onAsk={onAsk} disabled={asking} />;
 
   if (view.analysis && !view.withheld) return <AnalystAnswer analysis={view.analysis} />;
 

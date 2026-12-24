@@ -488,7 +488,7 @@ MUTATIONS: tuple[Mutation, ...] = (
         id="M972", phase=83, runner="vitest",
         description="the server's notices (engineer's judgement) are dropped",
         path=FRONTEND_SRC / 'components' / 'chat' / 'AssistantAnswer.tsx',
-        anchor='      {!withheld && <Notices notices={m.notices ?? []} />}\n',
+        anchor='      <Notices notices={m.notices ?? []} />\n',
         replacement='',
         target="src/views/ChatView.redesign.test.tsx",
         keyword='engineer notice',

@@ -823,7 +823,6 @@ export function ChatView({
             <StreamingAnswer
               steps={pending.steps}
               text={pending.text}
-              verification={pending.verification}
               onStop={() => void stop()}
               stopping={pending.stopping}
               seconds={elapsed}

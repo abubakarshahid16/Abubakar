@@ -3891,6 +3891,8 @@ class ChatPresentation(BaseModel):
     analysis: dict | None = Field(
         None, description="the side panel's analyst (`chat_analyst`): {headline, cards, why, decide, against, limits, chart, evidence, unchecked, ...}; "
         "quotes, counts and numbers checked by code, the rest an AI reading to be checked")
+    quick: dict | None = Field(
+        None, description="a known question answered at once by code (`chat_quick`): {parts: [{head, points: [{text, to}]}], next: {label, ask, note}, how}")
     review_offer: list[dict] = Field(
         [], description="'review / check these': the selected papers to start the real Review on (the comment sheet)")
     picked: list[dict] = Field(

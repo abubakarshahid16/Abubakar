@@ -295,6 +295,27 @@ def _page_list(value) -> list[int] | None:
 PER_PAPER, MAX_PASSAGES = 3, 40
 
 
+#: A paper of at most this many pages is a letter or a form: one page of it is not the paper.
+SHORT_PAPER = 6
+
+
+def part_read_note(conn, passages: list[dict]) -> str:
+    """Which short papers among these passages were seen only in part (ids and page numbers only; "" when none). A letter's first page held
+    COMPANY's signed approval; the answer saw page 2 alone and told the reader to chase that approval (live, 25 Dec 2026)."""
+    seen: dict[str, set[int]] = {}
+    for p in passages:
+        first, last = p.get("page_start"), p.get("page_end")
+        if p.get("document_id") and isinstance(first, int):
+            seen.setdefault(str(p["document_id"]), set()).update(range(first, (last if isinstance(last, int) and last >= first else first) + 1))
+    said = []
+    for doc in sorted(seen):
+        row = conn.execute("SELECT page_count FROM documents WHERE id = ?", (doc,)).fetchone()
+        pages = row[0] if row else None
+        if pages and pages <= SHORT_PAPER and (left := sorted(set(range(1, pages + 1)) - seen[doc])):
+            said.append(f"document {doc} has {pages} pages and you have not seen page {', '.join(map(str, left))}")
+    return f"Short papers seen only in part: {'; '.join(said)}. Read the missing pages before you say what such a paper asks, decides or leaves open." if said else ""
+
+
 def run_search_documents(input: dict, *, allowed_document_ids: frozenset[str]) -> ToolRun:
     query = str(input.get("query") or "").strip()
     raw_picked = input.get("document_ids")
@@ -333,7 +354,8 @@ def run_search_documents(input: dict, *, allowed_document_ids: frozenset[str]) -
              f"{len(tags)} place(s) where a tag of the query stands, read from the text layer by code" if tags else "", unread]
     return ToolRun("search_documents", input, "Searched your documents", True, sources + extra + tags + readings,
                    note="; ".join(n for n in notes if n),
-                   context_documents=sorted({r["document_id"] for r in readings}), caveat=unread)
+                   context_documents=sorted({r["document_id"] for r in readings}),
+                   caveat="\n".join(c for c in (unread, part_read_note(connect(), sources)) if c))
 
 
 def labelled_sources(passages: list[dict]) -> list[dict]:

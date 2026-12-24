@@ -1549,6 +1549,7 @@ export interface ChatPresentation {
   /** The in-app assistant: a question about the technical queries themselves, counted by code (`chat_queries`), with what each link needs. */
   query_records?: QueryRecords | null;
   /** The side panel's analyst (`chat_analyst`): what the records and papers mean together; quotes, counts and numbers checked by code. */
+  quick?: QuickRecords | null;
   analysis?: Analysis | null;
   /** "Review these": the real Review offered for each selected paper (never a chat summary in its place). */
   review_offer?: { document_id: string; title: string; status: string }[];
@@ -3395,6 +3396,13 @@ export interface Analysis {
   /** every question any sentence or list of the answer names: its short number and id */
   names?: Record<string, string>;
   seconds: number; papers: number; pages: number; questions: number; closed: number; drafts_out?: number;
+}
+
+/** A question the app knows whole, answered at once by code (`chat_quick.py`). */
+export interface QuickRecords {
+  parts: { head: string; points: { text: string; to: string | null }[] }[];
+  next: { label: string; ask: string; note: string | null } | null;
+  how: string[];
 }
 
 export interface QueryRecords {

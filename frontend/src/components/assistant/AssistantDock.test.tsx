@@ -196,6 +196,27 @@ describe("the assistant beside every page", () => {
     expect(askStream.mock.calls[3][1]).not.toHaveProperty("document_ids");
   });
 
+  it("takes the next question while one is answered, and asks it by itself afterwards", async () => {
+    let finish: (v: unknown) => void = () => undefined;
+    askStream.mockReturnValueOnce(new Promise((r) => { finish = r; }));
+    render(dock());
+    openIt();
+    type("Which invented clause is first?");
+    await waitFor(() => expect(askStream).toHaveBeenCalledTimes(1));
+    for (const q of ["Which one is second?", "Not this one"]) {
+      fireEvent.change(screen.getByLabelText("Your question"), { target: { value: q } });
+      fireEvent.click(screen.getByRole("button", { name: "Ask next" }));
+    }
+    expect(screen.getByText("Which one is second?")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Do not ask: Not this one" }));
+    expect(askStream).toHaveBeenCalledTimes(1);
+    finish(answer([]));
+    await waitFor(() => expect(askStream).toHaveBeenCalledTimes(2));
+    expect(askStream.mock.calls[1][1]).toMatchObject({ question: "Which one is second?" });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Ask" })).toBeInTheDocument());
+    expect(askStream).toHaveBeenCalledTimes(2);
+  });
+
   it("goes on writing while the person is on Chat, and opens nothing for a person who has moved on", async () => {
     let finish: (v: unknown) => void = () => undefined;
     askStream.mockReturnValue(new Promise((done) => { finish = done; }));

@@ -19,8 +19,8 @@ describe("evidence labels per section", () => {
     const sections = [rec(lines, 0, "general engineering knowledge"), rec(lines, 2, "unverified, needs confirmation", "a quote was not found on the cited page")];
     expect(blocksOf(lines.join("\n"), sections).map((b) => b.kind)).toEqual(["evidence", "paragraph", "evidence", "paragraph"]);
     const { container } = render(<Markdown text={lines.join("\n")} evidenceSections={sections} />);
-    expect(screen.getByText("Basis: general engineering knowledge")).toBeInTheDocument();
-    expect(screen.getByText("(a quote was not found on the cited page)")).toBeInTheDocument();
+    expect(screen.getByText("General engineering knowledge, not from your papers")).toBeInTheDocument();
+    expect(screen.getByText("Not confirmed: check before using")).toHaveAttribute("title", "a quote was not found on the cited page");
     expect(container.querySelectorAll("[data-evidence]")).toHaveLength(2);
   });
 
@@ -55,6 +55,20 @@ describe("evidence labels per section", () => {
     expect(placeLabels(lines, [{ ...rec(lines, 0, "owner assumption"), line: 9 }]).size).toBe(0);
     const { container } = render(<Markdown text="One line." evidenceSections={[rec(lines, 0, "owner assumption", "<img src=x onerror=alert(1)>")]} />);
     expect(container.querySelector("img")).toBeNull();
-    expect(container.textContent).toContain("<img src=x onerror=alert(1)>");
+    expect(container.querySelector("[data-evidence]")).toHaveAttribute("title", "<img src=x onerror=alert(1)>");
+  });
+
+  it("the answer is read first: a doubt stands before its part, any other label after it, and the same one is said once", () => {
+    const lines = ["**Yes, within 30 days.**", "", "The notice is written.", "", "Nobody knows the rest."];
+    const same = "verified contract fact";
+    const { container } = render(<Markdown text={lines.join("\n")} evidenceSections={[rec(lines, 0, same), rec(lines, 2, same), rec(lines, 4, "unverified, needs confirmation")]} />);
+    expect([...container.querySelectorAll("p")].map((p) => p.textContent)).toEqual([
+      "Yes, within 30 days.", "The notice is written.", "From the contract, words found on the page", "Not confirmed: check before using", "Nobody knows the rest."]);
+    expect(container.querySelector(".answer-lead")).toHaveTextContent("Yes, within 30 days.");
+  });
+
+  it("a long first paragraph is prose, not the answer in one sentence", () => {
+    const { container } = render(<Markdown text={"word ".repeat(80)} />);
+    expect(container.querySelector(".answer-lead")).toBeNull();
   });
 });

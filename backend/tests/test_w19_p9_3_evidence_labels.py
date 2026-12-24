@@ -191,7 +191,7 @@ def test_e0_switch_off_prompts_and_correction_are_mains(labels):
     labels(False)
     assert answer_sections.prompt() == ""
     assert chat_claude_first.system_prompt() + answer_sections.PROMPT == on_first
-    assert chat_agentic._labelled_system(chat_agentic.SYSTEM) == chat_agentic.SYSTEM
+    assert chat_agentic._labelled_system(chat_agentic.SYSTEM) == chat_agentic.SYSTEM + answer_sections.writing()
     assert (
         chat_agentic._labelled_correction(chat_agentic.CORRECTION)
         == chat_agentic.CORRECTION

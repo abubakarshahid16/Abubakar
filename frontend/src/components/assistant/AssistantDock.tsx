@@ -80,6 +80,8 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
   const [query, readQuery] = useOpenQuery(open ? queryId : null);
   const [asides, setAsides] = useState<Aside[]>([]);
   const [looking, setLooking] = useState(false);
+  /** questions typed while one is being answered: asked by themselves, one after the other */
+  const [waiting, setWaiting] = useState<string[]>([]);
   const insideFor = useRef<string | null>(null);
   const busy = Boolean(writing) || looking;
   const fresh = messages.length === 0 && !writing && asides.length === 0;
@@ -107,8 +109,9 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
   /** `inside`: asked again after the papers' names were not what the person meant */
   const send = async (raw: string, paper = reading, inside = false) => {
     const asked = raw.trim();
-    if (!asked || busy) return;
+    if (!asked) return;
     setText("");
+    if (busy) { setWaiting((all) => [...all, asked]); return; }
     const page = pageMeant(asked);
     if (page) { if (page === "chat" && thread.id) onOpenChat(thread.id); else onOpen(`/${page}`); return; }
     if (inside) insideFor.current = asked; // given back after a failure and asked again, it still goes inside
@@ -134,6 +137,13 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
     if (!answered) setText((now) => now || asked); // the question is given back when no answer came
     else if (asksToOpen(asked) && rows?.length === 1 && here.current === from) onOpen(`/technicalQueries/${encodeURIComponent(rows[0].id)}`);
   };
+  const ask = useRef(send);
+  ask.current = send;
+  useEffect(() => {
+    if (busy || waiting.length === 0) return;
+    setWaiting((all) => all.slice(1));
+    void ask.current(waiting[0]);
+  }, [busy, waiting]);
   // a link to a page of the app opens it beside the panel instead of loading the app again
   const follow = (e: MouseEvent) => {
     const link = (e.target as HTMLElement).closest("a");
@@ -148,7 +158,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
     ? <p className="assistant-unread" role="alert">I could not read this as a count or a list, and Claude, which reads the rest, is not connected now. Try a full sentence, such as &ldquo;How many CFCs are for an engineer to check?&rdquo;</p>
     : <ErrorState error={failure} />);
   const inChat = () => onOpenChat(thread.id);
-  const startNew = () => { insideFor.current = null; setAsides([]); thread.startNew(); };
+  const startNew = () => { setWaiting([]); insideFor.current = null; setAsides([]); thread.startNew(); };
   const last = asides[asides.length - 1];
   const asidesAfter = (n: number) => asides.filter((a) => a.after === n).map((a) => (
     <div key={`beside-${a.key}`} className="assistant-aside" ref={a === last && a.after === messages.length ? turn : undefined}>
@@ -181,7 +191,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
           const records = m.query_records ?? m.payload?.query_records;
           if (records) return <Fragment key={m.id}><QueryRecordsAnswer records={records} />{asidesAfter(i + 1)}</Fragment>;
           return (
-            <Fragment key={m.id}><AssistantAnswer message={m} question={messages[i - 1]?.text ?? null} activeSource={null} onSelectSource={inChat}
+            <Fragment key={m.id}><AssistantAnswer beside message={m} question={messages[i - 1]?.text ?? null} activeSource={null} onSelectSource={inChat}
               onAsk={(q) => void send(q)} busy={Boolean(writing)}
               onFeedback={thread.id ? async (helpful) => {
                 const r = await api.chatFeedback(thread.id!, m.id, helpful);
@@ -192,8 +202,14 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
         })}
         {writing && <>
           <UserMessage message={{ text: writing.question, carried_terms: [] }} />
-          <StreamingAnswer steps={writing.steps} text={writing.text} verification={writing.verification} onStop={thread.stop} stopping={writing.stopping} seconds={seconds} />
+          <StreamingAnswer steps={writing.steps} text={writing.text} onStop={thread.stop} stopping={writing.stopping} seconds={seconds} />
         </>}
+        {waiting.map((q, n) => (
+          <div key={`${n}-${q}`} className="assistant-waiting">
+            <p><strong>Next:</strong> {q}</p>
+            <button type="button" aria-label={`Do not ask: ${q}`} onClick={() => setWaiting((all) => all.filter((_, i) => i !== n))}>Remove</button>
+          </div>
+        ))}
         {!fresh && failed}
       </div>
       <p className="assistant-dock__said" role="status">{busy ? "The assistant is answering." : messages.length + asides.length > 0 ? "The answer is ready." : ""}</p>
@@ -219,9 +235,9 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(text); } }}
           />
-          <button type="submit" disabled={!text.trim() || busy}>Ask</button>
+          <button type="submit" disabled={!text.trim()}>{busy ? "Ask next" : "Ask"}</button>
         </form>
-        <p className="assistant-note">It opens pages and prepares answers. Approving and sending stay with you.</p>
+        {fresh && <p className="assistant-note">It opens pages and prepares answers. Approving and sending stay with you.</p>}
       </footer>
     </aside>
   );

@@ -1229,6 +1229,41 @@ _QUOTE_BEFORE_MARKER = re.compile(
     r'(["\u201c])(?![^"\u201c\u201d\n\]]*\[S\d)([^"\u201c\u201d\n\]]{8,400}?)(["\u201d])(?=[ \t]{0,3}\[S(\d+)\])')
 
 
+_MARK_NUMBER = re.compile(r"S(\d{1,3})(?!\w)")
+_QUOTED_PART = re.compile(r'["\u201c]([^"\u201c\u201d]{1,900})["\u201d]')
+
+
+#: Two marks in one pair of brackets: [S1 "...", S2 "..."].
+_NEXT_MARK = re.compile(r'(["\u201d])[ \t]{0,3}[,;][ \t]{0,3}(S\d{1,3}[ \t]{0,3}[:,]?[ \t]{0,3}["\u201c])')
+
+
+#: A mark with other brackets inside: [S17 [X] Process; [X] Piping] (a form's ticked boxes). Never over another source's mark.
+_NESTED_MARK = re.compile(r"\[S\d{1,3}(?!\w)(?:[^\[\]\n]|\[(?!S\d)[^\[\]\n]{0,80}\]){0,1200}\]")
+
+
+def clean_marks(text: str) -> str:
+    """A source mark with something else in it than the exact quote, as a mark the check and the screen can read: "[S27 Schedule "H" and its
+    Attachments]" printed the machine's own mark in 14 of 16 lines (live, 25 Dec 2026). Words quoted inside stay the quote to be checked; a
+    source's name is taken out; "[S1, S2]" is two marks. A mark is never made into a quote it did not hold."""
+    if "[S" not in text:
+        return text
+    from .technical_query_reply_format import _whole_quotes
+
+    def one(m: re.Match) -> str:
+        mark = m.group(0)
+        if _QUOTED_CITATION.fullmatch(mark):
+            return mark
+        quoted = next((q for q in _QUOTED_PART.findall(mark) if len(re.findall(r"\w+", q)) >= 3), None)
+        unquoted = _QUOTED_PART.sub(" ", mark)
+        numbers = list(dict.fromkeys(_MARK_NUMBER.findall(unquoted)))
+        if quoted:
+            return f'[S{numbers[0]} "{quoted}"]'
+        return " ".join(f"[S{n}]" for n in numbers)
+
+    text = _NESTED_MARK.sub(lambda m: "[" + re.sub(r"[\[\]]", "", m.group(0)) + "]", text)
+    return SOURCE_MARK.sub(one, _whole_quotes(_NEXT_MARK.sub(r"\1] [\2", text)))
+
+
 def lift_quote_before_marker(text: str) -> str:
     """`"exact words" [S1]` -> `"exact words" [S1 "exact words"]` (see `_QUOTE_BEFORE_MARKER`); other text is unchanged."""
     def repl(m: re.Match) -> str:
@@ -1843,6 +1878,8 @@ def verify_claims(text: str, passages: list[dict], *,
     stashed = chat_visual_blocks.Stash()
     if visual_blocks:
         text, stashed = chat_visual_blocks.stash(text, passages)
+    if evidence_labels:
+        text = clean_marks(text)
     text = lift_quote_before_marker(text)  # `"exact words" [S1]` is checked as the quote the screen shows
     labelled = bool(evidence_labels)
     query_labels = bool(label_failed) and not labelled
@@ -1952,6 +1989,7 @@ def verify_claims(text: str, passages: list[dict], *,
                         segment = answer_sections.unquote(segment)
                     if (checkable(bare, question) and not bare.rstrip().endswith(":")) or obliges:
                         section().unchecked += 1
+                        section().loose.append(bare)
                     elif quotes:
                         pass
                     elif narration_on and _is_filler_narration(segment):
