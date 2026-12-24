@@ -103,7 +103,7 @@ def test_d2_words_recognised_from_a_scan_are_found_read_and_said_to_be_recognise
 
 
 def test_words_are_found_whatever_the_spacing_of_the_page(library):
-    _doc("gaps", "INV-GAPS-1.pdf", "The  blue valve \nshall stay   closed.")
+    _doc("gaps", "INV-GAPS-1.pdf", "The  blue valve \n\t shall\u00a0stay         closed.")
     assert said(library_reader.Reader({"gaps"}).call("find_words", {"words": "blue valve shall stay closed"})).startswith("1 page(s)")
 
 
@@ -197,10 +197,12 @@ def test_d4_a_source_the_letter_names_but_does_not_give_is_labelled(library):
 
 
 @pytest.mark.parametrize(("quote", "page", "found"), [
-    ("the flush  plan shall be \u201cPlan 53B\u201d", 'x The flush plan shall be "Plan 53B" for', 'The flush plan shall be "Plan 53B"'),
+    ("the flush  plan shall be \u201cPlan 53B\u201d", 'x The flush plan shall be "Plan 53B" for', 'The flush plan shall be "Plan 53B'),
     ("10 \u2013 12 bar at the seal", "about 10 - 12 bar at the seal.", "10 - 12 bar at the seal"),
     ("12 bar at the seal", "about 112 bar at the seal", None), ("shall not exceed 12", "it shall not exceed 125 bar", None),
-    ("is 5 bar or more", "it is 5 bar or more", "is 5 bar or more"), ("5 bar at the seal", "about 1.5 bar at the seal", None), ("5 bar at the seal", "about -5 bar at the seal", None),
+    ("is 5 bar or more", "it is 5 bar or more", "is 5 bar or more"), ("5 bar at the seal", "about 1.5 bar at the seal", None), ("it shall not exceed 5.", "it shall not exceed 5.5 bar", None),
+    ("as in clause 7.2.", "as in clause 7.2.1 here", None), (".5 bar at the seal", "about 1.5 bar at the seal", None), ("2 inch valves are used", "1/2 inch valves are used", None),
+    ("conforming seals are accepted", "non-conforming seals are accepted", None), ("it is so agreed here.", "It is so agreed here. Next", "It is so agreed here."), ("5 bar at the seal", "about -5 bar at the seal", None),
     ("acceptable for sour service", "unacceptable for sour service, but acceptable for sour service water", "acceptable for sour service"), ("shall be", "it shall be so", None), ("short", "a short page", None), ("", "a page", None),
 ])  # fmt: skip
 def test_a_quote_may_differ_only_in_spacing_case_and_the_shape_of_marks(quote, page, found):
@@ -245,9 +247,15 @@ def test_a_picture_is_no_way_round_the_quote_check(library):
 @pytest.mark.parametrize(("mark", "plain"), [
     ("[S1, S2]", "[S1][S2]"), ("[S1-S3]", "[S1][S2][S3]"), ("[S1 and S2]", "[S1][S2]"), ("[S2, page 4]", "[S2]"), ("[S1; 3]", "[S1][S3]"),
     ("[S1 to 3]", "[S1][S2][S3]"), ("[ S1 ]", "[S1]"), ("[s2]", "[S2]"), ("[S1, clause 7.2, page 1]", "[S1]"), ("[see page 4]", "[see page 4]"),
+    ("[see S1]", "[S1]"), ("[S1 and 2, page 4]", "[S1][S2]"), ("[S1\u2013S3, page 4]", "[S1][S2][S3]"), ("[S355JR]", "[S355JR]"),
+    ("[S1, except for small valves]", "(except for small valves) [S1]"),
 ])  # fmt: skip
 def test_every_shape_of_a_source_mark_is_read(mark, plain):
     assert D.plain_marks(f"It is so {mark}.") == f"It is so {plain}."
+
+
+def test_a_mark_after_the_full_stop_goes_with_its_sentence():
+    assert D.plain_marks("COMPANY does not accept it. [S1] [S2]\nNext.") == "COMPANY does not accept it [S1] [S2].\nNext."
 
 
 def test_the_marks_follow_their_source_when_the_numbers_change(library):
@@ -271,6 +279,38 @@ def test_words_outside_the_letter_are_kept_as_notes_and_never_go_into_it():
     parts = D.parts_of("I checked all.\n\nCompany evaluation\nIt applies.\nNotes for COMPANY's engineer\n- internal one\nSources\n[]\nNotes\n- a late one")
     assert parts["evaluation"] == ["It applies."] and parts["resolution"] == []
     assert any("I checked all." in line for line in parts["notes"]) and {"- internal one", "- a late one"} <= set(parts["notes"])
+
+
+@pytest.mark.parametrize("word", ["Note", "Note:", "Notes:", "**Note:**", "Sources of supply"])
+def test_an_ordinary_line_of_the_letter_is_no_heading(word):
+    parts = D.parts_of(f"Company evaluation\nIt applies.\n{word}\nRequest 2 is rejected.\nResolution / instruction\n- Do it.\n{word}\n- Test it.\nSources\n[]")
+    assert "Request 2 is rejected." in parts["evaluation"] and "- Test it." in parts["resolution"] and not parts["notes"]
+
+
+def test_words_after_the_list_of_sources_are_kept(library):
+    item, readable = library
+    after = letter([PLAN, TESTED]) + "\n\nRequest 3 is open [S2]: the vendor data is not held."
+    answer = draft(item, readable, played(after))["result"]["answer"]
+    notes = answer.split("Notes for the engineer (not sent)")[1]
+    assert "the vendor data is not held" in notes and "to be checked" not in answer.split("Notes for the engineer (not sent)")[0]
+
+
+def test_who_asks_is_read_from_the_querys_own_words_alone(library, monkeypatch):
+    from app import chat_model, claude_approved
+    from app import technical_query_direction as TD
+
+    item, _readable = library
+    asked = []
+
+    def generate(system, prompt, **kw):
+        asked.append((prompt, claude_approved.carried()))
+        return {"response": json.dumps({"direction": TD.INTERFACE, "asking_party": "other_party", "type": "IQ"})}
+
+    monkeypatch.setattr(chat_model, "generate", generate)
+    monkeypatch.setattr(TD, "ai_enabled", lambda: True)
+    monkeypatch.setattr(TD, "by_code", lambda query: None)
+    direction, unread = api._who_asks(item)
+    assert asked and not asked[0][1] and TD.is_interface(direction) and unread is None
 
 
 def test_a_second_press_never_starts_a_second_session(library):

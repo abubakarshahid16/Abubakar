@@ -200,23 +200,26 @@ class Reader:
             raise Refused("Give at least two characters.")
         within = [self._open(document_id)["id"]] if document_id else sorted(self.ids)
         most = _limit(limit, 40, 100)
-        like = "%" + re.sub(r"([%_\\])", r"\\\1", asked) + "%"
+        # whatever stands between the words on the page (line breaks, runs of spaces) counts as one space: SQL finds the pages that have the
+        # words in this order, the pattern keeps those where nothing else stands between them
+        like = "%" + "%".join(re.sub(r"([%_\\])", r"\\\1", w) for w in asked.split()) + "%"
+        exact = re.compile(r"\s+".join(map(re.escape, asked.split())), re.IGNORECASE)
+        found, rows = 0, []
         with connect() as conn:
-            rows = conn.execute(  # line breaks and double spaces of the page count as one space
-                "SELECT p.document_id AS d, p.page_no AS n, COALESCE(p.text, '') || ' ' || COALESCE(o.text, '') AS t, COUNT(*) OVER () AS found FROM pages p "
-                "LEFT JOIN page_ocr o ON o.document_id = p.document_id AND o.page_no = p.page_no AND o.error IS NULL "
-                "WHERE p.document_id IN (SELECT value FROM json_each(?)) "
-                "AND replace(replace(replace(COALESCE(p.text, '') || ' ' || COALESCE(o.text, ''), char(10), ' '), '  ', ' '), '  ', ' ') LIKE ? ESCAPE '\\' "
-                "ORDER BY p.document_id, p.page_no LIMIT ?", (json.dumps(within), like, most)).fetchall()  # fmt: skip
-        found = rows[0]["found"] if rows else 0
-        given = self._may_go(r["d"] for r in rows)
+            for r in conn.execute(
+                    "SELECT p.document_id AS d, p.page_no AS n, COALESCE(p.text, '') || ' ' || COALESCE(o.text, '') AS t FROM pages p "
+                    "LEFT JOIN page_ocr o ON o.document_id = p.document_id AND o.page_no = p.page_no AND o.error IS NULL "
+                    "WHERE p.document_id IN (SELECT value FROM json_each(?)) AND COALESCE(p.text, '') || ' ' || COALESCE(o.text, '') LIKE ? ESCAPE '\\' "
+                    "ORDER BY p.document_id, p.page_no", (json.dumps(within), like)):  # fmt: skip
+                if at := exact.search(r["t"]):
+                    found += 1
+                    if len(rows) < most:
+                        rows.append((r["d"], r["n"], _one_line(r["t"][max(0, at.start() - 200) : at.end() + 350])))
+        given = self._may_go(d for d, _n, _t in rows)
         out = [f"{found} page(s) have these words" + (f", the first {most}:" if found > most else ":")]
-        for r in rows:
-            if r["d"] in given:
-                text = _one_line(r["t"])
-                at = max(text.lower().find(asked.lower()), 0)
-                out.append(f"{r['d']} | {self._documents[r['d']]['display_name'] or self._documents[r['d']]['filename']} | page {r['n']} | "
-                           f"...{text[max(0, at - 150) : at + 350]}...")  # fmt: skip
+        for d, n, text in rows:
+            if d in given:
+                out.append(f"{d} | {self._documents[d]['display_name'] or self._documents[d]['filename']} | page {n} | ...{text}...")
         return "\n".join(out)
 
     def list_contents(self, document_id: str) -> str:

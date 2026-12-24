@@ -61,11 +61,15 @@ FORM = "The query is below: its e-mails and attachments, with what was read from
 OPEN = "These attachments are also documents you may open with the tools, to see their pages as pictures: {ids}."
 IN_FORCE = "Contract papers held in more than one revision; the ones in force are:\n{names}\nOlder ones are left out of the library you see."
 
-_HEADS = {"evaluation": r"company evaluation", "resolution": r"resolution\s*/?\s*(?:and\s+)?instructions?", "notes": r"(?:internal\s+|engineer['\u2019]?s\s+)?notes?(?:\s+(?:for|to)\s+[\w '\u2019]{0,40}engineer)?(?:\s*\(not sent\))?", "sources": r"sources"}
+_HEADS = {"evaluation": r"company evaluation", "resolution": r"resolution\s*/?\s*(?:and\s+)?instructions?", "notes": r"(?:internal|engineer['\u2019]?s) notes?|notes? (?:for|to) [\w '\u2019]{0,40}engineer(?: \(not sent\))?|notes? \(not sent\)", "sources": r"sources"}
 _HEAD = re.compile(r"^[ \t#*_]{0,8}(?:" + "|".join(f"(?P<{k}>{v})" for k, v in _HEADS.items()) + r")[ \t*_:]{0,8}$", re.IGNORECASE)
 _MARK = re.compile(r"[ \t]?\[S(\d{1,3})\]")
-#: Any bracket that opens with a source number, however the session wrote it: "[S1, S2]", "[S1-S3]", "[S2, page 4]".
-_BRACKET = re.compile(r"\[\s*(S\s?\d[^\[\]]{0,200})\]", re.IGNORECASE)
+#: "Notes" alone is a heading only after the sources: inside the letter it may be a word of the letter.
+_LATE_NOTES = re.compile(r"^[ \t#*_]{0,8}notes?[ \t*_:]{0,8}$", re.IGNORECASE)
+#: Any bracket that names a source number, however the session wrote it: "[S1, S2]", "[S1-S3]", "[see S2, page 4]".
+_BRACKET = re.compile(r"\[([^\[\]\n]{0,200}?\bS\s?\d{1,3}\b[^\[\]\n]{0,200})\]", re.IGNORECASE)
+_PLACE = re.compile(r"[,;:]?\s*\b(?:see|source|sources|at|in|on)\b|[,;:]?\s*\b(?:pages?|pp?\.|clauses?|sections?|paragraphs?|tables?|figures?)\s*[A-Z]?\d[\d.]*(?:\s*(?:,|and|to|-|\u2013)\s*\d[\d.]*)*", re.IGNORECASE)
+_STOP_THEN_MARK = re.compile(r"([.;])[ \t]*((?:\[S\d{1,3}\][ \t]*)*\[S\d{1,3}\])(?=\s|$)")
 _ONLY_NUMBERS = re.compile(r"S?\s?\d{1,3}(?:\s*(?:,|;|&|and|to|-|\u2013|\u2014)\s*S?\s?\d{1,3})*\s*", re.IGNORECASE)
 _RANGE = re.compile(r"(\d{1,3})\s*(?:-|\u2013|\u2014|to)\s*S?\s?(\d{1,3})", re.IGNORECASE)
 #: The fewest words of a quote that can prove anything ("shall be" stands on every page).
@@ -81,11 +85,15 @@ CLAUSE_NOTE = "The clause number was not seen on the page of its source: {names}
 WORK_NOTE = ("Claude opened the documents itself for this reply: {pages} page(s) of {papers} document(s), {seconds} s, no cost. The app checked that each "
              "quote stands on its page, not that it proves the sentence: read the sources.")
 OUTSIDE_NOTE = "Claude also wrote, outside the letter: {words}"
-BUSY = "a reply to this query is already being written"
+BUSY = "A reply to this query is already being written. It appears here when it is ready."
 
 
 class NotWritten(Exception):
     """No letter came back; the words say why."""
+
+
+class Busy(NotWritten):
+    """Another press is writing the reply now: nothing is wrong."""
 
 
 def enabled() -> bool:
@@ -98,18 +106,19 @@ def enabled() -> bool:
 
 
 def plain_marks(text: str) -> str:
-    """Every source mark as "[S1]" alone, a list or a range written out, a page beside it left out; no other mark may stay in a letter."""
+    """Every source mark as "[S1]" alone and before the full stop of its sentence: a list or a range written out, a page beside it left out,
+    other words of the bracket kept in the sentence. No mark in another shape may stay in a letter: its number would be the session's own."""
 
     def one(m: re.Match) -> str:
-        inside = m.group(1)
-        if _ONLY_NUMBERS.fullmatch(inside):
-            spread = _RANGE.sub(lambda r: ",".join(map(str, range(int(r[1]), min(int(r[2]), int(r[1]) + 20) + 1))) if int(r[1]) <= int(r[2]) else r[0], inside)
-            numbers = re.findall(r"\d+", spread)
-        else:
-            numbers = re.findall(r"\bS\s?(\d+)", inside, re.IGNORECASE)
-        return "".join(f"[S{int(n) % 1000}]" for n in dict.fromkeys(numbers))
+        inside = _PLACE.sub("", m.group(1)).strip(" ,;:.")
+        words = ""
+        if not _ONLY_NUMBERS.fullmatch(inside):
+            words = re.sub(r"\bS\s?\d{1,3}\b(?:\s*(?:,|;|&|and|to|-|\u2013|\u2014)\s*S\s?\d{1,3}\b)*", "", inside, flags=re.IGNORECASE).strip(" ,;:.")
+            inside = " , ".join(x.group(0) for x in re.finditer(r"\bS\s?\d{1,3}\b(?:\s*(?:-|to|\u2013|\u2014)\s*S\s?\d{1,3}\b)?", inside, re.IGNORECASE))
+        spread = _RANGE.sub(lambda r: ",".join(map(str, range(int(r[1]), min(int(r[2]), int(r[1]) + 20) + 1))) if int(r[1]) <= int(r[2]) else f"{r[1]},{r[2]}", inside)
+        return (f"({words}) " if words else "") + "".join(f"[S{int(n)}]" for n in dict.fromkeys(re.findall(r"\d+", spread)))
 
-    return _BRACKET.sub(one, text)
+    return _STOP_THEN_MARK.sub(lambda m: f" {m.group(2)}{m.group(1)}", _BRACKET.sub(one, text))
 
 
 def parts_of(text: str) -> dict[str, list[str]]:
@@ -119,29 +128,41 @@ def parts_of(text: str) -> dict[str, list[str]]:
     now, before = None, []
     for line in str(text or "").replace("\r", "").split("\n"):
         head = _HEAD.match(line)
-        if head:
-            now = head.lastgroup
+        if head or (now == "sources" and _LATE_NOTES.match(line)):
+            now = head.lastgroup if head else "notes"
         elif now:
             out[now].append(line)
         elif line.strip(" `#*_-"):
             before.append(line.strip())
     if not any(line.strip() for line in out["evaluation"]):
         raise NotWritten("its answer could not be read")
+    before += outside_of(out["sources"])
     if before:
         out["notes"].append("- " + OUTSIDE_NOTE.format(words=" ".join(before)))
     return out
 
 
+def _list_in(text: str) -> tuple[list, str]:
+    """(the first JSON list of the text, the words after it); ([], the text) when there is none."""
+    for at in (m.start() for m in re.finditer(r"\[\s*[{\]]", text)):
+        with contextlib.suppress(ValueError):
+            found, end = json.JSONDecoder().raw_decode(text, at)
+            if isinstance(found, list):
+                return found, text[end:]
+    return [], text
+
+
+def outside_of(lines: list[str]) -> list[str]:
+    """What the session wrote after its list of sources (never lost: it becomes a note)."""
+    found, rest = _list_in("\n".join(lines))
+    return [line.strip() for line in rest.split("\n") if line.strip(" `#*_-")] if found else []
+
+
 def sources_of(lines: list[str]) -> dict[int, dict]:
     """{n: the source as the session named it}; what cannot be read is left out, and its marks are then labelled."""
-    text = "\n".join(lines)
-    first, last = text.find("["), text.rfind("]")
-    try:
-        listed = json.loads(text[first : last + 1]) if 0 <= first < last else []
-    except ValueError:
-        listed = []
+    listed = _list_in("\n".join(lines))[0]
     out: dict[int, dict] = {}
-    for s in listed if isinstance(listed, list) else []:
+    for s in listed:
         try:
             out[int(s["n"])] = {"document_id": str(s["document_id"]), "page": int(s["page"]), "clause": " ".join(str(s.get("clause") or "").split())[:40],
                                 "quote": " ".join(str(s.get("quote") or "").split()), "picture": bool(s.get("picture"))}  # fmt: skip
@@ -164,22 +185,25 @@ def on_page(quote: str, page: str) -> str | None:
             plain.append(c)
             places.append(at)
     page_words = "".join(plain)
-    for words in dict.fromkeys((whole, wanted)):
-        start = page_words.find(words)
-        while start >= 0:
-            end = start + len(words)
-            if _whole_words(page_words, start, end):
-                return raw[places[start] : places[end - 1] + 1]
-            start = page_words.find(words, start + 1)
+    start = page_words.find(wanted)
+    while start >= 0:
+        end = start + len(wanted)
+        if _whole_words(page_words, start, end):
+            if whole.endswith(f"{wanted}.") and page_words[end : end + 1] == ".":  # its full stop too, when the page has it there
+                end += 1
+            return raw[places[start] : places[end - 1] + 1]
+        start = page_words.find(wanted, start + 1)
     return None
 
 
 def _whole_words(text: str, start: int, end: int) -> bool:
     """Neither end of the passage lies inside a word or a number (a sign and a decimal point belong to the number)."""
-    before, after = text[max(0, start - 2) : start], text[end : end + 2]
+    before, after = text[max(0, start - 4) : start], text[end : end + 2]
     if (text[start].isalnum() and before[-1:].isalnum()) or (text[end - 1].isalnum() and after[:1].isalnum()):
         return False
-    if text[start].isdigit() and (re.search(r"\d[.,]$", before) or re.search(r"(?:^|\s)[-+]$", before)):
+    if text[start].isdigit() and (re.search(r"[.,]$|\d/$", before) or re.search(r"(?:^|\s)[-+]$", before)):
+        return False
+    if re.search(r"\bnon-$", before):
         return False
     return not (text[end - 1].isdigit() and re.match(r"[.,]\d", after))
 
@@ -287,7 +311,7 @@ def _progress(query_id: str, stop: threading.Event, began: float):
     def shown():
         with I.LOCK:
             if query_id in I.STOPS:  # a second press: two sessions would share one Stop
-                raise NotWritten(BUSY)
+                raise Busy(BUSY)
             I.STOPS[query_id] = stop
             I.PROGRESS[query_id] = {"requests": 0, "sources": 0, "began": began}
         try:

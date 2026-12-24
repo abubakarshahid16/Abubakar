@@ -1812,6 +1812,7 @@ def generate_query_draft(
 def _who_asks(current: dict) -> tuple[dict, str | None]:
     """Who asks whom (`technical_query_direction`): from the query's type or number, else read by the connected Claude app from the query's own
     subject and question alone (no document goes with it), else the contractor's, with a line that says so."""
+    from .. import claude_host
 
     def ask(system: str, prompt: str) -> str:
         host = claude_host.HostProvider(claude_host.TECHNICAL_QUERY, step=technical_query_direction.STEP)
@@ -1833,6 +1834,8 @@ def _direct_draft(query_id: str, current: dict, question: str, readable, attachm
         with technical_query_jobs.drafting_now(query_id):  # the query is being worked on, never "waiting for a person"
             made = technical_query_direct.drafted(query_id, current, question, allowed=readable, attachment_documents=attachment_documents,
                                                   user_id=scope.user_id, evidence_of=again)  # fmt: skip
+    except technical_query_direct.Busy as exc:
+        raise _refuse(409, str(exc)) from exc
     except technical_query_direct.NotWritten as exc:
         raise _refuse(503, technical_query_direct.NOT_WRITTEN.format(why=exc), errors.MODEL_UNAVAILABLE) from exc
     result, citations = made["result"], made["citations"]
