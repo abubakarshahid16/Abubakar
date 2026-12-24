@@ -10,7 +10,7 @@ const views = [
   "Analysis",
   "Reports",
   "Deliverables",
-  "Ingestion",
+  "Files being read",
   "Administration",
 ] as const;
 

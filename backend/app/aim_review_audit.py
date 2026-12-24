@@ -634,7 +634,8 @@ def _cited(conn, run: dict, view: dict, scope, withheld: list) -> list[dict]:
     ]
     accounted += [
         str(n.get("name") or "")
-        for n in view.get("project_documents_cited") or []
+        for key in ("project_documents_cited", "books_kept_out")
+        for n in view.get(key) or []
         if isinstance(n, dict)
     ]
     for key in ("unlisted", "references"):

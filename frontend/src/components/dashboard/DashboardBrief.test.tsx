@@ -1,0 +1,217 @@
+/** The Dashboard's first screen (owner, 24 Dec 2026): what is late or waiting comes first and in that order, each figure is the server's,
+ *  and a figure that did not come is named, never shown as 0. Invented queries, papers and numbers only. */
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { BriefQuery, DashboardBrief as Brief } from "../../api/dashboardBrief";
+import { DashboardBrief } from "./DashboardBrief";
+import { addedTitle, dueTitle, headline, missingFigures, missingNote, missingTitle, needs, readingNote, readingTitle, shortTag, systemFindings, weeksTitle, type Figures } from "./needsYou";
+
+const q = (id: string, days: number | null, status = "In progress"): BriefQuery => ({
+  id, ref: `INV-ACME-TQ-00${id}`, kind: "TQ", subject: `INV-ACME-TQ-00${id} invented lining`, title_short: null, about: null, deadline: null, days_left: days, status, next_action: "",
+});
+const READY = "Awaiting approval";
+
+function brief(over: { late?: BriefQuery[]; waiting?: BriefQuery[]; shared?: number; role?: number } = {}): Brief {
+  const { late = [], waiting = [], shared = 0, role = 0 } = over;
+  return {
+    as_of: "2026-03-10T09:00:00Z", today: "2026-03-10",
+    queries: {
+      open: 5, dated: 4, undated: 1, due_later: 0, weeks: [{ from: "2026-03-01", received: 3, approved: 1 }, { from: "2026-03-08", received: 2, approved: 0 }], late: { count: late.length, rows: late },
+      waiting: { count: waiting.length, by_kind: { TQ: waiting.length }, rows: waiting },
+      due: [{ day: "2026-03-10", queries: [] }, { day: "2026-03-11", queries: [q("7", 1), q("8", 1)] }],
+    },
+    documents: {
+      total: 10, ready: 8, reading: 1, not_searchable: 1, boundary: "Invented boundary.",
+      kinds: [{ id: "contract", label: "Contract", total: 10, ready: 8, reading: 1, not_searchable: 1 }],
+      added: [{ day: "2026-03-09", count: 0 }, { day: "2026-03-10", count: 3 }],
+      needs: [{ id: "role", count: role, of: 10, numbers: null }, { id: "same_number", count: shared * 2, of: 9, numbers: shared }],
+      same_number: shared ? [{ document_id: "d1", number: "INV-1", title: "Invented plan", files: 2 }] : [],
+    },
+    changes: [{ at: "2026-03-10T08:00:00Z", what: "reply_written", count: null, ref: "INV-ACME-TQ-009", query_id: "9" }],
+  };
+}
+const idle = { ...brief(), queries: { ...brief().queries!, open: 0, dated: 0, undated: 0 } };
+const NO_REVIEWS = { reviews_awaiting_decision: 0, recent: [] } as never;
+const NOTHING_LATE = { deliverables_total: 9, alerts: [] } as never;
+const figures = (b: Brief | null | undefined, over: Partial<Figures> = {}): Figures => ({ brief: b, reviews: NO_REVIEWS, missing: [], delivery: NOTHING_LATE, warnings: [], ...over });
+
+describe("the list of what needs a person", () => {
+  it("puts late queries first, then replies waiting, then the papers, and leaves out what is at 0", () => {
+    const f = figures(brief({ late: [q("1", -3), q("2", -1, READY)], waiting: [q("2", -1, READY)], shared: 4, role: 2 }));
+    const list = needs(f);
+    expect(list.map((x) => [x.id, x.count])).toEqual([["late", 2], ["waiting", 1], ["same_number", 4], ["role", 2]]);
+    expect(headline(f, list)).toBe("2 contractor questions are late and 1 reply waits for approval");
+    expect(list[0].title).toBe("1 of them has a reply to approve");
+    expect(list[0].why).toContain("Start with TQ-002: only an engineer\u2019s reading and approval is left.");
+    expect(list[0].decide).toBe("Who reads and approves the replies today?");
+    expect(list[0].action?.to).toEqual({ view: "technicalQueries", search: "?show=overdue" });
+  });
+
+  it("never says which file of a shared number governs", () => {
+    const shared = needs(figures(brief({ shared: 1 })))[0];
+    expect(shared.title).toBe("The app does not guess which file governs");
+    expect(shared.rows[0].open).toEqual({ view: "documents", search: "?needs=same_number&open=d1" });
+  });
+
+  it("says a figure is missing, and never that nothing needs you while one is", () => {
+    const f = figures(brief(), { warnings: null });
+    expect(missingFigures(f)).toEqual(["system checks"]);
+    expect(headline(f, needs(f))).not.toBe("Nothing needs you right now");
+    expect(headline(figures(null), [])).toBe("Today\u2019s figures could not be read");
+    expect(headline(figures(idle), [])).toBe("Nothing needs you right now");
+    expect(headline(figures(brief()), [])).toBe("5 contractor questions are open, none known to be late");
+  });
+
+  it("says nothing is late only when everything with a deadline was read", () => {
+    const late = { deliverables_total: 9, alerts: [{ deliverable_id: "x", title: "Invented", days_overdue: 4 }] } as never;
+    const say = (b: Brief, over: Partial<Figures> = {}) => { const f = figures(b, over); return headline(f, needs(f)); };
+    const waiting = brief({ waiting: [q("2", 2, READY)] });
+    expect(say(waiting, { delivery: late })).toBe("1 deliverable is late and 1 reply waits for approval");
+    expect(say(waiting)).toBe("1 reply waits for approval"); // one open question has no deadline, so nobody can say none is late
+    const dated = { ...waiting, queries: { ...waiting.queries!, undated: 0 } };
+    expect(say(dated)).toBe("No known deadline has passed, and 1 reply waits for approval");
+    expect(say(dated, { delivery: null })).toBe("1 reply waits for approval");
+  });
+
+  it("never says that nothing needs you while a figure is still on its way", () => {
+    expect(headline(figures(idle, { missing: undefined }), [])).toBe("Reading today\u2019s figures");
+  });
+
+  it("an approved late reply is said to be approved, not missing", () => {
+    expect(needs(figures(brief({ late: [q("1", -3, "Approved")] })))[0].title).toBe("It has an approved reply that is not sent");
+  });
+
+  it("the late rows stand worst first, and each reply that only waits for approval says so", () => {
+    const [late] = needs(figures(brief({ late: [q("1", -9, "Approved"), q("2", -8), q("3", -7), q("4", -6), q("5", -5, READY)] })));
+    expect(late.title).toBe("1 of them has a reply to approve");
+    expect(late.rows.map((r) => r.key)).toEqual(["1", "2", "3", "4"]);
+    expect(late.foot).toBe("The 4 longest overdue of 5 are shown.");
+    const [two] = needs(figures(brief({ late: [q("1", -9), q("2", -3, READY)] })));
+    expect(two.rows.map((r) => r.note)).toEqual(["9 days overdue", "3 days overdue, reply ready"]);
+  });
+
+  it("claims no more than was read: a stopped reply, a reader with no papers", () => {
+    const papers = figures(brief({ role: 5 }));
+    expect(needs(papers).find((x) => x.id === "role")!.title).toBe("Say what each paper is for");
+    expect(needs(figures(brief({ late: [q("1", -3, "Failed")] })))[0].title).toBe("It has stopped and needs a look");
+    const none = { ...brief().documents, total: 0, ready: 0, reading: 0, not_searchable: 0 };
+    expect([readingTitle(none), readingNote(none)]).toEqual(["There are no papers you can open yet", undefined]);
+  });
+
+  it("a standard that was asked for is still not held", () => {
+    expect(missingTitle([], 0)).toBe("No missing standard is cited in the papers read so far");
+    expect(missingTitle([], 2)).toBe("All 2 missing standards have been asked for");
+    const gap = (identifier: string, cited: number) => ({ identifier, standard_family: "Invented", cited_by: Array.from({ length: cited }, (_, i) => `p${i}`), status: "MISSING" }) as never;
+    const two = [gap("INV 1", 2), gap("INV 2", 2)];
+    expect(missingTitle(two, 2)).toBe("2 cited standards are not in the library");
+    expect(missingTitle(two, 3)).toBe("2 missing standards have not been asked for yet");
+    expect(missingTitle([gap("INV 1", 2)], 2)).toBe("INV 1 is the one to ask for first"); // the other one may be cited more
+    expect(missingNote(two, 3)).toContain("1 more is already asked for");
+  });
+
+  it("counts one finding said of many papers as one system check, and a plain fact as none", () => {
+    const w = (code: string, severity: "warning" | "info") => ({ code, severity, message: `${code} said`, document_id: null });
+    const [system] = needs(figures(brief(), { warnings: [w("a", "warning"), w("a", "warning"), w("b", "warning"), w("c", "info")] }));
+    expect([system.count, system.rows[0].note]).toEqual([2, "and 1 more like it"]);
+  });
+
+  it("a deliverable due today is not late", () => {
+    const alert = (days_overdue: number) => ({ deliverable_id: `x${days_overdue}`, wbs_code: "1", title: "Invented", due_date: "2026-03-10", days_overdue, escalation_level: 0, severity: "minor" as const });
+    const delivery = { deliverables_total: 9, alerts: [alert(0), alert(4)] } as never;
+    expect(needs(figures(brief(), { delivery })).map((x) => [x.id, x.count])).toEqual([["deliverables", 1]]);
+  });
+
+  it("shortens a number for its mark and says which way the pile goes", () => {
+    const tag = (ref: string) => shortTag({ ...q("1", 1), ref });
+    expect([tag("INV-ACME-CFC-00140"), tag("INV-ACME-TQ-009")]).toEqual(["CFC 140", "TQ 9"]);
+    expect(weeksTitle([{ from: "2026-03-08", received: 2, approved: 3 }])).toBe("2 questions came in and 3 replies were approved");
+  });
+
+  it("words the findings from the figures", () => {
+    expect(dueTitle(brief().queries!.due)).toBe("Wednesday 11 March is the busiest day: 2 replies are due");
+    expect(dueTitle(Array.from({ length: 14 }, () => ({ day: "2026-03-10", queries: [] })))).toBe("No reply is due in the next 14 days");
+    expect([[0, 3], [3, 0], [1, 2]].map((x) => addedTitle(x.map((count) => ({ count }))))).toEqual(["3 papers arrived today", "3 papers arrived yesterday", "3 papers arrived today and yesterday"]);
+    expect(addedTitle([{ count: 5 }, { count: 0 }, { count: 0 }])).toBe("No paper arrived today or yesterday");
+  });
+});
+
+describe("the page", () => {
+  let answer: Brief | null = brief({ late: [q("1", -3)], waiting: [q("2", 2, READY)] });
+  beforeEach(() => {
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const path = String(input);
+      const json = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } }));
+      if (path.includes("/dashboard/brief")) return answer ? json(answer) : json({ detail: { code: "x", message: "no" } }, 500);
+      if (path.includes("/standards/missing")) return json([]);
+      if (path.includes("/reviews/dashboard")) return json({ reviews_awaiting_decision: 0, reviews_running: 0, recent: [] });
+      return json({ groups: [], total: 0 });
+    });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("opens on the most urgent thing, shows another when chosen, and leads to its list", async () => {
+    answer = brief({ late: [q("1", -3)], waiting: [q("2", 2, READY)] });
+    const open = vi.fn();
+    render(<DashboardBrief delivery={undefined} warnings={[]} isAdmin={false} onRetry={() => undefined} onOpen={open} />);
+    expect(await screen.findByRole("heading", { level: 1, name: "1 contractor question is late and 1 reply waits for approval" })).toBeInTheDocument();
+    const board = screen.getByRole("group", { name: "What needs a person, most urgent first" });
+    fireEvent.click(within(board).getByRole("button", { name: /reply is ready for approval/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Read the replies" }));
+    expect(open).toHaveBeenLastCalledWith({ view: "technicalQueries", search: "?show=waiting" });
+    fireEvent.click(screen.getByRole("button", { name: "A new reply was written for TQ-009." }));
+    expect(open).toHaveBeenLastCalledWith({ view: "technicalQueries", id: "9" });
+  });
+
+  it("draws every dated question on its day, says its subject when pointed at, opens it, and reads as a list", async () => {
+    answer = brief({ late: [q("1", -3)] });
+    const open = vi.fn();
+    render(<DashboardBrief delivery={undefined} warnings={[]} isAdmin={false} onRetry={() => undefined} onOpen={open} />);
+    const days = await screen.findByRole("list", { name: "Open questions by deadline" });
+    const late = within(days).getByRole("button", { name: /3 days late, no reply ready yet/ });
+    expect(within(days).getAllByRole("button")).toHaveLength(3); // one late, two due tomorrow
+    fireEvent.pointerEnter(late);
+    expect(screen.getByText(/3 days late, no reply ready yet/)).toBeInTheDocument();
+    fireEvent.click(late);
+    expect(open).toHaveBeenLastCalledWith({ view: "technicalQueries", id: "1" });
+    fireEvent.click(screen.getByRole("button", { name: "Read as a list" }));
+    expect(screen.getByText("Tomorrow")).toBeInTheDocument();
+    expect(screen.getByTestId("weeks")).toHaveTextContent("5 questions came in and 1 reply was approved");
+  });
+
+  it("open questions without a deadline are never 'nothing', an approved reply is not called missing, and an older server draws no weeks", async () => {
+    const b = brief();
+    answer = { ...b, queries: { ...b.queries!, open: 12, dated: 0, undated: 12, due: [{ day: "2026-03-10", queries: [] }], weeks: undefined } };
+    const show = () => render(<DashboardBrief delivery={undefined} warnings={[]} isAdmin={false} onRetry={() => undefined} onOpen={() => undefined} />);
+    const first = show();
+    expect(await screen.findByRole("heading", { level: 1, name: "12 contractor questions are open, none known to be late" })).toBeInTheDocument();
+    expect(screen.getByTestId("due-days")).toHaveTextContent("12 open questions have no clear deadline");
+    expect(screen.queryByTestId("weeks")).toBeNull();
+    first.unmount();
+    answer = brief({ late: [q("1", -3, "Approved")] });
+    show();
+    expect(await screen.findByRole("button", { name: /3 days late, reply approved, not sent yet/ })).toBeInTheDocument();
+  });
+
+  it("keeps the app's own checks off the list a manager reads first", async () => {
+    answer = brief({ late: [q("1", -3)] });
+    render(<DashboardBrief delivery={undefined} warnings={[{ code: "no_text", severity: "warn", message: "" }] as never} isAdmin onRetry={() => undefined} onOpen={() => undefined} />);
+    const board = await screen.findByRole("group", { name: "What needs a person, most urgent first" });
+    expect(within(board).getByRole("button", { name: /past its deadline/ })).toBeInTheDocument();
+    expect(within(board).queryByRole("button", { name: /technical check/ })).toBeNull();
+  });
+
+  it("says the figures could not be read, with no zero in their place", async () => {
+    answer = null;
+    render(<DashboardBrief delivery={undefined} warnings={[]} isAdmin={false} onRetry={() => undefined} onOpen={() => undefined} />);
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Today\u2019s figures could not be read"));
+    expect(screen.getByText(/Not known right now: queries and papers/)).toBeInTheDocument();
+    expect(screen.queryByTestId("reading")).toBeNull();
+  });
+});
+
+it("a warning that is only a fact needs nobody, and one finding said of many papers counts once", () => {
+  const w = (code: string, severity: string) => ({ code, severity, message: "" }) as unknown as Parameters<typeof systemFindings>[0] extends readonly (infer W)[] | null | undefined ? W : never;
+  expect(systemFindings([w("no_text", "warn"), w("no_text", "warn"), w("low_memory", "info")]).size).toBe(1);
+  expect(systemFindings(null).size).toBe(0);
+});

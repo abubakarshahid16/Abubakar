@@ -31,8 +31,8 @@ test("measure five Ingestion navigation runs", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByText("Connected", { exact: true })).toBeVisible();
     const clicked = Date.now();
-    await page.getByRole("button", { name: /^Ingestion\b/ }).click();
-    await expect(page.getByRole("heading", { name: "Ingestion", level: 1 })).toBeVisible({
+    await page.getByRole("button", { name: /^Files being read\b/ }).click();
+    await expect(page.getByRole("heading", { name: "Files being read", level: 1 })).toBeVisible({
       timeout: 15_000,
     });
     rows.push({ run, heading_ms: Date.now() - clicked, requests });

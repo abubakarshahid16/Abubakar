@@ -26,7 +26,7 @@ describe("the Deliverables page in one kit", () => {
   it("shows the kit's page header with no eyebrow line above the title (#28)", async () => {
     render(<DeliverablesView />);
     const title = await screen.findByRole("heading", { level: 1, name: "Deliverables" });
-    expect(title.className).toContain("kit-title");
+    expect(title.className).toContain("kit-band__title");
     expect(screen.queryByText("Project documents to deliver")).toBeNull();
   });
 

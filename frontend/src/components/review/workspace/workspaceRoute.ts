@@ -137,3 +137,9 @@ export function documentFromSearch(search: string): string | null {
   }
   return value && /^[A-Za-z0-9_-]{1,80}$/.test(value) ? value : null;
 }
+
+/** `/review?show=unsigned`: the Dashboard's "reviews not signed off", as a list. */
+export const UNSIGNED_SEARCH = "?show=unsigned";
+export function asksUnsigned(search: string): boolean {
+  return new URLSearchParams(search).get("show") === "unsigned";
+}

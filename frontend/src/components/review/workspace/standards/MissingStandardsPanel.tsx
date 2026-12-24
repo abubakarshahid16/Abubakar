@@ -34,7 +34,7 @@ import { roleSuggestionSwitch } from "../../../../api/roleSuggestion";
 
 /** Order 14 lane E, switch on: the role is suggested, a person confirms it. */
 export const SUGGESTED_STANDARD_MESSAGE =
-  "Uploaded. Suggested role: company standard (it was uploaded from the missing standards list). Suggested, confirm or change it on the Documents page.";
+  "Uploaded. Suggested use: company standard (it was uploaded from the missing standards list). Suggested, confirm or change it on the Documents page.";
 
 export interface MissingStandardsPanelProps {
   runId: string;

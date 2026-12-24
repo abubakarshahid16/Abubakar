@@ -12,11 +12,35 @@ export type RegisterSort = RegisterField | "state" | "name" | "uploaded_at";
 
 export interface RegisterFlag {
   /** not_applicable: the field is not on this kind of paper (a TQ has no issue status), never a failed read (W32). */
-  state: "not_read" | "not_yet" | "not_applicable";
+  state: "not_read" | "not_yet" | "not_applicable" | "not_found" | "waiting";
   words: string;
   why: string;
   /** A value seen but not taken (a number quoted on the first page outside its Document No. line). */
   seen?: string | null;
+}
+
+/** Another paper with the same document number. Which one governs is a person's decision: nothing here says it. */
+export interface SameNumber {
+  document_id: string;
+  name: string;
+  revision: string | null;
+  date: string | null;
+  uploaded_at: string | null;
+}
+
+/** What a paper may still need from a person, in the page's order. */
+export const REGISTER_NEEDS = ["role", "same_number", "kind", "number", "title", "revision", "not_read_yet"] as const;
+export type RegisterNeedId = (typeof REGISTER_NEEDS)[number];
+export interface RegisterNeed {
+  id: RegisterNeedId;
+  /** The papers in need: the length of the list it opens. */
+  count: number;
+  /** The papers it can be said of. */
+  of: number;
+  /** same_number only: how many different numbers those papers carry. */
+  numbers: number | null;
+  /** role only: how many of them the app has a suggestion for. */
+  suggested?: number | null;
 }
 
 export interface RegisterRow {
@@ -37,6 +61,13 @@ export interface RegisterRow {
   state_words: string | null;
   superseded_by: string | null;
   duplicate_of: string[];
+  same_number?: SameNumber[];
+  /** What tells the papers of one number apart, in words, as far as the app could see. */
+  same_number_why?: string | null;
+  /** What the app takes this paper to be for, and why; a person confirms it. */
+  role_suggestion?: { role: string; label: string; reason: string } | null;
+  /** The page's lists this paper stands on: the server's one answer, never worked out again here. */
+  needs?: RegisterNeedId[];
   teams: string[];
   button: string;
   flags: Partial<Record<RegisterField, RegisterFlag>>;
@@ -68,6 +99,8 @@ export interface RegisterPage {
   teams_on: string[];
   types: RegisterType[];
   boundary: string;
+  /** Counted over the same rows as the buttons, before the button or the need narrows them. Absent on an older server. */
+  needs?: RegisterNeed[];
 }
 
 export interface RegisterHistoryEntry {
@@ -89,6 +122,7 @@ export interface RegisterRecord {
 
 export interface RegisterQuery {
   button?: string;
+  needs?: RegisterNeedId | null;
   sort?: RegisterSort;
   direction?: "asc" | "desc";
   limit?: number;
@@ -106,6 +140,7 @@ const isRecord: ShapeCheck = (b) =>
 export function registerQueryString(q: RegisterQuery): string {
   const p = new URLSearchParams();
   if (q.button && q.button !== "all") p.set("button", q.button);
+  if (q.needs) p.set("needs", q.needs);
   if (q.sort) p.set("sort", q.sort);
   if (q.direction) p.set("direction", q.direction);
   if (q.limit) p.set("limit", String(q.limit));

@@ -678,6 +678,7 @@
    "rows": "comments for the contractor"
   },
   "books": [],
+  "books_kept_out": [],
   "books_not_readable": 0,
   "calls": [
    {

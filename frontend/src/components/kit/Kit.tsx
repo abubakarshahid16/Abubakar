@@ -7,14 +7,33 @@
 import { Fragment, forwardRef, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
 
 import "./kit.css";
+import { NEW_LOOK } from "../../look";
 import { toneOfWord } from "./chipWords";
 
-/** A page's one header: its title (the same size and weight on every page), an optional one-line lead, and its main actions. */
-export function PageHeader({ title, lead, actions, titleId, updated }: {
+/** A page's one header: its title (the same size and weight on every page), an optional one-line lead, and its main actions. In the new
+ *  look it is the band every page opens with, the Dashboard's and Documents' own (`Band`), in its low form (owner, 24 Dec 2026: "there are
+ *  some inconsistencies in the UI"). */
+export function PageHeader({ title, lead, actions, titleId, updated, column = false }: {
   title: string; lead?: ReactNode; actions?: ReactNode; titleId?: string;
   /** When the page's figures were read or how often they are read again: one place and one style on every page (H's audit 67). */
   updated?: ReactNode;
+  /** True where the header stands in a narrow column beside an opened item: a band of the full width has no place there. */
+  column?: boolean;
 }) {
+  if (NEW_LOOK && !column) {
+    return (
+      <header className="kit-band kit-band--page">
+        <div className="kit-band__head">
+          <div className="kit-band__text">
+            <h1 id={titleId} className="kit-band__title">{title}</h1>
+            {lead ? <p className="kit-band__lead">{lead}</p> : null}
+            {updated ? <p className="kit-band__updated" data-testid="page-updated">{updated}</p> : null}
+          </div>
+          {actions ? <div className="kit-band__actions">{actions}</div> : null}
+        </div>
+      </header>
+    );
+  }
   return (
     <header className="kit-header">
       <div className="kit-header__text">
@@ -193,8 +212,8 @@ export function Small({ children }: { children: ReactNode }) {
   return <p className="kit-small">{children}</p>;
 }
 
-type Gap = 2 | 3 | 4 | 6;
-/** Parts one under another, with one of the scale's gaps (8, 12, 16 or 24 px): the only way a page spaces its parts. */
+type Gap = 2 | 3 | 4 | 6 | 12;
+/** Parts one under another, with one of the scale's gaps (8, 12, 16, 24 or, between a page's sections, 44 px): the only way a page spaces its parts. */
 export function Stack({ gap = 4, children, label }: { gap?: Gap; children: ReactNode; label?: string }) {
   return <div className={`kit-stack kit-gap-${gap}`} aria-label={label}>{children}</div>;
 }

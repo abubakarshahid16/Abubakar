@@ -274,7 +274,7 @@ export function pageRefusal(status: number, message: string): string {
   if (GATEWAY_STATUSES.has(status)) return "The app did not answer. Try again.";
   const range = /page (\d+) is out of range .*?has (\d+)/.exec(message);
   if (range) return `The file has ${range[2]} page${range[2] === "1" ? "" : "s"}, so it has no page ${range[1]}.`;
-  if (/no longer on disk/.test(message)) return "The file itself is no longer stored in the app. Ask an administrator to add it again.";
+  if (/no longer on disk/.test(message)) return "The file itself is not on this computer, so its pages cannot be shown. Tell an administrator.";
   if (/no printed pages/.test(message)) return "This kind of file has no fixed pages to show.";
   if (/could not be read as a PDF/.test(message)) return "The stored file is damaged, or it is not a real PDF.";
   if (/word file/i.test(message)) return `${message[0].toUpperCase()}${message.slice(1).replace(/\.$/, "")}.`;

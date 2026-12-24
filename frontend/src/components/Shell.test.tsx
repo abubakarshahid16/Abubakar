@@ -65,7 +65,7 @@ describe("shell navigation", () => {
     mockFetch(() => json(healthOnline));
     render(<App />);
 
-    for (const label of ["Documents", "Chat", "Ingestion", "Dashboard"]) {
+    for (const label of ["Documents", "Chat", "Files being read", "Dashboard"]) {
       expect(screen.getByRole("button", { name: new RegExp(label) })).toBeInTheDocument();
     }
     // All four are built now. Ingestion was the last placeholder; the badge
@@ -87,7 +87,7 @@ describe("shell navigation", () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await user.click(screen.getByRole("button", { name: /Ingestion/ }));
+    await user.click(screen.getByRole("button", { name: /Files being read/ }));
     // The screen it replaced said "Not built yet. This screen is a placeholder
     // so the navigation is honest about what exists." Honest, and no longer
     // necessary.

@@ -32,6 +32,7 @@ import re
 from . import aim_review
 from . import aim_review_wording as wording
 from .aim_review import answered as _answered
+from .aim_review import book_names
 from .aim_review import formulas as _formulas
 from .aim_review import steps as _steps
 from .aim_review.always import TOPIC as ALWAYS_TOPIC
@@ -80,7 +81,8 @@ ADVICE_SOURCES = frozenset(
     {
         "not from a held standard",
         "engineering knowledge (book not held)",
-        "cited by the paper (book not held)",
+        book_names.SOURCE_NOT_HELD,
+        book_names.SOURCE_KEPT_OUT,
         JUDGMENT_SOURCE,
     }
 )

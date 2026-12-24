@@ -23,7 +23,7 @@
  * unbuilt one.
  */
 import { NEW_LOOK } from "../look";
-import { Button, ShowMore, StatusChip, Tag } from "../components/kit/Kit";
+import { Button, Notice, PageHeader, ShowMore, StatusChip, Tag } from "../components/kit/Kit";
 import { formatWhen } from "../format/when";
 import { useCallback, useEffect, useState } from "react";
 
@@ -85,21 +85,17 @@ export function StandardsView({ isAdmin = false }: { isAdmin?: boolean }) {
     : null;
 
   const matches = searchStandards(load.standards, query);
+  const waiting = load.standards.filter((s) => s.held_for_confirmation).length;
   const groups = groupByFamily(matches);
   const familyTotals = new Map(groupByFamily(load.standards).map((g) => [g.family, g.rows.length]));
 
   return (
     <div className="flex flex-col gap-4">
+      {NEW_LOOK ? (
+        <PageHeader title="Standards Library" lead={<span data-testid="standards-summary">The standards that reviews check documents against. Search for one, then open it to see its requirements.</span>} />
+      ) : (
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-medium">Standards Library</h1>
-          {NEW_LOOK && (
-            <p data-testid="standards-summary" className="mt-1 text-sm text-slateish-300">
-              The standards that reviews check documents against. Search for one, then open it to see its requirements.
-            </p>
-          )}
-        </div>
-        {NEW_LOOK ? null : (
+        <h1 className="text-lg font-medium">Standards Library</h1>
         <label className="flex items-center gap-2 text-xs">
           <input
             type="checkbox"
@@ -108,8 +104,14 @@ export function StandardsView({ isAdmin = false }: { isAdmin?: boolean }) {
           />
           Show superseded
         </label>
-        )}
       </header>
+      )}
+
+      {NEW_LOOK && waiting > 0 && (
+        <Notice title={`${waiting.toLocaleString("en-US")} ${waiting === 1 ? "standard waits" : "standards wait"} for an administrator`}>
+          <span data-testid="standards-waiting">{waiting === 1 ? "It was" : "They were"} added by someone who is not an administrator, and nobody has confirmed {waiting === 1 ? "it" : "them"} yet. {isAdmin ? <a className="kit-link kit-link--action" href="/admin">Open Administration to look at them</a> : "Everyone can still read and search them."}</span>
+        </Notice>
+      )}
 
       {load.standards.length === 0 ? (
         <EmptyState
@@ -128,7 +130,7 @@ export function StandardsView({ isAdmin = false }: { isAdmin?: boolean }) {
               // the kit's input (H's audit 22: no visible border in the new look)
               className={NEW_LOOK ? "kit-input w-full max-w-md" : "w-full max-w-md rounded border border-white/10 bg-white/[0.02] px-3 py-1.5 text-sm"}
             />
-            {NEW_LOOK && <p className="text-xs text-slateish-400" data-testid="standards-in-force">Standards here are current unless marked Superseded.</p>}
+            {NEW_LOOK && <p className="text-xs text-slateish-400" data-testid="standards-in-force">Superseded: replaced by a newer one. Two rows with one number can be two editions; the app does not say which one governs.</p>}
             {NEW_LOOK && <p className="text-xs text-slateish-400" data-testid="standards-to-confirm-note">To confirm: not yet confirmed by an engineer.</p>}
             {/* the kit's toggle (H's audit 24) sits with the search it narrows, not at the top of the page where it read as the page's
                 main action (C's walk, 27 Nov 2026); pressed while superseded standards are listed */}
@@ -208,6 +210,7 @@ function StandardRow({
         )}
         {/* SAID ONCE, NOT ON EVERY ROW (owner, 27 Nov 2026 10:25): "Active" was on all 272 rows; the list says once that a book is in
             force unless marked, and only a superseded book carries a chip */}
+        {NEW_LOOK && standard.held_for_confirmation ? <Tag>Not confirmed yet</Tag> : null}
         {NEW_LOOK ? (standard.superseded ? <StatusChip word="Superseded" /> : null) : standard.superseded ? (
           <span className="rounded bg-warn-500/20 px-2 py-0.5 text-xs text-warn-500">
             Superseded

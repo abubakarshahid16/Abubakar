@@ -145,20 +145,15 @@ def type_set(type_id: str | None) -> tuple[set[str], str | None]:
 def library(
     conn, *, exclude: frozenset[str] = frozenset(), within: frozenset[str] | None = None
 ) -> list[dict]:
-    """Every held document that can serve as a book: not a contractor submittal, not in `exclude`; with `within`, only those."""
-    exclude = exclude | merged_state.never_books(conn)  # attachments, split files
-    rows = conn.execute(
-        """SELECT d.id AS id, d.filename AS filename, d.page_count AS page_count, c.document_number AS document_number,
-                  c.document_role AS document_role, c.discipline_canonical AS committee, c.title AS title
-           FROM documents d LEFT JOIN document_classification c ON c.document_id = d.id
-           WHERE COALESCE(c.document_role, '') <> ?""",
-        (SUBMITTAL_ROLE,),
-    ).fetchall()
-    return [
-        dict(r)
-        for r in rows
-        if r["id"] not in exclude and (within is None or r["id"] in within)
-    ]
+    """Every held document that can serve as a book: not a contractor submittal, not in `exclude`, and not kept out of new reviews
+    (`kept_out_books.kept_out`). With `within` (books already chosen: a review that ran before a book was replaced still reads its names), only those."""
+    from .kept_out_books import kept_out, named_books
+
+    books = named_books(conn, exclude)
+    if within is not None:
+        return [e for e in books if e["id"] in within]
+    out_of_use = kept_out(conn)
+    return [e for e in books if e["id"] not in out_of_use]
 
 
 def identifier_of(entry: dict) -> str:
@@ -560,10 +555,10 @@ def _paper_citations(conn, paper_id: str) -> list[str]:
     caller narrows the books it may read. 2 Dec 2026: another number of a HELD book's family is read too (`cited_with_held`)."""
     from app import agent_review_standards, standard_ids
 
-    from . import book_names
+    from . import book_names, kept_out_books
 
     pages = agent_review_standards.read_book(conn, str(paper_id)).pages
-    text, lib = "\n".join(t for _n, t in sorted(pages.items())), library(conn, exclude=frozenset({str(paper_id)}))  # fmt: skip
+    text, lib = "\n".join(t for _n, t in sorted(pages.items())), kept_out_books.named_books(conn, frozenset({str(paper_id)}))  # fmt: skip
     names = standard_ids.cited_with_held(text, book_names.held_identifiers(lib))  # fmt: skip
     have = {_fold(n) for n in names}
     for e in lib:
@@ -578,9 +573,9 @@ def citation_evidence(conn, paper_id: str) -> list[dict]:
     """Read citation names and their exact source lines without a model call."""
     from app import agent_review_standards, standard_ids
 
-    from . import book_names
+    from . import book_names, kept_out_books
 
-    pages, lib = agent_review_standards.read_book(conn, str(paper_id)).pages, library(conn, exclude=frozenset({str(paper_id)}))  # fmt: skip
+    pages, lib = agent_review_standards.read_book(conn, str(paper_id)).pages, kept_out_books.named_books(conn, frozenset({str(paper_id)}))  # fmt: skip
     # a company standard number counts only for a family the library holds (review of update 6a, B1; never a name shape)
     families = frozenset(f for e in lib if is_rule_book(e) and (f := standard_ids.company_family(identifier_of(e))))  # fmt: skip
     held = book_names.held_bodies(lib)  # another number of a readable company family  # fmt: skip
@@ -686,7 +681,14 @@ def candidates(
     others are counted in `unreadable`, never named. Offered when public, the client's own (role) or cited (`usable`); <= MAX_CANDIDATES."""
     from app import standard_ids
 
-    from . import Candidates, book_names, book_owner, contract_package, scope_books
+    from . import (
+        Candidates,
+        book_names,
+        book_owner,
+        contract_package,
+        kept_out_books,
+        scope_books,
+    )
 
     paper_id = str(paper_id)
     kind, type_id, source = stored_reading(conn, paper_id, allowed)
@@ -704,13 +706,16 @@ def candidates(
     readable = [(d, w) for d, w in order if d in allowed]
     unreadable = sum(1 for d, _w in order if d not in allowed)
     books = [{"id": d, "why": w} for d, w in readable[:MAX_CANDIDATES]]
+    not_held, hidden = kept_out_books.plan_kept_out(
+        conn, paper_id, _unique(not_held), allowed
+    )
     return Candidates(
         kind=kind,
         equipment_type=type_id,
         kind_source=source,
         books=book_owner.mark_plan(conn, paper_id, books, by_id, allowed),
-        not_held=_unique(not_held),
-        unreadable=unreadable,
+        not_held=not_held,
+        unreadable=unreadable + hidden,
         checklist_key=key,
         checklist_saved=saved is not None,
         left_out=left,
@@ -739,7 +744,7 @@ def _saved_order(
     order += [
         (b, WHY_SAVED)
         for b in saved_books(saved)
-        if b != paper_id and b not in {d for d, _w in order}
+        if b in by_id and b not in {d for d, _w in order}
     ]
     for b in sorted(earlier):
         if b in by_id and b not in {d for d, _w in order}:

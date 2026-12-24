@@ -118,6 +118,17 @@ describe("H: How this review was made", () => {
     expect(screen.getByTestId("how-books")).toHaveTextContent("and 1 you may not open");
   });
 
+  it("3 lists a book the library keeps out of reviews apart, never as not held, and gives the reason only when it was served", () => {
+    render(<HowReviewMade review={review({ books_kept_out: [
+      { name: "Invented Std 7", why: "cited", reason: "in the library, waiting for confirmation" }, { name: "Invented Std 8", why: "cited", reason: null }] })} />);
+    open(/Picked the rule books/);
+    expect(screen.getByTestId("how-not-held")).not.toHaveTextContent("Invented Std 7");
+    const kept = screen.getByTestId("how-kept-out");
+    expect(kept).toHaveTextContent("Invented Std 7Not used: in the library, waiting for confirmation");
+    expect(kept).toHaveTextContent("Invented Std 8Not used, so its requirements were not checked");
+    expect(kept).not.toHaveTextContent("Not held");
+  });
+
   it("3 lists project documents the paper cites apart from the rule books not held (W37)", () => {
     render(<HowReviewMade review={review({ project_documents_cited: [{ name: "99-AB-4567", why: "", kind: "project_document" }, { name: "99-AB-", why: "", kind: "cut_off" }] })} />);
     open(/Picked the rule books/);

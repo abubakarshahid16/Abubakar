@@ -1,66 +1,46 @@
-"""The figures of the management report, read from the SAME functions the dashboard's own routes use (no second calculation).
+"""The figures of the management report, read from the SAME functions the Dashboard's own requests use (no second calculation).
 
-Reviews: `main.review_dashboard_figures` (the route /api/reviews/dashboard). Queries: `technical_queries.metrics` (the route
-/api/technical-queries/metrics). Findings and deliverables: the route function behind /api/management/summary. A figure that could not
-be read is None and the report says so; it is never printed as 0. Every figure is counted over the documents the caller may read.
+Each part is what its own route answers: the brief (/api/dashboard/brief), reviews (/api/reviews/dashboard), missing standards
+(/api/standards/missing), deliverables (/api/management/summary) and the
+system's warnings (/api/metrics). A part that could not be read is None and the report names it; it is never printed as 0. Every part is
+counted over what the caller may open.
 """
 
 from __future__ import annotations
 
-import sqlite3
+import logging
+from collections.abc import Callable
 from typing import Any
 
-from fastapi import HTTPException
-
 from . import access
-from . import technical_queries as tq
 
-_UNREADABLE = (KeyError, TypeError, ValueError, OSError, sqlite3.Error, HTTPException)
-BOUNDARY = "of the documents you may read"
-#: a query is WAITING for a person in these states (the dashboard's own At-a-glance rule), DRAFTED once a reply exists
-WAITING_STATES = ("awaiting_review", "approved", "send_pending")
-DRAFTED_STATES = ("awaiting_review", "changes_requested", "approved", "send_pending")
-ANSWERED_STATES = ("resolved",)
+log = logging.getLogger(__name__)
 
 
 def collect(scope: access.AccessScope) -> dict[str, Any]:
-    from . import main
+    from . import dashboard_brief, main, metrics, standards_acquisition
     from .api import deliverables as deliverables_api
 
-    out: dict[str, Any] = {"boundary": BOUNDARY}
-    try:
-        d = main.review_dashboard_figures(scope)
-        out["reviews"] = {
-            "waiting": d["reviews_awaiting_decision"] + d["reviews_running"],
-            "awaiting_decision": d["reviews_awaiting_decision"],
-            "running": d["reviews_running"],
-            "done": d["reviews_signed"],
-            "papers_with_a_review": d["papers_with_a_review"],
-        }
-    except _UNREADABLE:  # a missing figure is said, never shown as 0
-        out["reviews"] = None
-    try:
-        m = tq.metrics(scope.user_id, scope.is_admin, scope.unrestricted)
-        out["queries"] = {
-            "total": m["total"],
-            "waiting": sum(m.get(k, 0) for k in WAITING_STATES),
-            "drafted": sum(m.get(k, 0) for k in DRAFTED_STATES),
-            "answered": sum(m.get(k, 0) for k in ANSWERED_STATES),
-            "overdue": m.get("overdue"),
-            "open_with_due_date": m.get("open_with_due_date"),
-        }
-    except _UNREADABLE:
-        out["queries"] = None
-    try:
-        s = deliverables_api.management_summary(scope)
-        out["findings"] = {
-            "total": s["review_findings_total"],
-            "by_status": s["findings_by_status"],
-            "boundary": s["findings_boundary"],
-            "escalated": s["escalated_findings"],
-        }
-        out["deliverables"] = {"total": s["deliverables_total"], "overdue_alerts": s["overdue_alerts"]}
-    except _UNREADABLE:
-        out["findings"] = None
-        out["deliverables"] = None
+    allowed = scope.allowed_document_ids
+    parts: dict[str, Callable[[], Any]] = {
+        "brief": lambda: dashboard_brief.brief(scope),
+        "reviews": lambda: main.review_dashboard_figures(scope),
+        "missing": lambda: standards_acquisition.missing_standards(
+            allowed_document_ids=allowed
+        ),
+        "delivery": lambda: deliverables_api.management_summary(scope),
+        "warnings": lambda: metrics.all_warnings(*main.metrics_scope(scope)),
+    }
+    # said on page one: a manager must not take a part for the whole project (only an administrator opens every question)
+    out: dict[str, Any] = {"own_only": not scope.is_admin}
+    for name, read in parts.items():
+        try:
+            out[name] = read()
+        except Exception as exc:  # noqa: BLE001 - any fault in one part: said in the report, never shown as 0, and the rest is still printed
+            log.warning(
+                "management report: %s could not be read (%s)",
+                name,
+                type(exc).__name__,
+            )
+            out[name] = None
     return out

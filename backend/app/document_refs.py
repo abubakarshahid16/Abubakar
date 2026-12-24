@@ -93,6 +93,8 @@ REGISTRY: dict[tuple[str, str], tuple[str, str]] = {
         "stored AI answers about this submittal (#1477)",
     ),
     ("document_classification", "document_id"): (FK_CASCADE, "metadata about this document"),
+    ("paper_covers", "document_id"): (FK_CASCADE, "the paper's own scope line and its page (`paper_covers`)"),
+    ("paper_refers", "document_id"): (FK_CASCADE, "the numbers the paper names, as printed, with the page (`paper_covers`)"),
     ("document_kinds", "document_id"): (FK_CASCADE, "the document-type router's suggestion or a person's confirmed kind"),
     ("document_role_access", "document_id"): (FK_CASCADE, "grants on a document that is gone"),
     ("document_subjects", "document_id"): (FK_CASCADE, "metadata about this document"),

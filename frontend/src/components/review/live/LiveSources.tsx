@@ -66,6 +66,14 @@ export function LiveSources({ sources, finished }: { sources: LiveCentre["source
               </ul>
             </section>
           )}
+          {(sources.kept_out ?? []).length > 0 && (
+            <section aria-label="Rule books not available to this review">
+              <h3 className="font-semibold text-slateish-100">Rule books not available to this review</h3>
+              <ul className="list-disc ps-5 text-slateish-200">
+                {(sources.kept_out ?? []).map((b) => <li key={b.name} data-testid="live-kept-out">{b.name}{b.reason ? <span className="text-slateish-300"> · {b.reason}</span> : null}</li>)}
+              </ul>
+            </section>
+          )}
           {(sources.needs_confirmation?.count ?? 0) > 0 && (
             <p className="text-warn-500" data-testid="live-needs-confirmation">{sources.needs_confirmation?.sentence}</p>
           )}

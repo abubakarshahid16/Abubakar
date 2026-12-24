@@ -8,7 +8,7 @@
  * useSessionExpiry and "an empty answer" fails; drop the `armed` check and
  * "never signed in", "switch off" and "chosen sign-out" fail.
  */
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -56,7 +56,8 @@ async function signedIn() {
   expect(await screen.findByText("Eng", { exact: false })).toBeInTheDocument();
   // Documents loads when opened (27 Nov 2026, the first-load give-back): its polls start only once its page is on screen, so wait
   // for the page itself, not only for the shell (CI's slower machine reached the poll check before the page had loaded).
-  expect(await screen.findByRole("heading", { level: 1, name: "Documents" }, { timeout: 10_000 })).toBeInTheDocument();
+  // (this server has no register, so the page's first heading gives way to the earlier list's: the one that stays is waited for)
+  await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Documents" })).toBeInTheDocument(), { timeout: 10_000 });
 }
 
 beforeEach(() => {

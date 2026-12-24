@@ -67,6 +67,8 @@ class RegisterRowOut(BaseModel):
     superseded_by: str | None = None
     duplicate_of: list[str]
     same_number: list[SameNumberOut]
+    #: The page's lists this paper stands on (`document_register_list.NEEDS`).
+    needs: list[str]
     same_number_why: str | None = None
     role_suggestion: RoleSuggestionOut | None = None
     teams: list[str]
@@ -93,6 +95,7 @@ class NeedOut(BaseModel):
     count: int
     of: int
     numbers: int | None = None
+    suggested: int | None = None
 
 
 class RegisterPageOut(BaseModel):

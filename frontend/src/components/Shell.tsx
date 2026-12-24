@@ -45,7 +45,7 @@ export const NAV: NavItem[] = [
   { id: "chat", label: "Chat", hint: "Ask anything, with sources", built: true },
   { id: "reports", label: "CRS & Reports", hint: "Comment sheets (CRS) and reports", built: true },
   { id: "deliverables", label: "Deliverables", hint: "Items due from contractors", built: true },
-  { id: "ingestion", label: "Ingestion", hint: "Files being read", built: true },
+  { id: "ingestion", label: "Files being read", hint: "What the app is reading now, and what waits", built: true },
   { id: "technicalQueries", label: "Technical Queries and CFCs", hint: "Email questions and approvals", built: true },
 ];
 

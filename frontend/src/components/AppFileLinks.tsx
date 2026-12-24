@@ -9,7 +9,7 @@
  * address, so it still reads as a link. A link that knows the quoted words carries them as `data-quote` (never in its address): they are
  * sent in the body of the evidence-page request, and the server outlines them on the page; what the server refuses is said in words, never a blank tab.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { api } from "../api/client";
 import { BASE, downloadReport } from "../api/core";
@@ -123,6 +123,8 @@ export function AppFileLinks() {
   const [file, setFile] = useState<OpenFile | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
 
+  const [preparing, setPreparing] = useState(0);
+  const underWay = useRef(new Set<string>());
   useEffect(() => {
     const onClick = (event: MouseEvent) => {
       if (event.defaultPrevented || event.button > 1) return;
@@ -134,7 +136,15 @@ export function AppFileLinks() {
       const page = pageOfLink(href);
       const name = (link.title || link.textContent || "").trim();
       if (page) setOpen({ ...page, quote: link.dataset.quote, name: name.replace(/^Open /, "").replace(/,? pages? [\d\s,to\u2013-]+$/, "") || "The document" });
-      else void save(href.slice(BASE.length), link.getAttribute("download") || name || "file", link.hasAttribute("download") ? undefined : setFile).then(setProblem);
+      else {
+        if (underWay.current.has(href)) return; // pressed again while it is being made: one file is enough
+        underWay.current.add(href);
+        // most files come at once; a report can take a while just after a restart, and a silent button reads as a broken one
+        let said = false;
+        const slow = window.setTimeout(() => { said = true; setPreparing((n) => n + 1); }, 600);
+        void save(href.slice(BASE.length), link.getAttribute("download") || name || "file", link.hasAttribute("download") ? undefined : setFile).then(setProblem)
+          .finally(() => { underWay.current.delete(href); window.clearTimeout(slow); if (said) setPreparing((n) => n - 1); });
+      }
     };
     document.addEventListener("click", onClick);
     document.addEventListener("auxclick", onClick);
@@ -146,6 +156,9 @@ export function AppFileLinks() {
       {open && <PageDialog key={`${open.documentId}-${open.page}`} open={open} problem={problem} onClose={() => { setOpen(null); setProblem(null); }}
         onSave={() => void save(`/documents/${encodeURIComponent(open.documentId)}/original?download=true`, open.name).then(setProblem)} />}
       {file && <FileDialog key={file.url} file={file} onClose={() => setFile(null)} />}
+      {preparing > 0 && !problem ? <div role="status" className="fixed bottom-4 left-1/2 z-50 max-w-xl -translate-x-1/2">
+        <Notice tone="quiet">Preparing your file. It opens or saves by itself when it is ready.</Notice>
+      </div> : null}
       {problem && !open && <div role="alert" className="fixed bottom-4 left-1/2 z-50 max-w-xl -translate-x-1/2">
         <Notice tone="warn">{problem} <Button size="sm" onClick={() => setProblem(null)}>Close</Button></Notice>
       </div>}

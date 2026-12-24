@@ -30,6 +30,10 @@ const STATUS_LABEL: Record<string, string> = {
   OBTAINED: "Received",
 };
 
+/** The buying list in its useful order: the standard most papers cite comes first, those already asked for last. */
+export const mostCited = (rows: readonly MissingStandard[]) =>
+  [...rows].sort((a, b) => Number(a.status !== "MISSING_LOCALLY") - Number(b.status !== "MISSING_LOCALLY") || b.cited_by.length - a.cited_by.length || (a.identifier < b.identifier ? -1 : 1));
+
 export function MissingStandards() {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [busy, setBusy] = useState<string | null>(null);
@@ -70,7 +74,7 @@ export function MissingStandards() {
       <p className="text-xs opacity-70">
         Documents and standards you can read cite these. The app downloads
         nothing. Each is sold under licence: get a copy the usual way, then
-        upload it here.
+        upload it here. The most cited come first.
       </p>
       {failure && <p role="alert" className="text-xs text-red-400">{failure}</p>}
       {load.rows.length === 0 ? (
@@ -88,7 +92,7 @@ export function MissingStandards() {
             </tr>
           </thead>
           <tbody>
-            {load.rows.map((row) => (
+            {mostCited(load.rows).map((row) => (
               <tr key={row.identifier}>
                 <td>{row.identifier}</td>
                 <td>{row.cited_by.length}</td>

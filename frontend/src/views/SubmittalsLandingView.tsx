@@ -29,7 +29,7 @@ import { latestGeneralRun } from "../components/review/v2/OlderFiles";
 import { NEW_LOOK } from "../look";
 import { InfoFold } from "../components/look/LookParts";
 import { REVIEW_EACH_LINE } from "../components/review/workspace/landing/WorkspaceLanding";
-import { LinkButton, PageHeader } from "../components/kit/Kit";
+import { LinkButton, Notice, PageHeader } from "../components/kit/Kit";
 
 /** Order 95 piece 3: while a review is queued or running, the list re-reads
  *  on this interval so its state moves without a refresh. */
@@ -54,10 +54,12 @@ const PURPOSE =
   "Each review checks one contractor document against the standards that apply. Each comment shows the standard, clause, page " +
   "and quote. An engineer checks and signs the comments before the contractor sees them.";
 
-export function SubmittalsLandingView({ onOpenRun, onOpenRunTab, inbox = INBOX_IS_DEFAULT, onOpenInbox, onOpenList, workspace = false, isAdmin, openDocumentId = null }: {
+export function SubmittalsLandingView({ onOpenRun, onOpenRunTab, inbox = INBOX_IS_DEFAULT, onOpenInbox, onOpenList, workspace = false, isAdmin, openDocumentId = null, unsignedOnly = false }: {
   onOpenRun: (runId: string) => void;
   /** `/review?document=<id>`: once the list has loaded, open that paper as its row's Review button does (its newest review, else the pre-start step). */
   openDocumentId?: string | null;
+  /** `/review?show=unsigned`: open on the papers whose newest review is finished and not signed off. */
+  unsignedOnly?: boolean;
   /** v2.2: open a review straight on one tab ("Preview CRS"). Left out, no such button. */
   onOpenRunTab?: (runId: string, tab: WorkspaceTab) => void;
   /** Whether the reader is an administrator; New review refuses a
@@ -80,6 +82,9 @@ export function SubmittalsLandingView({ onOpenRun, onOpenRunTab, inbox = INBOX_I
   const [documentsFailed, setDocumentsFailed] = useState(false);
   /** False until the document list (the papers never reviewed) has been read: the reviews list is drawn before it. */
   const [documentsLoaded, setDocumentsLoaded] = useState(false);
+  /** The papers behind the Dashboard's "reviews not signed off": its own answer, never worked out again here. null: not known. */
+  const [toSign, setToSign] = useState<string[] | null>(null);
+  const [signFailed, setSignFailed] = useState(false);
   const [runs, setRuns] = useState<ReviewRunSummary[]>([]);
   const [startingDocumentId] = useState<string | null>(null);
   /** The paper whose pre-start step is open (the one start path). */
@@ -134,6 +139,10 @@ export function SubmittalsLandingView({ onOpenRun, onOpenRunTab, inbox = INBOX_I
 
   useEffect(() => { void load(); }, [load]);
 
+  useEffect(() => {
+    if (!unsignedOnly) return;
+    void reviewsApi.dashboard().then((r) => { const ids = r.ok ? r.data.awaiting_document_ids : undefined; setToSign(ids ?? null); setSignFailed(!ids); });
+  }, [unsignedOnly, runs]); // read again whenever the reviews are
   const askedFor = useRef<string | null>(null);
   useEffect(() => {
     if (!openDocumentId || phase.kind !== "ready" || askedFor.current === openDocumentId) return;
@@ -175,16 +184,16 @@ export function SubmittalsLandingView({ onOpenRun, onOpenRunTab, inbox = INBOX_I
    *  dropped, and never retried silently. */
 
   return (
-    <section className="mx-auto w-full max-w-7xl space-y-6" aria-labelledby="submittals-landing-title">
+    <section className={NEW_LOOK ? "w-full space-y-6" : "mx-auto w-full max-w-7xl space-y-6"} aria-labelledby="submittals-landing-title">
       {NEW_LOOK ? (
         // the new look (owner): the page title is the menu's name; the purpose is one fold away, the work comes first
-        <header>
+        <div>
           <PageHeader title="AI Submittal Review" titleId="submittals-landing-title" lead="Check one contractor document against the standards that apply. An engineer signs before the contractor sees anything." />
           <InfoFold title="What a review does" className="mt-2">
             <p>{PURPOSE}</p>
             <p className="mt-1">{REVIEW_EACH_LINE}</p>
           </InfoFold>
-        </header>
+        </div>
       ) : (
       <header>
         <p className="text-sm font-semibold uppercase tracking-[0.16em] text-signal-400">
@@ -242,13 +251,14 @@ export function SubmittalsLandingView({ onOpenRun, onOpenRunTab, inbox = INBOX_I
 
       {workspace && inbox && <NewReviewDropZone onStarted={onOpenRun} isAdmin={isAdmin} />}
 
+      {unsignedOnly && toSign === null && phase.kind === "ready" ? <Notice tone={signFailed ? "problem" : "quiet"}>{signFailed ? "Which reviews still wait for a signature could not be read. Every submittal is listed below." : "Finding the reviews that wait for a signature\u2026"}</Notice> : null}
       {(phase.kind === "ready" || phase.kind === "loading") && workspace && !inbox && (
         <WorkspaceLanding
           loading={phase.kind === "loading"} documentsLoading={!documentsLoaded}
           documents={documents} runs={runs} submittalsTotal={submittalsTotal}
           documentsFailed={documentsFailed} isAdmin={isAdmin} generalReviewOn={generalOn}
           onOpenRun={onOpenRun} onOpenRunTab={onOpenRunTab} onReload={reload}
-          loadReadyCounts={loadReadyCounts}
+          loadReadyCounts={loadReadyCounts} toSign={unsignedOnly ? toSign : undefined}
         />
       )}
       {phase.kind === "ready" && !workspace && !inbox && (
