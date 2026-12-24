@@ -140,13 +140,21 @@ class HelperProcess:
 
     def _start(self) -> None:
         context = multiprocessing.get_context("spawn")
-        self._conn, theirs = context.Pipe()
+        ours, theirs = context.Pipe()
         # daemon: never outlives the server (see also `_end_with_the_server`)
-        self._process = context.Process(
+        process = context.Process(
             target=_serve, args=(theirs, self.idle_seconds), name=self.name, daemon=True
         )
-        self._process.start()
-        theirs.close()  # so the end of the child is seen here at once
+        try:
+            process.start()
+        except BaseException:
+            ours.close()
+            raise
+        finally:
+            theirs.close()  # so the end of the child is seen here at once
+        self._process, self._conn = process, ours  # kept only once it runs
+        if _closing.is_set():  # `close_all` came while it started and could not see it
+            process.terminate()
 
     def _end(self) -> None:
         if self._conn is not None:
@@ -160,10 +168,12 @@ class HelperProcess:
     def _give(self, request: tuple) -> bool:
         """Hand the request over: whether a child took it. One that ended while idle never did, so it goes to a new one, once."""
         for _ in range(2):
-            if self._process is None or not self._process.is_alive():
-                self._end()
-                self._start()
+            if _closing.is_set():
+                break
             try:
+                if self._process is None or not self._process.is_alive():
+                    self._end()
+                    self._start()
                 self._conn.send(request)
                 self._conn.recv()  # taken
                 return True

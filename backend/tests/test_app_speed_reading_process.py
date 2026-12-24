@@ -284,3 +284,35 @@ def test_a_file_that_ends_the_reading_process_does_not_block_the_table_backfill(
         document_parts.FAILED
     ]
     assert table_parts.backfill_one() is False, "set aside for a while"
+
+
+@pytest.mark.parametrize("failures", [1, 5])
+def test_a_start_that_fails_does_not_break_the_next_one(helper, monkeypatch, failures):
+    """The machine is out of processes for a moment: tried again once, then done here; the next paper gets its process."""
+    from multiprocessing import context
+
+    real, tried = context.SpawnProcess.start, []
+
+    def start(self):
+        tried.append(1)
+        if len(tried) <= failures:
+            raise OSError(35, "try again")
+        return real(self)
+
+    monkeypatch.setattr(context.SpawnProcess, "start", start)
+    here = helper.run(work.where)["pid"] == os.getpid()
+    assert here is (failures > 1)
+    monkeypatch.setattr(context.SpawnProcess, "start", real)
+    assert helper.run(work.where)["pid"] != os.getpid()
+
+
+@pytest.mark.parametrize("after", [0.0, 0.005, 0.03, 0.1])
+def test_a_stop_while_the_process_starts_begins_no_work(
+    helper, closing, tmp_path, after
+):
+    target = tmp_path / "late.txt"
+    threading.Timer(after, helper_process.close_all).start()
+    with pytest.raises(helper_process.ServerStopping):
+        helper.run(work.write_later, str(target), 1.5)
+    time.sleep(1.7)
+    assert not target.exists()
