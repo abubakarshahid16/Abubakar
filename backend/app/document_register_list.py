@@ -296,6 +296,8 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
         out.append(row)
     library = allowed if not with_kept_apart else library_ids(scope.allowed_document_ids)
     _same_number(out, library)
+    for row in out:
+        row["needs"] = [need for need in NEEDS if in_need(row, need)]  # what the page marks on the row: the lists' own answer
     return out
 
 

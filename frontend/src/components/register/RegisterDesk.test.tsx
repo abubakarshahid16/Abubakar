@@ -1,0 +1,110 @@
+/** The Documents desk (owner, 24 Dec 2026): a tile's figure is the length of the list it opens, the list is kept in the address, the record
+ *  never says which of several files governs, and the earlier list stands when the server has no register. Invented papers only. */
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+import { REGISTER_NEEDS, type RegisterRow } from "../../api/register";
+import { RegisterDesk, searchOf, viewFrom, type RegisterDeskProps } from "./RegisterDesk";
+import { listWords, standing } from "./needWords";
+
+const row = (id: string, over: Partial<RegisterRow> = {}): RegisterRow => ({
+  document_id: id, name: `${id}.pdf`, uploaded_at: "2026-03-01T00:00:00Z", role: "CONTRACT_DOCUMENT", number: `INV-${id}`, title: `Title ${id}`, revision: "1",
+  type: "contract", type_words: "Contract", discipline: null, originator: null, status: null, date: null, state: null, state_words: null, superseded_by: null,
+  duplicate_of: [], same_number: [], needs: [], teams: [], button: "contract", flags: {}, where: { number: "file name" }, ...over,
+});
+const other = (id: string) => ({ document_id: id, name: `${id}.pdf`, revision: "2", date: null, uploaded_at: null });
+const ROWS = [
+  row("a", { number: "INV-1", same_number: [other("b")], needs: ["same_number"] }),
+  row("b", { number: "INV-1", same_number: [other("a")], needs: ["same_number"], button: "drawing", type: "drawing", type_words: "Drawing" }),
+  row("c", { role: null, needs: ["role"] }),
+];
+let calls: URL[] = [];
+let status = 200;
+
+beforeEach(() => {
+  calls = []; status = 200;
+  vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+    const url = new URL(String(input), "http://x");
+    calls.push(url);
+    const json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } }));
+    if (status !== 200) return json({ detail: { code: "not_found", message: "Not found." } });
+    if (url.pathname.endsWith("/bulk/role")) return json({ updated: ["c"], unchanged: [], failed: [] });
+    const need = url.searchParams.get("needs"), button = url.searchParams.get("button") ?? "all";
+    const base = ROWS.filter((r) => !need || r.needs!.includes(need as never));
+    const rows = base.filter((r) => button === "all" || r.button === button);
+    return json({
+      enabled: true, button, total: rows.length, offset: 0, limit: 50, rows, teams: [], teams_on: [], types: [], boundary: "Invented boundary.",
+      buttons: [["all", "All"], ["contract", "Contract"], ["drawing", "Drawing"]].map(([id, label]) => ({ id, label, hidden_by_team: 0, count: base.filter((r) => id === "all" || r.button === id).length })),
+      needs: REGISTER_NEEDS.map((id) => ({ id, count: ROWS.filter((r) => r.needs!.includes(id)).length, of: 3, numbers: id === "same_number" ? 1 : null })),
+    });
+  });
+});
+afterEach(() => vi.restoreAllMocks());
+
+function show(over: Partial<RegisterDeskProps> = {}) {
+  const props: RegisterDeskProps = { isAdmin: true, onAvailable: vi.fn(), onOpen: vi.fn(), onDetails: vi.fn(), onReview: vi.fn(), onRole: vi.fn(), refreshKey: 0, adding: <p>adding</p>, offers: <p>offers</p>, cards: <p>cards</p>, ...over };
+  render(<RegisterDesk {...props} />);
+  return props;
+}
+const listed = () => within(screen.getByRole("table")).getAllByRole("row").length - 1;
+
+it("a tile opens a list of exactly its own figure, whatever type was chosen before", async () => {
+  show();
+  fireEvent.click(await screen.findByTestId("register-button-drawing"));
+  await waitFor(() => expect(listed()).toBe(1));
+  const tile = screen.getByTestId("need-same_number");
+  expect(tile).toHaveTextContent(/^2 files share a number/);
+  fireEvent.click(tile);
+  await waitFor(() => expect(listed()).toBe(2));
+  expect(tile).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByTestId("desk-list-words")).toHaveTextContent("2 files share a number");
+  expect(calls.at(-1)!.searchParams.get("sort")).toBe("number"); // the files of one number stand together
+  fireEvent.click(screen.getByTestId("register-button-drawing"));
+  await waitFor(() => expect(screen.getByTestId("desk-list-words")).toHaveTextContent("1 under Drawing, of the 2 files that share a document number"));
+});
+
+it("opens on the list its address names, and the address says what is shown", async () => {
+  show({ initialSearch: "?needs=role&open=c" });
+  await waitFor(() => expect(listed()).toBe(1));
+  expect(calls[0].searchParams.get("needs")).toBe("role");
+  expect(screen.getByText("offers")).toBeInTheDocument();
+  const v = { shown: "columns" as const, need: "role" as const, button: "drawing", q: "pump 1", open: "c" };
+  expect(viewFrom(searchOf(v))).toEqual(v);
+  expect(viewFrom("?needs=nonsense")).toMatchObject({ need: null, shown: "desk", button: "all" });
+});
+
+it("the record names the other files of a shared number and says that nobody has chosen between them", async () => {
+  const props = show({ initialSearch: "?needs=same_number" });
+  const record = await screen.findByRole("complementary", { name: "The chosen paper" });
+  expect(record).toHaveTextContent("1 other file has this number");
+  expect(record).toHaveTextContent("The app does not say which one governs.");
+  fireEvent.click(within(record).getByRole("button", { name: "b.pdf" }));
+  await waitFor(() => expect(within(record).getByRole("heading", { level: 2, name: "Title b" })).toHaveFocus());
+  fireEvent.click(within(record).getByRole("button", { name: "Open the paper" }));
+  expect(props.onOpen).toHaveBeenCalledWith("b");
+});
+
+it("an administrator gives a paper its role from the record; nobody else is offered it", async () => {
+  const props = show({ initialSearch: "?needs=role" });
+  fireEvent.change(await screen.findByLabelText("Role"), { target: { value: "SPECIFICATION" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save role" }));
+  await waitFor(() => expect(props.onRole).toHaveBeenCalledWith("c", "SPECIFICATION"));
+});
+it("a reader who may not set a role sees no control for it", async () => {
+  show({ isAdmin: false, initialSearch: "?needs=role" });
+  await screen.findByRole("complementary", { name: "The chosen paper" });
+  expect(screen.queryByLabelText("Role")).toBeNull();
+});
+
+it("tells the page when the server has no register", async () => {
+  status = 404;
+  const props = show();
+  await waitFor(() => expect(props.onAvailable).toHaveBeenCalledWith(false));
+});
+
+it("marks a row only from what a person recorded or the server's own lists", () => {
+  expect(standing(row("x", { state: "superseded", state_words: "Superseded by Rev 2", needs: ["same_number"] }))?.word).toBe("Superseded");
+  expect(standing(row("x", { same_number: [other("y")], needs: [] }))).toBeNull(); // linked already: nothing to look at
+  expect(standing(row("x", { role: null, needs: [] }))).toBeNull(); // a query needs no role
+  expect(listWords({ total: 1, buttons: [] } as never, "all", null, "pump")).toBe("1 paper with \u201cpump\u201d in the number, title or file name");
+});

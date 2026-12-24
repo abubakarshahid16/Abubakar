@@ -90,9 +90,13 @@ def test_the_papers_part_counts_the_registers_own_rows():
     assert {a["day"]: a["count"] for a in d["added"] if a["count"]} == {"2026-03-09": 1, "2026-03-10": 2}
     listing = TestClient(app).get("/api/register").json()
     assert d["needs"] == listing["needs"] and d["total"] == listing["total"]
+    assert {n: sum(1 for r in listing["rows"] if n in r["needs"]) for n in L.NEEDS} == {n["id"]: n["count"] for n in d["needs"]}
     for need in d["needs"]:  # a figure is the length of the list it opens
         assert TestClient(app).get(f"/api/register?needs={need['id']}").json()["total"] == need["count"]
     assert [(s["number"], s["files"]) for s in d["same_number"]] == [("AB-1", 2)]
+    with db.connect() as c:  # a person links the two revisions: named on the row, no longer a thing to look at
+        c.execute("UPDATE document_classification SET superseded_by='p2' WHERE document_id='p1'")
+    assert _brief()["documents"]["same_number"] == []
 
 
 def test_changes_are_today_and_yesterday_only_newest_first():

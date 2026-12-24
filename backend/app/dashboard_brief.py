@@ -136,7 +136,7 @@ def _same_number(rows: list[dict]) -> list[dict]:
     for row in sorted(rows, key=lambda r: (-len(r["same_number"]), str(r["number"] or ""), r["document_id"])):
         if len(out) == SHOWN or not row["same_number"]:
             break
-        if row["document_id"] in seen:
+        if row["document_id"] in seen or "same_number" not in row["needs"]:  # its revisions are linked: nobody has to look
             continue
         seen |= {row["document_id"], *(o["document_id"] for o in row["same_number"])}
         out.append({"document_id": row["document_id"], "number": row["number"], "title": row["title"] or row["name"],

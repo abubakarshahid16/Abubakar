@@ -1,0 +1,114 @@
+/** The Dashboard's first screen (owner, 24 Dec 2026): what is late or waiting comes first and in that order, each figure is the server's,
+ *  and a figure that did not come is named, never shown as 0. Invented queries, papers and numbers only. */
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { BriefQuery, DashboardBrief as Brief } from "../../api/dashboardBrief";
+import { DashboardBrief } from "./DashboardBrief";
+import { addedTitle, dueTitle, headline, missingFigures, needs, type Figures } from "./needsYou";
+
+const q = (id: string, days: number | null, next = "Write the reply"): BriefQuery => ({
+  id, ref: `INV-ACME-TQ-00${id}`, kind: "TQ", subject: `INV-ACME-TQ-00${id} invented lining`, title_short: null, about: null, deadline: null, days_left: days, next_action: next,
+});
+const READY = "Read the reply and approve it";
+
+function brief(over: { late?: BriefQuery[]; waiting?: BriefQuery[]; shared?: number; role?: number } = {}): Brief {
+  const { late = [], waiting = [], shared = 0, role = 0 } = over;
+  return {
+    as_of: "2026-03-10T09:00:00Z", today: "2026-03-10",
+    queries: {
+      open: 5, dated: 4, undated: 1, due_later: 0, late: { count: late.length, rows: late },
+      waiting: { count: waiting.length, by_kind: { TQ: waiting.length }, rows: waiting },
+      due: [{ day: "2026-03-10", queries: [] }, { day: "2026-03-11", queries: [q("7", 1), q("8", 1)] }],
+    },
+    documents: {
+      total: 10, ready: 8, reading: 1, not_searchable: 1, boundary: "Invented boundary.",
+      kinds: [{ id: "contract", label: "Contract", total: 10, ready: 8, reading: 1, not_searchable: 1 }],
+      added: [{ day: "2026-03-09", count: 0 }, { day: "2026-03-10", count: 3 }],
+      needs: [{ id: "role", count: role, of: 10, numbers: null }, { id: "same_number", count: shared * 2, of: 9, numbers: shared }],
+      same_number: shared ? [{ document_id: "d1", number: "INV-1", title: "Invented plan", files: 2 }] : [],
+    },
+    changes: [{ at: "2026-03-10T08:00:00Z", what: "reply_written", count: null, ref: "INV-ACME-TQ-009", query_id: "9" }],
+  };
+}
+const figures = (b: Brief | null | undefined, over: Partial<Figures> = {}): Figures => ({ brief: b, reviews: undefined, missing: [], roles: null, delivery: undefined, warnings: [], ...over });
+
+describe("the list of what needs a person", () => {
+  it("puts late queries first, then replies waiting, then the papers, and leaves out what is at 0", () => {
+    const f = figures(brief({ late: [q("1", -3), q("2", -1, READY)], waiting: [q("2", -1, READY)], shared: 4, role: 2 }));
+    const list = needs(f);
+    expect(list.map((x) => [x.id, x.count])).toEqual([["late", 2], ["waiting", 1], ["same_number", 4], ["role", 2]]);
+    expect(headline(f, list)).toBe("2 queries are late and 1 reply waits for approval");
+    expect(list[0].title).toBe("1 of the 2 late queries already has a reply to approve");
+    expect(list[0].why).toBe("Start with TQ-002: only an engineer\u2019s reading and approval is left.");
+    expect(list[0].action?.to).toEqual({ view: "technicalQueries", search: "?show=overdue" });
+  });
+
+  it("never says which file of a shared number governs", () => {
+    const shared = needs(figures(brief({ shared: 1 })))[0];
+    expect(shared.title).toBe("The app does not guess which file governs");
+    expect(shared.rows[0].open).toEqual({ view: "documents", search: "?needs=same_number&open=d1" });
+  });
+
+  it("says a figure is missing, and never that nothing needs you while one is", () => {
+    const f = figures(brief(), { warnings: null });
+    expect(missingFigures(f)).toEqual(["system checks"]);
+    expect(headline(f, needs(f))).not.toBe("Nothing needs you right now");
+    expect(headline(figures(null), [])).toBe("Today\u2019s figures could not be read");
+    expect(headline(figures(brief()), [])).toBe("Nothing needs you right now");
+  });
+
+  it("counts one finding said of many papers as one system check, and a plain fact as none", () => {
+    const w = (code: string, severity: "warning" | "info") => ({ code, severity, message: `${code} said`, document_id: null });
+    const [system] = needs(figures(brief(), { warnings: [w("a", "warning"), w("a", "warning"), w("b", "warning"), w("c", "info")] }));
+    expect([system.count, system.rows[0].note]).toEqual([2, "and 1 more like it"]);
+  });
+
+  it("a deliverable due today is not late", () => {
+    const alert = (days_overdue: number) => ({ deliverable_id: `x${days_overdue}`, wbs_code: "1", title: "Invented", due_date: "2026-03-10", days_overdue, escalation_level: 0, severity: "minor" as const });
+    const delivery = { deliverables_total: 9, alerts: [alert(0), alert(4)] } as never;
+    expect(needs(figures(brief(), { delivery })).map((x) => [x.id, x.count])).toEqual([["deliverables", 1]]);
+  });
+
+  it("words the findings from the figures", () => {
+    expect(dueTitle(brief().queries!.due)).toBe("Wednesday 11 March is the busiest day: 2 replies are due");
+    expect(dueTitle(Array.from({ length: 14 }, () => ({ day: "2026-03-10", queries: [] })))).toBe("No reply is due in the next 14 days");
+    expect(addedTitle([{ count: 5 }, { count: 0 }, { count: 0 }])).toBe("No paper arrived today or yesterday");
+  });
+});
+
+describe("the page", () => {
+  let answer: Brief | null = brief({ late: [q("1", -3)], waiting: [q("2", 2, READY)] });
+  beforeEach(() => {
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const path = String(input);
+      const json = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } }));
+      if (path.includes("/dashboard/brief")) return answer ? json(answer) : json({ detail: { code: "x", message: "no" } }, 500);
+      if (path.includes("/standards/missing")) return json([]);
+      if (path.includes("/reviews/dashboard")) return json({ reviews_awaiting_decision: 0, reviews_running: 0, recent: [] });
+      return json({ groups: [], total: 0 });
+    });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("opens on the most urgent thing, shows another when chosen, and leads to its list", async () => {
+    answer = brief({ late: [q("1", -3)], waiting: [q("2", 2, READY)] });
+    const open = vi.fn();
+    render(<DashboardBrief delivery={undefined} warnings={[]} isAdmin={false} onOpen={open} />);
+    expect(await screen.findByRole("heading", { level: 1, name: "1 query is late and 1 reply waits for approval" })).toBeInTheDocument();
+    const board = screen.getByRole("group", { name: "What needs a person, most urgent first" });
+    fireEvent.click(within(board).getByRole("button", { name: /reply is ready for approval/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Read the replies" }));
+    expect(open).toHaveBeenLastCalledWith({ view: "technicalQueries", search: "?show=waiting" });
+    fireEvent.click(screen.getByRole("button", { name: "A new reply was written for TQ-009." }));
+    expect(open).toHaveBeenLastCalledWith({ view: "technicalQueries", id: "9" });
+  });
+
+  it("says the figures could not be read, with no zero in their place", async () => {
+    answer = null;
+    render(<DashboardBrief delivery={undefined} warnings={[]} isAdmin={false} onOpen={() => undefined} />);
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Today\u2019s figures could not be read"));
+    expect(screen.getByText(/Not known right now: queries and papers/)).toBeInTheDocument();
+    expect(screen.queryByTestId("reading")).toBeNull();
+  });
+});

@@ -175,6 +175,8 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `api.correspondence` | Admin routes: counts of recognised correspondence by kind, reply state and work-queue action (no text, no titles), and the numbers held out of search |
 | `api.drawing_tags` | Routes: where a tag stands on the drawings the caller may read (document, page, rectangle, how read), and every tag read on one drawing (2 Dec 2026) |
 | `api.register` | Routes: the document register (its buttons and one page of rows), one document's register record with its field history, and an engineer's correction of one field (library editor permission; audited by field name only) (2 Dec 2026) |
+| `api.dashboard_brief` | Route: the Dashboard's brief, one read-only answer (24 Dec 2026) |
+| `dashboard_brief` | What needs a person on the Dashboard: late, waiting and due queries (the TQ and CFC page's own rows), reading progress, papers added, the register's needs, and what changed since yesterday. Only what the caller may open; it counts nothing a second way; no model, no write (24 Dec 2026) |
 | `api.drawing_pictures` | Routes: an administrator's "read drawing pages now" for one document, and the progress of reading drawing pages as pictures (counts only) |
 | `api.document_classification` | Routes: what a document is - classification, kind, the playbook review |
 | `api.document_files` | Routes: a document's pages, page images, original file, workbook, chunks, excluded text and page ledger |

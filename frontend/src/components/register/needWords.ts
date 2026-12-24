@@ -14,7 +14,7 @@ export const NEED_WORDS: Record<RegisterNeedId, { one: string; many: string; don
   },
   same_number: {
     one: "file shares its number", many: "files share a number", done: (x) => `${n(x.numbers ?? 0)} ${x.numbers === 1 ? "number" : "numbers"} to look at`, of: "files that share a document number",
-    about: "Two or more files carry the same document number. The app does not say which one governs: a person decides.",
+    about: "Two or more files carry the same document number. The app does not say which one governs: a person decides. Files whose revisions are already linked are left out.",
   },
   revision: {
     one: "paper has no revision", many: "papers have no revision", done: (x) => `${n(x.of - x.count)} of ${n(x.of)} have one`, of: "papers with no revision",
@@ -30,7 +30,7 @@ export const NEED_WORDS: Record<RegisterNeedId, { one: string; many: string; don
   },
   not_read_yet: {
     one: "paper is not read", many: "papers are not read", done: (x) => `${n(x.of - x.count)} of ${n(x.of)} are read`, of: "papers that are not read",
-    about: "These are waiting, being read, or could not be read. Search and reviews cannot use them yet.",
+    about: "These are waiting, being read, or could not be read. A workbook kept on purpose without reading is left out. Search and reviews cannot use them yet.",
   },
 };
 
@@ -56,8 +56,8 @@ export function standing(row: RegisterRow): { word: string; why: string } | null
   const others = row.same_number?.length ?? 0;
   if (row.state === "superseded") return { word: "Superseded", why: row.state_words ?? "Superseded" };
   if (row.state === "current") return { word: "Current", why: "A person recorded that this paper replaces an earlier one" };
-  if (others > 0) return { word: "Shared number", why: `${others} other ${others === 1 ? "file has" : "files have"} the same document number` };
+  if (row.needs?.includes("same_number")) return { word: "Shared number", why: `${others} other ${others === 1 ? "file has" : "files have"} the same document number` };
   if (row.duplicate_of.length > 0) return { word: "Same content", why: "Another file holds the same content" };
-  if (!row.role) return { word: "No role", why: "Nobody has said how this paper is used" };
+  if (row.needs?.includes("role")) return { word: "No role", why: "Nobody has said how this paper is used" };
   return null;
 }

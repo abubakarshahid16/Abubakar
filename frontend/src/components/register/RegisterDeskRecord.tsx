@@ -71,7 +71,7 @@ export function RegisterDeskRecord({ row, isAdmin, asked, onOpen, onReview, onDe
 
       {shared.length > 0 ? (
         <RecordPart title={`${shared.length} other ${shared.length === 1 ? "file has" : "files have"} this number`}
-          note="The app does not say which one governs. Open them side by side before you rely on one.">
+          note={row.needs?.includes("same_number") ? "The app does not say which one governs. Open each before you rely on one." : "Their revisions are linked in the register."}>
           <Files rows={shared.map((s) => ({
             key: s.document_id, name: s.name, onOpen: () => onChoose(s.document_id),
             note: [s.revision ? `Rev ${s.revision}` : "No revision found", s.date ? `dated ${formatDay(s.date) || s.date}` : "", s.uploaded_at ? `added ${formatDay(s.uploaded_at)}` : ""].filter(Boolean).join(", "),
@@ -79,9 +79,9 @@ export function RegisterDeskRecord({ row, isAdmin, asked, onOpen, onReview, onDe
         </RecordPart>
       ) : null}
 
-      <RecordPart title="How it is used" note={row.role ? undefined : "No role yet. Until it has one, the app does not use it as contract, as standard or as something to review."}>
+      <RecordPart title="How it is used" note={!row.needs?.includes("role") ? undefined : "No role yet. Until it has one, the app does not use it as contract, as standard or as something to review."}>
         {isAdmin ? (
-          <Row gap={2} label="Role">
+          <Row gap={2}>
             <SelectField id="desk-role" label="Role" value={role} onChange={(e) => setRole(e.target.value)}>
               {row.role ? null : <option value="">Choose a role</option>}
               {ROLE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}

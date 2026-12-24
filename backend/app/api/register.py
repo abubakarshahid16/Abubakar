@@ -61,6 +61,8 @@ class RegisterRowOut(BaseModel):
     superseded_by: str | None = None
     duplicate_of: list[str]
     same_number: list[SameNumberOut]
+    #: The page's lists this paper stands on (`document_register_list.NEEDS`).
+    needs: list[str]
     teams: list[str]
     button: str
     flags: dict[str, RegisterFlagOut]

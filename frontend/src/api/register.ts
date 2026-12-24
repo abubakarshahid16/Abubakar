@@ -60,6 +60,8 @@ export interface RegisterRow {
   superseded_by: string | null;
   duplicate_of: string[];
   same_number?: SameNumber[];
+  /** The page's lists this paper stands on: the server's one answer, never worked out again here. */
+  needs?: RegisterNeedId[];
   teams: string[];
   button: string;
   flags: Partial<Record<RegisterField, RegisterFlag>>;

@@ -59,14 +59,16 @@ export function needs(f: Figures): Need[] {
   const q = f.brief?.queries;
   if (q && q.late.count > 0) {
     const { count, rows } = q.late;
-    const drafted = rows.filter((r) => r.next_action === "Read the reply and approve it").length;
+    const written = rows.filter((r) => r.next_action === "Read the reply and approve it");
+    const drafted = written.length;
+    const first = written.map(tagOf).filter(Boolean);
     out.push({
       id: "late", count, late: true, where: "Technical Queries and CFCs",
       what: plural(count, "query is past its deadline", "queries are past their deadline"),
       title: drafted === 0 ? `${count === 1 ? "The late query has" : `None of the ${n(count)} late queries has`} ${count === 1 ? "no reply ready yet" : "a reply ready"}`
         : drafted === count ? `${count === 1 ? "The late query already has" : `All ${n(count)} late queries already have`} a reply to approve`
           : `${n(drafted)} of the ${n(count)} late queries already ${plural(drafted, "has", "have")} a reply to approve`,
-      why: drafted > 0 ? `${drafted === 1 ? "That one only needs" : "Those only need"} an engineer to read the reply and approve it, so start there.` : "The contractor is waiting. Open each one to see what holds its reply.",
+      why: drafted > 0 ? `${first.length === drafted && drafted <= 3 ? `Start with ${first.join(", ")}: only` : "Start with those: only"} an engineer\u2019s reading and approval is left.` : "The contractor is waiting. Open each one to see what holds its reply.",
       rows: rows.slice(0, ROWS).map(queryRow), action: { words: "Open the late queries", to: { view: "technicalQueries", search: "?show=overdue" } },
       foot: count > ROWS ? `The ${ROWS} longest overdue of ${n(count)} are shown.` : undefined,
     });
