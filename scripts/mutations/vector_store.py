@@ -9,6 +9,7 @@ from __future__ import annotations
 from ._base import APP, FRONTEND_SRC, Mutation
 
 _VS = APP / "vector_store.py"
+_VT = APP / "vector_table.py"
 _VC = APP / "vectorcache.py"
 _T = "tests/test_vector_store.py"
 PHASE = 97
@@ -26,25 +27,25 @@ MUTATIONS: tuple[Mutation, ...] = (
         id="M1266", phase=PHASE,
         description="sqlite-vec narrow path: partition-key IN filter dropped - top-k taken before the scope",
         path=_VS,
-        anchor=('            rows = idx.execute(\n'
-                '                base + " AND document_id IN (SELECT value FROM json_each(?))",\n'
-                '                (q, k, json.dumps(sorted(in_scope)))).fetchall()\n'),
-        replacement="            rows = idx.execute(base, (q, k)).fetchall()\n",
+        anchor=('        rows = idx.execute(\n'
+                '            base + " AND document_id IN (SELECT value FROM json_each(?))",\n'
+                '            (question, k, json.dumps(sorted(wanted)))).fetchall()\n'),
+        replacement="        rows = idx.execute(base, (question, k)).fetchall()\n",
         target=_T, keyword="scoped_recall or before_top_k", tags=("access",),
     ),
     Mutation(
         id="M1267", phase=PHASE,
         description="sqlite-vec wide path: k not widened by the out-of-scope rows - recall lost",
         path=_VS,
-        anchor="            rows = idx.execute(base, (q, k + n_out)).fetchall()\n",
-        replacement="            rows = idx.execute(base, (q, k)).fetchall()\n",
+        anchor="        rows = idx.execute(base, (question, k + n_out)).fetchall()\n",
+        replacement="        rows = idx.execute(base, (question, k)).fetchall()\n",
         target=_T, keyword="scoped_recall",
     ),
     Mutation(
         id="M1268", phase=PHASE,
         description="sqlite-vec: the scope check on the way out removed - the wide path leaks",
         path=_VS,
-        anchor="    ranked = sorted((r for r in rows if r[1] in scope), key=lambda r: (r[2], r[0]))\n",
+        anchor="    ranked = sorted((r for r in rows if r[1] in wanted), key=lambda r: (r[2], r[0]))\n",
         replacement="    ranked = sorted((r for r in rows), key=lambda r: (r[2], r[0]))\n",
         target=_T, keyword="outside_the_scope", tags=("access",),
     ),
@@ -87,8 +88,8 @@ MUTATIONS: tuple[Mutation, ...] = (
         id="M1273", phase=PHASE,
         description="sqlite-vec scores returned as distance, not cosine",
         path=_VS,
-        anchor='    return [{"chunk_id": r[0], "cosine": 1.0 - float(r[2])} for r in ranked[:k]]\n',
-        replacement='    return [{"chunk_id": r[0], "cosine": float(r[2])} for r in ranked[:k]]\n',
+        anchor='    return [(r[0], 1.0 - float(r[2])) for r in ranked[:k]]\n',
+        replacement='    return [(r[0], float(r[2])) for r in ranked[:k]]\n',
         target=_T, keyword="match_exact_numpy or scoped_recall",
     ),
     Mutation(
@@ -187,5 +188,21 @@ MUTATIONS: tuple[Mutation, ...] = (
         anchor='    return f"{index_path()}|{embedding_tag()}"\n',
         replacement="    return str(index_path())\n",
         target=_T, keyword="tag_change",
+    ),
+    Mutation(
+        id="M7407", phase=PHASE,
+        description="flat table: the scope mask removed - every paper is in scope",
+        path=_VT,
+        anchor="    scores = np.where(allowed[table.doc_index], table.matrix @ q.astype(np.float32), -np.inf)\n",
+        replacement="    scores = np.asarray(table.matrix @ q.astype(np.float32))\n",
+        target="tests/test_vector_table.py", keyword="any_scope", tags=("access",),
+    ),
+    Mutation(
+        id="M7408", phase=PHASE,
+        description="flat table: a paper changed since is still answered from the table",
+        path=_VT,
+        anchor="table.tokens.get(d, (None, 0))[0] == token]\n",
+        replacement="d in table.tokens]\n",
+        target="tests/test_vector_table.py", keyword="any_scope",
     ),
 )
