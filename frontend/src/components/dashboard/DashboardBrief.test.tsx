@@ -80,11 +80,13 @@ describe("the list of what needs a person", () => {
     expect(needs(figures(brief({ late: [q("1", -3, "Approved")] })))[0].title).toBe("The late question has an approved reply that is not sent");
   });
 
-  it("the late rows begin with the replies the sentence asks to approve", () => {
+  it("the late rows stand worst first, and each reply that only waits for approval says so", () => {
     const [late] = needs(figures(brief({ late: [q("1", -9, "Approved"), q("2", -8), q("3", -7), q("4", -6), q("5", -5, READY)] })));
     expect(late.title).toBe("1 of the 5 late questions has a reply to approve");
-    expect(late.rows.map((r) => r.key)).toEqual(["5", "1", "2", "3"]);
-    expect(late.foot).toBe("4 of 5 are shown, starting with those.");
+    expect(late.rows.map((r) => r.key)).toEqual(["1", "2", "3", "4"]);
+    expect(late.foot).toBe("The 4 longest overdue of 5 are shown.");
+    const [two] = needs(figures(brief({ late: [q("1", -9), q("2", -3, READY)] })));
+    expect(two.rows.map((r) => r.note)).toEqual(["9 days overdue", "3 days overdue, reply ready"]);
   });
 
   it("claims no more than was read: suggestions still missing, a stopped reply, a reader with no papers", () => {

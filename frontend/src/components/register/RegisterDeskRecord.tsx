@@ -10,7 +10,7 @@ import { REGISTER_FIELDS, type RegisterField, type RegisterRow } from "../../api
 import { ROLE_OPTIONS } from "../classification/roleOptions";
 import { formatDay } from "../../format/when";
 import type { DocumentRole } from "../../types/api";
-import { Button, Notice, Row, SelectField, Small, StatusChip } from "../kit/Kit";
+import { Button, LinkButton, Notice, Row, SelectField, Small, StatusChip } from "../kit/Kit";
 import { Facts, Files, RecordHead, RecordPart } from "../kit/KitInsight";
 import { COLUMN_WORDS, readFrom, typeCell } from "./RegisterTable";
 import { emptyWords, standing, titleLine } from "./needWords";
@@ -23,6 +23,7 @@ const FACTS = REGISTER_FIELDS.filter((f) => f !== "number" && f !== "title");
 function fact(row: RegisterRow, field: RegisterField) {
   const value = field === "type" ? typeCell(row) : field === "date" ? formatDay(row.date) || row.date : row[field];
   const flag = row.flags[field];
+  if (value && field === "type" && !row.type) return { key: field, name: COLUMN_WORDS.type, value: value.replace(" (read from the paper)", ""), from: "Read by the app; nobody has confirmed it yet" };
   if (value) return { key: field, name: COLUMN_WORDS[field], value, from: row.where[field] ? readFrom(row.where[field]) : undefined };
   if (flag?.state === "not_applicable") return { key: field, name: COLUMN_WORDS[field], value: "Not on this kind of paper" };
   const words = emptyWords(flag);
@@ -44,16 +45,16 @@ export interface DeskRecordProps {
 export function RegisterDeskRecord({ row, isAdmin, asked, onOpen, onReview, onDetails, onChoose, onRole }: DeskRecordProps) {
   const title = useRef<HTMLHeadingElement>(null);
   const suggested = row.role ? null : row.role_suggestion ?? null;
-  const offered = row.role ?? suggested?.role ?? "";
   useEffect(() => { if (asked > 0) title.current?.focus(); }, [asked]);
   const [picked, setPicked] = useState<string | null>(null); // a person's choice, kept whatever arrives in the background
-  const role = picked ?? offered;
-  // the app's suggestion stands in the list until a person saves it or chooses another; nothing is saved by itself
+  const [changing, setChanging] = useState(false);
+  // what stands in the list is only what is saved or what this person picked: a suggestion has a button of its own (24 Dec 2026)
+  const role = picked ?? row.role ?? "";
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  useEffect(() => { setPicked(null); setProblem(null); }, [row.document_id, row.role]);
+  useEffect(() => { setPicked(null); setChanging(false); setProblem(null); }, [row.document_id, row.role]);
 
-  const save = async () => {
+  const save = async (role: string) => {
     setSaving(true);
     const r = await classification.setRoleBulk({ document_ids: [row.document_id], document_role: role as DocumentRole });
     setSaving(false);
@@ -67,12 +68,12 @@ export function RegisterDeskRecord({ row, isAdmin, asked, onOpen, onReview, onDe
   const roleWords = ROLE_OPTIONS.find((o) => o.value === row.role)?.label;
   return (
     <>
-      <RecordHead number={row.number ?? "No document number"} title={titleLine(row)} titleRef={title}
+      <RecordHead number={row.number ?? "No number found"} title={titleLine(row)} titleRef={title}
         actions={<>
           <Button variant="primary" onClick={() => onOpen(row.document_id)}>Open the paper</Button>
           {onReview ? <Button onClick={() => onReview(row.document_id)}>Review it</Button> : null}
         </>}>
-        {titleLine(row) !== row.name ? <>{row.name}. </> : null}Added {formatDay(row.uploaded_at)}. {stand ? <StatusChip word={stand.word} why={stand.why} /> : null}
+        {titleLine(row) !== row.name ? <>File: {row.name}. </> : null}Added {formatDay(row.uploaded_at)}. {stand ? <StatusChip word={stand.word} why={stand.why} /> : null}
       </RecordHead>
       {row.state_words && row.state_words !== "Current" ? <Small>{row.state_words}.</Small> : null}
 
@@ -86,16 +87,17 @@ export function RegisterDeskRecord({ row, isAdmin, asked, onOpen, onReview, onDe
         </RecordPart>
       ) : null}
 
-      <RecordPart title="What this paper is for" note={!row.needs?.includes("role") ? undefined : suggested && isAdmin ? `The app suggests \u201c${suggested.label}\u201d: ${suggested.reason}. Press Save to confirm it, or choose another.` : "Nobody has said yet: the contract, a standard, or something to review."}>
-        {isAdmin ? (
+      <RecordPart title="What this paper is for" note={roleWords ? undefined : suggested && isAdmin ? `The app suggests \u201c${suggested.label}\u201d: ${suggested.reason}. Nothing is saved until you confirm.` : row.needs?.includes("role") ? "Nobody has said yet: the contract, a standard, or something to review." : undefined}>
+        {suggested && isAdmin && !picked ? <div><Button variant="primary" disabled={saving} onClick={() => void save(suggested.role)}>{saving ? "Saving\u2026" : `Yes, use it as ${suggested.label.toLowerCase()}`}</Button></div> : null}
+        {roleWords && !(isAdmin && changing) ? <Row gap={3}><span data-testid="saved-use"><strong>{roleWords}</strong></span>{isAdmin ? <LinkButton tone="action" onClick={() => setChanging(true)}>Change</LinkButton> : null}</Row> : isAdmin ? (
           <Row gap={2}>
-            <SelectField id="desk-role" label="Use it as" value={role} onChange={(e) => setPicked(e.target.value)}>
+            <SelectField id="desk-role" label={suggested ? "Or use it as" : "Use it as"} value={role} onChange={(e) => setPicked(e.target.value)}>
               {row.role ? null : <option value="">Choose one</option>}
               {ROLE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </SelectField>
-            {role && role !== row.role ? <Button variant="primary" disabled={saving} onClick={() => void save()}>{saving ? "Saving…" : "Save"}</Button> : null}
+            {role && role !== row.role ? <Button variant="primary" disabled={saving} onClick={() => void save(role)}>{saving ? "Saving…" : "Save"}</Button> : null}
           </Row>
-        ) : roleWords ? <Small>{roleWords}</Small> : null}
+        ) : null}
         {problem ? <Notice tone="problem">{problem}</Notice> : null}
       </RecordPart>
 

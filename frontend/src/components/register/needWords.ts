@@ -3,7 +3,6 @@
  * is the server's (`needs` of `/api/register`), and a tile's figure is the number of rows its list holds.
  */
 import type { RegisterFlag, RegisterNeed, RegisterNeedId, RegisterPage, RegisterRow, RegisterSort } from "../../api/register";
-import { formatDay } from "../../format/when";
 
 const n = (value: number) => value.toLocaleString("en-US");
 
@@ -51,14 +50,16 @@ export function decideTile(x: RegisterNeed): { count: number; what: string; word
     return { count: numbers, what: numbers === 1 ? "document number is used by more than one file" : "document numbers are used by more than one file",
       words: `${n(x.count)} files to compare` };
   }
-  return { count: x.count, what: x.count === 1 ? NEED_WORDS[x.id].one : NEED_WORDS[x.id].many, words: "The contract, a standard, or something to review" };
+  const offered = Math.min(x.suggested ?? 0, x.count);
+  return { count: x.count, what: x.count === 1 ? NEED_WORDS[x.id].one : NEED_WORDS[x.id].many,
+    words: offered === 0 ? "The contract, a standard, or something to review" : offered === x.count ? "The app has a suggestion for each; press yes or choose another" : `The app has a suggestion for ${n(offered)} of them` };
 }
 
 const READ_NAME: Partial<Record<RegisterNeedId, string>> = { kind: "Type of paper", number: "Document number", title: "Title", revision: "Revision or issue date", not_read_yet: "Text of the paper" };
 /** What the app read from the papers, said as how far it came, with the rest beside it. */
 export function readTile(x: RegisterNeed): { what: string; words: string; rest: string } {
   const done = `${n(x.of - x.count)} of ${n(x.of)}`;
-  return { what: READ_NAME[x.id] ?? x.id, words: x.id === "not_read_yet" ? `Read for ${done}` : x.id === "kind" ? `Clear for ${done}` : `Found on ${done}`,
+  return { what: READ_NAME[x.id] ?? x.id, words: x.id === "not_read_yet" ? `Read for ${done}, workbooks left out` : x.id === "kind" ? `Clear for ${done}` : `Found on ${done}`,
     rest: x.count === 0 ? "" : `See the other ${n(x.count)}` };
 }
 
@@ -69,12 +70,6 @@ export function kindWords(row: RegisterRow, typed: string | null): string {
   return row.needs.includes("not_read_yet") ? "Not read yet" : TYPE_UNCLEAR;
 }
 
-/** The Revision column: the revision, else the date the paper was issued. */
-export function issueWords(row: RegisterRow): string | null {
-  if (row.revision) return row.revision;
-  return row.date ? `Issued ${formatDay(row.date) || row.date}` : null;
-}
-
 /** Why a value is empty, in two or three words. */
 export function emptyWords(flag: RegisterFlag | undefined): string {
   if (flag?.state === "waiting") return "Not read yet";
@@ -82,12 +77,24 @@ export function emptyWords(flag: RegisterFlag | undefined): string {
 }
 
 const bare = (text: string) => text.toLowerCase().replace(/\.[a-z0-9]{2,5}$/, "").replace(/[^a-z0-9]+/g, "");
-/** The line under a paper's number: its title, or its file name when that says more than the number and revision already shown. */
+/** The words of a file name: without its ending, the number shown beside it and the marks between words. */
+function nameWords(name: string, number: string | null): string {
+  const stem = name.replace(/\.[A-Za-z0-9]{2,5}$/, "");
+  const at = number ? stem.toLowerCase().indexOf(number.toLowerCase()) : -1;
+  const rest = at < 0 ? stem : `${stem.slice(0, at)} ${stem.slice(at + number!.length)}`;
+  const words = rest.replace(/_+/g, " ").replace(/\s+/g, " ").replace(/^[\s\-.,:]+|[\s\-.,:]+$/g, "");
+  return /[A-Za-z]{3}/.test(words) ? words.charAt(0).toUpperCase() + words.slice(1) : name;
+}
+/** Whether the line `titleLine` shows was taken from the file name: said beside it, so nobody reads it as the paper's own title. */
+export const fromFileName = (row: Pick<RegisterRow, "number" | "title" | "name" | "revision" | "needs">) =>
+  !row.title && titleLine(row) !== "Not read yet" && titleLine(row) !== "Title not found";
+
+/** What a paper is called: its title, or the words of its file name when they say more than the number and revision shown beside it. */
 export function titleLine(row: Pick<RegisterRow, "number" | "title" | "name" | "revision" | "needs">): string {
   if (row.title) return row.title;
   const number = bare(row.number ?? ""), name = bare(row.name), rev = bare(row.revision ?? "");
   const repeats = number !== "" && [number, number + rev, `${number}rev${rev}`, `${number}r${rev}`].includes(name);
-  return !repeats ? row.name : row.needs?.includes("not_read_yet") ? "Not read yet" : "Title not found";
+  return !repeats ? nameWords(row.name, row.number) : row.needs?.includes("not_read_yet") ? "Not read yet" : "Title not found";
 }
 
 /** How a list is best read: files sharing a number stand together; everything else, newest first. */

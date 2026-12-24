@@ -16,13 +16,17 @@ import { Button, LinkButton, Notice, OpenButton, Small, Stack } from "../kit/Kit
 import { Band, Columns, DayBars, DueList, Feed, Insight, NeedsBoard, ProgressRows, RankBars, Reason, type DueRow } from "../kit/KitInsight";
 import {
   addedTitle, changeWords, dayParts, dueNote, dueTitle, headline, missingFigures, missingFirst, missingNote, missingTitle, needs, plural, readingNote, readingTitle,
-  subjectOf, tagOf, type Target,
+  subjectOf, tagOf, type NeedId, type Target,
 } from "./needsYou";
 
 /** Said at the top to everybody but an administrator: a manager must not take a part for the whole project. */
 export const OWN_FIGURES = "These figures cover only the questions and papers you may open. The project can have more.";
 
+/** Work on the app's own papers: real, but no contractor waits for it, so it stands under what has a clock (owner, 24 Dec 2026). */
+const QUIET: ReadonlySet<NeedId> = new Set(["same_number", "missing", "role", "system"]);
 const CHANGES = 7;
+/** The days shown before a press asks for the rest. */
+const NEAR_DAYS = 4;
 const ON_A_DAY = 10;
 
 /** "14:20" in Saudi time, as everywhere in the TQ and CFC inbox: the days on this page are Saudi days, so its times are too. */
@@ -74,7 +78,7 @@ export function DashboardBrief({ delivery, warnings, isAdmin, onRetry, onOpen, a
         {gone.length > 0 ? <Notice tone="problem" title="Some figures are missing">Not known right now: {gone.join(", ")}. This is not a count of zero. <LinkButton tone="inherit" onClick={() => { void load(); if (missing === null) void loadMissing(); onRetry(); }}>Try again</LinkButton></Notice> : null}
         {current ? (
           <NeedsBoard label="What needs a person, most urgent first" chosen={current.id} onChoose={setChosen}
-            items={list.map((x) => ({ id: x.id, count: x.count, late: x.late, what: x.what, where: x.where }))}>
+            items={list.map((x) => ({ id: x.id, count: x.count, late: x.late, quiet: QUIET.has(x.id), what: x.what, where: x.where }))}>
             <Reason title={current.title} why={current.why} decide={current.decide} foot={current.foot}
               rows={current.rows.map((r) => ({ ...r, onOpen: r.open ? () => onOpen(r.open!) : undefined }))}
               action={current.action ? <Button variant="primary" onClick={() => onOpen(current.action!.to)}>{current.action.words}</Button> : undefined} />
@@ -88,10 +92,10 @@ export function DashboardBrief({ delivery, warnings, isAdmin, onRetry, onOpen, a
 
 function Findings({ brief, missing, onOpen }: { brief: Brief; missing: MissingStandard[] | null | undefined; onOpen: (to: Target) => void }) {
   const { queries: q, documents: d } = brief;
-  const query = (x: BriefQuery) => ({ key: x.id, label: tagOf(x) || "Query", title: `${tagOf(x)} ${subjectOf(x)}`.trim(), onOpen: () => onOpen({ view: "technicalQueries", id: x.id }) });
-  const row = (rows: BriefQuery[], count = rows.length) => ({ items: rows.slice(0, ON_A_DAY).map(query), more: Math.max(0, count - Math.min(rows.length, ON_A_DAY)) });
+  const query = (x: BriefQuery) => ({ key: x.id, label: tagOf(x) || "Query", about: subjectOf(x) === tagOf(x) ? "" : subjectOf(x), onOpen: () => onOpen({ view: "technicalQueries", id: x.id }) });
+  const row = (rows: BriefQuery[]) => ({ items: rows.slice(0, ON_A_DAY).map(query), more: Math.max(0, rows.length - ON_A_DAY) });
+  const [allDays, setAllDays] = useState(false);
   const days: DueRow[] = q ? [
-    ...(q.late.count > 0 ? [{ key: "late", day: "Already late", when: `${q.late.count} ${plural(q.late.count, "question", "questions")}`, tone: "late" as const, ...row(q.late.rows, q.late.count) }] : []),
     ...q.due.flatMap((x, i) => {
       const p = dayParts(x.day);
       return x.queries.length === 0 ? [] : [{ key: x.day, day: `${p.name} ${p.date} ${p.month}`, when: i === 0 ? "Today" : i === 1 ? "Tomorrow" : `In ${i} days`, tone: i === 0 ? "today" as const : undefined, ...row(x.queries) }];
@@ -105,7 +109,10 @@ function Findings({ brief, missing, onOpen }: { brief: Brief; missing: MissingSt
       {q ? (
         <Insight testId="due-days" title={dueTitle(q.due)}
           note={dueNote(q)}>
-          {days.length > 0 ? <DueList label="Open questions by deadline" days={days} /> : null}
+          {days.length > 0 ? <Stack gap={3}>
+            <DueList label="Open questions by deadline" days={allDays ? days : days.slice(0, NEAR_DAYS)} />
+            {days.length > NEAR_DAYS ? <div><LinkButton tone="action" weight="semibold" onClick={() => setAllDays((x) => !x)}>{allDays ? "Show fewer days" : `Show ${days.length - NEAR_DAYS} more ${plural(days.length - NEAR_DAYS, "day", "days")}`}</LinkButton></div> : null}
+          </Stack> : null}
         </Insight>
       ) : null}
       <Columns>

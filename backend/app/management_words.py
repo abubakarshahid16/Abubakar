@@ -186,8 +186,18 @@ def _late(q: dict | None) -> dict | None:
         return plural(len(some), "has", "have")
 
     told = written or approved or failed
-    # the rows begin with the questions the sentences speak of
-    shown = [*told, *(r for r in rows if r not in told)][:ROWS]
+    ready = (
+        "reply ready"
+        if written
+        else "approved, not sent"
+        if approved
+        else "stopped"
+    )
+
+    def line(r: dict) -> dict:
+        out = _query_row(r)
+        return {**out, "note": f"{out['note']}, {ready}"} if r in told else out
+
     names = [t for t in map(tag_of, written) if t]
     start = (
         f"Start with {', '.join(names)}: only"
@@ -211,11 +221,7 @@ def _late(q: dict | None) -> dict | None:
     left = f"{start} an engineer\u2019s reading and approval is left. " if written else ""
     foot = None
     if count > ROWS:
-        foot = (
-            f"{ROWS} of {n(count)} are shown, starting with those."
-            if told
-            else f"The {ROWS} longest overdue of {n(count)} are shown."
-        )
+        foot = f"The {ROWS} longest overdue of {n(count)} are shown."
     return {
         "id": "late",
         "count": count,
@@ -228,7 +234,7 @@ def _late(q: dict | None) -> dict | None:
         "title": title,
         "why": f"A late reply can hold up the contractor\u2019s work. {left}The app holds no cost figures, so it does not guess what a delay costs.",
         "decide": decide,
-        "rows": [_query_row(r) for r in shown],
+        "rows": [line(r) for r in rows[:ROWS]],  # the worst first
         "foot": foot,
     }
 

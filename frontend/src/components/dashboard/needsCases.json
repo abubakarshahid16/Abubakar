@@ -220,13 +220,8 @@
      "title": "1 of the 5 late questions has a reply to approve",
      "why": "A late reply can hold up the contractor’s work. Start with CFC-00005: only an engineer’s reading and approval is left. The app holds no cost figures, so it does not guess what a delay costs.",
      "decide": "Who reads and approves the replies today?",
-     "foot": "4 of 5 are shown, starting with those.",
+     "foot": "The 4 longest overdue of 5 are shown.",
      "rows": [
-      {
-       "name": "CFC-00005",
-       "text": "Invented lining",
-       "note": "1 day overdue"
-      },
       {
        "name": "TQ-00001",
        "text": "Invented lining",
@@ -241,6 +236,11 @@
        "name": "TQ-00003",
        "text": "Invented lining",
        "note": "7 days overdue"
+      },
+      {
+       "name": "TQ-00004",
+       "text": "Invented lining",
+       "note": "6 days overdue"
       }
      ]
     },
@@ -461,27 +461,27 @@
      "title": "All 6 late questions have a reply to approve",
      "why": "A late reply can hold up the contractor’s work. Start with those: only an engineer’s reading and approval is left. The app holds no cost figures, so it does not guess what a delay costs.",
      "decide": "Who reads and approves the replies today?",
-     "foot": "4 of 6 are shown, starting with those.",
+     "foot": "The 4 longest overdue of 6 are shown.",
      "rows": [
       {
        "name": "TQ-00009",
        "text": "Invented lining",
-       "note": "9 days overdue"
+       "note": "9 days overdue, reply ready"
       },
       {
        "name": "TQ-00008",
        "text": "Invented lining",
-       "note": "8 days overdue"
+       "note": "8 days overdue, reply ready"
       },
       {
        "name": "TQ-00007",
        "text": "Invented lining",
-       "note": "7 days overdue"
+       "note": "7 days overdue, reply ready"
       },
       {
        "name": "TQ-00006",
        "text": "Invented lining",
-       "note": "6 days overdue"
+       "note": "6 days overdue, reply ready"
       }
      ]
     },
@@ -613,7 +613,7 @@
       {
        "name": "TQ-00001",
        "text": "Invented lining",
-       "note": "1 day overdue"
+       "note": "1 day overdue, approved, not sent"
       }
      ]
     }
@@ -726,7 +726,7 @@
       {
        "name": "TQ-00001",
        "text": "Invented lining",
-       "note": "3 days overdue"
+       "note": "3 days overdue, stopped"
       },
       {
        "name": "TQ-00002",
@@ -2645,22 +2645,22 @@
       {
        "name": "TQ-12",
        "text": "TQ-120 follow up to",
-       "note": "9 days overdue"
+       "note": "9 days overdue, approved, not sent"
       },
       {
        "name": "TQ-12",
        "text": "Clarification",
-       "note": "9 days overdue"
+       "note": "9 days overdue, approved, not sent"
       },
       {
        "name": "TQ-12",
        "text": "Pump Rev2",
-       "note": "9 days overdue"
+       "note": "9 days overdue, approved, not sent"
       },
       {
        "name": "TQ-00012",
        "text": "90000-ABC Seal gas",
-       "note": "9 days overdue"
+       "note": "9 days overdue, approved, not sent"
       }
      ]
     },
@@ -2826,22 +2826,22 @@
       {
        "name": "TQ-00012",
        "text": "Re: pump seal",
-       "note": "9 days overdue"
+       "note": "9 days overdue, approved, not sent"
       },
       {
        "name": "CFC-7",
        "text": "Hot Oil Pump Rev2",
-       "note": "9 days overdue"
+       "note": "9 days overdue, approved, not sent"
       },
       {
        "name": "CFC-7",
        "text": "CFC-007",
-       "note": "9 days overdue"
+       "note": "9 days overdue, approved, not sent"
       },
       {
        "name": "IQ-A-3",
        "text": "Seal gas panel P-101",
-       "note": "9 days overdue"
+       "note": "9 days overdue, approved, not sent"
       }
      ]
     },
@@ -3007,22 +3007,22 @@
       {
        "name": "TQ-12",
        "text": "(TQ-12)",
-       "note": "9 days overdue"
+       "note": "9 days overdue, approved, not sent"
       },
       {
        "name": "TQ-5",
        "text": "Tank_level note",
-       "note": "9 days overdue"
+       "note": "9 days overdue, approved, not sent"
       },
       {
        "name": "",
        "text": "No subject",
-       "note": "9 days overdue"
+       "note": "9 days overdue, approved, not sent"
       },
       {
        "name": "TQ-12",
        "text": "Nozzle loads.",
-       "note": "9 days overdue"
+       "note": "9 days overdue, approved, not sent"
       }
      ]
     },

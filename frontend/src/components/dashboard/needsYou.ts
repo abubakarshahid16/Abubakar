@@ -73,9 +73,8 @@ export function needs(f: Figures): Need[] {
     const written = at("Awaiting approval"), approved = at("Approved"), failed = at("Failed");
     const of = (some: BriefQuery[]) => (some.length === count ? (count === 1 ? "The late question" : `All ${n(count)} late questions`) : `${n(some.length)} of the ${n(count)} late questions`);
     const has = (some: BriefQuery[]) => (some.length === 1 ? "has" : "have");
-    // the rows begin with the questions the sentences speak of
     const told = written.length > 0 ? written : approved.length > 0 ? approved : failed;
-    const shown = [...told, ...rows.filter((r) => !told.includes(r))].slice(0, ROWS);
+    const ready = written.length > 0 ? "reply ready" : approved.length > 0 ? "approved, not sent" : "stopped";
     const names = written.map(tagOf).filter(Boolean);
     const start = names.length === written.length && written.length <= 3 ? `Start with ${names.join(", ")}: only` : "Start with those: only";
     out.push({
@@ -85,8 +84,9 @@ export function needs(f: Figures): Need[] {
         : failed.length > 0 ? `${of(failed)} ${has(failed)} stopped and ${failed.length === 1 ? "needs" : "need"} a look` : count === 1 ? "The late question has no reply ready yet" : `None of the ${n(count)} late questions has a reply ready`,
       why: `A late reply can hold up the contractor\u2019s work. ${written.length > 0 ? `${start} an engineer\u2019s reading and approval is left. ` : ""}The app holds no cost figures, so it does not guess what a delay costs.`,
       decide: written.length > 0 ? "Who reads and approves the replies today?" : approved.length > 0 ? "Who sends the approved replies today?" : "Who answers these today?",
-      rows: shown.map(queryRow), action: { words: "Open the late questions", to: { view: "technicalQueries", search: "?show=overdue" } },
-      foot: count > ROWS ? (told.length > 0 ? `${ROWS} of ${n(count)} are shown, starting with those.` : `The ${ROWS} longest overdue of ${n(count)} are shown.`) : undefined,
+      rows: rows.slice(0, ROWS).map((r) => { const line = queryRow(r); return told.includes(r) ? { ...line, note: `${line.note}, ${ready}` } : line; }), // the worst first, as the server sorts them
+      action: { words: "Open the late questions", to: { view: "technicalQueries", search: "?show=overdue" } },
+      foot: count > ROWS ? `The ${ROWS} longest overdue of ${n(count)} are shown.` : undefined,
     });
   }
   if (q && q.waiting.count > 0) {
@@ -240,7 +240,7 @@ export function dueTitle(due: Array<{ day: string; queries: unknown[] }>): strin
 export function dueNote(q: NonNullable<DashboardBrief["queries"]>): string {
   const later = q.due_later ? ` ${n(q.due_later)} more ${plural(q.due_later, "is", "are")} due after the next ${q.due.length} days.` : "";
   const undated = q.undated ? ` ${n(q.undated)} open ${plural(q.undated, "question has", "questions have")} no clear deadline. Open ${plural(q.undated, "it", "one")} to set its date; until then the app cannot warn you.` : "";
-  return `Only days with something due are listed.${later}${undated}`;
+  return `${q.late.count ? "The late ones stand at the top of this page. " : ""}Only days with something due are listed.${later}${undated}`;
 }
 
 export function readingTitle(d: DashboardBrief["documents"]): string {

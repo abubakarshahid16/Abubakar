@@ -6,6 +6,21 @@ import { describe, expect, it } from "vitest";
 import { NAV } from "./components/Shell";
 
 describe("the new look (owner, 26 Nov 2026): style only, the same app", () => {
+  it("ships the letters it names: one family, its file in the app, and the kit takes every size from the one scale", () => {
+    const read = (rel: string) => readFileSync(path.resolve(__dirname, rel), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const faces = read("index.css"), look = read("look.css");
+    const named = [...look.matchAll(/(?:font-family|--font-heading):\s*"([^"]+)"/g)].map((m) => m[1]);
+    expect(new Set(named).size).toBe(1); // headings and text: the same family
+    const files = [...faces.matchAll(/@font-face\s*\{[^}]*?font-family:\s*"([^"]+)";\s*src:\s*url\("([^"]+)"\)/g)];
+    expect(files.filter((m) => m[1] === named[0]).length).toBeGreaterThan(0);
+    for (const [, , url] of files) {
+      expect(url).toMatch(/^\/fonts\//); // never from another computer
+      expect(readFileSync(path.resolve(__dirname, `../public${url}`)).length).toBeGreaterThan(10_000);
+    }
+    const sizes = ["components/kit/kit.css", "components/kit/kitInsight.css"].flatMap((f) => [...read(f).matchAll(/font-size:\s*(\d[^;]*)/g)].map((m) => m[1]));
+    expect(sizes).toEqual(["12px"]); // the day bars on a phone, fourteen in a row
+  });
+
   it("is on in every copy unless VITE_UI_NEW_LOOK is false, the page and the app agree, and every rule applies only under data-look=new", () => {
     // the switch has ONE home (look.ts, owner's Dashboard notes): App stamps data-look from it, the folded parts read it there
     const home = readFileSync(path.resolve(__dirname, "look.ts"), "utf8");

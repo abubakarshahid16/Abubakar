@@ -26,20 +26,23 @@ export function Band({ title, titleId, eyebrow, lead, actions, children }: {
   );
 }
 
-export interface NeedItem { id: string; count: number; late?: boolean; what: string; where: string }
+export interface NeedItem { id: string; count: number; late?: boolean; what: string; where: string; /** Work without a clock: it stands lower and smaller, under its own line. */ quiet?: boolean }
 
 /** What needs a person, most urgent first, with the reason for the chosen one beside it (on a phone: right under it). */
 export function NeedsBoard({ label, items, chosen, onChoose, children }: {
   label: string; items: NeedItem[]; chosen: string; onChoose: (id: string) => void; children: ReactNode;
 }) {
-  const at = items.findIndex((i) => i.id === chosen);
+  const ordered = [...items.filter((i) => !i.quiet), ...items.filter((i) => i.quiet)];
+  const at = ordered.findIndex((i) => i.id === chosen);
+  const firstQuiet = ordered.findIndex((i) => i.quiet);
   // the figures' column is as wide as the longest figure, so none runs into its words
   const digits = Math.max(2, ...items.map((i) => i.count.toLocaleString("en-US").length));
   return (
     <div className="kit-needs" style={{ "--kit-digits": digits } as CSSProperties}>
       <div className="kit-needs__list" role="group" aria-label={label}>
-        {items.map((it, i) => (
-          <button key={it.id} type="button" className="kit-part kit-need" aria-pressed={it.id === chosen} style={{ order: i * 2 }} onClick={() => onChoose(it.id)}>
+        {firstQuiet > 0 ? <p className="kit-needs__also" style={{ order: firstQuiet * 2 - 1 }}>When there is time</p> : null}
+        {ordered.map((it, i) => (
+          <button key={it.id} type="button" className={`kit-part kit-need${it.late ? " kit-need--late" : ""}${it.quiet && firstQuiet > 0 ? " kit-need--quiet" : ""}`} aria-pressed={it.id === chosen} style={{ order: i * 2 }} onClick={() => onChoose(it.id)}>
             <span className={`kit-need__count${it.late ? " kit-need__count--late" : ""}`}>{it.count.toLocaleString("en-US")}</span>{" "}
             <span className="kit-need__words"><span className="kit-need__what">{it.what}</span>{" "}<span className="kit-need__where">{it.where}</span></span>
           </button>
@@ -89,7 +92,7 @@ export function Insight({ title, note, children, testId }: { title: string; note
   );
 }
 
-export interface DueRow { key: string; day: string; when: string; tone?: "late" | "today"; items: Array<{ key: string; label: string; title: string; onOpen: () => void }>; more?: number }
+export interface DueRow { key: string; day: string; when: string; tone?: "today"; items: Array<{ key: string; label: string; about: string; onOpen: () => void }>; more?: number }
 
 /** The days on which something is due, soonest first: a day with nothing takes no room. */
 export function DueList({ label, days }: { label: string; days: DueRow[] }) {
@@ -99,7 +102,7 @@ export function DueList({ label, days }: { label: string; days: DueRow[] }) {
         <li key={d.key} className={d.tone ? `kit-due__row kit-due__row--${d.tone}` : "kit-due__row"}>
           <span className="kit-due__day"><strong>{d.day}</strong> <span>{d.when}</span></span>
           <span className="kit-due__items">
-            {d.items.map((q) => <button key={q.key} type="button" className="kit-part kit-due__item" title={q.title} onClick={q.onOpen}>{q.label}</button>)}
+            {d.items.map((q) => <button key={q.key} type="button" className="kit-part kit-due__item" title={`${q.label} ${q.about}`.trim()} onClick={q.onOpen}><strong>{q.label}</strong>{q.about ? <> <span>{q.about}</span></> : null}</button>)}
             {d.more ? <span className="kit-due__more">and {d.more} more</span> : null}
           </span>
         </li>
@@ -174,7 +177,7 @@ export function Feed({ rows }: { rows: Array<{ key: string; when: string; text: 
   return <ol className="kit-feed">{rows.map((r) => <li key={r.key}><span className="kit-feed__when">{r.when}</span> <span>{r.text}</span></li>)}</ol>;
 }
 
-/** What a person has to settle: one tile each, the figure first. */
+/** What a person has to settle: one low tile each, the figure first. */
 export function NeedTiles({ label, tiles }: { label: string; tiles: Array<{ id: string; count: number; what: string; words: string; pressed: boolean; onPress: () => void }> }) {
   return (
     <div className="kit-tile-group" role="group" aria-label={label}>
@@ -191,20 +194,16 @@ export function NeedTiles({ label, tiles }: { label: string; tiles: Array<{ id: 
   );
 }
 
-/** What the app does by itself, said as how far it came. A tile with nothing left opens nothing. */
+/** What the app does by itself, said as how far it came: one quiet line of its own. A part with nothing left opens nothing. */
 export function ReadTiles({ label, tiles }: { label: string; tiles: Array<{ id: string; what: string; words: string; rest: string; pressed: boolean; onPress?: () => void }> }) {
   return (
-    <div className="kit-tile-group" role="group" aria-label={label}>
-      <h2 className="kit-tile-group__name">{label}</h2>
-      <div className="kit-read-tiles">
-        {tiles.map((t) => (
-          <button key={t.id} type="button" className="kit-part kit-read-tile" aria-pressed={t.pressed} disabled={!t.onPress} onClick={t.onPress} data-testid={`need-${t.id}`}>
-            <span className="kit-need-tile__what">{t.what}</span>{" "}
-            <span className="kit-need-tile__words">{t.words}</span>{" "}
-            {t.rest ? <span className="kit-read-tile__rest">{t.rest}</span> : null}
-          </button>
-        ))}
-      </div>
+    <div className="kit-read" role="group" aria-label={label}>
+      <h2 className="kit-read__name">{label}</h2>
+      {tiles.map((t) => (
+        <button key={t.id} type="button" className="kit-part kit-read__part" aria-pressed={t.pressed} disabled={!t.onPress} onClick={t.onPress} data-testid={`need-${t.id}`}>
+          {t.what}: {t.words.charAt(0).toLowerCase() + t.words.slice(1)}{t.rest ? <>. <span className="kit-read__rest">{t.rest}</span></> : null}
+        </button>
+      ))}
     </div>
   );
 }
@@ -237,7 +236,7 @@ export function ListAndRecord({ list, record, label }: { list: ReactNode; record
 /** A table whose rows open a record: the chosen row is marked, its first cell is the button; a press anywhere on the row opens it too. */
 export function RecordTable({ caption, columns, rows }: {
   caption: string; columns: Array<{ key: string; label: string; sort?: "ascending" | "descending" | null; onSort?: () => void }>;
-  rows: Array<{ key: string; chosen: boolean; onChoose: () => void; first: ReactNode; second: ReactNode; mark?: ReactNode; cells: ReactNode[] }>;
+  rows: Array<{ key: string; chosen: boolean; onChoose: () => void; /** The title. */ first: ReactNode; /** The number and what else tells the row apart. */ second: ReactNode; cells: ReactNode[] }>;
 }) {
   return (
     <div className="kit-record-wrap">
@@ -254,7 +253,6 @@ export function RecordTable({ caption, columns, rows }: {
               <button type="button" className="kit-part kit-record-open" aria-current={r.chosen ? "true" : undefined} onClick={r.onChoose}>
                 <span className="kit-record-open__first">{r.first}</span>{" "}<span className="kit-record-open__second">{r.second}</span>
               </button>
-              {r.mark ? <span className="kit-record-mark">{r.mark}</span> : null}
             </td>
             {r.cells.map((cell, i) => <td key={i} data-label={columns[i + 1]?.label}>{cell}</td>)}
           </tr>
@@ -301,17 +299,27 @@ export function Files({ rows }: { rows: Array<{ key: string; name: string; note:
   );
 }
 
-/** Choices in named groups: each group on its own line, its name and total before its choices. */
-export function ChipGroups({ label, first, groups }: { label: string; first?: ReactNode; groups: Array<{ name: string; count: number; chips: ReactNode }> }) {
+/** Choices in one flow, kept beside their own kind by a wider gap: name and count, no boxes. */
+export function ChipGroups({ label, first, groups }: { label: string; first?: ReactNode; groups: Array<{ name: string; chips: ReactNode }> }) {
   return (
     <div className="kit-chip-groups" role="group" aria-label={label}>
-      {first ? <div className="kit-chip-groups__first">{first}</div> : null}
-      {groups.map((g) => (
-        <div key={g.name} className="kit-chip-group" role="group" aria-label={g.name}>
-          <span className="kit-chip-group__name">{g.name} <strong>{g.count.toLocaleString("en-US")}</strong></span>
-          <div className="kit-row kit-gap-2">{g.chips}</div>
-        </div>
-      ))}
+      {first}
+      {groups.map((g) => <div key={g.name} className="kit-chip-group" role="group" aria-label={g.name}>{g.chips}</div>)}
     </div>
   );
+}
+
+/** One choice of `ChipGroups`: its name, and how many papers its list holds. */
+export function CountChip({ name, count, pressed, onPress, testId }: { name: string; count: string; pressed: boolean; onPress: () => void; testId?: string }) {
+  return <button type="button" className="kit-part kit-count-chip" aria-pressed={pressed} onClick={onPress} data-testid={testId}>{name} <span>{count}</span></button>;
+}
+
+/** What still asks for a look, on the row's second line; the full sentence on pointing. */
+export function RowNote({ children, why }: { children: ReactNode; why: string }) {
+  return <>{" "}<span className="kit-record-note" title={why}>{children}</span></>;
+}
+
+/** What a row is, as a small label. `quiet`: it is not known. */
+export function TypeLabel({ children, quiet }: { children: ReactNode; quiet?: boolean }) {
+  return <span className={quiet ? "kit-type kit-type--quiet" : "kit-type"}>{children}</span>;
 }

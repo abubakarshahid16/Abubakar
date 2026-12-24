@@ -527,7 +527,7 @@ def _kinds(conn, ids: set[str], allowed=None) -> dict[str, str]:
     """`allowed`: every id the person may open (a contract's document list among them may name a paper); default: only `ids`."""
     if not ids:
         return {}
-    cls = {r["document_id"]: r for r in conn.execute("SELECT document_id, register_kind, document_role, register_evidence FROM document_classification")
+    cls = {r["document_id"]: r for r in conn.execute("SELECT document_id, register_kind, document_role, register_evidence, title FROM document_classification")
            if r["document_id"] in ids}
     rec = {r["document_id"]: dict(r) for r in conn.execute("SELECT document_id, kind, confirmed_by FROM document_kinds")
            if r["document_id"] in ids}
@@ -561,6 +561,10 @@ def _kinds(conn, ids: set[str], allowed=None) -> dict[str, str]:
             out[doc_id] = shown_only.supporting_kind(names[doc_id]) or "other"
         elif role is None and out[doc_id] == "other" and doc_id in names and shown_only.is_schedule(names[doc_id]):
             out[doc_id] = "contract"
+        # "submittal" says who sent a paper, not what it is
+        if out[doc_id] in ("other", "design", "submittal") and doc_id in names:
+            title = got.get("title", (None,))[0] or (c["title"] if c else None)
+            out[doc_id] = shown_only.named_kind(names[doc_id], title) or out[doc_id]
     return out
 
 

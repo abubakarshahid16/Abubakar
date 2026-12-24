@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { REGISTER_NEEDS, type RegisterRow } from "../../api/register";
 import { RegisterDesk, searchOf, viewFrom, type RegisterDeskProps } from "./RegisterDesk";
-import { decideTile, issueWords, kindWords, listWords, readTile, standing, titleLine } from "./needWords";
+import { decideTile, fromFileName, kindWords, listWords, readTile, standing, titleLine } from "./needWords";
 
 const row = (id: string, over: Partial<RegisterRow> = {}): RegisterRow => ({
   document_id: id, name: `${id}.pdf`, uploaded_at: "2026-03-01T00:00:00Z", role: "CONTRACT_DOCUMENT", number: `INV-${id}`, title: `Title ${id}`, revision: "1",
@@ -244,7 +244,7 @@ it("says what a figure means and who mends it: a person's choices apart from wha
   const mine = await screen.findByRole("group", { name: "For you to settle" });
   const apps = screen.getByRole("group", { name: "What the app has read from the papers" });
   expect(within(mine).getAllByRole("button")).toHaveLength(2);
-  expect(within(apps).getByTestId("need-revision")).toHaveTextContent("Found on 3 of 3");
+  expect(within(apps).getByTestId("need-revision")).toHaveTextContent("Revision or issue date: found on 3 of 3");
   expect(within(apps).getByTestId("need-revision")).toBeDisabled(); // nothing is left there to open
   expect(decideTile({ id: "same_number", count: 251, of: 900, numbers: 125 })).toMatchObject({ count: 125, words: "251 files to compare" }); // the Dashboard's own figure
   expect(readTile({ id: "title", count: 605, of: 2017, numbers: null })).toEqual({ what: "Title", words: "Found on 1,412 of 2,017", rest: "See the other 605" });
@@ -263,25 +263,48 @@ it("nothing to settle: no tile asks for it", async () => {
 it("a row never repeats itself, and never names a kind that is not known", () => {
   const no = { title: null, number: "INV-0012-SP-7", revision: "00" };
   expect(titleLine(row("x", { ...no, name: "INV-0012-SP-7_00.pdf" }))).toBe("Title not found");
-  expect(titleLine(row("x", { ...no, name: "INV-0012-SP-7 lid study.pdf" }))).toBe("INV-0012-SP-7 lid study.pdf");
+  expect(titleLine(row("x", { ...no, name: "INV-0012-SP-7 lid study.pdf" }))).toBe("Lid study"); // its number stands beside it already
+  expect(fromFileName(row("x", { ...no, name: "INV-0012-SP-7 lid study.pdf" }))).toBe(true); // and the row says where the words come from
+  expect(fromFileName(row("x"))).toBe(false);
+  expect(fromFileName(row("x", { ...no, name: "INV-0012-SP-7_00.pdf" }))).toBe(false);
   expect(titleLine(row("x", { ...no, name: "INV-0012-SP-7_00.pdf", needs: ["not_read_yet"] }))).toBe("Not read yet");
-  expect(titleLine(row("x", { ...no, number: null, name: "scan 1.pdf" }))).toBe("scan 1.pdf");
-  expect(issueWords(row("x", { revision: null, date: "2026-03-02" }))).toBe("Issued 2 Mar 2026");
-  expect(issueWords(row("x", { revision: null }))).toBeNull();
+  expect(titleLine(row("x", { ...no, number: null, name: "scan_1.pdf" }))).toBe("Scan 1");
   expect(kindWords(row("x", { needs: ["kind", "not_read_yet"] }), "Anything")).toBe("Not read yet");
   expect(kindWords(row("x", { needs: ["kind"] }), "Anything")).toBe("Type unclear");
   expect(kindWords(row("x"), "Datasheet (read from the paper)")).toBe("Datasheet");
 });
 
-it("the app's suggestion waits with its reason until a person saves it; what tells shared numbers apart is said", async () => {
-  extra = [row("s", { role: null, needs: ["role", "same_number"], same_number: [other("t")], same_number_why: "two editions with different dates",
+it("the app's suggestion is one press, never a choice already made; what tells shared numbers apart is said", async () => {
+  extra = [row("c", { role: null, needs: ["role", "same_number"], same_number: [other("t")], same_number_why: "two editions with different dates",
     role_suggestion: { role: "CONTRACT_DOCUMENT", label: "Contract document", reason: "its name says it is a schedule of the contract" } })];
   const props = show();
   const record = await screen.findByRole("complementary", { name: "The chosen paper" });
-  expect(record).toHaveTextContent("The app suggests \u201cContract document\u201d: its name says it is a schedule of the contract. Press Save to confirm it, or choose another.");
+  expect(record).toHaveTextContent("The app suggests \u201cContract document\u201d: its name says it is a schedule of the contract. Nothing is saved until you confirm.");
   expect(record).toHaveTextContent("Two editions with different dates. The app does not say which one governs.");
-  expect(screen.getByLabelText("Use it as")).toHaveValue("CONTRACT_DOCUMENT");
+  expect(screen.getByLabelText("Or use it as")).toHaveValue("");
   expect(props.onRole).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Yes, use it as contract document" }));
+  await waitFor(() => expect(props.onRole).toHaveBeenCalledWith("c", "CONTRACT_DOCUMENT"));
+});
+
+it("nothing stands chosen that is not saved: no use shows \u201cChoose one\u201d and no Save; a saved use is said in words and changed on purpose", async () => {
+  extra = [row("a", { role: null, needs: ["role"] }), row("b", { role: "COMPANY_STANDARD" })];
+  show();
+  expect(await screen.findByLabelText("Use it as")).toHaveValue("");
+  expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /Title b/ }));
+  expect(await screen.findByTestId("saved-use")).toHaveTextContent("Company standard");
+  expect(screen.queryByLabelText("Use it as")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Change" }));
+  expect(screen.getByLabelText("Use it as")).toHaveValue("COMPANY_STANDARD");
+  expect(screen.queryByRole("button", { name: "Save" })).toBeNull(); // nothing to save until another is picked
+});
+
+it("a row says its title first, then its number and what still asks for a look", async () => {
+  extra = [row("a", { title: "Invented welding procedure", role: null, needs: ["role"], date: "2026-03-02", type_words: "Procedure", type: "procedure" })];
+  show();
+  const line = within(await screen.findByRole("table")).getAllByRole("row")[1];
+  expect(line.textContent).toMatch(/^Invented welding procedure INV-a Say what it is forProcedure12 Mar 2026$/);
 });
 
 it("a choice not yet saved is never replaced by a suggestion that arrives in the background", async () => {
@@ -293,7 +316,7 @@ it("a choice not yet saved is never replaced by a suggestion that arrives in the
   extra = [suggest("SUPPORTING_DOCUMENT")];
   rerender(<RegisterDesk {...props} refreshKey={1} />);
   expect(await screen.findByText(/an invented reason/)).toBeInTheDocument();
-  expect(screen.getByLabelText("Use it as")).toHaveValue("SPECIFICATION");
+  expect(screen.getByLabelText("Or use it as")).toHaveValue("SPECIFICATION");
 });
 
 it("a reader who cannot settle these is not told to", async () => {

@@ -12,14 +12,15 @@ import { REGISTER_NEEDS, registerPage, registerRecord, type RegisterNeedId, type
 import { formatDay } from "../../format/when";
 import { IDLE_MS, tabHidden } from "../../hooks/usePoll";
 import type { DocumentRole } from "../../types/api";
-import { Button, LinkButton, Notice, Row, Small, Stack, StatusChip } from "../kit/Kit";
-import { Band, BandSearch, ListAndRecord, ListBar, NeedTiles, ReadTiles, RecordTable } from "../kit/KitInsight";
+import { Button, LinkButton, Notice, Row, SelectField, Small, Stack } from "../kit/Kit";
+import { Band, BandSearch, ListAndRecord, ListBar, NeedTiles, ReadTiles, RecordTable, RowNote, TypeLabel } from "../kit/KitInsight";
 import { RegisterDeskRecord } from "./RegisterDeskRecord";
 import { RegisterTable, typeCell } from "./RegisterTable";
 import { TypeGroups } from "./TypeGroups";
-import { NEED_WORDS, READ_BY_APP, TO_DECIDE, decideTile, emptyWords, firstSort, issueWords, kindWords, listWords, readTile, standing, titleLine } from "./needWords";
+import { NEED_WORDS, READ_BY_APP, TO_DECIDE, decideTile, firstSort, fromFileName, kindWords, listWords, readTile, standing, titleLine } from "./needWords";
 
 const PAGE = 50;
+const ORDERS: ReadonlyArray<readonly [string, string]> = [["uploaded_at-desc", "Newest added"], ["date-desc", "Newest issued"], ["title-asc", "Title, A to Z"], ["number-asc", "Number"], ["type-asc", "Type"]];
 type Shown = "desk" | "columns" | "cards";
 interface Answer { page: RegisterPage; button: string; need: RegisterNeedId | null; q: string }
 interface View { shown: Shown; need: RegisterNeedId | null; button: string; q: string; open: string | null }
@@ -169,18 +170,13 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
   return (
     <>
       <Band titleId="documents-title" title="Documents"
-        lead={page ? "The app reads each paper and fills in its number, title and revision. A person settles only what it cannot." : "Reading the register"}
+        lead={page ? undefined : "Reading the register"}
         actions={<>
           {shown === "cards" ? null : <BandSearch id="desk-find" label="Find a paper" placeholder="Number, title or file name" value={q} onChange={(v) => change({ q: v })} />}
           <Button variant="primary" aria-expanded={addOpen} onClick={() => setAddOpen((x) => !x)}>{addOpen ? "Close adding" : "Add papers"}</Button>
         </>}>
         {toDecide.length > 0 ? (
           <NeedTiles label={isAdmin ? "For you to settle" : "For an administrator to settle"} tiles={toDecide.map((x) => ({ id: x.id, ...decideTile(x), pressed: pressed(x.id), onPress: () => chooseNeed(x.id) }))} />
-        ) : null}
-        {readByApp.length > 0 ? (
-          <ReadTiles label="What the app has read from the papers" tiles={readByApp.map((x) => ({
-            id: x.id, ...readTile(x), pressed: pressed(x.id), onPress: x.count > 0 || pressed(x.id) ? () => chooseNeed(x.id) : undefined,
-          }))} />
         ) : null}
       </Band>
       <Stack gap={4}>
@@ -192,6 +188,12 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
           <Button key={id} size="sm" aria-pressed={shown === id} onClick={() => change({ shown: id })}>{words}</Button>
         ))}>
           {listed && shown !== "cards" ? <strong data-testid="desk-list-words">{listWords(listed.page, listed.button, listed.need, listed.q)}</strong> : null}
+          {shown === "desk" ? (
+            <SelectField id="desk-order" label="Order" value={`${order.sort}-${order.direction}`} onChange={(e) => { const [sort, direction] = e.target.value.split("-") as [RegisterSort, "asc" | "desc"]; setOrder({ sort, direction }); setOffset(0); }}>
+              {ORDERS.map(([value, words]) => <option key={value} value={value}>{words}</option>)}
+              {ORDERS.some(([value]) => value === `${order.sort}-${order.direction}`) ? null : <option value={`${order.sort}-${order.direction}`}>By the column pressed</option>}
+            </SelectField>
+          ) : null}
           {need && shown !== "cards" ? <LinkButton tone="action" onClick={() => chooseNeed(need)}>Show every paper</LinkButton> : null}
         </ListBar>
         {need && shown !== "cards" ? <Small>{NEED_WORDS[need].about}</Small> : null}
@@ -206,16 +208,16 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
             ) : (
               <Stack gap={4}>
                 <RecordTable caption={answer ? listWords(page, answer.button, answer.need, answer.q) : "Papers"}
-                  columns={[column("Number and title", "number"), column("Revision", "revision"), column("Type", "type"), column("Added", "uploaded_at")]}
+                  columns={[column("Title and number", "title"), column("Type", "type"), column("Revision", "revision"), column("Issued", "date")]}
                   rows={rows.map((r) => {
                     const stand = standing(r);
                     return {
                       key: r.document_id, chosen: r.document_id === chosenId, onChoose: () => choose(r.document_id),
-                      first: r.number ?? "No number", second: titleLine(r), mark: stand ? <StatusChip word={stand.word} why={stand.why} /> : null,
+                      first: titleLine(r), second: <>{r.number ?? "No number found"}{fromFileName(r) ? ", title from the file name" : ""}{stand ? <RowNote why={stand.why}>{stand.word}</RowNote> : null}</>,
                       cells: [
-                        r.revision ?? (r.date ? <Small key="d">{issueWords(r)}</Small> : null) ?? (r.flags.revision?.state === "not_applicable" ? "" : <Small key="r">{emptyWords(r.flags.revision)}</Small>),
-                        kindWords(r, typeCell(r)),
-                        formatDay(r.uploaded_at),
+                        <TypeLabel key="t" quiet={r.needs?.includes("kind")}>{kindWords(r, typeCell(r))}</TypeLabel>,
+                        r.revision ?? "", // an empty cell stays empty: the record beside the list says why
+                        r.date ? formatDay(r.date) || r.date : "",
                       ],
                     };
                   })} />
@@ -232,6 +234,11 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
               <RegisterDeskRecord key={chosen.document_id} row={chosen} isAdmin={isAdmin} asked={open === chosen.document_id ? asked : 0} onOpen={onOpen} onReview={onReview} onDetails={onDetails} onChoose={choose} onRole={onRole} />
             </>) : problem ? <Notice tone="problem">{problem.words}</Notice> : chosenId ? <Small>Loading the record…</Small> : null} />
         )}
+        {readByApp.length > 0 ? (
+          <ReadTiles label="What the app has read from the papers" tiles={readByApp.map((x) => ({
+            id: x.id, ...readTile(x), pressed: pressed(x.id), onPress: x.count > 0 || pressed(x.id) ? () => chooseNeed(x.id) : undefined,
+          }))} />
+        ) : null}
       </Stack>
     </>
   );
