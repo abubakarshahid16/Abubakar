@@ -92,6 +92,9 @@ NOT_APPLICABLE_FLAG = {
     "why": "a letter, a technical query or a CFC has no issue status or discipline: those belong to a deliverable",
 }
 QUERY_RECORD = "technical query record"
+NOT_FOUND_FLAG = {"state": "not_found", "words": "not found on the paper",
+                  "why": "the app searched the file name, the first pages and the contract's document list and did not find it"}
+PAPER_WAITS_FLAG = {"state": "waiting", "words": "not read yet", "why": "the paper itself is still waiting to be read"}
 
 
 def sender_name(sender: str | None) -> str | None:
@@ -228,14 +231,15 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
             pointed.setdefault(c["superseded_by"], c["document_id"])
     teams = _teams(conn, set(docs))
     dups = _duplicates(conn, set(docs))
-    kind = _kinds(conn, set(docs))  # THE one answer to "what kind is this document" (below)
+    kind = _kinds(conn, set(docs), scope.allowed_document_ids)  # THE one answer to "what kind is this document" (below)
     from_query = _query_record_fields(conn, {d for d in docs if kind[d] == "correspondence"}, scope)
     # a contract's or a standard's own fields are never written by the reader: what its name and title block say is SHOWN instead
+    open_ids = set(scope.allowed_document_ids)  # a contract list the person may open may name a paper (rule 5)
     blank = shown_only.for_documents(conn, {
         i: d["filename"] for i, d in docs.items()
         if cls.get(i, {}).get("document_role") in _TYPE_ECHOES_ROLE and kind[i] != "correspondence"
         and any(cls[i].get(R.FIELDS[f]) in (None, "") for f in shown_only.FIELDS)
-    })
+    }, open_ids)
     out = []
     for doc_id, d in docs.items():
         c = cls.get(doc_id, {})
@@ -291,24 +295,34 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
             if row[name] is not None and isinstance(e, dict) and e.get("where"):
                 row["where"][name] = e["where"]
         row["button"] = kind[doc_id]
+        for name in shown_only.FIELDS:
+            # the paper was read and its first pages were searched: say so, never "not read yet"
+            if name in row["flags"] and row["flags"][name]["state"] == "not_yet" and doc_id in blank:
+                row["flags"][name] = NOT_FOUND_FLAG if row["read"] else PAPER_WAITS_FLAG
         # the Type column says what the button says: with no recorded type, the kind the one decision gave (never "Unknown" beside a tab)
         # a type that only repeats the role ("Contract" on every paper of the contract package) says nothing the button does not
         echo = row["type"] is not None and row["type"] == _TYPE_ECHOES_ROLE.get(row["role"] or "") and row["button"] != row["type"]
         row["type_words"] = (None if echo else R.label_of(row["type"])) or (dict(R.BUTTONS).get(row["button"]) if row["button"] != "other" else None) or "Unknown"
+        row["role_suggestion"] = shown_only.role_suggestion(d["filename"], kind[doc_id]) if in_need(row, "role") else None
         out.append(row)
     library = allowed if not with_kept_apart else library_ids(scope.allowed_document_ids)
-    _same_number(out, library)
+    _same_number(out, library, conn)
     return out
 
 
-def _same_number(rows: list[dict], library) -> None:
+def _same_number(rows: list[dict], library, conn) -> None:
     """Each row's `same_number`: the OTHER papers among these rows (only what the person may open) that carry the same document number
     (case, dashes and spaces aside), by revision then name. It never says which one governs: that is a person's decision. A "number"
     with no digit ("N/A") is none, and a file kept apart as the original of its parts is not a second paper. `same_number_open`: at
-    least one paper of the number has no revision link, or two are current, so somebody still has to look."""
+    least one paper of the number has no revision link, or two are current, AND the papers are not plainly copies of one paper or editions told
+    apart by a printed date or revision (`document_same_number.relation`), so somebody still has to look. `same_number_why`: which."""
+    from . import document_same_number as N
+
+    stamps = dict(conn.execute("SELECT id, indexed_at FROM documents").fetchall())
+    files = dict(conn.execute("SELECT id, filename FROM documents").fetchall())
     groups: dict[str, list[dict]] = {}
     for row in rows:
-        row["same_number"], row["same_number_open"] = [], False
+        row["same_number"], row["same_number_open"], row["same_number_why"] = [], False, None
         key = R.number_key(row["number"])
         if key and re.search(r"\d", key) and row["document_id"] in library:
             groups.setdefault(key, []).append(row)
@@ -316,8 +330,15 @@ def _same_number(rows: list[dict], library) -> None:
         if len(group) > 1:
             group.sort(key=lambda r: (str(r["revision"] or ""), r["name"].casefold(), r["document_id"]))
             still_open = any(r["state"] is None for r in group) or sum(r["state"] == "current" for r in group) > 1
+            papers = []
+            for r in group:
+                found, fingerprint = N.words(conn, r["document_id"], stamps.get(r["document_id"]))
+                papers.append({"ext": (files.get(r["document_id"]) or "").rsplit(".", 1)[-1].lower(), "words": found, "print": fingerprint, "name": r["name"],
+                               "revision": r["revision"], "date": r["date"]})
+            how, why = N.relation(papers)
             for row in group:
-                row["same_number_open"] = still_open
+                row["same_number_open"] = still_open and how in N.OPEN
+                row["same_number_why"] = why
                 row["same_number"] = [
                     {k: o[k] for k in ("document_id", "name", "revision", "date", "uploaded_at")} for o in group if o is not row]
 
@@ -490,7 +511,8 @@ def type_of(register_kind: str | None, recorded: dict | None, role: str | None =
     return register_kind or recorded.get("kind") or None
 
 
-def _kinds(conn, ids: set[str]) -> dict[str, str]:
+def _kinds(conn, ids: set[str], allowed=None) -> dict[str, str]:
+    """`allowed`: every id the person may open (a contract's document list among them may name a paper); default: only `ids`."""
     if not ids:
         return {}
     cls = {r["document_id"]: r for r in conn.execute("SELECT document_id, register_kind, document_role, register_evidence FROM document_classification")
@@ -499,7 +521,8 @@ def _kinds(conn, ids: set[str]) -> dict[str, str]:
            if r["document_id"] in ids}
     names = dict(conn.execute("SELECT id, filename FROM documents").fetchall())
     # the role says where a paper came from (the contract package, the standards folder), not what it is: its own name and title do
-    own = shown_only.for_documents(conn, {i: names[i] for i in ids if i in names and i in cls and cls[i]["document_role"] in _TYPE_ECHOES_ROLE})
+    own = shown_only.for_documents(conn, {i: names[i] for i in ids if i in names and i in cls and cls[i]["document_role"] in _TYPE_ECHOES_ROLE},
+                                   allowed)
     out = {}
     for doc_id in ids:
         c = cls.get(doc_id)
@@ -534,12 +557,13 @@ def kinds(allowed_document_ids) -> dict[str, str]:
     "standard", "datasheet", "procedure", "drawing", "pid", ...; "other" when nothing decides it). THE function to call for "what kind
     is this document": the register's buttons, the Dashboard, Chat's counts and the drawing / P&ID counts all do, and so may a page
     that groups documents by kind (the review page's selector). An id the person may not open is never in the answer (rule 5)."""
-    return _kinds(connect(), library_ids(allowed_document_ids))
+    return _kinds(connect(), library_ids(allowed_document_ids), allowed_document_ids)
 
 
 def kind_of(document_id: str, allowed_document_ids) -> str | None:
     """One document's kind, or None when the person may not open it (or it is a merged file kept as the original)."""
-    return kinds(frozenset({document_id}) & frozenset(allowed_document_ids or ())).get(document_id)
+    allowed = frozenset(allowed_document_ids or ())
+    return _kinds(connect(), library_ids(frozenset({document_id}) & allowed), allowed).get(document_id)
 
 
 #: The review page's paper picker shows six groups (`paper_picker.GROUPS`); this places a document of the one answer above in them,
@@ -572,7 +596,7 @@ def kind_counts(allowed_document_ids) -> dict:
     conn = connect()
     one = total(allowed_document_ids)  # THE one total's documents (the Documents page's own count)
     ids = set(one["ids"])
-    found = _kinds(conn, ids)
+    found = _kinds(conn, ids, allowed_document_ids)
     per_kind = dict.fromkeys(R.BUTTON_IDS, 0)
     for kind in found.values():
         per_kind[kind] += 1
@@ -631,7 +655,7 @@ def recorded_fields(allowed_document_ids) -> dict[str, dict[str, str | None]]:
     if not ids:
         return {}
     conn = connect()
-    kind = _kinds(conn, ids)
+    kind = _kinds(conn, ids, allowed_document_ids)
     marks = ",".join("?" for _ in ids)
     stored = {r[0]: (r[1], r[2]) for r in conn.execute(
         f"SELECT document_id, discipline, issue_status FROM document_classification WHERE document_id IN ({marks})", sorted(ids))}
