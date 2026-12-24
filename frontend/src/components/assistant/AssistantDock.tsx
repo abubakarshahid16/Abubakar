@@ -101,7 +101,8 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
   useEffect(() => { if (failure) roll(fresh ? "top" : "foot"); }, [failure, fresh]);
   useEffect(() => { if (writing) roll("foot"); }, [Boolean(writing)]); // eslint-disable-line react-hooks/exhaustive-deps
   // a new step keeps Stop in sight, but never pulls down a person who went up to read
-  useEffect(() => { const el = body.current; if (writing && el && el.scrollHeight - el.scrollTop - el.clientHeight < 160) roll("foot"); }, [writing?.steps.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const step = writing?.steps[writing.steps.length - 1];
+  useEffect(() => { const el = body.current; if (writing && el && el.scrollHeight - el.scrollTop - el.clientHeight < 160) roll("foot"); }, [writing?.steps.length, step]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** `inside`: asked again after the papers' names were not what the person meant */
   const send = async (raw: string, paper = reading, inside = false) => {

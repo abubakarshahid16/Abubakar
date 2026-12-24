@@ -112,6 +112,7 @@ _TODO = re.compile(
     r"\s+(?:needs?\s+(?:me|us|my\s+attention|my\s+(?:approval|review)|attention|approval|approving)|(?:waiting|pending)\s+(?:for\s+(?:me|us|my\s+approval|approval)|(?:on|with)\s+(?:me|us))"
     r"|awaiting\s+(?:my\s+)?approval|to\s+approve|overdue|late|due|urgent)"
     r"(?:\s+(?:today|tomorrow|next\s+week|this\s+month|now|first|next|this\s+week|please|right|at|the|moment))*$"
+    r"|^(?:which|what)\s+(?:replies\s+)?(?:must|should|does|do|has|can)\s+(?:an|the|our)\s+engineer\s+(?:(?:need|have)\s+to\s+)?check(?:\s+(?:today|now|first))*$"
     r"|^(?:(?:so|ok|please|hi|hello)\s+)*what\s+(?:should|must|shall|do|can)\s+(?:i|we)\s+(?:(?:need|have)\s+to\s+)?do\s+(?:first|today|this\s+morning)(?:\s+(?:today|first|now|this\s+morning|please))*$"
 )
 #: Words that narrow nothing, wherever they stand. A word that can carry a condition (until, by, or, not, they, i, reply, today ...) is never
@@ -1214,15 +1215,15 @@ def _todo(question: str, every: list[_Row], is_admin: bool, unused: str = "", fo
     first = sorted({r.row["id"]: r for r in [*late, *today, *waiting, *person]}.values(), key=_first)
     if not first:
         return _result(question, ["No contractor question needs you now.", _boundary(is_admin)])
-    parts = [(len(late), "overdue"), (len(today), "due today"), (len(waiting), "awaiting approval"), (len(person), "to finish or check")]
+    parts = [(len(late), "overdue"), (len(today), "due today"), (len(waiting), "for an engineer to check"), (len(person), "to finish or check")]
     said = ", ".join(f"{n} {words}" for n, words in parts if n)
     lines = [f"{_n(len(first), ())} need{'s' if len(first) == 1 else ''} a person: {said}. The most urgent come first."]
-    if not waiting and re.search(r"\bapprov", _norm(question)):
-        lines = ["Nothing awaits approval now.", f"{_n(len(first), ())} {'needs' if len(first) == 1 else 'need'} a person for another reason: {said}."]
-    elif waiting and re.search(r"\bapprov", _norm(question)):
+    if not waiting and re.search(r"\bapprov|\bengineer", _norm(question)):
+        lines = ["No written reply waits for an engineer now.", f"{_n(len(first), ())} {'needs' if len(first) == 1 else 'need'} a person for another reason: {said}."]
+    elif waiting and re.search(r"\bapprov|\bengineer", _norm(question)):
         others = len(first) - len(waiting)
         first = waiting
-        lines = [f"**{_n(len(waiting), ())}** awaiting approval{_by_kind(waiting, ())}, the most urgent first."]
+        lines = [f"**{_n(len(waiting), ())}** {'has a reply' if len(waiting) == 1 else 'have replies'} for an engineer to check{_by_kind(waiting, ())}, the most urgent first."]
         if due := sum(1 for r in waiting if _has(OVERDUE, r)):
             lines.append(f"{'It is' if due == len(waiting) == 1 else 'All of them are' if due == len(waiting) else f'{due} of them ' + ('is' if due == 1 else 'are')} overdue.")
         if others:
@@ -1454,7 +1455,7 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
 _BRIEF = (
     ("overdue", "Overdue", "What is overdue?"),
     ("ready", "Approved, sending not recorded", "Which queries are approved but not sent?"),
-    ("waiting", "Waiting for approval", "What needs my approval?"),
+    ("waiting", "An engineer must check", "Which replies must an engineer check?"),
     ("came", "Came in this week", "Which queries came in this week?"),
 )
 

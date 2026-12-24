@@ -457,7 +457,8 @@ def _spoken_of(value: Any, records: Listed) -> list[str]:
 
     said = " \n ".join(texts(value)).upper()
     numbers = {int(n) for n in re.findall(r"(?<![\w.])[0-9]{1,6}(?!\w|[.,][0-9])", said)}
-    return [s for s in records.rows if s.upper() in said or ((m := re.search(r"-0*([0-9]+)(?:/|$)", s)) and int(m[1]) in numbers)]
+    named = set(named_in(said))
+    return [s for s in records.rows if s.upper() in said or s.upper() in named or ((m := re.search(r"-0*([0-9]+)(?:/|$)", s)) and int(m[1]) in numbers)]
 
 
 def _in_its_words(v: dict[str, Any], known: dict[str, str], records: Listed) -> bool:
@@ -639,9 +640,9 @@ def _paper_name(name: str, file: str) -> str:
 
 
 def _stand(questions: list[dict[str, str]]) -> str:
-    """"12 questions: 7 awaiting approval, 5 approved", counted from the app's rows."""
+    """"12 questions: 7 for an engineer to check, 5 approved", counted from the app's rows."""
     by = Counter(q["status"] for q in questions)
-    return f"{len(questions)} question{'' if len(questions) == 1 else 's'}: " + ", ".join(f"{n} {s[0].lower()}{s[1:]}" for s, n in by.most_common())
+    return f"{len(questions)} question{'' if len(questions) == 1 else 's'}: " + ", ".join(f"{n} " + ("for an engineer to check" if s == inbox.AWAITING else s[0].lower() + s[1:]) for s, n in by.most_common())
 
 
 def as_text(a: dict[str, Any]) -> str:
@@ -661,7 +662,7 @@ def as_text(a: dict[str, Any]) -> str:
     if doubtful := [*a["unchecked"], *a["uncounted"]]:
         lines.append(f"\nNumbers that could not be checked: {', '.join(doubtful)}")
     if a["settled"]:
-        lines.append(f"\n{len(a['settled'])} of the {a['named']} questions named here {'is' if len(a['settled']) == 1 else 'are'} not open any more: {', '.join(a['settled'])} (approved, sent, closed, or a KJO reply is on record).")
+        lines.append(f"\n{len(a['settled'])} of the {a['named']} {'question' if a['named'] == 1 else 'questions'} named or counted here {'is' if len(a['settled']) == 1 else 'are'} not open any more: {', '.join(a['settled'])} (approved, sent, closed, or a KJO reply is on record).")
     if a["check_first"]:
         lines.append(f"\n{a['check_first']}")
     if a["limits"]:

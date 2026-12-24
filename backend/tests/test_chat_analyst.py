@@ -345,7 +345,7 @@ def test_a6_a_quoted_paper_counts_even_if_the_list_of_papers_missed_it():
 def test_a4_each_question_says_where_it_stands():
     card = ask({"cards": [{"title": "Not approved yet", "questions": ["TQ-9052", "TQ-9054"], "sources": []}]})["analysis"]["cards"][0]
     assert {q["ref"]: q["status"] for q in card["questions"]} == {"TQ-9052": "Awaiting approval", "TQ-9054": "Approved"}
-    assert "2 questions: 1 awaiting approval, 1 approved" in chat_analyst.as_text(ask({"cards": [{"title": "Not approved yet", "questions": ["TQ-9052", "TQ-9054"], "sources": []}]})["analysis"])
+    assert "2 questions: 1 for an engineer to check, 1 approved" in chat_analyst.as_text(ask({"cards": [{"title": "Not approved yet", "questions": ["TQ-9052", "TQ-9054"], "sources": []}]})["analysis"])
 
 
 def test_a4_a_closed_question_is_not_said_to_be_approved():
@@ -402,8 +402,8 @@ def _panel(monkeypatch, question, after=None):
 def test_a4_an_approved_question_is_never_left_under_open():
     parts = [{"label": "Pipe", "questions": ["TQ-9052", "TQ-9054"]}, {"label": "Civil", "questions": ["CFC-7"]}]
     out = ask({"headline": "Two open questions wait.", "chart": {"title": "Open questions by subject", "parts": parts}, "counts": [{"number": 2, "questions": ["TQ-9052", "TQ-9054"]}]})["analysis"]
-    assert out["settled"] == ["TQ-9054"] and out["chart"]["parts"][0]["stand"] == "1 awaiting approval, 1 approved"
-    assert "1 of the 3 questions named here is not open any more: TQ-9054" in chat_analyst.as_text(out) and "2 Pipe (1 awaiting approval, 1 approved)" in chat_analyst.as_text(out)
+    assert out["settled"] == ["TQ-9054"] and out["chart"]["parts"][0]["stand"] == "1 for an engineer to check, 1 approved"
+    assert "1 of the 3 questions named or counted here is not open any more: TQ-9054" in chat_analyst.as_text(out) and "2 Pipe (1 for an engineer to check, 1 approved)" in chat_analyst.as_text(out)
 
 
 @pytest.mark.parametrize("said", ({"headline": "TQ-9054 is unresolved and holds up the pipe."}, {"headline": "Two replies still await approval.", "counts": [{"number": 2, "questions": ["TQ-9052", "TQ-9054"]}]},

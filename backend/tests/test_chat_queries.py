@@ -217,12 +217,19 @@ def test_a_list_names_exactly_the_queries_it_counts(question, expected):
 def test_what_needs_me_puts_the_late_ones_first_and_leaves_out_what_the_app_is_doing():
     got = ask("what needs my approval today")
     ids = [row["id"] for row in got["query_records"]["rows"]]
-    assert ids == ["q03", "q07", "q02"] and got["answer"].startswith("**3 contractor questions** awaiting approval") and "3 more need a person" in got["answer"]
+    assert ids == ["q03", "q07", "q02"] and got["answer"].startswith("**3 contractor questions** have replies for an engineer to check") and "3 more need a person" in got["answer"]
     got = ask("what needs my attention")
     ids = [row["id"] for row in got["query_records"]["rows"]]
     assert ids[:4] == ["q03", "q07", "q04", "q02"]
     assert "q01" not in ids and "q05" not in ids  # the app is preparing it; it was sent
-    assert "2 overdue" in got["answer"] and "3 awaiting approval" in got["answer"] and "not reviews" in got["answer"]
+    assert "2 overdue" in got["answer"] and "3 for an engineer to check" in got["answer"] and "not reviews" in got["answer"]
+
+
+def test_the_engineer_question_is_the_approval_question_in_the_words_of_the_page():
+    old = ask("what needs my approval today")["query_records"]["rows"]
+    for question in ("Which replies must an engineer check?", "What must an engineer check today?", "which replies does the engineer need to check"):
+        assert ask(question)["query_records"]["rows"] == old, question
+    assert chat_queries.asked("Which replies must an engineer check against the pump standard?") is None or not chat_queries.asked("Which replies must an engineer check against the pump standard?").todo
 
 
 def test_one_query_says_where_it_stands():
@@ -474,7 +481,7 @@ def test_a_query_typed_in_is_not_called_an_e_mail():
 def test_nothing_awaits_approval_is_said():
     with db.connect() as conn:
         conn.execute("UPDATE technical_queries SET status='received' WHERE status='awaiting_review'")
-    assert ask("what needs my approval")["answer"].splitlines()[0 if "Send first" not in ask("what needs my approval")["answer"] else 1].startswith("Nothing awaits approval now")
+    assert ask("what needs my approval")["answer"].splitlines()[0 if "Send first" not in ask("what needs my approval")["answer"] else 1].startswith("No written reply waits for an engineer now")
 
 
 @pytest.mark.parametrize("question", ("is the reply approved", "the reply is ready to send", "what should I do next", "what do I do now"))
