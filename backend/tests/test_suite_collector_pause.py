@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gc
+import weakref
 
 
 def test_what_collection_made_is_set_apart_and_the_collector_still_works(request):
@@ -18,5 +19,7 @@ def test_what_collection_made_is_set_apart_and_the_collector_still_works(request
 
     a, b = Kept(), Kept()
     a.other, b.other = b, a
+    gone = weakref.ref(a)
     del a, b
-    assert gc.collect() >= 2, "what a test makes itself is still collected"
+    gc.collect()
+    assert gone() is None, "what a test makes itself is still collected"

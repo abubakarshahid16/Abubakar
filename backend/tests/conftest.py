@@ -87,7 +87,7 @@ MINIMUM_TESTS = 300
 # WHY (24 Dec 2026). Python's full garbage collection stops EVERY thread and walks every object alive. Collecting this suite leaves about
 # 1.5 million (53,000 tests, their parameters, their modules), so one collection stopped the process for 0.6 to 1.1 s on a build machine, at
 # any moment. Two tests that time how fast the server answers beside a background job went red on that pause (health 1.019 s against 1.0,
-# median 0.007), and the pause is the suite's, not the app's: a server holds none of those objects. So the collector rests while the tests
+# median 0.007), and the pause is the suite's, not the app's: a server holds none of the tests (the app's own modules, imported while collecting, are set apart with them). So the collector rests while the tests
 # are collected, and what collection made is then set apart (`gc.freeze`): it lives until the end anyway. Everything a test makes itself is
 # still collected, so a pause the APP causes is still seen.
 
