@@ -11,6 +11,8 @@ COST IS BOUNDED. A dense CAD sheet can take many seconds, so a document is never
   * a review never writes: it reads in memory at most REVIEW_PAGES pages within REVIEW_SECONDS (`read_file`, honouring the run's
     cancel), and names the pages past that limit "not read for connections yet" (`aim_review.pid_pages`).
 A read whose record cannot be written is recorded as failed, else set aside for an hour, so it never heads the queue forever.
+The backfill's page work runs in the low-priority reading process (`helper_process.READING`), never inside the server: 561 drawings
+kept one core of the server busy for hours, and every page of the app waited beside it (24 Dec 2026).
 All PDF work goes through `pdf_guard`, one page under the lock at a time. Local only, no model, nothing sent.
 """
 
@@ -28,7 +30,9 @@ from . import pid_graph as G
 log = logging.getLogger(__name__)
 
 READING, INTERRUPTED, NOT_PDF = "reading", "interrupted", "not a PDF drawing"
+SET_ASIDE = "set aside"  # the document ended the reading process: what was read is kept and it waits an hour
 BACKFILL_SECONDS = 20.0
+SLICE_SECONDS = 2.0  # of one request to the reading process
 REVIEW_PAGES, REVIEW_SECONDS = 20, 30.0
 #: Documents whose record could not even be written: not asked again for an hour (in memory; a restart asks again).
 _BACK_OFF: dict[str, float] = {}
@@ -156,6 +160,68 @@ def read_file(
     return G.READ, pages, total + 1, total
 
 
+def read_slice(path: str, start: int, only, relaxed: bool, ask_words: bool, words: list | None = None) -> tuple[dict, int, int, bool]:
+    """(pages read, next page, page count, whether that next page needs its text recognised first): the pages from `start` on for about
+    SLICE_SECONDS, in the reading process, the file opened once. `words`: what was recognised on page `start` (empty: nothing)."""
+    from . import pdf_guard
+
+    pages: dict[int, G.PageGraph] = {}
+    began = time.monotonic()
+    with pdf_guard.opened(path) as pdf:
+        with pdf_guard.held():
+            total = pdf.page_count
+        for n in range(start, total + 1):
+            if only is not None and n not in only:
+                continue
+            if pages and time.monotonic() - began >= SLICE_SECONDS:
+                return pages, n, total, False
+            with pdf_guard.held():
+                raw = G.raw_page(pdf.load_page(n - 1))
+            if ask_words and _text_drawn_as_lines(raw):
+                if n != start or words is None:
+                    return pages, n, total, True
+                if words:
+                    raw["words"], raw["words_from"] = words, G.OCR
+            pages[n] = G.graph_of(raw, relaxed)
+    return pages, total + 1, total, False
+
+
+def pages_to_read(document_id: str) -> frozenset[int] | None:
+    """`drawing_tags.pages_to_read` (it reads the text of every page of the document) in the reading process."""
+    from . import drawing_tags
+    from .db import connect
+
+    return drawing_tags.pages_to_read(connect(), document_id)
+
+
+def read_file_apart(path, *, start=1, should_stop=None, max_seconds=None, relaxed=False, only=None, ocr_words=None,
+                    paused=None) -> tuple[str, dict, int, int]:  # fmt: skip
+    """`read_file` for the idle backfill: the same answer, with the pages read in the low-priority reading process, a slice at a time.
+    Between slices `paused()`, `should_stop()` and `max_seconds` are asked; a server that is stopping is INTERRUPTED at that page."""
+    from . import helper_process
+
+    pages: dict[int, G.PageGraph] = {}
+    began, n, total, needs = time.monotonic(), start, None, False
+    try:
+        while total is None or n <= total:
+            if paused is not None and paused():
+                return INTERRUPTED, pages, n, total or 0
+            if pages and ((should_stop is not None and should_stop())
+                          or (max_seconds is not None and time.monotonic() - began >= max_seconds)):  # fmt: skip
+                return INTERRUPTED, pages, n, total
+            words = (ocr_words(n) or []) if needs else None  # recognised in a process of its own
+            read, n, total, needs = helper_process.READING.run(read_slice, str(path), n, only, relaxed, ocr_words is not None, words)
+            pages.update(read)
+    except helper_process.ServerStopping:
+        return INTERRUPTED, pages, n, total or 0
+    except helper_process.HelperStopped:  # this page ended the reading process: what was read stays, the document waits an hour
+        return SET_ASIDE, pages, n, total or 0
+    except Exception as exc:  # noqa: BLE001 - as `read_file`: said truthfully, nothing of a broken read is kept
+        log.info("pid graph: a document could not be read (%s)", type(exc).__name__)
+        return f"failed: {type(exc).__name__}", {}, start, 0
+    return G.READ, pages, n, total
+
+
 def _text_drawn_as_lines(raw: dict) -> bool:
     """A page with lines enough to follow and no text layer: its words, if any, are drawn as lines."""
     return (G.MIN_VECTOR_ITEMS <= int(raw.get("items", 0)) <= G.MAX_ITEMS and int(raw.get("chars", 0)) < G.MIN_PAGE_CHARS
@@ -248,14 +314,21 @@ def _state(conn, document_id: str):
         raise
 
 
+def _set_aside(document_id: str) -> None:
+    """Not again for an hour, or a document that ends the reading process keeps the others from being read."""
+    log.warning("pid graph: a document was set aside for an hour")
+    _BACK_OFF[document_id] = time.monotonic() + BACK_OFF_SECONDS
+
+
 def read_document(
-    conn, document_id: str, *, should_stop=None, max_seconds=None, drawing: bool | None = None, paused=None
+    conn, document_id: str, *, should_stop=None, max_seconds=None, drawing: bool | None = None, paused=None, apart: bool = False
 ) -> dict:
     """Read one document's lines and keep them, going on from where an unfinished reading of the SAME file stopped. Stopped by
     `should_stop()` or `max_seconds`: what was read is kept and the record says "reading" with its next page. A file that cannot be
     read is recorded as failed (no page kept); a record that cannot be written is tried as a failed record, else set aside for an
     hour. `drawing`: an engineer confirmed the document as a drawing (or its class is P&ID): it is read on ALL its pages, never only
-    the pages that pass the tag test (None: looked up here, as the review's own step does)."""
+    the pages that pass the tag test (None: looked up here, as the review's own step does). `apart`: read in the
+    reading process (`read_file_apart`)."""
     from . import stored_paths
 
     ensure(conn)
@@ -280,18 +353,28 @@ def read_document(
         str(doc["filename"] or "").lower().endswith(".pdf")
         and dict(doc).get("pagination") != "flow"
     ):
-        from . import drawing_tags
+        from . import drawing_tags, helper_process
 
         if drawing is None:
             from .aim_review.pid_pages import _drawing_paper
 
             drawing = _drawing_paper(conn, document_id)
         ocr_words = recognised_words(doc["stored_path"], sha) if ocr_enabled() else None
-        state, pages, next_page, _total = read_file(stored_paths.local(doc["stored_path"]), start=start, should_stop=should_stop,
-                                                    max_seconds=max_seconds, relaxed=relaxed,
-                                                    only=None if drawing else drawing_tags.pages_to_read(conn, document_id),
-                                                    ocr_words=ocr_words, paused=paused)  # fmt: skip
-    kept = READING if state == INTERRUPTED else state
+        read, only = read_file_apart if apart else read_file, None
+        try:
+            if not drawing:
+                only = helper_process.READING.run(pages_to_read, document_id) if apart else drawing_tags.pages_to_read(conn, document_id)
+        except helper_process.ServerStopping:
+            return {"state": INTERRUPTED}  # nothing was read or written
+        except helper_process.HelperStopped:
+            _set_aside(document_id)
+            return {"state": SET_ASIDE}
+        state, pages, next_page, _total = read(stored_paths.local(doc["stored_path"]), start=start, should_stop=should_stop,
+                                               max_seconds=max_seconds, relaxed=relaxed, only=only, ocr_words=ocr_words,
+                                               paused=paused)  # fmt: skip
+    if state == SET_ASIDE:
+        _set_aside(document_id)
+    kept = READING if state in (INTERRUPTED, SET_ASIDE) else state
     try:
         _write(conn, document_id, sha, kept, next_page, {} if kept.startswith("failed") else pages, fresh=not resume or kept.startswith("failed"), relaxed=relaxed)  # fmt: skip
     except Exception as exc:  # noqa: BLE001 - the record could not be written: a failed record, else an hour's back-off
@@ -387,5 +470,6 @@ def backfill_one(conn=None) -> bool:
         should_stop=lambda: drawing_tags.work_waiting(conn),
         max_seconds=BACKFILL_SECONDS,
         paused=lambda: review_waiting(conn),
+        apart=True,
     )
     return True
