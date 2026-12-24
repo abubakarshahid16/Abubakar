@@ -16,6 +16,8 @@ from __future__ import annotations
 import re
 from collections import Counter
 
+from . import helper_process
+
 MIN_ROWS = 5
 MIN_LABEL = 3
 MAX_LINES = 6
@@ -176,14 +178,24 @@ def titles(conn, allowed) -> dict[str, tuple[str, str, int]]:
     stamp = frozenset((r[0], r[1], r[2]) for r in rows)
     held = _CACHE.get(stamp)
     if held is None:
-        pages: list[tuple[str, int, str]] = []
-        for doc, name, _at in rows:
-            design = bool(re.match(r"\d{6}[A-Z]-\d{4}-", name or ""))
-            for r in conn.execute("SELECT page_no, text FROM pages WHERE document_id = ? AND text LIKE '%-____-%'"
-                                  + (" AND page_no <= 2 AND text LIKE '%INDEX%'" if design else "") + " ORDER BY page_no", (doc,)):
-                if not design or index_rows(r[1]):
-                    pages.append((doc, r[0], r[1] or ""))
+        papers = [(r[0], r[1]) for r in rows]
+        found = helper_process.LOOKUP.run(read_lists, papers) if len(papers) > 20 else read_lists(papers)
         if len(_CACHE) >= 8:
             _CACHE.clear()
-        held = _CACHE[stamp] = _trusted(conn, {r[0] for r in rows}, merge(pages))  # only papers in the key: an answer never rests on others (rule 5)
+        held = _CACHE[stamp] = found  # only papers in the key: an answer never rests on others (rule 5)
     return held
+
+
+def read_lists(papers: list[tuple[str, str]]) -> dict[str, tuple[str, str, int]]:
+    """`titles` read from the stored pages of these (id, file name) alone (beside the pages, in the look-up process, for a library)."""
+    from .db import connect
+
+    conn = connect()
+    pages: list[tuple[str, int, str]] = []
+    for doc, name in papers:
+        design = bool(re.match(r"\d{6}[A-Z]-\d{4}-", name or ""))
+        for r in conn.execute("SELECT page_no, text FROM pages WHERE document_id = ? AND text LIKE '%-____-%'"
+                              + (" AND page_no <= 2 AND text LIKE '%INDEX%'" if design else "") + " ORDER BY page_no", (doc,)):
+            if not design or index_rows(r[1]):
+                pages.append((doc, r[0], r[1] or ""))
+    return _trusted(conn, {doc for doc, _name in papers}, merge(pages))

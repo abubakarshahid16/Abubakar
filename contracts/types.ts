@@ -324,6 +324,14 @@ export interface StandardRequirement {
   updated_at: string;
 }
 
+/** GET /api/standards/search: which standards the words find, best match first (ids of rows the caller may read). `partial_match`: none
+ *  has every word, these have all but one. `read_as`: mistyped words and the printed words they were read as. */
+export interface StandardSearch {
+  ids: string[];
+  partial_match: boolean;
+  read_as: { typed: string; read: string }[];
+}
+
 export interface StandardSummary {
   id: string;
   filename: string;
@@ -331,6 +339,8 @@ export interface StandardSummary {
   page_count: number | null;
   uploaded_at: string;
   title: string | null;
+  /** The title the cover page prints, where none is stored; shown, never stored. Absent on an older server. */
+  shown_title?: string | null;
   document_number: string | null;
   revision: string | null;
   effective_date: string | null;

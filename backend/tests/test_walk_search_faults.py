@@ -1,0 +1,207 @@
+"""Faults of the whole walk through the live app (owner, 25 Dec 2026: "fix all of them"): the find box forgives a mistyped word, the
+Standards Library finds a subject, and neither waits at its first opening. INVENTED papers only."""
+
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import access, db, helper_process, paper_covers, submittal_review, warmup
+from app import document_register_list as L
+from app import document_register_shown as shown
+from app.main import app
+from tests.test_document_register_search import ALL, _paper, library  # noqa: F401 - fixture
+from tests.test_document_register_shown import STD, STD_PAGE, _doc, temp_db  # noqa: F401 - fixture
+
+
+def _page(q: str, ids=ALL) -> dict:
+    return L.listing(access.AccessScope(user_id=None, allowed_document_ids=frozenset(ids)), q=q, sort="best")
+
+
+def _ids(page: dict) -> list[str]:
+    return [r["document_id"] for r in page["rows"]]
+
+
+@pytest.mark.parametrize(
+    ("typed", "right", "read"),
+    [
+        ("fire water pump datahseet", "fire water pump datasheet", [("datahseet", "datasheet")]),
+        ("fier water pmup datashet", "fire water pump datasheet", [("fier", "fire"), ("pmup", "pump"), ("datashet", "datasheet")]),
+        ("mechancial datasheet hot oil", "mechanical datasheet hot oil", [("mechancial", "mechanical")]),
+        ("firewatter demand calcualtoin", "firewater demand calculation", [("firewatter", "firewater"), ("calcualtoin", "calculation")]),
+    ],
+)
+def test_a_mistyped_word_is_read_as_the_nearest_printed_one_and_it_is_said(typed, right, read):
+    page, wanted = _page(typed), _page(right)
+    assert _ids(page) == _ids(wanted) != []
+    assert [(w["typed"], w["read"]) for w in page["read_as"]] == read
+    assert wanted["read_as"] == [] and page["partial_match"] is False
+
+
+@pytest.mark.parametrize(
+    "q",
+    [
+        "TQ-47",  # a number is never "nearly" another number
+        "saes z 005",
+        "0001-0783",
+        "dump datasheet",  # four letters: another word, not a slip
+        "turbine datasheet",
+    ],
+)
+def test_a_number_or_another_word_is_never_read_as_a_slip(q):
+    page = _page(q)
+    assert (page["total"], page["read_as"]) == (0, []), q
+
+
+def test_changed_places_are_read_right_though_the_letters_stand_inside_another_word():
+    _paper("rect", "999999X-1234-SP-0003-0001", "DATASHEET\nBATTERY RECTIFIER WATER PUMP")
+    page = _page("fier water demand", (*ALL, "rect"))
+    assert (_ids(page), page["read_as"]) == (["calc"], [{"typed": "fier", "read": "fire"}])
+    page = _page("ectifier", (*ALL, "rect"))  # part of a word finds its paper as it always did
+    assert (_ids(page), page["read_as"]) == (["rect"], [])
+    assert _page("tifier datasheets oil", (*ALL, "rect"))["read_as"] == [], "a part of a word is no slip"
+
+
+def test_words_that_stand_side_by_side_as_typed_come_before_the_same_words_apart():
+    _paper("apart", "999999X-1234-SP-0003-0001", "DATASHEET\nPUMPS, FIRE DOORS, WELL AND WATER")
+    _paper("beside", "999999X-1234-SP-0003-0002", "DATASHEET\nZONE FIRE WATER AND WELL PUMPS")
+    assert _ids(_page("fire water well pumps", ("apart", "beside"))) == ["beside", "apart"]
+
+
+def test_a_word_that_stands_in_a_paper_is_never_changed():
+    _paper("valve", "999999X-1234-SP-0003-0001", "DATASHEET\nVALVE")
+    _paper("value", "999999X-1234-SP-0003-0002", "DATASHEET\nVALUE")
+    ids = (*ALL, "valve", "value")
+    assert (_ids(_page("value datasheet", ids)), _page("value datasheet", ids)["read_as"]) == (["value"], [])
+    # and one that only stands in a paper the person may not open is unknown to them: read from their own papers alone (rule 5)
+    page = _page("value datasheet", (*ALL, "valve"))
+    assert (_ids(page), page["read_as"]) == (["valve"], [{"typed": "value", "read": "valve"}])
+
+
+# ------------------------------------------------------------------------------------------------ the Standards Library
+
+
+@pytest.fixture()
+def standards(temp_db):  # noqa: F811
+    submittal_review.ensure_schema()
+    with db.connect() as c:
+        paper_covers.ensure(c)
+    for doc, name, clause in (
+        ("s1", "SAES-Z-901.pdf", "This standard covers fire water pumps and their drivers in invented plants."),
+        ("s2", "SAES-Z-902.pdf", "This standard covers pumps for hot oil. The water system and fire alarms are in others."),
+        ("s3", "SAES-Z-903.pdf", "This standard covers invented widgets."),
+        ("s4", "Fire Water Pumps SAES-Z-904.pdf", ""),
+    ):
+        _doc(doc, name, "", role=STD)
+        with db.connect() as c:
+            c.execute("INSERT INTO paper_governs(document_id, clause, cut, page, guessed, tables_json, follows_json, clauses_json)"
+                      " VALUES (?, ?, 0, 1, 0, '[]', '[]', '[]')", (doc, clause))  # fmt: skip
+    _doc("contract", "Fire water pumps.pdf", "", role="CONTRACT_DOCUMENT")
+    return TestClient(app)
+
+
+def _find(client, q: str) -> dict:
+    r = client.get("/api/standards/search", params={"q": q})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_a_subject_is_found_in_the_scope_clause_its_name_first_and_the_phrase_before_loose_words(standards):
+    assert _find(standards, "fire water pumps") == {"ids": ["s4", "s1", "s2"], "partial_match": False, "read_as": []}
+    assert _find(standards, "firewater pump")["ids"][:2] == ["s4", "s1"]
+    assert _find(standards, "widget")["ids"] == ["s3"]
+    assert _find(standards, "SAES-Z-903")["ids"] == ["s3"] == _find(standards, "z 903")["ids"]
+    assert _find(standards, "wid")["ids"] == [], "of a clause only whole words count"
+    assert _find(standards, "fier water pumps") == {**_find(standards, "fire water pumps"), "read_as": [{"typed": "fier", "read": "fire"}]}
+    assert standards.get("/api/standards/search").status_code == 422
+    assert standards.get("/api/standards/search", params={"q": "x", "other": "1"}).status_code == 422
+
+
+def test_the_standard_named_after_most_of_the_words_is_given_beside_one_that_only_mentions_them_all(standards):
+    _doc("s6", "Fire Water Systems SAES-Z-906.pdf", "", role=STD)
+    with db.connect() as c:
+        c.execute("DELETE FROM documents WHERE id = 's4'")
+    assert sorted(_find(standards, "fire water pumps")["ids"]) == ["s1", "s2", "s6"]
+    assert sorted(_find(standards, "fire water drivers")["ids"]) == ["s1", "s6"]
+    assert _find(standards, "fire water 9999")["ids"] == [], "never without the number that was typed"
+
+
+def test_a_standard_the_person_may_not_open_is_neither_found_nor_used(standards):
+    may = access.AccessScope(user_id=None, allowed_document_ids=frozenset({"s2", "s3", "contract"}))
+    app.dependency_overrides[access.current_scope] = lambda: may
+    try:
+        assert _find(standards, "fire water pumps")["ids"] == ["s2"]
+        assert _find(standards, "drivers") == {"ids": [], "partial_match": False, "read_as": []}
+    finally:
+        app.dependency_overrides.pop(access.current_scope)
+
+
+def test_the_library_shows_the_title_the_cover_prints_and_stores_nothing(standards):
+    _doc("s5", "SAES-Z-999.pdf", STD_PAGE, role=STD)
+    conn = db.connect()
+    before = conn.total_changes
+    row = next(r for r in standards.get("/api/standards").json() if r["id"] == "s5")
+    assert row["title"] is None and row["shown_title"] == shown.for_documents(conn, {"s5": "SAES-Z-999.pdf"})["s5"]["title"][0]
+    assert conn.total_changes == before
+
+
+# ------------------------------------------------------------------------------------------------ the first opening
+
+
+def test_the_counts_of_the_library_come_from_an_index_that_no_other_read_uses(standards):
+    from app import standards as S
+
+    conn = db.connect()
+    may = frozenset({"s1", "s2"})
+
+    def asked(read) -> list[str]:
+        seen: list[str] = []
+        conn.set_trace_callback(seen.append)
+        read(allowed_document_ids=may)
+        conn.set_trace_callback(None)
+        return [q for q in seen if "standard_requirements" in q and q.lstrip().upper().startswith(("SELECT", "WITH"))]
+
+    def plans(queries: list[str]) -> str:
+        return " / ".join(r[3] for q in queries for r in conn.execute("EXPLAIN QUERY PLAN " + q))
+
+    listed, queue = asked(S.list_standards), asked(S.verification_queue)
+    assert listed and queue
+    assert "COVERING INDEX idx_standard_requirements_counts" in plans(listed)
+    before = plans(queue)
+    with conn:
+        conn.execute("DROP INDEX idx_standard_requirements_counts")
+    assert plans(queue) == before
+
+
+def test_the_title_pages_are_read_ahead_beside_the_server_and_nothing_is_written(temp_db, monkeypatch):  # noqa: F811
+    for n in range(shown.FEW + 5):
+        _doc(f"d{n}", f"SAES-Z-{100 + n}.pdf", STD_PAGE, role=STD)
+    shown._READ.clear()
+    sent, real = [], helper_process.LOOKUP.run
+
+    def run(work, *args):
+        sent.append(work.__name__)
+        return real(work, *args)
+
+    monkeypatch.setattr(helper_process.LOOKUP, "run", run)
+    conn = db.connect()
+    before = list(conn.iterdump())
+    names = [name for name, _step in warmup.STEPS]
+    assert names.index("register") < names.index("deliverables")
+    dict(warmup.STEPS)["register"]()
+    assert "read_papers" in sent and list(conn.iterdump()) == before
+    sent.clear()
+    TestClient(app).get("/api/register", params={"limit": 200}).raise_for_status()
+    assert sent == [], "read again at the first opening"
+
+
+def test_many_papers_are_read_the_same_in_parts_as_one_by_one(temp_db, monkeypatch):  # noqa: F811
+    names = {f"d{n}": f"SAES-Z-{100 + n}.pdf" for n in range(shown.FEW + 3)}
+    for doc, name in names.items():
+        _doc(doc, name, STD_PAGE.replace("999", name[7:10]), role=STD)
+    conn = db.connect()
+    shown._READ.clear()
+    one_by_one = {d: shown.for_documents(conn, {d: n}, set(names))[d] for d, n in names.items()}
+    shown._READ.clear()
+    monkeypatch.setattr(shown, "AT_ONCE", 7)
+    assert shown.for_documents(conn, names) == one_by_one

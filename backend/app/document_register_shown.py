@@ -470,7 +470,7 @@ _READ: dict[str, tuple] = {}
 def for_documents(conn, wanted: dict[str, str], allowed=None) -> dict[str, dict[str, tuple[str, str]]]:
     """`read` for {document id: file name}; only ids the caller may open are passed in. `allowed`: every id the person may open, whose
     contract lists may give a title (default: only these papers). Reads only."""
-    from . import document_index
+    from . import document_index, helper_process
 
     ids = list(wanted)
     if not ids:
@@ -489,14 +489,28 @@ def for_documents(conn, wanted: dict[str, str], allowed=None) -> dict[str, dict[
         if held is not None and held[:3] == (wanted[d], stamp.get(d), listed[d]):
             out[d] = held[3]
     todo = [d for d in ids if d not in out]
-    for i in range(0, len(todo), 500):
-        part = todo[i : i + 500]
-        pages: dict[str, list[tuple[int, str]]] = {}
-        for r in conn.execute(
-            f"SELECT document_id, page_no, text FROM pages WHERE document_id IN ({','.join('?' * len(part))}) AND page_no <= ?"
-            " ORDER BY document_id, page_no", (*part, TITLE_PAGES)):
-            pages.setdefault(r[0], []).append((r[1], r[2] or ""))
+    for i in range(0, len(todo), AT_ONCE):
+        part = {d: (wanted[d], listed[d]) for d in todo[i : i + AT_ONCE]}
+        # the whole library after a start: seconds of plain reading, beside the pages, never in the server's own process
+        got = read_papers(part) if len(todo) <= FEW else helper_process.LOOKUP.run(read_papers, part)
         for d in part:
-            out[d] = read(wanted[d], pages.get(d, []), listed[d])
+            out[d] = got[d]
             _READ[d] = (wanted[d], stamp.get(d), listed[d], out[d])
     return out
+
+
+#: Papers read in one go, and how many are read right here.
+AT_ONCE, FEW = 200, 20
+
+
+def read_papers(papers: dict[str, tuple[str, tuple[str, str, int] | None]]) -> dict[str, dict[str, tuple[str, str]]]:
+    """`read` for {document id: (file name, what a contract's list says of it)}, from the stored pages (in the look-up process when the
+    server asks for many)."""
+    from .db import connect
+
+    pages: dict[str, list[tuple[int, str]]] = {}
+    for r in connect().execute(
+        f"SELECT document_id, page_no, text FROM pages WHERE document_id IN ({','.join('?' * len(papers))}) AND page_no <= ?"
+        " ORDER BY document_id, page_no", (*papers, TITLE_PAGES)):
+        pages.setdefault(r[0], []).append((r[1], r[2] or ""))
+    return {d: read(name, pages.get(d, []), listed) for d, (name, listed) in papers.items()}

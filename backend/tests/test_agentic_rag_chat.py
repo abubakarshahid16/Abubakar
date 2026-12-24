@@ -703,3 +703,74 @@ def test_b7_a_fault_reading_the_library_falls_back_with_a_notice(monkeypatch):
     app = App(two_document_rounds())
     assert ask(app, on_fallback=tell) is None and app.seen == []
     assert told == [(chat_agentic.NOT_READ, False)]
+
+
+# ------------------------------------------------- the answer is written once, then changed in place (live walk, 25 Dec 2026: 152 s)
+
+BAD = 'The seals are tested [S1 "Every seal shall be tested at the vendor yard"].'
+
+
+def _twice(second, first=GOOD):
+    return [*two_document_rounds(first)[:3], [("finish", second)]]
+
+
+def test_a_failed_quote_is_told_with_the_self_challenge_and_repaired_there_without_another_turn():
+    fixed = 'The barrier fluid is a synthetic oil [S2 "a synthetic oil of grade 32"].'
+    app = App(_twice({"points": [], "changes": [{"old": BAD, "new": fixed}]}, GOOD + " " + BAD))
+    result = ask(app)
+    told = app.seen[-1]["transcript"]
+    assert "could not confirm 1 point(s)" in told and "Is there an exception, a later revision" in told
+    assert len(app.seen) == 4 and not any(s["final"] for s in app.seen), "no correction turn was needed"
+    assert "synthetic oil" in result["answer"] and "vendor yard" not in result["answer"]
+    assert (result["claims_removed"], result["verification"]["verified"]) == (0, 3)
+    assert result["timings"]["claude_ms"] >= 0 and result["timings"]["library_ms"] > 0
+
+
+def test_an_answer_that_stands_is_kept_whole_with_its_points():
+    app = App(_twice({"points": []}))
+    run = chat_agentic.ChatInvestigation("k", "q", readable=frozenset({"ctr", "std"}), selected=None, provider=app)
+    run.run([])
+    assert run.answer_text == GOOD and run.result.points[0]["point"] == "flush plan"
+    assert "could not confirm" not in app.seen[-1]["transcript"] and len(app.seen) == 4
+
+
+@pytest.mark.parametrize("old", ["words that are not in the answer", "The", "", None])
+def test_a_change_that_cannot_be_placed_changes_nothing_and_the_whole_answer_is_asked_for_once(old):
+    wrong = {"points": [], "changes": [{"old": "The contract asks", "new": "The contract wants"}, {"old": old, "new": "x"}]}
+    app = App([*_twice(wrong), [finish(GOOD.replace("asks for", "names"))]])
+    run = chat_agentic.ChatInvestigation("k", "q", readable=frozenset({"ctr", "std"}), selected=None, provider=app)
+    run.run([])
+    assert "1 of your changes could not be made" in app.seen[-1]["transcript"]
+    assert run.answer_text == GOOD.replace("asks for", "names") and len(app.seen) == 5
+    silent = App([*_twice(wrong), []])  # nothing came back: the answer as it was
+    run = chat_agentic.ChatInvestigation("k", "q", readable=frozenset({"ctr", "std"}), selected=None, provider=silent)
+    run.run([])
+    assert run.answer_text == GOOD
+
+
+def test_a_whole_new_answer_still_replaces_the_first_and_changes_are_offered_only_after_one():
+    run = chat_agentic.ChatInvestigation("k", "q", readable=frozenset({"ctr"}), selected=None, provider=App([]))
+
+    def inputs():
+        return next(t for t in run.offered_tools() if t["name"] == "finish")["input_schema"]
+
+    assert "changes" not in inputs()["properties"] and "answer" in inputs()["required"]
+    run.on_finish({"answer": "One. Two.", "points": []})
+    assert "changes" in inputs()["properties"] and inputs()["required"] == ["points"]
+    run.on_finish({"answer": "", "changes": [{"old": "Two.", "new": "Three."}], "points": []})
+    assert run.answer_text == "One. Three."
+    run.on_finish({"answer": "Four.", "changes": [{"old": "One.", "new": "x"}], "points": []})
+    assert run.answer_text == "Four."
+
+
+def test_a_visual_is_kept_when_only_words_change(monkeypatch):
+    from app import chat_visual_blocks
+
+    monkeypatch.setattr(chat_agentic, "_shape_on", lambda: True)
+    monkeypatch.setattr(chat_visual_blocks, "place_visuals", lambda text, visuals: f"{text} {visuals}")
+    run = chat_agentic.ChatInvestigation("k", "q", readable=frozenset({"ctr"}), selected=None, provider=App([]))
+    run.on_finish({"answer": "One.", "visuals": [{"a": 1}], "points": []})
+    run.on_finish({"changes": [{"old": "One.", "new": "Two."}], "points": []})
+    assert run.answer_text == "Two. [{'a': 1}]"
+    run.on_finish({"visuals": [{"a": 2}], "points": []})
+    assert run.answer_text == "Two. [{'a': 2}]"

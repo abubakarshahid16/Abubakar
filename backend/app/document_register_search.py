@@ -8,6 +8,11 @@ equipment tags (recorded, or printed on the drawing). Best match first: `rank`.
     in a number do not count ("TQ-46" is TQ-00046, "SAES-Z-4" is SAES-Z-004).
   * Every word must be found. When no paper has them all, the papers that miss exactly one are given and the answer says so (`partial`);
     a word with a digit in it (a number, a tag) is never the one that may be missing.
+  * A word of letters that stands in none of the papers is read as the nearest word that does ("datahseet", "vlave"), and the answer
+    says so (`read_as`): one letter wrong, left out, added or changed places; two in a long word. Never a word with a digit in it.
+  * `about` gives a longer text of a paper, such as a standard's scope clause: it counts least, whole words only. When every word is
+    found only with its help, a paper whose own name has all of them but one is given too ("fire water pumps": the standard on fire
+    water systems, not only one on engines whose scope names such pumps).
   * A word is looked for from the start of a printed word, or inside one printed word; never on into the middle of the next one
     ("heat" is not in "the atrium", "api" not in "area a piping").
 
@@ -20,6 +25,7 @@ import itertools
 import json
 import re
 import unicodedata
+from collections import Counter
 from functools import lru_cache
 from typing import NamedTuple
 
@@ -42,6 +48,7 @@ _MOST_WORDS = 12
 #: How much a place counts. What the paper IS counts most: a query about a datasheet is no datasheet.
 _WEIGHT = {"kind": 5, "number": 5, "title": 4, "tags": 4, "name": 2}
 _WHOLE, _START, _INSIDE = 3, 2, 1
+_ABOUT = 1
 _PHRASE = 6
 
 
@@ -52,6 +59,12 @@ class Text(NamedTuple):
     run: str
     starts: frozenset[int]
     ends: frozenset[int]
+
+
+class Found(NamedTuple):
+    scores: dict[str, float]  #: {document id: how well it matches}
+    partial: bool = False  #: they miss one of the words
+    read_as: tuple[tuple[str, str], ...] = ()  #: (word as typed, the word it was read as)
 
 
 class Word(NamedTuple):
@@ -148,6 +161,66 @@ def words_of(q: str) -> list[Word]:
     return list(dict.fromkeys(kept))[:_MOST_WORDS]
 
 
+def _edits(a: str, b: str, most: int) -> int:
+    """How many letters are wrong, left out, added or changed places with their neighbour; `most` + 1 when more."""
+    if abs(len(a) - len(b)) > most:
+        return most + 1
+    before: list[int] = []
+    row = list(range(len(b) + 1))
+    for i, x in enumerate(a, 1):
+        new = [i]
+        for j, y in enumerate(b, 1):
+            cost = min(row[j] + 1, new[j - 1] + 1, row[j - 1] + (x != y))
+            if i > 1 and j > 1 and x == b[j - 2] and a[i - 2] == y:
+                cost = min(cost, before[j - 2] + 1)
+            new.append(cost)
+        if min(new) > most:
+            return most + 1
+        before, row = row, new
+    return row[-1]
+
+
+def _nearest(word: str, printed: Counter, swapped: bool) -> str | None:
+    """The printed word a mistyped one stands for, the one in most papers among the nearest; None when none is near enough. `swapped`:
+    only one whose letters changed places. Four letters are too few for more ("pump", "dump")."""
+    if not word.isalpha() or len(word) < 4:
+        return None
+    most = 2 if len(word) >= 8 else 1
+    near = []
+    for other, papers in printed.items():
+        if (swapped or len(word) == 4) and sorted(word) != sorted(other):
+            continue
+        edits = _edits(word, other, most)
+        if edits == 1 or (edits == 2 == most and word[0] == other[0]):
+            near.append((edits, -papers, other))
+    return min(near)[2] if near else None
+
+
+def _printed_words(rows: list[dict], kind_words: dict[str, str]) -> Counter:
+    """{word of letters: in how many papers} over what the register shows of these rows, "fire water" also as one word."""
+    out: Counter = Counter()
+    for row in rows:
+        seen: set[str] = set()
+        for text in (row.get("title"), row.get("name"), row.get("type_words"), kind_words.get(row.get("button") or "")):
+            parts = _read(str(text or ""))[2]
+            seen.update(p for p in parts if len(p) > 3)
+            seen.update(a + b for a, b in itertools.pairwise(parts) if len(a) > 2 and len(b) > 2)
+        out.update(w for w in seen if w.isalpha())
+    return out
+
+
+@lru_cache(maxsize=4000)
+def _about_words(text: str) -> str:
+    """A long text as its words in the form they are compared in, one space between them."""
+    return " ".join(_stem(p) for p in _PART.findall(_plain(text)))
+
+
+@lru_cache(maxsize=200)
+def _about_pattern(same: str) -> re.Pattern:
+    """The word as whole words of such a text, printed as one or in parts ("firewater", "fire water")."""
+    return re.compile(r"(?<!\S)" + " ?".join(re.escape(c) for c in same if c != "-") + r"(?!\S)")
+
+
 def _tag_hits(conn, units: set[str]) -> dict[str, set[str]]:
     """{typed tag: document ids} from the tags printed on the drawings, of the file as it is held now: the whole tag, never a longer
     number (`drawing_tags.find`)."""
@@ -193,20 +266,36 @@ def _as_typed(row: dict, raw: str) -> bool:
     )
 
 
-def rank(
-    conn, rows: list[dict], q: str, kind_words: dict[str, str]
-) -> tuple[dict[str, float], bool]:
-    """({document id: how well it matches} for the papers found, whether they miss one of the words). `kind_words`: the words of each
-    type button."""
+def rank(conn, rows: list[dict], q: str, kind_words: dict[str, str], about: dict[str, str] | None = None) -> Found:
+    """The papers found among `rows` and how well each matches. `kind_words`: the words of each type button; `about`: a longer text of
+    a paper by document id (see the module docstring)."""
     words, raw = words_of(q), str(q or "").strip().casefold()
     if not words:  # only marks such as "&" were typed
-        return {r["document_id"]: 1.0 for r in rows if _as_typed(r, raw)}, False
+        return Found({r["document_id"]: 1.0 for r in rows if _as_typed(r, raw)})
+    found, unknown = _rank(conn, rows, words, raw, kind_words, about or {})
+    if not unknown or (found.scores and not found.partial):
+        return found
+    printed = _printed_words(rows, kind_words)
+    read_as = {w: near for w, inside in unknown.items() if (near := _nearest(w.typed, printed, inside))}
+    if not read_as:
+        return found
+    again, _ = _rank(conn, rows, [_word(read_as[w]) if w in read_as else w for w in words], raw, kind_words, about or {})
+    if not again.scores:
+        return found
+    return again._replace(read_as=tuple((w.typed, near) for w, near in read_as.items()))
+
+
+def _rank(conn, rows: list[dict], words: list[Word], raw: str, kind_words: dict[str, str], about: dict[str, str]) -> tuple[Found, dict[Word, bool]]:
+    """(the papers found for these words, the words no printed word begins with: {word: it stands inside one, as "fier" in "rectifier"})."""
     pairs = [_word(f"{a.typed} {b.typed}") for a, b in itertools.pairwise(words)]
     phrase = _word(" ".join(w.typed for w in words)).same
     tag_hits = _tag_hits(conn, {w.typed for w in (*words, *pairs)})
     recorded = _recorded_tags(conn)
     full: dict[str, float] = {}
     nearly: dict[str, float] = {}
+    by_name: dict[str, float] = {}  # all words but one, every one of them in the paper's own name
+    named = False  # a paper has every word without the help of `about`
+    begun: dict[int, bool] = {}  # {word found: a printed word begins with it}
     for row in rows:
         doc = row["document_id"]
         kind = f"{row.get('type_words') or ''} / {kind_words.get(row.get('button') or '', '')}"
@@ -216,31 +305,55 @@ def rank(
         ]
         places += [(_WEIGHT["tags"], tag) for tag in recorded.get(doc, ())]
 
-        def best(unit: Word, places=places, doc=doc) -> int:
-            drawn = _WHOLE if doc in tag_hits.get(unit.typed, ()) else 0
-            return max(
-                _WEIGHT["tags"] * drawn,
-                *(weight * _level(unit, text) for weight, text in places),
-            )
+        long = _about_words(about[doc]) if about.get(doc) else ""
 
-        got = [best(w) for w in words]
+        def told(unit: Word, long=long) -> int:
+            return _ABOUT * _WHOLE if long and _about_pattern(unit.same).search(long) else 0
+
+        def best(unit: Word, places=places, doc=doc) -> tuple[int, int]:
+            """(how well the paper's own name, number or tags have it, how much of a printed word it is there)"""
+            levels = [(weight, _level(unit, text)) for weight, text in places]
+            if doc in tag_hits.get(unit.typed, ()):
+                levels.append((_WEIGHT["tags"], _WHOLE))
+            return max(w * n for w, n in levels), max(n for _w, n in levels)
+
+        own = []
+        for i, w in enumerate(words):
+            value, level = best(w)
+            own.append(value)
+            if level or told(w):
+                begun[i] = begun.get(i, False) or level != _INSIDE
+        got = [max(g, told(w)) for g, w in zip(own, words, strict=True)]
         for i, pair in enumerate(pairs):  # "data sheet" typed, "datasheet" printed
-            together = best(pair)
+            together = best(pair)[0]
             if together >= _START * _WEIGHT["name"]:
+                own[i], own[i + 1] = max(own[i], together), max(own[i + 1], together)
+            together = max(together, told(pair))
+            if together >= (_ABOUT * _WHOLE if long else _START * _WEIGHT["name"]):
                 got[i], got[i + 1] = max(got[i], together), max(got[i + 1], together)
-        missing = [w for w, g in zip(words, got, strict=True) if not g and not w.extra]
+
+        def left_out(values: list[int]) -> list[Word]:
+            return [w for w, g in zip(words, values, strict=True) if not g and not w.extra]
+
+        def all_but_one(missing: list[Word]) -> bool:
+            return sum(not w.extra for w in words) >= 3 and len(missing) == 1 and not _has_digit(missing[0].typed)
+
+        missing = left_out(got)
         score = float(sum(got))
-        if len(words) > 1 and any(
-            _at_a_start(phrase, _read(str(row.get(c) or ""))[1], whole=False)
-            for c in ("title", "number")
-        ):
+        named_as = [_read(str(row.get(c) or ""))[1] for c in ("title", "number")]
+        score += sum(any(_at_a_start(p.same, text, whole=False) for text in named_as) for p in pairs)  # "fire water" side by side
+        if len(words) > 1 and any(_at_a_start(phrase, text, whole=False) for text in named_as):
             score += _PHRASE
+        elif len(words) > 1 and long and _about_pattern(phrase).search(long):
+            score += _PHRASE / 2
         if not missing or _as_typed(row, raw):
             full[doc] = score
-        elif (
-            sum(not w.extra for w in words) >= 3
-            and len(missing) == 1
-            and not _has_digit(missing[0].typed)
-        ):
+            named = named or not left_out(own)
+        elif all_but_one(missing):
             nearly[doc] = score
-    return (full, False) if full or not nearly else (nearly, True)
+        if about and all_but_one(left_out(own)):
+            by_name[doc] = score
+    unknown = {w: i in begun for i, w in enumerate(words) if not begun.get(i) and not w.extra}
+    if full and not named:
+        full = {**by_name, **full}
+    return (Found(full) if full or not nearly else Found(nearly, True)), unknown

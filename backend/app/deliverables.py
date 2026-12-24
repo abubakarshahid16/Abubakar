@@ -319,7 +319,9 @@ def _asked_now(allowed_document_ids: frozenset[str] | None) -> dict[str, list[tu
     papers = {
         r[0]: (r[1], r[2])
         for r in connect().execute(
-            "SELECT d.id, d.chunk_signature, (SELECT COUNT(*) || ':' || COALESCE(MAX(c.rowid), 0) FROM chunks c WHERE c.document_id = d.id)"
+            # a paper's passages are always written anew all together, so the last one's row says whether they were (counting all of
+            # them read 1,343,450 index entries at each opening, 24 Dec 2026: about a second)
+            "SELECT d.id, d.chunk_signature, (SELECT c.rowid FROM chunks c WHERE c.document_id = d.id ORDER BY c.ordinal DESC LIMIT 1)"
             " FROM documents d WHERE d.status IN ('ready','partially_searchable') ORDER BY d.id"
         ).fetchall()
         if allowed_document_ids is None or r[0] in allowed_document_ids

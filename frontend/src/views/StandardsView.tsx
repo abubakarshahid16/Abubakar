@@ -33,9 +33,9 @@ import { ClauseCheckDrafts } from "../components/standards/ClauseCheckDrafts";
 import { MissingStandards } from "../components/standards/MissingStandards";
 import { StructuredReading } from "../components/standards/StructuredReading";
 import { EmptyState, ErrorState, Spinner } from "../components/states";
-import { displayName, familyAbout, groupByFamily, kindsLine, searchStandards } from "./standardsLibrary";
+import { displayName, familyAbout, foundStandards, groupByFamily, kindsLine } from "./standardsLibrary";
 import type {
-  ApiError, DocumentRecord, StandardRequirement, StandardSummary,
+  ApiError, DocumentRecord, StandardRequirement, StandardSearch, StandardSummary,
 } from "../types/api";
 
 type Load =
@@ -72,6 +72,18 @@ export function StandardsView({ isAdmin = false }: { isAdmin?: boolean }) {
 
   useEffect(() => { void refresh(); }, [refresh]);
 
+  // the list answers at once from its own words; the server's word search, which also reads the scope clauses, follows
+  const [searched, setSearched] = useState<{ q: string; answer: StandardSearch } | null>(null);
+  useEffect(() => {
+    const q = query.trim();
+    if (q === "") return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void api.searchStandards(q.slice(0, 200)).then((r) => { if (!cancelled && r.ok) setSearched({ q, answer: r.data }); });
+    }, 200);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [query, load]);
+
   if (load.state === "loading") return <Spinner />;
   if (load.state === "error") {
     return <ErrorState error={load.error} onRetry={() => void refresh()} />;
@@ -84,9 +96,11 @@ export function StandardsView({ isAdmin = false }: { isAdmin?: boolean }) {
     ? load.standards.find((s) => s.id === selected.id) ?? selected
     : null;
 
-  const matches = searchStandards(load.standards, query);
+  const answer = searched !== null && searched.q === query.trim() ? searched.answer : null;
+  const matches = foundStandards(load.standards, query, answer);
+  const byServer = answer !== null && matches.length > 0 && matches[0].id === answer.ids.find((id) => load.standards.some((s) => s.id === id));
   const waiting = load.standards.filter((s) => s.held_for_confirmation).length;
-  const groups = groupByFamily(matches);
+  const groups = groupByFamily(matches, answer !== null);
   const familyTotals = new Map(groupByFamily(load.standards).map((g) => [g.family, g.rows.length]));
 
   // it opens under the row that was pressed (walk of 24 Dec 2026: it opened below the whole library, so a press seemed to do nothing);
@@ -133,7 +147,7 @@ export function StandardsView({ isAdmin = false }: { isAdmin?: boolean }) {
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search by name, number or title"
+              placeholder="Any words: subject, title or number"
               aria-label="Search the standards library"
               // the kit's input (H's audit 22: no visible border in the new look)
               className={NEW_LOOK ? "kit-input w-full max-w-md" : "w-full max-w-md rounded border border-white/10 bg-white/[0.02] px-3 py-1.5 text-sm"}
@@ -150,9 +164,15 @@ export function StandardsView({ isAdmin = false }: { isAdmin?: boolean }) {
             </p>
             {NEW_LOOK && kindsLine(load.standards) && <p className="text-xs text-slateish-400" data-testid="standards-kinds">{kindsLine(load.standards)}</p>}
           </div>
+          {byServer && answer.read_as.length > 0 && (
+            <p className="text-sm text-slateish-300">{answer.read_as.map((w) => `"${w.typed}" was read as "${w.read}".`).join(" ")}</p>
+          )}
+          {byServer && answer.partial_match && (
+            <p className="text-sm text-slateish-300">No standard has all of these words. These have all but one.</p>
+          )}
           {!inSight && detail}
           {matches.length === 0 && (
-            <p className="text-sm text-slateish-300">No standard matches your search.</p>
+            <p className="text-sm text-slateish-300">{query.trim() !== "" && answer === null ? "Searching." : "No standard matches your search."}</p>
           )}
           {groups.map((group) => {
             const shown = group.rows.slice(0, limitOf(group));
@@ -243,8 +263,8 @@ function StandardRow({
           </span>
         )}
       </div>
-      {standard.title && displayName(standard) !== standard.title && (
-        <p className="mt-1 text-sm text-slateish-300">{standard.title}</p>
+      {(standard.title || standard.shown_title) && displayName(standard) !== (standard.title || standard.shown_title) && (
+        <p className="mt-1 text-sm text-slateish-300">{standard.title || standard.shown_title}</p>
       )}
       {/* the file's name only when it says more than the title above (C's walk: "File: x.pdf" under the title "x" on every row) */}
       {standard.filename.replace(/\.(pdf|docx?|xlsx?)$/i, "") !== displayName(standard) && (

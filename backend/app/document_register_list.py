@@ -445,9 +445,9 @@ def listing(
 
     on_teams = [t for t in (teams or []) if t]
     found = [r for r in rows if passes(r)]
-    matches, partial = None, False
+    matches, partial, read_as = None, False, ()
     if str(q or "").strip():
-        matches, partial = search.rank(connect(), found, str(q), dict(R.BUTTONS))
+        matches, partial, read_as = search.rank(connect(), found, str(q), dict(R.BUTTONS))
         found = [r for r in found if r["document_id"] in matches]
     base = [r for r in found if not needs or in_need(r, needs)]
     with_team = [r for r in base if not on_teams or set(r["teams"]) & set(on_teams)]
@@ -477,6 +477,7 @@ def listing(
         "buttons": buttons,
         "button": button or "all",
         "partial_match": partial and bool(listed),  # no paper has every word that was typed: these miss one of them
+        "read_as": [{"typed": a, "read": b} for a, b in read_as],  # a mistyped word and the printed word it was read as
         "total": len(listed),
         "offset": offset,
         "limit": limit,
@@ -594,6 +595,14 @@ def kinds_among(document_ids, allowed_document_ids) -> dict[str, str]:
     """`kinds` of these documents alone, for a page that lists a few of them. An id the person may not open is not in the answer."""
     allowed = frozenset(allowed_document_ids or ())
     return _kinds(connect(), library_ids(frozenset(document_ids) & allowed), allowed)
+
+
+def read_ahead() -> None:
+    """The title pages of the contracts and standards, read once after a start, so that the first opening of Documents or of the
+    Standards Library does not wait (8 seconds in the live app, 24 Dec 2026). Reads only."""
+    conn = connect()
+    every = {r[0] for r in conn.execute("SELECT id FROM documents")}
+    _kinds(conn, every, every)
 
 
 def kind_of(document_id: str, allowed_document_ids) -> str | None:

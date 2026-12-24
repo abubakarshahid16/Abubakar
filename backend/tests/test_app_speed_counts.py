@@ -389,3 +389,18 @@ def test_a_reviews_counts_come_from_the_index_and_other_reads_keep_their_order(c
     with conn:
         conn.execute("DROP INDEX idx_review_findings_run_counts")
     assert [plan(q) for q in others] == before
+
+
+def test_a_paper_whose_passages_were_written_anew_is_read_again(conn, monkeypatch):
+    """The mark of a paper is its last passage's row: not one passage is counted at an opening, and a new reading is still seen."""
+    from app import deliverables
+
+    _write(conn, "a", 0)
+    _text(conn, "a", 7, "WBS 1.2 shall submit a drawing.")
+    scope = frozenset({"a"})
+    assert [i["wbs_code"] for i in deliverables.infer_expectations(allowed_document_ids=scope)] == ["1.2"]
+    with conn:
+        conn.execute("DELETE FROM chunks WHERE document_id = 'a'")
+    _write(conn, "a", 1)
+    _text(conn, "a", 7, "WBS 3.4 shall submit a drawing.")
+    assert [i["wbs_code"] for i in deliverables.infer_expectations(allowed_document_ids=scope)] == ["3.4"]
