@@ -331,6 +331,18 @@ def test_a_contract_held_twice_is_searched_and_counted_once(two, monkeypatch):
     assert technical_query_contracts.contracts_in_use(ids) == ["kept", "third"]
 
 
+def test_every_step_that_takes_new_sources_reads_the_contracts_in_use():
+    """`contract_ids` answers what a paper is (permission, an old citation); it would bring both files of one paper into a search."""
+    import inspect
+
+    from app import technical_query_agent, technical_query_clause_exists, technical_query_design_duty, technical_query_direct
+
+    for step in (technical_query_design_duty.prepare, technical_query_clause_exists.check, technical_query_direct.in_force):
+        said = inspect.getsource(step)
+        assert "contracts_in_use(" in said and "contract_ids(" not in said
+    assert inspect.getsource(technical_query_agent).count("contracts_in_use(self.readable)") == 2
+
+
 def test_the_history_of_a_standard_still_shows_the_copy_that_was_asked_for(two):
     conn, ids = two
     _set(conn)

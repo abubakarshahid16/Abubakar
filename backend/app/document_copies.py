@@ -285,19 +285,17 @@ def _loses_rules(conn, document_id: str, kept_id: str) -> str | None:
     return None
 
 
-def turned_down_in_a_copy(
-    conn, query_id: str, document_id: str, quote_hash: str
-) -> str | None:
-    """The evidence row of this query in which a person turned the same words down in a copy of this paper, or None."""
+def kept_from_a_copy(conn, query_id: str, document_id: str, quote_hash: str):
+    """This query's evidence row with the same words from a copy of this paper, or None: one passage is one source, whichever file it was
+    read in, and what a person turned down stays turned down."""
     copies = [c for c, kept in aside(conn).items() if kept == document_id]
     if not copies:
         return None
-    row = conn.execute(
-        "SELECT id FROM query_evidence WHERE query_id = ? AND quote_hash = ? AND evidence_state = 'rejected'"
-        " AND document_id IN (SELECT value FROM json_each(?))",
+    return conn.execute(
+        "SELECT id, supersession_state, evidence_state, document_id FROM query_evidence WHERE query_id = ? AND quote_hash = ?"
+        " AND document_id IN (SELECT value FROM json_each(?)) ORDER BY evidence_state = 'rejected' DESC, created_at",
         (query_id, quote_hash, json.dumps(copies)),
     ).fetchone()
-    return row[0] if row else None
 
 
 def set_aside(

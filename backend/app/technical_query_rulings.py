@@ -722,10 +722,11 @@ def store(conn, query_id: str, found: Found, question: str) -> int:
         )
         if stored is not None and not stored.get("turned_down"):
             # the place as read now: a passage kept earlier (by the general search, or before a re-reading) keeps no stale place
-            conn.execute(
-                "UPDATE query_evidence SET locator=? WHERE id=?",
-                (p["locator"], stored["evidence_id"]),
-            )
+            if not stored.get("other_file"):
+                conn.execute(
+                    "UPDATE query_evidence SET locator=? WHERE id=?",
+                    (p["locator"], stored["evidence_id"]),
+                )
             kept += 1
     return kept
 

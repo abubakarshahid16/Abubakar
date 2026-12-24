@@ -686,13 +686,19 @@ def _is_title_page(text: str, page_no: int) -> bool:
     return True
 
 
-def classify_document_pages(pages: list[tuple[int, str]], total_pages: int) -> dict[int, str]:
+def waiting_pages(page_rows) -> frozenset[int]:
+    """The pages of `_load_pages` whose picture is still to be read, or could not be."""
+    return frozenset(r["page_no"] for r in page_rows if r["needs_ocr"] and not r["recognised"])
+
+
+def classify_document_pages(pages: list[tuple[int, str]], total_pages: int, waiting=frozenset()) -> dict[int, str]:
     """`classify_page` for every page (a running rights footer not counted, see
     `running_rights_lines`), then: a change table page (is_change_table_page), also
     continued over pages, becomes `revision_history` (excluded, reason recorded);
     page 1, called front matter but a short title block, becomes `title_page`
     (one searchable chunk, so the document's own title and number are found).
-    A paper of which nothing would be left to search keeps its cover pages as text."""
+    A paper of which nothing would be left to search keeps its cover pages as text,
+    unless more is to come: pages after the first that are `waiting` to be read."""
     footer = data_page.running_rights_lines(pages)
     kinds = {p: data_page.page_kind(t, p, total_pages, footer) for p, t in pages}
     previous_history = False
@@ -705,7 +711,8 @@ def classify_document_pages(pages: list[tuple[int, str]], total_pages: int) -> d
             kinds[pno] = TITLE_KIND
         previous_history = kinds[pno] == HISTORY_KIND
         previous_no = pno
-    if total_pages == len(pages) and not any(k in SEARCHED_PAGE_KINDS for k in kinds.values()):
+    more = total_pages != len(pages) or any(p > 1 for p in waiting)
+    if not more and not any(k in SEARCHED_PAGE_KINDS for k in kinds.values()):
         # front matter stands in front of something: a one-page form or drawing with a copyright line IS the paper
         kinds = {p: "prose" if k in ("frontmatter", "references") else k for p, k in kinds.items()}
     return kinds
@@ -2956,7 +2963,7 @@ def _load_pages(conn, doc_id: str):
                   COALESCE(NULLIF(o.text, ''), REPLACE(p.text, char(8194), ' ')) AS text,  -- `number_pictures.MARK`
                   CASE WHEN o.page_no IS NULL OR o.text = '' THEN 0 ELSE 1 END
                       AS recognised,
-                  p.text AS own_text,
+                  p.text AS own_text, p.needs_ocr AS needs_ocr,
                   o.min_conf AS min_conf,
                   o.alphabet_violations AS viol,
                   o.alphabet_sample AS viol_sample,
@@ -3086,7 +3093,7 @@ def chunk_document(doc_id: str, force: bool = False,
     # chunks are built from the file (`sheet_chunks.structured`). The rest is shared.
     build = sheet_chunks.structured(doc)
     page_kinds = ({pno: "prose" for pno, _ in pages} if build
-                  else classify_document_pages(pages, total_pages))
+                  else classify_document_pages(pages, total_pages, waiting_pages(page_rows)))
     sha = pdf_headings.signature_key(doc["sha256"], dict(doc).get("pagination"))
     signature = _chunk_signature(sha, pages, raw_tables)
     existing = conn.execute(

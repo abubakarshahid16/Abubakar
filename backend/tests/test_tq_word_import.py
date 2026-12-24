@@ -385,18 +385,61 @@ def test_of_two_copies_of_one_paper_a_clause_is_a_source_only_when_both_say_the_
     assert "No source passage" in _load(_good(evaluation=(*NAMED, "A word more.")))["words"]
 
 
-def test_a_passage_set_aside_in_the_copy_of_a_paper_does_not_come_back_from_the_paper_kept(query):
-    from app import document_copies
-
+def _held_twice(query, said=CLAUSE):
+    """The contract paper c1 and its copy c2, with the clause kept as a source from c2."""
     _contract(query)
     with db.connect() as conn:
         conn.execute("INSERT INTO documents(id,filename,sha256,size_bytes,stored_path,status,uploaded_at,page_count) VALUES ('c2','Z copy.pdf',?,1,'c2.pdf','ready','x',3)", ("d" * 64,))
         conn.execute("INSERT INTO pages(document_id,page_no,text,char_count,batch_no) SELECT 'c2',page_no,text,char_count,1 FROM pages WHERE document_id='c1'")
         conn.execute("INSERT INTO document_classification(document_id,document_role,suggested_by) VALUES ('c2','CONTRACT_DOCUMENT','t')")
-    tq.add_evidence(query, "c2", CLAUSE, 2, 2, None, frozenset(), *ME, "u1")
+    tq.add_evidence(query, "c2", said, 2, 2, None, frozenset(), *ME, "u1")
+
+
+WHOLE_CLAUSE = f"4.2.1 Tank lining\n{CLAUSE}"
+FOUND_IN_C1 = {"document_id": "c1", "page_start": 2, "page_end": 2, "text": CLAUSE, "one_page": True, "locator": "of c1"}
+
+
+def _rows(columns="id, document_id, evidence_state, locator, found_for"):
+    return [dict(r) for r in db.connect().execute(f"SELECT {columns} FROM query_evidence")]
+
+
+@pytest.mark.parametrize("state", ["verified", "proposed"])
+def test_one_passage_is_one_source_whichever_file_of_the_paper_it_was_read_in(query, state):
+    from app import document_copies
+    from app import technical_query_rulings as RU
+
+    _held_twice(query, WHOLE_CLAUSE)
+    with db.connect() as conn:
+        conn.execute("UPDATE query_evidence SET evidence_state=?, found_for='an older wording', locator='of c2'", (state,))
+    assert document_copies.set_aside(db.connect(), "c2", "c1", difference="", actor=(None, "t"))
+    assert "1 source passage is linked" in _load(_good(evaluation=NAMED))["words"]
+    with db.connect() as conn:  # the search of the queries and of the earlier rulings: found for today's wording, never a second row
+        assert RU.store(conn, query, RU.Found(passages=[{**FOUND_IN_C1, "text": WHOLE_CLAUSE}]), "Is the lining of the tank needed?") == 1
+    (row,) = _rows()
+    assert (row["document_id"], row["evidence_state"], row["locator"]) == ("c2", state, "of c2")
+    assert row["found_for"] == A.key("Is the lining of the tank needed?")
+
+
+def test_a_passage_far_away_in_the_copy_says_nothing_of_this_page(query):
+    from app import document_copies
+
+    _held_twice(query)
+    with db.connect() as conn:
+        conn.execute("UPDATE query_evidence SET evidence_state='rejected', page_start=40, page_end=40, quote_hash='other'")
+    assert document_copies.set_aside(db.connect(), "c2", "c1", difference="", actor=(None, "t"))
+    assert "1 source passage is linked" in _load(_good(evaluation=NAMED))["words"]
+    assert sorted(r["document_id"] for r in _rows()) == ["c1", "c2"]
+
+
+def test_a_passage_set_aside_in_the_copy_of_a_paper_does_not_come_back_from_the_paper_kept(query):
+    from app import document_copies
+    from app import technical_query_rulings as RU
+
+    _held_twice(query)
     with db.connect() as conn:
         conn.execute("UPDATE query_evidence SET evidence_state='rejected'")
-    assert document_copies.set_aside(db.connect(), "c2", "c1", difference="", actor=(None, "t"))
+        assert document_copies.set_aside(conn, "c2", "c1", difference="", actor=(None, "t"))
+        assert RU.store(conn, query, RU.Found(passages=[FOUND_IN_C1]), "Is the lining needed?") == 0  # not counted, no new row
     assert "No source passage" in _load(_good(evaluation=NAMED))["words"]
     found = {"document_id": "c1", "page_start": 2, "page_end": 2, "text": CLAUSE, "one_page": True}
     with db.connect() as conn:

@@ -154,3 +154,6 @@ def test_a_paper_of_which_nothing_would_be_left_keeps_its_pages():
     # a cover page in front of a text, or of pages that are not read yet, is a cover page as before
     assert classify_document_pages([(1, book), (2, body)], 2)[1] == "frontmatter"
     assert classify_document_pages([(1, book)], 9) == {1: "frontmatter"}
+    stamped = [(1, book), (2, "Received 3 May"), (3, "Received 3 May")]  # pages 2 and 3 are pictures, not read yet
+    assert set(classify_document_pages(stamped, 3, frozenset({2, 3})).values()) == {"frontmatter"}
+    assert classify_document_pages([(1, form)], 1, frozenset({1})) == {1: "prose"}  # a one-page paper is all there is

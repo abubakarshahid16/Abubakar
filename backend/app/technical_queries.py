@@ -2094,21 +2094,24 @@ def _store_row(conn, query_id: str, passage: dict[str, Any], quote: str, quote_h
         "AND page_end IS ?",
         (query_id, passage["document_id"], quote_hash, passage.get("page_start"), passage.get("page_end")),
     ).fetchone()
-    if not known and (turned_down := document_copies.turned_down_in_a_copy(conn, query_id, passage["document_id"], quote_hash)):
-        return {"evidence_id": turned_down, "score": sc, "quote": quote, "turned_down": True}  # a person turned the same words down in the paper's other file
+    other = None if known else document_copies.kept_from_a_copy(conn, query_id, passage["document_id"], quote_hash)
+    if other and other["evidence_state"] == "rejected":  # a person turned these words down in the paper's other file
+        return {"evidence_id": other["id"], "score": sc, "quote": quote, "other_file": True, "turned_down": True}
+    known = known or other  # the same words of the same paper, kept from its other file: one source, never two
+    where = {"other_file": True} if other else {}
     if known and not refresh:
-        return {"evidence_id": known["id"], "score": sc, "quote": quote}
+        return {"evidence_id": known["id"], "score": sc, "quote": quote, **where}
     if known:
         # Preparing again must not stack up copies of the same passage, but the source's standing may have changed since the row was
         # made: a newly superseded source is always recorded; "unknown" becomes "current" once an engineer has confirmed the document.
-        standing = _source_supersession(conn, passage["document_id"])
+        standing = _source_supersession(conn, other["document_id"] if other else passage["document_id"])
         if standing == "superseded" or (known["supersession_state"] == "unknown" and standing == "current"):
             conn.execute("UPDATE query_evidence SET supersession_state=? WHERE id=?", (standing, known["id"]))
         conn.execute(  # the match for THIS question and a locator when there was none; never an overwrite of a locator
             "UPDATE query_evidence SET match_count=?,match_terms=?,match_ok=?,rank_score=?,locator=COALESCE(locator,?),found_for=?,item_no=? WHERE id=?",
             (sc["count"], sc["terms"], int(sc["matches"]), passage.get("rerank_score"), locator, found_for, passage.get("item"), known["id"]),
         )
-        return {"evidence_id": known["id"], "score": sc, "quote": quote}
+        return {"evidence_id": known["id"], "score": sc, "quote": quote, **where}
     evidence_id = str(uuid.uuid4())
     inserted = conn.execute(  # one statement that inserts only when no row of this passage exists yet (never a second copy)
         "INSERT INTO query_evidence(id,query_id,document_id,page_start,page_end,locator,exact_quote,quote_hash,evidence_state,supersession_state,created_at,match_count,match_terms,match_ok,rank_score,found_for,item_no,evidence_kind) "
