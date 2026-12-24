@@ -26,7 +26,7 @@ from __future__ import annotations
 from collections import Counter
 
 from . import aim_review
-from .aim_review import book_names, library
+from .aim_review import book_names, kept_out_books
 from .aim_review.fail_words import CALCULATION
 from .aim_review_card import (
     ADVICE_SOURCES,
@@ -52,7 +52,7 @@ CHECKER = "removed_by_checker"
 REASON_CHECKER = "removed by the checker, waiting for the engineer to decide"
 #: The first-sheet line of each standard the paper cites that is not held (team, contractor and client files).
 CITED_WORDS = "Cited by the paper, not held, not checked: {name}"
-#: The same for a book the library holds but keeps out of reviews (`library.say_kept_out`): never "not held".
+#: The same for a book the library holds but keeps out of reviews (`kept_out_books.say_kept_out`): never "not held".
 KEPT_OUT_WORDS = "Cited by the paper, not available to this review, not checked: {name}"
 #: The ONE first-sheet line of the names the paper cites with no number (a bare family name such as a publisher's initials): no
 #: standard can be named from them, so none is a line of its own.
@@ -138,7 +138,7 @@ def not_held_of(run: dict, decided: dict | None = None) -> list[dict]:
     keeps out of reviews is not in this list: `kept_out_of`."""
     from .aim_review_held_quality import rename_not_held
 
-    books = [b for b in _split_run(run)[0] if not library.is_kept_out(b)]
+    books = [b for b in _split_run(run)[0] if not kept_out_books.is_kept_out(b)]
     return [
         _plain(d)
         for d in (books if decided is None else rename_not_held(books, decided))
@@ -147,12 +147,12 @@ def not_held_of(run: dict, decided: dict | None = None) -> list[dict]:
 
 def kept_out_of(conn, run: dict, decided: dict | None, scope) -> list[dict]:
     """[{name, why, reason}] of the books a review names that the library holds and keeps out (waiting for confirmation, or replaced).
-    `reason` only for a viewer who may open the book (`library.shown_kept_out`); a name read off a garbled reading is said as such."""
+    `reason` only for a viewer who may open the book (`kept_out_books.shown_kept_out`); a name read off a garbled reading is said as such."""
     from .aim_review_held_quality import rename_not_held
 
-    books = [b for b in _split_run(run)[0] if library.is_kept_out(b)]
+    books = [b for b in _split_run(run)[0] if kept_out_books.is_kept_out(b)]
     may_read = scope.may_read if scope is not None else lambda _id: False  # no named reader: no reason is told
-    shown = library.shown_kept_out(conn, str(run.get("paper_document_id") or ""), books, may_read)  # fmt: skip
+    shown = kept_out_books.shown_kept_out(conn, str(run.get("paper_document_id") or ""), books, may_read)  # fmt: skip
     if decided is None:
         return shown
     named = rename_not_held(books, decided)

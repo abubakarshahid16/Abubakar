@@ -32,7 +32,7 @@ from . import (
     evidence_authority,
 )
 from . import aim_review_wording as wording
-from .aim_review import book_names
+from .aim_review import book_names, kept_out_books
 from .crs_completeness import CUT_MARK, team_statement
 from .crs_export import safe_cell_text
 
@@ -620,24 +620,11 @@ def _books_part(ws: Worksheet, model: dict, row: int) -> int:
     if not model["not_held"]:
         _put(ws, row, 1, "none")
         row += 1
-    kept = model.get("books_kept_out") or []
-    if kept:  # held by the library, not used: the file says no reason (it is read by people who may not open the book)
-        row += 1
-        _put(ws, row, 1, "Rule books not available to this review").font = Font(bold=True)  # fmt: skip
-        row += 1
-        for b in kept:
-            _put(ws, row, 1, b["name"])
-            _put(ws, row, 2, b["why"])
-            row += 1
+    row = kept_out_books.sheet_part(ws, row, model, _put)
     apart = model.get("project_documents_cited") or []
     if apart:
         row += 1
-        _put(
-            ws,
-            row,
-            1,
-            f"Project documents cited, not held in the library: ask for them: {len(apart)}",
-        ).font = Font(bold=True)
+        _put(ws, row, 1, f"Project documents cited, not held in the library: ask for them: {len(apart)}").font = Font(bold=True)  # fmt: skip
         row += 1
         for d in apart:
             _put(ws, row, 1, d["name"])

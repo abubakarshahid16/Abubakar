@@ -184,6 +184,7 @@ class Proposal:
 def _package_ids(conn, paper_id: str) -> list[str]:
     """The paper's package: the documents split off the same merged file (`merged_pdf_parts`), then the contract papers with the
     same recorded project. Never the paper itself; never a rule book."""
+    from . import kept_out_books as KO
     from . import library as L
     from . import references as R
 
@@ -216,7 +217,7 @@ def _package_ids(conn, paper_id: str) -> list[str]:
         if "standard_requirements" in tables
         else set()
     )
-    books |= set(L.kept_out(conn))  # a replaced part, whichever list it came from, is no part of the package
+    books |= set(KO.kept_out(conn))  # a replaced part, whichever list it came from, is no part of the package
     return [d for d in dict.fromkeys(out) if d != str(paper_id) and d not in books]
 
 

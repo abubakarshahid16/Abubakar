@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import re
 
+from . import kept_out_books as KO
 from . import library as L
 
 log = logging.getLogger(__name__)
@@ -214,12 +215,12 @@ def _reference_only(conn, paper_id, saved, lib, cited, allowed, ident) -> set[st
 
 #: Why a standard the paper cites is on the not-held list (it was read by the AI on the paper and verified by code there).
 WHY_CITED_NOT_HELD = "cited by the paper; not held"
-#: The same for a book the library holds but keeps out of reviews (`library.say_kept_out`).
-WHY_CITED_KEPT_OUT = f"cited by the paper; {L.NOT_AVAILABLE}"
+#: The same for a book the library holds but keeps out of reviews (`kept_out_books.say_kept_out`).
+WHY_CITED_KEPT_OUT = f"cited by the paper; {KO.NOT_AVAILABLE}"
 WHY_CITED = (WHY_CITED_NOT_HELD, WHY_CITED_KEPT_OUT)
 #: The source of a cited standard's stored line, and of one the library holds but keeps out of reviews.
 SOURCE_NOT_HELD = "cited by the paper (book not held)"
-SOURCE_KEPT_OUT = f"cited by the paper (book {L.NOT_AVAILABLE})"
+SOURCE_KEPT_OUT = f"cited by the paper (book {KO.NOT_AVAILABLE})"
 
 
 def with_cited_not_held(conn, paper_id: str, cited, not_held: list[dict]) -> list[dict]:
@@ -292,7 +293,7 @@ def cited_points(not_held: list[dict]) -> list[dict]:
             else f"Cited by the paper{where}; {KIND_WORDS[kind]}: not a rule book; it is not held in the library, so nothing was"
             " checked against it (ask for it if it is needed)."
             if kind in KIND_WORDS
-            else f"Cited by the paper{where}; the book is {L.NOT_AVAILABLE if kept else 'not held'}, so its requirements were not checked."
+            else f"Cited by the paper{where}; the book is {KO.NOT_AVAILABLE if kept else 'not held'}, so its requirements were not checked."
         )
         topic = "Cited standard" if kind == STANDARD else "Cited reference"
         out.append({"item_id": f"CNH{n:02d}", "label": "Question", "field": nh["name"], "page": page, "quote": nh.get("quote") or "",
@@ -533,7 +534,7 @@ def split_not_held(not_held: list[dict]) -> tuple[list[dict], list[dict]]:
     stored before this rule is split the same way. Each second row carries its `kind`."""
     books, apart = [], []
     for n in not_held or []:
-        kind = reference_kind(n.get("name")) if isinstance(n, dict) and not L.is_kept_out(n) else STANDARD  # fmt: skip
+        kind = reference_kind(n.get("name")) if isinstance(n, dict) and not KO.is_kept_out(n) else STANDARD  # fmt: skip
         (books if kind == STANDARD else apart).append(
             n if kind == STANDARD else {**n, "kind": kind}
         )

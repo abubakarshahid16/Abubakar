@@ -240,9 +240,9 @@ def _strings(value):
 
 
 def _without_kept_out(raw: str) -> str:
-    """A run's "not held" list without the names of books it was not given (`library.is_kept_out`): the name is the paper's own citation
+    """A run's "not held" list without the names of books it was not given (`kept_out_books.is_kept_out`): the name is the paper's own citation
     and says no use. Only names are left out here; an id anywhere in the list still counts. Anything unreadable stays whole."""
-    from .aim_review.library import is_kept_out
+    from .aim_review.kept_out_books import is_kept_out
 
     try:
         rows = json.loads(raw)

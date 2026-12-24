@@ -14,6 +14,7 @@ from app import company_standard_confirm as csc
 from app.aim_review import book_names as BN
 from app.aim_review import cited_papers
 from app.aim_review import engine as E
+from app.aim_review import kept_out_books as KO
 from app.aim_review import library as L
 from tests.test_aim_method_helpers import (
     BOOK_A,
@@ -74,7 +75,7 @@ def test_a_standard_waiting_for_confirmation_is_not_chosen_and_the_plan_says_why
     plan = _plan(aim_db, NEW)
     assert NEW not in {b["id"] for b in plan.books}
     (said,) = [n for n in plan.not_held if n["name"] == NAME]
-    assert (said["why"], said["reason"]) == (f"cited by the paper; {L.NOT_AVAILABLE}", L.WAITING)
+    assert (said["why"], said["reason"]) == (f"cited by the paper; {KO.NOT_AVAILABLE}", KO.WAITING)
     hidden = _plan(aim_db)  # a reader who may not open it: counted, never named
     assert NAME not in {n["name"] for n in hidden.not_held} and hidden.unreadable == before + 1
     _confirm(aim_db, NEW)
@@ -89,20 +90,20 @@ def test_the_run_says_waiting_and_never_not_held_even_from_an_older_plan(aim_db)
     assert r.status == "done", r.stop_reason
     assert NEW not in json.dumps([r.books, r.lines], default=str), "a book on an older plan is still never used"
     # what is stored names no held book to a reader who may not open it (rule 5)
-    assert {n["name"]: n["why"] for n in r.not_held}[NAME] == f"cited by the paper; {L.NOT_AVAILABLE}"
+    assert {n["name"]: n["why"] for n in r.not_held}[NAME] == f"cited by the paper; {KO.NOT_AVAILABLE}"
     raw = json.dumps(r.not_held)
-    assert NEW not in raw and L.WAITING not in raw
+    assert NEW not in raw and KO.WAITING not in raw
     stored = {"not_held_json": raw, "paper_document_id": PAPER}
     assert NAME not in {n["name"] for n in aim_review_to_confirm.not_held_of(stored)}
-    for readable, reason in (({PAPER, NEW}, L.WAITING), ({PAPER}, None)):
+    for readable, reason in (({PAPER, NEW}, KO.WAITING), ({PAPER}, None)):
         viewer = access.AccessScope(user_id=None, allowed_document_ids=frozenset(readable))
         (row,) = aim_review_to_confirm.kept_out_of(aim_db, stored, None, viewer)
-        assert row == {"name": NAME, "why": f"cited by the paper; {L.NOT_AVAILABLE}", "reason": reason}
+        assert row == {"name": NAME, "why": f"cited by the paper; {KO.NOT_AVAILABLE}", "reason": reason}
     assert aim_review_to_confirm.kept_out_of(aim_db, stored, None, None)[0]["reason"] is None  # no named reader
     (said,) = BN.cited_points([n for n in r.not_held if n["name"] == NAME])
-    assert L.NOT_AVAILABLE in said["comment"] and "not held" not in said["comment"] + said["source"]
+    assert KO.NOT_AVAILABLE in said["comment"] and "not held" not in said["comment"] + said["source"]
     (line,) = aim_review_to_confirm.cited_list([{**said, "n": 1}])
-    assert line["words"] == f"Cited by the paper, {L.NOT_AVAILABLE}, not checked: {NAME}"
+    assert line["words"] == f"Cited by the paper, {KO.NOT_AVAILABLE}, not checked: {NAME}"
 
 
 def test_the_confirmed_copy_is_used_while_a_newer_one_waits(aim_db):
@@ -119,7 +120,7 @@ def test_a_new_run_says_the_waiting_book_though_its_plan_did_not_list_it_and_nev
     _cite(aim_db)
     r = aim_review.run(aim_db, run_id="run_hold", paper_id=PAPER, allowed_books=frozenset({BOOK_A, BOOK_B}), store=MemoryStore(),
                        max_usd=5.0, model=E.FakeModel(kind="datasheet", subject_key="test_item"), name_books=frozenset({NEW}))
-    assert {n["name"]: n["why"] for n in r.not_held}[NAME] == f"cited by the paper; {L.NOT_AVAILABLE}"
+    assert {n["name"]: n["why"] for n in r.not_held}[NAME] == f"cited by the paper; {KO.NOT_AVAILABLE}"
     assert NEW not in json.dumps([r.books, r.lines], default=str)
 
 
@@ -149,8 +150,8 @@ def test_a_waiting_copy_counts_before_a_replaced_one_and_several_copies_are_stil
         aim_db.execute("UPDATE document_classification SET superseded_by = ? WHERE document_id = ?", (BOOK_A, OLD))
     _book(aim_db, NEW, f"{NAME} _1_.pdf", held=True)
     rows = [{"name": n, "why": "cited by the paper; not held"} for n in (NAME, f"{NAME} latest edition")]
-    got, hidden = L.plan_kept_out(aim_db, PAPER, rows, {OLD, NEW})
-    assert [r["reason"] for r in got] == [L.WAITING, L.WAITING] and hidden == 0
+    got, hidden = KO.plan_kept_out(aim_db, PAPER, rows, {OLD, NEW})
+    assert [r["reason"] for r in got] == [KO.WAITING, KO.WAITING] and hidden == 0
 
 
 def test_a_replaced_part_is_no_part_of_the_package(aim_db):
@@ -173,7 +174,7 @@ def test_a_replaced_document_serves_no_new_review_but_a_past_one_still_reads_its
         aim_db.execute("UPDATE document_classification SET superseded_by = ? WHERE document_id = ?", (BOOK_A, OLD))
     assert OLD not in {e["id"] for e in L.library(aim_db)}
     assert {e["id"] for e in L.library(aim_db, within=frozenset({OLD}))} == {OLD}
-    assert {n["name"]: n.get("reason") for n in _plan(aim_db, OLD).not_held}[NAME] == L.REPLACED
+    assert {n["name"]: n.get("reason") for n in _plan(aim_db, OLD).not_held}[NAME] == KO.REPLACED
 
 
 def test_a_book_kept_out_is_not_offered_for_ticking(aim_db):
@@ -186,7 +187,7 @@ def test_a_book_kept_out_is_not_offered_for_ticking(aim_db):
 def test_a_name_the_library_does_not_hold_stays_not_held(aim_db):
     _book(aim_db, NEW, f"{NAME}.pdf", held=True)
     rows = [{"name": "ZQEP-316", "why": "cited by the paper; not held"}]
-    assert L.say_kept_out(aim_db, PAPER, rows) == rows
+    assert KO.say_kept_out(aim_db, PAPER, rows) == rows
 
 
 def test_a_replaced_project_document_is_never_asked_for_as_missing(aim_db):
@@ -205,7 +206,7 @@ def test_a_kept_out_book_with_a_project_like_name_is_no_missing_project_document
     row = {"name": name, "why": BN.WHY_CITED_KEPT_OUT, "page": 2}
     assert BN.reference_kind(name) != BN.STANDARD and BN.split_not_held([row]) == ([row], [])
     (said,) = BN.cited_points([row])
-    assert L.NOT_AVAILABLE in said["comment"] and "not held" not in said["comment"] + said["source"]
+    assert KO.NOT_AVAILABLE in said["comment"] and "not held" not in said["comment"] + said["source"]
     lines = aim_review_to_confirm.cited_lines(aim_review_to_confirm.cited_list([{**said, "n": 1}]))
     assert lines == [aim_review_to_confirm.KEPT_OUT_WORDS.format(name=name)]
 
@@ -224,11 +225,11 @@ def test_a_reader_who_may_not_open_the_waiting_book_still_opens_the_review_and_d
     T.make_run("gen_run_hold", [*T.LINES, said], books=[T.BOOK])
     conn = db.connect()
     _book(conn, NEW, filename, held=True)
-    rows = L.say_kept_out(conn, T.PAPER, [{"name": NAME, "why": BN.WHY_CITED_NOT_HELD, "page": 1}])
+    rows = KO.say_kept_out(conn, T.PAPER, [{"name": NAME, "why": BN.WHY_CITED_NOT_HELD, "page": 1}])
     with conn:
         conn.execute("UPDATE aim_runs SET not_held_json = ? WHERE run_id = 'gen_run_hold'", (json.dumps(rows),))
     path = f"/api/reviews/papers/{T.PAPER}/general"
-    for allowed, reason in (((T.PAPER, T.BOOK, NEW), L.WAITING), ((T.PAPER, T.BOOK), None)):
+    for allowed, reason in (((T.PAPER, T.BOOK, NEW), KO.WAITING), ((T.PAPER, T.BOOK), None)):
         got = T.client(*allowed).get(path)
         assert got.status_code == 200, got.text[:200]
         assert [b["reason"] for b in got.json()["books_kept_out"]] == [reason]
@@ -236,7 +237,7 @@ def test_a_reader_who_may_not_open_the_waiting_book_still_opens_the_review_and_d
         assert NEW not in got.text and filename not in got.text
         sheet = T._sheet(T.client(*allowed).get(f"{path}/sheet"))
         cells = [str(v) for ws in sheet for row in ws.iter_rows(values_only=True) for v in row if v]
-        assert "Rule books not available to this review" in cells and not [c for c in cells if L.WAITING in c]
+        assert "Rule books not available to this review" in cells and not [c for c in cells if KO.WAITING in c]
     assert sealed_delete.plan(conn, NEW)["seal_book"] == []
 
 
@@ -248,7 +249,7 @@ def test_the_plan_shown_before_the_start_gives_the_reason_and_not_the_words_not_
     facts = SimpleNamespace(paper_approved=True, is_contract=False)
     got = review_leaving.general_leaving(aim_db, PAPER, frozenset({PAPER, BOOK_A, BOOK_B, NEW}), facts, leaves=True, explicit=True)
     assert not got.get("unreadable")
-    assert [n["reason"] for n in got["not_sent"] if n["name"] == NAME] == [L.WAITING]
+    assert [n["reason"] for n in got["not_sent"] if n["name"] == NAME] == [KO.WAITING]
 
 
 def test_a_run_that_used_a_book_stays_closed_to_a_reader_who_may_not_open_it(temp_db):  # noqa: F811
@@ -261,7 +262,7 @@ def test_a_run_that_used_a_book_stays_closed_to_a_reader_who_may_not_open_it(tem
     conn = db.connect()
     _book(conn, NEW, f"{NAME}.pdf", held=True)
     path = f"/api/reviews/papers/{T.PAPER}/general"
-    for rows in ([{"name": NAME, "why": BN.WHY_CITED_NOT_HELD}], [{"name": "x", "why": L.NOT_AVAILABLE, "book": NEW}]):
+    for rows in ([{"name": NAME, "why": BN.WHY_CITED_NOT_HELD}], [{"name": "x", "why": KO.NOT_AVAILABLE, "book": NEW}]):
         with conn:
             conn.execute("UPDATE aim_runs SET not_held_json = ? WHERE run_id = 'gen_run_hold'", (json.dumps(rows),))
         assert T.client(T.PAPER, T.BOOK).get(path).status_code == 403
@@ -292,7 +293,7 @@ def test_a_replaced_public_standard_without_a_role_is_said_too(aim_db):
         aim_db.execute("INSERT OR IGNORE INTO document_classification (document_id, suggested_by) VALUES (?, 'test')", (OLD,))
         aim_db.execute("UPDATE document_classification SET superseded_by = ? WHERE document_id = ?", (BOOK_A, OLD))
     cited = [{"name": name, "quote": f"See {name}.", "page": 1, "verified": True}]
-    rows = L.say_kept_out(aim_db, PAPER, BN.with_cited_not_held(aim_db, PAPER, cited, []))
+    rows = KO.say_kept_out(aim_db, PAPER, BN.with_cited_not_held(aim_db, PAPER, cited, []))
     assert [(r["name"], r["why"]) for r in rows] == [(name, BN.WHY_CITED_KEPT_OUT)]
 
 
@@ -300,7 +301,7 @@ def test_a_replaced_book_cited_by_its_title_is_said_as_not_available(aim_db):
     _book(aim_db, OLD, f"{NAME}.pdf", held=False)
     with aim_db:
         aim_db.execute("UPDATE document_classification SET superseded_by = ?, title = 'Invented Painting Manual' WHERE document_id = ?", (BOOK_A, OLD))
-    (row,) = L.say_kept_out(aim_db, PAPER, [{"name": "Invented Painting Manual", "why": BN.WHY_CITED_NOT_HELD}])
+    (row,) = KO.say_kept_out(aim_db, PAPER, [{"name": "Invented Painting Manual", "why": BN.WHY_CITED_NOT_HELD}])
     assert row["why"] == BN.WHY_CITED_KEPT_OUT
 
 

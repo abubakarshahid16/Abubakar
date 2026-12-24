@@ -251,11 +251,11 @@ def allowed_books(
 
 
 def names_only(conn, scope: frozenset[str]) -> frozenset[str]:
-    """The books kept out of reviews (`library.kept_out`) inside the requester's scope: the run reads their number families in the
+    """The books kept out of reviews (`kept_out_books.kept_out`) inside the requester's scope: the run reads their number families in the
     paper, so it says what the plan said; it never uses one. Outside the scope: none (rule 5)."""
-    from .aim_review import library
+    from .aim_review import kept_out_books
 
-    return frozenset(library.kept_out(conn)) & frozenset(scope)
+    return frozenset(kept_out_books.kept_out(conn)) & frozenset(scope)
 
 
 def _store_end(

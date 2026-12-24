@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 
 from . import book_owner as BO
 from . import book_scope, budget
+from . import kept_out_books as KO
 from .prompts import (
     ANSWER_KEYS,
     _text_of,
@@ -230,11 +231,7 @@ def _ledger_cost(run_id: str, calls: list[dict]) -> float | None:
         with claude_spend.for_run(run_id):
             return round(claude_spend.run_spent(), 6)
     except Exception as exc:  # noqa: BLE001 - an unreadable ledger must not fail a paid run's lines
-        log.warning(
-            "general review %s: the spend ledger could not be read (%s)",
-            run_id,
-            type(exc).__name__,
-        )
+        log.warning("general review %s: the spend ledger could not be read (%s)", run_id, type(exc).__name__)  # fmt: skip
         calls.append(
             {
                 "step": "ledger",
@@ -258,13 +255,11 @@ def run(
     progress=None,
     cancelled=None,
     model=None,
-    cited_books=None,
-    name_books: frozenset[str] = frozenset(),
+    cited_books=None, name_books: frozenset[str] = frozenset(),  # fmt: skip
 ):
-    """The general review of one paper. `cited_books`: the ids of the held company books the paper cites (the job may pass
-    them; ids only); None: read by code from the stored paper (`library.cited_company`). `name_books`: books the requester may open that
-    are kept out of reviews (`library.kept_out`): only their number families are read in the paper, so a citation of one is said as on
-    the plan; they are never used. Never writes the database itself (the checklist is saved through `store`), never raises
+    """The general review of one paper. `cited_books`: the ids of the held company books the paper cites (the job may pass them; ids only); None: read by code
+    from the stored paper (`library.cited_company`). `name_books`: kept-out books (`kept_out_books`) the requester may open: only their names are read in
+    the paper, never used. Never writes the database itself (the checklist is saved through `store`), never raises
     for a model failure: a stopped run keeps the lines it judged and the rest as Question "not judged (<code>)"."""
     from . import Result, book_names, faults, listed_papers, updates
 
@@ -286,7 +281,7 @@ def run(
 
     try:  # budget.of: smaller pieces per call on the local model; faults.during_run: ledger, papers it may send, failed steps
         with budget.of(inner), faults.during_run(str(run_id), meter.calls, cancelled), book_names.readable_books(allowed_books | frozenset(name_books)):  # fmt: skip
-            _steps(conn, state, mdl, allowed_books, store, say, cancelled)
+            _steps(conn, state, mdl, KO.usable(conn, allowed_books), store, say, cancelled)
     except StepFailed as exc:
         state.stop(str(exc))
     except Exception as exc:  # noqa: BLE001 - a fault is a stopped run with its code, never a crash of the worker
@@ -447,8 +442,6 @@ def _steps(
     from . import unread as U
     from .paper import load_paper, windows
 
-    # a plan made before a book was replaced, or before it was held for confirmation, never brings it in
-    allowed_books = frozenset(allowed_books) - set(L.kept_out(conn))
     lead, strong = _models()
     say(0, "read the paper")
     PIC.read(conn, state.paper_id, mdl.meter, getattr(mdl, "pictures", None))  # page pictures first (switch on); the role record when on  # fmt: skip
@@ -488,8 +481,7 @@ def _steps(
     state.book_why = _book_reasons(checklist)
     state.book_fallback = BN.fallback_reasons(conn, state.paper_id, ident, allowed_books, state.cited)  # fmt: skip
     # the standards the paper itself cites (S1, each verified in its quote) that no held document answers: said as not held
-    state.not_held = BN.unique_not_held(BN.with_cited_not_held(conn, state.paper_id, ident.get("cited"), state.not_held))  # fmt: skip
-    state.not_held = L.say_kept_out(conn, state.paper_id, state.not_held)  # held, but waiting for confirmation or replaced: said so
+    state.not_held = KO.say_kept_out(conn, state.paper_id, BN.unique_not_held(BN.with_cited_not_held(conn, state.paper_id, ident.get("cited"), state.not_held)))  # fmt: skip
     # each such book is checked with engineering knowledge instead, labelled an AI opinion (owner, 6 Dec 2026; not saved)
     checklist = BN.with_cited_knowledge(mdl, conn, state.paper_id, ident, checklist, state.not_held, lead)  # fmt: skip
     say(25, "judge")
@@ -664,7 +656,6 @@ def _checklist(
             conn, state.paper_id, CL.type_identity(ident), allowed_books, state.cited
         )
         # the saved AI "needed" names sorted again: a held book now on the list means build again; held, not listed: unlisted
-        kept_out_of_use = set(L.saved_books(saved)) & set(L.kept_out(conn))
         use, unlisted, still = BN.resort_saved(conn, state.paper_id, saved.get("not_held"), allowed_books, ident.get("kind"), gate_checker())  # fmt: skip
         # a book this run requires (governing, method, cited by the paper) that the saved checklist does not rest on: build again
         use += BN.new_required(conn, state.paper_id, saved, want["listed"], state.cited, allowed_books, ident.get("kind"), gate_checker(),
@@ -673,8 +664,7 @@ def _checklist(
             L.wanted_not_held(saved.get("not_held"))
             == L.wanted_not_held(want["not_held"])
             and SB.saved_fits_scope(conn, saved, ident, state.cited or frozenset())
-            and not use
-            and not kept_out_of_use  # it rests on a book now waiting for confirmation or replaced: built again without it, once
+            and not (use or KO.rests_on(conn, saved))
         ):
             state.reused = True
             state.sha = str(saved.get("sha256") or "")

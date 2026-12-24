@@ -68,6 +68,7 @@ class Held:
     never a held cited paper."""
 
     def __init__(self, conn, paper_id: str) -> None:
+        from . import kept_out_books as KO
         from . import library as L
 
         rows = conn.execute(
@@ -76,9 +77,9 @@ class Held:
             (str(paper_id),),
         ).fetchall()
         self._by: dict[str, list[str]] = {}
-        # waiting for confirmation or replaced: never offered. A kept-out rule book gets its own line (`library.say_kept_out`);
+        # waiting for confirmation or replaced: never offered. A kept-out rule book gets its own line (`kept_out_books.say_kept_out`);
         # a replaced project document still counts as held, so nobody is asked for a paper the library has
-        self._out_of_use = L.kept_out(conn)
+        self._out_of_use = KO.kept_out(conn)
         for r in rows:
             if (r["role"] or "") == L.SUBMITTAL_ROLE:
                 continue
