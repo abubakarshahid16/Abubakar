@@ -7,7 +7,8 @@ drawing, because it reads a tag only after a "Tag No." label; an instrument circ
 This module reads the TEXT LAYER of a vector PDF page (the author's own text, read by code; never a picture reading, never an AI's
 words) with each word's rectangle, and keeps the tags it finds, per page, with their positions:
 
-  * line      a line number led by its size: 6"-P-1001-A1A, 2-CW-2003-B1 (the size first sets it apart from a document number);
+  * line      a line number led by its size: 6"-P-1001-A1A, 2-CW-2003-B1 (the size first sets it apart from a document number), or by
+              its plant and unit numbers and then its size or, with no size, ended by a piping class (`_PLANT_LINE`);
   * instrument  letters and a loop number: FIC-101 printed as one word, or JOINED BY CODE from an instrument circle's letters above
               its number (two words, one centred above the other, close together), or side by side on one line; the join is said;
   * equipment one or two letters and a number: P-101A, V-2001, E-301A/B.
@@ -44,12 +45,18 @@ from . import drawing_sheet
 
 log = logging.getLogger(__name__)
 
-READ_VERSION = "drawing-tags-3"  # 3: drawing sheets chosen per page from the page's features (`drawing_sheet`)
+READ_VERSION = "drawing-tags-4"  # 3: drawing sheets chosen per page (`drawing_sheet`); 4: pages stored turned, line numbers led by plant and unit
 FROM_TEXT = "read from the drawing's text layer by code"
 JOINED = "joined by code from the instrument circle's letters and number"
 SIDE_BY_SIDE = "joined by code from letters and a number side by side"
 
 _LINE = re.compile(r'^\d{1,2}(?:\.\d)?(?:"|”|in)?-[A-Z]{1,4}-\d{3,6}(?:-[A-Z0-9]{1,8}){0,4}$')
+#: A line number led by its plant and unit numbers: 1200-55-3"-CW-9901-4AB5C06, or with no size when its last part is a piping class
+#: (rating, material, digit, letter, digits: 1200-55-FL-9903-6XY7Z08). Without a size any other ending (a sheet, "REV1", "001A") is a
+#: document's or a part's number, never a line.
+_PLANT_LINE = re.compile(
+    r'^(?:\d{2,4}-){1,3}(?:\d{1,2}(?:\.\d)?(?:"|”|in)-[A-Z]{1,4}-\d{3,6}(?:-[A-Z0-9]{1,8}){0,4}'
+    r'|[A-Z]{1,4}-\d{3,6}-\d{1,2}[A-Z]{1,3}\d[A-Z]\d{1,2})$')
 _INSTRUMENT_WORD = re.compile(r"^([A-Z]{2,4})-?(\d{2,5}[A-Z]?)$")
 _EQUIPMENT = re.compile(r"^(?:\d{1,3}-)?([A-Z]{1,2})-(\d{2,5}[A-Z]?(?:/[A-Z])?)$")
 _LETTERS = re.compile(r"^[A-Z]{2,4}$")
@@ -90,7 +97,7 @@ def not_a_tag(word: str) -> bool:
     word = word.upper()
     if _SENSOR_TYPE.match(word):
         return True
-    lead = re.match(r"^(?:\d{1,3}(?:\.\d)?(?:\"|”|IN)?-)?([A-Z]+)", word)
+    lead = re.match(r"^(?:\d{2,4}-){0,3}(?:\d{1,3}(?:\.\d)?(?:\"|”|IN)?-)?([A-Z]+)", word)
     return bool(lead) and lead.group(1) in _NOT_TAG_LETTERS
 
 
@@ -98,7 +105,7 @@ def kind_of(word: str) -> str | None:
     """The kind of ONE word that is a whole tag, or None (never a word `not_a_tag` names)."""
     if not_a_tag(word):
         return None
-    if _LINE.match(word):
+    if _LINE.match(word) or _PLANT_LINE.match(word):
         return "line"
     m = _INSTRUMENT_WORD.match(word)
     if m and _instrument(m.group(1)):
@@ -112,12 +119,27 @@ def _union(a, b) -> tuple[float, float, float, float]:
     return (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]))
 
 
-def _lone(items: list, i: int, height: float) -> bool:
-    """No other word on the same line within two heights of word `i` (a table's header row is no instrument circle)."""
+#: The alarm and trip levels printed at a circle's shoulder (high, low, high-high, low-low; ISA 5.1).
+_ALARM = frozenset({"H", "HH", "HHH", "L", "LL", "LLL"})
+
+
+def _near(items: list, i: int, height: float) -> list[int]:
+    """The other words on word `i`'s line within two heights of it."""
     r0 = items[i][0]
-    return not any(
-        k != i and abs(r[1] - r0[1]) <= 0.3 * height and (r0[0] - 2 * height <= r[2] <= r0[0] or r0[2] <= r[0] <= r0[2] + 2 * height)
+    return [
+        k
         for k, (r, _w) in enumerate(items)
+        if k != i and abs(r[1] - r0[1]) <= 0.3 * height and (r0[0] - 2 * height <= r[2] <= r0[0] or r0[2] <= r[0] <= r0[2] + 2 * height)
+    ]
+
+
+def _lone(items: list, i: int, height: float) -> bool:
+    """No other word on the same line within two heights of word `i` (a table's header row is no instrument circle). An alarm level
+    printed beside a circle (`_ALARM`) is part of it, or of the circle next to it; two levels next to each other are a table's columns
+    (a circle's own stand one above the other)."""
+    return all(
+        items[k][1] in _ALARM and not any(items[n][1] in _ALARM for n in _near(items, k, height))
+        for k in _near(items, i, height)
     )
 
 
@@ -143,14 +165,24 @@ def _page_marker(tag: str, gauge_words: bool) -> bool:
     return bool(m) and int(m.group(1)) < 200 and not gauge_words
 
 
-def read_words(words: list[tuple]) -> list[Tag]:
-    """The tags among a page's words (`page.get_text("words")`: x0, y0, x1, y1, text, ...). Pure: no file, no database."""
-    items = [((float(w[0]), float(w[1]), float(w[2]), float(w[3])), str(w[4]).strip(_TRIM)) for w in words]
+def _as_shown(r, turn: int) -> tuple[float, float, float, float]:
+    """A word's rectangle as the reader of a page stored turned by `turn` degrees sees it (only where words stand to one another counts)."""
+    x0, y0, x1, y1 = r
+    return {90: (-y1, x0, -y0, x1), 180: (-x1, -y1, -x0, -y0), 270: (y0, -x1, y1, -x0)}.get(turn % 360, r)
+
+
+def read_words(words: list[tuple], turn: int = 0) -> list[Tag]:
+    """The tags among a page's words (`page.get_text("words")`: x0, y0, x1, y1, text, ...). Pure: no file, no database. `turn` is the
+    page's own rotation (`page.rotation`): PyMuPDF gives the words of a turned page in the page's unturned frame, where a circle's number
+    stands BESIDE its letters, so letters and numbers are joined as the page is shown; a tag's rectangle stays in the frame it came in."""
+    given = [(float(w[0]), float(w[1]), float(w[2]), float(w[3])) for w in words]
+    items = [(_as_shown(r, turn), str(w[4]).strip(_TRIM)) for r, w in zip(given, words, strict=True)]
     tags: list[Tag] = []
     used: set[int] = set()
     # an instrument circle: letters with a loop number just below them (centred) or just after them on the same line
     for i, (ra, a) in enumerate(items):
-        if not _LETTERS.match(a) or not _instrument(a) or a in _NOT_TAG_LETTERS:  # never "QTY", "SH" or "REV" with a number
+        # never "QTY", "SH" or "REV" with a number, and never an alarm level ("LL"): it stands beside a circle, it does not name one
+        if not _LETTERS.match(a) or not _instrument(a) or a in _NOT_TAG_LETTERS or a in _ALARM:
             continue
         height = max(1.0, ra[3] - ra[1])
         best = None
@@ -170,13 +202,13 @@ def read_words(words: list[tuple]) -> list[Tag]:
         if best is not None:
             _gap, j, how = best
             used |= {i, j}
-            tags.append(Tag(f"{a}-{items[j][1]}", "instrument", _union(ra, items[j][0]), how))
-    for i, (r, word) in enumerate(items):
+            tags.append(Tag(f"{a}-{items[j][1]}", "instrument", _union(given[i], given[j]), how))
+    for i, (_r, word) in enumerate(items):
         if i in used:
             continue
         kind = kind_of(word)
         if kind:
-            tags.append(Tag(word, kind, r, FROM_TEXT))
+            tags.append(Tag(word, kind, given[i], FROM_TEXT))
     gauge_words = bool(_GAUGE.search(" ".join(w for _r, w in items)))
     return [t for t in tags if not _page_marker(t.tag, gauge_words)]
 
@@ -499,17 +531,17 @@ def read_document(conn, document_id: str, *, should_stop=None, by_pages: bool = 
                         page_at = n + 1
                         with pdf_guard.held():  # one page under the lock at a time (counting a sheet's lines takes a moment)
                             page = pdf.load_page(n)
-                            words = page.get_text("words")
+                            words, turn = page.get_text("words"), page.rotation
                             why = drawing_sheet.decide(drawing_sheet.measure(page, words, recognised.get(n + 1, "")))
-                        slice_words.append((n + 1, words))
+                        slice_words.append((n + 1, words, turn))
                         if why:
                             sheets[n + 1] = why
-                    for page_no, words in slice_words:
+                    for page_no, words, turn in slice_words:
                         if not words:
                             pages_no_text += 1  # a scan, or a blank page: not read here, never "no tag"
                             continue
                         pages_read += 1
-                        found += [(page_no, t) for t in read_words(words)]
+                        found += [(page_no, t) for t in read_words(words, turn)]
         except Exception as exc:  # noqa: BLE001 - recorded truthfully, never as "no tag"; nothing of a broken read is kept as current
             log.info("drawing tags: a document could not be read (%s)", type(exc).__name__)
             # review of f8ca4745 (rule 4): the tags of the slices before the fault are NOT kept, or the pages after it would read as
