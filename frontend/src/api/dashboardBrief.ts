@@ -26,6 +26,8 @@ export interface BriefQueries {
   waiting: { count: number; by_kind: Record<string, number>; rows: BriefQuery[] };
   due: Array<{ day: string; queries: BriefQuery[] }>;
   due_later: number;
+  /** The last eight weeks, Sunday to Saturday, the present one last; an approval is one given in the app. */
+  weeks: Array<{ from: string; received: number; approved: number }>;
 }
 
 export interface BriefDocuments {

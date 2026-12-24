@@ -17,7 +17,7 @@ describe("the new look (owner, 26 Nov 2026): style only, the same app", () => {
       expect(url).toMatch(/^\/fonts\//); // never from another computer
       expect(readFileSync(path.resolve(__dirname, `../public${url}`)).length).toBeGreaterThan(10_000);
     }
-    const sizes = ["components/kit/kit.css", "components/kit/kitInsight.css"].flatMap((f) => [...read(f).matchAll(/font-size:\s*(\d[^;]*)/g)].map((m) => m[1]));
+    const sizes = ["components/kit/kit.css", "components/kit/kitInsight.css", "components/kit/kitVisual.css"].flatMap((f) => [...read(f).matchAll(/font-size:\s*(\d[^;]*)/g)].map((m) => m[1]));
     expect(sizes).toEqual(["12px"]); // the day bars on a phone, fourteen in a row
   });
 

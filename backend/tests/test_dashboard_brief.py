@@ -131,6 +131,30 @@ def test_late_waiting_and_due_are_the_query_pages_own_rows():
     )
 
 
+def test_the_weeks_count_a_question_once_and_only_an_approval_given_here():
+    here, _outside = _query(1, "30 Apr 2026"), _query(2, None, "resolved")
+    old = _query(3, None, at="2025-01-05T08:00:00Z")
+    with db.connect() as c:
+        for n, (q, decision, at) in enumerate(
+            (
+                (here, "request_changes", "2026-03-03T08:00:00Z"),
+                (here, "approve", "2026-03-07T22:30:00Z"),  # Sunday the 8th in Saudi Arabia
+                (here, "approve", "2026-03-10T08:00:00Z"),
+            )
+        ):
+            c.execute(
+                "INSERT INTO query_decisions (id,query_id,decision,created_at) VALUES (?,?,?,?)",
+                (f"w{n}", q, decision, at),
+            )
+    weeks = _brief()["queries"]["weeks"]
+    assert len(weeks) == dashboard_brief.WEEKS and old
+    assert [(w["from"], w["received"], w["approved"]) for w in weeks[-2:]] == [
+        ("2026-03-01", 2, 0),
+        ("2026-03-08", 0, 1),
+    ]
+    assert sum(w["received"] for w in weeks) == 2  # the old one is before the first week
+
+
 def test_queries_switched_off_are_null_never_zero(monkeypatch):
     monkeypatch.setattr(settings, "technical_queries_enabled", False)
     assert _brief()["queries"] is None

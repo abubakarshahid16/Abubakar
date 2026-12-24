@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .. import access, dashboard_brief, schemas
 from ..api_utils import reject_unknown_params
@@ -45,6 +45,14 @@ class DueDayOut(BaseModel):
     queries: list[BriefQueryOut]
 
 
+class BriefWeekOut(BaseModel):
+    #: A Sunday: the week runs to the Saturday after it.
+    model_config = {"populate_by_name": True}
+    first_day: str = Field(alias="from")
+    received: int
+    approved: int
+
+
 class BriefQueriesOut(BaseModel):
     #: Queries an answer is still owed on.
     open: int
@@ -55,6 +63,7 @@ class BriefQueriesOut(BaseModel):
     waiting: WaitingRepliesOut
     due: list[DueDayOut]
     due_later: int
+    weeks: list[BriefWeekOut]
 
 
 class BriefKindOut(BaseModel):

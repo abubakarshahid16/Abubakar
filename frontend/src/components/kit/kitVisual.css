@@ -1,0 +1,107 @@
+/* The kit's pictures: the signs of papers, the deadlines on their days, the weekly bars, and the depth of the panels. The parts are in
+   KitInsight.tsx and PaperSign.tsx. */
+
+/* A PAPER'S FAMILY: three colours a colour-blind reader can tell apart too (checked with a palette validator, 24 Dec 2026), and grey for
+   a type nobody knows. Always beside a word. */
+:root {
+  --kit-contract: #a82a80; --kit-design: #2a66c8; --kit-rules: #12a589; --kit-unclear: #6b7788;
+  --kit-contract-fg: #8c1f69; --kit-design-fg: #1d4f9f; --kit-rules-fg: #0a6555; --kit-unclear-fg: #4b5563;
+  --kit-card: #ffffff; --kit-card-edge: 0 1px 2px rgba(17, 24, 39, 0.06), 0 10px 26px -14px rgba(17, 24, 39, 0.18);
+  --kit-came: #2a66c8; --kit-went: #12a589;
+}
+:root[data-theme="dark"] {
+  --kit-contract: #d265b0; --kit-design: #4f8fe8; --kit-rules: #4fcdb8; --kit-unclear: #8593a8;
+  --kit-contract-fg: #f0a6d8; --kit-design-fg: #a9c8f5; --kit-rules-fg: #8fe3d5; --kit-unclear-fg: #bac5d4;
+  --kit-card: #141f33; --kit-card-edge: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 12px 28px -14px rgba(0, 0, 0, 0.6);
+  --kit-came: #4f8fe8; --kit-went: #4fcdb8;
+}
+
+:root[data-look="new"] main {
+  & .kit-tone--contract { --kit-tone: var(--kit-contract); --kit-tone-fg: var(--kit-contract-fg); }
+  & .kit-tone--design { --kit-tone: var(--kit-design); --kit-tone-fg: var(--kit-design-fg); }
+  & .kit-tone--rules { --kit-tone: var(--kit-rules); --kit-tone-fg: var(--kit-rules-fg); }
+  & .kit-tone--unclear { --kit-tone: var(--kit-unclear); --kit-tone-fg: var(--kit-unclear-fg); }
+  & .kit-type { font-size: var(--size-note); line-height: 1.6; font-weight: 500; color: var(--kit-tone-fg); }
+
+  /* ---- the sign of a type of paper ---- */
+  & .kit-sign { --kit-sign: var(--kit-unclear); display: inline-flex; flex: none; width: 30px; }
+  & .kit-sign--small { width: 24px; }
+  & .kit-sign--large { width: 46px; }
+  & .kit-sign--contract { --kit-sign: var(--kit-contract); }
+  & .kit-sign--design { --kit-sign: var(--kit-design); }
+  & .kit-sign--rules { --kit-sign: var(--kit-rules); }
+  & .kit-sign svg { width: 100%; height: auto; overflow: visible; }
+  & .kit-sign__sheet { fill: color-mix(in oklab, var(--kit-sign) 18%, var(--kit-card)); stroke: var(--kit-sign); stroke-width: 1.2; }
+  & .kit-sign__fold { fill: var(--kit-sign); }
+  & .kit-sign__mark { stroke: color-mix(in oklab, var(--kit-sign) 60%, var(--color-slateish-100)); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  & button.kit-record-open--sign { display: grid; grid-template-columns: 30px minmax(0, 1fr); column-gap: 12px; align-items: start; }
+  & .kit-record-open--sign > .kit-sign { grid-row: 1 / span 2; margin-top: 3px; }
+  & .kit-record-open--sign > .kit-record-open__second { grid-column: 2; }
+  & .kit-record-head--sign { display: grid; grid-template-columns: 46px minmax(0, 1fr); column-gap: 16px; align-content: start; }
+  & .kit-record-head--sign > .kit-sign { grid-row: 1 / span 2; }
+  & .kit-record-head--sign > :nth-child(n + 4) { grid-column: 1 / -1; }
+
+  /* ---- each type's bar in its family's colour ---- */
+  & .kit-progress > li:has(.kit-sign) { display: grid; grid-template-columns: 24px minmax(0, 1fr); column-gap: 12px; align-items: center; }
+  & .kit-progress > li > .kit-sign { grid-row: 1 / span 2; }
+  & li[class*="kit-tone--"] .kit-fill--done { background: var(--kit-tone); }
+  & li[class*="kit-tone--"] .kit-fill--doing { background: color-mix(in oklab, var(--kit-tone) 45%, var(--kit-card)); }
+
+  /* ---- every dated question on its day (always on the dark band) ---- */
+  & .kit-band-part { margin-top: 22px; }
+  & .kit-band-part__head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 24px; align-items: baseline; }
+  & .kit-band-part__head h2[id] { margin: 0; font-size: var(--size-lead); line-height: 1.35; font-weight: var(--weight-strong); color: var(--kit-band-fg); }
+  & .kit-band-part__head p { grid-row: 2; margin: 0; font-size: var(--size-note); color: var(--kit-band-soft); }
+  & .kit-band-part__head button { color: var(--kit-band-accent); }
+  & .kit-band-part__panel { margin-top: 14px; padding: 8px 24px 16px; border-radius: 14px; background: var(--kit-panel-bg); }
+  & .kit-band-part__panel .kit-due__row:first-child { border-top: 0; }
+  & .kit-band-part__panel .kit-due__row:last-child { border-bottom: 0; }
+  & .kit-horizon { margin-top: 12px; }
+  & .kit-horizon__days { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; overflow-x: auto; }
+  & .kit-horizon__day { display: flex; flex-direction: column; min-width: 0; }
+  & .kit-horizon__stack { flex: 1 1 auto; display: grid; grid-auto-rows: 26px; gap: 3px; align-content: end; min-height: 98px; padding: 4px; border-radius: 9px; background: rgba(255, 255, 255, 0.075); }
+  & .kit-horizon__day--late .kit-horizon__stack { background: color-mix(in oklab, var(--kit-band-late) 18%, var(--kit-band-bg)); }
+  & .kit-horizon__day--today .kit-horizon__stack { box-shadow: inset 0 0 0 1.5px var(--kit-band-accent); }
+  & .kit-horizon__day--slim .kit-horizon__stack { background: rgba(255, 255, 255, 0.03); }
+  & .kit-horizon__name { padding-top: 6px; font-size: var(--size-note); line-height: 1.35; text-align: center; color: var(--kit-band-soft); font-variant-numeric: tabular-nums; }
+  & .kit-horizon__name strong { display: block; font-weight: var(--weight-strong); color: var(--kit-band-fg); }
+  & .kit-horizon__day--late .kit-horizon__name strong { color: var(--kit-band-late); }
+  & .kit-horizon__day--today .kit-horizon__name strong { color: var(--kit-band-accent); }
+  & .kit-horizon__day--slim .kit-horizon__name strong { font-weight: 400; color: var(--kit-band-soft); }
+  /* a light mark waits only for an approval, a deep one has no reply yet; red is late, blue is coming */
+  & .kit-mark { --kit-mark: #3462a8; --kit-mark-fg: #ffffff; background: var(--kit-mark); color: var(--kit-mark-fg); }
+  & .kit-mark--ready { --kit-mark: #9cc4ff; --kit-mark-fg: #0b1626; }
+  & .kit-mark--late { --kit-mark: #b5432a; }
+  & .kit-mark--late.kit-mark--ready { --kit-mark: #ffb4a0; }
+  & button.kit-mark { min-height: 26px; height: 26px; padding: 0 2px; border: 0; border-radius: 6px; box-shadow: none; font-size: var(--size-note); line-height: 26px; font-weight: var(--weight-strong); letter-spacing: -0.01em; font-variant-numeric: tabular-nums; text-align: center; white-space: nowrap; overflow: hidden; cursor: pointer; transition: transform 0.14s ease-out, box-shadow 0.14s ease-out; }
+  & .kit-band button.kit-mark:is(:hover, :focus-visible) { box-shadow: inset 0 0 0 2px #ffffff; outline: 0; }
+  & button.kit-mark--more { --kit-mark: transparent; --kit-mark-fg: var(--kit-band-fg); }
+  & .kit-horizon__foot { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 24px; margin-top: 10px; }
+  & .kit-horizon__foot p { margin: 0; color: var(--kit-band-soft); }
+  & .kit-horizon__said { flex: 1 1 340px; min-height: 22px; font-size: var(--size-list); }
+  & .kit-horizon__foot .kit-horizon__said:not(.kit-horizon__said--hint) { font-weight: var(--weight-strong); color: var(--kit-band-fg); }
+
+  /* ---- two counts a week ---- */
+  & .kit-fill--came { background: var(--kit-came); }
+  & .kit-fill--went { background: var(--kit-went); }
+  & .kit-insight__body > .kit-legend:first-child { margin: 0 0 14px; }
+  & .kit-bars--pair { gap: 10px; }
+  & .kit-pair { display: flex; flex-direction: column; min-width: 0; text-align: center; font-size: var(--size-note); line-height: 1.4; color: var(--color-slateish-300); }
+  & .kit-pair__bars { flex: 1 1 auto; display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
+  & .kit-pair .kit-bar__track > .kit-fill--came { background: var(--kit-came); }
+  & .kit-pair .kit-bar__track > .kit-fill--went { background: var(--kit-went); }
+  & .kit-pair:hover .kit-bar__value { font-weight: var(--weight-strong); color: var(--color-slateish-100); }
+}
+
+/* THE ONE MOVEMENT OF A PAGE: its charts rise once when it opens. Nothing moves for who asked the computer for less movement. */
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-look="new"] main {
+    & button.kit-mark { animation: kit-rise 0.42s cubic-bezier(0.2, 0.8, 0.3, 1) both; animation-delay: calc(var(--kit-at, 0) * 28ms); }
+    & .kit-bar__track > span { transform-origin: bottom; animation: kit-grow 0.5s cubic-bezier(0.2, 0.8, 0.3, 1) both; }
+    & .kit-progress__bar, & .kit-rank__track > span { transform-origin: left; animation: kit-reach 0.5s cubic-bezier(0.2, 0.8, 0.3, 1) both; }
+    & .kit-needs button.kit-need, & .kit-need-tiles button.kit-need-tile { transition: background-color 0.14s ease-out; }
+  }
+  @keyframes kit-rise { from { opacity: 0; transform: translateY(14px); } }
+  @keyframes kit-grow { from { transform: scaleY(0); } }
+  @keyframes kit-reach { from { transform: scaleX(0); } }
+}

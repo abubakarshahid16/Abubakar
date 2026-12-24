@@ -14,6 +14,8 @@ import { IDLE_MS, tabHidden } from "../../hooks/usePoll";
 import type { DocumentRole } from "../../types/api";
 import { Button, LinkButton, Notice, Row, SelectField, Small, Stack } from "../kit/Kit";
 import { Band, BandSearch, ListAndRecord, ListBar, NeedTiles, ReadTiles, RecordTable, RowNote, TypeLabel } from "../kit/KitInsight";
+import { PaperSign } from "../kit/PaperSign";
+import { familyOf, signOf } from "./typeFamily";
 import { RegisterDeskRecord } from "./RegisterDeskRecord";
 import { RegisterTable, typeCell } from "./RegisterTable";
 import { TypeGroups } from "./TypeGroups";
@@ -210,9 +212,9 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
                     const stand = standing(r);
                     return {
                       key: r.document_id, chosen: r.document_id === chosenId, onChoose: () => choose(r.document_id),
-                      first: titleLine(r), second: <>{r.number ?? "No number found"}{fromFileName(r) ? ", title from file name" : ""}{stand ? <RowNote why={stand.why}>{stand.word}</RowNote> : null}</>,
+                      sign: <PaperSign type={signOf(r)} family={familyOf(signOf(r))} />, first: titleLine(r), second: <>{r.number ?? "No number found"}{fromFileName(r) ? ", title from file name" : ""}{stand ? <RowNote why={stand.why}>{stand.word}</RowNote> : null}</>,
                       cells: [
-                        <TypeLabel key="t" quiet={r.needs?.includes("kind")}>{kindWords(r, typeCell(r))}</TypeLabel>,
+                        <TypeLabel key="t" family={familyOf(signOf(r))}>{kindWords(r, typeCell(r))}</TypeLabel>,
                         // an empty value says why in two words; the record beside the list says it in full
                         r.revision ?? <Small key="r">{emptyWords(r.flags.revision)}</Small>,
                         r.date ? formatDay(r.date) || r.date : <Small key="d">{emptyWords(r.flags.date)}</Small>,

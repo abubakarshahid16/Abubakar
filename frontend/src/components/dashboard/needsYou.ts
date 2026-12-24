@@ -219,6 +219,22 @@ export function dayParts(day: string): { name: string; short: string; date: numb
   return { name: DAY[of], short: DAY[of].slice(0, 3), date: at.getUTCDate(), month: MONTH[at.getUTCMonth()], weekend: of === 5 || of === 6 };
 }
 
+/** The number short enough for a mark: "CFC-00140" as "CFC 140". */
+export function shortTag(x: BriefQuery): string {
+  const tag = tagOf(x), m = /^(TQ|CFC|IQ)\b.*?(\d+)$/i.exec(tag);
+  return m ? `${m[1].toUpperCase()} ${Number(m[2])}` : tag || "Open";
+}
+
+type Weeks = NonNullable<DashboardBrief["queries"]>["weeks"];
+const total = (w: Weeks, of: "received" | "approved") => w.reduce((s, x) => s + x[of], 0);
+/** Which way the pile goes, from the two sums alone. */
+export function weeksTitle(w: Weeks): string {
+  const came = total(w, "received"), went = total(w, "approved");
+  return came > went ? `${n(came)} questions came in and ${n(went)} ${plural(went, "reply was", "replies were")} approved`.replace(/^1 questions/, "1 question")
+    : `Replies keep up: ${n(went)} approved for ${n(came)} received`;
+}
+export const weeksNote = (w: Weeks) => `${w.length === 1 ? "This week" : `The last ${w.length} weeks`}, by the week they came in or were approved. A reply approved outside this app is not counted.`;
+
 export function dueTitle(due: Array<{ day: string; queries: unknown[] }>): string {
   const busiest = due.reduce((a, b) => (b.queries.length > a.queries.length ? b : a), due[0]);
   if (!busiest || busiest.queries.length === 0) return `No reply is due in the next ${due.length} days`;
@@ -235,7 +251,7 @@ export function dueTitle(due: Array<{ day: string; queries: unknown[] }>): strin
 export function dueNote(q: NonNullable<DashboardBrief["queries"]>): string {
   const later = q.due_later ? `${n(q.due_later)} more ${plural(q.due_later, "is", "are")} due after ${q.due.length} days.` : "";
   const undated = q.undated ? `${n(q.undated)} open ${plural(q.undated, "question has", "questions have")} no clear deadline: open ${plural(q.undated, "it", "one")} to set a date.` : "";
-  return [later, undated].filter(Boolean).join(" ") || "Only days with something due are listed.";
+  return [later, undated].filter(Boolean).join(" ");
 }
 
 export function readingTitle(d: DashboardBrief["documents"]): string {

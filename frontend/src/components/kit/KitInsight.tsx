@@ -3,9 +3,10 @@
  * "far better", design approved 16:42 PKT). Same rule as Kit.tsx: a page takes its look from these parts and styles nothing itself.
  * Styling lives in kitInsight.css, in the kit's own colours, for light and dark.
  */
-import type { CSSProperties, ReactNode, Ref } from "react";
+import { useState, type CSSProperties, type ReactNode, type Ref } from "react";
 
 import "./kitInsight.css";
+import "./kitVisual.css";
 
 /** The dark band a page opens with: its title (a plain sentence on the Dashboard), one line over it, and its main actions. */
 export function Band({ title, titleId, eyebrow, lead, actions, children }: {
@@ -115,7 +116,7 @@ const share = (value: number, of: number) => `${of > 0 ? Math.max(0, Math.min(10
 
 /** How far each kind has come: one bar per row, all to one scale, with the figures in words. */
 export function ProgressRows({ rows, most, legend }: {
-  rows: Array<{ key: string; name: string; words: string; done: number; doing: number; left: number }>; most: number;
+  rows: Array<{ key: string; name: string; /** What stands before the name; `tone`: the colour of the bar. */ sign?: ReactNode; tone?: string; words: string; done: number; doing: number; left: number }>; most: number;
   legend: { done: string; doing: string; left: string };
 }) {
   const used = (k: "doing" | "left") => rows.some((r) => r[k] > 0);
@@ -123,7 +124,8 @@ export function ProgressRows({ rows, most, legend }: {
     <>
       <ul className="kit-progress">
         {rows.map((r) => (
-          <li key={r.key}>
+          <li key={r.key} className={r.tone ? `kit-tone--${r.tone}` : undefined}>
+            {r.sign}
             <span className="kit-progress__line"><span className="kit-progress__name">{r.name}</span> <span>{r.words}</span></span>
             <span className="kit-progress__bar" aria-hidden="true">
               {(["done", "doing", "left"] as const).map((k) => (r[k] > 0 ? <span key={k} className={`kit-fill kit-fill--${k}`} style={{ width: share(r[k], most) }} /> : null))}
@@ -136,6 +138,85 @@ export function ProgressRows({ rows, most, legend }: {
         {used("doing") ? <span><i className="kit-fill kit-fill--doing" />{legend.doing}</span> : null}
         {used("left") ? <span><i className="kit-fill kit-fill--left" />{legend.left}</span> : null}
       </p>
+    </>
+  );
+}
+
+/** A part of the band with its own finding and one small action. `panel`: its content stands on a panel of its own. */
+export function BandPart({ id, title, note, action, panel, testId, children }: { id: string; title: string; note?: string; action?: ReactNode; panel?: boolean; testId?: string; children: ReactNode }) {
+  return (
+    <section className="kit-band-part" aria-labelledby={id} data-testid={testId}>
+      <div className="kit-band-part__head"><h2 id={id}>{title}</h2>{note ? <p>{note}</p> : null}{action}</div>
+      {panel ? <div className="kit-band-part__panel">{children}</div> : children}
+    </section>
+  );
+}
+
+export interface HorizonMark { key: string; label: string; /** Said while it is pointed at, and to a screen reader. */ about: string; late?: boolean; /** Only an approval is left. */ ready?: boolean; onOpen: () => void }
+export interface HorizonDay { key: string; name: string; date: string; tone?: "late" | "today"; /** A day off with nothing due: drawn narrow. */ slim?: boolean; marks: HorizonMark[] }
+
+/** How many marks stand on one another before the next column begins (what is late) or the rest is a number (a day). */
+const TALL = 5;
+const WIDEST = 3;
+
+/**
+ * EVERY DATED QUESTION ON ITS DAY: one pressable mark each, what is late first, then the days ahead (the design the owner approved on
+ * 24 Dec 2026). A full mark has a reply to approve, a lighter one has none yet; the line under the days says what is pointed at.
+ */
+export function Horizon({ label, days, legend, hint, onMore }: {
+  label: string; days: HorizonDay[]; legend: Array<{ key: string; look: string; words: string }>; hint: string; onMore: () => void;
+}) {
+  const [said, setSaid] = useState<string | null>(null);
+  const wide = (d: HorizonDay) => (d.tone === "late" ? Math.min(WIDEST, Math.max(1, Math.ceil(d.marks.length / TALL))) : 1);
+  const room = (d: HorizonDay) => TALL * wide(d);
+  const columns = days.map((d) => (d.slim ? "minmax(26px, 0.4fr)" : `minmax(${72 * wide(d)}px, ${wide(d)}fr)`)).join(" ");
+  return (
+    <div className="kit-horizon">
+      <ol className="kit-horizon__days" aria-label={label} style={{ gridTemplateColumns: columns }} onPointerLeave={() => setSaid(null)}>
+        {days.map((d, at) => {
+          const shown = d.marks.length > room(d) ? d.marks.slice(0, room(d) - 1) : d.marks;
+          const more = d.marks.length - shown.length;
+          return (
+            <li key={d.key} className={`kit-horizon__day${d.tone ? ` kit-horizon__day--${d.tone}` : ""}${d.slim ? " kit-horizon__day--slim" : ""}`}>
+              <span className="kit-horizon__stack" style={{ gridTemplateColumns: `repeat(${wide(d)}, minmax(0, 1fr))` }}>
+                {more > 0 ? <button type="button" className="kit-part kit-mark kit-mark--more" onClick={onMore} aria-label={`${more} more, ${d.name} ${d.date}`}>+{more}</button> : null}
+                {shown.map((m, i) => (
+                  <button key={m.key} type="button" className={`kit-part kit-mark${m.late ? " kit-mark--late" : ""}${m.ready ? " kit-mark--ready" : ""}`} aria-label={m.about}
+                    style={{ "--kit-at": at + i } as CSSProperties} onClick={m.onOpen} onPointerEnter={() => setSaid(m.about)} onFocus={() => setSaid(m.about)} onBlur={() => setSaid(null)}>{m.label}</button>
+                ))}
+              </span>
+              <span className="kit-horizon__name"><strong>{d.name}</strong> {d.date}</span>
+            </li>
+          );
+        })}
+      </ol>
+      <div className="kit-horizon__foot">
+        <p className={said ? "kit-horizon__said" : "kit-horizon__said kit-horizon__said--hint"}>{said ?? hint}</p>
+        <p className="kit-legend">{legend.map((l) => <span key={l.key}><i className={`kit-mark ${l.look}`} aria-hidden="true" />{l.words}</span>)}</p>
+      </div>
+    </div>
+  );
+}
+
+/** Two counts beside each other per week, one scale; both figures stand over their bars. */
+export function PairBars({ label, names, weeks }: { label: string; names: [string, string]; weeks: Array<{ key: string; name: string; about: string; values: [number, number] }> }) {
+  const most = Math.max(1, ...weeks.flatMap((w) => w.values));
+  return (
+    <>
+      <p className="kit-legend" aria-hidden="true"><span><i className="kit-fill kit-fill--came" />{names[0]}</span><span><i className="kit-fill kit-fill--went" />{names[1]}</span></p>
+      <ol className="kit-bars kit-bars--pair" aria-label={label}>
+        {weeks.map((w) => (
+          <li key={w.key} className="kit-pair" title={w.about}>
+            <span className="kit-pair__bars">
+              {w.values.map((v, i) => (
+                <span key={names[i]} className="kit-bar"><span className="kit-bar__value"><span className="sr-only">{names[i]}: </span>{v.toLocaleString("en-US")}</span>
+                  <span className="kit-bar__track" aria-hidden="true"><span className={i === 0 ? "kit-fill--came" : "kit-fill--went"} style={{ height: share(v, most) }} /></span></span>
+              ))}
+            </span>
+            <span className="kit-bar__name">{w.name}</span>
+          </li>
+        ))}
+      </ol>
     </>
   );
 }
@@ -236,7 +317,7 @@ export function ListAndRecord({ list, record, label }: { list: ReactNode; record
 /** A table whose rows open a record: the chosen row is marked, its first cell is the button; a press anywhere on the row opens it too. */
 export function RecordTable({ caption, columns, rows }: {
   caption: string; columns: Array<{ key: string; label: string; sort?: "ascending" | "descending" | null; onSort?: () => void }>;
-  rows: Array<{ key: string; chosen: boolean; onChoose: () => void; /** The title. */ first: ReactNode; /** The number and what else tells the row apart. */ second: ReactNode; cells: ReactNode[] }>;
+  rows: Array<{ key: string; chosen: boolean; onChoose: () => void; /** The sign of what it is. */ sign?: ReactNode; /** The title. */ first: ReactNode; /** The number and what else tells the row apart. */ second: ReactNode; cells: ReactNode[] }>;
 }) {
   return (
     <div className="kit-record-wrap">
@@ -250,8 +331,8 @@ export function RecordTable({ caption, columns, rows }: {
         <tbody>{rows.map((r) => (
           <tr key={r.key} data-chosen={r.chosen || undefined} onClick={(e) => { if (!(e.target as Element).closest("button, a, input, label")) r.onChoose(); }}>
             <td>
-              <button type="button" className="kit-part kit-record-open" aria-current={r.chosen ? "true" : undefined} onClick={r.onChoose}>
-                <span className="kit-record-open__first">{r.first}</span>{" "}<span className="kit-record-open__second">{r.second}</span>
+              <button type="button" className={`kit-part kit-record-open${r.sign ? " kit-record-open--sign" : ""}`} aria-current={r.chosen ? "true" : undefined} onClick={r.onChoose}>
+                {r.sign}<span className="kit-record-open__first">{r.first}</span>{" "}<span className="kit-record-open__second">{r.second}</span>
               </button>
             </td>
             {r.cells.map((cell, i) => <td key={i} data-label={columns[i + 1]?.label}>{cell}</td>)}
@@ -263,9 +344,10 @@ export function RecordTable({ caption, columns, rows }: {
 }
 
 /** The head of a record: its number, its title, one line on what it is, and what can be done with it. */
-export function RecordHead({ number, title, children, actions, titleRef }: { number: ReactNode; title: string; children?: ReactNode; actions?: ReactNode; titleRef?: Ref<HTMLHeadingElement> }) {
+export function RecordHead({ number, title, sign, children, actions, titleRef }: { number: ReactNode; sign?: ReactNode; title: string; children?: ReactNode; actions?: ReactNode; titleRef?: Ref<HTMLHeadingElement> }) {
   return (
-    <header className="kit-record-head">
+    <header className={sign ? "kit-record-head kit-record-head--sign" : "kit-record-head"}>
+      {sign}
       <p className="kit-record-head__number">{number}</p>
       <h2 className="kit-record-head__title" ref={titleRef} tabIndex={-1}>{title}</h2>
       {children ? <p className="kit-record-head__about">{children}</p> : null}
@@ -320,7 +402,7 @@ export function RowNote({ children, why }: { children: ReactNode; why: string })
   return <>{" "}<span className="kit-record-note" title={why}>{children}</span></>;
 }
 
-/** What a row is, as a small label. `quiet`: it is not known. */
-export function TypeLabel({ children, quiet }: { children: ReactNode; quiet?: boolean }) {
-  return <span className={quiet ? "kit-type kit-type--quiet" : "kit-type"}>{children}</span>;
+/** What a row is, in its family's colour. */
+export function TypeLabel({ children, family }: { children: ReactNode; family: string }) {
+  return <span className={`kit-type kit-tone--${family}`}>{children}</span>;
 }

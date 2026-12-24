@@ -24,6 +24,8 @@ from .db import connect
 DAYS = 14
 #: How many rows of a list the brief names; the page it links to holds them all.
 SHOWN = 4
+#: How many weeks the page draws of questions received and replies approved.
+WEEKS = 8
 
 
 def _later(one: str, other: str) -> bool:
@@ -122,7 +124,38 @@ def _queries(
         },
         "due": due,
         "due_later": sum(1 for _, i in dated if i["days_left"] >= DAYS),
+        "weeks": _weeks(pairs, today),
     }, pairs
+
+
+def _weeks(pairs: list[tuple[dict, dict]], today) -> list[dict]:
+    """The last weeks, Sunday to Saturday, the present one last: questions received, and replies approved in the app. A question counts once,
+    on the day of its first approval; one answered outside the app has no approval here and is not guessed."""
+    first = today - timedelta(days=(today.weekday() + 1) % 7 + 7 * (WEEKS - 1))
+
+    def week(stamp) -> int | None:
+        day = technical_query_inbox.saudi_day(stamp)
+        n = (day - first).days // 7 if day else -1
+        return n if 0 <= n < WEEKS else None
+
+    mine = {r["id"] for r, _ in pairs}
+    approved = {
+        q["query_id"]: q["at"]
+        for q in connect().execute(
+            "SELECT query_id, MIN(created_at) AS at FROM query_decisions WHERE decision = 'approve' GROUP BY query_id"
+        )
+        if q["query_id"] in mine
+    }
+    came = Counter(week(i["received_at"]) for _, i in pairs)
+    done = Counter(week(at) for at in approved.values())
+    return [
+        {
+            "from": (first + timedelta(days=7 * n)).isoformat(),
+            "received": came[n],
+            "approved": done[n],
+        }
+        for n in range(WEEKS)
+    ]
 
 
 # ------------------------------------------------------------------------------------------------------------------------ papers

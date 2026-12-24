@@ -12,6 +12,8 @@ import { formatDay } from "../../format/when";
 import type { DocumentRole } from "../../types/api";
 import { Button, LinkButton, Notice, Row, SelectField, Small, StatusChip } from "../kit/Kit";
 import { Facts, Files, RecordHead, RecordPart } from "../kit/KitInsight";
+import { PaperSign } from "../kit/PaperSign";
+import { familyOf, signOf } from "./typeFamily";
 import { COLUMN_WORDS, readFrom, typeCell } from "./RegisterTable";
 import { emptyWords, standing, titleLine } from "./needWords";
 
@@ -68,7 +70,7 @@ export function RegisterDeskRecord({ row, isAdmin, asked, onOpen, onReview, onDe
   const roleWords = ROLE_OPTIONS.find((o) => o.value === row.role)?.label;
   return (
     <>
-      <RecordHead number={row.number ?? "No number found"} title={titleLine(row)} titleRef={title}
+      <RecordHead sign={<PaperSign type={signOf(row)} family={familyOf(signOf(row))} size="large" />} number={row.number ?? "No number found"} title={titleLine(row)} titleRef={title}
         actions={<>
           <Button variant="primary" onClick={() => onOpen(row.document_id)}>Open the paper</Button>
           {onReview ? <Button onClick={() => onReview(row.document_id)}>Review it</Button> : null}

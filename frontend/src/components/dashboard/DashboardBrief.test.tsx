@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { BriefQuery, DashboardBrief as Brief } from "../../api/dashboardBrief";
 import { DashboardBrief } from "./DashboardBrief";
-import { addedTitle, dueTitle, headline, missingFigures, missingNote, missingTitle, needs, readingNote, readingTitle, systemFindings, type Figures } from "./needsYou";
+import { addedTitle, dueTitle, headline, missingFigures, missingNote, missingTitle, needs, readingNote, readingTitle, shortTag, systemFindings, weeksTitle, type Figures } from "./needsYou";
 
 const q = (id: string, days: number | null, status = "In progress"): BriefQuery => ({
   id, ref: `INV-ACME-TQ-00${id}`, kind: "TQ", subject: `INV-ACME-TQ-00${id} invented lining`, title_short: null, about: null, deadline: null, days_left: days, status, next_action: "",
@@ -17,7 +17,7 @@ function brief(over: { late?: BriefQuery[]; waiting?: BriefQuery[]; shared?: num
   return {
     as_of: "2026-03-10T09:00:00Z", today: "2026-03-10",
     queries: {
-      open: 5, dated: 4, undated: 1, due_later: 0, late: { count: late.length, rows: late },
+      open: 5, dated: 4, undated: 1, due_later: 0, weeks: [{ from: "2026-03-01", received: 3, approved: 1 }, { from: "2026-03-08", received: 2, approved: 0 }], late: { count: late.length, rows: late },
       waiting: { count: waiting.length, by_kind: { TQ: waiting.length }, rows: waiting },
       due: [{ day: "2026-03-10", queries: [] }, { day: "2026-03-11", queries: [q("7", 1), q("8", 1)] }],
     },
@@ -120,6 +120,12 @@ describe("the list of what needs a person", () => {
     expect(needs(figures(brief(), { delivery })).map((x) => [x.id, x.count])).toEqual([["deliverables", 1]]);
   });
 
+  it("shortens a number for its mark and says which way the pile goes", () => {
+    const tag = (ref: string) => shortTag({ ...q("1", 1), ref });
+    expect([tag("INV-ACME-CFC-00140"), tag("INV-ACME-TQ-009")]).toEqual(["CFC 140", "TQ 9"]);
+    expect(weeksTitle([{ from: "2026-03-08", received: 2, approved: 3 }])).toBe("Replies keep up: 3 approved for 2 received");
+  });
+
   it("words the findings from the figures", () => {
     expect(dueTitle(brief().queries!.due)).toBe("Wednesday 11 March is the busiest day: 2 replies are due");
     expect(dueTitle(Array.from({ length: 14 }, () => ({ day: "2026-03-10", queries: [] })))).toBe("No reply is due in the next 14 days");
@@ -153,6 +159,22 @@ describe("the page", () => {
     expect(open).toHaveBeenLastCalledWith({ view: "technicalQueries", search: "?show=waiting" });
     fireEvent.click(screen.getByRole("button", { name: "A new reply was written for TQ-009." }));
     expect(open).toHaveBeenLastCalledWith({ view: "technicalQueries", id: "9" });
+  });
+
+  it("draws every dated question on its day, says its subject when pointed at, opens it, and reads as a list", async () => {
+    answer = brief({ late: [q("1", -3)] });
+    const open = vi.fn();
+    render(<DashboardBrief delivery={undefined} warnings={[]} isAdmin={false} onRetry={() => undefined} onOpen={open} />);
+    const days = await screen.findByRole("list", { name: "Open questions by deadline" });
+    const late = within(days).getByRole("button", { name: /3 days late, no reply to approve yet/ });
+    expect(within(days).getAllByRole("button")).toHaveLength(3); // one late, two due tomorrow
+    fireEvent.pointerEnter(late);
+    expect(screen.getByText(/3 days late, no reply to approve yet/)).toBeInTheDocument();
+    fireEvent.click(late);
+    expect(open).toHaveBeenLastCalledWith({ view: "technicalQueries", id: "1" });
+    fireEvent.click(screen.getByRole("button", { name: "Read as a list" }));
+    expect(screen.getByText("Tomorrow")).toBeInTheDocument();
+    expect(screen.getByTestId("weeks")).toHaveTextContent("5 questions came in and 1 reply was approved");
   });
 
   it("keeps the app's own checks off the list a manager reads first", async () => {

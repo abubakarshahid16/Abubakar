@@ -8,14 +8,10 @@ import { useState } from "react";
 import type { RegisterPage } from "../../api/register";
 import { LinkButton } from "../kit/Kit";
 import { ChipGroups, CountChip } from "../kit/KitInsight";
+import { FAMILIES } from "./typeFamily";
 
 type TypeButton = RegisterPage["buttons"][number];
 
-const GROUPS: ReadonlyArray<readonly [string, readonly string[]]> = [
-  ["Contract and contractor", ["contract", "submittal", "correspondence"]],
-  ["Design", ["specification", "datasheet", "drawing", "pid", "calculation", "study", "list", "procedure", "requisition"]],
-  ["Standards and company rules", ["standard", "company"]],
-];
 const LAST = "Type unclear";
 
 /** How many types stand beside "All" before "More types" is pressed: one line on a laptop. */
@@ -23,8 +19,8 @@ const FIRST = 6;
 
 /** The groups that hold a button, in their fixed order. */
 export function typeGroups(buttons: readonly TypeButton[]): Array<{ name: string; buttons: TypeButton[] }> {
-  const named = new Set(GROUPS.flatMap(([, ids]) => ids));
-  const all: Array<{ name: string; buttons: TypeButton[] }> = GROUPS.map(([name, ids]) => ({ name, buttons: ids.flatMap((id) => buttons.filter((b) => b.id === id)) }));
+  const named = new Set(FAMILIES.flatMap((f) => f.ids));
+  const all: Array<{ name: string; buttons: TypeButton[] }> = FAMILIES.map(({ name, ids }) => ({ name, buttons: ids.flatMap((id) => buttons.filter((b) => b.id === id)) }));
   all.push({ name: LAST, buttons: buttons.filter((b) => b.id !== "all" && !named.has(b.id)) });
   return all.filter((g) => g.buttons.length > 0);
 }
