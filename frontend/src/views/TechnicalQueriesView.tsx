@@ -969,7 +969,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
               {hold && <p data-testid="approve-held" className="mt-1 text-sm text-warn-500">{hold}</p>}
               {!hold && approveRefused && approveRefused.queryId === selected.id && <p role="alert" data-testid="approve-refused" className="mt-1 text-xs text-warn-500">{approveRefused.message}</p>}
               {split.ask.length > 0 && <div data-testid="suggested-clauses" className="mt-2">
-                <p className="text-sm">The app found {split.ask.length === 1 ? "this passage" : "these passages"} by a clause number or a quote in the reply. Is it the one the reply means?</p>
+                <p className="text-sm">The app found {split.ask.length === 1 ? "this source" : "these sources"} by a clause number or a quote in the reply. Is it the one the reply means?</p>
                 {split.ask.map((e) => renderEvidence(e as EvidenceRow))}
               </div>}
               <p data-testid="decision-hint" className="mt-1 text-xs text-slateish-400">{decision.hint}</p>
