@@ -54,6 +54,21 @@ describe("a link to one of the app's own files", () => {
     expect(asked).toEqual(["/api/documents/doc_1/pages/5/image"]);
   });
 
+  it("a file that takes long says it is being prepared, and a second press asks for no second one", async () => {
+    let done: (v: Awaited<ReturnType<typeof core.downloadReport>>) => void = () => undefined;
+    const ask = vi.spyOn(core, "downloadReport").mockImplementation(() => new Promise((resolve) => { done = resolve; }));
+    render(page);
+    fireEvent.click(screen.getByText("form.docx"));
+    fireEvent.click(screen.getByText("form.docx"));
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(/^Preparing your file/, {}, { timeout: 2000 })).toBeInTheDocument();
+    done({ ok: false, failure: { kind: "server" } } as never);
+    expect(await screen.findByText(/The file could not be made/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Preparing your file/)).toBeNull();
+    fireEvent.click(screen.getByText("form.docx"));
+    expect(ask).toHaveBeenCalledTimes(2); // after a failure it can be asked for again
+  });
+
   it("shows the plain page when the marked one cannot be had", async () => {
     vi.spyOn(client, "fetchImageObjectUrl").mockResolvedValue({ url: "blob:plain", answerLocated: null, marksLocated: null, marksTotal: null });
     vi.mocked(fetchEvidencePage).mockResolvedValue(NONE);
@@ -118,7 +133,7 @@ describe("a link to one of the app's own files", () => {
     expect(say(404, "page 9 is out of range (document has 1)")).toBe("The file has 1 page, so it has no page 9.");
     expect(say(404, "no document with that id")).toBe(say(403, "")); // a hidden paper reads as one that is not there
     expect(say(404, "this kind of file has no printed pages to show")).toMatch(/no fixed pages/);
-    expect(say(404, "the stored original is no longer on disk")).toMatch(/no longer stored/);
+    expect(say(404, "the stored original is no longer on disk")).toMatch(/not on this computer/);
     expect(say(404, "this Word file's page cannot be drawn: it took too long")).toBe("This Word file's page cannot be drawn: it took too long.");
     expect(say(401, "x")).toMatch(/signed out/);
     expect(say(502, "x")).toMatch(/did not answer/);

@@ -9,14 +9,21 @@
    Contrast, measured (WCAG AA): white on the action colour 5.18:1; link text 6.92:1; secondary text 6.98:1 on the page ground; side menu
    8.24-11.62:1; status chips 7.13-9.62:1 (light) and 7.3-11.4:1 (dark). Status is always a word and a colour, never colour alone.
 
-   Fonts: the spec names Space Grotesk (headings) and Inter (body). The app ships its fonts inside it and makes no outbound font request;
-   those two files are not in frontend/public/fonts yet, so the stack falls back to the app's own IBM Plex Sans and the system font.
+   Fonts: ONE FAMILY, Inter, for headings, text and figures, shipped inside the app (public/fonts, no outbound font request). Until
+   24 Dec 2026 the look named Inter and Space Grotesk and shipped neither, so every computer drew its own substitute and bold was
+   faked; look.test.ts now refuses a first font whose file is not here.
    ════════════════════════════════════════════════════════════════════════════ */
 
 :root[data-look="new"] {
-  font-family: "Inter", "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-heading: "Space Grotesk", "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  /* Type: body 15-17px, line height 1.5; headings tight and bold. */
+  font-family: "Inter App", "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-heading: "Inter App", "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-optical-sizing: auto;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  /* THE SCALE of the kit (owner, 24 Dec 2026: "text or font to be world class"): seven sizes and two weights beside the plain one. */
+  --size-note: 14px; --size-list: 15px; --size-text: 16px; --size-lead: 18px; --size-head: 22px; --size-figure: 28px;
+  --size-page: clamp(26px, 1.5vw + 14px, 34px);
+  --weight-strong: 600; --weight-head: 650;
   --t-xs: 0.875rem;
   --t-sm: 0.9375rem;
   --t-md: 1rem;
@@ -37,8 +44,9 @@
 :root[data-look="new"] h2,
 :root[data-look="new"] h3 {
   font-family: var(--font-heading);
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  font-weight: var(--weight-head);
+  letter-spacing: -0.018em;
+  text-wrap-style: balance;
 }
 
 :root[data-look="new"][data-theme="light"] {
@@ -135,6 +143,7 @@
   --color-signal-300: #5fd3c9;
   /* owner's contrast audit (26 Nov 2026): the menu's warning line and the Light/Dark toggle took the LIGHT page's colours on the
      dark menu (1.5-1.9 : 1); scoped here like the rest */
+  --color-danger-500: #ff9d94; /* the same for "Queue not moving": 8.5 : 1 */
   --color-warn-500: #c4d8f5; /* 11.9 : 1 on the menu (no amber, owner 27 Nov 10:25) */
   --color-ink-900: #16243a; /* the toggle's ground: "dark" in #a9b4c4 reads 7 : 1 */
   --color-ink-950: #0f1b2d;
@@ -155,7 +164,7 @@
 /* Controls: 44-48px tall, 12px radius (buttons and inputs of every page; chips keep their own small size). */
 /* .inline-note-number: the small evidence number inside a sentence of a reply (WCAG 2.5.8 inline exception, index.css); a 40px box
    pushed every line that carried one apart (readability pass 2, 22 Dec 2026) */
-:root[data-look="new"] main button:not([role="tab"]):not([aria-label="Close"]):not(.kit-btn):not(.kit-tile):not(.kit-link):not(.kit-row-btn):not(.kit-open):not(.kit-chip-btn):not(.inline-note-number),
+:root[data-look="new"] main button:not([role="tab"]):not([aria-label="Close"]):not(.kit-btn):not(.kit-tile):not(.kit-link):not(.kit-row-btn):not(.kit-open):not(.kit-chip-btn):not(.inline-note-number):not(.kit-part),
 :root[data-look="new"] main select:not(.kit-select),
 :root[data-look="new"] main input:not([type="checkbox"]):not([type="radio"]):not(.kit-input),
 :root[data-look="new"] main textarea {
@@ -243,6 +252,8 @@
    22 heading, 34 page title and big numbers. Every size class of the pages maps onto it. READABILITY (owner, 17 Dec 2026: "text is
    small and grey"): body 16px (was 15), secondary text (text-sm) 15px, captions 14px (was 13), sub-headings 17px. */
 :root[data-look="new"] body { font-size: 16px; line-height: 1.5; }
+:root[data-look="new"] table { font-variant-numeric: tabular-nums; }
+:root[data-look="new"] main p { text-wrap-style: pretty; }
 :root[data-look="new"] .text-xs, :root[data-look="new"] .text-\[11px\], :root[data-look="new"] .text-\[12px\], :root[data-look="new"] .text-\[13px\] { font-size: 14px; }
 :root[data-look="new"] .text-sm, :root[data-look="new"] .text-\[14px\], :root[data-look="new"] .text-\[15px\], :root[data-look="new"] .text-\[0\.95rem\] { font-size: 15px; line-height: 1.55; }
 :root[data-look="new"] .text-base { font-size: 16px; line-height: 1.5; }

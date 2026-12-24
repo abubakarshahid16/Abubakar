@@ -37,10 +37,10 @@ describe("DocumentRoleChip", () => {
     enabled = true;
     render(<DocumentRoleChip classification={withSuggestion({ role: "CONTRACTOR_SUBMITTAL", basis: "page", page: "review", kind: "contract", kind_says: "CONTRACT_DOCUMENT" })} isAdmin />);
     expect(await screen.findByTestId("role-suggestion")).toHaveTextContent(
-      "Suggested role: contractor submittal (it was uploaded on the AI Submittal Review page; its contents read as a contract document). Suggested, confirm or change.",
+      "Suggested use: contractor submittal (it was uploaded on the AI Submittal Review page; its contents read as a contract document). Suggested, confirm or change.",
     );
-    expect(screen.getByRole("button", { name: "Confirm role" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Change role" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Confirm this use" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Change it" })).toBeInTheDocument();
   });
 
   it("says why a part of a contract is suggested as a contract document, and what it is not (owner's correction C.5)", async () => {
@@ -48,16 +48,16 @@ describe("DocumentRoleChip", () => {
     const why = "a part of a contract: its name or its first page carries the label of a contract part";
     render(<DocumentRoleChip classification={withSuggestion({ role: "CONTRACT_DOCUMENT", basis: "kind", kind: "contract", why, instead_of: "CONTRACTOR_SUBMITTAL" })} isAdmin />);
     expect(await screen.findByTestId("role-suggestion")).toHaveTextContent(
-      `Suggested role: contract document (${why}; not a contractor submittal, as its upload page or its contents alone would suggest). Suggested, confirm or change.`,
+      `Suggested use: contract document (${why}; not a contractor submittal, as its upload page or its contents alone would suggest). Suggested, confirm or change.`,
     );
   });
 
   it("writes a role only when an administrator confirms, through the existing role write", async () => {
     enabled = true;
     render(<DocumentRoleChip classification={withSuggestion({ role: "CONTRACT_DOCUMENT", basis: "kind", kind: "contract" })} isAdmin />);
-    await userEvent.click(await screen.findByRole("button", { name: "Confirm role" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Confirm this use" }));
     expect(setRoleBulk).toHaveBeenCalledWith({ document_ids: ["doc-1"], document_role: "CONTRACT_DOCUMENT" });
-    expect(await screen.findByTestId("role-suggestion-done")).toHaveTextContent("Role set: contract document");
+    expect(await screen.findByTestId("role-suggestion-done")).toHaveTextContent("Saved as contract document");
   });
 
   it("shows no buttons to a non-administrator and nothing for a document that has a role", async () => {

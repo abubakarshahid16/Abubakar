@@ -393,6 +393,7 @@ def build(conn, run: dict, scope=None) -> dict:
     if view is not None:
         sources.update({
             "used": [{"id": b["id"], "title": b["title"], "why": b["why"]} for b in view["books"]], "used_not_readable": view["books_not_readable"], "not_held": [{"name": b.get("name"), "why": b.get("why")} for b in view["not_held"]],
+            "kept_out": [{k: b.get(k) for k in ("name", "why", "reason")} for b in view["books_kept_out"]],
             "needs_confirmation": {k: view["unlisted_books"].get(k) for k in ("count", "sentence")}, "references": [{k: r.get(k) for k in ("part", "title", "status", "reason")} for r in view["references"]],
         })  # fmt: skip
     return {

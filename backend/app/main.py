@@ -396,6 +396,8 @@ from .api import drawing_tags as drawing_tags_api_mod  # noqa: E402  owner 2 Dec
 app.include_router(drawing_tags_api_mod.router)
 from .api import register as register_api_mod  # noqa: E402  owner 2 Dec 2026: the document register and its type buttons
 app.include_router(register_api_mod.router)
+from .api import dashboard_brief as dashboard_brief_api_mod  # noqa: E402  owner 24 Dec 2026: what needs a person, on the Dashboard
+app.include_router(dashboard_brief_api_mod.router)
 from .api import drawing_pictures as drawing_pictures_api_mod  # noqa: E402  owner 2 Dec 2026: drawing pages read as pictures
 app.include_router(drawing_pictures_api_mod.router)
 
@@ -655,6 +657,14 @@ def metrics(request: Request,
     open is only defensible if the screen says so out loud.
     """
     reject_unknown_params(request, set())
+    allowed, host = metrics_scope(scope)
+    return metrics_mod.snapshot(
+        ingest_mod.get_worker().status(), allowed, allowed is None, host)
+
+
+def metrics_scope(scope: access.AccessScope) -> tuple[list[str] | None, bool]:
+    """Whose papers the figures count (None: all) and whether the machine's own facts may be told. The ONE home, read by the route above
+    and by the management report, so the two never count over different papers."""
     # Corpus-wide aggregate counts are a deliberate administrator capability;
     # host telemetry is narrower and must never be admitted merely because the
     # auth mode treats an anonymous caller as unrestricted for document reads.
@@ -671,9 +681,7 @@ def metrics(request: Request,
     # unrestricted development read scope. Host telemetry is not a document
     # read, so use the actual capability set here and keep the two boundaries
     # separate.
-    return metrics_mod.snapshot(
-        ingest_mod.get_worker().status(), allowed, corpus_wide,
-        "admin" in scope.capabilities)
+    return allowed, "admin" in scope.capabilities
 
 
 # --------------------------------------------------------------- documents
@@ -1765,9 +1773,7 @@ def review_dashboard_figures(scope: access.AccessScope) -> dict:
     reviewed |= {g["submittal_document_id"] for g in newest.general if g["status"] == "completed"}
     runs = newest.old  # the papers whose newest review is the earlier method keep the earlier method's counts
     running = sum(1 for run in runs if (run.get("status") or "") == "running") + newest.running_general()
-    awaiting = sum(1 for run in runs
-                   if (run.get("status") or "") == "completed"
-                   and not run.get("engineer_final_code")) + newest.awaiting_general()
+    awaiting = newest.awaiting()
 
     # NEEDS ATTENTION, AND IT SAYS WHY. A bare tile reading "3" is a number a
     # reader has to trust; the breakdown is what makes it checkable.
@@ -1821,7 +1827,8 @@ def review_dashboard_figures(scope: access.AccessScope) -> dict:
         "standards_referenced_total": len(referenced),
         "standards_referenced_missing": len(missing),
         "reviews_running": running,
-        "reviews_awaiting_decision": awaiting,
+        "reviews_awaiting_decision": len(awaiting),
+        "awaiting_document_ids": awaiting,
         "reviews_signed": newest.signed_general(),
         "reviews_total": len(newest.ordered),
         "papers_with_a_review": len(newest.ordered),

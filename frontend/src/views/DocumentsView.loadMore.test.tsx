@@ -12,9 +12,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 // Capture the poll callback so the test fires a tick itself instead of
 // waiting out a real interval.
 const poll = vi.hoisted(() => ({ tick: null as null | (() => void) }));
-vi.mock("../hooks/usePoll", async () => {
+vi.mock("../hooks/usePoll", async (original) => {
   const { useEffect } = await import("react");
   return {
+    ...(await original<object>()),
     usePoll: (tick: () => void) => {
       poll.tick = tick;
       // Initial read on mount, as the real hook does.

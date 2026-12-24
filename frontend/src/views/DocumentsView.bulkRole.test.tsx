@@ -155,7 +155,7 @@ it("offers no selection at all to a non-admin", async () => {
   await screen.findByText("SAES-A-105.pdf");
   expect(screen.queryByLabelText("Select SAES-A-105.pdf")).not.toBeInTheDocument();
   // And the bar cannot appear, because there is nothing to select with.
-  expect(screen.queryByLabelText("Role to apply")).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Use them as")).not.toBeInTheDocument();
 });
 
 it("sets the role on the documents an admin selected", async () => {
@@ -171,7 +171,7 @@ it("sets the role on the documents an admin selected", async () => {
   await screen.findByText("SAES-A-105.pdf");
   fireEvent.click(screen.getByLabelText("Select SAES-A-105.pdf"));
   fireEvent.click(screen.getByLabelText("Select SAES-B-005.pdf"));
-  fireEvent.change(screen.getByLabelText("Role to apply"), {
+  fireEvent.change(screen.getByLabelText("Use them as"), {
     target: { value: "COMPANY_STANDARD" },
   });
   fireEvent.click(screen.getByRole("button", { name: /Apply to 2/ }));
@@ -201,7 +201,7 @@ it("says which documents were not updated when only some were", async () => {
   await screen.findByText("SAES-A-105.pdf");
   fireEvent.click(screen.getByLabelText("Select SAES-A-105.pdf"));
   fireEvent.click(screen.getByLabelText("Select SAES-B-005.pdf"));
-  fireEvent.change(screen.getByLabelText("Role to apply"), {
+  fireEvent.change(screen.getByLabelText("Use them as"), {
     target: { value: "COMPANY_STANDARD" },
   });
   fireEvent.click(screen.getByRole("button", { name: /Apply to 2/ }));

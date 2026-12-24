@@ -95,9 +95,9 @@ export function MetadataEditor({ documentId, record, canEdit, onSaved }: Metadat
       }}
     >
       <label className="flex flex-col gap-1 text-xs">
-        <span className="opacity-80">Document role</span>
+        <span className="opacity-80">What this paper is for</span>
         <select
-          aria-label="Document role"
+          aria-label="What this paper is for"
           value={role}
           onChange={(e) => setRole(e.target.value as DocumentRole | "")}
           className="rounded border border-white/15 bg-transparent px-2 py-1"

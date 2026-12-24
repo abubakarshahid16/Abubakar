@@ -510,6 +510,9 @@ def _same_length_upper(text: str) -> str:
     """`text` upper-cased and dashes folded, character for character, so a match
     position in it is the same position in `text`."""
     folded = _DASHES.sub("-", text)
+    upper = folded.upper()
+    if len(upper) == len(folded):  # no letter grew ("\u00df" becomes "SS"): the same answer at once, for whole papers
+        return upper
     return "".join(c.upper() if len(c.upper()) == 1 else c for c in folded)
 
 

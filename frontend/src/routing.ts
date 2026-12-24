@@ -97,7 +97,7 @@ const titles: Record<ViewId, string> = {
   analysis: "Analysis Hub",
   reports: "CRS & Reports",
   deliverables: "Deliverables and timeline",
-  ingestion: "Ingestion",
+  ingestion: "Files being read",
   admin: "Administration",
   standards: "Standards Library",
   review: "AI Submittal Review",

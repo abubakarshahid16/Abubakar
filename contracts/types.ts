@@ -350,6 +350,8 @@ export interface StandardSummary {
    *  renders as readiness. */
   requirement_count: number;
   awaiting_verification: number;
+  /** true while it waits for an administrator to confirm it. */
+  held_for_confirmation?: boolean | null;
 }
 
 export interface StandardExtraction {
@@ -958,6 +960,8 @@ export interface ReviewDashboard {
   standards_referenced_missing: number;
   reviews_running: number;
   reviews_awaiting_decision: number;
+  /** The papers counted there, newest review first. A server from before 24 Dec 2026 does not send it. */
+  awaiting_document_ids?: string[];
   /** Papers whose newest review is a general review an engineer has signed off (done; not in `reviews_awaiting_decision`). */
   reviews_signed?: number;
   reviews_total: number;

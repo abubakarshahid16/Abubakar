@@ -649,6 +649,9 @@ class StandardSummary(BaseModel):
         description="0 is a real answer meaning NONE EXTRACTED. It never means "
                     "'none required' and never renders as readiness")
     awaiting_verification: int
+    held_for_confirmation: bool | None = Field(
+        None, description="true while it waits for an administrator to confirm it (#620). "
+                          "null on a list that does not say")
 
 
 class StandardInventoryEntry(StandardSummary):
@@ -3359,6 +3362,8 @@ class ReviewDashboard(BaseModel):
     standards_referenced_missing: int = 0
     reviews_running: int = 0
     reviews_awaiting_decision: int = 0
+    #: The papers counted there, newest review first: ids of papers the caller may read, so the page lists exactly what the card counts.
+    awaiting_document_ids: list[str] = []
     #: Papers whose newest review is a general review that an engineer has signed off (done, not awaiting anything).
     reviews_signed: int = 0
     #: Latest review of each paper (earlier runs of the same paper are not counted here; see `earlier_runs_not_counted`).

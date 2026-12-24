@@ -7,11 +7,19 @@ import { Button, ButtonLink, Card, LinkButton, Notice, PageHeader, SelectField, 
 import { KitPreview } from "./KitPreview";
 
 describe("the shared kit", () => {
-  it("gives every page the same header: one h1 with the kit's title class", () => {
+  it("gives every page the same header: the band the Dashboard opens with, one h1 in it", () => {
     render(<PageHeader title="Documents" lead="Every paper you hold." actions={<Button>Upload</Button>} />);
     const h1 = screen.getByRole("heading", { level: 1, name: "Documents" });
+    expect(h1.className).toBe("kit-band__title");
+    expect(h1.closest("header")?.className).toBe("kit-band kit-band--page");
+    expect(screen.getByText("Every paper you hold.").className).toBe("kit-band__lead");
+    expect(screen.getByRole("button", { name: "Upload" }).closest(".kit-band__actions")).not.toBeNull();
+  });
+  it("in a narrow column beside an opened item the header is the plain one, never a band of the full width", () => {
+    render(<PageHeader column title="Technical Queries and CFCs" lead="Questions." />);
+    const h1 = screen.getByRole("heading", { level: 1 });
     expect(h1.className).toBe("kit-title");
-    expect(screen.getByText("Every paper you hold.").className).toBe("kit-lead");
+    expect(h1.closest("header")?.className).toBe("kit-header");
   });
   it("has exactly two button looks, and takes no class from a page", () => {
     render(<><Button variant="primary">A</Button><Button>B</Button><Button size="sm">C</Button><ButtonLink href="#x">D</ButtonLink></>);
@@ -76,11 +84,11 @@ describe("the shared kit", () => {
     expect(screen.getByRole("button", { name: "show all" }).className).toBe("kit-link"); // no tone: the quiet underlined word
   });
   it("a page's 'when updated' line has one place: inside the header, under the lead (H's audit 67)", () => {
-    render(<PageHeader title="Ingestion" lead="What is read." updated="Updates every 60 seconds" />);
+    render(<PageHeader title="Files being read" lead="What is read." updated="Updates every 60 seconds" />);
     const line = screen.getByTestId("page-updated");
     expect(line).toHaveTextContent("Updates every 60 seconds");
-    expect(line.className).toBe("kit-small kit-updated");
-    expect(line.closest("header")?.className).toBe("kit-header");
+    expect(line.className).toBe("kit-band__updated");
+    expect(line.closest("header")?.className).toBe("kit-band kit-band--page");
   });
   it("a header with no 'updated' line draws none", () => {
     render(<PageHeader title="Standards" />);

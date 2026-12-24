@@ -7,9 +7,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 // The poll makes only the initial read here, so any further request in these
 // tests is caused by the query change itself, not by a poll tick.
-vi.mock("../hooks/usePoll", async () => {
+vi.mock("../hooks/usePoll", async (original) => {
   const { useEffect } = await import("react");
   return {
+    ...(await original<object>()),
     usePoll: (tick: () => void) => {
       // eslint-disable-next-line react-hooks/rules-of-hooks
       useEffect(() => { tick(); }, []); // eslint-disable-line react-hooks/exhaustive-deps

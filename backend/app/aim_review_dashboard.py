@@ -46,13 +46,19 @@ class Newest:
     def running_general(self) -> int:
         return sum(1 for g in self.general if g["status"] == "running")
 
-    def awaiting_general(self) -> int:
-        """Finished and not (still) signed off."""
-        return sum(
-            1
-            for g in self.general
-            if g["status"] == "completed" and g["general_signoff"] != SIGNED
-        )
+    def awaiting(self) -> list[str]:
+        """The papers whose newest review is finished and waits for an engineer, newest first: a general review not (still) signed off,
+        or a review of the earlier method without a final code. The ONE rule: the card counts these, the page lists these."""
+        return [
+            x["submittal_document_id"]
+            for kind, x in self.ordered
+            if x.get("status") == "completed"
+            and (
+                x["general_signoff"] != SIGNED
+                if kind == "general"
+                else not x.get("engineer_final_code")
+            )
+        ]
 
     def signed_general(self) -> int:
         return sum(
