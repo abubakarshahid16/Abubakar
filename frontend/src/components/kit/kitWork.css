@@ -74,7 +74,7 @@
   & .kit-first__note--late { color: var(--kit-panel-late); }
   & .kit-first button.kit-first__go { margin-top: 4px; font-size: var(--size-note); font-weight: var(--weight-strong); color: var(--kit-panel-accent); text-decoration: underline; text-underline-offset: 3px; }
 
-  & .kit-stack { max-height: 340px; }
+  & .kit-bars.kit-stack { max-height: 340px; }
   & .kit-stack .kit-stack__track { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; min-height: 0; }
   & .kit-stack__track > span { display: block; min-height: 4px; }
   & .kit-stack__track > span:first-child { border-radius: 4px 4px 0 0; }
