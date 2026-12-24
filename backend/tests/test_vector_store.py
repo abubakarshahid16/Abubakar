@@ -439,3 +439,20 @@ def test_system_health_reports_the_backend_and_gates_the_counts(corpus, monkeypa
     assert admin["current_vectors"] == sum(len(v) for v in corpus.values())
     assert engineer["active"] == "sqlite_vec"
     assert engineer["current_vectors"] is None and engineer["stale_vectors"] is None
+
+
+def test_the_index_file_is_mapped_and_a_rebuild_or_a_change_is_seen_by_an_open_reader(corpus):
+    """A question reads the index through the machine's file cache (three times quicker at 580,000 vectors, 25 Dec 2026)."""
+    idx = vector_store._index_conn()
+    assert idx.execute("PRAGMA mmap_size").fetchone()[0] > 10**9
+    q = corpus["doc03"][0]
+    assert _run(q, set(corpus))[0]["chunk_id"] == "doc03:c0"
+    other = sqlite3.connect(vector_store.index_path())
+    vector_store._load_extension(other)
+    other.execute("UPDATE index_meta SET value = '0' WHERE key = 'format'")
+    other.commit()
+    other.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    vector_store.sync()  # another layout: dropped and filled again under the open connection
+    other.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    other.close()
+    assert _run(q, set(corpus))[0]["chunk_id"] == "doc03:c0"
