@@ -2413,7 +2413,7 @@ def ask(conversation_id: str, body: schemas.AskRequest,
                     progress_id=body.progress_id, model=body.model, include_unowned_records=scope.is_admin,
                     document_ids=_picked_documents(body, scope), web=body.web,
                     query_attachment_ids=scope.query_attachment_ids,
-                    asker_user_id=scope.user_id, asker_unrestricted=scope.unrestricted,
+                    asker_user_id=scope.user_id, asker_unrestricted=scope.unrestricted, query_id=body.query_id,
                 )  # fmt: skip
         finally:
             progress_mod.finish(body.progress_id)
@@ -2595,7 +2595,7 @@ async def ask_stream(conversation_id: str, body: schemas.AskRequest, request: Re
                 allowed_document_ids=scope.allowed_document_ids, progress_id=turn.id,
                 model=body.model, include_unowned_records=scope.is_admin,
                 document_ids=picked, web=body.web, query_attachment_ids=scope.query_attachment_ids,
-                asker_user_id=scope.user_id, asker_unrestricted=scope.unrestricted)
+                asker_user_id=scope.user_id, asker_unrestricted=scope.unrestricted, query_id=body.query_id)
             final = schemas.AskResult.model_validate(result).model_dump(mode="json")
             if final.get("sources"):
                 turn.emit("sources", {"sources": final["sources"]})

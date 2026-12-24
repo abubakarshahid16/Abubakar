@@ -49,7 +49,7 @@ export function QueryRecordsAnswer({ records }: { records: QueryRecords }) {
       {rows.length > 0 && <Rows rows={start > 0 ? rows.slice(0, start) : rows} label={start > 0 ? "Start with" : "Queries in this answer"} />}
       {start > 0 && rows.length > start && (
         <details className="mt-3 text-sm">
-          <summary className="cursor-pointer font-medium text-signal-300">Show {rows.length - start} more</summary>
+          <summary className="cursor-pointer font-medium text-signal-300">{more > 0 ? `Show the next ${rows.length - start} (${rows.length - start + more} are left)` : `Show ${rows.length - start} more`}</summary>
           <Rows rows={rows.slice(start)} label="The others" />
         </details>
       )}
@@ -60,7 +60,7 @@ export function QueryRecordsAnswer({ records }: { records: QueryRecords }) {
         </a>
         <span className="text-slateish-400">
           {view && held !== null ? ` (${held} in it, TQs and CFCs together)` : ""}
-          {more > 0 ? `. ${more} more ${more === 1 ? "is" : "are"} not shown here.` : ""}
+          {more > 0 ? `. ${more} more ${more === 1 ? "is" : "are"} only in that list.` : ""}
         </span>
       </p>
     </section>

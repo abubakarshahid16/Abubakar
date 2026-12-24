@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { api, askStream } = vi.hoisted(() => ({
-  api: { assistantBrief: vi.fn(), assistantFindings: vi.fn(), assistantQuery: vi.fn(), chatModels: vi.fn(), newConversation: vi.fn(), ask: vi.fn(), cancelTurn: vi.fn(), chatFeedback: vi.fn() },
+  api: { assistantBrief: vi.fn(), assistantFindings: vi.fn(), assistantQuery: vi.fn(), chatModels: vi.fn(), newConversation: vi.fn(), ask: vi.fn(), cancelTurn: vi.fn(), chatFeedback: vi.fn(), document: vi.fn() },
   askStream: vi.fn(),
 }));
 vi.mock("../../api/client", async (original) => ({ ...(await original<object>()), api, askStream }));
@@ -26,7 +26,7 @@ const type = (text: string) => { fireEvent.change(screen.getByLabelText("Your qu
 
 beforeEach(() => {
   vi.resetAllMocks();
-  api.assistantBrief.mockReturnValue(ok({ on: true, figures: [{ key: "overdue", name: "Overdue", count: 3, detail: "3 CFCs", ask: "What is overdue?" }], first: null, first_ask: null, note: null, boundary: null }));
+  api.assistantBrief.mockReturnValue(ok({ on: true, figures: [{ key: "overdue", name: "Overdue", count: 3, detail: "3 CFCs", ask: "What is overdue?" }], first: null, first_ask: null, note: "4 open ones have no confirmed deadline.", boundary: "Counted today." }));
   api.assistantFindings.mockReturnValue(ok({ boundary: "Counted today.", findings: [{ key: "unsent", title: "2 replies approved, no sending recorded", means: "They wait.", decide: "Send them.", ask: "Which queries are approved but not sent?", queries: [{ id: "q9", ref: "CFC-9", title: "Invented 9" }], more: 1 }] }));
   api.assistantQuery.mockReturnValue(ok({ id: "q7", ref: "CFC-7", title: "Invented 7", status: "Draft", deadline: "2 days overdue", late: true, asks: "May the pipe be thinner?", asks_cut: false, reply: null, reply_cut: false, missing: ["No reply has been written yet."], next: "Write the reply" }));
   api.chatModels.mockReturnValue(ok({ default: "claude", models: [{ id: "claude", available: true }] }));
@@ -47,6 +47,7 @@ describe("the assistant beside every page", () => {
     openIt();
     expect(document.documentElement).toHaveAttribute("data-assistant", "open");
     expect(await screen.findByRole("button", { name: "3 Overdue 3 CFCs" })).toBeInTheDocument();
+    expect(screen.getByText("4 open ones have no confirmed deadline.")).toBeInTheDocument();
     fireEvent.click(await screen.findByText("2 replies approved, no sending recorded"));
     fireEvent.click(screen.getByRole("link", { name: "CFC-9", hidden: true }));
     expect(onOpen).toHaveBeenCalledWith("/technicalQueries/q9");
@@ -65,7 +66,7 @@ describe("the assistant beside every page", () => {
     expect(screen.getByText("Show 2 more")).toBeInTheDocument();
   });
 
-  it("explains the open query without asking anything, and names it in a question to the engine", async () => {
+  it("explains the open query without asking anything, and says which query a question means", async () => {
     render(dock({ view: "technicalQueries", recordId: "q7" }));
     openIt();
     const card = await screen.findByRole("region", { name: "About CFC-7" });
@@ -73,19 +74,63 @@ describe("the assistant beside every page", () => {
     expect(card).toHaveTextContent("No reply has been written yet.");
     expect(api.assistantBrief).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "What does the contract say about this?" }));
-    await waitFor(() => expect(askStream.mock.calls[0][1].question).toBe("About CFC-7 (Invented 7): What does the contract say about this?"));
+    await waitFor(() => expect(askStream.mock.calls[0][1]).toMatchObject({ question: "What does the contract say about this?", query_id: "q7" }));
+    expect(screen.getByText(/mean CFC-7/)).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("region", { name: "About CFC-7" })).toBeNull());
     type("what is missing here?");
     expect(await screen.findByRole("region", { name: "About CFC-7" })).toBeInTheDocument();
     expect(askStream).toHaveBeenCalledTimes(1);
   });
 
-  it("asks about the open document only", async () => {
-    render(dock({ view: "documents", recordId: "d1", technicalQueries: false }));
+  it("reads the open query's record again before it is shown again, and waits for it when asked at once", async () => {
+    render(dock({ view: "technicalQueries", recordId: "q7" }));
     openIt();
-    fireEvent.click(screen.getByRole("button", { name: "Summarise this document" }));
-    await waitFor(() => expect(askStream.mock.calls[0][1]).toMatchObject({ document_ids: ["d1"] }));
-    expect(api.assistantBrief).not.toHaveBeenCalled();
+    type("Latest CFC");
+    await waitFor(() => expect(askStream).toHaveBeenCalledTimes(1));
+    api.assistantQuery.mockReturnValue(ok({ id: "q7", ref: "CFC-7", title: "Invented 7", status: "Approved", deadline: null, late: false, asks: null, reply: null, missing: [], next: "Send the reply" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "New" })).toBeEnabled());
+    type("what is missing?");
+    expect(await screen.findByText("Nothing that the record shows.")).toBeInTheDocument();
+    expect(askStream).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads only the open paper when that is asked for by name, says so, and lets go of it", async () => {
+    api.document.mockReturnValue(ok({ id: "d1", filename: "Invented Schedule Q.pdf" }));
+    const { rerender } = render(dock({ view: "documents", recordId: "d1" }));
+    openIt();
+    type("How many TQs are overdue?");
+    await waitFor(() => expect(askStream).toHaveBeenCalledTimes(1));
+    expect(askStream.mock.calls[0][1]).not.toHaveProperty("document_ids");
+    fireEvent.click(await screen.findByRole("button", { name: "New" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Summarise Invented Schedule Q" }));
+    await waitFor(() => expect(askStream.mock.calls[1][1]).toMatchObject({ question: "Summarise this document", document_ids: ["d1"] }));
+    expect(screen.getByText("Invented Schedule Q")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "New" })).toBeEnabled());
+    type("what is its pressure");
+    await waitFor(() => expect(askStream.mock.calls[2][1]).toMatchObject({ document_ids: ["d1"] }));
+    rerender(dock({ view: "documents", recordId: undefined }));
+    await waitFor(() => expect(screen.queryByText("Invented Schedule Q")).toBeNull());
+    await waitFor(() => expect(screen.getByRole("button", { name: "New" })).toBeEnabled());
+    type("and the temperature");
+    await waitFor(() => expect(askStream).toHaveBeenCalledTimes(4));
+    expect(askStream.mock.calls[3][1]).not.toHaveProperty("document_ids");
+  });
+
+  it("goes on writing while the person is on Chat, and opens nothing for a person who has moved on", async () => {
+    let finish: (v: unknown) => void = () => undefined;
+    askStream.mockReturnValue(new Promise((done) => { finish = done; }));
+    const { rerender } = render(dock());
+    openIt();
+    type("open CFC-7");
+    await waitFor(() => expect(askStream).toHaveBeenCalledTimes(1));
+    expect(screen.getByText("The assistant is answering.")).toHaveAttribute("role", "status");
+    expect(screen.getByRole("button", { name: "Open in Chat" })).toBeDisabled();
+    rerender(dock({ view: "chat" }));
+    expect(askStream.mock.calls[0][2].signal.aborted).toBe(false);
+    finish(answer([row(7)]));
+    rerender(dock({ view: "documents" }));
+    expect(await screen.findByText("CFC-7")).toBeInTheDocument();
+    expect(onOpen).not.toHaveBeenCalled();
   });
 
   it("opens a page, and one query found, when asked to", async () => {

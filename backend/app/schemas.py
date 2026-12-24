@@ -4067,6 +4067,10 @@ class AskRequest(BaseModel):
         None, max_length=20,
         description="'@ a document': answer from these documents only. Narrows "
         "what the caller may read - never widens it - and each must be readable")
+    query_id: str | None = Field(
+        None, max_length=64,
+        description="the technical query open beside the assistant: what \"it\" and \"this\" mean in the question "
+        "(`chat_queries.points_here`). A query the caller may not see changes nothing")
 
 
 class ChatFeedbackRequest(BaseModel):

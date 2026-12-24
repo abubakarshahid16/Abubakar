@@ -20,6 +20,7 @@ import calendar
 import difflib
 import re
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
@@ -77,6 +78,8 @@ _ONE = re.compile(r"\b(?P<kind>tq|cfc|iq)\s*(?:no|number|nr)?\s*0*(?P<num>\d{1,9
 #: The same questions in other words, put into the words read below.
 _REWORDED = (
     (re.compile(r"\breplies\s+(?=(?:(?:is|are)\s+)?(?:approved|ready\s+to\s+(?:be\s+)?sen[dt])\b)"), "queries "),
+    (re.compile(r"\b(?:replies|answers|responses)\s+(?=(?:have|did|had)\s+(?:we|you)\s+(?:sen[dt]|approved?|issued?)\b|(?:were|was|did|have|has)\s+(?:been\s+)?(?:sent|approved|issued)\b)"), "queries "),
+    (re.compile(r"\b(which\s+(?:contractor|discipline)s?)\s+(?:asks?|asked|raises?|sends?)\s+(?:us\s+)?((?:the\s+)?(?:most|maximum|highest|more))\s+(?:questions?|requests?)\b"), r"\1 has \2 queries"),
     (re.compile(r"^how\s+old\s+(?:is|are)\s+(?=(?:the\s+|our\s+)?(?:oldest|latest|newest|last)\b)"), "show "),
 )
 #: A record someone made to try the app: its discipline code or its whole title is the word "test" ("hydrotest", "Test pressure" are not).
@@ -137,6 +140,19 @@ _SPELLED = ("received", "receive", "overdue", "approval", "approved", "contracto
 _NOT_SPELLED = frozenset(["reviewed", "reviews", "reviewer", "relieved", "deceived", "approve", "approver", "contract", "contracts", "contractual", "close", "closes", "answer", "answers", "clarify", "months", "resolved", "statuses"])
 
 
+#: A question that names no query and asks what came, is due or was done: "what came yesterday", "did anything come in today".
+_UNNAMED = re.compile(
+    r"^(?:(?:so|ok|and|then|please|pls|hi|hello)\s+)*(?:(?P<did>(?:what|which\s+ones?)\s+(?:did|have|has)\s+)(?=we\s)"
+    r"|(?:what(?:\s+(?:else|all))?|which\s+ones?|(?:did|has|have|is|was)\s+(?:anything|something)|anything|is\s+there\s+anything)\s+)"
+)
+#: The words that point at the query open beside the assistant ("is it approved", "has the reply been sent").
+_HERE = re.compile(
+    r"\b(?:(?:this|that|the|our|your)\s+(?:open\s+)?(?:query|question|tq|cfc|iq|request|reply|answer|response|contractor)|this(?!\s+(?:week|month|quarter|year|morning|afternoon|evening))|it|its|here)\b"
+)
+#: Several queries are asked about: the open one is not meant.
+_MANY = re.compile(r"\b(?:tqs|cfcs|iqs|queries|how\s+many|each|every)\b")
+
+
 @dataclass(frozen=True)
 class Period:
     """Whole Saudi days, both ends counted. `last` None: up to now."""
@@ -160,6 +176,8 @@ class Asked:
     contractor: str | None = None
     discipline: str | None = None
     todo: bool = False
+    #: a time that was said and that this answer cannot use ("overdue this week")
+    unused: str = ""
     #: one query: (kind, number) or a whole reference
     one: tuple[str, int] | None = None
     reference: str | None = None
@@ -366,6 +384,8 @@ def asked(question: str, rows: list[dict] | None = None, today: date | None = No
             got.period = _period(text, today, ahead=True)[0] if late[0] == "due" else None
         else:
             got.todo = True
+        if got.statuses != (DUE,) and (when := re.search(r"\b(?:tomorrow|(?:next|this)\s+(?:week|month))\b", todo[0])):
+            got.unused = when[0]
         return got
     if full := _FULL.search(question or ""):
         rest = set(_norm(question.replace(full.group(0), " ")).split()) - (_NEUTRAL - _WORDS_OF_A_REPLY) - _ABOUT_ONE
@@ -383,6 +403,12 @@ def asked(question: str, rows: list[dict] | None = None, today: date | None = No
         # "how many approved this month": taken only when every word is a known filter of the queries
         found = asked(f"how many queries {text[short.end() :]}", rows, today)
         if found and not found.left and found.statuses and not (found.contractor or found.by):
+            found.unnamed = True
+            return found
+    if not noun and not _HERE.search(text) and (short := _UNNAMED.match(text)):
+        # "what came yesterday", "what did we approve today": the same, and it must say what happened or what is due
+        found = asked(f"{(short['did'] and 'which queries did ') or 'which queries '}{text[short.end() :]}", rows, today)
+        if found and not found.left and not found.one and ((found.received and found.period) or found.statuses):
             found.unnamed = True
             return found
     if not noun:
@@ -479,6 +505,8 @@ def asked(question: str, rows: list[dict] | None = None, today: date | None = No
         else:
             left.append(f"{words[next(w for w in got.statuses if w in _NOW)]} {got.period.words}")
     rest = [w for w in _LIST.sub(" ", text).split() if w not in _NEUTRAL and w not in ("list", "names", "name", "show")]
+    if len(statuses) > 1 and len(plain) <= 1 and not left and set(rest) <= {"and", "but"}:
+        rest = []  # "overdue and not approved": both must hold, and the answer says both
     if rows and rest:
         codes = {str(r["discipline_code"]).lower(): r["discipline_code"] for r in rows if r.get("discipline_code") and str(r["discipline_code"]).upper() not in KINDS}
         if (hit := [w for w in rest if w in codes]) and len(hit) == 1:
@@ -621,23 +649,35 @@ def _by_kind(rows: list[_Row], kinds: tuple[str, ...]) -> str:
 def _titles(rows: list[_Row]) -> dict[str, str]:
     """{query id: what it is about}, as the page says it: the request itself where the subject is only a number or a file name."""
     from . import technical_query_about as about
-    from .technical_query_subject import parse
 
     said = about.lines([r.row for r in rows], rows[0].readable) if rows else {}
     out: dict[str, str] = {}
     for r in rows:
         asks = _PAGE_OF.sub("", said.get(r.row["id"], ""))
-        own = (r.row.get("title_short"), (parse(r.row["subject"]) or {}).get("title"), r.row["subject"])
-        raw = next((str(t) for t in own if t and not about.only_a_number(str(t))), "")
-        words = " ".join(about._FILE_END.sub(" ", about._MAIL.sub("", raw)).replace("_", " ").split())
-        out[r.row["id"]] = next((t for t in (asks, words) if t and not _SIGN_OFF.search(t)), "")
+        out[r.row["id"]] = asks if asks and not _SIGN_OFF.search(asks) else _own_title(r)
     return out
+
+
+def _own_title(r: _Row) -> str:
+    """The title in the e-mail's own subject; nothing from an attachment."""
+    from . import technical_query_about as about
+    from .technical_query_subject import parse
+
+    own = (r.row.get("title_short"), (parse(r.row["subject"]) or {}).get("title"), r.row["subject"])
+    raw = next((str(t) for t in own if t and not about.only_a_number(str(t))), "")
+    words = " ".join(about._FILE_END.sub(" ", about._MAIL.sub("", raw)).replace("_", " ").split())
+    return "" if _SIGN_OFF.search(words) else words
 
 
 def _ref(r: _Row) -> str:
     from .technical_query_subject import display_number
 
     return display_number(r.row) or "No query number"
+
+
+def _short(r: _Row) -> str:
+    """ "TQ-09001" of a whole reference: the project's code stays out of a question; "" when it has no number."""
+    return m[0].upper() if (m := re.search(r"(?:TQ|CFC|IQ)(?:-[A-Z])?-\d+$", _ref(r), re.IGNORECASE)) else ""
 
 
 def _when(r: _Row) -> str:
@@ -710,15 +750,59 @@ def _boundary(is_admin: bool) -> str:
     return f"Counted on {_date(inbox.today())} over {over}."
 
 
-def answer(question: str, *, user_id: str | None = None, is_admin: bool = False, readable: frozenset[str] | None = None) -> dict | None:
+def points_here(question: str) -> bool:
+    """Whether the question means the one query open beside it: it says "this", "it", "the reply" ..., and names no query of its own."""
+    text = _spelled(_norm(question))
+    return bool(_HERE.search(text)) and not (_ONE.search(text) or _FULL.search(question or "") or _MANY.search(text))
+
+
+def _stands(question: str) -> bool:
+    """Whether a question asked beside an open query asks only where that query stands ("when is it due", "deadline?")."""
+    text = _spelled(_norm(question))
+    if _ONE.search(text) or _FULL.search(question or "") or _MANY.search(text):
+        return False
+    rest = set(_HERE.sub(" ", text).split())
+    if "what" in rest and rest & {"sent", "approved", "received", "answered"} and not rest & {"date", "status", "when"}:
+        return False  # "what was sent in it" asks for words
+    known = _ABOUT_ONE | {"who", "send", "approve", "close"}
+    return bool(rest & (known - {"about", "me", "i", "my", "see", "find", "far", "get", "got", "who", "today"})) and not rest - _NEUTRAL - known
+
+
+def named(question: str, query_id: str, *, user_id: str | None, is_admin: bool, readable: frozenset[str] | None, given: Callable[[frozenset[str]], bool] | None) -> str:
+    """The question with the open query named in it, for the search ("About TQ-9001 (pipe class): what does the contract say about this?").
+    What it is about may be read from its attachments: `given` is asked first whether their words may go to the engine of this turn (it
+    declares them); where they may not, only the e-mail's own subject is used. `given` None: nothing beyond the number may go."""
+    if not points_here(question):
+        return question
+    r = next((r for r in _rows(user_id, is_admin, readable) if r.row["id"] == query_id), None)
+    if r is None:
+        return question
+    title = ""
+    if given is not None:
+        papers = frozenset(d for (d,) in connect().execute(
+            "SELECT a.document_id FROM query_attachments a JOIN query_messages m ON m.id=a.message_id WHERE m.query_id=? AND a.document_id IS NOT NULL", (query_id,)))  # fmt: skip
+        title = _titles([r])[query_id] if given(papers) else _own_title(r)
+    number = _short(r)
+    if not (number or title):
+        return question
+    title = title if len(title) <= 160 else title[:160].rsplit(" ", 1)[0]
+    return f"About {number or 'the open query'}{f' ({title})' if title else ''}: {question}"
+
+
+def answer(question: str, *, user_id: str | None = None, is_admin: bool = False, readable: frozenset[str] | None = None, about: str | None = None) -> dict | None:
     """The chat answer to a question about the technical queries themselves (None: not one). `readable`: the files the person may open,
-    their query attachments included; a deadline from any other file is not told."""
+    their query attachments included; a deadline from any other file is not told. `about`: the query open beside the assistant, which
+    "it" and "this" mean."""
     from . import technical_queries
 
     text = _spelled(_norm(question))
     today = inbox.today()
     if not technical_queries.enabled():
         return None
+    if about and _stands(question) and (points_here(question) or asked(question, None, today) is None):
+        rows = _rows(user_id, is_admin, readable)
+        if here := [r for r in rows if r.row["id"] == about]:
+            return _one(question, Asked(), rows, here)
     if not (_NOUN.search(text) or _ONE.search(text) or _TODO.match(text) or _FULL.search(question or "") or asked(question, None, today)):
         return None  # no database read for a question that is not about the queries
     from . import chat_records
@@ -730,7 +814,7 @@ def answer(question: str, *, user_id: str | None = None, is_admin: bool = False,
     if got is None:
         return None
     if got.todo:
-        return _todo(question, rows, is_admin)
+        return _todo(question, rows, is_admin, got.unused)
     if got.one or got.reference:
         return _one(question, got, rows)
     return _counted(question, got, rows, user_id, is_admin, today)
@@ -745,7 +829,11 @@ def _soonest(r: _Row) -> tuple:
 START = 3
 
 
-def _todo(question: str, every: list[_Row], is_admin: bool) -> dict:
+def _not_used(time: str) -> list[str]:
+    return [f"This is how it stands today; \u201c{time}\u201d does not narrow it. For the ones with a date in that time, ask \u201cwhat is due {time}\u201d."] if time else []
+
+
+def _todo(question: str, every: list[_Row], is_admin: bool, unused: str = "") -> dict:
     rows = [r for r in every if not r.test]
     late = sorted((r for r in rows if _has(OVERDUE, r)), key=lambda r: (r.status != inbox.APPROVED, _soonest(r)))  # the ones only to send stand first
     waiting = sorted((r for r in rows if r.status == inbox.AWAITING), key=_soonest)
@@ -771,16 +859,18 @@ def _todo(question: str, every: list[_Row], is_admin: bool) -> dict:
         lines.append("One query can be in more than one of these groups.")
     if (ready := sum(1 for r in late if r.status == inbox.APPROVED)) and first[0] is late[0]:
         lines.insert(0, f"**Send first:** {ready} overdue {'reply is' if ready == 1 else 'replies are'} approved already and only {'needs' if ready == 1 else 'need'} sending.")
-    lines += _tests(every)
+    lines += [*_not_used(unused), *_tests(every)]
     lines.append(f"This covers the technical queries only, not reviews. {_boundary(is_admin)}")
     return _result(question, lines, first, view="waiting" if waiting else None, view_count=sum(1 for r in every if r.status == inbox.AWAITING) if waiting else None,
                    start=START if len(first) > START else 0)
 
 
-def _one(question: str, got: Asked, rows: list[_Row]) -> dict:
+def _one(question: str, got: Asked, rows: list[_Row], here: list[_Row] = ()) -> dict:
     from .technical_query_subject import parse
 
-    if got.reference:
+    if here:
+        found, name = here, _short(here[0]) or "This query"
+    elif got.reference:
         key = (parse(got.reference) or {}).get("reference")
         found = [r for r in rows if str(r.row.get("ref_key") or "").upper() == key]
         name = got.reference
@@ -791,7 +881,9 @@ def _one(question: str, got: Asked, rows: list[_Row]) -> dict:
     if not found:
         return _result(question, [f"There is no {name} among the queries you may see."])
     if len(found) > 1:
-        return _result(question, [f"{len(found)} queries have the number {name}, from different projects or contractors:"], found)
+        whole = {re.sub(r"\d+$", "", str(r.row.get("ref_key") or "").upper()) for r in found}
+        why = ", from different projects or contractors" if len(whole) == len(found) else ". They may be the same question recorded twice"
+        return _result(question, [f"{len(found)} queries have the number {name}{why}:"], found)
     r = found[0]
     line = r.line
     came = f"The app opened it from a library paper on {_date(r.came)}." if r.loaded else f"It came on {_date(r.came)}." if r.came else "The day it came is not recorded."
@@ -893,10 +985,12 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
         done = _event_days(statuses[0])
         if gone := sum(1 for r in before if r not in rows and r.status in inbox.DONE and r.row["id"] in done):
             notes.append(f"{gone} more {'was' if gone == 1 else 'were'} {_EVENTS[statuses[0]].split()[-1]} earlier and {'is' if gone == 1 else 'are'} already {'sent or closed' if statuses[0] == inbox.APPROVED else 'closed'}.")
+    by_name = bool(got.contractor) and any(_firm(r.row.get("contractor_name")) == _firm(got.contractor) for r in every if r.row.get("contractor_name"))
     if (got.contractor or got.by == "contractor") and (
-        nameless := sum(1 for r in every if not r.test and not r.row.get("contractor_name") and not (got.contractor and _same_firm(r.row, got.contractor)) and (not kinds or str(r.row.get("ref_type") or "").upper() in kinds))
+        # asked by a firm's name, a query that holds only a code may be theirs too; asked by the code, or for the table, the code is enough
+        nameless := sum(1 for r in every if not r.test and not (r.row.get("contractor_name") or (r.row.get("contractor_code") and not by_name)) and not (got.contractor and _same_firm(r.row, got.contractor)) and (not kinds or str(r.row.get("ref_type") or "").upper() in kinds))
     ):
-        notes.append(f"{nameless} {'query has' if nameless == 1 else 'queries have'} no contractor name recorded{', so it may be missing here' if got.contractor and nameless == 1 else ', so some may be missing here' if got.contractor else ' (its number may give a code)' if nameless == 1 else ' (their numbers may give a code)'}.")
+        notes.append(f"{nameless} {'query has' if nameless == 1 else 'queries have'} no contractor name recorded{', so it may be missing here' if got.contractor and nameless == 1 else ', so some may be missing here' if got.contractor else ''}.")
     lines = [f"**{_n(len(rows), kinds)}** {', '.join(where) or 'in all'}{_by_kind(rows, kinds)}."]
     mailed = [r for r in rows if not r.loaded]
     how = "came by e-mail or were entered by hand" if any(r.typed for r in mailed) else "came by e-mail"
@@ -911,6 +1005,7 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
         lines = [unsure]
     if statuses == [OVERDUE] and rows:
         lines += _only_to_send(rows)
+    lines += _not_used(got.unused)
     if got.unnamed:
         lines.append("I read this as a question about the technical queries (TQs and CFCs).")
     if got.by:
@@ -946,7 +1041,7 @@ _BRIEF = (
     ("overdue", "Overdue", "What is overdue?"),
     ("ready", "Ready to send", "Which queries are approved but not sent?"),
     ("waiting", "Waiting for approval", "What needs my approval?"),
-    ("came", "Came by e-mail this week", "Which queries came in this week?"),
+    ("came", "Came in this week", "Which queries came in this week?"),
 )
 
 

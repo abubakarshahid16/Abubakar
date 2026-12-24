@@ -26,7 +26,7 @@ export function useAssistantThread(on: boolean) {
   useEffect(() => () => abort.current?.abort(), []);
 
   /** The answer's message, or null when it failed or was stopped (what failed is in `failure`). */
-  const ask = useCallback(async (question: string, documentIds: string[] = []): Promise<Message | null> => {
+  const ask = useCallback(async (question: string, about: { documentIds?: string[]; queryId?: string | null } = {}): Promise<Message | null> => {
     if (busy.current || !question.trim()) return null;
     busy.current = true;
     setFailure(null);
@@ -43,7 +43,7 @@ export function useAssistantThread(on: boolean) {
       }
       const body = {
         question, tier: known?.default === "claude" ? "generated" as const : "extract" as const,
-        ...(known ? { model: known.default } : {}), ...(documentIds.length > 0 ? { document_ids: documentIds } : {}),
+        ...(known ? { model: known.default } : {}), ...(about.documentIds?.length ? { document_ids: about.documentIds } : {}), ...(about.queryId ? { query_id: about.queryId } : {}),
       };
       const controller = new AbortController();
       abort.current = controller;

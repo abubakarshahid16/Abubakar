@@ -882,8 +882,12 @@ def ask(
     web: bool = False,
     asker_user_id: str | None = None,
     asker_unrestricted: bool = False,
+    query_id: str | None = None,
 ) -> dict:
     """Answer a question inside a conversation and persist both turns.
+
+    `query_id`: the technical query open beside the assistant. "Is it approved" is answered from its record; any other question that
+    points at it is asked with the query named, its attachments' words only where this turn's engine may have them.
 
     `explain_of` is the Tier 2 path: it upgrades an existing extract answer
     rather than asking a new question, so the conversation does not grow a
@@ -947,6 +951,22 @@ def ask(
     if document_ids and document_id not in retrieval_allowed:
         # the picked documents win over the conversation's older single scope
         document_id = None
+    of_open_query: dict | None = None
+    if query_id and explain_of is None and not document_ids and document_id is None:
+        seen = {"user_id": conversation.get("owner_user_id"), "is_admin": include_unowned_records, "readable": allowed_document_ids | query_attachment_ids}
+        of_open_query = chat_queries.answer(question, **seen, about=query_id)
+        if of_open_query is None:
+
+            def given(papers: frozenset[str]) -> bool:
+                if model == chat_model.LOCAL:
+                    return True  # nothing leaves this computer
+                if app_turn is None or not papers <= app_turn.readable:
+                    return False
+                app_turn.declare(papers)  # they go to the connected app declared, like the history's documents
+                return True
+
+            # the Claude API without the app: only the query's number (nothing of a query goes there without its own consent)
+            question = chat_queries.named(question, query_id, **seen, given=given if model == chat_model.LOCAL or app_turn is not None else None)
     conn = connect()
     understood: dict | None = None
     reference: dict | None = None
@@ -1039,7 +1059,7 @@ def ask(
         if (anchor is None and chat_continuation.enabled() and (short or set(routed["styles"]) & set(chat_continuation.VISUAL_FORMATS))
                 and not routed.get("command")):
             anchor = last_document_answer(conversation_id, allowed_document_ids=history_allowed)
-        if (chat_continuation.enabled() and anchor is not None and (not routed.get("small_talk") or short)
+        if (of_open_query is None and chat_continuation.enabled() and anchor is not None and (not routed.get("small_talk") or short)
                 and not routed.get("command") and route_kind not in (intent_mod.WEB, intent_mod.RECORDS, intent_mod.ACTION)
                 and (not in_scope or set(routed["styles"]) & set(chat_continuation.VISUAL_FORMATS))
                 and not (reference and reference.get("clarify")) and not _sweep_asked(original, model, claude_document_selection,
@@ -1199,7 +1219,7 @@ def ask(
     # THE IN-APP ASSISTANT, STAGE 1 (owner, 24 Dec 2026): a question about the technical queries themselves (how many came this month,
     # which are overdue, what needs me, where TQ-9001 stands) is answered by code from the TQ and CFC page's own rows, before any model.
     asks_the_app = continuation is None and explain_of is None and not document_ids and document_id is None
-    counted = (
+    counted = of_open_query or (
         chat_queries.answer(
             original,
             user_id=conversation.get("owner_user_id"),

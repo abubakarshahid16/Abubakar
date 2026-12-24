@@ -38,7 +38,7 @@ export function AssistantMark() {
   );
 }
 
-export function AssistantToday({ brief, onAsk, disabled, now = new Date() }: { brief: AssistantBrief; onAsk: (question: string) => void; disabled?: boolean; now?: Date }) {
+export function AssistantToday({ brief, onAsk, disabled, limits = false, now = new Date() }: { brief: AssistantBrief; onAsk: (question: string) => void; disabled?: boolean; /** say here what the figures cannot know (Chat says it under its own box) */ limits?: boolean; now?: Date }) {
   const { first, first_ask: firstAsk } = brief;
   return (
     <section className="assistant-today" aria-label="Your assistant">
@@ -65,6 +65,8 @@ export function AssistantToday({ brief, onAsk, disabled, now = new Date() }: { b
           </button>
         ))}
       </div>
+      {limits && brief.note && <p className="assistant-note">{brief.note}</p>}
+      {limits && brief.boundary && <p className="assistant-note">{brief.boundary}</p>}
     </section>
   );
 }

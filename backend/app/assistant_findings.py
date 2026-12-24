@@ -53,7 +53,7 @@ def _unsent(rows: list, today: date) -> dict | None:
     longest = f" The longest has waited {_days(max(known))} since its approval." if known and max(known) > 0 else ""
     one = len(ready) == 1
     return _finding("unsent", f"{_replies(len(ready))} approved, no sending recorded",
-                    f"The contractor is still waiting for {'an answer' if one else 'answers'} that KJO has agreed.{longest}",
+                    f"The contractor is still waiting for {'an answer' if one else 'answers'} that are agreed.{longest}",
                     f"Send {'it' if one else 'them'}. If {'it' if one else 'one'} was sent outside the app, close it here.",
                     ready, "Which queries are approved but not sent?")  # fmt: skip
 
@@ -89,14 +89,18 @@ def _source(rows: list, readable: frozenset[str] | None) -> dict | None:
     where = f" Page {page[0][0]} is used most, by {page[0][1]} of them." if page and page[0][1] >= PATTERN else ""
     behind = sorted((ids[q] for q in cited[doc]), key=lambda r: (r.came is None, r.came or date.max), reverse=True)
     return _finding("source", f"One paper stands behind {len(behind)} questions: {name}",
-                    f"The replies to {len(behind)} different questions rest on it.{where} Its words may be unclear to the contractor.",
-                    "Consider one explanation of this paper to the contractor, so that the same question does not come again.", behind)  # fmt: skip
+                    f"The replies to {len(behind)} different questions rest on it.{where}",
+                    "Read that paper once with the contractor: one meeting may settle several questions.", behind)  # fmt: skip
+
+
+#: The part of all queries whose discipline must be known: a "most" over a third of them may name the wrong one (seen on real records).
+SURE = 0.8
 
 
 def _discipline(rows: list) -> dict | None:
     known = [r for r in rows if r.discipline]
     by = Counter(str(r.discipline).upper() for r in known)
-    if len(by) < 2 or len(known) < KNOWN:
+    if len(by) < 2 or len(known) < KNOWN or len(known) < SURE * len(rows):
         return None
     (name, n), (_, second) = by.most_common(2)
     if n < PATTERN or n == second:
@@ -104,7 +108,7 @@ def _discipline(rows: list) -> dict | None:
     unknown = len(rows) - len(known)
     left = f" {unknown} more {'has' if unknown == 1 else 'have'} no discipline recorded." if unknown else ""
     mine = sorted((r for r in known if str(r.discipline).upper() == name), key=lambda r: (r.came or date.min), reverse=True)
-    return _finding("discipline", f"{name} raises the most questions: {n} of {len(known)}",
+    return _finding("discipline", f"{name} has the most questions: {n} of {len(known)}",
                     f"This part of the design may leave the most open for the contractor.{left}",
                     "Consider one meeting on this discipline instead of answering each question alone.", mine, "Queries per discipline")  # fmt: skip
 

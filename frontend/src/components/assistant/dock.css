@@ -29,6 +29,11 @@ button.assistant-icon {
 .assistant-dock__foot textarea { flex: 1; min-width: 0; resize: none; padding: 10px 12px; border: 1px solid var(--color-ink-600); border-radius: 12px; background: var(--color-ink-800); color: var(--color-slateish-100); font-size: var(--size-list, 15px); line-height: 1.45; }
 .assistant-dock__foot form button { min-height: 44px; padding: 0 18px; border: 0; border-radius: 12px; cursor: pointer; background: var(--kit-primary-bg); color: var(--kit-primary-fg); font-size: var(--size-list, 15px); font-weight: 600; }
 .assistant-dock__foot form button:disabled { opacity: .5; cursor: default; }
+.assistant-dock__said { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+.assistant-reading { margin: var(--kit-space-2) 0 0; font-size: var(--size-note, 14px); color: var(--color-slateish-200); overflow-wrap: anywhere; }
+.assistant-reading button { padding: 0; border: 0; background: none; cursor: pointer; font-size: inherit; font-weight: 600; color: var(--color-signal-300); text-decoration: underline; text-underline-offset: 2px; }
+/* a page's own dialog comes first */
+:root:has([role="dialog"][aria-modal="true"]) .assistant-icon { display: none; }
 
 /* the first screen, made for a narrow panel */
 .assistant-dock .assistant-today { margin: 0; }
@@ -57,5 +62,8 @@ button.assistant-icon {
 .assistant-query small { font-size: inherit; color: var(--color-slateish-300); }
 
 @media (min-width: 1100px) { :root[data-assistant="open"] main#main { margin-inline-end: var(--assistant-width); } :root[data-assistant="open"] [data-testid="finished-review-notice"][data-placement="right"] { right: calc(var(--assistant-width) + 16px); bottom: 16px; } }
+/* the page keeps more room on a smaller screen, and its last row can be scrolled clear of the icon */
+@media (max-width: 1300px) { :root { --assistant-width: 360px; } }
+:root:has(.assistant-icon) main#main:not([class*="overflow-hidden"]) { padding-bottom: 96px; }
 @media (max-width: 560px) { button.assistant-icon { padding: 6px; } .assistant-icon__words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 @media print { .assistant-icon, .assistant-dock { display: none !important; } :root[data-assistant="open"] main#main { margin-inline-end: 0; } }

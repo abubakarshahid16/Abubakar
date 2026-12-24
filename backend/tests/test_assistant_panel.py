@@ -4,7 +4,9 @@ business. Invented queries only; no model, no network.
   A1 "what needs my approval" names three to start with and why; the rest stay in the answer, behind one press;
   A2 every finding's number is worked out by hand here, and the question it offers lists the same queries;
   A3 a finding without enough behind it is not made, and an unknown figure is never 0;
-  A4 a query or a paper the person may not open is neither counted nor named, and the open query gives only what its page gives.
+  A4 a query or a paper the person may not open is neither counted nor named, and the open query gives only what its page gives;
+  A5 beside an open query "it" and "this" mean that query: its standing is told by code, any other question names it, and what its
+     attachments say goes only to an engine that may have them; a question about other things is answered as typed.
 """
 
 from __future__ import annotations
@@ -64,7 +66,7 @@ def test_the_discipline_with_the_most_questions():
     with db.connect() as conn:
         conn.execute("UPDATE technical_queries SET discipline_code='PIPING' WHERE id='q03'")
     f = got()["discipline"]
-    assert f["title"] == "PIPING raises the most questions: 5 of 10" and "discipline recorded" not in f["means"]
+    assert f["title"] == "PIPING has the most questions: 5 of 10" and "discipline recorded" not in f["means"]
 
 
 def test_too_few_with_a_known_discipline_make_no_pattern():
@@ -131,3 +133,113 @@ def test_the_findings_have_their_route_and_no_cost(monkeypatch):
 @pytest.mark.parametrize("question", ("Which queries are approved but not sent?", "Queries per discipline"))
 def test_the_questions_the_findings_offer_are_answered(question):
     assert ask(question) and "could not work out" not in ask(question)["answer"]
+
+
+SEEN = {"user_id": "u1", "is_admin": False, "readable": None}
+
+
+@pytest.mark.parametrize("question", ("When is it due?", "is this approved?", "has the reply been sent", "deadline of this query", "when did it come", "status?", "is it overdue?"))
+def test_beside_an_open_query_its_standing_is_told_by_code(question):
+    out = chat_queries.answer(question, **SEEN, about="q03")
+    assert out and [r["id"] for r in out["query_records"]["rows"]] == ["q03"] and "Next step" in out["answer"]
+
+
+@pytest.mark.parametrize("question", ("What is overdue?", "How many queries are overdue? show it by status", "How many TQs came this month?", "Where does TQ-9053 stand?", "What is due next week?"))
+def test_beside_an_open_query_other_questions_are_answered_as_typed(question):
+    assert chat_queries.answer(question, **SEEN, about="q05") == chat_queries.answer(question, **SEEN)
+
+
+@pytest.mark.parametrize("question", ("What does the contract say about this?", "what was sent in it", "what is the answer to this", "Which standard applies?", "what does it say about approved vendors"))
+def test_beside_an_open_query_what_papers_say_is_not_told_from_the_record(question):
+    assert chat_queries.answer(question, **SEEN, about="q03") is None
+
+
+def test_an_open_query_the_person_may_not_see_changes_nothing():
+    assert chat_queries.answer("When is it due?", user_id="u1", readable=frozenset(), about="q11") is None
+    assert chat_queries.named("What does the contract say about this?", "q11", user_id="u1", is_admin=False, readable=frozenset(), given=lambda _: True) == "What does the contract say about this?"
+
+
+@pytest.fixture
+def number_only():
+    """A query whose e-mail says only a number: what it is about stands in its request, which may be an attachment's."""
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET title_short=NULL, subject='TQ-09053.pdf', proposed_question='May the invented valve be made of brass?' WHERE id='q03'")
+
+
+def test_the_words_of_an_attachment_go_only_where_they_may(number_only):
+    ask_ = "What does the contract say about this?"
+    assert "brass" in chat_queries.named(ask_, "q03", **SEEN, given=lambda _: True)
+    for given in (lambda _: False, None):
+        assert chat_queries.named(ask_, "q03", **SEEN, given=given) == f"About TQ-9053: {ask_}"
+    assert chat_queries.named("Which standard applies to pumps?", "q03", **SEEN, given=lambda _: True) == "Which standard applies to pumps?"
+
+
+def _asked_in_chat(question, model, query_id="q03"):
+    client = TestClient(app, base_url="http://127.0.0.1")
+    made = client.post("/api/conversations", json={}).json()["id"]
+    return client.post(f"/api/conversations/{made}/ask", json={"question": question, "model": model, "query_id": query_id}).json()
+
+
+def test_the_chat_route_tells_the_open_query_and_names_it(number_only):
+    told = _asked_in_chat("When is it due?", "local")
+    assert told["user_message"]["text"] == "When is it due?" and told["assistant_message"]["query_records"]["rows"][0]["id"] == "q03"
+    local = _asked_in_chat("What does the contract say about this?", "local")
+    assert local["user_message"]["text"].startswith("About TQ-9053 (") and "brass" in local["user_message"]["text"]
+    # Claude chosen and no Claude app connected: nothing beyond the number
+    assert _asked_in_chat("What does the contract say about this?", "claude")["user_message"]["text"] == "About TQ-9053: What does the contract say about this?"
+
+
+@pytest.mark.parametrize("question", ("What is overdue this week", "what needs my approval next week"))
+def test_a_time_that_does_not_narrow_is_said(question):
+    assert "does not narrow it" in ask(question)["answer"]
+    assert "does not narrow it" not in ask("What is overdue?")["answer"] and "does not narrow it" not in ask("What needs my approval today?")["answer"]
+
+
+@pytest.mark.parametrize("question, same", (
+    ("What came yesterday?", "Which queries came yesterday?"), ("Did anything come in today?", "Which queries came in today?"),
+    ("What is due on 31 December?", "Which queries are due on 31 December?"), ("What is ready to send?", "Which queries are ready to send?"),
+    ("What did we approve today?", "Which queries did we approve today?"), ("How many replies have we sent this month?", "How many queries have we sent this month?"),
+    ("Which contractor asks the most questions?", "Which contractor has the most queries?"),
+))  # fmt: skip
+def test_everyday_questions_that_name_no_query_are_answered_the_same(question, same):
+    """Asked on the real records on 24 Dec 2026 and lost to the document search."""
+    one, other = ask(question), ask(same)
+    assert one and "could not work out" not in one["answer"]
+    assert [r["id"] for r in one["query_records"]["rows"]] == [r["id"] for r in other["query_records"]["rows"]]
+    assert one["answer"].split("\n")[0] == other["answer"].split("\n")[0]
+
+
+@pytest.mark.parametrize("question", ("What is approved for sour service?", "What is the due date in the contract?", "What is closed drain system", "What did we agree with the contractor?", "what is required on 31 December"))
+def test_everyday_words_about_papers_stay_with_the_papers(question):
+    assert ask(question) is None
+
+
+def test_two_conditions_joined_by_and_must_both_hold():
+    late = {r["id"] for r in ask("Which queries are overdue?")["query_records"]["rows"]}
+    out = ask("Which queries are overdue and not approved?")
+    open_ = {r["id"] for r in ask("Which queries are not approved?")["query_records"]["rows"]}
+    assert {r["id"] for r in out["query_records"]["rows"]} == late & open_ and "overdue" in out["answer"] and "not approved" in out["answer"]
+    assert "could not work out" in ask("Which queries are approved and sent?")["answer"]
+
+
+def test_the_same_number_twice_in_one_project_is_not_called_another_project():
+    with db.connect() as conn:
+        seed(conn, "q50", "u1", "TQ", 9053, "received", "2026-12-24", None, None, "ELEC", False)
+    assert "recorded twice" in ask("where does TQ-9053 stand")["answer"]
+
+
+def test_no_discipline_is_named_the_first_while_many_are_unknown():
+    with db.connect() as conn:
+        for n in range(12):
+            seed(conn, f"x{n}", "u1", "TQ", 9300 + n, "received", "2026-12-24", None, None, "ELEC", False)
+        assert "discipline" in got(readable=None)
+        conn.execute("UPDATE technical_queries SET discipline_code=NULL WHERE id IN ('x0','x1','x2','x3','x4','x5')")
+        conn.commit()
+    assert "discipline" not in got(readable=None)
+
+
+def test_reviews_done_are_counted():
+    from app import chat_counts
+
+    assert chat_counts.asked("How many reviews have we done?").subjects == ("reviews",)
+    assert chat_counts.asked("How many standards have we done?") is None

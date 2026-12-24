@@ -155,6 +155,8 @@ def asked(question: str, values=None) -> Asked | None:
     if "signed" in rest and "reviews" in found:  # "how many reviews are signed"
         found[found.index("reviews")] = "reviews:signed"
         rest = [w for w in rest if w != "signed"]
+    if found and all(f.startswith("reviews") for f in found):  # "how many reviews have we done": the answer says how many are finished
+        rest = [w for w in rest if w not in ("done", "made", "run")]
     # a digit too: "how many standards 610" is not a plain count
     rest = [w for w in rest if w.strip("'-") not in _NEUTRAL and (not listing or w not in _LIST_WORDS)]
     where: tuple[tuple[str, str], ...] = ()

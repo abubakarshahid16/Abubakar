@@ -2571,6 +2571,8 @@ export interface AskRequest {
   model?: "auto" | "claude" | "local" | null;
   /** chat redesign PR 5, "@ a document": answer from these only. Narrows. */
   document_ids?: string[] | null;
+  /** The technical query open beside the assistant: what "it" and "this" mean. */
+  query_id?: string | null;
   /** chat redesign PR 6: the Web switch. Only ever OFFERS a search. */
   web?: boolean;
 }

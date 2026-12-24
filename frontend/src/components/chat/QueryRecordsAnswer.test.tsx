@@ -28,7 +28,7 @@ describe("an answer about the technical queries", () => {
     expect(row.getByRole("link", { name: "INV-CFC-00007" })).toHaveAttribute("href", "/technicalQueries/q7");
     expect(row.getByText("1 day overdue (23 Dec 2026)")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open the Overdue list" })).toHaveAttribute("href", "/technicalQueries?show=overdue");
-    expect(screen.getByText(/5 in it, TQs and CFCs together.*1 more is not shown here/)).toBeInTheDocument();
+    expect(screen.getByText(/5 in it, TQs and CFCs together.*1 more is only in that list/)).toBeInTheDocument();
   });
 
   it("reads a reopened chat's stored answer the same way", () => {

@@ -1,6 +1,5 @@
 /** What the assistant knows about the page it stands beside, and the words it reads as a wish to go somewhere. No request, no AI. */
 import type { ViewId } from "../Shell";
-import type { AssistantQuery } from "../../types/api";
 
 export interface PageHelp { name: string; ask: readonly string[] }
 
@@ -43,16 +42,5 @@ export const cardAnswers = (text: string): boolean => SHOWN.test(text);
 /** "TQ-09053" of a full reference: what the page's own heading says; the project's code stays out of a question. */
 export const shortRef = (ref: string): string => /(?:TQ|CFC|IQ)-\d+$/i.exec(ref)?.[0] ?? ref;
 
-const POINTS = /\b(?:this(?!\s+(?:week|month|quarter|year|morning|afternoon))|it|its|here|the\s+(?:question|query|reply|answer|contractor))\b/i;
-const NAMES_ONE = /\b(?:tq|cfc|iq)[\s-]*\d/i;
 /** The longest question the server takes. */
 export const LONGEST = 500;
-
-/** "What does the contract say about this?" beside an open query: the query is named in the question itself, so the person sees exactly
- *  what is asked. Its number and title only; a question about something else goes as typed. */
-export function withQuery(text: string, query: Pick<AssistantQuery, "ref" | "title"> | null): string {
-  if (!query || !POINTS.test(text) || NAMES_ONE.test(text)) return text;
-  const head = (title: string) => `About ${shortRef(query.ref)}${title ? ` (${title})` : ""}: ${text}`;
-  const whole = head(query.title);
-  return whole.length <= LONGEST ? whole : head("").length <= LONGEST ? head("") : text;
-}

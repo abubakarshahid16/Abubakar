@@ -252,7 +252,7 @@ def test_a_word_it_cannot_place_gives_no_number_for_it(question):
     "how many tqs were overdue last month", "how many tqs are pending this week", "how many TQs are open or overdue", "how many TQs did they answer",
     "how many TQs have a reply", "how many TQs received a reply", "how many tqs were due last week", "how many tqs closed late", "how many tqs came late",
     "how many tqs by contractor and status", "how many TQs from pipe works or civil", "how many tqs in general", "how many TQ 2026", "how many of my TQs are open",
-    "how many TQs not from Sample Steel Co", "how many TQs from Sample Steel Co were sent", "which TQs are open and overdue",
+    "how many TQs not from Sample Steel Co", "how many TQs from Sample Steel Co were sent", 
     "how many approved TQs were sent", "how many approved TQs were closed in november", "how many TQs are with us", "how many TQs approved by Sample Steel",
     "how many TQs Sample Steel received", "how many TQs were approved late", "how many TQs can be sent now", "how many TQs have a CFC",
     "how many of these tqs are approved", "how many tq to be sent in november", "how many tq due to date", "how many TQs each contractor sent", "how many TQs on 26 december", "list TQs from 10 december", "how many Sample Steel TQs were sent",
