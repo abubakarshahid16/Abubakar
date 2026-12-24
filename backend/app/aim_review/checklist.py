@@ -339,7 +339,13 @@ def _catalog(
     # cited ids, no text)
     cat = [c for c in cat if L.usable(by_id[c["book"]])]
     # a best practice is guidance: a checklist asks from it only when the paper cites it or it is one of the books that must be used
-    cat = [c for c in cat if c["book"] in required or c["book"] in cited or not L.is_guidance(by_id[c["book"]])]
+    cat = [
+        c
+        for c in cat
+        if c["book"] in required
+        or c["book"] in cited
+        or not L.is_guidance(by_id[c["book"]])
+    ]
     cat = [c for c in cat if c["book"] in required or not gate_ok(c["book"])]
     required |= {c["book"]: L.WHY_CITED for c in cat if c["book"] in cited and c["book"] not in required}  # fmt: skip
     cat, required = SB.keep(cat, required, kind, scope, cited)

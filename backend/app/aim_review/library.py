@@ -195,7 +195,11 @@ _GUIDANCE = re.compile(r"\s*SABP(?![A-Za-z])", re.IGNORECASE)
 def is_guidance(entry: dict | None) -> bool:
     """Is this held document a best practice (24 Dec 2026)? By its recorded number, else by how its file name starts. It may support
     what a reply says; it is no requirement by itself (only what the contract makes of it)."""
-    return bool(entry) and bool(_GUIDANCE.match(str(entry.get("document_number") or entry.get("filename") or "")))
+    return bool(entry) and bool(
+        _GUIDANCE.match(
+            str(entry.get("document_number") or entry.get("filename") or "")
+        )
+    )
 
 
 def is_own(entry: dict | None) -> bool:
