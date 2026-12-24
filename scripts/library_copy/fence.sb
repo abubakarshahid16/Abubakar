@@ -1,0 +1,5 @@
+(version 1)
+(allow default)
+(deny network*)
+(deny file-write* (subpath (param "LIVE")))
+(deny file-read* (literal (string-append (param "LIVE") "/backend/.env")) (subpath (string-append (param "LIVE") "/backend/data")))
