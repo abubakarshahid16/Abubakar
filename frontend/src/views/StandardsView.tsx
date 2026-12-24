@@ -109,7 +109,7 @@ export function StandardsView({ isAdmin = false }: { isAdmin?: boolean }) {
 
       {NEW_LOOK && waiting > 0 && (
         <Notice title={`${waiting.toLocaleString("en-US")} ${waiting === 1 ? "standard waits" : "standards wait"} for an administrator`}>
-          <span data-testid="standards-waiting">Reviews do not use {waiting === 1 ? "it" : "them"} until an administrator confirms {waiting === 1 ? "it" : "them"}. {isAdmin ? <a className="kit-link kit-link--action" href="/admin">Open Administration to look at them</a> : "Everyone can still read and search them."}</span>
+          <span data-testid="standards-waiting">{waiting === 1 ? "It was" : "They were"} added by someone who is not an administrator, and nobody has confirmed {waiting === 1 ? "it" : "them"} yet. {isAdmin ? <a className="kit-link kit-link--action" href="/admin">Open Administration to look at them</a> : "Everyone can still read and search them."}</span>
         </Notice>
       )}
 
@@ -210,7 +210,7 @@ function StandardRow({
         )}
         {/* SAID ONCE, NOT ON EVERY ROW (owner, 27 Nov 2026 10:25): "Active" was on all 272 rows; the list says once that a book is in
             force unless marked, and only a superseded book carries a chip */}
-        {NEW_LOOK && standard.held_for_confirmation ? <Tag>Reviews do not use it yet</Tag> : null}
+        {NEW_LOOK && standard.held_for_confirmation ? <Tag>Not confirmed yet</Tag> : null}
         {NEW_LOOK ? (standard.superseded ? <StatusChip word="Superseded" /> : null) : standard.superseded ? (
           <span className="rounded bg-warn-500/20 px-2 py-0.5 text-xs text-warn-500">
             Superseded

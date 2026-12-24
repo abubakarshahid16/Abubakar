@@ -650,8 +650,8 @@ class StandardSummary(BaseModel):
                     "'none required' and never renders as readiness")
     awaiting_verification: int
     held_for_confirmation: bool | None = Field(
-        None, description="true while it waits for an administrator (#620): reviews leave "
-                          "it out until then. null on a list that does not say")
+        None, description="true while it waits for an administrator to confirm it (#620). "
+                          "null on a list that does not say")
 
 
 class StandardInventoryEntry(StandardSummary):

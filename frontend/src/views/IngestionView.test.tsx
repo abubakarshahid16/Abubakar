@@ -210,13 +210,13 @@ describe("ingestion navigation", () => {
 
 describe("the first sentence", () => {
   it.runIf(NEW_LOOK)("counts the whole library with the Dashboard's own figures, and calls only one paper being read", async () => {
-    mockApi({ metrics: makeMetrics({ worker: { ...idleFullWorker, pending_count: 471 } }) });
+    mockApi({ metrics: makeMetrics({ worker: { ...idleFullWorker, pending_count: 517 } }) });
     const served = globalThis.fetch;
     vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => String(input).includes("/dashboard/brief")
-      ? Promise.resolve(new Response(JSON.stringify({ as_of: "", today: "2026-03-15", queries: null, changes: [], documents: { total: 2017, ready: 1546, reading: 471, not_searchable: 0, kinds: [], added: [], needs: [], same_number: [], boundary: "" } }), { status: 200, headers: { "Content-Type": "application/json" } }))
+      ? Promise.resolve(new Response(JSON.stringify({ as_of: "", today: "2026-03-15", queries: null, changes: [], documents: { total: 2017, ready: 1546, reading: 468, not_searchable: 3, kinds: [], added: [], needs: [], same_number: [], boundary: "" } }), { status: 200, headers: { "Content-Type": "application/json" } }))
       : served(input)));
     await openIngestion();
-    await waitFor(() => expect(screen.getByTestId("ingestion-summary")).toHaveTextContent("1,546 of 2,017 papers can be searched now; 471 waiting to be read."));
+    await waitFor(() => expect(screen.getByTestId("ingestion-summary")).toHaveTextContent("1,546 of 2,017 papers can be searched now; 468 are waiting or being read; 3 cannot be searched."));
   });
 });
 

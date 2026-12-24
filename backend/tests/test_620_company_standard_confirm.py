@@ -284,8 +284,8 @@ def test_the_admin_list_and_confirm_release_a_held_standard():
     assert err.value.status_code == 422
 
 
-def test_the_library_says_which_standards_reviews_do_not_use_yet():
-    """The list and what a review leaves out come from one rule, so the page's figure is the review's own."""
+def test_the_library_marks_the_standards_that_wait_for_an_administrator():
+    """The mark and the administrator's own list come from one rule, so the two figures agree."""
     from fastapi import Response
     from starlette.requests import Request
 

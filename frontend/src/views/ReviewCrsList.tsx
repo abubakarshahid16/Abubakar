@@ -101,7 +101,8 @@ export function registerStatus(run: ReviewRunSummary): string {
     const word = state === "signed" ? "Signed off" : state === "changed" ? "Changed since sign-off" : "Not signed off yet";
     return countsOf(run)?.stopped ? `${word} (stopped early)` : word;
   }
-  return run.crs_issued_at ? "Signed off" : "Not signed off yet";
+  if (run.crs_issued_at) return "Signed off";
+  return run.engineer_final_code ? "Final code recorded, not signed" : "Not signed off yet"; // the review page's own words
 }
 
 /** Which files a run has, by the facts the list carries: a finished general review has its team copy and client sheet, and its

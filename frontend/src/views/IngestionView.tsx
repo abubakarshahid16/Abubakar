@@ -534,7 +534,6 @@ export function IngestionView({
   const [documentTotal, setDocumentTotal] = useState<number | null>(null);
 
   const load = useCallback(async () => {
-    if (NEW_LOOK) void dashboardBrief().then((r) => setPapers(r.ok ? r.data.documents : null));
     // An explicit limit: without one the server stops at 20 and the three
     // groups below were counted over 20 rows with no denominator.
     const [m, d] = await Promise.all([
@@ -570,6 +569,13 @@ export function IngestionView({
       return connection.state === "online" ? load() : undefined;
     }, [connection.state, load]),
     busy,
+    connection.state === "online",
+  );
+
+  // on its own slow turn, and the turn waits for the answer: the brief is heavier than this page's own figures. A failed read keeps the last one.
+  usePoll(
+    useCallback(() => (NEW_LOOK ? dashboardBrief().then((r) => { if (r.ok) setPapers(r.data.documents); }) : undefined), []),
+    false,
     connection.state === "online",
   );
 
@@ -636,7 +642,7 @@ export function IngestionView({
       {NEW_LOOK && (
         <p data-testid="ingestion-summary" className="mt-3 text-sm text-slateish-200">
           {/* every count states its boundary (CLAUDE.md rule 4): over the newest documents this screen read, when the list was cut */}
-          {papers ? `${papers.ready.toLocaleString("en-US")} of ${papers.total.toLocaleString("en-US")} papers can be searched now; ${(activeWorker?.pending_count ?? 0).toLocaleString("en-US")} waiting to be read${currentName ? "; one is being read now" : ""}.`
+          {papers ? `${papers.ready.toLocaleString("en-US")} of ${papers.total.toLocaleString("en-US")} papers can be searched now; ${papers.reading.toLocaleString("en-US")} ${papers.reading === 1 ? "is" : "are"} waiting or being read${papers.not_searchable > 0 ? `; ${papers.not_searchable.toLocaleString("en-US")} cannot be searched` : ""}.`
             : `${cutOff ? `Of the newest ${documents.length} documents you can open, ` : ""}${finished.length} ${cutOff ? (finished.length === 1 ? "is" : "are") : `document${finished.length === 1 ? " is" : "s are"}`} read and searchable; ${activeWorker?.pending_count ?? 0} waiting${inProgress.length ? `; ${inProgress.length} being read now` : ""}.`}
         </p>
       )}

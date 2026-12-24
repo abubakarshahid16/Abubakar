@@ -281,11 +281,11 @@ export function DashboardView({
             2026-09-30), so this one is named for what it counts. */}
         <Headline
           label="System warnings"
-          value={String(metrics.warnings.length)}
-          tone={metrics.warnings.length === 0 ? "good" : "warn"}
+          value={String(toLook)}
+          tone={toLook === 0 ? "good" : "warn"}
           note={
-            metrics.warnings.length === 0
-              ? "Nothing is wrong that the system can detect."
+            toLook === 0
+              ? (metrics.warnings.length > 0 ? "Only plain facts, listed below. They need nobody." : "Nothing is wrong that the system can detect.")
               : "Listed below, each with what it means and what to do."
           }
         />

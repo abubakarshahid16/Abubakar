@@ -166,7 +166,7 @@ describe("the library list", () => {
     const { unmount } = render(<StandardsView isAdmin />);
     expect(await screen.findByText("2 standards wait for an administrator")).toBeTruthy();
     expect(screen.getByRole("link", { name: /Open Administration/ })).toHaveAttribute("href", "/admin");
-    expect(screen.getAllByText("Reviews do not use it yet")).toHaveLength(2);
+    expect(screen.getAllByText("Not confirmed yet")).toHaveLength(2);
     unmount();
     mockApi();
     render(<StandardsView isAdmin />);
