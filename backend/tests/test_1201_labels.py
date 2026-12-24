@@ -162,3 +162,18 @@ def test_open_items_name_their_standard_and_log_no_name(caplog):
     assert name not in " ".join(gate["blockers"])
     source = Path(crs_issue.__file__).read_text(encoding="utf-8")
     assert "logging" not in source and "logger" not in source
+
+
+def test_upper_casing_a_whole_paper_keeps_every_place():
+    """The quick way gives the slow way's answer, letter for letter, also where a letter would grow ("\u00df")."""
+    from app import standard_ids as S
+
+    def slow(text):
+        folded = S._DASHES.sub("-", text)
+        return "".join(c.upper() if len(c.upper()) == 1 else c for c in folded)
+
+    every = "".join(chr(n) for n in range(0x20, 0x3000))
+    alone = "".join(c for c in every if len(c.upper()) == 1)
+    for text in (every, alone, "api std 610 \u2013 \u00df", "\u03bf\u03c3 api 6d", ""):
+        assert S._same_length_upper(text) == slow(text)
+        assert len(S._same_length_upper(text)) == len(text)

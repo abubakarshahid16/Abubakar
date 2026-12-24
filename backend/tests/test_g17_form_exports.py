@@ -1,5 +1,5 @@
-"""Goal 17, the FORM of two exports (invented values only; no model, no network): the technical query's Word reply reads as a
-professional technical reply, and the management PDF carries the dashboard's own figures with a boundary, a stamp and page numbers."""
+"""Goal 17, the FORM of an export (invented values only; no model, no network): the technical query's Word reply reads as a
+professional technical reply. The management PDF: test_management_report.py."""
 
 from __future__ import annotations
 
@@ -7,8 +7,6 @@ import json
 import re
 import zipfile
 from xml.etree import ElementTree as ET
-
-import pymupdf
 
 from app import technical_query_docx as D
 from tests.test_tq_g_feature_off import (
@@ -106,59 +104,6 @@ def test_an_approved_reply_carries_no_draft_words(tmp_path, monkeypatch):
     assert re.search(r"\*\*|__", _text(root)) is None
 
 
-def test_the_management_report_has_the_dashboard_figures_a_stamp_and_page_numbers(monkeypatch):
-    from app import access, deliverables, management_figures
-
-    scope = access.AccessScope("u1", frozenset(), unrestricted=True, capabilities=frozenset({"admin"}))
-    fake_reviews = {"reviews_awaiting_decision": 3, "reviews_running": 2, "reviews_signed": 7, "papers_with_a_review": 11}
-    from app import main
-
-    monkeypatch.setattr(main, "review_dashboard_figures", lambda s: fake_reviews)
-    monkeypatch.setattr(management_figures.tq, "metrics", lambda *a, **k: {
-        "total": 20, "awaiting_review": 4, "approved": 1, "send_pending": 0, "changes_requested": 2, "resolved": 9, "overdue": 1,
-        "open_with_due_date": 5})
-    figures = management_figures.collect(scope)
-    assert figures["reviews"]["waiting"] == 5 and figures["reviews"]["done"] == 7
-    assert figures["queries"] == {**figures["queries"], "waiting": 5, "drafted": 7, "answered": 9}
-    path = deliverables.render_management_report(allowed_document_ids=scope.allowed_document_ids, figures=figures)
-    doc = pymupdf.open(str(path))
-    text = "\n".join(p.get_text() for p in doc)
-    assert "waiting (running or awaiting a decision)" in text and "5  (2 running, 3 awaiting a decision)" in text
-    assert "done (signed by an engineer)" in text and "waiting for a person" in text and "answered (resolved)" in text
-    assert "Review findings" in text and "of the documents you may read" in text
-    assert re.search(r"Generated: \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", text)
-    assert f"Page 1 of {len(doc)}" in text
-    doc.close()
-
-
-def test_an_unreadable_figure_is_said_never_shown_as_zero(monkeypatch):
-    from app import access, deliverables, main, management_figures
-
-    def boom(s):
-        raise ValueError("x")
-
-    monkeypatch.setattr(main, "review_dashboard_figures", boom)
-    scope = access.AccessScope("u1", frozenset(), unrestricted=True)
-    figures = management_figures.collect(scope)
-    assert figures["reviews"] is None
-    doc = pymupdf.open(str(deliverables.render_management_report(figures=figures)))
-    assert "could not be read" in doc[0].get_text()
-    doc.close()
-
-
-def test_the_report_figures_equal_the_dashboard_routes_own_figures():
-    from app import access, main, management_figures
-    from app import technical_queries as tq
-
-    scope = access.AccessScope("u1", frozenset(), unrestricted=True, capabilities=frozenset({"admin"}))
-    tq.ensure_schema()
-    dash = main.review_dashboard_figures(scope)
-    got = management_figures.collect(scope)
-    assert got["reviews"]["done"] == dash["reviews_signed"]
-    assert got["reviews"]["waiting"] == dash["reviews_awaiting_decision"] + dash["reviews_running"]
-    assert got["queries"]["total"] == tq.metrics("u1", True, True)["total"]
-
-
 def test_quotes_and_appendix_are_character_for_character_but_the_answer_renders(tmp_path, monkeypatch):
     monkeypatch.setattr(D, "_document_names", lambda ids: {"d1": "SYN_A_B.pdf"})
     quote = "Use 2*DN and 3*DN, `x`, **y**"
@@ -174,61 +119,6 @@ def test_quotes_and_appendix_are_character_for_character_but_the_answer_renders(
 
 
 # ---- live read of 16 Dec 2026: the PDF held no figure (one page of text, 0 image objects); the Word reply was no letter
-
-
-def _images(doc) -> int:
-    return sum(len(p.get_images(full=True)) for p in doc)
-
-
-def test_the_management_report_draws_its_figures_as_pictures_when_there_is_data(monkeypatch):
-    from app import access, deliverables, main, management_figures
-
-    scope = access.AccessScope("u1", frozenset(), unrestricted=True, capabilities=frozenset({"admin"}))
-    monkeypatch.setattr(main, "review_dashboard_figures", lambda s: {
-        "reviews_awaiting_decision": 3, "reviews_running": 2, "reviews_signed": 7, "papers_with_a_review": 11})
-    monkeypatch.setattr(management_figures.tq, "metrics", lambda *a, **k: {"total": 20, "awaiting_review": 4, "resolved": 9})
-    figures = management_figures.collect(scope)
-    doc = pymupdf.open(str(deliverables.render_management_report(allowed_document_ids=None, figures=figures)))
-    assert _images(doc) >= 2  # reviews and queries drawn
-    text = "\n".join(p.get_text() for p in doc)
-    assert "No figure: no data" in text  # the deliverables chart: none held in this empty database, said in its place
-    doc.close()
-    png = deliverables.chart_png("Document reviews", [("Running", 2), ("Signed", 7)])
-    assert png[:8] == b"\x89PNG\r\n\x1a\n"
-
-
-def test_the_management_report_says_no_figure_when_there_is_no_data(monkeypatch):
-    from app import access, deliverables, main, management_figures
-
-    def boom(s):
-        raise ValueError("x")
-
-    monkeypatch.setattr(main, "review_dashboard_figures", boom)
-    monkeypatch.setattr(management_figures.tq, "metrics", lambda *a, **k: {"total": 0})
-    figures = management_figures.collect(access.AccessScope("u1", frozenset(), unrestricted=True))
-    doc = pymupdf.open(str(deliverables.render_management_report(figures=figures)))
-    text = "\n".join(p.get_text() for p in doc)
-    assert _images(doc) == 0
-    # a figure the report could not read gets no new box (its lines say so); one read with every count 0 says so in its place
-    assert "Document reviews\nNo figure" not in text and "the figure could not be read" not in text
-    assert "No figure: no data (every count is 0)" in text
-    doc.close()
-    # no figures at all: nothing new is drawn but the deliverables' own chart box
-    assert [c["title"] for c in deliverables.chart_series(None, [])] == ["Deliverables by status"]
-
-
-def test_each_chart_says_whose_items_it_counts_as_of_when_and_what_it_leaves_out():
-    from app import deliverables
-
-    figures = {"boundary": "of the documents you may read", "queries": {"waiting": 1, "drafted": 2, "answered": 3},
-               "findings": {"by_status": {f"s{n}": n + 1 for n in range(8)}, "boundary": "the findings of the papers you may read"},
-               "reviews": {"running": 1}}  # read, but missing counts: charted as a box with its reason
-    charts = {c["title"]: c for c in deliverables.chart_series(figures, [], "2026-12-16T09:00:00Z")}
-    assert charts["Technical queries and CFCs"]["note"] == "Queries you may see. As of 2026-12-16T09:00:00Z (UTC)."
-    f = charts["Review findings by status"]
-    assert len(f["bars"]) == 6 and f["note"].endswith("Top 6 of 8 statuses; others not shown.") and "As of" in f["note"]
-    assert charts["Document reviews"]["bars"] is None and charts["Document reviews"]["why"] == "its figures could not be charted"
-    assert "counts of the documents you may read" in charts["Document reviews"]["note"]
 
 
 def test_the_reply_is_a_letter_with_an_addressee_a_readable_subject_and_a_closing(tmp_path, monkeypatch):

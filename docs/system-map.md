@@ -176,6 +176,8 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `api.correspondence` | Admin routes: counts of recognised correspondence by kind, reply state and work-queue action (no text, no titles), and the numbers held out of search |
 | `api.drawing_tags` | Routes: where a tag stands on the drawings the caller may read (document, page, rectangle, how read), and every tag read on one drawing (2 Dec 2026) |
 | `api.register` | Routes: the document register (its buttons and one page of rows), one document's register record with its field history, and an engineer's correction of one field (library editor permission; audited by field name only) (2 Dec 2026) |
+| `api.dashboard_brief` | Route: the Dashboard's brief, one read-only answer (24 Dec 2026) |
+| `dashboard_brief` | What needs a person on the Dashboard: late, waiting and due queries (the TQ and CFC page's own rows), reading progress, papers added, the register's needs, and what changed since yesterday. Only what the caller may open; it counts nothing a second way; no model, no write (24 Dec 2026) |
 | `api.drawing_pictures` | Routes: an administrator's "read drawing pages now" for one document, and the progress of reading drawing pages as pictures (counts only) |
 | `api.document_classification` | Routes: what a document is - classification, kind, the playbook review |
 | `api.document_files` | Routes: a document's pages, page images, original file, workbook, chunks, excluded text and page ledger |
@@ -186,7 +188,9 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `technical_queries` | The technical-query records (queries, messages, attachments, evidence, drafts, decisions, sends, routing rules, events): import and follow-up linking, evidence with exact-quote and supersession checks, the reviewer capability and its gates, stale attachment evidence review |
 | `technical_query_docx` | The Word response for a technical query: the email's question, attachment text and confirmed question apart, the answer, cited passages and verified evidence only, with document names rather than ids |
 | `technical_query_clean` | The last step before a query reply is written into a Word file, a PDF form or an e-mail (23 Dec 2026): Markdown signs read as real bold or taken away over a whole line, words that name the AI program taken out, and the check of every part of an approved file (a name left in our words stops it, a name in the contractor's own words never does) |
-| `management_figures` | The figures of the management report (reviews waiting and done, queries waiting, drafted and answered, open findings), read from the dashboard's own functions with their boundary; an unreadable figure is said, never a 0 |
+| `management_figures` | The figures of the management report, each read from the function its Dashboard request uses; a part that could not be read is None and is named, never a 0 |
+| `management_words` | The report's sentences: the Dashboard's own (`needsYou.ts`), both held to one file of cases, `needsCases.json` |
+| `management_report` | The management report as a PDF: one page with what is late, what waits and what to decide, then the lists behind it |
 | `attachment_safety` | A static check of a contractor PDF for active content (scripts, launch actions, embedded files); not an antivirus scan, and labelled so |
 | `technical_query_questions` | The questions a query's attachment asks, proposed one by one with their page by the LOCAL model for an engineer to tick; a question whose words are not on the page is dropped; no page is copied in bulk |
 | `technical_query_match` | What an evidence passage of a technical query shows beside it, decided by code: its clause locator (the nearest heading above it, never a guess) and how many of the question's key terms it holds (information only: no "not covered" verdict is drawn from it); passages are ranked by the reranker's own score |

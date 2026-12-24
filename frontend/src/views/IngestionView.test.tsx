@@ -7,11 +7,12 @@
  * worked on is named rather than keyed, and an idle screen teaches instead of
  * sitting blank.
  */
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import App from "../App";
+import { NEW_LOOK } from "../look";
 import type { Health } from "../api/client";
 import type { DocumentRecord, Metrics, WorkerStatus } from "../types/api";
 
@@ -175,7 +176,7 @@ function mockApi({
 
 async function openIngestion() {
   render(<App />);
-  await userEvent.click(await screen.findByRole("button", { name: /Ingestion/ }));
+  await userEvent.click(await screen.findByRole("button", { name: /Files being read/ }));
 }
 
 afterEach(() => {
@@ -188,22 +189,34 @@ describe("ingestion navigation", () => {
     mockApi();
     render(<App />);
     const nav = await screen.findByRole("navigation", { name: "Main" });
-    const item = within(nav).getByRole("button", { name: /Ingestion/ });
+    const item = within(nav).getByRole("button", { name: /Files being read/ });
     expect(within(item).queryByText(/not built/i)).toBeNull();
   });
 
   it("no longer says the screen is a placeholder", async () => {
     mockApi();
     await openIngestion();
-    // "Ingestion" is both the nav item and the page heading, so scope to the
+    // "Files being read" is both the nav item and the page heading, so scope to the
     // heading rather than asserting the word appears once.
     // The page draws its title once while its figures load and again, in a new place in the tree, once they arrive: the same words
     // in the same spot for a reader, but a new element. Wait for the title, then look it up afresh rather than holding the first one
     // (the first can be replaced in between: 27 Nov 2026, seen once Ingestion began loading when opened).
-    await screen.findByRole("heading", { level: 1, name: "Ingestion" });
-    expect(screen.getByRole("heading", { level: 1, name: "Ingestion" })).toBeInTheDocument();
+    await screen.findByRole("heading", { level: 1, name: "Files being read" });
+    expect(screen.getByRole("heading", { level: 1, name: "Files being read" })).toBeInTheDocument();
     expect(screen.queryByText(/placeholder/i)).toBeNull();
     expect(screen.queryByText(/not built yet/i)).toBeNull();
+  });
+});
+
+describe("the first sentence", () => {
+  it.runIf(NEW_LOOK)("counts the whole library with the Dashboard's own figures, and calls only one paper being read", async () => {
+    mockApi({ metrics: makeMetrics({ worker: { ...idleFullWorker, pending_count: 517 } }) });
+    const served = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => String(input).includes("/dashboard/brief")
+      ? Promise.resolve(new Response(JSON.stringify({ as_of: "", today: "2026-03-15", queries: null, changes: [], documents: { total: 2017, ready: 1546, reading: 468, not_searchable: 3, kinds: [], added: [], needs: [], same_number: [], boundary: "" } }), { status: 200, headers: { "Content-Type": "application/json" } }))
+      : served(input)));
+    await openIngestion();
+    await waitFor(() => expect(screen.getByTestId("ingestion-summary")).toHaveTextContent("1,546 of 2,017 papers can be searched now; 468 are waiting or being read; 3 cannot be searched."));
   });
 });
 

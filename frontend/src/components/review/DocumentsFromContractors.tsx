@@ -61,7 +61,7 @@ export function DocumentsFromContractors(
       <section className="rounded-[var(--radius-md)] border border-dashed border-ink-600 bg-ink-850 p-6">
         <h2 className="text-lg font-semibold text-slateish-100">No documents from contractors yet</h2>
         <p className="mt-2 max-w-2xl text-sm text-slateish-300">
-          Upload a datasheet on the Documents page and set its role to
+          Upload a datasheet on the Documents page and set &ldquo;Use it as&rdquo; to
           contractor submittal to review it here.
         </p>
       </section>

@@ -69,7 +69,7 @@ describe("Ingestion document list", () => {
       const line = screen.getByTestId("page-updated");
       expect(line).toHaveTextContent("Updates every 15 seconds");
       expect(line.closest("header")).not.toBeNull();
-      expect(screen.getByRole("heading", { level: 1, name: "Ingestion" })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { level: 1, name: "Files being read" })).toBeInTheDocument();
     } else {
       expect(screen.getByText("Updates every 15 seconds")).toBeInTheDocument();
     }

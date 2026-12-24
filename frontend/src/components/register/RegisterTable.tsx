@@ -14,6 +14,7 @@ import {
   registerPage,
   type RegisterField,
   type RegisterFlag,
+  type RegisterNeedId,
   type RegisterPage,
   type RegisterRow,
   type RegisterSort,
@@ -49,12 +50,12 @@ export function buttonWords(label: string, count: number, hidden: number): strin
  *  correspondence rows). The two facts stay apart: a dash is a value this kind of paper does not carry, a question mark one that is
  *  on the paper but could not be read. The legend above the table says so in words; each mark carries its words as hidden text (a
  *  screen reader reads them, a copy of the cell takes them) and its reason on pointing. A value is never filled in. */
-export const EMPTY_MARK: Record<RegisterFlag["state"], string> = { not_applicable: "–", not_read: "?", not_yet: "…" };
+export const EMPTY_MARK: Record<RegisterFlag["state"], string> = { not_applicable: "–", not_read: "?", not_yet: "…", not_found: "×", waiting: "…" };
 
 /** The Type cell: the recorded type, else the kind the one decision gave, marked as such (so the cell, the filter and the sort agree). */
 export function typeCell(row: { type: string | null; type_words: string }): string | null {
   if (row.type) return row.type_words;
-  return row.type_words && row.type_words !== "Unknown" ? `${row.type_words} (read from the paper)` : null;
+  return row.type_words && row.type_words !== "Unknown" && !row.type_words.endsWith("type unclear") ? `${row.type_words} (read from the paper)` : null;
 }
 
 function Cell({ row, field }: { row: RegisterRow; field: RegisterField }) {
@@ -89,7 +90,8 @@ export function legendWords(rows: RegisterRow[]): string | null {
   const parts: string[] = [];
   if (used.has("not_applicable")) parts.push("– not on this kind of paper (a query or a letter has no revision or status)");
   if (used.has("not_read")) parts.push("? on the paper but could not be read");
-  if (used.has("not_yet")) parts.push("… not read yet");
+  if (used.has("not_found")) parts.push("× not found on the paper");
+  if (used.has("not_yet") || used.has("waiting")) parts.push(!used.has("waiting") ? "… not checked" : used.has("not_yet") ? "… not checked, or not read yet" : "… not read yet");
   return parts.length ? `In the table: ${parts.join("; ")}. Point at a mark for the reason. Nothing is filled in.` : null;
 }
 
@@ -99,7 +101,13 @@ export function RegisterTable({
   onDetails,
   onReview,
   refreshKey = 0,
+  scope,
+  onPage,
 }: {
+  /** Each answer, so the page around the table says the count of the list it holds, its own filters included. */
+  onPage?: (page: RegisterPage) => void;
+  /** The page around the table already chose the kind, the need and the words to find: its own buttons and Find field are left out. */
+  scope?: { button: string; needs: RegisterNeedId | null; q: string };
   /** Walk finding W18: go to the review page with this document chosen. Absent: no button. */
   onReview?: (documentId: string) => void;
   onAvailable?: (available: boolean) => void;
@@ -112,22 +120,26 @@ export function RegisterTable({
 }) {
   const [page, setPage] = useState<RegisterPage | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
-  const [button, setButton] = useState("all");
+  const [ownButton, setButton] = useState("all");
   const [sort, setSort] = useState<RegisterSort>("number");
   const [direction, setDirection] = useState<"asc" | "desc">("asc");
   const [offset, setOffset] = useState(0);
-  const [q, setQ] = useState("");
+  const [ownQ, setQ] = useState("");
+  const button = scope?.button ?? ownButton, q = scope?.q ?? ownQ, need = scope?.needs ?? null;
   const [teams, setTeams] = useState<string[]>([]);
   const [filters, setFilters] = useState<Partial<Record<FilterColumn, string>>>({});
+  useEffect(() => setOffset(0), [scope?.button, scope?.needs, scope?.q]);
   const seq = useRef(0);
   const told = useRef(false);
 
   const read = useCallback(async () => {
     const mine = ++seq.current;
-    const r = await registerPage({ button, sort, direction, offset, limit: PAGE, q, team: teams, filters });
+    const r = await registerPage({ button, needs: need, sort, direction, offset, limit: PAGE, q, team: teams, filters });
     if (mine !== seq.current) return;
     if (r.ok) {
+      if (r.data.total > 0 && r.data.rows.length === 0 && offset > 0) { setOffset(Math.floor((r.data.total - 1) / PAGE) * PAGE); return; } // the last page was cleared
       setPage(r.data);
+      onPage?.(r.data);
       setFailed(null);
       if (!told.current) { told.current = true; onAvailable?.(true); }
     } else if (!told.current) {
@@ -136,7 +148,7 @@ export function RegisterTable({
     } else {
       setFailed(r.error.message);
     }
-  }, [button, sort, direction, offset, q, teams, filters, onAvailable]);
+  }, [button, need, sort, direction, offset, q, teams, filters, onAvailable, onPage]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => { void read(); }, page ? 200 : 0);
@@ -144,7 +156,7 @@ export function RegisterTable({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `page` only decides the first read's delay
   }, [read, refreshKey]);
 
-  if (!page) return failed ? <Notice tone="problem">{failed}</Notice> : <Small>Loading the register…</Small>;
+  if (!page) return failed ? <Notice tone="problem">{failed}</Notice> : <Small>Loading your papers…</Small>;
 
   const choose = (id: string) => { setButton(id); setOffset(0); };
   const toggleTeam = (t: string) => { setTeams((now) => (now.includes(t) ? now.filter((x) => x !== t) : [...now, t])); setOffset(0); };
@@ -154,7 +166,7 @@ export function RegisterTable({
 
   return (
     <Stack gap={3}>
-      <Row gap={2} label="Document types">
+      {scope ? null : <><Row gap={2} label="Document types">
         {page.buttons.map((b) => (
           <Button key={b.id} size="sm" aria-pressed={button === b.id} onClick={() => choose(b.id)}
             data-testid={`register-button-${b.id}`}>
@@ -162,10 +174,10 @@ export function RegisterTable({
           </Button>
         ))}
       </Row>
-      <Small>{page.boundary} Each number is the number of documents its list shows.</Small>
+      <Small>{page.boundary} Each number is the number of documents its list shows.</Small></>}
       <Row gap={3} label="Find and sort">
-        <TextField id="register-find" label="Find" placeholder="Number, title or file name" value={q}
-          onChange={(e) => { setQ(e.target.value); setOffset(0); }} />
+        {scope ? null : <TextField id="register-find" label="Find" placeholder="Number, title or file name" value={q}
+          onChange={(e) => { setQ(e.target.value); setOffset(0); }} />}
         <SelectField id="register-sort" label="Sort by" value={sort} onChange={(e) => { setSort(e.target.value as RegisterSort); setOffset(0); }}>
           {FILTER_COLUMNS.map((c) => <option key={c} value={c}>{COLUMN_WORDS[c]}</option>)}
           <option value="name">File name</option>

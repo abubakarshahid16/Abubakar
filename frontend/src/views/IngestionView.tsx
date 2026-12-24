@@ -21,6 +21,7 @@ import { SectionFold } from "../components/look/LookParts";
 import { NEW_LOOK } from "../look";
 import { useCallback, useState } from "react";
 
+import { dashboardBrief, type DashboardBrief } from "../api/dashboardBrief";
 import { usePoll } from "../hooks/usePoll";
 
 import { api } from "../api/client";
@@ -173,7 +174,7 @@ function DocumentProgress({ doc }: { doc: DocumentRecord }) {
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <p className="text-sm font-medium text-slateish-200">{doc.filename}</p>
         <p className={NEW_LOOK ? "tabular-nums text-xs text-slateish-400" : "font-mono text-xs text-slateish-400"}>
-          {doc.page_count != null ? `${nf.format(doc.page_count)} pages` : "reading the manifest"}
+          {doc.page_count != null ? `${nf.format(doc.page_count)} pages` : "counting its pages"}
         </p>
       </div>
 
@@ -527,6 +528,8 @@ export function IngestionView({
   const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [documents, setDocuments] = useState<DocumentRecord[] | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
+  // the whole library in the Dashboard's own figures; null (or an older server) leaves the sentence over the newest papers
+  const [papers, setPapers] = useState<DashboardBrief["documents"] | null>(null);
   // How many documents the reader can open in all, when the server said.
   const [documentTotal, setDocumentTotal] = useState<number | null>(null);
 
@@ -569,6 +572,13 @@ export function IngestionView({
     connection.state === "online",
   );
 
+  // on its own slow turn, and the turn waits for the answer: the brief is heavier than this page's own figures. A failed read keeps the last one.
+  usePoll(
+    useCallback(() => (NEW_LOOK ? dashboardBrief().then((r) => { if (r.ok) setPapers(r.data.documents); }) : undefined), []),
+    false,
+    connection.state === "online",
+  );
+
   const worker = connection.state === "online" ? connection.health.ingestion : null;
   // The document being processed comes from the SCOPED metrics, never from
   // health: health is unauthenticated and a document id is not public.
@@ -580,7 +590,7 @@ export function IngestionView({
   // the new look: the kit's one page header, with "Updates every N seconds" in its one place under the lead (H's audit 67)
   const pageIdentity = NEW_LOOK ? <PageHeader title={TITLE} lead={LEAD} /> : (
     <div className="mb-4">
-      <h1 className="text-lg font-semibold text-slateish-200">Ingestion</h1>
+      <h1 className="text-lg font-semibold text-slateish-200">Files being read</h1>
       <p className="mt-0.5 text-sm text-slateish-400">
         {LEAD}
       </p>
@@ -632,7 +642,8 @@ export function IngestionView({
       {NEW_LOOK && (
         <p data-testid="ingestion-summary" className="mt-3 text-sm text-slateish-200">
           {/* every count states its boundary (CLAUDE.md rule 4): over the newest documents this screen read, when the list was cut */}
-          {`${cutOff ? `Of the newest ${documents.length} documents you can open, ` : ""}${finished.length} ${cutOff ? (finished.length === 1 ? "is" : "are") : `document${finished.length === 1 ? " is" : "s are"}`} read and searchable; ${activeWorker?.pending_count ?? 0} waiting${inProgress.length ? `; ${inProgress.length} being read now` : ""}.`}
+          {papers ? `${papers.ready.toLocaleString("en-US")} of ${papers.total.toLocaleString("en-US")} papers can be searched now; ${papers.reading.toLocaleString("en-US")} ${papers.reading === 1 ? "is" : "are"} waiting or being read${papers.not_searchable > 0 ? `; ${papers.not_searchable.toLocaleString("en-US")} cannot be searched` : ""}.`
+            : `${cutOff ? `Of the newest ${documents.length} documents you can open, ` : ""}${finished.length} ${cutOff ? (finished.length === 1 ? "is" : "are") : `document${finished.length === 1 ? " is" : "s are"}`} read and searchable; ${activeWorker?.pending_count ?? 0} waiting${inProgress.length ? `; ${inProgress.length} being read now` : ""}.`}
         </p>
       )}
 

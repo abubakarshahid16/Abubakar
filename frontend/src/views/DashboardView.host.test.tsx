@@ -192,7 +192,7 @@ describe("the dashboard for a reader who may not see the machine", () => {
       }),
     );
 
-    expect(await screen.findByText(/Tier 2 \(Explain\) may be slow or fail/)).toBeTruthy();
+    expect((await screen.findAllByText(/Tier 2 \(Explain\) may be slow or fail/)).length).toBeGreaterThan(0);
   });
 });
 

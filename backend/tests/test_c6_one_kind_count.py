@@ -139,7 +139,7 @@ def test_a_place_reading_another_field_is_caught(library, monkeypatch):
         with db.connect() as conn:
             rows = conn.execute("SELECT kind, COUNT(*) FROM document_kinds GROUP BY kind").fetchall()
         got = {r[0]: r[1] for r in rows}
-        return {"by_kind": [{"kind": b, "label": w, "count": got.get(b, 0)} for b, w in R.BUTTONS],
+        return {"by_kind": [{"kind": b, "label": w, "count": got.get(b, 0)} for b, w in R.BUTTONS if b not in R.SHOWN_AS],
                 "kind_boundary": None, "awaiting_type": 0}
 
     monkeypatch.setattr(classification, "_by_kind", by_recorded_kind)

@@ -39,7 +39,7 @@ const MODES: { value: AnalysisMode; label: string; description: string }[] = [
 ];
 
 const TOGGLES: { key: keyof AnalysisToggles; label: string; hint: string }[] = [
-  { key: "gaps", label: "Gap analysis", hint: "Compare documents against a nominated baseline." },
+  { key: "gaps", label: "Gap analysis", hint: "Compare documents with the one you choose as the reference." },
   {
     key: "market",
     label: "Public market sample (sample data)",

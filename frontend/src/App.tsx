@@ -18,7 +18,7 @@ import { useSessionExpiry } from "./hooks/useSessionExpiry";
 import type { AuthStatus, Me } from "./types/api";
 import { FinishedReviewNotice } from "./components/review/workspace/FinishedReviewNotice";
 import { clearWatchedReviews, setWatchOwner } from "./components/review/workspace/reviewWatch";
-import { WORKSPACE_PANEL, documentFromSearch, reviewPageFor, workspaceSearch } from "./components/review/workspace/workspaceRoute";
+import { WORKSPACE_PANEL, asksUnsigned, documentFromSearch, reviewPageFor, workspaceSearch } from "./components/review/workspace/workspaceRoute";
 import type { WorkspaceLocation, WorkspaceTab } from "./components/review/workspace/contract";
 import { LeaveConfirm } from "./components/review/workspace/LeaveConfirm";
 import { type LeaveSaver, LeaveSaverContext, useLeaveGuard } from "./components/review/workspace/useLeaveGuard";
@@ -92,11 +92,11 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
   // the reader takes back (unsaved decisions, "Stay here") can put it back.
   const shownAddress = useRef<string>(
     import.meta.env.MODE === "test" ? "/" : window.location.pathname + window.location.search);
-  const onNavigate = useCallback((next: ViewId, recordId?: string, panel?: string) => {
-    const nextPath = pathForView(next, recordId, panel);
+  const onNavigate = useCallback((next: ViewId, recordId?: string, panel?: string, nextSearch = "") => {
+    const nextPath = pathForView(next, recordId, panel) + nextSearch;
     if (import.meta.env.MODE !== "test") window.history.pushState({ __epcRoute: true }, "", nextPath);
     shownAddress.current = nextPath;
-    setSearch("");
+    setSearch(nextSearch);
     setRoute({ kind: "view", view: next, recordId, ...(panel ? { panel } : {}) });
   }, []);
   // The owner replaced the old review design permanently (19 Oct 2026):
@@ -512,8 +512,8 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
         <section className="mx-auto w-full max-w-3xl px-4 py-10" role="alert" aria-labelledby="forbidden-title">
           <h1 id="forbidden-title" className="text-2xl font-semibold text-slateish-100">This address cannot be opened</h1>
           <p className="mt-2 text-sm text-slateish-300">
-            The address <code className="rounded bg-ink-800 px-1.5 py-0.5">{route.path}</code> is not an available workspace route.
-            The backend still enforces authorization; no data was exposed.
+            The address <code className="rounded bg-ink-800 px-1.5 py-0.5">{route.path}</code> is not a page of this app.
+            Choose a page from the menu.
           </p>
         </section>
       ) : (
@@ -522,7 +522,7 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
           <CommandPalette onNavigate={guardedNavigate} auth={authStatus} connection={connection} />
           {view === "documents" && (
             <DocumentsView connection={connection} onRetryConnection={recheck} isAdmin={canAdmin}
-              initialDocumentId={route.kind === "view" ? route.recordId : undefined}
+              initialDocumentId={route.kind === "view" ? route.recordId : undefined} initialSearch={search} visit={route}
               onReviewDocument={(id) => guardedReviewDocument(id)} />
           )}
           {view === "ingestion" && (
@@ -538,6 +538,7 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
               onOpenReview={(runId) => onNavigate("review", runId)}
               onOpenDocuments={() => onNavigate("documents")}
               onOpenDeliverables={() => onNavigate("deliverables")}
+              onOpenTarget={(to) => onNavigate(to.view, to.id, undefined, to.search)}
               isAdmin={canAdmin}
             />
           )}
@@ -570,7 +571,7 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
           )}
           {view === "review" && reviewPage?.kind === "landing" && (
             <SubmittalsLandingView
-              workspace isAdmin={canAdmin} openDocumentId={documentFromSearch(search)}
+              workspace isAdmin={canAdmin} openDocumentId={documentFromSearch(search)} unsignedOnly={asksUnsigned(search)}
               onOpenRun={(runId) => onNavigate("review", runId)}
               onOpenRunTab={openRunOnTab}
             />

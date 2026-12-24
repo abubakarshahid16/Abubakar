@@ -72,7 +72,7 @@ export const PAGE_WORDS: Record<string, string> = {
 
 /** One sentence: what is suggested and why, and the disagreement when the kind points elsewhere. */
 export function suggestionWords(s: RoleSuggestion): string {
-  if (!s.role) return "No role suggested: choose a role.";
+  if (!s.role) return "Say what this paper is for.";
   const role = ROLE_WORDS[s.role] ?? s.role;
   const why = s.why
     ? s.why
@@ -81,7 +81,7 @@ export function suggestionWords(s: RoleSuggestion): string {
       : `it reads as a ${s.kind ?? "document"}`;
   const other = s.kind_says ? `; its contents read as a ${ROLE_WORDS[s.kind_says] ?? s.kind_says}` : "";
   const instead = s.instead_of ? `; not a ${ROLE_WORDS[s.instead_of] ?? s.instead_of}, as its upload page or its contents alone would suggest` : "";
-  return `Suggested role: ${role} (${why}${other}${instead}). Suggested, confirm or change.`;
+  return `Suggested use: ${role} (${why}${other}${instead}). Suggested, confirm or change.`;
 }
 
 /** One offer of the Documents page: papers with NO role whose kind the code decided, with the one role that kind points to. */

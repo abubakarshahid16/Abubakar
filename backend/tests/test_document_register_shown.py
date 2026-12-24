@@ -12,6 +12,7 @@ from app import document_register as R
 from app import document_register_list as L
 from app import document_register_shown as shown
 from app import document_register_store as S
+from app import document_same_number as N
 from app.config import settings
 from app.db import connect
 
@@ -243,7 +244,7 @@ def test_each_needs_count_is_the_list_it_opens():
     assert (by_id["revision"]["of"], by_id["role"]["of"], by_id["same_number"]["of"]) == (5, 5, 3)
     assert (by_id["same_number"]["numbers"], by_id["title"]["numbers"]) == (1, None)
     narrow = L.listing(access.AccessScope(user_id=None, allowed_document_ids=frozenset({"new"})))["needs"]
-    assert next(n for n in narrow if n["id"] == "same_number") == {"id": "same_number", "count": 0, "of": 1, "numbers": 0}  # rule 5
+    assert next(n for n in narrow if n["id"] == "same_number") == {"id": "same_number", "count": 0, "of": 1, "numbers": 0, "suggested": None}  # rule 5
 
 
 def _need(scope_ids, need):
@@ -294,6 +295,50 @@ def test_only_a_paper_that_is_itself_a_query_needs_no_role_or_revision(where, as
         assert (got["count"], got["of"]) == ((1, 1) if asked else (0, 0)), need
 
 
+def test_the_role_count_says_how_many_have_a_suggestion():
+    _doc("a", "Schedule Z invented.pdf")
+    _doc("b", "Widget paper.pdf")
+    rows = _rows("a", "b")
+    assert _need(("a", "b"), "role")["suggested"] == sum(1 for r in rows.values() if r["role_suggestion"]) == 1
+
+
+def test_a_type_code_no_list_knows_is_never_shown_as_a_word():
+    _doc("d", "Widget paper.pdf")
+    with connect() as c:
+        c.execute("INSERT OR REPLACE INTO document_classification (document_id, register_kind, suggested_by) VALUES ('d', 'g999', 'test')")
+    assert _rows("d")["d"]["type_words"] == "Unknown"
+
+
+def test_revisions_that_are_linked_are_never_called_not_linked():
+    _doc("old", "SAES-Z-901.pdf", STD_PAGE, role=STD)
+    _doc("new", "SAES-Z-901 rev.pdf", STD_PAGE, role=STD)
+    with connect() as c:
+        for doc_id, rev, later in (("old", "01", "new"), ("new", "02", None)):
+            c.execute(f"UPDATE document_classification SET {R.FIELDS['number']} = 'SAES-Z-901', {R.FIELDS['revision']} = ?, superseded_by = ? WHERE document_id = ?",
+                      (rev, later, doc_id))
+    rows = _rows("old", "new")
+    assert [(r["same_number_open"], r["same_number_why"]) for r in rows.values()] == [(False, N.LINKED)] * 2
+
+
+def test_an_issue_date_stands_in_for_a_revision():
+    """Many papers print an issue date and no revision number: that is no gap (owner, 24 Dec 2026: "why 1,074 have no revision")."""
+    for doc_id, date in (("dated", "2026-03-02"), ("bare", None)):
+        _doc(doc_id, f"Widget paper {doc_id}.pdf")
+        with connect() as c:
+            c.execute(f"INSERT OR REPLACE INTO document_classification (document_id, {R.FIELDS['date']}, suggested_by) VALUES (?, ?, 'test')", (doc_id, date))
+    got = _need(("dated", "bare"), "revision")
+    assert (got["count"], got["of"]) == (1, 2)
+
+
+def test_a_kind_the_app_did_not_work_out_is_on_a_list_of_its_own():
+    for doc_id, kind in (("known", "datasheet"), ("unclear", None)):
+        _doc(doc_id, f"{doc_id}.pdf")
+        with connect() as c:
+            c.execute("INSERT OR REPLACE INTO document_classification (document_id, register_kind, suggested_by) VALUES (?, ?, 'test')", (doc_id, kind))
+    got = _need(("known", "unclear"), "kind")
+    assert (got["count"], got["of"]) == (1, 2)
+
+
 def test_the_route_takes_needs_and_refuses_an_unknown_one():
     from fastapi.testclient import TestClient
 
@@ -304,7 +349,7 @@ def test_the_route_takes_needs_and_refuses_an_unknown_one():
     page = client.get("/api/register", params={"needs": "revision"})
     assert page.status_code == 200, page.text
     assert page.json()["total"] == 1
-    assert page.json()["needs"][2] == {"id": "revision", "count": 1, "of": 1, "numbers": None}
+    assert {n["id"]: n for n in page.json()["needs"]}["revision"] == {"id": "revision", "count": 1, "of": 1, "numbers": None, "suggested": None}
     assert client.get("/api/register", params={"needs": "anything"}).status_code == 422
 
 

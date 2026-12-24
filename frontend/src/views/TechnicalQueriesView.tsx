@@ -7,6 +7,7 @@ import { confirmBody } from "../components/classification/metadataBody";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { formatWhen } from "../format/when";
+import { NEW_LOOK } from "../look";
 import { REFS_MARK, TechnicalQueryCrossRefs } from "./TechnicalQueryCrossRefs";
 import { TechnicalQueryPosition, withPositionLine } from "./TechnicalQueryPosition";
 
@@ -690,7 +691,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
   /** The reply is approved or sent, and this person may record that the contractor has it. */
   const canClose = Boolean(selected?.can_review && ["approved", "sent", "awaiting_confirmation"].includes(selected.status));
   return (
-    <div ref={topRef} className={`mx-auto grid w-full min-w-0 gap-5 py-6 max-sm:-mx-2 max-sm:w-auto sm:px-4 ${selected ? "xl:grid-cols-[20rem_minmax(0,1fr)]" : ""}`} aria-labelledby="technical-queries-title" role="region">
+    <div ref={topRef} className={`mx-auto grid w-full min-w-0 gap-5 ${selected || !NEW_LOOK ? "py-6 max-sm:-mx-2 max-sm:w-auto sm:px-4" : "pb-6"} ${selected ? "xl:grid-cols-[20rem_minmax(0,1fr)]" : ""}`} aria-labelledby="technical-queries-title" role="region">
       {/* THE INBOX takes the whole page; an opened query stands beside it, the inbox then a narrow column of cards (below it on a small window) */}
       <section className={`min-w-0 ${selected ? "[overflow-wrap:anywhere] xl:sticky xl:top-0 xl:max-h-screen xl:self-start xl:overflow-y-auto xl:pb-6 xl:pr-1" : ""}`}>
         {/* THE LIST COLUMN, built only from the shared kit (TechnicalQueriesList.tsx, R1); the page's own panels come in as they were */}

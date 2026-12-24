@@ -56,6 +56,7 @@ def test_a_signed_general_review_is_done_not_awaiting(world):
     d = dash(c)
     assert d["recent"][0]["general_signoff"] == "signed"
     assert (d["reviews_awaiting_decision"], d["reviews_signed"]) == (0, 1)
+    assert d["awaiting_document_ids"] == []
 
 
 def test_a_decision_after_the_sign_off_makes_it_awaiting_again(world):
@@ -78,6 +79,7 @@ def test_a_decision_after_the_sign_off_makes_it_awaiting_again(world):
     d = dash(c)
     assert d["recent"][0]["general_signoff"] == "changed"
     assert (d["reviews_awaiting_decision"], d["reviews_signed"]) == (1, 0)
+    assert d["awaiting_document_ids"] == [PAPER]  # the page lists what the card counts
 
 
 @pytest.mark.parametrize("allowed", [(), ("doc_some_other_paper",)])
@@ -87,6 +89,7 @@ def test_a_reader_who_may_not_open_the_paper_sees_no_trace_of_its_review(
     d = dash(client(*allowed))
     assert d["recent"] == [] and d["reviews_total"] == 0 and d["reviews_signed"] == 0
     assert d["reviews_awaiting_decision"] == 0 and d["papers_with_a_review"] == 0
+    assert d["awaiting_document_ids"] == []
 
 
 def test_a_failed_or_stopped_general_review_is_a_reason_to_look(world):

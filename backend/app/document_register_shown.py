@@ -271,11 +271,13 @@ _TITLE_KIND = tuple((kind, re.compile(words, re.I)) for kind, words in (
     ("pid", R._PID.pattern),
     ("calculation", r"\bcalculations?\b|\bsizing\b"),
     ("specification", r"\bspecifications?\b|\bphilosophy\b|\bbasis\b|\bcriteria\b|\bdesign data\b|\brequirements?\b"),
+    ("procedure", r"\bprocedures?\b"),  # "Procedure for the study" is the procedure, not the study
     ("study", r"\breports?\b|\bstudy\b|\bassessment\b|\banalysis\b|\bhazop\b|\bhazid\b"),
     ("specification", r"\bprocess description\b"),
     ("study", r"\btechnical note\b"),
     ("list", r"\bdesignation table\b|\blist(?:ing)?\b|\bregister\b|\bindex\b(?! \()|\bschedule\b|\bsummary\b|\bbalances?\b"),
     ("drawing", r"\bdiagrams?\b|\blayouts?\b|\bplot plan\b|\bdrawings?\b|\bcauses? (?:&|and) effects?\b"),
+    ("requisition", r"\brequisitions?\b|\bpurchase orders?\b"),
     ("procedure", r"\bprocedures?\b|\bplan\b|\bstrategy\b|\bmanual\b|\binstructions?\b|\bguidelines?\b"),
     ("study", r"\btopographic\b|\bgeophysical\b|\bgeotechnical\b|\bsurvey\b"),
 ))
@@ -336,6 +338,18 @@ def _block_words(pages: list[tuple[int, str]]) -> str | None:
 
 def _title_kind(words: str) -> str | None:
     return next((kind for kind, pattern in _TITLE_KIND if pattern.search(words)), None)
+
+
+#: A paper ABOUT another paper: "Comments on the pump datasheet" is no datasheet.
+_ABOUT_ANOTHER = re.compile(r"\b(?:letters?|e-?mails?|transmittals?|minutes|comments?|repl(?:y|ies)|response|quer(?:y|ies)|tq|cfc|crs|re|fw|fwd)\b", re.I)
+
+
+def named_kind(filename: str, title: str | None) -> str | None:
+    """What a paper is by the plain words of its title ("Welding procedure"), or of its file name when it has none; None when they do not
+    say, or when the paper is about another one. Asked only when nothing else decided the type (owner, 24 Dec 2026: a title that says
+    "procedure" stood beside "Type unclear")."""
+    words = (title or R._stem(filename)).replace("_", " ")
+    return None if _ABOUT_ANOTHER.search(words) else _title_kind(words)
 
 
 def _cover_kind(number: str, pages: list[tuple[int, str]]) -> str | None:

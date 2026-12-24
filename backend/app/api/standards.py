@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
-from .. import access, ai_requirement_chunks, errors, schemas
+from .. import access, ai_requirement_chunks, company_standard_confirm, errors, schemas
 from .. import admin as admin_mod
 from .. import job_queue as job_queue_mod
 from .. import okf as okf_mod
@@ -52,11 +52,13 @@ def list_standards(
     reject_unknown_params(request, {"include_superseded", "limit", "offset"})
     from .. import readable_refs  # rule 5: the replacing standard is named only when the caller may open it
 
+    rows = readable_refs.hide_superseded(standards_mod.list_standards(
+        allowed_document_ids=scope.allowed_document_ids,
+        include_superseded=include_superseded,
+    ), scope.allowed_document_ids)
+    held = set(company_standard_confirm.held_readable(scope.allowed_document_ids))
     return page_of(
-        readable_refs.hide_superseded(standards_mod.list_standards(
-            allowed_document_ids=scope.allowed_document_ids,
-            include_superseded=include_superseded,
-        ), scope.allowed_document_ids),
+        [{**row, "held_for_confirmation": row["id"] in held} for row in rows],
         limit,
         offset,
         response,

@@ -60,7 +60,7 @@ export function DocumentFilters({
 }: DocumentFiltersProps) {
   return (
     <section aria-label="Document filters" className="flex flex-col gap-2">
-      <div role="group" aria-label="Document role" className="flex flex-wrap gap-1">
+      <div role="group" aria-label="What this paper is for" className="flex flex-wrap gap-1">
         {ROLE_OPTIONS.map((option) => {
           const on = value.document_role.includes(option.value);
           return (
