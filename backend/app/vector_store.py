@@ -348,18 +348,29 @@ def _sqlite_vec_search(embed_query: Callable[[], np.ndarray], limit: int,
         if not in_scope:
             return []
         q = np.asarray(embed_query(), dtype=np.float32)
-        table = vector_table.current() if sum(in_scope.values()) >= vector_table.SMALL else None
-        flat = vector_table.usable(table, {d: whole[d][0] for d in in_scope}) if table else []
-        if not flat or vector_table.rows_of(table, flat) < vector_table.SMALL:
-            flat = []
+        found, flat = _from_table(q, limit, {d: whole[d] for d in in_scope})
         rest = in_scope.keys() - set(flat)
-        found = vector_table.find(table, q, limit, flat) if flat else []
         if rest:
             found += _knn(idx, q, limit, {d: n for d, (_, n) in whole.items()}, rest)
     finally:
         idx.rollback()
     vector_table.renew_in_background(whole)
     return [{"chunk_id": r[0], "cosine": r[1]} for r in sorted(found, key=lambda r: (-r[1], r[0]))[:limit]]
+
+
+def _from_table(q: np.ndarray, limit: int, papers: dict[str, tuple[int | None, int]]) -> tuple[list[tuple[str, float]], list[str]]:
+    """(the best rows of the flat table, the papers they were chosen from): nothing and none when it is small work or no table is to be had."""
+    if sum(n for _, n in papers.values()) < vector_table.SMALL:
+        return [], []
+    try:
+        table = vector_table.current()
+        flat = vector_table.usable(table, {d: token for d, (token, _) in papers.items()}) if table else []
+        if not flat or vector_table.rows_of(table, flat) < vector_table.SMALL:
+            return [], []
+        return vector_table.find(table, q, limit, flat), flat
+    except Exception as exc:  # noqa: BLE001 - the index gives the same answer, only later
+        log.warning("dense search: the search table failed (%s); the index answers", type(exc).__name__)
+        return [], []
 
 
 def _renew_table() -> None:
@@ -391,6 +402,7 @@ def _knn(idx: sqlite3.Connection, q: np.ndarray, limit: int, documents: dict[str
             (question, k, json.dumps(sorted(wanted)))).fetchall()
     # the scope check on the way out: the post-filter of the wide path, and a
     # second line on every other path - a row outside the grant never leaves
+    rows = [r for r in rows if r[2] is not None]  # a damaged vector has no distance to anything
     ranked = sorted((r for r in rows if r[1] in wanted), key=lambda r: (r[2], r[0]))
     return [(r[0], 1.0 - float(r[2])) for r in ranked[:k]]
 

@@ -22,11 +22,12 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import os
 import threading
 import time
 import uuid
 from pathlib import Path
-from typing import NamedTuple
+from typing import IO, NamedTuple
 
 import numpy as np
 
@@ -47,6 +48,8 @@ PAUSE_SECONDS = 600.0
 #: Rows this close to the last place are compared again exactly, so rounding never decides who is in.
 _NEAR = 1e-5
 _BLOCK = 4096
+#: Files of an unfinished table that nobody wrote to for this long were left by a run that was killed.
+LEFT_SECONDS = 300.0
 
 
 class Table(NamedTuple):
@@ -95,6 +98,7 @@ def build() -> str | None:
     # tokens BEFORE rows: a write in between leaves the older token beside newer rows, and that paper is then asked in the index
     tokens = dict(conn.execute("SELECT document_id, token FROM vector_generation WHERE document_id != ''"))
     folder().mkdir(parents=True, exist_ok=True)
+    _sweep()
     name = f"table-{time.time_ns():020d}-{uuid.uuid4().hex[:8]}"
     part = folder() / f"{name}.f32.tmp"
     ids: list[bytes] = []
@@ -116,18 +120,25 @@ def build() -> str | None:
                     continue
                 block = np.frombuffer(b"".join(r[1] for r in rows), dtype="<f4").reshape(len(rows), EMBEDDING_DIM)
                 length = np.linalg.norm(block.astype(np.float64), axis=1, keepdims=True)
-                out.write((block / np.where(length > 0, length, 1.0)).astype("<f4").tobytes())
+                if not (np.isfinite(length) & (length > 0)).all():
+                    continue  # a damaged vector: this paper stays with the index, which answers as it always did
+                out.write((block / length).astype("<f4").tobytes())
                 ids += [r[0].encode() for r in rows]
                 documents.append((document_id, token))
                 counts.append(len(rows))
+            _on_disk(out)
         if not ids:
             part.unlink()
             return None
-        np.save(folder() / f"{name}.ids.npy", np.array(ids, dtype=np.bytes_))
+        with (folder() / f"{name}.ids.npy").open("wb") as out:
+            np.save(out, np.array(ids, dtype=np.bytes_))
+            _on_disk(out)
         part.replace(folder() / f"{name}.f32")
         # written last and moved into place whole: a table without it does not exist
         about = folder() / f"{name}.json.tmp"
-        about.write_text(json.dumps({**_about(), "documents": documents, "counts": counts}), encoding="utf-8")
+        with about.open("w", encoding="utf-8") as out:
+            json.dump({**_about(), "documents": documents, "counts": counts}, out)
+            _on_disk(out)
         about.replace(folder() / f"{name}.json")
     except BaseException:
         for left in folder().glob(f"{name}.*"):
@@ -137,12 +148,25 @@ def build() -> str | None:
     return name
 
 
-def _sweep(keep: str) -> None:
-    """Remove the tables before this one, and what a run that was cut off left behind."""
-    for path in folder().iterdir():
-        if path.name.startswith("table-") and not path.name.startswith(keep):
-            with contextlib.suppress(OSError):  # still open elsewhere: the next time
-                path.unlink()
+def _on_disk(out: IO) -> None:
+    """Really written before the next step names it finished, so a power cut never leaves a finished name on an empty file."""
+    out.flush()
+    os.fsync(out.fileno())
+
+
+def _sweep(newest: str = "") -> None:
+    """Remove the finished tables before `newest`, and what a killed run left behind. A table another process is still writing stays."""
+    made: dict[str, list[Path]] = {}
+    for path in folder().glob("table-*"):
+        made.setdefault(path.name.split(".")[0], []).append(path)
+    for name, files in made.items():
+        with contextlib.suppress(OSError):  # gone meanwhile, or still open elsewhere: the next time
+            if any(p.name == f"{name}.json" for p in files):
+                old = name < newest
+            else:
+                old = name != newest and time.time() - max(p.stat().st_mtime for p in files) > LEFT_SECONDS
+            for path in files if old else ():
+                path.unlink(missing_ok=True)
 
 
 # ---------------------------------------------------------------- reading
@@ -180,7 +204,7 @@ def current() -> Table | None:
             for name in names:
                 try:
                     found = _open(name)
-                except (OSError, ValueError, KeyError, TypeError) as exc:
+                except Exception as exc:  # noqa: BLE001 - a damaged table is no table: the index answers, a new one is written
                     log.info("search table: one could not be read (%s)", type(exc).__name__)
                 if found is not None:
                     break
@@ -203,7 +227,7 @@ def find(table: Table, query: np.ndarray, limit: int, documents: list[str]) -> l
     allowed[[table.tokens[d][1] for d in documents]] = True
     q = np.asarray(query, dtype=np.float64).ravel()
     length = np.linalg.norm(q)
-    if length == 0 or limit <= 0 or not allowed.any():
+    if not np.isfinite(length) or length == 0 or limit <= 0 or not allowed.any():
         return []
     q /= length
     # masked BEFORE the best are chosen: a row outside the scope never takes a place
@@ -261,7 +285,11 @@ def renew_in_background(wanted: dict[str, tuple[int | None, int]]) -> threading.
             _building.release()
 
     thread = threading.Thread(target=run, name="search-table", daemon=True)
-    thread.start()
+    try:
+        thread.start()
+    except RuntimeError:  # no thread to be had: the next question tries again
+        _building.release()
+        return None
     return thread
 
 

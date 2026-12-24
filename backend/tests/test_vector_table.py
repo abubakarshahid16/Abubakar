@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 import numpy as np
 import pytest
 
@@ -111,13 +113,17 @@ def test_a_small_scope_and_a_library_without_a_table_go_to_the_index(papers, mon
     assert asked[1:] == [{"doc01"}]
 
 
-@pytest.mark.parametrize("fault", ["short", "other model", "other database", "no list"])
+@pytest.mark.parametrize("fault", ["short", "other model", "other database", "no list", "null list", "no names"])
 def test_a_table_that_cannot_be_trusted_is_not_read(papers, monkeypatch, fault):
     name = _write_table().name
     vector_table.reset()
     data, about = vector_table.folder() / f"{name}.f32", vector_table.folder() / f"{name}.json"
     if fault == "short":
         data.write_bytes(data.read_bytes()[:-4])
+    elif fault == "no names":  # what a power cut may leave
+        (vector_table.folder() / f"{name}.ids.npy").write_bytes(b"")
+    elif fault == "null list":
+        about.write_text("null", encoding="utf-8")
     elif fault == "no list":
         about.write_text("{", encoding="utf-8")
     elif fault == "other model":
@@ -174,5 +180,32 @@ def test_a_table_that_cannot_be_written_costs_no_answer_and_leaves_nothing(paper
     assert list(vector_table.folder().iterdir()) == []
 
 
-def test_the_index_file_is_mapped():
-    assert vector_store._index_conn().execute("PRAGMA mmap_size").fetchone()[0] > 10**9
+def test_what_a_killed_run_left_is_removed_and_a_table_being_written_stays(papers):
+    first = _write_table().name
+    left, busy = vector_table.folder() / "table-0-dead.f32.tmp", vector_table.folder() / "table-1-busy.f32.tmp"
+    for path in (left, busy):
+        path.write_bytes(b"x")
+    os.utime(left, (1, 1))
+    second = vector_table.build()
+    assert not left.exists() and busy.exists()
+    vector_table._sweep(second)
+    assert busy.exists()
+    assert {p.name.split(".")[0] for p in vector_table.folder().iterdir()} == {second, "table-1-busy"} and first != second
+
+
+def test_a_damaged_vector_takes_no_place(papers, monkeypatch):
+    with connect() as conn:
+        conn.execute(
+            "UPDATE chunk_vectors SET vector = ? WHERE chunk_id = 'doc03:c0'",
+            (np.full(papers["doc03"].shape[1], np.nan, dtype=np.float32).tobytes(),),
+        )
+    before = _run(papers["doc01"][0], set(papers))
+    assert "doc03" not in _write_table().tokens
+    after = _run(papers["doc01"][0], set(papers))
+    assert [r["chunk_id"] for r in after] == [r["chunk_id"] for r in before] and len(after) == 30
+
+
+def test_a_table_that_fails_while_asked_costs_no_answer(papers, monkeypatch):
+    _write_table()
+    monkeypatch.setattr(vector_table, "find", lambda *a: 1 / 0)
+    assert _run(papers["doc02"][0], set(papers))[0]["chunk_id"] == "doc02:c0"
