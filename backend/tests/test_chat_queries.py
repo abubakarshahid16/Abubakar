@@ -1,0 +1,299 @@
+"""The in-app assistant, stage 1 (owner, 24 Dec 2026): questions about the technical queries themselves are answered in Chat by code
+(`chat_queries`). Invented queries only; no model, no network.
+
+  Q1 the written questions: every number equals the number worked out by hand from the seeded rows, never a guess;
+  Q2 a word the form has no place for gives NO number (a "how many") or leaves the question to the documents (anything else);
+  Q3 the numbers are the TQ and CFC page's own rows, statuses, days and filters;
+  Q4 a query the person may not see is neither counted nor named, and a deadline from a file they may not open is not told;
+  Q5 what a count cannot know is said: no deadline, no contractor, a day that is only the day the app opened a library paper;
+  Q6 in Chat no model is asked on either engine, and no model reads the answer as history;
+  Q7 the answer reopens with its links.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from datetime import date
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import (
+    access,
+    chat_model,
+    chat_queries,
+    db,
+    technical_queries,
+    technical_query_inbox,
+)
+from app.config import settings
+from app.main import app
+
+TODAY = date(2026, 12, 24)  # a Thursday; the week began on Sunday 20 December
+
+#: id, owner, kind, number, stored status, day received, deadline a person confirmed, contractor, discipline, newest reply?
+SEED = (
+    ("q01", "u1", "TQ", 9051, "received", "2026-12-24", None, "Invented Pipe Works", "PIPING", False),
+    ("q02", "u1", "TQ", 9052, "awaiting_review", "2026-12-23", "2026-12-26", "Invented Pipe Works", "PIPING", True),
+    ("q03", "u1", "TQ", 9053, "awaiting_review", "2026-12-10", "2026-12-20", "Sample Steel Co", "CIVIL", True),
+    ("q04", "u1", "TQ", 9054, "approved", "2026-12-02", "2026-12-24", "Invented Pipe Works", "PIPING", True),
+    ("q05", "u1", "TQ", 9055, "sent", "2026-11-20", "2026-11-30", "Sample Steel Co", "CIVIL", True),
+    ("q06", "u1", "TQ", 9056, "resolved", "2026-11-05", None, "Sample Steel Co", "ELEC", True),
+    ("q07", "u1", "CFC", 7, "awaiting_review", "2026-12-21", "2026-12-23", "Invented Pipe Works", "PIPING", True),
+    ("q08", "u1", "CFC", 8, "drafting", "2026-12-18", None, None, "ELEC", True),
+    ("q09", "u1", "CFC", 9, "received", "2026-12-17", "2027-01-03", "Sample Steel Co", "CIVIL", False),
+    ("q10", "u1", "CFC", 10, "approved", "2026-10-15", None, "Sample Steel Co", "CIVIL", True),
+    ("q11", "u2", "TQ", 9099, "awaiting_review", "2026-12-24", "2026-12-01", "Hidden Contractor", "HVAC", True),
+)  # fmt: skip
+
+
+@pytest.fixture(autouse=True)
+def storage(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    monkeypatch.setattr(settings, "upload_dir", tmp_path / "uploads")
+    monkeypatch.setattr(settings, "db_path", tmp_path / "queries.sqlite")
+    monkeypatch.setattr(settings, "auth_mode", access.AUTH_DISABLED)
+    monkeypatch.setattr(settings, "technical_queries_enabled", True)
+    monkeypatch.setattr(technical_query_inbox, "today", lambda: TODAY)
+    db.reset_connection()
+    db.init_db()
+    technical_queries.ensure_schema()
+    with db.connect() as conn:
+        for user in ("u1", "u2"):
+            conn.execute("INSERT INTO users (id,email,display_name,password_hash,created_at) VALUES (?,?,?,'x','2026-01-01T00:00:00Z')", (user, f"{user}@invented.test", user))
+        for row in SEED:
+            seed(conn, *row)
+        conn.execute("UPDATE technical_queries SET assignee_user_id='u1' WHERE id IN ('q02','q07')")
+        for n, (query, day) in enumerate((("q04", "2026-12-22"), ("q05", "2026-11-25"), ("q10", "2026-12-21"))):
+            conn.execute("INSERT INTO query_decisions(id,query_id,actor_user_id,decision,created_at) VALUES (?,?,'u1','approve',?)", (f"dec{n}", query, f"{day}T09:00:00Z"))
+        conn.execute("INSERT INTO query_sends(id,query_id,draft_id,idempotency_key,to_addresses,cc_addresses,state,created_at,is_test) VALUES ('s1','q05','d-q05','k1','[]','[]','sent','2026-11-26T09:00:00Z',0)")
+        conn.execute("INSERT INTO query_sends(id,query_id,draft_id,idempotency_key,to_addresses,cc_addresses,state,created_at,is_test) VALUES ('s2','q04','d-q04','k2','[]','[]','sent','2026-12-23T09:00:00Z',1)")
+        conn.execute("UPDATE technical_queries SET resolved_at='2026-11-28T09:00:00Z' WHERE id='q06'")
+    yield
+    app.dependency_overrides.clear()
+    db.reset_connection()
+
+
+def seed(conn, qid, owner, kind, number, status, day, due, contractor, discipline, reply, provider="gmail"):
+    ref = f"INV-ABC-XYZ-{kind}-{number:05d}"
+    at = f"{day}T08:00:00Z"
+    conn.execute(
+        "INSERT INTO technical_queries(id,owner_user_id,contractor_name,subject,status,received_at,due_at,created_at,updated_at,ref_key,ref_type,ref_number,discipline_code,title_short)"
+        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (qid, owner, contractor, f"{ref} - {discipline}_Invented title {number}", status, at, due, at, at, f"INV-ABC-XYZ-{kind}-{number}", kind, str(number), discipline, f"Invented title {number}"),
+    )
+    mail(conn, qid, day, provider)
+    if reply:
+        conn.execute("INSERT INTO query_drafts(id,query_id,version,answer,created_at) VALUES (?,?,1,'secret reply words',?)", (f"d-{qid}", qid, at))
+
+
+def mail(conn, qid, day, provider="gmail"):
+    conn.execute(
+        "INSERT INTO query_messages(id,query_id,provider,provider_message_id,from_address,to_addresses,cc_addresses,subject,body,received_at,created_at)"
+        " VALUES (?,?,?,?,'a@invented.test','[]','[]','s','secret mail words',?,?)",
+        (f"m-{qid}-{day}", qid, provider, f"p-{qid}-{day}", f"{day}T08:00:00Z", f"{day}T08:00:00Z"),
+    )
+
+
+def ask(question: str, user: str | None = "u1", admin: bool = False) -> dict | None:
+    return chat_queries.answer(question, user_id=user, is_admin=admin, readable=frozenset())
+
+
+def number(question: str) -> int | None:
+    got = ask(question)
+    found = re.match(r"\*\*(\d+) ", got["answer"]) if got else None
+    return int(found[1]) if found else None
+
+
+def named(question: str) -> list[str]:
+    return [row["id"] for row in (ask(question) or {"query_records": {"rows": []}})["query_records"]["rows"]]
+
+
+# ------------------------------------------------------------------------------------------------------------------ Q1
+
+COUNTS = (
+    ("how many TQs did we receive", 6),
+    ("how many tqs or cfcs you recnved", 10),
+    ("How many technical queries are there in total?", 6),
+    ("how many queries do we have", 10),
+    ("How many TQs did we receive this month?", 4),
+    ("how many TQs were received in November", 2),
+    ("how many TQs did we recieve last month", 2),
+    ("how many queries came in today", 1),
+    ("how many queries came yesterday", 1),
+    ("how many queries came in the last 7 days", 4),
+    ("number of CFCs received this week", 1),
+    ("how many TQs since 10 December", 3),
+    ("how many queries on 2026-12-21", 1),
+    ("how many TQs in the last 2 weeks", 2),
+    ("how many TQs are overdue", 1),
+    ("how many queries are late", 2),
+    ("how many queries are due today", 1),
+    ("how many queries are due in the next 7 days", 1),
+    ("how many queries have no deadline", 3),
+    ("how many TQs are open", 4),
+    ("how many CFCs are not answered yet", 4),
+    ("how many CFCs are waiting for approval", 1),
+    ("how many TQs are pending approval", 2),
+    ("how many queries are approved", 2),
+    ("how many TQs were approved this week", 1),
+    ("how many queries did we approve in November", 1),
+    ("how many TQs did we send in November", 1),
+    ("how many TQs did we send this month", 0),
+    ("how many TQs were closed last month", 1),
+    ("how many CFCs are in draft", 1),
+    ("how many TQs from Invented Pipe Works", 3),
+    ("how many queries from Sample Steel are open", 3),
+    ("how many piping queries", 4),
+    ("how many queries are assigned to me", 2),
+    ("how many TQs received this month are approved", 1),
+)  # fmt: skip
+
+
+@pytest.mark.parametrize("question,expected", COUNTS)
+def test_every_number_is_the_one_worked_out_by_hand(question, expected):
+    assert number(question) == expected, ask(question)
+
+
+LISTS = (
+    ("which TQs are overdue", ["q03"]),
+    ("list the queries that are overdue", ["q03", "q07"]),
+    ("what is overdue?", ["q03", "q07"]),
+    ("show me the CFCs awaiting approval", ["q07"]),
+    ("which queries are due today", ["q04"]),
+    ("TQs received since 20 December", ["q01", "q02"]),
+    ("which CFCs came in this month", ["q07", "q08", "q09"]),
+    ("status of TQ-9054", ["q04"]),
+    ("where does tq 9054 stand", ["q04"]),
+    ("when was INV-ABC-XYZ-CFC-00007 received", ["q07"]),
+)
+
+
+@pytest.mark.parametrize("question,expected", LISTS)
+def test_a_list_names_exactly_the_queries_it_counts(question, expected):
+    assert named(question) == expected, ask(question)
+
+
+def test_what_needs_me_puts_the_late_ones_first_and_leaves_out_what_the_app_is_doing():
+    got = ask("what needs my approval today")
+    ids = [row["id"] for row in got["query_records"]["rows"]]
+    assert ids[:2] == ["q03", "q07"] and ids[2] == "q04" and ids[3] == "q02"
+    assert "q01" not in ids and "q05" not in ids  # the app is preparing it; it was sent
+    assert "2 overdue" in got["answer"] and "3 awaiting approval" in got["answer"] and "not reviews" in got["answer"]
+
+
+def test_one_query_says_where_it_stands():
+    text = ask("where does TQ-9052 stand?")["answer"]
+    assert "awaiting approval" in text and "23 Dec 2026" in text and "2 days left (26 Dec 2026)" in text and "Read the reply and approve it" in text
+    assert "There is no TQ-1234" in ask("status of TQ-1234")["answer"]
+
+
+def test_a_breakdown_adds_up_to_its_total():
+    for by in ("contractor", "status", "discipline", "month", "kind"):
+        got = ask(f"how many queries by {by}")["answer"]
+        assert got.startswith("**10 technical queries**") and sum(int(n) for n in re.findall(r"^- .+: (\d+)$", got, re.M)) == 10, got
+    assert "- ABC: 1\n" in ask("how many queries per contractor")["answer"]
+
+
+# ------------------------------------------------------------------------------------------------------------------ Q2
+
+
+@pytest.mark.parametrize("question", ("how many TQs are about welding", "how many urgent TQs", "how many new TQs", "how many TQs from Nobody Ltd"))
+def test_a_word_it_cannot_place_gives_no_number_for_it(question):
+    got = ask(question)["answer"]
+    assert got.startswith("I could not work out this part") and "I give no number" in got and "In all there are 6 TQs" in got
+
+
+@pytest.mark.parametrize("question", (
+    "what is a TQ", "what does the contract say about TQs", "how many days do we have to answer a TQ", "how many TQs does the contract allow",
+    "what is the answer to TQ-9054", "which TQs mention earthing", "summarise TQ-9054", "draft a reply to TQ-9054", "how many standards",
+    "how many standards and TQs do we have", "how many pages does TQ-9054 have", "compare TQ-9054 and CFC-7", "hello", "what is a gate valve",
+    "what should the design pressure be", "what is due under clause 5", "what do I need to do to weld duplex steel",
+))  # fmt: skip
+def test_a_question_about_content_is_left_to_the_documents(question):
+    assert ask(question) is None
+
+
+# ------------------------------------------------------------------------------------------------------------------ Q3
+
+
+def test_the_numbers_are_the_pages_own():
+    rows = technical_queries.list_queries("u1", False, False)
+    with db.connect() as conn:
+        lines = technical_query_inbox.describe(conn, rows, frozenset())
+    late = sum(1 for line in lines.values() if line["days_left"] is not None and line["days_left"] < 0)
+    got = ask("how many queries are overdue")
+    assert number("how many queries are overdue") == late == got["query_records"]["view_count"] and got["query_records"]["view"] == "overdue"
+
+
+def test_a_follow_up_is_not_a_new_query_and_is_said():
+    with db.connect() as conn:
+        mail(conn, "q03", "2026-12-24")
+    got = ask("how many queries did we receive today")
+    assert got["answer"].startswith("**1 technical query**") and "1 older one also had a new e-mail in that time." in got["answer"]
+    assert (got["query_records"]["view"], got["query_records"]["view_count"]) == ("today", 2)  # what the page's own chip holds
+
+
+# ------------------------------------------------------------------------------------------------------------------ Q4
+
+
+def test_only_the_queries_the_person_may_see():
+    assert "11 technical queries" in ask("how many queries", admin=True)["answer"]
+    assert "**1 technical query**" in ask("how many queries", user="u2")["answer"]
+    assert "**0 technical queries**" in ask("how many queries", user=None)["answer"]
+    assert "There is no TQ-9099" in ask("status of TQ-9099")["answer"]
+    for question, _ in COUNTS + LISTS:
+        assert "Hidden" not in json.dumps(ask(question))
+    # the name of a contractor of a query they may not see is not recognised either
+    assert ask("how many TQs from Hidden Contractor")["answer"].startswith("I could not work out")
+
+
+def test_a_deadline_in_a_file_they_may_not_open_is_not_told():
+    with db.connect() as conn:
+        conn.execute("INSERT INTO documents (id,filename,sha256,size_bytes,stored_path,status,page_count,uploaded_at) VALUES ('f1','INV.pdf','x',1,'f1.pdf','ready',1,'2026-12-24T08:00:00Z')")
+        conn.execute("INSERT INTO query_attachments(id,message_id,filename,media_type,size_bytes,document_id,created_at) VALUES ('a1','m-q01-2026-12-24','INV-ABC-XYZ-TQ-09051.pdf','application/pdf',1,'f1','2026-12-24T08:00:00Z')")
+        stamp = technical_query_inbox._stamps(conn, ["f1"])["f1"]
+        conn.execute("INSERT INTO query_form_deadlines(document_id,stamp,numbers_json,dates_json,has_text,read_at) VALUES ('f1',?,'[]',?,1,'2026-12-24T08:00:00Z')", (stamp, json.dumps([{"dates": ["2026-12-30"], "why": None}])))
+    seen = chat_queries.answer("status of TQ-9051", user_id="u1", readable=frozenset({"f1"}))["answer"]
+    hidden = chat_queries.answer("status of TQ-9051", user_id="u1", readable=frozenset())["answer"]
+    assert "30 Dec 2026" in seen and "30 Dec" not in hidden and "In a file you cannot open" in hidden
+
+
+# ------------------------------------------------------------------------------------------------------------------ Q5
+
+
+def test_what_a_count_cannot_know_is_said():
+    assert "3 open ones have no confirmed deadline" in ask("how many queries are overdue")["answer"]
+    assert "1 query has no contractor name recorded" in ask("how many queries from Sample Steel Co")["answer"]
+    assert "more are approved and not sent yet" in ask("how many queries were answered")["answer"]
+    with db.connect() as conn:
+        seed(conn, "q12", "u1", "TQ", 9060, "received", "2026-12-24", None, None, "ELEC", False, provider="library")
+    assert "opened by the app from a library paper" in ask("how many TQs did we receive today")["answer"]
+    assert "opened it from a library paper" in ask("status of TQ-9060")["answer"]
+
+
+def test_with_technical_queries_off_it_is_not_asked(monkeypatch):
+    monkeypatch.setattr(settings, "technical_queries_enabled", False)
+    assert ask("how many TQs are overdue") is None
+
+
+# -------------------------------------------------------------------------------------------------------------- Q6, Q7
+
+
+@pytest.mark.parametrize("model", ("local", "claude"))
+def test_in_chat_no_model_is_asked_or_reads_it_later(model, monkeypatch):
+    def never(*args, **kwargs):
+        raise AssertionError("a model was asked")
+
+    monkeypatch.setattr(chat_model, "generate", never)
+    client = TestClient(app, base_url="http://127.0.0.1")
+    chat_id = client.post("/api/conversations", json={}).json()["id"]
+    sent = client.post(f"/api/conversations/{chat_id}/ask", json={"question": "which TQs are overdue?", "model": model})
+    assert sent.status_code == 200, sent.text
+    messages = client.get(f"/api/conversations/{chat_id}").json()["messages"]
+    last = messages[-1]
+    assert last["answer_type"] == "metadata" and "**2 TQs** overdue" in last["text"]  # sign-in is off: every query is counted
+    assert [row["id"] for row in last["query_records"]["rows"]] == ["q11", "q03"] and last["query_records"]["view"] == "overdue"
+    assert "secret" not in json.dumps(last)
+    assert chat_model.previous_text(last) is None and chat_model.previous_text(last, app_lane=True) is None

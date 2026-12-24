@@ -497,6 +497,7 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
           <ChatView
             connection={connection}
             isAdmin={canAdmin}
+            technicalQueries={technicalQueries}
             onRetryConnection={recheck}
             onNavigate={onNavigate}
             conversationId={chatId}

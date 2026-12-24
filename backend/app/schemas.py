@@ -3867,6 +3867,9 @@ class ChatPresentation(BaseModel):
     paper_coverage: dict | None = Field(
         None, description="several selected papers (note A, 25 Nov 2026): how many the answer's tools read, how many are "
         "still processing, which were not opened, and the sentence, by code (`chat_coverage`)")
+    query_records: dict | None = Field(
+        None, description="a question about the technical queries themselves (`chat_queries`): {summary, rows (id, number, title, status, "
+        "deadline of each query named), more, view (the page's own filter), view_count (how many queries that filter holds)}")
     review_offer: list[dict] = Field(
         [], description="'review / check these': the selected papers to start the real Review on (the comment sheet)")
     picked: list[dict] = Field(

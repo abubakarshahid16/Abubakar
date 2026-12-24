@@ -1528,6 +1528,8 @@ export interface ChatPresentation {
   } | null;
   /** Several selected papers (`chat_coverage`): how many were read, counted by code from what the tools returned. */
   paper_coverage?: { selected: number; read: number | null; processing: number | null; not_read: string[]; sentence: string } | null;
+  /** The in-app assistant: a question about the technical queries themselves, counted by code (`chat_queries`), with what each link needs. */
+  query_records?: QueryRecords | null;
   /** "Review these": the real Review offered for each selected paper (never a chat summary in its place). */
   review_offer?: { document_id: string; title: string; status: string }[];
   /** The papers this turn was asked with ("@ a document"): a reopened chat picks them again, so a follow-up keeps that scope. */
@@ -3298,4 +3300,14 @@ export interface DocumentNameResult {
   document_id: string;
   name: string;
   changed: boolean;
+}
+
+/** The queries a chat answer counted and names (`chat_queries.py`). `view`: the TQ and CFC page's own filter nearest to the question, and
+ *  `view_count` how many queries that filter holds (every kind together), which can differ from the answer's number. */
+export interface QueryRecords {
+  summary: string;
+  rows: { id: string; ref: string; title: string; received: string | null; status: string; deadline: string | null; late: boolean; next_action: string }[];
+  more: number;
+  view: string | null;
+  view_count: number | null;
 }

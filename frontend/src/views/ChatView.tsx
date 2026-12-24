@@ -25,7 +25,7 @@ import { sourcesOf, viewFromMessage, type UpgradeFailure } from "../components/c
 import { AssistantAnswer, StreamingAnswer } from "../components/chat/AssistantAnswer";
 import { ChatEmptyHeading, ChatStarters } from "../components/chat/ChatEmptyState";
 import { InfoTip } from "../components/look/LookParts";
-import { type Suggestion, buildSuggestions } from "../components/chat/suggestions";
+import { type Suggestion, buildSuggestions, withQueries } from "../components/chat/suggestions";
 import { Composer, type ModelChoice } from "../components/chat/Composer";
 import type { PickedDocument } from "../components/chat/DocumentPicker";
 import { lastPicked } from "../components/chat/pickedScope";
@@ -100,6 +100,7 @@ export function ChatView({
   onConversationChange,
   onListChanged,
   isAdmin,
+  technicalQueries = false,
 }: {
   connection: Connection;
   onRetryConnection: () => void;
@@ -111,6 +112,8 @@ export function ChatView({
   onListChanged?: () => void;
   /** an administrator: only they get the Connect / Disconnect buttons of the Claude app (everyone sees its status) */
   isAdmin?: boolean;
+  /** the app keeps technical queries: questions about them are offered */
+  technicalQueries?: boolean;
 }) {
   const [current, setCurrent] = useState<string | null>(null);
   const [title, setTitle] = useState<string | null>(null);
@@ -912,7 +915,7 @@ export function ChatView({
         {empty && (
           <div className="mx-auto w-full max-w-[820px] px-2 pb-10 sm:flex-1">
             <ChatStarters
-              suggestions={suggestions}
+              suggestions={withQueries(suggestions, technicalQueries)}
               onAsk={(t) => void send(t)}
               recent={recent}
               onOpen={(id) => {

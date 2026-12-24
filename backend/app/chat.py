@@ -38,7 +38,7 @@ from . import answer as answer_mod
 from . import analysis as analysis_mod
 from . import chat_answers, chat_original_pages, chat_reference
 from . import chat_db_tools, chat_records
-from . import chat_agentic, chat_comparison, chat_continuation, chat_counts, chat_documents_compare, chat_library_counts
+from . import chat_agentic, chat_comparison, chat_continuation, chat_counts, chat_documents_compare, chat_library_counts, chat_queries
 from . import chat_project_facts
 from . import family_search
 from . import chat_model
@@ -744,6 +744,8 @@ _PAYLOAD_KEYS = (
     "lane",
     # goal 8: the answer used the library's counts (`chat_library_counts`): never sent to a model as history (`chat_model.history`)
     "library_counted",
+    # the in-app assistant: the queries an answer names, for the screen's links (`chat_queries`); never read by a model
+    "query_records",
 )
 
 #: Payload keys lifted to the top of a message, so the Chat screen reads one
@@ -752,7 +754,7 @@ _LIFTED = ("answer_kind", "used_line", "sources", "verification", "steps",
            "suggestions", "draft", "notices", "model", "provider", "seconds", "cost_usd",
            "requested_provider", "provider_note", "paper_coverage", "review_offer", "document_comparison", "picked") + (
     "visual_checks", "unverified_points", "unverified_more", "page_pictures", "reference", "contract_coverage", "contract_job",
-    "weak_match", "engine")  # the server's number check of each chart/diagram block (chat_visual_blocks)
+    "weak_match", "engine", "query_records")  # the server's number check of each chart/diagram block (chat_visual_blocks)
 
 
 def picked_papers(conn, document_ids, allowed_document_ids: frozenset[str]) -> list[dict]:
@@ -1194,7 +1196,20 @@ def ask(
     # for retrieval, not a library count) or mid Tier-2 upgrade.
     # OWNER'S ITEM 8 (2 Dec 2026): a pure count question ("how many standards", "total documents", "how many CFCs") is answered
     # by code from the app's own records, BEFORE any model, on both engines; counts only, never a name or a word of a document.
+    # THE IN-APP ASSISTANT, STAGE 1 (owner, 24 Dec 2026): a question about the technical queries themselves (how many came this month,
+    # which are overdue, what needs me, where TQ-9001 stands) is answered by code from the TQ and CFC page's own rows, before any model.
+    asks_the_app = continuation is None and explain_of is None and not document_ids and document_id is None
     counted = (
+        chat_queries.answer(
+            original,
+            user_id=conversation.get("owner_user_id"),
+            is_admin=include_unowned_records,
+            readable=allowed_document_ids | query_attachment_ids,
+        )
+        if asks_the_app
+        else None
+    )
+    counted = counted or (
         chat_counts.answer(
             original,
             allowed_document_ids=allowed_document_ids,
@@ -1202,10 +1217,10 @@ def ask(
             user_id=conversation.get("owner_user_id"),
             is_admin=include_unowned_records,
         )
-        if continuation is None and explain_of is None and not document_ids and document_id is None
+        if asks_the_app
         else None
     )
-    if counted is None and continuation is None and explain_of is None and not document_ids and document_id is None:
+    if counted is None and asks_the_app:
         # goal 8: "documents by kind / by role" (a chart of it, a breakdown) is counted by code, on every engine, with its chart
         counted = chat_library_counts.answer(original, allowed_document_ids=allowed_document_ids)
     collection_result = continuation_result if continuation_result is not None else counted

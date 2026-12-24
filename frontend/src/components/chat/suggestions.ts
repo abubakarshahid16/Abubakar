@@ -13,6 +13,15 @@ export const GENERAL_STARTERS: readonly Suggestion[] = [
   { ask: "What is the difference between barg and bara?", kind: "General question" },
 ];
 
+/** Questions the app answers from its own records of the technical queries, by code (`chat_queries.py`). */
+export const QUERY_STARTERS: readonly Suggestion[] = [
+  { ask: "What needs my approval today?", kind: "Technical queries" },
+  { ask: "How many TQs and CFCs did we receive this month?", kind: "Technical queries" },
+];
+/** The questions offered: the two about the queries first, where the app has them, and four in all. */
+export const withQueries = (found: readonly Suggestion[], on: boolean): readonly Suggestion[] =>
+  on && found.length > 0 ? [...QUERY_STARTERS, ...found].slice(0, 4) : found;
+
 const bare = (name: string) => cleanSubject(name.replace(/\.(pdf|docx?|xlsx?)$/i, ""));
 const usable = (name: string | null | undefined): string => {
   if (!name) return "";
