@@ -297,13 +297,22 @@ def _document_map(document_id: str, signature: tuple) -> dict[str, frozenset[str
         return _build_document_map(document_id, key)
 
 
-def _build_document_map(document_id: str, key: tuple) -> dict[str, frozenset[str]]:
+def read_document_map(document_id: str) -> dict[str, frozenset[str]]:
+    """Acronym -> expansions of one document, from its text."""
     found: dict[str, set[str]] = {}
     for row in connect().execute(
             "SELECT text FROM chunks WHERE retrievable = 1 AND document_id = ?",
             (document_id,)):
         _harvest_text(found, row["text"])
-    frozen = {acronym: frozenset(exp) for acronym, exp in found.items()}
+    return {acronym: frozenset(exp) for acronym, exp in found.items()}
+
+
+def _build_document_map(document_id: str, key: tuple, *, apart: bool = False) -> dict[str, frozenset[str]]:
+    """Read and remembered. `apart` (the warm-up of the whole corpus): read in the low-priority look-up process, so the server's pages do
+    not wait beside it (286 s of the server's own time after a start, 24 Dec 2026)."""
+    from . import helper_process
+
+    frozen = helper_process.LOOKUP.run(read_document_map, document_id) if apart else read_document_map(document_id)
     with _cache_lock:
         _doc_cache[key] = frozen
         _doc_cache.move_to_end(key)
@@ -370,6 +379,7 @@ _warm_thread: threading.Thread | None = None
 def warm_all() -> int:
     """Build every missing document map for the whole corpus, under the build
     lock. Returns how many documents were built. Reads only."""
+    from . import helper_process
     from .search import every_document_id
 
     allowed = every_document_id()
@@ -382,7 +392,13 @@ def warm_all() -> int:
             continue
         with _build_lock:
             if _cached_document_map(key) is None:
-                _build_document_map(doc_id, key)
+                try:
+                    _build_document_map(doc_id, key, apart=True)
+                except helper_process.ServerStopping:
+                    return built
+                except helper_process.HelperStopped as exc:  # one document never keeps the others from being read
+                    logging.getLogger("uvicorn.error").warning("acronyms: a document's text was not read (%s)", type(exc).__name__)
+                    continue
                 built += 1
     return built
 

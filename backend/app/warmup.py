@@ -55,13 +55,13 @@ def _reranker() -> None:
 
 def _acronyms() -> None:
     from . import acronyms
-    from .search import every_document_id
 
     # THE WHOLE CORPUS, BECAUSE THE CACHE IS PER DOCUMENT. Every caller's map
     # is a union of per-document maps, so harvesting every document once warms
     # every scope - including the narrowest - without serving anyone a map
     # built from documents they cannot read.
-    acronyms.harvest(allowed_document_ids=every_document_id())
+    # The text is read in the look-up process, never in the server.
+    acronyms.warm_all()
 
 
 #: Order matters only for what the first question needs soonest.
