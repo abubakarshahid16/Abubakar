@@ -40,7 +40,7 @@ describe("what a manager reads first (owner, 25 Dec 2026)", () => {
   it("a decision asks whether approved late replies went out, and advises to check before sending", () => {
     const [late, soon] = firstThings(work(cfc), TODAY, day);
     expect([late.ask, late.go]).toEqual(["Did the 7 late CFC replies go out?", "Check the 7 late CFCs"]);
-    expect(late.advice).toMatch(/^check which went out already/);
+    expect(late.advice).toBe("check which went out already. Send the rest after an engineer has read them.");
     expect([soon.when, soon.advice]).toEqual(["First in 2 days", "approve the 2 that still wait first."]);
   });
   it("one word under each door, the most pressing", () => {
@@ -129,7 +129,7 @@ describe("what to do first", () => {
     const things = firstThings(work(cfc), TODAY, day);
     expect(things.map((t) => [t.key, t.title, t.search])).toEqual([
       ["late-CFC", "Finish the 2 late CFCs", "?kind=CFC&show=overdue"], ["stopped-CFC", "See why 1 CFC stopped", "?kind=CFC&show=stopped"],
-      ["record", "Close 34 CFCs that already have a reply", "?kind=CFC&show=record"], ["send-CFC", "Check and send 3 approved CFC replies", "?kind=CFC&show=approved"],
+      ["record", "Close 34 CFCs that already have a reply", "?kind=CFC&show=record"], ["send-CFC", "Check 3 approved CFC replies before sending", "?kind=CFC&show=approved"],
     ]);
     const both = firstThings(work(cfc, kind("TQ", "TQ", 0, { stages: { ...stages, send: 0, record: 13 }, search: "?kind=TQ" })), TODAY, day).find((t) => t.key === "record");
     expect([both?.title, both?.search]).toEqual(["Close 47 questions that already have a reply", "?show=record"]);

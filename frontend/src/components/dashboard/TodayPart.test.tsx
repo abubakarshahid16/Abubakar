@@ -1,0 +1,61 @@
+/** Claude's reading of the day (coordinator, 25 Dec 2026). Invented questions and words. */
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+
+import type { Today } from "../../api/today";
+import { TodayPart } from "./TodayPart";
+
+const READY: Today = { allowed: true, state: "ready", made_at: "2026-03-10T06:30:00Z", headline: "One reply leaves out the limit.", against: "The form may be older.", decide: { what: "Who reads it again?", who: "Piping" }, limits: null, dropped: 0, note: null,
+  cards: [{ title: "The limit is missing", text: "The reply names no limit.", tone: "risk", questions: [{ id: "q1", ref: "TQ-0001" }] }] };
+const calls: string[] = [];
+const serve = (...answers: Array<Partial<Today> | number>) => vi.stubGlobal("fetch", vi.fn(async (_: string, init?: RequestInit) => {
+  calls.push(init?.method ?? "GET");
+  const a = answers.length > 1 ? answers.shift()! : answers[0]!;
+  return new Response(JSON.stringify(typeof a === "number" ? {} : { ...READY, ...a }), { status: typeof a === "number" ? a : 200, headers: { "Content-Type": "application/json" } });
+}));
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); calls.length = 0; });
+const show = (onOpen = vi.fn()) => { render(<TodayPart day="2026-03-10" actions={<i>buttons</i>} counted={(b) => <div>counted {b}</div>} onOpen={onOpen} />); return onOpen; };
+const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+
+it("a server without it, or a reader who may not see every question, gets the counted things and no button", async () => {
+  serve(404); show(); await settle();
+  expect(screen.getByText("counted")).toHaveTextContent("counted buttons");
+  serve({ allowed: false }); show(); await settle();
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(screen.queryByText("The limit is missing")).toBeNull();
+});
+
+it("today's reading stands first, with its time, who checks it and what speaks against it; the counted things stay below", async () => {
+  serve({}); const onOpen = show();
+  expect(await screen.findByRole("heading", { name: "The limit is missing" })).toBeInTheDocument();
+  expect(screen.getByText("Claude\u2019s reading at 09:30, an engineer checks")).toBeInTheDocument();
+  expect(screen.getByText("The form may be older.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Ask again" })).toBeInTheDocument();
+  expect(screen.getAllByText("buttons")).toHaveLength(1);
+  expect(screen.getByTestId("counted-fold")).toHaveTextContent("counted");
+  fireEvent.click(screen.getByRole("button", { name: "TQ-0001" }));
+  expect(onOpen).toHaveBeenCalledWith({ view: "technicalQueries", id: "q1" });
+});
+
+it("a reading of an earlier day, or one whose every point has changed, does not stand for today", async () => {
+  serve({ made_at: "2026-03-09T06:30:00Z" }); show();
+  expect(await screen.findByRole("button", { name: "What should I decide today, and why?" })).toBeInTheDocument();
+  expect(screen.queryByText("The limit is missing")).toBeNull();
+  serve({ cards: [], dropped: 2 }); show();
+  expect(await screen.findByText(/2 points of Claude\u2019s reading are left out/)).toBeInTheDocument();
+});
+
+it("one press starts it, the page asks until it is there, and a failure is said", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  serve({ state: "none", cards: [] }, { state: "running", cards: [] }, 500, {});
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "What should I decide today, and why?" }));
+  expect(await screen.findByRole("status")).toHaveTextContent("Claude is reading the open questions");
+  await act(async () => { await vi.advanceTimersByTimeAsync(5_100); }); // one answer lost: it asks again
+  expect(screen.getByRole("status")).toBeInTheDocument();
+  await act(async () => { await vi.advanceTimersByTimeAsync(5_100); });
+  expect(await screen.findByText("The limit is missing")).toBeInTheDocument();
+  expect(calls).toEqual(["GET", "POST", "GET", "GET"]);
+  serve({ state: "failed", cards: [], note: null }); show();
+  expect(await screen.findByText("Nothing has changed. You can ask again.")).toBeInTheDocument();
+});

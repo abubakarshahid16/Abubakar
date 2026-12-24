@@ -1,0 +1,18 @@
+/** Claude's own reading of what to decide today (`/api/assistant/today`), started by one press. A server without it answers 404: the page
+ *  then shows its counted figures only. */
+import { request, type ShapeCheck } from "./client";
+
+export interface TodayCard { title: string; text: string | null; tone: string; questions: Array<{ id: string; ref: string }> }
+export interface Today {
+  /** Only who may open every question may see or start it. */ allowed: boolean;
+  state: "none" | "running" | "ready" | "failed";
+  made_at: string | null; headline: string | null; cards: TodayCard[];
+  /** What speaks against it. */ against: string | null; decide: { what: string | null; who: string | null } | null; limits: string | null;
+  /** Cards left out because a question in them changed after `made_at`. */ dropped: number; note: string | null;
+}
+
+const STATES = ["none", "running", "ready", "failed"];
+const isToday: ShapeCheck = (b) => { const t = b as Today | null; return !!t && typeof t === "object" && typeof t.allowed === "boolean" && (!t.allowed || (STATES.includes(t.state) && (t.state !== "ready" || Array.isArray(t.cards)))); };
+
+export const readToday = () => request<Today>("/assistant/today", undefined, isToday);
+export const startToday = () => request<Today>("/assistant/today", { method: "POST" }, isToday);
