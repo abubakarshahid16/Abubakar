@@ -191,11 +191,15 @@ def _weeks(pairs: list[tuple[dict, dict]], today) -> list[dict]:
     loaded = _from_library()
     came = Counter(week(i["received_at"]) for r, i in pairs if r["id"] not in loaded)
     done = Counter(week(at) for at in approved.values())
+    # answered: approved here, or a reply a register or an e-mail records with its day; the first of the two
+    told = {r["id"]: i["on_record"]["replied_on"] for r, i in pairs if (i["on_record"] or {}).get("replied_on")}
+    answered = Counter(week(min(filter(None, (approved.get(q), told.get(q))))) for q in {*approved, *told})
     return [
         {
             "from": (first + timedelta(days=7 * n)).isoformat(),
             "received": came[n],
             "approved": done[n],
+            "answered": answered[n],
         }
         for n in range(WEEKS)
     ]

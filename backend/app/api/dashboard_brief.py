@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .. import access, dashboard_brief, schemas
+from .. import access, dashboard_brief, dashboard_insight, schemas
 from ..api_utils import reject_unknown_params
 from .register import NeedOut
 
@@ -51,6 +51,8 @@ class BriefWeekOut(BaseModel):
     first_day: str = Field(alias="from")
     received: int
     approved: int
+    #: Approved here, or answered by a reply on record with its day; the first of the two.
+    answered: int = 0
 
 
 class RecordedOut(BaseModel):
@@ -213,3 +215,62 @@ def get_dashboard_brief(
     """What needs a person, by when, how far the reading is and what changed: each count is the number of rows its own page lists."""
     reject_unknown_params(request, set())
     return dashboard_brief.brief(scope)
+
+
+class PeopleRowOut(BaseModel):
+    #: null: the questions whose number carries no discipline.
+    discipline: str | None = None
+    open: int
+    #: The person named for the discipline; `named`: how many of its open questions have a person at all.
+    name: str | None = None
+    named: int
+
+
+class ClauseQueryOut(BaseModel):
+    id: str
+    ref: str | None = None
+    kind: str | None = None
+
+
+class ClauseOut(BaseModel):
+    clause: str
+    queries: list[ClauseQueryOut]
+
+
+class ClausesOut(BaseModel):
+    rows: list[ClauseOut]
+    #: How many questions name a clause at all, of how many.
+    naming: int
+    of: int
+
+
+class DashboardInsightOut(BaseModel):
+    people: list[PeopleRowOut]
+    clauses: ClausesOut
+    #: Whether this person may name somebody.
+    may_name: bool
+
+
+class PersonIn(BaseModel):
+    discipline: str | None = Field(default=None, max_length=12)
+    #: Empty takes the name away.
+    name: str = Field(max_length=200)
+
+
+@router.get("/api/dashboard/insight", response_model=DashboardInsightOut | None, responses=schemas.ERRORS_422)
+def get_dashboard_insight(request: Request, scope: access.AccessScope = Depends(access.current_scope)) -> dict | None:
+    """Who has the open questions, and the contract clauses they name most often. null: technical queries are switched off."""
+    reject_unknown_params(request, set())
+    return dashboard_insight.insight(scope)
+
+
+@router.put("/api/dashboard/people", response_model=DashboardInsightOut | None, responses=schemas.ERRORS_422)
+def put_dashboard_person(body: PersonIn, scope: access.AccessScope = Depends(access.current_scope)) -> dict | None:
+    """An administrator names the person for one discipline's questions. A label only: it changes nobody's access."""
+    if not scope.is_admin:
+        raise HTTPException(status_code=403, detail="an administrator is required")
+    try:
+        dashboard_insight.set_name(body.discipline or "", body.name, scope.user_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return dashboard_insight.insight(scope)

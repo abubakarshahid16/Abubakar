@@ -25,7 +25,7 @@ FILE_NAME = "query_records.json"
 #: replied: a register or an e-mail records a reply; company_text: COMPANY's text is typed in the form, with no signature or record.
 REPLIED, COMPANY_TEXT = "replied", "company_text"
 _REFERENCE = re.compile(r"^\s*(TQ|CFC|IQ)\s*-?\s*0*(\d+)\s*$", re.IGNORECASE)
-_TEST = re.compile(r"^\W*(?:(?:fw|fwd|re)\s*:\s*)*test(?:\s+(?:record|e?\W?mail))?\s*\d*\W*(?:please\s+)?(?:ignore\W*)?$", re.IGNORECASE)
+_TEST = re.compile(r"^\W*(?:(?:fw|fwd|re)\s*:\s*)*test(?:\s+(?:record|query|e?\W?mail))?\s*\d*\W*(?:please\s+)?(?:ignore\W*)?$", re.IGNORECASE)
 _read: tuple[tuple[str, int, int] | None, dict[str, dict]] = (None, {})
 
 

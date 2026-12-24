@@ -239,7 +239,7 @@ export function DayBars({ label, days }: { label: string; days: Array<{ key: str
 }
 
 /** Names ranked by a count, the longest bar first. */
-export function RankBars({ rows }: { rows: Array<{ key: string; name: string; value: number; words: string }> }) {
+export function RankBars({ rows }: { rows: Array<{ key: string; name: string; value: number; /** The figure in words, with what can be pressed about it. */ words: ReactNode }> }) {
   const most = Math.max(1, ...rows.map((r) => r.value));
   return (
     <ol className="kit-rank">
