@@ -266,10 +266,10 @@ _CONDITION = re.compile(
 #: A clause number or list mark printed in front of a sentence: "6.1", "C.5.2", "a.", "(iv)", "3)", "6.1(a)", "6.1 a.". A number that is a
 #: value ("5.5 mm", "10 MPa", "1.5 for carbon steel") is not one: after a mark comes a capital, or, when the mark ends with a dot or a
 #: bracket, the word a circumstance opens with.
-_BRACKETED = r"\(-?(?:\d{1,3}|[A-Za-z]|[ivxIVX]{1,5})\)"
+_BRACKETED = r"\(-?(?:\d{1,3}|[A-Za-z]|[ivxIVX]{2,5})\)"
 _LEAD_MARK = re.compile(
     r"^\s*(?:(?:(?:(?:[A-Z]\.\d{1,3}|\d{1,3}\.\d{1,3})(?:\.\d{1,3})*|\d{1,3})(?:" + _BRACKETED + r")*[.):]?|(?:" + _BRACKETED + r")+"
-    r"|(?:[A-Za-z]|[ivx]{1,5})[.)])\s+){1,4}"
+    r"|(?:[A-Za-z]|[ivx]{2,5})[.)])\s+){1,4}"
     r"(?:(?=[\"'(]*(?!(?:MPa|Pa|Hz|HP|VAC|VDC|GPM|A for|V|W|N|K|L)\b)[A-Z])"
     r"|(?<=[.)]\s)(?=(?:for|where|when|if|unless|under|provided|applicable|in\s+the)\b))")
 

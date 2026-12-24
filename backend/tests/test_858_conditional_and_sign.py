@@ -20,6 +20,8 @@ review calls. Invented requirements and values only.
 """
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from app import comparison, conditions, requirements_3b
@@ -169,12 +171,13 @@ def test_a_stored_rule_whose_condition_the_number_hid_is_judged_as_if_it_had_bee
                                           "N/A": conditions.UNKNOWN}[material]
 
 
-@pytest.mark.parametrize("material", ["carbon steel", "stainless steel"])
-@pytest.mark.parametrize("value", ["30", "90"])
-def test_a_numbered_sentence_with_a_limit_for_each_case_stays_with_the_engineer(value, material):
-    text = "6.1 For carbon steel, the operating temperature shall not exceed 80 °C for grade A, and 100 °C for grade B."
-    facts = [{**_fact(name="shell material"), "field_value": material, "raw_value": material, "raw_unit": None}]
-    out = comparison.compare(_requirement(text), _fact(value), submittal_facts=facts)
+@pytest.mark.parametrize("stored", [None, "carbon steel"])
+@pytest.mark.parametrize("mark", ["", "6.1 "])
+@pytest.mark.parametrize("value, other", [("30", "100"), ("90", "100"), ("70", "60")])
+def test_a_sentence_with_a_limit_for_each_case_stays_with_the_engineer(value, other, mark, stored):
+    text = f"{mark}For carbon steel, the operating temperature shall not exceed 80 °C for grade A, and {other} °C for grade B."
+    facts = [{**_fact(name="shell material"), "field_value": "carbon steel", "raw_value": "carbon steel", "raw_unit": None}]
+    out = comparison.compare(_requirement(text, condition=stored), _fact(value), submittal_facts=facts)
     assert out["status"] == comparison.NEEDS_ENGINEER_REVIEW and "several limits" in out["rationale"]
 
 
@@ -216,6 +219,9 @@ def _sheet(**fields):
     ("Unless the shell is stainless steel", {"shell_material": "carbon steel"}),
     ("Unless the shell is stainless steel", {"shell_material": "stainless steel"}),
     ("Where valve spindles pass through the floor", {"equipment_type": "centrifugal pump"}),
+    ("For vessels connected to a pump", {"equipment_type": "pressure vessel"}),
+    ("Where the drain is routed to a tank", {"equipment_type": "centrifugal pump"}),
+    ("When mounted on a vessel", {"equipment_type": "centrifugal pump"}),
     ("For nozzles connected to piping", {"equipment_type": "pressure vessel"}),
     ("Where the shell is supplied with a heater", {"equipment_type": "pressure vessel"}),
     ("If the discharge line has a relief valve", {"equipment_type": "pump"}),
@@ -252,3 +258,10 @@ def test_no_more_than_is_not_more_than(words, thin, thick):
     rule = _requirement(f"6.1 For wall thickness of {words} 10 mm, the operating temperature shall not exceed 80 °C.")
     for value, state in (("5", thin), ("20", thick)):
         assert conditions.evaluate(rule, [_fact(value, "mm", "wall thickness")])["state"] == state
+
+
+@pytest.mark.parametrize("mark", ["(i)", "(i) ", "i. ", "6.1(i)", "1.1 ", "(a)", "x) "])
+def test_a_badly_read_page_of_marks_costs_no_time(mark):
+    started = time.perf_counter()
+    requirements_3b.without_mark(mark * 3000)
+    assert time.perf_counter() - started < 0.5

@@ -982,6 +982,10 @@ def unread_condition(requirement: dict | None) -> str | None:
     return None
 
 
+def _has_a_limit_for_each_case(text: str) -> bool:
+    return len(_LIMIT_FOR_A_CASE.findall(text)) > 1
+
+
 def _condition_of(requirement: dict) -> str | None:
     """The rule's condition. A rule stored while a clause number in front of its sentence hid the condition ("6.1 For ..., the limit
     is X") has none in its column; the sentence is read again then, so it is judged as the same sentence without a number is."""
@@ -990,8 +994,7 @@ def _condition_of(requirement: dict) -> str | None:
     if _fold(requirement.get("condition")):
         return requirement.get("condition")
     text = " ".join(str(requirement.get("source_text") or requirement.get("requirement_text") or "").split())
-    several = len(_LIMIT_FOR_A_CASE.findall(text)) > 1  # each for its own case: `unread_condition` asks the engineer
-    if several or requirements_3b.without_mark(text) == text:
+    if _has_a_limit_for_each_case(text) or requirements_3b.without_mark(text) == text:
         return None
     return requirements_3b.parse_condition(text)
 
@@ -1044,5 +1047,12 @@ def _evaluate_v1(requirement, facts, about=None) -> dict | None:
 
 
 def evaluate(requirement, facts, about=None) -> dict | None:
-    """`_evaluate_v1`; an UNKNOWN is settled by a stated or ruled-out field (#899)."""
-    return condition_stated.refine(_evaluate_v1(requirement, facts, about), facts, about)
+    """`_evaluate_v1`; an UNKNOWN is settled by a stated or ruled-out field (#899). A sentence that gives a limit for each of several
+    cases ("For carbon steel, 80 °C for grade A, and 60 °C for grade B") is not settled by the condition it opens with."""
+    out = condition_stated.refine(_evaluate_v1(requirement, facts, about), facts, about)
+    if out is not None and out["state"] == SATISFIED:
+        text = " ".join(str(requirement.get("source_text") or requirement.get("requirement_text") or "").split())
+        if _has_a_limit_for_each_case(text):
+            return _result(UNKNOWN, out["shape"], out["condition"], "the rule gives several limits, each for a different case, and "
+                           "which case this is has not been established", out.get("evidence"))
+    return out
