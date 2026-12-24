@@ -23,7 +23,7 @@ _NAMES = re.compile(r"\b(?:prices?|costs?|lump[ -]?sum|payment)[ ](?:lists?|brea
                     r"|\bimpact[ ](?:tests?|testing|tested|energy|values?|resistance|strength|toughness|loads?|forces?)\b", re.IGNORECASE)  # fmt: skip
 _MONEY = r"costs?|financial[ ]\w+|expenses?|prices?|pay(?:s|ment|ments|able)?|paid|charges?|compensation|lump[ -]?sum"
 #: "schedule" as time: never "Schedule B", "schedule 80" or "coating schedule".
-_TIME = (r"programmes?|timelines?|extensions?[ ](?:is|are|will|shall)|(?:(?:project|completion|delivery|the|or|and|on|no|nor|any|contract)[ ])schedule\b(?![ ]\W?[a-z0-9]\b|[ ]\d)|(?:completion|delivery|handover|milestones?)[ ]dates?|time[ ]for[ ]completion|(?:effect|impact)s?[ ]on[ ](?:the[ ])?time|time[ ]extensions?|extensions?[ ]of[ ]time"
+_TIME = (r"programmes?|timelines?|extensions?[ ](?:is|are|will|shall)|(?:(?:project|completion|delivery|the|or|and|on|no|nor|any|contract)[ ])schedule\b(?![ ]\W?[a-z0-9]\b|[ ]\d)|(?:completion|delivery|handover|milestones?)[ ]dates?|time[ ]for[ ]completion(?![ ]of\b)|(?:effect|impact)s?[ ]on[ ](?:the[ ])?time(?![ ](?:to|of|constant|delay|for)\b|-)|time[ ]extensions?|extensions?[ ]of[ ]time"
          r"|delays?[ ](?:to|in|of)[ ](?:the[ ])?(?:project|completion|delivery|schedule|works?|programme)\b")  # fmt: skip
 #: Who has it, and that there is none or that nothing changes.
 _WHO = (r"responsib\w*|bears?|borne|carr(?:y|ies|ied)|covers?|covered|absorb\w*|meets?|lies?[ ]with|rests?[ ]with|falls?[ ](?:on|to)|included?|includes|within|account|risk[ ]and|own|sole|"
@@ -96,7 +96,7 @@ _BY_COMPANY = (r"\bcompany[ ](?:\w+[ ]){0,3}?(?:reimburses?|compensates?|(?:bear
 _DECIDES = {"contractor": re.compile(rf"{_NO_MORE}|{_OWN_COST}", re.IGNORECASE), "company": re.compile(_BY_COMPANY, re.IGNORECASE)}
 _DECIDES["no_impact"] = _DECIDES["contractor"]
 #: Words that turn the party round: "CONTRACTOR shall not bear any additional costs", and any "not" beside COMPANY's duty to pay.
-_TURNED = {"contractor": re.compile(r"\bcontractor[ ](?:shall|will|is|does|must)[ ]not[ ](?:be[ ])?(?:\w+[ ]){0,2}?(?:bear|absorb|pay|liable|responsible|required)\b|\bcontractor[ ]shall[ ](?:bear|pay|absorb)[ ]no\b|\bcosts?[ ]to[ ](?:the[ ])?contractor\b", re.IGNORECASE),
+_TURNED = {"contractor": re.compile(r"\bcontractor[ ](?:shall|will|is|does|must)[ ]not[ ](?:be[ ])?(?:\w+[ ]){0,2}?(?:bear|absorb|pay|liable|responsible|required)\b|\bcontractor[ ](?:shall[ ])?(?:bears?|pays?|absorbs?)[ ]no\b|\bcontractor[ ]shall[ ]not[ ](?:incur|proceed|submit)\b|\bcompany[ ]shall[ ]not[ ](?:refuse|withhold|be[ ]entitled)\b|\bcompany[ ][^.;]{0,80}\bat[ ]its[ ]own\b|\b(?:charged|paid)[ ]to[ ](?:the[ ])?contractor\b|\bcosts?[ ]to[ ](?:the[ ])?contractor\b", re.IGNORECASE),
            "company": re.compile(r"\b(?:no|not|never|without|neither|nor)\b", re.IGNORECASE)}  # fmt: skip
 _TURNED["no_impact"] = _TURNED["contractor"]
 #: Quoted words with a condition of their own decide nothing until somebody says that it is met.
