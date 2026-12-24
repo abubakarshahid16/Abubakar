@@ -38,10 +38,11 @@ PAGE = "the Technical Queries and CFCs page"
 OPEN, OVERDUE, DUE, UNDATED, CONFIRM, UNAPPROVED = "open", "overdue", "due", "undated", "confirm", "unapproved"
 #: The words of a status, as a person says them -> the inbox's status or one of the six groups above.
 _STATUS_WORDS: tuple[tuple[str, str], ...] = (
+    (r"approved\s+(?:but|and)\s+(?:is\s+|are\s+)?not\s+(?:yet\s+)?(?:been\s+)?sent(?:\s+yet)?|(?:ready\s+)?to\s+(?:be\s+)?sen[dt]", inbox.APPROVED),
     (r"(?:awaiting|waiting(?:\s+for)?|waits?\s+for|needs?|needing|pending|ready\s+for|for)\s+(?:my\s+|our\s+|an?\s+|the\s+|your\s+|engineers?\s+)?(?:approval|review|approving|approve)"
-     r"|to\s+be\s+approved|to\s+approve", inbox.AWAITING),
-    (r"(?:not|isn t|aren t|never)\s+(?:yet\s+)?(?:been\s+)?approved(?:\s+yet)?|unapproved", UNAPPROVED),
-    (r"(?:not|isn t|aren t|never)\s+(?:yet\s+)?(?:been\s+)?(?:answered|replied|closed|sent|finished|completed)(?:\s+yet)?|unanswered|unclosed|(?:have\s+|need\s+|still\s+|left\s+)*to\s+(?:be\s+)?(?:answer(?:ed)?|repl(?:y|ied)|respond(?:ed)?)(?:\s+to)?|outstanding|pending|still\s+open|open|opened|owed", OPEN),
+     r"|to\s+be\s+approved|(?:left\s+|need\s+|have\s+)?to\s+approve", inbox.AWAITING),
+    (r"(?:not|isn t|aren t|haven t|hasn t|weren t|wasn t|never)\s+(?:yet\s+)?(?:been\s+)?approved(?:\s+yet)?|unapproved", UNAPPROVED),
+    (r"(?:not|isn t|aren t|haven t|hasn t|weren t|wasn t|never)\s+(?:yet\s+)?(?:been\s+)?(?:answered|replied|closed|sent|finished|completed)(?:\s+yet)?|unanswered|unclosed|(?:awaiting|waiting(?:\s+for)?)\s+(?:an?\s+|our\s+|the\s+)?(?:reply|answer|response)|(?:have\s+|need\s+|still\s+|left\s+)*to\s+(?:be\s+)?(?:answer(?:ed)?|repl(?:y|ied)|respond(?:ed)?)(?:\s+to)?|outstanding|pending|still\s+open|open|opened|owed", OPEN),
     (r"(?:no|without(?:\s+(?:a|any))?|missing(?:\s+a)?)\s+(?:deadline|due\s+date|response\s+date)s?|undated", UNDATED),
     (r"deadlines?\s+(?:to\s+(?:be\s+)?confirm(?:ed)?|not\s+clear|unclear|to\s+check)|unclear\s+deadlines?", CONFIRM),
     (r"over\s?due|late|delayed|past\s+(?:their\s+|the\s+)?(?:due(?:\s+date)?|deadline)|missed\s+(?:their\s+|the\s+)?deadlines?", OVERDUE),
@@ -51,7 +52,7 @@ _STATUS_WORDS: tuple[tuple[str, str], ...] = (
     (r"failed|stopped", inbox.FAILED),
     (r"drafts?|drafted", inbox.DRAFT),
     (r"in\s+progress|being\s+(?:written|prepared|drafted|worked\s+on)", inbox.IN_PROGRESS),
-    (r"due", DUE),
+    (r"due|(?:with|have|has)\s+(?:an?\s+|any\s+)?(?:deadline|due\s+date)s?", DUE),
 )  # fmt: skip
 _STATUS = tuple((re.compile(rf"\b(?:{words})\b"), status) for words, status in _STATUS_WORDS)
 #: The page's own filter that holds a status (`?show=`), when it has one.
@@ -62,6 +63,8 @@ _SAID = {OPEN: "still open", UNAPPROVED: "still open and not approved yet", OVER
          inbox.FAILED: "stopped with a fault", inbox.DRAFT: "in draft", inbox.IN_PROGRESS: "in progress"}  # fmt: skip
 #: The statuses that are an EVENT when a time is asked with them ("approved this week"): counted by the day it happened.
 _EVENTS = {inbox.APPROVED: "approved", inbox.SENT: "with our reply sent", inbox.CLOSED: "closed"}
+#: A query has one of these at a time.
+_PLAIN_STATUS = frozenset([inbox.AWAITING, inbox.APPROVED, inbox.SENT, inbox.CLOSED, inbox.FAILED, inbox.DRAFT, inbox.IN_PROGRESS])
 #: The statuses that are true NOW and have no day of their own: "open today" is what is open, and "open last week" cannot be told.
 _NOW = frozenset([OPEN, OVERDUE, UNDATED, CONFIRM, UNAPPROVED, inbox.AWAITING, inbox.FAILED, inbox.DRAFT, inbox.IN_PROGRESS])
 
@@ -72,9 +75,9 @@ _NOUN = re.compile(
 _NOUNS = re.compile("(?:{0})(?:\\s+(?:and|or|&)\\s+(?:{0}))*".format(re.sub(r"\?P<[A-Z]+>", "?:", _NOUN.pattern)))
 _ONE = re.compile(r"\b(?P<kind>tq|cfc|iq)\s*(?:no|number|nr)?\s*0*(?P<num>\d{1,9})\b(?!\s+(?:days?|weeks?|months?|hours?)\b)")
 _FULL = re.compile(r"(?<![A-Za-z0-9])(?:[A-Za-z0-9._]+-){1,5}(?:TQ|CFC|IQ)(?:-[A-Za-z])?-\d{1,9}(?!\d)", re.IGNORECASE)
-_COUNT = re.compile(r"\b(?:how\s+many|number\s+of|count(?:\s+of)?|total(?:\s+number)?(?:\s+of)?|how\s+much)\b")
-_LIST = re.compile(r"\b(?:which|what|list|show(?:\s+me)?|give(?:\s+me)?|tell(?:\s+me)?|are\s+there|is\s+there|do\s+we\s+have|any)\b")
-_RECEIVED = re.compile(r"\b(?:received?|receiving|got|get|came(?:\s+in)?|come(?:\s+in)?|arrived?|incoming|new|sent\s+to\s+us)\b")
+_COUNT = re.compile(r"\b(?:how\s+many|(?:number|no|nos)\s+of|count(?:\s+of)?|total(?:\s+number)?(?:\s+of)?|how\s+much)\b")
+_LIST = re.compile(r"\b(?:which|what|list|show(?:\s+(?:me|us))?|give(?:\s+(?:me|us))?|tell(?:\s+(?:me|us))?|are\s+there|is\s+there|do\s+we\s+have|any)\b")
+_RECEIVED = re.compile(r"\b(?:received?|receiving|got|get|came(?:\s+in)?|come(?:\s+in)?|arrived?|incoming|new|sent\s+(?:to\s+)?us)\b")
 _BY = re.compile(r"\b(?:by|per|for\s+each|from\s+each|each|every)\s+(contractors?|status(?:es)?|disciplines?|months?|kinds?|types?)\b|\b(contractor|status|discipline|month|kind|type)\s+wise\b")
 _MINE = re.compile(r"\b(?:assigned\s+to\s+me|on\s+my\s+(?:desk|name)|my\s+own|mine)\b")
 #: "What needs me", with no query named: the person's own to-do list among the queries.
@@ -83,12 +86,12 @@ _TODO = re.compile(
     r"(?:\s+(?:is|are|s|do|does|should|must|can|to|i|we|have|has|else|items?|things?|replies|that))*"
     r"\s+(?:needs?\s+(?:me|us|my\s+attention|my\s+(?:approval|review)|attention|approval|approving)|waiting\s+(?:for\s+(?:me|us|my\s+approval|approval)|on\s+(?:me|us))"
     r"|awaiting\s+(?:my\s+)?approval|to\s+approve|overdue|late|due|urgent)"
-    r"(?:\s+(?:today|now|first|next|this\s+week|please|right|at|the|moment))*$"
+    r"(?:\s+(?:today|tomorrow|next\s+week|this\s+month|now|first|next|this\s+week|please|right|at|the|moment))*$"
 )
 #: Words that narrow nothing, wherever they stand. A word that can carry a condition (until, by, or, not, they, i, reply, today ...) is never
 #: here: it is read where its part is known (`_period`, `_STATUS_WORDS`, `_PLAIN`) and otherwise said back as not understood.
 _NEUTRAL = frozenset(
-    ["a", "an", "are", "at", "all", "any", "be", "been", "being", "can", "could", "did", "do", "does", "ever", "for", "from", "give", "had", "has", "have", "how", "in", "is", "it", "its", "kindly", "let", "list", "many", "now", "of", "on", "our", "ours", "overall", "please", "right", "show", "so", "tell", "that", "the", "there", "these", "this", "those", "total", "us", "was", "we", "were", "what", "when", "where", "which", "will", "with", "would", "you", "your", "app", "system", "assistant", "currently", "altogether", "number", "numbers", "count", "still", "already", "also", "just", "s", "exist", "exists", "moment", "hello", "hi", "hey", "yet"]
+    ["a", "an", "are", "at", "all", "any", "be", "been", "being", "can", "could", "did", "do", "does", "ever", "for", "from", "give", "had", "has", "have", "how", "in", "is", "it", "its", "kindly", "let", "list", "many", "now", "of", "on", "our", "ours", "overall", "please", "right", "show", "so", "tell", "that", "the", "there", "these", "this", "those", "total", "was", "we", "were", "what", "when", "where", "which", "will", "with", "would", "you", "your", "app", "system", "assistant", "currently", "altogether", "number", "numbers", "count", "still", "already", "also", "just", "s", "exist", "exists", "moment", "hello", "hi", "hey", "yet", "pls", "plz"]
 )  # fmt: skip
 #: Whole turns of speech that narrow nothing, taken out before the words are weighed.
 _PLAIN = re.compile(
@@ -96,11 +99,14 @@ _PLAIN = re.compile(
     r"|i\s+(?:want|need|would\s+like|like)\s+to\s+(?:know|see)|let\s+me\s+know|do\s+i\s+have|i\s+have|(?<=did\s)i(?=\s+(?:receive|get)\b)|(?:can|may|could)\s+i\s+(?:see|have))\b"
 )
 #: Words that join or turn a condition round: left over beside a known filter, the question is about the records and is not understood.
-_JOINING = frozenset(["and", "or", "not", "but", "by", "to", "i", "me", "my", "they", "them", "their", "until", "till", "up", "before", "after", "between", "except", "excluding", "without", "no", "than", "more", "less", "nor", "neither", "today", "only", "either", "both"])
+_JOINING = frozenset(["and", "or", "not", "but", "by", "to", "i", "me", "my", "they", "them", "their", "until", "till", "up", "before", "after", "between", "except", "excluding", "without", "no", "us", "with", "than", "more", "less", "nor", "neither", "today", "only", "either", "both"])
 #: Words a question about ONE query's standing may hold beside its number.
 _ABOUT_ONE = frozenset(
     ["status", "state", "stand", "stands", "standing", "received", "receive", "when", "came", "come", "arrive", "arrived", "deadline", "due", "date", "approved", "sent", "closed", "overdue", "late", "about", "subject", "title", "happened", "happening", "update", "latest", "progress", "next", "step", "action", "ready", "answered", "done", "open", "find", "see", "waiting", "left", "days", "today", "me", "i", "my", "far", "get", "got"]
 )
+#: The query's kinds of work where WE are the ones who send, and the verbs whose doer matters.
+_OURS = re.compile(r"\b(?:we|you|our)\b|\bsent\s+to\b")
+_DONE_BY = re.compile(r"\b(?:approved?|closed?|resolved?|answered|replied|received)\b")
 #: "What is the answer to TQ-9001" asks for the reply's words, not for its standing.
 _WORDS_OF_A_REPLY = frozenset(["answer", "answers", "reply", "replies", "response", "responses"])
 _MONTHS = {name.lower(): n for n, name in enumerate(calendar.month_name) if name}
@@ -109,7 +115,7 @@ _M = "|".join(sorted([*_MONTHS, *_MON], key=len, reverse=True))
 #: Spelling is repaired only towards these words, and only where a word is close to exactly one of them.
 _SPELLED = ("received", "receive", "overdue", "approval", "approved", "contractor", "contractors", "yesterday", "tomorrow", "pending", "waiting", "awaiting",
             "answered", "unanswered", "unapproved", "deadline", "deadlines", "discipline", "disciplines", "technical", "queries", "query", "progress", "status",
-            "closed", "month", "review", "clarification", "clarifications", "assigned", "number")  # fmt: skip
+            "closed", "month", "review", "clarification", "clarifications", "assigned", "number", "january", "february", "september", "october", "november", "december")  # fmt: skip
 #: Real words that look like one of the above and are not it: never "repaired".
 _NOT_SPELLED = frozenset(["reviewed", "reviews", "reviewer", "relieved", "deceived", "approve", "approver", "contract", "contracts", "contractual", "month's", "close", "closes", "answer", "answers", "clarify", "months", "resolved", "statuses"])
 
@@ -142,6 +148,10 @@ class Asked:
     reference: str | None = None
     #: "did we approve": what was ever done, not what has that status now
     ever: bool = False
+    #: ("newest" | "oldest", how many)
+    pick: tuple[str, int] | None = None
+    #: no kind of query was named: the answer says how the question was read
+    unnamed: bool = False
     #: words the form has no place for
     left: tuple[str, ...] = ()
     values: list[str] = field(default_factory=list)
@@ -160,6 +170,8 @@ def _spelled(text: str) -> str:
     for word in text.split():
         if out and out[-1] == "how" and word != "money" and difflib.SequenceMatcher(None, word, "many").ratio() >= 0.75:
             word = "many"
+        if out and word == "many" and out[-1] in ("hw", "hwo", "ho", "hoe", "who"):
+            out[-1] = "how"
         if len(word) >= 5 and word.isalpha() and word not in _SPELLED and word not in _NEUTRAL and word not in _ABOUT_ONE and word not in _NOT_SPELLED and word not in _MONTHS:
             near = difflib.get_close_matches(word, _SPELLED, n=1, cutoff=0.8)
             word = near[0] if near else word
@@ -198,7 +210,7 @@ _SPAN = rf"(?:the\s+)?(?:day\s+before\s+yesterday|yesterday(?:\s+s)?|tomorrow|to
 _RANGE = re.compile(rf"\b(?:between\s+(?P<a>{_SPAN})\s+and\s+(?P<b>{_SPAN})|(?:from\s+|since\s+|on\s+)?(?P<c>{_SPAN})\s+(?:to|till|until|upto|up\s+to)\s+(?P<d>{_SPAN}))\b")
 #: A bare month or year stands alone only where it cannot be another word ("may", "march", "2026" need "in", "since" ...).
 _TIME = re.compile(
-    rf"\b(?:(?P<how>since|from|after|before|until|till|upto|up\s+to|by|in|on|during|for|of|over|within)\s+(?P<span>{_SPAN})"
+    rf"\b(?:(?P<how>since|starting\s+from|starting|from|after|before|until|till|upto|up\s+to|by|in|on|during|for|of|over|within)\s+(?P<span>{_SPAN})(?P<on>\s+(?:on|onwards?|forward))?"
     rf"|(?P<bare>(?!(?:may|mar|march)\b(?!\s+\d))(?!20\d\d\b(?!\s\d{{1,2}}\s\d))(?!now\b){_SPAN}))\b"
 )
 
@@ -218,6 +230,7 @@ def _span(words: str, today: date, ahead: bool) -> tuple[date, date] | None:
         "last year": (date(today.year - 1, 1, 1), date(today.year - 1, 12, 31)), "next year": (date(today.year + 1, 1, 1), date(today.year + 1, 12, 31)),
     }  # fmt: skip
     said = re.sub(r"\s+s$", "", words)
+    said = {"past week": "last 7 days", "past month": "last 30 days"}.get(said, said)
     said = re.sub(r"^(?:past|previous)\b", "last", re.sub(r"^current\b", "this", re.sub(r"^coming\b", "next", said)))
     if said in fixed:
         return fixed[said]
@@ -242,7 +255,10 @@ def _span(words: str, today: date, ahead: bool) -> tuple[date, date] | None:
             options.append((date(year, numbers[1], numbers[0]),) * 2 if numbers[0] else _month(year, numbers[1]))
         except ValueError:
             continue
-    return options[0] if len(years) == 1 and options else _nearest(options, today, ahead)
+    found = options[0] if len(years) == 1 and options else _nearest(options, today, ahead)
+    if found and len(years) > 1 and numbers[0] and not ahead and (today - found[1]).days > 300:
+        return None  # "on 26 December", said on the 24th: not last year's
+    return found
 
 
 def _period(text: str, today: date, ahead: bool = False) -> tuple[Period | None, str]:
@@ -254,8 +270,10 @@ def _period(text: str, today: date, ahead: bool = False) -> tuple[Period | None,
         days: tuple[date, date | None] = (first[0], last[1])
     elif (m := _TIME.search(text)) and (found := _span(m["span"] or m["bare"], today, ahead)):
         how = " ".join((m["how"] or "").split())
-        if how in ("since", "from"):
+        if how in ("since", "starting", "starting from") or (how == "from" and m["on"]):
             days = (found[0], None)
+        elif how == "from" and re.fullmatch(_DATED, m["span"]):
+            return None, text  # "from 10 December": of that day, or since it?
         elif how == "after":
             days = (found[1] + timedelta(days=1), None)
         elif how == "before":
@@ -289,9 +307,10 @@ def _contractor_of(rows: list[dict], text: str) -> tuple[str | None, str, str]:
     names = {_firm(v): str(v).strip() for r in rows for v in (r.get("contractor_code"), r.get("contractor_name")) if v and _norm(str(v))}
     disciplines = {str(r.get("discipline_code") or "").lower() for r in rows}
     said = text.split()
+    longest = max((len(_norm(str(v)).split()) for v in names.values()), default=0) + 2
     best: tuple[int, int, int, set[str]] = (0, 0, 0, set())
     for start in range(len(said)):
-        for end in range(start + 1, len(said) + 1):
+        for end in range(start + 1, min(len(said), start + longest) + 1):
             run = [w for w in said[start:end] if w not in _FIRM_WORDS]
             if not run or said[start] in _FIRM_WORDS or said[end - 1] in _FIRM_WORDS - {"co", "ltd", "llc", "limited", "company", "corporation", "corp", "inc", "est", "group", "contracting"}:
                 continue
@@ -299,7 +318,7 @@ def _contractor_of(rows: list[dict], text: str) -> tuple[str | None, str, str]:
             hit = whole or {k for k in names if set(run) <= set(k.split()) and any(len(w) >= 3 for w in run)}
             if not hit:
                 continue
-            led = start > 0 and said[start - 1] in ("from", "by", "for", "of", "contractor")
+            led = start > 0 and said[start - 1] in (("from", "by", "for", "of", "to", "contractor") if whole else ("from", "by", "to", "contractor"))
             beside = end < len(said) and said[end] == "\x00"
             if len(run) == 1 and (run[0] in disciplines or run[0] in _NEUTRAL or not (led or (whole and beside))):
                 continue
@@ -309,9 +328,11 @@ def _contractor_of(rows: list[dict], text: str) -> tuple[str | None, str, str]:
     if not size or len(hit) != 1:
         return None, text, ""
     end, lead = start + length, ""
-    while start > 0 and said[start - 1] in ("from", "by", "of", "for", "the", "contractor"):
+    while start > 0 and said[start - 1] in ("from", "by", "of", "for", "to", "the", "contractor"):
         start -= 1
-        lead = lead or (said[start] if said[start] in ("from", "by", "for", "of") else "")
+        lead = lead or (said[start] if said[start] in ("from", "by", "for", "of", "to") else "")
+    if not lead and end < len(said) and (said[end] in ("sent", "send", "issued", "issue") or _DONE_BY.fullmatch(said[end])):
+        lead = "by"  # "the TQs Sample Steel sent"
     return names[next(iter(hit))], " ".join([*said[:start], *said[end:]]), lead
 
 
@@ -323,7 +344,7 @@ def asked(question: str, rows: list[dict] | None = None, today: date | None = No
     if todo := _TODO.match(text):
         if late := re.search(r"\b(?:overdue|late|due)\b", todo[0]):  # "what is overdue": that group only, not everything that waits
             got.listing, got.statuses = True, (DUE if late[0] == "due" else OVERDUE,)
-            got.period = _period(text, today)[0] if late[0] == "due" else None
+            got.period = _period(text, today, ahead=True)[0] if late[0] == "due" else None
         else:
             got.todo = True
         return got
@@ -338,20 +359,39 @@ def asked(question: str, rows: list[dict] | None = None, today: date | None = No
         if "what" in rest and rest & {"sent", "approved", "received", "answered"} and not rest & {"date", "status", "when"}:
             return None  # "what was sent in it" asks for words
         return None if rest - (_NEUTRAL - _WORDS_OF_A_REPLY) - _ABOUT_ONE else got
-    if not (noun := _NOUN.search(text)):
+    noun = _NOUN.search(text)
+    if not noun and (short := re.match(r"(?:(?:so|ok|and|then|please|pls|hi|hello)\s+)*how\s+many\b", text)):
+        # "how many approved this month": taken only when every word is a known filter of the queries
+        found = asked(f"how many queries {text[short.end() :]}", rows, today)
+        if found and not found.left and found.statuses and not (found.contractor or found.by):
+            found.unnamed = True
+            return found
+    if not noun:
         return None
     count = _COUNT.search(text)
     if count and noun.start() > count.end() and _counts_another_thing(text[count.end() : noun.start()]):
         return None
-    got.count = bool(count) and noun.start() >= count.end()
+    if count and count[0].startswith("how much") and set(text[count.end() : noun.start()].split()) - _NEUTRAL:
+        return None  # "how much late are the TQs"
+    got.count = bool(count) and (noun.start() >= count.end() or bool(re.search(r"\b(?:count|total)$", text)))
     got.listing = (bool(_LIST.search(text)) and not got.count) or bool(re.search(r"\b(?:list|names?|show)\b", text))
     asks = got.listing and bool(re.search(r"\b(?:list|show|which|do we have|are there)\b", text))
     got.kinds = tuple(k for k in KINDS if any(m.lastgroup == k for m in _NOUN.finditer(text)))
     left = ["how many"] if len(re.findall(r"\bhow\s+many\b", text)) > 1 else []  # two counts in one question
+    if len(got.kinds) > 1 and len(named := _NOUNS.findall(text)) > 1:
+        left.append(named[-1])  # "TQs that have a CFC": not the two together
     text = _NOUNS.sub(" \x00 ", _COUNT.sub(" ", text))
-    if m := _BY.search(text):
-        if re.search(r"\b(?:sent|answered|replied|issued)\s+by\s+contractors?\b", text):
-            left.append(m[0])  # sent by them, or our replies, contractor by contractor?
+    if m := re.search(r"\b(?:latest|newest|most\s+recent|oldest|earliest|last)\s+(?:(\d{1,2})\s+)?(?=(?:(?!days?\b|weeks?\b|months?\b|years?\b|\d)\w+\s+){0,3}\x00)", text):
+        many = bool(re.search(r"\b(?:tqs|cfcs|iqs|queries)\b", _norm(question)))
+        got.pick = ("oldest" if m[0].startswith(("oldest", "earliest")) else "newest", int(m[1] or (5 if many else 1)))
+        got.listing, asks, text = True, True, f"{text[: m.start()]} {text[m.end() :]}"
+        if got.count:
+            left.append(m[0].strip())
+    if m := re.search(r"\bwhich\s+(contractor|discipline)s?\s+(?:has|have|had|sent|raised|got)\s+(?:the\s+)?(?:most|maximum|highest|more)\b", text):
+        got.by, text = m[1], f"{text[: m.start()]} {text[m.end() :]}"
+    elif m := _BY.search(text):
+        if (m[1] or m[2]).startswith("contractor") and not _OURS.search(text) and (theirs := re.search(r"\b(?:sen[dt]|answered|replied|issued?)\b", text)):
+            left.append(theirs[0])  # sent by them, or our replies, contractor by contractor?
         got.by = {"c": "contractor", "s": "status", "d": "discipline", "m": "month", "k": "kind", "t": "kind"}[(m[1] or m[2])[0]]
         text = _BY.sub(" ", text, count=1)  # a second one stays, and is said back
     if _MINE.search(text):
@@ -360,19 +400,31 @@ def asked(question: str, rows: list[dict] | None = None, today: date | None = No
     if rows:  # before the times and statuses: a contractor's name may hold such a word
         got.contractor, text, lead = _contractor_of(rows, text)
     text = text.replace("\x00", " ")
+    if got.contractor and (verb := re.search(r"\b(?:sen[dt]|issued?)\b(?:\s+(?:to\s+)?us\b)?", text)) and not _OURS.search(text):
+        if lead == "by":  # sent BY a contractor: their query came to us
+            got.received, text = True, f"{text[: verb.start()]} {text[verb.end() :]}"
+        elif not re.search(r"\bnot\b|\bto\s+(?:be\s+)?sen[dt]\b", text):
+            left.append(verb[0])  # sent by them, or our reply to them?
+    elif got.contractor and lead == "by" and (verb := _DONE_BY.search(text)):
+        left.append(f"{verb[0]} by {got.contractor}")
+    text = re.sub(rf"\b(?:got|get|gets|getting)\s+(?={_DONE_BY.pattern}|sent\b|issued\b|overdue\b|late\b|stopped\b|failed\b)", " ", text)
+    text = re.sub(r"\breceived\s+(?:but|and)\s+(?=not\b)", " ", text)
+    if maybe := re.search(r"\b(?:can|could|will|would|should|may|must|shall)\s+(?:\w+\s+){0,2}?(?:be\s+)?(?:approved?|sen[dt]|closed?|answer(?:ed)?|issued?)\b", text):
+        left.append(maybe[0])  # what may come is not recorded
     ahead = bool(re.search(r"\bdue\b", text))
     if not _RANGE.search(text):
         text = _PLAIN.sub(" ", text)
     got.period, text = _period(text, today, ahead)
     text = _PLAIN.sub(" ", text)
+    if not got.period and (unread := _TIME.search(text)):  # a time that is named and not understood
+        left.append(unread[0])
+        text = f"{text[: unread.start()]} {text[unread.end() :]}"
     if got.period and (second := _period(text, today, ahead))[0]:  # "today and yesterday"
         left.append(" ".join(w for w in text.split() if w not in second[1].split()))
         text = second[1]
-    if late := re.search(r"\b(?:received|came|arrived)\s+(?:late|after\s+the\s+deadline)\b", text):
+    if late := re.search(r"\b(?:received|came|arrived|approved?|sent|answer(?:ed)?|closed|issued|replied)\s+(?:late|after\s+the\s+deadline)\b", text):
         left.append(late[0])
         text = text.replace(late[0], " ")
-    if got.contractor and lead == "by" and re.search(r"\bsent\b", text):  # sent BY a contractor: their query came to us
-        got.received, text = True, re.sub(r"\bsent\b", " ", text)
     got.received = got.received or bool(_RECEIVED.search(text))
     # "new" with no time names no group of queries: it is left over, and said back as not understood
     text = _RECEIVED.sub(lambda m: m[0] if m[0] == "new" and got.period is None else " ", text)
@@ -388,8 +440,9 @@ def asked(question: str, rows: list[dict] | None = None, today: date | None = No
     got.statuses = tuple(dict.fromkeys(found))
     statuses = set(got.statuses)
     got.ever = got.ever or (got.by == "month" and got.period is None and len(statuses) == 1 and got.statuses[0] in _EVENTS)  # the month it was done
-    if got.contractor and lead == "from" and inbox.SENT in statuses and words[inbox.SENT] == "sent":
-        left.append("sent")  # sent by them, or our reply to them?
+    plain = [w for w in got.statuses if w in _PLAIN_STATUS]
+    if len(plain) > 1 or (len(got.statuses) > 1 and statuses & set(_EVENTS) and got.period and not got.received):
+        left += [words[w] for w in got.statuses[1:]]  # both at once, either, or one after the other?
     if statuses & {inbox.SENT, inbox.CLOSED} and statuses & {OVERDUE, DUE}:
         left += [words[w] for w in (OVERDUE, DUE) if w in words]  # an answered query's days are not kept
     if got.period and DUE in statuses and got.period.last and got.period.last < today:
@@ -404,13 +457,15 @@ def asked(question: str, rows: list[dict] | None = None, today: date | None = No
         codes = {str(r["discipline_code"]).lower(): r["discipline_code"] for r in rows if r.get("discipline_code")}
         if (hit := [w for w in rest if w in codes]) and len(hit) == 1:
             got.discipline, rest = codes[hit[0]], [w for w in rest if w not in (hit[0], "discipline")]
+    if rest and not got.count and not left and set(rest) <= {"status", "summary", "overview", "report"} and set(rest) != {"report"}:
+        got.by, rest = got.by or "status", []  # "TQ status report"
     got.left = (*left, *rest)
     filtered = bool(got.period or got.statuses or got.by or got.mine or got.contractor or got.discipline)
     if not (got.count or got.listing or got.by):  # "TQs received since 1 December": the words of a list, without "show"
         got.listing = not got.left and bool(got.period or got.statuses or got.contractor or got.discipline)
         if not got.listing:
             return None
-    if set(rest) & _DOCUMENT_WORDS or (got.left and not got.count and not got.by and not (filtered and set(rest) <= _JOINING)):
+    if set(rest) & _DOCUMENT_WORDS or (got.left and not got.count and not got.by and not ((filtered or left) and set(rest) <= _JOINING)):
         return None  # it asks what the queries or the papers say: the documents answer it
     if not got.count and not (filtered or got.received or asks):
         return None  # "what is a TQ"
@@ -579,7 +634,7 @@ def answer(question: str, *, user_id: str | None = None, is_admin: bool = False,
     from . import technical_queries
 
     text = _spelled(_norm(question))
-    if not (_NOUN.search(text) or _ONE.search(text) or _TODO.match(text) or _FULL.search(question or "")):
+    if not (_NOUN.search(text) or _ONE.search(text) or _TODO.match(text) or _FULL.search(question or "") or "how many" in text):
         return None  # no database read for a question that is not about the queries
     today = inbox.today()
     if not technical_queries.enabled():
@@ -707,11 +762,9 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
             notes.append(f"{loaded} of these {'was' if loaded == 1 else 'were'} opened by the app from a library paper, not an e-mail, so {'its' if loaded == 1 else 'their'} date is the day the app opened {'it' if loaded == 1 else 'them'}.")
         if undated := sum(1 for r in scoped if r.came is None):
             notes.append(f"{undated} {'has' if undated == 1 else 'have'} no readable date and {'is' if undated == 1 else 'are'} not counted.")
-    if len(statuses) > 1:  # "approved or sent", "open and overdue": every one asked must hold when one is a group, any when they are statuses
-        plain = [s for s in statuses if s in _SAID and s not in (OPEN, OVERDUE, UNDATED, CONFIRM, DUE, UNAPPROVED)]
-        groups = [s for s in statuses if s not in plain]
-        rows = [r for r in rows if (not plain or any(_has(s, r) for s in plain)) and all(_has(s, r) for s in groups)]
-        where.append(" and ".join(p for p in (" or ".join(_SAID[s] for s in plain), " and ".join(_SAID.get(s, "with a deadline") for s in groups)) if p))
+    if len(statuses) > 1:  # "overdue, waiting for approval": both must hold (two plain statuses were refused)
+        rows = [r for r in rows if all(_has(s, r) for s in statuses)]
+        where.append(" and ".join(_SAID.get(s, "with a deadline") for s in statuses))
     elif statuses:
         rows = [r for r in rows if _has(statuses[0], r)]
         where.append(_SAID.get(statuses[0], "with a deadline"))
@@ -721,20 +774,30 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
             notes.append(f"{unknown} open {'one has' if unknown == 1 else 'ones have'} no confirmed deadline, so {'it is' if unknown == 1 else 'they are'} not in this count.")
     if inbox.SENT in (*statuses, event) and (ready := sum(1 for r in scoped if r.status == inbox.APPROVED)):
         notes.append(f"{ready} more {'is' if ready == 1 else 'are'} approved and not sent yet.")
+    if statuses == [inbox.APPROVED] and not got.period and (gone := sum(1 for r in scoped if r.status in inbox.DONE and r.row["id"] in _event_days(inbox.APPROVED))):
+        notes.append(f"{gone} more {'was' if gone == 1 else 'were'} approved earlier and {'is' if gone == 1 else 'are'} already sent or closed.")
     if (got.contractor or got.by == "contractor") and (
         nameless := sum(1 for r in every if not r.row.get("contractor_name") and not (got.contractor and _same_firm(r.row, got.contractor)) and (not kinds or str(r.row.get("ref_type") or "").upper() in kinds))
     ):
         notes.append(f"{nameless} {'query has' if nameless == 1 else 'queries have'} no contractor name recorded{', so it may be missing here' if got.contractor and nameless == 1 else ', so some may be missing here' if got.contractor else ' (its number may give a code)' if nameless == 1 else ' (their numbers may give a code)'}.")
     lines = [f"**{_n(len(rows), kinds)}** {', '.join(where) or 'in all'}{_by_kind(rows, kinds)}."]
+    if got.unnamed:
+        lines.append("I read this as a question about the technical queries (TQs and CFCs).")
     if got.by:
         lines += _table(rows, got.by, {k: max((d for d in v if _in(d, period)), default=None) for k, v in happened.items()} if event else None)
     elif not where:
         counts = Counter(r.status for r in rows)
-        if rows:
+        if rows and not got.pick:
             lines.append("By status: " + ", ".join(f"{n} {s.lower()}" for s, n in counts.most_common()) + ".")
     lines += [*notes, _boundary(is_admin)]
     order = _soonest if set(got.statuses) & {OVERDUE, DUE, OPEN, inbox.AWAITING, UNDATED, CONFIRM, UNAPPROVED} else lambda r: (-(r.came or date.min).toordinal(), r.row["id"])
-    named = sorted(rows, key=order) if got.listing or (where and len(rows) <= FEW and not got.by) else []
+    named = sorted(rows, key=order) if (got.listing and not got.by) or (where and len(rows) <= FEW and not got.by) else []
+    if got.pick:
+        dated = sorted((r for r in rows if r.came), key=lambda r: (str(r.line["received_at"]), r.row["id"]), reverse=got.pick[0] == "newest")
+        named = dated[: got.pick[1]]
+        if named:
+            many = f"{len(named)} {got.pick[0]}" if len(named) > 1 else got.pick[0]
+            lines[0] = f"The **{many}** by the day {'they' if len(named) > 1 else 'it'} came, of {_n(len(rows), kinds)} {', '.join(where) or 'in all'}:"
     view, view_count = _view(got, statuses, every, today) if event is None else (None, None)
     return _result(question, lines, named, view=view, view_count=view_count)
 

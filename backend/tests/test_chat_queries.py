@@ -167,6 +167,19 @@ COUNTS = (
     ("how many TQs do we have to answer", 4),
     ("how many queries did we approve", 3),
     ("how many tqs from sample steel in civil", 2),
+    # the second review's (24 Dec 2026): a word it thought it knew
+    ("how many TQs from last month", 2),
+    ("how many CFCs from October", 1),
+    ("how many TQs from 10 december onwards", 3),
+    ("how many TQs has Sample Steel sent", 3),
+    ("how many TQs Sample Steel sent this month", 1),
+    ("how many TQs issued by Sample Steel", 3),
+    ("how many queries got approved this month", 2),
+    ("how many tqs approved but not sent", 1),
+    ("how many approved this month", 2),
+    ("how many TQs waiting for reply", 4),
+    ("hw many tqs recieved in decmber", 4),
+    ("no of TQs", 6),
 )  # fmt: skip
 
 
@@ -183,6 +196,10 @@ LISTS = (
     ("which queries are due today", ["q04"]),
     ("TQs received since 20 December", ["q01", "q02"]),
     ("which CFCs came in this month", ["q07", "q08", "q09"]),
+    ("latest cfc", ["q07"]),
+    ("oldest open TQ", ["q04"]),
+    ("show the last 2 cfcs", ["q07", "q08"]),
+    ("show me the TQs from yesterday", ["q02"]),
     ("status of TQ-9054", ["q04"]),
     ("where does tq 9054 stand", ["q04"]),
     ("when was INV-ABC-XYZ-CFC-00007 received", ["q07"]),
@@ -229,7 +246,10 @@ def test_a_word_it_cannot_place_gives_no_number_for_it(question):
     "how many tqs were overdue last month", "how many tqs are pending this week", "how many TQs are open or overdue", "how many TQs did they answer",
     "how many TQs have a reply", "how many TQs received a reply", "how many tqs were due last week", "how many tqs closed late", "how many tqs came late",
     "how many tqs by contractor and status", "how many TQs from pipe works or civil", "how many tqs in general", "how many TQ 2026", "how many of my TQs are open",
-    "how many TQs not from Sample Steel Co", "how many tqs approved but not sent", "how many TQs from Sample Steel Co were sent", "which TQs are open and overdue",
+    "how many TQs not from Sample Steel Co", "how many TQs from Sample Steel Co were sent", "which TQs are open and overdue",
+    "how many approved TQs were sent", "how many approved TQs were closed in november", "how many TQs are with us", "how many TQs approved by Sample Steel",
+    "how many TQs Sample Steel received", "how many TQs were approved late", "how many TQs can be sent now", "how many TQs have a CFC",
+    "how many TQs each contractor sent", "how many TQs on 26 december", "list TQs from 10 december", "how many Sample Steel TQs were sent",
 ))  # fmt: skip
 def test_a_condition_it_cannot_hold_gives_no_number(question):
     got = ask(question)["answer"]
@@ -256,7 +276,7 @@ def test_one_query_tells_the_day_it_was_approved_and_sent():
 
 @pytest.mark.parametrize("question", (
     "how many copies must be submitted with a TQ", "how many contractors have open CFCs", "how many engineers must sign a CFC", "how many emails came for TQs",
-    "what should we do", "what can i do", "who approved TQ-9054", "what was sent in CFC 10", "which tq 5 days late",
+    "what should we do", "what can i do", "who approved TQ-9054", "what was sent in CFC 10", "which tq 5 days late", "how many people came today", "how many approved welders do we need", "how much late are the TQs",
     "what is a TQ", "what does the contract say about TQs", "how many days do we have to answer a TQ", "how many TQs does the contract allow",
     "what is the answer to TQ-9054", "which TQs mention earthing", "summarise TQ-9054", "draft a reply to TQ-9054", "how many standards",
     "how many standards and TQs do we have", "how many pages does TQ-9054 have", "compare TQ-9054 and CFC-7", "hello", "what is a gate valve",
@@ -317,6 +337,7 @@ def test_a_deadline_in_a_file_they_may_not_open_is_not_told():
 def test_what_a_count_cannot_know_is_said():
     assert "3 open ones have no confirmed deadline" in ask("how many queries are overdue")["answer"]
     assert "1 query has no contractor name recorded" in ask("how many queries from Sample Steel Co")["answer"]
+    assert "1 more was approved earlier and is already sent or closed." in ask("how many TQs are approved")["answer"]
     assert "more are approved and not sent yet" in ask("how many queries were answered")["answer"]
     with db.connect() as conn:
         seed(conn, "q12", "u1", "TQ", 9060, "received", "2026-12-24", None, None, "ELEC", False, provider="library")
