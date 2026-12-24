@@ -212,6 +212,7 @@ def test_each_needs_count_is_the_list_it_opens():
     _doc("read", "scan0002.pdf", role=SUB)
     _doc("letter", "Widget letter.pdf", role="SUPPORTING_DOCUMENT")
     with connect() as c:
+        c.execute("UPDATE document_classification SET document_role = NULL WHERE document_id = 'letter'")
         c.execute("UPDATE documents SET status = 'queued' WHERE id = 'blank'")
         c.execute("UPDATE documents SET status = 'failed' WHERE id = 'read'")
         c.execute("UPDATE document_classification SET register_kind = 'tq' WHERE document_id = 'letter'")
@@ -230,13 +231,13 @@ def test_each_needs_count_is_the_list_it_opens():
     def opened_ids(need):
         return {r["document_id"] for r in L.listing(scope, needs=need)["rows"]}
 
-    assert opened_ids("role") == {"blank"}
+    assert opened_ids("role") == {"blank"}  # a query is known by its kind: no role is missing
     assert opened_ids("number") == {"blank", "read", "letter"}
     assert opened_ids("revision") == {"std", "blank", "read"}  # a letter has no revision
     assert opened_ids("same_number") == {"old", "new"}
     assert opened_ids("not_read_yet") == {"blank", "read"}  # waiting or failed; a read contract with an empty field is not here
     by_id = {n["id"]: n for n in L.listing(scope)["needs"]}
-    assert (by_id["revision"]["of"], by_id["role"]["of"], by_id["same_number"]["of"]) == (5, 6, 3)
+    assert (by_id["revision"]["of"], by_id["role"]["of"], by_id["same_number"]["of"]) == (5, 5, 3)
     assert (by_id["same_number"]["numbers"], by_id["title"]["numbers"]) == (1, None)
     narrow = L.listing(access.AccessScope(user_id=None, allowed_document_ids=frozenset({"new"})))["needs"]
     assert next(n for n in narrow if n["id"] == "same_number") == {"id": "same_number", "count": 0, "of": 1, "numbers": 0}  # rule 5

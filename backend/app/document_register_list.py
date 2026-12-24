@@ -348,8 +348,9 @@ _READ_STATES = states.ANSWERABLE_STATES | {states.NO_SEARCHABLE_CONTENT, states.
 
 
 def _applies(row: dict, need: str) -> bool:
-    """Can this need stand on this paper at all? A letter, a technical query or a CFC has no revision; only a numbered paper can share."""
-    if need == "revision":
+    """Can this need stand on this paper at all? A letter, a technical query or a CFC has no revision, and is known
+    by its kind, so it needs no role either; only a numbered paper can share."""
+    if need in ("role", "revision"):
         return row["button"] != "correspondence"
     if need == "not_read_yet":
         return row["read"] is not None  # a file stored on purpose without reading waits for nothing
