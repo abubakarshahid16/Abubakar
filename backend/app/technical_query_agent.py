@@ -757,7 +757,7 @@ def draft_evidence(item: dict[str, Any], result: Result, automatic: list[dict[st
     seen = {e["id"] for e in picked}
     from .technical_query_tables import whole_only
 
-    late = result.cost_sources - set(named)  # the clauses on cost that no point rests on: after everything else, so they push nothing out
+    late = {i for i in result.cost_sources - set(named) if i in rows and rows[i].get("rank_score") is None and rows[i]["evidence_state"] == "proposed"}  # the clauses on cost that no point rests on: after everything else, so they push nothing out
     rest = [e for e in automatic if e["id"] not in seen | unasked]
     return whole_only([*(e for e in picked if e["id"] not in late), *rest, *(e for e in picked if e["id"] in late)])
 

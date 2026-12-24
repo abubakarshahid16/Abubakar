@@ -191,7 +191,7 @@ def _alone(cost: dict, sheet: dict, prompt: str) -> tuple[str, str, list[str]] |
         words = _unmarked_words(piece)
         if found := _by_clause({**cost, "text": piece}, sheet, prompt):
             said, clause = [*said, piece], clause or found
-        elif technical_query_cost.limits(words):
+        elif technical_query_cost.limits(words) or technical_query_cost.moves_time(words):
             return None
         elif not technical_query_cost.states(piece):
             beside.append(piece)

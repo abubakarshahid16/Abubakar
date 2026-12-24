@@ -124,12 +124,17 @@ def of_time_only(words: str) -> bool:
 
 
 #: Beside a position: it limits it.
-_LIMITS = re.compile(r"\b(?:only|limited|excluding|but|however|still|where|when|once|in[ ]case)\b", re.IGNORECASE)
+_LIMITS = re.compile(r"\b(?:only(?![ ](?:indicative|approximate|preliminary|for[ ]reference))|limited|excluding|but|however|still|where|when|once|in[ ]case)\b", re.IGNORECASE)
 
 
 def limits(words: str) -> bool:
     """The sentence may limit the position it stands beside, or gives COMPANY a part in the time."""
     return CONDITION.search(words) is not None or _LIMITS.search(words) is not None or (of_time_only(words) and re.search(r"\bcompany\b", words, re.IGNORECASE) is not None)
+
+
+def moves_time(words: str) -> bool:
+    """The sentence speaks of time and does not say that nothing changes."""
+    return of_time(words) and re.search(rf"\b(?:{_NONE})\b", words, re.IGNORECASE) is None
 
 
 def of_time(words: str) -> bool:
