@@ -291,3 +291,13 @@ def test_a_limit_exceeded_by_a_number_is_a_difference_not_a_threshold(name):
     rule = _requirement("6.1 If any reading exceeds the specified hardness limit by no more than 10 BHN, the temperature shall not exceed 80 °C.")
     out = conditions.evaluate(rule, [_fact("200", "BHN", name)])
     assert out is None or out["state"] == conditions.UNKNOWN
+
+
+@pytest.mark.parametrize("stored", [False, True])
+@pytest.mark.parametrize("said", ["No", "Yes", "None", "Not provided"])
+@pytest.mark.parametrize("mark", ["", "6.1 "])
+@pytest.mark.parametrize("missing", ["no heater is provided", "no electrical heater is installed"])
+def test_a_condition_that_something_is_absent_is_not_read_the_wrong_way_round(missing, mark, said, stored):
+    rule = _requirement(f"{mark}Where {missing}, the operating temperature shall not exceed 80 °C.", condition=f"where {missing}" if stored else None)
+    facts = [{**_fact(name="heater"), "field_value": said, "raw_value": said, "raw_unit": None}]
+    assert comparison.compare(rule, _fact("95"), submittal_facts=facts)["status"] == comparison.NEEDS_ENGINEER_REVIEW
