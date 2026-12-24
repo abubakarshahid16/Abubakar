@@ -65,6 +65,7 @@ How to work:
 - Before you advise a rule of the contract, read its whole clause and say what it allows for a limited time or as an exception.
 - Use each question's status as the list gives it. A reply that is approved is neither open nor a draft: say "our approved reply". Count open questions without the approved ones.
 - A total that depends on how you sort the questions comes out different each time you are asked. So give no such total in the headline, why, decide, against or a tag: say "most", "several", or "about as many as", and name the questions under the card or chart part; the app counts them and shows how many are approved. State a number only when a date or a status in the list decides it, or a paper gives it. When two groups are close in size, say that they are about equal.
+- Say the business side in plain words wherever a paper supports it: money or a claim at risk, time that can be lost, one decision that settles several questions, and who decides. When no sum or number of days is known, say so in "limits"; never guess one.
 - A question that was loaded from the library has no known arrival date: never say how long it waits.
 - Never invent a cost, a delay in days, a name of a person or a paper. Say plainly what cannot be known from what you have.
 - The app does not know every letter that went out. Never say that a reply only needs sending.
@@ -93,8 +94,8 @@ OURS = {inbox.APPROVED: "OUR APPROVED REPLY", inbox.SENT: "OUR APPROVED REPLY", 
 _ADVISES = re.compile(r"(?i)\b(?:repl(?:y|ies)|drafts?|letters?|approv\w+|sign(?:ed|ing|-off)?|send(?:ing)?)\b")
 #: Standings in which a question is not open any more: code names those beside every answer, whatever words the answer uses for them.
 SETTLED = (inbox.APPROVED, inbox.SENT, inbox.CLOSED, inbox.ON_RECORD)
-#: A question named in a sentence.
-_NAMED = re.compile(r"(?i)\b(?:TQ|CFC|IQ)[\s-]*\d+(?:/\w+)?")
+#: A question named in a sentence; several after a plural.
+_NAMED = re.compile(r"(?i)\b(TQ|CFC|IQ)(?:[\s-]*(\d+(?:/[0-9a-f]{4}\b)?)|s\s+(\d+(?:\s*(?:,|and|or|&)+\s*\d+)*))")
 CHECK_FIRST = f"An engineer reads a reply and its sources before approving it. {management_words.CHECK_FIRST}"
 
 LABEL = "Claude's reading of the records and papers. An engineer checks it before anyone acts on it."
@@ -435,11 +436,16 @@ def _short(value: Any) -> str:
     return re.sub(r"\b(TQ|CFC|IQ)[\s-]*0*(\d)", r"\1-\2", str(value).upper())
 
 
+def named_in(text: str) -> list[str]:
+    """The questions a sentence names: "TQ-7", "CFC 8/1d2c", "TQs 7 and 9"."""
+    return [_short(f"{m[1]}-{n}") for m in _NAMED.finditer(text) for n in ([m[2]] if m[2] else re.findall(r"\d+", m[3]))]
+
+
 def _in_its_words(v: dict[str, Any], known: dict[str, str], records: Listed) -> bool:
-    """Does the question itself (or our reply, or its line) hold the words said to put it in this group? If not, it is not named there."""
+    """Does the question itself (or our reply, or its title) hold the words said to put it in this group? If not, it is not named there."""
     held = records.words.get(known.get(_short(v.get("q")), ""))
     wanted = _plain(v.get("words"))
-    return held is not None and len(wanted.split()) > 1 and any(wanted in _plain(t) for t in (held.asks, held.draft, held.record))
+    return held is not None and len(wanted.split()) > 2 and any(wanted in _plain(t) for t in (held.asks, held.draft, held.record.split(" | ")[1]))
 
 
 def _plain(text: Any) -> str:
@@ -481,7 +487,7 @@ _NAMES_A_PLACE = frozenset(["clause", "page", "rev", "revision", "phase", "since
 def _number(word: str) -> int | None:
     """7, "seven", "twenty-five" as a number."""
     one = word.lower()
-    if one.isdigit():
+    if one.isdecimal():
         return None if re.fullmatch(r"(?:19|20)\d\d", one) else int(one)  # a year counts nothing
     tens, _dash, unit = one.partition("-")
     if tens in _TENS:
@@ -585,8 +591,9 @@ def checked(text: str, records: Listed, reader, task: str) -> dict[str, Any] | N
     told = " ".join([out["headline"], out["why"], out["decide"]["what"], out["against"], *(f"{c['title']} {c['text']} {c['tag']}" for c in cards)])
     unproven = D.lone_numbers(told, " ".join([task, *texts, " ".join(map(str, counts))]))
     counts |= {len(c["questions"]) for c in cards} | {p["count"] for p in (chart or {"parts": []})["parts"]}
-    out["uncounted"] = list(dict.fromkeys(raw for raw, n in _claims(told) if n not in counts))[:8]
-    named_all |= set(_questions(_NAMED.findall(told), records))
+    out["uncounted"] = list(dict.fromkeys(raw for raw, n in _claims(_NAMED.sub("it", told)) if n not in counts))[:8]
+    named_all |= set(_questions(named_in(f"{told} {out['limits']} {out['decide']['who']}"), records))
+    out["names"] = {s: records.rows[s].row["id"] for s in sorted(named_all)}
     out["settled"] = sorted(s for s in named_all if records.rows[s].status in SETTLED)
     out["named"] = len(named_all)
     out["check_first"] = CHECK_FIRST if _ADVISES.search(told) else None

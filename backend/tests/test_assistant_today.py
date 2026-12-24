@@ -103,6 +103,26 @@ def test_t4_a_changed_question_takes_its_card_away(monkeypatch, client, change):
     assert got["headline"] is None and got["decide"] is None and assistant_today.CHANGED in got["note"]
 
 
+@pytest.mark.parametrize("said", ({"headline": "TQ-9052 comes first.", "cards": []}, {"cards": [{"title": "Pipe", "text": "Look at TQ 9052.", "questions": [{"q": "TQ-9052", "words": "these are not its words"}]}]},
+                                  {"cards": [], "against": "TQs 9051 and 9052 are still not approved."}))  # fmt: skip
+@pytest.mark.parametrize("change", ("status='approved'", "due_at='2026-12-30'", "confirmed_question='Another one?'"))
+def test_t4_a_question_named_in_any_sentence_counts(monkeypatch, client, said, change):
+    says(monkeypatch, SAID | said | {"evidence": []})
+    press(client)
+    assert client.get("/api/assistant/today").json()["headline"]
+    with db.connect() as conn:
+        conn.execute(f"UPDATE technical_queries SET {change} WHERE id='q02'")
+    got = client.get("/api/assistant/today").json()
+    assert got["state"] == "ready" and not (got["headline"] or got["decide"] or got["against"] or got["limits"] or got["cards"]) and assistant_today.CHANGED in got["note"]
+
+
+def test_t1_what_code_could_not_prove_stands_beside_it(monkeypatch, client):
+    says(monkeypatch, SAID | {"headline": "4567 tonnes hang on 9 questions, TQ-9054 first."})
+    press(client)
+    note = client.get("/api/assistant/today").json()["note"]
+    assert "Not proven, check before using: 4567, 9." in note and "answered by a KJO reply on record: TQ-9054." in note
+
+
 def test_t5_no_answer_is_said(monkeypatch, client):
     says(monkeypatch)
     press(client)

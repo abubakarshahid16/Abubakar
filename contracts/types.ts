@@ -3392,6 +3392,8 @@ export interface Analysis {
   /** of all questions the answer names (`named` in all): those approved, sent, closed or with a reply on record */
   settled?: string[];
   named?: number;
+  /** every question any sentence or list of the answer names: its short number and id */
+  names?: Record<string, string>;
   seconds: number; papers: number; pages: number; questions: number; closed: number; drafts_out?: number;
 }
 

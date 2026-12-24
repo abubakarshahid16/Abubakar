@@ -99,7 +99,9 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
   // an answer is read from its question down, whoever gave it; one being written, from the foot
   useEffect(() => { if (messages.length + asides.length > 0) turn.current?.scrollIntoView?.({ block: "start" }); }, [messages.length, asides]);
   useEffect(() => { if (failure) roll(fresh ? "top" : "foot"); }, [failure, fresh]);
-  useEffect(() => { if (writing) roll("foot"); }, [Boolean(writing), writing?.steps.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (writing) roll("foot"); }, [Boolean(writing)]); // eslint-disable-line react-hooks/exhaustive-deps
+  // a new step keeps Stop in sight, but never pulls down a person who went up to read
+  useEffect(() => { const el = body.current; if (writing && el && el.scrollHeight - el.scrollTop - el.clientHeight < 160) roll("foot"); }, [writing?.steps.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** `inside`: asked again after the papers' names were not what the person meant */
   const send = async (raw: string, paper = reading, inside = false) => {

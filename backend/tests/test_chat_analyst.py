@@ -462,3 +462,8 @@ def test_a7_a_count_that_cannot_read_the_whole_question_leaves_it_to_the_analyst
     made = chat.create_conversation(owner_user_id="u1")["id"]
     said = chat.ask(made, question, tier="generated", model="claude", allowed_document_ids=frozenset({"spec"}), analyst=True)["assistant_message"]["text"]
     assert "I could not work out this part" in said  # Claude away: what code can say
+
+
+def test_the_questions_a_sentence_names():
+    assert chat_analyst.named_in("TQ-9052/CFC-7, CFC 8/1d2c, TQs 5, 6 and 7; TQ-9 and 30 days") == ["TQ-9052", "CFC-7", "CFC-8/1D2C", "TQ-5", "TQ-6", "TQ-7", "TQ-9"]
+    assert ask({"headline": "The CFC-8/1d2c and TQ 9052 drafts disagree on 5 m² questions."})["analysis"]["uncounted"] == []

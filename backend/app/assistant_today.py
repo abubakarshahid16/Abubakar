@@ -3,8 +3,9 @@
 
 It is an ordinary question of the person who pressed, asked in a conversation of their own through `chat.ask`: the same rights, send gate and
 checks, USD 0, and the whole answer with its evidence can be opened there. This module keeps only where that answer stands and how each
-question it names stood. A person sees it who may see every contractor question and every paper it rests on (`chat_analyst.still_open`). A card
-whose question changed since is left out and counted; then the sentence over all of them is left out too, because it may rest on that card."""
+question it names stood, in a card or in any sentence. A person sees it who may see every contractor question and every paper it rests on (`chat_analyst.still_open`). A card
+whose question changed since is left out and counted; then every sentence over all of them is left out too, because it may rest on that card.
+What code could not prove or count stands in the note."""
 
 from __future__ import annotations
 
@@ -42,14 +43,14 @@ def _create(conn) -> None:
 
 
 def _stamps(scope: AccessScope) -> dict[str, str]:
-    """{question id: how it stands now}: another status, another reply or another e-mail makes another stamp."""
+    """{question id: how it stands now}: another status, reply, e-mail, deadline or confirmed question makes another stamp."""
     from . import chat_queries
 
     with connect() as conn:
         newest = {r["query_id"]: r["n"] for r in conn.execute("SELECT query_id, MAX(version) AS n FROM query_drafts GROUP BY query_id")}
         mails = {r["query_id"]: r["n"] for r in conn.execute("SELECT query_id, COUNT(*) AS n FROM query_messages GROUP BY query_id")}
     rows = chat_queries._rows(scope.user_id, scope.is_admin, scope.readable_with_attachments)
-    return {r.row["id"]: f"{r.status}|{newest.get(r.row['id'])}|{mails.get(r.row['id'])}" for r in rows}
+    return {r.row["id"]: "|".join(str(v) for v in (r.status, newest.get(r.row["id"]), mails.get(r.row["id"]), r.line["deadline"], r.row.get("due_at"), r.row.get("proposed_question"), r.row.get("confirmed_question"))) for r in rows}
 
 
 def start(scope: AccessScope) -> None:
@@ -101,15 +102,22 @@ def shown(scope: AccessScope) -> dict[str, Any]:
     made_at, analysis, stood = kept
     now = _stamps(scope)
 
-    def same(questions: list[dict[str, Any]]) -> bool:
-        return all(q["id"] in now and now[q["id"]] == stood.get(q["id"]) for q in questions)
+    names = analysis.get("names") or {}
+    changed = {ref for ref, i in names.items() if i not in now or now[i] != stood.get(i)}
 
-    cards = [c for c in analysis["cards"] if same(c["questions"])]
-    whole = len(cards) == len(analysis["cards"]) and same([e["question"] for e in analysis["evidence"] if e.get("question")])
+    def same(card: dict[str, Any]) -> bool:
+        return not changed & {*(q["ref"] for q in card["questions"]), *chat_analyst.named_in(f"{card['title']} {card['text']} {card['tag']}")}
+
+    cards = [c for c in analysis["cards"] if same(c)]
+    whole = not changed
+    doubtful = [*analysis["unchecked"], *analysis["uncounted"]]
+    settled = analysis["settled"]
     return out | {
         "state": "ready", "made_at": made_at, "dropped": len(analysis["cards"]) - len(cards),
         "cards": [{k: c[k] for k in ("title", "text", "tone", "questions", "proven")} for c in cards],
         "headline": analysis["headline"] if whole else None, "decide": analysis["decide"] if whole and analysis["decide"]["what"] else None,
-        "against": analysis["against"] or None, "limits": analysis["limits"] or None,
-        "note": " ".join(p for p in (None if whole else CHANGED, chat_analyst.LABEL, analysis.get("check_first")) if p),
+        "against": (analysis["against"] or None) if whole else None, "limits": (analysis["limits"] or None) if whole else None,
+        "note": " ".join(p for p in (
+            None if whole else CHANGED, f"Not proven, check before using: {', '.join(doubtful)}." if doubtful else None,
+            f"Already approved, sent, closed or answered by a KJO reply on record: {', '.join(settled)}." if settled else None, chat_analyst.LABEL, analysis.get("check_first")) if p),
     }  # fmt: skip
