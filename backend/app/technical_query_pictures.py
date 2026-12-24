@@ -11,7 +11,7 @@ is asked for, and when a person opens a query whose attachments were never read 
 again. Every outcome, a skip included, is stored in the query's pass record (`query_picture_passes`) and logged (ids and counts).
 
 What may go: only THIS query's own attachments the caller may send (`technical_query_material.own_attachment_ids`), never a
-blocked one (the client's register by name or checksum), declared with `claude_approved.technical_query_lane(...,
+blocked one (the client's register by name or checksum), never a page or a picture where COMPANY has written its own answer, declared with `claude_approved.technical_query_lane(...,
 own_attachments=...)` and recorded in the query's consent record (`technical_query_claude.record`) BEFORE anything is handed over.
 Only the connected app (`claude_host.HostProvider`, USD 0), never the Claude API: the gate lets a query's own attachments through
 only inside the app's own check (`claude_app_lane`). Reviews come first: nothing is asked while a review runs or one of its steps
@@ -216,6 +216,14 @@ def _pass(
                 or _review_busy()
             )
 
+        from . import document_parts as DP
+        from . import technical_query_company_words
+
+        with connect() as conn:
+            DP.create_table(conn)  # a query whose every page is left out reads no part, and the pass still looks here
+            query_own = technical_query_material._own(conn, query_id)
+            names = {str(r[0]): str(r[1] or "") for r in conn.execute(
+                "SELECT a.document_id, a.filename FROM query_attachments a JOIN query_messages m ON m.id = a.message_id WHERE m.query_id = ?", (query_id,))}  # fmt: skip
         reader = _AppReader(stopped)
         since = datetime.now(UTC).isoformat(timespec="seconds")
         covered: list[str] = []
@@ -232,6 +240,7 @@ def _pass(
                         SimpleNamespace(pages=pages),
                         reader,
                         cancelled=stopped,
+                        skip=technical_query_company_words.closed_pictures(conn, doc, names.get(doc, ""), query_own),
                     )
                 _relabel_stopped(conn, doc, since)
                 left = False  # a part of this attachment this pass could not read (stopped, limit, refused)

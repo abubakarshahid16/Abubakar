@@ -55,7 +55,7 @@ def read(
 ):
     """The paper with its parts read and added to its pages (`paper.parts`: the stored rows; `paper.ai_read`: the texts read by
     AI, for `qualify`; `paper.figure_unread`: a PDF's pages whose picture part has no reading). Never raises: a break is a
-    recorded fault and the paper goes on as it was."""
+    recorded fault and the paper goes on as it was. `skip`: a PDF's pages, a Word file's picture numbers, that are not handed over."""
     if not on():
         return paper
     try:
@@ -73,7 +73,15 @@ def read(
         if ref["word"]:
             found = PR.read_file_parts(conn, paper_id, ref["path"], paper.pages, sha)
             counts = (
-                _pictures(conn, paper_id, ref["path"], found, model, sha, cancelled)
+                _pictures(
+                    conn,
+                    paper_id,
+                    ref["path"],
+                    [p for p in found if p["kind"] != "picture" or p["no"] not in skip],
+                    model,
+                    sha,
+                    cancelled,
+                )
                 if by_host
                 else {}
             )

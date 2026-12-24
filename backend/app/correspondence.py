@@ -380,6 +380,10 @@ def own_reply(pages: list[str]) -> tuple[str, list[str], bool]:
     titles = {j: rest for j, ln in enumerate(lines) if (found := title(ln))[0] for rest in (found[1],)}
     if company := {j: rest for j, rest in titles.items() if "company" in lines[j].casefold()}:
         titles = {j: rest for j, rest in titles.items() if j in company or tq_form_boxes.label_kind(lines[j]) is not None}  # "Response" beside COMPANY's own titles is the contractor's
+    parts = (tq_form_boxes.EVALUATION, tq_form_boxes.RESOLUTION)
+    if any(tq_form_boxes.label_kind(lines[j].partition(":")[0]) in parts for j in titles):
+        # a form with COMPANY's own evaluation or resolution box: "Client Response:" on it heads an earlier answer the contractor quotes in its request (live, 24 Dec 2026)
+        titles = {j: rest for j, rest in titles.items() if j in company or tq_form_boxes.label_kind(lines[j].partition(":")[0]) in parts}
     words: list[str] = []
     gone: set[int] = set()
     marked: dict[int, str] = {}
@@ -415,7 +419,8 @@ def own_reply(pages: list[str]) -> tuple[str, list[str], bool]:
             out[n] += [ln[: ln.rindex(marked[i])].rstrip() if marked[i] else ln, REPLY_HIDDEN]
         elif i not in gone:
             out[n].append(ln)
-    return " ".join(words), ["\n".join(page) for page in out], ended
+    touched = {raw[i][0] for i in (*marked, *gone)}  # every other page is handed back exactly as it came
+    return " ".join(words), ["\n".join(page) if n in touched else pages[n] for n, page in enumerate(out)], ended
 
 
 def _heading(line: str) -> tuple[str | None, str]:
