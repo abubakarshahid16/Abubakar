@@ -1,5 +1,7 @@
 """Every test file runs in exactly one CI shard, and the shards take about the same time."""
 
+import os
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -20,8 +22,17 @@ def test_every_test_file_is_in_exactly_one_shard():
     assert sorted(dealt) == sf.test_files(BACKEND / "tests")
 
 
-def test_two_processes_work_out_the_same_split():
-    assert sf.shard_files("5/12") == sf.shard_files("5/12")
+def test_another_process_works_out_the_same_split():
+    code = "import ci_shard_files as s; print(*sorted(f.name for f in s.shard_files('5/12')))"
+    other = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=REPO / "scripts",
+        env={**os.environ, "PYTHONHASHSEED": "7"},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert other.stdout.split() == sorted(f.name for f in sf.shard_files("5/12"))
 
 
 def test_only_the_shards_own_files_are_collected():
@@ -54,7 +65,11 @@ def test_a_file_nobody_timed_costs_its_tests_times_the_average():
     cost = sf.costs(
         ["tests/test_new.py", "tests/test_old.py"],
         lambda f: text,
-        {"tests/test_old.py::test_x": 2.0, "tests/test_old.py::test_y[a::b]": 4.0},
+        {
+            "tests/test_old.py::test_x": 2.0,
+            "tests/test_old.py::test_y[a::b]": 4.0,
+            "tests/test_old.py::test_y[c]": 3.0,
+        },
     )
-    assert cost["tests/test_old.py"] == pytest.approx(6.0 + sf.PER_FILE)
+    assert cost["tests/test_old.py"] == pytest.approx(9.0 + sf.PER_FILE)
     assert cost["tests/test_new.py"] == pytest.approx(2 * 3.0 + sf.PER_FILE)
