@@ -125,7 +125,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
   const rows = page?.rows ?? [];
   const first = rows.some((r) => r.document_id === held) ? held : rows[0]?.document_id ?? null;
   const chosenId = open ?? (wide() ? first : null);
-  useEffect(() => { if (held !== first) setHeld(first); }, [held, first]);
+  if (held !== first) setHeld(first); // during the draw, not after it: a newer paper can arrive before an effect has run
   const listed = shown === "columns" ? columns ?? answer : answer; // what the tiles, the types and the heading speak of
   const onColumns = useCallback((p: RegisterPage) => setColumns({ page: p, button, need, q }), [button, need, q]);
   const onPage = rows.find((r) => r.document_id === chosenId);
