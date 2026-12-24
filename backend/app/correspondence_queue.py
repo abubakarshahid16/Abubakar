@@ -12,7 +12,7 @@ import logging
 import mimetypes
 from datetime import UTC, datetime
 
-from . import correspondence, technical_queries
+from . import correspondence, technical_queries, technical_query_records
 from .config import settings
 from .db import connect
 
@@ -85,7 +85,7 @@ def _close_answered(conn, query) -> str:
         f" AND NOT EXISTS ({_JOB_RUNNING.format(q=t)})",
         (
             _now(),
-            "an approved COMPANY reply to this number is held in the library",
+            technical_query_records.HELD,
             _now(),
             query["id"],
             *_UNTOUCHED,
