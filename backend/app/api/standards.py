@@ -50,15 +50,18 @@ def list_standards(
     subset of what the caller already holds.
     """
     reject_unknown_params(request, {"include_superseded", "limit", "offset"})
-    from .. import readable_refs  # rule 5: the replacing standard is named only when the caller may open it
+    from .. import document_register, document_register_list, readable_refs  # rule 5: the replacing standard is named only when the caller may open it
 
     rows = readable_refs.hide_superseded(standards_mod.list_standards(
         allowed_document_ids=scope.allowed_document_ids,
         include_superseded=include_superseded,
     ), scope.allowed_document_ids)
     held = set(company_standard_confirm.held_readable(scope.allowed_document_ids))
+    # one figure said two ways read as a fault (980 here, 897 under "Standard" on the Documents page): each row says what the paper is
+    kinds = document_register_list.kinds_among([row["id"] for row in rows], scope.allowed_document_ids)
+    words = dict(document_register.BUTTONS)
     return page_of(
-        [{**row, "held_for_confirmation": row["id"] in held} for row in rows],
+        [{**row, "held_for_confirmation": row["id"] in held, "kind": words.get(kinds.get(row["id"], ""))} for row in rows],
         limit,
         offset,
         response,

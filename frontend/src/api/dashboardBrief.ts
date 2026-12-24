@@ -1,6 +1,7 @@
 /** The Dashboard's brief (`GET /api/dashboard/brief`): each count is the number of rows its own page lists. The Dashboard reads it, and Ingestion its
  *  paper figures. */
 import { request, type ShapeCheck } from "./core";
+import type { Work } from "./dashboardWork";
 import type { RegisterNeed } from "./register";
 
 export interface BriefQuery {
@@ -22,6 +23,8 @@ export interface BriefQueries {
   open: number;
   dated: number;
   undated: number;
+  /** Records made to try the app, left out of every figure. Absent on an older server. */
+  tests?: number;
   late: { count: number; rows: BriefQuery[] };
   waiting: { count: number; by_kind: Record<string, number>; rows: BriefQuery[] };
   /** Approved by an engineer and not sent yet. A server from before 24 Dec 2026 does not send it. */
@@ -59,6 +62,8 @@ export interface DashboardBrief {
   queries: BriefQueries | null;
   documents: BriefDocuments;
   changes: BriefChange[];
+  /** Every kind of contractor work. A server from before 25 Dec 2026 does not send it. */
+  work?: Work;
 }
 
 const isBrief: ShapeCheck = (b) =>

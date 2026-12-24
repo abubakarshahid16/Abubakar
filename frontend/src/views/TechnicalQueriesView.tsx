@@ -13,7 +13,7 @@ import { TechnicalQueryPosition, withPositionLine } from "./TechnicalQueryPositi
 
 import { TechnicalQueriesList } from "./TechnicalQueriesList";
 import { DeadlineLine } from "./TechnicalQueryDeadline";
-import { QUICK_VIEWS, inboxOf, quickMatch, type QuickView } from "./technicalQueryInbox";
+import { QUICK_VIEWS, inboxOf, quickMatch, recordWords, type QuickView } from "./technicalQueryInbox";
 import { Button, ButtonLink, Fold, LinkButton, Notice, StatusChip } from "../components/kit/Kit";
 import { OnItsWay } from "../components/kit/KitInsight";
 import { TechnicalQueryReopenNotice } from "./TechnicalQueryReopenNotice";
@@ -693,6 +693,8 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
   }
   /** The reply is approved or sent, and this person may record that the contractor has it. */
   const canClose = Boolean(selected?.can_review && ["approved", "sent", "awaiting_confirmation"].includes(selected.status));
+  // a reply known from outside the app: a person marks the question as answered without approving another reply
+  const recorded = selected?.inbox?.on_record ?? null;
   return (
     <div ref={topRef} className={`mx-auto grid w-full min-w-0 gap-5 ${selected || !NEW_LOOK ? "py-6 max-sm:-mx-2 max-sm:w-auto sm:px-4" : "pb-6"} ${selected ? "xl:grid-cols-[20rem_minmax(0,1fr)]" : ""}`} aria-labelledby="technical-queries-title" role="region">
       <OnItsWay>{opening ? "Opening the question\u2026" : null}</OnItsWay>
@@ -836,6 +838,12 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
           <h2 className="kit-title mt-1">{[evenTag(queryTag(selected), numberWidth(items)), listSubject(selected)].filter(Boolean).join(": ")}</h2>
           <p data-testid="query-headline" className="mt-1 text-sm text-slateish-300">{queryHeadline(selected, questionDraft)}</p>
           <p data-testid="query-status" className="mt-1 text-sm text-slateish-300">{selected.inbox ? `${selected.inbox.status}${selected.priority && selected.priority !== "normal" ? ` · ${selected.priority} priority` : ""}. Next: ${selected.inbox.next_action.toLowerCase()}.` : plainStatus(selected.status, selected.priority, selected.waiting_on_person)}</p>
+          {recorded ? <div data-testid="on-record" className="mt-3 text-sm">
+            <Notice tone="quiet" title={recorded.state === "replied" ? "A reply to this question is already on record" : "The form already holds COMPANY\u2019s text, unsigned"}>
+              {recorded.state === "replied" ? `${recordWords(recorded)}. If it answers the question, mark it as answered.` : "If that reply went out, mark the question as answered. If not, go on with the reply below."}{" "}
+              {selected.can_review ? <Button variant="secondary" size="sm" disabled={busy} onClick={() => act(() => technicalQueriesApi.confirmResolution(selected.id))}>Mark as answered</Button> : null}
+            </Notice>
+          </div> : null}
           <DeadlineLine key={selected.id} query={selected} onSaved={keepChanged} />
           {statusNote(selected) && <p data-testid="status-note" className="mt-1 text-sm text-warn-500">{statusNote(selected)}</p>}
           <ol data-testid="query-summary" aria-label="Where this query stands" className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">

@@ -167,6 +167,31 @@ describe("the query list page", () => {
     window.history.replaceState(null, "", "/");
   });
 
+  it("opens on the kind the Dashboard's board named, a question of neither kind too (owner, 24 Dec 2026)", async () => {
+    window.history.replaceState(null, "", "/technicalQueries?kind=other");
+    render(<TechnicalQueriesView />);
+    const list = screen.getByLabelText("Technical query list");
+    await waitFor(() => expect(list.querySelectorAll(".kit-grouped__row")).toHaveLength(1));
+    const kinds = screen.getByRole("group", { name: "Show TQs or CFCs" });
+    expect(within(kinds).getAllByRole("button").map((b) => b.textContent)).toEqual(["All 3", "TQ 1", "CFC 1", "Other 1"]);
+    fireEvent.click(within(kinds).getByRole("button", { name: "TQ 1" }));
+    expect(list.querySelector(".kit-grouped__row")!.textContent).toContain("TQ-00012");
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("a question whose reply is on record says so and is marked as answered with one press, by a reviewer (24 Dec 2026)", async () => {
+    const on_record = { state: "replied", replied_on: "2026-12-04", held: false, source: "invented log" };
+    const item = { ...rows[0], can_review: true, inbox: { received_at: null, follow_up_at: null, latest_at: null, day: null, status: "Reply on record", deadline: null, deadline_state: "none", deadline_note: null, days_left: null, next_action: "", on_record } };
+    api.get.mockResolvedValue({ ok: true, data: item });
+    const confirm = vi.fn().mockResolvedValue({ ok: true, data: item });
+    Object.assign(api, { confirmResolution: confirm });
+    render(<TechnicalQueriesView queryId={item.id} />);
+    const box = await screen.findByTestId("on-record");
+    expect(box).toHaveTextContent("Replied 4 Dec 2026, by the invented log. The app does not hold the reply. If it answers the question, mark it as answered.");
+    fireEvent.click(within(box).getByRole("button", { name: "Mark as answered" }));
+    await waitFor(() => expect(confirm).toHaveBeenCalledWith(item.id));
+  });
+
   it("opens the first match when the open query is not among a filter's matches (F's walk, 27 Nov 2026)", async () => {
     api.get.mockImplementation((id: string) => Promise.resolve({ ok: true, data: rows.find((r) => r.id === id) }));
     render(<TechnicalQueriesView queryId="q1" />);

@@ -652,6 +652,9 @@ class StandardSummary(BaseModel):
     held_for_confirmation: bool | None = Field(
         None, description="true while it waits for an administrator to confirm it (#620). "
                           "null on a list that does not say")
+    kind: str | None = Field(
+        None, description="what the paper itself is, in the Documents page's own words: a paper used as a standard can be a company "
+                          "procedure. null on a list that does not say")
 
 
 class StandardInventoryEntry(StandardSummary):
@@ -3872,6 +3875,9 @@ class ChatPresentation(BaseModel):
     paper_coverage: dict | None = Field(
         None, description="several selected papers (note A, 25 Nov 2026): how many the answer's tools read, how many are "
         "still processing, which were not opened, and the sentence, by code (`chat_coverage`)")
+    query_records: dict | None = Field(
+        None, description="a question about the technical queries themselves (`chat_queries`): {summary, rows (id, number, title, status, "
+        "deadline of each query named), more, view (the page's own filter), view_count (how many queries that filter holds)}")
     review_offer: list[dict] = Field(
         [], description="'review / check these': the selected papers to start the real Review on (the comment sheet)")
     picked: list[dict] = Field(
@@ -4069,6 +4075,10 @@ class AskRequest(BaseModel):
         None, max_length=20,
         description="'@ a document': answer from these documents only. Narrows "
         "what the caller may read - never widens it - and each must be readable")
+    query_id: str | None = Field(
+        None, max_length=64,
+        description="the technical query open beside the assistant: what \"it\" and \"this\" mean in the question "
+        "(`chat_queries.points_here`). A query the caller may not see changes nothing")
 
 
 class ChatFeedbackRequest(BaseModel):

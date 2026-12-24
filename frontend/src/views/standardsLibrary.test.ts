@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { displayName, familyOf, groupByFamily, searchStandards } from "./standardsLibrary";
+import { displayName, familyAbout, familyOf, groupByFamily, kindsLine, searchStandards } from "./standardsLibrary";
 import type { StandardSummary } from "../types/api";
 
 const row = (over: Partial<StandardSummary>): StandardSummary => ({
@@ -24,11 +24,20 @@ describe("familyOf", () => {
     expect(familyOf(row({ document_number: "SAES-A-105" }))).toBe("SAES");
     expect(familyOf(row({ filename: "API_610_2021.pdf" }))).toBe("API");
     expect(familyOf(row({ filename: "x.pdf", title: "ASME B31.3 piping" }))).toBe("ASME");
+    expect(familyOf(row({ filename: "BPVC Sec VIII Div 1.pdf", title: "Invented (ASME)" }))).toBe("ASME"); // "Sec" alone is a section, not a directive
+    expect(familyOf(row({ filename: "SEC-01 Invented.pdf" }))).toBe("HCIS");
     // the number outranks the title and the file name; the earliest word in one text wins
     expect(familyOf(row({ document_number: "ISO 9001", title: "Quality, see API 610", filename: "api.pdf" }))).toBe("ISO");
     expect(familyOf(row({ title: "ISO 9001 (see API 610)" }))).toBe("ISO");
     expect(familyOf(row({ filename: "ISO-9001.pdf" }))).toBe("ISO");
     expect(familyOf(row({ filename: "NACE MR0175.pdf" }))).toBe("NACE");
+  });
+  it("knows the company's other families and the smaller publishers (walk of 24 Dec 2026: 577 of 980 stood under Other)", () => {
+    const of = (document_number: string) => familyOf(row({ document_number }));
+    expect(["32-SAMSS-900", "SAEP-900", "00-SAIP-90", "SAF-90", "SEC-90", "ASTM A900"].map(of)).toEqual(["SAMSS", "SAEP", "SAIP", "HCIS", "HCIS", "ASTM"]);
+    expect(["01-15_Marine Instructions.pdf", "Executive Regulation for Invented Things.pdf"].map((filename) => familyOf(row({ filename })))).toEqual(["Marine instructions", "Environmental regulations"]);
+    expect([familyAbout("SAEP"), familyAbout("API")]).toEqual(["engineering procedures", ""]);
+    expect(familyOf(row({ filename: "Section 9 safety.pdf" }))).toBe("Other"); // a word that only begins like a code
   });
   it("is Other when nothing says, and does not match a word that only contains a family name", () => {
     expect(familyOf(row({ filename: "123.pdf" }))).toBe("Other");
@@ -51,6 +60,12 @@ describe("searchStandards", () => {
     expect(searchStandards(rows, "api").map((r) => r.id)).toEqual(["2"]);
     expect(searchStandards(rows, "nothing here")).toEqual([]);
   });
+});
+
+it("says what the papers used as standards are, only when they are of more than one kind", () => {
+  const some = (kind: string, count: number) => Array.from({ length: count }, (_, i) => row({ id: `${kind}${i}`, kind }));
+  expect(kindsLine([...some("Standard", 3), ...some("Company procedures and regulations", 2)])).toBe("On the Documents page they stand under: 3 standard, 2 company procedures and regulations.");
+  expect(kindsLine(some("Standard", 3))).toBeNull();
 });
 
 describe("groupByFamily", () => {

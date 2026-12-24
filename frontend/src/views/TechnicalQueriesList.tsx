@@ -12,7 +12,7 @@ import { formatSaudi, saudiDay } from "../format/when";
 import { subjectView } from "../format/plainWords";
 import { NEW_LOOK } from "../look";
 import { evenTag, listSubject, numberWidth, queryTag, replyChip } from "./technicalQueryQuestion";
-import { CHIPS, asksDeadline, countLine, dayHeading, daysWords, deadlineWords, inboxOf, newestFirst, quickMatch, type QuickView } from "./technicalQueryInbox";
+import { CHIPS, asksDeadline, recordWords, countLine, dayHeading, daysWords, deadlineWords, inboxOf, newestFirst, quickMatch, type QuickView } from "./technicalQueryInbox";
 import { DeadlineEditor } from "./TechnicalQueryDeadline";
 import { approvalChipWords, type ApprovalMode } from "../api/replyApproval";
 
@@ -53,6 +53,11 @@ export function mailboxWords(words: string): { word: string; detail?: string } {
   return { word, detail };
 }
 
+/** The kind named in the address; one that no question has is not a filter. */
+const kindFromAddress = () => new URLSearchParams(window.location.search).get("kind");
+const kindOf = (item: TechnicalQuery): string => item.ref_type?.toUpperCase() || "other";
+const FIRST_KINDS = ["TQ", "CFC"]; // then every other kind the questions have, those without one last
+
 export function TechnicalQueriesList(props: {
   chip: { words: string } | null; mailboxOpen: boolean; onToggleMailbox: () => void;
   loading: boolean; items: TechnicalQuery[]; activeFilters: number; quick: QuickView | null; onQuick: (view: QuickView | null) => void;
@@ -75,13 +80,15 @@ export function TechnicalQueriesList(props: {
   const { chip, items, quick } = props;
   const today = props.today ?? saudiDay(new Date().toISOString()) ?? "";
   // TQs AND CFCs APART (owner, 23 Dec 2026): one press, always in sight
-  const [kind, setKind] = useState<"TQ" | "CFC" | null>(null);
+  const [kind, setKind] = useState<string | null>(kindFromAddress); // "?kind=TQ": the Dashboard opens the kind that was pressed
   const [byNumber, setByNumber] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null); // the query whose deadline is being confirmed
-  const ofKind = (k: "TQ" | "CFC") => items.filter((item) => item.ref_type === k).length;
-  const mixed = ofKind("TQ") > 0 && ofKind("CFC") > 0;
+  const ofKind = (k: string) => items.filter((item) => kindOf(item) === k).length;
+  const held = [...new Set(items.map(kindOf))];
+  const kinds = [...FIRST_KINDS.filter((k) => held.includes(k)), ...held.filter((k) => !FIRST_KINDS.includes(k) && k !== "other").sort(), ...held.filter((k) => k === "other")];
+  const mixed = kinds.length > 1;
   // the filters count what a press shows: the chosen kind only
-  const pool = items.filter((item) => !mixed || !kind || item.ref_type === kind);
+  const pool = items.filter((item) => !kind || !held.includes(kind) || kindOf(item) === kind);
   const line = countLine(pool);
   const count = (view: QuickView) => pool.filter((item) => quickMatch(view, item, today)).length;
   const shown = pool.filter((item) => !quick || quickMatch(quick, item, today))
@@ -111,8 +118,8 @@ export function TechnicalQueriesList(props: {
         follow: said.follow_up_at ? <span data-testid="row-follow-up"><Time at={said.follow_up_at} /></span> : <span className="kit-none">None</span>,
         deadline: <span data-testid="row-deadline" title={said.deadline_note ?? undefined}><span className={said.deadline ? "kit-nowrap" : undefined}>{deadlineWords(said)}</span>{asksDeadline(said) ? <> <LinkButton aria-expanded={confirming === item.id} onClick={() => setConfirming(confirming === item.id ? null : item.id)}>Please confirm</LinkButton></> : null}</span>,
         days: days ? <span data-testid="row-days" className={days.tone ? `kit-${days.tone}` : undefined}>{days.words}</span> : null,
-        status: <><StatusChip word={approvalChipWords(item.status, props.approvalMode ?? null, said.status)} testId="status-chip" />{reply ? <> <StatusChip word={reply} testId="reply-chip" /></> : null}</>,
-        next: said.next_action || null,
+        status: <>{said.test ? <><Tag>Test</Tag> </> : null}<StatusChip word={approvalChipWords(item.status, props.approvalMode ?? null, said.status)} testId="status-chip" />{reply ? <> <StatusChip word={reply} testId="reply-chip" /></> : null}</>,
+        next: <>{said.next_action || null}{said.on_record ? <span className="kit-meta">{recordWords(said.on_record)}</span> : null}</>,
       },
       below: confirming === item.id ? <DeadlineEditor query={item} onSaved={(saved) => props.onChanged?.(saved)} onClose={() => setConfirming(null)} /> : undefined,
     };
@@ -137,17 +144,20 @@ export function TechnicalQueriesList(props: {
       {props.panels.messages}
       {props.loading ? <Small>Loading queries</Small> : <>
         {mixed ? <div role="group" aria-label="Show TQs or CFCs" className="kit-row kit-gap-2">
-          {([[null, `All ${items.length}`], ["TQ", `TQ ${ofKind("TQ")}`], ["CFC", `CFC ${ofKind("CFC")}`]] as const).map(([k, words]) => (
+          {([[null, `All ${items.length}`], ...kinds.map((k) => [k, `${k === "other" ? "Other" : k} ${ofKind(k)}`])] as Array<[string | null, string]>).map(([k, words]) => (
             <Button key={words} size="sm" variant={kind === k ? "primary" : "secondary"} aria-pressed={kind === k} onClick={() => setKind(k)}>{words}</Button>))}
         </div> : null}
         {items.length > 0 ? <Filters label="Inbox filters">
           {CHIPS.map(({ view, words }) => <Button key={view} size="sm" aria-pressed={quick === view} onClick={() => toggle(view)}>{words} {count(view)}</Button>)}
+          {quick === "soon" ? <Button size="sm" aria-pressed onClick={() => toggle("soon")}>Due within a week {count("soon")}</Button> : null}
+          {count("record") > 0 || quick === "record" ? <Button size="sm" aria-pressed={quick === "record"} onClick={() => toggle("record")}>Reply on record {count("record")}</Button> : null}
           {count("confirm") > 0 || quick === "confirm" ? <Button size="sm" data-tone="check" aria-pressed={quick === "confirm"} onClick={() => toggle("confirm")}>Deadline to confirm {count("confirm")}</Button> : null}
         </Filters> : null}
         {/* EVERY STATUS WITH ITS NUMBER, EACH A FILTER: the parts add up to the total; "of them" is said apart, never added */}
         <p data-testid="count-line" className="kit-small">
           <strong>{line.total} quer{line.total === 1 ? "y" : "ies"}{props.activeFilters > 0 ? " match the filters" : ""}</strong>{line.parts.length ? ": " : ""}
           {line.parts.map((part, index) => <span key={part.view}>{index ? ", " : ""}<LinkButton pressed={quick === part.view} onClick={() => toggle(part.view)}>{part.n} {part.words}</LinkButton></span>)}
+          {line.tests ? `. ${line.tests} test record${line.tests === 1 ? " is" : "s are"} not counted` : null}
           {line.ofThem ? <>. <LinkButton pressed={quick === "person"} onClick={() => toggle("person")}>{line.ofThem.n} of them {line.ofThem.words}</LinkButton></> : null}
           {quick ? <> · <LinkButton onClick={() => props.onQuick(null)}>show all</LinkButton></> : null}
         </p>

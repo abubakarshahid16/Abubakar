@@ -1,0 +1,42 @@
+/* THE ASSISTANT'S OWN SCREEN. Colours are the kit's measured tones (done, check, late), so light and dark both follow the theme. */
+.assistant-today { display: flex; flex-direction: column; gap: var(--kit-space-4); margin-bottom: var(--kit-space-4); }
+.assistant-head { display: flex; align-items: center; gap: var(--kit-space-4); }
+.assistant-mark { display: grid; place-items: center; flex: none; width: 48px; height: 48px; border-radius: 16px; color: var(--kit-primary-fg); background: var(--kit-primary-bg); }
+.assistant-hello { font-family: var(--font-heading, inherit); font-size: 28px; line-height: 1.25; font-weight: 600; letter-spacing: -0.01em; color: var(--color-slateish-100); margin: 0; }
+.assistant-lead { font-size: 16px; color: var(--color-slateish-300); margin: 2px 0 0; }
+
+:root :is(main, .assistant-dock) button.assistant-first {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--kit-space-2) var(--kit-space-4); width: 100%; text-align: left; cursor: pointer;
+  padding: var(--kit-space-4); border-radius: var(--kit-radius-lg); border: 1px solid var(--kit-late-bd); background: var(--kit-late-bg); color: var(--kit-late-tone-fg);
+}
+.assistant-first__tag { font-size: 14px; font-weight: 700; }
+.assistant-first__words { flex: 1 1 20rem; font-size: 18px; line-height: 1.35; font-weight: 600; }
+.assistant-first__go { font-size: 15px; font-weight: 600; white-space: nowrap; }
+
+.assistant-figures { display: grid; gap: var(--kit-space-3); grid-template-columns: repeat(4, minmax(0, 1fr)); }
+:root :is(main, .assistant-dock) button.assistant-figure {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; text-align: left; cursor: pointer; padding: var(--kit-space-4);
+  border-radius: var(--kit-radius-lg); border: 1px solid var(--color-ink-600); border-top: 4px solid var(--figure, var(--kit-edge)); background: var(--color-ink-800);
+}
+.assistant-figure[data-kind="overdue"] { --figure: var(--kit-late-fg); }
+.assistant-figure[data-kind="ready"] { --figure: var(--kit-ok-fg); }
+.assistant-figure[data-kind="waiting"] { --figure: var(--kit-check-bd); }
+.assistant-figure[data-kind="came"] { --figure: var(--kit-primary-bg); }
+.assistant-figure__number { font-size: 38px; line-height: 1.1; font-weight: 700; color: var(--color-slateish-100); }
+.assistant-figure[data-kind="overdue"] .assistant-figure__number { color: var(--kit-late-fg); }
+.assistant-figure__name { font-size: 15px; line-height: 1.35; font-weight: 600; color: var(--color-slateish-100); }
+.assistant-figure__detail { font-size: 14px; color: var(--color-slateish-300); }
+:root :is(main, .assistant-dock) button.assistant-first:hover, :root :is(main, .assistant-dock) button.assistant-figure:hover, .assistant-ready__list button:hover { border-color: var(--kit-primary-bg); }
+.assistant-first:focus-visible, .assistant-figure:focus-visible, .assistant-ready__list button:focus-visible { outline: 2px solid var(--kit-primary-bg); outline-offset: 2px; }
+
+.assistant-ready { margin-top: var(--kit-space-4); }
+.assistant-ready__title { font-size: 15px; font-weight: 600; color: var(--color-slateish-200); margin: 0 0 var(--kit-space-2); }
+.assistant-ready__list { display: flex; flex-wrap: wrap; gap: var(--kit-space-2); }
+:root :is(main, .assistant-dock) .assistant-ready__list button { cursor: pointer; font-size: 15px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--color-ink-600); background: var(--color-ink-800); color: var(--color-slateish-100); }
+.assistant-note { font-size: 14px; color: var(--color-slateish-300); margin: var(--kit-space-3) 0 0; }
+.assistant-note + .assistant-note { margin-top: 2px; }
+
+@media (max-width: 720px) {
+  .assistant-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .assistant-hello { font-size: 22px; }
+}

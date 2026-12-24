@@ -27,10 +27,9 @@
  * (test_metrics_host_telemetry.py); that it still RENDERS is this file's.
  */
 import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import App from "../App";
+import { AppHealthSection } from "./AppHealth";
 import type { Health } from "../api/client";
 import type { Metrics, WorkerStatus } from "../types/api";
 
@@ -120,8 +119,7 @@ function mockApi(metrics: Metrics) {
 
 async function openDashboard(metrics: Metrics) {
   mockApi(metrics);
-  render(<App />);
-  await userEvent.click(await screen.findByRole("button", { name: /Dashboard/ }));
+  render(<AppHealthSection isAdmin={false} />); // the system's own figures are on the Administration page (owner, 24 Dec 2026)
 }
 
 afterEach(() => {

@@ -23,9 +23,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, askStream, reports as reportsApi, reviews as reviewsApi, structuredSearch, type StreamOutcome } from "../api/client";
 import { sourcesOf, viewFromMessage, type UpgradeFailure } from "../components/chat/AnswerCard";
 import { AssistantAnswer, StreamingAnswer } from "../components/chat/AssistantAnswer";
+import { AssistantQuestions, AssistantToday, useAssistantBrief } from "../components/assistant/AssistantToday";
 import { ChatEmptyHeading, ChatStarters } from "../components/chat/ChatEmptyState";
 import { InfoTip } from "../components/look/LookParts";
-import { type Suggestion, buildSuggestions } from "../components/chat/suggestions";
+import { type Suggestion, buildSuggestions, withQueries } from "../components/chat/suggestions";
 import { Composer, type ModelChoice } from "../components/chat/Composer";
 import type { PickedDocument } from "../components/chat/DocumentPicker";
 import { lastPicked } from "../components/chat/pickedScope";
@@ -92,6 +93,8 @@ interface SendOptions {
   explainOf?: string;
 }
 
+const NO_STARTERS: readonly Suggestion[] = [];
+
 export function ChatView({
   connection,
   onRetryConnection: _onRetryConnection,
@@ -100,6 +103,7 @@ export function ChatView({
   onConversationChange,
   onListChanged,
   isAdmin,
+  technicalQueries = false,
 }: {
   connection: Connection;
   onRetryConnection: () => void;
@@ -111,6 +115,8 @@ export function ChatView({
   onListChanged?: () => void;
   /** an administrator: only they get the Connect / Disconnect buttons of the Claude app (everyone sees its status) */
   isAdmin?: boolean;
+  /** the app keeps technical queries: questions about them are offered */
+  technicalQueries?: boolean;
 }) {
   const [current, setCurrent] = useState<string | null>(null);
   const [title, setTitle] = useState<string | null>(null);
@@ -297,7 +303,10 @@ export function ChatView({
   }, [progressId]);
 
   // Scroll only the transcript pane (never the page), and only while the reader is near the bottom: see useFollowScroll.
-  const follow = useFollowScroll(`${messages.length}|${pending?.text ?? ""}|${pending?.steps?.length ?? 0}`, waitingHere, current);
+  // The last answer was counted by code from the queries' records: it is read from its first line, and no AI is named under it.
+  const lastMessage = messages.at(-1);
+  const countedByCode = Boolean(lastMessage && (lastMessage.query_records ?? lastMessage.payload?.query_records));
+  const follow = useFollowScroll(`${messages.length}|${pending?.text ?? ""}|${pending?.steps?.length ?? 0}`, waitingHere, current, countedByCode);
 
   // --------------------------------------------------------------- asking
   const send = useCallback(
@@ -586,8 +595,8 @@ export function ChatView({
         : null;
   const footer = (
     <p className="tight-targets-xs mt-0.5 text-center text-xs leading-4 text-slateish-500" data-testid="chat-footer">
-      AI answer, check the source pages
-      {footerDetail && <InfoTip label="Who answers and what is sent">{footerDetail}</InfoTip>}
+      {countedByCode ? "Counted by the app from its own records. No AI was used." : "AI answer, check the source pages"}
+      {!countedByCode && footerDetail && <InfoTip label="Who answers and what is sent">{footerDetail}</InfoTip>}
     </p>
   );
 
@@ -658,6 +667,12 @@ export function ChatView({
     </div>
   );
 
+  const empty = messages.length === 0 && !waitingHere && current === null;
+  const brief = useAssistantBrief(technicalQueries && empty && !offline);
+  // no engine can answer: say what still works instead of what is broken
+  const offNote = technicalQueries && models && models.models.length > 0 && !models.models.some((m) => m.available)
+    ? "Counts and lists work now. Questions about what a document says need Claude, which is not connected now." : undefined;
+
   const composer = (hero: boolean) => (
     <>
       <Composer
@@ -687,6 +702,7 @@ export function ChatView({
         onPickerOpen={setPickerOpen}
         web={webOn}
         onWeb={setWebOn}
+        offNote={offNote}
         onUpload={onNavigate ? () => onNavigate("documents") : undefined}
       />
       {!claude && isReviewRequest(question) && (
@@ -711,7 +727,6 @@ export function ChatView({
     </>
   );
 
-  const empty = messages.length === 0 && !waitingHere && current === null;
 
   const thread = (
     <>
@@ -878,12 +893,12 @@ export function ChatView({
           onTouchMove={empty ? undefined : follow.onTouchMove}
           className={
             empty
-              ? "mx-auto flex w-full max-w-[820px] flex-col justify-end px-2 pt-10 sm:flex-1"
+              ? "mx-auto flex w-full max-w-[900px] flex-col justify-end px-2 pt-10 sm:flex-1"
               : "min-h-0 flex-1 overflow-y-auto overscroll-contain"
           }
         >
           {empty ? (
-            <ChatEmptyHeading />
+            brief ? <><h1 className="sr-only">Chat</h1><AssistantToday brief={brief} onAsk={(t) => void send(t)} disabled={offline || asking} /></> : <ChatEmptyHeading />
           ) : (
             <div ref={follow.content} className="mx-auto w-full max-w-[1100px] space-y-6 px-1 py-4">
               {messages.length === 0 && !waitingHere && (
@@ -903,16 +918,17 @@ export function ChatView({
         <div
           className={
             empty
-              ? "mx-auto w-full max-w-[820px] shrink-0 px-2"
+              ? "mx-auto w-full max-w-[900px] shrink-0 px-2"
               : "mx-auto w-full max-w-[1100px] shrink-0 pt-1"
           }
         >
           {composer(empty)}
         </div>
         {empty && (
-          <div className="mx-auto w-full max-w-[820px] px-2 pb-10 sm:flex-1">
+          <div className="mx-auto w-full max-w-[900px] px-2 pb-10 sm:flex-1">
+            {brief && <AssistantQuestions brief={brief} onAsk={(t) => void send(t)} disabled={offline || asking} />}
             <ChatStarters
-              suggestions={suggestions}
+              suggestions={brief ? NO_STARTERS : withQueries(suggestions, technicalQueries)}
               onAsk={(t) => void send(t)}
               recent={recent}
               onOpen={(id) => {

@@ -17,8 +17,7 @@ const says = (f: Figures) => {
     missing: missingFigures(f),
     needs: list.map((x) => ({
       id: x.id, count: x.count, what: x.what, title: x.title, why: x.why, decide: x.decide ?? null, foot: x.foot ?? null,
-      // the report names no single system check: those are for the person who keeps the app
-      rows: x.id === "system" ? [] : x.rows.map((r) => ({ name: r.name ?? "", text: r.text, note: r.note ?? "" })),
+      rows: x.rows.map((r) => ({ name: r.name ?? "", text: r.text, note: r.note ?? "" })),
     })),
   };
 };

@@ -41,6 +41,10 @@ export const NEED_WORDS: Record<RegisterNeedId, { one: string; many: string; of:
     one: "paper that is not read", many: "papers that are not read", of: "papers that are not read",
     about: "These wait for their turn, are being read now, or could not be read. Search and reviews cannot use them yet. A workbook kept on purpose without reading is left out.",
   },
+  for_review: {
+    one: "paper marked \u201cissued for review\u201d, not sent as a submittal", many: "papers marked \u201cissued for review\u201d, not sent as submittals", of: "papers marked \u201cissued for review\u201d",
+    about: "The mark is printed on the paper itself. These papers are kept for reference, so nobody is asked to review them here. If one should be reviewed, an administrator says on its record that the contractor sent it for review.",
+  },
 };
 
 /** A tile for a person: the figure is what there is to settle. Files are counted by their numbers, as on the Dashboard. */
@@ -99,20 +103,24 @@ export function titleLine(row: Pick<RegisterRow, "number" | "title" | "name" | "
 }
 
 /** How a list is best read: files sharing a number stand together; everything else, newest first. */
-export const firstSort = (need: RegisterNeedId | null): { sort: RegisterSort; direction: "asc" | "desc" } =>
+export interface Order { sort: RegisterSort; direction: "asc" | "desc" }
+export const firstSort = (need: RegisterNeedId | null): Order =>
   need === "same_number" ? { sort: "number", direction: "asc" } : { sort: "uploaded_at", direction: "desc" };
 
+/** While words are searched: the paper that fits them best stands first. */
+export const BEST: Order = { sort: "best", direction: "asc" };
+
 /** The line over the list: exactly which papers it holds ("12 contracts, of the 395 files that share a document number"). */
-export function listWords(page: RegisterPage, button: string, need: RegisterNeedId | null, q: string): string {
-  const kind = page.buttons.find((b) => b.id === button)?.label ?? "";
+export function listWords(page: RegisterPage, button: string, need: RegisterNeedId | null, q: string, type?: string): string {
+  const kind = type || (page.buttons.find((b) => b.id === button)?.label ?? "");
   const needed = need ? page.needs?.find((x) => x.id === need) : undefined;
-  const found = q.trim() ? ` with \u201c${q.trim()}\u201d in the number, title or file name` : "";
+  const found = q.trim() ? ` found for \u201c${q.trim()}\u201d` : "";
   const papers = page.total === 1 ? "paper" : "papers";
   if (needed && need) {
     return button === "all" ? `${n(page.total)} ${page.total === 1 ? NEED_WORDS[need].one : NEED_WORDS[need].many}${found}`
       : `${n(page.total)} under ${kind}, of the ${n(needed.count)} ${NEED_WORDS[need].of}${found}`;
   }
-  return button === "all" ? `${n(page.total)} ${papers}${found}` : `${n(page.total)} ${papers} under ${kind}${found}`;
+  return button === "all" && !type ? `${n(page.total)} ${papers}${found}` : `${n(page.total)} ${papers} under ${kind}${found}`;
 }
 
 /** A row's standing in one word or two, with the full sentence: what a person recorded first, then what still needs a person. */

@@ -502,6 +502,8 @@ READERS: dict[str, str] = {
     "api/aim_review": _PATH,
     "chat_db_tools": "CALLS sealed_access: a sealed review answers its frame line only (chat never gets sealed text)",
     "crs_completeness": _BUILD,
+    "dashboard_brief": "reads no text: the paper and the days a run finished or was signed, which the frame shows too",
+    "dashboard_work": "reads no text: the days of a run, which the frame shows too; its comment count comes through `aim_review_runs.fill_counts`",
     "document_refs": _WORK + " (dispositions, on delete)",
     "export_status": "CALLS sealed_access: the export's latest run leaves general and sealed runs out",
     "finding_query": _WORK + " (leaves general runs out: `aim_review_store.exclude`)",

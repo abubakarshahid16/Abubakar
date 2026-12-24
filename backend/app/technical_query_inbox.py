@@ -22,6 +22,7 @@ from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from . import technical_query_records
 from .chat_gantt import _MONTH, _MONTHS
 from .db import connect
 
@@ -37,6 +38,8 @@ FAR_DAYS = 366
 LATE_DAYS = 60
 
 DRAFT, AWAITING, APPROVED, SENT, FAILED, CLOSED, IN_PROGRESS = "Draft", "Awaiting approval", "Approved", "Sent", "Failed", "Closed", "In progress"
+#: A register or an e-mail records a reply the app never sent (`technical_query_records`): a person looks at it and closes the query.
+ON_RECORD = "Reply on record"
 #: Nothing is owed any more: never shown as due or overdue.
 DONE = frozenset({SENT, CLOSED})
 
@@ -143,6 +146,12 @@ def next_action(query_row: dict[str, Any], status: str, deadline_state: str) -> 
         return "Confirm the deadline"
     return "Wait for the new reply" if status == DRAFT else "Wait for the draft"
 
+
+#: What a person does with a reply that is recorded outside the app.
+_RECORD_ACTION = {
+    technical_query_records.REPLIED: "Look at the reply on record, then mark it as answered",
+    technical_query_records.COMPANY_TEXT: "Say whether the reply in the form went out",
+}
 
 # ------------------------------------------------------------------------------------------------- the deadline on a form
 
@@ -561,9 +570,12 @@ def describe(conn, rows: list[dict[str, Any]], readable: frozenset[str] | None =
         if first is None and (at := when(row.get("received_at"))):
             first = last = (at, str(row["received_at"]))
         status = delivery_status(row, drafts.get(key), sends[key])
+        known = technical_query_records.of(row, saudi_day(last[1]) if last and any(m["provider"] != "library" for m in mails[key]) else None) if status not in DONE else None
+        if known and known["state"] == technical_query_records.REPLIED:
+            status = ON_RECORD
         deadline = _deadline(row, files[key], confirmed.get(key), waiting=key in waiting, hidden=key in hidden)
         # only a date nobody doubts is counted, and only while an answer is owed
-        counts = deadline["date"] and deadline["state"] in ("confirmed", "form") and status not in DONE
+        counts = deadline["date"] and deadline["state"] in ("confirmed", "form") and status not in (*DONE, ON_RECORD)
         left = (date.fromisoformat(deadline["date"]) - now).days if counts else None
         out[key] = {
             "received_at": first[1] if first else None,
@@ -575,7 +587,9 @@ def describe(conn, rows: list[dict[str, Any]], readable: frozenset[str] | None =
             "deadline_state": deadline["state"],
             "deadline_note": deadline["note"],
             "days_left": left,
-            "next_action": next_action(row, status, deadline["state"]),
+            "next_action": _RECORD_ACTION[known["state"]] if known else next_action(row, status, deadline["state"]),
+            "on_record": known,
+            "test": technical_query_records.is_test(row),
         }
     return out
 

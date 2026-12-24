@@ -352,6 +352,8 @@ export interface StandardSummary {
   awaiting_verification: number;
   /** true while it waits for an administrator to confirm it. */
   held_for_confirmation?: boolean | null;
+  /** What the paper itself is, in the Documents page's own words: a paper used as a standard can be a company procedure. */
+  kind?: string | null;
 }
 
 export interface StandardExtraction {
@@ -1532,6 +1534,8 @@ export interface ChatPresentation {
   } | null;
   /** Several selected papers (`chat_coverage`): how many were read, counted by code from what the tools returned. */
   paper_coverage?: { selected: number; read: number | null; processing: number | null; not_read: string[]; sentence: string } | null;
+  /** The in-app assistant: a question about the technical queries themselves, counted by code (`chat_queries`), with what each link needs. */
+  query_records?: QueryRecords | null;
   /** "Review these": the real Review offered for each selected paper (never a chat summary in its place). */
   review_offer?: { document_id: string; title: string; status: string }[];
   /** The papers this turn was asked with ("@ a document"): a reopened chat picks them again, so a follow-up keeps that scope. */
@@ -2573,6 +2577,8 @@ export interface AskRequest {
   model?: "auto" | "claude" | "local" | null;
   /** chat redesign PR 5, "@ a document": answer from these only. Narrows. */
   document_ids?: string[] | null;
+  /** The technical query open beside the assistant: what "it" and "this" mean. */
+  query_id?: string | null;
   /** chat redesign PR 6: the Web switch. Only ever OFFERS a search. */
   web?: boolean;
 }
@@ -3302,4 +3308,57 @@ export interface DocumentNameResult {
   document_id: string;
   name: string;
   changed: boolean;
+}
+
+/** The queries a chat answer counted and names (`chat_queries.py`). `view`: the TQ and CFC page's own filter nearest to the question, and
+ *  `view_count` how many queries that filter holds (every kind together), which can differ from the answer's number. */
+/** GET /api/assistant/findings: what the contractors' questions tell the business, counted by code. `ask` null: only the queries named. */
+export interface AssistantFinding {
+  key: string;
+  title: string;
+  means: string;
+  decide: string;
+  ask: string | null;
+  queries: { id: string; ref: string; title: string }[];
+  more: number;
+}
+export interface AssistantFindings {
+  findings: AssistantFinding[];
+  boundary: string | null;
+}
+
+/** GET /api/assistant/queries/{id}: the open query explained from its own record, for the person beside it. */
+export interface AssistantQuery {
+  id: string;
+  ref: string;
+  title: string;
+  status: string;
+  deadline: string | null;
+  late: boolean;
+  asks: string | null;
+  asks_cut: boolean;
+  reply: string | null;
+  reply_cut: boolean;
+  missing: string[];
+  next: string;
+}
+
+/** GET /api/assistant/brief: the assistant's first screen. `on` false: the app keeps no technical queries. */
+export interface AssistantBrief {
+  on: boolean;
+  figures: { key: string; name: string; count: number; detail: string; ask: string }[];
+  first: string | null;
+  first_ask: string | null;
+  note: string | null;
+  boundary: string | null;
+}
+
+export interface QueryRecords {
+  summary: string;
+  rows: { id: string; ref: string; title: string; received: string | null; status: string; deadline: string | null; late: boolean; next_action: string; why?: string }[];
+  /** how many of the first rows are shown open, each with why it comes first; 0: all of them (absent in older answers) */
+  start?: number;
+  more: number;
+  view: string | null;
+  view_count: number | null;
 }
