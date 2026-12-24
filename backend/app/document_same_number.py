@@ -4,8 +4,7 @@
   same_text  the same words in every file (a paper loaded twice, an e-mail's copy)
   word_pdf   a Word file and the PDF made from it (nearly every word of the Word file stands in the PDF, and every value of it, after the
              same word)
-  near_text  the same paper but for a few words, the rest in the same order; never a word with a digit, nor one that turns a requirement
-             round ("not", "shall"); the words are named
+  near_text  the same paper but for the names of the people to contact, the rest in the same order (the words are named)
   attachment one paper and the attachments its file names say belong to it
   editions   papers with different printed issue dates: told apart (which one governs is the edition rule's business, never this list's)
   revisions  papers with different revisions that nobody has linked: a person says which one replaces which
@@ -48,8 +47,16 @@ _SIGNATURE_ID = re.compile(r"\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b", r
 _NOT_PLAIN = re.compile(r"[^\x00-\x7f]+")
 _ATTACHMENT = re.compile(r"(?<![a-z])attachments?(?![a-z])", re.I)
 
+#: A sign or a comparison belongs to its value: "-29" is not "29", and "at most 40" is not "at least 40".
+_SIGNS = ((re.compile(r"(?<![^\s(\[=:])[-\u2212\u2013](?=\d)"), " signminus "), (re.compile(r"\u2264|<="), " signatmost "),
+          (re.compile(r"\u2265|>="), " signatleast "), (re.compile("<"), " signless "), (re.compile(">"), " signmore "),
+          (re.compile("\u00b1"), " signplusminus "))  # fmt: skip
+#: Where a paper names the people to ask: the only place two copies may differ.
+_CONTACT = frozenset(["contact", "contacts", "coordinator", "chairman", "responsible", "email"])
+_CONTACT_REACH = 15
 #: A word that turns a requirement round or changes its strength: two papers that differ by one are not the same paper.
-_WEIGHTY = frozenset(["no", "not", "nor", "non", "never", "none", "neither", "without", "except", "unless", "only", "excluding", "including", "shall", "should", "may", "must", "will", "can", "cannot", "minimum", "maximum", "min", "max", "above", "below"])
+_WEIGHTY = frozenset(["no", "not", "nor", "non", "never", "none", "neither", "without", "except", "unless", "only", "excluding", "including", "shall", "should", "may", "must", "will", "can", "cannot", "minimum", "maximum", "min", "max", "above", "below",
+                      "signminus", "signatmost", "signatleast", "signless", "signmore", "signplusminus"])
 #: Fewer words a page than this (a scan with a date line) say nothing about what the pages hold.
 _MIN_PER_PAGE = 15
 
@@ -59,7 +66,7 @@ _CACHE: dict[str, tuple[str | None, dict]] = {}
 def paper(tokens, pages: int = 1) -> dict:
     """What `relation` compares, from a paper's words in order and its number of pages."""
     tokens = tuple(tokens)
-    values = Counter((tokens[i - 1] if i else "", w) for i, w in enumerate(tokens) if re.search(r"\d", w))
+    values = tuple((tokens[i - 1] if i else "", w) for i, w in enumerate(tokens) if re.search(r"\d", w))
     enough = len(tokens) >= _MIN_PER_PAGE * max(1, pages)
     return {"tokens": tokens, "words": Counter(tokens), "values": values, "enough": enough,
             "print": hashlib.sha256(" ".join(tokens).encode()).hexdigest() if tokens else ""}  # fmt: skip
@@ -73,8 +80,11 @@ def words(conn, document_id: str, stamp: str | None) -> dict:
         n_pages = 0
         for r in conn.execute("SELECT text FROM pages WHERE document_id = ? ORDER BY page_no", (document_id,)):
             n_pages += 1
+            raw = _SIGNATURE_ID.sub(" ", r[0] or "")
+            for sign, name in _SIGNS:
+                raw = sign.sub(name, raw)
             # one way of writing for "½" and "1/2", a bold and a plain digit
-            text = _NOT_PLAIN.sub(lambda m: fold_compat(m.group()), _SIGNATURE_ID.sub(" ", r[0] or "")).casefold()
+            text = _NOT_PLAIN.sub(lambda m: fold_compat(m.group()), raw).casefold()
             found += re.findall(r"[^\W_]+", text)
         held = (stamp, paper(found, n_pages))
         _CACHE[document_id] = held
@@ -86,6 +96,12 @@ def _same_issue(a: dict, b: dict) -> bool:
     return all(not (a[f] and b[f]) or str(a[f]).strip().casefold() == str(b[f]).strip().casefold() for f in ("revision", "date"))
 
 
+def _in_order(some: tuple, all_of: tuple) -> bool:
+    """Every one of `some` stands in `all_of`, as often and in the same order (a PDF adds page numbers and stamps between them)."""
+    rest = iter(all_of)
+    return all(any(x == y for y in rest) for x in some)
+
+
 def _word_pdf(a: dict, b: dict) -> bool:
     kinds = {a["ext"], b["ext"]}
     if not (kinds & {"doc", "docx"} and "pdf" in kinds):
@@ -93,15 +109,15 @@ def _word_pdf(a: dict, b: dict) -> bool:
     word, pdf = (a, b) if a["ext"] != "pdf" else (b, a)
     n_word, n_pdf = sum(word["words"].values()), sum(pdf["words"].values())
     both = sum((word["words"] & pdf["words"]).values())
-    missing = word["words"] - pdf["words"]
-    if any(w in _WEIGHTY for w in missing) or any(pair not in pdf["values"] for pair in word["values"]):
+    if any(word["words"][w] != pdf["words"][w] for w in _WEIGHTY) or not _in_order(word["values"], pdf["values"]):
         return False
     return bool(n_word) and both / n_word >= _IN_PDF and both / max(n_word, n_pdf) >= _NEAR_SIZE
 
 
 def _few_words(a: dict, b: dict) -> list[str] | None:
-    """The words by which two papers differ, when they are few, none holds a digit or turns a requirement round, and all the other words
-    stand in the same order; else None."""
+    """The words by which two papers differ, when they are few, all stand where the paper names who to contact, and all the other words
+    are the same in the same order; else None. No list of words that change a meaning ("open", "closed") could be complete, so any other
+    difference is for a person."""
     both = sum((a["words"] & b["words"]).values())
     if not both or both / max(sum(a["words"].values()), sum(b["words"].values())) < _NEAR_TEXT:
         return None
@@ -109,6 +125,10 @@ def _few_words(a: dict, b: dict) -> list[str] | None:
     if any(re.search(r"\d", w) or w in _WEIGHTY for w in differ):
         return None
     out = set(differ)
+    for p in (a, b):
+        t = p["tokens"]
+        if any(w in out and not _CONTACT & set(t[max(0, i - _CONTACT_REACH) : i]) for i, w in enumerate(t)):
+            return None
     return differ if [w for w in a["tokens"] if w not in out] == [w for w in b["tokens"] if w not in out] else None
 
 
@@ -124,18 +144,21 @@ def relation(papers: list[dict]) -> tuple[str, str]:
         for k in kept:
             if not (p["enough"] and k["enough"] and _same_issue(p, k)):
                 continue
-            if p["print"] and p["print"] == k["print"]:
+            if p["print"] == k["print"]:
                 seen.add("same_text")
-                break
-            if _word_pdf(p, k):
+            elif _word_pdf(p, k):
                 seen.add("word_pdf")
-                break
-            if (few := _few_words(p, k)) is not None:
+            elif (few := _few_words(p, k)) is not None:
                 seen.add("near_text")
                 differ |= set(few)
-                break
+            else:
+                continue
+            # a copy that prints nothing takes the revision and date of its twin: it never joins two issues into one
+            for f in ("revision", "date"):
+                k[f] = k[f] or p[f]
+            break
         else:
-            kept.append(p)
+            kept.append(dict(p))
     if len(kept) == 1:
         how = next((h for h in ("near_text", "word_pdf", "same_text") if h in seen), "attachment" if attached else "same_text")
         words = WORDS[how] + (f": {', '.join(sorted(differ)[:6])}" if how == "near_text" and differ else "")

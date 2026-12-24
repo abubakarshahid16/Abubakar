@@ -203,6 +203,10 @@ def page_revision(pages: list[tuple[int, str]]) -> tuple[str, int] | None:
 _ORDINAL = re.compile(r"(?<=\d)(?:st|nd|rd|th)\b")
 
 
+#: "Previous Issue:" or "Next Revision" alone on its line: the date beside it is another edition's.
+_OTHER_ISSUE = re.compile(r"^(?:previous|next)\b[^0-9]*$", re.I)
+
+
 def _cover_date(number: str | None, pages: list[tuple[int, str]]) -> str | None:
     """The one date standing alone right beside a standard's own number on its cover (a design paper prints a table of dates there)."""
     from .agent_edition import as_iso_date
@@ -212,7 +216,8 @@ def _cover_date(number: str | None, pages: list[tuple[int, str]]) -> str | None:
     cover = [_ORDINAL.sub("", " ".join(ln.split())) for n, text in pages if n == 1 for ln in (text or "").splitlines() if ln.strip()]
     for i, ln in enumerate(cover):
         if _is(number, ln):
-            beside = {d for j in (i - 1, i + 1) if 0 <= j < len(cover) and _DATE.match(cover[j]) and (d := as_iso_date(cover[j]))}
+            beside = {d for j in (i - 1, i + 1) if 0 <= j < len(cover) and _DATE.match(cover[j]) and (d := as_iso_date(cover[j]))
+                      and not any(_OTHER_ISSUE.match(ln) for ln in cover[max(0, j - 1) : j + 2])}
             return beside.pop() if len(beside) == 1 else None
     return None
 

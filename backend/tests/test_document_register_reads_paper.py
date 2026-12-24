@@ -101,6 +101,8 @@ def test_a_standards_running_head_gives_its_title(page, title):
 @pytest.mark.parametrize(("pages", "date"), [
     (["Previous Issue: 1 May 2014\nNext Revision: 2 May 2029\nSAES-Z-999\n05 April 2023\nWidgets"], "2023-04-05"),
     (["SAES-Z-999\nMarch 10th, 2024\nWidgets"], "2024-03-10"),
+    (["Previous Issue:\n1 May 2014\nSAES-Z-999\nWidgets", "Issue Date: 5 April 2023"], "2023-04-05"),
+    (["SAES-Z-999\n5 May 2029\nNext Revision\nWidgets", "Issue Date: 5 April 2023"], "2023-04-05"),
     # a new cover over an inside heading left from the edition before: the cover is what was issued
     (["Previous Issue Date: 1 October 2020\nSAES-Z-999\n17 September 2023\nWidgets", "SAES-Z-999\nIssue Date: 1 October 2020"], "2023-09-17"),
     (["SAES-Z-999\n17 September 2023\nWidgets", "Issue Date: 1 October 2020", "Issue Date: 2 October 2020"], "2023-09-17"),
@@ -144,7 +146,17 @@ BASE = " ".join(f"w{chr(97 + i % 26)}{chr(97 + i // 26)}" for i in range(300))
     ([_paper(BASE), _paper(BASE)], "same_text"),
     ([_paper(BASE, "docx"), _paper(BASE + " head foot")], "word_pdf"),
     ([_paper(BASE, "docx"), _paper(" ".join(BASE.split()[:200]) + " other" * 100)], "look"),
-    ([_paper(BASE + " coordinator", date="2021"), _paper(BASE + " manager", date="2021")], "near_text"),
+    ([_paper(BASE + " contact jane coordinator", date="2021"), _paper(BASE + " contact john manager", date="2021")], "near_text"),
+    ([_paper(BASE + " normally open"), _paper(BASE + " normally closed")], "look"),
+    ([_paper(BASE + " contact jane " + "x " * 30 + "carbon"), _paper(BASE + " contact jane " + "x " * 30 + "stainless")], "look"),
+    # a paper that prints no revision joins one issue, never two
+    ([_paper(BASE), _paper(BASE, revision="00"), _paper(BASE, revision="01")], "revisions"),
+    ([_paper(BASE), _paper(BASE, date="2021"), _paper(BASE, date="2024")], "editions"),
+    ([_paper(BASE, "docx"), _paper(BASE + " head", revision="00"), _paper(BASE + " head", revision="01")], "revisions"),
+    ([_paper(BASE, "docx"), _paper(BASE + " head", revision="00"), _paper(BASE + " foot", revision="00")], "word_pdf"),
+    ([_paper(BASE + " it shall be used", "docx"), _paper(BASE + " it shall not be used")], "look"),
+    ([_paper(BASE + " inlet at 40 outlet at 45", "docx"), _paper(BASE + " inlet at 45 outlet at 40")], "look"),
+    ([_paper(BASE + " limit 40 then limit 40", "docx"), _paper(BASE + " limit 40 then limit 45")], "look"),
     ([_paper(BASE + " 40"), _paper(BASE + " 45")], "look"),  # a number changed: a person looks
     ([_paper(BASE + " coordinator", date="2021"), _paper(BASE + " manager", date="2024")], "editions"),
     ([_paper(BASE, revision="00"), _paper(BASE + " x" * 90, revision="01")], "revisions"),
@@ -222,10 +234,39 @@ def test_a_paper_read_again_shows_its_new_words():
     assert _rows("s")["s"]["date"] == "2024-05-06"
 
 
-@pytest.mark.parametrize("heading", ["References\n", "Document Number\nTitle\n", "Doc. No.\nRev.\nDescription\n"])
-def test_a_list_written_number_first_never_gives_a_paper_its_neighbours_title(heading):
-    page = heading + "".join(f"{_n('SP', i)}\nTITLE OF WIDGET {chr(65 + i)}\n" for i in range(8))
+@pytest.mark.parametrize("heading", [
+    "References\n", "Document Number\nTitle\n", "Doc. No.\nRev.\nDescription\n", "WIDGET PROJECT\nPAPERS\n",
+    "Deliverable Number\nDeliverable Title\nWidgets\nall\n", "Document Reference\nTitle\nWidgets\nall\n",
+    "Doc No\nRev\nStatus\nTitle\nWidgets\nall\n", "Title\nDocument No.\nDescription\n",
+])
+@pytest.mark.parametrize("gap", [None, 3, 7])
+def test_a_list_written_number_first_never_gives_a_paper_its_neighbours_title(heading, gap):
+    page = heading + "".join(f"{_n('SP', i)}\n" + ("" if i == gap else f"TITLE OF WIDGET {chr(65 + i)}\n") for i in range(8))
     assert X.merge([("a", 1, page)]) == {}
+
+
+@pytest.mark.parametrize("end", ["", "Widget Co footer\n", "THE FIRST LINE OF THE NEXT\n"])
+def test_a_title_first_list_is_read_on_its_later_pages_too(end):
+    def page(a, b):
+        return "".join(f"TITLE OF WIDGET {chr(65 + i)}\n{_n('SP', i)}\n" for i in range(a, b)) + end
+
+    got = X.merge([("a", 1, "Title\nDocument No.\n" + page(0, 6)), ("a", 2, page(6, 12)), ("b", 1, page(12, 18))])
+    assert {k[-4:] for k in got} == {f"{i:04d}" for i in range(12)}  # the second paper's list has no heading: nothing
+    assert got[X.key(_n("SP", 7))][0] == "TITLE OF WIDGET H"
+
+
+@pytest.mark.parametrize(("one", "other"), [("design at -29 degrees", "design at 29 degrees"), ("pressure \u2264 40 bar", "pressure \u2265 40 bar")])
+def test_a_sign_belongs_to_its_value(one, other):
+    _doc("a", "SAES-Z-904.pdf", STD, BASE + " " + one)
+    _doc("b", "SAES-Z-904 _1_.pdf", STD, BASE + " " + other)
+    assert _rows("a", "b")["a"]["same_number_open"]
+
+
+def test_two_long_papers_are_compared_in_a_moment():
+    long = "the valve and the pipe of the plant " * 12_000
+    start = time.monotonic()
+    assert N.relation([_paper(long + " contact jane"), _paper(long + " contact john")])[0] == "near_text"
+    assert time.monotonic() - start < 2
 
 
 def test_linked_revisions_are_not_called_unlinked():

@@ -27,9 +27,10 @@ _BREAK = re.compile(
     r"^(?:(?:package )?(?:discipline|(?:table )?title|(?:document|deliverable|drawing) (?:title|reference|no\.?|number)|doc\.? no\.?|rev\.?(?: ?\d{1,2})?|s\.? ?no\.?|item)"
     r"|page \d+ of \d+|\d{1,4})$|contract no\b|\bproject$", re.I)
 
-#: The table's own heading says the number stands before the title.
-_NUMBER_FIRST = re.compile(
-    r"\b(?:document|doc\.?|drawing|dwg\.?) ?(?:no\.?|number)\s+(?:rev(?:ision)?\.?\s+)?(?:(?:document|drawing) )?(?:title|description)\b", re.I)
+#: The table's own heading: where it names the title and where the number.
+_HEAD_TITLE = re.compile(r"\b(?:title|description)\b", re.I)
+_TITLE_ALONE = re.compile(r"^(?:\w+ ){0,2}(?:title|description)$", re.I)
+_HEAD_NUMBER = re.compile(r"\b(?:document|deliverable|drawing|dwg|doc)\.? ?(?:reference|ref\b|no\b|number)", re.I)
 _INDEX_HEAD = re.compile(r"^(?:drawing )?index(?: sheet)?$", re.I)
 _INDEX_REVISION = re.compile(r"^(?:\d{2}|[A-Z]\d?)$")
 
@@ -38,22 +39,26 @@ def key(number: str) -> str:
     return re.sub(r"[^A-Z0-9]", "", str(number or "").upper())
 
 
-def _title_after(lines: list[str]) -> bool:
-    """Every number is followed by words, the last one too, and nothing but one heading stands before the first: a list written number
-    first, whose titles would all be given to the next paper."""
-    at = [i for i, ln in enumerate(lines) if _PAPER_NUMBER.match(ln)]
-    before = [ln for ln in lines[: at[0]] if not _BREAK.search(ln)]
-    ends = [*at[1:], len(lines)]
-    followed = [any(re.search(r"[A-Za-z]{3}", ln) and not _BREAK.search(ln) for ln in lines[i + 1 : j]) for i, j in zip(at, ends, strict=True)]
-    return all(followed) and len(before) <= 1
+def title_first(text: str) -> bool | None:
+    """What the heading above a page's first number says: True when the title's column comes before the number's and no title or description
+    follows it, False when it does not, None when there is no clear heading."""
+    lines = [" ".join(ln.split()) for ln in (text or "").splitlines() if ln.strip()]
+    first = next((i for i, ln in enumerate(lines) if _PAPER_NUMBER.match(ln)), 0)
+    order = []  # the heading's columns as they stand; a row's own title ("TITLE OF ...") is no heading
+    for ln in lines[:first]:
+        number, named = _HEAD_NUMBER.search(ln), _HEAD_TITLE.search(ln)
+        if named and not number and not _TITLE_ALONE.match(ln):
+            continue
+        order += [w for _at, w in sorted([(m.start(), w) for m, w in ((number, "number"), (named, "title")) if m])]
+    if "number" not in order or "title" not in order:
+        return None
+    return order[-1] == "number"
 
 
 def rows_of_page(text: str) -> list[tuple[str, list[str]]]:
     """[(number, the lines since the number before it)] of a list page, else []. The first row of a page keeps its lines too."""
     lines = [" ".join(ln.split()) for ln in (text or "").splitlines() if ln.strip()]
     if sum(1 for ln in lines if _PAPER_NUMBER.match(ln)) < MIN_ROWS:
-        return []
-    if _NUMBER_FIRST.search(" ".join(lines[: next(i for i, ln in enumerate(lines) if _PAPER_NUMBER.match(ln))])) or _title_after(lines):
         return []
     out, held = [], []
     for ln in lines:
@@ -108,7 +113,17 @@ def _title_of(held: list[str], labels: set[str]) -> str | None:
 
 def merge(pages: list[tuple[str, int, str]]) -> dict[str, tuple[str, str, int]]:
     """{number key: (title, document id, page)} from [(document id, page number, text)]. Lists that disagree on a number give none."""
-    rows = [(doc, page, n, held) for doc, page, text in pages for n, held in rows_of_page(text)]
+    # a list written number first would give every paper its neighbour's title: only a list whose heading puts the title first is read, and
+    # its later pages when they print no heading of their own
+    says: dict[str, bool | None] = {}
+    rows = []
+    for doc, page, text in pages:
+        found_rows = rows_of_page(text)
+        if found_rows:
+            here = title_first(text)
+            says[doc] = says.get(doc) if here is None else here
+            if says[doc]:
+                rows += [(doc, page, n, held) for n, held in found_rows]
     labels = _labels([(n, held) for _d, _p, n, held in rows])
     found: dict[str, dict[str, tuple[str, str, int]]] = {}
     for doc, page, n, held in rows:
