@@ -146,7 +146,11 @@ def _own_children() -> list:
 def child(dry, monkeypatch):  # noqa: F811
     _OTHERS[:] = multiprocessing.active_children()
     monkeypatch.setattr(settings, "aim_review_child_process_enabled", True)
-    return dry
+    yield dry
+    # a test that failed midway leaves its never-ending review: it would take a core from the tests after it and hold up the run's end
+    for proc in _own_children():
+        proc.kill()
+        proc.join(5)
 
 
 def test_a_step_that_never_ends_is_stopped_at_its_limit_as_a_failed_step(
