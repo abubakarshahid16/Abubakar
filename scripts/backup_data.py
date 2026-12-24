@@ -167,7 +167,7 @@ def backup(data_dir: str | os.PathLike, backup_root: str | os.PathLike) -> Path:
     """One backup folder `<backup_root>/data-<stamp>/`. It carries the ending `UNPROVEN` until the manifest is written and the drill has
     passed; when anything fails it is removed.
 
-    The databases first, the other files after them: a paper that arrives meanwhile is then a file no row names, never a row without its
+    The databases first, the other files after them: a paper that arrives meanwhile is then a file no row names, not a row without its
     file. A file that goes away meanwhile (a queue step, an upload part) is counted in the manifest, it does not end the backup."""
     source = Path(data_dir)
     if not source.is_dir():
@@ -284,11 +284,19 @@ def restore(backup_folder: str | os.PathLike, target: str | os.PathLike) -> dict
     return drill(dest, manifest)
 
 
+def _stamped(name: str) -> bool:
+    try:
+        _dt.datetime.strptime(name[len(PREFIX):], "%Y%m%d-%H%M%S-%f")
+    except ValueError:
+        return False
+    return True
+
+
 def _made_at(folder: Path) -> _dt.datetime:
     return _dt.datetime.strptime(folder.name[len(PREFIX):], "%Y%m%d-%H%M%S-%f")
 
 
-def _backups(root: Path) -> list[Path]:
+def proven(root: Path) -> list[Path]:
     """This tool's backups under `root`, newest first."""
     out = []
     for p in Path(root).iterdir():
@@ -309,7 +317,7 @@ def prune(backup_root: str | os.PathLike, *, keep_daily: int = 7, keep_monthly: 
     The newest is always kept, whatever the numbers say."""
     if keep_daily < 1 or keep_monthly < 0:
         raise BackupError("keep at least one backup (--keep-daily 1 or more)")
-    backups = _backups(Path(backup_root))
+    backups = proven(Path(backup_root))
     keep = set(backups[:keep_daily])
     months: list[tuple[int, int]] = []
     for b in backups:
@@ -320,7 +328,7 @@ def prune(backup_root: str | os.PathLike, *, keep_daily: int = 7, keep_monthly: 
                 keep.add(b)
     deleted = [b for b in backups if b not in keep]
     day_ago = _dt.datetime.now().timestamp() - 86400  # what a power cut left of a backup: never proven, never finished
-    deleted += [p for p in Path(backup_root).glob(f"{PREFIX}*{UNPROVEN}") if p.is_dir() and p.stat().st_mtime < day_ago]
+    deleted += [p for p in Path(backup_root).glob(f"{PREFIX}*{UNPROVEN}") if p.is_dir() and p.stat().st_mtime < day_ago and _stamped(p.name.removesuffix(UNPROVEN))]
     for b in deleted:
         shutil.rmtree(b)
     return deleted

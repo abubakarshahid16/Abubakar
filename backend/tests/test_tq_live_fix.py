@@ -848,3 +848,20 @@ def test_a_mailbox_that_came_with_the_data_of_another_mac_is_connected_in_its_pl
     with db.connect() as conn:
         box = conn.execute("SELECT connection_state,label_id,last_history_id FROM gmail_mailboxes").fetchall()
     assert [tuple(b) for b in box] == [("active", "L1", "41")]
+
+
+def test_an_import_waiting_in_data_from_another_mac_asks_to_connect_at_once(monkeypatch):
+    """Not eight tries over an hour: the token is not on this Mac, so only a person can help."""
+    from app import gmail_auth, gmail_credentials
+
+    on(monkeypatch)
+    monkeypatch.setenv("GMAIL_CLIENT_ID", "invented-client")
+    monkeypatch.setenv("GMAIL_CLIENT_SECRET", "invented-secret")
+    monkeypatch.setenv("GMAIL_REDIRECT_URI", "http://127.0.0.1:5173/technicalQueries/gmail-return")
+    monkeypatch.setattr(gmail_credentials, "_keyring", lambda: type("Keychain", (), {"get_password": lambda *_: None})())
+    monkeypatch.setattr(gmail_auth, "_exchange", lambda _data: pytest.fail("Google was asked"))
+    mailbox(state="active", label="L1")
+    job = gmail_import_jobs.enqueue("mb", "import")
+    gmail_import_jobs.run_job(job)
+    assert (_job(job)["state"], _job(job)["error"]) == ("failed", gmail_import_jobs.NOT_CONNECTED_HERE)
+    assert _box_state()["connection_state"] == "revoked"

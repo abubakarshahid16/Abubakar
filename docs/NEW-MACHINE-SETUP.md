@@ -4,7 +4,7 @@ Written 25 Dec 2026 for the move from the owner's MacBook to the Mac that become
 out different. The Windows text that stood here is in the git history of this file. `SETUP.md` is the guide for a developer's clone.
 
 OLD = the Mac the app runs on now. NEW = the Mac that becomes the server. LIVE = the app's folder. The folder layout under the home folder is the
-same on both; the same user name on both saves work. Client papers go directly from OLD to NEW, never through a cloud, a mail or GitHub.
+same on both, and so is the user name: stored e-mails carry their full path (`gmail_worker.py`), as do some start files. Client papers go directly from OLD to NEW, never through a cloud, a mail or GitHub.
 
 ## Five rules
 
@@ -53,7 +53,7 @@ same on both; the same user name on both saves work. Client papers go directly f
 4. `mkdir -p <folder>/mcp_host && touch <folder>/mcp_host/disconnect` (no Claude host for the copy). Start with **all three** of `DATA_DIR`,
    `DB_PATH` and `UPLOAD_DIR` pointing into that folder: with `DATA_DIR` alone the database would be the one in `backend/data`. Also
    `AIM_MCP_HOST_ENABLED=false` (no reply is written), `TECHNICAL_QUERY_CHECK_MAIL_ENABLED=false`, `TECHNICAL_QUERY_TEST_SEND_ENABLED=false`,
-   `SMTP_ENABLED=false`, `WATCH_FOLDER=` (empty). The vector index is not in a backup; the first start builds it again. **Measure that.**
+   `SMTP_ENABLED=false`, `WATCH_FOLDER=` (empty), and `CLAUDE_SPEND_LOG` pointing at a file in that folder. The vector index is not in a backup; the first start builds it again. **Measure that.**
 5. Compare the counts on both sides: documents, pages, chunks, technical queries, users, review runs. Open all 11 menu pages, one paper with its
    page picture, one query, one search. Write down the time of each step: that is the estimate for the day.
 6. Stop the trial. Its folder stays where it is; it never becomes the live one.
@@ -68,9 +68,9 @@ Only when the owner's list is done (all papers in, TQ and CFC, letters and the a
 | 2. Stop app, pages and Claude host; unload the launch agents. **The app is away from here** | OLD |
 | 3. Last backup | OLD |
 | 4. Copy it; unchanged files are taken from the trial set (`rsync --link-dest`) | both |
-| 5. Restore into a new empty folder, with its check; move it into place as `backend/data`; compare the counts. None of the trial's switches is set, and there is no `mcp_host/disconnect` unless OLD had one | NEW |
+| 5. Restore into a new empty folder, with its check. Check that no `backend/data` is there yet (else move that one aside); move the restored folder into place as `backend/data`; compare the counts. None of the trial's switches is set, and there is no `mcp_host/disconnect` unless OLD had one | NEW |
 | 6. Start, health check, sign in, open the 11 pages. **The app is back** | NEW |
-| 7. Claude check, then connect Gmail and see one new mail arrive | NEW, owner |
+| 7. Claude check, then press "Connect Gmail again" and see one new mail arrive. This gives reading only: where the app sends finished replies to COMPANY's own engineer, give the send permission again too | NEW, owner |
 | 8. Keeper and nightly backup on (section 4); restart NEW once and see the app come back by itself | NEW |
 
 **Way back.** Never two live apps, so NEW is closed first, completely, whichever step was reached:
@@ -92,7 +92,9 @@ Only when the owner's list is done (all papers in, TQ and CFC, letters and the a
   holds client papers: it is encrypted (Disk Utility, APFS Encrypted) and stays in the locked room.
 - macOS may refuse a background program an external disk until somebody allows it once. So the first backup is started by hand, as the agent:
   `launchctl kickstart gui/$(id -u)/com.rag-intelligence.backup`, and `status` is read afterwards.
-- To stop the app on purpose: `touch LIVE/backend/data/server_keeper/PAUSED` first, or the keeper starts it again within a minute.
+- The Claude connection has its own agent: `scripts/mcp_host_launch_agent.py install`, then the lines it prints.
+- To stop the app on purpose (also before `library_transfer.py --write`): `touch LIVE/backend/data/server_keeper/PAUSED` first, or the keeper starts
+  it again within a minute. Remove the file afterwards.
 - The start script must also start the pages when only the pages are down. The script in use on 25 Dec 2026 stops early in that case: repair it in the
   trial.
 - No sleep, and on again after a power cut (asks for the Mac's password): `sudo pmset -a sleep 0 disksleep 0 autorestart 1 womp 1`.

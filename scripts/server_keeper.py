@@ -104,8 +104,12 @@ def is_installer(command: str) -> bool:
         return True
     if not (program.lstrip("-") in ("bash", "sh", "zsh") or program.startswith("python")):
         return False
-    script = next((w for w in words[1:] if not w.startswith("-")), "")
-    return Path(script).name in INSTALLERS
+    for word in words[1:]:
+        if Path(word).name in INSTALLERS:
+            return True
+        if word == "-c" or word.endswith((".py", ".sh")):  # another script: what follows is only told to it
+            return False
+    return False
 
 
 def installing() -> bool:
@@ -129,11 +133,19 @@ def alive(pid: object) -> bool:
     return True
 
 
+def size_of(folder: Path) -> int:
+    total = 0
+    for path in folder.rglob("*"):
+        with contextlib.suppress(FileNotFoundError):  # it went away between the two looks
+            total += path.stat().st_size if path.is_file() else 0
+    return total
+
+
 def last_backup_hours(backups: Path) -> float | None:
     """The age of the newest proven backup; None when there is none."""
     if not backups.is_dir():
         return None
-    made = [p.stat().st_mtime for p in backups.glob(f"{backup_data.PREFIX}*/{backup_data.MANIFEST}")]
+    made = [(p / backup_data.MANIFEST).stat().st_mtime for p in backup_data.proven(backups)]
     return round((time.time() - max(made)) / HOUR, 1) if made else None
 
 
@@ -203,7 +215,7 @@ def backup(args: argparse.Namespace) -> int:
     keep = {"keep_daily": args.keep_daily, "keep_monthly": args.keep_monthly}
     step = "disk space"
     try:
-        size = sum(p.stat().st_size for p in args.data_dir.rglob("*") if p.is_file())
+        size = size_of(args.data_dir)
         if shutil.disk_usage(args.backups).free < size + LOW_DISK_GB * 1024**3:
             raise backup_data.BackupError(f"not enough free disk for a backup of {size / 1024**3:.0f} GB")
         step = "backup"
@@ -221,8 +233,8 @@ def backup(args: argparse.Namespace) -> int:
             done.append(step)
         failed = None
     except Exception as exc:  # noqa: BLE001 - whatever went wrong is written down; the next night tries again
-        failed = f"{step}: {type(exc).__name__}"  # never the message: it can name a file
-        print(f"FAILED at {step}: {exc}" if isinstance(exc, backup_data.BackupError) else f"FAILED at {failed}", file=sys.stderr)
+        failed = f"{step}: {type(exc).__name__}"  # never the message: it can name a paper
+        print(f"FAILED at {failed}", file=sys.stderr)
     _write(home / "backup.json", {"at": _now(), "done": done, "failed": failed, "seconds": round(time.time() - began)})
     return 1 if failed else 0
 
@@ -238,12 +250,12 @@ def agents(args: argparse.Namespace) -> dict[str, dict]:
         return {
             "Label": label, "ProgramArguments": [python, str(me), *words], **when,
             "WorkingDirectory": str(args.home), "EnvironmentVariables": {"PATH": path, "HOME": str(args.home), "LANG": "en_US.UTF-8"},
-            "StandardOutPath": log, "StandardErrorPath": log,
+            "StandardOutPath": log, "StandardErrorPath": log, "ProcessType": "Interactive" if label == KEEPER else "Background",
         }  # fmt: skip
 
     ports = ["--port", str(args.port), "--pages-port", str(args.pages_port)]
     return {
-        # AbandonProcessGroup: launchd would otherwise end the app it just started when this short program ends.
+        # Interactive: the app inherits the keeper's class, and any other one is slowed down. AbandonProcessGroup: launchd would otherwise end the app it just started when this short program ends.
         KEEPER: one(KEEPER, ["watch", *common, *ports, "--start", args.start], {"RunAtLoad": True, "StartInterval": 60, "AbandonProcessGroup": True}),
         BACKUP: one(BACKUP, ["backup", *common, *second], {"StartCalendarInterval": {"Hour": 2, "Minute": 30}}),
     }
@@ -255,8 +267,9 @@ def plist(home: Path, label: str) -> Path:
 
 def install(args: argparse.Namespace) -> int:
     lost = [w for w in shlex.split(args.start) if "/" in w and not Path(w).exists()]
-    if lost or not args.data_dir.is_dir():
-        print(f"REFUSED: not there: {', '.join(lost) or args.data_dir}", file=sys.stderr)
+    lost += [str(p) for p in (args.data_dir, args.backups, args.second) if p is not None and not p.is_dir()]
+    if lost:
+        print(f"REFUSED: not there: {', '.join(lost)}", file=sys.stderr)
         return 1
     for label, body in agents(args).items():
         path = plist(args.home, label)
