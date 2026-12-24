@@ -506,6 +506,10 @@ def cited_with_held(text: str, held_identifiers) -> list[str]:
     return cited_standards(text, families) if families else cited_standards(text)
 
 
+#: The letters whose capital form is longer than one letter ("\u00df" becomes "SS"): `_same_length_upper` leaves them as they are.
+_GROWING = re.compile("([" + "".join(c for c in map(chr, range(0x10000)) if len(c.upper()) > 1) + "])")
+
+
 def _same_length_upper(text: str) -> str:
     """`text` upper-cased and dashes folded, character for character, so a match
     position in it is the same position in `text`."""
@@ -513,7 +517,8 @@ def _same_length_upper(text: str) -> str:
     upper = folded.upper()
     if len(upper) == len(folded):  # no letter grew ("\u00df" becomes "SS"): the same answer at once, for whole papers
         return upper
-    return "".join(c.upper() if len(c.upper()) == 1 else c for c in folded)
+    # Every second piece of the split is one growing letter; the text between them is raised in one go, never letter by letter.
+    return "".join(piece if i % 2 else piece.upper() for i, piece in enumerate(_GROWING.split(folded)))
 
 
 def _standalone(text: str, start: int, end: int) -> bool:

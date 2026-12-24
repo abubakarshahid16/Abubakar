@@ -289,3 +289,124 @@ def test_only_a_few_family_sets_are_remembered(papers):
         len(kept) == standards_inventory.MOST_FAMILY_SETS
         and frozenset({"ZZZ8"}) in kept
     )
+
+
+def _restart() -> None:
+    standards_inventory._citations.clear()
+
+
+def test_after_a_restart_only_a_paper_that_changed_is_read_again(papers, monkeypatch):
+    read = _count_reads(monkeypatch)
+    first = _names({"p1", "p2"})
+    _restart()
+    assert _names({"p1", "p2"}) == first and len(read) == 2
+    assert _names({"p2"}) == ["ASME B16.5"], "each caller still sees only the papers they may open"
+    with papers:
+        _chunk(papers, "p2", 1, "Tanks to API 650.")
+    _restart()
+    assert "API 650" in _names({"p1", "p2"}) and read[2:] == ["p2"]
+    rows = papers.execute("SELECT document_id FROM paper_citations ORDER BY 1").fetchall()
+    assert [r[0] for r in rows] == ["p1", "p2"], "what the older text named is not kept"
+
+
+def test_a_changed_reader_or_other_held_families_read_the_paper_again(papers, monkeypatch):
+    read = _count_reads(monkeypatch)
+    _names({"p1"})
+    _restart()
+    monkeypatch.setattr(standards_inventory, "_citation_reader_mark", lambda: "a newer reader")
+    _names({"p1"})
+    assert read == ["p1", "p1"]
+    mark = tuple(papers.execute("SELECT chunk_signature, '1:1' FROM documents WHERE id = 'p1'").fetchone())
+    for n in range(9):
+        assert standards_inventory._cited_in("p1", mark, frozenset({f"ZZZ{n}"}))[1]
+    kept = papers.execute("SELECT COUNT(*) FROM paper_citations WHERE document_id = 'p1'").fetchone()[0]
+    assert kept == standards_inventory.MOST_FAMILY_SETS
+
+
+def test_a_paper_whose_names_cannot_be_kept_is_still_listed(papers):
+    """A paper deleted while it was read, or a caller in the middle of its own work: the answer is given, nothing is written or committed."""
+    names, read_now = standards_inventory._cited_in("p1", ("m",), frozenset())
+    assert read_now and names == ["API 610", "ISO 15156"]
+    standards_inventory._store_citations("gone", ("m",), frozenset(), ["API 610"])  # refused by the foreign key: no error
+    papers.execute("BEGIN")
+    papers.execute("UPDATE documents SET filename = 'half done' WHERE id = 'p1'")
+    standards_inventory._cited_in("p2", ("m",), frozenset())
+    assert papers.in_transaction
+    papers.rollback()
+    assert papers.execute("SELECT filename FROM documents WHERE id = 'p1'").fetchone()[0] == "p1.pdf"
+    rows = papers.execute("SELECT document_id FROM paper_citations").fetchall()
+    assert [r[0] for r in rows] == ["p1"]
+
+
+def test_capital_letters_keep_every_letter_in_its_place():
+    from app import standard_ids
+
+    letters = "".join(map(chr, [*range(0xD800), *range(0xE000, 0x110000)]))
+    one_by_one = "".join(c.upper() if len(c.upper()) == 1 else c for c in standard_ids._DASHES.sub("-", letters))
+    assert standard_ids._same_length_upper(letters) == one_by_one
+    text = "o\ufb03ce stra\u00dfe to api 610 and saes-l-105"
+    assert [text[a:b] for _n, a, b in standard_ids.find_citations(text)] == ["api 610", "saes-l-105"]
+
+
+def test_every_module_that_decides_what_a_paper_names_is_in_the_readers_mark():
+    import sys
+    from pathlib import Path
+
+    from app import standard_ids
+
+    home, entered = Path(standard_ids.__file__).parent, set()
+
+    def watch(frame, _event, _arg):
+        file = Path(frame.f_code.co_filename)
+        if file.parent == home:
+            entered.add(file.stem)
+
+    standard_ids.reload_vocabulary()
+    sys.setprofile(watch)
+    try:
+        named = standard_ids.cited_standards(
+            "API RP 520 Pt-1 and 2 zorks, API 521 Part 1 and 3 bar, Part 1 and 2 m3/h, IEC 60534-2-1, ZQEP-316, stra\u00dfe 2 kPa(g)",
+            frozenset({"ZQEP"}),
+        )
+    finally:
+        sys.setprofile(None)
+    assert "ZQEP-316" in named and "claims" in entered
+    assert entered <= set(standards_inventory.CITATION_READER)
+
+
+@pytest.mark.parametrize("made", [True, False])
+def test_a_busy_database_costs_a_page_almost_nothing(papers, monkeypatch, made):
+    import sqlite3
+    import time
+
+    from app.config import settings
+
+    if made:  # else the first use after an install: the table itself cannot be made
+        standards_inventory.ensure_citations_schema()
+    other = sqlite3.connect(settings.db_path, isolation_level=None)
+    other.execute("BEGIN IMMEDIATE")
+    try:
+        begun = time.monotonic()
+        assert len(_names({"p1", "p2"})) == 3
+        assert time.monotonic() - begun < 5, "two short tries, never the 30 seconds of a normal write"
+    finally:
+        other.execute("ROLLBACK")
+        other.close()
+    assert papers.execute("PRAGMA busy_timeout").fetchone()[0] == 30000
+    if made:
+        assert papers.execute("SELECT COUNT(*) FROM paper_citations").fetchone()[0] == 0
+
+    def no_table() -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(standards_inventory, "ensure_citations_schema", no_table)
+    _restart()
+    assert len(_names({"p1", "p2"})) == 3
+
+
+def test_the_first_use_after_an_install_never_commits_a_callers_unfinished_work(papers):
+    papers.execute("BEGIN")
+    papers.execute("UPDATE documents SET filename = 'half done' WHERE id = 'p1'")
+    assert standards_inventory._cited_in("p2", ("m",), frozenset())[0] == ["ASME B16.5"]
+    papers.rollback()
+    assert papers.execute("SELECT filename FROM documents WHERE id = 'p1'").fetchone()[0] == "p1.pdf"

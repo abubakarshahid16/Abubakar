@@ -194,9 +194,14 @@
   & .kit-record-table th:nth-child(2) { width: 19%; }
   & .kit-record-table th:nth-child(3) { width: 15%; }
   & .kit-record-table :is(td:nth-child(3), td:nth-child(4)) { white-space: nowrap; }
+  & .kit-record-table--wide :is(th, td):nth-child(n + 2) { width: auto; white-space: normal; overflow-wrap: anywhere; }
+  & .kit-record-table--wide th:nth-child(1) { width: 34%; }
+  & td.kit-record-pick { display: flex; align-items: flex-start; gap: 4px; }
+  & .kit-record-pick label { display: inline-flex; padding: 6px; margin: -3px 0 0 -4px; cursor: pointer; }
+  & .kit-record-pick input { width: 17px; height: 17px; accent-color: var(--kit-panel-accent); }
   & .kit-record-note { margin-left: 6px; font-weight: 500; color: var(--kit-check-fg); white-space: nowrap; }
   & button.kit-record-open { display: block; width: 100%; min-height: 0; padding: 0 0 0 4px; border: 0; background: none; box-shadow: none; text-align: left; font-size: var(--size-list); line-height: 1.45; color: var(--color-slateish-200); cursor: pointer; }
-  & .kit-record-open__first { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: var(--size-text); line-height: 1.4; font-weight: var(--weight-strong); letter-spacing: -0.006em; color: var(--color-slateish-100); }
+  & .kit-record-open__first { display: block; overflow-wrap: anywhere; font-size: var(--size-text); line-height: 1.4; font-weight: var(--weight-strong); letter-spacing: -0.006em; color: var(--color-slateish-100); }
   & .kit-record-open__second { display: block; margin-top: 1px; overflow-wrap: anywhere; font-size: var(--size-note); line-height: 1.45; color: var(--color-slateish-300); font-variant-numeric: tabular-nums; }
   & button.kit-record-open:focus-visible, & button.kit-sort:focus-visible { outline: 2px solid var(--kit-panel-accent); outline-offset: 2px; border-radius: 3px; }
   & button.kit-sort { min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; font: inherit; font-weight: var(--weight-strong); color: inherit; cursor: pointer; }
@@ -225,7 +230,6 @@
     & .kit-record-table th:nth-child(2) { width: 22%; }
     & .kit-record-table :is(th, td):nth-child(3) { display: none; }
     & .kit-record-table td:nth-child(4) { white-space: normal; }
-    & .kit-record-open__first { -webkit-line-clamp: 3; line-clamp: 3; }
     & .kit-record-open__tight { display: inline; }
   }
   @media (width < 80rem) {
@@ -243,6 +247,9 @@
     & .kit-needs__why { margin-bottom: 8px; padding: 20px; }
   }
   @media (width < 40rem) {
+    /* the types stand in one row that moves sideways, so the papers begin on the first screen */
+    & .kit-chip-groups { flex-wrap: nowrap; margin-inline: calc(-1 * var(--kit-gutter)); padding: 5px var(--kit-gutter); overflow-x: auto; scrollbar-width: none; }
+    & .kit-chip-groups > *, & .kit-chip-group > * { flex: none; white-space: nowrap; }
     & .kit-due__row { grid-template-columns: minmax(0, 1fr); }
     /* a row of the list becomes a short block: its number and title, then its values on one line */
     & .kit-record-table, & .kit-record-table tbody { display: block; }
@@ -252,6 +259,8 @@
     & .kit-record-table tbody tr td:nth-child(4)::before { content: "Issued "; font-size: var(--size-note); color: var(--color-slateish-300); }
     & .kit-record-table tbody tr td:first-child { flex: 1 0 100%; box-shadow: none; }
     & .kit-record-table tbody tr td:empty { display: none; }
+    & .kit-record-table--wide tbody tr td:nth-child(n + 5)::before { content: attr(data-label) " "; font-size: var(--size-note); color: var(--color-slateish-300); }
+    & .kit-record-table tbody tr td.kit-record-pick { display: flex; }
     & .kit-record-table tbody tr td:nth-child(3)::before { content: "Revision "; font-size: var(--size-note); color: var(--color-slateish-300); }
     & .kit-record-table tbody tr td .kit-small { display: inline; text-transform: lowercase; }
     & .kit-record-table tbody tr[data-chosen] { background: var(--kit-record-bg); }
