@@ -995,7 +995,7 @@ def _by_rules(question: str, text: str, today: date, user_id: str | None, is_adm
         got.listing = True
         out = _todo(question, rows, is_admin, got.unused, found) if got.todo else _counted(question, got, rows, user_id, is_admin, today, found)
         owed = [r for r in found if r.owed]
-        return (_start_with(out, min(owed, key=_soonest)) if owed else out), True
+        return (_start_with(out, min(owed, key=_first)) if owed else out), True
     if about and _stands(question) and (points_here(question) or asked(question, None, today) is None):
         rows = _rows(user_id, is_admin, readable)
         if here := [r for r in rows if r.row["id"] == about]:
@@ -1173,6 +1173,11 @@ def _soonest(r: _Row) -> tuple:
     return (left is None, left or 0, r.row["id"] if left is not None else str(r.came or date.max), r.row["id"])
 
 
+def _first(r: _Row) -> tuple:
+    """The same for a list that holds finished ones too: they come after every open one."""
+    return (not r.owed, *_soonest(r))
+
+
 #: How many a "what first" answer names before the rest (owner, 24 Dec 2026: the long approval list told nobody where to begin).
 START = 3
 
@@ -1184,11 +1189,11 @@ def _not_used(time: str) -> list[str]:
 def _todo(question: str, every: list[_Row], is_admin: bool, unused: str = "", found: list[_Row] | None = None) -> dict:
     """`found`, here and in `_counted`, takes the queries the answer is about."""
     rows = [r for r in every if not r.test]
-    late = sorted((r for r in rows if _has(OVERDUE, r)), key=_soonest)
-    waiting = sorted((r for r in rows if r.status == inbox.AWAITING), key=_soonest)
+    late = [r for r in rows if _has(OVERDUE, r)]
+    waiting = sorted((r for r in rows if r.status == inbox.AWAITING), key=_first)
     today = [r for r in rows if r.line["days_left"] == 0]
     person = [r for r in rows if r.status not in (*inbox.DONE, inbox.AWAITING) and not r.line["next_action"].startswith("Wait")]
-    first = list({r.row["id"]: r for r in [*late, *today, *waiting, *person]}.values())
+    first = sorted({r.row["id"]: r for r in [*late, *today, *waiting, *person]}.values(), key=_first)
     if not first:
         return _result(question, ["Nothing among the technical queries needs you now.", _boundary(is_admin)])
     parts = [(len(late), "overdue"), (len(today), "due today"), (len(waiting), "awaiting approval"), (len(person), "to finish or check")]
@@ -1405,8 +1410,9 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
                                and (not got.discipline or r.discipline == got.discipline)]), _boundary(is_admin)]
     order = _soonest if set(got.statuses) & {OVERDUE, DUE, OPEN, inbox.AWAITING, UNDATED, CONFIRM, UNAPPROVED} else lambda r: (-(r.came or date.min).toordinal(), r.row["id"])
     named = sorted(rows, key=lambda r: (r.loaded and got.received, order(r))) if (got.listing and not got.by) or (where and len(rows) <= FEW and not got.by) else []
-    if found is not None:
+    if found is not None:  # "and which comes first": the one named first stands first
         found += rows
+        named = sorted(named, key=_first)
     if got.pick:
         def on(r: _Row) -> str:
             return str(max(happened.get(r.row["id"], {None}), key=str) or "") if event else str(r.line["received_at"] or "")

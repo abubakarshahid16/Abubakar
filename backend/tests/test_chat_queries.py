@@ -403,6 +403,17 @@ def test_queries_late_by_the_same_days_come_in_one_order_everywhere():
         assert named(question)[:3] == ["q03", "q04", "q07"], question
 
 
+def test_the_one_to_start_with_stands_first_in_its_list():
+    with db.connect() as conn:  # nothing late: an approved one is due tomorrow, the waiting ones much later
+        conn.execute("UPDATE technical_queries SET due_at='2027-01-20' WHERE due_at IS NOT NULL")
+        conn.execute("UPDATE technical_queries SET due_at='2026-12-25' WHERE id='q04'")
+    assert named("what should I do first today?")[0] == "q04"
+    for start in ("what should I do today", "which queries are open", "which queries are approved", "show all queries", "which queries came this month", "what needs my approval", "which queries have a draft"):
+        got = ask(f"{start} and which comes first?")
+        if got and got["answer"].startswith("Start with") and got["query_records"]["rows"]:
+            assert got["query_records"]["rows"][0]["ref"] in got["answer"].splitlines()[0], start
+
+
 def test_a_reply_opened_again_after_its_approval_is_explained():
     with db.connect() as conn:
         conn.execute("UPDATE technical_queries SET status='awaiting_review' WHERE id='q04'")
