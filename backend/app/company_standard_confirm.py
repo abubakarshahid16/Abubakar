@@ -32,6 +32,8 @@ from .config import settings
 from .db import connect
 
 CONFIRMED_ACTION = "company_standard.confirmed"
+#: Who confirmed it, where the app did it by itself (`company_standard_clear`).
+BY_ITSELF = "the app: number and edition are clear"
 
 
 class NotAnAdministrator(PermissionError):
@@ -195,6 +197,13 @@ def confirm(document_id: str, *, actor_user_id: str, actor_username: str) -> boo
             " (document_id, confirmed_by, confirmed_by_name, confirmed_at) VALUES (?, ?, ?, ?)",
             (document_id, actor_user_id, actor_username, _now()),
         )
+        if cur.rowcount == 0:
+            # what the app brought into use by itself (`company_standard_clear`) a person may still confirm, and then it is theirs
+            cur = conn.execute(
+                "UPDATE company_standard_confirmations SET confirmed_by = ?, confirmed_by_name = ?, confirmed_at = ?"
+                " WHERE document_id = ? AND confirmed_by_name = ?",
+                (actor_user_id, actor_username, _now(), document_id, BY_ITSELF),
+            )
         if cur.rowcount == 0:
             return False
         conn.execute(

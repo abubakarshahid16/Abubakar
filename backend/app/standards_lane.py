@@ -76,8 +76,7 @@ _START = re.compile(r"^[\W_]*([A-Za-z]+)(?![^\W\d_])")
 def _held_for_confirmation(conn, document_id: str) -> bool:
     """A company standard a non-administrator uploaded that no administrator has confirmed (#620): reviews do not use it,
     and neither does this lane. Unreadable counts as held (the safe side)."""
-    from .company_standard_clear import NAME as BY_ITSELF
-    from .company_standard_confirm import held_clause
+    from .company_standard_confirm import BY_ITSELF, held_clause
 
     clause, params = held_clause("d.id")
     try:

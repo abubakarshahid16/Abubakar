@@ -38,7 +38,7 @@ from .db import connect
 log = logging.getLogger(__name__)
 
 #: Who confirmed it, where an administrator's name would stand.
-NAME = "the app: number and edition are clear"
+NAME = company_standard_confirm.BY_ITSELF
 #: A standard younger than this waits: its other edition may still be on the way.
 SETTLED_HOURS = 24
 #: A look is made when the held standards are others than after the last one, and else after this long: a paper gets its words or its

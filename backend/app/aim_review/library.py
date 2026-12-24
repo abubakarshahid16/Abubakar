@@ -157,11 +157,15 @@ def library(
 
 
 def identifier_of(entry: dict) -> str:
+    return _identifier(entry.get("document_number") or "", entry.get("filename") or "")
+
+
+@lru_cache(maxsize=32768)  # thousands of books, each asked for every paper
+def _identifier(number: str, name: str) -> str:
     from app import applicability
 
-    name = entry.get("filename") or ""
     return (
-        entry.get("document_number")
+        number
         or applicability.library_identifier(name)
         or applicability._file_identifier(name)
         or re.sub(r"\.[A-Za-z0-9]{1,5}$", "", name)
@@ -551,8 +555,9 @@ class BookText:
 # ------------------------------------------------------------------ plan time: the books a review MAY use
 
 
-#: A last "-2" of a file name after the number: a sheet of a numbered set. "-02" is left as what it mostly is, a revision.
-_SHEET = r"[-_][1-9]\d?[A-Za-z]?(?![A-Za-z0-9])"
+#: What a file name puts after the number: a sheet of a numbered set ("-2", "-1A", "-11-02"). A lone "-02" is left as what it mostly is,
+#: a revision.
+_SHEET = r"[-_](?:\d{1,2}(?:[-_]\d{1,2})+|[1-9]\d?[A-Za-z]?)(?![A-Za-z0-9])"
 
 
 def _sheet(entry: dict, number: str) -> str:

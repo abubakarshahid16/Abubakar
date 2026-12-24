@@ -184,9 +184,9 @@ def test_its_text_does_not_leave_the_mac_by_the_app_s_own_confirmation():
     assert C.step()
     with db.connect() as conn:
         assert standards_lane._held_for_confirmation(conn, "a")
-        conn.execute(
-            "UPDATE company_standard_confirmations SET confirmed_by_name='an administrator'"
-        )
+    assert csc.confirm("a", actor_user_id="u-admin", actor_username="admin")
+    assert not csc.confirm("a", actor_user_id="u-admin", actor_username="admin")
+    with db.connect() as conn:
         assert not standards_lane._held_for_confirmation(conn, "a")
 
 
@@ -203,6 +203,9 @@ def test_a_paper_is_answered_with_the_sheet_and_the_code_it_names():
         "SZ-7919-2.pdf",
         "SZ-7919.PDF",
         "XY-ENG-210-01.pdf",
+        "QX-6400-00-00.pdf",
+        "QX-6400-11-01.pdf",
+        "QX-6400-11-02.pdf",
     ]
     with db.connect() as conn:
         for i, name in enumerate(["paper.pdf", *files]):
@@ -234,6 +237,8 @@ def test_a_paper_is_answered_with_the_sheet_and_the_code_it_names():
 
         assert cited("SZ-7922-3") == ["SZ-7922-3.PDF"]
         assert cited("SZ-7922-9") in ([], [None])
+        assert cited("QX-6400-11-02") == ["QX-6400-11-02.pdf"]
+        assert cited("QX-6400-11-03") in ([], [None])
         assert cited("ZN09SD0S01") == ["ZN09SD0S01.PDF"]
         assert cited("SZ-8213-1A") == ["SZ-8213-1A.pdf"]
         assert cited("SZ-7922") == ["SZ-7922-1.pdf"]
@@ -252,3 +257,10 @@ def test_two_files_a_review_reads_as_one_number_wait_for_a_person():
     assert (
         not C.step() and C.look()["a"]["why"] == "another file carries the same number"
     )
+
+
+def test_a_number_with_a_grade_is_still_read():
+    from app import standard_ids
+
+    assert standard_ids.parse("ASTM A193B7M") is not None
+    assert standard_ids.parse("DIN 2632C22N") is not None
