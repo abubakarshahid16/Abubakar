@@ -98,6 +98,8 @@ def test_a_search_never_puts_the_older_revision_first_and_finds_a_part_by_its_na
 def test_different_papers_are_never_one_part(contract):
     more = {"n1": "SCHEDULE B - Attachment 1 - Offices - Rev 01.pdf", "n2": "SCHEDULE B - Attachment 2 - Fencing - Rev 03.pdf", "n13": "SCHEDULE B - Attachment XIII - Paint - Rev 01.pdf",
             "xa": "SCHEDULE B - Appendix A - Rev 01.pdf", "xb": "SCHEDULE B - Appendix B - Rev 02.pdf", "ea": "SCHEDULE B - Exhibit A - Rev 01.pdf", "eb": "SCHEDULE B - Exhibit B - Rev 01.pdf",
+            "hc": "SCHEDULE B - ATTACHMENT VIII-C - Rates for Boats - Rev 01.pdf", "hd": "SCHEDULE B - ATTACHMENT VIII-D - Rates for Cranes - Rev 02.pdf",
+            "s1": "SCHEDULE B - Section 1.1 - Rev 01.pdf", "s2": "SCHEDULE B - Section 1.2 - Rev 02.pdf",
             "d1": "SCHEDULE B - Attachment 4.1 - Rev 01.pdf", "d2": "SCHEDULE B - Attachment 4.2 - Rev 02.pdf", "no5": "SCHEDULE B - Attachment No. 5 - Rev 01.pdf", "ie": "SCHEDULE B - Attachment VII E - Rev 01.pdf",
             "if": "SCHEDULE B - Attachment VII F - Rev 02.pdf", "open": "SCHEDULE B - Attachment (new) - Rev 01.pdf", "p1": "SCHEDULE B - Part 1 - Scope - Rev 01.pdf", "am": "Amendment 2 to SCHEDULE B - Rev 01.pdf", "pay": "Payment schedule a summary.pdf", "hire": "Schedule B - Rope hire - Rev 01.pdf"}
     for i, name in more.items():
@@ -105,7 +107,8 @@ def test_different_papers_are_never_one_part(contract):
     rows = _rows([*contract, *more])
     assert [rows[i]["part"] for i in more] == [
         "Schedule B, Attachment I", "Schedule B, Attachment II", "Schedule B, Attachment XIII", "Schedule B, Appendix A", "Schedule B, Appendix B",
-        "Schedule B, Exhibit A", "Schedule B, Exhibit B", "Schedule B, Attachment 4.1", "Schedule B, Attachment 4.2", "Schedule B, Attachment V", "Schedule B, Attachment VII E", "Schedule B, Attachment VII F", None, "Schedule B, Part 1", "Schedule B, Amendment 2", None, "Schedule B"]
+        "Schedule B, Exhibit A", "Schedule B, Exhibit B", "Schedule B, Attachment VIII C", "Schedule B, Attachment VIII D",
+        "Schedule B, Section 1.1", "Schedule B, Section 1.2", "Schedule B, Attachment 4.1", "Schedule B, Attachment 4.2", "Schedule B, Attachment V", "Schedule B, Attachment VII E", "Schedule B, Attachment VII F", None, "Schedule B, Part 1", "Schedule B, Amendment 2", None, "Schedule B"]
     assert all(rows[i]["older_than"] is None and rows[i]["also_held"] == [] for i in more)
     assert rows["hire"]["title"] == "Schedule B: Rope hire" and rows["n13"]["title"] == "Schedule B, Attachment XIII: Paint"
 

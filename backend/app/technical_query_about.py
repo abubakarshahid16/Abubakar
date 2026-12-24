@@ -39,7 +39,7 @@ _PAGE_HEAD = re.compile(
 )
 _OPENING = re.compile(
     r"^(?:(?:the\s+)?(?:contractor|consultant)\s+(?:(?:hereby|therefore|respectfully|kindly)\s+)*(?:asks?|requests?)\s+(?:to\s+)?(?:(?:the\s+)?company(?:['\u2019\u00b4]s)?\s+)?(?:to\s+)?"
-    r"|(?:the\s+)?company\s+(?:is\s+(?:(?:kindly|therefore)\s+)*requested\s+)?to\s+)(?:kindly\s+)?",
+    r"|(?:the\s+)?company\s+(?:is\s+(?:(?:kindly|therefore)\s+)*requested\s+)?to\s+)(?:kindly\s+)?(?!(?:if|that|whether)\b)",
     re.IGNORECASE,
 )
 

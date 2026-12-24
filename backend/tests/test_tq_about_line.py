@@ -90,6 +90,7 @@ def test_the_list_gives_no_line_from_an_attachment_the_person_may_not_read(monke
     ("About Lid colour, round tank, the contractor asks for the following:\n1. Confirm.", "Lid colour, round tank"),
     ("About TQ-00012 - 90000-ABC-TQ-00012.pdf, the contractor asks for the following:\n1. Please confirm the lid colour.", "Confirm the lid colour"),
     ("About 90000-ABC-XYZ-PKG-3-TQ-00012, the contractor asks for the following:\n1. Please confirm the lid colour.", "Confirm the lid colour"),
+    ("The contractor asks if the lid can be moved.", "The contractor asks if the lid can be moved"),
     ("Please confirm the rating in 90000-DS-0002 Page 2 of 5 is correct.", "Confirm the rating in 90000-DS-0002 Page 2 of 5 is correct"),
     ("XX001YY24 LID-FORM-02-Tmp03_REV01 Page 2 of 2 Company General Use CONTRACTOR kindly requests COMPANY\u2019s approval of the lid.", "Approval of the lid"),
     ("COMPANY is therefore requested to confirm the lid colour.", "Confirm the lid colour"),
