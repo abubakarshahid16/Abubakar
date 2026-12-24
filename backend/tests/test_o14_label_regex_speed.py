@@ -47,20 +47,20 @@ OLD_LABEL = re.compile(
 @pytest.mark.parametrize("which", list(INPUTS))
 def test_every_pattern_answers_fast_on_layout_spaces(name, rx, which):
     text = INPUTS[which]
-    t0 = time.perf_counter()
+    t0 = time.process_time()
     rx.match(text)
     rx.fullmatch(text)
     if not name.endswith(POSITIONAL):
         rx.search(text)
-    assert time.perf_counter() - t0 < 0.1, name
+    assert time.process_time() - t0 < 0.1, name
 
 
 @pytest.mark.parametrize("which", list(INPUTS))
 def test_labels_and_the_schedule_list_are_fast_on_layout_spaces(which):
-    t0 = time.perf_counter()
+    t0 = time.process_time()
     CC.labels(INPUTS[which])
     K._schedule_list({1: INPUTS[which]})
-    assert time.perf_counter() - t0 < 0.1
+    assert time.process_time() - t0 < 0.1
 
 
 HEADINGS = [

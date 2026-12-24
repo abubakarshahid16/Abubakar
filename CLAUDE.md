@@ -325,6 +325,12 @@ How it is built: `backend/app/crs_completeness.py` is the one home of the compar
 - Nobody deletes. Unneeded files are moved to a `_to_delete` folder. Nobody switches branches in the live checkout.
 
 ## Speed
+**One full test run per change** (measured 24 Dec 2026: 31 merged changes used about 125 runs, two thirds of the machine time avoidable):
+1. Run `bash scripts/session_hooks.sh` once in every clone, before the first push. The repository is public, and until a pull request is open these hooks are the ONLY check for secrets and client data. They also find in about 15 seconds what broke 13 of 17 red runs.
+2. Then push a branch as often as needed WITHOUT a pull request: that starts no tests. Open it only when the change is finished and the reviewer has said yes.
+3. After that, push once (delivery rule 5): no push while its tests run, unless they are already red. Collect all fixes into one push.
+4. The same fault red twice: stop and find the cause.
+
 - Per change: tests of the touched files only. Full suite and the full GitHub checks once, before a live update.
 - One review round, by a different model in a fresh session, for the PR that goes live.
 - One PR per live update. No new switch except a way-back switch. General fixes only, never for one sheet or one wording.

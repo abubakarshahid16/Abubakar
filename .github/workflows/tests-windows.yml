@@ -26,7 +26,7 @@
 # the frontend: Linux covers those and their floors depend on the machine.
 #
 # Three shards (order 130). As one job the suite took about 20 of a train's 22
-# minutes. It is now split three ways the way `tests.yml` splits it (pytest-split
+# minutes. It is now split three ways (pytest-split
 # by measured duration, contiguous chunks, `-n auto`), and an aggregate job
 # keeps the old check name, so what a train waits for has the same name. The
 # aggregate proves every collected test ran in exactly one shard (#589). The
