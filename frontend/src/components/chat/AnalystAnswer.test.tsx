@@ -60,9 +60,11 @@ describe("the thinking answer", () => {
   });
 
   it("says so when no doubt was named, and puts the app's rule beside advice to approve", () => {
-    show({ payload: { analysis: { ...analysis, against: "", check_first: "Check first." } } } as unknown as Partial<Message>);
+    show({ payload: { analysis: { ...analysis, against: "", check_first: "Check first.", settled: ["TQ-1"], chart: { title: "Open", parts: [{ label: "Pipe", count: 2, stand: "1 approved, 1 awaiting approval" }] } } } } as unknown as Partial<Message>);
     expect(screen.getByText(/Claude named nothing/)).toBeInTheDocument();
     expect(screen.getByText("Check first.").closest("details")).toBeNull();
+    expect(screen.getByText("Not open any more:").parentElement).toHaveTextContent("TQ-1. It is approved, sent, closed");
+    expect(screen.getByText(/2 Pipe/)).toHaveTextContent("2 Pipe (1 approved, 1 awaiting approval)");
   });
 
   it("is not shown once the answer is withheld", () => {

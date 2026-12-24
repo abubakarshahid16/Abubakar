@@ -88,7 +88,10 @@ A quote is copied word for word, one unbroken passage of 6 to 60 words. A questi
 #: How our words to a question are given: what an engineer approved, or a closed question of which the app does not know that.
 OURS = {inbox.APPROVED: "OUR APPROVED REPLY", inbox.SENT: "OUR APPROVED REPLY", inbox.CLOSED: "OUR LAST REPLY (the question is closed; not known here whether it was approved)"}
 #: Words that a reader could take for "sign it" or "send it": the rule of the whole app stands beside them.
-_ADVISES = re.compile(r"(?i)(?<!awaiting )(?<!before you )\b(?:approve|sign|send)\b")
+_ADVISES = re.compile(r"(?i)(?<!before you )\b(?:approve|approving|send|sending|sign|signing|signed off|sign-off|give (?:the |your |its )?approval|issue (?:the|this|our|its) (?:reply|letter))\b")
+#: Words that call a question open, and the standings that are not: said by code beside the answer, with the questions' numbers.
+_OPEN = re.compile(r"(?i)\b(?:open|unanswered|outstanding|pending|waits?|waiting|unapproved|not approved|no approval)\b")
+SETTLED = (inbox.APPROVED, inbox.SENT, inbox.CLOSED, inbox.ON_RECORD)
 CHECK_FIRST = f"An engineer reads a reply and its sources before approving it. {management_words.CHECK_FIRST}"
 
 LABEL = "Claude's reading of the records and papers. An engineer checks it before anyone acts on it."
@@ -283,12 +286,16 @@ def _papers(payload: dict[str, Any]) -> frozenset[str]:
     return frozenset(payload.get("context_document_ids") or ()) | chat.referenced_document_ids(payload)
 
 
+#: A short word that asks on about the last answer; "hmm" and "???" do not start a search of minutes.
+ASKS_ON = re.compile(r"(?i)\b(?:why|how|what|who|when|where|which|and|so|explain|more|really|sure)\b")
+
+
 def came_last(conversation_id: str) -> bool:
     """Is the newest answer of this conversation one of the analyst's?"""
     if not enabled():
         return False
     with connect() as conn:
-        last = conn.execute("SELECT payload FROM messages WHERE conversation_id=? AND role='assistant' ORDER BY ordinal DESC LIMIT 1", (conversation_id,)).fetchone()
+        last = conn.execute("SELECT payload FROM messages WHERE conversation_id=? AND role='assistant' AND text IS NOT ? ORDER BY ordinal DESC LIMIT 1", (conversation_id, BUSY)).fetchone()
     return bool(last and last["payload"] and json.loads(last["payload"]).get("analysis"))
 
 
@@ -342,7 +349,7 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
         readable, _not, _left = chat_agentic.scope(conn, allowed, None, app=True)
     reader = library_reader.Reader(readable, hand_over=_hand_over, more=((READ_QUESTION, lambda number: _read_question(records, number)),))
     with connect() as conn:
-        in_force = technical_query_direct.in_force(conn, readable, reader, _hand_over)
+        in_force = technical_query_direct.in_force(conn, readable, reader, reader._may_go)  # the papers it names count as handed over
     behind = records.papers | earlier_papers | before_papers
     reader.given |= behind
     today = inbox.today()
@@ -441,6 +448,7 @@ def _clause_there(conn, source: dict[str, Any]) -> bool:
 
 
 _WORD_NUMBERS = {w: n for n, w in enumerate(["two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"], 2)}
+_TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90}
 _COUNTED = frozenset(["questions", "queries", "drafts", "replies", "tqs", "cfcs"])
 #: Between a count and what it counts stand only describing words ("six open pipe questions", "14 of the CFCs"): past one of these the
 #: number belongs to something else ("30 days to reply", "clause 7 covers both questions").
@@ -448,22 +456,45 @@ _APART = frozenset(["a", "an", "and", "or", "but", "in", "for", "to", "on", "by"
 _NAMES_A_PLACE = frozenset(["clause", "page", "rev", "revision", "phase", "since", "section", "table", "item", "schedule", "annex", "appendix", "figure", "step", "day"])
 
 
+def _number(word: str) -> int | None:
+    """7, "seven", "twenty-five" as a number."""
+    one = word.lower()
+    if one.isdigit():
+        return int(one)
+    tens, _dash, unit = one.partition("-")
+    if tens in _TENS:
+        return _TENS[tens] + ({"one": 1} | _WORD_NUMBERS).get(unit, 0)
+    return _WORD_NUMBERS.get(one)
+
+
 def _claims(text: str) -> list[tuple[str, int]]:
-    """The numbers of contractor questions, drafts or replies a text states: the nearest number before each such word."""
-    words = re.findall(r"[A-Za-z]+(?:-[A-Za-z]+)*|(?<![\w.,-])\d{1,3}(?![\w.,-]*\d)|[^\sA-Za-z]+", text)
+    """The numbers of contractor questions, drafts or replies a text states: the nearest number before each such word, and its other half
+    in "5 of the 10 questions", "5/10 questions" and "of 10 questions, 5"."""
+    words = re.findall(r"[A-Za-z]+(?:-[A-Za-z]+)*|(?<![\w.,-])\d{1,3}(?![\w.,-]*\d)|[^\sA-Za-z]", text)
     found = []
+
+    def take(at: int) -> bool:
+        if 0 <= at < len(words) and (n := _number(words[at])) is not None:
+            found.append((words[at], n))
+            return True
+        return False
+
     for at, word in enumerate(words):
         if word.lower() not in _COUNTED:
             continue
         for back in range(at - 1, max(-1, at - 5), -1):
-            one = words[back].lower()
-            if one.isdigit() or one in _WORD_NUMBERS:
-                if not (back and words[back - 1].lower() in _NAMES_A_PLACE):
-                    found.append((words[back], _WORD_NUMBERS.get(one) or int(one)))
-                    if back > 1 and words[back - 1].lower() == "of" and (part := words[back - 2].lower()) and (part.isdigit() or part in _WORD_NUMBERS):
-                        found.append((words[back - 2], _WORD_NUMBERS.get(part) or int(part)))  # "5 of 10 questions"
+            if _number(words[back]) is not None:
+                if back and words[back - 1].lower() in _NAMES_A_PLACE:
+                    break
+                take(back)
+                part = back - 1
+                while part > 0 and words[part].lower() in ("the", "our", "these", "those", "all", "their", "your"):
+                    part -= 1
+                if part >= 0 and words[part].lower() in ("of", "/"):
+                    if not take(part - 2 if part and words[part - 1].lower() == "out" else part - 1) and words[at + 1 : at + 2] == [","]:
+                        take(at + 2)
                 break
-            if one in _APART or not one[0].isalpha():
+            if words[back].lower() in _APART or not words[back][0].isalpha():
                 break
     return found
 
@@ -510,16 +541,21 @@ def checked(text: str, records: Listed, reader, task: str) -> dict[str, Any] | N
                       "questions": [_link(s, records) for s in named], "proven": bool(proven & set(sources)),
                       "on_record": sum(records.rows[s].status == inbox.ON_RECORD for s in named)})  # fmt: skip
 
-    chart = None
+    chart, named_all = None, {q["ref"] for c in cards for q in c["questions"]}
     if isinstance(raw.get("chart"), dict):
-        parts = [{"label": _said(p.get("label"), 80), "count": len(_questions(p.get("questions"), records))} for p in _dicts(raw["chart"].get("parts"), 5)]
+        parts = []
+        for p in _dicts(raw["chart"].get("parts"), 5):
+            of = [_link(s, records) for s in _questions(p.get("questions"), records)]
+            named_all |= {q["ref"] for q in of}
+            parts.append({"label": _said(p.get("label"), 80), "count": len(of), "stand": _stand(of).partition(": ")[2]})
         parts = [p for p in parts if p["label"] and p["count"]]  # counted here, never taken from the answer
         chart = {"title": _said(raw["chart"].get("title"), 80), "parts": parts} if len(parts) > 1 else None
 
     counts = {len(records.rows)}
     for c in _dicts(raw.get("counts"), 20):
-        n, real = _whole(c.get("number")), len(_questions(c.get("questions"), records))
-        if n is not None and n == real:
+        n, of = _whole(c.get("number")), _questions(c.get("questions"), records)
+        named_all |= set(of)
+        if n is not None and n == len(of):
             counts.add(n)
     decide = raw.get("decide") if isinstance(raw.get("decide"), dict) else {}
     out = {"headline": _said(raw["headline"], 320), "cards": cards, "why": _said(raw.get("why")), "decide": {"what": _said(decide.get("what")), "who": _said(decide.get("who"), 160)},
@@ -528,6 +564,8 @@ def checked(text: str, records: Listed, reader, task: str) -> dict[str, Any] | N
     unproven = D.lone_numbers(told, " ".join([task, *texts, " ".join(map(str, counts))]))
     counts |= {len(c["questions"]) for c in cards} | {p["count"] for p in (chart or {"parts": []})["parts"]}
     out["uncounted"] = list(dict.fromkeys(raw for raw, n in _claims(told) if n not in counts))[:8]
+    spoken = f"{told} {' '.join([chart['title'], *(p['label'] for p in chart['parts'])]) if chart else ''}"
+    out["settled"] = sorted(s for s in named_all if records.rows[s].status in SETTLED) if _OPEN.search(spoken) else []
     out["check_first"] = CHECK_FIRST if _ADVISES.search(told) else None
     out["unchecked"] = list(dict.fromkeys(unproven))[:8]
     return out
@@ -557,6 +595,8 @@ def as_text(a: dict[str, Any]) -> str:
     for c in a["cards"]:
         named = ", ".join(q["ref"] for q in c["questions"] if q["ref"] != c["title"])
         lines.append(f"- **{c['title']}**: {c['text']}" + (f" ({named})" if named else "") + (f" [{_stand(c['questions'])}]" if c["questions"] else "") + ("" if c["proven"] else " Not proven by a quote."))
+    if a["chart"]:
+        lines.append(f"\n{a['chart']['title']}: " + "; ".join(f"{p['count']} {p['label']} ({p['stand']})" for p in a["chart"]["parts"]))
     if a["why"]:
         lines.append(f"\nWhy it matters: {a['why']}")
     if a["decide"]["what"]:
@@ -565,6 +605,8 @@ def as_text(a: dict[str, Any]) -> str:
         lines.append(f"\nWhat speaks against this: {a['against']}")
     if doubtful := [*a["unchecked"], *a["uncounted"]]:
         lines.append(f"\nNumbers that could not be checked: {', '.join(doubtful)}")
+    if a["settled"]:
+        lines.append(f"\nNot open any more: {', '.join(a['settled'])} (approved, sent, closed, or a KJO reply is on record).")
     if a["check_first"]:
         lines.append(f"\n{a['check_first']}")
     if a["limits"]:

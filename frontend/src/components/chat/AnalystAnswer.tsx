@@ -67,6 +67,7 @@ export function AnalystAnswer({ analysis: a }: { analysis: Analysis }) {
       {a.decide.what && <p className="insight__call"><strong>Decide: </strong>{a.decide.what}{a.decide.who && <> <span className="insight__small">({a.decide.who})</span></>}</p>}
       {a.unchecked.length > 0 && <p className="insight__call" data-tone="risk">Not proven: <strong>{a.unchecked.join(", ")}</strong>. The records and opened pages do not show {a.unchecked.length === 1 ? "this number" : "these numbers"}. Check before using.</p>}
       {(a.against || a.cards.length > 0 || a.decide.what) && <p className="insight__call" data-tone="quiet"><strong>What speaks against this: </strong>{a.against || "Claude named nothing. Ask for it before you rely on this answer."}</p>}
+      {(a.settled ?? []).length > 0 && <p className="insight__call" data-tone="care"><strong>Not open any more: </strong>{a.settled!.join(", ")}. {a.settled!.length === 1 ? "It is" : "They are"} approved, sent, closed or answered by a KJO reply on record.</p>}
       {a.check_first && <p className="insight__call" data-tone="care">{a.check_first}</p>}
       {(a.uncounted ?? []).length > 0 && <p className="insight__call" data-tone="risk">I could not match {a.uncounted!.length === 1 ? "this count" : "these counts"} to the questions named: <strong>{a.uncounted!.join(", ")}</strong>. Count them before using {a.uncounted!.length === 1 ? "it" : "them"}.</p>}
       {a.evidence.length > 0 && (

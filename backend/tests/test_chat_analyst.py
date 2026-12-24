@@ -397,3 +397,22 @@ def _panel(monkeypatch, question, after=None):
     with stack:
         chat.ask(after or chat.create_conversation(owner_user_id="u1")["id"], question, tier="generated", model="claude", allowed_document_ids=frozenset({"spec"}), analyst=True)
     return asked
+
+
+def test_a4_an_approved_question_is_never_left_under_open():
+    parts = [{"label": "Pipe", "questions": ["TQ-9052", "TQ-9054"]}, {"label": "Civil", "questions": ["CFC-7"]}]
+    out = ask({"headline": "Two open questions wait.", "chart": {"title": "Open questions by subject", "parts": parts}, "counts": [{"number": 2, "questions": ["TQ-9052", "TQ-9054"]}]})["analysis"]
+    assert out["settled"] == ["TQ-9054"] and out["chart"]["parts"][0]["stand"] == "1 awaiting approval, 1 approved"
+    assert "Not open any more: TQ-9054" in chat_analyst.as_text(out) and "2 Pipe (1 awaiting approval, 1 approved)" in chat_analyst.as_text(out)
+    assert ask({"cards": [{"title": "Pipe", "questions": ["TQ-9054"]}], "headline": "The pipe papers disagree."})["analysis"]["settled"] == []
+
+
+@pytest.mark.parametrize("said, wrong", (("5 of the 10 questions are late.", "5"), ("5 out of 10 questions", "5"), ("5 of our 10 questions", "5"), ("5/10 questions", "5"),
+                                         ("Of 10 questions, 5 are late.", "5"), ("Twenty-five questions wait.", "Twenty-five"), ("Of the 10 questions, seven wait.", "seven")))
+def test_a3_every_way_to_say_a_count_is_held_to_the_questions(said, wrong):
+    assert ask({"headline": said})["analysis"]["uncounted"] == [wrong]
+
+
+@pytest.mark.parametrize("question", ("hmm", "???", "/quote steel"))
+def test_a7_no_long_search_for_a_sound_or_a_command(monkeypatch, question):
+    assert not _panel(monkeypatch, question, after=_kept(ask()))
