@@ -1,28 +1,61 @@
-/** The words and the filters of the letters list, apart from its screens. */
+/** The words, filters and figures of the letters page, apart from its screens. Every figure is counted from the rows its list shows. */
 import type { Letter, LetterKind } from "../../api/letters";
 import { formatDay } from "../../format/when";
+import type { PaperFamily } from "../kit/PaperSign";
 
-export const KIND_WORDS: Record<LetterKind, string> = {
-  contract: "Contract, money or claim", staff: "Staff approval", vendor_list: "Vendor list", admin: "Administration", technical: "Technical", unsure: "Not clear yet",
+export const NO_REPLY = "No reply yet", CONFIRM = "Reply found, to confirm", WRITTEN = "Reply written, not sent";
+
+interface KindWords { name: string; /** The task, after its count: "Answer 9 letters ..." */ about: string; advice: string; type: string; family: PaperFamily }
+export const KINDS: Record<LetterKind, KindWords> = {
+  contract: { name: "Contract, money or claim", about: "on contract, money or claims", advice: "Give these first to the person who may decide on money and time.", type: "contract", family: "contract" },
+  staff: { name: "Staff approval", about: "asking to approve staff", advice: "Answer them together: each name is a yes, a no or a question.", type: "list", family: "written" },
+  vendor_list: { name: "Vendor list", about: "with vendor lists", advice: "Answer them in one round, with the approved vendor list open.", type: "requisition", family: "data" },
+  technical: { name: "Technical", about: "on technical matters", advice: "Give each one to the engineer of its discipline.", type: "drawing", family: "drawing" },
+  admin: { name: "Administration", about: "on meetings and administration", advice: "Settle them together in the next weekly meeting.", type: "correspondence", family: "rules" },
+  unsure: { name: "Not clear yet", about: "the app could not sort", advice: "Read each one once and set its kind.", type: "other", family: "unclear" },
 };
+export const KIND_ORDER = Object.keys(KINDS) as LetterKind[];
+
 export const PROBLEM_WORDS = {
   no_file: "In the log, but the letter itself is not in the app", not_in_log: "In the app, but not in the log",
   number_missing: "Numbers missing in the row", used_twice: "One number on two different letters",
 } as const;
 
-export const NEEDS_WORK = ["No reply yet", "Reply found, to confirm", "Waiting for signature", "Signed, not sent"];
-export type LetterFilter = "work" | "late" | "done" | "ours" | "all";
-export const FILTERS: Array<[LetterFilter, string]> = [["work", "Not answered yet"], ["late", "Past the date"], ["done", "Finished"], ["ours", "Our letters"], ["all", "All"]];
+export type LetterFilter = "open" | "late" | "confirm" | "written" | "done" | "ours" | "all";
+export const FILTERS: Array<[LetterFilter, string]> = [["open", "Need a reply"], ["late", "Late"], ["confirm", "Reply to confirm"], ["written", "Reply written, not sent"], ["done", "Finished"], ["ours", "Our letters"], ["all", "All"]];
 
 export function shows(filter: LetterFilter, x: Letter): boolean {
   if (filter === "all") return true;
-  if (filter === "ours" || x.side === "out") return filter === "ours" && x.side === "out";
-  if (filter === "late") return x.days_late > 0;
-  return NEEDS_WORK.includes(x.state ?? "") === (filter === "work");
+  if (x.side === "out") return filter === "ours";
+  switch (filter) {
+    case "open": return x.state === NO_REPLY;
+    case "late": return x.days_late > 0 && x.state !== WRITTEN;
+    case "confirm": return x.state === CONFIRM;
+    case "written": return x.state === WRITTEN;
+    case "done": return x.state !== NO_REPLY && x.state !== CONFIRM && x.state !== WRITTEN;
+    default: return false;
+  }
 }
 
+/** Capitals read slowly: "REQUEST FOR ACCESS TO SAP" becomes "Request for Access to SAP". A subject already in small letters stays as it is. */
+export function calmTitle(subject: string | null): string {
+  if (!subject) return "The subject could not be read";
+  if (/[a-z]/.test(subject)) return subject;
+  const text = subject.replace(/[\p{L}\d][\p{L}\d.&'’]*/gu, (w) => {
+    if (SMALL.has(w)) return w.toLowerCase();
+    const word = w.replace(/['’.]?S?$/, ""); // "CONTRACTOR'S" and "SAP." are the same words
+    if (/\d|&|\../.test(w) || !/[AEIOUY]/.test(word) || (w.length <= 3 && !SHORT.has(w))) return w;
+    return w.charAt(0) + w.slice(1).toLowerCase();
+  });
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+const SMALL = new Set("A AN AND AS AT BE BY FOR FROM IF IN IS OF ON OR TO THE VIA WITH".split(" "));
+const SHORT = new Set("AIR ALL ANY ARE BOX DAY DRY DUE GAS HOT ITS KEY LAW LOW MAY NEW NO NOT OFF OIL ONE OUR OUT PAY PER PIT SET SUB TAX TOP TWO UP USE WE WET".split(" "));
+
+export const shortNumber = (reference: string) => `L-${Number(/-L-0*(\d+)/.exec(reference)?.[1] ?? "0")}`;
+
 export function finds(words: string, x: Letter): boolean {
-  const hay = [x.reference, x.subject, x.person, KIND_WORDS[x.kind], ...x.replies.map((r) => r.reference)].join(" ").toLowerCase();
+  const hay = [x.reference, shortNumber(x.reference), x.subject, x.person, KINDS[x.kind].name, ...x.replies.map((r) => r.reference)].join(" ").toLowerCase();
   return words.toLowerCase().split(/\s+/).every((w) => hay.includes(w));
 }
 
@@ -30,6 +63,33 @@ export function finds(words: string, x: Letter): boolean {
 export const byUrgency = (a: Letter, b: Letter) => b.days_late - a.days_late || (a.due ?? "9999").localeCompare(b.due ?? "9999");
 
 export const dueDay = (x: Letter) => x.due ? formatDay(x.due) : x.soon ? "Soon, no day given" : "No date given";
-export const daysLate = (x: Letter) => `${x.days_late} day${x.days_late === 1 ? "" : "s"} ago`;
+export const daysLate = (x: Letter) => `${x.days_late} day${x.days_late === 1 ? "" : "s"} late`;
 /** A date asked for that lies before the letter's own date: one of the two is wrong, and a person says which. */
 export const dueDoubt = (x: Letter) => !!x.due && !!x.dated && x.due < x.dated;
+export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+export interface Task { kind: LetterKind; letters: Letter[]; late: number; oldest: Letter; who?: string }
+/** What still needs a reply, by kind: contract and money first, then the kind with the most late letters. */
+export function tasks(rows: Letter[]): Task[] {
+  return KIND_ORDER.map((kind) => {
+    const letters = rows.filter((x) => x.kind === kind && shows("open", x)).sort(byUrgency);
+    const people = new Set(letters.map((x) => x.person));
+    return { kind, letters, late: letters.filter((x) => x.days_late > 0).length, oldest: letters[0], who: people.size === 1 ? letters[0].person ?? "Nobody yet" : undefined };
+  }).filter((t) => t.letters.length > 0).sort((a, b) => Number(b.kind === "contract") - Number(a.kind === "contract") || b.late - a.late || b.letters.length - a.letters.length);
+}
+
+export interface Week { key: string; name: string; came: number; went: number }
+/** Letters by the week of their own date (weeks start on Sunday), the last `count` weeks that hold one. */
+export function weeks(rows: Letter[], count = 8): Week[] {
+  const by = new Map<string, Week>();
+  for (const x of rows) {
+    if (!x.dated || !x.side) continue;
+    const day = new Date(`${x.dated.slice(0, 10)}T00:00:00Z`);
+    day.setUTCDate(day.getUTCDate() - day.getUTCDay());
+    const key = day.toISOString().slice(0, 10);
+    const week = by.get(key) ?? { key, name: formatDay(key).replace(/ \d{4}$/, ""), came: 0, went: 0 };
+    week[x.side === "in" ? "came" : "went"] += 1;
+    by.set(key, week);
+  }
+  return [...by.values()].sort((a, b) => a.key.localeCompare(b.key)).slice(-count);
+}

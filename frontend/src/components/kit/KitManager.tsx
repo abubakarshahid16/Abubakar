@@ -5,6 +5,7 @@
 import type { CSSProperties, ReactNode } from "react";
 
 import "./kitManager.css";
+import "./kitWork.css"; // the colours of the shares
 
 const n = (value: number) => value.toLocaleString("en-US");
 
@@ -14,7 +15,7 @@ export interface OpenShare { key: string; value: number; words: string; note?: s
 export function OpenBar({ id, title, shares }: { id: string; title: string; shares: OpenShare[] }) {
   const used = shares.filter((s) => s.value > 0);
   return (
-    <section className="kit-open-bar" aria-labelledby={id} style={{ "--kit-parts": used.map((s) => `minmax(min(122px, 30%), ${s.value}fr)`).join(" ") } as CSSProperties}>
+    <section className="kit-open-bar" aria-labelledby={id} style={{ "--kit-parts": used.map((s) => `minmax(min(122px, ${used.length > 3 ? 22 : 30}%), ${s.value}fr)`).join(" ") } as CSSProperties}>
       <h2 id={id}>{title}</h2>
       {used.map((s) => (
         <p key={s.key} className="kit-open-bar__share">

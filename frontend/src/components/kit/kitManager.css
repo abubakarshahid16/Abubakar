@@ -4,7 +4,7 @@
 :root[data-theme="dark"] { --kit-soon-bg: #1c3357; --kit-soon-fg: #b9d3ff; --kit-overdue-bg: #4a2119; --kit-overdue-fg: #ffc2b3; }
 
 :root[data-look="new"] main {
-  & .kit-manager { container: kit-manager / inline-size; display: grid; gap: 28px; margin-top: 18px; }
+  & .kit-manager { container: kit-manager / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; margin-top: 18px; }
   & h2.kit-part-title { margin: 0; font-size: var(--size-head); line-height: 1.3; font-weight: var(--weight-head); letter-spacing: -0.012em; color: var(--color-slateish-100); }
 
   /* the band: what is wrong on the left, how much waits for us on the right */

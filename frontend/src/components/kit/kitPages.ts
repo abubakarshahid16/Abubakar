@@ -20,5 +20,6 @@ export const KIT_PAGES: readonly string[] = [
   "views/TechnicalQueryBulkApproval.tsx",
   "views/TechnicalQueryApprovalStatus.tsx",
   "components/letters/LettersList.tsx",
+  "components/letters/LettersTop.tsx",
   "components/letters/LetterDetail.tsx",
 ];

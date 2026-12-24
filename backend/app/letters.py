@@ -30,16 +30,17 @@ from . import access, correspondence_store, letter_reader
 from .db import connect
 
 IN, OUT = "in", "out"
-OPEN, SIGNATURE, SIGNED, CONFIRM, ANSWERED, CLOSED, NOTHING_ASKED = (
+OPEN, WRITTEN, CONFIRM, ANSWERED, CLOSED, NOTHING_ASKED = (
     "No reply yet",
-    "Waiting for signature",
-    "Signed, not sent",
+    "Reply written, not sent",
     "Reply found, to confirm",
     "Answered",
     "Closed in the log",
     "No reply needed",
 )
-WAITING = (OPEN, SIGNATURE, SIGNED, CONFIRM)
+#: Still ours to work on. A written reply that is not sent is a list of its own (owner, 25 Dec 2026): not our
+#: writing work, yet the contractor has no answer, so its days past the date are still counted.
+WAITING = (OPEN, CONFIRM)
 PROPOSED, CONFIRMED, REFUSED = "proposed", "confirmed", "refused"
 NAME_MAX = 80
 #: A gap this wide in the numbers is another series ("...-L-20001"), not a missing letter.
@@ -259,11 +260,8 @@ def sides(letters) -> dict[str, str]:
 
 
 def _step(status: str | None) -> str | None:
-    """A reply's own line in the log: what still has to happen before it answers anything."""
-    said = (status or "").lower()
-    if "sign" in said and not said.startswith("signed"):
-        return SIGNATURE
-    return SIGNED if said.startswith("signed") else None
+    """A reply's own line in the log says it waits for a signature or is signed and not sent: it answers nothing yet."""
+    return WRITTEN if "sign" in (status or "").lower() else None
 
 
 def _links(files: dict, log: dict, decided: dict) -> dict[str, dict[str, str]]:
@@ -301,15 +299,20 @@ def _state(facts: dict, line: dict, replies: list[dict]) -> str:
         return ANSWERED
     if closed:
         return CLOSED
-    waiting = [r["step"] for r in replies if r["step"]]
-    if waiting:
-        return SIGNATURE if SIGNATURE in waiting else SIGNED
+    if any(r["step"] and r["link"] == CONFIRMED for r in replies):
+        return WRITTEN
     if replies:
         return CONFIRM
     wanted = (
         line.get("wanted") if line.get("wanted") is not None else facts.get("wanted")
     )
     return NOTHING_ASKED if wanted is False else OPEN
+
+
+def _kind_of_log(line: dict) -> str:
+    """The log's subject alone can say a vendor list or a claim, never that a letter is only technical."""
+    kind = letter_reader.kind_of(line.get("subject") or "", "")[0]
+    return "unsure" if kind == "technical" else kind
 
 
 def _due(facts: dict, line: dict) -> tuple[str | None, str | None]:
@@ -424,10 +427,10 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
         due, due_from = _due(facts, line)
         late = (
             (today - date.fromisoformat(due)).days
-            if due and state in WAITING and where != OUT
+            if due and state in (*WAITING, WRITTEN) and where != OUT
             else 0
         )
-        read_kind = facts.get("kind") or "unsure"
+        read_kind = facts.get("kind") or _kind_of_log(line)
         rows.append(
             {
                 "letter": x,
@@ -462,7 +465,7 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
     return {
         "rows": rows,
         "counts": dict(counts),
-        "late": sum(1 for r in came if r["days_late"]),
+        "late": sum(1 for r in came if r["days_late"] and r["state"] in WAITING),
         "hidden": len(hidden),
         "problems": {
             **_missing(letters, log, files),

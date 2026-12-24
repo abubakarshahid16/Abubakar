@@ -9,18 +9,18 @@ import "./kitInsight.css";
 import "./kitVisual.css";
 
 /** The dark band a page opens with: its title (a plain sentence on the Dashboard), one line over it, and its main actions. */
-export function Band({ title, titleId, eyebrow, lead, actions, children }: {
-  title: ReactNode; titleId?: string; eyebrow?: ReactNode; lead?: ReactNode; actions?: ReactNode; children?: ReactNode;
+export function Band({ title, titleId, eyebrow, lead, actions, beside, children }: {
+  title: ReactNode; /** A figure that stands beside the title where there is room (`OpenBar`). */ beside?: ReactNode; titleId?: string; eyebrow?: ReactNode; lead?: ReactNode; actions?: ReactNode; children?: ReactNode;
 }) {
   return (
     <section className="kit-band" aria-labelledby={titleId}>
-      <div className="kit-band__head">
+      <div className={beside ? "kit-band__pair" : "kit-band__head"}>
         <div className="kit-band__text">
           {eyebrow ? <p className="kit-band__eyebrow">{eyebrow}</p> : null}
           <h1 id={titleId} className="kit-band__title">{title}</h1>
           {lead ? <p className="kit-band__lead">{lead}</p> : null}
         </div>
-        {actions ? <div className="kit-band__actions">{actions}</div> : null}
+        {beside}{actions ? <div className="kit-band__actions">{actions}</div> : null}
       </div>
       {children}
     </section>

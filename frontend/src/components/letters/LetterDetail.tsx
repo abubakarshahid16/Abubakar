@@ -1,57 +1,62 @@
-/** One letter: what the app read, who has it, and the replies a person confirms or refuses. Built from the shared kit. */
-import { useState } from "react";
+/** One letter beside the list: what the app read, who has it, and the replies a person confirms or refuses. Built from the shared kit. */
+import { useEffect, useRef, useState } from "react";
 import type { Result } from "../../api/client";
 import { lettersApi, type Letter, type LetterKind, type LetterReply, type Letters } from "../../api/letters";
 import { formatDay } from "../../format/when";
-import { Button, ButtonLink, LinkButton, Notice, Row, SectionTitle, SelectField, Small, Stack, StatusChip, TextField } from "../kit/Kit";
-import { daysLate, dueDay, dueDoubt, KIND_WORDS } from "./letterWords";
+import { Button, ButtonLink, Notice, Row, SelectField, Small, Stack, StatusChip, TextField } from "../kit/Kit";
+import { Facts, RecordHead, RecordPart } from "../kit/KitInsight";
+import { PaperSign } from "../kit/PaperSign";
+import { calmTitle, daysLate, dueDay, dueDoubt, KIND_ORDER, KINDS } from "./letterWords";
 
 const paper = (id: string) => `/documents?open=${encodeURIComponent(id)}`;
 
-export function LetterDetail({ letter: x, mayChange, error, onChange, onBack }: {
-  letter: Letter; mayChange: boolean; error: string | null; onChange: (r: Result<Letters>) => void; onBack: () => void;
-}) {
+export function LetterDetail({ letter: x, mayChange, onChange, onClose }: { letter: Letter; mayChange: boolean; onChange: (r: Result<Letters>) => void; onClose: () => void }) {
   const [person, setPerson] = useState(x.person ?? "");
   const [reply, setReply] = useState("");
   const [busy, setBusy] = useState(false);
-  const save = async (call: Promise<Result<Letters>>) => { setBusy(true); const r = await call; setBusy(false); onChange(r); return r.ok; };
+  const [error, setError] = useState<string | null>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { title.current?.focus(); }, []); // where the record stands over the list (a phone), the chosen letter comes into view
+  const save = async (call: Promise<Result<Letters>>) => { setBusy(true); const r = await call; setBusy(false); setError(r.ok ? null : r.error.message); if (r.ok) onChange(r); return r.ok; };
+  const theirs = x.side !== "out", { type, family } = KINDS[x.kind];
   return (
-    <Stack gap={4} label={`Letter ${x.reference}`}>
-      <Row><LinkButton tone="action" onClick={onBack}>← All letters</LinkButton></Row>
+    <>
+      <RecordHead number={x.reference} title={calmTitle(x.subject)} titleRef={title} sign={<PaperSign type={theirs ? type : "correspondence"} family={theirs ? family : "unclear"} size="large" />}
+        actions={<>{x.document_id ? <ButtonLink size="sm" variant="primary" href={paper(x.document_id)}>Open the letter</ButtonLink> : null}<Button size="sm" onClick={onClose}>Close</Button></>} />
       {error ? <Notice tone="problem">{error}</Notice> : null}
-      <Stack gap={2}>
-        <SectionTitle>{x.subject ?? "The subject could not be read"}</SectionTitle>
-        <Small>{x.reference}{x.dated ? `, dated ${formatDay(x.dated)}` : ", no date read"}{x.date_doubt ? " (check the date on the letter)" : ""}</Small>
-        <Row>{x.state ? <StatusChip word={x.state} /> : null}{x.document_id ? <ButtonLink size="sm" href={paper(x.document_id)}>Open the letter</ButtonLink> : <Small>The letter itself is not in the app.</Small>}</Row>
-      </Stack>
-      {x.side !== "out" ? <p>Reply asked for: {dueDay(x)}{x.days_late > 0 ? `, ${daysLate(x)}` : ""}{x.due_from ? ` (${x.due_from})` : ""}.</p> : null}
-      {dueDoubt(x) ? <Notice tone="warn" title="Check the dates">The reply is asked for before the letter&rsquo;s own date. One of the two dates is wrong.</Notice> : null}
-      {x.kind !== "technical" && x.side !== "out" ? <Notice tone="quiet" title="A person decides this letter">{x.signs.length > 0 ? `The app saw: ${x.signs.join(", ")}.` : "It is not clearly a technical letter."} The app writes no reply to it.</Notice> : null}
-      {x.replies.length > 0 ? <Stack gap={2}><SectionTitle>Replies</SectionTitle>{x.replies.map((r) => <Reply key={r.letter} r={r} busy={busy} mayChange={mayChange} onSay={(yes) => void save(lettersApi.reply(x.letter, r.letter, yes))} />)}</Stack> : null}
-      {mayChange && x.side !== "out" ? <>
-        <Row gap={3}>
-          <TextField id="letter-reply" label="Answered by another letter" value={reply} onChange={(e) => setReply(e.target.value)} hint="Its number, also if it was sent outside the app" />
-          <Button size="sm" disabled={busy || !reply.trim()} onClick={() => void save(lettersApi.reply(x.letter, reply.trim(), true)).then((ok) => { if (ok) setReply(""); })}>Save the reply</Button>
-        </Row>
-        <Row gap={3}>
-          <TextField id="letter-person" label="With" value={person} maxLength={80} onChange={(e) => setPerson(e.target.value)} hint="The person who has this letter" />
-          <Button size="sm" disabled={busy || person.trim() === (x.person ?? "")} onClick={() => void save(lettersApi.choose(x.letter, { person }))}>Save the name</Button>
-        </Row>
-        <SelectField id="letter-kind" label="Kind" value={x.kind} disabled={busy} onChange={(e) => void save(lettersApi.choose(x.letter, { kind: e.target.value as LetterKind }))} hint={x.kind_by_person ? "Set by a person" : "Suggested by the app"}>
-          {(Object.keys(KIND_WORDS) as LetterKind[]).map((k) => <option key={k} value={k}>{KIND_WORDS[k]}</option>)}
-        </SelectField>
-      </> : null}
-    </Stack>
+      {dueDoubt(x) ? <Notice tone="warn" title="Check the dates">The reply is asked for before the letter&rsquo;s own date. One of the two is wrong.</Notice> : null}
+      <Facts rows={[
+        ...(x.state && theirs ? [{ key: "state", name: "Status", value: <StatusChip word={x.state} /> }] : []),
+        { key: "dated", name: "Dated", value: x.dated ? formatDay(x.dated) : "No date read", missing: !x.dated, from: x.date_doubt ? "check it on the letter" : undefined },
+        ...(theirs ? [{ key: "due", name: "Reply asked for", value: `${dueDay(x)}${x.days_late > 0 ? `, ${daysLate(x)}` : ""}`, missing: !x.due, from: x.due_from ?? undefined }] : []),
+        ...(x.document_id ? [] : [{ key: "file", name: "The letter itself", value: "Not in the app", missing: true }]),
+      ]} />
+      {theirs && x.kind !== "technical" ? <Notice tone="quiet" title="A person decides this letter">{x.signs.length > 0 ? `The app saw: ${x.signs.join(", ")}. ` : ""}The app writes no reply to it.</Notice> : null}
+      {x.replies.length > 0 ? <RecordPart title="Replies"><Stack gap={3}>{x.replies.map((r) => <Reply key={r.letter} r={r} busy={busy} mayChange={mayChange} onSay={(yes) => void save(lettersApi.reply(x.letter, r.letter, yes))} />)}</Stack></RecordPart> : null}
+      {mayChange && theirs ? <RecordPart title="Change">
+        <Stack gap={3}>
+          <SelectField id="letter-kind" label="Kind" value={x.kind} disabled={busy} onChange={(e) => void save(lettersApi.choose(x.letter, { kind: e.target.value as LetterKind }))} hint={x.kind_by_person ? "Set by a person" : "Suggested by the app"}>
+            {KIND_ORDER.map((k) => <option key={k} value={k}>{KINDS[k].name}</option>)}
+          </SelectField>
+          <TextField id="letter-person" label="Who has it" value={person} maxLength={80} onChange={(e) => setPerson(e.target.value)} />
+          <Row><Button size="sm" disabled={busy || person.trim() === (x.person ?? "")} onClick={() => void save(lettersApi.choose(x.letter, { person }))}>Save the name</Button></Row>
+          <TextField id="letter-reply" label="Number of the reply" value={reply} onChange={(e) => setReply(e.target.value)} hint="Also a reply sent outside the app, if your log has it" />
+          <Row><Button size="sm" disabled={busy || !reply.trim()} onClick={() => void save(lettersApi.reply(x.letter, reply.trim(), true)).then((ok) => { if (ok) setReply(""); })}>Save the reply</Button></Row>
+        </Stack>
+      </RecordPart> : null}
+    </>
   );
 }
 
 function Reply({ r, busy, mayChange, onSay }: { r: LetterReply; busy: boolean; mayChange: boolean; onSay: (yes: boolean) => void }) {
   return (
-    <Row gap={3}>
-      <span>{r.document_id ? <a className="kit-link" href={paper(r.document_id)}>{r.reference}</a> : r.reference}{r.step ? `, ${r.step.toLowerCase()}` : ""}</span>
-      {r.link === "proposed" ? <Small>This letter names the number. Does it answer the letter?</Small> : <Small>Confirmed</Small>}
-      {mayChange && r.link === "proposed" ? <Button size="sm" variant="primary" disabled={busy} onClick={() => onSay(true)}>Yes, it answers it</Button> : null}
-      {mayChange ? <Button size="sm" disabled={busy} onClick={() => onSay(false)}>{r.link === "proposed" ? "No" : "Not the reply"}</Button> : null}
-    </Row>
+    <Stack gap={2}>
+      <span>{r.document_id ? <a className="kit-link" href={paper(r.document_id)}>{r.reference}</a> : r.reference}</span>
+      <Small>{r.link === "proposed" ? "It names this letter. Does it answer it?" : r.step ?? "Confirmed"}</Small>
+      {mayChange ? <Row>
+        {r.link === "proposed" ? <Button size="sm" variant="primary" disabled={busy} onClick={() => onSay(true)}>Yes, it answers it</Button> : null}
+        <Button size="sm" disabled={busy} onClick={() => onSay(false)}>{r.link === "proposed" ? "No" : "Not the reply"}</Button>
+      </Row> : null}
+    </Stack>
   );
 }

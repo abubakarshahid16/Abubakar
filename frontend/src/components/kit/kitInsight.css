@@ -268,7 +268,7 @@
     & .kit-record-table tbody tr td:empty { display: none; }
     & .kit-record-table--wide tbody tr td:nth-child(n + 5)::before { content: attr(data-label) " "; font-size: var(--size-note); color: var(--color-slateish-300); }
     & .kit-record-table tbody tr td.kit-record-pick { display: flex; }
-    & .kit-record-table tbody tr td:nth-child(3)::before { content: "Revision "; font-size: var(--size-note); color: var(--color-slateish-300); }
+    & .kit-record-table tbody tr td:nth-child(3)::before { content: attr(data-label) " "; font-size: var(--size-note); color: var(--color-slateish-300); }
     & .kit-record-table tbody tr td .kit-small { display: inline; text-transform: lowercase; }
     & .kit-record-table tbody tr[data-chosen] { background: var(--kit-record-bg); }
     & .kit-reason__rows > li, & .kit-reason__rows > li:not(:has(.kit-reason__name)) { grid-template-columns: minmax(0, 1fr); }

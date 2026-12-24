@@ -92,7 +92,7 @@ def test_a_letter_and_a_printed_reply_are_linked_but_only_a_person_makes_it_answ
         assert conn.execute("SELECT COUNT(*) FROM letter_history").fetchone()[0] == 2
 
 
-def test_a_reply_waiting_for_a_signature_answers_nothing():
+def test_a_written_reply_is_neither_our_work_nor_an_answer():
     _paper("d1", f"{MINE}00015.pdf", _in())
     letters.read_files()
     rows, left = letter_log.read(
@@ -112,7 +112,8 @@ def test_a_reply_waiting_for_a_signature_answers_nothing():
         )
     )
     letters.load_log(rows, "u1")
-    assert left == 0 and _row(A + "15")["state"] == letters.SIGNATURE
+    assert left == 0 and _row(A + "15")["state"] == letters.WRITTEN
+    assert letters.overview(ALL(), TODAY)["late"] == 0  # not writing work of ours
     rows, _ = letter_log.read(
         _log(
             (
