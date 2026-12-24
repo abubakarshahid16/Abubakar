@@ -89,7 +89,7 @@ export function querySteps(q: {
       // a reply that cites no source is written, but not ready: never a plain tick (F's walk, 27 Nov 2026)
       : citesNoSource(q.drafts[q.drafts.length - 1]) ? { label: "Reply written: uses no source yet", state: "warn" }
       // a reply that leaves numbered requests unanswered is written, but never ticked as done (the server's own mark says which)
-      : (q.ready?.marks ?? []).some((m) => UNANSWERED.test(m)) ? { label: "Reply written: some requests have no answer", state: "warn" }
+      : (q.ready?.marks ?? []).some((m) => UNANSWERED.test(m)) ? { label: "Reply written: check by hand that every request is answered", state: "warn" }
       : { label: "Reply written", state: "done" },
     { label: "Approved", state: approved ? "done" : "todo" },
   ];

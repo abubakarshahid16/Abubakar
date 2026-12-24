@@ -68,6 +68,12 @@ def cited_clauses(texts: list[str]) -> list[tuple[Any, str]]:
     return out
 
 
+def sentence_citations(texts: list[str]) -> list[set[tuple[str | None, str]]]:
+    """The (part in words or None, clause) pairs of each citing sentence by itself, split as `cited_clauses` splits them."""
+    rows = ([(_part_words(p) if p else None, c) for p, c in cited_clauses([s])] for t in texts for line in str(t or "").splitlines() for s in _SENTENCE.split(line))
+    return [set(r) for r in rows if r]
+
+
 def check(conn, item: dict[str, Any], allowed) -> list[dict[str, Any]]:
     """One result per cited clause: {"clause", "part", "state": "found" | "not_found" | "part_not_held" | "no_contract",
     "document_id", "page", "heading", "searched", "line"}."""

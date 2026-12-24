@@ -172,7 +172,7 @@ export function TechnicalQueriesList(props: {
           UNDER the list as quiet lines, not as boxes above the work (walk of 22 Dec 2026) */}
       {!NEW_LOOK ? setupNotes(noContractor, nobodyAll, items.length, props.isAdmin) : null}
       {props.rowsHidden ? null : <div className={`kit-stack kit-gap-2${props.shortList ? " kit-short-list" : ""}`} aria-label="Technical query list">
-        {items.length === 0 ? <Small>{props.importing ? "The import is running: queries appear here as their messages arrive." : "No technical queries have been imported."}</Small> : null}
+        {items.length === 0 && !props.loading ? <Small>{props.importing ? "The import is running: queries appear here as their messages arrive." : "No technical queries have been imported."}</Small> : null}
         {items.length > 0 && shown.length === 0 ? <Small>None right now.</Small> : null}
         {shown.length > 0 ? <GroupedTable caption="Technical queries and CFCs, the newest e-mail first. Times are Saudi time." columns={COLUMNS}
           groups={groups(shown, byNumber).map(({ day, rows }) => ({
