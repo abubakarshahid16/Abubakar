@@ -371,7 +371,9 @@ def _sort_key(column: str):
 #: What a paper may still need, in the page's order: a recorded role, a look at papers sharing a number that no revision link orders yet, a revision, a number, a
 #: title, or its reading. "Not read yet" is the PAPER (waiting, being read or failed), not the register's "not_yet" mark, which a fully
 #: read contract keeps for every field nobody recorded.
-NEEDS = ("role", "same_number", "kind", "number", "title", "revision", "not_read_yet")
+#: "For review" is no gap: papers that carry the mark "issued for review" but were not sent as a submittal, so nobody mistakes the mark for
+#: work that waits.
+NEEDS = ("role", "same_number", "kind", "number", "title", "revision", "not_read_yet", "for_review")
 #: The buttons of a paper whose kind the app has not worked out: a design paper of no known kind, and one nothing is known of.
 KIND_UNCLEAR = ("design", "other")
 _READ_STATES = states.ANSWERABLE_STATES | {states.NO_SEARCHABLE_CONTENT, states.SPLIT_INTO_PARTS}
@@ -401,6 +403,8 @@ def in_need(row: dict, need: str) -> bool:
         return row["button"] in KIND_UNCLEAR
     if need == "revision":
         return not (row["revision"] or row["date"])  # many papers carry an issue date and no revision number: that is no gap
+    if need == "for_review":
+        return row["status"] == "IFR" and row["role"] != "CONTRACTOR_SUBMITTAL"
     return not row[need]
 
 

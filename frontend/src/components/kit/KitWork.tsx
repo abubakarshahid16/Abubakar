@@ -50,7 +50,7 @@ export function WorkBoard({ id, title, rows, stages, foot }: { id: string; title
   );
 }
 
-export interface FirstThing { key: string; title: string; why: string; late?: boolean; rows?: Array<{ key: string; name: string; text: string; note?: string; onOpen: () => void }>; /** A press on the title opens its list. */ onOpen?: () => void; /** Said when more are in the list than stand here. */ more?: string }
+export interface FirstThing { key: string; title: string; why: string; late?: boolean; rows?: Array<{ key: string; name: string; text: string; note?: string; late?: boolean; onOpen: () => void }>; /** A press on the title opens its list. */ onOpen?: () => void; /** Said when more are in the list than stand here. */ more?: string }
 
 /** What to do first, in order: the first with its items, the others in one line each. */
 export function FirstThings({ id, title, things }: { id: string; title: string; things: FirstThing[] }) {
@@ -62,7 +62,7 @@ export function FirstThings({ id, title, things }: { id: string; title: string; 
           <li key={t.key} className={t.late ? "kit-first__one kit-first__one--late" : "kit-first__one"}>
             <h3>{t.onOpen ? <button type="button" className="kit-open kit-first__title" onClick={t.onOpen}>{t.title}</button> : t.title}</h3>
             <p>{t.why}</p>
-            {t.rows?.length ? <ul>{t.rows.map((r) => <li key={r.key}><span className="kit-first__name">{r.name}</span> <button type="button" className="kit-open kit-first__text" onClick={r.onOpen}>{r.text}</button>{r.note ? <span className="kit-first__note">{r.note}</span> : null}</li>)}</ul> : null}
+            {t.rows?.length ? <ul>{t.rows.map((r) => <li key={r.key}><span className="kit-first__name">{r.name}</span> <button type="button" className="kit-open kit-first__text" onClick={r.onOpen}>{r.text}</button>{r.note ? <span className={r.late ? "kit-first__note kit-first__note--late" : "kit-first__note"}>{r.note}</span> : null}</li>)}</ul> : null}
             {t.more && t.onOpen ? <button type="button" className="kit-open kit-first__go" onClick={t.onOpen}>{t.more}</button> : null}
           </li>
         ))}

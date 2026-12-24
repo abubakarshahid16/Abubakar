@@ -98,14 +98,15 @@ def _questions(pairs: list[tuple[dict, dict]], about: dict, loaded: set[str], to
         # what is late first, the longest first; then what a person can finish, by its deadline; then the oldest
         order = sorted(owed, key=lambda p: (
             0 if p[1]["days_left"] is not None and p[1]["days_left"] < 0 else 1 if stage[p[0]["id"]] != IN_WORK else 2,
-            p[1]["days_left"] is None, p[1]["days_left"] or 0, str(p[1]["received_at"] or ""), p[0]["id"]))  # fmt: skip
+            p[1]["days_left"] is None, p[1]["days_left"] or 0, p[0]["id"] in loaded, str(p[1]["received_at"] or ""), p[0]["id"]))  # fmt: skip
         items = [{
             **_item(r["id"], display_number(r) or "", stage[r["id"]], r["subject"], days_left=i["days_left"]),
+            "came": None if r["id"] in loaded or not (day := I.saudi_day(i["received_at"])) else day.isoformat(),
             "query": {"id": r["id"], "ref": display_number(r), "kind": r.get("ref_type"), "subject": r["subject"], "title_short": r.get("title_short"),
                       "about": about.get(r["id"]), "deadline": i["deadline"], "days_left": i["days_left"], "status": i["status"], "next_action": i["next_action"]},
         } for r, i in order[:SHOWN]]  # fmt: skip
         out.append(_kind(
-            kid, "technicalQueries", items, total=len(rows), stages=Counter(stage.values()), search=f"?kind={kid}" if kid != "question" else "?kind=other",
+            kid, "technicalQueries", items, total=len(rows), stages=Counter(stage.values()), search=f"?kind={kid}" if kid in ("TQ", "CFC") else "?kind=other",
             late=len(late), late_to_send=sum(1 for p in late if stage[p[0]["id"]] == SEND), dated=len(dated),
             soon=_soon([(stage[r["id"]], i["days_left"]) for r, i in soon], today), since=min(timed, default=None), not_timed=len(owed) - len(timed),
             stopped=sum(1 for _, i in owed if i["status"] == I.FAILED),

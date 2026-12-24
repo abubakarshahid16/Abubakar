@@ -55,9 +55,10 @@ export function waitNote(work: Work): string | undefined {
 export interface First { key: string; kind: WorkKind; title: string; why: string; late?: boolean; items?: WorkItem[]; more?: string; search?: string }
 const MOST = 4;
 const ITEMS = 3;
+const OLDEST = 2;
 
-/** What to do first, in the order a manager would take it: what is late, what is due this week, what only waits for a signature, then the
- *  pile without a date. Each names one kind, a number and why now. */
+/** What to do first, in the order a manager would take it: what is late, what is due this week, what only waits for a signature, and between them the
+ *  biggest pile without a date. Each names one kind, a number and why now. */
 export function firstThings(work: Work, today: string, day: (iso: string) => string): First[] {
   const out: First[] = [];
   const kinds = inOrder(work.kinds);
@@ -77,15 +78,21 @@ export function firstThings(work: Work, today: string, day: (iso: string) => str
     const all = engineer + send + app;
     out.push({ key: `soon-${k.id}`, kind: k, title: `${n(all)} ${nameOf(k, all)} ${one(all, "is", "are")} due within a week`, why: `${listed(parts)}. The first is due ${left === 0 ? "today" : left === 1 ? "tomorrow" : `on ${day(first)}`}.` });
   }
+  // the biggest pile without a deadline stands before the signatures (the longest list a person can shorten), the smaller ones after them
+  const piles = kinds.filter((x) => !isReview(x) && waits(x) > 0 && x.dated === 0).sort((a, b) => waits(b) - waits(a));
+  const pile = (k: WorkKind) => {
+    const c = waits(k), d = k.since ? daysBetween(k.since, today) : null;
+    const oldest = k.items.filter((i) => i.stage === "engineer" && i.came).slice(0, OLDEST);
+    out.push({ key: `order-${k.id}`, kind: k, title: `Approve ${n(c)} ${nameOf(k, c)}, the oldest first`, why: `${one(c, "Its reply is", "The replies are")} written and ${one(c, "has", "have")} no deadline, so nothing reminds anybody.${d ? ` The oldest came ${n(d)} ${one(d, "day", "days")} ago.` : ""}`,
+      items: oldest, more: c > oldest.length && oldest.length > 0 ? `See all ${n(c)}` : undefined });
+  };
+  if (piles.length > 0) pile(piles[0]);
   for (const k of kinds.filter((x) => isReview(x) && waits(x) > 0).sort((a, b) => Number(b.id === "submittal") - Number(a.id === "submittal"))) {
     const c = waits(k), d = k.since ? daysBetween(k.since, today) : null;
     out.push({ key: `sign-${k.id}`, kind: k, title: `Check and sign ${n(c)} ${k.id === "submittal" ? `${one(c, "submittal review", "submittal reviews")}` : nameOf(k, c)}`,
       why: `The app has written the comments. ${d ? `The oldest has waited ${n(d)} ${one(d, "day", "days")} for a signature.` : "An engineer keeps or drops each one, then signs."}` });
   }
-  for (const k of kinds.filter((x) => !isReview(x) && waits(x) > 0 && x.dated === 0)) {
-    const c = waits(k), d = k.since ? daysBetween(k.since, today) : null;
-    out.push({ key: `order-${k.id}`, kind: k, title: `Read ${n(c)} ${nameOf(k, c)} without a deadline`, why: `${one(c, "It waits", "They wait")} for an engineer.${d ? ` The oldest came ${n(d)} ${one(d, "day", "days")} ago.` : ""}` });
-  }
+  piles.slice(1).forEach(pile);
   return out.slice(0, MOST);
 }
 

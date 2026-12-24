@@ -20,7 +20,7 @@ import type { Work, WorkItem, WorkKind } from "../../api/dashboardWork";
 import { firstThings, inOrder, waitNote, waitOf, weeksWords, wordsOf, workHeadline } from "./workWords";
 import { familyOf } from "../register/typeFamily";
 import {
-  addedTitle, changeWords, dayParts, dueNote, dueTitle, weekTitle, headline, missingFigures, missingFirst, missingNote, missingTitle, needs, plural, readingNote, readingTitle,
+  addedTitle, changeWords, dayParts, dueNote, dueTitle, weekTitle, headline, missingFigures, missingFirst, missingNote, missingTitle, needOf, needs, plural, readingNote, readingTitle,
   shortTag, subjectOf, tagOf, weeksNote, weeksTitle, groupChanges, type Need, type NeedId, type Target,
 } from "./needsYou";
 
@@ -124,7 +124,7 @@ function WorkPart({ work, today, onOpen }: { work: Work; today: string; onOpen: 
           onOpen: k.total > 0 ? () => onOpen(openKind(k)) : undefined }))} />
       {things.length > 0 ? <FirstThings id="first-title" title="What to do first" things={things.map((t) => ({
         key: t.key, title: t.title, why: t.why, late: t.late,
-        rows: t.items?.map((i) => ({ key: i.id, name: i.query ? shortTag(i.query) : i.name, text: i.query ? subjectOf(i.query) : i.text ?? "", note: i.days_left !== null && i.days_left < 0 ? `${-i.days_left} ${plural(-i.days_left, "day", "days")}` : undefined, onOpen: () => onOpen(openItem(t.kind, i)) })),
+        rows: t.items?.map((i) => ({ key: i.id, name: i.query ? shortTag(i.query) : i.name, text: i.query ? subjectOf(i.query) : i.text ?? "", note: i.days_left !== null && i.days_left < 0 ? `${-i.days_left} ${plural(-i.days_left, "day", "days")}` : i.came ? `came ${shortDay(i.came)}` : undefined, late: (i.days_left ?? 0) < 0, onOpen: () => onOpen(openItem(t.kind, i)) })),
         more: t.more, onOpen: () => onOpen(openKind(t.kind, t.search)),
       }))} /> : null}
     </BandPair>
@@ -144,6 +144,8 @@ function Changed({ brief, onOpen }: { brief: Brief; onOpen: (to: Target) => void
 /** Where the reply stands, in few words: a light mark has one written and ready, a deep one has none ready yet. */
 const READY_WORDS: Record<string, string> = { "Awaiting approval": "reply ready to approve", Approved: "reply approved, not sent yet" };
 const isReady = (x: BriefQuery) => x.status in READY_WORDS;
+const stageOf = (x: BriefQuery): "app" | "engineer" | "send" => (x.status === "Awaiting approval" ? "engineer" : x.status === "Approved" ? "send" : "app");
+const MARK_WORDS = { engineer: "To approve", send: "To send", app: "No reply ready yet" };
 
 /** Every dated question on its day, what is late first; the same questions as a list, for who would rather read. */
 function Deadlines({ queries: q, onOpen, ahead = false }: { queries: NonNullable<Brief["queries"]>; onOpen: (to: Target) => void; /** Only the days ahead: what is late already stands beside it. */ ahead?: boolean }) {
@@ -151,7 +153,7 @@ function Deadlines({ queries: q, onOpen, ahead = false }: { queries: NonNullable
   const open = (x: BriefQuery) => () => onOpen({ view: "technicalQueries", id: x.id });
   const about = (x: BriefQuery) => (subjectOf(x) === tagOf(x) ? "" : subjectOf(x));
   const mark = (when: (x: BriefQuery) => string, late = false) => (x: BriefQuery): HorizonMark => ({
-    key: x.id, label: shortTag(x), late, ready: isReady(x), onOpen: open(x), about: `${[tagOf(x) || "Question", about(x)].filter(Boolean).join(", ")}. ${when(x)}, ${READY_WORDS[x.status] ?? "no reply ready yet"}.`,
+    key: x.id, label: shortTag(x), late, ready: isReady(x), stage: ahead ? stageOf(x) : undefined, onOpen: open(x), about: `${[tagOf(x) || "Question", about(x)].filter(Boolean).join(", ")}. ${when(x)}, ${READY_WORDS[x.status] ?? "no reply ready yet"}.`,
   });
   const lateBy = (x: BriefQuery) => `${-(x.days_left ?? 0)} ${plural(-(x.days_left ?? 0), "day", "days")} late`;
   const late = ahead ? [] : q.late.rows, first = q.due[0]?.day;
@@ -179,11 +181,13 @@ function Deadlines({ queries: q, onOpen, ahead = false }: { queries: NonNullable
     { key: "a", look: "kit-mark--late kit-mark--ready", words: `Late, ${left(true)}`, used: has(true, true) }, { key: "b", look: "kit-mark--late", words: "Late, no reply ready", used: has(true, false) },
     { key: "c", look: "kit-mark--ready", words: `Coming, ${left(false)}`, used: has(false, true) }, { key: "d", look: "", words: "Coming, no reply ready", used: has(false, false) },
   ].filter((x) => x.used);
+  // beside the board a mark has the colour its question has there
+  const stages = (["engineer", "send", "app"] as const).filter((s) => drawn.some((d) => d.queries.some((x) => stageOf(x) === s))).map((s) => ({ key: s, look: `kit-stage--${s}`, words: MARK_WORDS[s] }));
   return (
     <BandPart id="deadlines-title" testId="due-days" title={ahead ? weekTitle(q.due) : dueTitle(q.due)} note={dueNote(q)} panel={asList}
       action={<LinkButton tone="inherit" weight="semibold" onClick={() => setAsList((x) => !x)}>{asList ? "Show the days" : "Read as a list"}</LinkButton>}>
       {asList ? <DueList label="Open questions by deadline" days={list} />
-        : <Horizon week={ahead} label="Open questions by deadline" days={days} legend={legend} hint="Point at a question to see its subject. Press it to open it." onMore={() => setAsList(true)} />}
+        : <Horizon week={ahead} label="Open questions by deadline" days={days} legend={ahead ? stages : legend} hint="Point at a question to see its subject. Press it to open it." onMore={() => setAsList(true)} />}
     </BandPart>
   );
 }
@@ -222,6 +226,7 @@ function Findings({ brief, missing, onOpen, library = [] }: { brief: Brief; miss
   const spread = d.added.filter((x) => x.count > 0).length > 2; // papers of one or two days are a line of "What changed", not a chart
   const kinds = [...d.kinds].sort((a, b) => b.total - a.total);
   const gaps = missing ? missingFirst(missing) : [];
+  const marked = brief.work ? needOf(brief, "for_review") : undefined;
   const changes = brief.changes.map((c) => ({ ...c, words: changeWords(c) })).filter((c) => c.words);
   const flow = q?.weeks ? q.weeks.slice(q.weeks.findIndex((w) => w.received + w.approved > 0)) : []; // from the first week in which something happened
   return (
@@ -259,6 +264,7 @@ function Findings({ brief, missing, onOpen, library = [] }: { brief: Brief; miss
           )}
         </Insight>
       </Columns>
+      {marked?.count ? <Small><LinkButton onClick={() => onOpen({ view: "documents", search: "?needs=for_review" })}>{marked.count.toLocaleString("en-US")} {plural(marked.count, "library paper carries", "library papers carry")} the mark “issued for review”</LinkButton>. {plural(marked.count, "It was not sent as a submittal, so it is", "They were not sent as submittals, so they are")} not counted as waiting.</Small> : null}
       {library.length > 0 ? <Small>In the library: {library.map((x, i) => <span key={x.id}>{i ? ", " : ""}<LinkButton onClick={() => x.action && onOpen(x.action.to)}>{x.count.toLocaleString("en-US")} {x.what}</LinkButton></span>)}.</Small> : null}
       <Small>Only the papers and questions you may open are counted here.</Small>
     </Stack>

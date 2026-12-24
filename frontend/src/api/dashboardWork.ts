@@ -8,6 +8,8 @@ export interface WorkItem {
   name: string;
   text: string | null;
   days_left: number | null;
+  /** A question: the day its mail came; null when it was opened from a paper loaded into the app. */
+  came?: string | null;
   stage: WorkStage;
   /** A question: the line its subject is read from, as in every other list. */
   query?: BriefQuery | null;

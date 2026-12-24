@@ -122,6 +122,8 @@ class WorkItemOut(BaseModel):
     text: str | None = None
     stage: str
     days_left: int | None = None
+    #: A question: the day its mail came; null when it was opened from a paper loaded into the app.
+    came: str | None = None
     #: A question: the same line the lists of queries carry, so its subject reads the same everywhere.
     query: BriefQueryOut | None = None
     #: A reviewed paper: the day of each step it has passed (null: not yet).

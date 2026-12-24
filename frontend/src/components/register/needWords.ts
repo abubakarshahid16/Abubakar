@@ -41,6 +41,10 @@ export const NEED_WORDS: Record<RegisterNeedId, { one: string; many: string; of:
     one: "paper that is not read", many: "papers that are not read", of: "papers that are not read",
     about: "These wait for their turn, are being read now, or could not be read. Search and reviews cannot use them yet. A workbook kept on purpose without reading is left out.",
   },
+  for_review: {
+    one: "paper marked \u201cissued for review\u201d, not sent as a submittal", many: "papers marked \u201cissued for review\u201d, not sent as submittals", of: "papers marked \u201cissued for review\u201d",
+    about: "The mark is printed on the paper itself. These papers are kept for reference, so nobody is asked to review them here. If one should be reviewed, an administrator says on its record that the contractor sent it for review.",
+  },
 };
 
 /** A tile for a person: the figure is what there is to settle. Files are counted by their numbers, as on the Dashboard. */

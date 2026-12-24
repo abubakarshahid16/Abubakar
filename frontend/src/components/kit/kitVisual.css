@@ -85,6 +85,9 @@
   & .kit-mark--ready { --kit-mark: #9cc4ff; --kit-mark-fg: #0b1626; }
   & .kit-mark--late { --kit-mark: #b5432a; }
   & .kit-mark--late.kit-mark--ready { --kit-mark: #ffb4a0; }
+  & .kit-mark.kit-stage--engineer { --kit-mark: var(--kit-stage-engineer); --kit-mark-fg: var(--kit-stage-fg); }
+  & .kit-mark.kit-stage--send { --kit-mark: var(--kit-stage-send); --kit-mark-fg: var(--kit-stage-fg); }
+  & .kit-mark.kit-stage--app { --kit-mark: var(--kit-stage-app); --kit-mark-fg: var(--kit-stage-fg); }
   & button.kit-mark { min-height: 26px; height: 26px; padding: 0 2px; border: 0; border-radius: 6px; box-shadow: none; font-size: var(--size-note); line-height: 26px; font-weight: var(--weight-strong); letter-spacing: -0.01em; font-variant-numeric: tabular-nums; text-align: center; white-space: nowrap; overflow: hidden; cursor: pointer; transition: transform 0.14s ease-out, box-shadow 0.14s ease-out; }
   & .kit-band button.kit-mark:is(:hover, :focus-visible) { outline: 2px solid #ffffff; outline-offset: 1px; }
   & button.kit-mark--more { --kit-mark: transparent; --kit-mark-fg: var(--kit-band-fg); }

@@ -152,7 +152,7 @@ export function BandPart({ id, title, note, action, panel, testId, children }: {
   );
 }
 
-export interface HorizonMark { key: string; label: string; /** Said while it is pointed at, and to a screen reader. */ about: string; late?: boolean; /** Only an approval is left. */ ready?: boolean; onOpen: () => void }
+export interface HorizonMark { key: string; label: string; /** Said while it is pointed at, and to a screen reader. */ about: string; late?: boolean; /** Only an approval is left. */ ready?: boolean; /** Where it stands on the work board: the mark has the colour it has there. */ stage?: "app" | "engineer" | "send"; onOpen: () => void }
 export interface HorizonDay { key: string; name: string; date: string; tone?: "late" | "today"; /** A day off with nothing due: drawn narrow. */ slim?: boolean; /** Its place among the month, for a day with nothing due: the number alone. */ short?: string; marks: HorizonMark[] }
 
 /** How many marks stand on one another before the next column begins (what is late) or the rest is a number (a day). */
@@ -181,7 +181,7 @@ export function Horizon({ label, days, legend, hint, onMore, week = false }: {
               <span className="kit-horizon__stack" style={{ gridTemplateColumns: `repeat(${wide(d)}, minmax(0, 1fr))` }}>
                 {more > 0 ? <button type="button" className="kit-part kit-mark kit-mark--more" onClick={onMore} aria-label={`${more} more, ${d.name} ${d.date}`}>+{more}</button> : null}
                 {shown.map((m, i) => (
-                  <button key={m.key} type="button" className={`kit-part kit-mark${m.late ? " kit-mark--late" : ""}${m.ready ? " kit-mark--ready" : ""}`} aria-label={m.about}
+                  <button key={m.key} type="button" className={`kit-part kit-mark${m.late ? " kit-mark--late" : ""}${m.stage ? ` kit-stage--${m.stage}` : m.ready ? " kit-mark--ready" : ""}`} aria-label={m.about}
                     style={{ "--kit-at": at + i } as CSSProperties} onClick={m.onOpen} onPointerEnter={() => setSaid(m.about)} onFocus={() => setSaid(m.about)} onBlur={() => setSaid(null)}>{m.label}</button>
                 ))}
               </span>

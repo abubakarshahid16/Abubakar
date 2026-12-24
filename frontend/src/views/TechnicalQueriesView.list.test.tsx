@@ -167,6 +167,18 @@ describe("the query list page", () => {
     window.history.replaceState(null, "", "/");
   });
 
+  it("opens on the kind the Dashboard's board named, a question of neither kind too (owner, 24 Dec 2026)", async () => {
+    window.history.replaceState(null, "", "/technicalQueries?kind=other");
+    render(<TechnicalQueriesView />);
+    const list = screen.getByLabelText("Technical query list");
+    await waitFor(() => expect(list.querySelectorAll(".kit-grouped__row")).toHaveLength(1));
+    const kinds = screen.getByRole("group", { name: "Show TQs or CFCs" });
+    expect(within(kinds).getAllByRole("button").map((b) => b.textContent)).toEqual(["All 3", "TQ 1", "CFC 1", "Other 1"]);
+    fireEvent.click(within(kinds).getByRole("button", { name: "TQ 1" }));
+    expect(list.querySelector(".kit-grouped__row")!.textContent).toContain("TQ-00012");
+    window.history.replaceState(null, "", "/");
+  });
+
   it("opens the first match when the open query is not among a filter's matches (F's walk, 27 Nov 2026)", async () => {
     api.get.mockImplementation((id: string) => Promise.resolve({ ok: true, data: rows.find((r) => r.id === id) }));
     render(<TechnicalQueriesView queryId="q1" />);

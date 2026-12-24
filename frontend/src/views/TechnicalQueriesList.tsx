@@ -53,6 +53,14 @@ export function mailboxWords(words: string): { word: string; detail?: string } {
   return { word, detail };
 }
 
+/** The kind named in the address, if it is one the two buttons know. */
+type Kind = "TQ" | "CFC" | "other";
+function kindFromAddress(): Kind | null {
+  const kind = new URLSearchParams(window.location.search).get("kind");
+  return kind === "TQ" || kind === "CFC" || kind === "other" ? kind : null;
+}
+const kindOf = (item: TechnicalQuery): Kind => (item.ref_type === "TQ" || item.ref_type === "CFC" ? item.ref_type : "other");
+
 export function TechnicalQueriesList(props: {
   chip: { words: string } | null; mailboxOpen: boolean; onToggleMailbox: () => void;
   loading: boolean; items: TechnicalQuery[]; activeFilters: number; quick: QuickView | null; onQuick: (view: QuickView | null) => void;
@@ -75,13 +83,13 @@ export function TechnicalQueriesList(props: {
   const { chip, items, quick } = props;
   const today = props.today ?? saudiDay(new Date().toISOString()) ?? "";
   // TQs AND CFCs APART (owner, 23 Dec 2026): one press, always in sight
-  const [kind, setKind] = useState<"TQ" | "CFC" | null>(null);
+  const [kind, setKind] = useState<Kind | null>(kindFromAddress); // "?kind=TQ": the Dashboard opens the kind that was pressed
   const [byNumber, setByNumber] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null); // the query whose deadline is being confirmed
-  const ofKind = (k: "TQ" | "CFC") => items.filter((item) => item.ref_type === k).length;
+  const ofKind = (k: Kind) => items.filter((item) => kindOf(item) === k).length;
   const mixed = ofKind("TQ") > 0 && ofKind("CFC") > 0;
   // the filters count what a press shows: the chosen kind only
-  const pool = items.filter((item) => !mixed || !kind || item.ref_type === kind);
+  const pool = items.filter((item) => !mixed || !kind || kindOf(item) === kind);
   const line = countLine(pool);
   const count = (view: QuickView) => pool.filter((item) => quickMatch(view, item, today)).length;
   const shown = pool.filter((item) => !quick || quickMatch(quick, item, today))
@@ -137,7 +145,7 @@ export function TechnicalQueriesList(props: {
       {props.panels.messages}
       {props.loading ? <Small>Loading queries</Small> : <>
         {mixed ? <div role="group" aria-label="Show TQs or CFCs" className="kit-row kit-gap-2">
-          {([[null, `All ${items.length}`], ["TQ", `TQ ${ofKind("TQ")}`], ["CFC", `CFC ${ofKind("CFC")}`]] as const).map(([k, words]) => (
+          {([[null, `All ${items.length}`], ["TQ", `TQ ${ofKind("TQ")}`], ["CFC", `CFC ${ofKind("CFC")}`], ...(ofKind("other") > 0 ? [["other", `Other ${ofKind("other")}`]] : [])] as Array<[Kind | null, string]>).map(([k, words]) => (
             <Button key={words} size="sm" variant={kind === k ? "primary" : "secondary"} aria-pressed={kind === k} onClick={() => setKind(k)}>{words}</Button>))}
         </div> : null}
         {items.length > 0 ? <Filters label="Inbox filters">

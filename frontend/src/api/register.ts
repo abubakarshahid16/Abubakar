@@ -29,7 +29,7 @@ export interface SameNumber {
 }
 
 /** What a paper may still need from a person, in the page's order. */
-export const REGISTER_NEEDS = ["role", "same_number", "kind", "number", "title", "revision", "not_read_yet"] as const;
+export const REGISTER_NEEDS = ["role", "same_number", "kind", "number", "title", "revision", "not_read_yet", "for_review"] as const;
 export type RegisterNeedId = (typeof REGISTER_NEEDS)[number];
 export interface RegisterNeed {
   id: RegisterNeedId;
