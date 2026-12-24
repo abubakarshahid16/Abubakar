@@ -154,6 +154,10 @@ COUNTS = (
     ("as of today how many TQs are open", 4),
     ("total TQs till today", 6),
     ("how many CFCs awaiting approval today", 1),
+    # the app's own words for it, typed back
+    ("how many CFCs are for an engineer to check", 1),
+    ("how many CFCs are waiting for an engineer to check", 1),
+    ("how many CFCs with a reply for an engineer to check", 1),
     ("how many tqs received up to 10 december", 4),
     ("how many tqs received before december", 2),
     ("how many tqs after 10 december", 2),
@@ -196,6 +200,7 @@ LISTS = (
     ("list the queries that are overdue", ["q03", "q07"]),
     ("what is overdue?", ["q03", "q07"]),
     ("show me the CFCs awaiting approval", ["q07"]),
+    ("which CFCs are for an engineer to check", ["q07"]),
     ("which queries are due today", ["q04"]),
     ("TQs received since 20 December", ["q01", "q02"]),
     ("which CFCs came in this month", ["q07", "q08", "q09"]),

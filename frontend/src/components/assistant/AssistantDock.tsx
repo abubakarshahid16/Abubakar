@@ -145,7 +145,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
   const seconds = useSeconds(Boolean(writing));
   // with no engine connected, a question the counts do not place ends in a bare fault: said with what does work
   const failed = failure && (thread.engineOff && /could not be completed/i.test(failure.message)
-    ? <p className="assistant-unread" role="alert">I could not read this as a count or a list, and Claude, which reads the rest, is not connected now. Try a full sentence, such as &ldquo;How many CFCs are waiting for approval?&rdquo;</p>
+    ? <p className="assistant-unread" role="alert">I could not read this as a count or a list, and Claude, which reads the rest, is not connected now. Try a full sentence, such as &ldquo;How many CFCs are for an engineer to check?&rdquo;</p>
     : <ErrorState error={failure} />);
   const inChat = () => onOpenChat(thread.id);
   const startNew = () => { insideFor.current = null; setAsides([]); thread.startNew(); };

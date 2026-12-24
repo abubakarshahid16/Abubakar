@@ -43,6 +43,7 @@ OPEN, OVERDUE, DUE, UNDATED, CONFIRM, UNAPPROVED = "open", "overdue", "due", "un
 _STATUS_WORDS: tuple[tuple[str, str], ...] = (
     (r"approved\s+(?:but|and)\s+(?:is\s+|are\s+)?not\s+(?:yet\s+)?(?:been\s+)?sent(?:\s+yet)?|(?:ready\s+)?to\s+(?:be\s+)?sen[dt]", inbox.APPROVED),
     (r"(?:awaiting|waiting(?:\s+for)?|waits?\s+for|needs?|needing|pending|ready\s+for|for)\s+(?:my\s+|our\s+|an?\s+|the\s+|your\s+|engineers?\s+)?(?:approval|review|approving|approve)"
+     r"|(?:awaiting\s+|waiting\s+)?(?:with\s+(?:a\s+)?repl(?:y|ies)\s+)?for\s+(?:an?\s+|the\s+)?engineers?\s+to\s+(?:check|review|approve)"
      r"|to\s+be\s+approved|(?:left\s+|need\s+|have\s+)?to\s+approve", inbox.AWAITING),
     (r"(?:not|isn t|aren t|haven t|hasn t|weren t|wasn t|never)\s+(?:yet\s+)?(?:been\s+)?approved(?:\s+yet)?|unapproved", UNAPPROVED),
     (r"(?:not|isn t|aren t|haven t|hasn t|weren t|wasn t|never)\s+(?:yet\s+)?(?:been\s+)?(?:answered|replied|closed|sent|finished|completed)(?:\s+yet)?|unanswered|unclosed|(?:awaiting|waiting(?:\s+for)?)\s+(?:an?\s+|our\s+|the\s+)?(?:reply|answer|response)|(?:have\s+|need\s+|still\s+|left\s+)*to\s+(?:be\s+)?(?:answer(?:ed)?|repl(?:y|ied)|respond(?:ed)?)(?:\s+to)?|outstanding|pending|still\s+open|open|opened|owed", OPEN),
@@ -1051,7 +1052,7 @@ _OURS_PERHAPS = re.compile(
 _PAPERS_TOO = frozenset(["agreement", "annex", "appendix", "exhibit", "spec", "specs", "code", "codes", "saes", "samss", "iso", "api", "asme", "nace", "astm", "iec", "nfpa", "ieee"])
 NOT_READ = (
     "I could not read this as a count or a list, and Claude, which reads the rest, cannot be asked now. "
-    "Try a full sentence, such as \u201cHow many CFCs are waiting for approval?\u201d, or ask again a little later."
+    "Try a full sentence, such as \u201cHow many CFCs are for an engineer to check?\u201d, or ask again a little later."
 )
 
 
