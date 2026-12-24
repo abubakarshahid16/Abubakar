@@ -1578,6 +1578,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
         # "retrievable" first on purpose: a read by paper alone keeps its own index, and with it the reading order of the rows
         "idx_chunks_retrievable_document ON chunks(retrievable, document_id)",
         "idx_chunks_parent ON chunks(parent_id, ordinal)",
+        # what search leaves out, added up by rule for the Dashboard, Documents and Ingestion: without it every opening read all of it
+        # with its text samples (24 Dec 2026: 775,591 rows, about a second)
+        "idx_exclusions_totals ON exclusions(scope, rule, document_id, text_length, clause_headings)",
     ):
         conn.execute("CREATE INDEX IF NOT EXISTS " + _index)
     for statement in VECTOR_GENERATION_SQL:
