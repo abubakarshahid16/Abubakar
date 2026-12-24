@@ -149,16 +149,15 @@ def test_an_older_query_stored_with_companys_words_is_read_without_them():
 
 
 def test_what_is_not_companys_box_stays_whole():
+    own = f"{PRE}CFC-908"
     ruling = [f"Code: {PRE}CFC-00111\n{ASK}\n{EVAL}\n{SECRET}\nQuery Closed: Yes"]
-    assert W.attachment(None, "old.pdf", ruling, f"{PRE}CFC-908") == ruling  # an earlier query's reply the contractor sent along
-    for page in ("5.1 COMPANY Instructions\nCONTRACTOR shall follow them.", "Response:\nThe vendor accepts the blue lid.", "COMPANY shall review the resolution of the conflict.\nThe lid is blue."):
-        assert W.attachment(None, "enclosure.pdf", [page], f"{PRE}CFC-908") == [page] and W.mail(page) == page
+    assert W.separate("old.pdf", ruling, own) == ruling  # an earlier query's reply the contractor sent along
+    for page in ("5.1 COMPANY Instructions\nCONTRACTOR shall follow them.", "8.4 COMPANY Response\nWithin 14 days.\n8.5 Costs\nNone.", "Response:\nThe vendor accepts the blue lid.",
+                 "COMPANY shall review the resolution of the conflict.\nThe lid is blue."):
+        assert W.separate("enclosure.pdf", [page], own) == [page] and W.mail(page) == page
+        assert W.separate(f"{PRE}CFC-00908 Attachment_1.pdf", [page], own) == [page]
     empty = [f"Code: {PRE}CFC-00908\n{ASK}\n{EVAL}\nWrite here\nQuery Closed: Yes / No"]
-    assert W.attachment(None, "x.pdf", empty, f"{PRE}CFC-908") == empty
-    # an empty title at the foot of a page: the next page may be the contractor's question that runs on
-    runs_on = [f"{PRE}CFC-00908\nThe lid is blue and\nCOMPANY Response:", "must the hinge be steel as well?\nCOMPANY Response:\nName:"]
-    assert W.attachment(None, "x.pdf", runs_on, f"{PRE}CFC-908") == runs_on
-    # the older message quoted below a box in an e-mail is not the box
+    assert W.separate("x.pdf", empty, own) == empty
     quoted = f"Hello\n{EVAL}\n{SHORT}\nFrom: invented sender\n{ASK}"
     assert "purple" not in W.mail(quoted) and ASK in W.mail(quoted)
 
@@ -185,3 +184,115 @@ def test_a_person_sees_companys_words_before_there_is_a_reply():
     query_id, _docs = _query("pdf")
     assert "purple varnish" in F.with_answer({"id": query_id, "drafts": []})["company_text"]
     assert "company_text" not in F.with_answer({"id": query_id, "drafts": [], "attachment_text_hidden": True})
+
+
+NEW = "Please confirm if green rubber may be used instead?"
+CLOSED = "\nQuery Closed: Yes / No"
+
+
+def _apart(*pages, name="x.pdf"):
+    return W.separate(name, list(pages), f"{PRE}CFC-908")
+
+
+@pytest.mark.parametrize("pages", [
+    [f"Code: {PRE}CFC-00908\n{ASK}\nCOMPANY Response (Rev 0):\n{SECRET}\nCONTRACTOR Response (Rev 1):\n{NEW}\nCOMPANY Response (Rev 1):{CLOSED}"],
+    [f"Code: {PRE}CFC-00908\n{ASK}\n{EVAL}\n{SECRET}\nCONTRACTOR's further query dated 3 May:\n{NEW}\n{BOX2}{CLOSED}"],
+    [f"Code: {PRE}CFC-00908\nTank\n{EVAL}\n{BOX2}", f"Description of the matter\nThe lining of the tank is not made any more.\n{NEW}"],
+    [f"Code: {PRE}CFC-00908\nCONTRACTOR QUERY\nCOMPANY RESPONSE\nThe lining is not made any more.\n{NEW}{CLOSED}"],
+    [f"Code: {PRE}CFC-00908\n{ASK}\n{EVAL}\n{SECRET}", "and the purple varnish is refused on the roof too.\nNothing else changes."],
+])
+def test_the_contractors_words_are_never_taken_out_where_it_is_not_certain_whose_they_are(pages):
+    """The second reviews of 24 Dec 2026: a rule for every layout took the contractor's new question out of some of them. Nothing is taken out there."""
+    apart = _apart(*pages)
+    assert apart is None or ("purple" not in " ".join(apart) and (NEW not in " ".join(pages) or NEW in " ".join(apart)))
+
+
+def test_the_same_words_in_two_boxes_and_each_form_of_a_file_by_its_own_number():
+    twice = [f"Code: {PRE}CFC-00908\n{ASK}\n{EVAL}\n{SECRET}{CLOSED}", f"{BOX2}\n{SECRET}{CLOSED}"]
+    assert "purple" not in " ".join(_apart(*twice)) and ASK in _apart(*twice)[0]
+    same = [f"Code: {PRE}CFC-00908\n{ASK}\n{EVAL}\n{SECRET}{CLOSED}"] * 2
+    assert "purple" not in " ".join(_apart(*same))
+    ruling = f"Code: {PRE}CFC-00111\n{ASK}\n{EVAL}\nThe old lid was refused by COMPANY.{CLOSED}"
+    bound = _apart(same[0], ruling, "Its sketch.")
+    assert "purple" not in bound[0] and bound[1:] == [ruling, "Its sketch."]
+    assert _apart(ruling, ruling.replace("111", "112")) == [ruling, ruling.replace("111", "112")]
+
+
+def test_where_it_is_not_certain_no_reply_is_written_by_itself(monkeypatch):
+    from app import technical_query_app_draft as D
+
+    asked: list[str] = []
+    monkeypatch.setattr(D, "claude_only", lambda: True)
+    monkeypatch.setattr(D, "enqueue", lambda q, c: asked.append(q))
+    first = _mail("Response", {"x.pdf": _pdf([f"Code: {PRE}CFC-00908\n{ASK}\n{EVAL}\n{SECRET}", "It stays so. Please note the purple roof."]), "y.pdf": _form("CFC-00907", ASK, SECRET)})
+    F.split_query(first)
+    unsure, sure = _queries()[f"{PRE}CFC-908"], _queries()[f"{PRE}CFC-907"]
+    for q in (unsure, sure):
+        _read(q)
+        assert D.after_preparation(q, {"user_id": "u1"})
+    assert asked == [sure] and W.certain(sure) and not W.certain(unsure)
+    assert "purple" in F.with_answer({"id": unsure, "draft_note": F.ANSWERED_NOTE})["company_text"]
+
+
+def test_an_e_mails_new_question_under_a_pasted_answer_stays():
+    body = f"Dear all,\nWe refer to your answer.\n{EVAL}\n{SECRET}\n\nThe lining is not made any more.\n{NEW}"
+    assert "purple" not in W.mail(body) and NEW in W.mail(body) and W.LEFT_OUT in W.mail(body)
+    assert W.mail(f"COMPANY Response: Pending\n{NEW}") == f"COMPANY Response: Pending\n{NEW}"
+    assert W.mail(f"COMPANY Response:\nThe blue lid.\n\n{NEW}") == f"COMPANY Response:\n{W.LEFT_OUT}\n\n{NEW}"
+
+
+def test_a_scan_with_a_stamp_is_read_as_every_other_step_reads_it(monkeypatch):
+    _query_id, docs = _query("pdf")
+    page = f"Code: {PRE}CFC-00908\n{ASK}\n{EVAL}\n{SECRET}{CLOSED}"
+    with db.connect() as conn:
+        conn.execute("UPDATE pages SET text='DocuSign Envelope ID: 0-0', needs_ocr=1 WHERE document_id=?", (docs[0],))
+        conn.execute("INSERT INTO page_ocr(document_id, page_no, text, char_count, engine, model, dpi, box_count, seconds, recognised_at, batch_no) VALUES (?, 1, ?, 9, 'x', 'x', 300, 1, 1, '2026-01-01', 1)", (docs[0], page))
+        monkeypatch.setattr(M.part_search, "readings_of", lambda *a, **k: [{"label": "Page picture", "document_id": docs[0], "page_no": 1, "status": "read", "text": page}])
+        assert "purple" not in M._attachment(conn, docs[0], 1, "x", "x.pdf", f"{PRE}CFC-908")
+        conn.execute("DELETE FROM page_ocr")  # not read here: the picture's reading is all there is, and it passes the same rule
+        given = M._attachment(conn, docs[0], 1, "x", "x.pdf", f"{PRE}CFC-908")
+    assert "purple" not in given and "which lining" in given
+
+
+def test_an_earlier_answer_the_contractor_quotes_in_its_own_request_is_the_contractors():
+    """Live, 24 Dec 2026: "Client Response:" inside the request of a form with COMPANY's own boxes took the whole request for COMPANY's words."""
+    request = f"{ASK}\nClient Response: the blue lining was confirmed in the bid.\nThe contractor cannot buy it any more.\n{NEW}"
+    for name in ("x.pdf", "x.docx"):
+        empty = f"Code: {PRE}CFC-00908\n{request}\n{EVAL}\n{BOX2}{CLOSED}"
+        assert _apart(empty, name=name) == [empty] and C.own_reply([empty])[0] == ""
+        filled = _apart(f"Code: {PRE}CFC-00908\n{request}\n{EVAL}\n{SECRET}\n{BOX2}\n{SHORT}{CLOSED}", name=name)
+        assert request in filled[0] and "purple" not in filled[0]
+
+
+def test_no_picture_with_companys_words_is_handed_to_the_reader_of_pictures(monkeypatch):
+    from app import docx_unread as U
+
+    _query_id, docs = _query("pdf")
+    with db.connect() as conn:
+        conn.execute("INSERT INTO pages(document_id,page_no,text,char_count,batch_no) VALUES(?,2,'The sketch of the tank.',9,1)", (docs[0],))
+        assert W.closed_pictures(conn, docs[0], "x.pdf", f"{PRE}CFC-908") == {1}
+    _query_id, docs = _query("word")
+    monkeypatch.setattr(U, "parts", lambda path: [U.Part("picture", 1, "", ASK), U.Part("picture", 2, "", EVAL)])
+    with db.connect() as conn:
+        assert W.closed_pictures(conn, docs[0], "x.docx", f"{PRE}CFC-908") == {2}
+
+
+@pytest.mark.parametrize("pages", [
+    [f"Code: {PRE}CFC-00908\n{ASK}\n{EVAL}\n{SECRET}", f"{BOX2}\n{SECRET}\nQuery Closed: Yes / No"],
+    [f"Code: {PRE}CFC-00908\n{ASK}\n{EVAL}\nCOMPANY refuses it.", "The purple varnish is refused on the roof too.\nNothing else changes."],
+    [f"Code: {PRE}CFC-00908\n{ASK}\n{EVAL}\n{SECRET}\nName:\nSignature:", "The purple varnish is refused on the roof too."],
+])
+def test_a_file_where_it_is_not_certain_goes_to_no_step_of_the_app(pages, app):
+    """The question is read by code, the file is not given, and the query says so: nothing is lost silently."""
+    F.split_query(_mail("Response", {"x.pdf": _pdf(pages)}))
+    query_id = _queries()[f"{PRE}CFC-908"]
+    docs = _read(query_id)
+    tq.prepare_evidence(query_id, frozenset(docs), "u1", True, True, "u1")
+    item = tq.get(query_id, "u1", True, True)
+    assert not any("purple" in s for s in app) and "which lining is needed" in item["proposed_question"]
+    assert any(W.NOT_GIVEN in r["line"] for r in item["attachment_reading"])
+    with db.connect() as conn:
+        given = M.material(conn, query_id, None)[0]
+        assert "purple" not in given and W.NOT_GIVEN in given
+        assert 1 in W.closed_pictures(conn, docs[0], "x.pdf", f"{PRE}CFC-908")
+    assert M.form_begun(docs[0])

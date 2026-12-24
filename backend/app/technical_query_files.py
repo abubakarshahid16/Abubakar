@@ -19,7 +19,7 @@ A file that was not read (a list, an old .doc) is named on every new query; one 
 The e-mail's query keeps its own form when it has one. When none is left it is closed, with a sentence that names the new queries; its
 e-mail, its files and any reply written for it stay there. Nothing is deleted and nothing is sent.
 
-A form COMPANY HAS ALREADY ANSWERED (`given_answer`) gets the app's own reply too (owner, 24 Dec 2026): the page shows COMPANY's own words beside it.
+A form COMPANY HAS ALREADY ANSWERED (`given_answer`) gets the app's own reply too (owner, 24 Dec 2026) when COMPANY's words can be told apart for certain: the page shows COMPANY's own words beside it.
 
 Each stored e-mail is looked at once (`query_messages.files_checked_at`, set last, so a stop half way is taken up again). The way back:
 TECHNICAL_QUERY_BUNDLE_SPLIT_ENABLED=false."""
@@ -116,7 +116,9 @@ def pages_of(document_id: str) -> list[str]:
         except FormError:  # it draws too much to be read here: what the app read when the file came in
             pages = []
         if any(p.strip() for p in pages):
-            return pages
+            with connect() as conn:  # a scan with only a stamp of its own text: the app's reading of the page, as every other step reads it
+                read = {r["page_no"]: r["ocr_text"] for r in tq._source_pages(conn, document_id, 1, len(pages)) if r["needs_ocr"] and (r["ocr_text"] or "").strip()}
+            return [read.get(n, p) for n, p in enumerate(pages, start=1)]
         with connect() as conn:
             return [tq._page_text(p) for p in tq._source_pages(conn, document_id, 1, tq.ATTACHMENT_PAGES_READ)]
     except Exception as exc:  # noqa: BLE001 - logged by its class; the file name still gives a number

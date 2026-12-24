@@ -389,7 +389,7 @@ def test_an_attachment_not_reached_is_not_counted_as_read(app_lane, monkeypatch)
     _attach(item["id"], "att-b", filename="invented-b.pdf", sha="34" * 32)
     calls: list = []
 
-    def one_then_stop(conn, doc, paper, model, cancelled=None):
+    def one_then_stop(conn, doc, paper, model, cancelled=None, skip=()):
         paper = _fake_parts_read(conn, doc, paper, model, cancelled)
         calls.append(doc)  # the first attachment is read to the end, then Stop
         return paper
@@ -416,7 +416,7 @@ def test_an_attachment_stopped_half_way_is_not_counted_as_read(app_lane, monkeyp
     _attach(item["id"], "att-a")
     calls: list = []
 
-    def stopped_inside(conn, doc, paper, model, cancelled=None):
+    def stopped_inside(conn, doc, paper, model, cancelled=None, skip=()):
         calls.append(
             doc
         )  # Stop comes while this attachment is being read: its part is stored as stopped

@@ -212,9 +212,10 @@ def _blocked(conn, doc: str) -> bool:
 
 
 def _as_seen(conn, doc: str, numbers: list[int], texts: list[str]) -> list[str]:
-    """Each page's text, for a scanned page without any the app's own reading of it: a form on paper holds COMPANY's words too."""
-    read = {int(r[0]): str(r[1] or "") for r in conn.execute("SELECT page_no, text FROM page_ocr WHERE document_id = ?", (doc,))} if any(not t.strip() for t in texts) else {}
-    return [t if t.strip() else read.get(n, "") for n, t in zip(numbers, texts, strict=True)]
+    """Each page's text, for a scanned page (it may hold a stamp of its own text) the app's own reading of it: a form on paper holds COMPANY's words too."""
+    read = {int(r[0]): (str(r[1] or ""), r[2]) for r in conn.execute(
+        "SELECT o.page_no, o.text, p.needs_ocr FROM page_ocr o LEFT JOIN pages p ON p.document_id = o.document_id AND p.page_no = o.page_no WHERE o.document_id = ?", (doc,))}  # fmt: skip
+    return [said if (said := read.get(n, ("", 0))[0]).strip() and (read[n][1] or not t.strip()) else t for n, t in zip(numbers, texts, strict=True)]
 
 
 def _attachment(conn, doc: str, n: int, media_type: str, name: str | None = None, own: str | None = None) -> str:
@@ -231,19 +232,23 @@ def _attachment(conn, doc: str, n: int, media_type: str, name: str | None = None
     from . import technical_query_company_words as company
 
     seen = _as_seen(conn, doc, [int(p[0]) for p in pages], texts) if name else texts
-    rest = company.attachment(doc, name, seen, own) if name else seen
+    rest = company.separate(name, seen, own) if name else seen
+    unsure = rest is None
+    if unsure:
+        rest = company.before_the_boxes(seen)
     begun = rest != seen
-    said = [t if was == now else now if t.strip() else "" for t, was, now in zip(texts, seen, rest, strict=True)]
+    said = [t if was == now else now for t, was, now in zip(texts, seen, rest, strict=True)]
     body = "\n".join(f"[page {p[0]}] {text.strip()}" for p, text in zip(pages, said, strict=True) if text.strip())
     found = part_search.readings_of(conn, doc, {doc}, full=True)
     if name and str(name).lower().endswith(".docx"):  # a picture in COMPANY's box is COMPANY's too; a text box may hold the whole box
         closed = company.closed_parts(doc, seen) if begun or any(company.names_box(line) for page in seen for line in page.splitlines()) else set()
         found = [h for h in found if closed is not None and (h.get("kind"), h.get("part_no")) not in closed]
-        found = [{**h, "text": company.without([str(h["text"])], own_form=False)[0]} for h in found]
     elif begun:  # a whole page was read from its picture: only a page without COMPANY's words
         open_pages = {p[0] for p, was, now in zip(pages, seen, rest, strict=True) if was == now}
         found = [h for h in found if h.get("page_no") in open_pages]
-    readings = part_search.as_context(found)
+    if name:
+        found = [{**h, "text": text} for h in found if (text := company.reading(str(h["text"]), own)).strip()]
+    readings = "" if unsure else part_search.as_context(found)
     kind = _KIND.get(str(media_type or ""), "file")
     status = conn.execute(
         "SELECT status FROM documents WHERE id = ?", (doc,)
@@ -288,7 +293,7 @@ def form_begun(document_id: str) -> bool:
             "SELECT DISTINCT m.query_id, a.filename FROM query_attachments a JOIN query_messages m ON m.id = a.message_id WHERE a.document_id = ? AND m.is_inbound = 1", (document_id,)).fetchall()  # fmt: skip
         pages = conn.execute("SELECT page_no, text FROM pages WHERE document_id = ? ORDER BY page_no", (document_id,)).fetchall()
         seen = _as_seen(conn, document_id, [int(p[0]) for p in pages], [str(p[1] or "") for p in pages])
-        return any(written(document_id, str(name or ""), seen, _own(conn, query_id)) for query_id, name in queries)
+        return any(written(str(name or ""), seen, _own(conn, query_id)) for query_id, name in queries)
 
 
 def material(conn, query_id: str, allowed_document_ids) -> tuple[str, frozenset[str]]:

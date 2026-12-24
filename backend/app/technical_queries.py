@@ -1839,9 +1839,7 @@ def prepare_evidence(
     from . import technical_query_company_words, technical_query_questions
 
     # COMPANY's own words leave here, once: the question, the sources and the reply are all worked out from what the contractor wrote
-    context = technical_query_company_words.context(context, current.get("ref_key"), page_docs)
-    page_docs = [d for c, d in zip(context, page_docs, strict=True) if c["text"].strip()]
-    context = [c for c in context if c["text"].strip()]
+    context = technical_query_company_words.context(context, current.get("ref_key"))
     pages_sent = technical_query_questions.asking([{**c, "document_id": d} for c, d in zip(context, page_docs, strict=True)], current.get("ref_key"))
     asked_in = technical_query_questions.asking(context, current.get("ref_key"))  # the same pages, as they are stored
     stored = None
@@ -1850,8 +1848,11 @@ def prepare_evidence(
             stored = conn.execute("SELECT proposed_question, proposed_questions, proposal_note FROM technical_queries WHERE id=?", (query_id,)).fetchone()
         proposals, proposal_note = json.loads(stored["proposed_questions"] or "[]"), stored["proposal_note"] or ""
     else:
-        technical_query_questions.record_consent(query_id, pages_sent, actor_user_id or user_id)  # before anything goes to the Claude app
-        proposals, proposal_note = technical_query_questions.from_pages(pages_sent, progress)
+        to_ask, kept_back = technical_query_company_words.for_the_app(pages_sent, current.get("ref_key"))
+        technical_query_questions.record_consent(query_id, to_ask, actor_user_id or user_id)  # before anything goes to the Claude app
+        proposals, proposal_note = technical_query_questions.from_pages(to_ask, progress)
+        if kept_back:
+            reading.append({"filename": "", "pages_read": 0, "page_count": None, "line": f"{', '.join(sorted(kept_back))}: {technical_query_company_words.NOT_GIVEN}. Check the question against the form."})
     # a question read from fewer pages of the form than ask something, or short beside its request section, is said on the query
     # (live read of 22 Dec 2026: the real ask was on page 2)
     reading += [*technical_query_questions.reading_notes(asked_in, proposals), *technical_query_questions.not_asked_in(context, asked_in)]

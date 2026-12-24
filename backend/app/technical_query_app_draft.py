@@ -49,6 +49,8 @@ APP_NOT_READY = "The Claude app is not ready now (not connected, or answering a 
 NOT_AUTOMATIC = "Not written by itself: only a new query's first reply is. Press Write the reply: the Claude app writes it"
 #: The draft note when the app answered but wrote no reply; the reason follows.
 NOT_WRITTEN = "The Claude app did not write the reply"
+#: No reply by itself: the writer would have read COMPANY's own words (`technical_query_company_words`).
+NOT_APART = f"{NOT_WRITTEN}: words in COMPANY's boxes of this form could not be told apart from the contractor's for certain; read the form first"
 
 _lock = threading.Lock()
 _wake = threading.Event()
@@ -91,7 +93,13 @@ def after_preparation(query_id: str, caller: dict) -> bool:
     writes it, the way back). A new query is queued; an existing one gets `NOT_AUTOMATIC` unless it already has a reply."""
     if not claude_only():
         return False
-    # a form that already holds COMPANY's words gets our own reply too (owner, 24 Dec 2026): the writer never sees those words, the page shows them beside the reply
+    from . import technical_query_company_words, technical_query_files
+
+    # a form that already holds COMPANY's words gets our own reply too (owner, 24 Dec 2026): the writer never sees those words, the page shows them beside the
+    # reply. Where they cannot be told from the contractor's for certain, no reply is written by itself: a form that reads as answered shows COMPANY's words
+    if _new(query_id) and not technical_query_company_words.certain(query_id):
+        _note(query_id, ANSWERED_NOTE if technical_query_files.given_answer(query_id) else NOT_APART)
+        return True
     if caller.get("user_id") and _new(query_id):
         enqueue(query_id, caller)
         return True
