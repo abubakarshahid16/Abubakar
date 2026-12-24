@@ -38,7 +38,7 @@ from . import answer as answer_mod
 from . import analysis as analysis_mod
 from . import chat_answers, chat_original_pages, chat_reference
 from . import chat_db_tools, chat_records
-from . import chat_agentic, chat_comparison, chat_continuation, chat_counts, chat_documents_compare, chat_library_counts, chat_queries
+from . import chat_agentic, chat_comparison, chat_continuation, chat_counts, chat_documents_compare, chat_library_counts, chat_queries, chat_query_reader
 from . import chat_project_facts
 from . import family_search
 from . import chat_model
@@ -955,7 +955,9 @@ def ask(
     # after the typed words were routed. The typed words are what is stored; the name serves this turn's search only.
     beside = {"user_id": conversation.get("owner_user_id"), "is_admin": include_unowned_records, "readable": allowed_document_ids | query_attachment_ids}
     open_query = query_id if explain_of is None and not document_ids and document_id is None else None
-    of_open_query = chat_queries.answer(question, **beside, about=open_query) if open_query else None
+    # a question the word rules cannot place whole is read by the connected Claude app into a closed form; code counts either way
+    reader = chat_query_reader.for_turn(conversation_id, app_turn is not None)
+    of_open_query = chat_queries.answer(question, **beside, about=open_query, reader=reader) if open_query else None
     named: chat_queries.Named | None = None
     conn = connect()
     understood: dict | None = None
@@ -1234,8 +1236,9 @@ def ask(
             user_id=conversation.get("owner_user_id"),
             is_admin=include_unowned_records,
             readable=allowed_document_ids | query_attachment_ids,
+            reader=reader,
         )
-        if asks_the_app
+        if asks_the_app and not open_query  # beside an open query it was asked above
         else None
     )
     counted = counted or (

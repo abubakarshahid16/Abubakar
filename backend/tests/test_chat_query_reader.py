@@ -1,0 +1,139 @@
+"""Claude reads the question, code counts (`chat_query_reader`). Invented queries; the engine is a stand-in.
+
+  R1 the engine is asked only when the word rules could not place every word, and is given no record;
+  R2 an answer outside the form is not used: the word rules answer as before;
+  R3 every number is the one the plain question gives; a condition the form cannot hold is said, never dropped;
+  R4 not sure: one line is asked back, and the next question is read with it.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import date
+
+import pytest
+
+from app import chat_queries
+from app import chat_query_reader as reader_
+from app import reasoning_provider as rp
+from tests.test_chat_queries import (  # noqa: F401 - the seeded queries are its fixture
+    ask,
+    storage,
+)
+
+TODAY = date(2026, 12, 24)
+BLANK = {"about": "queries", "want": "count", "kinds": [], "number": "", "statuses": [], "days_of": "", "from": "", "to": "", "contractor": "", "discipline": "", "mine": False,
+         "detail": "status", "not_held": "", "ask_back": ""}  # fmt: skip
+
+
+class Engine:
+    def __init__(self, **said):
+        self.text, self.packets = json.dumps(BLANK | said), []
+
+    def reason(self, packet, cancel=None):
+        self.packets.append(packet)
+        return rp.Response(text=self.text, provider="claude", model_tag="m", digest="d", finish_reason="stop", prompt_sha256="p")
+
+
+def by(engine, question, about=None):
+    return chat_queries.answer(question, user_id="u1", readable=frozenset(), about=about, reader=lambda q, beside: reader_.read(q, today=TODAY, beside=beside, provider=engine))
+
+
+def ids(out):
+    return sorted(r["id"] for r in out["query_records"]["rows"])
+
+
+@pytest.mark.parametrize("question", ("How many TQs are overdue?", "What came yesterday?", "what needs my approval today", "status of TQ-9053", "whats overdue"))
+def test_a_question_the_rules_place_whole_asks_no_engine(question):
+    engine = Engine()
+    assert by(engine, question) == ask(question) and not engine.packets
+
+
+@pytest.mark.parametrize("question", ("What does the contract say about pipe class?", "thanks", "summarise this document", "which standard is applicable for the valves on this page"))
+def test_a_question_about_papers_asks_no_engine(question):
+    engine = Engine()
+    assert by(engine, question) is None and not engine.packets
+
+
+def test_the_engine_is_given_the_question_and_the_day_and_no_record():
+    engine = Engine(statuses=["awaiting_approval"], kinds=["TQ"])
+    by(engine, "any tq pendng aprovl for me to look")
+    packet = engine.packets[0]
+    assert "2026-12-24" in packet.prompt and "pendng aprovl" in packet.prompt
+    assert not any(word in packet.prompt + packet.system for word in ("Invented", "Sample Steel", "INV-", "9053"))
+
+
+@pytest.mark.parametrize("typed, said, plain", (
+    ("any tq pendng aprovl for me to look", {"want": "list", "kinds": ["TQ"], "statuses": ["awaiting_approval"]}, "which TQs are awaiting approval"),
+    ("cfc approvel left hw much", {"kinds": ["CFC"], "statuses": ["awaiting_approval"]}, "how many CFCs are awaiting approval"),
+    ("stuff that came in the last couple of days", {"want": "list", "days_of": "came", "from": "2026-12-23", "to": "2026-12-24"}, "which queries came from 23 December to 24 December"),
+    ("tqs from smple steel pls count", {"kinds": ["TQ"], "contractor": "smple steel"}, "how many TQs from Sample Steel Co"),
+    ("which we approved these days and when", {"want": "list", "days_of": "approved", "from": "2026-12-20", "to": "2026-12-24"}, "which queries did we approve from 20 December to 24 December"),
+    ("tell which contractor bothers us most with queries", {"want": "per_contractor"}, "queries per contractor"),
+    ("late ones among cfcs nobody approved so far pls", {"want": "list", "kinds": ["CFC"], "statuses": ["overdue", "not_approved"]}, "which CFCs are overdue and not approved"),
+))  # fmt: skip
+def test_the_count_is_the_one_of_the_plain_question(typed, said, plain):
+    out, other = by(Engine(**said), typed), ask(plain)
+    assert out["answer"].split("\n")[0] == other["answer"].split("\n")[0] and ids(out) == ids(other)
+
+
+def test_what_the_form_cannot_hold_is_said_and_gives_no_number():
+    out = by(Engine(statuses=["overdue"], not_held="about valves"), "how many overdue ones are about valves then")
+    assert "could not work out" in out["answer"] and "about valves" in out["answer"]
+    both = by(Engine(statuses=["open"], days_of="approved", **{"from": "2026-12-01"}), "how many open queries got approval lately")
+    assert "could not work out" in both["answer"]
+
+
+@pytest.mark.parametrize("text", ("", "no", json.dumps(BLANK | {"want": "guess"}), json.dumps(BLANK | {"more": 1}), json.dumps(BLANK | {"from": "2026-12-01"}), json.dumps(BLANK | {"days_of": "came"}),
+                                  json.dumps(BLANK | {"days_of": "came", "from": "2026-12-09", "to": "2026-12-01"}), json.dumps(BLANK | {"want": "one"}), json.dumps(BLANK | {"number": "all"})))  # fmt: skip
+def test_an_answer_outside_the_form_is_not_used(text):
+    engine = Engine()
+    engine.text = text
+    assert reader_.checked(text, TODAY) is None
+    assert by(engine, "how many urgent TQs are there") == ask("how many urgent TQs are there")
+
+
+def test_an_engine_that_fails_leaves_the_rules_and_the_guess_is_said():
+    class Away:
+        def reason(self, packet, cancel=None):
+            raise RuntimeError("away")
+
+    out = by(Away(), "how many tqs are aproved")
+    assert out["answer"].split("\n")[0] == ask("how many tqs are approved")["answer"].split("\n")[0] and "I read \u201caproved\u201d as \u201capproved\u201d" in out["answer"]
+
+
+def test_not_sure_asks_back_in_one_line_without_a_number():
+    out = by(Engine(about="unclear", ask_back="Do you mean the ones that came in, or the ones waiting for you?"), "how many new things are there for me now")
+    assert out["answer"] == "Do you mean the ones that came in, or the ones waiting for you?" and out["query_records"] is None
+    for bad in ("There are 5 of them, all?", "It is fine.", "x" * 200 + "?"):
+        assert by(Engine(about="unclear", ask_back=bad), "how many new things are there for me now")["answer"] == reader_.NOT_SURE
+
+
+def test_the_open_query_is_told_and_its_papers_are_not():
+    assert ids(by(Engine(about="open_query", want="one", detail="can_send"), "ok to shoot this over nw", about="q03")) == ["q03"]
+    assert by(Engine(about="open_query", want="one", detail="can_send"), "ok to shoot this over nw", about="q03")["answer"].startswith("Not yet")
+    assert by(Engine(about="open_query", want="one", not_held="why the pipe is thin"), "when was this and why is the pipe thin", about="q03") is None
+    assert by(Engine(about="other"), "is this one ok for any new valves", about="q03") is None
+
+
+def test_a_query_of_another_person_stays_unknown():
+    out = by(Engine(want="one", number="TQ-9099"), "wheres tq nr 9099 gone to now")
+    assert "There is no TQ-9099 among the queries you may see" in out["answer"]
+
+
+def test_the_answer_to_what_was_asked_back_is_read_with_it():
+    from app import chat, db
+
+    convo = chat.create_conversation()["id"]
+    assert reader_._asked_back(convo) is None
+    conn = db.connect()
+    chat._insert_message(conn, convo, role="user", text="how many new", resolved_question="", carried_terms=[])
+    chat._insert_message(conn, convo, role="assistant", text="Came in, or waiting?", answer_type="guidance", reason=None, explains_id=None, payload={"input_kind": "records_question"})
+    assert reader_._asked_back(convo) == ("how many new", "Came in, or waiting?")
+    engine = Engine()
+    reader_.read("waiting", today=TODAY, beside=False, before=reader_._asked_back(convo), provider=engine)
+    assert "THE APP ASKED BACK: Came in, or waiting?" in engine.packets[0].prompt
+
+
+def test_only_a_turn_bound_to_the_connected_app_has_a_reader():
+    assert reader_.for_turn("c1", False) is None and reader_.for_turn("c1", True) is not None

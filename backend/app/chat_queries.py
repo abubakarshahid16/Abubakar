@@ -25,6 +25,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from . import technical_query_inbox as inbox
+from .chat_query_reader import Reader
 from .db import connect
 
 REASON = "counted from the app's own records of the queries"
@@ -182,6 +183,8 @@ class Asked:
     #: a contractor's name or code, or a discipline code, as the rows hold it
     contractor: str | None = None
     discipline: str | None = None
+    #: only those with no discipline recorded
+    blank: bool = False
     todo: bool = False
     #: a time that was said and that this answer cannot use ("overdue this week")
     unused: str = ""
@@ -205,10 +208,11 @@ def _norm(text: str) -> str:
     return " ".join(re.sub(r"[^\w&]", " ", (text or "").lower().replace("&", " & ")).split())
 
 
-def _spelled(text: str) -> str:
-    """`text` with a misspelt word of the app's own vocabulary put right ("recieved", "contarctor")."""
+def _spelled(text: str, guessed: list[tuple[str, str]] | None = None) -> str:
+    """`text` with a misspelt word of the app's own vocabulary put right ("recieved", "contarctor"); `guessed` gets each (word, taken as)."""
     out: list[str] = []
     for word in " ".join(_SHORT.get(w, w) for w in text.split()).split():
+        typed = word
         if out and out[-1] == "how" and word != "money" and difflib.SequenceMatcher(None, word, "many").ratio() >= 0.75:
             word = "many"
         if out and word == "many" and out[-1] in ("hw", "hwo", "ho", "hoe", "who"):
@@ -219,6 +223,8 @@ def _spelled(text: str) -> str:
                 # "approvel" is as near to one as to the other, and they mean the opposite: the word before decides, else it is not guessed
                 near = ["approval"] if out and out[-1] in _BEFORE_APPROVAL else []
             word = near[0] if near else word
+        if word != typed and guessed is not None:
+            guessed.append((typed, word))
         out.append(word)
     said = " ".join(out)
     for pattern, words in _REWORDED:
@@ -852,20 +858,40 @@ def _only_number(words: str) -> bool:
     return about.only_a_number(words)
 
 
-def answer(question: str, *, user_id: str | None = None, is_admin: bool = False, readable: frozenset[str] | None = None, about: str | None = None) -> dict | None:
+def answer(question: str, *, user_id: str | None = None, is_admin: bool = False, readable: frozenset[str] | None = None, about: str | None = None, reader: Reader | None = None) -> dict | None:
     """The chat answer to a question about the technical queries themselves (None: not one). `readable`: the files the person may open,
     their query attachments included; a deadline from any other file is not told. `about`: the query open beside the assistant, which
-    "it" and "this" mean."""
+    "it" and "this" mean. `reader`: Claude reads a question the word rules cannot place whole (`chat_query_reader`); code still counts."""
     from . import technical_queries
 
     text = _spelled(_norm(question))
     today = inbox.today()
     if not technical_queries.enabled():
         return None
+    guessed: list[tuple[str, str]] = []
+    _spelled(_norm(question), guessed)
+    told = _by_rules(question, text, today, user_id, is_admin, readable, about)
+    if told is not None and told[1] and not guessed:
+        return told[0]  # every word is one the rules know
+    if reader is not None and _may_be_ours(question, text, about):
+        form = reader(question, bool(about))
+        if form is not None:
+            return _from_form(question, form, user_id, is_admin, readable, about, today)
+    if told is None:
+        return None
+    if guessed:  # nobody confirmed the guess: it is said
+        note = "I read " + ", ".join(f"\u201c{a}\u201d as \u201c{b}\u201d" for a, b in guessed) + "."
+        told[0]["answer"] = f"{told[0]['answer']}\n\n{note}"
+        told[0]["query_records"]["summary"] += f"\n{note}"
+    return told[0]
+
+
+def _by_rules(question: str, text: str, today: date, user_id: str | None, is_admin: bool, readable: frozenset[str] | None, about: str | None) -> tuple[dict, bool] | None:
+    """(the answer read by the word rules, whether every word of the question has its place)."""
     if about and _stands(question) and (points_here(question) or asked(question, None, today) is None):
         rows = _rows(user_id, is_admin, readable)
         if here := [r for r in rows if r.row["id"] == about]:
-            return _one(question, Asked(), rows, here)
+            return _one(question, Asked(), rows, here), True
     if not (_NOUN.search(text) or _ONE.search(text) or _TODO.match(text) or _FULL.search(question or "") or asked(question, None, today)):
         return None  # no database read for a question that is not about the queries
     from . import chat_records
@@ -877,9 +903,93 @@ def answer(question: str, *, user_id: str | None = None, is_admin: bool = False,
     if got is None:
         return None
     if got.todo:
-        return _todo(question, rows, is_admin, got.unused)
+        return _todo(question, rows, is_admin, got.unused), True
     if got.one or got.reference:
-        return _one(question, got, rows)
+        return _one(question, got, rows), True
+    return _counted(question, got, rows, user_id, is_admin, today), not got.left
+
+
+#: Words that make a question worth reading as one about the queries, once the rules could not place all of it.
+_OURS_PERHAPS = re.compile(
+    r"\b(?:how\s+many|who|when|which|what|any|anything|contractors?|repl(?:y|ies)|answer(?:s|ed)?|questions?|letters?|next|pending|waiting|late|overdue|due|open|new|today|yesterday|tomorrow|week|month|days?|approv\w*|sen[dt]|came|got|received)\b"
+)
+
+
+def _may_be_ours(question: str, text: str, about: str | None) -> bool:
+    """Whether the reader is worth asking: a short question, in the words of counting and dates, not about what papers say."""
+    words = text.split()
+    if not 1 < len(words) <= 30:
+        return False
+    if _NOUN.search(text) or _ONE.search(text) or _FULL.search(question or ""):
+        return True
+    return not set(words) & _DOCUMENT_WORDS and bool(_OURS_PERHAPS.search(text) or (about and _HERE.search(text)))
+
+
+_FORM_STATUS = {"open": OPEN, "not_approved": UNAPPROVED, "awaiting_approval": inbox.AWAITING, "approved_not_sent": inbox.APPROVED, "sent": inbox.SENT, "closed": inbox.CLOSED,
+                "overdue": OVERDUE, "no_deadline": UNDATED, "deadline_to_confirm": CONFIRM, "draft": inbox.DRAFT, "in_progress": inbox.IN_PROGRESS, "failed": inbox.FAILED}  # fmt: skip
+_FORM_DETAIL = {"who_approved": "who approved it", "who_sent": "who sent it", "can_send": "can I send it"}
+
+
+def _asks_back(question: str, words: str) -> dict:
+    return {**_result(question, [words]), "query_records": None, "answer_type": "guidance"}
+
+
+def _from_form(question: str, form, user_id: str | None, is_admin: bool, readable: frozenset[str] | None, about: str | None, today: date) -> dict | None:
+    """The answer to a question Claude read into the form (`chat_query_reader`): counted here, over the queries the person may see."""
+    if form.about == "other":
+        return None
+    if form.about == "unclear":
+        return _asks_back(question, form.ask_back)
+    rows = _rows(user_id, is_admin, readable)
+    if form.about == "open_query" or (form.want == "one" and form.number):
+        here = [r for r in rows if r.row["id"] == about] if form.about == "open_query" else []
+        if form.about == "open_query" and not here:
+            return None
+        if form.not_held:
+            return None  # it asks more than where the query stands: its papers answer
+        return _one(_FORM_DETAIL.get(form.detail, "status"), Asked(one=form.number), rows, here) | {"question": question}
+    if form.want == "what_first" and not (form.statuses or form.kinds or form.first or form.last or form.contractor or form.discipline or form.mine or form.not_held):
+        return _todo(question, rows, is_admin) | {"question": question}
+    got = Asked(count=form.want == "count", listing=form.want in ("list", "newest", "oldest", "what_first"), kinds=form.kinds, mine=form.mine)
+    got.by = {"per_contractor": "contractor", "per_status": "status", "per_discipline": "discipline", "per_month": "month", "per_kind": "kind"}.get(form.want)
+    if form.want in ("newest", "oldest"):
+        got.pick = (form.want, 1)
+    left = [form.not_held] if form.not_held else []
+    statuses = [value for name, value in _FORM_STATUS.items() if name in form.statuses]
+    if form.days_of:
+        period = Period(form.first or date.min, form.last, "")
+        got.period = Period(period.first, period.last, _said(period.first, period.last))
+        event = {"approved": inbox.APPROVED, "sent": inbox.SENT, "closed": inbox.CLOSED}.get(form.days_of)
+        if form.days_of == "came":
+            got.received = True
+        elif form.days_of == "deadline":
+            statuses.append(DUE)
+            if OVERDUE in statuses:
+                left.append("overdue, with a date of its own")
+            elif form.last and form.last < today:
+                left.append(f"due {got.period.words}")
+        elif set(statuses) - {event}:  # "approved this week and still open": the step and the standing are two counts
+            left.append(f"{form.days_of} {got.period.words}")
+        else:
+            statuses = [event]
+    if form.contractor:
+        names = {_firm(v): str(v) for r in rows if not r.test for v in (r.row.get("contractor_name"), r.row.get("contractor_code")) if v}
+        wanted = _firm(form.contractor)
+        hits = {k for k in names if k == wanted} or {k for k in names if set(wanted.split()) <= set(k.split())} or set(difflib.get_close_matches(wanted, names, n=2, cutoff=0.8))
+        if len(hits) == 1:
+            got.contractor = names[hits.pop()]
+        else:
+            left.append(f"from {form.contractor}")
+    if form.discipline.lower() == "none":
+        got.blank = True
+    elif form.discipline:
+        codes = {str(r.discipline).upper(): r.discipline for r in rows if r.discipline}
+        got.discipline = codes.get(form.discipline.upper())
+        if got.discipline is None:
+            left.append(f"of discipline {form.discipline}")
+    got.statuses, got.left = tuple(dict.fromkeys(statuses)), tuple(left)
+    if not (got.count or got.by):
+        got.listing = True
     return _counted(question, got, rows, user_id, is_admin, today)
 
 
@@ -994,6 +1104,9 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
     if got.discipline:
         rows = [r for r in rows if r.discipline == got.discipline]
         where.append(f"of discipline {got.discipline}")
+    if got.blank:
+        rows = [r for r in rows if not r.discipline]
+        where.append("with no discipline recorded")
     scoped = rows  # before any time or status: what the notes below are said of
     notes: list[str] = []
     statuses = [s for s in got.statuses if s != DUE] if len(got.statuses) > 1 and OVERDUE in got.statuses else list(got.statuses)
