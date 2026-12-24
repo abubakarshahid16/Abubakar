@@ -16,9 +16,10 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sqlite3
 
-from . import access, document_names, merged_state
+from . import access, document_names, merged_state, states
 from . import document_register as R
 from . import document_register_shown as shown_only
 from .db import connect
@@ -217,7 +218,7 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
     conn = connect()
     docs = {
         r["id"]: dict(r)
-        for r in conn.execute(f"SELECT id, filename, display_name, uploaded_at, {document_names.shown_sql('')} AS shown FROM documents")
+        for r in conn.execute(f"SELECT id, filename, display_name, uploaded_at, status, {document_names.shown_sql('')} AS shown FROM documents")
         if r["id"] in allowed
     }
     cls = {r["document_id"]: dict(r) for r in conn.execute("SELECT * FROM document_classification") if r["document_id"] in docs}
@@ -251,6 +252,7 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
             "document_id": doc_id,
             "name": d["shown"],
             "uploaded_at": d["uploaded_at"],
+            "read": None if d["status"] == states.STORED_NOT_INDEXED else d["status"] in _READ_STATES,
             "role": c.get("document_role"),
             "state": state,
             "state_words": state_words,
@@ -292,7 +294,30 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
         # the Type column says what the button says: with no recorded type, the kind the one decision gave (never "Unknown" beside a tab)
         row["type_words"] = R.label_of(row["type"]) or (dict(R.BUTTONS).get(row["button"]) if row["button"] != "other" else None) or "Unknown"
         out.append(row)
+    library = allowed if not with_kept_apart else library_ids(scope.allowed_document_ids)
+    _same_number(out, library)
     return out
+
+
+def _same_number(rows: list[dict], library) -> None:
+    """Each row's `same_number`: the OTHER papers among these rows (only what the person may open) that carry the same document number
+    (case, dashes and spaces aside), by revision then name. It never says which one governs: that is a person's decision. A "number"
+    with no digit ("N/A") is none, and a file kept apart as the original of its parts is not a second paper. `same_number_open`: at
+    least one paper of the number has no revision link, or two are current, so somebody still has to look."""
+    groups: dict[str, list[dict]] = {}
+    for row in rows:
+        row["same_number"], row["same_number_open"] = [], False
+        key = R.number_key(row["number"])
+        if key and re.search(r"\d", key) and row["document_id"] in library:
+            groups.setdefault(key, []).append(row)
+    for group in groups.values():
+        if len(group) > 1:
+            group.sort(key=lambda r: (str(r["revision"] or ""), r["name"].casefold(), r["document_id"]))
+            still_open = any(r["state"] is None for r in group) or sum(r["state"] == "current" for r in group) > 1
+            for row in group:
+                row["same_number_open"] = still_open
+                row["same_number"] = [
+                    {k: o[k] for k in ("document_id", "name", "revision", "date", "uploaded_at")} for o in group if o is not row]
 
 
 def _shown(row: dict, column: str) -> str:
@@ -315,12 +340,54 @@ def _sort_key(column: str):
     return key
 
 
+#: What a paper may still need, in the page's order: a recorded role, a look at papers sharing a number that no revision link orders yet, a revision, a number, a
+#: title, or its reading. "Not read yet" is the PAPER (waiting, being read or failed), not the register's "not_yet" mark, which a fully
+#: read contract keeps for every field nobody recorded.
+NEEDS = ("role", "same_number", "revision", "number", "title", "not_read_yet")
+_READ_STATES = states.ANSWERABLE_STATES | {states.NO_SEARCHABLE_CONTENT, states.SPLIT_INTO_PARTS}
+
+
+def _applies(row: dict, need: str) -> bool:
+    """Can this need stand on this paper at all? A letter, a technical query or a CFC has no revision, and is known
+    by its kind, so it needs no role either - when its own file name or a person says it is one: a data sheet that only CITES a query on
+    its first page is typed as one too, and must stay on the list. Only a numbered paper can share."""
+    if need in ("role", "revision"):
+        own = str(row["where"].get("type") or "").startswith((R.WHERE_FILE_NAME, R.WHERE_BY_HAND))
+        return not (row["button"] == "correspondence" and own)
+    if need == "not_read_yet":
+        return row["read"] is not None  # a file stored on purpose without reading waits for nothing
+    return bool(row["number"]) if need == "same_number" else True
+
+
+def in_need(row: dict, need: str) -> bool:
+    """THE one answer to "does this paper need this", for the list's filter and for every count (the Dashboard's too)."""
+    if not _applies(row, need):
+        return False
+    if need == "same_number":
+        return row["same_number_open"]
+    if need == "not_read_yet":
+        return not row["read"]
+    return not row[need]
+
+
+def needs_counts(rows: list[dict]) -> list[dict]:
+    """Every need over exactly these rows, in the page's order: `count` papers in need (the length of the list it opens) `of` the papers
+    it can apply to; `numbers` only for the papers sharing a number: how many different numbers they carry."""
+    return [{
+        "id": need,
+        "count": sum(1 for r in rows if in_need(r, need)),
+        "of": sum(1 for r in rows if _applies(r, need)),
+        "numbers": len({R.number_key(r["number"]) for r in rows if in_need(r, need)}) if need == "same_number" else None,
+    } for need in NEEDS]
+
+
 def listing(
     scope: access.AccessScope,
     *,
     filters: dict[str, str] | None = None,
     teams: list[str] | None = None,
     button: str | None = None,
+    needs: str | None = None,
     q: str | None = None,
     sort: str = "number",
     direction: str = "asc",
@@ -338,7 +405,8 @@ def listing(
         return all(v in _shown(row, k).casefold() for k, v in wanted.items())
 
     on_teams = [t for t in (teams or []) if t]
-    base = [r for r in rows if passes(r)]
+    found = [r for r in rows if passes(r)]
+    base = [r for r in found if not needs or in_need(r, needs)]
     with_team = [r for r in base if not on_teams or set(r["teams"]) & set(on_teams)]
     buttons = []
     for bid, label in (("all", "All"), *R.BUTTONS):
@@ -372,6 +440,8 @@ def listing(
         "boundary": ("Counts cover every library document you can open; documents held out of search and query attachments not "
                      "filed in the library are not counted." if scope.is_admin else "Counts cover the library documents you can open.")
         + _kept_words(len(set(scope.allowed_document_ids)) - len(library_ids(scope.allowed_document_ids))),
+        # over the same rows as the buttons, before the button and the need themselves narrow them
+        "needs": needs_counts([r for r in found if not on_teams or set(r["teams"]) & set(on_teams)]),
         "not_read": {name: sum(1 for r in base if r["flags"].get(name, {}).get("state") == "not_read") for name in R.FIELDS},
         "not_read_yet": sum(1 for r in base if any(f["state"] == "not_yet" for f in r["flags"].values())),
     }

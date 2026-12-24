@@ -3,6 +3,8 @@ of them (owner, 24 Dec 2026). INVENTED numbers and titles only, of the client's 
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from app import access, db
@@ -185,6 +187,125 @@ def test_the_number_is_found_by_the_search_and_a_changed_name_is_read_again():
     with connect() as c:
         c.execute("UPDATE documents SET filename = 'SAES-Z-998.pdf' WHERE id = 'std'")
     assert L.listing(scope, filters={"number": "z-999"})["total"] == 0
+
+
+def test_papers_sharing_a_number_name_each_other_and_none_is_called_current():
+    _doc("old", f"{FEED}_00.pdf", role=CON)
+    _doc("new", f"{FEED}_01.pdf", role=CON)
+    _doc("sub", "Widget sheet.pdf", role=SUB)
+    _doc("other", "SAES-Z-999.pdf", STD_PAGE, role=STD)
+    _doc("blank", "scan0001.pdf", role=CON)
+    with connect() as c:  # a stored number written another way is the same number
+        c.execute("UPDATE document_classification SET document_number = ? WHERE document_id = 'sub'", (FEED.lower().replace("-", " "),))
+    rows = _rows("old", "new", "sub", "other", "blank")
+    assert [(o["document_id"], o["revision"]) for o in rows["new"]["same_number"]] == [("sub", None), ("old", "00")]
+    assert {o["document_id"] for o in rows["sub"]["same_number"]} == {"old", "new"}
+    assert rows["other"]["same_number"] == rows["blank"]["same_number"] == []
+    assert all(r["state"] is None for r in rows.values())
+    # a paper the person may not open is never named, nor hinted at (rule 5)
+    assert _rows("new")["new"]["same_number"] == []
+
+
+def test_each_needs_count_is_the_list_it_opens():
+    _doc("old", f"{FEED}_00.pdf", role=CON)
+    _doc("new", f"{FEED}_01.pdf", role=CON)
+    _doc("std", "SAES-Z-999.pdf", STD_PAGE, role=STD)
+    _doc("blank", "scan0001.pdf")
+    _doc("read", "scan0002.pdf", role=SUB)
+    _doc("letter", "Widget letter.pdf", role="SUPPORTING_DOCUMENT")
+    with connect() as c:
+        c.execute("UPDATE document_classification SET document_role = NULL WHERE document_id = 'letter'")
+        c.execute("UPDATE documents SET status = 'queued' WHERE id = 'blank'")
+        c.execute("UPDATE documents SET status = 'failed' WHERE id = 'read'")
+        c.execute("UPDATE document_classification SET register_kind = 'tq', register_evidence = ? WHERE document_id = 'letter'",
+                  (json.dumps({R.FIELDS["type"]: {"where": "file name"}}),))
+    ids = frozenset({"old", "new", "std", "blank", "read", "letter"})
+    scope = access.AccessScope(user_id=None, allowed_document_ids=ids)
+    for on in ({}, {"q": "scan"}, {"filters": {"number": "z-999"}}):
+        plain = L.listing(scope, **on)["needs"]
+        assert [n["id"] for n in plain] == list(L.NEEDS)
+        for need in plain:
+            opened = L.listing(scope, needs=need["id"], **on)
+            assert opened["total"] == need["count"] <= need["of"], (need, on)
+            assert next(b for b in opened["buttons"] if b["id"] == "all")["count"] == opened["total"]
+            # neither the need nor the button chosen changes the counts beside the others
+            assert opened["needs"] == L.listing(scope, button="contract", needs=need["id"], **on)["needs"] == plain
+
+    def opened_ids(need):
+        return {r["document_id"] for r in L.listing(scope, needs=need)["rows"]}
+
+    assert opened_ids("role") == {"blank"}  # a query is known by its kind: no role is missing
+    assert opened_ids("number") == {"blank", "read", "letter"}
+    assert opened_ids("revision") == {"std", "blank", "read"}  # a letter has no revision
+    assert opened_ids("same_number") == {"old", "new"}
+    assert opened_ids("not_read_yet") == {"blank", "read"}  # waiting or failed; a read contract with an empty field is not here
+    by_id = {n["id"]: n for n in L.listing(scope)["needs"]}
+    assert (by_id["revision"]["of"], by_id["role"]["of"], by_id["same_number"]["of"]) == (5, 5, 3)
+    assert (by_id["same_number"]["numbers"], by_id["title"]["numbers"]) == (1, None)
+    narrow = L.listing(access.AccessScope(user_id=None, allowed_document_ids=frozenset({"new"})))["needs"]
+    assert next(n for n in narrow if n["id"] == "same_number") == {"id": "same_number", "count": 0, "of": 1, "numbers": 0}  # rule 5
+
+
+def _need(scope_ids, need):
+    scope = access.AccessScope(user_id=None, allowed_document_ids=frozenset(scope_ids))
+    return next(n for n in L.listing(scope)["needs"] if n["id"] == need)
+
+
+def test_a_file_stored_without_reading_is_not_waiting_to_be_read():
+    _doc("book", "Widget form.xlsx", role=SUB)
+    _doc("wait", "Widget sheet.pdf", role=SUB)
+    with connect() as c:
+        c.execute("UPDATE documents SET status = 'stored_not_indexed' WHERE id = 'book'")
+        c.execute("UPDATE documents SET status = 'queued' WHERE id = 'wait'")
+    assert (_need(("book", "wait"), "not_read_yet")["count"], _need(("book", "wait"), "not_read_yet")["of"]) == (1, 1)
+
+
+def test_linked_revisions_and_a_placeholder_are_not_a_shared_number_to_look_at():
+    for doc_id, number in (("r1", FEED), ("r2", FEED), ("n1", "N/A"), ("n2", "N/A")):
+        _doc(doc_id, f"{doc_id}.pdf", role=SUB)
+        with connect() as c:
+            c.execute("UPDATE document_classification SET document_number = ? WHERE document_id = ?", (number, doc_id))
+    ids = ("r1", "r2", "n1", "n2")
+    assert (_need(ids, "same_number")["count"], _need(ids, "same_number")["numbers"]) == (2, 1)
+    with connect() as c:
+        c.execute("UPDATE document_classification SET superseded_by = 'r2' WHERE document_id = 'r1'")
+    assert (_need(ids, "same_number")["count"], _need(ids, "same_number")["numbers"]) == (0, 0)
+    rows = _rows(*ids)
+    assert [o["document_id"] for o in rows["r2"]["same_number"]] == ["r1"]  # still named on the row
+    for doc_id in ("r3", "r4"):  # the same number again under another role, linked in itself: two papers are current
+        _doc(doc_id, f"{doc_id}.pdf", role="SUPPORTING_DOCUMENT")
+        with connect() as c:
+            c.execute("UPDATE document_classification SET document_number = ?, superseded_by = ? WHERE document_id = ?",
+                      (FEED, "r4" if doc_id == "r3" else None, doc_id))
+    assert _need((*ids, "r3", "r4"), "same_number")["count"] == 4
+    assert rows["n1"]["same_number"] == []
+
+
+@pytest.mark.parametrize(("where", "asked"), [
+    ("file name", False), ("file name and first page (correspondence form)", False), ("set by hand", False),
+    ("first page", True), (None, True)])
+def test_only_a_paper_that_is_itself_a_query_needs_no_role_or_revision(where, asked):
+    _doc("d", "Widget data sheet.pdf")
+    with connect() as c:
+        c.execute("INSERT OR REPLACE INTO document_classification (document_id, register_kind, register_evidence, suggested_by) VALUES ('d', 'tq', ?, 'test')",
+                  (json.dumps({R.FIELDS["type"]: {"where": where}} if where else {}),))
+    for need in ("role", "revision"):
+        got = _need(("d",), need)
+        assert (got["count"], got["of"]) == ((1, 1) if asked else (0, 0)), need
+
+
+def test_the_route_takes_needs_and_refuses_an_unknown_one():
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    _doc("std", "SAES-Z-999.pdf", STD_PAGE, role=STD)
+    client = TestClient(app)
+    page = client.get("/api/register", params={"needs": "revision"})
+    assert page.status_code == 200, page.text
+    assert page.json()["total"] == 1
+    assert page.json()["needs"][2] == {"id": "revision", "count": 1, "of": 1, "numbers": None}
+    assert client.get("/api/register", params={"needs": "anything"}).status_code == 422
 
 
 def test_field_names_are_the_registers():
