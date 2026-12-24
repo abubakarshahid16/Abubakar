@@ -23,7 +23,6 @@ button.assistant-icon {
 .assistant-dock__page { margin: 0; font-size: var(--size-note, 14px); color: var(--color-slateish-300); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .assistant-dock__head button { flex: none; cursor: pointer; min-height: 36px; padding: 4px 10px; border: 1px solid var(--color-ink-600); border-radius: 10px; background: transparent; font-size: var(--size-note, 14px); color: var(--color-slateish-100); }
 .assistant-dock__body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: var(--kit-space-4); padding: var(--kit-space-4); }
-.assistant-dock__body > div:empty { display: contents; }
 .assistant-dock__body > * { flex: none; max-width: 100%; }
 .assistant-dock__foot { padding: var(--kit-space-3) var(--kit-space-4); border-top: 1px solid var(--color-ink-700); }
 .assistant-dock__foot form { display: flex; align-items: flex-end; gap: var(--kit-space-2); margin-top: var(--kit-space-3); }

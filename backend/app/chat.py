@@ -1181,7 +1181,7 @@ def ask(
             role="user",
             text=typed,
             resolved_question=named.short if named else resolved,
-            carried_terms=carried,
+            carried_terms=[] if of_analysis else carried,  # the analyst reads the whole conversation: no word was added to a search
         )
         if conversation["message_count"] == 0:
             with conn:
@@ -1262,6 +1262,9 @@ def ask(
 
     # beside an open query it was asked above
     counted = of_open_query or (from_the_records() if asks_the_app and not open_query and not deciding else None)
+    kept = None
+    if counted is not None and counted.get("part_unread") and analyst and app_turn is not None and chat_analyst.enabled():
+        counted, kept = None, counted  # "which subject causes most of them, and why": more than a count, so the panel's analyst is asked
     counted = counted or (
         chat_counts.answer(
             original,
@@ -1289,8 +1292,8 @@ def ask(
             attachments=query_attachment_ids, beside=query_id, conversation_id=conversation_id, before=app_turn.transcript or "", before_papers=frozenset(app_turn.ids or ()),
             stop=live.cancel if live is not None else None,
             tell=(lambda words: live.emit("step", {"label": words, "count": None, "done": False})) if live is not None else None)
-        if counted is None and deciding and not open_query:
-            counted = from_the_records()
+        if counted is None:
+            counted = kept or (from_the_records() if deciding and not open_query else None)
     collection_result = continuation_result if continuation_result is not None else counted
     # the investigation's turn (decided below for a document question; for a whole-library summary here): its notices go with the answer
     agentic = chat_agentic.Turn()

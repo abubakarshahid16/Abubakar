@@ -72,9 +72,10 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
   const { messages, writing, failure } = thread;
   const [text, setText] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
-  const end = useRef<HTMLDivElement>(null);
   const turn = useRef<HTMLDivElement>(null);
-  const top = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  /** to the very top or the very foot, where the question being answered stands with its steps and Stop */
+  const roll = (to: "top" | "foot") => { const el = body.current; if (el) el.scrollTop = to === "top" ? 0 : el.scrollHeight; };
   const queryId = technicalQueries && view === "technicalQueries" && recordId && recordId !== "gmail-return" ? recordId : null;
   const [query, readQuery] = useOpenQuery(open ? queryId : null);
   const [asides, setAsides] = useState<Aside[]>([]);
@@ -97,8 +98,8 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
   useEffect(() => { if (open) box.current?.focus(); }, [open]);
   // an answer is read from its question down, whoever gave it; one being written, from the foot
   useEffect(() => { if (messages.length + asides.length > 0) turn.current?.scrollIntoView?.({ block: "start" }); }, [messages.length, asides]);
-  useEffect(() => { if (failure) (fresh ? top : end).current?.scrollIntoView?.({ block: "nearest" }); }, [failure, fresh]);
-  useEffect(() => { if (writing) end.current?.scrollIntoView?.({ block: "nearest" }); }, [Boolean(writing), writing?.steps.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (failure) roll(fresh ? "top" : "foot"); }, [failure, fresh]);
+  useEffect(() => { if (writing) roll("foot"); }, [Boolean(writing), writing?.steps.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** `inside`: asked again after the papers' names were not what the person meant */
   const send = async (raw: string, paper = reading, inside = false) => {
@@ -166,8 +167,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
         <button type="button" aria-label="Close the assistant" onClick={onClose}>✕</button>
       </header>
 
-      <div className="assistant-dock__body">
-        <div ref={top} />
+      <div ref={body} className="assistant-dock__body">
         {fresh && failed}
         {fresh && query && <AssistantQueryCard query={query} />}
         {fresh && !queryId && brief && <AssistantToday brief={brief} limits onAsk={(q) => void send(q)} />}
@@ -192,7 +192,6 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
           <StreamingAnswer steps={writing.steps} text={writing.text} verification={writing.verification} onStop={thread.stop} stopping={writing.stopping} seconds={seconds} />
         </>}
         {!fresh && failed}
-        <div ref={end} />
       </div>
       <p className="assistant-dock__said" role="status">{busy ? "The assistant is answering." : messages.length + asides.length > 0 ? "The answer is ready." : ""}</p>
 

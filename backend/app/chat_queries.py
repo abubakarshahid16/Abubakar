@@ -1301,7 +1301,7 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
             f"I could not work out this part of your question: \u201c{' '.join(got.left)}\u201d, so I give no number for it.",
             f"In all there are {_n(len(rows), kinds)}{_by_kind(rows, kinds)}. {_boundary(is_admin)}",
             "I can count them by date received, deadline, status, contractor and discipline.",
-        ])  # fmt: skip
+        ]) | {"part_unread": True}  # fmt: skip
     if got.mine and not user_id:
         return _result(question, ["Nobody is signed in, so I do not know which queries are assigned to you.", f"In all there are {_n(len(rows), kinds)}{_by_kind(rows, kinds)}. {_boundary(is_admin)}"])
     if got.period and DUE not in got.statuses and got.period.first > today:

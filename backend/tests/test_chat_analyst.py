@@ -442,3 +442,23 @@ def test_a7_a_decision_is_asked_of_the_analyst_and_counted_only_when_it_cannot_a
     monkeypatch.setattr(chat_analyst, "answer", lambda *a, **k: None)
     made = chat.create_conversation(owner_user_id="u1")["id"]
     assert chat.ask(made, question, tier="generated", model="claude", allowed_document_ids=frozenset({"spec"}), analyst=True)["assistant_message"]["text"] == "counted"
+
+
+def test_a4_a_question_stands_in_a_group_only_by_its_own_words():
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET proposed_question='The invented case is not covered by the invented standard.' WHERE id='q02'")
+    said = [{"q": "TQ-9052", "words": "not covered by the invented standard"}, {"q": "CFC-7", "words": "asks for something easier than the rule"}, {"q": "TQ-9051"}]
+    card = ask({"cards": [{"title": "Cases without a rule", "questions": said, "sources": []}]})["analysis"]["cards"][0]
+    assert [q["ref"] for q in card["questions"]] == ["TQ-9052"]
+
+
+def test_a7_a_count_that_cannot_read_the_whole_question_leaves_it_to_the_analyst(monkeypatch):
+    question = "Which discipline or subject causes most of the questions, and why?"
+    partly = {**chat_analyst._says(question, "I could not work out this part"), "part_unread": True}
+    monkeypatch.setattr("app.chat_queries.answer", lambda *a, **k: partly)
+    assert _panel(monkeypatch, question)
+    monkeypatch.setattr(chat_analyst, "answer", lambda *a, **k: None)
+    monkeypatch.setattr(chat_continuation, "current_app_turn", lambda: chat_continuation.AppTurn(frozenset({"spec"}), 0, contextlib.ExitStack()))
+    made = chat.create_conversation(owner_user_id="u1")["id"]
+    said = chat.ask(made, question, tier="generated", model="claude", allowed_document_ids=frozenset({"spec"}), analyst=True)["assistant_message"]["text"]
+    assert "I could not work out this part" in said  # Claude away: what code can say

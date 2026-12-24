@@ -60,7 +60,9 @@ How to work:
 - Look for causes, not counts: one cause or one clause behind several questions, one decision that settles several, our own drafts that contradict each other or the contract, papers that disagree, what holds up a discipline.
 - Where the list says a KJO reply is on record, our draft no longer counts: say that the signed letter must be compared first, and never build a conclusion on that draft alone.
 - Try to refute your own answer before you give it. What speaks against it goes in "against". When that doubt could change the decision, the headline itself says so ("may", "if the contractor's figure is right"): a reader who sees only the headline must not be surer than you are.
-- Name a question under a finding only when its own words, or our reply to it, touch that finding.
+- Name a question under a finding only when its own words, or our reply to it, say that very thing. Read each one again before you name it, and copy the words that prove it: a question that says something near it, or the opposite, stays out. A short true group is better than a long one.
+- When a second decision is nearly as good as the first, name both in "decide" ("..., or ...") and say in "against" that the choice is a judgement: a manager who asks again must not be surprised by other advice.
+- Before you advise a rule of the contract, read its whole clause and say what it allows for a limited time or as an exception.
 - Use each question's status as the list gives it. A reply that is approved is neither open nor a draft: say "our approved reply". Count open questions without the approved ones.
 - A total that depends on how you sort the questions comes out different each time you are asked. So give no such total in the headline, why, decide, against or a tag: say "most", "several", or "about as many as", and name the questions under the card or chart part; the app counts them and shows how many are approved. State a number only when a date or a status in the list decides it, or a paper gives it. When two groups are close in size, say that they are about equal.
 - A question that was loaded from the library has no known arrival date: never say how long it waits.
@@ -74,12 +76,12 @@ How to write: plain English for a reader who is not an engineer and may read Eng
 
 Your last message is ONE JSON object and nothing else:
 {"headline": "the answer in one or two short sentences, at most 30 words",
- "cards": [at most 3, the most important first: {"title": "at most 6 words, or one question's number", "text": "at most 22 words", "tag": "at most 5 words: a date or a mark", "tone": "risk", "info" or "quiet", "questions": ["CFC-8", ...], "sources": [1]}],
+ "cards": [at most 3, the most important first: {"title": "at most 6 words, or one question's number", "text": "at most 22 words", "tag": "at most 5 words: a date or a mark", "tone": "risk", "info" or "quiet", "questions": [{"q": "CFC-8", "words": "3 to 12 words copied from its text or our reply that put it in this group"}, ...], "sources": [1]}],
  "why": "why it matters for the project, at most 40 words, or empty",
  "decide": {"what": "the decision to make, at most 30 words, or empty", "who": "the role that decides"},
  "against": "what speaks against this answer, at most 45 words, never empty when you name a card or a decision",
  "limits": "what you could not check, at most 30 words, or empty",
- "chart": null, or {"title": "...", "parts": [{"label": "at most 4 words", "questions": ["TQ-1", ...]}]} with 2 to 5 parts when groups of questions say more than words,
+ "chart": null, or {"title": "...", "parts": [{"label": "at most 4 words", "questions": [the same form as in a card]}]} with 2 to 5 parts when groups of questions say more than words,
  "counts": [{"number": 6, "questions": [the questions it counts]}] for EVERY number of questions, drafts or replies you state,
  "evidence": [at most 8: {"n": 1, "document_id": "...", "page": 12, "clause": "2.2", "quote": "..."} for a page you opened, or {"n": 2, "question": "CFC-14", "quote": "..."} for the list]}
 A card's sources point to a page you opened or to the contractor's own words. Our draft is no proof of anything but itself.
@@ -429,10 +431,27 @@ def _dicts(value: Any, most: int) -> list[dict[str, Any]]:
     return [v for v in value if isinstance(v, dict)][:most] if isinstance(value, list) else []
 
 
+def _short(value: Any) -> str:
+    return re.sub(r"\b(TQ|CFC|IQ)[\s-]*0*(\d)", r"\1-\2", str(value).upper())
+
+
+def _in_its_words(v: dict[str, Any], known: dict[str, str], records: Listed) -> bool:
+    """Does the question itself (or our reply, or its line) hold the words said to put it in this group? If not, it is not named there."""
+    held = records.words.get(known.get(_short(v.get("q")), ""))
+    wanted = _plain(v.get("words"))
+    return held is not None and len(wanted.split()) > 1 and any(wanted in _plain(t) for t in (held.asks, held.draft, held.record))
+
+
+def _plain(text: Any) -> str:
+    return " " + " ".join(re.findall(r"\w+", str(text or "").lower())) + " "
+
+
 def _questions(value: Any, records: Listed) -> list[str]:
     """The named questions that are on the list, each once."""
     known = {s.upper(): s for s in records.rows}
-    given = [re.sub(r"\b(TQ|CFC|IQ)[\s-]*0*(\d)", r"\1-\2", str(v).upper()) for v in value] if isinstance(value, list) else []
+    if isinstance(value, list):
+        value = [v if not isinstance(v, dict) else v.get("q") if _in_its_words(v, known, records) else None for v in value]
+    given = [_short(v) for v in value] if isinstance(value, list) else []
     return list(dict.fromkeys(known[v] for v in given if v in known))
 
 
