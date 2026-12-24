@@ -242,6 +242,35 @@ def test_each_needs_count_is_the_list_it_opens():
     assert next(n for n in narrow if n["id"] == "same_number") == {"id": "same_number", "count": 0, "of": 1, "numbers": 0}  # rule 5
 
 
+def _need(scope_ids, need):
+    scope = access.AccessScope(user_id=None, allowed_document_ids=frozenset(scope_ids))
+    return next(n for n in L.listing(scope)["needs"] if n["id"] == need)
+
+
+def test_a_file_stored_without_reading_is_not_waiting_to_be_read():
+    _doc("book", "Widget form.xlsx", role=SUB)
+    _doc("wait", "Widget sheet.pdf", role=SUB)
+    with connect() as c:
+        c.execute("UPDATE documents SET status = 'stored_not_indexed' WHERE id = 'book'")
+        c.execute("UPDATE documents SET status = 'queued' WHERE id = 'wait'")
+    assert (_need(("book", "wait"), "not_read_yet")["count"], _need(("book", "wait"), "not_read_yet")["of"]) == (1, 1)
+
+
+def test_linked_revisions_and_a_placeholder_are_not_a_shared_number_to_look_at():
+    for doc_id, number in (("r1", FEED), ("r2", FEED), ("n1", "N/A"), ("n2", "N/A")):
+        _doc(doc_id, f"{doc_id}.pdf", role=SUB)
+        with connect() as c:
+            c.execute("UPDATE document_classification SET document_number = ? WHERE document_id = ?", (number, doc_id))
+    ids = ("r1", "r2", "n1", "n2")
+    assert (_need(ids, "same_number")["count"], _need(ids, "same_number")["numbers"]) == (2, 1)
+    with connect() as c:
+        c.execute("UPDATE document_classification SET superseded_by = 'r2' WHERE document_id = 'r1'")
+    assert (_need(ids, "same_number")["count"], _need(ids, "same_number")["numbers"]) == (0, 0)
+    rows = _rows(*ids)
+    assert [o["document_id"] for o in rows["r2"]["same_number"]] == ["r1"]  # still named on the row
+    assert rows["n1"]["same_number"] == []
+
+
 def test_the_route_takes_needs_and_refuses_an_unknown_one():
     from fastapi.testclient import TestClient
 

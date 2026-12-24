@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sqlite3
 
 from . import access, document_names, merged_state, states
@@ -251,7 +252,7 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
             "document_id": doc_id,
             "name": d["shown"],
             "uploaded_at": d["uploaded_at"],
-            "read": d["status"] in _READ_STATES,
+            "read": None if d["status"] == states.STORED_NOT_INDEXED else d["status"] in _READ_STATES,
             "role": c.get("document_role"),
             "state": state,
             "state_words": state_words,
@@ -293,22 +294,28 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
         # the Type column says what the button says: with no recorded type, the kind the one decision gave (never "Unknown" beside a tab)
         row["type_words"] = R.label_of(row["type"]) or (dict(R.BUTTONS).get(row["button"]) if row["button"] != "other" else None) or "Unknown"
         out.append(row)
-    _same_number(out)
+    library = allowed if not with_kept_apart else library_ids(scope.allowed_document_ids)
+    _same_number(out, library)
     return out
 
 
-def _same_number(rows: list[dict]) -> None:
+def _same_number(rows: list[dict], library) -> None:
     """Each row's `same_number`: the OTHER papers among these rows (only what the person may open) that carry the same document number
-    (case, dashes and spaces aside), by revision then name. It never says which one governs: that is a person's decision."""
+    (case, dashes and spaces aside), by revision then name. It never says which one governs: that is a person's decision. A "number"
+    with no digit ("N/A") is none, and a file kept apart as the original of its parts is not a second paper. `same_number_open`: at
+    least one paper of the number has no revision link, so somebody still has to look."""
     groups: dict[str, list[dict]] = {}
     for row in rows:
-        row["same_number"] = []
-        if key := R.number_key(row["number"]):
+        row["same_number"], row["same_number_open"] = [], False
+        key = R.number_key(row["number"])
+        if key and re.search(r"\d", key) and row["document_id"] in library:
             groups.setdefault(key, []).append(row)
     for group in groups.values():
         if len(group) > 1:
             group.sort(key=lambda r: (str(r["revision"] or ""), r["name"].casefold(), r["document_id"]))
+            still_open = any(r["state"] is None for r in group)
             for row in group:
+                row["same_number_open"] = still_open
                 row["same_number"] = [
                     {k: o[k] for k in ("document_id", "name", "revision", "date", "uploaded_at")} for o in group if o is not row]
 
@@ -333,7 +340,7 @@ def _sort_key(column: str):
     return key
 
 
-#: What a paper may still need, in the page's order: a recorded role, a decision between papers sharing a number, a revision, a number, a
+#: What a paper may still need, in the page's order: a recorded role, a look at papers sharing a number that no revision link orders yet, a revision, a number, a
 #: title, or its reading. "Not read yet" is the PAPER (waiting, being read or failed), not the register's "not_yet" mark, which a fully
 #: read contract keeps for every field nobody recorded.
 NEEDS = ("role", "same_number", "revision", "number", "title", "not_read_yet")
@@ -344,6 +351,8 @@ def _applies(row: dict, need: str) -> bool:
     """Can this need stand on this paper at all? A letter, a technical query or a CFC has no revision; only a numbered paper can share."""
     if need == "revision":
         return row["button"] != "correspondence"
+    if need == "not_read_yet":
+        return row["read"] is not None  # a file stored on purpose without reading waits for nothing
     return bool(row["number"]) if need == "same_number" else True
 
 
@@ -352,7 +361,7 @@ def in_need(row: dict, need: str) -> bool:
     if not _applies(row, need):
         return False
     if need == "same_number":
-        return bool(row["same_number"])
+        return row["same_number_open"]
     if need == "not_read_yet":
         return not row["read"]
     return not row[need]
