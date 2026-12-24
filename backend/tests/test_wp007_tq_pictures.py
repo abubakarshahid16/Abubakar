@@ -54,7 +54,7 @@ def _app(lane, seen, answer):
     return stop
 
 
-def _fake_parts_read(conn, doc, paper, model, cancelled=None):
+def _fake_parts_read(conn, doc, paper, model, cancelled=None, skip=()):
     """The review's reader, reduced to what this module relies on: one picture asked through `model.ask`, its answer stored."""
     if cancelled is not None and cancelled():
         with conn:
@@ -279,7 +279,7 @@ def test_the_first_unanswered_request_ends_the_pass_pauses_reading_and_is_tried_
     monkeypatch.setattr(technical_query_pictures, "_paused_until", 0.0)
     asked = []
 
-    def reader(conn, doc, paper, model, cancelled=None):
+    def reader(conn, doc, paper, model, cancelled=None, skip=()):
         asked.append(doc)
         try:
             model.ask(

@@ -563,7 +563,7 @@ export function IngestionView({
 
   usePoll(
     useCallback(() => {
-      if (connection.state === "online") void load();
+      return connection.state === "online" ? load() : undefined;
     }, [connection.state, load]),
     busy,
     connection.state === "online",

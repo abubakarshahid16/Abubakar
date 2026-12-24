@@ -280,3 +280,23 @@ describe("a hidden tab asks for nothing (#1070)", () => {
     expect(named(add)).toBeGreaterThan(0);
   });
 });
+
+describe("a slow answer is waited for", () => {
+  it("does not ask again while the last request is unanswered, and asks again once it is", async () => {
+    vi.useFakeTimers();
+    let answer: () => void = () => {};
+    const tick = vi.fn(() => new Promise<void>((done) => { answer = done; }));
+    function Probe() {
+      usePoll(tick, true);
+      return null;
+    }
+    render(<Probe />);
+    await vi.advanceTimersByTimeAsync(FAST_MS * 3);
+    expect(tick).toHaveBeenCalledTimes(1);
+    answer();
+    await vi.advanceTimersByTimeAsync(FAST_MS);
+    expect(tick).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(IDLE_MS + FAST_MS); // never answered: asked again after a minute, not stuck for good
+    expect(tick.mock.calls.length).toBeGreaterThan(2);
+  });
+});

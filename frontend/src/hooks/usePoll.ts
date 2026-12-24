@@ -46,7 +46,7 @@ export function tabHidden(): boolean {
  * Changing `busy` restarts the interval, so going busy polls again within
  * milliseconds rather than after the remaining idle wait.
  */
-export function usePoll(tick: () => void, busy: boolean, repeat = true): void {
+export function usePoll(tick: () => unknown, busy: boolean, repeat = true): void {
   // The callback is held in a ref so a new function identity on every render
   // does not restart the timer - only `busy` does. Without this the interval
   // would be torn down and rebuilt on every state update, which polls far
@@ -72,11 +72,21 @@ export function usePoll(tick: () => void, busy: boolean, repeat = true): void {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [repeat]);
 
+  // A tick that returns a promise is not asked again until it has answered (or a minute has passed): on a busy server the Ingestion
+  // screen had eight pairs of requests waiting together, which slowed the server further (live walk, 24 Dec 2026).
+  const waitingSince = useRef(0);
+
   useEffect(() => {
     if (!repeat) return;
     let cancelled = false;
     const run = () => {
-      if (!cancelled && !tabHidden()) latest.current();
+      if (cancelled || tabHidden() || Date.now() - waitingSince.current < IDLE_MS) return;
+      const answer = latest.current();
+      if (answer instanceof Promise) {
+        waitingSince.current = Date.now();
+        const answered = () => { waitingSince.current = 0; };
+        answer.then(answered, answered);
+      }
     };
     // Shown again: look at once, so a tab left in the background for an hour
     // is not an hour stale for up to a minute more. The interval keeps its

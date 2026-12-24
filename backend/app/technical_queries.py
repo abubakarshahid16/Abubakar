@@ -1123,11 +1123,20 @@ def get(
             )
         except ValueError:
             result["attachment_context"] = []
+        from . import technical_query_company_words
+
+        # an older query's pages were stored with COMPANY's own words: nothing that works on the query reads them
+        stored_pages = result["attachment_context"]
+        result["attachment_context"] = technical_query_company_words.context(stored_pages, result.get("ref_key"))
         for name, empty in (("proposed_questions", []), ("evidence_coverage", None), ("attachment_reading", [])):
             try:
                 result[name] = json.loads(result.get(name) or "null") or empty
             except ValueError:
                 result[name] = empty
+        # said on a query prepared before this rule too, and of the pictures, which are read after the pages (a scan may have no page text at all)
+        told = {str(r.get("line")) for r in result["attachment_reading"]}
+        lines = [*technical_query_company_words.said_of(stored_pages, [], result.get("ref_key")), *technical_query_company_words.pictures_left_out(query_id)]
+        result["attachment_reading"] += [{"filename": "", "pages_read": 0, "page_count": None, "line": line} for line in lines if line not in told]
         from . import technical_query_jobs
 
         result["evidence_job"] = technical_query_jobs.latest(conn, query_id)
@@ -1832,8 +1841,11 @@ def prepare_evidence(
                 "every e-mail received after the query's first one.",
             }
         )
-    from . import technical_query_questions
+    from . import technical_query_company_words, technical_query_questions
 
+    # COMPANY's own words leave here, once: the question, the sources and the reply are all worked out from what the contractor wrote
+    own_words = technical_query_company_words.said_of(context, [m.get("body") for m in current.get("messages") or []], current.get("ref_key"))
+    context = technical_query_company_words.context(context, current.get("ref_key"))
     pages_sent = technical_query_questions.asking([{**c, "document_id": d} for c, d in zip(context, page_docs, strict=True)], current.get("ref_key"))
     asked_in = technical_query_questions.asking(context, current.get("ref_key"))  # the same pages, as they are stored
     stored = None
@@ -1842,8 +1854,10 @@ def prepare_evidence(
             stored = conn.execute("SELECT proposed_question, proposed_questions, proposal_note FROM technical_queries WHERE id=?", (query_id,)).fetchone()
         proposals, proposal_note = json.loads(stored["proposed_questions"] or "[]"), stored["proposal_note"] or ""
     else:
-        technical_query_questions.record_consent(query_id, pages_sent, actor_user_id or user_id)  # before anything goes to the Claude app
-        proposals, proposal_note = technical_query_questions.from_pages(pages_sent, progress)
+        to_ask, _unsure = technical_query_company_words.for_the_app(pages_sent, current.get("ref_key"))
+        technical_query_questions.record_consent(query_id, to_ask, actor_user_id or user_id)  # before anything goes to the Claude app
+        proposals, proposal_note = technical_query_questions.from_pages(to_ask, progress)
+    reading += [{"filename": "", "pages_read": 0, "page_count": None, "line": line} for line in own_words]
     # a question read from fewer pages of the form than ask something, or short beside its request section, is said on the query
     # (live read of 22 Dec 2026: the real ask was on page 2)
     reading += [*technical_query_questions.reading_notes(asked_in, proposals), *technical_query_questions.not_asked_in(context, asked_in)]

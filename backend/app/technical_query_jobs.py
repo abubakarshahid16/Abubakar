@@ -526,17 +526,21 @@ def composed_question(conn, query_id: str) -> str | None:
     from . import technical_query_questions as tqq
 
     row = conn.execute(
-        "SELECT extracted_question, attachment_context, proposed_question, proposed_questions, edited_question, title_short, subject "
+        "SELECT extracted_question, attachment_context, proposed_question, proposed_questions, edited_question, title_short, subject, ref_key "
         "FROM technical_queries WHERE id=?",
         (query_id,),
     ).fetchone()
     if row is None:
         return None
+    from . import technical_query_company_words as company
+
     try:
         context = json.loads(row[1] or "[]")
         proposals = json.loads(row[3] or "[]")
     except ValueError:
         return None
+    raw = technical_query_wording.pages_of(context)[1]
+    context = company.context(context, row[7])
     pages, files = technical_query_wording.pages_of(context)
     tidied: list[dict] = []
     seen: set[str] = set()
@@ -546,6 +550,8 @@ def composed_question(conn, query_id: str) -> str | None:
         stored, page_text = str(p.get("question") or ""), pages.get((p.get("filename"), p.get("page")), "")
         in_file = files.get(p.get("filename"), "")
         printed = tqq._squash(in_file)
+        if (asks := tqq._squash(stored)) in tqq._squash(raw.get(p.get("filename"), "")) and asks not in printed:
+            continue  # an older reading took it from COMPANY's own words
         # a cut request is read whole again first; what then stands nowhere in its file is kept as it was stored, never dropped
         for item in tqq.tidy([technical_query_wording.whole(stored, in_file, asked)], page_text):
             if printed and tqq._squash(item["question"]) not in printed:
@@ -556,7 +562,7 @@ def composed_question(conn, query_id: str) -> str | None:
                 tidied.append({**p, **item})
     fallback = "" if tidied else tqq.form_question(context)
     return technical_queries.propose_question(
-        row[0] or fallback, technical_query_wording.settled(tidied, context), tqq.topic(row[5] or row[6], context)
+        company.mail(row[0]) or fallback, technical_query_wording.settled(tidied, context), tqq.topic(row[5] or row[6], context)
     )
 
 

@@ -735,7 +735,7 @@ def _why_appended(found: int, several: int, placeholders: list[tuple[str, str]] 
         return f"the form has {found} places that could hold the answer, so none was guessed"
     if several:
         return "the form has one answer row per item, so no row was guessed"
-    return "no answer box was found on the form with certainty"
+    return "no empty answer box was found on the form with certainty, and words that stand in a box are never replaced"
 
 
 # ------------------------------------------------------------------------------------------------------------------ PDF
@@ -1212,7 +1212,7 @@ def _fill_pdf_here(data: bytes, paras: list[Para], draft: bool) -> tuple[bytes, 
                 first_new = doc.page_count + 1
                 _append_pages(doc, paras)
                 done = {"placed": "appended", "where": f"a new last page (page {first_new}) of the contractor's PDF", "page": first_new,
-                        "why": why or "no answer box was found on the form with certainty"}
+                        "why": why or "no empty answer box was found on the form with certainty, and words that stand in a box are never replaced"}
             if draft:
                 done["draft_mark"] = _draft_mark(doc, first_new - 1 if done["placed"] == "appended" else None)
             done["ticks"] = any(w.field_type in (pymupdf.PDF_WIDGET_TYPE_CHECKBOX, pymupdf.PDF_WIDGET_TYPE_RADIOBUTTON)

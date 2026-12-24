@@ -323,7 +323,9 @@ def shown_question(query: dict) -> dict[str, str]:
     typed = (
         first.get("provider") in (None, "manual", "synthetic") and (saved or "").strip()
     )
-    source = saved if typed else first.get("body")
+    from .technical_query_company_words import mail
+
+    source = saved if typed else mail(first.get("body"))  # an answer COMPANY's box holds, pasted into the mail, is no question
     question = (
         (saved or "").strip()
         if typed
