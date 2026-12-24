@@ -35,6 +35,8 @@ from .. import (
     technical_query_auto,
     technical_query_claude,
     technical_query_contracts,
+    technical_query_direct,
+    technical_query_direction,
     technical_query_docx,
     technical_query_eml,
     technical_query_files,
@@ -1557,6 +1559,10 @@ def generate_query_draft(
                                               attachment_documents=attachment_documents)  # fmt: skip
     if rulings.passages:
         current = technical_queries.get(query_id, *_visible(scope)) or current
+    if automatic and technical_query_direct.enabled():
+        direction, unread = _who_asks(current)
+        if not technical_query_direction.is_interface(direction):  # a letter to another project's contractor keeps its own form below
+            return _direct_draft(query_id, current, question, readable, attachment_documents, scope, direction, unread)
     investigated = None
     # where the contract puts design responsibility (technical_query_design_duty) and whether each clause the contractor cites is in
     # the held contract (technical_query_clause_exists): found by code for the app's reply; code never writes either into the reply
@@ -1651,7 +1657,6 @@ def generate_query_draft(
     # WHO ASKS WHOM, before the reply is written (`technical_query_direction`): by code from the query's type, else read by the connected
     # Claude app (its own step, inside the reply's lane and send gate, given ONLY the query's own subject and question: no document,
     # no attachment, no earlier reply), else the contractor frame with the failure said beside the draft
-    from .. import technical_query_direction
 
     def ask_direction(system: str, prompt: str) -> str:
         host = claude_host.HostProvider(claude_host.TECHNICAL_QUERY, step=technical_query_direction.STEP)
@@ -1801,6 +1806,54 @@ def generate_query_draft(
         raise HTTPException(status_code=404, detail="technical query not found")
     if technical_query_app_draft.written(query_id):  # a reply waiting on the app's line is no longer waited for: this one stands
         item = technical_queries.get(query_id, *_visible(scope)) or item
+    return _safe_item(item, scope)
+
+
+def _who_asks(current: dict) -> tuple[dict, str | None]:
+    """Who asks whom (`technical_query_direction`): from the query's type or number, else read by the connected Claude app from the query's own
+    subject and question alone (no document goes with it), else the contractor's, with a line that says so."""
+    from .. import claude_host
+
+    def ask(system: str, prompt: str) -> str:
+        host = claude_host.HostProvider(claude_host.TECHNICAL_QUERY, step=technical_query_direction.STEP)
+        with claude_approved.technical_query_lane(()), claude_approved.carrying(()):
+            return chat_model.generate(system, prompt, temperature=0.0, engine=host, timeout=300,
+                                       json_schema=technical_query_direction.SCHEMA).get("response") or ""  # fmt: skip
+
+    return technical_query_direction.decide(current, ask=ask if technical_query_direction.ai_enabled() else None)
+
+
+def _direct_draft(query_id: str, current: dict, question: str, readable, attachment_documents, scope: access.AccessScope, direction: dict, unread: str | None) -> dict:
+    """The reply written by one Claude session that opens the papers itself (`technical_query_direct`), checked and stored as every reply."""
+    from .. import technical_query_app_draft, technical_query_refs
+
+    def again() -> dict | None:
+        return technical_queries.get(query_id, *_visible(scope))
+
+    try:
+        with technical_query_jobs.drafting_now(query_id):  # the query is being worked on, never "waiting for a person"
+            made = technical_query_direct.drafted(query_id, current, question, allowed=readable, attachment_documents=attachment_documents,
+                                                  user_id=scope.user_id, evidence_of=again)  # fmt: skip
+    except technical_query_direct.Busy as exc:
+        raise _refuse(409, str(exc)) from exc
+    except technical_query_direct.NotWritten as exc:
+        raise _refuse(503, technical_query_direct.NOT_WRITTEN.format(why=exc), errors.MODEL_UNAVAILABLE) from exc
+    result, citations = made["result"], made["citations"]
+    unresolved = [*made["unresolved"], *([unread] if unread else []), *technical_query_auto.marks(current, {c["evidence_id"] for c in citations})]
+    if gap := technical_query_auto.unanswered_mark(result["answer"], question):
+        unresolved.append(gap)
+    if named := technical_query_refs.mark(current.get("cross_refs") or []):
+        unresolved.append(named)
+    try:
+        technical_query_auto.reopen_for_new_draft(query_id, *_visible(scope))  # a model's draft is replaced, an engineer's own never
+        item = technical_queries.add_draft(query_id, result["answer"], [], unresolved, scope.user_id, *_visible(scope), citations=citations,
+                                           model=result["model"], question=question, earlier_rulings=made["earlier"], direction=direction)  # fmt: skip
+    except ValueError as exc:
+        raise _refuse(409, f"{exc}. The reply that was written is not saved; it was written after the query moved on, so ask for it again if it is still needed.") from exc
+    if item is None:
+        raise HTTPException(status_code=404, detail="technical query not found")
+    if technical_query_app_draft.written(query_id):  # a reply waiting on the app's line is no longer waited for: this one stands
+        item = again() or item
     return _safe_item(item, scope)
 
 

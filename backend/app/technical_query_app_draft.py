@@ -246,7 +246,7 @@ def write(query_id: str, caller: dict) -> str:
     if claude_host.state(claude_host.TECHNICAL_QUERY) != "ready":
         return "wait"
     before = _drafts(query_id)
-    from . import technical_queries
+    from . import technical_queries, technical_query_direct
 
     _search_again(query_id, caller)
     if technical_query_jobs.is_drafting(query_id):  # a person began to write it during the search
@@ -260,6 +260,9 @@ def write(query_id: str, caller: dict) -> str:
         log.info("technical query: the Claude app wrote no reply (%s)", exc.status_code)
         if claude_host.state(claude_host.TECHNICAL_QUERY) != "ready" or APP_NOT_READY in str(exc.detail):  # it went away: wait again
             return "wait"
+        if technical_query_direct.BUSY in str(exc.detail):  # another press began meanwhile: its reply stands
+            _note(query_id, None)
+            return "skipped"
         detail = exc.detail if isinstance(exc.detail, str) else (exc.detail or {}).get("message") if isinstance(exc.detail, dict) else None
         _note(query_id, f"{NOT_WRITTEN}: {str(detail or 'no reason was given').rstrip('.')}")
         return "not_written"
