@@ -63,9 +63,9 @@ B42 = "Schedule B, clause 4.2"
     # one part, nothing else in the entry
     ("REF.1 Schedule B clause 4.2", [B42]),
     ("| Ref 2: | Schedule B, Section 4.2 |", [B42]),
-    ("Schedule \u201cB\u201d (Scope of Work) Rev. 07, Clause No. 4.2.", [B42]),
+    ("Schedule \u201cB\u201d Rev. 07, Clause No. 4.2.", [B42]),
     ("Schedule B - Attachment V, Rev 6, Section 7.2", ["Schedule B, Attachment V, clause 7.2"]),
-    ("Schedule C clause 1.1, 1.2 and clause 1.3; clause 4.2 of Schedule B", ["Schedule C, clause 1.1", "Schedule C, clause 1.2", "Schedule C, clause 1.3", B42]),
+    ("Schedule C clause 1.1; clause 4.2 of Schedule B", ["Schedule C, clause 1.1", B42]),
     # anything else in the entry: whose clause it is would be a guess
     *((x, []) for x in (
         "Schedule B clause 4.2, Schedule C clause 1.1", "Schedule A and Schedule B clause 4.2", "Schedule B clause 4.2, Attachment V clause 1.1",
@@ -74,7 +74,9 @@ B42 = "Schedule B, clause 4.2"
         "schedule of works, clause 4.2", "Clause 4.2, Schedule B, Clause 5.1, Schedule C", "Section 7.2 - Schedule B - Section 8.1 - Schedule C",
         "Attachment V of Schedule B, Rev 6, Section 7.2", "Attachment V, clause 4.2 of Schedule B", "Section 7.2 of Schedule B Scope of Work Attachment V",
         "clause 4.2 of Schedule B, Att. V", "Schedule B clause 4.2, 5.1 & 6.1 of Schedule C", "Schedule B clause 4.2 and clause 5.1, Schedule C",
-        "Schedule B clause 4.2 and 3.5 m clearance", "Schedule B clause 4.2, 24.12.2026")),
+        "Schedule B clause 4.2 and 3.5 m clearance", "Schedule B clause 4.2, 24.12.2026",
+        "Schedule B (Attachment V), Section 7.2", "Section 7.2 of Schedule B (Attachment V)", "Schedule B (Scope of Work), Section 7.2", "Schedule B, Article 12, paragraph 2",
+        "Schedule B, Section 7.2, 12.10.24", "Schedule B, clause 7.2, 1,000", "Schedule B, Section 7.2, 24", "Schedule B, clause 007")),
     ("Schedule B clause 4.2; Datasheet DS-100 section 3", [B42]),
     ("Schedule B; clause 7.1 of the Agreement", []),
 ])  # fmt: skip

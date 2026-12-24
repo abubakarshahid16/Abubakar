@@ -87,37 +87,33 @@ def _people(conn, owed: list[dict]) -> list[dict]:
     ]  # fmt: skip
 
 
-_NO = r"\d{1,3}(?:\.\d{1,3}){0,4}"
+_NO = r"(?!0)(\d{1,3}(?:\.\d{1,3}){0,4})"
 _WORD = r"(?i:sub-?clause|clause|section|article|para(?:graph)?)s?\s*(?:(?i:no)\.?\s*)?"
 _LABEL = r"[\"\u201c']?([A-Z]{1,5}|\d{1,2})[\"\u201d']?"
 _SCHEDULE = rf"(?i:schedule)\s+{_LABEL}"
 _LOWER = rf"(?i:(attachment|appendix|annex|exhibit))\s+{_LABEL}"
-_TITLE = r"(?:\s*\([^()\d]{1,60}\))?"  # the part's own title in brackets; a number in it could be another paper's
 _REV = r"(?:[\s,\u2013-]*\(?(?i:rev(?:ision)?)\.?\s*\d{1,3}\)?)?"
 _GAP = r"[\s,:\u2013-]+"
-_LIST = rf"({_NO}(?:\s*(?:,|&|(?i:and))\s*(?:{_WORD})?{_NO})*)"
 #: The two ways a reference is written that leave no doubt whose clause it is.
 _FORMS = (
-    re.compile(rf"{_SCHEDULE}{_TITLE}{_REV}(?:{_GAP}{_LOWER}{_TITLE}{_REV})?{_GAP}{_WORD}{_LIST}"),
-    re.compile(rf"(?P<list>{_WORD}{_NO})\s+(?i:of|in)\s+{_SCHEDULE}{_TITLE}{_REV}"),
+    re.compile(rf"{_SCHEDULE}{_REV}(?:{_GAP}{_LOWER}{_REV})?{_GAP}{_WORD}{_NO}"),
+    re.compile(rf"{_WORD}{_NO}\s+(?i:of|in)\s+{_SCHEDULE}{_REV}"),
 )
 _ENTRY = re.compile(r"^[\s|]*(?:(?i:ref)\.?\s*\d{1,2}\b[\s|.:)\u2013-]*)?")
 
 
 def placed(line: str) -> list[str]:
     """The clauses of a reference line, each once: "Schedule B, Attachment V, clause 7.2". The WHOLE entry (between semicolons) must be one of the
-    two forms: with any other word in it, whose clause it is would be a guess (three reviews of 24 Dec 2026 each found such a pair)."""
+    two forms: one schedule and one clause. With a list, a bracket or any other word in it, whose clause it is would be a guess
+    (four reviews of 24 Dec 2026 each found such a pair)."""
     out = []
     for piece in _ENTRY.sub("", line).split(";"):
         piece = piece.strip(" \t|.,")
         if m := _FORMS[0].fullmatch(piece):
-            schedule, word, lower, numbers = m.groups()
-            part = f"Schedule {schedule}{f', {word.capitalize()} {lower}' if word else ''}"
+            schedule, word, lower, number = m.groups()
+            out.append(f"Schedule {schedule}{f', {word.capitalize()} {lower}' if word else ''}, clause {number}")
         elif m := _FORMS[1].fullmatch(piece):
-            numbers, part = m.group("list"), f"Schedule {m.group(2)}"
-        else:
-            continue
-        out += [f"{part}, clause {number}" for number in re.findall(_NO, numbers)]
+            out.append(f"Schedule {m.group(2)}, clause {m.group(1)}")
     return list(dict.fromkeys(out))
 
 
@@ -126,7 +122,7 @@ def _named(row: dict) -> list[str]:
     from . import technical_query_cited, technical_query_company_words
 
     kept = _kept.get(row["id"])
-    mark = hash((row["ref_key"], row["extracted_question"], row["attachment_context"]))
+    mark = hash((row["ref_key"], row["attachment_context"]))
     if kept and kept[0] == mark:
         return kept[1]
     try:
@@ -135,7 +131,7 @@ def _named(row: dict) -> list[str]:
         pages = []
     pages = technical_query_company_words.context([p for p in pages if isinstance(p, dict)], row["ref_key"])
     pages = technical_query_company_words.for_the_app(pages, row["ref_key"])[0]  # whose words are not certain: only what stands before COMPANY's box
-    texts = [technical_query_company_words.mail(str(row["extracted_question"] or "")), *(str(p.get("text") or "") for p in pages)]
+    texts = [str(p.get("text") or "") for p in pages]  # the forms only: whose words an e-mail's are is less certain
     found = list(dict.fromkeys(c for line in technical_query_cited.reference_lines(texts) for c in placed(line)))
     _kept[row["id"]] = (mark, found)
     return found
@@ -155,7 +151,7 @@ def clauses(conn, rows: list[dict], may_open: frozenset[str] | None) -> dict[str
     show = {r["id"]: r for r in rows if r["id"] not in closed}
     of: dict[str, list[dict]] = {}
     read = 0
-    for r in conn.execute("SELECT id, ref_key, extracted_question, attachment_context FROM technical_queries ORDER BY received_at, id"):
+    for r in conn.execute("SELECT id, ref_key, attachment_context FROM technical_queries ORDER BY received_at, id"):
         if r["id"] not in show:
             continue
         named = _named(dict(r))
