@@ -90,7 +90,7 @@ def ensure(conn) -> None:
 
 def _made(conn) -> bool:
     columns = {r[1] for table in ("paper_covers", "paper_refers", "paper_governs") for r in conn.execute(f"PRAGMA table_info({table})")}
-    return {"blank", "scanned", "clauses_json"} <= columns
+    return {"blank", "scanned", "clauses_json", "cut"} <= columns
 
 
 def _lines(text: str | None) -> list[str]:

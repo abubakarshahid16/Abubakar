@@ -32,13 +32,33 @@ def test_the_scope_clause_ends_at_the_next_heading_and_runs_over_the_page():
 
 def test_numbered_points_of_a_list_do_not_end_the_clause():
     """Cut there, "It does not apply to:" would stand alone and what is left out would be lost unsaid."""
-    lines = ["1 Scope", "It does not apply to:", "1. Toy pumps", "2. Wheel pumps", "2 Fire Pumps", "3 Paint Rules"]
-    assert G.scope_clause(lines, 0) == ("It does not apply to:\n1. Toy pumps\n2. Wheel pumps", False)
+    lines = ["1 Scope", "It does not apply to:", "1. Toy pumps", "2. Wheel pumps.", "2 Fire Pumps", "3 Paint Rules"]
+    assert G.scope_clause(lines, 0) == ("It does not apply to:\n1. Toy pumps\n2. Wheel pumps.", False)
 
 
 def test_the_references_end_the_clause_though_their_number_follows_a_point():
-    lines = ["1 Scope", "It does not apply to:", "1. Toy pumps", "2 References", "SAES-Z-998"]
-    assert G.scope_clause(lines, 0) == ("It does not apply to:\n1. Toy pumps", False)
+    lines = ["1 Scope", "It does not apply to:", "1. Toy pumps.", "2 References", "SAES-Z-998"]
+    assert G.scope_clause(lines, 0) == ("It does not apply to:\n1. Toy pumps.", False)
+
+
+@pytest.mark.parametrize("line", ["general requirements", "references", "conflicts between the yard rules.", "definitions given in the yard book.", "applicable codes and standards.", "2. Intent and Exclusions"])
+def test_a_line_of_running_text_or_a_part_on_exclusions_does_not_end_the_clause(line):
+    lines = ["1 Scope", "This standard covers gates and their", line, "It does not apply to toy gates.", "3 Paint Rules"]
+    text, is_cut = G.scope_clause(lines, 0)
+    assert text.endswith("It does not apply to toy gates.") and is_cut is False
+
+
+@pytest.mark.parametrize("lines", [
+    ["It does not apply to toy gates wider than", "12 Metres", "and wheel gates."],
+    ["It does not apply to the following:", "1. Toy pumps", "3. Wheel Pumps", "2 References"],
+])  # fmt: skip
+def test_a_clause_that_may_go_on_is_said_to(lines):
+    assert G.scope_clause(["1 Scope", *lines], 0)[1] is True
+
+
+def test_a_remark_before_the_first_point_does_not_end_the_list():
+    lines = ["1 Scope", "It does not apply to the following", "(gates of the yard only)", "1. Toy Pumps", "2. Wheel Pumps.", "1.9", "II", "2 References"]
+    assert G.scope_clause(lines, 0) == ("\n".join(lines[1:5]), False)
 
 
 def test_a_clause_whose_end_was_not_found_or_is_too_long_is_marked():
@@ -57,6 +77,7 @@ def test_a_paper_does_not_point_to_itself_and_a_short_number_is_read_with_its_fa
     _read(conn, "a")
     got = G.scopes(["a"], allowed={"w", "a"})["a"]
     assert {x["number"]: x["document_ids"] for x in got["points_to"]} == {"SAES-Z-999": [], "QWEP-41": ["w"]}
+    assert G._named_in("see SAES-Z-\n998 and 999999X-9999-JSS-\n9999-0002.", frozenset()) == ["999999X-9999-JSS-9999-0002", "SAES-Z-998"]
     assert got["cut"] is True  # the paper ends there: more may follow
 
 
@@ -81,7 +102,7 @@ def test_the_facts_are_given_with_the_held_papers_they_point_to(conn):  # noqa: 
         P.read(conn, doc)
     got = G.scopes(["a", "c"], allowed={"a", "b", "c"})
     assert (got["a"]["clause"], got["a"]["guessed"]) == ([{"page": 1, "text": CLAUSE}], False)
-    assert got["a"]["points_to"] == [{"number": "SAES-Z-998", "document_ids": ["b"]}, {"number": "SAES-Z-997", "document_ids": []}]
+    assert got["a"]["points_to"] == [{"number": "SAES-Z-997", "document_ids": []}, {"number": "SAES-Z-998", "document_ids": ["b"]}]
     assert got["a"]["tables"] == [{"table": "Table 1", "title": "Invented pump sizes", "page": 2, "guessed": False}]
     assert got["c"]["read"] is False and got["c"]["clause"] is None and got["c"]["tables"] is None
 
@@ -92,7 +113,7 @@ def test_a_paper_the_caller_may_not_open_is_not_named(conn):  # noqa: F811
     for doc in ("a", "b"):
         _role(doc, "COMPANY_STANDARD")
         P.read(conn, doc)
-    assert G.scopes(["a", "b"], allowed={"a"})["a"]["points_to"][0] == {"number": "SAES-Z-998", "document_ids": []}
+    assert G.scopes(["a", "b"], allowed={"a"})["a"]["points_to"][1] == {"number": "SAES-Z-998", "document_ids": []}
     assert "b" not in G.scopes(["a", "b"], allowed={"a"})
 
 
@@ -193,6 +214,16 @@ def test_what_was_read_from_a_scan_or_is_no_plain_scope_is_guessed(conn):  # noq
     got = G.scopes(["a", "b"], allowed={"a", "b"})
     assert (got["a"]["guessed"], got["a"]["tables"][0]["guessed"], got["b"]["guessed"]) == (True, True, True)
     assert '"guessed": true' in conn.execute("SELECT follows_json FROM paper_governs WHERE document_id = 'a'").fetchone()[0]
+
+
+def test_a_clause_that_runs_on_into_a_scan_is_guessed(conn):  # noqa: F811
+    _paper("a", "SAES-Z-999.pdf", ["1 Scope\nThis standard covers iron gates of the yard. It does not apply to:", ""])
+    with connect() as c:
+        c.execute("INSERT INTO page_ocr (document_id, page_no, text, char_count, engine, model, dpi, box_count, seconds, recognised_at, batch_no)"
+                  " VALUES ('a', 2, 'a) Toy gates.', 1, 'x', 'x', 1, 1, 0, 'now', 1)")  # fmt: skip
+    _read(conn, "a")
+    got = G.scopes(["a"], allowed={"a"})["a"]
+    assert (got["clause"][1], got["guessed"]) == ({"page": 2, "text": "a) Toy gates."}, True)
 
 
 def test_the_lines_of_a_changed_file_are_not_given(conn):  # noqa: F811

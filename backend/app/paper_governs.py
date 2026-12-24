@@ -60,15 +60,17 @@ _PAGE_BREAK = "\f"
 
 
 def scope_clause(lines: list[str], at: int, after: list[str] = (), *, frame: frozenset[str] = frozenset()) -> tuple[str, bool]:
-    """(the words, whether they stop before its end) of the scope clause whose heading is line `at` of a page, on into the next page's lines `after` (behind `_PAGE_BREAK`), up
-    to the next heading. Words on the heading's own line come first; the page's head and foot (`frame_of`) are left out. A numbered
-    point of a list ("does not apply to: 1. Toy pumps") is no next heading."""
+    """(the words, whether they may stop before its end) of the scope clause whose heading is line `at` of a page, on into the next page's
+    lines `after` (behind `_PAGE_BREAK`), up to the next heading. Words on the heading's own line come first. Left out: the page's head and
+    foot (`frame_of`, a short line with "page 3") and a line that is only "Scope" or "Purpose". No next heading: a numbered point of a list
+    ("does not apply to: 1. Toy pumps"), a line of running text ("general requirements", "definitions given in the yard book."), and a
+    part on exclusions. What does not end like a sentence may go on: said so, not guessed."""
     from .paper_covers import _INLINE
 
     inline = _INLINE.match(lines[at])
     out: list[str] = [inline["rest"]] if inline else []
     point = 0  # the number of the last point of a numbered list
-    ended = False
+    ended = opened = False
     for ln in [*lines[at + 1 :], _PAGE_BREAK, *after]:
         if ln == _PAGE_BREAK:
             out.append(ln)
@@ -77,21 +79,22 @@ def scope_clause(lines: list[str], at: int, after: list[str] = (), *, frame: fro
             continue
         plain = re.sub(r"\s*:$", "", ln)
         number = int(m[1]) if (m := re.match(r"(\d{1,2})\.?\s", plain)) else 0
-        opened = next((x for x in reversed(out) if x != _PAGE_BREAK), "").rstrip().endswith(":")
-        if number and not _NEXT.match(plain) and number == (1 if opened else point and point + 1):
+        heading = _NEXT.match(plain) and not re.match(r"[a-z]|.*\.$", plain)
+        if number and not heading and (number == point + 1 if point else opened and number == 1):
             point = number
-        elif _NEXT.match(plain) or (_NEW_PART.match(plain) and not re.search(r"\b(?:scope|purpose|applicability)\b", plain, re.I) and len(plain.split()) <= 9):
+        elif heading or (_NEW_PART.match(plain) and not re.search(r"\b(?:scope|purpose|applicability|exclusions?|exceptions?|limitations?)\b", plain, re.I) and len(plain.split()) <= 9):
             ended = True
             break
         if re.fullmatch(r"(?:\d{1,2}(?:\.0)?\.?\s+)?(?:SCOPE|PURPOSE|APPLICABILITY)", plain, re.I):
             continue
         out.append(ln)
+        opened = opened or ln.rstrip().endswith(":") or "following" in ln.casefold()
         if sum(map(len, out)) > CLAUSE_CHARS:
             break
-    while out and (out[-1] == _PAGE_BREAK or re.fullmatch(r"\d{1,2}(?:\.0?)?", out[-1])):  # the number of the next heading, printed on a line of its own
+    while out and (out[-1] == _PAGE_BREAK or re.fullmatch(r"\d{1,2}(?:\.\d{0,2}){0,2}|[ivxIVX]{1,4}", out[-1])):  # the number of the next heading, printed on a line of its own
         out.pop()
     text = "\n".join(out)
-    return text[:CLAUSE_CHARS], not ended or len(text) > CLAUSE_CHARS
+    return text[:CLAUSE_CHARS], not ended or len(text) > CLAUSE_CHARS or bool(text and not re.search(r"[.;!?)][\"\u201d]?$", text.rstrip()))
 
 
 def _names_in(text: str, short: frozenset[str]) -> list[str]:
@@ -99,6 +102,14 @@ def _names_in(text: str, short: frozenset[str]) -> list[str]:
     if short:
         names += re.findall(rf"(?<![\w-])(?:{'|'.join(sorted(short))}) ?- ?\d{{1,4}}(?![\w-]|\.\d|/\d)", text)
     return names
+
+
+def _named_in(clause: str, short: frozenset[str]) -> list[str]:
+    """The standards and project papers a clause names; a number broken over two lines is one number."""
+    from .paper_covers import refers_of
+
+    words = " ".join(re.sub(r"-\s*\n\s*(?=[A-Z0-9])", "-", clause).split())
+    return [printed for printed, _, _ in refers_of([(1, words)], "", short).values()]
 
 
 def _numbers_in(text: str, short: frozenset[str] = frozenset()) -> list[str]:
@@ -230,14 +241,14 @@ def store(conn, document_id: str, pages: list[tuple[int, str]], scans: frozenset
     follows = [{**f, "guessed": f["page"] in scans} for f in follows_of(pages, short)]
     clauses = clauses_on(covers._contents(conn, document_id))  # of every paper: its role may be set or corrected later
     conn.execute("INSERT OR REPLACE INTO paper_governs VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                 (document_id, clause, int(is_cut), page, int(bool(scope and (scope[2] or page in scans))), json.dumps(tables), json.dumps(follows), json.dumps(clauses)))  # fmt: skip
+                 (document_id, clause, int(is_cut), page, int(bool(scope and (scope[2] or page in scans or (_PAGE_BREAK in clause and page + 1 in scans)))), json.dumps(tables), json.dumps(follows), json.dumps(clauses)))  # fmt: skip
 
 
 def scopes(document_ids, *, allowed) -> dict[str, dict]:
     """{document id: {"read", "clause", "cut", "guessed", "points_to", "tables"}} for the asked papers the caller may read. "clause" is
     [{"page", "text"}], the scope clause word for word; [] when code found none, which does not say that the paper has none. `cut`: the
-    end of the clause was not found or it is too long, so read the page before saying that something is not left out. "points_to" is
-    [{"number", "document_ids"}], the held papers of that number the caller may read; the clause may name one as what does NOT belong
+    clause may go on after these words, so read the page before saying that something is not left out. "points_to" is [{"number",
+    "document_ids"}], the standards and project papers the clause names and the held ones of that number the caller may read; it may name one as what does NOT belong
     here. `read` False (not read yet, or the switch is off) has None for each list: not known is never said as none."""
     from . import paper_covers as covers
     from .db import connect
@@ -257,7 +268,7 @@ def scopes(document_ids, *, allowed) -> dict[str, dict]:
             continue
         words = r["clause"] or ""
         parts = [{"page": r["page"] + n, "text": text} for n, part in enumerate(words.split(_PAGE_BREAK)) if (text := part.strip())]
-        points = [{"number": n, "document_ids": [d for d in by_key.get(number_key(n), []) if d != doc]} for n in _numbers_in(words, short)]
+        points = [{"number": n, "document_ids": [d for d in by_key.get(number_key(n), []) if d != doc]} for n in _named_in(words, short)]
         out[doc] = {"read": True, "clause": parts, "cut": bool(r["cut"]), "guessed": bool(r["guessed"]), "points_to": points, "tables": json.loads(r["tables_json"])}
     return out
 
