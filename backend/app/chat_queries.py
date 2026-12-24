@@ -995,7 +995,7 @@ def _by_rules(question: str, text: str, today: date, user_id: str | None, is_adm
         got.listing = True
         out = _todo(question, rows, is_admin, got.unused, found) if got.todo else _counted(question, got, rows, user_id, is_admin, today, found)
         owed = [r for r in found if r.owed]
-        return (_start_with(out, min(owed, key=_late_first)) if owed else out), True
+        return (_start_with(out, min(owed, key=_soonest)) if owed else out), True
     if about and _stands(question) and (points_here(question) or asked(question, None, today) is None):
         rows = _rows(user_id, is_admin, readable)
         if here := [r for r in rows if r.row["id"] == about]:
@@ -1168,12 +1168,7 @@ def _is_number(r: _Row, number: tuple[str, int]) -> bool:
 
 
 def _soonest(r: _Row) -> tuple:
-    left = r.line["days_left"]
-    return (left is None, left or 0, r.came or date.max, r.row["id"])
-
-
-def _late_first(r: _Row) -> tuple:
-    """The Dashboard's own order of what is late: the longest late first, then by its id."""
+    """The most urgent first, in the Dashboard's own order: the longest late, then by its id; those with no date last, by the day they came."""
     left = r.line["days_left"]
     return (left is None, left or 0, r.row["id"] if left is not None else str(r.came or date.max), r.row["id"])
 
@@ -1189,7 +1184,7 @@ def _not_used(time: str) -> list[str]:
 def _todo(question: str, every: list[_Row], is_admin: bool, unused: str = "", found: list[_Row] | None = None) -> dict:
     """`found`, here and in `_counted`, takes the queries the answer is about."""
     rows = [r for r in every if not r.test]
-    late = sorted((r for r in rows if _has(OVERDUE, r)), key=_late_first)
+    late = sorted((r for r in rows if _has(OVERDUE, r)), key=_soonest)
     waiting = sorted((r for r in rows if r.status == inbox.AWAITING), key=_soonest)
     today = [r for r in rows if r.line["days_left"] == 0]
     person = [r for r in rows if r.status not in (*inbox.DONE, inbox.AWAITING) and not r.line["next_action"].startswith("Wait")]
@@ -1246,7 +1241,7 @@ def _one(question: str, got: Asked, rows: list[_Row], here: list[_Row] = ()) -> 
     if line["follow_up_at"]:
         came += f" The latest follow-up came on {_date(inbox.saudi_day(line['follow_up_at']))}."
     lines = [f"{name} is **{r.status.lower()}**. {came}"]
-    if r.owed and re.search(r"\b(?:can|may|could|should|ready)\b.*\bsend\b|\bready\b", _spelled(_norm(question))):
+    if r.owed and not line["next_action"].startswith("Wait") and re.search(r"\b(?:can|may|could|should|ready)\b.*\bsend\b|\bready\b", _spelled(_norm(question))):
         lines.insert(0, f"The reply is approved, so it can be sent, but {CHECK_FIRST}: the app knows only the ones it sent itself." if r.status == inbox.APPROVED else "Not yet: an engineer has not approved the reply.")
     if r.owed:
         note = f" {line['deadline_note'].rstrip('.')}." if line["deadline_note"] else ""
@@ -1412,7 +1407,6 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
     named = sorted(rows, key=lambda r: (r.loaded and got.received, order(r))) if (got.listing and not got.by) or (where and len(rows) <= FEW and not got.by) else []
     if found is not None:
         found += rows
-        named = sorted(named, key=_late_first) if got.statuses == (OVERDUE,) else named
     if got.pick:
         def on(r: _Row) -> str:
             return str(max(happened.get(r.row["id"], {None}), key=str) or "") if event else str(r.line["received_at"] or "")

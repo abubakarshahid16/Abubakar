@@ -396,6 +396,13 @@ def test_an_approved_reply_is_never_advised_for_sending_before_the_check():
     assert check in got and "Send first" not in got and named("what should I do first today?")[:3] == ["q03", "q04", "q07"]  # the longest late first, as on the Dashboard
 
 
+def test_queries_late_by_the_same_days_come_in_one_order_everywhere():
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET due_at='2026-12-20' WHERE id IN ('q03','q04','q07')")
+    for question in ("What is overdue?", "who must act today?", "what should I do first today?", "which queries are late and which comes first?"):
+        assert named(question)[:3] == ["q03", "q04", "q07"], question
+
+
 def test_a_reply_opened_again_after_its_approval_is_explained():
     with db.connect() as conn:
         conn.execute("UPDATE technical_queries SET status='awaiting_review' WHERE id='q04'")
