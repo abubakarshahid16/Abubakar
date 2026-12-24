@@ -192,3 +192,15 @@ it("\u201cAll columns\u201d goes back a page too when its last page is cleared",
   await waitFor(() => expect(calls.at(-1)!.searchParams.get("offset") ?? "0").toBe("0"));
   expect(screen.queryByText(/No document matches/)).toBeNull();
 });
+
+it("a role picked for the last paper of the page stays when a newer paper pushes it to the next page", async () => {
+  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, adding: null, offers: null, cards: null };
+  extra = Array.from({ length: 50 }, (_, i) => row(`p${i}`, { role: null, needs: ["role"] }));
+  const { rerender } = render(<RegisterDesk {...props} refreshKey={0} />);
+  fireEvent.click(await screen.findByRole("button", { name: /INV-p49/ }));
+  fireEvent.change(await screen.findByLabelText("Role"), { target: { value: "SPECIFICATION" } });
+  extra = [row("newer"), ...extra];
+  rerender(<RegisterDesk {...props} refreshKey={1} />);
+  await waitFor(() => expect(screen.queryByRole("button", { name: /INV-p49/ })).toBeNull());
+  expect(screen.getByLabelText("Role")).toHaveValue("SPECIFICATION");
+});

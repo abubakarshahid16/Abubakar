@@ -71,7 +71,7 @@ export function needs(f: Figures): Need[] {
       id: "late", count, late: true, where: "Technical Queries and CFCs",
       what: plural(count, "contractor question is past its deadline", "contractor questions are past their deadline"),
       title: written.length > 0 ? `${of(written)} ${has(written)} a reply to approve` : approved.length > 0 ? `${of(approved)} ${has(approved)} an approved reply that is not sent`
-        : failed.length > 0 ? `${of(failed)} ${has(failed)} a reply that could not be sent` : count === 1 ? "The late question has no reply ready yet" : `None of the ${n(count)} late questions has a reply ready`,
+        : failed.length > 0 ? `${of(failed)} ${has(failed)} stopped and ${failed.length === 1 ? "needs" : "need"} a look` : count === 1 ? "The late question has no reply ready yet" : `None of the ${n(count)} late questions has a reply ready`,
       why: `A late reply can hold up the contractor\u2019s work. ${written.length > 0 ? `${start} an engineer\u2019s reading and approval is left. ` : ""}The app holds no cost figures, so it does not guess what a delay costs.`,
       decide: written.length > 0 ? "Who reads and approves the replies today?" : approved.length > 0 ? "Who sends the approved replies today?" : "Who answers these today?",
       rows: rows.slice(0, ROWS).map(queryRow), action: { words: "Open the late questions", to: { view: "technicalQueries", search: "?show=overdue" } },
@@ -154,7 +154,7 @@ export function needs(f: Figures): Need[] {
     const groups = [...(f.roles?.groups ?? [])].sort((a, b) => b.count - a.count);
     out.push({
       id: "role", count: role.count, what: plural(role.count, "paper still needs a person to say what it is for", "papers still need a person to say what they are for"), where: "Documents",
-      title: ready > 0 ? `The app has a suggestion for ${n(ready)} of the ${n(role.count)}` : "The app cannot tell what these papers are for",
+      title: ready > 0 ? `The app has a suggestion for ${n(ready)} of the ${n(role.count)}` : f.roles ? "The app has no suggestion for these papers" : "Each paper needs a role before it can be used",
       why: "A role says how a paper is used: as contract, as standard, or as something to review. Without one it is not used as any of them.",
       decide: "What is each paper for: the contract, a standard, or something to review?",
       rows: groups.slice(0, ROWS).map((g, i) => ({ key: `${g.role}-${g.kind}-${g.parent_id ?? i}`, name: `${n(g.count)} ${plural(g.count, "paper", "papers")}`, text: `Suggested role: ${ROLE_WORDS[g.role] ?? g.role}` })),
@@ -199,7 +199,7 @@ export function headline(f: Figures, list: Need[]): string {
 
 /** The parts of the list that could not be read, in words. */
 export function missingFigures(f: Figures): string[] {
-  return ([["queries and papers", f.brief], ["reviews", f.reviews], ["missing standards", f.missing], ["deliverables", f.delivery], ["system checks", f.warnings]] as const)
+  return ([["queries and papers", f.brief], ["reviews", f.reviews], ["missing standards", f.missing], ["deliverables", f.delivery], ["system checks", f.warnings], ["suggested roles", f.roles]] as const)
     .filter(([, value]) => value === null).map(([words]) => words);
 }
 
@@ -227,10 +227,11 @@ export function dueTitle(due: Array<{ day: string; queries: unknown[] }>): strin
 }
 
 export function readingTitle(d: DashboardBrief["documents"]): string {
-  if (d.total === 0) return "The library holds no papers yet";
+  if (d.total === 0) return "There are no papers you can open yet";
   return d.ready === d.total ? `All ${n(d.total)} papers can be searched` : `${n(d.ready)} of ${n(d.total)} papers can be searched now`;
 }
-export function readingNote(d: DashboardBrief["documents"]): string {
+export function readingNote(d: DashboardBrief["documents"]): string | undefined {
+  if (d.total === 0) return undefined;
   const parts = [d.reading ? `${n(d.reading)} ${plural(d.reading, "is", "are")} still being read.` : "", d.not_searchable ? `${n(d.not_searchable)} ${plural(d.not_searchable, "is", "are")} kept but cannot be searched: a scan without words, a workbook, or a reading that stopped.` : ""];
   return parts.filter(Boolean).join(" ") || "Every paper has been read.";
 }

@@ -129,6 +129,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
   const listed = shown === "columns" ? columns ?? answer : answer; // what the tiles, the types and the heading speak of
   const onColumns = useCallback((p: RegisterPage) => setColumns({ page: p, button, need, q }), [button, need, q]);
   const onPage = rows.find((r) => r.document_id === chosenId);
+  if (onPage && other !== onPage) setOther(onPage); // kept, so the record and what was typed in it stay when newer papers push it off this page
   const elsewhere = chosenId && page && !onPage ? chosenId : null;
   useEffect(() => {
     if (!elsewhere) return;
