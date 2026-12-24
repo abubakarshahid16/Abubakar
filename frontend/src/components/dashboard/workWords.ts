@@ -69,7 +69,7 @@ function text(k: WorkKind): string {
 /** Without a record of replies from outside, the app counts a question as open until its reply is sent from here: said under the board. */
 export function outsideNote(work: Work): string {
   const waiting = work.kinds.filter((k) => isQuestion(k) && open(k) > 0);
-  return waiting.some((k) => recorded(k) === 0) ? "Some questions counted here may already be answered outside the app. It cannot see that yet." : "";
+  return waiting.some((k) => recorded(k) === 0) ? "Some questions counted here may already be answered outside the app. It cannot see all of them." : "";
 }
 
 export interface First { key: string; kind: WorkKind; title: string; why: string; late?: boolean; items?: WorkItem[]; more?: string; search?: string }
@@ -127,7 +127,7 @@ export function firstThings(work: Work, today: string, day: (iso: string) => str
   reviewed.filter((k) => k.id !== "submittal").forEach(sign);
   for (const k of kinds.filter((x) => isQuestion(x) && toSend(x) > x.late_to_send + (x.soon?.send ?? 0))) {
     const c = toSend(k);
-    out.push({ key: `send-${k.id}`, kind: k, title: `Check and send ${n(c)} approved ${k.one} ${one(c, "reply", "replies")}`, why: `An engineer has approved them. ${CHECK_FIRST}`, search: filtered(k, "approved") });
+    out.push({ key: `send-${k.id}`, kind: k, title: `Check and send ${n(c)} approved ${k.one} ${one(c, "reply", "replies")}`, why: `An engineer has approved ${one(c, "it", "them")}. ${CHECK_FIRST}`, search: filtered(k, "approved") });
   }
   piles.slice(1).forEach(pile);
   return out.slice(0, MOST);

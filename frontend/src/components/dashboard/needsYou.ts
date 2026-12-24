@@ -9,8 +9,8 @@ import { daysWords } from "../../views/technicalQueryInbox";
 import { listSubject, queryTag } from "../../views/technicalQueryQuestion";
 import type { RegisterNeedId } from "../../api/register";
 
-/** The app sees only its own sending: the assistant in Chat says the same (`chat_queries.CHECK_FIRST`). */
-export const CHECK_FIRST = "The app knows only the replies it sent itself, so check first whether a reply already went out.";
+/** A reply is sent by a person, outside the app. The report says the same (`management_words.CHECK_FIRST`). */
+export const CHECK_FIRST = "The app does not send replies to contractors and may not know that one already went out, so check first.";
 
 export type NeedId = "late" | "waiting" | "approved" | "same_number" | "missing" | "reviews" | "role" | "deliverables";
 export type Target = { view: "technicalQueries" | "documents" | "standards" | "review" | "deliverables"; id?: string; search?: string };
@@ -104,9 +104,9 @@ export function needs(f: Figures): Need[] {
     const { count, rows } = q.approved;
     out.push({
       id: "approved", count, what: plural(count, "approved reply has no sending recorded", "approved replies have no sending recorded"), where: "Technical Queries and CFCs",
-      title: "Check whether they went out, then send",
-      why: `An engineer has approved these replies. A person sends them, then marks them as sent. ${CHECK_FIRST}`,
-      decide: "Who sends them to the contractor?",
+      title: plural(count, "Check whether it went out, then send it", "Check whether they went out, then send them"),
+      why: `An engineer has approved ${plural(count, "this reply. A person sends it, then marks the question as answered", "these replies. A person sends them, then marks the questions as answered")}. ${CHECK_FIRST}`,
+      decide: plural(count, "Who sends it to the contractor?", "Who sends them to the contractor?"),
       rows: rows.slice(0, ROWS).map(queryRow), action: { words: "Open the approved replies", to: { view: "technicalQueries", search: "?show=approved" } },
       foot: count > ROWS ? `The first ${ROWS} of ${n(count)} are shown.` : undefined,
     });

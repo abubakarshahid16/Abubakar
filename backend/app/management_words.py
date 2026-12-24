@@ -17,8 +17,8 @@ from itertools import pairwise
 from typing import Any
 
 ROWS = 4
-#: The app sees only its own sending: the assistant in Chat says the same (`chat_queries.CHECK_FIRST`).
-CHECK_FIRST = "The app knows only the replies it sent itself, so check first whether a reply already went out."
+#: A reply is sent by a person, outside the app. The Dashboard says the same (`needsYou.ts`).
+CHECK_FIRST = "The app does not send replies to contractors and may not know that one already went out, so check first."
 _TAG = re.compile(r"(?:TQ|CFC|IQ)(?:-[A-Za-z])?-[0-9]+\Z", re.IGNORECASE)
 _FILE_END = re.compile(
     r"\.(pdf|docx?|xlsx?|pptx?|txt|msg|eml|png|jpe?g|tiff?|zip)\s*$", re.IGNORECASE
@@ -290,9 +290,17 @@ def _approved(q: dict | None) -> dict | None:
             "approved reply has no sending recorded",
             "approved replies have no sending recorded",
         ),
-        "title": "Check whether they went out, then send",
-        "why": f"An engineer has approved these replies. A person sends them, then marks them as sent. {CHECK_FIRST}",
-        "decide": "Who sends them to the contractor?",
+        "title": plural(
+            count,
+            "Check whether it went out, then send it",
+            "Check whether they went out, then send them",
+        ),
+        "why": f"An engineer has approved {plural(count, 'this reply. A person sends it, then marks the question as answered', 'these replies. A person sends them, then marks the questions as answered')}. {CHECK_FIRST}",
+        "decide": plural(
+            count,
+            "Who sends it to the contractor?",
+            "Who sends them to the contractor?",
+        ),
         "rows": [_query_row(r) for r in rows],
         "foot": f"The first {n(len(rows))} of {n(count)} are shown."
         if count > len(rows)
