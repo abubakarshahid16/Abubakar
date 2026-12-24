@@ -140,3 +140,17 @@ def test_switching_on_changes_the_chunk_signature_off_leaves_it(monkeypatch):
     assert data_page.footer_signature() == ""
     monkeypatch.setattr(settings, "running_footer_not_frontmatter_enabled", True)
     assert chunker._chunk_signature("sha", SHEET) != off
+
+
+def test_a_paper_of_which_nothing_would_be_left_keeps_its_pages():
+    """24 Dec 2026: 88 one-page forms and drawings with a copyright line held no searchable text."""
+    from app.chunker import classify_document_pages
+
+    form = "Copyright 2009. All rights reserved.\n" + "\n".join(f"Box {i} of the permit" for i in range(25))
+    book = "Second edition\nISBN 0-000-00000-0\nCopyright 2009. All rights reserved."
+    body = "4.1 Coating\nThe contractor shall coat every buried pipe before it is laid in the trench."
+    assert classify_document_pages([(1, form)], 1) == {1: "prose"}
+    assert classify_document_pages([(1, form), (2, form)], 2) == {1: "prose", 2: "prose"}
+    # a cover page in front of a text, or of pages that are not read yet, is a cover page as before
+    assert classify_document_pages([(1, book), (2, body)], 2)[1] == "frontmatter"
+    assert classify_document_pages([(1, book)], 9) == {1: "frontmatter"}

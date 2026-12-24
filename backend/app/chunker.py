@@ -691,7 +691,8 @@ def classify_document_pages(pages: list[tuple[int, str]], total_pages: int) -> d
     `running_rights_lines`), then: a change table page (is_change_table_page), also
     continued over pages, becomes `revision_history` (excluded, reason recorded);
     page 1, called front matter but a short title block, becomes `title_page`
-    (one searchable chunk, so the document's own title and number are found)."""
+    (one searchable chunk, so the document's own title and number are found).
+    A paper of which nothing would be left to search keeps its cover pages as text."""
     footer = data_page.running_rights_lines(pages)
     kinds = {p: data_page.page_kind(t, p, total_pages, footer) for p, t in pages}
     previous_history = False
@@ -704,6 +705,9 @@ def classify_document_pages(pages: list[tuple[int, str]], total_pages: int) -> d
             kinds[pno] = TITLE_KIND
         previous_history = kinds[pno] == HISTORY_KIND
         previous_no = pno
+    if total_pages == len(pages) and not any(k in SEARCHED_PAGE_KINDS for k in kinds.values()):
+        # front matter stands in front of something: a one-page form or drawing with a copyright line IS the paper
+        kinds = {p: "prose" if k in ("frontmatter", "references") else k for p, k in kinds.items()}
     return kinds
 
 
