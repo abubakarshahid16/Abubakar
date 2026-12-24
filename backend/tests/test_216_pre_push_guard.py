@@ -299,22 +299,43 @@ def test_a_checkout_that_cannot_run_the_house_rules_says_so(
     assert "NOT RUN" in capsys.readouterr().out
 
 
-def test_a_session_opened_in_the_repository_switches_the_hook_on(tmp_path):
+def test_a_session_opened_in_the_repository_switches_the_push_check_on(tmp_path):
+    """The push check alone: `core.hooksPath` would also switch on post-checkout, which
+    puts a plain clone back on main as if it were the live checkout."""
     import json
 
     settings = json.loads(
         (REPO / ".claude" / "settings.json").read_text(encoding="utf-8")
     )
     command = settings["hooks"]["SessionStart"][0]["hooks"][0]["command"]
-    env = {**os.environ, "CLAUDE_PROJECT_DIR": str(tmp_path)}
-    read = ["git", "-C", str(tmp_path), "config", "--local", "core.hooksPath"]
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
-    subprocess.run(command, shell=True, check=True, env=env)
-    assert subprocess.run(read, capture_output=True, text=True).stdout.strip() == (
-        ".githooks"
+
+    def open_session(root):
+        env = {**os.environ, "CLAUDE_PROJECT_DIR": str(root)}
+        subprocess.run(command, shell=True, check=True, env=env)
+
+    def clone(name):
+        root = tmp_path / name
+        subprocess.run(["git", "init", "-q", str(root)], check=True)
+        shutil.copytree(REPO / ".githooks", root / ".githooks")
+        for old in (root / ".git" / "hooks").glob("pre-push"):
+            old.unlink()
+        return root
+
+    fresh = clone("fresh")
+    assert guard.hook_problem(fresh)
+    open_session(fresh)
+    assert guard.hook_problem(fresh) is None
+    assert not (fresh / ".git" / "hooks" / "post-checkout").exists()
+
+    own = clone("own")  # a hook or a hooks folder somebody chose is kept
+    (own / ".git" / "hooks").mkdir(exist_ok=True)
+    (own / ".git" / "hooks" / "pre-push").write_text("mine")
+    open_session(own)
+    assert (own / ".git" / "hooks" / "pre-push").read_text() == "mine"
+
+    wired = clone("wired")
+    subprocess.run(
+        ["git", "-C", str(wired), "config", "core.hooksPath", ".githooks"], check=True
     )
-    subprocess.run([*read, "somewhere/else"], check=True)
-    subprocess.run(command, shell=True, check=True, env=env)  # a choice made is kept
-    assert subprocess.run(read, capture_output=True, text=True).stdout.strip() == (
-        "somewhere/else"
-    )
+    open_session(wired)
+    assert not (wired / ".git" / "hooks" / "pre-push").exists()
