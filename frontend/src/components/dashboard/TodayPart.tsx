@@ -28,8 +28,29 @@ function useToday() {
     const t = setTimeout(() => void readToday().then((r) => { if (!here) return; if (r.ok) setToday(r.data); setAsked((n) => n + 1); }), ASK_AGAIN);
     return () => { here = false; clearTimeout(t); };
   }, [running, asked]);
-  const start = useCallback(async () => { setLost(false); const r = await startToday(); if (r.ok) setToday(r.data); else setLost(true); }, []);
+  const start = useCallback(async () => { setLost(false); const r = await startToday();
+    if (r.ok) { setToday(r.data); return; }
+    // the answer was lost, the start perhaps not: look before saying so, or a second press would start a second one
+    const now = await readToday();
+    if (now.ok) setToday(now.data);
+    setLost(!(now.ok && now.data.state === "running"));
+  }, []);
   return { today: today?.allowed ? today : null, lost, start };
+}
+
+/** What Claude says of it as a whole; what speaks against it is never folded away. */
+function Said({ t }: { t: Today }) {
+  return (
+    <div className="kit-reading">
+      {t.cards.length === 0 ? <p>Claude&#8217;s reading at {time(t.made_at!)} has no point left to decide now. An engineer checks it.</p> : null}
+      {t.headline ? <p><strong>{t.headline}</strong></p> : null}
+      {t.decide?.what ? <p><strong>To decide:</strong> {t.decide.what}{t.decide.who ? ` (${t.decide.who})` : ""}</p> : null}
+      <p><strong>What speaks against this:</strong> {t.against || "Claude named nothing. Read the questions before you decide."}</p>
+      {t.limits ? <p><strong>What Claude could not check:</strong> {t.limits}</p> : null}
+      {t.dropped > 0 ? <p>{left(t.dropped)}</p> : null}
+      {t.note ? <p>{t.note}</p> : null}
+    </div>
+  );
 }
 
 /** `counted` draws the things to do from the counts; the page's own buttons stand in the heading that is shown. */
@@ -37,27 +58,20 @@ export function TodayPart({ day, actions, counted, onOpen }: { day: string; acti
   const { today: t, lost, start } = useToday();
   const [pressed, setPressed] = useState(false);
   if (!t) return <>{counted(actions)}</>;
-  const fresh = t.state === "ready" && t.made_at !== null && saudiDay(t.made_at) === day && t.cards.length > 0;
+  const made = t.state === "ready" && !!t.made_at && saudiDay(t.made_at) === day, fresh = made && t.cards.length > 0;
   const go = async () => { setPressed(true); await start(); setPressed(false); };
-  const ask = (words: string) => <p className="kit-ask"><Button onClick={() => void go()} disabled={pressed}>{words}</Button><Small>Claude reads the open questions and answers in about 2 minutes. An engineer checks what it says.</Small></p>;
+  const ask = (words: string) => <div className="kit-ask"><Button onClick={() => void go()} disabled={pressed}>{words}</Button><Small>Claude reads the open questions and answers in about 2 minutes. An engineer checks what it says.</Small></div>;
   const state = t.state === "running" ? <p className="kit-ask" role="status">Claude is reading the open questions. This takes about 2 minutes; you can go on working.</p>
     : lost || t.state === "failed" ? <><Notice tone="problem" title="Claude&#8217;s reading did not work">{t.note ?? "Nothing has changed. You can ask again."}</Notice>{ask("Ask again")}</>
     : ask(fresh ? "Ask again" : "What should I decide today, and why?");
-  if (!fresh) return <div>{counted(actions)}{t.state === "ready" && t.dropped > 0 ? <Small>{left(t.dropped)}</Small> : null}{state}</div>;
-  const made = `Claude\u2019s reading at ${time(t.made_at!)}, an engineer checks`;
+  if (!fresh) return <div>{counted(actions)}{made ? <Said t={t} /> : null}{state}</div>;
+  const by = `Claude\u2019s reading at ${time(t.made_at!)}, an engineer checks`;
   return (
     <div>
       <Decisions id="today-title" title="What to decide today" aside={actions}
-        decisions={t.cards.slice(0, 3).map((c, i) => ({ key: `${i}-${c.title}`, title: c.title, stake: c.text ?? undefined, tone: c.tone === "risk" ? "late" as const : undefined, note: made,
+        decisions={t.cards.slice(0, 3).map((c, i) => ({ key: `${i}-${c.title}`, title: c.title, stake: c.text ?? undefined, tone: c.tone === "risk" ? "late" as const : undefined, note: by,
           about: c.questions.map((q) => ({ key: q.id, name: q.ref, onOpen: () => onOpen({ view: "technicalQueries", id: q.id }) })) }))}>
-        <div className="kit-reading">
-          {t.headline ? <p><strong>{t.headline}</strong></p> : null}
-          {t.decide?.what ? <p><strong>To decide:</strong> {t.decide.what}{t.decide.who ? ` (${t.decide.who})` : ""}</p> : null}
-          <p><strong>What speaks against this:</strong> {t.against ?? "Claude named nothing. Read the questions before you decide."}</p>
-          {t.limits ? <p><strong>What Claude could not check:</strong> {t.limits}</p> : null}
-          {t.dropped > 0 ? <p>{left(t.dropped)}</p> : null}
-          {t.note ? <p>{t.note}</p> : null}
-        </div>
+        <Said t={t} />
       </Decisions>
       {state}
       <Fold title="Things to do, from the counts" testId="counted-fold">{counted()}</Fold>

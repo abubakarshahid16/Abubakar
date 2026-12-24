@@ -42,6 +42,7 @@ it("a reading of an earlier day, or one whose every point has changed, does not 
   expect(await screen.findByRole("button", { name: "What should I decide today, and why?" })).toBeInTheDocument();
   expect(screen.queryByText("The limit is missing")).toBeNull();
   serve({ cards: [], dropped: 2 }); show();
+  expect(await screen.findByText(/has no point left to decide now/)).toBeInTheDocument();
   expect(await screen.findByText(/2 points of Claude\u2019s reading are left out/)).toBeInTheDocument();
 });
 
@@ -57,5 +58,21 @@ it("one press starts it, the page asks until it is there, and a failure is said"
   expect(await screen.findByText("The limit is missing")).toBeInTheDocument();
   expect(calls).toEqual(["GET", "POST", "GET", "GET"]);
   serve({ state: "failed", cards: [], note: null }); show();
+  expect(await screen.findByText("Nothing has changed. You can ask again.")).toBeInTheDocument();
+});
+
+it("an answer with a broken card shows the counted things, and nothing breaks", async () => {
+  serve({ cards: [{ title: "Half", text: null, tone: "risk", questions: null } as never] }); show(); await settle();
+  expect(screen.getByText("counted")).toHaveTextContent("counted buttons");
+  expect(screen.queryByText("Half")).toBeNull();
+});
+
+it("a start whose answer was lost is looked for, not started twice; one that did not start is said", async () => {
+  serve({ state: "none", cards: [] }, 500, { state: "running", cards: [] }); show();
+  fireEvent.click(await screen.findByRole("button", { name: "What should I decide today, and why?" }));
+  expect(await screen.findByRole("status")).toBeInTheDocument();
+  expect(calls).toEqual(["GET", "POST", "GET"]);
+  serve({ state: "none", cards: [] }, 500, { state: "none", cards: [] }); show();
+  fireEvent.click(await screen.findByRole("button", { name: "What should I decide today, and why?" }));
   expect(await screen.findByText("Nothing has changed. You can ask again.")).toBeInTheDocument();
 });

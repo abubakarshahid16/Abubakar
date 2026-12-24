@@ -12,7 +12,7 @@ export interface Today {
 }
 
 const STATES = ["none", "running", "ready", "failed"];
-const isToday: ShapeCheck = (b) => { const t = b as Today | null; return !!t && typeof t === "object" && typeof t.allowed === "boolean" && (!t.allowed || (STATES.includes(t.state) && (t.state !== "ready" || Array.isArray(t.cards)))); };
+const isToday: ShapeCheck = (b) => { const t = b as Today | null; return !!t && typeof t === "object" && typeof t.allowed === "boolean" && (!t.allowed || (STATES.includes(t.state) && (t.state !== "ready" || (Array.isArray(t.cards) && t.cards.every((c) => !!c && typeof c.title === "string" && Array.isArray(c.questions) && c.questions.every((q) => !!q && !!q.id && !!q.ref)))))); };
 
 export const readToday = () => request<Today>("/assistant/today", undefined, isToday);
 export const startToday = () => request<Today>("/assistant/today", { method: "POST" }, isToday);
