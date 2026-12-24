@@ -490,9 +490,9 @@ def _claims(text: str) -> list[tuple[str, int]]:
                 part = back - 1
                 while part > 0 and words[part].lower() in ("the", "our", "these", "those", "all", "their", "your"):
                     part -= 1
-                if part >= 0 and words[part].lower() in ("of", "/"):
-                    if not take(part - 2 if part and words[part - 1].lower() == "out" else part - 1) and words[at + 1 : at + 2] == [","]:
-                        take(at + 2)
+                halved = part >= 0 and words[part].lower() in ("of", "/")
+                if halved and not take(part - 2 if part and words[part - 1].lower() == "out" else part - 1) and words[at + 1 : at + 2] == [","]:
+                    take(at + 2)
                 break
             if words[back].lower() in _APART or not words[back][0].isalpha():
                 break
