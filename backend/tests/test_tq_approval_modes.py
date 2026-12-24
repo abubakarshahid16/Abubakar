@@ -484,11 +484,13 @@ def test_approved_never_appears_without_a_persons_approval_row_on_any_route():
     set_mode("bulk")
     as_(REV).post("/api/technical-query-approval/bulk", json={"items": [{"query_id": i["id"], "draft_id": latest_id(i)} for i in (bulk_a, bulk_b)]})
     as_(MEM).post("/api/technical-query-approval/bulk", json={"items": [{"query_id": checked["id"], "draft_id": latest_id(checked)}]})
+    waiting_list = as_(ADM).get("/api/technical-query-approval/waiting").json()  # read in Bulk mode: in the others it is empty
+    assert waiting_list["rows"]
     set_mode("optional")
     as_(MEM).post(f"/api/technical-query-approval/{released['id']}/release.docx")
     set_mode("individual")
     client = as_(ADM)
-    outputs = [client.get("/api/technical-queries").json(), client.get("/api/technical-query-approval/waiting").json()]
+    outputs = [client.get("/api/technical-queries").json(), waiting_list]
     every = [individual, bulk_a, bulk_b, checked, released, withdrawn]
     outputs += [client.get(f"/api/technical-queries/{i['id']}").json() for i in every]
     pages = {i["id"]: client.get(f"/api/technical-query-approval/{i['id']}").json() for i in every}
