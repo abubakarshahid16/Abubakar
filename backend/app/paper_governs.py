@@ -306,7 +306,7 @@ def procedures_for(request: str, *, allowed, limit: int = 8) -> list[dict]:
     papers = {r["id"]: r for r in conn.execute(
         "SELECT d.id, d.filename, c.title, c.document_role AS role FROM documents d JOIN document_classification c ON c.document_id = d.id"
         " WHERE c.document_role IN ('COMPANY_STANDARD', 'CONTRACT_DOCUMENT')") if r["id"] in allowed}  # fmt: skip
-    titles = shown.for_documents(conn, {d: r["filename"] for d, r in papers.items()}, allowed)
+    titles = shown.for_documents(conn, {d: r["filename"] for d, r in papers.items()}, allowed, issuer=False)  # the papers' own words
     found: dict[str, dict] = {}
     named: dict[str, dict] = {}  # {paper: {who sends to it, by number: where}}
     headed: dict[str, dict] = {}
