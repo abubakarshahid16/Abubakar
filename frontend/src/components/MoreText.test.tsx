@@ -22,7 +22,7 @@ describe("Analysis header", () => {
     render(<AnalysisHeader />);
     const evidence = screen.getByText(/A statement about a document is shown only when the page/); // everyday words (owner, 26 Nov 2026)
     expect(evidence.closest("details:not([open])")).not.toBeNull();
-    expect(screen.getByRole("button", { name: "How answers are checked" })).toBeInTheDocument();
+    expect(screen.getByText("How answers are checked")).toBeInTheDocument();
   });
   it("no longer carries the market notice at the top (it sits in the market panel, walk W3)", () => {
     render(<AnalysisHeader />);

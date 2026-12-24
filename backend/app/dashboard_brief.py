@@ -26,6 +26,12 @@ DAYS = 14
 SHOWN = 4
 
 
+def _later(one: str, other: str) -> bool:
+    """Whether stored time `one` is after `other`, whichever way each zone is written; False when either is not a time."""
+    a, b = technical_query_inbox.when(one), technical_query_inbox.when(other)
+    return a is not None and b is not None and a > b
+
+
 def brief(scope: access.AccessScope) -> dict[str, Any]:
     today = technical_query_inbox.today()
     queries, query_rows = _queries(scope, today)
@@ -274,7 +280,7 @@ def _changes(rows: list[dict], queries: list[tuple[dict, dict]], today) -> list[
         written = {r["query_id"]: str(r["at"]) for r in latest}
         approved = {r["query_id"]: str(r["at"]) for r in done}
         # an approval is of the reply as it stood: one written later is not approved, and must not read as done
-        overtaken = {q for q, at in approved.items() if q in written and (I.when(written[q]) or _LONG_AGO) > (I.when(at) or _LONG_AGO)}
+        overtaken = {q for q, at in approved.items() if q in written and _later(written[q], at)}
         for what, found in (
             ("reply_approved", {q: at for q, at in approved.items() if q not in overtaken}),
             ("approval_overtaken", {q: written[q] for q in overtaken}),

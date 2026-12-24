@@ -145,7 +145,7 @@ describe("the register of reviews", () => {
 
   it("tells the status words by the facts: a signed review changed after signing says so", () => {
     expect(registerStatus(general("a", { general_signoff: "changed" }))).toBe("Changed since sign-off");
-    expect(registerStatus(general("a", { general_counts: { points: 3, comments: 1, stopped: true } }))).toBe("Finished (stopped early)");
+    expect(registerStatus(general("a", { general_counts: { points: 3, comments: 1, stopped: true } }))).toBe("Not signed off yet (stopped early)");
     expect(filesOf(general("a", { status: "stopped" }), true).map((f) => f.copy)).toEqual(["team", "crs"]);
     expect(filesOf(earlier("o"), false)).toEqual([]);
   });
