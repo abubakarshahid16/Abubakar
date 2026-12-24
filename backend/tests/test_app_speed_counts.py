@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+import threading
 
 import numpy as np
 import pytest
@@ -40,7 +41,7 @@ def _write(conn, doc: str, passages: int, stale: int = 0) -> None:
             (doc, f"{doc}.pdf", doc),
         )
         for i in range(passages):
-            chunk = f"{doc}-{random.random()}"
+            chunk = f"{doc}-{i}"  # the app's passage ids stay the same when a paper is read again
             conn.execute(
                 "INSERT INTO chunks (id, document_id, filename, ordinal, page_start, page_end, text, token_count, content_hash,"
                 " retrievable) VALUES (?, ?, 'f', ?, 1, 1, 'valve pressure', 2, 'h', 1)",
@@ -104,15 +105,6 @@ def test_the_kept_counts_are_the_counted_ones_after_any_change(conn, seed):
     assert metrics.corpus()["chunks_indexed_keyword"] == sum(_plain(conn).values())
 
 
-def test_a_paper_that_takes_over_the_last_ones_row_numbers_is_counted_as_itself(conn):
-    _write(conn, "a", 2)
-    _write(conn, "last", 3)
-    assert fts_index.counts_by_document(conn) == {"a": 2, "last": 3}
-    _drop(conn, "last")
-    _write(conn, "new", 3)
-    assert fts_index.counts_by_document(conn) == {"a": 2, "new": 3}
-
-
 def test_only_what_changed_is_read(conn, monkeypatch):
     for i in range(4):
         _write(conn, f"d{i}", 2)
@@ -130,10 +122,62 @@ def test_only_what_changed_is_read(conn, monkeypatch):
     assert vector_store._counts() == (10, 1) and asked == [["d4"]]
     conn.set_trace_callback(read.append)
     assert fts_index.counts_by_document(conn)["d4"] == 3
-    fts_index.counts_by_document(conn)
     conn.set_trace_callback(None)
-    whole = [q for q in read if "GROUP BY" in q and "rowid >" not in q]
-    assert whole == []
+    assert not [q for q in read if "GROUP BY" in q]
+
+
+def test_an_index_from_before_is_counted_once_and_written_down(conn):
+    _write(conn, "a", 2)
+    _write(conn, "b", 3)
+    with conn:
+        conn.execute("DELETE FROM keyword_index_documents")
+    assert fts_index.counts_by_document(conn) == {"a": 2, "b": 3}
+    kept = conn.execute("SELECT COUNT(*) FROM keyword_index_documents").fetchone()[0]
+    assert kept == 2 and not conn.in_transaction
+
+
+def test_a_write_that_is_rolled_back_leaves_the_old_numbers(conn):
+    _write(conn, "a", 2)
+    with pytest.raises(ZeroDivisionError), conn:
+        conn.execute("DELETE FROM chunks WHERE id = 'a-0'")
+        fts_index._index_rows(conn, "a")
+        assert fts_index.counts_by_document(conn) == {"a": 1}
+        1 / 0  # noqa: B018
+    assert fts_index.counts_by_document(conn) == {"a": 2} == _plain(conn)
+
+
+def test_counting_beside_a_busy_writer_never_keeps_a_wrong_number(conn):
+    """Request threads count while another connection writes and removes papers, also right after an old index was opened."""
+    from app import db
+
+    for i in range(4):
+        _write(conn, f"d{i}", 2)
+    stop, faults = threading.Event(), []
+
+    def reader():
+        mine = db.connect()
+        while not stop.is_set():
+            try:
+                fts_index.counts_by_document(mine)
+            except Exception as exc:  # noqa: BLE001 - reported below
+                faults.append(exc)
+        db.close_thread_connection()
+
+    threads = [threading.Thread(target=reader) for _ in range(3)]
+    for t in threads:
+        t.start()
+    rng = random.Random(1)
+    for step in range(120):
+        doc = f"d{rng.randrange(6)}"
+        if step % 20 == 0:
+            with conn:
+                conn.execute("DELETE FROM keyword_index_documents")
+        _drop(conn, doc) if rng.random() < 0.3 else _write(conn, doc, rng.randrange(6))
+    stop.set()
+    for t in threads:
+        t.join()
+    assert faults == []
+    assert fts_index.counts_by_document(conn) == _plain(conn)
 
 
 def test_an_index_of_another_model_is_not_believed(conn, monkeypatch):
@@ -173,55 +217,3 @@ def test_work_that_came_in_after_a_quiet_time_is_not_a_standstill(
     worker.last_progress = time.time() - 4000
     reasons = worker.status()["stalled_reasons"]
     assert any("no_progress" in r for r in reasons) is stalled
-
-
-class _WriteAfterTheCount:
-    """The connection, with one write of another process landing right after the count of every row."""
-
-    def __init__(self, conn, write):
-        self.conn, self.write, self.done = conn, write, False
-
-    def execute(self, sql, *args):
-        rows = self.conn.execute(sql, *args).fetchall()
-        if ("GROUP BY" in sql) == self.after_count and not self.done:
-            self.done = True
-            self.write()
-        return _Rows(rows)
-
-    after_count = True
-
-
-class _WriteAfterTheState(_WriteAfterTheCount):
-    after_count = False
-
-
-class _Rows(list):
-    def fetchone(self):
-        return self[0] if self else None
-
-    def fetchall(self):
-        return list(self)
-
-
-@pytest.mark.parametrize("size", [3, 5])
-def test_a_paper_written_while_the_rows_are_counted_is_seen_by_the_next_count(
-    conn, size
-):
-    _write(conn, "a", 2)
-    _write(conn, "last", 3)
-
-    def replaced():
-        _drop(conn, "last")
-        _write(conn, "new", size)
-
-    meanwhile = _WriteAfterTheCount(conn, replaced)
-    assert fts_index.counts_by_document(meanwhile) == {"a": 2, "last": 3}
-    assert fts_index.counts_by_document(conn) == {"a": 2, "new": size}
-
-
-def test_a_paper_that_came_and_went_during_a_count_is_not_remembered(conn):
-    _write(conn, "a", 2)
-    meanwhile = _WriteAfterTheState(conn, lambda: _write(conn, "b", 3))
-    assert fts_index.counts_by_document(meanwhile) == {"a": 2, "b": 3}
-    _drop(conn, "b")
-    assert fts_index.counts_by_document(conn) == {"a": 2}

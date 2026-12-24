@@ -56,6 +56,10 @@ TOKENIZER = "unicode61 remove_diacritics 2 tokenchars '.-/_'"
 INDEX_VERSION = "3"
 
 META_SCHEMA = """
+CREATE TABLE IF NOT EXISTS keyword_index_documents (
+    document_id TEXT PRIMARY KEY,
+    passages    INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS keyword_index_meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -344,6 +348,7 @@ def delete_document_rows(conn: sqlite3.Connection, document_id: str) -> None:
     ensure_schema(conn)
     for table in TABLES:
         conn.execute(f"DELETE FROM {table} WHERE document_id = ?", (document_id,))
+    _note_count(conn, document_id, 0)
 
 
 def _write_table(conn: sqlite3.Connection, document_id: str, table: str, value: int) -> int:
@@ -364,6 +369,8 @@ def _write_table(conn: sqlite3.Connection, document_id: str, table: str, value: 
         [(index_text(r["text"]), index_text(r["context"] or r["section"] or ""),
           index_text(r["filename"]), r["id"], document_id) for r in rows],
     )
+    if table == "chunks_fts":
+        _note_count(conn, document_id, len(rows))
     return len(rows)
 
 
@@ -516,41 +523,41 @@ def indexed_count(
     return sum(n for d, n in counts.items() if d in allowed_document_ids)
 
 
-#: database -> (the index's rows, its newest row, that row's passage, document -> its passages in the index)
-_counts: dict[str, tuple[int, int, str | None, dict[str, int]]] = {}
-
-
-def _passage_at(conn: sqlite3.Connection, row_id: int) -> str | None:
-    row = conn.execute("SELECT chunk_id FROM chunks_fts WHERE rowid = ?", (row_id,)).fetchone()
-    return row[0] if row else None
-
-
 def counts_by_document(conn: sqlite3.Connection) -> dict[str, int]:
     """How many passages of each document the keyword index holds. Internal: a caller filters by the scope it was given.
 
-    The index table has no index on the document, so every count read ALL of it (seconds on a large library, at every Dashboard and
-    at every question; 24 Dec 2026). The counts are kept until the index changes. A document is always written whole
-    (`_write_table`: its rows go, the new ones are appended), so after a change only the newer rows are read. Everything is counted
-    again when the row that was the newest is no longer the same passage (its number was given out again), or when the result does
-    not add up to the index's own number of rows (a document left it)."""
-    from .config import settings
-
-    key = str(settings.db_path)
-    rows, newest = _index_state(conn)
-    at_newest = _passage_at(conn, newest)  # before the counting: a write meanwhile leaves an older passage here, so the next call looks again
-    known = _counts.get(key)
-    counts: dict[str, int] = {}
-    if known is not None and newest >= known[1] and _passage_at(conn, known[1]) == known[2]:
-        if (rows, newest) == known[:2]:
-            return known[3]
-        newer = conn.execute("SELECT document_id, COUNT(*) FROM chunks_fts WHERE rowid > ? GROUP BY document_id", (known[1],))
-        counts = {**known[3], **{r[0]: r[1] for r in newer}}
-    if sum(counts.values()) != rows:
-        counts = {r[0]: r[1] for r in conn.execute("SELECT document_id, COUNT(*) FROM chunks_fts GROUP BY document_id")}
-    if sum(counts.values()) == rows:  # else a write came in between: these numbers are of another state than the one they would be kept under
-        _counts[key] = (rows, newest, at_newest, counts)
+    The index table has no index on the document, so a count read ALL of it (seconds on a large library, at every Dashboard and at
+    every question; 24 Dec 2026). The number is written beside the rows, in the same transaction (`_write_table`,
+    `delete_document_rows`). When the numbers do not add up to the index's own rows (an index written before this table existed, or
+    by other code), everything is counted once and written down."""
+    try:
+        counts = {r[0]: r[1] for r in conn.execute("SELECT document_id, passages FROM keyword_index_documents")}
+    except sqlite3.OperationalError:  # a database this code has not opened for indexing yet: no such table
+        counts = {}
+    if sum(counts.values()) == _index_state(conn)[0]:
+        return counts
+    if conn.in_transaction:  # the caller's own write: its numbers are not this function's to change
+        return _count_every_row(conn)
+    try:
+        with conn:
+            conn.execute("BEGIN IMMEDIATE")  # nobody writes the index between the counting and the writing down
+            counts = _count_every_row(conn)
+            conn.execute("DELETE FROM keyword_index_documents")
+            conn.executemany("INSERT INTO keyword_index_documents (document_id, passages) VALUES (?, ?)", counts.items())
+    except sqlite3.OperationalError:  # another writer is at work: counted for this answer only
+        counts = _count_every_row(conn)
     return counts
 
+
+def _count_every_row(conn: sqlite3.Connection) -> dict[str, int]:
+    return {r[0]: r[1] for r in conn.execute("SELECT document_id, COUNT(*) FROM chunks_fts GROUP BY document_id")}
+
+
+def _note_count(conn: sqlite3.Connection, document_id: str, passages: int) -> None:
+    """The document's number in `keyword_index_documents`, in the transaction that writes its rows."""
+    conn.execute("DELETE FROM keyword_index_documents WHERE document_id = ?", (document_id,))
+    if passages:
+        conn.execute("INSERT INTO keyword_index_documents (document_id, passages) VALUES (?, ?)", (document_id, passages))
 
 
 # ------------------------------------------------------------------ querying
