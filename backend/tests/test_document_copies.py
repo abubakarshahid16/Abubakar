@@ -218,10 +218,10 @@ def _script():
     return module
 
 
-def _rule(conn, paper):
+def _rule(conn, paper, n=0):
     conn.execute(
         "INSERT INTO standard_requirements (id, standard_document_id, requirement_text, created_at, updated_at) VALUES (?, ?, 'It shall be so.', '2026-12-01', '2026-12-01')",
-        (f"rule-{paper}", paper),
+        (f"rule-{paper}-{n}", paper),
     )
     conn.commit()
 
@@ -229,7 +229,7 @@ def _rule(conn, paper):
 def test_a_kept_file_without_the_copys_rules_is_refused_and_the_state_says_why(two):
     conn, _ids = two
     _rule(conn, "copy")
-    with pytest.raises(document_copies.NotACopy, match="has rules"):
+    with pytest.raises(document_copies.NotACopy, match="less than half"):
         _set(conn)
     _rule(conn, "kept")
     _set(conn)
@@ -238,6 +238,67 @@ def test_a_kept_file_without_the_copys_rules_is_refused_and_the_state_says_why(t
     assert document_copies.back_in_use(conn) == {
         "copy": "the paper to keep cannot be searched yet"
     }
+
+
+def test_a_kept_file_with_clearly_fewer_rules_is_refused_and_a_new_reading_does_not_bring_the_copy_back(
+    two,
+):
+    conn, _ids = two
+    for i in range(10):
+        _rule(conn, "copy", i)
+    for i in range(8):
+        _rule(conn, "kept", i)
+    with pytest.raises(document_copies.NotACopy, match="8 rules and the copy 10"):
+        _set(conn)
+    _rule(conn, "kept", 8)
+    _set(conn)
+    conn.execute(
+        "DELETE FROM standard_requirements WHERE id IN ('rule-kept-0', 'rule-kept-1', 'rule-kept-2')"
+    )
+    assert document_copies.aside(conn) == {"copy": "kept"}
+    conn.execute(
+        "DELETE FROM standard_requirements WHERE id IN ('rule-kept-3', 'rule-kept-4')"
+    )
+    assert document_copies.aside(conn) == {}
+
+
+def test_the_kept_file_must_be_found_under_the_copys_number(two):
+    conn, _ids = two
+    conn.execute(
+        "UPDATE document_classification SET document_number = 'ZZZS-X-001' WHERE document_id = 'copy'"
+    )
+    with pytest.raises(document_copies.NotACopy, match="would not find"):
+        _set(conn)
+    conn.execute(
+        "UPDATE document_classification SET document_number = 'ZZZS X 001' WHERE document_id = 'kept'"
+    )
+    assert _set(conn) is True
+
+
+def test_a_contract_held_twice_is_searched_and_counted_once(two, monkeypatch):
+    conn, ids = two
+    conn.execute(
+        "UPDATE document_classification SET document_role = 'CONTRACT_DOCUMENT'"
+    )
+    conn.commit()
+    _set(conn)
+    searched = []
+    monkeypatch.setattr(
+        technical_query_contracts,
+        "together",
+        lambda _q, papers: searched.append(set(papers)) or [],
+    )
+    technical_query_contracts.search_all("Which paint?", ids)
+    assert searched == [{"kept", "third"}]
+    assert set(technical_query_contracts.contract_ids(ids)) == ids
+
+
+def test_the_history_of_a_standard_still_shows_the_copy_that_was_asked_for(two):
+    conn, ids = two
+    _set(conn)
+    assert [
+        r["id"] for r in standards.revision_history("copy", allowed_document_ids=ids)
+    ] == ["copy"]
 
 
 def test_a_search_inside_the_copy_still_finds_it(two, monkeypatch):
@@ -288,7 +349,9 @@ def test_every_list_and_figure_shows_the_paper_once(two):
     assert main.review_dashboard_figures(scope)["standards_available"] == 2
     assert sum(corpus._family_counts(allowed_document_ids=ids).values()) == 2
     assert {r["id"] for r in chat_db_tools._documents(ids)[0]} == left
-    assert technical_query_contracts.standard_ids(ids) == left
+    assert (
+        technical_query_contracts.standard_ids(ids) == ids
+    )  # what a paper is: a reply that cites the copy keeps its source
     app.dependency_overrides[access.current_scope] = lambda: scope
     try:
         client = TestClient(app)
@@ -329,10 +392,13 @@ def test_the_script_says_first_and_writes_only_when_told(two, tmp_path, capsys):
         "refused: the paper to keep is not in the library",
     ]
     assert said["rows"][0]["the_kept"] == {
+        "file": "kept.pdf",
+        "number": None,
         "status": "ready",
         "pages": 3,
         "role": "COMPANY_STANDARD",
         "rules": 0,
+        "rules_a_person_confirmed": 0,
         "findings": 0,
     }
     assert (
@@ -386,5 +452,5 @@ def test_a_list_with_a_fault_is_refused_whole(two, tmp_path, pairs, capsys):
 def test_a_database_without_the_table_is_said_and_never_breaks(two):
     conn, ids = two
     conn.execute("DROP TABLE document_copies")
-    assert document_copies.aside(conn) == {}
+    assert document_copies.aside(conn) == {} == document_copies.back_in_use(conn)
     assert "no table for copies" in document_copies.refusal(conn, "copy", "kept")

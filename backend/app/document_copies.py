@@ -5,7 +5,7 @@ the counts and the lists, and no new review chooses it (`kept_out_books.kept_out
 differ and an audit row, and taken back with `take_back`.
 
 A copy is aside ONLY WHILE the kept paper can stand in for it (`_conditions`, the one list): it is read as far, serves the same role,
-has rules when the copy has them, is not replaced, not waiting for confirmation, not a copy itself, and every role that may open the copy
+has its rules, is not replaced, not waiting for confirmation, not a copy itself, and every role that may open the copy
 may open it too. Otherwise the copy is simply in use again: nobody loses a paper or a rule. `back_in_use` names those for a person.
 """
 
@@ -22,6 +22,13 @@ class NotACopy(ValueError):
     """The two papers may not be tied together; says why."""
 
 
+def _has_table(conn, name: str) -> bool:
+    return (
+        conn.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (name,)).fetchone()
+        is not None
+    )
+
+
 def _conditions(conn) -> list[tuple[str, str, list]]:
     """(what is wrong, SQL true when it is, its parameters) for a pair `c` (document_id, kept_id). The one list: `aside` and the words
     said to a person are both read from it."""
@@ -33,11 +40,11 @@ def _conditions(conn) -> list[tuple[str, str, list]]:
     answerable = ",".join(f"'{s}'" for s in sorted(states.ANSWERABLE_STATES))
     role = "COALESCE((SELECT document_role FROM document_classification WHERE document_id = {}), '')"
     status = "(SELECT status FROM documents WHERE id = {})"
-    has_rules = conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE name = 'standard_requirements'"
-    ).fetchone()  # made when the first standard is read
+    has_rules = _has_table(
+        conn, "standard_requirements"
+    )  # made when the first standard is read
     rules = (
-        "EXISTS (SELECT 1 FROM standard_requirements WHERE standard_document_id = {} AND superseded_at IS NULL)"
+        "(SELECT COUNT(*) FROM standard_requirements WHERE standard_document_id = {} AND superseded_at IS NULL)"
         if has_rules
         else "0"
     )
@@ -73,8 +80,8 @@ def _conditions(conn) -> list[tuple[str, str, list]]:
             [],
         ),
         (
-            "the copy has rules and the paper to keep has none",
-            f"{rules.format('c.document_id')} AND NOT {rules.format('c.kept_id')}",
+            "the paper to keep has less than half of the copy's rules",
+            f"{rules.format('c.kept_id')} * 2 < {rules.format('c.document_id')}",
             [],
         ),
         (
@@ -122,6 +129,8 @@ def aside(conn) -> dict[str, str]:
 
 def back_in_use(conn) -> dict[str, str]:
     """{copy: why} of the copies in use again because the kept paper cannot stand in for them now: for a person to settle."""
+    if not _has_table(conn, "document_copies"):
+        return {}
     pairs = conn.execute("SELECT document_id, kept_id FROM document_copies").fetchall()
     now = aside(conn)
     return {
@@ -173,9 +182,7 @@ def refusal(conn, document_id: str, kept_id: str) -> str | None:
     """Why `document_id` may not be set aside as a copy of `kept_id`, or None."""
     if document_id == kept_id:
         return "a paper is not its own copy"
-    if not conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE name = 'document_copies'"
-    ).fetchone():
+    if not _has_table(conn, "document_copies"):
         return "this database has no table for copies yet: start the new version on it once"
     if (
         conn.execute("SELECT 1 FROM documents WHERE id = ?", (document_id,)).fetchone()
@@ -191,7 +198,43 @@ def refusal(conn, document_id: str, kept_id: str) -> str | None:
     ).fetchone()
     if now is not None and now[0] != kept_id:
         return "it is set aside as a copy of another paper already"
-    return _why_not(conn, document_id, kept_id)
+    return _why_not(conn, document_id, kept_id) or _loses(conn, document_id, kept_id)
+
+
+def _loses(conn, document_id: str, kept_id: str) -> str | None:
+    """What reviews would lose, asked when the pair is made: a standard is found by its number, and its rules are the review. Stricter
+    here (nine in ten rules) than in `_conditions` (half), so a new reading of the kept paper does not bring the copy back and forth."""
+    from . import applicability
+    from .standards import COMPANY_STANDARD
+
+    papers = {
+        r["id"]: dict(r)
+        for r in conn.execute(
+            "SELECT d.id AS id, d.filename AS filename, c.document_number AS document_number, c.document_role AS role FROM documents d"
+            " LEFT JOIN document_classification c ON c.document_id = d.id WHERE d.id IN (?, ?)",
+            (document_id, kept_id),
+        )
+    }
+    copy = papers[document_id]
+    if copy["role"] != COMPANY_STANDARD:
+        return None
+    number = copy["document_number"] or applicability.library_identifier(
+        copy["filename"] or ""
+    )
+    if number and applicability.find_standard([papers[kept_id]], number) is None:
+        return "a paper that cites the copy's number would not find the paper to keep"
+    if not _has_table(conn, "standard_requirements"):
+        return None
+    rules = [
+        conn.execute(
+            "SELECT COUNT(*) FROM standard_requirements WHERE standard_document_id = ? AND superseded_at IS NULL",
+            (i,),
+        ).fetchone()[0]
+        for i in (kept_id, document_id)
+    ]
+    if rules[0] * 10 < rules[1] * 9:
+        return f"the paper to keep has {rules[0]} rules and the copy {rules[1]}"
+    return None
 
 
 def set_aside(

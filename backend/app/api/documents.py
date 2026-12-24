@@ -275,8 +275,8 @@ def list_documents(request: Request, response: Response,
         marks = ",".join("?" * len(allowed))
         where = [f"id IN ({marks})"]
         params = list(allowed)
-    now = document_copies.aside(conn)  # a paper held twice is one row; a copy whose kept paper the caller may not open stays listed
-    second = [c for c, kept in now.items() if kept in readable_scope.allowed_document_ids]
+    now = document_copies.aside(conn)  # a paper held twice is one row; a copy whose kept paper is not in this list (not readable, or filtered out) stays
+    second = [c for c, kept in now.items() if kept in scope.allowed_document_ids]
     if second:
         where.append("id NOT IN (SELECT value FROM json_each(?))")
         params.append(json.dumps(second))

@@ -47,7 +47,7 @@ MUTATIONS: tuple[Mutation, ...] = (
         id="M30", phase=3,
         description="drop the scope filter from the Standards Library list",
         path=APP / "standards.py",
-        anchor='    where, args = _scope_clause(document_copies.without_copies(connect(), allowed_document_ids), "d.id")\n'
+        anchor='    where, args = _scope_clause(rows_of, "d.id")\n'
                "    sql = (",
         replacement='    where, args = " WHERE 1 = 1", []\n'
                     "    sql = (",

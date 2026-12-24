@@ -10,7 +10,7 @@ pairs.json: [{"copy": id, "keep": id, "difference": "the words that differ, empt
 the script looks for no copies itself. The whole list is checked before anything is written: one pair that cannot be tied stops it (exit
 code 1). --dry-run opens the file read-only and shows both papers side by side (role, state, rules, findings), so a pair written the wrong
 way round is seen. --state names the copies in use again because the kept paper cannot stand in for them now. A live database goes through
-`app.live_guard` (verified backup and restore drill first) and needs --live. Prints ids, roles and counts, never a paper's words.
+`app.live_guard` (verified backup and restore drill first) and needs --live. Prints ids, file names, numbers, roles and counts, never a paper's words.
 """
 
 from __future__ import annotations
@@ -50,8 +50,10 @@ def _open_for_writing(target: Path, live: bool, backup_dir: Path | None, summary
 def _paper(conn, document_id: str) -> dict:
     """What a person compares before deciding which of the two is kept."""
     row = conn.execute(
-        """SELECT d.status AS status, d.page_count AS pages, c.document_role AS role,
+        """SELECT d.filename AS file, c.document_number AS number, d.status AS status, d.page_count AS pages, c.document_role AS role,
                   (SELECT COUNT(*) FROM standard_requirements WHERE standard_document_id = d.id AND superseded_at IS NULL) AS rules,
+                  (SELECT COUNT(*) FROM standard_requirements WHERE standard_document_id = d.id AND superseded_at IS NULL
+                    AND confirmed_by IS NOT NULL) AS rules_a_person_confirmed,
                   (SELECT COUNT(*) FROM review_findings WHERE standard_document_id = d.id) AS findings
            FROM documents d LEFT JOIN document_classification c ON c.document_id = d.id WHERE d.id = ?""",
         (document_id,),

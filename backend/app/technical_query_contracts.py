@@ -58,14 +58,14 @@ STANDARD_HITS = 12
 
 def standard_entries(allowed: frozenset[str]) -> list[dict]:
     """The held standards among `allowed` (ids the caller may read): the general review's own definition of a rule book
-    (`aim_review.library.usable`: a company standard by its recorded role, or an unroled public standard), as library entries."""
+    (`aim_review.library.usable`: a company standard by its recorded role, or an unroled public standard), as library entries. What a paper
+    IS, also of a copy set aside (a reply that cites it keeps its source); a search leaves the copies out itself (`search_all`)."""
     from .aim_review import library as L
 
     ids = frozenset(str(d) for d in allowed if d)
     if not ids:
         return []
     with connect() as conn:
-        ids = document_copies.without_copies(conn, ids)
         return sorted(
             (e for e in L.library(conn, within=ids) if L.usable(e)),
             key=lambda e: e["id"],
@@ -249,6 +249,8 @@ def search_all(
     listed first is not listed twice. A search that fails is counted, logged by type, and never stops the others. No form: as before."""
     from . import technical_query_cited
 
+    with connect() as conn:
+        allowed = document_copies.without_copies(conn, allowed)  # a paper held twice is searched and counted once
     contracts = contract_ids(allowed)
     replies = approved_reply_ids(frozenset(allowed) - frozenset(contracts))
     standards = standard_entries(frozenset(allowed) - frozenset(contracts) - frozenset(replies))

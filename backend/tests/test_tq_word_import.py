@@ -385,6 +385,23 @@ def test_of_two_copies_of_one_paper_a_clause_is_a_source_only_when_both_say_the_
     assert "No source passage" in _load(_good(evaluation=(*NAMED, "A word more.")))["words"]
 
 
+def test_a_passage_set_aside_in_the_copy_of_a_paper_does_not_come_back_from_the_paper_kept(query):
+    from app import document_copies
+
+    _contract(query)
+    with db.connect() as conn:
+        conn.execute("INSERT INTO documents(id,filename,sha256,size_bytes,stored_path,status,uploaded_at,page_count) VALUES ('c2','Z copy.pdf',?,1,'c2.pdf','ready','x',3)", ("d" * 64,))
+        conn.execute("INSERT INTO pages(document_id,page_no,text,char_count,batch_no) SELECT 'c2',page_no,text,char_count,1 FROM pages WHERE document_id='c1'")
+        conn.execute("INSERT INTO document_classification(document_id,document_role,suggested_by) VALUES ('c2','CONTRACT_DOCUMENT','t')")
+    tq.add_evidence(query, "c2", CLAUSE, 2, 2, None, frozenset(), *ME, "u1")
+    with db.connect() as conn:
+        conn.execute("UPDATE query_evidence SET evidence_state='rejected'")
+    assert document_copies.set_aside(db.connect(), "c2", "c1", difference="", actor=(None, "t"))
+    assert "No source passage" in _load(_good(evaluation=NAMED))["words"]
+    document_copies.take_back(db.connect(), "c2", actor=(None, "t"))
+    assert "1 source passage is linked" in _load(_good(evaluation=(*NAMED, "A word more.")))["words"]
+
+
 def test_the_copy_the_app_calls_older_is_never_the_source_when_another_is_held(query, monkeypatch):
     from app import technical_query_revisions as REV
     from app.technical_query_word_sources import _Papers
