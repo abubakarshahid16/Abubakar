@@ -180,6 +180,9 @@ COUNTS = (
     ("how many TQs waiting for reply", 4),
     ("hw many tqs recieved in decmber", 4),
     ("no of TQs", 6),
+    # the third review's
+    ("how many tq due until today", 2),
+    ("how many tq sent", 1),
 )  # fmt: skip
 
 
@@ -214,7 +217,10 @@ def test_a_list_names_exactly_the_queries_it_counts(question, expected):
 def test_what_needs_me_puts_the_late_ones_first_and_leaves_out_what_the_app_is_doing():
     got = ask("what needs my approval today")
     ids = [row["id"] for row in got["query_records"]["rows"]]
-    assert ids[:2] == ["q03", "q07"] and ids[2] == "q04" and ids[3] == "q02"
+    assert ids == ["q03", "q07", "q02"] and got["answer"].startswith("**3 technical queries** awaiting approval") and "3 more need a person" in got["answer"]
+    got = ask("what needs my attention")
+    ids = [row["id"] for row in got["query_records"]["rows"]]
+    assert ids[:4] == ["q03", "q07", "q04", "q02"]
     assert "q01" not in ids and "q05" not in ids  # the app is preparing it; it was sent
     assert "2 overdue" in got["answer"] and "3 awaiting approval" in got["answer"] and "not reviews" in got["answer"]
 
@@ -249,7 +255,7 @@ def test_a_word_it_cannot_place_gives_no_number_for_it(question):
     "how many TQs not from Sample Steel Co", "how many TQs from Sample Steel Co were sent", "which TQs are open and overdue",
     "how many approved TQs were sent", "how many approved TQs were closed in november", "how many TQs are with us", "how many TQs approved by Sample Steel",
     "how many TQs Sample Steel received", "how many TQs were approved late", "how many TQs can be sent now", "how many TQs have a CFC",
-    "how many TQs each contractor sent", "how many TQs on 26 december", "list TQs from 10 december", "how many Sample Steel TQs were sent",
+    "how many of these tqs are approved", "how many tq to be sent in november", "how many tq due to date", "how many TQs each contractor sent", "how many TQs on 26 december", "list TQs from 10 december", "how many Sample Steel TQs were sent",
 ))  # fmt: skip
 def test_a_condition_it_cannot_hold_gives_no_number(question):
     got = ask(question)["answer"]
@@ -268,6 +274,17 @@ def test_one_firm_spelled_two_ways_is_one_and_a_plain_word_is_no_firm():
 def test_approved_per_month_is_the_month_of_the_approval():
     got = ask("how many cfcs approved per month")["answer"]
     assert "- December 2026: 1" in got and "October" not in got  # it came in October
+
+
+def test_a_reply_sent_and_then_closed_was_still_sent():
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET status='resolved', resolved_at='2026-12-01T09:00:00Z' WHERE id='q05'")
+    assert number("how many tq sent") == number("how many tq we sent") == 1
+    assert "1 more was approved earlier" in ask("how many tq received in november were approved")["answer"]
+
+
+def test_the_last_approved_is_by_the_day_of_the_approval():
+    assert named("last approved query") == ["q04"] and named("oldest approved query") == ["q05"]  # q05 was sent since
 
 
 def test_one_query_tells_the_day_it_was_approved_and_sent():
