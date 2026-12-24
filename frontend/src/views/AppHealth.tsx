@@ -12,7 +12,7 @@ import { InfoFold } from "../components/look/LookParts";
 import { Spinner } from "../components/states";
 import { usePoll } from "../hooks/usePoll";
 import { NEW_LOOK } from "../look";
-import type { ApiError, Metrics } from "../types/api";
+import type { Metrics } from "../types/api";
 import { Headline, nf, ReadinessPanel, TypeCounts } from "./DashboardPrimitives";
 import { DashboardTechnicalDetails } from "./DashboardTechnicalDetails";
 
@@ -216,17 +216,21 @@ export function AppHealth({ metrics, coverage, isAdmin }: { metrics: Metrics; co
   );
 }
 
+/** The parts every figure is read from; an answer without them is "could not be read", never a half-drawn page. */
+const readable = (m: Metrics | null) => !!m && Array.isArray(m.warnings) && !!m.corpus?.by_status && !!m.throughput;
+
 /** The same on the Administration page, reading its own figures. */
 export function AppHealthSection({ isAdmin }: { isAdmin: boolean }) {
   const [metrics, setMetrics] = useState<Metrics | null>(null);
-  const [error, setError] = useState<{ error: ApiError; disconnected: boolean } | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
   // null: not answered or not readable; the types are then left out, never shown as 0
   const [coverage, setCoverage] = useState<ClassificationCoverage | null>(null);
   const load = useCallback(async () => {
     const r = await api.metrics();
     // a figure that could not be read again is dropped: an old one would look live
-    setMetrics(r.ok ? r.data : null);
-    setError(r.ok ? null : { error: r.error, disconnected: r.disconnected });
+    const good = r.ok && readable(r.data);
+    setMetrics(good ? r.data : null);
+    setProblem(good ? null : r.ok ? "These figures could not be read." : r.disconnected ? "These figures could not be read: the app’s server does not answer." : r.error.message);
   }, []);
   usePoll(useCallback(() => {
     void load();
@@ -235,8 +239,8 @@ export function AppHealthSection({ isAdmin }: { isAdmin: boolean }) {
   return (
     <section aria-labelledby="app-health-heading" data-testid="app-health">
       <h2 id="app-health-heading" className="text-lg font-semibold text-slateish-100">How the app is running</h2>
-      {error ? (
-        <p role="alert" className="text-sm text-slateish-300">{error.disconnected ? "These figures could not be read: the app’s server does not answer." : error.error.message}{" "}
+      {problem ? (
+        <p role="alert" className="text-sm text-slateish-300">{problem}{" "}
           <button type="button" className="font-semibold underline underline-offset-2" onClick={() => void load()}>Try again</button></p>
       ) : metrics ? <>{NEW_LOOK ? null : <FiguresBoundary metrics={metrics} />}<AppHealth metrics={metrics} coverage={coverage} isAdmin={isAdmin} /></> : <Spinner label="Reading the figures" />}
     </section>
