@@ -120,10 +120,13 @@ export function DocumentsView({
   polling = true,
   initialDocumentId,
   initialSearch,
+  visit,
   onReviewDocument,
 }: {
   /** The address's query: which list the register opens on ("?needs=role"). */
   initialSearch?: string;
+  /** Changes with every visit to the page (the route), so the menu opens the whole list again. */
+  visit?: unknown;
   /** Walk finding W18: "Review" on a row or card opens the review page for that document (`/review?document=<id>`). Absent: no button. */
   onReviewDocument?: (documentId: string) => void;
   connection: Connection;
@@ -891,7 +894,7 @@ export function DocumentsView({
       {!desk && bulkBar}
 
       {desk && (
-        <RegisterDesk initialSearch={initialSearch} isAdmin={isAdmin} onAvailable={onRegisterAvailable} onOpen={openFromRegister}
+        <RegisterDesk initialSearch={initialSearch} visit={visit} isAdmin={isAdmin} onAvailable={onRegisterAvailable} onOpen={openFromRegister}
           onDetails={setRegisterDetails} onReview={onReviewDocument} onRole={(id, role) => roleSet([id], role)} refreshKey={registerRefresh}
           notice={noticeLine} offers={offers} adding={<>{uploader}<InfoFold title="What is being read now">{workerPanel}</InfoFold></>}
           cards={<>{finder}{bulkBar}{cards}</>} />

@@ -101,7 +101,10 @@ export function RegisterTable({
   onReview,
   refreshKey = 0,
   scope,
+  onPage,
 }: {
+  /** Each answer, so the page around the table says the count of the list it holds, its own filters included. */
+  onPage?: (page: RegisterPage) => void;
   /** The page around the table already chose the kind, the need and the words to find: its own buttons and Find field are left out. */
   scope?: { button: string; needs: RegisterNeedId | null; q: string };
   /** Walk finding W18: go to the review page with this document chosen. Absent: no button. */
@@ -134,6 +137,7 @@ export function RegisterTable({
     if (mine !== seq.current) return;
     if (r.ok) {
       setPage(r.data);
+      onPage?.(r.data);
       setFailed(null);
       if (!told.current) { told.current = true; onAvailable?.(true); }
     } else if (!told.current) {
@@ -142,7 +146,7 @@ export function RegisterTable({
     } else {
       setFailed(r.error.message);
     }
-  }, [button, need, sort, direction, offset, q, teams, filters, onAvailable]);
+  }, [button, need, sort, direction, offset, q, teams, filters, onAvailable, onPage]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => { void read(); }, page ? 200 : 0);

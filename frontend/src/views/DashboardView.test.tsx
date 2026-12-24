@@ -636,10 +636,13 @@ describe("the required fields", () => {
   });
 
   it("declares its own refresh interval (classic look); says how fresh it is in plain words (new look, owner 27 Nov 2026 03:34)", async () => {
-    mockApi();
+    mockApi(makeMetrics(), makeCoverage(), { "/dashboard/brief": {
+      as_of: "2026-03-10T09:00:00Z", today: "2026-03-10", queries: null, changes: [],
+      documents: { total: 0, ready: 0, reading: 0, not_searchable: 0, kinds: [], added: [], needs: [], same_number: [], boundary: "Invented boundary." },
+    } });
     await openDashboard();
     if (NEW_LOOK) {
-      expect(await screen.findByText(/, updated \d{1,2}:\d{2} [AP]M$/)).toBeInTheDocument();
+      expect(await screen.findByText("Tuesday 10 March, updated 12:00 Saudi time")).toBeInTheDocument();
       expect(screen.queryByText(/every 15s/)).toBeNull();
     } else {
       expect(await screen.findByText(/every 15s/)).toBeInTheDocument();

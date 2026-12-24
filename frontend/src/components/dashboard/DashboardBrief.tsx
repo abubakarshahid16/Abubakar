@@ -9,7 +9,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { dashboardBrief, type BriefQuery, type DashboardBrief as Brief } from "../../api/dashboardBrief";
 import { documentsApi, reviews as reviewsApi } from "../../api/client";
 import { pendingRoleSuggestions, type PendingRoleSuggestions } from "../../api/roleSuggestion";
-import { formatWhen, saudiDay } from "../../format/when";
+import { formatSaudi, formatWhen, saudiDay } from "../../format/when";
 import { usePoll } from "../../hooks/usePoll";
 import type { ManagementSummary, MetricWarning, MissingStandard, ReviewDashboard } from "../../types/api";
 import { Button, LinkButton, Notice, OpenButton, Small, Stack } from "../kit/Kit";
@@ -22,42 +22,42 @@ import {
 const CHANGES = 7;
 const ON_A_DAY = 4;
 
-/** "Thursday 24 December, updated 4:20 PM": the reader's own clock at the moment the figures were read. */
-function readAt(at: Date): string {
-  return `${at.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }).replace(",", "")}, updated ${at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
+/** "14:20" in Saudi time, as everywhere in the TQ and CFC inbox: the days on this page are Saudi days, so its times are too. */
+const clock = (iso: string) => formatSaudi(iso).split(", ")[1] ?? "";
+function readAt(brief: Brief): string {
+  const p = dayParts(brief.today);
+  return `${p.name} ${p.date} ${p.month}, updated ${clock(brief.as_of)} Saudi time`;
 }
-
-/** "3:52 PM" today, "Yesterday" for the day before (the Saudi day, as everywhere in the inbox). */
-function changedAt(iso: string, today: string): string {
-  return saudiDay(iso) === today ? new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : "Yesterday";
-}
+const changedAt = (iso: string, today: string) => (saudiDay(iso) === today ? clock(iso) : "Yesterday");
 
 export interface DashboardBriefProps {
   /** The Dashboard's own figures, read by the page: undefined while loading, null when they could not be read. */
   delivery: ManagementSummary | null | undefined;
   warnings: MetricWarning[] | null | undefined;
   isAdmin: boolean;
+  /** Read the page's own figures (deliverables, system checks) again. */
+  onRetry: () => void;
   onOpen: (to: Target) => void;
   /** The page's own actions, in the band. */
   actions?: ReactNode;
 }
 
-export function DashboardBrief({ delivery, warnings, isAdmin, onOpen, actions }: DashboardBriefProps) {
+export function DashboardBrief({ delivery, warnings, isAdmin, onRetry, onOpen, actions }: DashboardBriefProps) {
   const [brief, setBrief] = useState<Brief | null | undefined>(undefined);
   const [reviews, setReviews] = useState<ReviewDashboard | null | undefined>(undefined);
   const [roles, setRoles] = useState<PendingRoleSuggestions | null | undefined>(undefined);
   const [missing, setMissing] = useState<MissingStandard[] | null | undefined>(undefined);
-  const [at, setAt] = useState<Date | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
 
   const load = useCallback(() => Promise.all([
-    dashboardBrief().then((r) => { setBrief(r.ok ? r.data : null); setAt(new Date()); }),
+    dashboardBrief().then((r) => setBrief(r.ok ? r.data : null)),
     reviewsApi.dashboard().then((r) => setReviews(r.ok ? r.data : null)),
     pendingRoleSuggestions().then(setRoles),
   ]), []);
   usePoll(load, false);
   // the list of missing standards reads every citation: once per visit is enough
-  useEffect(() => { void documentsApi.missingStandards().then((r) => setMissing(r.ok ? r.data : null)); }, []);
+  const loadMissing = useCallback(() => documentsApi.missingStandards().then((r) => setMissing(r.ok ? r.data : null)), []);
+  useEffect(() => { void loadMissing(); }, [loadMissing]);
 
   const figures = { brief, reviews, roles, missing, delivery, warnings, isAdmin };
   const list = needs(figures);
@@ -66,12 +66,12 @@ export function DashboardBrief({ delivery, warnings, isAdmin, onOpen, actions }:
 
   return (
     <>
-      <Band titleId="dashboard-title" title={headline(figures, list)} eyebrow={at ? readAt(at) : "Dashboard"} actions={actions}>
-        {gone.length > 0 ? <Notice tone="problem" title="Some figures are missing">Not known right now: {gone.join(", ")}. This is not a count of zero. <LinkButton tone="inherit" onClick={() => void load()}>Try again</LinkButton></Notice> : null}
+      <Band titleId="dashboard-title" title={headline(figures, list)} eyebrow={brief ? readAt(brief) : "Dashboard"} actions={actions}>
+        {gone.length > 0 ? <Notice tone="problem" title="Some figures are missing">Not known right now: {gone.join(", ")}. This is not a count of zero. <LinkButton tone="inherit" onClick={() => { void load(); if (missing === null) void loadMissing(); onRetry(); }}>Try again</LinkButton></Notice> : null}
         {current ? (
           <NeedsBoard label="What needs a person, most urgent first" chosen={current.id} onChoose={setChosen}
             items={list.map((x) => ({ id: x.id, count: x.count, late: x.late, what: x.what, where: x.where }))}>
-            <Reason title={current.title} why={current.why} foot={current.foot}
+            <Reason title={current.title} why={current.why} decide={current.decide} foot={current.foot}
               rows={current.rows.map((r) => ({ ...r, onOpen: r.open ? () => onOpen(r.open!) : undefined }))}
               action={current.action ? <Button variant="primary" onClick={() => onOpen(current.action!.to)}>{current.action.words}</Button> : undefined} />
           </NeedsBoard>
@@ -100,7 +100,7 @@ function Findings({ brief, missing, onOpen }: { brief: Brief; missing: MissingSt
     <Stack gap={12}>
       {q ? (
         <Insight testId="due-days" title={dueTitle(q.due)}
-          note={`Open queries by deadline: ${q.dated} ${plural(q.dated, "has", "have")} a clear one${q.due_later ? `, ${q.due_later} of them later than this` : ""}.${q.undated ? ` ${q.undated} more ${plural(q.undated, "has", "have")} none, so the app cannot tell when ${plural(q.undated, "it is", "they are")} late.` : ""}`}>
+          note={`Contractor questions by deadline: ${q.dated} ${plural(q.dated, "has", "have")} a clear one${q.due_later ? `, ${q.due_later} of them later than this` : ""}.${q.undated ? ` ${q.undated} more ${plural(q.undated, "has", "have")} none, so the app cannot tell when ${plural(q.undated, "it is", "they are")} late.` : ""}`}>
           <DayStrip label="Open queries by deadline" days={days} />
         </Insight>
       ) : null}
@@ -114,7 +114,7 @@ function Findings({ brief, missing, onOpen }: { brief: Brief; missing: MissingSt
         </Insight>
       </Columns>
       <Columns>
-        <Insight testId="missing-standards" title={missing === undefined ? "Missing standards" : missing === null ? "The missing standards could not be read" : missingTitle(gaps)}
+        <Insight testId="missing-standards" title={missing === undefined ? "Missing standards" : missing === null ? "The missing standards could not be read" : missingTitle(gaps, missing.length)}
           note={gaps.length > 5 ? `The five cited most, of ${gaps.length} that our papers cite and the library does not hold.` : gaps.length ? "Our papers cite these and the library does not hold them." : undefined}>
           {missing === undefined ? <Small>Reading which standards our papers cite</Small> : (
             <Stack gap={4}>

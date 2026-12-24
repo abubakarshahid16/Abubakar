@@ -60,6 +60,7 @@
   & .kit-needs__why { display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 24px 26px; border-radius: 14px; background: var(--kit-panel-bg); color: var(--color-slateish-200); }
   & .kit-needs__why h2.kit-reason__title { margin: 0; font-size: 22px; line-height: 1.28; font-weight: 700; letter-spacing: -0.012em; text-wrap: balance; color: var(--color-slateish-100); }
   & .kit-reason__why { margin: 0; max-width: 64ch; font-size: 16px; line-height: 1.55; }
+  & .kit-reason__decide { margin: 0; padding: 10px 14px; border-radius: 8px; background: var(--kit-record-bg); font-size: 16px; line-height: 1.5; color: var(--color-slateish-100); }
   & .kit-reason__rows { margin: 0; padding: 0; list-style: none; }
   & .kit-reason__rows > li { display: grid; grid-template-columns: 116px minmax(0, 1fr) auto; gap: 2px 16px; align-items: baseline; padding: 11px 0; border-top: 1px solid var(--color-ink-700); font-size: 15px; line-height: 1.45; }
   & .kit-reason__rows > li:not(:has(.kit-reason__name)) { grid-template-columns: minmax(0, 1fr) auto; }

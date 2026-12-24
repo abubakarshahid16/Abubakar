@@ -20,9 +20,10 @@ const ROWS = [
 ];
 let calls: URL[] = [];
 let status = 200;
+let extra: RegisterRow[] | null = null;
 
 beforeEach(() => {
-  calls = []; status = 200;
+  calls = []; status = 200; extra = null;
   vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
     const url = new URL(String(input), "http://x");
     calls.push(url);
@@ -31,9 +32,12 @@ beforeEach(() => {
     if (url.pathname.endsWith("/bulk/role")) return json({ updated: ["c"], unchanged: [], failed: [] });
     const need = url.searchParams.get("needs"), button = url.searchParams.get("button") ?? "all";
     const base = ROWS.filter((r) => !need || r.needs!.includes(need as never));
-    const rows = base.filter((r) => button === "all" || r.button === button);
+    if (button === "nonsense") { status = 422; const refused = json({ detail: { code: "validation", message: "No such type." } }); status = 200; return refused; }
+    const all = extra ?? base.filter((r) => button === "all" || r.button === button);
+    const from = Number(url.searchParams.get("offset") ?? 0);
+    const rows = all.slice(from, from + 50);
     return json({
-      enabled: true, button, total: rows.length, offset: 0, limit: 50, rows, teams: [], teams_on: [], types: [], boundary: "Invented boundary.",
+      enabled: true, button, total: all.length, offset: from, limit: 50, rows, teams: [], teams_on: [], types: [], boundary: "Invented boundary.",
       buttons: [["all", "All"], ["contract", "Contract"], ["drawing", "Drawing"]].map(([id, label]) => ({ id, label, hidden_by_team: 0, count: base.filter((r) => id === "all" || r.button === id).length })),
       needs: REGISTER_NEEDS.map((id) => ({ id, count: ROWS.filter((r) => r.needs!.includes(id)).length, of: 3, numbers: id === "same_number" ? 1 : null })),
     });
@@ -107,4 +111,42 @@ it("marks a row only from what a person recorded or the server's own lists", () 
   expect(standing(row("x", { same_number: [other("y")], needs: [] }))).toBeNull(); // linked already: nothing to look at
   expect(standing(row("x", { role: null, needs: [] }))).toBeNull(); // a query needs no role
   expect(listWords({ total: 1, buttons: [] } as never, "all", null, "pump")).toBe("1 paper with \u201cpump\u201d in the number, title or file name");
+});
+
+it("clearing the last page of a list goes back to the page before it, never to an empty list", async () => {
+  extra = Array.from({ length: 51 }, (_, i) => row(`p${i}`));
+  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, adding: null, offers: null, cards: null };
+  const { rerender } = render(<RegisterDesk {...props} refreshKey={0} />);
+  await waitFor(() => expect(listed()).toBe(50));
+  fireEvent.click(screen.getByRole("button", { name: "Next" }));
+  await waitFor(() => expect(listed()).toBe(1));
+  extra = extra.slice(0, 50); // the paper on the last page got its role
+  rerender(<RegisterDesk {...props} refreshKey={1} />);
+  await waitFor(() => expect(listed()).toBe(50));
+  expect(screen.queryByText("Nothing is left on this list.")).toBeNull();
+});
+
+it("a new visit to the page opens the list its address names", async () => {
+  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, refreshKey: 0, adding: null, offers: null, cards: null };
+  const { rerender } = render(<RegisterDesk {...props} initialSearch="" visit={1} />);
+  fireEvent.click(await screen.findByTestId("need-role"));
+  await waitFor(() => expect(listed()).toBe(1));
+  rerender(<RegisterDesk {...props} initialSearch="" visit={2} />);
+  await waitFor(() => expect(listed()).toBe(3));
+});
+
+it("a read that fails leaves the old list under its own name", async () => {
+  show();
+  await waitFor(() => expect(listed()).toBe(3));
+  status = 500;
+  fireEvent.click(screen.getByTestId("need-role"));
+  expect(await screen.findByText(/The list could not be read again/)).toBeInTheDocument();
+  expect(screen.getByTestId("desk-list-words")).toHaveTextContent("3 papers");
+});
+
+it("an address naming an unknown type shows every paper, not the earlier page", async () => {
+  const props = show({ initialSearch: "?kind=nonsense" });
+  await waitFor(() => expect(listed()).toBe(3));
+  expect(props.onAvailable).toHaveBeenCalledWith(true);
+  expect(props.onAvailable).not.toHaveBeenCalledWith(false);
 });

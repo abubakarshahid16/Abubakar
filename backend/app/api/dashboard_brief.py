@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from .. import access, dashboard_brief, schemas
 from ..api_utils import reject_unknown_params
+from .register import NeedOut
 
 router = APIRouter()
 
@@ -22,6 +23,8 @@ class BriefQueryOut(BaseModel):
     deadline: str | None = None
     #: Below 0: that many days past its deadline.
     days_left: int | None = None
+    #: Where the reply stands, in the inbox's own words.
+    status: str
     next_action: str
 
 
@@ -66,15 +69,6 @@ class BriefKindOut(BaseModel):
 class AddedDayOut(BaseModel):
     day: str
     count: int
-
-
-class NeedOut(BaseModel):
-    id: str
-    count: int
-    #: How many papers this can be said of.
-    of: int
-    #: Only for papers sharing a number: how many different numbers.
-    numbers: int | None = None
 
 
 class SharedNumberOut(BaseModel):

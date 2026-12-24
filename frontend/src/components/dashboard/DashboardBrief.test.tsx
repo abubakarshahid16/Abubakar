@@ -5,12 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { BriefQuery, DashboardBrief as Brief } from "../../api/dashboardBrief";
 import { DashboardBrief } from "./DashboardBrief";
-import { addedTitle, dueTitle, headline, missingFigures, needs, type Figures } from "./needsYou";
+import { addedTitle, dueTitle, headline, missingFigures, missingTitle, needs, type Figures } from "./needsYou";
 
-const q = (id: string, days: number | null, next = "Write the reply"): BriefQuery => ({
-  id, ref: `INV-ACME-TQ-00${id}`, kind: "TQ", subject: `INV-ACME-TQ-00${id} invented lining`, title_short: null, about: null, deadline: null, days_left: days, next_action: next,
+const q = (id: string, days: number | null, status = "In progress"): BriefQuery => ({
+  id, ref: `INV-ACME-TQ-00${id}`, kind: "TQ", subject: `INV-ACME-TQ-00${id} invented lining`, title_short: null, about: null, deadline: null, days_left: days, status, next_action: "",
 });
-const READY = "Read the reply and approve it";
+const READY = "Awaiting approval";
 
 function brief(over: { late?: BriefQuery[]; waiting?: BriefQuery[]; shared?: number; role?: number } = {}): Brief {
   const { late = [], waiting = [], shared = 0, role = 0 } = over;
@@ -31,16 +31,19 @@ function brief(over: { late?: BriefQuery[]; waiting?: BriefQuery[]; shared?: num
     changes: [{ at: "2026-03-10T08:00:00Z", what: "reply_written", count: null, ref: "INV-ACME-TQ-009", query_id: "9" }],
   };
 }
-const figures = (b: Brief | null | undefined, over: Partial<Figures> = {}): Figures => ({ brief: b, reviews: undefined, missing: [], roles: null, delivery: undefined, warnings: [], ...over });
+const NO_REVIEWS = { reviews_awaiting_decision: 0, recent: [] } as never;
+const NOTHING_LATE = { deliverables_total: 9, alerts: [] } as never;
+const figures = (b: Brief | null | undefined, over: Partial<Figures> = {}): Figures => ({ brief: b, reviews: NO_REVIEWS, missing: [], roles: null, delivery: NOTHING_LATE, warnings: [], ...over });
 
 describe("the list of what needs a person", () => {
   it("puts late queries first, then replies waiting, then the papers, and leaves out what is at 0", () => {
     const f = figures(brief({ late: [q("1", -3), q("2", -1, READY)], waiting: [q("2", -1, READY)], shared: 4, role: 2 }));
     const list = needs(f);
     expect(list.map((x) => [x.id, x.count])).toEqual([["late", 2], ["waiting", 1], ["same_number", 4], ["role", 2]]);
-    expect(headline(f, list)).toBe("2 queries are late and 1 reply waits for approval");
-    expect(list[0].title).toBe("1 of the 2 late queries already has a reply to approve");
-    expect(list[0].why).toBe("Start with TQ-002: only an engineer\u2019s reading and approval is left.");
+    expect(headline(f, list)).toBe("2 contractor questions are late and 1 reply waits for approval");
+    expect(list[0].title).toBe("1 of the 2 late questions has a reply to approve");
+    expect(list[0].why).toContain("Start with TQ-002: only an engineer\u2019s reading and approval is left.");
+    expect(list[0].decide).toBe("Who reads and approves the replies today?");
     expect(list[0].action?.to).toEqual({ view: "technicalQueries", search: "?show=overdue" });
   });
 
@@ -56,6 +59,30 @@ describe("the list of what needs a person", () => {
     expect(headline(f, needs(f))).not.toBe("Nothing needs you right now");
     expect(headline(figures(null), [])).toBe("Today\u2019s figures could not be read");
     expect(headline(figures(brief()), [])).toBe("Nothing needs you right now");
+  });
+
+  it("says nothing is late only when everything with a deadline was read", () => {
+    const late = { deliverables_total: 9, alerts: [{ deliverable_id: "x", title: "Invented", days_overdue: 4 }] } as never;
+    const say = (b: Brief, over: Partial<Figures> = {}) => { const f = figures(b, over); return headline(f, needs(f)); };
+    const waiting = brief({ waiting: [q("2", 2, READY)] });
+    expect(say(waiting, { delivery: late })).toBe("1 deliverable is late and 1 reply waits for approval");
+    expect(say(waiting)).toBe("1 reply waits for approval"); // one open question has no deadline, so nobody can say none is late
+    const dated = { ...waiting, queries: { ...waiting.queries!, undated: 0 } };
+    expect(say(dated)).toBe("Nothing is late, and 1 reply waits for approval");
+    expect(say(dated, { delivery: null })).toBe("1 reply waits for approval");
+  });
+
+  it("never says that nothing needs you while a figure is still on its way", () => {
+    expect(headline(figures(brief(), { missing: undefined }), [])).toBe("Reading today\u2019s figures");
+  });
+
+  it("an approved late reply is said to be approved, not missing", () => {
+    expect(needs(figures(brief({ late: [q("1", -3, "Approved")] })))[0].title).toBe("The late question has an approved reply that is not sent");
+  });
+
+  it("a standard that was asked for is still not held", () => {
+    expect(missingTitle([], 0)).toBe("Every standard our papers cite is in the library");
+    expect(missingTitle([], 2)).toBe("All 2 missing standards have been asked for");
   });
 
   it("counts one finding said of many papers as one system check, and a plain fact as none", () => {
@@ -94,8 +121,8 @@ describe("the page", () => {
   it("opens on the most urgent thing, shows another when chosen, and leads to its list", async () => {
     answer = brief({ late: [q("1", -3)], waiting: [q("2", 2, READY)] });
     const open = vi.fn();
-    render(<DashboardBrief delivery={undefined} warnings={[]} isAdmin={false} onOpen={open} />);
-    expect(await screen.findByRole("heading", { level: 1, name: "1 query is late and 1 reply waits for approval" })).toBeInTheDocument();
+    render(<DashboardBrief delivery={undefined} warnings={[]} isAdmin={false} onRetry={() => undefined} onOpen={open} />);
+    expect(await screen.findByRole("heading", { level: 1, name: "1 contractor question is late and 1 reply waits for approval" })).toBeInTheDocument();
     const board = screen.getByRole("group", { name: "What needs a person, most urgent first" });
     fireEvent.click(within(board).getByRole("button", { name: /reply is ready for approval/ }));
     fireEvent.click(screen.getByRole("button", { name: "Read the replies" }));
@@ -106,7 +133,7 @@ describe("the page", () => {
 
   it("says the figures could not be read, with no zero in their place", async () => {
     answer = null;
-    render(<DashboardBrief delivery={undefined} warnings={[]} isAdmin={false} onOpen={() => undefined} />);
+    render(<DashboardBrief delivery={undefined} warnings={[]} isAdmin={false} onRetry={() => undefined} onOpen={() => undefined} />);
     await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Today\u2019s figures could not be read"));
     expect(screen.getByText(/Not known right now: queries and papers/)).toBeInTheDocument();
     expect(screen.queryByTestId("reading")).toBeNull();

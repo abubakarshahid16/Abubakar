@@ -51,11 +51,12 @@ export function NeedsBoard({ label, items, chosen, onChoose, children }: {
 export interface ReasonRow { key: string; name?: ReactNode; text: ReactNode; note?: ReactNode; tone?: "late" | "check"; onOpen?: () => void }
 
 /** Why one thing needs a person: the finding, what it means, the few rows to start with, and the one action. */
-export function Reason({ title, why, rows, action, foot }: { title: string; why: string; rows: ReasonRow[]; action?: ReactNode; foot?: ReactNode }) {
+export function Reason({ title, why, decide, rows, action, foot }: { title: string; why: string; /** The question to settle. */ decide?: string; rows: ReasonRow[]; action?: ReactNode; foot?: ReactNode }) {
   return (
     <>
       <h2 className="kit-reason__title">{title}</h2>
       <p className="kit-reason__why">{why}</p>
+      {decide ? <p className="kit-reason__decide"><strong>To decide:</strong> {decide}</p> : null}
       <ul className="kit-reason__rows">
         {rows.map((r) => (
           <li key={r.key}>

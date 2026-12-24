@@ -54,6 +54,7 @@ def _query_line(row: dict, line: dict, about: dict) -> dict:
         "about": about.get(row["id"]),
         "deadline": line["deadline"],
         "days_left": line["days_left"],
+        "status": line["status"],
         "next_action": line["next_action"],
     }
 

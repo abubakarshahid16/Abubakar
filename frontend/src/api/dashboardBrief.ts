@@ -12,6 +12,8 @@ export interface BriefQuery {
   deadline: string | null;
   /** Below 0: that many days past its deadline. */
   days_left: number | null;
+  /** Where the reply stands, in the inbox's own words ("Awaiting approval", "Approved", "Failed"...). */
+  status: string;
   next_action: string;
 }
 

@@ -522,7 +522,7 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
           <CommandPalette onNavigate={guardedNavigate} auth={authStatus} connection={connection} />
           {view === "documents" && (
             <DocumentsView connection={connection} onRetryConnection={recheck} isAdmin={canAdmin}
-              initialDocumentId={route.kind === "view" ? route.recordId : undefined} initialSearch={search}
+              initialDocumentId={route.kind === "view" ? route.recordId : undefined} initialSearch={search} visit={route}
               onReviewDocument={(id) => guardedReviewDocument(id)} />
           )}
           {view === "ingestion" && (

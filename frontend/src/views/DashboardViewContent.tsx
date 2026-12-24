@@ -2,7 +2,7 @@ import { AtAGlance } from "../components/dashboard/AtAGlance";
 import { DashboardBrief } from "../components/dashboard/DashboardBrief";
 import type { Target } from "../components/dashboard/needsYou";
 import { Button, ButtonLink, LinkButton } from "../components/kit/Kit";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import { formatWhenDate } from "../format/when";
 import { api, classification, management } from "../api/client";
 import type { ClassificationCoverage } from "../api/client";
@@ -117,18 +117,21 @@ export function DashboardView({
   // THE NEW FIRST SCREEN (owner, 24 Dec 2026) reads its own figures, so it stands even while the system's figures load or fail
   const opening = NEW_LOOK ? (
     <DashboardBrief delivery={delivery} warnings={metrics ? metrics.warnings : error ? null : undefined} isAdmin={isAdmin}
-      onOpen={onOpenTarget ?? (() => undefined)}
+      onRetry={() => { void load(); void loadDelivery(); }} onOpen={onOpenTarget ?? (() => undefined)}
       actions={<>
         {onOpenReview ? <Button onClick={() => onOpenReview()}>Start a review</Button> : null}
         <ButtonLink href="/api/management/report" download="epc-management-report.pdf" data-testid="download-management-report"
           title="Team copy: AI, to be checked. Counts only documents you can open.">Download report (PDF)</ButtonLink>
       </>} />
   ) : null;
+  // the first screen keeps ONE place in the page whatever the system's figures do, so it is not drawn (and its figures not read) twice
+  const beside = (rest: ReactNode) => opening
+    ? <div className="aurora-field"><div aria-hidden className="aurora-a" /><div aria-hidden className="aurora-b" />{opening}{rest}</div> : rest;
   if (error) {
-    return <>{opening}<ErrorState error={error.error} onRetry={load} /></>;
+    return beside(<ErrorState error={error.error} onRetry={load} />);
   }
 
-  if (!metrics) return <>{opening}<Spinner label="Reading metrics" /></>;
+  if (!metrics) return beside(<Spinner label="Reading metrics" />);
 
   const { corpus, system, models, worker, jobs, retrieval, throughput } = metrics;
   const noSearchable = corpus.by_status["no_searchable_content"] ?? 0;

@@ -17,6 +17,8 @@ export type Target = { view: "technicalQueries" | "documents" | "standards" | "r
 export interface Need {
   id: NeedId; count: number; late?: boolean; what: string; where: string;
   title: string; why: string;
+  /** The question the reader has to settle, in a manager's words. */
+  decide?: string;
   rows: Array<{ key: string; name?: string; text: string; note?: string; tone?: "late" | "check"; open?: Target }>;
   action?: { words: string; to: Target }; foot?: string;
 }
@@ -59,17 +61,20 @@ export function needs(f: Figures): Need[] {
   const q = f.brief?.queries;
   if (q && q.late.count > 0) {
     const { count, rows } = q.late;
-    const written = rows.filter((r) => r.next_action === "Read the reply and approve it");
-    const drafted = written.length;
-    const first = written.map(tagOf).filter(Boolean);
+    const at = (status: string) => rows.filter((r) => r.status === status);
+    const written = at("Awaiting approval"), approved = at("Approved"), failed = at("Failed");
+    const of = (some: BriefQuery[]) => (some.length === count ? (count === 1 ? "The late question" : `All ${n(count)} late questions`) : `${n(some.length)} of the ${n(count)} late questions`);
+    const has = (some: BriefQuery[]) => (some.length === 1 ? "has" : "have");
+    const names = written.map(tagOf).filter(Boolean);
+    const start = names.length === written.length && written.length <= 3 ? `Start with ${names.join(", ")}: only` : "Start with those: only";
     out.push({
       id: "late", count, late: true, where: "Technical Queries and CFCs",
-      what: plural(count, "query is past its deadline", "queries are past their deadline"),
-      title: drafted === 0 ? `${count === 1 ? "The late query has" : `None of the ${n(count)} late queries has`} ${count === 1 ? "no reply ready yet" : "a reply ready"}`
-        : drafted === count ? `${count === 1 ? "The late query already has" : `All ${n(count)} late queries already have`} a reply to approve`
-          : `${n(drafted)} of the ${n(count)} late queries already ${plural(drafted, "has", "have")} a reply to approve`,
-      why: drafted > 0 ? `${first.length === drafted && drafted <= 3 ? `Start with ${first.join(", ")}: only` : "Start with those: only"} an engineer\u2019s reading and approval is left.` : "The contractor is waiting. Open each one to see what holds its reply.",
-      rows: rows.slice(0, ROWS).map(queryRow), action: { words: "Open the late queries", to: { view: "technicalQueries", search: "?show=overdue" } },
+      what: plural(count, "contractor question is past its deadline", "contractor questions are past their deadline"),
+      title: written.length > 0 ? `${of(written)} ${has(written)} a reply to approve` : approved.length > 0 ? `${of(approved)} ${has(approved)} an approved reply that is not sent`
+        : failed.length > 0 ? `${of(failed)} ${has(failed)} a reply that could not be sent` : count === 1 ? "The late question has no reply ready yet" : `None of the ${n(count)} late questions has a reply ready`,
+      why: `A late reply can hold up the contractor\u2019s work. ${written.length > 0 ? `${start} an engineer\u2019s reading and approval is left. ` : ""}The app holds no cost figures, so it does not guess what a delay costs.`,
+      decide: written.length > 0 ? "Who reads and approves the replies today?" : approved.length > 0 ? "Who sends the approved replies today?" : "Who answers these today?",
+      rows: rows.slice(0, ROWS).map(queryRow), action: { words: "Open the late questions", to: { view: "technicalQueries", search: "?show=overdue" } },
       foot: count > ROWS ? `The ${ROWS} longest overdue of ${n(count)} are shown.` : undefined,
     });
   }
@@ -82,6 +87,7 @@ export function needs(f: Figures): Need[] {
       where: [tq ? `${n(tq)} ${plural(tq, "TQ", "TQs")}` : "", cfc ? `${n(cfc)} ${plural(cfc, "CFC", "CFCs")}` : "", rest ? `${n(rest)} other` : ""].filter(Boolean).join(", "),
       title: first?.days_left == null ? `${count === 1 ? "It has" : "None of them has"} ${count === 1 ? "no" : "a"} clear deadline` : `Read ${tagOf(first) || "the first one"} first: ${first.days_left < 0 ? "it is overdue" : first.days_left === 0 ? "it is due today" : "it is due soonest"}`,
       why: "The app has written these replies. Nothing goes to a contractor until an engineer has read a reply and approved it.",
+      decide: "Who reads and approves them?",
       rows: rows.slice(0, ROWS).map(queryRow), action: { words: "Read the replies", to: { view: "technicalQueries", search: "?show=waiting" } },
       foot: count > rows.length ? `The first ${n(rows.length)} of ${n(count)} are shown.` : undefined,
     });
@@ -94,6 +100,7 @@ export function needs(f: Figures): Need[] {
       id: "deliverables", count: late, late: true, what: plural(late, "deliverable is late", "deliverables are late"), where: "Deliverables",
       title: `${n(late)} of ${n(f.delivery.deliverables_total)} deliverables in the register ${plural(late, "is", "are")} late`,
       why: "Their due date has passed and they are not approved. The longest overdue come first.",
+      decide: "Chase the person responsible, or agree a new date?",
       rows: alerts.slice(0, ROWS).map((a) => ({ key: a.deliverable_id, text: a.title, note: daysWords(-a.days_overdue)?.words, tone: "late" as const })),
       action: { words: "Open the late deliverables", to: { view: "deliverables" } },
     });
@@ -105,6 +112,7 @@ export function needs(f: Figures): Need[] {
       id: "same_number", count: numbers, what: plural(numbers, "document number is held in several files", "document numbers are held in several files"), where: "Documents",
       title: "The app does not guess which file governs",
       why: `${n(numbers)} ${plural(numbers, "number appears", "numbers appear")} in ${n(shared.count)} files, often as two revisions. Until a person looks, any of them could be the one that counts.`,
+      decide: "Which file should everyone use?",
       rows: f.brief.documents.same_number.map((s) => ({ key: s.document_id, name: s.number, text: s.title, note: `${n(s.files)} files`, tone: "check" as const, open: { view: "documents" as const, search: `?needs=same_number&open=${encodeURIComponent(s.document_id)}` } })),
       action: { words: "Compare the files", to: { view: "documents", search: "?needs=same_number" } }, foot: "Nothing is deleted.",
     });
@@ -118,6 +126,7 @@ export function needs(f: Figures): Need[] {
       id: "missing", count: gaps.length, what: plural(gaps.length, "cited standard is not in the library", "cited standards are not in the library"), where: "Standards Library",
       title: gaps.length <= 3 ? "The app cannot check against a standard it does not hold" : `${top.length} standards account for ${n(share)} of the ${n(cited)} citations the app cannot check`,
       why: "Our papers cite these standards. Until a licensed copy is added, a review says the standard is not held and leaves that point to an engineer.",
+      decide: "Buy a licensed copy, or have an engineer check these points by hand?",
       rows: gaps.slice(0, ROWS).map((g) => ({ key: g.identifier, name: g.identifier, text: g.standard_family, note: `${n(g.cited_by.length)} ${plural(g.cited_by.length, "citation", "citations")}` })),
       action: { words: "See the missing standards", to: { view: "standards" } },
       foot: gaps.length > ROWS ? `The ${ROWS} cited most of ${n(gaps.length)} are shown.` : undefined,
@@ -130,6 +139,8 @@ export function needs(f: Figures): Need[] {
       id: "reviews", count: unsigned, what: plural(unsigned, "review is not signed off", "reviews are not signed off"), where: "AI Submittal Review",
       title: "An engineer signs before anything goes to the contractor",
       why: "The app wrote the comments and marked them \u201cAI, to be checked\u201d. An engineer keeps, changes or drops each one, then signs.",
+      decide: "Which engineer checks and signs them?",
+      foot: unsigned > Math.min(ROWS, open.length) ? `${open.length ? `The newest ${n(Math.min(ROWS, open.length))} of ${n(unsigned)} are shown. ` : ""}The review page lists them all.` : undefined,
       rows: open.slice(0, ROWS).map((r) => {
         const comments = (r.general_counts as { comments?: number } | null | undefined)?.comments;
         return { key: r.review_run_id, text: r.submittal_filename ?? "A paper", note: typeof comments === "number" ? `${n(comments)} ${plural(comments, "comment", "comments")}` : undefined, open: { view: "review" as const, id: r.review_run_id } };
@@ -142,9 +153,10 @@ export function needs(f: Figures): Need[] {
     const ready = Math.min(f.roles?.total ?? 0, role.count);
     const groups = [...(f.roles?.groups ?? [])].sort((a, b) => b.count - a.count);
     out.push({
-      id: "role", count: role.count, what: plural(role.count, "paper has no role", "papers have no role"), where: "Documents",
+      id: "role", count: role.count, what: plural(role.count, "paper still needs a person to say what it is for", "papers still need a person to say what they are for"), where: "Documents",
       title: ready > 0 ? `The app has a suggestion for ${n(ready)} of the ${n(role.count)}` : "The app cannot tell what these papers are for",
       why: "A role says how a paper is used: as contract, as standard, or as something to review. Without one it is not used as any of them.",
+      decide: "What is each paper for: the contract, a standard, or something to review?",
       rows: groups.slice(0, ROWS).map((g, i) => ({ key: `${g.role}-${g.kind}-${g.parent_id ?? i}`, name: `${n(g.count)} ${plural(g.count, "paper", "papers")}`, text: `Suggested role: ${ROLE_WORDS[g.role] ?? g.role}` })),
       action: { words: "Set the roles", to: { view: "documents", search: "?needs=role" } }, foot: ready > 0 ? "You confirm each group before it is saved." : undefined,
     });
@@ -170,14 +182,19 @@ export function headline(f: Figures, list: Need[]): string {
   if (f.brief === null) return "Today\u2019s figures could not be read";
   const q = f.brief.queries;
   const late = q?.late.count ?? 0, waiting = q?.waiting.count ?? 0;
-  const lateWords = `${n(late)} ${plural(late, "query is late", "queries are late")}`;
+  const lateWords = `${n(late)} contractor ${plural(late, "question is late", "questions are late")}`;
   const waitWords = `${n(waiting)} ${plural(waiting, "reply waits", "replies wait")} for approval`;
   if (late && waiting) return `${lateWords} and ${waitWords}`;
   if (late) return lateWords;
-  if (waiting) return q && q.dated > 0 ? `Nothing is late, and ${waitWords}` : waitWords.replace(/^./, (c) => c.toUpperCase());
+  const deliverables = list.find((x) => x.id === "deliverables")?.count ?? 0;
+  if (deliverables) return `${n(deliverables)} ${plural(deliverables, "deliverable is late", "deliverables are late")}${waiting ? ` and ${waitWords}` : ""}`;
+  // "nothing is late" only when everything that has a deadline was read, and every open question has one
+  if (waiting) return q && q.dated > 0 && q.undated === 0 && f.delivery ? `Nothing is late, and ${waitWords}` : waitWords;
   const first = list[0];
   if (first) return `${n(first.count)} ${first.what}`;
-  return missingFigures(f).length > 0 ? "Some of today\u2019s figures could not be read" : "Nothing needs you right now";
+  if (missingFigures(f).length > 0) return "Some of today\u2019s figures could not be read";
+  if ([f.reviews, f.missing, f.delivery, f.warnings].some((x) => x === undefined)) return "Reading today\u2019s figures";
+  return "Nothing needs you right now";
 }
 
 /** The parts of the list that could not be read, in words. */
@@ -225,8 +242,10 @@ export function addedTitle(added: Array<{ count: number }>): string {
   return all > 0 ? "No paper arrived today or yesterday" : `No paper arrived in the last ${added.length} days`;
 }
 
-export function missingTitle(rows: MissingStandard[]): string {
+/** `rows`: those nobody has asked for yet; `cited`: how many cited standards are not held, asked for or not. */
+export function missingTitle(rows: MissingStandard[], cited: number): string {
   const [first, second] = rows;
+  if (!first && cited > 0) return `All ${n(cited)} missing standards have been asked for`.replace("All 1 missing standards have", "The one missing standard has");
   if (!first) return "Every standard our papers cite is in the library";
   return !second || first.cited_by.length > second.cited_by.length ? `${first.identifier} is the missing standard cited most` : `${n(rows.length)} cited standards are not in the library`;
 }
