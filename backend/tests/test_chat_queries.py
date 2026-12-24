@@ -227,7 +227,7 @@ def test_what_needs_me_puts_the_late_ones_first_and_leaves_out_what_the_app_is_d
 
 def test_one_query_says_where_it_stands():
     text = ask("where does TQ-9052 stand?")["answer"]
-    assert "awaiting approval" in text and "23 Dec 2026" in text and "2 days left (26 Dec 2026)" in text and "Read the reply and approve it" in text
+    assert "awaiting approval" in text and "23 Dec 2026" in text and "2 days left (26 Dec 2026)" in text and "Read the reply and check it" in text
     assert "There is no TQ-1234" in ask("status of TQ-1234")["answer"]
 
 

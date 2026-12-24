@@ -139,7 +139,7 @@ def next_action(query_row: dict[str, Any], status: str, deadline_state: str) -> 
     if status == APPROVED:
         return "Wait: the email is being sent" if stored == "send_pending" else "Prepare the email and send it"
     if status == AWAITING:
-        return "Read the reply and approve it"
+        return "Read the reply and check it"
     if stored == "awaiting_review":
         return "Write this reply again with Claude"
     if stored == "changes_requested":

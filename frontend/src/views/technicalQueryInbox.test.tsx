@@ -28,7 +28,7 @@ const rows = [
   query("old", "TQ", "5", "resolved", { ...on("2026-02-01T08:00:00Z"), status: "Closed", next_action: "Nothing to do" }),
   query("week", "TQ", "6", "sent", { ...on("2026-03-04T08:00:00Z"), status: "Sent", deadline: "2026-03-05", deadline_state: "form", deadline_note: null, next_action: "Nothing to do" }),
   query("yday", "CFC", "7", "approved", { ...on("2026-03-09T08:00:00Z"), status: "Approved", deadline: "2026-03-08", deadline_state: "form", deadline_note: null, days_left: -2, next_action: "Prepare the email and send it" }),
-  query("due", "CFC", "8", "awaiting_review", { ...on("2026-03-10T06:00:00Z"), status: "Awaiting approval", deadline: TODAY, deadline_state: "confirmed", deadline_note: null, days_left: 0, next_action: "Read the reply and approve it" }),
+  query("due", "CFC", "8", "awaiting_review", { ...on("2026-03-10T06:00:00Z"), status: "Awaiting approval", deadline: TODAY, deadline_state: "confirmed", deadline_note: null, days_left: 0, next_action: "Read the reply and check it" }),
   query("again", "CFC", "9", "drafting", { ...on("2026-03-10T08:57:00Z", "2026-02-20T21:30:00Z"), deadline: "2026-04-03", deadline_state: "uncertain", deadline_note: "The day and the month could be the other way round.", next_action: "Confirm the deadline" }),
 ];
 

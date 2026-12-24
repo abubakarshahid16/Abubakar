@@ -13,7 +13,7 @@ import { TechnicalQueryPosition, withPositionLine } from "./TechnicalQueryPositi
 
 import { TechnicalQueriesList } from "./TechnicalQueriesList";
 import { DeadlineLine } from "./TechnicalQueryDeadline";
-import { QUICK_VIEWS, inboxOf, quickMatch, recordWords, type QuickView } from "./technicalQueryInbox";
+import { QUICK_VIEWS, inboxOf, quickMatch, recordWords, statusWords, type QuickView } from "./technicalQueryInbox";
 import { Button, ButtonLink, Fold, LinkButton, Notice, StatusChip } from "../components/kit/Kit";
 import { OnItsWay } from "../components/kit/KitInsight";
 import { TechnicalQueryRemark } from "./TechnicalQueryRemark";
@@ -859,7 +859,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
           <p data-testid="query-kind" className="text-sm font-semibold text-slateish-300">{QUERY_KIND[(selected.ref_type ?? "").toUpperCase()] ?? "Technical Query / CFC"}</p>
           <h2 className="kit-title mt-1">{[evenTag(queryTag(selected), numberWidth(items)), listSubject(selected)].filter(Boolean).join(": ")}</h2>
           <p data-testid="query-headline" className="mt-1 text-sm text-slateish-300">{queryHeadline(selected, questionDraft)}</p>
-          <p data-testid="query-status" className="mt-1 text-sm text-slateish-300">{selected.inbox ? `${selected.inbox.status}${selected.priority && selected.priority !== "normal" ? ` · ${selected.priority} priority` : ""}. Next: ${selected.inbox.next_action.toLowerCase()}.` : plainStatus(selected.status, selected.priority, selected.waiting_on_person)}</p>
+          <p data-testid="query-status" className="mt-1 text-sm text-slateish-300">{selected.inbox ? `${statusWords(selected.inbox.status)}${selected.priority && selected.priority !== "normal" ? ` · ${selected.priority} priority` : ""}. Next: ${selected.inbox.next_action.toLowerCase()}.` : plainStatus(selected.status, selected.priority, selected.waiting_on_person)}</p>
           {recorded ? <div data-testid="on-record" className="mt-3 text-sm">
             <Notice tone="quiet" title={recorded.state === "replied" ? "A reply to this question is already on record" : "The form already holds COMPANY\u2019s text, unsigned"}>
               {recorded.state === "replied" ? `${recordWords(recorded)}. If it answers the question, mark it as answered.` : "If that reply went out, mark the question as answered. If not, go on with the reply below."}{" "}

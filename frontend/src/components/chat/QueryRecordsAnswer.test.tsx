@@ -10,7 +10,7 @@ import { GENERAL_STARTERS, QUERY_STARTERS, withQueries } from "./suggestions";
 const records: QueryRecords = {
   summary: "**2 CFCs** overdue.\n1 open one has no confirmed deadline, so it is not in this count.",
   rows: [
-    { id: "q7", ref: "INV-CFC-00007", title: "Invented valve title", received: "21 Dec 2026", status: "Awaiting approval", deadline: "1 day overdue (23 Dec 2026)", late: true, next_action: "Read the reply and approve it" },
+    { id: "q7", ref: "INV-CFC-00007", title: "Invented valve title", received: "21 Dec 2026", status: "Awaiting approval", deadline: "1 day overdue (23 Dec 2026)", late: true, next_action: "Read the reply and check it" },
   ],
   more: 1, view: "overdue", view_count: 5,
 };

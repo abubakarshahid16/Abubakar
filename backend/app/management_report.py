@@ -293,7 +293,7 @@ def _questions(s: _Sheet, q: dict | None) -> None:
 
 
 def _question_row(q: dict) -> list[str]:
-    return [W.tag_of(q) or "No number", W.subject_of(q), q["status"], W.days_words(q["days_left"])]
+    return [W.tag_of(q) or "No number", W.subject_of(q), "An engineer must check it" if q["status"] == "Awaiting approval" else q["status"], W.days_words(q["days_left"])]
 
 
 def _left_out(s: _Sheet, shown: int, count: int, where: str) -> None:
