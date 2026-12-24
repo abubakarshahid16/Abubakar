@@ -223,7 +223,7 @@ def test_each_sentence_on_the_cost_is_judged_by_itself():
 
 
 @pytest.mark.parametrize("more", [
-    "COMPANY pays for the bolts.", "COMPANY funds the delay.", "The delay is compensated by COMPANY.", "This holds only for the first lid.", "CONTRACTOR is granted an extension of time.", "The completion date moves by two weeks.", "COMPANY shall grant an extension of time by a Change Order.", "The bolts are at no extra charge.", "This holds unless the lid is supplied by others."])  # fmt: skip
+    "COMPANY pays for the bolts.", "COMPANY funds the delay.", "The delay is compensated by COMPANY.", "This holds only for the first lid.", "CONTRACTOR is granted an extension of time.", "The completion date moves by two weeks.", "The completion date moves by not more than two weeks.", "The deadline is extended.", "CONTRACTOR is granted 14 additional days.", "COMPANY shall grant an extension of time by a Change Order.", "The bolts are at no extra charge.", "This holds unless the lid is supplied by others."])  # fmt: skip
 def test_another_position_or_a_condition_beside_it_leaves_all_of_it_open(more):
     for text in (f"{SAID} {more}", f"{more} {SAID}"):
         assert D.settled(_sheet(text=text), SOURCES)["cost"]["text"] == f"{K.COST_OPEN}."

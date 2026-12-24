@@ -124,7 +124,7 @@ def of_time_only(words: str) -> bool:
 
 
 #: Beside a position: it limits it.
-_LIMITS = re.compile(r"\b(?:only(?![ ](?:indicative|approximate|preliminary|for[ ]reference))|limited|excluding|but|however|still|where|when|once|in[ ]case)\b", re.IGNORECASE)
+_LIMITS = re.compile(r"\b(?:only(?![ ](?:indicative|approximate|preliminary|for[ ]reference))|limited|excluding|but|however|still|where|when|once|in[ ]case|days|weeks|months|deadlines?|grant(?:s|ed)?|extended)\b", re.IGNORECASE)
 
 
 def limits(words: str) -> bool:
