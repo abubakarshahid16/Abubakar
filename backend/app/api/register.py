@@ -34,6 +34,14 @@ class RegisterFlagOut(BaseModel):
     seen: str | None = None
 
 
+class SameNumberOut(BaseModel):
+    document_id: str
+    name: str
+    revision: str | None = None
+    date: str | None = None
+    uploaded_at: str | None = None
+
+
 class RegisterRowOut(BaseModel):
     document_id: str
     name: str
@@ -52,6 +60,7 @@ class RegisterRowOut(BaseModel):
     state_words: str | None = None
     superseded_by: str | None = None
     duplicate_of: list[str]
+    same_number: list[SameNumberOut]
     teams: list[str]
     button: str
     flags: dict[str, RegisterFlagOut]
@@ -71,6 +80,13 @@ class RegisterTypeOut(BaseModel):
     button: str
 
 
+class NeedOut(BaseModel):
+    id: str
+    count: int
+    of: int
+    numbers: int | None = None
+
+
 class RegisterPageOut(BaseModel):
     enabled: bool
     buttons: list[RegisterButtonOut]
@@ -83,6 +99,7 @@ class RegisterPageOut(BaseModel):
     teams_on: list[str]
     types: list[RegisterTypeOut]
     boundary: str
+    needs: list[NeedOut]
     not_read: dict[str, int]
     not_read_yet: int
 
@@ -121,6 +138,7 @@ def _on() -> None:
 def register_list(
     request: Request,
     button: str | None = Query(None, max_length=40),
+    needs: str | None = Query(None, max_length=40),
     sort: str = Query("number"),
     direction: str = Query("asc"),
     limit: int = Query(100, ge=1, le=L.MAX_LIMIT),
@@ -142,7 +160,7 @@ def register_list(
     """The register: the type buttons with their counts and one page of rows, sorted, filtered and paged here, the counts and the
     list from the same rows (a button's number is the number of rows its list holds). Read only."""
     _on()
-    reject_unknown_params(request, {"button", "sort", "direction", "limit", "offset", "q", "team", *L.FILTERS})
+    reject_unknown_params(request, {"button", "needs", "sort", "direction", "limit", "offset", "q", "team", *L.FILTERS})
     if sort not in L.SORTS:
         raise HTTPException(status_code=422, detail=errors.safe_error(
             errors.INVALID_PARAMETER, f"sort must be one of: {', '.join(L.SORTS)}"))
@@ -150,9 +168,12 @@ def register_list(
         raise HTTPException(status_code=422, detail=errors.safe_error(errors.INVALID_PARAMETER, "direction must be asc or desc"))
     if button is not None and button not in ("all", *R.BUTTON_IDS):
         raise HTTPException(status_code=422, detail=errors.safe_error(errors.INVALID_PARAMETER, "unknown type button"))
+    if needs is not None and needs not in L.NEEDS:
+        raise HTTPException(status_code=422, detail=errors.safe_error(
+            errors.INVALID_PARAMETER, f"needs must be one of: {', '.join(L.NEEDS)}"))
     filters = {"number": number, "title": title, "revision": revision, "type": type, "discipline": discipline,
                "originator": originator, "status": status, "date": date, "state": state, "name": name}
-    return L.listing(scope, filters={k: v for k, v in filters.items() if v}, teams=team, button=button, q=q, sort=sort,
+    return L.listing(scope, filters={k: v for k, v in filters.items() if v}, teams=team, button=button, needs=needs, q=q, sort=sort,
                      direction=direction, limit=limit, offset=offset)
 
 
