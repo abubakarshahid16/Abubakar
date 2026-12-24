@@ -31,20 +31,21 @@ def held(monkeypatch):
     from app import db
     from app import technical_query_revisions as V
 
-    names = {"terms": "Terms Rev 2.pdf", "terms1": "Terms Rev 1.pdf", "offer": "Contractor Proposal.pdf", "letter": "Letter 10.pdf", "list": "Lid list.pdf"}
+    names = {"terms": "Terms Rev 2.pdf", "terms1": "Terms Rev 1.pdf", "offer": "Contractor Proposal.pdf", "letter": "Letter 10.pdf", "list": "Lid list.pdf", "offer2": "Annex 9.pdf"}
     with db.connect() as conn:
         for doc, name in names.items():
             conn.execute("INSERT INTO documents(id,filename,sha256,size_bytes,stored_path,status,uploaded_at) VALUES (?,?,?,1,?,'ready','x')", (doc, name, doc.encode().hex().ljust(64, "0")[:64], name))
+        conn.execute("INSERT INTO pages(document_id,page_no,text,char_count,batch_no) VALUES ('offer2',1,'ANNEX 9 CONTRACTOR\u2019S SUBMITTALS',10,1)")
     monkeypatch.setattr(V, "told_older", lambda conn, rows, allowed: [{**r, **({"revision_note": "older"} if r["document_id"] == "terms1" else {})} for r in rows])
     return frozenset(names)
 
 
 def test_the_contract_in_force_is_asked_and_the_start_of_the_work_in_the_letters_and_the_answers_are_kept(held):
     asked: list = []
-    contracts = frozenset({"terms", "terms1", "offer"})
+    contracts = frozenset({"terms", "terms1", "offer", "offer2"})
     got = S.passages(_run(asked, held), contracts)
     assert [p["chunk_id"] for p in got] == ["terms-1", "terms-2", "letter-1", "letter-2"]
-    assert {within for q, within in asked if q in S.OF_THE_CONTRACT} == {frozenset({"terms"})}
+    assert {within for q, within in asked if q in S.OF_THE_CONTRACT} == {frozenset({"terms", "offer2"})}
     assert [within for q, within in asked if q in S.OF_LETTERS] == [frozenset({"letter"})]
     S.passages(_run(asked, held), contracts)
     assert len(asked) == len(S.OF_THE_CONTRACT) + len(S.OF_LETTERS)
@@ -63,7 +64,7 @@ def test_the_look_through_gets_them_as_sources_and_a_failure_loses_nothing(monke
     monkeypatch.setattr(C, "contract_ids", lambda ids: ids)
     monkeypatch.setattr(S, "passages", lambda r, contracts: [{"n": 1}, {"n": 2}, {"n": 3}])
     monkeypatch.setattr(G.Investigation, "add", lambda self, conn, p: {1: "S4", 2: "C1", 3: "S4"}[p["n"]])
-    assert run._cost_clauses() == ("S4",) and run.result.cost_sources == frozenset({"e-S4"})
+    assert run._cost_clauses() == ("S4", "C1") and run.result.cost_sources == frozenset({"e-S4"})
     monkeypatch.setattr(S, "passages", lambda r, contracts: 1 / 0)
     assert run._cost_clauses() == ()
 

@@ -612,8 +612,8 @@ class Investigation(agentic_rag.Loop):
         try:
             found = K.passages(self, frozenset(contract_ids(self.readable)))
             with connect() as conn:
-                refs = tuple(dict.fromkeys(r for p in found if (r := self.add(conn, p)) is not None and r[0] == "S"))
-            self.result.cost_sources = frozenset(self._entry(r)["evidence_id"] for r in refs)
+                refs = tuple(dict.fromkeys(r for p in found if (r := self.add(conn, p)) is not None))  # a letter is context (C): named, never cited
+            self.result.cost_sources = frozenset(self._entry(r)["evidence_id"] for r in refs if r[0] == "S")
             return refs
         except Exception as exc:  # noqa: BLE001
             log.info("technical query: the clauses on cost were not listed (%s)", type(exc).__name__)
