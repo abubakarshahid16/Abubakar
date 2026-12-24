@@ -48,7 +48,7 @@ def test_an_answered_question_is_not_open_work():
 def test_a_clause_counts_once_a_question_from_the_reference_lines_only():
     one, two, three = (_query(n, None) for n in (1, 2, 3))
     for q in (one, two):
-        _pages(q, "REF.1 Schedule B clause 4.2 and Schedule B clause 4.2\n\nRaised in accordance with clause 9.9 of Schedule A.")
+        _pages(q, "REF.1 Schedule B clause 4.2; Schedule B clause 4.2\n\nRaised in accordance with clause 9.9 of Schedule A.")
     _pages(three, "REF.1 clause 7.1 of a paper that is not named\nRef 2: Schedule C clause 1.1")
     got = dashboard_insight.insight(EVERYTHING)["clauses"]
     # one question alone is no cause, a clause of no named part cannot be placed, and the form's own procedure is not its subject
@@ -60,24 +60,23 @@ B42 = "Schedule B, clause 4.2"
 
 
 @pytest.mark.parametrize(("line", "said"), [
-    ("Schedule B clause 4.2, Schedule C clause 1.1", [B42, "Schedule C, clause 1.1"]),
-    ("Schedule A and Schedule B clause 4.2", [B42]),
-    ("Schedule B clause 4.2, Attachment V clause 1.1", [B42]),  # every schedule can have an attachment V
-    ("Schedule B clause 4.2 and Attachment V", [B42]),
-    ("Attachment V, clause 4.2", []),
-    ("Schedule B - Attachment V, Rev 6, Section 7.2", ["Schedule B, Attachment V, clause 7.2"]),
+    # one part, nothing else in the entry
+    ("REF.1 Schedule B clause 4.2", [B42]),
+    ("| Ref 2: | Schedule B, Section 4.2 |", [B42]),
     ("Schedule \u201cB\u201d (Scope of Work) Rev. 07, Clause No. 4.2.", [B42]),
-    ("Schedule B and Schedule C clause 1.1, clause 1.2, 1.3 and 1.4", [f"Schedule C, clause 1.{n}" for n in (1, 2, 3, 4)]),
-    ("Schedule B clause 4.2; Project Specification ABC-SPEC-001 section 5.1", [B42]),
+    ("Schedule B - Attachment V, Rev 6, Section 7.2", ["Schedule B, Attachment V, clause 7.2"]),
+    ("Schedule C clause 1.1, 1.2 and clause 1.3; clause 4.2 of Schedule B", ["Schedule C, clause 1.1", "Schedule C, clause 1.2", "Schedule C, clause 1.3", B42]),
+    # anything else in the entry: whose clause it is would be a guess
+    *((x, []) for x in (
+        "Schedule B clause 4.2, Schedule C clause 1.1", "Schedule A and Schedule B clause 4.2", "Schedule B clause 4.2, Attachment V clause 1.1",
+        "Schedule B clause 4.2 and Attachment V", "Attachment V, clause 4.2", "Schedule B clause 4.2, meeting minutes section 9.1",
+        "Schedule B, clause 7.1 of the Agreement", "Schedule B, clause 7.1 (of the Agreement)", "Schedule B (see DS-100) clause 3.1", "clause 4.2 of Schedule B, Attachment V",
+        "schedule of works, clause 4.2", "Clause 4.2, Schedule B, Clause 5.1, Schedule C", "Section 7.2 - Schedule B - Section 8.1 - Schedule C",
+        "Attachment V of Schedule B, Rev 6, Section 7.2", "Attachment V, clause 4.2 of Schedule B", "Section 7.2 of Schedule B Scope of Work Attachment V",
+        "clause 4.2 of Schedule B, Att. V", "Schedule B clause 4.2, 5.1 & 6.1 of Schedule C", "Schedule B clause 4.2 and clause 5.1, Schedule C",
+        "Schedule B clause 4.2 and 3.5 m clearance", "Schedule B clause 4.2, 24.12.2026")),
     ("Schedule B clause 4.2; Datasheet DS-100 section 3", [B42]),
-    ("Schedule B clause 4.2, meeting minutes section 9.1", [B42]),
     ("Schedule B; clause 7.1 of the Agreement", []),
-    ("Schedule B, clause 7.1 of the Agreement", []),
-    ("Schedule B (see DS-100) clause 3.1", []),
-    ("Article 5 of the Contract; Schedule B", []),
-    ("clause 4.2 of Schedule B", [B42]),
-    ("clause 4.2 of Schedule B, Attachment V", []),
-    ("schedule of works, clause 4.2", []),
 ])  # fmt: skip
 def test_a_clause_is_never_given_to_a_part_its_line_does_not_write_beside_it(line, said):
     assert dashboard_insight.placed(line) == said

@@ -5,9 +5,9 @@ THE NAME IS A LABEL, not a permission: it is typed by an administrator, one for 
 answers it. A question given to a person on the TQ and CFC page (`assignee_user_id`) counts as that person's.
 
 THE CLAUSES are read by code from the form's REFERENCE lines only (`technical_query_cited.reference_lines`): the rest of a form quotes the
-contract's procedure for asking, which says nothing about the question. A clause counts only when it is written directly beside its schedule
-("Schedule B, Attachment V, Rev 6, Section 7.2"; "clause 4.2 of Schedule B"): each part numbers its own clauses, and a wrong pair would be an
-invented reference. Any other clause is left out, and the page says how many questions gave one. No model, nothing leaves the computer.
+contract's procedure for asking, which says nothing about the question. A clause counts only when the whole
+entry says nothing but a schedule and its clause ("Schedule B, Attachment V, Rev 6, Section 7.2"; "clause 4.2 of Schedule B"): each part numbers
+its own clauses, and a wrong pair would be an invented reference. Any other is left out, and the page says how many questions gave one. No model, nothing leaves the computer.
 
 ACCESS (rule 5). Only the questions the caller may open are counted, and a question with a paper the caller may not open gives no clause.
 """
@@ -87,31 +87,37 @@ def _people(conn, owed: list[dict]) -> list[dict]:
     ]  # fmt: skip
 
 
-_NO = r"(\d{1,3}(?:\.\d{1,3}){0,4})(?!\d|\.\d)"  # the whole number, never its first digits
+_NO = r"\d{1,3}(?:\.\d{1,3}){0,4}"
 _WORD = r"(?i:sub-?clause|clause|section|article|para(?:graph)?)s?\s*(?:(?i:no)\.?\s*)?"
-_SCHEDULE = r"\b(?i:schedule)\s+[\"\u201c']?([A-Z]{1,2}|\d{1,2})[\"\u201d']?(?![\w.])"
-_LOWER = r"(?i:(attachment|appendix|annex|exhibit))\s+[\"\u201c']?([A-Z]{1,5}|\d{1,2})[\"\u201d']?(?![\w.])"
-_REV = r"(?:[\s,(\u2013-]*(?i:rev(?:ision)?)\.?\s*\w{1,3}\)?)?"
+_LABEL = r"[\"\u201c']?([A-Z]{1,5}|\d{1,2})[\"\u201d']?"
+_SCHEDULE = rf"(?i:schedule)\s+{_LABEL}"
+_LOWER = rf"(?i:(attachment|appendix|annex|exhibit))\s+{_LABEL}"
 _TITLE = r"(?:\s*\([^()\d]{1,60}\))?"  # the part's own title in brackets; a number in it could be another paper's
-_GAP = r"[\s,:\u2013-]*"
-_ELSEWHERE = r"(?!\s*(?i:of|in|from)\b)"  # "clause 7.1 of the Agreement" is not the schedule's
-_BESIDE = re.compile(f"{_SCHEDULE}{_TITLE}{_REV}(?:{_GAP}{_LOWER}{_TITLE}{_REV})?{_GAP}{_WORD}{_NO}{_ELSEWHERE}")
-_MORE = re.compile(rf"\s*(?:,|&|(?i:and))\s*(?:{_WORD})?(?=\d{{1,3}}\.\d){_NO}{_ELSEWHERE}")
-_OF = re.compile(f"\\b{_WORD}{_NO}\\s+(?i:of|in)\\s+{_SCHEDULE}(?!{_TITLE}{_REV}{_GAP}{_LOWER})")
+_REV = r"(?:[\s,\u2013-]*\(?(?i:rev(?:ision)?)\.?\s*\d{1,3}\)?)?"
+_GAP = r"[\s,:\u2013-]+"
+_LIST = rf"({_NO}(?:\s*(?:,|&|(?i:and))\s*(?:{_WORD})?{_NO})*)"
+#: The two ways a reference is written that leave no doubt whose clause it is.
+_FORMS = (
+    re.compile(rf"{_SCHEDULE}{_TITLE}{_REV}(?:{_GAP}{_LOWER}{_TITLE}{_REV})?{_GAP}{_WORD}{_LIST}"),
+    re.compile(rf"(?P<list>{_WORD}{_NO})\s+(?i:of|in)\s+{_SCHEDULE}{_TITLE}{_REV}"),
+)
+_ENTRY = re.compile(r"^[\s|]*(?:(?i:ref)\.?\s*\d{1,2}\b[\s|.:)\u2013-]*)?")
 
 
 def placed(line: str) -> list[str]:
-    """The clauses a reference line writes directly beside their schedule, each once: "Schedule B, Attachment V, clause 7.2"."""
+    """The clauses of a reference line, each once: "Schedule B, Attachment V, clause 7.2". The WHOLE entry (between semicolons) must be one of the
+    two forms: with any other word in it, whose clause it is would be a guess (three reviews of 24 Dec 2026 each found such a pair)."""
     out = []
-    for m in _BESIDE.finditer(line):
-        schedule, word, lower, number = m.groups()
-        part = f"Schedule {schedule}{f', {word.capitalize()} {lower}' if word else ''}"
-        out.append(f"{part}, clause {number}")
-        at = m.end()
-        while more := _MORE.match(line, at):
-            out.append(f"{part}, clause {more.group(1)}")
-            at = more.end()
-    out += [f"Schedule {m.group(2)}, clause {m.group(1)}" for m in _OF.finditer(line)]
+    for piece in _ENTRY.sub("", line).split(";"):
+        piece = piece.strip(" \t|.,")
+        if m := _FORMS[0].fullmatch(piece):
+            schedule, word, lower, numbers = m.groups()
+            part = f"Schedule {schedule}{f', {word.capitalize()} {lower}' if word else ''}"
+        elif m := _FORMS[1].fullmatch(piece):
+            numbers, part = m.group("list"), f"Schedule {m.group(2)}"
+        else:
+            continue
+        out += [f"{part}, clause {number}" for number in re.findall(_NO, numbers)]
     return list(dict.fromkeys(out))
 
 
@@ -129,7 +135,7 @@ def _named(row: dict) -> list[str]:
         pages = []
     pages = technical_query_company_words.context([p for p in pages if isinstance(p, dict)], row["ref_key"])
     pages = technical_query_company_words.for_the_app(pages, row["ref_key"])[0]  # whose words are not certain: only what stands before COMPANY's box
-    texts = [str(row["extracted_question"] or ""), *(str(p.get("text") or "") for p in pages)]
+    texts = [technical_query_company_words.mail(str(row["extracted_question"] or "")), *(str(p.get("text") or "") for p in pages)]
     found = list(dict.fromkeys(c for line in technical_query_cited.reference_lines(texts) for c in placed(line)))
     _kept[row["id"]] = (mark, found)
     return found

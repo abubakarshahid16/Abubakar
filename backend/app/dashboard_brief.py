@@ -172,7 +172,8 @@ def _from_library() -> set[str]:
 
 def _weeks(pairs: list[tuple[dict, dict]], today) -> list[dict]:
     """The last weeks, Sunday to Saturday, the present one last: questions received, and replies approved in the app. A question counts once,
-    on the day of its first approval; one answered outside the app has no approval here and is not guessed."""
+    on the day of its first approval; `answered` also counts a reply on record, on its day;
+    one answered outside the app without a record is not guessed."""
     first = today - timedelta(days=(today.weekday() + 1) % 7 + 7 * (WEEKS - 1))
 
     def week(stamp) -> int | None:
