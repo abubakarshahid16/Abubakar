@@ -220,6 +220,8 @@ jobs:
       # scripts/ci_shard_files.py gives every test FILE to exactly one of the twelve
       # groups, so a shard does not spend 45 s collecting the whole suite first;
       # pytest.ini's default `-m "not slow and not benchmark"` applies.
+      # `-n logical`, not `auto`: with psutil installed `auto` counts physical cores,
+      # which is 2 of these runners' 4.
       # scripts/ci_test_ids.py records the node id of every test that RAN, so
       # the aggregate job can prove none was dropped or run twice. On the
       # nightly and on-demand runs each shard also stores its durations.
@@ -233,7 +235,7 @@ jobs:
           STORE_DURATIONS: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '--store-durations' || '' }}
         run: |
           mkdir -p ../test-ids
-          python -m pytest -q -n auto -p ci_test_ids -p ci_shard_files $STORE_DURATIONS --durations=10
+          python -m pytest -q -n logical -p ci_test_ids -p ci_shard_files $STORE_DURATIONS --durations=10
 
       - name: Keep this shard's durations (nightly / on demand)
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
