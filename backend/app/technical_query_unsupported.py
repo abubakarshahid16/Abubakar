@@ -21,6 +21,8 @@ from __future__ import annotations
 
 import re
 
+from .sentence_guard import NOT_BEFORE_ITS_NUMBER
+
 UNSUPPORTED_LABEL = "(not supported by its source: edit or remove - to be checked)"
 POSITION_LABEL = "(COMPANY position with no source: an engineer confirms or removes it - to be checked)"
 ABBREVIATION_LABEL = "(meaning of {abbr}: the AI's expansion, not in the sources - to be checked)"
@@ -44,7 +46,7 @@ _ABBR_LAST = re.compile(r"\b([A-Z][a-z'’-]{0,30}(?:[ \t][A-Za-z][a-z'’-]{0,3
 _TAG = re.compile(r"\[S\d{1,4}")
 _QUOTED = re.compile(r'["“][^"“”\n]{0,600}["”]')
 #: A sentence ends at ". " / "! " / "? ", also when the end is inside bold (".** ") - as the reply checks split it.
-_SENTENCE_END = re.compile(r"(?<=[.!?])[ \t]++|(?<=[.!?]\*\*)[ \t]++")
+_SENTENCE_END = re.compile(r"(?<=[.!?])" + NOT_BEFORE_ITS_NUMBER + r"[ \t]++|(?<=[.!?]\*\*)[ \t]++")
 #: Any of this module's labels, or another "... to be checked" label, standing at a point (spaces first).
 _LABEL_AT = re.compile(r"[ \t]{0,3}\([^()\n]{0,200}?to\s+be\s+checked[ \t]{0,3}\)", re.IGNORECASE)
 #: COMPANY's position ("COMPANY", "Company" or "company"), never inside a quotation.

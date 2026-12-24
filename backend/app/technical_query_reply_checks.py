@@ -27,6 +27,8 @@ import re
 from itertools import pairwise
 from typing import Any
 
+from .sentence_guard import NOT_BEFORE_ITS_NUMBER
+
 #: A paragraph that opens with first-person advice: "What I'd do:", "**What I would do**", "My recommendation:", "- My advice ...".
 _ADVICE_HEAD = re.compile(
     r"^\s*+(?:[-*•]\s*+)?(?:\*\*)?\s*+(?:what\s+i(?:['’]d|\s+would)\s+do|my\s+(?:advice|recommendation|suggestion))\b",
@@ -56,7 +58,7 @@ _POSITION = re.compile(
     r"does\s+not\s+(?:accept|agree|approve|object)|cannot\s+accept|is\s+not\s+in\s+agreement)\b"
 )
 #: A sentence ends at ". " / "! " / "? ", also when the end is inside bold (".** ").
-_SENTENCE = re.compile(r"(?<=[.!?])\s+|(?<=[.!?]\*\*)\s+")
+_SENTENCE = re.compile(r"(?<=[.!?])" + NOT_BEFORE_ITS_NUMBER + r"\s+|(?<=[.!?]\*\*)\s+")
 #: A bold heading that OPENS a line's text ("Turning radius** " after the marker "**2. "): never bold inside a sentence.
 _OPENING_HEADING = re.compile(r"^([^*\n]{1,120}?\*\*)\s+(?=\S)")
 _LINE_MARKER = re.compile(r"^\s*+(?:[-*\u2022]\s++)?(?:\*\*)?\s*+(?:\d{1,2}[.)]\s++)?")

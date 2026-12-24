@@ -140,6 +140,7 @@ describe("honest words", () => {
     const q = { status: "awaiting_review", drafts: [{ citations_json: '[{"evidence_id":"e1"}]' }], evidence: [{}], ready: { draft: "ready", draft_fresh: true, marks: ["The reply does not answer questions 2, 3. Check them by hand."] } };
     expect(querySteps(q, ASK)[2]).toEqual({ label: "Reply written: check by hand that every request is answered", state: "warn" });
     expect(querySteps({ ...q, ready: { ...q.ready, marks: [] } }, ASK)[2].state).toBe("done");
+    expect(querySteps({ ...q, status: "approved" }, ASK)[2]).toEqual({ label: "Reply written", state: "done" }); // a person approved it
   });
   it("the header's status agrees with the list row's chip, and a status the data does not support says so", () => {
     // a query the server sent no inbox line for: the same word on the header and the row

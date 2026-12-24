@@ -28,3 +28,8 @@ NOT_AN_ABBREVIATION = (
     "".join(rf"(?<!\b{a}\.)" for a in _ABBREVIATIONS)
     + r"(?<!\be\.g\.)(?<!\bi\.e\.)"
 )
+
+#: For the checks of a formal reply: the split is skipped only where a number or one capital letter follows the abbreviation ("Rev. 00",
+#: "Dwg. No. 12", "Rev. B"; 25 Dec 2026: a label stood in the middle of a revision number). "Yes at 5 bar Max. COMPANY accepts" stays two
+#: sentences, so no sentence borrows the source of the one before it.
+NOT_BEFORE_ITS_NUMBER = "(?:" + NOT_AN_ABBREVIATION + r"|(?![ \t]+(?:\d|[A-Z]\b)))"

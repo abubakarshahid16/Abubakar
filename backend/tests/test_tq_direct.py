@@ -770,7 +770,22 @@ def test_d9_a_reply_of_the_small_ai_is_never_ready_for_approval_while_claude_wri
         assert (technical_query_auto.SMALL_AI_REASON in technical_query_auto.approval_reasons(local)) is lane
         status = technical_query_inbox.delivery_status(row, local, [])
         assert status == (technical_query_inbox.DRAFT if lane else technical_query_inbox.AWAITING)
-        assert (technical_query_inbox.next_action(row, status, "none") == "Have Claude write this reply again") is lane
+        assert (technical_query_inbox.next_action(row, status, "none") == "Write this reply again with Claude") is lane
         for other in (claude, word, typed):
             assert not technical_query_approval.small_ai(other)
             assert technical_query_inbox.delivery_status(row, other, []) == technical_query_inbox.AWAITING
+
+
+@pytest.mark.parametrize("text", ["COMPANY confirms that the invented sheet Rev. 00 governs the tank.", "COMPANY confirms invented drawing No. 12 Rev. B for the tank."])
+def test_e1_a_label_never_stands_inside_a_revision_or_a_number(text):
+    from app import technical_query_unsupported as U
+
+    assert U.label(text, [], [])[0] == f"{text} {U.POSITION_LABEL}"
+
+
+def test_e1_two_sentences_stay_two_where_no_number_follows_the_abbreviation():
+    from app import technical_query_unsupported as U
+
+    first, second = "The pressure is 5 bar [S1] Max.", "COMPANY accepts the invented seal."
+    assert U.label(f"{first} {second}", [], [])[0].endswith(f"{second} {U.POSITION_LABEL}")
+    assert len(U.sentences("It is 5 bar Max. COMPANY accepts it. No. COMPANY rejects it.")) == 4

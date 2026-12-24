@@ -94,8 +94,8 @@ export function querySteps(q: {
       : q.ready?.draft_fresh === false ? { label: "Reply written", state: "stale" }
       // a reply that cites no source is written, but not ready: never a plain tick (F's walk, 27 Nov 2026)
       : citesNoSource(q.drafts[q.drafts.length - 1]) ? { label: "Reply written: uses no source yet", state: "warn" }
-      // a reply that leaves numbered requests unanswered is written, but never ticked as done (the server's own mark says which)
-      : (q.ready?.marks ?? []).some((m) => UNANSWERED.test(m)) ? { label: "Reply written: check by hand that every request is answered", state: "warn" }
+      // a reply that leaves numbered requests unanswered is written, but never ticked as done (the server's own mark says which), until a person approved it
+      : !approved && !closedApproved && (q.ready?.marks ?? []).some((m) => UNANSWERED.test(m)) ? { label: "Reply written: check by hand that every request is answered", state: "warn" }
       : { label: "Reply written", state: "done" },
     closed && !closedApproved ? { label: /^(a reply is on record|an approved COMPANY reply)/.test(q.resolution_reason ?? "") ? "Answered outside the app" : "Closed without an approval here", state: "done" } : { label: "Approved", state: approved || closedApproved ? "done" : "todo" },
   ];
