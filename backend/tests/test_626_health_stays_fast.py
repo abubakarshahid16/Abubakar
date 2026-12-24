@@ -117,6 +117,9 @@ def test_health_stays_under_the_limit_while_the_job_runs(
     _library()
     _slow(monkeypatch, module, step, seconds)
     with TestClient(app, base_url="http://127.0.0.1") as client:
+        # The first call after a start loads modules (0.3 s on the Mac, 1.07 s on a busy runner, about
+        # 4 ms after that). That is the start, not the job: it is made before the measuring begins.
+        assert client.get("/api/health").status_code == 200
         timed = _TimedClient(client)
         out = tool.probe_while(timed, job, every=0.05)
     over = [round(s, 3) for s in timed.seconds if s >= HEALTH_LIMIT_S]
