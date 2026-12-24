@@ -89,6 +89,9 @@ KNN_MAX = 4096
 
 _lock = threading.RLock()
 _local = threading.local()
+#: clear while the fill of the server's start runs beside the open app (`startup_in_background`)
+_filled = threading.Event()
+_filled.set()
 #: memo of the extension probe: (ok, reason, version)
 _probe: tuple[bool, str | None, str | None] | None = None
 #: index path + embedding tag -> corpus token it was last synced at
@@ -258,14 +261,17 @@ def sync() -> dict:
             for d in dropped:
                 _remove(idx, d, [])
                 idx.execute("DELETE FROM index_docs WHERE document_id = ?", (d,))
-            for d in todo:
-                rows = main.execute(
-                    """SELECT v.chunk_id, v.vector, v.model FROM chunk_vectors v
-                       JOIN chunks c ON c.id = v.chunk_id AND c.document_id = v.document_id
-                       WHERE v.document_id = ? AND c.retrievable = 1""", (d,)).fetchall()
-                fresh = [(r[0], r[1], d) for r in rows
-                         if r[2] in tags and r[1] is not None
-                         and len(r[1]) == EMBEDDING_DIM * 4]
+        # ONE TRANSACTION PER DOCUMENT (24 Dec 2026): each has its own token, so a run that is cut off keeps what it copied and the
+        # next one goes on from there, and a question meanwhile searches what is already in
+        for d in todo:
+            rows = main.execute(
+                """SELECT v.chunk_id, v.vector, v.model FROM chunk_vectors v
+                   JOIN chunks c ON c.id = v.chunk_id AND c.document_id = v.document_id
+                   WHERE v.document_id = ? AND c.retrievable = 1""", (d,)).fetchall()
+            fresh = [(r[0], r[1], d) for r in rows
+                     if r[2] in tags and r[1] is not None
+                     and len(r[1]) == EMBEDDING_DIM * 4]
+            with idx:
                 _remove(idx, d, [f[0] for f in fresh])
                 idx.executemany(
                     f"INSERT INTO {TABLE} (chunk_id, embedding, document_id) VALUES (?, ?, ?)",
@@ -279,6 +285,7 @@ def sync() -> dict:
                     " token = excluded.token, vectors = excluded.vectors,"
                     " stale = excluded.stale",
                     (d, want[d], len(fresh), len(rows) - len(fresh)))
+        with idx:
             idx.execute("INSERT INTO index_meta (key, value) VALUES ('corpus_token', ?)"
                         " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                         (json.dumps(corpus_token),))
@@ -299,7 +306,22 @@ def _memo_key() -> str:
 def _ensure_synced() -> None:
     token = vectorcache.generation()
     if token is None or _synced.get(_memo_key()) != token:
+        # while the start's fill is running a search waits for it, never answers from half an index without saying so (a query's reply
+        # is prepared from it); every other page is open meanwhile
+        _filled.wait()
         sync()
+
+
+def keep_level() -> None:
+    """The worker's call after a document's own embed step: its vectors go into the index now, so neither the next question nor the
+    next start has a pile to copy (24 Dec 2026: 600 papers read since the last start held the app closed for minutes). Never raises."""
+    if backend()[0] != "sqlite_vec" or not _filled.is_set():
+        return
+    try:
+        _ensure_synced()
+    except Exception as exc:  # noqa: BLE001 - the document is read; the next question or start copies it
+        log.warning("dense search: the index was not brought level after a document (%s); the next question or start does it",
+                    type(exc).__name__)
 
 
 def _sqlite_vec_search(embed_query: Callable[[], np.ndarray], limit: int,
@@ -399,6 +421,43 @@ def startup() -> dict:
     return out
 
 
+def startup_in_background(then: Callable[[], object] | None = None) -> threading.Thread:
+    """`startup()` on a thread of its own, so the app opens at once and the index fills beside it; `then` runs after it (a check that
+    walks the whole library). The index file and its tables are made first, here, so a question meanwhile finds them."""
+    from . import db
+
+    if backend()[0] == "sqlite_vec":
+        try:
+            with _lock:
+                _ensure_schema(_index_conn())
+            _filled.clear()
+        except Exception as exc:  # noqa: BLE001 - `startup` meets the same fault and says so
+            log.warning("dense search: the index file could not be opened before the fill (%s)", type(exc).__name__)
+
+    def run() -> None:
+        try:
+            startup()
+        finally:
+            _filled.set()
+            try:
+                if then is not None:
+                    then()
+            finally:
+                _close_index_conn()
+                db.close_thread_connection()
+
+    thread = threading.Thread(target=run, name="search-index-fill", daemon=True)
+    thread.start()
+    return thread
+
+
+def _close_index_conn() -> None:
+    conn = getattr(_local, "conn", None)
+    if conn is not None:
+        conn.close()
+    _local.conn = _local.path = None
+
+
 def status(include_counts: bool = False) -> dict:
     """What System Health shows. Counts are corpus-wide, so the caller asks
     for them only for an admin (the same gate as `metrics.system`)."""
@@ -412,6 +471,7 @@ def status(include_counts: bool = False) -> dict:
         "exact": True,
         "embedding_tag": embedding_tag(),
         "last_error": _last_error,
+        "filling": not _filled.is_set(),
         "current_vectors": None,
         "stale_vectors": None,
     }

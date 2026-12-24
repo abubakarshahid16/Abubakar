@@ -481,6 +481,8 @@ EGRESS_SAFE: dict[str, object] = {
     # --- local only, no model or socket: a transmittal is checked against the held documents and a named list (#1482, off by default)
     "transmittal_kit_enabled": False,
     "transmittal_required_list_document_ids": "",
+    # --- local only, no model or socket: where the reading of a paper runs (on: beside the server, never in a test process)
+    "reading_process_enabled": True,
     # --- local only, no model or socket: the document kind chooses the rule set (#1474, off by default)
     "kind_chooses_rules_enabled": False,
     # --- local only, no model or socket: standards by role and document kind (off by default)

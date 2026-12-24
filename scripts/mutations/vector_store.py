@@ -54,8 +54,8 @@ MUTATIONS: tuple[Mutation, ...] = (
         path=_VS,
         # Re-anchored 2026-10-01: the check became `in tags` (today's tag plus
         # the legacy tags that are still searchable, see `searchable_tags`).
-        anchor="                         if r[2] in tags and r[1] is not None\n",
-        replacement="                         if r[1] is not None\n",
+        anchor="                     if r[2] in tags and r[1] is not None\n",
+        replacement="                     if r[1] is not None\n",
         target=_T, keyword="stale",
     ),
     Mutation(

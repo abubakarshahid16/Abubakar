@@ -1029,6 +1029,9 @@ class Settings(SettingsExt, BaseSettings):
     #: startup, so the first question does not pay the model loads. Never
     #: blocks the server start and never writes the database.
     startup_warmup: bool = True
+    #: Papers are read, and the rules of new standards are taken out, in a process of its own (`helper_process`), so the pages stay
+    #: quick meanwhile (24 Dec 2026). The way back: READING_PROCESS_ENABLED=false runs that work inside the server, as before.
+    reading_process_enabled: bool = True
     page_batch_size: int = 32
     #: WP008 (owner, 2 Dec 2026): a MERGED PDF (several documents combined into one file, found by file-name
     #: bookmarks or by "Page N of M" restarting at 1) is split into its documents by the ingest worker

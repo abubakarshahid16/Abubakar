@@ -13,6 +13,7 @@ the document is not called `ready` until that completes.
 
 from __future__ import annotations
 
+import sqlite3
 import threading
 import time
 import uuid
@@ -27,6 +28,7 @@ from . import reading_state, telemetry
 from .config import settings
 from .db import connect
 from . import fts_index
+from . import helper_process, vector_store
 from . import ocr
 from .extract import extract_document
 from .embedder import Embedder, EmbedderConfig, embedding_tag, searchable_tags
@@ -377,6 +379,26 @@ class IngestionWorker(ReviewDrain):
         self.last_beat = time.time()
         self._touch_claim(doc_id)
 
+    def _apart(self, doc_id: str, fn, *args, **kwargs):
+        """One heavy step of a paper in the reading process (`helper_process`): the pages do not wait for it. The function and its
+        answer are the same as when it ran here."""
+        def beat() -> None:
+            try:
+                self._beat(doc_id)
+            except sqlite3.OperationalError:  # the step is writing just now: the claim is refreshed at the next beat
+                _log.debug("claim not refreshed while a step writes")
+
+        return helper_process.READING.run(fn, *args, beat=beat, **kwargs)
+
+    def _read_tables(self, doc_id: str) -> None:
+        """An optional extra: a paper whose tables end the reading process is still cut into passages and searchable."""
+        try:
+            self._apart(doc_id, table_parts.read_document, doc_id)
+        except helper_process.ServerStopping:
+            raise
+        except helper_process.HelperStopped as exc:
+            _log.warning("a paper's tables were not read (%s)", exc)
+
     def _split(self, doc_id: str, result: dict) -> bool:
         """WP008 (`merged_split`): detect, and split a merged PDF. True when the worker is stopping mid-split.
         Not merged: the plan says so and the next pass reads the file in as before; split: the file is settled."""
@@ -622,8 +644,8 @@ class IngestionWorker(ReviewDrain):
                     continue
 
                 if status == states.CHUNKING:
-                    table_parts.read_document(doc_id)  # table rows and formulas with their headers (never raises; switch inside)
-                    result["chunk"] = chunk_document(doc_id)
+                    self._read_tables(doc_id)  # table rows and formulas with their headers (never raises; switch inside)
+                    result["chunk"] = self._apart(doc_id, chunk_document, doc_id)
                     _route_document_kind(doc_id, result)
                     document_kind.after_read_in(doc_id)  # order 14 lane E: suggested kind and role, switch inside
                     intake_blocks.refresh(doc_id)
@@ -645,11 +667,12 @@ class IngestionWorker(ReviewDrain):
                     # advancing the state strands the document, which is how a
                     # fully searchable 1,200-page index sat at
                     # `indexing_keyword` with embedding never starting.
-                    result["keyword_index"] = fts_index.index_document(
-                        doc_id,
+                    result["keyword_index"] = self._apart(
+                        doc_id, fts_index.index_document, doc_id,
                         advance_to=states.PARTIALLY_SEARCHABLE,
                         expect_status=states.INDEXING_KEYWORD,
                     )
+                    fts_index.reset_vocabulary_cache()  # this process's own term list: the index was written by the reading process
                     telemetry.record(
                         telemetry.KEYWORD_INDEX,
                         result["keyword_index"].get("indexed", 0),
@@ -725,6 +748,7 @@ class IngestionWorker(ReviewDrain):
                         if self._stop.is_set():
                             return result
                     self._finish_if_embedded(doc_id)
+                    vector_store.keep_level()  # its vectors go into the search index now, not at the next question or start
                     after = conn.execute(
                         "SELECT status FROM documents WHERE id = ?", (doc_id,)
                     ).fetchone()["status"]
@@ -736,6 +760,9 @@ class IngestionWorker(ReviewDrain):
                     result["stages"].append("ready")
                     return result
 
+        except helper_process.ServerStopping:  # not this paper's failure: it keeps its state and goes on after the next start
+            result["stages"].append("server_stopping")
+            return result
         except Exception as exc:  # noqa: BLE001 - the record must capture anything
             self.last_error = errors.record_failure(
                 exc, code=errors.INTERNAL, document_id=doc_id, stage="process"

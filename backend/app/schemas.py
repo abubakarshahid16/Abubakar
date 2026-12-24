@@ -4243,6 +4243,7 @@ class VectorStoreStatus(BaseModel):
     last_error: str | None = Field(
         None, description="the last run-time failure of the sqlite-vec index, "
                           "answered from the numpy path instead")
+    filling: bool = Field(False, description="the start's fill of the index is still running beside the open app")
     current_vectors: int | None = Field(
         None, description="corpus-wide; null (absent) without the admin capability")
     stale_vectors: int | None = Field(

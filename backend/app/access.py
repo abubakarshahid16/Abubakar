@@ -29,6 +29,7 @@ see a document is a `document_role_access` row reachable through `user_roles`.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -152,6 +153,12 @@ def _held_out() -> frozenset[str]:
         return frozenset()
 
 
+def _ids(sql: str, params: tuple = ()) -> frozenset[str]:
+    """The `id` column of `sql`, read as ONE row. Every request asks this for the whole library, and Python hands its turn to another
+    thread at every row it fetches: with background work running, 2,000 rows cost a page seconds (24 Dec 2026)."""
+    return frozenset(json.loads(connect().execute(f"SELECT json_group_array(id) FROM ({sql}) WHERE id IS NOT NULL", params).fetchone()[0]))
+
+
 def unrestricted_scope() -> AccessScope:
     """Every document. Named so it can never be reached by accident.
 
@@ -162,7 +169,7 @@ def unrestricted_scope() -> AccessScope:
     short-circuit would mean the enforced path was never exercised by the
     tests that run with auth off, which is most of them.
     """
-    ids = frozenset(r["id"] for r in connect().execute("SELECT id FROM documents"))
+    ids = _ids("SELECT id FROM documents")
     apart = _unfiled_attachments() & ids
     held = _held_out()
     return AccessScope(user_id=None, allowed_document_ids=ids - apart - held, unrestricted=True, query_attachment_ids=apart - held)
@@ -176,15 +183,12 @@ def scope_for_user(user_id: str) -> AccessScope:
     allow-by-accident system.
     """
     conn = connect()
-    ids = frozenset(
-        r["document_id"]
-        for r in conn.execute(
-            """SELECT DISTINCT dra.document_id
-               FROM user_roles ur
-               JOIN document_role_access dra ON dra.role_id = ur.role_id
-               WHERE ur.user_id = ? AND dra.permission = 'read'""",
-            (user_id,),
-        )
+    ids = _ids(
+        """SELECT DISTINCT dra.document_id AS id
+           FROM user_roles ur
+           JOIN document_role_access dra ON dra.role_id = ur.role_id
+           WHERE ur.user_id = ? AND dra.permission = 'read'""",
+        (user_id,),
     )
     # A second query for a different question - "which capabilities does this
     # identity hold" - not a fallback for the first. `kind` is re-asserted for

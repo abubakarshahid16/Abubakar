@@ -186,6 +186,21 @@ def _every_test_starts_with_an_empty_search_cache():
     search.clear_search_cache()
 
 
+@pytest.fixture(autouse=True)
+def _a_test_cannot_leave_the_process_marked_as_a_server():
+    """A test that starts and stops the whole app leaves this process marked as THE server and as stopping: a later test's paper
+    would then go to a reading process that is closed (`helper_process`)."""
+    from app import helper_process, live_guard
+
+    before = os.environ.get(live_guard.SERVER_ENV)
+    yield
+    if before is None:
+        os.environ.pop(live_guard.SERVER_ENV, None)
+    else:
+        os.environ[live_guard.SERVER_ENV] = before
+    helper_process.open_all()
+
+
 @pytest.fixture
 def paid_api_wire(monkeypatch):
     """For tests of the paid Claude API's OWN wire handling (host checks, logging, error words, the old routes' caps): lifts the
