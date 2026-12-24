@@ -21,14 +21,18 @@ const ROWS = [
 let calls: URL[] = [];
 let status = 200;
 let extra: RegisterRow[] | null = null;
+let recordStatus = 200;
 
 beforeEach(() => {
-  calls = []; status = 200; extra = null;
+  calls = []; status = 200; extra = null; recordStatus = 200;
   vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
     const url = new URL(String(input), "http://x");
     calls.push(url);
     const json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } }));
     if (status !== 200) return json({ detail: { code: "not_found", message: "Not found." } });
+    if (recordStatus !== 200 && !url.searchParams.has("limit")) {
+      return Promise.resolve(new Response(JSON.stringify({ detail: { code: recordStatus === 404 ? "not_found" : "internal", message: "Invented reason." } }), { status: recordStatus, headers: { "Content-Type": "application/json" } }));
+    }
     if (url.pathname.endsWith("/bulk/role")) return json({ updated: ["c"], unchanged: [], failed: [] });
     const need = url.searchParams.get("needs"), button = url.searchParams.get("button") ?? "all";
     const base = ROWS.filter((r) => !need || r.needs!.includes(need as never));
@@ -203,4 +207,16 @@ it("a role picked for the last paper of the page stays when a newer paper pushes
   rerender(<RegisterDesk {...props} refreshKey={1} />);
   await waitFor(() => expect(screen.queryByRole("button", { name: /INV-p49/ })).toBeNull());
   expect(screen.getByLabelText("Role")).toHaveValue("SPECIFICATION");
+});
+
+it.each([[404, false], [500, true]])("a chosen paper that left the list and cannot be read (%i) says so; its old record stays only when it may still exist", async (code, stays) => {
+  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, adding: null, offers: null, cards: null };
+  extra = [row("a"), row("b")];
+  const { rerender } = render(<RegisterDesk {...props} refreshKey={0} />);
+  fireEvent.click(await screen.findByRole("button", { name: /INV-b/ }));
+  recordStatus = code;
+  extra = [row("a")];
+  rerender(<RegisterDesk {...props} refreshKey={1} />);
+  expect(await screen.findByText(/Invented reason/)).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { level: 2, name: "Title b" }) !== null).toBe(stays);
 });
