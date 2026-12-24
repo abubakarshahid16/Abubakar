@@ -87,8 +87,9 @@ export function DashboardBrief({ delivery, warnings, isAdmin, onRetry, onOpen, a
   );
 }
 
-/** The state of a reply in the page's own two words: only an approval is left, or there is none yet. */
-const isReady = (x: BriefQuery) => x.status === "Awaiting approval";
+/** Where the reply stands, in few words: a light mark has one written and ready, a deep one has none ready yet. */
+const READY_WORDS: Record<string, string> = { "Awaiting approval": "reply ready to approve", Approved: "reply approved, not sent yet" };
+const isReady = (x: BriefQuery) => x.status in READY_WORDS;
 
 /** Every dated question on its day, what is late first; the same questions as a list, for who would rather read. */
 function Deadlines({ queries: q, onOpen }: { queries: NonNullable<Brief["queries"]>; onOpen: (to: Target) => void }) {
@@ -96,7 +97,7 @@ function Deadlines({ queries: q, onOpen }: { queries: NonNullable<Brief["queries
   const open = (x: BriefQuery) => () => onOpen({ view: "technicalQueries", id: x.id });
   const about = (x: BriefQuery) => (subjectOf(x) === tagOf(x) ? "" : subjectOf(x));
   const mark = (when: (x: BriefQuery) => string, late = false) => (x: BriefQuery): HorizonMark => ({
-    key: x.id, label: shortTag(x), late, ready: isReady(x), onOpen: open(x), about: `${[tagOf(x) || "Question", about(x)].filter(Boolean).join(", ")}. ${when(x)}, ${isReady(x) ? "reply ready to approve" : "no reply to approve yet"}.`,
+    key: x.id, label: shortTag(x), late, ready: isReady(x), onOpen: open(x), about: `${[tagOf(x) || "Question", about(x)].filter(Boolean).join(", ")}. ${when(x)}, ${READY_WORDS[x.status] ?? "no reply ready yet"}.`,
   });
   const lateBy = (x: BriefQuery) => `${-(x.days_left ?? 0)} ${plural(-(x.days_left ?? 0), "day", "days")} late`;
   const late = q.late.rows, first = q.due[0]?.day;
@@ -114,11 +115,12 @@ function Deadlines({ queries: q, onOpen }: { queries: NonNullable<Brief["queries
     ...q.due.flatMap((x, i) => { const p = dayParts(x.day);
       return x.queries.length === 0 ? [] : [{ key: x.day, day: `${p.name} ${p.date} ${p.month}`, when: i === 0 ? "Today" : i === 1 ? "Tomorrow" : `In ${i} days`, items: x.queries.map(item) }]; }),
   ];
-  if (list.length === 0) return null; // nothing is late or due: the headline and the note say so, an empty chart would not
+  // nothing is late or due: said in words, an empty chart would not say it; what has no deadline is still named
+  if (list.length === 0) return q.open > 0 ? <BandPart id="deadlines-title" testId="due-days" title={dueTitle(q.due)} note={dueNote(q)} /> : null;
   const has = (isLate: boolean, ready: boolean) => (isLate ? late : q.due.flatMap((d) => d.queries)).some((x) => isReady(x) === ready);
   const legend = [
-    { key: "a", look: "kit-mark--late kit-mark--ready", words: "Late, reply ready", used: has(true, true) }, { key: "b", look: "kit-mark--late", words: "Late, no reply yet", used: has(true, false) },
-    { key: "c", look: "kit-mark--ready", words: "Coming, reply ready", used: has(false, true) }, { key: "d", look: "", words: "Coming, no reply yet", used: has(false, false) },
+    { key: "a", look: "kit-mark--late kit-mark--ready", words: "Late, reply ready", used: has(true, true) }, { key: "b", look: "kit-mark--late", words: "Late, no reply ready", used: has(true, false) },
+    { key: "c", look: "kit-mark--ready", words: "Coming, reply ready", used: has(false, true) }, { key: "d", look: "", words: "Coming, no reply ready", used: has(false, false) },
   ].filter((x) => x.used);
   return (
     <BandPart id="deadlines-title" testId="due-days" title={dueTitle(q.due)} note={dueNote(q)} panel={asList}
@@ -135,7 +137,7 @@ function Findings({ brief, missing, onOpen }: { brief: Brief; missing: MissingSt
   const kinds = [...d.kinds].sort((a, b) => b.total - a.total);
   const gaps = missing ? missingFirst(missing) : [];
   const changes = brief.changes.map((c) => ({ ...c, words: changeWords(c) })).filter((c) => c.words);
-  const flow = q ? q.weeks.slice(q.weeks.findIndex((w) => w.received + w.approved > 0)) : []; // from the first week in which something happened
+  const flow = q?.weeks ? q.weeks.slice(q.weeks.findIndex((w) => w.received + w.approved > 0)) : []; // from the first week in which something happened
   return (
     <Stack gap={12}>
       <Columns>
@@ -152,7 +154,7 @@ function Findings({ brief, missing, onOpen }: { brief: Brief; missing: MissingSt
           <DayBars label="Papers added each day" days={d.added.map((x, i) => ({ key: x.day, name: String(dayParts(x.day).date), value: x.count, strong: i >= d.added.length - 2 }))} />
         </Insight> : null}
         <Insight testId="changes" title="What changed since yesterday">
-          {changes.length === 0 ? <Small>Nothing has changed since yesterday morning.</Small> : (
+          {changes.length === 0 ? <Small>No new paper, correction, question or reply since yesterday.</Small> : (
             <Feed rows={changes.slice(0, CHANGES).map((c, i) => ({
               key: `${c.what}-${c.query_id ?? ""}-${c.at}-${i}`, when: changedAt(c.at, brief.today),
               text: c.query_id ? <OpenButton title={`${formatSaudi(c.at)} Saudi time`} onClick={() => onOpen({ view: "technicalQueries", id: c.query_id! })}>{c.words}</OpenButton> : c.words,

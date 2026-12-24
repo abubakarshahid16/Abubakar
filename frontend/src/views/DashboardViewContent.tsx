@@ -77,6 +77,8 @@ export function DashboardView({
   // add-on; the rest of the dashboard does not depend on it.
   const [coverage, setCoverage] = useState<ClassificationCoverage | null>(null);
   const [delivery, setDelivery] = useState<ManagementSummary | null | undefined>(undefined);
+  // an item due today is not late: the same rule as the first list
+  const deliveryLate = Array.isArray(delivery?.alerts) ? delivery.alerts.filter((x) => x.days_overdue > 0).length : null;
   const first = useRef(true);
 
   const load = useCallback(async () => {
@@ -348,11 +350,11 @@ export function DashboardView({
       )}
 
       {delivery && NEW_LOOK && (
-        <InfoFold title={typeof delivery.deliverables_total === "number" && typeof delivery.overdue_alerts === "number" ? `Deliverables register: ${nf.format(delivery.deliverables_total)} listed, ${nf.format(delivery.overdue_alerts)} late` : "Deliverables register"} className="mt-3">
+        <InfoFold title={typeof delivery.deliverables_total === "number" && deliveryLate !== null ? `Deliverables register: ${nf.format(delivery.deliverables_total)} listed, ${nf.format(deliveryLate)} late` : "Deliverables register"} className="mt-3">
           <div className="grid grid-cols-2 gap-2 md:grid-cols-4" data-testid="delivery-fold">
             <Stat label="Listed" value={delivery.deliverables_total} />
             <Stat label="Register findings" value={delivery.review_findings_total} hint={delivery.findings_boundary || "from the register, not the AI review"} />
-            <Stat label="Late" value={delivery.overdue_alerts} tone={delivery.overdue_alerts ? "late" : "good"} />
+            <Stat label="Late" value={deliveryLate} tone={deliveryLate ? "late" : "good"} />
             <Stat label="Approved" value={delivery.deliverables_by_status?.approved ?? 0} tone="good" />
           </div>
           {onOpenDeliverables && (

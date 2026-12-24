@@ -417,7 +417,7 @@ def _reviews(s: _Sheet, reviews: dict | None) -> None:
 def _changes(s: _Sheet, brief: dict) -> None:
     changes = [(c, W.change_words(c)) for c in brief["changes"]]
     changes = [(c, words) for c, words in changes if words]
-    s.section("What changed since yesterday", "" if changes else "Nothing has changed since yesterday morning.", keep=30 if changes else 0)
+    s.section("What changed since yesterday", "" if changes else "No new paper, correction, question or reply since yesterday.", keep=30 if changes else 0)
     if not changes:
         return
     rows = []

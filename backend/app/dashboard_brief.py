@@ -128,6 +128,16 @@ def _queries(
     }, pairs
 
 
+def _from_library() -> set[str]:
+    """The questions the app opened from a paper of the library: no mail brought them, so their import is not the day they came in."""
+    return {
+        r["query_id"]
+        for r in connect().execute(
+            "SELECT query_id FROM query_messages GROUP BY query_id HAVING SUM(provider <> 'library') = 0"
+        )
+    }
+
+
 def _weeks(pairs: list[tuple[dict, dict]], today) -> list[dict]:
     """The last weeks, Sunday to Saturday, the present one last: questions received, and replies approved in the app. A question counts once,
     on the day of its first approval; one answered outside the app has no approval here and is not guessed."""
@@ -146,7 +156,8 @@ def _weeks(pairs: list[tuple[dict, dict]], today) -> list[dict]:
         )
         if q["query_id"] in mine
     }
-    came = Counter(week(i["received_at"]) for _, i in pairs)
+    loaded = _from_library()
+    came = Counter(week(i["received_at"]) for r, i in pairs if r["id"] not in loaded)
     done = Counter(week(at) for at in approved.values())
     return [
         {
@@ -289,8 +300,9 @@ def _changes(rows: list[dict], queries: list[tuple[dict, dict]], today) -> list[
         if r["document_id"] in mine
     ]
     counted("values_corrected", by_hand)
+    loaded = _from_library() if queries else set()
     for row, line in queries:
-        if day_of(line["latest_at"]) in recent:
+        if row["id"] not in loaded and day_of(line["latest_at"]) in recent:
             what = "follow_up_received" if line["follow_up_at"] else "query_received"
             out.append(
                 {

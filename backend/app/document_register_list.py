@@ -618,13 +618,13 @@ def kind_counts(allowed_document_ids) -> dict:
     found = _kinds(conn, ids, allowed_document_ids)
     per_kind = dict.fromkeys(R.BUTTON_IDS, 0)
     for kind in found.values():
-        per_kind[kind] += 1
+        per_kind[R.SHOWN_AS.get(kind, kind)] += 1  # one "Type unclear", as on every page
     typed = {r["document_id"] for r in conn.execute(
         "SELECT document_id FROM document_classification WHERE register_kind IS NOT NULL OR document_role IS NOT NULL")}
     typed |= {r["document_id"] for r in conn.execute("SELECT document_id FROM document_kinds WHERE kind IS NOT NULL AND kind != ''")}
     return {
         "documents": len(found),
-        "by_kind": [{"kind": bid, "label": words, "count": per_kind[bid]} for bid, words in R.BUTTONS],
+        "by_kind": [{"kind": bid, "label": words, "count": per_kind[bid]} for bid, words in R.BUTTONS if bid not in R.SHOWN_AS],
         "awaiting_type": sum(1 for d in ids if d not in typed and found.get(d) in (None, "other")),
         "merged_files_kept": one["merged_files_kept"],
         "boundary": one["boundary"],

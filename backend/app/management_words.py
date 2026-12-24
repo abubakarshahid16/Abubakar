@@ -454,8 +454,13 @@ def headline(f: dict[str, Any], found: list[dict]) -> str:
     if waiting:
         known = q["dated"] > 0 and q["undated"] == 0 and f.get("delivery")
         return f"No known deadline has passed, and {wait_words}" if known else wait_words
-    if found:
-        return f"{n(found[0]['count'])} {found[0]['what']}"
+    still = q["open"] if q else 0
+    if still:
+        return f"{n(still)} contractor {plural(still, 'question is', 'questions are')} open, none known to be late"
+    # the app's own checks are for its keeper, on the Dashboard as here
+    first = next((x for x in found if x["id"] != "system"), None)
+    if first:
+        return f"{n(first['count'])} {first['what']}"
     if missing_figures(f):
         return "Some of today\u2019s figures could not be read"
     return "Nothing needs you right now"

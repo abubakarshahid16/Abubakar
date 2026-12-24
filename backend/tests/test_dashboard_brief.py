@@ -146,7 +146,12 @@ def test_the_weeks_count_a_question_once_and_only_an_approval_given_here():
                 "INSERT INTO query_decisions (id,query_id,decision,created_at) VALUES (?,?,?,?)",
                 (f"w{n}", q, decision, at),
             )
-    weeks = _brief()["queries"]["weeks"]
+    loaded = _query(4, None, at="2026-03-10T07:00:00Z")
+    with db.connect() as c:  # opened from a paper of the library: no mail brought it
+        c.execute("UPDATE query_messages SET provider='library' WHERE query_id=?", (loaded,))
+    answer = _brief()
+    assert loaded not in str([x for x in answer["changes"] if x["what"] == "query_received"])
+    weeks = answer["queries"]["weeks"]
     assert len(weeks) == dashboard_brief.WEEKS and old
     assert [(w["from"], w["received"], w["approved"]) for w in weeks[-2:]] == [
         ("2026-03-01", 2, 0),

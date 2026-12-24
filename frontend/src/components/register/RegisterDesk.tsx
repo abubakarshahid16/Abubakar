@@ -123,6 +123,8 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
     setView(next); setOrder(firstSort(next.need)); setOffset(0); setHeld(null);
   }, [initialSearch, visit]);
 
+  // the paper just settled stays in view though its list no longer holds it: a second press never lands on the next paper's button
+  const saved = (id: string, role: DocumentRole) => { setView((v) => ({ ...v, open: id })); onRole(id, role); };
   const page = answer?.page ?? null;
   const rows = page?.rows ?? [];
   const first = rows.some((r) => r.document_id === held) ? held : rows[0]?.document_id ?? null;
@@ -231,7 +233,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
             )}
             record={problem?.gone ? <Notice tone="problem" title="This paper cannot be opened any more">{problem.words}</Notice> : chosen ? (<>
               {problem ? <Notice tone="problem" title="This record could not be read again">{problem.words} What you see is the last answer.</Notice> : null}
-              <RegisterDeskRecord key={chosen.document_id} row={chosen} isAdmin={isAdmin} asked={open === chosen.document_id ? asked : 0} onOpen={onOpen} onReview={onReview} onDetails={onDetails} onChoose={choose} onRole={onRole} />
+              <RegisterDeskRecord key={chosen.document_id} row={chosen} isAdmin={isAdmin} asked={open === chosen.document_id ? asked : 0} onOpen={onOpen} onReview={onReview} onDetails={onDetails} onChoose={choose} onRole={saved} />
             </>) : problem ? <Notice tone="problem">{problem.words}</Notice> : chosenId ? <Small>Loading the record…</Small> : null} />
         )}
         {readByApp.length > 0 ? (

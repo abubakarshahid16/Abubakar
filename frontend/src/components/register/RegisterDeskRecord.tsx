@@ -54,7 +54,8 @@ export function RegisterDeskRecord({ row, isAdmin, asked, onOpen, onReview, onDe
   const role = picked ?? row.role ?? "";
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  useEffect(() => { setPicked(null); setChanging(false); setProblem(null); }, [row.document_id, row.role]);
+  const [stood, setStood] = useState(row.role);
+  if (stood !== row.role) { setStood(row.role); setPicked(null); setChanging(false); setProblem(null); } // saved here or elsewhere: nothing is left to choose
 
   const save = async (role: string) => {
     setSaving(true);

@@ -195,7 +195,9 @@ export function headline(f: Figures, list: Need[]): string {
   if (deliverables) return `${n(deliverables)} ${plural(deliverables, "deliverable is late", "deliverables are late")}${waiting ? ` and ${waitWords}` : ""}`;
   // said only when everything that has a deadline was read; "known": a deliverable can have no date the app could read
   if (waiting) return q && q.dated > 0 && q.undated === 0 && f.delivery ? `No known deadline has passed, and ${waitWords}` : waitWords;
-  const first = list[0];
+  const open = q?.open ?? 0;
+  if (open) return `${n(open)} contractor ${plural(open, "question is", "questions are")} open, none known to be late`;
+  const first = list.find((x) => x.id !== "system"); // the app's own checks are for its keeper: "System details" counts them
   if (first) return `${n(first.count)} ${first.what}`;
   if (missingFigures(f).length > 0) return "Some of today\u2019s figures could not be read";
   if ([f.reviews, f.missing, f.delivery, f.warnings].some((x) => x === undefined)) return "Reading today\u2019s figures";
@@ -225,13 +227,12 @@ export function shortTag(x: BriefQuery): string {
   return m ? `${m[1].toUpperCase()} ${Number(m[2])}` : tag || "Open";
 }
 
-type Weeks = NonNullable<DashboardBrief["queries"]>["weeks"];
+type Weeks = NonNullable<NonNullable<DashboardBrief["queries"]>["weeks"]>;
 const total = (w: Weeks, of: "received" | "approved") => w.reduce((s, x) => s + x[of], 0);
-/** Which way the pile goes, from the two sums alone. */
+/** The two sums side by side. An approval can answer an older question, so nothing is said of keeping up. */
 export function weeksTitle(w: Weeks): string {
   const came = total(w, "received"), went = total(w, "approved");
-  return came > went ? `${n(came)} questions came in and ${n(went)} ${plural(went, "reply was", "replies were")} approved`.replace(/^1 questions/, "1 question")
-    : `Replies keep up: ${n(went)} approved for ${n(came)} received`;
+  return `${n(came)} ${plural(came, "question", "questions")} came in and ${n(went)} ${plural(went, "reply was", "replies were")} approved`;
 }
 export const weeksNote = (w: Weeks) => `${w.length === 1 ? "This week" : `The last ${w.length} weeks`}, by the week they came in or were approved. A reply approved outside this app is not counted.`;
 

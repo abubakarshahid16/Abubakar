@@ -143,7 +143,7 @@ export function ProgressRows({ rows, most, legend }: {
 }
 
 /** A part of the band with its own finding and one small action. `panel`: its content stands on a panel of its own. */
-export function BandPart({ id, title, note, action, panel, testId, children }: { id: string; title: string; note?: string; action?: ReactNode; panel?: boolean; testId?: string; children: ReactNode }) {
+export function BandPart({ id, title, note, action, panel, testId, children }: { id: string; title: string; note?: string; action?: ReactNode; panel?: boolean; testId?: string; children?: ReactNode }) {
   return (
     <section className="kit-band-part" aria-labelledby={id} data-testid={testId}>
       <div className="kit-band-part__head"><h2 id={id}>{title}</h2>{note ? <p>{note}</p> : null}{action}</div>

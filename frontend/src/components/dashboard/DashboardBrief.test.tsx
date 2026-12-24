@@ -31,6 +31,7 @@ function brief(over: { late?: BriefQuery[]; waiting?: BriefQuery[]; shared?: num
     changes: [{ at: "2026-03-10T08:00:00Z", what: "reply_written", count: null, ref: "INV-ACME-TQ-009", query_id: "9" }],
   };
 }
+const idle = { ...brief(), queries: { ...brief().queries!, open: 0, dated: 0, undated: 0 } };
 const NO_REVIEWS = { reviews_awaiting_decision: 0, recent: [] } as never;
 const NOTHING_LATE = { deliverables_total: 9, alerts: [] } as never;
 const figures = (b: Brief | null | undefined, over: Partial<Figures> = {}): Figures => ({ brief: b, reviews: NO_REVIEWS, missing: [], delivery: NOTHING_LATE, warnings: [], ...over });
@@ -58,7 +59,8 @@ describe("the list of what needs a person", () => {
     expect(missingFigures(f)).toEqual(["system checks"]);
     expect(headline(f, needs(f))).not.toBe("Nothing needs you right now");
     expect(headline(figures(null), [])).toBe("Today\u2019s figures could not be read");
-    expect(headline(figures(brief()), [])).toBe("Nothing needs you right now");
+    expect(headline(figures(idle), [])).toBe("Nothing needs you right now");
+    expect(headline(figures(brief()), [])).toBe("5 contractor questions are open, none known to be late");
   });
 
   it("says nothing is late only when everything with a deadline was read", () => {
@@ -73,7 +75,7 @@ describe("the list of what needs a person", () => {
   });
 
   it("never says that nothing needs you while a figure is still on its way", () => {
-    expect(headline(figures(brief(), { missing: undefined }), [])).toBe("Reading today\u2019s figures");
+    expect(headline(figures(idle, { missing: undefined }), [])).toBe("Reading today\u2019s figures");
   });
 
   it("an approved late reply is said to be approved, not missing", () => {
@@ -123,7 +125,7 @@ describe("the list of what needs a person", () => {
   it("shortens a number for its mark and says which way the pile goes", () => {
     const tag = (ref: string) => shortTag({ ...q("1", 1), ref });
     expect([tag("INV-ACME-CFC-00140"), tag("INV-ACME-TQ-009")]).toEqual(["CFC 140", "TQ 9"]);
-    expect(weeksTitle([{ from: "2026-03-08", received: 2, approved: 3 }])).toBe("Replies keep up: 3 approved for 2 received");
+    expect(weeksTitle([{ from: "2026-03-08", received: 2, approved: 3 }])).toBe("2 questions came in and 3 replies were approved");
   });
 
   it("words the findings from the figures", () => {
@@ -166,15 +168,29 @@ describe("the page", () => {
     const open = vi.fn();
     render(<DashboardBrief delivery={undefined} warnings={[]} isAdmin={false} onRetry={() => undefined} onOpen={open} />);
     const days = await screen.findByRole("list", { name: "Open questions by deadline" });
-    const late = within(days).getByRole("button", { name: /3 days late, no reply to approve yet/ });
+    const late = within(days).getByRole("button", { name: /3 days late, no reply ready yet/ });
     expect(within(days).getAllByRole("button")).toHaveLength(3); // one late, two due tomorrow
     fireEvent.pointerEnter(late);
-    expect(screen.getByText(/3 days late, no reply to approve yet/)).toBeInTheDocument();
+    expect(screen.getByText(/3 days late, no reply ready yet/)).toBeInTheDocument();
     fireEvent.click(late);
     expect(open).toHaveBeenLastCalledWith({ view: "technicalQueries", id: "1" });
     fireEvent.click(screen.getByRole("button", { name: "Read as a list" }));
     expect(screen.getByText("Tomorrow")).toBeInTheDocument();
     expect(screen.getByTestId("weeks")).toHaveTextContent("5 questions came in and 1 reply was approved");
+  });
+
+  it("open questions without a deadline are never 'nothing', an approved reply is not called missing, and an older server draws no weeks", async () => {
+    const b = brief();
+    answer = { ...b, queries: { ...b.queries!, open: 12, dated: 0, undated: 12, due: [{ day: "2026-03-10", queries: [] }], weeks: undefined } };
+    const show = () => render(<DashboardBrief delivery={undefined} warnings={[]} isAdmin={false} onRetry={() => undefined} onOpen={() => undefined} />);
+    const first = show();
+    expect(await screen.findByRole("heading", { level: 1, name: "12 contractor questions are open, none known to be late" })).toBeInTheDocument();
+    expect(screen.getByTestId("due-days")).toHaveTextContent("12 open questions have no clear deadline");
+    expect(screen.queryByTestId("weeks")).toBeNull();
+    first.unmount();
+    answer = brief({ late: [q("1", -3, "Approved")] });
+    show();
+    expect(await screen.findByRole("button", { name: /3 days late, reply approved, not sent yet/ })).toBeInTheDocument();
   });
 
   it("keeps the app's own checks off the list a manager reads first", async () => {
