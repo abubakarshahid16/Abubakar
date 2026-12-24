@@ -1339,6 +1339,10 @@ _ITEM_HEADING = re.compile(r"^[^.\[\]\n]{1,90}[ \t][\u2013\u2014-][ \t][^.\[\]\n
 _BASIS_LINE = re.compile(r"^[ \t]{0,3}\*\*Basis\*\*[ \t]{0,8}$", re.IGNORECASE)
 
 
+#: A line of the Basis list that names no paper and no clause ("- CONTRACT (no clause decided in this reply)"): it says nothing to look up.
+_EMPTY_BASIS = re.compile(r"^(?:the[ \t])?contract(?:[ \t]\(no[ \t][^()\d]{1,60}\))?\.?$|^no[ \t](?:contract[ \t])?clause[ \t]decide[sd]?[ \t](?:this[ \t]query|in[ \t]this[ \t]reply|here)\.?$", re.IGNORECASE)
+
+
 def names_a_source(segment: str, basis_lines: frozenset[str]) -> bool:
     """An item's heading or a line of the Basis list: it names a decision or a source, and a sentence of the reply says what it means."""
     return segment.strip() in basis_lines or bool(_ITEM_HEADING.match(segment.strip()))
@@ -1961,7 +1965,7 @@ def verify_claims(text: str, passages: list[dict], *,
                     kept_segments.append([segment, "plain", []])
                     lost_tail = False
                     continue
-                if query_labels and technical_query_cost.is_open(segment):
+                if query_labels and (technical_query_cost.is_open(segment) or (segment.strip() in basis_lines and _EMPTY_BASIS.match(bare.replace("*", "").strip()))):
                     kept_segments.append([segment, "plain", []])  # "cost is not decided here": no position, so no source is asked for
                     lost_tail = False
                     continue

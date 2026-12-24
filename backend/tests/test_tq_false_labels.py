@@ -32,6 +32,8 @@ def checked(text: str) -> str:
     'Update list ZQ-LIST-2002X and submit it again [S1 "shall submit the invented plan"].',
     "Item 1 \u2013 not yet confirmed.",
     "Items 1 to 3 \u2013 not yet confirmed.",
+    "**Basis**\n- CONTRACT (no clause decided in this reply)",
+    "**Basis**\n- The CONTRACT",
     "ABC-12 is not yet approved.",
     "**Information required from CONTRACTOR**\n1. Give the grade of ABC-12 at 60 \u00b0C.",
     'The lid is kept at 95 mm [S1 "keep the lid at 95 mm"].\nNumbers compared: 60 mm (proposed) against 95 mm (contract); difference 35 mm.',
@@ -103,3 +105,9 @@ def test_a_point_left_open_is_not_asked_of_its_source():
 def test_one_source_is_named_once_in_the_basis_with_every_mark():
     one, two = 'Invented schedule, clause 5 [S3 "first words here"].', 'Invented schedule, clause 5 [S3 "second words here"].'
     assert F._each_once([one, two, one, "Invented plan [S1]"]) == ['Invented schedule, clause 5 [S3 "first words here"] [S3 "second words here"].', "Invented plan [S1]"]
+
+
+@pytest.mark.parametrize("line", ["**Basis**\n- CONTRACT ZQ-SOW-0001X (no clause decided in this reply)", "**Basis**\n- The CONTRACT, clause 99.9",
+                                  "**Company evaluation**\n- CONTRACT requires 80 mm."])  # fmt: skip
+def test_a_basis_line_that_names_a_paper_or_a_clause_is_still_checked(line):
+    assert "to be checked" in checked(line)
