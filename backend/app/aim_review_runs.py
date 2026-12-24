@@ -12,11 +12,14 @@ grants, never a union). Ids, counts, status words and times only. Read only: no 
 from __future__ import annotations
 
 import copy
+import logging
 import sqlite3
 import threading
 import time
 
 from . import aim_review_store, aim_review_view, document_names
+
+log = logging.getLogger("uvicorn.error")
 
 GENERAL = "general"
 #: The status words the runs list uses, for a general run's own states. A stopped run ended early but holds its lines: it opens.
@@ -71,6 +74,10 @@ def _rows(conn, allowed: frozenset[str], document_id: str | None = None, scope=N
 #: every readable general run's counts on EVERY request, so twenty people on the Review page piled up behind the one interpreter lock
 #: (list 38 s p50 for a 0.2 s answer alone). The counts of a run depend on its own stored rows only, so they are kept per run, under a
 #: signature of those rows, for a short time; a changed run (new status, line, decision, sign-off or issued copy) is rebuilt at once.
+#: In the live server an older count of an unchanged run is shown at once and counted again beside the pages, in the look-up process
+#: (`_count_again`): every opening of the list after a quiet half minute waited about 3 seconds for its page of runs (24 Dec 2026).
+#: So a change OUTSIDE the run's own rows (a comment rejected on an earlier review, a book now held) shows at the next opening. The
+#: review's own page and every file count by themselves, never from here.
 COUNTS_KEPT_SECONDS = 30.0
 _counts_kept: dict[tuple, tuple[float, tuple, dict | None]] = {}
 _counts_lock = threading.Lock()
@@ -83,11 +90,12 @@ _TABLE_KEYS = (
     (aim_review_store.DECISIONS, "rowid"),
     (aim_review_store.SIGNOFFS, "rowid"),
     (aim_review_store.ISSUED, "rowid"),
+    ("record_seals", "rowid"),  # a sealed review shows no numbers any more (`sealed_access`)
 )
 
 
 def _signatures(conn, run_ids: list[str]) -> dict[str, tuple]:
-    """{run id: fingerprint} of every stored row `counts_of` reads for each run, for ALL the runs in five grouped queries (not five per
+    """{run id: fingerprint} of every stored row `counts_of` reads for each run, for ALL the runs in six grouped queries (not six per
     run: 300 runs at 20 users was most of the time). A run it cannot fingerprint is left out (and is then built, never kept)."""
     out: dict[str, list] = {}
     try:
@@ -122,15 +130,14 @@ def counts_of(conn, run_id: str, sig=_UNSET) -> dict | None:
         sig = _signatures(conn, [run_id]).get(run_id)
     if sig is None:
         return _counts_of(conn, run_id)
-    path = next((r[2] for r in conn.execute("PRAGMA database_list") if r[1] == "main"), "")
-    key = (path, run_id)
+    key = (_database(conn), run_id)
     with _counts_lock:
         gate = _counts_gates.setdefault(key, threading.Lock())
     with gate:  # twenty callers asking for the same run at once build it once; the others wait for that answer
         now = time.monotonic()
         with _counts_lock:
             hit = _counts_kept.get(key)
-        if hit is not None and hit[1] == sig and now - hit[0] < COUNTS_KEPT_SECONDS:
+        if hit is not None and hit[1] == sig and (now - hit[0] < COUNTS_KEPT_SECONDS or _count_again([key])):
             return copy.deepcopy(hit[2])
         value = _counts_of(conn, run_id)
         with _counts_lock:
@@ -139,6 +146,102 @@ def counts_of(conn, run_id: str, sig=_UNSET) -> dict | None:
                 _counts_gates.clear()
             _counts_kept[key] = (time.monotonic(), sig, copy.deepcopy(value))
         return value
+
+
+#: The runs waiting to be counted beside the pages: (database, run), in order, each once.
+_again: dict[tuple, None] = {}
+_again_thread: threading.Thread | None = None
+
+
+def counts_now(run_id: str) -> tuple[tuple | None, dict | None]:
+    """(the run's fingerprint, its counts), read anew. The fingerprint first: a change made meanwhile is then seen as a change."""
+    from .db import connect
+
+    conn = connect()
+    sig, value = _signatures(conn, [run_id]).get(run_id), _counts_of(conn, run_id)
+    return (sig, value) if value is not None else (None, None)  # sealed or a fault while reading: not kept
+
+
+def _count_again(keys: list[tuple]) -> bool:
+    """Count these runs again beside the pages, on one background line. False where there is no look-up process (nothing is begun)."""
+    from . import helper_process
+
+    global _again_thread
+    if not helper_process.apart():
+        return False
+    with _counts_lock:
+        _again.update(dict.fromkeys(keys))
+        if _again and _again_thread is None:
+            line = threading.Thread(target=_count_waiting, name="review-counts", daemon=True)
+            try:
+                line.start()
+            except RuntimeError:  # no thread to be had: the page counts by itself, and the next one tries again
+                _again.clear()
+                return False
+            _again_thread = line
+    return True
+
+
+def _count_waiting() -> None:
+    from . import db
+
+    try:
+        _count_each()
+    finally:
+        db.close_thread_connection()  # opened only when the look-up process could not be started
+
+
+def _count_each() -> None:
+    from . import helper_process
+
+    global _again_thread
+    while True:
+        with _counts_lock:
+            key = next(iter(_again), None)
+            if key is None:
+                _again_thread = None
+                return
+        try:
+            sig, value = helper_process.LOOKUP.run(counts_now, key[1])
+        except helper_process.ServerStopping:
+            with _counts_lock:
+                _again.clear()
+                _again_thread = None
+            return
+        except Exception as exc:  # noqa: BLE001 - nothing old is shown for it any more: the list counts it itself, as before
+            log.warning("a review's counts were not counted again (%s)", type(exc).__name__)
+            sig = value = None
+        with _counts_lock:
+            _again.pop(key, None)
+            if sig is None:
+                _counts_kept.pop(key, None)
+            else:
+                _counts_kept[key] = (time.monotonic(), sig, value)
+        time.sleep(0.02)  # a page that needs the look-up process gets its turn
+
+
+def count_ahead() -> bool:
+    """Every ended review once after a start, so the first opening of the list does not wait. Off with the background jobs."""
+    from .config import settings
+    from .db import connect
+
+    if not settings.startup_warmup:
+        return False
+    try:
+        conn = connect()
+        if not aim_review_store.has_tables(conn):
+            return False
+        marks = ",".join("?" * len(ENDED_WITH_LINES))
+        runs = conn.execute(f"SELECT run_id FROM {aim_review_store.RUNS} WHERE status IN ({marks}) ORDER BY created_at DESC", ENDED_WITH_LINES)
+        path = _database(conn)
+        return _count_again([(path, str(r[0])) for r in runs])
+    except Exception as exc:  # noqa: BLE001 - the app opens all the same: the list then counts by itself
+        log.warning("the reviews were not counted ahead (%s)", type(exc).__name__)
+        return False
+
+
+def _database(conn) -> str:
+    return next((r[2] for r in conn.execute("PRAGMA database_list") if r[1] == "main"), "")
 
 
 def _counts_of(conn, run_id: str) -> dict | None:
