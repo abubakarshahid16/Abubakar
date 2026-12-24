@@ -250,7 +250,7 @@ def test_the_facts_an_engineer_noted_for_the_project_go_to_every_session_and_sta
     draft(item, readable, played(letter([PLAN, TESTED]), seen=seen))
     (tmp_path / "register_series.local.json").write_text(json.dumps({"writer_facts": ["The invented start date stands in INV-LET-9, page 1.", 7, "x" * 900]}))
     draft(item, readable, played(letter([PLAN, TESTED]), seen=seen))
-    assert "to be known for every query" not in seen[0]["task"]
+    assert "Noted for this project" not in seen[0]["task"]
     assert "- The invented start date stands in INV-LET-9, page 1.\n" in seen[1]["task"] and "x" * 500 in seen[1]["task"] and "x" * 501 not in seen[1]["task"]
 
 
@@ -270,7 +270,7 @@ def test_d4_a_source_the_letter_names_but_does_not_give_is_labelled(library):
     ("conforming seals are accepted", "non-conforming seals are accepted", None), ("it is so agreed here.", "It is so agreed here. Next", "It is so agreed here."), ("5 bar at the seal", "about -5 bar at the seal", None),
     ("acceptable for sour service", "unacceptable for sour service, but acceptable for sour service water", "acceptable for sour service"), ("shall be", "it shall be so", None),
     ("the rule INV-X-004 shall be read", "Here the rule INV-X-\n004 shall be read.", "the rule INV-X- 004 shall be read"), ("the high-pressure side is closed", "the high-\npressure side is closed", "the high- pressure side is closed"),
-    ("metallic seals are accepted", "non-\nmetallic seals are accepted", None), ("short", "a short page", None), ("", "a page", None),
+    ("type- a seal accepted", "The type- A seal accepted here", "type- A seal accepted"), ("-29 C at the inlet", "a range of 10-\n29 C at the inlet", None), ("-29 C at the inlet", "about -29 C at the inlet", "-29 C at the inlet"), ("metallic seals are accepted", "non-\nmetallic seals are accepted", None), ("short", "a short page", None), ("", "a page", None),
 ])  # fmt: skip
 def test_a_quote_may_differ_only_in_spacing_case_and_the_shape_of_marks(quote, page, found):
     assert D.on_page(quote, page) == found

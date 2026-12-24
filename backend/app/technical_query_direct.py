@@ -71,7 +71,7 @@ Put [S1], [S2] after each sentence that rests on a source, letter and notes alik
 FORM = "The query is below: its e-mails and attachments, with what was read from their pictures."
 OPEN = "These attachments are also documents you may open with the tools, to see their pages as pictures: {ids}."
 IN_FORCE = "Contract papers held in more than one revision; the ones in force are:\n{names}\nOlder ones are left out of the library you see."
-FACTS = "What COMPANY's engineers ask to be known for every query of this project. Open the paper a line names before you rest on it:\n{facts}"
+FACTS = "Noted for this project, not confirmed by COMPANY. Open the paper a line names, check it there, and never give a line as COMPANY's word:\n{facts}"
 
 _HEADS = {"evaluation": r"company evaluation", "resolution": r"resolution\s*/?\s*(?:and\s+)?instructions?", "notes": r"(?:internal|engineer['\u2019]?s) notes?|notes? (?:for|to) [\w '\u2019]{0,40}engineer(?: \(not sent\))?|notes? \(not sent\)", "sources": r"sources"}
 _HEAD = re.compile(r"^[ \t#*_]{0,8}(?:" + "|".join(f"(?P<{k}>{v})" for k, v in _HEADS.items()) + r")[ \t*_:]{0,8}$", re.IGNORECASE)
@@ -213,7 +213,7 @@ def on_page(quote: str, page: str) -> str | None:
     # a number or a word the page breaks after its hyphen ("INV-X-" and "004" on the next line) reads as one, in the quote as on the page
     whole = re.sub(r"(?<=[^\W_]-) (?=[^\W_])", "", " ".join(quote.translate(_SAME).lower().split()))
     wanted = whole.strip(" .\"'")  # a full stop or quotation marks round the quote are the writer's, unless the page has them too
-    if len(wanted) < 8 or len(wanted.split()) < QUOTE_WORDS:
+    if len(wanted) < 8 or len(quote.split()) < QUOTE_WORDS:
         return None
     plain, places = [], []
     for at, char in enumerate(raw):
@@ -240,6 +240,8 @@ def _whole_words(text: str, start: int, end: int) -> bool:
     if (text[start].isalnum() and before[-1:].isalnum()) or (text[end - 1].isalnum() and after[:1].isalnum()):
         return False
     if text[start].isdigit() and (re.search(r"[.,]$|\d/$", before) or re.search(r"(?:^|\s)[-+]$", before)):
+        return False
+    if text[start] == "-" and text[start + 1].isdigit() and before[-1:].isalnum():  # the dash of a range is no minus sign
         return False
     if re.search(r"\bnon-$", before):
         return False
