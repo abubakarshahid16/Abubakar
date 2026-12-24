@@ -50,6 +50,11 @@ INSIDE = 0.80
 BOTH_READ, SPOILED = 3, 4
 #: The longest place (dots) that is read again in one piece.
 LONGEST = 3000
+#: A thin strip is laid on white of at least this height and width: the detector enlarges a picture with a short side under it, and a strip
+#: of 1500 by 25 dots took 5.8 GB. How many places of one page are read again: a sheet of large texts asks for about 25.
+LEAST_SIDE, MOST_AGAIN = 740, 60
+#: The line read again must reach this far over the place of the two halves.
+WHOLE_PLACE = 0.95
 #: Two halves of one line stand side by side this far.
 BESIDE = 0.70
 #: A text-layer word this many times as high as the line is a watermark across the sheet, not the line.
@@ -86,7 +91,9 @@ def is_drawn_sheet(page) -> bool:
             return True
         seen = drawing_sheet.measure(page)
     except Exception as exc:  # noqa: BLE001 - one unreadable picture never ends the reading of a paper
-        return errors.fell_back("sheet_ocr: no picture sizes, logged; read as drawn", exc, True)
+        return errors.fell_back(
+            "sheet_ocr: no picture sizes, logged; read as drawn", exc, True
+        )
     return bool(seen.note) or seen.items >= drawing_sheet.DRAWN_ITEMS
 
 
@@ -222,6 +229,16 @@ def _joined(one: Line, other: Line) -> Line | None:
     )
 
 
+def _carries(whole: Line, one: Line, other: Line) -> bool:
+    """The line read again begins as the first half and ends as the last one, but for the letters the edge may have spoiled. Else one of
+    the readings is wrong, and nobody knows which: both halves stay."""
+    first, last = ("".join(f.text.split()) for f in sorted((one, other), key=_along))
+    text = "".join(whole.text.split())
+    head = first[: max(BOTH_READ, len(first) - SPOILED)]
+    tail = last[-max(BOTH_READ, len(last) - SPOILED) :]
+    return text.startswith(head) and text.endswith(tail) and max(len(first), len(last)) <= len(text) <= len(first) + len(last)  # fmt: skip
+
+
 def _join_cut(found: list[Line], again=None) -> list[Line]:
     """The halves of each cut line as one line. `again(box, turned)` reads a place in one piece: asked where two halves stand and their
     letters do not say how they belong together. Without an answer both halves stay."""
@@ -237,6 +254,8 @@ def _join_cut(found: list[Line], again=None) -> list[Line]:
             both = _joined(before, one)
             if both is None and again is not None and _halves(before, one):
                 both = again(_union(before, one), one.turned)
+                if both is not None and not _carries(both, before, one):
+                    both = None
             if both:
                 done[i] = both
                 break
@@ -255,7 +274,11 @@ def _once(found: list[Line], again=None) -> list[Line]:
 
 
 def _read_part(
-    engine, picture, at: tuple[int, int], whole: tuple[float, float]
+    engine,
+    picture,
+    at: tuple[int, int],
+    whole: tuple[float, float],
+    turns: tuple[bool, ...] = (False, True),
 ) -> list[Line]:
     import numpy as np
 
@@ -263,7 +286,7 @@ def _read_part(
     left, top = at
     picture = np.repeat(picture[:, :, None], 3, axis=2)
     out = []
-    for turned in (False, True):
+    for turned in turns:
         seen = engine(
             np.ascontiguousarray(np.rot90(picture, -1)) if turned else picture
         )
@@ -304,16 +327,21 @@ def _in_one_piece(engine, parts: list[tuple], box: tuple, turned: bool) -> Line 
     x1, y1 = (int(v + border) + 1 for v in box[2:])
     if max(x1 - x0, y1 - y0) > LONGEST:
         return None
-    picture = np.full((y1 - y0, x1 - x0), 255, np.uint8)
+    picture = np.full(
+        (max(y1 - y0, LEAST_SIDE), max(x1 - x0, LEAST_SIDE)), 255, np.uint8
+    )
     for part, (left, top) in parts:
         high, wide = part.shape[:2]
         a0, b0, a1, b1 = max(x0, left), max(y0, top), min(x1, left + wide), min(y1, top + high)  # fmt: skip
         if a0 < a1 and b0 < b1:
             picture[b0 - y0 : b1 - y0, a0 - x0 : a1 - x0] = part[b0 - top : b1 - top, a0 - left : a1 - left]  # fmt: skip
     # nothing is cut here: `whole` is the picture's own size
-    read = _read_part(engine, picture, (0, 0), (x1 - x0, y1 - y0))
-    read = [r._replace(box=(r.box[0] + x0, r.box[1] + y0, r.box[2] + x0, r.box[3] + y0)) for r in read if r.turned == turned]  # fmt: skip
-    over = [r for r in read if _inside(box, r.box) >= INSIDE]
+    read = _read_part(engine, picture, (0, 0), picture.shape[::-1], (turned,))
+    read = [r._replace(box=(r.box[0] + x0, r.box[1] + y0, r.box[2] + x0, r.box[3] + y0)) for r in read]  # fmt: skip
+    # along the line nearly all of the place; across it a box may be a little lower than the two halves together
+    place = _along(Line("", 0.0, box, turned))
+    over = [r for r in read if _inside(box, r.box) >= INSIDE
+            and min(_along(r)[1], place[1]) - max(_along(r)[0], place[0]) >= WHOLE_PLACE * (place[1] - place[0])]  # fmt: skip
     return max(over, key=lambda r: r.score, default=None)
 
 
@@ -372,9 +400,16 @@ def lines(stored_path: str, page_no: int, engine=None) -> list[Line] | None:
     found = [
         line for picture, at in parts for line in _read_part(engine, picture, at, whole)
     ]
-    joined = _once(
-        found, lambda box, turned: _in_one_piece(engine, parts, box, turned)
-    )
+    left = iter(range(MOST_AGAIN))
+
+    def again(box: tuple, turned: bool) -> Line | None:
+        return (
+            _in_one_piece(engine, parts, box, turned)
+            if next(left, None) is not None
+            else None
+        )
+
+    joined = _once(found, again)
     read = [one._replace(said=_on_text(one.box, text_layer)) for one in joined]
     return _in_order(read, whole[0])
 

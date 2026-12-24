@@ -161,11 +161,15 @@ def test_a_digit_the_edge_spoiled_does_not_stop_the_join(one, other, both):
 
 
 @pytest.mark.parametrize(
-    ("one", "other"),
-    [("EL 1000", "000 MM"), ("10000", "0000 KG"), ("NO 111", "1111 A")],
+    ("one", "other", "whole"),
+    [
+        ("EL 1000", "000 MM", "EL 100000 MM"),
+        ("10000", "0000 KG", "1000000 KG"),
+        ("NO 111", "1111 A", "NO 11111 A"),
+    ],
 )
 def test_halves_that_fit_at_more_places_than_one_are_read_again_in_one_piece(
-    one, other
+    one, other, whole
 ):
     """ "EL 100000 MM" was told as "EL 1000 MM", and as sure: the zeros lay on each other one place further on."""
     halves = [_line(one, 700, 1000, cut=True), _line(other, 900, 1200, cut=True)]
@@ -174,29 +178,59 @@ def test_halves_that_fit_at_more_places_than_one_are_read_again_in_one_piece(
 
     def again(box, turned):
         asked.append((box, turned))
-        return _line("THE WHOLE LINE", 700, 1200)
+        return _line(whole, 700, 1200)
 
-    assert [k.text for k in sheet_ocr._once(halves, again)] == ["THE WHOLE LINE"]
+    assert [k.text for k in sheet_ocr._once(halves, again)] == [whole]
     assert asked == [((700, 0, 1200, 20), False)]
     assert len(sheet_ocr._once(halves, lambda *_: None)) == 2
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        "100000 MM",
+        "EL 100000",
+        "ROOO MM MAX 7",
+        "EL 1000 AND MUCH MORE THAN BOTH 000 MM",
+    ],
+)
+def test_a_line_read_again_that_lost_a_half_takes_no_half_with_it(wrong):
+    halves = [
+        _line("EL 1000", 700, 1000, cut=True),
+        _line("000 MM", 900, 1200, cut=True),
+    ]
+    kept = sheet_ocr._once(halves, lambda *_: _line(wrong, 700, 1200))
+    assert sorted(k.text for k in kept) == ["000 MM", "EL 1000"]
+    kept = sheet_ocr._once(halves, lambda *_: _line("EL 100000 MM", 700, 1200))
+    assert [k.text for k in kept] == ["EL 100000 MM"]
 
 
 def test_one_piece_is_put_together_from_the_parts_and_told_in_the_places_of_the_page():
     import numpy as np
 
     left, right = np.full((100, 100), 10, np.uint8), np.full((100, 100), 20, np.uint8)
-    seen = []
+    seen, short = [], []
 
     def engine(picture):
         seen.append(picture)
-        high, wide = picture.shape[:2]
-        box = [(0, 0), (wide, 0), (wide, high), (0, high)]
+        dark = np.argwhere(picture[:, :, 0] < 255)
+        (y0, x0), (y1, x1) = dark.min(0), dark.max(0) + 1
+        if short:
+            x1 = x0 + int(0.9 * (x1 - x0))
+        box = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
         return SimpleNamespace(boxes=[box], txts=["1000000"], scores=[0.99])
 
     parts = [(left, (0, 0)), (right, (80, 0))]
     got = sheet_ocr._in_one_piece(engine, parts, (20, 40, 160, 60), False)
     assert got.text == "1000000" and got.box == (14, 34, 167, 67) and not got.cut
-    assert set(np.unique(seen[0])) == {10, 20}
+    assert set(np.unique(seen[0])) == {10, 20, 255} and len(seen) == 1
+    assert (
+        min(seen[0].shape[:2]) >= sheet_ocr.LEAST_SIDE
+    )  # a thin strip takes gigabytes
+    short.append(
+        1
+    )  # a line that stops before the end of the place is not the whole line
+    assert sheet_ocr._in_one_piece(engine, parts, (20, 40, 160, 60), False) is None
     assert sheet_ocr._in_one_piece(engine, parts, (0, 0, 4000, 20), False) is None
 
 
