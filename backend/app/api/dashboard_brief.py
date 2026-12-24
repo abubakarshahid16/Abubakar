@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .. import access, dashboard_brief, dashboard_insight, schemas
+from .. import access, dashboard_brief, dashboard_insight, schemas, technical_queries
 from ..api_utils import reject_unknown_params
 from .register import NeedOut
 
@@ -242,6 +242,8 @@ class ClausesOut(BaseModel):
     #: How many questions name a clause at all, of how many.
     naming: int
     of: int
+    #: Questions with a paper this person may not open: not read.
+    closed: int = 0
 
 
 class DashboardInsightOut(BaseModel):
@@ -252,7 +254,9 @@ class DashboardInsightOut(BaseModel):
 
 
 class PersonIn(BaseModel):
-    discipline: str | None = Field(default=None, max_length=12)
+    model_config = {"extra": "forbid"}
+    #: null: the questions whose number carries no discipline. It must be said, so a slip never names somebody for those.
+    discipline: str | None = Field(max_length=12)
     #: Empty takes the name away.
     name: str = Field(max_length=200)
 
@@ -269,6 +273,8 @@ def put_dashboard_person(body: PersonIn, scope: access.AccessScope = Depends(acc
     """An administrator names the person for one discipline's questions. A label only: it changes nobody's access."""
     if not scope.is_admin:
         raise HTTPException(status_code=403, detail="an administrator is required")
+    if not technical_queries.enabled():
+        raise HTTPException(status_code=409, detail="technical queries are switched off")
     try:
         dashboard_insight.set_name(body.discipline or "", body.name, scope.user_id)
     except ValueError as exc:

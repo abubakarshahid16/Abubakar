@@ -51,9 +51,9 @@ function People({ figures, onSaved }: { figures: Figures; onSaved: (f: Figures |
   const begin = (r: PeopleRow) => { setNaming(r); setName(r.name ?? ""); setFailed(false); };
   const has = (r: PeopleRow) => r.name ?? (r.named > 0 ? `${r.named} given to a person` : "Nobody yet");
   return (
-    <Insight testId="people" title={peopleTitle(figures.people)} note={"Open TQs and CFCs by discipline, as the question\u2019s own number says it."}>
+    <Insight testId="people" title={peopleTitle(figures.people)} note={"Open TQs and CFCs by discipline, as the question\u2019s own number says it. Only those you may open."}>
       <Stack gap={4}>
-        <RankBars rows={figures.people.map((r) => ({ key: key(r), name: disciplineName(r.discipline), value: r.open, words: <>{r.open.toLocaleString("en-US")} open, {figures.may_name
+        <RankBars rows={figures.people.map((r) => ({ key: key(r), name: disciplineName(r.discipline), value: r.open, words: <>{r.open.toLocaleString("en-US")} open{!r.name && r.named > 0 && figures.may_name ? `, ${r.named} with a person` : ""}, {figures.may_name
           ? <LinkButton weight="semibold" tone="action" onClick={() => begin(r)}>{r.name ?? "name a person"}{" "}<span className="sr-only">for {disciplineName(r.discipline)}</span></LinkButton> : has(r)}</> }))} />
         {naming ? (
           <form onSubmit={(e) => { e.preventDefault(); void save(); }}>

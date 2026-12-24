@@ -10,7 +10,7 @@ import { WhoAndWhy } from "./WhoAndWhy";
 const row = (discipline: string | null, open: number, name: string | null = null, named = name ? open : 0) => ({ discipline, open, name, named });
 const FIGURES: Insight = {
   people: [row("PRO", 4), row("QQQ", 2, "A. Example"), row(null, 1)], may_name: true,
-  clauses: { naming: 3, of: 7, rows: [{ clause: "Schedule B, clause 4.2", queries: [{ id: "q1", ref: "INV-TQ-0001", kind: "TQ" }, { id: "q2", ref: "INV-TQ-0002", kind: "TQ" }] }] },
+  clauses: { naming: 3, of: 7, closed: 0, rows: [{ clause: "Schedule B, clause 4.2", queries: [{ id: "q1", ref: "INV-TQ-0001", kind: "TQ" }, { id: "q2", ref: "INV-TQ-0002", kind: "TQ" }] }] },
 };
 const week = (from: string, received: number, answered?: number) => ({ from, received, approved: 0, answered });
 const brief = (weeks = [week("2026-03-01", 0, 0), week("2026-03-08", 3, 5)]) => ({ queries: { weeks } }) as unknown as DashboardBrief;
@@ -29,11 +29,11 @@ it("says how many open questions nobody has, and in plain words when all have a 
   expect([disciplineName("PRO"), disciplineName("QQQ"), disciplineName(null)]).toEqual(["Process", "QQQ", "Discipline unknown"]);
 });
 
-it("says whether more came in or more was answered this week", () => {
-  expect(trendTitle([week("a", 3, 5)])).toBe("More answered than came in this week: 5 against 3");
-  expect(trendTitle([week("a", 5, 3)])).toBe("More came in than were answered this week: 3 against 5");
-  expect(trendTitle([week("a", 9, 9), week("b", 0, 0)])).toBe("No question came in and none was answered this week");
-  expect(clausesTitle({ rows: [], naming: 0, of: 7 })).toBe("No clause is named in more than one question");
+it("says what came in and what was answered, each figure with its own word", () => {
+  expect(trendTitle([week("a", 3, 5)])).toBe("3 questions came in and 5 were answered so far this week");
+  expect(trendTitle([week("a", 1, 1)])).toBe("1 question came in and 1 was answered so far this week");
+  expect(trendTitle([week("a", 9, 9), week("b", 0, 0)])).toBe("No question came in and none was answered so far this week");
+  expect(clausesTitle({ rows: [], naming: 0, of: 7, closed: 0 })).toBe("No clause is named in more than one open question");
 });
 
 it("an administrator names a person, and the page says it gives no access", async () => {
@@ -69,7 +69,7 @@ it("a clause opens the very questions it counts", async () => {
   const onOpen = vi.fn();
   render(<WhoAndWhy brief={brief()} onOpen={onOpen} />);
   const part = await screen.findByTestId("clauses");
-  expect(part).toHaveTextContent("3 of 7 questions name a clause the app could place.");
+  expect(part).toHaveTextContent("3 of the 7 open questions read name a clause the app could place.");
   fireEvent.click(within(part).getByRole("button", { name: /^2 questions/ }));
   fireEvent.click(within(part).getByRole("button", { name: "TQ-0002" }));
   expect(onOpen).toHaveBeenCalledWith({ view: "technicalQueries", id: "q2" });

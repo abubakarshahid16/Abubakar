@@ -12,8 +12,8 @@ export interface PeopleRow {
 export interface ClauseRow { clause: string; queries: Array<{ id: string; ref: string | null; kind: string | null }> }
 export interface Insight {
   people: PeopleRow[];
-  /** `naming` of `of` questions name a clause at all. */
-  clauses: { rows: ClauseRow[]; naming: number; of: number };
+  /** `naming` of `of` open questions name a clause at all; `closed` more hold a paper this person may not open and were not read. */
+  clauses: { rows: ClauseRow[]; naming: number; of: number; closed: number };
   may_name: boolean;
 }
 

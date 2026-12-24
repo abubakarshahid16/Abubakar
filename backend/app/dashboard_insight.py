@@ -5,8 +5,8 @@ THE NAME IS A LABEL, not a permission: it is typed by an administrator, one for 
 answers it. A question given to a person on the TQ and CFC page (`assignee_user_id`) counts as that person's.
 
 THE CLAUSES are read by code from the form's REFERENCE lines only (`technical_query_cited.cited`): the rest of a form quotes the contract's
-procedure for asking, which says nothing about the question. A clause with no part of the contract named beside it is left out: each part numbers
-its own. No model, nothing leaves the computer.
+procedure for asking, which says nothing about the question. A clause is placed only when its line names exactly one part of the contract, and an
+attachment only with the schedule it belongs to: each part numbers its own clauses, and a wrong pair would be an invented reference. No model, nothing leaves the computer.
 
 ACCESS (rule 5). Only the questions the caller may open are counted, and a question with a paper the caller may not open gives no clause.
 """
@@ -18,14 +18,15 @@ from collections import Counter
 from typing import Any
 
 from . import access, technical_queries, technical_query_inbox
+from . import contract_checks as CC
 from .db import connect
 
 TABLE = "query_people"
 NAME_MAX = 80
 #: A clause is a cause only when more than one question names it; the page shows the first few.
 AT_LEAST, SHOWN = 2, 5
-#: {query id: (its last change, the clauses it names)}: a form's pages are read once, not at every opening of the page.
-_kept: dict[str, tuple[str, list[str]]] = {}
+#: {query id: (a mark of the words read, the clauses they name)}: a form's pages are read once, not at every opening of the page.
+_kept: dict[str, tuple[int, list[str]]] = {}
 
 
 def _create(conn) -> None:
@@ -68,7 +69,7 @@ def insight(scope: access.AccessScope) -> dict[str, Any] | None:
         rows = [r for r in rows if not inbox[r["id"]]["test"]]
         done = (*technical_query_inbox.DONE, technical_query_inbox.ON_RECORD)
         owed = [r for r in rows if inbox[r["id"]]["status"] not in done]
-        return {"people": _people(conn, owed), "clauses": clauses(conn, rows, may_open), "may_name": bool(scope.is_admin)}
+        return {"people": _people(conn, owed), "clauses": clauses(conn, owed, may_open), "may_name": bool(scope.is_admin)}
 
 
 def _people(conn, owed: list[dict]) -> list[dict]:
@@ -96,7 +97,8 @@ def _named(row: dict) -> list[str]:
     from . import technical_query_cited, technical_query_company_words
 
     kept = _kept.get(row["id"])
-    if kept and kept[0] == row["updated_at"]:
+    mark = hash((row["ref_key"], row["extracted_question"], row["attachment_context"]))
+    if kept and kept[0] == mark:
         return kept[1]
     try:
         pages = json.loads(row["attachment_context"] or "[]")
@@ -104,13 +106,18 @@ def _named(row: dict) -> list[str]:
         pages = []
     pages = technical_query_company_words.context([p for p in pages if isinstance(p, dict)], row["ref_key"])
     texts = [str(row["extracted_question"] or ""), *(str(p.get("text") or "") for p in pages)]
-    found = list(dict.fromkeys(_label(part, clause) for part, clause in technical_query_cited.cited(texts) if part and clause))
-    _kept[row["id"]] = (row["updated_at"], found)
+    found: list[str] = []
+    for line in technical_query_cited.reference_lines(texts):
+        pairs = technical_query_cited.cited([f"REF.1 {line}"])
+        parts = {part for part, _ in pairs}
+        if len(parts) == 1 and (part := next(iter(parts))) and (part[1] or CC.DEPTH.get(part[0][0]) == 0):
+            found += [label for _, clause in pairs if clause and (label := _label(part, clause)) not in found]
+    _kept[row["id"]] = (mark, found)
     return found
 
 
 def clauses(conn, rows: list[dict], may_open: frozenset[str] | None) -> dict[str, Any]:
-    """The clauses most questions name, for any screen that shows them: `rows` are the questions the caller may open, `may_open` the papers
+    """The clauses most questions name, for any screen that shows them: `rows` are the questions to count, all open to the caller, `may_open` the papers
     (None: every paper)."""
     from .technical_query_subject import display_number
 
@@ -123,7 +130,7 @@ def clauses(conn, rows: list[dict], may_open: frozenset[str] | None) -> dict[str
     show = {r["id"]: r for r in rows if r["id"] not in closed}
     of: dict[str, list[dict]] = {}
     read = 0
-    for r in conn.execute("SELECT id, updated_at, ref_key, extracted_question, attachment_context FROM technical_queries ORDER BY received_at, id"):
+    for r in conn.execute("SELECT id, ref_key, extracted_question, attachment_context FROM technical_queries ORDER BY received_at, id"):
         if r["id"] not in show:
             continue
         named = _named(dict(r))
@@ -131,5 +138,5 @@ def clauses(conn, rows: list[dict], may_open: frozenset[str] | None) -> dict[str
         for clause in named:
             of.setdefault(clause, []).append({"id": r["id"], "ref": display_number(show[r["id"]]), "kind": show[r["id"]].get("ref_type")})
     top = sorted(((c, q) for c, q in of.items() if len(q) >= AT_LEAST), key=lambda x: (-len(x[1]), x[0]))[:SHOWN]
-    # `naming` of `of` questions name a clause of a known part at all: the page says what the list rests on
-    return {"rows": [{"clause": c, "queries": q} for c, q in top], "naming": read, "of": len(rows)}
+    # `naming` of `of` questions name a clause of a known part at all; `closed` were not read: the page says what the list rests on
+    return {"rows": [{"clause": c, "queries": q} for c, q in top], "naming": read, "of": len(show), "closed": len(rows) - len(show)}
