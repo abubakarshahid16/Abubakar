@@ -168,6 +168,33 @@ COST_BY_CLAUSE = "The letter takes the cost position from the contract clause it
 _CLAIM = re.compile(r"\b(?:change[ ]orders?|variation[ ]orders?|(?:cost|time|financial|money|monetary)[ ]compensation|compensation[ ](?:claims?|events?|for[ ](?:cost|time|delay))|(?:cost|schedule)[ ](?:or[ ](?:cost|schedule)[ ])?claims?)\b", re.IGNORECASE)
 
 
+COST_BESIDE = "Decided on the cost too, and not in the letter: "
+TIME_LEFT_OPEN = "The schedule position is not decided by this reply."
+
+
+def _alone(cost: dict, sheet: dict, prompt: str) -> tuple[str, str, list[str]] | None:
+    """(the cost position, its clause's words, what was put beside it) when a clause decides it (`_by_clause`), or None. Each sentence is judged by itself (practice round of 24 Dec 2026: a
+    reason in a second sentence had made a position fall that its clause proves). The letter gets the sentences that a clause decides; a time position with no words on time of its own is
+    left open in a sentence of its own; any other position no clause decides, or a condition beside it, leaves all of it open."""
+    from .answer import split_outside_marks
+    from .technical_query_reply_checks import _SENTENCE, _join_stranded
+
+    said, clause, beside, time_open = [], None, [], False
+    for piece in _join_stranded(split_outside_marks(_SENTENCE, " ".join(_strings(cost.get("text"))))):
+        words = _unmarked_words(piece)
+        if found := _by_clause({**cost, "text": piece}, sheet, prompt):
+            said, clause = [*said, piece], clause or found
+        elif technical_query_cost.CONDITION.search(words):
+            return None
+        elif not technical_query_cost.states(piece):
+            beside.append(piece)
+        elif technical_query_cost.of_time_only(words) and not technical_query_cost.against(str(cost.get("answer")), words):
+            beside, time_open = [*beside, piece], True
+        else:
+            return None
+    return (" ".join([*said, *([TIME_LEFT_OPEN] if time_open else [])]), clause, beside) if clause else None
+
+
 def _by_clause(cost: dict, sheet: dict, prompt: str) -> str | None:
     """The clause's own sentence and the one after it, when the cost position ends on words of a contract source that decide who bears it
     (`technical_query_cost.clause_decides`), those words stand in it, and no exception of that source is still open; else None."""
@@ -211,10 +238,11 @@ def settled(sheet: dict, prompt: str = "") -> dict:
         return sheet
     before = "" if technical_query_cost.is_open(before) else before
     note = COST_WAS + (" ".join(filter(None, [before, found])) or "nothing was found on it")
-    if clause := _by_clause(cost, sheet, prompt):
+    if alone := _alone(cost, sheet, prompt):
+        text, clause, beside = alone
         limit = f"{COST_CONDITION}{clause}" if technical_query_cost.CONDITION.search(clause) else None
-        return {**sheet, "cost": {**cost, "text": " ".join(_strings(cost.get("text"))), "needed": True, "by_clause": True},
-                "notes": [*([limit] if limit else []), COST_BY_CLAUSE + (found or "nothing was found on them"), *_strings(sheet.get("notes"))]}  # fmt: skip
+        return {**sheet, "cost": {**cost, "text": text, "needed": True, "by_clause": True},
+                "notes": [*([limit] if limit else []), COST_BY_CLAUSE + (found or "nothing was found on them"), *([COST_BESIDE + " ".join(beside)] if beside else []), *_strings(sheet.get("notes"))]}  # fmt: skip
     cost = {**cost, "needed": True, "answer": "depends", "text": technical_query_cost.COST_OPEN + "."}
     return {**sheet, "cost": cost, "notes": [note, *_strings(sheet.get("notes"))]}
 

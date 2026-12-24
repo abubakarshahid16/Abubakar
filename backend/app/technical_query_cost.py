@@ -34,7 +34,7 @@ _POSITION = re.compile(
     r"|\bfor[ ](?:the[ ])?(?:contractor|company)(?:['\u2019]?s)?[ ](?:own[ ]|sole[ ])?account\b|\b(?:no|not|never)\b.{0,20}\b(?:variation|change[ ]to[ ]the[ ]contract)\b"
     r"|\bbasis[ ]for[ ](?:any[ ]|an?[ ]|the[ ])?(?:delays?|claims?|extensions?|additional|extra)\b|\b(?:contractor|company)[ ](?:shall[ ]|will[ ]|must[ ])?(?:pays?[ ]for|funds?)\b|\b(?:contractor|company)[ ](?:shall|will|must)[ ]pay\b"
     r"|\b(?:contract[ ]price|price|completion[ ]dates?|delivery[ ]dates?)[ ](?:is|are|will[ ]be|shall[ ]be|will|shall)?[ ]?(?:adjusted|maintained|kept|held|moves?|moved|extended|increased?|increases|reduced|reduces)\b"
-    r"|\bchange[ ](?:in|of)[ ](?:the[ ])?scope\b", re.IGNORECASE)  # fmt: skip
+    r"|\bchange[ ](?:in|of)[ ](?:the[ ])?scope\b|\bcosts?[ ](?:the[ ])?(?:contractor|company)[ ](?:nothing|more|extra|money|time)\b", re.IGNORECASE)  # fmt: skip
 _WHAT = r"(?:cost|price|time|schedule|money)"
 _BOTH = rf"{_WHAT}(?:(?:[ ](?:or|and)|,)[ ]{_WHAT})*"
 #: Whole sentences that decide nothing, closed on purpose: with any other word beside them the sentence is read like every other one (two reviews, 24 Dec 2026: "not yet decided"
@@ -113,6 +113,17 @@ def turned(kind: str, words: str) -> bool:
     return _TURNED[kind].search(words) is not None
 
 
+def of_time_only(words: str) -> bool:
+    """The sentence speaks of time and not of money."""
+    bare = _NAMES.sub(" ", words)
+    return _OF_TIME.search(bare) is not None and not _OF_MONEY.search(bare)
+
+
+def against(kind: str, words: str) -> bool:
+    """The sentence says the position of the party that `kind` does not name."""
+    return turned(kind, words) or _DECIDES["contractor" if kind == "company" else "company"].search(words) is not None
+
+
 def clause_decides(answer: object, said: str, quote: str) -> bool:
     """The quoted contract words say themselves who bears the cost, without a condition, and it is the one that `answer` names. Words on what a price includes,
     or that a paper governs, never do. `said` has to be a position by its own words too (`states`: that is what holds approval), and speaks of time only
@@ -121,7 +132,7 @@ def clause_decides(answer: object, said: str, quote: str) -> bool:
     if kind not in _DECIDES or not _DECIDES[kind].search(quote) or turned(kind, quote) or CONDITION.search(quote) or not states(said):
         return False
     own = _CITED.sub(" ", said)
-    if _DECIDES["contractor" if kind == "company" else "company"].search(own) or turned(kind, own) or (_OF_MONEY.search(own) and not _OF_MONEY.search(quote)):
+    if against(kind, own) or (_OF_MONEY.search(own) and not _OF_MONEY.search(quote)):
         return False  # the sentence says the other party's position, or speaks of money on words that speak of time only
     return not _OF_TIME.search(_NAMES.sub(" ", _CITED.sub(" ", said))) or _OF_TIME.search(quote) is not None
 

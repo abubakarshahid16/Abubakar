@@ -212,3 +212,32 @@ def test_the_words_beside_a_held_cost_never_say_a_named_clause_is_missing():
     why = dict(C._WHY)["cost"]
     assert "without a source" not in why and "no source" not in T.COST_REASON
     assert "its contract clause" in why and "its contract clause" in T.COST_REASON
+
+
+def test_each_sentence_on_the_cost_is_judged_by_itself():
+    reason = f"The lid is CONTRACTOR's own design work {WIDE}."
+    got = D.settled(_sheet(text=f"{reason} {SAID}"), SOURCES)
+    assert got["cost"]["text"] == SAID and f"{D.COST_BESIDE}{reason}" in got["notes"]
+    timed = D.settled(_sheet(text=f"{SAID} There is no effect on the completion date."), SOURCES)
+    assert timed["cost"]["text"] == f"{SAID} {D.TIME_LEFT_OPEN}" and K.unproved(SAID) and not K.unproved(D.TIME_LEFT_OPEN)
+
+
+@pytest.mark.parametrize("more", [
+    "COMPANY pays for the bolts.", "COMPANY shall grant an extension of time by a Change Order.", "The bolts are at no extra charge.", "This holds unless the lid is supplied by others."])  # fmt: skip
+def test_another_position_or_a_condition_beside_it_leaves_all_of_it_open(more):
+    for text in (f"{SAID} {more}", f"{more} {SAID}"):
+        assert D.settled(_sheet(text=text), SOURCES)["cost"]["text"] == f"{K.COST_OPEN}."
+
+
+def test_costing_a_party_nothing_is_a_position():
+    said = f"The lid costs COMPANY nothing in money {MARK}."
+    assert K.unproved(said) and D.settled(_sheet(text=said), SOURCES)["cost"]["text"] == said
+
+
+def test_a_position_with_the_time_left_open_is_whole_in_the_letter():
+    said = f"{SAID} There is no effect on the completion date."
+    letter = _letter_of(said)
+    draft = {"answer": F.assemble(D.written("q", SOURCES, _asks(_sheet(text=said), letter, letter)[1])), "citations": [], "model": "m"}
+    shown = F.letter_part(draft["answer"])
+    assert "at no additional cost to COMPANY" in shown and D.TIME_LEFT_OPEN in shown and "completion date" not in shown
+    assert T.COST_REASON in T.approval_reasons(draft) and T.DECIDED_REASON not in T.approval_reasons(draft)
