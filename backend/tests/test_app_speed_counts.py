@@ -304,3 +304,34 @@ def test_a_paper_taken_out_of_the_index_takes_its_number_with_it(conn):
         "SELECT document_id, passages FROM keyword_index_documents"
     ).fetchall()
     assert [tuple(r) for r in kept] == [("a", 2)]
+
+
+def test_what_search_leaves_out_is_added_up_without_reading_its_text(conn):
+    for doc in ("a", "b"):
+        _write(conn, doc, 1)
+    with conn:
+        conn.executemany(
+            "INSERT INTO exclusions (document_id, scope, rule, text_sample, text_length, clause_headings, created_at)"
+            " VALUES (?, 'chunk', ?, 'invented', ?, ?, '2026')",
+            [
+                ("a", "short", 5, 0),
+                ("a", "short", 7, 2),
+                ("b", "short", 1, 0),
+                ("b", "header", 9, 1),
+            ],
+        )
+    asked: list[str] = []
+    conn.set_trace_callback(asked.append)
+    rows = metrics.exclusions()
+    conn.set_trace_callback(None)
+    assert [tuple(r.values()) for r in rows] == [
+        ("chunk", "short", 3, 13, 2),
+        ("chunk", "header", 1, 9, 1),
+    ]
+    assert [tuple(r.values()) for r in metrics.exclusions(["b"])] == [
+        ("chunk", "header", 1, 9, 1),
+        ("chunk", "short", 1, 1, 0),
+    ]
+    (query,) = [q for q in asked if "FROM exclusions" in q]
+    plan = " ".join(r[3] for r in conn.execute("EXPLAIN QUERY PLAN " + query))
+    assert "USING COVERING INDEX idx_exclusions_totals" in plan
