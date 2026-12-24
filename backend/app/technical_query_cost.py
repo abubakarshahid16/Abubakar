@@ -84,7 +84,8 @@ def states(segment: str) -> bool:
     return bool(_POSITION.search(bare) or (raises_cost(said) and _COST_POSITION.search(said)))
 
 
-_NO_MORE = (rf"\b(?:no|without|not)[ ](?:\w+[ ]){{0,4}}?(?:additional|extra|increase[ds]?|adjustments?|further)[ ](?:\w+[ ]){{0,3}}?(?:{_MONEY}|{_TIME}|time|amounts?)\b"
+_NO_MORE = (rf"\b(?:no|without)[ ](?:any[ ])?{_BOTH}[ ](?:impacts?|effects?|implications?)\b|"
+            rf"\b(?:no|without|not)[ ](?:\w+[ ]){{0,4}}?(?:additional|extra|increase[ds]?|adjustments?|further)[ ](?:\w+[ ]){{0,3}}?(?:{_MONEY}|{_TIME}|time|amounts?)\b"
             r"|\b(?:at[ ]no|without(?:[ ]any)?)[ ](?:costs?|expense|charge)[ ](?:(?:or|and)[ ](?:schedule|time)[ ])?(?:impacts?[ ])?(?:whatsoever[ ])?to[ ](?:the[ ])?company\b|\bfree[ ]of[ ]charge[ ]to[ ](?:the[ ])?company\b"
             r"|\bcontract[ ]price[ ]shall[ ](?:not[ ]be[ ](?:adjusted|increased|changed)|remain[ ]unchanged)\b|\bno[ ](?:change|adjustment|increase)[ ](?:to|in|of)[ ](?:the[ ])?contract[ ]price\b"
             r"|\bnot[ ](?:be[ ])?(?:entitled[ ]to|(?:constitute|be|give)[ ](?:any[ ]|a[ ])?(?:grounds?|basis)[ ]for)[ ](?:an?[ ]|any[ ])?(?:change|variation)[ ]orders?\b|\bno[ ](?:change|variation)[ ]order[ ]shall[ ]be[ ](?:issued|given|made)\b")  # fmt: skip

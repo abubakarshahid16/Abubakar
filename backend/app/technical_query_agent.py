@@ -361,6 +361,9 @@ class Investigation(agentic_rag.Loop):
     plans: dict[str, str] = {}  # noqa: RUF012 - never changed in place: replaced whole
     #: the source numbers of COMPANY's answers to bidders nearest the query (`_bid_answers`), named in the opening message
     bid_refs: tuple[str, ...] = ()
+    #: those of the contract's clauses on design work, cost and notice (`_cost_clauses`), named there too
+    cost_refs: tuple[str, ...] = ()
+    # v18: the contract's clauses on design work, cost and notice are sources from the start
     # v17: the exceptions and referred clauses of the deciding sources are looked up by code, and each open point says why it is open
     # v15: COMPANY's answers to bidders on the subject are sources from the start
     # v14: a clarification named by its number, the rule of each kind of equipment, the documents to revise
@@ -370,7 +373,7 @@ class Investigation(agentic_rag.Loop):
     # v9: the plans, procedures and registers the held contract names are listed for the choice of the route
     # v8: the route is its own answer of `finish`, asked for again when it names no source
     # v7: the diagrams of the query and the drawings it names are looked at, in enlarged parts; what they show goes to the reply writer
-    PROMPT_VERSION = "tq-investigation-v17"
+    PROMPT_VERSION = "tq-investigation-v18"
     asked_last = False  # the one last round for the points left open, not yet asked
     #: every round sends the query's own papers and the earlier rulings again: two of nine replies of 22 Dec 2026 ended at the shared limit
     #: after 3 and 6 rounds, before the deciding text was found. The time and the rounds still bound a run.
@@ -595,7 +598,24 @@ class Investigation(agentic_rag.Loop):
             self.question_unread = self.tags_unread
         self.routes = self._routes()
         self.bid_refs = self._bid_answers({e["id"] for e in start if e.get("rank_score") is not None or e.get("evidence_state") != "proposed"})
+        self.cost_refs = self._cost_clauses()
         return self._head_text()
+
+    def _cost_clauses(self) -> tuple[str, ...]:
+        """The contract's clauses on design work, cost and notice (`technical_query_cost_sources`), numbered as sources, for a query on a difference, a change or cost; () when they
+        cannot be read (logged by its class: a help, never a reason to lose the look-through)."""
+        from . import technical_query_cost_sources as K
+        from .technical_query_contracts import contract_ids
+
+        if not K.wanted(self.question):
+            return ()
+        try:
+            found = K.passages(self, frozenset(contract_ids(self.readable)))
+            with connect() as conn:
+                return tuple(dict.fromkeys(r for p in found if (r := self.add(conn, p)) is not None and r[0] == "S"))
+        except Exception as exc:  # noqa: BLE001
+            log.info("technical query: the clauses on cost were not listed (%s)", type(exc).__name__)
+            return ()
 
     def add(self, conn, passage: dict, **kw) -> str | None:
         ref = super().add(conn, passage, **kw)
@@ -659,6 +679,10 @@ class Investigation(agentic_rag.Loop):
             from .technical_query_bid_answers import HEAD
 
             parts.append(HEAD.format(refs=", ".join(self.bid_refs)))
+        if self.cost_refs:
+            from .technical_query_cost_sources import HEAD as COST_HEAD
+
+            parts.append(COST_HEAD.format(refs=", ".join(self.cost_refs)))
         parts.append("Sources numbered S may be cited; passages numbered C are context, not an authority, and are never cited.")
         from .evidence_authority import PROMPT_RULE
 
