@@ -372,11 +372,12 @@ def _documents(s: _Sheet, brief: dict) -> None:
         )
 
 
-#: The Documents page's six lists, with what each one costs the reader.
+#: The Documents page's lists, with what each one costs the reader.
 TIDY = {
-    "role": ("Nobody has said what the paper is for", "It is not used as contract, as standard or as something to review."),
+    "role": ("Nobody has said what the paper is for", "The app cannot be sure whether to check it, or to check others against it."),
     "same_number": ("Several files carry the same document number", "People may work from the wrong one until somebody chooses."),
-    "revision": ("No revision is recorded", "Nobody can tell from the list whether it is the newest."),
+    "kind": ("The type of paper is unclear", "It cannot be found under datasheets, drawings or any other type."),
+    "revision": ("No revision and no issue date is recorded", "Nobody can tell from the list whether it is the newest."),
     "number": ("No document number is recorded", "It cannot be found by its number."),
     "title": ("No title is recorded", "The file name is shown instead."),
     "not_read_yet": ("The paper is not read yet", "Its words cannot be searched or used in an answer."),

@@ -9,7 +9,7 @@ const b = (id: string, count: number, hidden_by_team = 0) => ({ id, label: id.to
 it("a group's figure is the sum of its own buttons, and no paper is lost between the groups", () => {
   const buttons = [b("all", 20), b("contract", 3), b("datasheet", 5), b("standard", 7), b("company", 2), b("other", 1), b("brand_new_type", 2)];
   const got = typeGroups(buttons);
-  expect(got.map((g) => [g.name, g.count])).toEqual([["Contract and contractor", 3], ["Design", 5], ["Standards and company rules", 9], ["Still being sorted", 3]]);
+  expect(got.map((g) => [g.name, g.count])).toEqual([["Contract and contractor", 3], ["Design", 5], ["Standards and company rules", 9], ["Type unclear", 3]]);
   expect(got.reduce((sum, g) => sum + g.count, 0)).toBe(20);
 });
 

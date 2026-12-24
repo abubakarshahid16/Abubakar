@@ -392,14 +392,15 @@ def _role(brief: dict | None, roles: dict | None) -> dict | None:
     if not role or not role["count"]:
         return None
     count = role["count"]
-    ready = min((roles or {}).get("total") or 0, count)
+    # two sources that can name the same paper: never added up
+    ready = max(min((roles or {}).get("total") or 0, count), min(role.get("suggested") or 0, count))
     groups = sorted((roles or {}).get("groups") or [], key=lambda g: -g["count"])
-    if ready > 0:
-        title = f"The app has a suggestion for {n(ready)} of the {n(count)}"
-    elif roles:
-        title = "The app has no suggestion for these papers"
+    if ready == 0:
+        title = "Say what each paper is for"
+    elif ready == count:
+        title = f"The app has a suggestion for {plural(count, 'it', 'each of them')}"
     else:
-        title = "Say what each paper is for, so the app can use it"
+        title = f"The app has a suggestion for at least {n(ready)} of the {n(count)}"
     return {
         "id": "role",
         "count": count,
@@ -409,7 +410,7 @@ def _role(brief: dict | None, roles: dict | None) -> dict | None:
             "papers still need a person to say what they are for",
         ),
         "title": title,
-        "why": "The app uses a paper as the contract, as a standard, or as something to review. Until a person says which, it uses the paper as none of them.",
+        "why": "Each paper is the contract, a standard, or something to review. This tells the app whether to check other papers against it, or to check it.",
         "decide": "What is each paper for: the contract, a standard, or something to review?",
         "rows": [
             {
@@ -419,7 +420,7 @@ def _role(brief: dict | None, roles: dict | None) -> dict | None:
             }
             for g in groups[:ROWS]
         ],
-        "foot": "You confirm each group before it is saved." if ready > 0 else None,
+        "foot": "Nothing is saved until a person confirms it." if ready > 0 else None,
     }
 
 

@@ -95,6 +95,7 @@ class NeedOut(BaseModel):
     count: int
     of: int
     numbers: int | None = None
+    suggested: int | None = None
 
 
 class RegisterPageOut(BaseModel):

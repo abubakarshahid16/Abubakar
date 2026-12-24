@@ -46,11 +46,12 @@ export function RegisterDeskRecord({ row, isAdmin, asked, onOpen, onReview, onDe
   const suggested = row.role ? null : row.role_suggestion ?? null;
   const offered = row.role ?? suggested?.role ?? "";
   useEffect(() => { if (asked > 0) title.current?.focus(); }, [asked]);
-  const [role, setRole] = useState<string>(offered);
+  const [picked, setPicked] = useState<string | null>(null); // a person's choice, kept whatever arrives in the background
+  const role = picked ?? offered;
   // the app's suggestion stands in the list until a person saves it or chooses another; nothing is saved by itself
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  useEffect(() => { setRole(offered); setProblem(null); }, [row.document_id, offered]);
+  useEffect(() => { setPicked(null); setProblem(null); }, [row.document_id, row.role]);
 
   const save = async () => {
     setSaving(true);
@@ -85,10 +86,10 @@ export function RegisterDeskRecord({ row, isAdmin, asked, onOpen, onReview, onDe
         </RecordPart>
       ) : null}
 
-      <RecordPart title="What this paper is for" note={!row.needs?.includes("role") ? undefined : suggested && isAdmin ? `The app suggests \u201c${suggested.label}\u201d: ${suggested.reason}. Press Save to confirm it, or choose another.` : "Nobody has said yet. Until then the app does not use it as the contract, as a standard or as something to review."}>
+      <RecordPart title="What this paper is for" note={!row.needs?.includes("role") ? undefined : suggested && isAdmin ? `The app suggests \u201c${suggested.label}\u201d: ${suggested.reason}. Press Save to confirm it, or choose another.` : "Nobody has said yet: the contract, a standard, or something to review."}>
         {isAdmin ? (
           <Row gap={2}>
-            <SelectField id="desk-role" label="Use it as" value={role} onChange={(e) => setRole(e.target.value)}>
+            <SelectField id="desk-role" label="Use it as" value={role} onChange={(e) => setPicked(e.target.value)}>
               {row.role ? null : <option value="">Choose one</option>}
               {ROLE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </SelectField>

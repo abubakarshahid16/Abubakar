@@ -55,7 +55,7 @@ export const EMPTY_MARK: Record<RegisterFlag["state"], string> = { not_applicabl
 /** The Type cell: the recorded type, else the kind the one decision gave, marked as such (so the cell, the filter and the sort agree). */
 export function typeCell(row: { type: string | null; type_words: string }): string | null {
   if (row.type) return row.type_words;
-  return row.type_words && row.type_words !== "Unknown" ? `${row.type_words} (read from the paper)` : null;
+  return row.type_words && row.type_words !== "Unknown" && !row.type_words.endsWith("type unclear") ? `${row.type_words} (read from the paper)` : null;
 }
 
 function Cell({ row, field }: { row: RegisterRow; field: RegisterField }) {
@@ -156,7 +156,7 @@ export function RegisterTable({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `page` only decides the first read's delay
   }, [read, refreshKey]);
 
-  if (!page) return failed ? <Notice tone="problem">{failed}</Notice> : <Small>Loading the register…</Small>;
+  if (!page) return failed ? <Notice tone="problem">{failed}</Notice> : <Small>Loading your papers…</Small>;
 
   const choose = (id: string) => { setButton(id); setOffset(0); };
   const toggleTeam = (t: string) => { setTeams((now) => (now.includes(t) ? now.filter((x) => x !== t) : [...now, t])); setOffset(0); };

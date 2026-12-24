@@ -10,7 +10,7 @@ export function AnalysisHeader() {
       <InfoFold title="How answers are checked">
           <p className="text-sm text-slateish-300">
             Ask one engineering question, choose the work to run, and inspect only cited document evidence.
-            Public evidence is isolated from private document context.
+            What is found on the internet is kept apart from your own papers.
           </p>
           <div className="mt-4 grid gap-2 md:grid-cols-2">
             <Notice title="Evidence rule">A statement about a document is shown only when the page it comes from is found.</Notice>

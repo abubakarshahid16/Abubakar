@@ -142,7 +142,7 @@ export function DashboardView({
     return beside(<ErrorState error={error.error} onRetry={load} />);
   }
 
-  if (!metrics) return beside(<Spinner label="Reading metrics" />);
+  if (!metrics) return beside(<Spinner label="Reading the figures" />);
 
   const { corpus, system, models, worker, jobs, retrieval, throughput } = metrics;
   const noSearchable = corpus.by_status["no_searchable_content"] ?? 0;

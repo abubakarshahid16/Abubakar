@@ -15,28 +15,28 @@ export const READ_BY_APP: readonly RegisterNeedId[] = ["kind", "number", "title"
 /** `one`/`many` head the list; `about` says what it means, why it is so and what to do. */
 export const NEED_WORDS: Record<RegisterNeedId, { one: string; many: string; of: string; about: string }> = {
   role: {
-    one: "paper waits for you to say what it is for", many: "papers wait for you to say what they are for", of: "papers with no use chosen",
-    about: "Choose one for each: the contract, a standard, or something to review. Until then the app does not use the paper as any of them.",
+    one: "paper waits for a person to say what it is for", many: "papers wait for a person to say what they are for", of: "papers with no use chosen",
+    about: "An administrator chooses one for each: the contract, a standard, or something to review. It tells the app whether to check other papers against this one, or to check this one.",
   },
   same_number: {
     one: "file uses a number that another file has too", many: "files use a number that another file has too", of: "files that share a document number",
-    about: "Open them and compare. Files that the app can tell apart by itself (plain copies, linked revisions, editions with their own date) are left out. For these it cannot, and it does not say which one governs: a person decides.",
+    about: "Open them and compare. Plain copies, linked revisions and editions with a date of their own are not counted here. The app never says which file governs: a person decides.",
   },
   kind: {
-    one: "paper whose type is not clear yet", many: "papers whose type is not clear yet", of: "papers whose type is not clear yet",
-    about: "The app could not tell yet if these are a datasheet, a procedure, a drawing or something else. Some are still waiting to be read. If you can see the type at once, open the paper\u2019s record and set it.",
+    one: "paper whose type is unclear", many: "papers whose type is unclear", of: "papers whose type is unclear",
+    about: "The app could not tell yet if these are a datasheet, a procedure, a drawing or something else. Some are still waiting to be read. If the type is plain to see, an administrator can set it on the paper\u2019s record.",
   },
   revision: {
     one: "paper with no revision and no issue date found", many: "papers with no revision and no issue date found", of: "papers with no revision and no issue date found",
-    about: "The app looks in the file name and on the first page. A paper that carries an issue date in place of a revision is not counted here. If you can see one that the app missed, open the paper\u2019s record and type it in. Letters and queries carry none and are left out.",
+    about: "The app looks in the file name, on the first pages and in the contract\u2019s document list. A paper that carries an issue date in place of a revision is not counted here. If the app missed one, an administrator can type it in on the paper\u2019s record. Letters and queries carry none and are left out.",
   },
   number: {
     one: "paper where no document number was found", many: "papers where no document number was found", of: "papers where no document number was found",
-    about: "The app looks in the file name and on the first page. If you can see a number that the app missed, open the paper\u2019s record and type it in.",
+    about: "The app looks in the file name and on the first page. If it missed one, an administrator can type it in on the paper\u2019s record.",
   },
   title: {
     one: "paper where no title was found", many: "papers where no title was found", of: "papers where no title was found",
-    about: "The app looks on the first page. The paper can still be opened and searched by its number and file name. If you can see a title that the app missed, open the paper\u2019s record and type it in.",
+    about: "The app looks on the first pages and in the contract\u2019s document list. The paper can still be opened, and found by its number and file name. If the app missed a title, an administrator can type it in on the paper\u2019s record.",
   },
   not_read_yet: {
     one: "paper that is not read", many: "papers that are not read", of: "papers that are not read",
@@ -62,10 +62,11 @@ export function readTile(x: RegisterNeed): { what: string; words: string; rest: 
     rest: x.count === 0 ? "" : `See the other ${n(x.count)}` };
 }
 
+const TYPE_UNCLEAR = "Type unclear";
 /** The Type column: a paper that is not read yet says so, never a kind that sounds like an answer. */
 export function kindWords(row: RegisterRow, typed: string | null): string {
-  if (!row.needs?.includes("kind")) return typed?.replace(" (read from the paper)", "") ?? "Type not clear yet";
-  return row.needs.includes("not_read_yet") ? "Not read yet" : "Type not clear yet";
+  if (!row.needs?.includes("kind")) return typed?.replace(" (read from the paper)", "") ?? TYPE_UNCLEAR;
+  return row.needs.includes("not_read_yet") ? "Not read yet" : TYPE_UNCLEAR;
 }
 
 /** The Revision column: the revision, else the date the paper was issued. */
@@ -82,11 +83,11 @@ export function emptyWords(flag: RegisterFlag | undefined): string {
 
 const bare = (text: string) => text.toLowerCase().replace(/\.[a-z0-9]{2,5}$/, "").replace(/[^a-z0-9]+/g, "");
 /** The line under a paper's number: its title, or its file name when that says more than the number and revision already shown. */
-export function titleLine(row: Pick<RegisterRow, "number" | "title" | "name" | "revision">): string {
+export function titleLine(row: Pick<RegisterRow, "number" | "title" | "name" | "revision" | "needs">): string {
   if (row.title) return row.title;
   const number = bare(row.number ?? ""), name = bare(row.name), rev = bare(row.revision ?? "");
   const repeats = number !== "" && [number, number + rev, `${number}rev${rev}`, `${number}r${rev}`].includes(name);
-  return repeats ? "Title not found" : row.name;
+  return !repeats ? row.name : row.needs?.includes("not_read_yet") ? "Not read yet" : "Title not found";
 }
 
 /** How a list is best read: files sharing a number stand together; everything else, newest first. */

@@ -264,11 +264,12 @@ it("a row never repeats itself, and never names a kind that is not known", () =>
   const no = { title: null, number: "INV-0012-SP-7", revision: "00" };
   expect(titleLine(row("x", { ...no, name: "INV-0012-SP-7_00.pdf" }))).toBe("Title not found");
   expect(titleLine(row("x", { ...no, name: "INV-0012-SP-7 lid study.pdf" }))).toBe("INV-0012-SP-7 lid study.pdf");
+  expect(titleLine(row("x", { ...no, name: "INV-0012-SP-7_00.pdf", needs: ["not_read_yet"] }))).toBe("Not read yet");
   expect(titleLine(row("x", { ...no, number: null, name: "scan 1.pdf" }))).toBe("scan 1.pdf");
   expect(issueWords(row("x", { revision: null, date: "2026-03-02" }))).toBe("Issued 2 Mar 2026");
   expect(issueWords(row("x", { revision: null }))).toBeNull();
   expect(kindWords(row("x", { needs: ["kind", "not_read_yet"] }), "Anything")).toBe("Not read yet");
-  expect(kindWords(row("x", { needs: ["kind"] }), "Anything")).toBe("Type not clear yet");
+  expect(kindWords(row("x", { needs: ["kind"] }), "Anything")).toBe("Type unclear");
   expect(kindWords(row("x"), "Datasheet (read from the paper)")).toBe("Datasheet");
 });
 
@@ -281,4 +282,21 @@ it("the app's suggestion waits with its reason until a person saves it; what tel
   expect(record).toHaveTextContent("Two editions with different dates. The app does not say which one governs.");
   expect(screen.getByLabelText("Use it as")).toHaveValue("CONTRACT_DOCUMENT");
   expect(props.onRole).not.toHaveBeenCalled();
+});
+
+it("a choice not yet saved is never replaced by a suggestion that arrives in the background", async () => {
+  const props = { isAdmin: true, onAvailable: () => undefined, onOpen: () => undefined, onDetails: () => undefined, onRole: () => undefined, adding: null, offers: null, cards: null };
+  const suggest = (role: string) => row("s", { role: null, needs: ["role"], role_suggestion: { role, label: role, reason: "an invented reason" } });
+  extra = [row("s", { role: null, needs: ["role"] })];
+  const { rerender } = render(<RegisterDesk {...props} refreshKey={0} />);
+  fireEvent.change(await screen.findByLabelText("Use it as"), { target: { value: "SPECIFICATION" } });
+  extra = [suggest("SUPPORTING_DOCUMENT")];
+  rerender(<RegisterDesk {...props} refreshKey={1} />);
+  expect(await screen.findByText(/an invented reason/)).toBeInTheDocument();
+  expect(screen.getByLabelText("Use it as")).toHaveValue("SPECIFICATION");
+});
+
+it("a reader who cannot settle these is not told to", async () => {
+  show({ isAdmin: false });
+  expect(await screen.findByRole("group", { name: "For an administrator to settle" })).toBeInTheDocument();
 });

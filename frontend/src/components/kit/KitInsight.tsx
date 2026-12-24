@@ -192,7 +192,7 @@ export function NeedTiles({ label, tiles }: { label: string; tiles: Array<{ id: 
 }
 
 /** What the app does by itself, said as how far it came. A tile with nothing left opens nothing. */
-export function ReadTiles({ label, tiles }: { label: string; tiles: Array<{ id: string; what: string; words: string; rest: string; done: number; of: number; pressed: boolean; onPress?: () => void }> }) {
+export function ReadTiles({ label, tiles }: { label: string; tiles: Array<{ id: string; what: string; words: string; rest: string; pressed: boolean; onPress?: () => void }> }) {
   return (
     <div className="kit-tile-group" role="group" aria-label={label}>
       <h2 className="kit-tile-group__name">{label}</h2>
@@ -201,7 +201,6 @@ export function ReadTiles({ label, tiles }: { label: string; tiles: Array<{ id: 
           <button key={t.id} type="button" className="kit-part kit-read-tile" aria-pressed={t.pressed} disabled={!t.onPress} onClick={t.onPress} data-testid={`need-${t.id}`}>
             <span className="kit-need-tile__what">{t.what}</span>{" "}
             <span className="kit-need-tile__words">{t.words}</span>{" "}
-            <span className="kit-need-tile__track" aria-hidden="true"><span style={{ width: share(t.done, t.of) }} /></span>
             {t.rest ? <span className="kit-read-tile__rest">{t.rest}</span> : null}
           </button>
         ))}

@@ -302,7 +302,9 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
         # the Type column says what the button says: with no recorded type, the kind the one decision gave (never "Unknown" beside a tab)
         # a type that only repeats the role ("Contract" on every paper of the contract package) says nothing the button does not
         echo = row["type"] is not None and row["type"] == _TYPE_ECHOES_ROLE.get(row["role"] or "") and row["button"] != row["type"]
-        row["type_words"] = (None if echo else R.label_of(row["type"])) or (dict(R.BUTTONS).get(row["button"]) if row["button"] != "other" else None) or "Unknown"
+        named = R.label_of(row["type"])
+        # a stored id that no list names any more is a code, not a word for a reader ("g73", walk of 24 Dec 2026)
+        row["type_words"] = (None if echo or named == row["type"] else named) or (dict(R.BUTTONS).get(row["button"]) if row["button"] != "other" else None) or "Unknown"
         row["role_suggestion"] = shown_only.role_suggestion(d["filename"], kind[doc_id]) if in_need(row, "role") else None
         out.append(row)
     library = allowed if not with_kept_apart else library_ids(scope.allowed_document_ids)
@@ -340,7 +342,7 @@ def _same_number(rows: list[dict], library, conn) -> None:
             how, why = N.relation(papers)
             for row in group:
                 row["same_number_open"] = still_open and how in N.OPEN
-                row["same_number_why"] = why
+                row["same_number_why"] = why if still_open else None  # linked by a person already: nothing is left to tell apart
                 row["same_number"] = [
                     {k: o[k] for k in ("document_id", "name", "revision", "date", "uploaded_at")} for o in group if o is not row]
 
@@ -409,6 +411,8 @@ def needs_counts(rows: list[dict]) -> list[dict]:
         "count": sum(1 for r in rows if in_need(r, need)),
         "of": sum(1 for r in rows if _applies(r, need)),
         "numbers": len({R.number_key(r["number"]) for r in rows if in_need(r, need)}) if need == "same_number" else None,
+        # role only: how many of them the app has a suggestion for
+        "suggested": sum(1 for r in rows if in_need(r, need) and r.get("role_suggestion")) if need == "role" else None,
     } for need in NEEDS]
 
 

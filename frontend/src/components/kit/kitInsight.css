@@ -129,25 +129,21 @@
   & .kit-feed__when { color: var(--color-slateish-300); }
 
   /* ---- the Documents page ---- */
-  & .kit-tile-group { margin-top: 24px; }
+  & .kit-tile-group { margin-top: 16px; }
   & .kit-band h2.kit-tile-group__name { margin: 0 0 8px; font-size: 15px; line-height: 1.4; font-weight: 600; color: var(--kit-band-soft); }
   & .kit-need-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 8px; }
-  & .kit-need-tiles button.kit-need-tile { display: flex; align-items: center; gap: 18px; min-width: 0; padding: 14px 18px; border: 0; border-radius: 10px; background: var(--kit-band-item); color: var(--kit-band-fg); text-align: left; cursor: pointer; box-shadow: none; }
+  & .kit-need-tiles button.kit-need-tile { display: flex; align-items: center; gap: 18px; min-width: 0; padding: 10px 18px; border: 0; border-radius: 10px; background: var(--kit-band-item); color: var(--kit-band-fg); text-align: left; cursor: pointer; box-shadow: none; }
   & .kit-need-tiles button.kit-need-tile:hover, & .kit-read-tiles button.kit-read-tile:not(:disabled):hover { background: var(--kit-band-hover); }
   & .kit-need-tile__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   & .kit-read-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
-  & .kit-read-tiles button.kit-read-tile { display: flex; flex-direction: column; align-items: stretch; gap: 5px; min-width: 0; padding: 12px 16px; border: 1px solid var(--kit-band-hover); border-radius: 10px; background: transparent; color: var(--kit-band-fg); text-align: left; cursor: pointer; box-shadow: none; opacity: 1; }
+  & .kit-read-tiles button.kit-read-tile { display: flex; flex-direction: column; align-items: stretch; gap: 1px; min-width: 0; padding: 9px 14px; border: 1px solid var(--kit-band-hover); border-radius: 10px; background: transparent; color: var(--kit-band-fg); text-align: left; cursor: pointer; box-shadow: none; opacity: 1; }
   & .kit-read-tiles button.kit-read-tile:disabled { cursor: default; }
   & .kit-read-tile__rest { font-size: 14px; color: var(--kit-band-accent); }
   & .kit-need-tile__count { font-size: 28px; line-height: 1.1; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--kit-band-accent); }
   & .kit-need-tile__what { font-size: 15px; line-height: 1.35; font-weight: 600; }
-  & .kit-need-tile__track { height: 6px; margin-top: 2px; border-radius: 3px; background: #3a4b66; }
-  & .kit-need-tile__track > span { display: block; height: 100%; border-radius: 3px; background: var(--kit-band-accent); }
   & .kit-need-tile__words { font-size: 14px; line-height: 1.4; color: var(--kit-band-soft); }
   & .kit-tile-group button.kit-part[aria-pressed="true"] { background: var(--kit-panel-bg); color: var(--color-slateish-100); }
   & .kit-tile-group button.kit-part[aria-pressed="true"] .kit-need-tile__count { color: var(--kit-panel-accent); }
-  & .kit-tile-group button.kit-part[aria-pressed="true"] .kit-need-tile__track { background: var(--color-ink-600); }
-  & .kit-tile-group button.kit-part[aria-pressed="true"] .kit-need-tile__track > span { background: var(--kit-panel-accent); }
   & .kit-tile-group button.kit-part[aria-pressed="true"] .kit-read-tile__rest { color: var(--kit-panel-accent); }
   & .kit-tile-group button.kit-part[aria-pressed="true"] .kit-need-tile__words { color: var(--color-slateish-300); }
 
@@ -198,6 +194,9 @@
   & .kit-files > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 10px 0; border-top: 1px solid var(--kit-record-line); font-size: 15px; }
 
   @media (width < 80rem) {
+    /* no room for three columns: the note stands under its text */
+    & .kit-reason__rows > li:has(.kit-reason__name) { grid-template-columns: 104px minmax(0, 1fr); }
+    & .kit-reason__rows > li:has(.kit-reason__name) .kit-reason__note { grid-column: 2; text-align: left; }
     & .kit-read-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     & .kit-desk { grid-template-columns: minmax(0, 1fr) minmax(300px, 0.72fr); gap: 20px; }
   }

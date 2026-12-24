@@ -169,17 +169,17 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
   return (
     <>
       <Band titleId="documents-title" title="Documents"
-        lead={page ? "The app reads each paper and fills in its number, title and revision. You settle only what it cannot." : "Reading the register"}
+        lead={page ? "The app reads each paper and fills in its number, title and revision. A person settles only what it cannot." : "Reading the register"}
         actions={<>
           {shown === "cards" ? null : <BandSearch id="desk-find" label="Find a paper" placeholder="Number, title or file name" value={q} onChange={(v) => change({ q: v })} />}
           <Button variant="primary" aria-expanded={addOpen} onClick={() => setAddOpen((x) => !x)}>{addOpen ? "Close adding" : "Add papers"}</Button>
         </>}>
         {toDecide.length > 0 ? (
-          <NeedTiles label="For you to settle" tiles={toDecide.map((x) => ({ id: x.id, ...decideTile(x), pressed: pressed(x.id), onPress: () => chooseNeed(x.id) }))} />
+          <NeedTiles label={isAdmin ? "For you to settle" : "For an administrator to settle"} tiles={toDecide.map((x) => ({ id: x.id, ...decideTile(x), pressed: pressed(x.id), onPress: () => chooseNeed(x.id) }))} />
         ) : null}
         {readByApp.length > 0 ? (
           <ReadTiles label="What the app has read from the papers" tiles={readByApp.map((x) => ({
-            id: x.id, ...readTile(x), done: x.of - x.count, of: x.of, pressed: pressed(x.id), onPress: x.count > 0 || pressed(x.id) ? () => chooseNeed(x.id) : undefined,
+            id: x.id, ...readTile(x), pressed: pressed(x.id), onPress: x.count > 0 || pressed(x.id) ? () => chooseNeed(x.id) : undefined,
           }))} />
         ) : null}
       </Band>
@@ -199,7 +199,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
 
         {shown === "cards" ? cards : shown === "columns" ? (
           <RegisterTable scope={{ button, needs: need, q }} onPage={onColumns} onOpen={onOpen} onDetails={onDetails} onReview={onReview} refreshKey={refreshKey} />
-        ) : !page ? <Small>Loading the register…</Small> : (
+        ) : !page ? <Small>Loading your papers…</Small> : (
           <ListAndRecord label="The chosen paper"
             list={rows.length === 0 ? (
               <Notice tone="quiet">{answer?.need && !answer.q.trim() && answer.button === "all" ? "Nothing is left on this list." : "No paper matches these choices."}</Notice>
@@ -213,7 +213,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
                       key: r.document_id, chosen: r.document_id === chosenId, onChoose: () => choose(r.document_id),
                       first: r.number ?? "No number", second: titleLine(r), mark: stand ? <StatusChip word={stand.word} why={stand.why} /> : null,
                       cells: [
-                        issueWords(r) ?? (r.flags.revision?.state === "not_applicable" ? "" : <Small key="r">{emptyWords(r.flags.revision)}</Small>),
+                        r.revision ?? (r.date ? <Small key="d">{issueWords(r)}</Small> : null) ?? (r.flags.revision?.state === "not_applicable" ? "" : <Small key="r">{emptyWords(r.flags.revision)}</Small>),
                         kindWords(r, typeCell(r)),
                         formatDay(r.uploaded_at),
                       ],

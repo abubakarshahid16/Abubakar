@@ -39,6 +39,8 @@ export interface RegisterNeed {
   of: number;
   /** same_number only: how many different numbers those papers carry. */
   numbers: number | null;
+  /** role only: how many of them the app has a suggestion for. */
+  suggested?: number | null;
 }
 
 export interface RegisterRow {

@@ -16,7 +16,7 @@ const GROUPS: ReadonlyArray<readonly [string, readonly string[]]> = [
   ["Design", ["specification", "datasheet", "drawing", "pid", "calculation", "study", "list", "procedure"]],
   ["Standards and company rules", ["standard", "company"]],
 ];
-const LAST = "Still being sorted";
+const LAST = "Type unclear";
 
 /** The groups that hold a button, in their fixed order, each with the sum of its buttons. */
 export function typeGroups(buttons: readonly TypeButton[]): Array<{ name: string; count: number; buttons: TypeButton[] }> {

@@ -1928,10 +1928,10 @@
      "id": "role",
      "count": 5,
      "what": "papers still need a person to say what they are for",
-     "title": "The app has a suggestion for 5 of the 5",
-     "why": "The app uses a paper as the contract, as a standard, or as something to review. Until a person says which, it uses the paper as none of them.",
+     "title": "The app has a suggestion for each of them",
+     "why": "Each paper is the contract, a standard, or something to review. This tells the app whether to check other papers against it, or to check it.",
      "decide": "What is each paper for: the contract, a standard, or something to review?",
-     "foot": "You confirm each group before it is saved.",
+     "foot": "Nothing is saved until a person confirms it.",
      "rows": [
       {
        "name": "7 papers",
@@ -2047,8 +2047,8 @@
      "id": "role",
      "count": 1,
      "what": "paper still needs a person to say what it is for",
-     "title": "Say what each paper is for, so the app can use it",
-     "why": "The app uses a paper as the contract, as a standard, or as something to review. Until a person says which, it uses the paper as none of them.",
+     "title": "Say what each paper is for",
+     "why": "Each paper is the contract, a standard, or something to review. This tells the app whether to check other papers against it, or to check it.",
      "decide": "What is each paper for: the contract, a standard, or something to review?",
      "foot": null,
      "rows": []
@@ -2129,8 +2129,8 @@
      "id": "role",
      "count": 3,
      "what": "papers still need a person to say what they are for",
-     "title": "The app has no suggestion for these papers",
-     "why": "The app uses a paper as the contract, as a standard, or as something to review. Until a person says which, it uses the paper as none of them.",
+     "title": "Say what each paper is for",
+     "why": "Each paper is the contract, a standard, or something to review. This tells the app whether to check other papers against it, or to check it.",
      "decide": "What is each paper for: the contract, a standard, or something to review?",
      "foot": null,
      "rows": []

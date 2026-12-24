@@ -104,7 +104,7 @@ function Findings({ brief, missing, onOpen }: { brief: Brief; missing: MissingSt
     <Stack gap={12}>
       {q ? (
         <Insight testId="due-days" title={dueTitle(q.due)}
-note={dueNote(q)}>
+          note={dueNote(q)}>
           {days.length > 0 ? <DueList label="Open questions by deadline" days={days} /> : null}
         </Insight>
       ) : null}
@@ -114,7 +114,7 @@ note={dueNote(q)}>
             rows={kinds.map((k) => ({ key: k.id, name: k.label, words: k.ready === k.total ? `${k.total.toLocaleString("en-US")}, all ready` : `${k.ready.toLocaleString("en-US")} of ${k.total.toLocaleString("en-US")} ready`, done: k.ready, doing: k.reading, left: k.not_searchable }))} />
         </Insight>
         <Insight testId="added" title={addedTitle(d.added)} note={`Papers added each day, the last ${d.added.length} days: ${d.added.reduce((s, x) => s + x.count, 0).toLocaleString("en-US")} in all.`}>
-          <DayBars label="Papers added each day" days={d.added.map((x, i) => ({ key: x.day, name: String(dayParts(x.day).date), value: x.count, strong: i >= d.added.length - 2 }))} />
+          {d.added.filter((x) => x.count > 0).length > 2 ? <DayBars label="Papers added each day" days={d.added.map((x, i) => ({ key: x.day, name: String(dayParts(x.day).date), value: x.count, strong: i >= d.added.length - 2 }))} /> : null}
         </Insight>
       </Columns>
       <Columns>
