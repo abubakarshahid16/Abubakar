@@ -166,7 +166,7 @@ class Reader:
 
         within = frozenset([self._open(document_id)["id"]]) if document_id else self.ids
         with self._heavy:
-            found = search.search(str(query), limit=_limit(limit, 15, 30), document_id=document_id or None, allowed_document_ids=within)
+            found = search.search(str(query), limit=_limit(limit, 8, 20), document_id=document_id or None, allowed_document_ids=within)
         hits = [h for h in found.get("hits") or [] if h.get("document_id") in within]
         given = self._may_go(h["document_id"] for h in hits)
         out = []
@@ -176,7 +176,7 @@ class Reader:
                     continue
                 first, last = h.get("page_start"), h.get("page_end")
                 where = f"page {first}" + (f" to {last}" if last not in (None, first) else "") + (f" | {_one_line(h['section'])}" if h.get("section") else "")
-                out.append(f"{self._head(conn, h['document_id'])}\n  {where}\n  {_one_line(h.get('text'))[:900]}")
+                out.append(f"{self._head(conn, h['document_id'])}\n  {where}\n  {_one_line(h.get('text'))[:600]}")
         return "\n\n".join(out) or "No passage was found. Try other words, or find_documents."
 
     def find_documents(self, words: str, limit: int | None = None) -> str:
@@ -186,7 +186,7 @@ class Reader:
         weight = {w: 10 if re.search(r"\d", w) else 1 for w in asked}
         ranked = sorted(((sum(weight[w] for w in asked if w in line.lower()), d) for d, line in lines.items()), key=lambda t: (-t[0], lines[t[1]]))
         ranked = [d for n, d in ranked if n]
-        most = _limit(limit, 40, 100)
+        most = _limit(limit, 25, 100)
         given = self._may_go(ranked[:most])
         with connect() as conn:
             out = [self._head(conn, d) for d in ranked[:most] if d in given]
@@ -199,7 +199,7 @@ class Reader:
         if len(asked) < 2:
             raise Refused("Give at least two characters.")
         within = [self._open(document_id)["id"]] if document_id else sorted(self.ids)
-        most = _limit(limit, 40, 100)
+        most = _limit(limit, 25, 100)
         # whatever stands between the words on the page (line breaks, runs of spaces) counts as one space: SQL finds the pages that have the
         # words in this order, the pattern keeps those where nothing else stands between them
         like = "%" + "%".join(re.sub(r"([%_\\])", r"\\\1", w) for w in asked.split()) + "%"
@@ -214,7 +214,7 @@ class Reader:
                 if at := exact.search(r["t"]):
                     found += 1
                     if len(rows) < most:
-                        rows.append((r["d"], r["n"], _one_line(r["t"][max(0, at.start() - 200) : at.end() + 350])))
+                        rows.append((r["d"], r["n"], _one_line(r["t"][max(0, at.start() - 100) : at.end() + 200])))
         given = self._may_go(d for d, _n, _t in rows)
         out = [f"{found} page(s) have these words" + (f", the first {most}:" if found > most else ":")]
         for d, n, text in rows:

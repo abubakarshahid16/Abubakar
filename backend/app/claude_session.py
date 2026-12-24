@@ -110,7 +110,8 @@ def command(claude: str, system: str, config: Path, model: str) -> list[str]:
 def _environment(claude: str) -> dict[str, str]:
     env = {k: os.environ[k] for k in ENVIRONMENT if k in os.environ}
     env["PATH"] = os.pathsep.join([str(Path(claude).parent), env.get("PATH", os.defpath)])
-    return env | {"MCP_TOOL_TIMEOUT": "600000", "MAX_MCP_OUTPUT_TOKENS": "60000"}
+    # the model's window is a million tokens; by itself the program sums the work up at about a third of it, and the pages are then gone
+    return env | {"MCP_TOOL_TIMEOUT": "600000", "MAX_MCP_OUTPUT_TOKENS": "60000", "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "800000"}
 
 
 def _write(path: Path, body) -> None:

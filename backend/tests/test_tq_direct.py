@@ -248,7 +248,8 @@ def test_a_picture_is_no_way_round_the_quote_check(library):
     ("[S1, S2]", "[S1][S2]"), ("[S1-S3]", "[S1][S2][S3]"), ("[S1 and S2]", "[S1][S2]"), ("[S2, page 4]", "[S2]"), ("[S1; 3]", "[S1][S3]"),
     ("[S1 to 3]", "[S1][S2][S3]"), ("[ S1 ]", "[S1]"), ("[s2]", "[S2]"), ("[S1, clause 7.2, page 1]", "[S1]"), ("[see page 4]", "[see page 4]"),
     ("[see S1]", "[S1]"), ("[S1 and 2, page 4]", "[S1][S2]"), ("[S1\u2013S3, page 4]", "[S1][S2][S3]"), ("[S355JR]", "[S355JR]"),
-    ("[S1, except for small valves]", "(except for small valves) [S1]"),
+    ("[S1, clause 7.1.9 (page 4)]", "[S1]"), ("[S1, clause 7.1.9(b), page 4]", "[S1]"), ("[S1/S2]", "[S1][S2]"), ("[only at 50 barg, S1]", "(only at 50 barg) [S1]"),
+    ("[the vendor's 2 seals]", "[the vendor's 2 seals]"), ("[S1, except for small valves]", "(except for small valves) [S1]"),
 ])  # fmt: skip
 def test_every_shape_of_a_source_mark_is_read(mark, plain):
     assert D.plain_marks(f"It is so {mark}.") == f"It is so {plain}."
@@ -256,6 +257,36 @@ def test_every_shape_of_a_source_mark_is_read(mark, plain):
 
 def test_a_mark_after_the_full_stop_goes_with_its_sentence():
     assert D.plain_marks("COMPANY does not accept it. [S1] [S2]\nNext.") == "COMPANY does not accept it [S1] [S2].\nNext."
+    assert D.plain_marks("A 24 in. [S1] pump.") == "A 24 in. [S1] pump." and D.plain_marks("1. [S1] is the basis.") == "1. [S1] is the basis."
+
+
+def test_words_round_the_list_and_a_loose_notes_line_are_said(library):
+    item, readable = library
+    text = letter([PLAN, TESTED]).replace("Sources\n", "Sources\nRequest 3 is rejected: no data is held.\n").replace("- CONTRACTOR shall supply Plan 53B [S1].", "- CONTRACTOR shall supply Plan 53B [S1].\nNotes\n- Check before sending.")
+    made = draft(item, readable, played(text))
+    assert "no data is held" in made["result"]["answer"].split("(not sent)")[1] and D.LOOSE_NOTES in made["unresolved"]
+
+
+def test_the_waiting_line_leaves_a_reply_that_another_press_is_writing(library, monkeypatch):
+    from fastapi import HTTPException
+
+    from app import technical_query_app_draft as AD
+    from app import technical_query_jobs
+
+    item, _readable = library
+    noted = []
+    monkeypatch.setattr(AD, "claude_only", lambda: True)
+    monkeypatch.setattr(claude_host, "state", lambda feature, root=None: "ready")
+    monkeypatch.setattr(AD, "_search_again", lambda *a: None)
+    monkeypatch.setattr(AD, "_scope", lambda caller: None)
+    monkeypatch.setattr(AD, "_note", lambda query_id, note: noted.append(note))
+    monkeypatch.setattr(technical_query_jobs, "is_drafting", lambda query_id: False)
+
+    def refuse(*a, **k):
+        raise HTTPException(409, {"message": D.BUSY})
+
+    monkeypatch.setattr(api, "generate_query_draft", refuse)
+    assert AD.write(item["id"], {}) == "skipped" and noted == [None]
 
 
 def test_the_marks_follow_their_source_when_the_numbers_change(library):
