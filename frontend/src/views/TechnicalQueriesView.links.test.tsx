@@ -55,6 +55,17 @@ describe("the opened query: references, preview, editor", () => {
     api.returnedDocumentView.mockResolvedValue({ ok: true, data: { pages: ["data:image/png;base64,AA", "data:image/png;base64,AA"], total_pages: 2, html: null, note: null, reply_page: 2 } });
   });
 
+  it("says that the question is on its way until it is on the page, and stops when it cannot be opened", async () => {
+    let answer: (value: unknown) => void = () => {};
+    api.list.mockResolvedValue({ ok: true, data: { items: [query] } });
+    api.get.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    render(<TechnicalQueriesView queryId="q1" isAdmin />);
+    expect(await screen.findByText("Opening the question\u2026")).toBeInTheDocument();
+    answer({ ok: false, error: { message: "Invented reason." } });
+    expect(await screen.findByText("Invented reason.")).toBeInTheDocument();
+    expect(screen.queryByText("Opening the question\u2026")).toBeNull();
+  });
+
   it("each named basis opens its own document at its page: in the letter, in the contractual basis, in the held sentence", async () => {
     await open();
     // a name the letter prints is the link; a basis line in other words has its page at its end; the letter's words do not change

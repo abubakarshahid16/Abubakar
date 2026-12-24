@@ -30,6 +30,7 @@ from app import (
     pid_graph_store,
     reading_state,
     standards_acquisition,
+    standards_inventory,
     technical_queries,
     technical_query_pictures,
     word_pictures,
@@ -63,6 +64,7 @@ def _full_schema() -> None:
     from app import paper_covers
 
     paper_covers.ensure(connect())  # what each paper covers and names (lazily made in idle time)
+    standards_inventory.ensure_citations_schema()  # the standards each paper names (made at the first missing-standards list)
     _older_text_tables()
 
 

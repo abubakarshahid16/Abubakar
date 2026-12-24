@@ -1,10 +1,11 @@
 """The standards each paper names, read ahead on a background line, so nobody waits for the missing-standards list.
 
-WHY (24 Dec 2026). `standards_inventory` reads a paper's text once and remembers the standards it names. After a restart nothing is
-remembered: on the live app the first opening of the list read every contract and took 75 seconds, and its waiting requests held other
-pages up. Here the papers are read as soon as the app is open, and again within a minute when a paper or a rule book was added.
+WHY (24 Dec 2026). `standards_inventory` reads a paper's text once and remembers the standards it names. On the live app the first
+opening of the list after a restart read every contract and took 75 seconds, and its waiting requests held other pages up. Here the
+papers are read as soon as the app is open, and again within a minute when a paper or a rule book was added. What was read is kept in the
+database (`paper_citations`), so a restart reads only the papers that changed; the first start of a changed reader reads them all.
 
-Nothing is written and nothing is shown from here: names only, remembered per paper; each caller's own scope still chooses the papers
+Nothing is shown from here: names only, remembered per paper; each caller's own scope still chooses the papers
 (`standards_inventory._citing_papers`). The reading itself runs in the look-up process (`helper_process.LOOKUP`), one paper at a time with a
 pause, so a page that needs the look-up process gets its turn. Off with the background jobs (`startup_warmup`).
 """
