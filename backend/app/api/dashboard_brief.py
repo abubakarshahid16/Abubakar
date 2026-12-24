@@ -113,8 +113,14 @@ class DashboardBriefOut(BaseModel):
     changes: list[ChangeOut]
 
 
-@router.get("/api/dashboard/brief", response_model=DashboardBriefOut, responses=schemas.ERRORS_422)
-def get_dashboard_brief(request: Request, scope: access.AccessScope = Depends(access.current_scope)) -> dict:
+@router.get(
+    "/api/dashboard/brief",
+    response_model=DashboardBriefOut,
+    responses=schemas.ERRORS_422,
+)
+def get_dashboard_brief(
+    request: Request, scope: access.AccessScope = Depends(access.current_scope)
+) -> dict:
     """What needs a person, by when, how far the reading is and what changed: each count is the number of rows its own page lists."""
     reject_unknown_params(request, set())
     return dashboard_brief.brief(scope)

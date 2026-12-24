@@ -30,27 +30,60 @@ def fixed_day(monkeypatch, store):  # noqa: F811
     monkeypatch.setattr(settings, "document_register_enabled", True)
 
 
-def _query(n: int, due: str | None, status: str | None = None, at="2026-03-01T08:00:00Z") -> str:
+def _query(
+    n: int, due: str | None, status: str | None = None, at="2026-03-01T08:00:00Z"
+) -> str:
     number = f"CFC-0090{n}"
-    q = _mail(f"m{n}", at, number=number, files={f"a{n}.pdf": _form(f"Response required by: {due}" if due else "No date", number)})
+    q = _mail(
+        f"m{n}",
+        at,
+        number=number,
+        files={
+            f"a{n}.pdf": _form(
+                f"Response required by: {due}" if due else "No date", number
+            )
+        },
+    )
     if status:
         _set(q, status=status)
     with db.connect() as conn:
-        I.read_waiting([r[0] for r in conn.execute("SELECT document_id FROM query_attachments WHERE document_id IS NOT NULL")])
+        I.read_waiting(
+            [
+                r[0]
+                for r in conn.execute(
+                    "SELECT document_id FROM query_attachments WHERE document_id IS NOT NULL"
+                )
+            ]
+        )
     return q
 
 
 def _draft(query: str, at: str) -> None:
     with db.connect() as c:
-        c.execute("INSERT INTO query_drafts (id,query_id,version,answer,created_at) VALUES (?,?,1,'Invented reply.',?)", (f"d-{query}", query, at))
+        c.execute(
+            "INSERT INTO query_drafts (id,query_id,version,answer,created_at) VALUES (?,?,1,'Invented reply.',?)",
+            (f"d-{query}", query, at),
+        )
 
 
-def _paper(doc: str, *, status="ready", at="2026-03-09T09:00:00Z", role=None, number=None, revision=None) -> None:
+def _paper(
+    doc: str,
+    *,
+    status="ready",
+    at="2026-03-09T09:00:00Z",
+    role=None,
+    number=None,
+    revision=None,
+) -> None:
     with db.connect() as c:
-        c.execute("INSERT INTO documents (id,filename,sha256,size_bytes,stored_path,status,uploaded_at) VALUES (?,?,?,1,?,?,?)",
-                  (doc, f"{doc}.pdf", f"sha-{doc}", f"/x/{doc}", status, at))
-        c.execute("INSERT INTO document_classification (document_id, document_role, document_number, revision, suggested_by) VALUES (?,?,?,?,'none')",
-                  (doc, role, number, revision))
+        c.execute(
+            "INSERT INTO documents (id,filename,sha256,size_bytes,stored_path,status,uploaded_at) VALUES (?,?,?,1,?,?,?)",
+            (doc, f"{doc}.pdf", f"sha-{doc}", f"/x/{doc}", status, at),
+        )
+        c.execute(
+            "INSERT INTO document_classification (document_id, document_role, document_number, revision, suggested_by) VALUES (?,?,?,?,'none')",
+            (doc, role, number, revision),
+        )
 
 
 def _brief() -> dict:
@@ -70,13 +103,32 @@ def test_late_waiting_and_due_are_the_query_pages_own_rows():
     done = _query(6, "02 Mar 2026", "resolved")
     q = _brief()["queries"]
     assert (q["open"], q["dated"], q["undated"], q["due_later"]) == (5, 4, 1, 1)
-    assert [(r["id"], r["days_left"]) for r in q["late"]["rows"]] == [(late, -5)] and q["late"]["count"] == 1
-    assert q["waiting"]["count"] == 2 and q["waiting"]["rows"][0]["id"] == today  # the one due first is read first
-    assert {d["day"]: [r["id"] for r in d["queries"]] for d in q["due"] if d["queries"]} == {"2026-03-10": [today], "2026-03-12": [soon]}
-    assert len(q["due"]) == dashboard_brief.DAYS and done not in str(q)  # a closed query is never late
+    assert [(r["id"], r["days_left"]) for r in q["late"]["rows"]] == [(late, -5)] and q[
+        "late"
+    ]["count"] == 1
+    assert (
+        q["waiting"]["count"] == 2 and q["waiting"]["rows"][0]["id"] == today
+    )  # the one due first is read first
+    assert {
+        d["day"]: [r["id"] for r in d["queries"]] for d in q["due"] if d["queries"]
+    } == {"2026-03-10": [today], "2026-03-12": [soon]}
+    assert len(q["due"]) == dashboard_brief.DAYS and done not in str(
+        q
+    )  # a closed query is never late
     page = TestClient(app).get("/api/technical-queries").json()
-    rows = page if isinstance(page, list) else next(v for v in page.values() if isinstance(v, list))
-    assert sum(1 for r in rows if (r["inbox"]["days_left"] or 0) < 0 and r["inbox"]["status"] not in I.DONE) == q["late"]["count"]
+    rows = (
+        page
+        if isinstance(page, list)
+        else next(v for v in page.values() if isinstance(v, list))
+    )
+    assert (
+        sum(
+            1
+            for r in rows
+            if (r["inbox"]["days_left"] or 0) < 0 and r["inbox"]["status"] not in I.DONE
+        )
+        == q["late"]["count"]
+    )
 
 
 def test_queries_switched_off_are_null_never_zero(monkeypatch):
@@ -87,33 +139,60 @@ def test_queries_switched_off_are_null_never_zero(monkeypatch):
 def test_the_papers_part_counts_the_registers_own_rows():
     _paper("p1", role="CONTRACT_DOCUMENT", number="AB-1", revision="1")
     _paper("p2", number="AB-1", revision="2", at="2026-03-10T09:00:00Z")
-    _paper("p3", status="failed", at="2026-03-09T22:30:00Z")  # 01:30 on the 10th in Saudi Arabia
+    _paper(
+        "p3", status="failed", at="2026-03-09T22:30:00Z"
+    )  # 01:30 on the 10th in Saudi Arabia
     _paper("p4", status="extracting", at="2026-01-01T00:00:00Z")
     d = _brief()["documents"]
     assert (d["total"], d["ready"], d["reading"], d["not_searchable"]) == (4, 2, 1, 1)
-    assert sum(k["total"] for k in d["kinds"]) == d["total"] and all(k["total"] == k["ready"] + k["reading"] + k["not_searchable"] for k in d["kinds"])
-    assert {a["day"]: a["count"] for a in d["added"] if a["count"]} == {"2026-03-09": 1, "2026-03-10": 2}
+    assert sum(k["total"] for k in d["kinds"]) == d["total"] and all(
+        k["total"] == k["ready"] + k["reading"] + k["not_searchable"]
+        for k in d["kinds"]
+    )
+    assert {a["day"]: a["count"] for a in d["added"] if a["count"]} == {
+        "2026-03-09": 1,
+        "2026-03-10": 2,
+    }
     listing = TestClient(app).get("/api/register").json()
     assert d["needs"] == listing["needs"] and d["total"] == listing["total"]
-    assert {n: sum(1 for r in listing["rows"] if n in r["needs"]) for n in L.NEEDS} == {n["id"]: n["count"] for n in d["needs"]}
+    assert {n: sum(1 for r in listing["rows"] if n in r["needs"]) for n in L.NEEDS} == {
+        n["id"]: n["count"] for n in d["needs"]
+    }
     for need in d["needs"]:  # a figure is the length of the list it opens
-        assert TestClient(app).get(f"/api/register?needs={need['id']}").json()["total"] == need["count"]
+        assert (
+            TestClient(app).get(f"/api/register?needs={need['id']}").json()["total"]
+            == need["count"]
+        )
     assert [(s["number"], s["files"]) for s in d["same_number"]] == [("AB-1", 2)]
-    with db.connect() as c:  # a person links the two revisions: named on the row, no longer a thing to look at
-        c.execute("UPDATE document_classification SET superseded_by='p2' WHERE document_id='p1'")
+    with (
+        db.connect() as c
+    ):  # a person links the two revisions: named on the row, no longer a thing to look at
+        c.execute(
+            "UPDATE document_classification SET superseded_by='p2' WHERE document_id='p1'"
+        )
     assert _brief()["documents"]["same_number"] == []
 
 
 def test_changes_are_today_and_yesterday_only_newest_first():
     _paper("p1", at="2026-03-10T09:00:00Z")
     _paper("p2", at="2026-03-07T09:00:00Z")
-    old, new = _query(1, None, at="2026-03-01T08:00:00Z"), _query(2, None, at="2026-03-09T08:00:00Z")
+    old, new = (
+        _query(1, None, at="2026-03-01T08:00:00Z"),
+        _query(2, None, at="2026-03-09T08:00:00Z"),
+    )
     _draft(old, "2026-03-10T10:00:00Z")
     _draft(new, "2026-03-05T10:00:00Z")
     with db.connect() as c:
-        c.execute("INSERT INTO document_field_history (document_id,field,old_value,new_value,source,changed_by,changed_at) VALUES ('p1','revision',NULL,'3','person','u1','2026-03-09T12:00:00Z')")
+        c.execute(
+            "INSERT INTO document_field_history (document_id,field,old_value,new_value,source,changed_by,changed_at) VALUES ('p1','revision',NULL,'3','person','u1','2026-03-09T12:00:00Z')"
+        )
     got = [(c["what"], c["count"], c["query_id"]) for c in _brief()["changes"]]
-    assert got == [("reply_written", None, old), ("papers_added", 1, None), ("values_corrected", 1, None), ("query_received", None, new)]
+    assert got == [
+        ("reply_written", None, old),
+        ("papers_added", 1, None),
+        ("values_corrected", 1, None),
+        ("query_received", None, new),
+    ]
 
 
 def test_a_reader_gets_only_what_they_may_open():
@@ -122,8 +201,14 @@ def test_a_reader_gets_only_what_they_may_open():
     _query(1, "05 Mar 2026")
     scope = access.AccessScope(user_id="u2", allowed_document_ids=frozenset({"p1"}))
     said = dashboard_brief.brief(scope)
-    assert said["documents"]["total"] == 1 and said["documents"]["same_number"] == []  # the other file is not hinted at
-    assert said["queries"]["open"] == 0 and "p2" not in str(said) and said["changes"][0]["count"] == 1
+    assert (
+        said["documents"]["total"] == 1 and said["documents"]["same_number"] == []
+    )  # the other file is not hinted at
+    assert (
+        said["queries"]["open"] == 0
+        and "p2" not in str(said)
+        and said["changes"][0]["count"] == 1
+    )
 
 
 def test_it_reads_and_never_writes():

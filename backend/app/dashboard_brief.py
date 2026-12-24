@@ -58,33 +58,56 @@ def _query_line(row: dict, line: dict, about: dict) -> dict:
     }
 
 
-def _queries(scope: access.AccessScope, today) -> tuple[dict | None, list[tuple[dict, dict]]]:
+def _queries(
+    scope: access.AccessScope, today
+) -> tuple[dict | None, list[tuple[dict, dict]]]:
     """The queries' part (None: technical queries are switched off) and every visible query with its inbox line."""
     if not technical_queries.enabled():
         return None, []
     from . import technical_query_about
 
-    rows = technical_queries.list_queries(scope.user_id, scope.is_admin, scope.unrestricted)
-    may_open = None if scope.unrestricted else frozenset(scope.readable_with_attachments)
+    rows = technical_queries.list_queries(
+        scope.user_id, scope.is_admin, scope.unrestricted
+    )
+    may_open = (
+        None if scope.unrestricted else frozenset(scope.readable_with_attachments)
+    )
     with connect() as conn:
         inbox = technical_query_inbox.describe(conn, rows, may_open)
     about = technical_query_about.lines(rows, may_open)
     pairs = [(row, inbox[row["id"]]) for row in rows]
     owed = [(r, i) for r, i in pairs if i["status"] not in technical_query_inbox.DONE]
-    dated = sorted(((r, i) for r, i in owed if i["days_left"] is not None), key=lambda p: (p[1]["days_left"], p[0]["id"]))
+    dated = sorted(
+        ((r, i) for r, i in owed if i["days_left"] is not None),
+        key=lambda p: (p[1]["days_left"], p[0]["id"]),
+    )
     late = [p for p in dated if p[1]["days_left"] < 0]
     waiting = [p for p in owed if p[1]["status"] == technical_query_inbox.AWAITING]
     # the one due first is read first; one without a date comes last, the oldest first
-    waiting.sort(key=lambda p: (p[1]["days_left"] is None, p[1]["days_left"] or 0, str(p[1]["received_at"] or "")))
+    waiting.sort(
+        key=lambda p: (
+            p[1]["days_left"] is None,
+            p[1]["days_left"] or 0,
+            str(p[1]["received_at"] or ""),
+        )
+    )
     due = [
-        {"day": (today + timedelta(days=n)).isoformat(), "queries": [_query_line(r, i, about) for r, i in dated if i["days_left"] == n]}
+        {
+            "day": (today + timedelta(days=n)).isoformat(),
+            "queries": [
+                _query_line(r, i, about) for r, i in dated if i["days_left"] == n
+            ],
+        }
         for n in range(DAYS)
     ]
     return {
         "open": len(owed),
         "dated": len(dated),
         "undated": len(owed) - len(dated),
-        "late": {"count": len(late), "rows": [_query_line(r, i, about) for r, i in late]},
+        "late": {
+            "count": len(late),
+            "rows": [_query_line(r, i, about) for r, i in late],
+        },
         "waiting": {
             "count": len(waiting),
             "by_kind": dict(Counter(r.get("ref_type") or "other" for r, _ in waiting)),
@@ -104,7 +127,13 @@ def _documents(scope: access.AccessScope, rows: list[dict], today) -> dict[str, 
     def stage(row: dict) -> str:
         """Searchable now; finished but not searchable (a failed or stopped reading, a scan with no words, a workbook); else being read."""
         s = status.get(row["document_id"])
-        return "ready" if s in states.ANSWERABLE_STATES else "not_searchable" if s in states.NOT_SEARCHABLE_STATES else "reading"
+        return (
+            "ready"
+            if s in states.ANSWERABLE_STATES
+            else "not_searchable"
+            if s in states.NOT_SEARCHABLE_STATES
+            else "reading"
+        )
 
     kinds: dict[str, Counter] = {}
     for row in rows:
@@ -118,14 +147,30 @@ def _documents(scope: access.AccessScope, rows: list[dict], today) -> dict[str, 
         "reading": every["reading"],
         "not_searchable": every["not_searchable"],
         "kinds": [
-            {"id": b, "label": label, "total": sum(kinds[b].values()), "ready": kinds[b]["ready"], "reading": kinds[b]["reading"],
-             "not_searchable": kinds[b]["not_searchable"]}
-            for b, label in R.BUTTONS if b in kinds
+            {
+                "id": b,
+                "label": label,
+                "total": sum(kinds[b].values()),
+                "ready": kinds[b]["ready"],
+                "reading": kinds[b]["reading"],
+                "not_searchable": kinds[b]["not_searchable"],
+            }
+            for b, label in R.BUTTONS
+            if b in kinds
         ],
-        "added": [{"day": (d := first + timedelta(days=n)).isoformat(), "count": added.get(d, 0)} for n in range(DAYS)],
+        "added": [
+            {
+                "day": (d := first + timedelta(days=n)).isoformat(),
+                "count": added.get(d, 0),
+            }
+            for n in range(DAYS)
+        ],
         "needs": L.needs_counts(rows),
         "same_number": _same_number(rows),
-        "boundary": L.boundary_words(len(set(scope.allowed_document_ids)) - len(L.library_ids(scope.allowed_document_ids))),
+        "boundary": L.boundary_words(
+            len(set(scope.allowed_document_ids))
+            - len(L.library_ids(scope.allowed_document_ids))
+        ),
     }
 
 
@@ -133,14 +178,29 @@ def _same_number(rows: list[dict]) -> list[dict]:
     """The numbers held in the most files, a few of them, each with one of its papers to open. It never says which one governs."""
     seen: set[str] = set()
     out = []
-    for row in sorted(rows, key=lambda r: (-len(r["same_number"]), str(r["number"] or ""), r["document_id"])):
+    for row in sorted(
+        rows,
+        key=lambda r: (
+            -len(r["same_number"]),
+            str(r["number"] or ""),
+            r["document_id"],
+        ),
+    ):
         if len(out) == SHOWN or not row["same_number"]:
             break
-        if row["document_id"] in seen or "same_number" not in row["needs"]:  # its revisions are linked: nobody has to look
+        if (
+            row["document_id"] in seen or "same_number" not in row["needs"]
+        ):  # its revisions are linked: nobody has to look
             continue
         seen |= {row["document_id"], *(o["document_id"] for o in row["same_number"])}
-        out.append({"document_id": row["document_id"], "number": row["number"], "title": row["title"] or row["name"],
-                    "files": len(row["same_number"]) + 1})
+        out.append(
+            {
+                "document_id": row["document_id"],
+                "number": row["number"],
+                "title": row["title"] or row["name"],
+                "files": len(row["same_number"]) + 1,
+            }
+        )
     return out
 
 
@@ -154,14 +214,27 @@ def _changes(rows: list[dict], queries: list[tuple[dict, dict]], today) -> list[
     yesterday = today - timedelta(days=1)
     day_of = technical_query_inbox.saudi_day
     recent = (today, yesterday)
-    start = datetime.combine(yesterday, time(0), technical_query_inbox.SAUDI).astimezone(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+    start = (
+        datetime.combine(yesterday, time(0), technical_query_inbox.SAUDI)
+        .astimezone(UTC)
+        .isoformat(timespec="seconds")
+        .replace("+00:00", "Z")
+    )
     out: list[dict] = []
 
     def counted(what: str, stamps: list[str]) -> None:
         for day in recent:
             of_day = [s for s in stamps if day_of(s) == day]
             if of_day:
-                out.append({"at": max(of_day), "what": what, "count": len(of_day), "ref": None, "query_id": None})
+                out.append(
+                    {
+                        "at": max(of_day),
+                        "what": what,
+                        "count": len(of_day),
+                        "ref": None,
+                        "query_id": None,
+                    }
+                )
 
     counted("papers_added", [r["uploaded_at"] for r in rows if r["uploaded_at"]])
     mine = {r["document_id"] for r in rows}
@@ -170,7 +243,8 @@ def _changes(rows: list[dict], queries: list[tuple[dict, dict]], today) -> list[
     by_hand = [
         r["changed_at"]
         for r in conn.execute(
-            "SELECT document_id, changed_at FROM document_field_history WHERE changed_at >= ? AND changed_by IS NOT NULL", (start,)
+            "SELECT document_id, changed_at FROM document_field_history WHERE changed_at >= ? AND changed_by IS NOT NULL",
+            (start,),
         )
         if r["document_id"] in mine
     ]
@@ -178,11 +252,23 @@ def _changes(rows: list[dict], queries: list[tuple[dict, dict]], today) -> list[
     for row, line in queries:
         if day_of(line["latest_at"]) in recent:
             what = "follow_up_received" if line["follow_up_at"] else "query_received"
-            out.append({"at": line["latest_at"], "what": what, "count": None, "ref": refs[row["id"]], "query_id": row["id"]})
+            out.append(
+                {
+                    "at": line["latest_at"],
+                    "what": what,
+                    "count": None,
+                    "ref": refs[row["id"]],
+                    "query_id": row["id"],
+                }
+            )
     if refs:
-        latest = conn.execute("SELECT query_id, MAX(created_at) AS at FROM query_drafts WHERE created_at >= ? GROUP BY query_id", (start,)).fetchall()
+        latest = conn.execute(
+            "SELECT query_id, MAX(created_at) AS at FROM query_drafts WHERE created_at >= ? GROUP BY query_id",
+            (start,),
+        ).fetchall()
         done = conn.execute(
-            "SELECT query_id, MAX(created_at) AS at FROM query_decisions WHERE decision = 'approve' AND created_at >= ? GROUP BY query_id", (start,)
+            "SELECT query_id, MAX(created_at) AS at FROM query_decisions WHERE decision = 'approve' AND created_at >= ? GROUP BY query_id",
+            (start,),
         ).fetchall()
         for what, found in (("reply_written", latest), ("reply_approved", done)):
             out += [{"at": r["at"], "what": what, "count": None, "ref": refs[r["query_id"]], "query_id": r["query_id"]}
