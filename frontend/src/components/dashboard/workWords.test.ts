@@ -31,7 +31,7 @@ describe("what a manager reads first (owner, 25 Dec 2026)", () => {
   it("counts only what surely waits for our approval; an approved reply may have gone out, so it stands apart", () => {
     expect(managerHeadline(work(cfc, sub))).toBe("16 contractor replies wait for our approval");
     expect(openQuestions(work(cfc, sub))).toEqual({ app: 5, engineer: 16, send: 20, all: 41 }); // a review is no question
-    expect(managerLead(work(cfc, sub))).toEqual({ late: "7 questions are past their date.", rest: "8 more are due within a week. 5 reviews wait for a signature." });
+    expect(managerLead(work(cfc, sub))).toEqual({ late: "7 approved replies are past their date.", rest: "8 questions are due within a week. 5 reviews wait for a signature." });
   });
   it("a quiet day says so, with nothing late", () => {
     expect(managerHeadline(work(kind("CFC", "CFC", 0)))).toBe("Nothing from a contractor waits");
@@ -46,7 +46,24 @@ describe("what a manager reads first (owner, 25 Dec 2026)", () => {
   it("one word under each door, the most pressing", () => {
     const at = (over: object) => ({ stages: { app: 0, engineer: 0, send: 0, record: 0, done: 1, ...over }, total: 1 });
     expect([cfc, sub, kind("TQ", "TQ", 3), kind("TQ", "TQ", 0, at({ send: 1 })), kind("TQ", "TQ", 0, at({ record: 1 })), kind("TQ", "TQ", 0, at({})), kind("t", "t", 0)].map(doorWords))
-      .toEqual(["7 late", "5 to sign", "3 to approve", "1 approved, sending not recorded", "1 to close", "all done", "none in the app yet"]);
+      .toEqual(["7 past their date", "5 to sign", "3 to approve", "1 approved, sending not recorded", "1 to close", "all done", "none here yet"]);
+  });
+  it("replies that wait are always a thing to decide, also when one of them has a later date", () => {
+    const [t] = firstThings(work(kind("TQ", "TQ", 10, { dated: 1 })), TODAY, day);
+    expect([t.key, t.stake]).toEqual(["order-TQ", "The replies are written."]); // no word about a missing deadline: one has one
+  });
+  it("never calls an approved reply late, nor says a deadline is kept that may be missed", () => {
+    const stages = { app: 0, engineer: 0, send: 7, record: 0, done: 0 }, sent = kind("CFC", "CFC", 0, { stages, late: 7, late_to_send: 7, dated: 7 });
+    expect(managerHeadline(work(sent))).toBe("7 approved replies have no sending recorded, and none waits for an engineer");
+    expect(managerHeadline(work(sent, sub))).toBe("5 items wait for an engineer");
+    expect(managerHeadline(work({ ...sent, late: 9 }))).toBe("2 CFCs are late");
+  });
+  it("a late form that already holds our text says so on the card; a late deliverable is no question", () => {
+    const [form] = firstThings(work(kind("CFC", "CFC", 0, { late: 3, late_with_text: 1 })), TODAY, day);
+    expect(form.stake).toBe("The contractor may still be waiting for an answer. 1 of the forms already holds our text, unsigned.");
+    const own = kind("deliverable", "deliverable", 2, { page: "deliverables", late: 1 });
+    expect(firstThings(work(own), TODAY, day)[0]).toMatchObject({ stake: "A late one can hold up the work that follows it.", advice: "ask who has the longest late one, and agree a new date." });
+    expect(managerLead(work(own))).toEqual({ late: "1 deliverable is late.", rest: "2 deliverables wait for an engineer." });
   });
 });
 
@@ -86,7 +103,7 @@ describe("what to do first", () => {
     const things = firstThings(work(SUB, TQ, CFC, kind("question", "other question", 1)), TODAY, day);
     expect(things.map((t) => t.key)).toEqual(["late-CFC", "soon-CFC", "order-TQ", "sign-submittal", "order-question"]);
     expect(things[0]).toMatchObject({ title: "Check and send the late CFC", search: "?kind=CFC&show=overdue", late: true });
-    expect(things[1].why).toBe("1 to approve and 1 to send. The first is due tomorrow.");
+    expect(things[1].why).toBe("1 to approve and 1 approved, not recorded as sent. The first is due tomorrow.");
     expect(things[2]).toMatchObject({ title: "Approve 65 TQs, the oldest first" });
     expect(things[2].items!.map((i) => i.id)).toEqual(["old", "next"]);
     expect(things[2].why).toContain("The oldest came 37 days ago.");

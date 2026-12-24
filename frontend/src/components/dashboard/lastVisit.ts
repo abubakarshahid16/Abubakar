@@ -1,3 +1,7 @@
+import { saudiDay } from "../../format/when";
+import type { DashboardBrief } from "../../api/dashboardBrief";
+import { groupChanges } from "./needsYou";
+
 /** WHEN THIS READER WAS LAST HERE (owner, 25 Dec 2026: a manager who opens the page every day must see at once what is new). Kept on this
  *  computer only, as one time and nothing else. A page opened again within half an hour is the same visit. */
 const KEY = "dashboard-last-visit";
@@ -18,4 +22,14 @@ export function visit(now: string, store: Pick<Storage, "getItem" | "setItem"> =
 export function sinceVisit<T extends { at: string }>(changes: readonly T[], before: string | null, yesterday: string): { rows: T[]; since: string | null } {
   if (before === null || before < yesterday) return { rows: [...changes], since: null };
   return { rows: changes.filter((c) => Date.parse(c.at) > Date.parse(before)), since: before };
+}
+
+/** What is new in lines, the loading of papers last. The server counts papers and reviews by the day, so on the day of the visit itself such a
+ *  count also holds what came before the visit: it is then said of that day, never as new since the visit. */
+export function newsLines(changes: DashboardBrief["changes"], since: string | null, today: string): Array<{ key: string; words: string; query_id: string | null }> {
+  const visited = since === null ? null : saudiDay(since);
+  const whole = (c: DashboardBrief["changes"][number]) => c.count === null || saudiDay(c.at) !== visited;
+  const day = visited === today ? "today" : "yesterday";
+  return [...groupChanges(changes.filter(whole), () => "new"), ...groupChanges(changes.filter((c) => !whole(c)), () => "day").map((c) => ({ ...c, words: c.words.replace(/\.$/, ` ${day}.`) }))]
+    .sort((a, b) => Number(a.key.includes("papers_added")) - Number(b.key.includes("papers_added")));
 }

@@ -91,7 +91,7 @@ export function DashboardBrief({ delivery, isAdmin, onRetry, onOpen, actions }: 
           <DoorsPart brief={brief} work={work} onOpen={onOpen} />
           <Pair>
             <Trend brief={brief} />
-            {brief.queries ? <OnCard><Deadlines queries={brief.queries} onOpen={onOpen} ahead /></OnCard> : null}
+            {brief.queries && (brief.queries.open > 0 || brief.queries.late.count > 0) ? <OnCard><Deadlines queries={brief.queries} onOpen={onOpen} ahead /></OnCard> : null}
           </Pair>
           <Findings brief={brief} missing={missing} onOpen={onOpen} library={list.filter((x) => QUIET.has(x.id))}
             who={<WhoAndWhy brief={brief} figures={people} onFigures={setPeople} naming={naming} onNamed={() => setNaming(null)} onOpen={onOpen} />} />

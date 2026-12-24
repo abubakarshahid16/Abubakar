@@ -14,8 +14,9 @@ import { Decisions, Doors, News, OpenBar, type Door } from "../kit/KitManager";
 import { WorkBoard, type WorkStage } from "../kit/KitWork";
 import { PaperSign } from "../kit/PaperSign";
 import { familyOf } from "../register/typeFamily";
-import { sinceVisit } from "./lastVisit";
-import { groupChanges, plural, shortTag, subjectOf, tagOf, type Target } from "./needsYou";
+import { newsLines, sinceVisit } from "./lastVisit";
+import { plural, shortTag, subjectOf, tagOf, type Target } from "./needsYou";
+import { loads } from "./insightWords";
 import { longDay, openItem, openKind } from "./workTargets";
 import { doorWords, firstThings, inOrder, managerHeadline, managerLead, openQuestions, outsideNote, waitNote, waitOf, wordsOf } from "./workWords";
 
@@ -38,7 +39,7 @@ export function ManagerBand({ work, eyebrow, note, children }: { work: Work; eye
           {note ? <p className="kit-band__updated">{note}</p> : null}
         </div>
         {q.all > 0 ? <OpenBar id="open-title" title={q.all === 1 ? "Where the 1 open contractor question stands" : `Where the ${q.all.toLocaleString("en-US")} open contractor questions stand`} shares={[
-          { key: "app", value: q.app, words: "Being written" }, { key: "engineer", value: q.engineer, words: "Wait for our approval" }, { key: "send", value: q.send, words: "Approved", note: "check whether they went out" },
+          { key: "app", value: q.app, words: "In work" }, { key: "engineer", value: q.engineer, words: "Wait for our approval" }, { key: "send", value: q.send, words: "Approved", note: "check whether they went out" },
         ]} /> : null}
       </div>
       {children}
@@ -51,10 +52,10 @@ const time = (iso: string) => formatSaudi(iso).split(", ")[1] ?? "";
 export function SinceLast({ brief, before, onOpen }: { brief: Brief; before: string | null; onOpen: Open }) {
   const yesterday = new Date(Date.parse(`${brief.today}T00:00:00+03:00`) - 86_400_000).toISOString(); // the days of this page are Saudi days
   const { rows, since } = sinceVisit(brief.changes, before, yesterday);
-  const when = since === null ? "yesterday" : saudiDay(since) === brief.today ? `your last visit at ${time(since)}` : `your last visit yesterday at ${time(since)}`;
-  const items = groupChanges(rows, () => "all").sort((a, b) => Number(a.key.includes("papers_added")) - Number(b.key.includes("papers_added"))).slice(0, NEW_SHOWN);
-  return <News title={items.length > 0 ? `New since ${when}:` : `Nothing new since ${when}.`}
-    items={items.map((c) => ({ key: c.key, text: c.words, onOpen: c.query_id ? () => onOpen({ view: "technicalQueries", id: c.query_id! }) : undefined }))} />;
+  const when = since === null ? "yesterday" : saudiDay(since) === brief.today ? `the last visit at ${time(since)}` : `the last visit yesterday at ${time(since)}`;
+  const lines = newsLines(rows, since, brief.today), more = lines.length - NEW_SHOWN;
+  return <News title={lines.length > 0 ? `New since ${when}:` : `Nothing new since ${when}.`} more={more > 0 ? `${more} more below.` : undefined}
+    items={lines.slice(0, NEW_SHOWN).map((c) => ({ key: c.key, text: c.words, onOpen: c.query_id ? () => onOpen({ view: "technicalQueries", id: c.query_id! }) : undefined }))} />;
 }
 
 const sign = (k: WorkKind) => <PaperSign type={k.sign} family={familyOf(k.sign)} />;
@@ -64,15 +65,16 @@ export function DecisionPart({ work, today, people, actions, onName, onOpen }: {
   const things = firstThings(work, today, longDay);
   if (things.length === 0) return <Decisions id="first-title" title="Nothing waits for a decision today" decisions={[]} aside={actions} />;
   const first = things.slice(0, DECISIONS), then = things.slice(DECISIONS);
-  const whoOf = (k: WorkKind) => (people ? people.people[k.id] ?? NOBODY : undefined);
+  const named = new Set(loads(work.kinds).map((r) => r.id)); // only work that still waits has somebody named for it
+  const whoOf = (k: WorkKind) => (people && named.has(k.id) ? people.people[k.id] ?? NOBODY : undefined);
   return (
     <Decisions id="first-title" title={first.length === 1 ? "1 decision for you" : `${first.length} decisions for you`} aside={actions}
-      decisions={first.map((t) => ({
+      decisions={first.map((t) => { const who = t.key === "record" ? undefined : whoOf(t.kind), ask = who === NOBODY && people?.may_name === true; return {
         key: t.key, title: t.ask, stake: t.stake, detail: t.why, advice: t.advice, when: t.when, tone: t.late ? "late" as const : t.key.startsWith("soon") ? "soon" as const : undefined, sign: sign(t.kind),
-        who: whoOf(t.kind) === NOBODY && people?.may_name ? "name a person" : whoOf(t.kind), onName: whoOf(t.kind) === NOBODY && people?.may_name ? () => onName(t.kind.id) : undefined,
+        who: ask ? "name a person" : who, onName: ask ? () => onName(t.kind.id) : undefined,
         about: t.items?.map((i) => ({ key: i.id, name: i.query ? shortTag(i.query) : i.name, title: i.query && subjectOf(i.query) !== tagOf(i.query) ? subjectOf(i.query) : i.text ?? undefined, onOpen: () => onOpen(openItem(t.kind, i)) })),
         go: t.go, onGo: () => onOpen(openKind(t.kind, t.search)),
-      }))}
+      }; })}
       then={then.map((t) => ({ key: t.key, title: t.title, detail: t.why, onOpen: () => onOpen(openKind(t.kind, t.search)) }))} />
   );
 }

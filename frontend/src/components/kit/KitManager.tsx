@@ -14,7 +14,7 @@ export interface OpenShare { key: string; value: number; words: string; note?: s
 export function OpenBar({ id, title, shares }: { id: string; title: string; shares: OpenShare[] }) {
   const used = shares.filter((s) => s.value > 0);
   return (
-    <section className="kit-open-bar" aria-labelledby={id} style={{ "--kit-parts": used.map((s) => `minmax(92px, ${s.value}fr)`).join(" ") } as CSSProperties}>
+    <section className="kit-open-bar" aria-labelledby={id} style={{ "--kit-parts": used.map((s) => `minmax(min(122px, 30%), ${s.value}fr)`).join(" ") } as CSSProperties}>
       <h2 id={id}>{title}</h2>
       {used.map((s) => (
         <p key={s.key} className="kit-open-bar__share">
@@ -79,11 +79,11 @@ export function Doors({ id, title, doors, children }: { id: string; title: strin
 }
 
 /** What is new since this reader was last here, in one line. */
-export function News({ title, items }: { title: string; items: Array<{ key: string; text: string; onOpen?: () => void }> }) {
+export function News({ title, items, more }: { title: string; /** Said when more is listed further down. */ more?: string; items: Array<{ key: string; text: string; onOpen?: () => void }> }) {
   return (
     <section className="kit-new" aria-label={title}>
       <h2>{title}</h2>
-      <ul>{items.map((i) => <li key={i.key}>{i.onOpen ? <button type="button" className="kit-open" onClick={i.onOpen}>{i.text}</button> : i.text}</li>)}</ul>
+      <ul>{items.map((i) => <li key={i.key}>{i.onOpen ? <button type="button" className="kit-open" onClick={i.onOpen}>{i.text}</button> : i.text}</li>)}{more ? <li>{more}</li> : null}</ul>
     </section>
   );
 }

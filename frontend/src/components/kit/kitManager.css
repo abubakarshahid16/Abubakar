@@ -9,7 +9,7 @@
 
   /* the band: what is wrong on the left, how much waits for us on the right */
   & .kit-band:has(.kit-open-bar) { container: kit-open-band / inline-size; padding-block: 22px 18px; }
-  & .kit-band__pair { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 24px 56px; align-items: center; }
+  & .kit-band__pair { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 24px 48px; align-items: start; }
   & .kit-band__pair h1.kit-band__title { max-width: 24ch; }
   & .kit-band__pair .kit-band__lead { font-size: var(--size-lead); }
   & .kit-band__late { font-weight: var(--weight-strong); color: var(--kit-band-late); }
@@ -46,7 +46,7 @@
   /* what is new since the last visit */
   & .kit-new { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 18px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--kit-band-hover); font-size: var(--size-list); line-height: 1.5; color: var(--kit-band-soft); }
   & .kit-new h2 { margin: 0; font-size: inherit; line-height: inherit; font-weight: var(--weight-strong); color: var(--kit-band-accent); }
-  & .kit-new ul { display: flex; flex-wrap: wrap; gap: 2px 18px; margin: 0; padding: 0; list-style: none; }
+  & .kit-new ul { display: contents; list-style: none; }
   & .kit-new button.kit-open { font: inherit; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 
   /* one door a list */
@@ -63,9 +63,11 @@
   & .kit-door__words--late { font-weight: var(--weight-strong); color: var(--kit-panel-late); }
 
   & .kit-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 20px; }
+  & .kit-two > :only-child { grid-column: 1 / -1; }
   @container kit-manager (width < 860px) { & .kit-two { grid-template-columns: minmax(0, 1fr); } }
   @container kit-manager (width < 760px) { & .kit-doors > ul { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
   @container kit-manager (width < 540px) { & .kit-doors > ul { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @container kit-open-band (width < 1000px) { & .kit-band__pair .kit-band__lead { font-size: var(--size-text); } }
   @container kit-open-band (width < 760px) { & .kit-band__pair { grid-template-columns: minmax(0, 1fr); } }
 
   /* a part of the dark band on a light card: the same part with the page's own colours */
