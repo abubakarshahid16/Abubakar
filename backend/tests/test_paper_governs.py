@@ -160,6 +160,31 @@ def test_a_short_family_among_papers_the_reader_may_not_open_is_not_hinted_at(co
     ("This standard covers iron gates, including but not limited to toy gates.", ["iron gates, including but not limited to toy gates"], []),
     ("It does not apply to the following: \u2022 Toy pumps. \u2022 Wheel pumps. The following services are included in the scope: \u2022 Fire pumps.", [], ["Toy pumps", "Wheel pumps"]),
     ("It does not apply to: \u2022 Toy pumps. Pumps are described in SAES-Z-998. \u2022 Wheel pumps, nor does it cover their paint.", [], ["Toy pumps", "Wheel pumps", "their paint"]),
+    ("This standard doesn't cover toy gates.", [], ["toy gates"]),
+    ("This standard does not specifically cover toy gates.", [], ["toy gates"]),
+    ("This standard does not directly address toy gates.", [], ["toy gates"]),
+    ("This standard does not, however, apply to toy gates.", [], ["toy gates"]),
+    ("This standard does not govern toy gates.", [], ["toy gates"]),
+    ("This standard is not meant to cover toy gates.", [], ["toy gates"]),
+    ("This standard in no way covers toy gates.", [], ["toy gates"]),
+    ("Nothing in this standard covers toy gates.", [], ["toy gates"]),
+    ("This standard cannot in any sense be said to cover toy gates.", [], []),
+    ("This standard not only covers toy gates.", ["toy gates"], []),
+    ("This standard covers pumps that are neither portable nor toy, and covers their motors.", ["pumps that are neither portable nor toy, and covers their motors"], []),
+    ("It does not apply to: a) Toy pumps. b) It also covers fire pumps.", ["fire pumps"], ["Toy pumps"]),
+    ("It does not apply to: a) Toy pumps. b) The standard applies to fire pumps.", ["fire pumps"], ["Toy pumps"]),
+    ("This standard covers iron gates, wheel gates excluded.", ["iron gates"], ["wheel gates"]),
+    ("Toy gates are excluded from this standard.", [], ["Toy gates"]),
+    ("Toy gates are exempted from this standard.", [], ["Toy gates"]),
+    ("An evaluation can be used to exempt repairs of gates.", [], []),
+    ("While toy gates are not covered in this standard, they may be painted.", [], ["toy gates"]),
+    ("Toy gates are outside the scope of this standard.", [], ["Toy gates"]),
+    ("This standard covers painted gates and is applicable to all yards.", ["painted gates"], []),
+    ("It does not apply to: a) Toy gates, these are covered by SAES-Z-998.", [], ["Toy gates"]),
+    ("This standard covers IS instruments.", ["IS instruments"], []),
+    ("This standard covers can lids.", ["can lids"], []),
+    ("This standard covers No. 2 fuel oil tanks.", ["No. 2 fuel oil tanks"], []),
+    ("This standard covers the following: a) Iron gates, except toy gates. b) Brass gates.", ["Iron gates", "Brass gates"], ["toy gates"]),
     ("This standard covers iron gates, excluding: a) Toy gates. b) Wheel gates.", ["iron gates"], ["Toy gates", "Wheel gates"]),
     ("This standard also covers fire pumps excluded from SAES-Z-998.", ["fire pumps"], []),
     ("This standard covers iron gates except notes to the smith are given in Section 5.4.", ["iron gates"], []),
@@ -328,3 +353,60 @@ def test_a_paper_that_names_itself_is_not_one_of_those_that_send_there(conn):  #
     _paper("s1", "SAES-Z-981.pdf", [sentence])
     _read(conn, "w", "s0", "s1")
     assert G.procedures_for("deviation", allowed={"w", "s0", "s1"}) == []
+
+
+def test_where_a_scan_and_a_typed_page_say_it_a_hidden_paper_changes_nothing(conn):  # noqa: F811
+    _paper("w", "SAES-Z-990.pdf", ["x"])
+    scan = "Any deviation from this standard shall follow SAES-Z-990 and the form QWEP-7."
+    for n in range(3):
+        _paper(f"s{n}", f"SAES-Z-98{n}.pdf", ["", "Any deviation from this standard shall follow SAES-Z-990."])
+        with connect() as c:
+            c.execute("INSERT INTO page_ocr (document_id, page_no, text, char_count, engine, model, dpi, box_count, seconds, recognised_at, batch_no)"
+                      " VALUES (?, 1, ?, 1, 'x', 'x', 1, 1, 0, 'now', 1)", (f"s{n}", scan))  # fmt: skip
+    _read(conn, "w", "s0", "s1", "s2")
+    ids = {"w", "s0", "s1", "s2"}
+    before = G.procedures_for("deviation", allowed=ids)
+    assert (before[0]["guessed"], [x["page"] for x in before[0]["named_at"]]) == (False, [2, 2, 2])
+    _paper("h", "QWEP-1.pdf", ["x"])
+    _company("h", "QWEP-1")
+    for doc in (*ids, "h"):
+        P.read(conn, doc)
+    assert G.procedures_for("deviation", allowed=ids) == before
+
+
+def test_only_scans_send_there_and_it_is_guessed(conn):  # noqa: F811
+    _paper("w", "SAES-Z-990.pdf", ["x"])
+    for n in range(3):
+        _paper(f"s{n}", f"SAES-Z-98{n}.pdf", [""])
+        with connect() as c:
+            c.execute("INSERT INTO page_ocr (document_id, page_no, text, char_count, engine, model, dpi, box_count, seconds, recognised_at, batch_no)"
+                      " VALUES (?, 1, 'Any deviation shall follow SAES-Z-990.', 1, 'x', 'x', 1, 1, 0, 'now', 1)", (f"s{n}",))  # fmt: skip
+    _read(conn, "w", "s0", "s1", "s2")
+    (row,) = G.procedures_for("deviation", allowed={"w", "s0", "s1", "s2"})
+    assert (row["why"], row["guessed"]) == ("named", True)
+
+
+def test_a_mark_of_a_list_on_a_line_of_its_own_is_no_page_head():
+    pages = [(n, "\u2022\nInvented Yard Book\n1.2\nwords") for n in range(1, 5)]
+    assert G.frame_of(pages) == {"invented yard book", "words"}
+
+
+def test_a_standard_with_a_clause_headed_so_does_not_rule_the_request(conn):  # noqa: F811
+    _paper("k", "SAES-Z-970.pdf", ["1.1 Deviation Requests\n1.2 Paint of the yard."], chunks=[("1.1", 1, "1.1 Deviation Requests"), ("1.2", 1, "1.2 Paint of the yard.")])
+    _read(conn, "k")
+    assert G.procedures_for("deviation", allowed={"k"}) == []
+
+
+@pytest.mark.parametrize("sentence, kinds", [
+    ("Any interface shall be painted in accordance with SAES-Z-990.", []),
+    ("Any deviation from this standard is not allowed without a waiver, which shall follow SAES-Z-990.", ["deviation"]),
+    ("Any deviation from SAES-Z-001 shall follow SAES-Z-990.", ["deviation"]),
+])  # fmt: skip
+def test_which_sentences_send_a_request_to_a_paper(sentence, kinds):
+    assert [f["request"] for f in G.follows_of([(1, sentence)])] == kinds
+
+
+def test_at_most_two_hundred_tables():
+    letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    pages = [(n + 1, "\n".join(f"Table {a}{n} - Invented size of gate {a}{n}" for a in letters)) for n in range(10)]
+    assert len(G.tables_of(pages)) == 200

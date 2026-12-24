@@ -34,13 +34,23 @@ _NEXT = re.compile(
     r"^(?:\d{1,2}(?:\.0)?\.?\s+)?(?:CONFLICTS?\b.{0,40}|REFERENCES?(?: DOCUMENTS?)?|(?:APPLICABLE|REFERENCE|RELATED) (?:DOCUMENTS?|CODES?|STANDARDS?).{0,40}|"
     r"DEFINITIONS?\b.{0,60}|(?:TERMS|ACRONYMS|ABBREVIATIONS)\b.{0,60}|RESPONSIBILIT(?:Y|IES)|GENERAL(?: REQUIREMENTS)?|MANDATES?)\s*:?$", re.I)
 _NEW_PART = re.compile(r"^\d{1,2}(?:\.0)?\.?\s+[A-Z][A-Za-z ,&/()-]{3,70}$")
-_V = r"(?:appl(?:y|ies|icable)|cover(?:s|ed)?|includ(?:e|es|ed)|address(?:es|ed)?|intended|required|extends?)"
+_V = r"(?:appl(?:y|ies|icable)|cover(?:s|ed)?|includ(?:e|es|ed)|address(?:es|ed)?|governs?|intended|required|extends?)"
+#: What may stand between "not" and the verb: "not, however, apply", "not meant to cover".
+_BETWEEN = r"(?:,? (?:\w+ly|however|therefore|itself|(?:meant|intended|designed) to|extend to),?){0,2}"
 _NOT = re.compile(
-    rf"\b(?:neither\b.{{0,80}}?\bnor\b.{{0,60}}?\b{_V}|nor (?:does|do|shall|is|are|will) (?:it|they|(?:this|these) \w+) {_V}|"
-    rf"(?:(?:does|do|shall|is|are|will|has|can) )?(?:not|never|no longer) {_V}|cover(?:s|ing)? no\b|"
-    r"exclud(?:e|es|ed|ing)|exclusions?|with the exception of|but not(?! limited)|except(?:ing)?(?: for)?|other than|outside the scope)\b", re.I)
-#: A full sentence, not a thing: a verb with no "that" or "which" before it.
-_FINITE = re.compile(r"^(?:(?!\b(?:that|which|who|whose|where|when|if)\b).)*?\b(?:is|are|was|were|shall|will|must|may|can|has|have)\b", re.I)
+    rf"\b(?:neither (?:this|the|it)\b.{{0,80}}?\bnor\b[^,;]{{0,60}}?\b{_V}|nor (?:does|do|shall|is|are|will) (?:it|they|(?:this|these) \w+) {_V}|"
+    rf"(?:(?:does|do|shall|is|are|will|has|can) )?(?:(?:not(?! only)|never|no longer|(?:does|do|is|are)n['\u2019]t){_BETWEEN}|in no way|nothing in (?:this|the) \w+(?: shall)?) {_V}|"
+    r"cover(?:s|ing)? no\b(?!\.? ?\d)|"
+    r"exclud(?:e|es|ed|ing)|exempt(?:ed)?(?= from)|exclusions?|with the exception of|but not(?! limited)|except(?:ing)?(?: for)?|other than|outside the scope)\b", re.I)
+#: A negative word before the covering verb: whatever the sentence says, it does not say that the thing is covered.
+_NEGATIVE = re.compile(r"\b(?:not(?! only)|never|nor|neither|nothing|none|cannot|no(?!\.? ?\d))\b|n['\u2019]t\b", re.I)
+#: A point of a list that is a statement of its own: "It also covers ...".
+_OWN = re.compile(r"^(?:it|they|(?:this|the|these) (?:\w+ )?(?:standards?|scope|procedure|document|specification|directive))\b(?:\s+\w+){0,3}?\s+(?:covers?|appl(?:y|ies)|includes?|address(?:es)?|governs?)\b", re.I)
+_VERB = r"(?:is|are|was|were|shall|will|must|may|can|has|have)"
+#: A full sentence, not a thing: a verb with no "that" or "which" before it. "IS instruments" and "can lids" have none.
+_FINITE = re.compile(rf"^(?:(?!\b(?:that|which|who|whose|where|when|if)\b).)+?\b{_VERB}\b")
+#: Where a second statement on the thing begins: "painted gates and is applicable to ...", "toy gates, these are covered by ...".
+_AND_IS = re.compile(rf"(?:\s*,\s*|\s+(?:and|but)\s+)(?:(?:these|they|it|this|all|and|but)\s+)?{_VERB}\b.*$", re.S)
 #: A line of the page's own frame.
 _PAGE_LINE = re.compile(r"\bpage\s+\d+(?:\s+of\s+\d+)?\b", re.I)
 _ITEM_NO = re.compile(r"^(?:\d{1,2}(?:\.\d{1,2}){0,3}\.?|[a-z][.)]|[ivx]{1,4}[.)]|[\u2022\u25aa\uf0b7\uf0a7\u25cf-])\s+", re.I)
@@ -70,7 +80,7 @@ _NO_ITEM = re.compile(
 def _sentences(clause: str) -> list[str]:
     """The sentences and numbered points of a clause; a point of a list is one of its own."""
     text = re.sub(r"\s+", " ", clause).strip()
-    parts = re.split(r"(?<=[.;:?])\s+(?=(?:[A-Z\u201c\"(\u2022\u25aa\uf0b7\uf0a7\u25cf]|\d{1,2}[.)\s]|[a-z][.)]\s|[ivx]{1,4}[.)]\s))|\s+(?=[\u2022\u25aa\uf0b7\uf0a7\u25cf]\s*)", text)
+    parts = re.split(r"(?<=[.;:?])(?<!\bNo\.)\s+(?=(?:[A-Z\u201c\"(\u2022\u25aa\uf0b7\uf0a7\u25cf]|\d{1,2}[.)\s]|[a-z][.)]\s|[ivx]{1,4}[.)]\s))|\s+(?=[\u2022\u25aa\uf0b7\uf0a7\u25cf]\s*)", text)
     out: list[str] = []
     for p in parts:
         p = p.strip()
@@ -90,7 +100,7 @@ def frame_of(pages: list[tuple[int, str]]) -> frozenset[str]:
         lines = _lines(text)
         seen.update({_plain(ln) for ln in (*lines[:6], *lines[-4:])})
     least = max(2, min(3, len(pages)))
-    return frozenset(ln for ln, n in seen.items() if n >= least)
+    return frozenset(ln for ln, n in seen.items() if n >= least and re.search(r"[a-z]{3}", ln))  # a mark of a list is no page head
 
 
 def _plain(line: str) -> str:
@@ -140,6 +150,8 @@ def _item(words: str, short: frozenset[str] = frozenset()) -> str | None:
     words = re.sub(r"^(?:\d{1,2}(?:\.\d{1,2}){1,3}\s+)?(?:this|the) \w+ (?:does|shall) not (?:apply to|cover|include|address)\s+", "", words, flags=re.I)
     if _NO_ITEM.match(words) or re.search(r"\b(?:which|that|the|of|and|or)$", words) or not 3 <= len(words) or len(re.findall(r"[A-Za-z]", words)) < 3:
         return None
+    if _FINITE.match(words):
+        words = _AND_IS.sub("", words)
     if _FINITE.match(words) or not re.search(r"[A-Za-z]{3}", _without_numbers(words, short)):
         return None  # a sentence of its own, or only the number of a paper
     return words if len(words) <= ITEM_CHARS else words[:ITEM_CHARS].rsplit(" ", 1)[0] + " ..."
@@ -179,6 +191,8 @@ def items_of(clause: str, short: frozenset[str] = frozenset()) -> tuple[list[str
             shape = shape or mark
             if mark != shape:
                 listing = None
+        if _OWN.match(s):
+            listing = None
         said = _NOT.search(s)
         if said:
             before, rest = s[: said.start()].strip(" ,("), s[said.end() :]
@@ -186,15 +200,26 @@ def items_of(clause: str, short: frozenset[str] = frozenset()) -> tuple[list[str
                 excludes.append({"item": first, "see": _numbers_in(before, short)})
             if re.search(r"(?:appl\w+|extends?)$", said[0], re.I):
                 rest = re.sub(r"^\s*(?:to|for)\s+(?=\S)", " ", rest, flags=re.I)
-            item = _item(rest, short) if len(rest.split()) > 1 else _item(before, short)
-            if re.search(r"\b(?:is|are) not\b", said[0], re.I) and len(before.split()) >= 2:
-                item = _item(before, short)  # "Buried pipes are not covered by this standard"
-            opened = rest.rstrip().endswith(":")
+            if listing == "governs" and point:  # "b) Iron gates, except toy gates."
+                governs += [first] if (first := _item(before, short)) else []
+            item = _item(rest, short) if len(rest.split()) > 1 else None
+            is_out = re.search(r"\b(?<!that )(?<!which )(?:is|are|shall be)$", before, re.I)  # "Toy gates are excluded from this standard"
+            if (is_out and re.match(r"exclu|exempt|outside", said[0], re.I)) or re.search(r"\b(?:is|are) not\b", said[0], re.I) or len(rest.split()) <= 1:
+                thing = before[: is_out.start()].strip(" ,") if is_out else before
+                if _COVERS.search(thing + " "):  # "covers iron gates, wheel gates excluded": the last part only
+                    before, _, thing = thing.rpartition(",") if "," in thing else (thing, "", "")
+                    thing = re.sub(r"^\s*(?:but|and|while)\s+", "", thing)
+                thing = re.sub(r"^\s*(?:while|although|though)\s+", "", thing, flags=re.I)
+                if len(thing.split()) >= 2 or is_out:
+                    item, rest = (own, thing) if (own := _item(thing, short)) else (item, rest)  # "This standard is not meant to cover X": X
+            opened = s[said.end() :].rstrip().endswith(":")
             if opened:  # what is left out stands in the points below; these words only introduce them
                 listing, shape, item = "excludes", None, None
-            elif item and not (said[0].lower() == "excluded" and re.match(r"\s*(?:from|in|by)\b", rest)):  # "excluded from ABCD-41" is not left out here
+            elif item and not (said[0].lower() in ("excluded", "exempt", "exempted") and re.match(r"\s*(?:from|in|by)\b", rest)):  # "excluded from ABCD-41" is not left out here
                 excludes.append({"item": re.sub(r"^(?:to|from|by|for|are|is)\s+(?:this (?:\w+) (?:are|is)\s+)?", "", item, flags=re.I), "see": _numbers_in(rest, short)})
-                listing = None
+                listing = listing if point else None
+            if listing and point:
+                continue
             s = before
             if opened and _COVERS.search(s + " "):
                 governs += items_of(s + ".", short)[0]
@@ -210,6 +235,8 @@ def items_of(clause: str, short: frozenset[str] = frozenset()) -> tuple[list[str
             continue
         m = _COVERS.search(s)
         if not m or not re.search(r"\b(?:this|these|the|it|scope|purpose|document|standard|specification|procedure|directive)\b", s[: m.start() + 1], re.I):
+            continue
+        if _NEGATIVE.search(s[: m.start()]):
             continue
         whole = _TO_WHOM.sub("", m["rest"].strip(), count=1)
         rest = _RULES.sub("", whole, count=1)
@@ -281,7 +308,7 @@ REQUESTS = {
 _REQUEST = {k: re.compile(rf"\b(?:{v})\b", re.I) for k, v in REQUESTS.items()}
 #: A sentence that sends a request to a paper must speak of the request itself, not of a size or a voltage that deviates or varies.
 _SENT = {**_REQUEST, "deviation": re.compile(
-    r"\b(?:waivers?|concessions?|deviation requests?|requests? (?:for|to) deviat\w+|deviations? (?:from|to) (?:\w+ ){0,5}?(?:standards?|specifications?|requirements?|procedures?|documents?|codes?|contract|schedules?))\b", re.I),
+    r"\b(?:waivers?|concessions?|deviation requests?|requests? (?:for|to) deviat\w+|(?:any|all) deviations?(?=\s*$|\s+(?:shall|must)\b)|deviations? from [A-Z0-9]+(?:-[A-Z0-9]+)+|deviations? (?:from|to) (?:\w+ ){0,5}?(?:standards?|specifications?|requirements?|procedures?|documents?|codes?|contract|schedules?)\b)", re.I),
     "change": re.compile(rf"\b(?:{REQUESTS['change'].replace('|variations?', '')}|variation (?:orders?|requests?|notices?|proposals?)|variations? (?:to|of|in) the (?:contract|works?|scope))\b", re.I)}  # fmt: skip
 _NOT_ALLOWED = re.compile(r"\b(?:not (?:be )?(?:allowed|permitted|accepted|acceptable))\b", re.I)
 #: Words that as often name a part of the plant or a test as a request: a sentence on them says nothing on requests.
@@ -303,7 +330,7 @@ def request_of(words: str) -> str | None:
 
 def follows_of(pages: list[tuple[int, str]], short: frozenset[str] = frozenset()) -> list[dict]:
     """[{"request", "numbers", "page"}]: "any deviation from this standard shall follow ABCD-41" sends a kind of request to a numbered paper.
-    Every number of the sentence is kept: which of them a reader may be told of is decided when it is given (`procedures_for`)."""
+    Each page's are kept, and every number of the sentence: which of them a reader may be told of is decided when it is given (`procedures_for`)."""
     found: dict[tuple, dict] = {}
     for page, text in pages:
         flat = " ".join((text or "").split())
@@ -315,7 +342,7 @@ def follows_of(pages: list[tuple[int, str]], short: frozenset[str] = frozenset()
                 if kind in _ALSO_THINGS:
                     continue
                 if numbers and rx.search(sentence[: follow.start()]) and re.search(r"\bshall\b|\bmust\b", sentence):
-                    found.setdefault((kind, *map(number_key, numbers)), {"request": kind, "numbers": numbers, "page": page})
+                    found.setdefault((kind, page, *map(number_key, numbers)), {"request": kind, "numbers": numbers, "page": page})
     return list(found.values())
 
 
