@@ -11,7 +11,7 @@ import { Markdown } from "./Markdown";
 const PAGE = "/technicalQueries";
 const VIEW_WORDS: Record<string, string> = {
   ...Object.fromEntries(CHIPS.map((c) => [c.view, c.words])),
-  confirm: "Deadline to confirm", progress: "In progress", draft: "Draft", stopped: "Failed", closed: "Closed", waiting: "Awaiting approval",
+  record: "Reply on record", confirm: "Deadline to confirm", progress: "In progress", draft: "Draft", stopped: "Failed", closed: "Closed", waiting: "Awaiting approval",
 };
 const LINK = "font-medium text-signal-300 underline decoration-signal-500/40 underline-offset-2";
 

@@ -217,7 +217,7 @@ def test_a_list_names_exactly_the_queries_it_counts(question, expected):
 def test_what_needs_me_puts_the_late_ones_first_and_leaves_out_what_the_app_is_doing():
     got = ask("what needs my approval today")
     ids = [row["id"] for row in got["query_records"]["rows"]]
-    assert ids == ["q03", "q07", "q02"] and got["answer"].startswith("**3 technical queries** awaiting approval") and "3 more need a person" in got["answer"]
+    assert ids == ["q03", "q07", "q02"] and got["answer"].startswith("**3 contractor questions** awaiting approval") and "3 more need a person" in got["answer"]
     got = ask("what needs my attention")
     ids = [row["id"] for row in got["query_records"]["rows"]]
     assert ids[:4] == ["q03", "q07", "q04", "q02"]
@@ -234,7 +234,7 @@ def test_one_query_says_where_it_stands():
 def test_a_breakdown_adds_up_to_its_total():
     for by in ("contractor", "status", "discipline", "month", "kind"):
         got = ask(f"how many queries by {by}")["answer"]
-        assert got.startswith("**10 technical queries**") and sum(int(n) for n in re.findall(r"^- .+: (\d+)$", got, re.M)) == 10, got
+        assert got.startswith("**10 contractor questions**") and sum(int(n) for n in re.findall(r"^- .+: (\d+)$", got, re.M)) == 10, got
     assert "- ABC: 1\n" in ask("how many queries per contractor")["answer"]
 
 
@@ -319,7 +319,7 @@ def test_a_follow_up_is_not_a_new_query_and_is_said():
     with db.connect() as conn:
         mail(conn, "q03", "2026-12-24")
     got = ask("how many queries did we receive today")
-    assert got["answer"].startswith("**1 technical query**") and "1 older one also had a new e-mail in that time." in got["answer"]
+    assert got["answer"].startswith("**1 contractor question**") and "1 older one also had a new e-mail in that time." in got["answer"]
     assert (got["query_records"]["view"], got["query_records"]["view_count"]) == ("today", 2)  # what the page's own chip holds
 
 
@@ -327,9 +327,9 @@ def test_a_follow_up_is_not_a_new_query_and_is_said():
 
 
 def test_only_the_queries_the_person_may_see():
-    assert "11 technical queries" in ask("how many queries", admin=True)["answer"]
-    assert "**1 technical query**" in ask("how many queries", user="u2")["answer"]
-    assert "**0 technical queries**" in ask("how many queries", user=None)["answer"]
+    assert "11 contractor questions" in ask("how many queries", admin=True)["answer"]
+    assert "**1 contractor question**" in ask("how many queries", user="u2")["answer"]
+    assert "**0 contractor questions**" in ask("how many queries", user=None)["answer"]
     assert "There is no TQ-9099" in ask("status of TQ-9099")["answer"]
     for question, _ in COUNTS + LISTS:
         assert "Hidden" not in json.dumps(ask(question))
@@ -380,6 +380,8 @@ def test_a_record_made_to_try_the_app_is_left_out_and_named():
         conn.execute("UPDATE technical_queries SET title_short='Test pressure of the hydrotest' WHERE id='t2'")
     got = ask("how many TQs")["answer"]
     assert got.startswith("**7 TQs**") and "Not counted: 1 test record (INV-ABC-XYZ-TQ-99999)." in got
+    records = ask("what needs my approval")["query_records"]
+    assert (records["view"], records["view_count"]) == ("waiting", 4)  # its link opens a list that leaves the test record out too
     assert "t1" not in named("what needs my approval") and "t2" in named("what needs my approval") and named("which TQs are overdue") == ["q03"]
     assert named("status of TQ-99999") == ["t1"]
 
@@ -531,7 +533,7 @@ def test_every_figure_of_the_first_screen_is_the_answer_to_its_own_question():
     assert {f["key"]: f["count"] for f in got["figures"]} == {"overdue": 3, "ready": 2, "waiting": 3, "came": 3}
     for f in got["figures"]:
         assert number(f["ask"]) == f["count"], (f, ask(f["ask"])["answer"])
-    assert got["first"].startswith("3 queries are overdue. Start there, and check first whether a reply") and ask(got["first_ask"])["answer"].startswith("**3 technical queries** overdue")
+    assert got["first"].startswith("3 contractor questions are overdue. Start there, and check first whether a reply") and ask(got["first_ask"])["answer"].startswith("**3 contractor questions** overdue")
     assert "Hidden" not in json.dumps(got) and chat_queries.brief(user_id=None, readable=frozenset())["figures"][0]["count"] == 0
 
 
@@ -569,6 +571,8 @@ def test_a_reply_on_record_is_neither_open_nor_late_and_every_count_names_it(tmp
         assert note in got or question == "what needs my approval", question
         assert "q03" not in named(question), question
     assert named("which queries have a reply on record") == ["q03"]
+    records = ask("which queries have a reply on record")["query_records"]
+    assert (records["view"], records["view_count"]) == ("record", 1)
     one = ask("status of TQ-9053")["answer"]
     assert "**reply on record**" in one and "A reply of 19 Dec 2026 is on record (invented register); the app did not send it. The app does not hold that reply." in one
     form = ask("status of TQ-9054")["answer"]

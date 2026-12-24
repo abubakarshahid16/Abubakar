@@ -4,7 +4,7 @@
  * counts come from code, other questions go to Chat's own engine through Chat's own gates. It opens pages and lists. It approves, sends and
  * deletes nothing: there is no such button here. On the Chat page itself it is not drawn: that page is the assistant.
  */
-import { type KeyboardEvent, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, type KeyboardEvent, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 
 import { api } from "../../api/client";
 import { titleForView } from "../../routing";
@@ -13,10 +13,12 @@ import { QueryRecordsAnswer } from "../chat/QueryRecordsAnswer";
 import { UserMessage } from "../chat/UserMessage";
 import { ErrorState } from "../states";
 import type { ViewId } from "../Shell";
+import type { AssistantQuery } from "../../types/api";
 import { AssistantFindingsList, useAssistantFindings } from "./AssistantFindingsList";
+import { AssistantPapers, type FoundPapers, findPapers } from "./AssistantPapers";
 import { AssistantQueryCard, useOpenQuery } from "./AssistantQueryCard";
 import { AssistantMark, AssistantToday, useAssistantBrief } from "./AssistantToday";
-import { LONGEST, asksToOpen, cardAnswers, pageHelp, pageMeant, shortRef } from "./pages";
+import { LONGEST, asksToOpen, cardAnswers, pageHelp, pageMeant, paperMeant, shortRef } from "./pages";
 import { useAssistantThread } from "./useAssistantThread";
 import "./assistant.css";
 import "./dock.css";
@@ -55,6 +57,9 @@ export function AssistantDock(props: AssistantDockProps) {
   );
 }
 
+/** An answer given beside the conversation, without its engine: the open query's own card, or the papers found. `after`: the messages before it. */
+type Aside = { key: number; after: number; question: string } & ({ query: AssistantQuery } | { found: FoundPapers });
+
 /** Mounted once it was opened and kept while closed or on the Chat page, so an answer being written is not lost. */
 function Panel({ open, ...rest }: AssistantDockProps & { open: boolean; onClose: () => void }) {
   const [used, setUsed] = useState(false);
@@ -72,7 +77,10 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
   const top = useRef<HTMLDivElement>(null);
   const queryId = technicalQueries && view === "technicalQueries" && recordId && recordId !== "gmail-return" ? recordId : null;
   const [query, readQuery] = useOpenQuery(open ? queryId : null);
-  const fresh = messages.length === 0 && !writing;
+  const [asides, setAsides] = useState<Aside[]>([]);
+  const [looking, setLooking] = useState(false);
+  const busy = Boolean(writing) || looking;
+  const fresh = messages.length === 0 && !writing && asides.length === 0;
   const brief = useAssistantBrief(open && technicalQueries && fresh && !queryId);
   const found = useAssistantFindings(open && technicalQueries && fresh && !queryId);
   const help = pageHelp(view, titleForView(view).split(" · ")[0]);
@@ -84,24 +92,30 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
   /** where the person is when an answer comes: a page is opened for them only if they are still there */
   const here = useRef("");
   here.current = open ? `${view}/${recordId ?? ""}` : "";
-  /** the open query's card, called back under the conversation */
-  const [card, setCard] = useState(false);
-  useEffect(() => setCard(false), [queryId]);
 
   useEffect(() => { if (open) box.current?.focus(); }, [open]);
-  // an answer is read from its question down; one being written, and the card called back, from the foot
-  useEffect(() => { if (messages.length > 0) turn.current?.scrollIntoView?.({ block: "start" }); }, [messages.length]);
+  // an answer is read from its question down, whoever gave it; one being written, from the foot
+  useEffect(() => { if (messages.length + asides.length > 0) turn.current?.scrollIntoView?.({ block: "start" }); }, [messages.length, asides]);
   useEffect(() => { if (failure) (fresh ? top : end).current?.scrollIntoView?.({ block: "nearest" }); }, [failure, fresh]);
-  useEffect(() => { if (writing || card) end.current?.scrollIntoView?.({ block: "nearest" }); }, [Boolean(writing), writing?.steps.length, card]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (writing) end.current?.scrollIntoView?.({ block: "nearest" }); }, [Boolean(writing), writing?.steps.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const send = async (raw: string, paper = reading) => {
+  /** `inside`: asked again after the papers' names were not what the person meant */
+  const send = async (raw: string, paper = reading, inside = false) => {
     const asked = raw.trim();
-    if (!asked || writing) return;
+    if (!asked || busy) return;
     setText("");
     const page = pageMeant(asked);
     if (page) { if (page === "chat" && thread.id) onOpenChat(thread.id); else onOpen(`/${page}`); return; }
-    if (queryId && cardAnswers(asked) && await readQuery()) { setCard(true); return; }
-    setCard(false);
+    const beside = (answer: { query: AssistantQuery } | { found: FoundPapers }) => setAsides((all) => [...all, { key: all.length, after: messages.length, question: asked, ...answer }]);
+    const words = !paper && !inside && paperMeant(asked);
+    if (words || (queryId && cardAnswers(asked))) {
+      setLooking(true);
+      const found = words ? await findPapers(words) : null;
+      const now = words ? null : await readQuery();
+      setLooking(false);
+      if (found) { beside({ found }); return; }
+      if (now) { beside({ query: now }); return; }
+    }
     const from = here.current;
     const answered = await thread.ask(asked, { documentIds: paper ? [paper.id] : [], queryId });
     const rows = answered && (answered.query_records ?? answered.payload?.query_records)?.rows;
@@ -122,6 +136,14 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
     ? <p className="assistant-unread" role="alert">I could not read this as a count or a list, and Claude, which reads the rest, is not connected now. Try a full sentence, such as &ldquo;How many CFCs are waiting for approval?&rdquo;</p>
     : <ErrorState error={failure} />);
   const inChat = () => onOpenChat(thread.id);
+  const startNew = () => { setAsides([]); thread.startNew(); };
+  const last = asides[asides.length - 1];
+  const asidesAfter = (n: number) => asides.filter((a) => a.after === n).map((a) => (
+    <div key={`beside-${a.key}`} className="assistant-aside" ref={a === last && a.after === messages.length ? turn : undefined}>
+      <UserMessage message={{ text: a.question, carried_terms: [] }} />
+      {"query" in a ? <AssistantQueryCard query={a.query} /> : <AssistantPapers found={a.found} busy={busy} onAsk={() => void send(a.question, null, true)} />}
+    </div>
+  ));
 
   return (
     <aside
@@ -131,7 +153,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
       <header className="assistant-dock__head">
         <AssistantMark />
         <div><p className="assistant-dock__name">Assistant</p><p className="assistant-dock__page">{query ? `Beside ${shortRef(query.ref)}` : `Beside ${help.name}`}</p></div>
-        {!fresh && <button type="button" onClick={thread.startNew} disabled={Boolean(writing)}>New</button>}
+        {!fresh && <button type="button" onClick={startNew} disabled={busy}>New</button>}
         {thread.id && <button type="button" aria-label="Open in Chat" title="Open in Chat" onClick={inChat} disabled={Boolean(writing)}>In Chat</button>}
         <button type="button" aria-label="Close the assistant" onClick={onClose}>✕</button>
       </header>
@@ -142,29 +164,29 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
         {fresh && query && <AssistantQueryCard query={query} />}
         {fresh && !queryId && brief && <AssistantToday brief={brief} limits onAsk={(q) => void send(q)} />}
         {fresh && !queryId && found && <AssistantFindingsList found={found} onAsk={(q) => void send(q)} />}
+        {asidesAfter(0)}
         {messages.map((m, i) => {
-          if (m.role === "user") return <div key={m.id} ref={i === messages.length - 2 ? turn : undefined}><UserMessage message={m} /></div>;
+          if (m.role === "user") return <div key={m.id} ref={i === messages.length - 2 && last?.after !== messages.length ? turn : undefined}><UserMessage message={m} /></div>;
           const records = m.query_records ?? m.payload?.query_records;
-          if (records) return <QueryRecordsAnswer key={m.id} records={records} />;
+          if (records) return <Fragment key={m.id}><QueryRecordsAnswer records={records} />{asidesAfter(i + 1)}</Fragment>;
           return (
-            <AssistantAnswer key={m.id} message={m} question={messages[i - 1]?.text ?? null} activeSource={null} onSelectSource={inChat}
+            <Fragment key={m.id}><AssistantAnswer message={m} question={messages[i - 1]?.text ?? null} activeSource={null} onSelectSource={inChat}
               onAsk={(q) => void send(q)} busy={Boolean(writing)}
               onFeedback={thread.id ? async (helpful) => {
                 const r = await api.chatFeedback(thread.id!, m.id, helpful);
                 if (r.ok) thread.setMessages((all) => all.map((x) => (x.id === m.id ? { ...x, feedback: helpful } : x)));
                 return r.ok;
-              } : undefined} />
+              } : undefined} />{asidesAfter(i + 1)}</Fragment>
           );
         })}
         {writing && <>
           <UserMessage message={{ text: writing.question, carried_terms: [] }} />
           <StreamingAnswer steps={writing.steps} text={writing.text} verification={writing.verification} onStop={thread.stop} stopping={writing.stopping} seconds={seconds} />
         </>}
-        {!fresh && card && query && <AssistantQueryCard query={query} />}
         {!fresh && failed}
         <div ref={end} />
       </div>
-      <p className="assistant-dock__said" role="status">{writing ? "The assistant is answering." : messages.length > 0 ? "The answer is ready." : ""}</p>
+      <p className="assistant-dock__said" role="status">{busy ? "The assistant is answering." : messages.length + asides.length > 0 ? "The answer is ready." : ""}</p>
 
       <footer className="assistant-dock__foot">
         {fresh && (
@@ -187,7 +209,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(text); } }}
           />
-          <button type="submit" disabled={!text.trim() || Boolean(writing)}>Ask</button>
+          <button type="submit" disabled={!text.trim() || busy}>Ask</button>
         </form>
         <p className="assistant-note">It opens pages and prepares answers. Approving and sending stay with you.</p>
       </footer>

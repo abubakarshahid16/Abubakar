@@ -62,7 +62,7 @@ _STATUS_WORDS: tuple[tuple[str, str], ...] = (
 _STATUS = tuple((re.compile(rf"\b(?:{words})\b"), status) for words, status in _STATUS_WORDS)
 #: The page's own filter that holds a status (`?show=`), when it has one.
 _VIEW = {OVERDUE: "overdue", inbox.AWAITING: "waiting", inbox.APPROVED: "approved", inbox.SENT: "sent", inbox.CLOSED: "closed",
-         inbox.FAILED: "stopped", inbox.DRAFT: "draft", inbox.IN_PROGRESS: "progress", CONFIRM: "confirm"}  # fmt: skip
+         inbox.FAILED: "stopped", inbox.ON_RECORD: "record", inbox.DRAFT: "draft", inbox.IN_PROGRESS: "progress", CONFIRM: "confirm"}  # fmt: skip
 _SAID = {OPEN: "still open", UNAPPROVED: "still open and not approved yet", OVERDUE: "overdue", UNDATED: "open with no deadline known", CONFIRM: "with a deadline to confirm",
          inbox.AWAITING: "awaiting approval", inbox.APPROVED: "approved, with no sending recorded", inbox.SENT: "with our reply sent", inbox.CLOSED: "closed",
          inbox.FAILED: "stopped with a fault", inbox.ON_RECORD: "with a reply on record that the app did not send", inbox.DRAFT: "in draft", inbox.IN_PROGRESS: "in progress"}  # fmt: skip
@@ -682,7 +682,7 @@ def _event_days(status: str) -> dict[str, set[date]]:
 
 
 def _n(count: int, kinds: tuple[str, ...]) -> str:
-    one, many = (kinds[0], f"{kinds[0]}s") if len(kinds) == 1 else ("technical query", "technical queries")
+    one, many = (kinds[0], f"{kinds[0]}s") if len(kinds) == 1 else ("contractor question", "contractor questions")
     return f"{count} {one if count == 1 else many}"
 
 
@@ -828,7 +828,7 @@ def _may_have_gone(rows: list[_Row]) -> list[str]:
 
 
 def _boundary(is_admin: bool) -> str:
-    over = "every query in the app" if is_admin else "the queries you may see: your own and those assigned to you"
+    over = "every contractor question in the app" if is_admin else "the contractor questions you may see: your own and those assigned to you"
     return f"Counted on {_date(inbox.today())} over {over}."
 
 
@@ -970,7 +970,7 @@ def _who_acts(question: str, text: str, every: list[_Row], is_admin: bool) -> di
         what, rows = "overdue, due today or awaiting approval", [r for r in pool if _has(OVERDUE, r) or r.line["days_left"] == 0 or r.status == inbox.AWAITING]
     rows.sort(key=_soonest)
     if not rows:
-        return _result(question, [f"{'No ' + ' or '.join(kinds) if kinds else 'No technical query'} is {what} now, so nobody has to act on that.", _boundary(is_admin)])
+        return _result(question, [f"{'No ' + ' or '.join(kinds) if kinds else 'No contractor question'} is {what} now, so nobody has to act on that.", _boundary(is_admin)])
     names = _people()
     held = Counter(names[r.row["assignee_user_id"]] for r in rows if r.row.get("assignee_user_id") in names)
     without = len(rows) - sum(held.values())
@@ -988,7 +988,7 @@ def _who_acts(question: str, text: str, every: list[_Row], is_admin: bool) -> di
 def _by_rules(question: str, text: str, today: date, user_id: str | None, is_admin: bool, readable: frozenset[str] | None, about: str | None) -> tuple[dict, bool] | None:
     """(the answer read by the word rules, whether every word of the question has its place)."""
     if _WHAT_DAY.match(text):
-        return _result(question, [f"Today is {today:%A}, {_date(today)} (Saudi time)."]), True
+        return _asks_back(question, f"Today is {today:%A}, {_date(today)} (Saudi time)."), True
     if about and _WHO_FOR_THIS.match(text):
         rows = _rows(user_id, is_admin, readable)
         if here := [r for r in rows if r.row["id"] == about]:
@@ -1209,7 +1209,7 @@ def _todo(question: str, every: list[_Row], is_admin: bool, unused: str = "", fo
     person = [r for r in rows if r.status not in (*inbox.DONE, inbox.AWAITING) and not r.line["next_action"].startswith("Wait")]
     first = sorted({r.row["id"]: r for r in [*late, *today, *waiting, *person]}.values(), key=_first)
     if not first:
-        return _result(question, ["Nothing among the technical queries needs you now.", _boundary(is_admin)])
+        return _result(question, ["No contractor question needs you now.", _boundary(is_admin)])
     parts = [(len(late), "overdue"), (len(today), "due today"), (len(waiting), "awaiting approval"), (len(person), "to finish or check")]
     said = ", ".join(f"{n} {words}" for n, words in parts if n)
     lines = [f"{_n(len(first), ())} need{'s' if len(first) == 1 else ''} a person: {said}. The most urgent come first."]
@@ -1230,8 +1230,8 @@ def _todo(question: str, every: list[_Row], is_admin: bool, unused: str = "", fo
     lines += [*_not_used(unused), *_tests(every)]
     if found is not None:
         found += first
-    lines.append(f"This covers the technical queries only, not reviews. {_boundary(is_admin)}")
-    return _result(question, lines, first, view="waiting" if waiting else None, view_count=sum(1 for r in every if r.status == inbox.AWAITING) if waiting else None,
+    lines.append(f"This covers the contractor questions (TQs and CFCs) only, not reviews. {_boundary(is_admin)}")
+    return _result(question, lines, first, view="waiting" if waiting else None, view_count=sum(1 for r in every if r.status == inbox.AWAITING and not r.test) if waiting else None,
                    start=START if len(first) > START else 0)
 
 
@@ -1409,7 +1409,7 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
     if got.read_as:
         lines.append(got.read_as)
     if got.unnamed:
-        lines.append("I read this as a question about the technical queries (TQs and CFCs).")
+        lines.append("I read this as a question about the contractor questions (TQs and CFCs).")
     if got.by:
         days = {k: max((d for d in v if _in(d, period)), default=None) for k, v in happened.items()} if event else None
         if DUE in got.statuses:  # due per month: the month of the deadline
@@ -1474,9 +1474,9 @@ def brief(*, user_id: str | None = None, is_admin: bool = False, readable: froze
     late = groups["overdue"]
     soon = sum(1 for r in rows if r.owed and r.line["days_left"] == 0)
     if late:
-        first, ask = f"{len(late)} {'query is' if len(late) == 1 else 'queries are'} overdue. Start there, and {CHECK_FIRST}.", "What is overdue?"
+        first, ask = f"{len(late)} {'contractor question is' if len(late) == 1 else 'contractor questions are'} overdue. Start there, and {CHECK_FIRST}.", "What is overdue?"
     elif soon:
-        first, ask = f"{soon} {'query is' if soon == 1 else 'queries are'} due today.", "Which queries are due today?"
+        first, ask = f"{soon} {'contractor question is' if soon == 1 else 'contractor questions are'} due today.", "Which queries are due today?"
     else:
         first, ask = None, None
     unknown = sum(1 for r in rows if _has(UNDATED, r))
@@ -1525,10 +1525,15 @@ def explain(item: dict[str, Any], *, user_id: str | None, is_admin: bool, readab
         missing.append("Nobody has confirmed the question yet: the app read it from the e-mail.")
     if not reply and r.owed:
         missing.append(str(item.get("draft_note") or "").strip() or "No reply has been written yet.")
-    if reply and r.owed and r.status != inbox.APPROVED:
+    marks = (item.get("ready") or technical_query_auto.ready(item)).get("marks") if reply and r.status not in inbox.DONE else None
+    if r.status == inbox.APPROVED and marks:  # the page still lists them after an approval: it must never say less here
+        missing.append("It is approved, but its page still lists points to check by hand.")
+    elif reply and r.owed and r.status != inbox.APPROVED:
         held = len((item.get("reply_holds") or {}).get("points") or technical_query_checked.points(draft))
         if held:
             missing.append(f"{held} sentence{'' if held == 1 else 's'} of the reply must be checked by an engineer before approval.")
+        elif marks:
+            missing.append("Its page lists points an engineer must check by hand.")
         missing.append("An engineer has not approved the reply.")
     return {"id": r.row["id"], "ref": _ref(r), "title": _titles([r])[r.row["id"]], "status": r.status, "deadline": _when(r) or None,
             "late": r.owed and (line["days_left"] or 0) < 0, "asks": asks, "asks_cut": asks_cut, "reply": reply, "reply_cut": reply_cut,
@@ -1583,9 +1588,9 @@ def _view(got: Asked, statuses: list[str], every: list[_Row], today: date) -> tu
     day = {r.row["id"]: date.fromisoformat(r.line["day"]) for r in every if r.line["day"]}
     if len(statuses) == 1 and statuses[0] in _VIEW:
         status = statuses[0]
-        return _VIEW[status], sum(1 for r in every if _has(status, r))
+        return _VIEW[status], sum(1 for r in every if _has(status, r) and not r.test)  # the page's filters leave a test record out too
     if got.period and not statuses and DUE not in got.statuses and got.period.first == got.period.last:
         for view, on in (("today", today), ("yesterday", today - timedelta(days=1))):
             if got.period.first == on:
-                return view, sum(1 for d in day.values() if d == on)
+                return view, sum(1 for r in every if not r.test and day.get(r.row["id"]) == on)
     return None, None
