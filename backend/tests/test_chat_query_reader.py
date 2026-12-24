@@ -371,7 +371,27 @@ def test_who_must_act_names_only_a_recorded_person():
     for question in ("who must act today?", "who should act first", "who is responsible for the late questions?", "who has to act on the late ones?"):
         out = ask(question)
         assert "None of them has a responsible person recorded, so I cannot say who must act" in out["answer"] and out["query_records"]["rows"][0]["id"] == "q03"
-    assert ask("who must sign the welding procedure") is None and ask("who is responsible for hydrotest") is None
+    for other in ("who must sign the welding procedure", "who is responsible for hydrotest", "who is responsible for this?", "who is responsible", "who should answer this"):
+        assert ask(other) is None
+    assert ids(ask("who must answer the cfcs")) == ["q07"] and ids(ask("who is responsible for the open cfcs")) == ["q07", "q08", "q09", "q10"]
+
+
+def test_who_must_answer_the_open_query_is_told_of_that_query():
+    def said(question, about):
+        return chat_queries.answer(question, user_id="u1", readable=frozenset(), about=about)
+
+    assert said("who is responsible for this query", "q07")["answer"].startswith("It is assigned to u1.")
+    out = said("who should answer this tq", "q03")
+    assert out["answer"].startswith("No responsible person is recorded for it.") and ids(out) == ["q03"]
+
+
+def test_which_comes_first_is_an_open_one_and_drops_no_condition():
+    week = ask("which tqs came this week and which should I answer first")["answer"]
+    assert week.startswith("Start with **INV-ABC-XYZ-TQ-09052**")
+    assert not ask("which tqs came in november and which should we answer first")["answer"].startswith("Start with")  # both are done
+    for more in ("which tqs are open and which must be sent before Sunday first", "which tqs are open and which is from Sample Steel first", "what is late and which should be sent first"):
+        out = ask(more)
+        assert out is None or "Start with" not in out["answer"]
 
 
 def test_the_day_is_known():

@@ -903,28 +903,48 @@ def answer(question: str, *, user_id: str | None = None, is_admin: bool = False,
 
 #: "... and which comes first", "... and which should we answer first" after a question that lists: the same list, the first one named.
 _WHICH_FIRST = re.compile(
-    r"\s+(?:(?:and|then|so)\s+)*(?:which|what)(?:\s+(?:one|ones|of\s+(?:them|these|those)))?\s+(?:comes?|goes|is|should|must|do|shall|needs?|has|to)\b(?:\s+(?!first\b)\w+){0,4}\s+first\b"
+    r"\s+(?:(?:and|then|so)\s+)*(?:which|what)(?:\s+(?:one|ones|of\s+(?:them|these|those)))?\s+(?:comes?|goes|is|should|must|do|shall|needs?|has|to)\b(?:\s+(?:be|we|i|to|do|done|answer|answered|handle|handled|come|go|act|on|start|started|with|urgent|most)){0,4}\s+first\b"
     r"(?:\s+(?:today|now|please|pls))*$"
 )
-#: Who must act: a person, not a query, is asked for.
+#: Who must act: a person, not a query, is asked for. The queries are named, or "act" alone is asked; never "this", never a paper's subject.
 _WHO_ACTS = re.compile(
-    r"^(?:(?:so|ok|and|then|please|pls|tell\s+me)\s+)*who\s+(?:(?:must|should|shall|has\s+to|have\s+to|needs?\s+to|will)\s+(?:act|do\s+something|work|reply|answer|move)|is\s+(?:responsible|in\s+charge|late))\b"
-    r"(?:\s+(?:first|today|now|next|this|week|on|for|of|the|these|those|them|late|overdue|waiting|open|tqs?|cfcs?|and|queries|query|ones?|please|pls))*$"
+    r"^(?:(?:so|ok|and|then|please|pls|tell\s+me)\s+)*who\s+(?:must|should|shall|has\s+to|have\s+to|needs?\s+to|will|is)\s+"
+    r"(?:act(?:\s+(?:first|today|now|next|please|pls))*"
+    r"|(?:act\s+on|work\s+on|reply\s+to|answer|responsible\s+for|in\s+charge\s+of)(?:\s+(?:the|our|all|open|late|overdue|waiting|and|of))*\s+(?:tqs|cfcs|iqs|queries|questions|ones)(?:\s+(?:and|tqs|cfcs|iqs|first|today|now|please|pls))*)$"
 )
+_WHO_FOR_THIS = re.compile(r"^who\b.*\b(?:responsible|in\s+charge|assigned|act|answer|reply)\b")
 _WHAT_DAY = re.compile(r"^(?:what|which)\s+(?:is\s+)?(?:(?:the\s+)?(?:date|day)\s+(?:is\s+)?(?:it\s+)?(?:today|now)|(?:the\s+)?today(?:\s+s)?\s+(?:date|day)|(?:date|day)\s+is\s+it)$")
 
 
-def _who_acts(question: str, every: list[_Row], is_admin: bool, late_only: bool) -> dict:
+def _people() -> dict[str, str]:
+    return {i: name for i, name in connect().execute("SELECT id, display_name FROM users") if name}
+
+
+def _start_with(out: dict, r: _Row) -> dict:
+    """The answer with the one to begin with said first."""
+    first = f"Start with **{_ref(r)}**: {r.status.lower()}{', ' + when if (when := _when(r)) else ''}. {r.line['next_action'].rstrip('.')}."
+    return out | {"answer": f"{first}\n{out['answer']}", "query_records": out["query_records"] | {"summary": f"{first}\n{out['query_records']['summary']}"}}
+
+
+def _who_acts(question: str, text: str, every: list[_Row], is_admin: bool) -> dict:
     """Who must act: the person a query is assigned to, where the app holds one; nobody is guessed."""
-    rows = [r for r in every if not r.test and (_has(OVERDUE, r) if late_only else r.owed and (_has(OVERDUE, r) or r.line["days_left"] == 0 or r.status == inbox.AWAITING))]
+    kinds = tuple(k for k in KINDS if re.search(rf"\b{k.lower()}s\b", text))
+    pool = [r for r in every if not r.test and r.owed and (not kinds or str(r.row.get("ref_type") or "").upper() in kinds)]
+    if re.search(r"\b(?:late|overdue)\b", text):
+        what, rows = "overdue", [r for r in pool if _has(OVERDUE, r)]
+    elif re.search(r"\bopen\b", text):
+        what, rows = "still open", pool
+    elif re.search(r"\bwaiting\b", text):
+        what, rows = "awaiting approval", [r for r in pool if r.status == inbox.AWAITING]
+    else:
+        what, rows = "overdue, due today or awaiting approval", [r for r in pool if _has(OVERDUE, r) or r.line["days_left"] == 0 or r.status == inbox.AWAITING]
     rows.sort(key=_soonest)
-    what = "overdue" if late_only else "overdue, due today or awaiting approval"
     if not rows:
         return _result(question, [f"Nothing is {what} now, so nobody has to act on that.", _boundary(is_admin)])
-    names = {i: name for i, name in connect().execute("SELECT id, display_name FROM users") if name}
+    names = _people()
     held = Counter(names[r.row["assignee_user_id"]] for r in rows if r.row.get("assignee_user_id") in names)
     without = len(rows) - sum(held.values())
-    lines = [f"**{_n(len(rows), ())}** {what}{_by_kind(rows, ())}."]
+    lines = [f"**{_n(len(rows), kinds)}** {what}{_by_kind(rows, kinds)}."]
     lines += [f"- {name}: {n} assigned" for name, n in held.most_common()]
     if without:
         which = "None of them has a" if not held else f"{without} of them {'has' if without == 1 else 'have'} no"
@@ -936,15 +956,26 @@ def _by_rules(question: str, text: str, today: date, user_id: str | None, is_adm
     """(the answer read by the word rules, whether every word of the question has its place)."""
     if _WHAT_DAY.match(text):
         return _result(question, [f"Today is {today:%A}, {_date(today)} (Saudi time)."]), True
+    if about and _WHO_FOR_THIS.match(text) and points_here(question):
+        rows = _rows(user_id, is_admin, readable)
+        if here := [r for r in rows if r.row["id"] == about]:
+            name = _people().get(here[0].row.get("assignee_user_id") or "")
+            out, line = _one("status", Asked(), rows, here), f"It is assigned to {name}." if name else "No responsible person is recorded for it."
+            return out | {"question": question, "answer": f"{line}\n{out['answer']}", "query_records": out["query_records"] | {"summary": f"{line}\n{out['query_records']['summary']}"}}, True
     if _WHO_ACTS.match(text):
-        return _who_acts(question, _rows(user_id, is_admin, readable), is_admin, bool(re.search(r"\b(?:late|overdue)\b", text))), True
-    if (tail := _WHICH_FIRST.search(text)) and tail.start():
-        found = _by_rules(text[: tail.start()], text[: tail.start()], today, user_id, is_admin, readable, None)
-        if found and (shown := found[0]["query_records"]["rows"]) and found[1]:
-            top = shown[0]
-            first = f"Start with **{top['ref']}**: {top['status'].lower()}{', ' + top['deadline'] if top['deadline'] else ''}. {top['next_action']}."
-            said = found[0] | {"question": question, "answer": f"{first}\n{found[0]['answer']}"}
-            return said | {"query_records": said["query_records"] | {"summary": f"{first}\n{said['query_records']['summary']}"}}, True
+        return _who_acts(question, text, _rows(user_id, is_admin, readable), is_admin), True
+    first = _WHICH_FIRST.search(text)
+    if first and first.start():  # "what is late and which comes first": the same list, and the one to begin with
+        text = text[: first.start()]
+        rows = _rows(user_id, is_admin, readable)
+        got = asked(text, [r.row for r in rows if not r.test], today)
+        if got is None or got.left or got.by or got.one or got.reference or got.pick:
+            return None
+        found: list[_Row] = []
+        got.listing = True
+        out = _todo(question, rows, is_admin, got.unused, found) if got.todo else _counted(question, got, rows, user_id, is_admin, today, found)
+        owed = [r for r in found if r.owed]
+        return (_start_with(out, min(owed, key=_late_first)) if owed else out), True
     if about and _stands(question) and (points_here(question) or asked(question, None, today) is None):
         rows = _rows(user_id, is_admin, readable)
         if here := [r for r in rows if r.row["id"] == about]:
@@ -1121,6 +1152,12 @@ def _soonest(r: _Row) -> tuple:
     return (left is None, left or 0, r.came or date.max, r.row["id"])
 
 
+def _late_first(r: _Row) -> tuple:
+    """The Dashboard's own order of what is late: the longest late first, then by its id."""
+    left = r.line["days_left"]
+    return (left is None, left or 0, r.row["id"] if left is not None else str(r.came or date.max), r.row["id"])
+
+
 #: How many a "what first" answer names before the rest (owner, 24 Dec 2026: the long approval list told nobody where to begin).
 START = 3
 
@@ -1129,13 +1166,16 @@ def _not_used(time: str) -> list[str]:
     return [f"This is how it stands today; \u201c{time}\u201d does not narrow it. For the ones with a date in that time, ask \u201cwhat is due {time}\u201d."] if time else []
 
 
-def _todo(question: str, every: list[_Row], is_admin: bool, unused: str = "") -> dict:
+def _todo(question: str, every: list[_Row], is_admin: bool, unused: str = "", found: list[_Row] | None = None) -> dict:
+    """`found`, here and in `_counted`, takes the queries the answer is about."""
     rows = [r for r in every if not r.test]
     late = sorted((r for r in rows if _has(OVERDUE, r)), key=lambda r: (r.status != inbox.APPROVED, _soonest(r)))  # the ones only to send stand first
     waiting = sorted((r for r in rows if r.status == inbox.AWAITING), key=_soonest)
     today = [r for r in rows if r.line["days_left"] == 0]
     person = [r for r in rows if r.status not in (*inbox.DONE, inbox.AWAITING) and not r.line["next_action"].startswith("Wait")]
     first = list({r.row["id"]: r for r in [*late, *today, *waiting, *person]}.values())
+    if found is not None:
+        found += first
     if not first:
         return _result(question, ["Nothing among the technical queries needs you now.", _boundary(is_admin)])
     parts = [(len(late), "overdue"), (len(today), "due today"), (len(waiting), "awaiting approval"), (len(person), "to finish or check")]
@@ -1209,7 +1249,7 @@ def _one(question: str, got: Asked, rows: list[_Row], here: list[_Row] = ()) -> 
     return _result(question, lines, found)
 
 
-def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, is_admin: bool, today: date) -> dict:
+def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, is_admin: bool, today: date, found: list[_Row] | None = None) -> dict:
     kinds = got.kinds
     of_kind = [r for r in every if not kinds or str(r.row.get("ref_type") or "").upper() in kinds]
     rows = [r for r in of_kind if not r.test]
@@ -1348,6 +1388,9 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
                                and (not got.discipline or r.discipline == got.discipline)]), _boundary(is_admin)]
     order = _soonest if set(got.statuses) & {OVERDUE, DUE, OPEN, inbox.AWAITING, UNDATED, CONFIRM, UNAPPROVED} else lambda r: (-(r.came or date.min).toordinal(), r.row["id"])
     named = sorted(rows, key=lambda r: (r.loaded and got.received, order(r))) if (got.listing and not got.by) or (where and len(rows) <= FEW and not got.by) else []
+    if found is not None:
+        found += rows
+        named = sorted(named, key=_late_first) if got.statuses == (OVERDUE,) else named
     if got.pick:
         def on(r: _Row) -> str:
             return str(max(happened.get(r.row["id"], {None}), key=str) or "") if event else str(r.line["received_at"] or "")
