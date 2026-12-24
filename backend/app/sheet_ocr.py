@@ -1,0 +1,369 @@
+"""A LARGE DRAWING IS READ IN PARTS (24 Dec 2026, Volume 4 of the contract).
+
+A drawing sheet (A3 to A0) often has its words drawn as lines: the text layer holds the signature stamps and nothing else. Two things
+kept such a page unread, and neither was said:
+  * the page went to recognition only under 100 letters, and the stamps give it 230;
+  * recognition makes the whole page at most `ocr_max_side_len` dots long. For an A0 sheet that is 43 dots an inch: no tag can be read.
+
+`is_thin` finds the page: sheet size, drawn, and a text layer too thin for its size. `lines` reads a DRAWN page of sheet size in
+overlapping parts, upright and turned (drawings carry text along both sides), with the English recogniser that lies beside the other
+models. A scan or a photo is no drawn page, however large its file says it is: it is read whole, as before.
+
+NOTHING READ IS LOST AT A SEAM. A line that a part's edge cuts is joined with its other half by the letters both halves read; when they
+do not agree, both stay. A reading is dropped only when it lies in a better reading of the same line, or on words the text layer has.
+
+Measured on a plot plan that has both, its text layer as the answer (700 different words, 77 equipment tags): whole page 204 words; in
+parts 576 words and 70 tags, 20 words that stand nowhere on it. It is recognised text: the page's text layer stays first and whole
+(`beside_text_layer`), and the page is marked as recognised like every other.
+
+Runs in the recognition worker. Nothing leaves the machine. The way back: OCR_SHEETS_IN_PARTS=false.
+"""
+
+from __future__ import annotations
+
+from difflib import SequenceMatcher
+from functools import lru_cache
+from pathlib import Path
+from typing import NamedTuple
+
+from . import errors, pdf_guard, stored_paths
+from .config import settings
+
+#: A sheet: a side of A3 or longer, in PDF points (`drawing_sheet.SHEET_SIDE`).
+SHEET_SIDE = 1150.0
+#: Letters a square inch of page. Under this a sheet's text layer misses words (15 sheets of Volume 4 looked at one by one: under 2 it
+#: held almost none of them, from 2 to 4 it lacked the title block). A sheet with its words as text holds far more.
+THIN = 4.0
+#: The page's drawing instructions with the forms it draws, in bytes: under this it is a scan, or a sheet with nothing on it.
+DRAWN_BYTES = 3000
+#: A page that pictures cover this far is a scan, unless it is drawn as well (a drawing may lie on a picture).
+SCAN_SHARE = 0.80
+#: One part, in dots, and how much two neighbours share: longer than a tag.
+PART, SHARED = 1000, 200
+#: More parts than an A0 sheet needs (54) by far: such a page is read whole, as before.
+MOST_PARTS = 150
+#: A line the recogniser is less sure of than this is left out: on a drawing it is a piece of the drawing.
+SURE = 0.60
+#: A reading this much inside a better one says nothing new.
+INSIDE = 0.80
+#: Letters two halves of a cut line must both have read, and how many beside them the edge may have spoiled.
+BOTH_READ, SPOILED = 3, 4
+#: Two halves of one line stand side by side this far.
+BESIDE = 0.70
+#: A text-layer word this many times as high as the line is a watermark across the sheet, not the line.
+WATERMARK = 2.5
+#: A wide sheet is told field by field, this many dots wide.
+FIELD = 2000
+_EDGE = 4
+
+
+class Line(NamedTuple):
+    text: str
+    score: float
+    box: tuple[float, float, float, float]
+    turned: bool = False
+    cut: bool = False
+    said: bool = False  # the text layer has words at this place
+
+
+def _sheet_size(page) -> bool:
+    return (
+        bool(settings.ocr_sheets_in_parts)
+        and max(page.rect.width, page.rect.height) >= SHEET_SIDE
+    )
+
+
+def is_drawn_sheet(page) -> bool:
+    """Drawn: enough drawing instructions, and not a scan with a hidden text layer (its text counts as instructions too)."""
+    from . import drawing_sheet
+
+    if not _sheet_size(page) or drawing_sheet._drawing_bytes(page) < DRAWN_BYTES:
+        return False
+    if drawing_sheet._picture_share(page) < SCAN_SHARE:
+        return True
+    seen = drawing_sheet.measure(page)
+    return bool(seen.note) or seen.items >= drawing_sheet.DRAWN_ITEMS
+
+
+def is_thin(page, chars: int) -> bool:
+    """A drawn sheet whose text layer cannot be all that stands on it."""
+    if not _sheet_size(page):
+        return False
+    inches = page.rect.width * page.rect.height / (72.0 * 72.0)
+    return chars / inches < THIN and is_drawn_sheet(page)
+
+
+@lru_cache(maxsize=1)
+def _recogniser():
+    """Built once in a worker."""
+    from . import ocr
+
+    return ocr._build_engine(
+        {
+            "Rec.model_path": str(
+                settings.ocr_model_dir / settings.ocr_sheet_rec_model
+            ),
+            "Det.unclip_ratio": 2.0,
+        }
+    )
+
+
+def _starts(length: float) -> range:
+    return range(0, max(1, int(length) - SHARED), PART - SHARED)
+
+
+def _box(points, turned: bool, height: int) -> tuple[float, float, float, float]:
+    """The box in the part's own dots; a part turned to the right is turned back."""
+    xs, ys = [float(p[0]) for p in points], [float(p[1]) for p in points]
+    x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+    return (y0, height - x1, y1, height - x0) if turned else (x0, y0, x1, y1)
+
+
+def _along(one: Line) -> tuple[float, float, float, float]:
+    """The box as the line is read: start, end, then its two sides. A turned line is read upwards."""
+    x0, y0, x1, y1 = one.box
+    return (-y1, -y0, x0, x1) if one.turned else (x0, x1, y0, y1)
+
+
+def _inside(a: tuple, b: tuple) -> float:
+    """The share of box `a` that lies in box `b`."""
+    wide, high = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
+    return max(0.0, wide) * max(0.0, high) / max(1.0, (a[2] - a[0]) * (a[3] - a[1]))
+
+
+def _letters(text: str) -> int:
+    return sum(c.isalnum() for c in text)
+
+
+def _says_no_more(one: Line, kept: Line) -> bool:
+    """`one` lies in `kept`, has no more letters, and `kept` is a line of about its height: a large false box takes no small tag with it
+    (a slice that an edge cut may be as thin as it likes)."""
+    a, b = _along(one), _along(kept)
+    if not one.cut and one.turned == kept.turned and b[3] - b[2] > 2 * (a[3] - a[2]):
+        return False
+    return (
+        _letters(one.text) <= _letters(kept.text)
+        and _inside(one.box, kept.box) >= INSIDE
+    )
+
+
+def _other_digit(a: str, b: str) -> bool:
+    """The two readings of one place differ in a digit: neither may win unseen."""
+    return any(
+        x != y and x.isdigit() and y.isdigit() for x, y in zip(a, b, strict=False)
+    )
+
+
+def _joined(one: Line, other: Line) -> Line | None:
+    """Two halves of a line that a part's edge cut, as one line; None when they are not that, or do not agree on the shared letters."""
+    if one.turned != other.turned:
+        return None
+    first, last = sorted((one, other), key=_along)
+    a, b = _along(first), _along(last)
+    side = min(a[3], b[3]) - max(a[2], b[2])
+    if b[0] >= a[1] or b[1] <= a[1] or side < BESIDE * min(a[3] - a[2], b[3] - b[2]):
+        return None
+    same = SequenceMatcher(
+        None, first.text, last.text, autojunk=False
+    ).find_longest_match()
+    head, tail = last.text[: same.b], first.text[same.a + same.size :]
+    if same.size < BOTH_READ or len(head) > SPOILED or len(tail) > SPOILED:
+        return None
+    letter = (a[1] - a[0]) / len(first.text)
+    if same.size * letter > (a[1] - b[0]) + 3 * letter:
+        return None  # more alike than the strip they share is long: a value that is repeated along the line
+    if _other_digit(tail, last.text[same.b + same.size :]) or _other_digit(
+        head[::-1], first.text[: same.a][::-1]
+    ):
+        return None
+    (x0, y0, x1, y1), (u0, v0, u1, v1) = first.box, last.box
+    box = (min(x0, u0), min(y0, v0), max(x1, u1), max(y1, v1))
+    return Line(
+        first.text[: same.a] + last.text[same.b :],
+        min(first.score, last.score),
+        box,
+        first.turned,
+    )
+
+
+def _join_cut(found: list[Line]) -> list[Line]:
+    whole, cut = (
+        [f for f in found if not f.cut],
+        sorted((f for f in found if f.cut), key=_along),
+    )
+    done: list[Line] = []
+    for (
+        one
+    ) in cut:  # in reading direction, so a line over three parts grows from its start
+        for i, before in enumerate(done):
+            both = _joined(before, one)
+            if both:
+                done[i] = both
+                break
+        else:
+            done.append(one)
+    return whole + done
+
+
+def _once(found: list[Line]) -> list[Line]:
+    """Each line once: cut halves joined, then the reading no edge cuts before the cut one, and the surer one first."""
+    kept: list[Line] = []
+    for one in sorted(_join_cut(found), key=lambda f: (f.cut, -f.score)):
+        if not any(_says_no_more(one, k) for k in kept):
+            kept.append(one)
+    return kept
+
+
+def _read_part(
+    engine, picture, at: tuple[int, int], whole: tuple[float, float]
+) -> list[Line]:
+    import numpy as np
+
+    high, wide = picture.shape[:2]
+    left, top = at
+    picture = np.repeat(picture[:, :, None], 3, axis=2)
+    out = []
+    for turned in (False, True):
+        seen = engine(
+            np.ascontiguousarray(np.rot90(picture, -1)) if turned else picture
+        )
+        if seen is None or not seen.txts:
+            continue
+        for points, text, score in zip(seen.boxes, seen.txts, seen.scores, strict=True):
+            across = max(p[1] for p in points) - min(p[1] for p in points) > 1.5 * (
+                max(p[0] for p in points) - min(p[0] for p in points)
+            )
+            if score < SURE or not str(text).strip() or (across and len(text) > 2):
+                continue  # a line that stands across is read in the other turn
+            x0, y0, x1, y1 = _box(points, turned, high)
+            cut = (
+                (x0 < _EDGE and left > 0)
+                or (y0 < _EDGE and top > 0)
+                or (x1 > wide - _EDGE and left + wide < whole[0] - 1)
+                or (y1 > high - _EDGE and top + high < whole[1] - 1)
+            )
+            out.append(
+                Line(
+                    str(text),
+                    float(score),
+                    (x0 + left, y0 + top, x1 + left, y1 + top),
+                    turned,
+                    cut,
+                )
+            )
+    return out
+
+
+def _parts(page, scale: float) -> list[tuple]:
+    """The parts that carry anything, as grey pictures, with the place of each."""
+    import numpy as np
+    import pymupdf
+
+    area, out = page.rect, []
+    drawn = page.get_displaylist()  # the sheet is worked out once, not for every part
+    for top in _starts(area.height * scale):
+        for left in _starts(area.width * scale):
+            part = pymupdf.IRect(left, top, left + PART, top + PART) & pymupdf.IRect(
+                area * scale
+            )
+            pix = drawn.get_pixmap(
+                matrix=pymupdf.Matrix(scale, scale),
+                clip=pymupdf.Rect(part) / scale,
+                alpha=0,
+                colorspace=pymupdf.csGRAY,
+            )
+            picture = (
+                np.frombuffer(pix.samples, np.uint8)
+                .reshape(pix.height, pix.stride)[:, : pix.width]
+                .copy()
+            )
+            if int(picture.max()) - int(picture.min()) > 40:
+                out.append((picture, (left, top)))
+    return out
+
+
+def lines(stored_path: str, page_no: int, engine=None) -> list[Line] | None:
+    """The page's lines, their boxes in dots of the page at `ocr_dpi`, in reading order. None: the page is read whole, as before (it is
+    no drawn sheet, or the English recogniser is not here, which is logged)."""
+    scale = settings.ocr_dpi / 72.0
+    if not Path(stored_paths.local(stored_path)).is_file():
+        return None  # the whole-page reading says what is wrong with the file
+    model = settings.ocr_model_dir / settings.ocr_sheet_rec_model
+    if engine is None and not model.is_file():
+        return errors.fell_back(
+            "sheet_ocr: no English recogniser; the sheet is read whole",
+            FileNotFoundError(model.name),
+            None,
+        )
+    with pdf_guard.open_pdf(stored_paths.local(stored_path)) as doc:
+        page = doc.load_page(page_no - 1)
+        if not is_drawn_sheet(page):
+            return None
+        whole = (page.rect.width * scale, page.rect.height * scale)
+        if len(_starts(whole[0])) * len(_starts(whole[1])) > MOST_PARTS:
+            return None
+        turn = page.rotation_matrix
+        text_layer = [tuple(_rect(w, turn, scale)) for w in page.get_text("words")]
+        parts = _parts(page, scale)
+    engine = engine or _recogniser()
+    found = [
+        line for picture, at in parts for line in _read_part(engine, picture, at, whole)
+    ]
+    read = [one._replace(said=_on_text(one.box, text_layer)) for one in _once(found)]
+    return _in_order(read, whole[0])
+
+
+def _rect(word, turn, scale: float):
+    import pymupdf
+
+    return (pymupdf.Rect(word[:4]) * turn).normalize() * scale
+
+
+def _on_text(box: tuple, words: list[tuple]) -> bool:
+    """The text layer has this line: its words cover most of the place. Place decides, not likeness: P-101A and P-101B are two pumps."""
+    x0, y0, x1, y1 = box
+    long_side = (x1 - x0) >= (y1 - y0)
+    covered = 0.0
+    for a0, b0, a1, b1 in words:
+        if ((b1 - b0) if long_side else (a1 - a0)) > WATERMARK * (
+            (y1 - y0) if long_side else (x1 - x0)
+        ):
+            continue
+        wide, high = min(x1, a1) - max(x0, a0), min(y1, b1) - max(y0, b0)
+        if (
+            wide > 0
+            and high > 0
+            and (high if long_side else wide)
+            > 0.3 * ((y1 - y0) if long_side else (x1 - x0))
+        ):
+            covered += wide if long_side else high
+    return covered > 0.6 * ((x1 - x0) if long_side else (y1 - y0))
+
+
+def _in_order(read: list[Line], width: float) -> list[Line]:
+    """Row by row (`ocr._rows`). A sheet wider than two fields is told field by field: read across an A0 sheet, a row would mix a tag at
+    the left with a note at the right."""
+    from . import ocr
+
+    fields: dict[int, list] = {}
+    for i, one in enumerate(read):
+        fields.setdefault(
+            int(one.box[0] // FIELD) if width > 2 * FIELD else 0, []
+        ).append((one.box[1], one.box[0], i))
+    return [
+        read[i]
+        for _, field in sorted(fields.items())
+        for row in ocr._rows(field)
+        for _, _, i in row
+    ]
+
+
+def beside_text_layer(stored_path: str, page_no: int, read: list[Line]) -> str:
+    """The page's text as extraction stores it, whole and first (so its tables still name the right lines), then what it does not say.
+    Empty when recognition adds nothing."""
+    from .quality import normalise_text
+
+    added = [one.text for one in read if not one.said]
+    with pdf_guard.open_pdf(stored_paths.local(stored_path)) as doc:
+        text = normalise_text(doc.load_page(page_no - 1).get_text("text") or "")
+    return "\n".join([text, *added] if text.strip() else added) if added else ""

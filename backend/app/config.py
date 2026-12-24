@@ -359,6 +359,10 @@ class Settings(SettingsExt, BaseSettings):
     ocr_threads: int = 1
     ocr_rec_batch: int = 2
     ocr_max_side_len: int = 2000
+    #: A drawing sheet (A3 side or longer) is recognised in parts at full size, with the English recogniser (`sheet_ocr`): made 2,000
+    #: dots long as a whole, its tags cannot be read. The way back: OCR_SHEETS_IN_PARTS=false.
+    ocr_sheets_in_parts: bool = True
+    ocr_sheet_rec_model: str = "en_PP-OCRv5_rec_mobile.onnx"
     #: Memory-bound, not CPU-bound, and ONE - corrected by measuring the real
     #: stage rather than one worker in isolation. Isolated workers peaked at
     #: 524-549 MB, which suggested two would fit in the 1.15 GiB free at demo

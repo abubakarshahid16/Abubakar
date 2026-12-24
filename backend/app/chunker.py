@@ -2947,7 +2947,8 @@ def _load_pages(conn, doc_id: str):
 
     Recognised text overrides the empty extraction that triggered it, and a
     recognised page has no extracted tables: the geometry belongs to the
-    extracted text, whose line numbers it addresses."""
+    extracted text, whose line numbers it addresses. They stay when the
+    recognised text begins with that text whole (`sheet_ocr`)."""
     has_tables = "tables_json" in {r["name"] for r in conn.execute(
         "PRAGMA table_info(pages)")}
     page_rows = conn.execute(
@@ -2955,6 +2956,7 @@ def _load_pages(conn, doc_id: str):
                   COALESCE(NULLIF(o.text, ''), REPLACE(p.text, char(8194), ' ')) AS text,  -- `number_pictures.MARK`
                   CASE WHEN o.page_no IS NULL OR o.text = '' THEN 0 ELSE 1 END
                       AS recognised,
+                  p.text AS own_text,
                   o.min_conf AS min_conf,
                   o.alphabet_violations AS viol,
                   o.alphabet_sample AS viol_sample,
@@ -2968,7 +2970,7 @@ def _load_pages(conn, doc_id: str):
     # a picture, an equation, a text box or a note that was read (`document_parts`) is searchable with its page, labelled
     pages = document_parts.folded(conn, doc_id, [(r["page_no"], r["text"]) for r in page_rows])
     raw_tables = {r["page_no"]: r["tables_json"] for r in page_rows
-                  if r["tables_json"] and not r["recognised"]}
+                  if r["tables_json"] and (not r["recognised"] or (r["own_text"] and r["text"].startswith(f"{r['own_text']}\n")))}
     return pages, raw_tables, page_rows
 
 
