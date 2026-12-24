@@ -89,8 +89,9 @@ KNN_MAX = 4096
 
 _lock = threading.RLock()
 _local = threading.local()
-#: set while the fill of the server's start runs beside the open app (`startup_in_background`)
-_filling = threading.Event()
+#: clear while the fill of the server's start runs beside the open app (`startup_in_background`)
+_filled = threading.Event()
+_filled.set()
 #: memo of the extension probe: (ok, reason, version)
 _probe: tuple[bool, str | None, str | None] | None = None
 #: index path + embedding tag -> corpus token it was last synced at
@@ -305,16 +306,16 @@ def _memo_key() -> str:
 def _ensure_synced() -> None:
     token = vectorcache.generation()
     if token is None or _synced.get(_memo_key()) != token:
-        # while the start's fill is running a question does not wait for it: it searches the documents already in (keyword search
-        # covers them all), and `status()` says the fill is not finished
-        if not _filling.is_set():
-            sync()
+        # while the start's fill is running a search waits for it, never answers from half an index without saying so (a query's reply
+        # is prepared from it); every other page is open meanwhile
+        _filled.wait()
+        sync()
 
 
 def keep_level() -> None:
     """The worker's call after a document's own embed step: its vectors go into the index now, so neither the next question nor the
     next start has a pile to copy (24 Dec 2026: 600 papers read since the last start held the app closed for minutes). Never raises."""
-    if backend()[0] != "sqlite_vec":
+    if backend()[0] != "sqlite_vec" or not _filled.is_set():
         return
     try:
         _ensure_synced()
@@ -429,7 +430,7 @@ def startup_in_background(then: Callable[[], object] | None = None) -> threading
         try:
             with _lock:
                 _ensure_schema(_index_conn())
-            _filling.set()
+            _filled.clear()
         except Exception as exc:  # noqa: BLE001 - `startup` meets the same fault and says so
             log.warning("dense search: the index file could not be opened before the fill (%s)", type(exc).__name__)
 
@@ -437,7 +438,7 @@ def startup_in_background(then: Callable[[], object] | None = None) -> threading
         try:
             startup()
         finally:
-            _filling.clear()
+            _filled.set()
             try:
                 if then is not None:
                     then()
@@ -470,7 +471,7 @@ def status(include_counts: bool = False) -> dict:
         "exact": True,
         "embedding_tag": embedding_tag(),
         "last_error": _last_error,
-        "filling": _filling.is_set(),
+        "filling": not _filled.is_set(),
         "current_vectors": None,
         "stale_vectors": None,
     }

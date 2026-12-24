@@ -60,7 +60,7 @@ def library(tmp_path, monkeypatch):
     for i in range(3):
         _paper(f"d{i}", i)
     yield {f"d{i}" for i in range(3)}
-    vector_store._filling.clear()
+    vector_store._filled.set()
     vector_store.reset()
     db.reset_connection()
 
@@ -74,10 +74,10 @@ def _found(scope, seed: int = 0) -> set[str]:
     }
 
 
-def test_the_start_does_not_wait_for_the_index_and_a_question_does_not_either(
+def test_the_start_does_not_wait_for_the_index_and_a_search_gets_the_whole_of_it(
     library, monkeypatch
 ):
-    release, started, after = threading.Event(), threading.Event(), []
+    release, started, after, found = threading.Event(), threading.Event(), [], []
     real = vector_store.sync
 
     def slow():
@@ -87,18 +87,18 @@ def test_the_start_does_not_wait_for_the_index_and_a_question_does_not_either(
 
     monkeypatch.setattr(vector_store, "sync", slow)
     thread = vector_store.startup_in_background(then=lambda: after.append("checked"))
-    assert (
-        started.wait(10) and thread.is_alive() and after == []
-    )  # the start went on while the fill waits
-    assert (
-        _found(library) == set()
-    )  # nothing in yet, and no waiting and no fault (keyword search covers every document)
-    assert vector_store.status()["last_error"] is None
+    assert started.wait(10) and thread.is_alive() and after == []
+    assert vector_store.status()["filling"] is True
+    vector_store.keep_level()  # the worker does not wait for the fill
+    search = threading.Thread(target=lambda: found.append(_found(library)))
+    search.start()
+    search.join(0.5)
+    assert found == [], "half an index must never answer as if it were the whole"
     release.set()
     thread.join(20)
-    assert after == ["checked"]
-    monkeypatch.setattr(vector_store, "sync", real)
-    assert _found(library) == {"c-d0", "c-d1", "c-d2"}
+    search.join(20)
+    assert after == ["checked"] and found == [{"c-d0", "c-d1", "c-d2"}]
+    assert vector_store.status()["filling"] is False
 
 
 def test_a_start_that_is_cut_off_keeps_the_papers_it_copied(library, monkeypatch):

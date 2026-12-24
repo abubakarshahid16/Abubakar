@@ -668,7 +668,13 @@ def backfill_one() -> bool:
             return False
         from . import helper_process
 
-        if helper_process.READING.run(read_document, row["id"]) is None:
+        try:
+            read = helper_process.READING.run(read_document, row["id"])
+        except helper_process.ServerStopping:
+            return False
+        except helper_process.HelperStopped:  # this file ended the reading process: a failed try, so the others get their turn
+            read = None
+        if read is None:
             tries = [
                 p["part_no"]
                 for p in DP.of(conn, row["id"])

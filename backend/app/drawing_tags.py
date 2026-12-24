@@ -374,6 +374,8 @@ def backfill_one(conn=None) -> bool:
     try:
         state = helper_process.READING.run(read_waiting, pending[0])["state"] if helper_process.apart() else \
             read_document(conn, pending[0], should_stop=lambda: work_waiting(conn), by_pages=True)["state"]  # fmt: skip
+    except helper_process.ServerStopping:
+        return False
     except helper_process.HelperStopped as exc:  # this file ended the reading process: not again at once, or nothing else is read
         log.warning("drawing tags: a document was set aside for an hour (%s)", exc)
         state = "failed"

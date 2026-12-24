@@ -1759,6 +1759,13 @@ def run_extraction_job(document_id: str, worker_id: str | None = None) -> dict:
             extract_requirements, document_id, allowed_document_ids=every_document)
         tabular = helper_process.READING.run(
             extract_table_values, document_id, allowed_document_ids=every_document)
+    except helper_process.ServerStopping:  # not the standard's failure: back in the queue for the next start
+        with conn:
+            conn.execute(
+                "UPDATE jobs SET state = 'queued', claimed_by = NULL, claimed_at = NULL, updated_at = ?"
+                " WHERE id = ? AND state = 'running'", (_now(), job_id))
+        return {"document_id": document_id, "state": "queued",
+                "requirements": 0, "table_values": 0}
     except Exception as exc:  # noqa: BLE001 - a failed job must not kill the worker
         safe = errors.record_failure(exc, document_id=document_id,
                                      stage=EXTRACTION_STAGE)

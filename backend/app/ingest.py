@@ -390,6 +390,15 @@ class IngestionWorker(ReviewDrain):
 
         return helper_process.READING.run(fn, *args, beat=beat, **kwargs)
 
+    def _read_tables(self, doc_id: str) -> None:
+        """An optional extra: a paper whose tables end the reading process is still cut into passages and searchable."""
+        try:
+            self._apart(doc_id, table_parts.read_document, doc_id)
+        except helper_process.ServerStopping:
+            raise
+        except helper_process.HelperStopped as exc:
+            _log.warning("a paper's tables were not read (%s)", exc)
+
     def _split(self, doc_id: str, result: dict) -> bool:
         """WP008 (`merged_split`): detect, and split a merged PDF. True when the worker is stopping mid-split.
         Not merged: the plan says so and the next pass reads the file in as before; split: the file is settled."""
@@ -635,7 +644,7 @@ class IngestionWorker(ReviewDrain):
                     continue
 
                 if status == states.CHUNKING:
-                    self._apart(doc_id, table_parts.read_document, doc_id)  # table rows and formulas with their headers (never raises; switch inside)
+                    self._read_tables(doc_id)  # table rows and formulas with their headers (never raises; switch inside)
                     result["chunk"] = self._apart(doc_id, chunk_document, doc_id)
                     _route_document_kind(doc_id, result)
                     document_kind.after_read_in(doc_id)  # order 14 lane E: suggested kind and role, switch inside
@@ -751,6 +760,9 @@ class IngestionWorker(ReviewDrain):
                     result["stages"].append("ready")
                     return result
 
+        except helper_process.ServerStopping:  # not this paper's failure: it keeps its state and goes on after the next start
+            result["stages"].append("server_stopping")
+            return result
         except Exception as exc:  # noqa: BLE001 - the record must capture anything
             self.last_error = errors.record_failure(
                 exc, code=errors.INTERNAL, document_id=doc_id, stage="process"

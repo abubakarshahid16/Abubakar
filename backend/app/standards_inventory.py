@@ -487,7 +487,7 @@ def _submittal_citations(*, allowed_document_ids: frozenset[str],
             FROM documents d JOIN document_classification c ON c.document_id = d.id
             WHERE d.id IN ({marks})
               AND c.document_role IN ({roles})
-            ORDER BY d.rowid""",
+            ORDER BY d.id""",
         [*sorted(allowed_document_ids), *_CITING_ROLES]).fetchall()
 
     out: list[dict] = []

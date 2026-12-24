@@ -151,3 +151,17 @@ def test_the_scope_of_a_request_is_read_as_one_row(papers):
         papers.execute("DELETE FROM chunks")
         papers.execute("DELETE FROM documents")
     assert access.unrestricted_scope().allowed_document_ids == frozenset()
+
+
+def test_a_missing_standard_keeps_the_spelling_an_engineers_request_was_recorded_under(
+    papers,
+):
+    """The first paper by its id names it, whatever was uploaded first: the recorded request is found under that name."""
+    with papers:
+        papers.execute("DELETE FROM chunks")
+        _chunk(papers, "p2", 0, "Sizing to API RP 520 Pt-1.")
+        _chunk(papers, "p1", 0, "Sizing to API 520 Part 1.")
+        papers.execute("UPDATE documents SET rowid = rowid + 10 WHERE id = 'p1'")
+    order = [r["id"] for r in papers.execute("SELECT id FROM documents ORDER BY rowid")]
+    assert order == ["p2", "p1"]
+    assert _names({"p1", "p2"}) == ["API 520 Part 1"]

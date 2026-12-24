@@ -13,6 +13,10 @@ the server (a script that passed `live_guard.prepare_live_write` is cleared for 
 
 A FAILURE IS THE CALLER'S, AS BEFORE. An exception of the function is raised here with its own type. A child that dies (killed, a native
 crash) raises `HelperStopped`: the server lives on, and the caller's own retry applies. The next call starts a new child.
+
+A STOP OF THE SERVER IS NOBODY'S FAILURE. `close_all` (the server's own shutdown) ends the children at once and a waiting caller gets
+`ServerStopping`: the paper keeps its state and goes on after the next start. A server that is killed takes its children with it: each
+child watches for the server's end and ends itself, so nothing goes on writing the database alone.
 """
 
 from __future__ import annotations
@@ -48,6 +52,13 @@ class HelperStopped(RuntimeError):
     """The helper process ended before it answered."""
 
 
+class ServerStopping(HelperStopped):
+    """The server is shutting down: the work was not done, and nothing is wrong with it."""
+
+
+_closing = threading.Event()
+
+
 def apart() -> bool:
     """Whether work given to `run` goes to a process of its own (see the module docstring)."""
     return (
@@ -75,6 +86,14 @@ def _function(module: str, name: str) -> Callable:
     return getattr(importlib.import_module(module), name)
 
 
+def _end_with_the_server() -> None:
+    """The child's own watch: a killed server cannot end its children, so this one ends itself (an open write is rolled back)."""
+    server = multiprocessing.parent_process()
+    if server is not None:
+        server.join()
+        os._exit(3)
+
+
 def _serve(conn, idle_seconds: float) -> None:
     """The child: one request at a time until nothing comes for `idle_seconds` or the server is gone."""
     global _in_helper
@@ -82,6 +101,9 @@ def _serve(conn, idle_seconds: float) -> None:
     signal.signal(
         signal.SIGINT, signal.SIG_IGN
     )  # Ctrl+C is the server's to handle; it ends this child itself
+    threading.Thread(
+        target=_end_with_the_server, name="server-watch", daemon=True
+    ).start()
     if hasattr(os, "nice"):
         with contextlib.suppress(OSError):
             os.nice(NICE)
@@ -119,7 +141,7 @@ class HelperProcess:
     def _start(self) -> None:
         context = multiprocessing.get_context("spawn")
         self._conn, theirs = context.Pipe()
-        # daemon: ended with the server. A database write it was in is rolled back, as when the server itself is stopped.
+        # daemon: never outlives the server (see also `_end_with_the_server`)
         self._process = context.Process(
             target=_serve, args=(theirs, self.idle_seconds), name=self.name, daemon=True
         )
@@ -169,15 +191,19 @@ class HelperProcess:
             field: getattr(settings, field) for field in type(settings).model_fields
         }
         with self._lock:
+            if _closing.is_set():
+                raise ServerStopping("the server is stopping")
             taken = self._give((fn.__module__, fn.__name__, args, kwargs, values))
             if (
-                not taken
+                not taken and not _closing.is_set()
             ):  # no work was begun: done here, slower for the pages, never lost
                 log.warning(
                     "the %s process could not be started; its work runs inside the server",
                     self.name,
                 )
                 return fn(*args, **kwargs)
+            if not taken:
+                raise ServerStopping("the server is stopping")
             try:
                 while not self._conn.poll(BEAT_SECONDS):
                     if beat is not None:
@@ -185,12 +211,27 @@ class HelperProcess:
                 state, answer = self._conn.recv()
             except (EOFError, OSError) as exc:
                 self._end()
+                if _closing.is_set():
+                    raise ServerStopping("the server is stopping") from exc
                 raise HelperStopped(
                     f"the {self.name} process ended before it answered"
                 ) from exc
+            except BaseException:  # the caller gives up: a late answer must never be taken for the next call's
+                self.end_now()
+                self._end()
+                raise
         if state == _FAILED:
             raise answer
         return answer
+
+    def end_now(self) -> None:
+        """End the child without waiting for its work (a waiting caller is told at once)."""
+        process = self._process
+        if process is not None:
+            with contextlib.suppress(
+                ValueError, AttributeError
+            ):  # it was ended meanwhile
+                process.terminate()
 
     def stop(self) -> None:
         with self._lock:
@@ -201,3 +242,15 @@ class HelperProcess:
 READING = HelperProcess("reading")
 #: Look-ups over the whole library that a page asks for (the missing standards).
 LOOKUP = HelperProcess("library-lookup")
+
+
+def open_all() -> None:
+    """The server starts: work may be given away."""
+    _closing.clear()
+
+
+def close_all() -> None:
+    """The server stops: no new work, and the children end now (the callers get `ServerStopping`)."""
+    _closing.set()
+    for helper in (READING, LOOKUP):
+        helper.end_now()
