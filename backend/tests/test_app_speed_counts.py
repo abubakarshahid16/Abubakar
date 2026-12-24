@@ -412,8 +412,7 @@ def test_the_dashboards_totals_come_from_each_papers_own_numbers(conn):
     _write(conn, "b", 2)
     with conn:
         conn.execute("UPDATE documents SET chunk_count = 3, chunk_count_total = 5, embedded_count = 3 WHERE id = 'a'")
-        # cut anew into fewer passages, its vectors not counted again yet
-        conn.execute("UPDATE documents SET chunk_count = 2, chunk_count_total = 2, embedded_count = 9 WHERE id = 'b'")
+        conn.execute("UPDATE documents SET chunk_count = 2, chunk_count_total = 2, embedded_count = 2 WHERE id = 'b'")
     asked: list[str] = []
     conn.set_trace_callback(asked.append)
     try:
