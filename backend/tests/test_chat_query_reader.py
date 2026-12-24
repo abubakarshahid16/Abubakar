@@ -212,13 +212,14 @@ def test_an_ordinary_question_is_not_sent_to_the_reader(question):
     assert by(engine, question) is None and not engine.packets
 
 
-def test_the_first_screen_says_which_rows_only_the_dashboard_counts():
+def test_the_first_screen_leaves_a_test_record_out_as_the_dashboard_does():
     from app import db
 
-    assert "test record" not in (chat_queries.brief(user_id="u1", readable=frozenset())["note"] or "")
+    before = {f["key"]: f["count"] for f in chat_queries.brief(user_id="u1", readable=frozenset())["figures"]}
     with db.connect() as conn:
         conn.execute("UPDATE technical_queries SET title_short='Test', subject='Test' WHERE id='q07'")
-    assert "1 test record is not counted here; the Dashboard counts it." in chat_queries.brief(user_id="u1", readable=frozenset())["note"]
+    after = {f["key"]: f["count"] for f in chat_queries.brief(user_id="u1", readable=frozenset())["figures"]}
+    assert after["waiting"] == before["waiting"] - 1 and after["overdue"] == before["overdue"] - 1
 
 
 def test_who_sent_an_open_question_and_who_approved_a_numbered_one():

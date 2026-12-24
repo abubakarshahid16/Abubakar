@@ -27,7 +27,7 @@ ASK_BACK_MAX = 160
 
 ABOUT = ("queries", "open_query", "other", "unclear")
 WANT = ("count", "list", "what_first", "newest", "oldest", "per_contractor", "per_status", "per_discipline", "per_month", "per_kind", "one")
-STATUSES = ("open", "not_approved", "awaiting_approval", "approved_not_sent", "sent", "closed", "overdue", "no_deadline", "deadline_to_confirm", "draft", "in_progress", "failed")
+STATUSES = ("open", "not_approved", "awaiting_approval", "approved_not_sent", "sent", "closed", "overdue", "no_deadline", "deadline_to_confirm", "draft", "in_progress", "failed", "reply_on_record")
 DAYS_OF = ("came", "deadline", "approved", "sent", "closed")
 DETAIL = ("status", "deadline", "who_approved", "who_sent", "can_send", "sender")
 
@@ -68,6 +68,7 @@ your form. Reply with ONE JSON object and nothing else:
  "statuses": every condition that must ALL hold now: "open" (not sent or closed), "not_approved" (open and no approved reply),
    "awaiting_approval" (reply written, waits for approval; also "pending", "waiting" alone), "approved_not_sent" (ready to send), "sent"
    (answered), "closed", "overdue" (late), "no_deadline", "deadline_to_confirm", "draft", "in_progress", "failed",
+   "reply_on_record" (a register or e-mail records a reply the app did not send),
  "days_of": what the days below are of: "came" (received), "deadline" (due), "approved", "sent", "closed"; "" when no time is named. Only "approved",
    "sent" and "closed" may stand without days: ever, or per month. With "approved" give no status, unless one is asked for besides. Statuses
    stand beside days: "due before 30 December and approved" is "deadline" with status "approved_not_sent". "Approved" joined to another

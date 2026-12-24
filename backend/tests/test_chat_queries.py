@@ -414,6 +414,10 @@ def test_the_one_to_start_with_stands_first_in_its_list():
             assert got["query_records"]["rows"][0]["ref"] in got["answer"].splitlines()[0], start
 
 
+def test_the_approved_ones_not_sent_go_by_their_deadline():
+    assert named("which queries are approved but not sent?") == ["q04", "q10"]  # q10 has no deadline, though it was approved
+
+
 def test_a_reply_opened_again_after_its_approval_is_explained():
     with db.connect() as conn:
         conn.execute("UPDATE technical_queries SET status='awaiting_review' WHERE id='q04'")
@@ -543,3 +547,31 @@ def test_the_first_screen_has_its_route_and_says_when_it_is_off(monkeypatch):
 def test_the_ready_questions_are_answered_by_the_records(question):
     got = ask(question)
     assert got and "I could not work out" not in got["answer"], got
+
+
+def on_record(tmp_path, *records):
+    import json
+
+    (tmp_path / "query_records.json").write_text(json.dumps({"records": list(records)}))
+
+
+def test_a_reply_on_record_is_neither_open_nor_late_and_every_count_names_it(tmp_path):
+    before = {q: ask(q)["answer"] for q in ("how many open queries", "which queries are overdue", "what needs my approval")}
+    assert not any("on record" in a for a in before.values())
+    on_record(
+        tmp_path,
+        {"number": "TQ-9053", "state": "replied", "replied_on": "2026-12-19", "source": "invented register", "held": False},
+        {"number": "TQ-9054", "state": "company_text", "source": "invented form", "held": True},
+    )
+    note = "1 has a reply on record that the app did not send: it is not counted as open. A person must look at it and close it."
+    for question in ("how many open queries", "which queries are overdue", "what needs my approval", "who must act today?"):
+        got = ask(question)["answer"]
+        assert note in got or question == "what needs my approval", question
+        assert "q03" not in named(question), question
+    assert named("which queries have a reply on record") == ["q03"]
+    one = ask("status of TQ-9053")["answer"]
+    assert "**reply on record**" in one and "A reply of 19 Dec 2026 is on record (invented register); the app did not send it. The app does not hold that reply." in one
+    form = ask("status of TQ-9054")["answer"]
+    assert "stands in its form without a signature (invented form): nobody has said yet whether it went out." in form and "Next step: Say whether the reply in the form went out." in form
+    assert note in ask("how many TQs")["answer"] and ask("how many TQs")["answer"].startswith("**6 TQs**")
+    assert note in chat_queries.brief(user_id="u1")["note"]

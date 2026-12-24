@@ -52,6 +52,7 @@ _STATUS_WORDS: tuple[tuple[str, str], ...] = (
     (r"approved|(?:we|you)\s+approve", inbox.APPROVED),
     (r"sent|answered|replied(?:\s+to)?|issued|(?:we|you)\s+(?:send|answer|reply\s+to|issue)", inbox.SENT),
     (r"closed|resolved|(?:we|you)\s+(?:close|resolve)", inbox.CLOSED),
+    (r"(?:(?:with|have|has)\s+)?(?:an?\s+|the\s+)?repl(?:y|ies)\s+(?:is\s+|are\s+)?(?:already\s+)?on\s+record", inbox.ON_RECORD),
     (r"failed|stopped", inbox.FAILED),
     (r"drafts?|drafted", inbox.DRAFT),
     (r"in\s+progress|being\s+(?:written|prepared|drafted|worked\s+on)", inbox.IN_PROGRESS),
@@ -63,13 +64,13 @@ _VIEW = {OVERDUE: "overdue", inbox.AWAITING: "waiting", inbox.APPROVED: "approve
          inbox.FAILED: "stopped", inbox.DRAFT: "draft", inbox.IN_PROGRESS: "progress", CONFIRM: "confirm"}  # fmt: skip
 _SAID = {OPEN: "still open", UNAPPROVED: "still open and not approved yet", OVERDUE: "overdue", UNDATED: "open with no deadline known", CONFIRM: "with a deadline to confirm",
          inbox.AWAITING: "awaiting approval", inbox.APPROVED: "approved, with no sending recorded", inbox.SENT: "with our reply sent", inbox.CLOSED: "closed",
-         inbox.FAILED: "stopped with a fault", inbox.DRAFT: "in draft", inbox.IN_PROGRESS: "in progress"}  # fmt: skip
+         inbox.FAILED: "stopped with a fault", inbox.ON_RECORD: "with a reply on record that the app did not send", inbox.DRAFT: "in draft", inbox.IN_PROGRESS: "in progress"}  # fmt: skip
 #: The statuses that are an EVENT when a time is asked with them ("approved this week"): counted by the day it happened.
 _EVENTS = {inbox.APPROVED: "approved", inbox.SENT: "with our reply sent", inbox.CLOSED: "closed"}
 #: A query has one of these at a time.
-_PLAIN_STATUS = frozenset([inbox.AWAITING, inbox.APPROVED, inbox.SENT, inbox.CLOSED, inbox.FAILED, inbox.DRAFT, inbox.IN_PROGRESS])
+_PLAIN_STATUS = frozenset([inbox.ON_RECORD, inbox.AWAITING, inbox.APPROVED, inbox.SENT, inbox.CLOSED, inbox.FAILED, inbox.DRAFT, inbox.IN_PROGRESS])
 #: The statuses that are true NOW and have no day of their own: "open today" is what is open, and "open last week" cannot be told.
-_NOW = frozenset([OPEN, OVERDUE, UNDATED, CONFIRM, UNAPPROVED, inbox.AWAITING, inbox.FAILED, inbox.DRAFT, inbox.IN_PROGRESS])
+_NOW = frozenset([OPEN, OVERDUE, UNDATED, CONFIRM, UNAPPROVED, inbox.AWAITING, inbox.FAILED, inbox.DRAFT, inbox.IN_PROGRESS, inbox.ON_RECORD])
 
 _NOUN = re.compile(
     r"\b(?:(?P<TQ>tqs?|technical\s+quer(?:y|ies))|(?P<CFC>cfcs?|conflict\s+finding\s+clarifications?)|(?P<IQ>iqs?)|(?P<ANY>quer(?:y|ies)))\b"
@@ -88,10 +89,6 @@ _REWORDED = (
     (re.compile(r"\bquestions?\s+(?=(?:(?:is|are)\s+)?(?:late|overdue|awaiting|waiting\s+for\s+approval)\b)"), "queries "),
     (re.compile(r"^(?=(?:contractor|discipline|status|month)\s+wise(?:\s+(?:count|list|total))?$)"), "queries "),
     (re.compile(r"^how\s+old\s+(?:is|are)\s+(?=(?:the\s+|our\s+)?(?:oldest|latest|newest|last)\b)"), "show "),
-)
-#: A record someone made to try the app: its discipline code or its whole title is the word "test" ("hydrotest", "Test pressure" are not).
-_TEST_TITLE = re.compile(
-    r"^\W*(?:(?:fw|fwd|re)\s*:\s*)*test(?:ing)?(?:\s+(?:record|query|e?\W?mail|tq|cfc))?\s*\d*\W*(?:please\s+)?(?:ignore\W*)?$|^\s*[\[(]\s*test\s*[\])]", re.IGNORECASE
 )
 #: The labels of a form's own sign-off table, and the bars of a table read as text: a line holding one can be people's names, not what the query is about.
 _BY_WHOM = r"\b(?:prepared|checked|reviewed|approved|issued|submitted|raised|requested|signed|originated)\s+by\b"
@@ -590,11 +587,6 @@ _DOCUMENT_WORDS = frozenset(
 _NO_DISCIPLINE = ("TO", "AND", "FOR", "RE", "ON", "OF", "THE", "FROM", "NO")
 
 
-def is_test(row: dict) -> bool:
-    """A record someone made to try the app: counted nowhere in an answer."""
-    return str(row.get("discipline_code") or "").upper() == "TEST" or bool(_TEST_TITLE.search(str(row.get("title_short") or row.get("subject") or "")))
-
-
 @dataclass
 class _Row:
     row: dict
@@ -610,7 +602,8 @@ class _Row:
 
     @property
     def test(self) -> bool:
-        return is_test(self.row)
+        """A record someone made to try the app: counted nowhere in an answer, as on the Dashboard."""
+        return self.line["test"]
 
     @property
     def discipline(self) -> str | None:
@@ -624,7 +617,7 @@ class _Row:
 
     @property
     def owed(self) -> bool:
-        return self.status not in inbox.DONE
+        return self.status not in (*inbox.DONE, inbox.ON_RECORD)
 
 
 def _rows(user_id: str | None, is_admin: bool, readable: frozenset[str] | None) -> list[_Row]:
@@ -797,10 +790,27 @@ CHECK_FIRST = "check first whether a reply already went out"
 _ONLY_ITS_OWN = f"The app knows only the replies it sent itself, so {CHECK_FIRST}."
 
 
+def _on_record(rows: list[_Row]) -> list[str]:
+    """The ones a register or an e-mail says were answered: neither open nor sent by the app, so every such count names them."""
+    n = sum(1 for r in rows if r.status == inbox.ON_RECORD)
+    return [f"{n} {'has' if n == 1 else 'have'} a reply on record that the app did not send: {'it is' if n == 1 else 'they are'} not counted as open. A person must look at {'it and close it' if n == 1 else 'them and close them'}."] if n else []
+
+
+def _record_words(r: _Row) -> str | None:
+    """Who says that a reply exists, for one query."""
+    known = r.line["on_record"]
+    if not known:
+        return None
+    if known["state"] == "company_text":
+        return f"COMPANY\u2019s text stands in its form without a signature ({known['source']}): nobody has said yet whether it went out."
+    held = "" if known["held"] else " The app does not hold that reply."
+    return f"A reply of {_date(date.fromisoformat(known['replied_on']))} is on record ({known['source']}); the app did not send it.{held}"
+
+
 def _next_step(r: _Row) -> str:
     """The queries' page's own next step; an approved reply is never advised for sending before that check."""
     step = r.line["next_action"].rstrip(".")
-    if r.status != inbox.APPROVED or step.startswith("Wait"):
+    if r.status != inbox.APPROVED or step.startswith("Wait") or r.line["on_record"]:  # the record's own step asks for that check
         return step
     return f"{CHECK_FIRST[0].upper()}{CHECK_FIRST[1:]}. If none did: {step[0].lower()}{step[1:]}"
 
@@ -969,6 +979,7 @@ def _who_acts(question: str, text: str, every: list[_Row], is_admin: bool) -> di
         lines.append(f"{which} responsible person recorded, so I cannot say who must act{' on those' if held else ''}. The most urgent stand first.")
     if any(_has(OVERDUE, r) or r.status == inbox.APPROVED for r in rows):
         lines.append(_ONLY_ITS_OWN)
+    lines += _on_record([r for r in every if not r.test and (not kinds or str(r.row.get("ref_type") or "").upper() in kinds)])
     return _result(question, [*lines, *_tests(every), _boundary(is_admin)], rows, start=START if len(rows) > START else 0)
 
 
@@ -1056,7 +1067,8 @@ def _may_be_ours(question: str, text: str, about: str | None) -> bool:
 
 
 _FORM_STATUS = {"open": OPEN, "not_approved": UNAPPROVED, "awaiting_approval": inbox.AWAITING, "approved_not_sent": inbox.APPROVED, "sent": inbox.SENT, "closed": inbox.CLOSED,
-                "overdue": OVERDUE, "no_deadline": UNDATED, "deadline_to_confirm": CONFIRM, "draft": inbox.DRAFT, "in_progress": inbox.IN_PROGRESS, "failed": inbox.FAILED}  # fmt: skip
+                "overdue": OVERDUE, "no_deadline": UNDATED, "deadline_to_confirm": CONFIRM, "draft": inbox.DRAFT, "in_progress": inbox.IN_PROGRESS, "failed": inbox.FAILED,
+                "reply_on_record": inbox.ON_RECORD}  # fmt: skip
 #: What only an open query can be: one sent or closed owes nothing more, and its deadline is no longer kept.
 _OF_OPEN_ONES = frozenset([OPEN, UNAPPROVED, OVERDUE, UNDATED, CONFIRM, DUE])
 _FORM_DETAIL = {"who_approved": "who approved it", "who_sent": "who sent it", "can_send": "can I send it"}
@@ -1067,7 +1079,7 @@ def _cannot_both(statuses: Iterable[str]) -> str:
     may well exist, so neither a 0 nor "there is none" would be true."""
     said = set(statuses)
     clash = said & _PLAIN_STATUS if len(said & _PLAIN_STATUS) > 1 else set()
-    if (done := said & set(inbox.DONE)) and said & _OF_OPEN_ONES:
+    if (done := said & {*inbox.DONE, inbox.ON_RECORD}) and said & _OF_OPEN_ONES:
         clash |= done | said & _OF_OPEN_ONES
     if {UNAPPROVED, inbox.APPROVED} <= said:
         clash |= {UNAPPROVED, inbox.APPROVED}
@@ -1245,7 +1257,7 @@ def _one(question: str, got: Asked, rows: list[_Row], here: list[_Row] = ()) -> 
     came = f"The app opened it from a library paper on {_date(r.came)}." if r.loaded else f"It came on {_date(r.came)}." if r.came else "The day it came is not recorded."
     if line["follow_up_at"]:
         came += f" The latest follow-up came on {_date(inbox.saudi_day(line['follow_up_at']))}."
-    lines = [f"{name} is **{r.status.lower()}**. {came}"]
+    lines = [f"{name} is **{r.status.lower()}**. {came}", *([words] if (words := _record_words(r)) else [])]
     if r.owed and not line["next_action"].startswith("Wait") and re.search(r"\b(?:can|may|could|should|ready)\b.*\bsend\b|\bready\b", _spelled(_norm(question))):
         lines.insert(0, f"The reply is approved, so it can be sent, but {CHECK_FIRST}: the app knows only the ones it sent itself." if r.status == inbox.APPROVED else "Not yet: an engineer has not approved the reply.")
     if r.owed:
@@ -1339,6 +1351,8 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
         if undated := sum(1 for r in scoped if r.came is None):
             notes.append(f"{undated} {'has' if undated == 1 else 'have'} no readable date and {'is' if undated == 1 else 'are'} not counted.")
     before, unsure = rows, ""
+    if not got.pick and (not statuses or inbox.SENT in (*statuses, event) or set(statuses) & {*_OF_OPEN_ONES, inbox.AWAITING, inbox.APPROVED}):
+        notes += _on_record(before if event is None else scoped)
     if len(statuses) > 1:  # "overdue, waiting for approval": both must hold (two plain statuses were refused)
         rows = [r for r in rows if all(_has(s, r) for s in statuses)]
         where.append(" and ".join(_SAID.get(s, "with a deadline") for s in statuses))
@@ -1408,7 +1422,7 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
     lines += [*notes, *_tests([r for r in of_kind if r.test and (not period or DUE in got.statuses or event or _in(r.came, period))
                                and (not got.mine or r.row.get("assignee_user_id") == user_id) and (not got.contractor or _same_firm(r.row, got.contractor))
                                and (not got.discipline or r.discipline == got.discipline)]), _boundary(is_admin)]
-    order = _soonest if set(got.statuses) & {OVERDUE, DUE, OPEN, inbox.AWAITING, UNDATED, CONFIRM, UNAPPROVED} else lambda r: (-(r.came or date.min).toordinal(), r.row["id"])
+    order = _soonest if (inbox.APPROVED in statuses and event is None) or set(got.statuses) & {OVERDUE, DUE, OPEN, inbox.AWAITING, UNDATED, CONFIRM, UNAPPROVED} else lambda r: (-(r.came or date.min).toordinal(), r.row["id"])
     named = sorted(rows, key=lambda r: (r.loaded and got.received, order(r))) if (got.listing and not got.by) or (where and len(rows) <= FEW and not got.by) else []
     if found is not None:  # "and which comes first": the one named first stands first
         found += rows
@@ -1465,9 +1479,7 @@ def brief(*, user_id: str | None = None, is_admin: bool = False, readable: froze
         first, ask = None, None
     unknown = sum(1 for r in rows if _has(UNDATED, r))
     notes = [f"{unknown} open {'one has' if unknown == 1 else 'ones have'} no confirmed deadline, so {'it' if unknown == 1 else 'they'} cannot show as overdue."] if unknown else []
-    # the Dashboard and the queries' page count a test record as a row: said here, or two screens side by side seem to disagree
-    if tests := [r for r in every if r.test and (r.owed or (week and _in(r.came, week)))]:
-        notes.append(f"{len(tests)} test record{' is' if len(tests) == 1 else 's are'} not counted here; the Dashboard counts {'it' if len(tests) == 1 else 'them'}.")
+    notes += _on_record(rows)
     return {
         "figures": [{"key": key, "name": name, "count": len(groups[key]), "detail": _by_kind(groups[key], ()).strip(" ()"), "ask": ask_} for key, name, ask_ in _BRIEF],
         "first": first, "first_ask": ask,
