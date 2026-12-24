@@ -253,7 +253,12 @@ def follow_up(run: Any, conn, numbers: list[int], subject: str) -> Followed:
             out.found.append((what, refs))
         else:
             out.nothing.append(what)
-    _pages_before(run, conn, numbers, out)
+    from . import errors
+
+    try:
+        _pages_before(run, conn, numbers, out)
+    except Exception as exc:  # noqa: BLE001 - logged by its kind: what the look-ups above found is never lost for it
+        errors.fell_back("technical_query_complete: the pages before were not read", exc, None)
     return out
 
 
@@ -262,10 +267,10 @@ def _pages_before(run: Any, conn, numbers: list[int], out: Followed) -> None:
     from .technical_query_cited import page_before
 
     for n in numbers:
-        if out.pages >= MOST_PAGES_BEFORE:
+        if out.pages >= MOST_PAGES_BEFORE or run._over(run.cancel):
             return
         source = run.sources[n - 1]
-        place = (source["document_id"], source.get("page_start"))
+        place = (source["document_id"], source.get("page_start"), source["text"][:200])  # two sources of one page may start in two clauses
         if place in out.placed or source["document_id"] not in run.readable:
             continue
         out.placed.add(place)

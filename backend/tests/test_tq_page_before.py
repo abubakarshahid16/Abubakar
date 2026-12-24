@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import threading
 from types import SimpleNamespace
 
 import pytest
 
 from app import technical_query_cited as TC
 from app import technical_query_complete as C
+from tests.test_wp009_tq_agent import library, storage  # noqa: F401 - fixtures
 
 HEAD = "Invented Book of Lids\nRevision 2\n"
 STEPS = (HEAD + "4.2 Coats\nSheds of the yard are painted twice.\n4.3.1 The rate for a late lid is paid in steps.\n4.3.1.1 The first step is one coin for every day of delay.\n"
@@ -17,7 +19,7 @@ SOURCE = {"document_id": "book", "page_start": 42, "text": "For every further da
 
 
 def _pages(monkeypatch, before: str, after: str) -> None:
-    monkeypatch.setattr(TC, "_part_pages", lambda _conn, _doc: [(40, "4.1 First page of lids and sheds."), (41, before), (42, after)])
+    monkeypatch.setattr(TC, "_part_pages", lambda _conn, _doc, *_pages: [(40, "4.1 First page of lids and sheds."), (41, before), (42, after)])
 
 
 def test_the_page_before_is_given_from_the_opening_of_its_last_clause(monkeypatch):
@@ -72,7 +74,57 @@ def test_a_page_already_given_or_not_readable_or_over_the_most_is_not_given(monk
     run = _run({**SOURCE, "document_id": "other"})
     C.follow_up(run, None, [1], "")
     assert len(run.sources) == 1
-    run = _run(*({**SOURCE, "text": f"{SOURCE['text']} {i}"} for i in range(2)))
+    run = _run(*({**SOURCE, "text": f"{SOURCE['text']}{' ' * i}"} for i in range(2)))
     run.followed.pages = C.MOST_PAGES_BEFORE
     C.follow_up(run, None, [1, 2], "")
     assert len(run.sources) == 2
+
+
+@pytest.mark.parametrize("own_first", [True, False])
+def test_another_source_of_the_same_page_does_not_hide_the_need(monkeypatch, own_first):
+    _pages(monkeypatch, STEPS, AFTER)
+    other = {**SOURCE, "text": "4.4 Other Lids Other lids are free of charge in the yard."}
+    run = _run(*([other, SOURCE] if own_first else [SOURCE, other]))
+    C.follow_up(run, None, [1, 2], "")
+    assert [s["page_start"] for s in run.sources] == [42, 42, 41]
+
+
+def test_a_failure_here_keeps_what_was_found_and_a_stop_is_heard(monkeypatch):
+    def broken(*_args):
+        raise RuntimeError("invented")
+
+    monkeypatch.setattr(TC, "_part_pages", broken)
+    run = _run(SOURCE)
+    run.followed.found.append(("invented finding", ["S1"]))
+    assert C.follow_up(run, None, [1], "").found == [("invented finding", ["S1"])]
+    _pages(monkeypatch, STEPS, AFTER)
+    run = _run(SOURCE)
+    run._over = lambda _cancel: "cancelled"
+    C.follow_up(run, None, [1], "")
+    assert len(run.sources) == 1
+
+
+def test_a_page_read_as_one_line_gives_its_end(monkeypatch):
+    _pages(monkeypatch, "4.3 Rates of the late lids. " + "Invented words about lids. " * 400 + "The last words.", AFTER)
+    text = TC.page_before(None, SOURCE)["text"]
+    assert len(text) <= TC.MOST_BEFORE and text.endswith("The last words.")
+
+
+def test_through_the_real_store_the_text_stands_on_that_one_page(library):  # noqa: F811 - the fixture
+    from app import db, technical_query_agent, technical_query_auto
+
+    item, _ = library
+    pages = [(41, STEPS), (42, AFTER)]
+    with db.connect() as conn:
+        conn.execute("INSERT INTO documents(id,filename,sha256,size_bytes,stored_path,status,uploaded_at,page_count) VALUES ('book','book.pdf',?,1,'book','ready','x',2)", ("b" * 64,))
+        conn.executemany("INSERT INTO pages(document_id,page_no,text,char_count,batch_no) VALUES ('book',?,?,?,0)", [(n, t, len(t)) for n, t in pages])
+        conn.execute("INSERT INTO document_classification(document_id,document_role,document_number,suggested_by) VALUES ('book','CONTRACT_DOCUMENT','INV-9','rules')")
+    run = technical_query_agent.Investigation(item["id"], technical_query_auto.working(item)[0], allowed=frozenset({"book"}),
+                                              attachment_documents=frozenset(), user_id="u1", provider=None)  # fmt: skip
+    run.result, run.cancel, run.deadline = run.new_result(), threading.Event(), run.clock() + 60
+    with db.connect() as conn:
+        assert run.add(conn, {**SOURCE, "page_end": 42}) == "S1"
+        C.follow_up(run, conn, [1], "")
+        row = dict(conn.execute("SELECT page_start, page_end, exact_quote FROM query_evidence WHERE id=?", (run.sources[1]["evidence_id"],)).fetchone())
+    assert (row["page_start"], row["page_end"], run.sources[1]["page_end"]) == (41, 41, 41)
+    assert " ".join(row["exact_quote"].split()) in " ".join(STEPS.split()) and "further day" not in run.sources[1]["text"]

@@ -454,7 +454,7 @@ def page_before(conn, source: dict) -> dict | None:
     words = " ".join(text.split())
     if not doc or not isinstance(start, int) or source.get("ai_reading") or "|" in text or len(words) < 40:
         return None
-    pages = {no: (said or "").splitlines() for no, said in _part_pages(conn, doc) if start - 1 <= no <= start}
+    pages = {no: (said or "").splitlines() for no, said in _part_pages(conn, doc, start - 1, start) if start - 1 <= no <= start}
     lines, before = pages.get(start, []), pages.get(start - 1, [])
     flat, begins = "", None
     for i, line in enumerate(lines):  # the line on which the source starts
@@ -469,11 +469,14 @@ def page_before(conn, source: dict) -> dict | None:
         return None
     last = opens[max(opens)]
     parent = last.rsplit(".", 1)[0] if last.count(".") > 1 else last  # 4.3.1.3 belongs to 4.3.1; 4.3 is a clause by itself
-    family = [i for i, n in opens.items() if n == parent or n == last or n.startswith(f"{parent}.")]
+    family = [i for i, n in opens.items() if n in (parent, last) or n.startswith(f"{parent}.")]
     kept = [x for x in before[min(family) :] if x.strip()]
     while len(kept) > 1 and len("\n".join(kept)) > MOST_BEFORE:
         kept.pop(0)
-    return {"document_id": doc, "page_start": start - 1, "page_end": start - 1, "text": "\n".join(kept), "locator": None}
+    end = "\n".join(kept)
+    if len(end) > MOST_BEFORE:  # a page read as one long line: its end, from a whole word
+        end = end[-MOST_BEFORE:].split(" ", 1)[-1]
+    return {"document_id": doc, "page_start": start - 1, "page_end": start - 1, "text": end, "locator": None, "one_page": True}
 
 
 def _numbered_lines(lines: list[str]) -> dict[int, str]:
@@ -515,11 +518,11 @@ def _clause_by_number(pages: list[tuple[int, str]], number: str, max_chars: int)
     return best
 
 
-def _part_pages(conn, document_id: str) -> list[tuple[int, str]]:
+def _part_pages(conn, document_id: str, first: int = 0, last: int = 10**9) -> list[tuple[int, str]]:
     rows = conn.execute(
         "SELECT p.page_no,p.text AS native,p.needs_ocr,o.text AS ocr_text FROM pages p LEFT JOIN page_ocr o "
-        "ON o.document_id=p.document_id AND o.page_no=p.page_no WHERE p.document_id=? ORDER BY p.page_no",
-        (document_id,),
+        "ON o.document_id=p.document_id AND o.page_no=p.page_no WHERE p.document_id=? AND p.page_no BETWEEN ? AND ? ORDER BY p.page_no",
+        (document_id, first, last),
     ).fetchall()
     return [
         (r["page_no"], (r["ocr_text"] or "") if r["needs_ocr"] else (r["native"] or ""))
