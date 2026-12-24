@@ -546,3 +546,53 @@ def test_r5_a_read_that_fails_part_way_keeps_nothing_current_and_says_where_it_s
         assert found["hits"] == [] and found["not_read_yet"] == 1
     scope = AccessScope("u1", frozenset({"pid-y"}), capabilities=frozenset())
     assert api.search_tags("P-101A", scope)["not_read_words"].startswith("1 drawing(s) not read for tags yet")
+
+
+# ------------------------------------------------------------------ pages stored turned, plant-led line numbers, alarm letters
+
+
+def _turned(path, turn: int):
+    """An invented sheet that LOOKS the same whatever `turn` it is stored with: two circles one above the other, one with alarm letters
+    at its shoulder, a line number, an equipment tag and a table's header row over its numbers. Returns (words, rotation)."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=842, height=1190) if turn in (90, 270) else doc.new_page(width=1190, height=842)
+    page.set_rotation(turn)
+
+    def text(x, y, s, size=8):
+        page.insert_text(pymupdf.Point(x, y) * page.derotation_matrix, s, fontsize=size, rotate=turn)
+
+    for y, letters, num in ((200, "FIC", "10101"), (400, "PIT", "10102")):
+        text(300, y - 3, letters, 7)
+        text(297, y + 9, num, 7)
+    text(318, 200, "H", 7)
+    text(318, 209, "LL", 7)
+    text(500, 300, '1200-55-3"-CW-9901-4AB5C06')
+    text(105, 440, "V-2001")
+    for x, head, value in ((700, "PT", "501"), (716, "FT", "502"), (732, "LT", "503")):
+        text(x, 600, head)
+        text(x, 609, value)
+    doc.save(str(path))
+    with pymupdf.open(str(path)) as opened:
+        return opened[0].get_text("words"), opened[0].rotation
+
+
+@pytest.mark.parametrize("turn", [0, 90, 180, 270])
+def test_a_page_stored_turned_gives_the_tags_it_shows(tmp_path, turn):
+    words, rotation = _turned(tmp_path / "t.pdf", turn)
+    assert rotation == turn
+    tags = D.read_words(words, rotation)
+    assert {t.tag for t in tags} == {"FIC-10101", "PIT-10102", '1200-55-3"-CW-9901-4AB5C06', "V-2001"}  # never the table's row
+    # the rectangle stays in the frame the words came in, so the viewer's box and the drawing's lines still match it
+    fic = next(t for t in tags if t.tag == "FIC-10101")
+    parts = [w for w in words if w[4] in ("FIC", "10101")]
+    assert fic.rect == (min(w[0] for w in parts), min(w[1] for w in parts), max(w[2] for w in parts), max(w[3] for w in parts))
+
+
+@pytest.mark.parametrize("word", ['1200-55-3"-CW-9901-4AB5C06', '55-2"-C-9902-6XY7Z08', "1200-55-FL-9903-6XY7Z08", '6"-P-1001-A1A', "2-CW-2003-B1"])
+def test_a_line_number_is_read_with_or_without_its_plant_and_unit(word):
+    assert D.kind_of(word) == "line"
+
+
+@pytest.mark.parametrize("word", ["1200-PID-9904-8001-001", "1300-55-CN-9905-0001", "123456Z-1200-PID-9904", "1200-99-S-0102A", "2026-12-24", '1200-55-2"-DWG-9901-4AB5C06'])
+def test_a_document_number_a_date_or_an_equipment_number_is_no_line(word):
+    assert D.kind_of(word) != "line"

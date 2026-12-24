@@ -726,14 +726,14 @@ def _page_facts(path, page_no: int, want_graph: bool):
         with pdf_guard.held():
             page = pdf.load_page(page_no - 1)
             rect = (page.rect.x0, page.rect.y0, page.rect.x1, page.rect.y1)
-            words = page.get_text("words")
+            words, turn = page.get_text("words"), page.rotation
         graph = None
         if want_graph and G.enabled():
             try:
                 graph = G.read_page(page)
             except Exception as exc:  # noqa: BLE001 - the lines are an extra; the tags and the picture stand
                 log.info("pid reading: lines not followed (%s)", type(exc).__name__)
-    tags = drawing_tags.read_words(words) if drawing_tags.enabled() else []
+    tags = drawing_tags.read_words(words, turn) if drawing_tags.enabled() else []
     return rect, [str(w[4]) for w in words], tags, graph
 
 
