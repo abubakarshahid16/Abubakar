@@ -1422,6 +1422,9 @@ def set_role(document_id: str, role: str, *, only_if_unset: bool = False) -> boo
         from . import document_register_store
 
         document_register_store.on_role_changed(document_id)
+        from . import admin_only_papers
+
+        admin_only_papers.on_indexed(document_id)  # its role says now that it is a contract paper
     return changed
 
 
