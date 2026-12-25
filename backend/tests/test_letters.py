@@ -377,6 +377,7 @@ def test_a_file_nobody_could_read_yet_is_in_the_list_and_read_again_once_its_pic
     monkeypatch,
 ):
     on(monkeypatch)
+    _paper("d0", f"{MINE}00014.pdf", _in("00014"))
     _paper("d1", f"{MINE}00015.pdf", "")
     _paper("d2", f"{MINE}00016.pdf", "", status="failed")
     letters.note_file("d2", f"{MINE}00016.pdf", "u1")
@@ -537,11 +538,156 @@ def test_a_table_made_before_the_files_own_name_was_kept_gets_its_columns():
 
 
 def test_a_letter_whose_file_failed_to_load_is_still_in_the_list():
+    _paper("d30", f"{MINE}00030.pdf", _in("00030"))
     _paper("d31", f"{MINE}00031.pdf", "")
     with db.connect() as conn:
         conn.execute("UPDATE documents SET status='failed' WHERE id='d31'")
     letters.read_files()
-    assert [r["letter"] for r in letters.overview(access.unrestricted_scope(), TODAY)["rows"]] == [A + "31"]
+    assert [r["letter"] for r in letters.overview(access.unrestricted_scope(), TODAY)["rows"]] == [A + "30", A + "31"]
+
+
+def _numbers() -> list[str]:
+    return [r["letter"] for r in letters.overview(ALL(), TODAY)["rows"]]
+
+
+def test_a_library_of_standards_and_drawings_holds_no_letter():
+    _paper("s1", "ABCD-L-105 Piping limits.pdf", "ABCD-L-105\nSubject: Piping limits\nDate: 1 May 2030")
+    _paper("s2", "31-ABCDEF-L-012.pdf", "31-ABCDEF-L-012\nSubject: Valves")
+    _paper("d1", "77001-2003-NM-L-0101.pdf", "77001-2003-NM-L-0101\nSubject: Piping plan\nDate: 1 May 2030")  # a drawing with a number as long as a letter's
+    _paper("d2", "77001-2003-NM-L-0102.pdf", "")  # and one that is only a picture
+    letters.read_files()
+    got = letters.overview(ALL(), TODAY)
+    assert (got["rows"], got["counts"], got["late"], got["hidden"], got["waiting"]) == ([], {}, 0, 0, 0)
+    drawings = ["77001-2003-NM-L-101", "77001-2003-NM-L-102"]
+    assert got["problems"].pop("unsure") == drawings and not any(got["problems"].values())
+    _paper("l1", f"{MINE}00015.pdf", _in())  # the first real letter brings none of them along
+    letters.read_files()
+    assert _numbers() == [A + "15"] and letters.overview(ALL(), TODAY)["problems"]["unsure"] == drawings
+
+
+def test_what_an_earlier_reader_took_for_a_letter_is_gone_at_once():
+    _paper("s1", "ABCD-L-105.pdf", "Piping limits")
+    with db.connect() as conn:
+        letters.ensure(conn)
+        conn.execute("INSERT INTO letter_files(document_id,letter,is_letter,reader,read_at) VALUES ('s1','ABCD-L-105',0,2,'2031')")
+    assert _numbers() == []
+    letters.read_files()
+    with db.connect() as conn:
+        assert conn.execute("SELECT letter FROM letter_files").fetchone()["letter"] is None
+
+
+def _status(doc: str, status: str) -> None:
+    with db.connect() as conn:
+        conn.execute("UPDATE documents SET status=? WHERE id=?", (status, doc))
+
+
+def test_a_loaded_letter_is_counted_while_the_app_still_reads_it_and_then_joins_the_list(monkeypatch):
+    on(monkeypatch)
+    _paper("d15", f"{MINE}00015.pdf", _in())
+    _paper("d17", f"{MINE}00017.pdf", _in("00017"))
+    _paper("d16", f"{MINE}00016.pdf", _in("00016"), status="extracting")
+    letters.note_file("d16", f"{MINE}00016.pdf", "u1")
+    letters.read_files()
+    got = letters.overview(ALL(), TODAY)
+    assert _numbers() == [A + "17", A + "15"] and got["waiting"] == 1
+    assert not any(got["problems"].values())  # neither missing nor unread: it is on its way
+    # who may not open it learns only that there is one more
+    for more in ({}, {"capabilities": frozenset({"admin"})}):
+        other = letters.overview(access.AccessScope("u2", frozenset({"d15", "d17"}), **more), TODAY)
+        assert (other["waiting"], other["hidden"]) == (0, 1) and A + "16" not in str(other)
+    _status("d16", "ready")
+    letters.read_files()
+    assert len(_numbers()) == 3 and letters.overview(ALL(), TODAY)["waiting"] == 0
+
+
+def test_a_letter_whose_reading_a_person_stopped_does_not_wait_for_ever(monkeypatch):
+    on(monkeypatch)
+    _paper("d15", f"{MINE}00015.pdf", _in())
+    _paper("d16", f"{MINE}00016.pdf", "", status="stopped")
+    letters.note_file("d16", f"{MINE}00016.pdf", "u1")
+    letters.read_files()
+    assert letters.overview(ALL(), TODAY)["waiting"] == 0 and _row(A + "16")["unread"]
+
+
+@pytest.mark.parametrize("status", ["ready", "extracting"])
+def test_a_reply_not_read_yet_stays_unnamed_to_who_may_not_open_it(monkeypatch, status):
+    on(monkeypatch)
+    _paper("d1", f"{MINE}00015.pdf", _in())
+    _paper("d2", "XYZ-AB-PKG9-L-0014-31.pdf", "", status=status)
+    letters.note_file("d2", "XYZ-AB-PKG9-L-0014-31.pdf", "u1")
+    letters.read_files()
+    letters.link(A + "15", B + "14-31", True, "u1")
+    got = letters.overview(access.AccessScope("u2", frozenset({"d1"})), TODAY)
+    assert got["rows"][0]["replies"][0]["reference"] == "A reply you may not open" and B not in str(got)
+
+
+def test_a_file_that_only_has_a_letters_number_in_its_name_is_named_as_unsure_until_a_letter_of_its_series_is_read(monkeypatch):
+    on(monkeypatch)
+    _paper("d1", f"{MINE}00015.pdf", "")
+    letters.note_file("d1", f"{MINE}00015.pdf", "u1")
+    letters.read_files()
+    got = letters.overview(ALL(), TODAY)
+    assert (got["rows"], got["waiting"], got["problems"]["unsure"]) == ([], 0, [A + "15"])
+    shut = access.AccessScope("u3", frozenset(), capabilities=frozenset({"admin"}))
+    assert A not in str(letters.overview(shut, TODAY))
+    _paper("d2", f"{MINE}00016.pdf", _in("00016"))
+    letters.read_files()
+    got = letters.overview(ALL(), TODAY)
+    assert set(_numbers()) == {A + "15", A + "16"} and got["problems"]["unsure"] == []
+
+
+def test_lines_and_mails_an_earlier_reader_kept_for_a_standard_are_passed_over(monkeypatch):
+    on(monkeypatch)
+    _paper("s1", "ABCD-L-105.pdf", _in())
+    with db.connect() as conn:
+        letters.ensure(conn)
+        conn.execute("INSERT INTO letter_log(letter,facts,loaded_at) VALUES ('ABCD-L-106','{}','2031')")
+        conn.execute("INSERT INTO letter_mail(mailbox_id,provider_message_id,letter,reference,left_out,raw_hash,raw_ref,kept_at)"
+                     " VALUES ('m','1','ABCD-L-107','ABCD-L-107','[]','x','x','2031')")  # fmt: skip
+        conn.execute("INSERT INTO letter_files(document_id,letter,is_letter,reader,read_at) VALUES ('s1','ABCD-L-105',0,2,'2031')")
+    assert _numbers() == [] and letters.overview(ALL(), TODAY)["hidden"] == 0
+    # the same file, now loaded under its letter's number, is that letter
+    assert letters.note_file("s1", f"{MINE}00015.pdf", "u1") is None
+    letters.read_files()
+    assert _numbers() == [A + "15"]
+
+
+@pytest.mark.parametrize("printed", ["99001-ABCDE-XYZ-L- 00015", "99001-ABCDE-XYZ-L-0OO15"])
+def test_a_poor_scan_of_a_known_series_keeps_what_could_be_read(printed):
+    page = _in(by="14th December 2031").replace(f"{MINE}00015", printed)
+    _paper("d1", f"{MINE}00015.pdf", page)
+    letters.read_files()
+    assert _numbers() == []  # alone it proves no series
+    _paper("d2", f"{MINE}00014.pdf", _in("00014"))
+    letters.read_files()
+    row = _row(A + "15")
+    assert (row["days_late"], row["unread"], bool(row["subject"])) == (6, False, True)
+    with db.connect() as conn:  # and the Documents page says the same
+        shown = letters.for_register(conn, {"d1"})["d1"]
+    assert (shown["number"][0], shown["title"][0]) == (row["reference"], row["subject"])
+
+
+@pytest.mark.parametrize("status", ["ready", "extracting"])
+def test_a_reply_a_person_confirms_answers_even_when_its_scan_says_nothing(monkeypatch, status):
+    on(monkeypatch)
+    _paper("d1", f"{MINE}00015.pdf", _in(by="14th December 2031"))
+    _paper("d2", "XYZ-AB-PKG9-L-0014-31.pdf", "", status=status)
+    letters.note_file("d2", "XYZ-AB-PKG9-L-0014-31.pdf", "u1")
+    letters.read_files()
+    letters.link(A + "15", B + "14-31", True, "u1")
+    row = _row(A + "15")
+    assert (row["state"], row["days_late"], row["replies"][0]["reference"]) == ("Answered", 0, B + "14-31")
+
+
+def test_a_reply_the_log_names_is_never_said_to_be_shut_to_who_may_open_it(monkeypatch):
+    on(monkeypatch)
+    _paper("d2", "XYZ-AB-PKG9-L-0014-31.pdf", "")
+    letters.note_file("d2", "XYZ-AB-PKG9-L-0014-31.pdf", "u1")
+    letters.read_files()
+    line = (MINE + "00015", None, None, "PUMPS", "Yes", None, None, B + "0014-31", date(2031, 12, 5), "Open")
+    letters.load_log(letter_log.read(_log(line))[0], "u1")
+    row = _row(A + "15")
+    assert (row["state"], row["replies"][0]["reference"]) == ("Answered", B + "14-31")
 
 
 def test_the_dashboard_counts_the_letters_as_their_own_page_does():

@@ -88,7 +88,12 @@ def test_the_same_file_known_under_another_name_is_linked_and_a_questions_attach
     ok, words = LM.store(f"{LETTER}.pdf", paper, None, "u1")
     with db.connect() as conn:
         assert conn.execute("SELECT filed_at FROM query_attachments").fetchone()[0]
-    assert ok and "already" in words and _row()["document_id"] and _row()["unread"] and _count("documents") == 1
+    assert ok and "already" in words and _count("documents") == 1
+    assert letters.overview(access.unrestricted_scope(), TODAY)["waiting"] == 1  # still being read
+    with db.connect() as conn:
+        conn.execute("UPDATE documents SET status='ready'")
+    letters.read_files()
+    assert letters.overview(access.unrestricted_scope(), TODAY)["problems"]["unsure"] == [A + "31"]
 
 
 SUBJECTS = ("C.F.C. 4 pumps", "R.F.I. 4 pumps", "TQNo4 pumps", "T-Q-4 pumps", "Design pressure needed for pump P-1", f"TQNo4 {LETTER}")

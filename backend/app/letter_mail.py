@@ -91,8 +91,7 @@ def _pages(name: str, data: bytes) -> list[str]:
 
 
 def _is_the_letter(name: str, pages: list[str]) -> bool:
-    found = letter_reader.read("\n\f".join(pages), name)
-    return bool(found.reference and found.subject)
+    return letter_reader.is_letter(letter_reader.read("\n\f".join(pages), name))
 
 
 def _all_letter(papers: list[tuple[str, bytes]]) -> bool:
