@@ -20,7 +20,8 @@ import { Listen, Microphone } from "./Voice";
 import { AssistantPapers, type FoundPapers, findPapers } from "./AssistantPapers";
 import { AssistantQueryCard, useOpenQuery } from "./AssistantQueryCard";
 import { AssistantHere, AssistantMark, AssistantToday, useAssistantBrief } from "./AssistantToday";
-import { LONGEST, asksToOpen, cardAnswers, pageHelp, pageMeant, paperMeant, shortRef } from "./pages";
+import { LONGEST, asksToOpen, cardAnswers, pageHelp, paperMeant, shortRef } from "./pages";
+import { placesMeant, queryMeant, type Place } from "./places";
 import { useAssistantThread } from "./useAssistantThread";
 import "./assistant.css";
 import "./dock.css";
@@ -30,6 +31,8 @@ export interface AssistantDockProps {
   recordId?: string;
   /** the server keeps technical queries */
   technicalQueries: boolean;
+  /** the person is an administrator: Administration opens for nobody else */
+  isAdmin?: boolean;
   /** opens an address of the app, through the page's own "leave?" question */
   onOpen: (address: string) => void;
   /** opens this conversation on the Chat page */
@@ -60,7 +63,7 @@ export function AssistantDock(props: AssistantDockProps) {
 }
 
 /** An answer given beside the conversation, without its engine: the open query's own card, or the papers found. `after`: the messages before it. */
-type Aside = { key: number; after: number; question: string } & ({ query: AssistantQuery } | { found: FoundPapers });
+type Aside = { key: number; after: number; question: string } & ({ query: AssistantQuery } | { found: FoundPapers } | { places: Place[] });
 
 /** A question that waits for the one before it, with what the person had in front of them when they asked it: the paper they were reading, the
  *  contractor question that was open, and whether to look inside the papers. */
@@ -73,7 +76,7 @@ function Panel({ open, ...rest }: AssistantDockProps & { open: boolean; onClose:
   return used || open ? <PanelBody open={open} {...rest} /> : null;
 }
 
-function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open, onClose }: AssistantDockProps & { open: boolean; onClose: () => void }) {
+function PanelBody({ view, recordId, technicalQueries, isAdmin = false, onOpen, onOpenChat, open, onClose }: AssistantDockProps & { open: boolean; onClose: () => void }) {
   const thread = useAssistantThread(open);
   const { messages, writing, failure } = thread;
   const [text, setText] = useState("");
@@ -133,8 +136,15 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
   const send = async (raw: string, { paper = reading, inside = false, about = queryId }: Partial<Next> = {}, itself = false) => {
     const asked = raw.trim();
     if (!asked) return;
-    const page = pageMeant(asked); // opens at once, whatever is being answered
-    if (page) { if (page === "chat" && thread.id && !busy) onOpenChat(thread.id); else onOpen(`/${page}`); return; }
+    const one = queryMeant(asked);
+    const places = one ? [] : placesMeant(asked, technicalQueries);
+    const [place] = places;
+    if (places.length === 1 && (isAdmin || !place.admin)) { // opens at once, whatever is being answered
+      if (place.address === "/chat" && thread.id && !busy) onOpenChat(thread.id); else onOpen(place.address);
+      if (overThePage()) onClose();
+      return;
+    }
+    if (places.length > 0) { setAsides((all) => [...all, { key: all.length, after: messages.length, question: asked, places }]); return; }
     if (busy) { setWaiting((all) => [...all, { asked, paper, inside, about }]); return; }
     byItself.current = itself;
     if (!itself) { setBelow(false); unseen.current = null; }
@@ -155,13 +165,13 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
       if (now) { beside({ query: now }); return; }
     }
     const from = here.current;
-    const answered = await thread.ask(asked, { documentIds: paper ? [paper.id] : [], queryId: about });
+    const answered = await thread.ask(one ? `open ${one}` : asked, { documentIds: paper ? [paper.id] : [], queryId: about });
     setHeld(!answered || answered.answer_type === "cancelled" || answered.answer_type === "model_unavailable");
     const rows = answered && (answered.query_records ?? answered.payload?.query_records)?.rows;
     if (answered) { insideFor.current = null; setAskedAbout((all) => ({ ...all, [answered.id]: { asked, paper, inside, about } })); }
     // the question is given back when no answer came; never over what the person is typing now
     if (!answered) { if (typed.current.trim()) setWaiting((all) => [{ asked, paper, inside, about }, ...all]); else { setText(asked); givenBack.current = { asked, paper, inside, about }; } }
-    else if (asksToOpen(asked) && rows?.length === 1 && here.current === from) onOpen(`/technicalQueries/${encodeURIComponent(rows[0].id)}`);
+    else if ((one || asksToOpen(asked)) && rows?.length === 1 && here.current === from) { onOpen(`/technicalQueries/${encodeURIComponent(rows[0].id)}`); if (overThePage()) onClose(); }
   };
   const sendTyped = () => { const asked = text; setText(""); setVoiceNote(null); typed.current = ""; const back = givenBack.current; givenBack.current = null; void send(asked, back?.asked === asked.trim() ? back : undefined); };
   const ask = useRef(send);
@@ -190,7 +200,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
   const asidesAfter = (n: number) => asides.filter((a) => a.after === n).map((a) => (
     <div key={`beside-${a.key}`} className="assistant-aside" ref={a === last && a.after === messages.length ? turn : undefined}>
       <UserMessage message={{ text: a.question, carried_terms: [] }} />
-      {"query" in a ? <AssistantQueryCard query={a.query} /> : <AssistantPapers found={a.found} busy={busy} onAsk={() => void send(a.question, { paper: null, inside: true })} />}
+      {"places" in a ? <Places places={a.places} isAdmin={isAdmin} /> : "query" in a ? <AssistantQueryCard query={a.query} /> : <AssistantPapers found={a.found} busy={busy} onAsk={() => void send(a.question, { paper: null, inside: true })} />}
     </div>
   ));
 
@@ -281,9 +291,22 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
   );
 }
 
+/** Two pages fit the words: both are shown, none is guessed. A page that would not open for this person is said, not linked. */
+function Places({ places, isAdmin }: { places: Place[]; isAdmin: boolean }) {
+  const may = places.filter((p) => isAdmin || !p.admin);
+  return (
+    <section className="assistant-query" aria-label="Pages">
+      {may.length > 0 && <><p className="assistant-query__title">{may.length > 1 ? "Which page do you mean?" : "This page opens:"}</p><ul>{may.map((p) => <li key={p.address}><a href={p.address}>{p.name}</a></li>)}</ul></>}
+      {may.length < places.length && <p>Administration opens only for an administrator.</p>}
+    </section>
+  );
+}
+
+const overThePage = () => Boolean(window.matchMedia?.("(max-width: 1199px)").matches);
+
 /** On a window too small for both, the panel lies over the page: Tab goes round inside it, never to what lies hidden behind. */
 function stayInside(e: KeyboardEvent<HTMLElement>) {
-  if (!window.matchMedia?.("(max-width: 1199px)").matches) return;
+  if (!overThePage()) return;
   const stops = [...e.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled), a[href], textarea, summary")].filter((x) => x.getClientRects().length > 0);
   const [from, to] = e.shiftKey ? [stops[0], stops[stops.length - 1]] : [stops[stops.length - 1], stops[0]];
   if (from && document.activeElement === from) { e.preventDefault(); to.focus(); }

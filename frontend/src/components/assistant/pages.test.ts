@@ -1,13 +1,27 @@
 /** What the panel reads as a wish to go somewhere. Invented queries only. */
 import { describe, expect, it } from "vitest";
 
-import { asksToOpen, cardAnswers, pageMeant, paperMeant } from "./pages";
+import { asksToOpen, cardAnswers, paperMeant } from "./pages";
+import { placesMeant, queryMeant } from "./places";
+
+const pageMeant = (text: string) => placesMeant(text).map((p) => p.address.slice(1)).join(" or ") || null;
 
 describe("the panel's own reading", () => {
   it("opens a page only when a page is named", () => {
     expect(["open the dashboard", "Go to documents page", "take me to TQs and CFCs", "open reviews", "Open chat."].map(pageMeant)).toEqual(["dashboard", "documents", "technicalQueries", "review", "chat"]);
     expect(["open CFC-7", "open the overdue CFCs", "which documents are open", "how do I open a valve", "dashboard", "open tqs"].map(pageMeant)).toEqual([null, null, null, null, null, null]);
     expect(asksToOpen("open CFC-7") && !asksToOpen("is CFC-7 open")).toBe(true);
+  });
+  it.each([
+    ["open the application TQ and CFC feature", "technicalQueries"], ["OPEN TH APLCIATION TQ AND CFC FEARURE", "technicalQueries"], ["open the aplciation tq and cfc fearure", "technicalQueries"], ["oepn tq", "technicalQueries"],
+    ["can you open T Q and C F C", "technicalQueries"], ["open technical queris", "technicalQueries"], ["open leters", "technicalQueries?kind=LETTER"], ["open the letters page", "technicalQueries?kind=LETTER"],
+    ["opne the dashbord", "dashboard"], ["open dahsboard", "dashboard"], ["open administration", "admin"], ["open AI submittal review", "review"], ["open CRS & Reports", "reports"], ["open standards library", "standards"],
+    ["open library", "documents or standards"], ["open letters and documents", "technicalQueries?kind=LETTER or documents"],
+    ["open the preview", null], ["open chart", null], ["open contract", null], ["open the app", null], ["open the letter about pumps", null], ["open the documents on pumps", null], ["open points", null], ["show me the letters", null], ["does it open tq and cfc", null], ["often tq", null], ["open queries", null],
+  ])("%s", (said, page) => expect(pageMeant(said)).toBe(page));
+  it("reads one question by its number", () => {
+    expect(["oepn tq 30", "show me CFC-7", "open TQ-0030", "go to cfc 12."].map(queryMeant)).toEqual(["TQ-30", "CFC-7", "TQ-30", "CFC-12"]);
+    expect(["show me the late CFCs", "what is TQ-30 about", "open TQ-30 and TQ-31", "show me tq"].map(queryMeant)).toEqual([null, null, null, null]);
   });
   it("looks a paper up by its name, and nothing else", () => {
     expect(["find the fire water pump datasheet", "Where is the hazop report?", "please show me the P&ID for tank 7", "can you find ABC-PR-0012 rev 2", "find ABC-PR-0012"].map(paperMeant)).toEqual(["fire water pump datasheet", "hazop report", "P&ID for tank 7", "ABC-PR-0012 rev 2", "ABC-PR-0012"]);
