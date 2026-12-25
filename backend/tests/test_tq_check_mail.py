@@ -669,6 +669,9 @@ def test_the_points_of_the_apps_own_checks_stand_apart_from_the_decisions(monkey
     item = {"drafts": [{"version": 1}], "ref_type": "TQ", "subject": "An invented seal"}
     M.as_html(M.DECIDE, item, {"paras": []}, ["Decide first: which one.", "A sentence has no source."], ["Look at it.", M.REVISIONS])
     assert (seen["points"], seen["check"], seen["how"][-1]) == (["Decide first: which one."], ["A sentence has no source.", "Look at it."], M.REVISIONS)
+    asked = ["Contract conflict ([S1]): which.", "Two sources of this query disagree. Decide which one stands.", "One request of the contractor is not decided yet.", "COMPANY has a point of its own to settle before this reply goes."]
+    M.as_html(M.DECIDE, item, {"paras": []}, [*asked, "A sentence has no source."], [])
+    assert (seen["points"], seen["check"]) == (asked, ["A sentence has no source."])
     M.as_html(M.DECIDE, item, {"paras": []}, ["A sentence has no source."], [])
     assert (seen["points"], seen["check"]) == (["A sentence has no source."], [])
 

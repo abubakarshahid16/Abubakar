@@ -447,11 +447,22 @@ def as_text(kind: str, name: str, parts: list[tuple[str, list[str], bool]]) -> s
     return "\n".join(out)
 
 
+#: A point that leaves a choice to COMPANY; every other point is a sentence to confirm.
+_ASKS_COMPANY = re.compile(_DECIDE.pattern + r"|^contract conflict|\bdecide (?:which|whether)\b|\bto settle before\b|\bnot (?:decided|settled)\b", re.IGNORECASE)
+
+
+def _has_mark(point: str) -> bool:
+    """The note begins as one of the notes on an open decision."""
+    from . import technical_query_decide as D
+
+    return any(" ".join(m.split()).lower() in point.lower() for m in (D.NOT_DECIDED, D.EXCEPTION_OPEN, D.CONFLICT_OPEN))
+
+
 def as_html(kind: str, item: dict[str, Any], made: dict[str, Any], points: list[str], check: list[str]) -> str:
     """The same parts drawn (`technical_query_check_mail_page`)."""
     from . import technical_query_about, technical_query_check_mail_page
 
-    mine = [x for x in points if _DECIDE.search(x) or x.startswith("Contract conflict")] or points  # what COMPANY decides, apart from what the app's own checks ask to look at
+    mine = [x for x in points if _ASKS_COMPANY.search(x) or _has_mark(x)] or points  # what COMPANY decides, apart from what the app's own checks ask to look at
     said = {heading: lines for heading, lines, _numbered in sections(item, made, points, check)}
     latest, name = item["drafts"][-1], _name(item)
     about = technical_query_about.line(item) or str(item.get("title_short") or item.get("subject") or "")

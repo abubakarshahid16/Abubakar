@@ -39,7 +39,7 @@ _NO_CAPITAL = frozenset({"bar", "psi", "rpm", "ppm", "barg", "psig", "kpa", "mpa
 #: The app's own labels inside a quoted sentence, said for a person who does not know them.
 _LABELS = ((re.compile(r"\(COMPANY position with no source: an engineer confirms or removes it - to be checked\)", re.IGNORECASE), "(no source stands behind this: confirm it or take it out)"),
            (re.compile(r"\(quote not in the source - to be checked\)", re.IGNORECASE), "(these words were not found in the source)"),
-           (re.compile(r"\u201c[-\u2022*][ ]+"), "\u201c"))
+           (re.compile(r"\u201c[-\u2022*][ ]+(?!\d)"), "\u201c"))
 _PAGE_LINE = re.compile(r"\W*page\s+\d+\s+of\s+\d+\W*", re.IGNORECASE)
 _KIND = {"TQ": "TECHNICAL QUERY", "CFC": "CONFLICT FINDING CLARIFICATION"}
 
@@ -179,7 +179,7 @@ def _letter(paras: list[Any]) -> str:
 
 def _opening(paras: list[Any], most: int = 60) -> str:
     """How the decision opens: its first paragraph, cut with a mark when it is long. Nothing of the reply is judged here."""
-    said = next((" ".join(p.text().split()) for title, body in _blocks(paras) if title in ("", DECISION) for p in body), "")
+    said = next((" ".join(p.text().split()) for title, body in _blocks(paras) if title in ("", DECISION) for p in body if p.prefix or not all(r[1] for r in p.runs if r[0].strip())), "")  # a line that is only a heading says nothing
     words = said.split()
     return said if len(words) <= most else " ".join(words[:most]) + " \u2026"
 
