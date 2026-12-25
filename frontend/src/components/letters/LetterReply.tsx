@@ -228,7 +228,7 @@ export function WriteTheLetters({ letters, ours, onRead }: { letters: Letters; o
   return (
     <Notice tone="quiet" title={ours ? "Are our letters right?" : "Replies written by the app"}>
       <Stack gap={3}>
-        <span>{ours ? `The app can check ${plural(left, "letter")} of ours against the contract and correct what is wrong.` : `The app can write a reply to ${plural(left, "open letter")}. A person checks each one; nothing is sent.`}</span>
+        <span>{ours ? `The app can check ${plural(left, "letter")} of ours against the contract and correct what is wrong.` : `The app can write a reply to ${plural(left, "open letter")}. A person checks each one. The app never sends a letter to the contractor.`}</span>
         <Row><Button size="sm" disabled={asking} onClick={() => void start()}>{ours ? `Check ${plural(left, "letter")}` : `Write ${plural(left, "reply", "replies")}`}</Button>{download}</Row>
       </Stack>
     </Notice>

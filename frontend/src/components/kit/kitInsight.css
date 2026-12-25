@@ -200,6 +200,7 @@
   & .kit-way { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px 10px; font-size: var(--size-list); color: var(--color-slateish-300); }
   & .kit-way > li { padding: 5px 12px; border-radius: 999px; border: 1px solid var(--kit-record-line); }
   & .kit-way > li[data-at="done"] { color: var(--color-slateish-200); }
+  & .kit-way > li[data-at="done"]::before { content: "✓ " / ""; }
   & .kit-way > li[aria-current] { background: var(--kit-card); border-color: currentColor; color: var(--color-slateish-100); font-weight: var(--weight-head); }
   & .kit-read > * { min-width: 0; }
   & .kit-paper { padding: 28px 32px; border-radius: 12px; background: var(--kit-card); box-shadow: var(--kit-card-edge); color: var(--color-slateish-100); font-size: var(--size-lead); line-height: 1.6; overflow-wrap: anywhere; }
