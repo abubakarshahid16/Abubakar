@@ -26,7 +26,7 @@ KINDS = (
 )
 
 # "<project>-<contractor>-<company>-L-<number>", with a two-figure year at the end on some letters ("-L-0014-26").
-_NUMBER = re.compile(
+_LETTER_NO = re.compile(
     r"(?<![A-Za-z0-9-])(?P<series>(?:[A-Za-z0-9]+-){1,6})L(?:TR|ET)?-(?P<num>\d{3,6})(?:-(?P<year>\d{2}))?(?![\dA-Za-z])",
     re.IGNORECASE,
 )
@@ -241,7 +241,7 @@ def numbers(text: str | None) -> tuple[str, ...]:
     """Every letter number in the text, once, in order. A short "L-00033" takes the series of the full number before it."""
     found: list[str] = []
     series = ""
-    spots = [(m.start(), m, True) for m in _NUMBER.finditer(text or "")] + [
+    spots = [(m.start(), m, True) for m in _LETTER_NO.finditer(text or "")] + [
         (m.start(), m, False) for m in _SHORT.finditer(text or "")
     ]
     for _, m, full in sorted(spots, key=lambda s: s[0]):
@@ -344,7 +344,7 @@ def read(text: str | None, filename: str | None = None) -> Letter:
         " ".join(_block(text, subject_at.end(), 4).split()) if subject_at else None
     )
     dated = day(_value(_DATE_LINE, head)) or day(head)
-    parts = _NUMBER.search(own) if own else None
+    parts = _LETTER_NO.search(own) if own else None
     year = parts["year"] if parts else None
     # "Yes [] : No [x]" prints both words and loses the tick: only a field with one word is an answer
     wanted = _value(_REPLY_WANTED, text).strip(" .:").lower()

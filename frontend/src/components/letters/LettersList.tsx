@@ -65,7 +65,7 @@ export function LettersList() {
             <ChipGroups label="Which letters" groups={[{ name: "Ours to do", chips: chips(["open", "late", "confirm"]) }, { name: "Under way and finished", chips: chips(["written", "done"]) }, { name: "Other lists", chips: chips(["ours", "all"]) }]} />
             <ListBar label="Find a letter" views={<TextField id="letters-find" label="Find" value={words} placeholder="Number, subject or person" onChange={(e) => { setWords(e.target.value); setShown(STEP); }} />}>
               <strong data-testid="letters-count">{plural(rows.length, "letter")}</strong>
-              {kind ? <span>{KINDS[kind].name}. <LinkButton tone="action" onClick={() => setKind(null)}>Show every kind</LinkButton></span> : null}
+              {kind ? <span>{KINDS[kind].name}. <LinkButton tone="action" onClick={() => setKind(null)}>Show every subject</LinkButton></span> : null}
             </ListBar>
             <ListAndRecord label="The chosen letter"
               record={picked ? <LetterDetail key={picked.letter} letter={picked} mayChange={data.may_change} onChange={take} onClose={() => close(picked.letter)} /> : null}

@@ -40,7 +40,7 @@ export function LetterDetail({ letter: x, mayChange, onChange, onClose }: { lett
       </div>)}</Stack></RecordPart> : null}
       {mayChange && theirs ? <RecordPart title="Change">
         <Stack gap={3}>
-          <SelectField id="letter-kind" label="Kind" value={x.kind} disabled={busy} onChange={(e) => void save(lettersApi.choose(x.letter, { kind: e.target.value as LetterKind }))} hint={x.kind_by_person ? "Set by a person" : "Suggested by the app"}>
+          <SelectField id="letter-kind" label="What it is about" value={x.kind} disabled={busy} onChange={(e) => void save(lettersApi.choose(x.letter, { kind: e.target.value as LetterKind }))} hint={x.kind_by_person ? "Set by a person" : "Suggested by the app"}>
             {KIND_ORDER.map((k) => <option key={k} value={k}>{KINDS[k].name}</option>)}
           </SelectField>
           <TextField id="letter-person" label="Who has it" value={person} maxLength={80} onChange={(e) => setPerson(e.target.value)} />

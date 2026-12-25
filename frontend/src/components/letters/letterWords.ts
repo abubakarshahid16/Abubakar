@@ -14,7 +14,7 @@ export const KINDS: Record<LetterKind, KindWords> = {
   access: { name: "Access and permits", about: "on access and permits", advice: "Settle these early: they stop people from working.", type: "procedure", family: "rules" },
   technical: { name: "Technical", about: "on technical matters", advice: "Give each one to the engineer of its discipline.", type: "drawing", family: "drawing" },
   admin: { name: "Administration", about: "on meetings and administration", advice: "Settle them together in the next weekly meeting.", type: "correspondence", family: "unclear" },
-  unsure: { name: "Not clear yet", about: "the app could not sort", advice: "Read each one once and set its kind.", type: "other", family: "unclear" },
+  unsure: { name: "Not clear yet", about: "the app could not sort", advice: "Read each one once and set what it is about.", type: "other", family: "unclear" },
 };
 export const KIND_ORDER = Object.keys(KINDS) as LetterKind[];
 
