@@ -489,29 +489,31 @@ def test_a7_a_word_that_only_names_a_drawing_keeps_the_question_with_the_reader(
     assert chat_agentic.for_the_reader(question) is goes
 
 
+@pytest.mark.parametrize("kind", ("generated", "general", "insufficient_evidence"))
 @pytest.mark.parametrize("facts", (True, False))
-def test_a7_a_question_the_reader_could_not_take_says_so(monkeypatch, facts):
+def test_a7_a_question_the_reader_could_not_take_says_so(monkeypatch, facts, kind):
     monkeypatch.setattr(settings, "chat_project_facts_enabled", facts)
     stack = contextlib.ExitStack()
     monkeypatch.setattr(chat_continuation, "current_app_turn", lambda: chat_continuation.AppTurn(frozenset({"spec"}), 0, stack))
     asked: list = []
     monkeypatch.setattr(chat_analyst, "answer", lambda typed, **kw: asked.append(kw["papers"]) or chat_analyst._says(typed, chat_analyst.BUSY))
-    monkeypatch.setattr("app.chat_agentic.for_turn", lambda q, **k: chat_agentic_turn(q))
+    monkeypatch.setattr("app.chat_agentic.for_turn", lambda q, **k: chat_agentic_turn(q, kind))
     with stack:
         out = chat.ask(chat.create_conversation(owner_user_id="u1")["id"], "Which colour does the painting document name?", tier="generated", model="claude", allowed_document_ids=frozenset({"spec"}))["assistant_message"]
     assert asked == [True] and chat_analyst.MISSED in out["notices"]
 
 
-@pytest.mark.parametrize("calls, said", ((0, True), (2, False)))
-def test_a7_general_knowledge_is_called_so(calls, said):
-    out = chat_analyst.answer("what is a gate valve", user_id="u1", is_admin=True, allowed=frozenset({"spec"}), papers=True, run=lambda *a, **k: claude_session.Answer(text='{"headline": "A valve with a gate."}', ended=claude_session.FINISHED, calls=calls))
-    assert (out["analysis"]["check_first"] == chat_analyst.GENERAL) is said and (chat_analyst.GENERAL in out["answer"]) is said
+@pytest.mark.parametrize("question", ("what is a gate valve", "what is an open drain"))
+@pytest.mark.parametrize("calls", (0, 2))
+def test_a7_an_answer_for_which_no_page_was_opened_says_so(question, calls):
+    out = chat_analyst.answer(question, user_id="u1", is_admin=True, allowed=frozenset({"spec"}), papers=True, run=lambda *a, **k: claude_session.Answer(text='{"headline": "A valve with a gate."}', ended=claude_session.FINISHED, calls=calls))
+    assert chat_analyst.UNREAD in out["analysis"]["check_first"] and chat_analyst.UNREAD in out["answer"] and chat_analyst.UNREAD not in ask()["answer"]
 
 
-def chat_agentic_turn(question):
+def chat_agentic_turn(question, kind):
     from app import chat_agentic, chat_answers
 
-    return chat_agentic.Turn(result={**chat_answers._base(question, "x"), "answer_type": "generated", "answer": "Grey.", "reason": None, "examples": [], "seconds": 1.0})
+    return chat_agentic.Turn(result={**chat_answers._base(question, "x"), "answer_type": kind, "answer": "Grey.", "reason": None, "examples": [], "seconds": 1.0})
 
 
 @pytest.mark.parametrize("question, alone", (("What is the design pressure of the raw gas compressor, and has it a spare?", True), ("What did we reply about the compressor?", False), ("What are the open conflicts on the flare?", False), ("Which questions about the compressor are waiting?", False), ("what does the contractor say of the pump", False), ("compare 10-P-1234 with the data sheet", True)))  # fmt: skip

@@ -72,10 +72,10 @@ PLAIN = """THIS IS A PLAIN QUESTION TO THE PAPERS. Answer what was asked and not
 - General knowledge that no project paper is needed for (what a thing is, how something works anywhere): answer at once from what you know, without any tool, in the headline, at most 45 words. A limit, a value, a name, a date or a duty that could stand in a paper of this project is never general knowledge: search for it, and say when it was not found.
 - Not found: say so in the headline in one sentence, and in "limits" where you looked. No neighbouring facts instead.
 - Several values, or a comparison: one short card for each, with the figure and its paper."""
-GENERAL = "General knowledge of the AI, not taken from the project's papers."
-UNREAD = "Answered without opening a paper: from this conversation or the general knowledge of the AI."
+#: Said beside an answer for which no page was opened, whatever it rests on (general knowledge, the conversation, dates the app gave).
+UNREAD = "The AI opened no paper for this answer, so no page proves it."
 #: Said beside an answer that came another way because this reader could not take the question.
-MISSED = "The AI could not take this question in its usual way, so another search gave this answer. Check it on the page it names."
+MISSED = "The AI could not take this question in its usual way, so another search was used. Check the answer on its page."
 BUSY = "I am still working on another question. Ask this one again in a few minutes."
 
 BRIEF = """You are the analyst of COMPANY (KJO) on a large gas project. A busy manager asks you one question. You get the list of the contractor's questions (TQ: technical query, CFC: conflict finding clarification) with our latest draft reply to each, and tools to open the contract, design papers and standards. Think across all of it: what several records mean together is worth more than any single one.
@@ -373,7 +373,7 @@ _NEEDS_THE_LIST = re.compile(r"(?i)\b(?:tqs?|cfcs?|iqs?|quer(?:y|ies)|questions?
 
 
 #: Words of the contractor's questions, our replies and the letters themselves: a question the router gave to the papers needs the list only for these.
-_OF_THE_RECORDS = re.compile(r"(?i)\b(?:tqs?|cfcs?|iqs?|quer(?:y|ies)|letters?|repl(?:y|ies|ied)|drafts?|correspondence|e-?mails?|asked|raised|disputes?|disputed|claims?|claimed|questions?|open|pending|conflicts?|clarif\w+|comments?|submitted|we|our|us|today|this week|overdue|urgent|risks?|status)\b")
+_OF_THE_RECORDS = re.compile(r"(?i)\b(?:tqs?|cfcs?|iqs?|quer(?:y|ies)|letters?|repl(?:y|ies|ied)|drafts?|correspondence|e-?mails?|asked|raised|disputes?|disputed|claims?|claimed|questions?|open|pending|conflicts?|clarif\w+|comments?|submitted|we|our|us|today|this week|overdue|rfis?|notices|urgent|risks?|status)\b")
 
 
 def of_the_papers_alone(question: str, *, papers: bool = False) -> bool:
@@ -713,8 +713,8 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
             first("")
         log.warning("analyst: its answer was not in the form asked for")
         return None
-    if alone and not got.calls and not reader.opened and not analysis["evidence"]:
-        analysis["check_first"] = UNREAD if so_far else GENERAL
+    if not reader.opened and not analysis["evidence"]:
+        analysis["check_first"] = " ".join(p for p in (UNREAD, analysis["check_first"]) if p)
     analysis["decide"]["by"] = _still_to_come(analysis["decide"]["by"], today)
     analysis["decide"]["why"] = _longest_named(analysis["decide"], analysis["headline"], letters_.waiting)
     if ticked and (each or _PRICE.search(question)):

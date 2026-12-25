@@ -1326,6 +1326,7 @@ def ask(
             first=(lambda words: live.emit("first", {"text": words})) if live is not None else None,
             tell=(lambda words: live.emit("step", {"label": words, "count": None, "done": False})) if live is not None else None)
         named_were_asked = counted is None and names_several
+        whole_pages_missed = chat_analyst.MISSED if counted is None else None
     else:
         named_were_asked = False
     if (counted is None and not named_were_asked and asks_the_app and (analyst or names_one or of_papers) and app_turn is not None and not routed.get("small_talk") and not routed.get("command") and chat_analyst.enabled()
@@ -1804,7 +1805,7 @@ def ask(
             if isinstance(result.get("answer"), str):
                 result["answer"], _gone = chat_original_pages.without_sketch(result["answer"])
             result["notices"] = [*(result.get("notices") or []), chat_original_pages.notice(seen_page)]
-    if whole_pages_missed and result.get("answer_type") == "generated":
+    if whole_pages_missed and result.get("answer_type") != "cancelled":
         result["notices"] = [*(result.get("notices") or []), whole_pages_missed]
     owner_dates: frozenset[str] = frozenset()
     if facts_turn is not None:

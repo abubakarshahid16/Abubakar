@@ -80,9 +80,12 @@ def test_a_ticked_copy_without_the_price_names_the_copy_that_gives_it(contract):
         out = chat_analyst.answer(question, user_id="u1", is_admin=False, allowed=frozenset(readable), picked=ids, run=run)
         return out["analysis"]["against"], out["context_document_ids"]
 
-    for n, words in enumerate(("US$ 9,000,000 for the widget plant.", "US$ 10 000 000 for the plant.", "US$ 10.000.000 for the plant.", "ten million dollars (US$ ______).", "stated elsewhere.", "as set out below. Lump sum US$ 9,000,000. Signed ______", "stated in the form. Signed ______", "US$ ______ . 9 000 000")):
+    for n, words in enumerate(("US$ 9,000,000 for the widget plant.", "US$ 10 000 000 for the plant.", "US$ 10.000.000 for the plant.", "ten million dollars (US$ ______).", "stated elsewhere.", "as set out below. Lump sum US$ 9,000,000. Signed ______", "stated in the form. Signed ______", "US$ ______ . 9 000 000", "stated in Appendix C\nCompany: ____ Contractor: ____", "as agreed; signed by ______", "the amount in the form of tender ....... page 12")):
         _doc(f"old{n}", f"SCHEDULE A - {n}.pdf", f"The Contract Price is {words}", role="CONTRACT_DOCUMENT", number=f"INV-WIDGET-O{n}")
         assert ticked(f"old{n}", readable=("widget", f"old{n}"))[0] == "Little."  # another price, or the same one written otherwise, is no blank
+    for n, words in enumerate(("______ United States Dollars (US$      ).", "United States Dollars ______ (US$ ____).", "the sum of US$ [\u25cf].")):
+        _doc(f"empty{n}", f"SCHEDULE A - empty {n}.pdf", f"The Contract Price is {words}", role="CONTRACT_DOCUMENT", number=f"INV-WIDGET-E{n}")
+        assert "left blank" in ticked(f"empty{n}", readable=("widget", f"empty{n}"))[0], words
     said, behind = ticked("blank", "other")
     assert said.startswith("Little. The contract price is left blank in ") and "Rev 02.pdf\", page 1." in said and "10,000,000" not in said and "widget" in behind
     for ids, over in ((("widget", "blank"), {}), (("other",), {}), (("blank",), {"readable": ("blank",)}), (("blank",), {"question": "what is the flange rating"})):

@@ -166,8 +166,10 @@ def unfilled(document_id: str, quote: str, price: float) -> bool:
         rows = conn.execute("SELECT p.text, o.text AS scanned FROM pages p LEFT JOIN page_ocr o ON o.document_id=p.document_id AND o.page_no=p.page_no AND o.error IS NULL WHERE p.document_id=?", (document_id,)).fetchall()
     text = _plain(" ".join((r["text"] or "").strip() or r["scanned"] or "" for r in rows))
     after = [text[m.end() : m.end() + 200] for m in re.finditer(r"\b" + r"[^a-z\d]+".join(start) + r"\b", text)]
-    figure = r"\d{3}|\b(?:hundred|thousand|million|billion)\b"
-    return bool(after) and all(re.search(r"_{3,}|\.{4,}|\u2026|(?:_ ){2,}|\[[\s_.\u25cf\u2022*x]*\]|\(\s*\)", a.split(". ")[0]) and not re.search(figure, a) for a in after) and not re.search(rf"(?<!\d){price:.0f}(?!\d)", text)
+    # only words that lead up to a sum may stand before the blank
+    blank = (r"(?:\b(?:is|of|shall|be|the|a|an|sum|amount|total|fixed|firm|lump|in|figures|words|united|states|us|usd|dollars?|and|for|to|as|say)\b|[^\w.\u2026\[])*"
+             r"(?:_{3,}|\.{4,}|\u2026|(?:_ ){2,}|\[[\s_.\u25cf\u2022*x]*\]|\(\s*\))")
+    return bool(after) and all(re.match(blank, a) and not re.search(r"\d{3}|\b(?:hundred|thousand|million|billion)\b", a) for a in after) and not re.search(rf"(?<!\d){price:.0f}(?!\d)", text)
 
 
 def _figure(key: str, value: Any) -> bool:
