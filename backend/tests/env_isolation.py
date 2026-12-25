@@ -184,6 +184,7 @@ TEST_PINS["aim_question_set_answers_enabled"] = False
 TEST_PINS["aim_listed_papers_enabled"] = False
 # 7 Dec: the comment bar, ON in the app; OFF in a test session unless a test asks (`test_aim_comment_bar.py`): the suite proves the way back
 TEST_PINS["aim_comment_bar_enabled"] = False
+TEST_PINS["plain_names_enabled"] = False  # 25 Dec: people read "the AI"; the suite reads the records' own words, test_ai_words.py turns it on
 # 7 Dec: the checker challenges the bar, ON in the app; OFF in a test session unless a test asks (`test_aim_bar_check.py`): the suite proves the way back
 TEST_PINS["aim_ai_bar_check_enabled"] = False
 # 7 Dec: the figures a paper derives (one added AI step), ON in the app; OFF in a test session unless a test asks: the suite proves the way back
@@ -391,6 +392,7 @@ EGRESS_SAFE: dict[str, object] = {
     "aim_derived_figures_enabled": False,  # 7 Dec: the figures a paper derives (one added step through the run's own model and gates, the paper only), ON in the app; OFF in tests unless a test asks
     "aim_listed_papers_enabled": False,  # 7 Dec: the other papers on the list shown given to the focused review's writer and checking engineer, ON in the app; OFF in tests unless a test asks; every request through the run's model and its gates
     "aim_focused_review_enabled": False,  # 7 Dec: the focused review (writer, checking engineer, resolution), ON in the app; OFF in tests unless a test asks, so the suite proves the way back; every request through the run's model and its gates
+    "plain_names_enabled": False,  # 25 Dec: the engine's name said as "the AI" where words leave the server, ON in the app; OFF in tests unless a test asks (test_ai_words.py); changes words only, no egress
     "aim_comment_bar_enabled": False,  # 7 Dec: the comment bar (observations labelled, kept on All points), ON in the app; OFF in tests unless a test asks, so the suite proves the way back; prompt words and labels only, no new request
     "aim_ai_bar_check_enabled": False,  # 7 Dec: the checking engineer challenges the comment bar (labels only, in its existing request), ON in the app; OFF in tests unless a test asks, so the suite proves the way back; no new request
     "aim_discipline_reviewers_enabled": False,  # discipline reviewers on Claude, off; the local route gives their examples

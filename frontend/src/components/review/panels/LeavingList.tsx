@@ -25,7 +25,7 @@ export function LeavingList({ leaving, notSent, notReadable, textLeaves, webSear
         <p className="font-medium text-slateish-100">Nothing leaves this Mac.</p>
       ) : (
         <>
-          <p className="font-medium text-slateish-100">These documents will be sent to Claude</p>
+          <p className="font-medium text-slateish-100">The AI will read these documents</p>
           <ul className="space-y-1">
             {leaving.map((d) => (
               <li key={d.id} className="text-slateish-200">

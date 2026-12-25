@@ -436,12 +436,12 @@ MUTATIONS: tuple[Mutation, ...] = (
     ),
     Mutation(
         id="M967", phase=83, runner="vitest",
-        description='the footer hides that Claude receives the question',
+        description='the footer hides that the AI receives the question',
         path=FRONTEND_SRC / 'views' / 'ChatView.tsx',
-        anchor='      ? "Claude receives this question and only the documents you selected for this request. With no selected documents, no document content leaves this computer. Anthropic may keep requests for up to 30 days, with some exceptions."\n',
+        anchor='      ? "The AI receives this question and only the documents you selected for this request. With no selected documents, it reads no document."\n',
         replacement='      ? ""\n',
         target="src/views/ChatView.redesign.test.tsx",
-        keyword='says honestly that Claude receives',
+        keyword='says honestly that AI receives',
         tags=("chat", "ui"),
     ),
     Mutation(

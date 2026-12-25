@@ -186,14 +186,14 @@ function AnswerCardBody({
     return (
       <div role="alert" className="surface-card rounded-[var(--radius-md)] border border-warn-500/50 bg-warn-500/10 p-4">
         <p className="text-sm font-semibold text-warn-500">
-          Claude could not answer
+          The AI could not answer
         </p>
         <p className="mt-1 text-sm text-slateish-300">
-          {asSentence(view.reason ?? "The Claude call failed")}{" "}
+          {asSentence(view.reason ?? "The AI call failed")}{" "}
           {sourcesOf(view).length > 0
             ? "The quoted answer above still stands. Only the explanation needs the AI."
             : "No answer was written for this question."}{" "}
-          Try again when the Claude app is open.
+          Try again when the AI is connected.
         </p>
       </div>
     );
@@ -208,14 +208,14 @@ function AnswerCardBody({
     return (
       <div role="alert" className="surface-card rounded-[var(--radius-md)] border border-warn-500/50 bg-warn-500/10 p-4">
         <p className="text-sm font-semibold text-warn-500">
-          Waiting for the Claude app
+          Waiting for the AI
         </p>
         <p className="mt-1 text-sm text-slateish-300">
           {asSentence(view.reason ?? WAITING_FOR_CLAUDE_APP)}{" "}
           {sourcesOf(view).length > 0
             ? "The quoted answer above still stands. Only the explanation needs the AI."
             : "No answer was written for this question."}{" "}
-          Open the Claude app on this computer and press Try again.
+          Connect the AI and press Try again.
         </p>
       </div>
     );
@@ -365,7 +365,7 @@ function AnswerCardBody({
                 <p className="mt-1.5 text-xs text-slateish-500">
                   {explaining
                     ? (explainingNote ?? "Generation is not streamed. It typically finishes around 50 seconds on this machine.")
-                    : (explainNote ?? "Claude reads these sources, in about 50 seconds. The quote above is already the answer.")}
+                    : (explainNote ?? "The AI reads these sources, in about 50 seconds. The quote above is already the answer.")}
                 </p>
               </>
             )}

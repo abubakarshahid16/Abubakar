@@ -25,7 +25,7 @@ export function NotGiven({ names }: { names: readonly string[] }) {
   if (seen.length === 0) return null;
   return (
     <Notice tone="warn"><span data-testid="papers-not-given">
-      Claude may not read {seen.length === 1 ? "this paper" : "these papers"}, so nothing from {seen.length === 1 ? "it" : "them"} was
+      The AI may not read {seen.length === 1 ? "this paper" : "these papers"}, so nothing from {seen.length === 1 ? "it" : "them"} was
       used: <span className="font-semibold">{seen.join(", ")}</span>
     </span></Notice>
   );

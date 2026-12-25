@@ -53,6 +53,7 @@ from openpyxl.styles import Alignment, Font
 from openpyxl.worksheet.page import PageMargins
 from openpyxl.worksheet.properties import PageSetupProperties
 
+from . import ai_words
 from . import aim_review_card as K
 from . import aim_review_contractor as C
 from . import aim_review_to_confirm as TC
@@ -337,6 +338,7 @@ def build(view: dict, meta: dict) -> tuple[bytes, dict]:
     one definition of issued gets the professional layout (`build_v2`); a review signed before it keeps this one."""
     if C.issued_on(view):
         return build_v2(view, meta)
+    view = ai_words.shown(view)
     counts = C.counts_of(view)
     rows = rows_of(view, meta.get("document_name") or "")
     head = header(view, meta, counts, len(rows))
@@ -551,6 +553,7 @@ def _joined_row(ws, count_row: int, view: dict, last_col: int) -> int:
 
 def build_v2(view: dict, meta: dict) -> tuple[bytes, dict]:
     """The professional seven-column sheet (A6): compact header, one counts line, print setup, row heights; read back (`read_back_v2`)."""
+    view = ai_words.shown(view)
     counts = C.counts_of(view)
     rows = rows_of(view, meta.get("document_name") or "")
     left, right, said = header_v2(view, meta, counts)

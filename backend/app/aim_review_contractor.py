@@ -24,9 +24,9 @@ from io import BytesIO
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Font
 
+from . import ai_words, aim_review_view
 from . import aim_review_decisions as D
 from . import aim_review_to_confirm as TC
-from . import aim_review_view
 from .aim_review_ai_first import NOT_ISSUED, NOT_ISSUED_NO_WORDS
 from .aim_review_card import VALUE_NOT_SHOWN
 from .aim_review_gate import AI_MARK
@@ -496,6 +496,7 @@ def build(
     view: dict, *, signed_by: str, signed_at: str, code: str
 ) -> tuple[bytes, dict]:
     """(the contractor workbook, its counts). Raises `NotIssuable` naming each comment that carries internal text."""
+    view = ai_words.shown(view)
     mine, _rejected = _issued(view)
     counts = counts_of(view)
     rows: dict[str, list[dict]] = {"comment": [], "confirmation": []}

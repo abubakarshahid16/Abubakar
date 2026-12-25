@@ -152,6 +152,9 @@ class AssistantTodayCard(BaseModel):
     proven: bool = False
     #: a date or a mark in a few words; for the money question, who acts
     tag: str | None = None
+    #: what is at stake and the next step, one line each, where the question asked for them; the text is then the reason behind them
+    short: str | None = None
+    do: str | None = None
     #: the pages its quoted words were found on
     papers: list[AssistantTodayPaper] = []
     #: the questions it speaks of that KJO has answered already

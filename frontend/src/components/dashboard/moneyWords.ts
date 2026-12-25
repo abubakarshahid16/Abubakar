@@ -65,7 +65,7 @@ export const stepRows = (t: NonNullable<MoneyTerms["late"]>) => t.steps.map((s, 
 export const stepNote = (t: MoneyTerms) => `Price: US$ ${exact(t.price_usd)}. Each late week cuts the price by the rate shown for that week. The weeks are added up, to at most ${t.late?.cap_percent ?? 0}%.`;
 export const startWords = (t: MoneyTerms) => (t.start ? `Counted from the start of the work, ${year(t.start.day)}.` : "");
 /** Whose words these are, when they were read, and what was left out. */
-export const heldNote = (t: MoneyTerms) => `Claude read the terms in the contract${t.read_on ? ` on ${year(t.read_on)}` : ""}; the app finds their words on the page each time. Not yet confirmed by the contract person. These are limits, not money in hand. Do not add them up.${t.unproven > 0 ? ` ${t.unproven} ${plural(t.unproven, "term is", "terms are")} left out. For each, the app could not prove it on the page, found two entries for it, or cannot tell that its paper is the newest revision.` : ""}`;
+export const heldNote = (t: MoneyTerms) => `The AI read the terms in the contract${t.read_on ? ` on ${year(t.read_on)}` : ""}; the app finds their words on the page each time. Not yet confirmed by the contract person. These are limits, not money in hand. Do not add them up.${t.unproven > 0 ? ` ${t.unproven} ${plural(t.unproven, "term is", "terms are")} left out. For each, the app could not prove it on the page, found two entries for it, or cannot tell that its paper is the newest revision.` : ""}`;
 
 const NAME_MOST = 48;
 /** A paper's name, short enough for a card: a letter by the end of its number, a contract part by its letter, any other paper by its title without
