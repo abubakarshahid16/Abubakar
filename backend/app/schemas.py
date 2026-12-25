@@ -1855,6 +1855,8 @@ class AnalysisSummary(BaseModel):
     #: #633: documents the question NAMED that could not be read (misspelt,
     #: absent, not granted). The answer did not examine them.
     named_documents_not_read: list[str] = []
+    #: Papers among the evidence that Claude was not given (a blocked file, an attachment not filed yet), by name.
+    papers_not_given: list[str] = []
     summary: str | None = Field(
         None, description="null when synthesis did not run or was refused. "
         "Null renders as nothing - never an empty prose block")
@@ -1959,6 +1961,8 @@ class RecommendationOut(BaseModel):
 class AnalysisRecommendation(BaseModel):
     question: str
     evidence_ledger: list[EvidenceItem]
+    #: As on the summary: papers Claude was not given, by name.
+    papers_not_given: list[str] = []
     recommendation: RecommendationOut | None = Field(
         None, description="null is not an empty recommendation")
     recommendation_refusal: str | None = Field(

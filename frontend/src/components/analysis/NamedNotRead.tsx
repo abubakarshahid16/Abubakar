@@ -1,3 +1,5 @@
+import { Notice } from "../kit/Kit";
+
 /**
  * #633 item 1: documents the question NAMED that could not be read - misspelt,
  * absent from the library, or not granted to the caller. The answer did not
@@ -14,5 +16,17 @@ export function NamedNotRead({ names, what }: { names: readonly string[]; what: 
       <span className="font-semibold">{seen.join(", ")}</span>
       {`. The ${what} did not examine ${seen.length === 1 ? "it" : "them"} - check the name, that it is in the library, and that you may read it.`}
     </p>
+  );
+}
+
+/** Papers among the passages found that Claude may not read (a blocked file, an attachment not filed yet): named, never silent. */
+export function NotGiven({ names }: { names: readonly string[] }) {
+  const seen = [...new Set(names.map((n) => n.trim()).filter(Boolean))];
+  if (seen.length === 0) return null;
+  return (
+    <Notice tone="warn"><span data-testid="papers-not-given">
+      Claude may not read {seen.length === 1 ? "this paper" : "these papers"}, so nothing from {seen.length === 1 ? "it" : "them"} was
+      used: <span className="font-semibold">{seen.join(", ")}</span>
+    </span></Notice>
   );
 }
