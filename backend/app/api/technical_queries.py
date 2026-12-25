@@ -2688,8 +2688,13 @@ def query_check_mail_preview(query_id: str, scope: access.AccessScope = Depends(
     return technical_query_check_mail.preview(item, made)
 
 
+class CheckMailSendIn(ReviewSentIn):
+    #: what the page showed the person: an approved reply to pass on, or one that waits for the check
+    approved: bool = False
+
+
 @router.post("/api/technical-queries/{query_id}/check-mail-send", response_model=QueryOut)
-def query_check_mail_send(query_id: str, body: ReviewSentIn, scope: access.AccessScope = Depends(access.current_scope)):
+def query_check_mail_send(query_id: str, body: CheckMailSendIn, scope: access.AccessScope = Depends(access.current_scope)):
     """A person sends the reply they see to the ONE stored address of COMPANY's own engineer (owner, 25 Dec 2026). No address is taken from the request."""
     _require_identity_to_write(scope)
     item = _reply_item(query_id, scope)
@@ -2697,10 +2702,12 @@ def query_check_mail_send(query_id: str, body: ReviewSentIn, scope: access.Acces
         raise _refuse(403, NOT_REVIEW_PERMITTED)
     if not item.get("drafts") or item["drafts"][-1]["id"] != body.draft_id:
         raise _refuse(409, "The reply has changed since this page was opened. Load the page again.")
+    if not technical_query_check_mail.seen_right(item, body.approved):
+        raise _refuse(409, "The approval of this reply has changed since this page was opened. Load the page again.")
     now = _check_send(item, scope)
     if not now["can"]:
         raise _refuse(409, now["why"])
-    if not technical_query_check_mail.send(query_id, pressed_by=scope.user_id, draft_id=body.draft_id):
+    if not technical_query_check_mail.send(query_id, pressed_by=scope.user_id, draft_id=body.draft_id, passes_on=body.approved):
         raise _refuse(409, technical_query_check_mail.NOT_SENT_YET)
     return _safe_item(technical_queries.get(query_id, *_visible(scope)), scope)
 
