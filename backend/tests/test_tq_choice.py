@@ -125,7 +125,7 @@ def test_an_open_place_holds_however_it_is_written(place):
 
 @pytest.mark.parametrize("words", ["COMPANY decides this against the change.", "Plan 5 is required (COMPANY's materials selection report agrees).", "COMPANY selected 2 pumps for this service.",
                                    "(COMPANY selected Plan 5)", "The gap stays (as COMPANY decided in TQ-12).", 'It stays [S1 "no change unless COMPANY decides otherwise"].', "COMPANY decides 2 points here.",
-                                   "The plan stays (COMPANY's decision in TQ-12).", "It follows (COMPANY's decision of 3 May 2025).", "Submit it to [COMPANY] for approval.", "It stays (COMPANY's decision under Clause 4.2).", "See [COMPANY Standard INV-1, page 4].", "See [COMPANY Engineering Standard INV-1, page 4]."])  # fmt: skip
+                                   "The plan stays (COMPANY's decision in TQ-12).", "It follows (COMPANY's decision of 3 May 2025).", "Submit it to [COMPANY] for approval.", "It stays (COMPANY's decision under Clause 4.2).", "See [COMPANY Standard INV-1, page 4].", "See [COMPANY Engineering Standard INV-1, pages 4 to 6].", "See [COMPANY Letter to CONTRACTOR, 3 May 2025].", "See [COMPANY Procedure P-1, Material Selection, page 2]."])  # fmt: skip
 def test_an_ordinary_sentence_is_no_open_place(words):
     assert A.CHOICE_REASON not in A.approval_reasons({"answer": f"**Company evaluation**\n{words}"})
 
