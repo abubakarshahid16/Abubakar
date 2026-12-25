@@ -221,6 +221,18 @@ def _a_test_cannot_leave_the_process_marked_as_a_server():
     helper_process.open_all()
 
 
+@pytest.fixture(autouse=True)
+def _a_test_cannot_leave_the_keyword_index_marked_as_not_compared():
+    """A test in which the comparison at the start fails (`fts_index.recount_documents`) leaves its mark in the environment, as the
+    app means it to. Every later test on that worker then found its own index "not up to date": 13 tests of the library transfer
+    failed when they ran after test_app_speed_word_search (25 Dec 2026). Each test begins without the mark and leaves none."""
+    from app import fts_index
+
+    os.environ.pop(fts_index.NOT_COMPARED_ENV, None)
+    yield
+    os.environ.pop(fts_index.NOT_COMPARED_ENV, None)
+
+
 @pytest.fixture
 def paid_api_wire(monkeypatch):
     """For tests of the paid Claude API's OWN wire handling (host checks, logging, error words, the old routes' caps): lifts the
