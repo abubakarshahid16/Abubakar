@@ -64,6 +64,15 @@ TOOLS = (
 NAMES = tuple(t["name"] for t in TOOLS)
 
 
+def _with_sorts(tool: dict) -> dict:
+    """`search_library` that can also be told to look only in the contract's own papers, or only in the standards."""
+    from .search_only_in import CHOICE
+
+    if tool["name"] != "search_library":
+        return tool
+    return tool | {"inputSchema": tool["inputSchema"] | {"properties": tool["inputSchema"]["properties"] | {"only_in": CHOICE}}}
+
+
 #: What the reader knows of each paper, in the order it is asked for.
 COLUMNS = ("id", "filename", "display_name", "page_count", "sha256", "stored_path", "title", "document_number", "revision", "document_role", "superseded_by")
 #: Texts of pages `find_words` holds at one time.
@@ -88,14 +97,15 @@ def _limit(value: Any, usual: int, most: int) -> int:
 class Reader:
     """The tools over the documents of `allowed`. `hand_over(ids)` returns those of `ids` whose words may go out now (all of them when
     it is not given); `note(conn, id)` adds words to a document's line (its authority, its edition). `opened` holds the pages handed
-    over as text or picture: {(document id, page)}."""
+    over as text or picture: {(document id, page)}. `sorts`: a search may be told to look in one sort of paper only."""
 
     def __init__(self, allowed: Iterable[str], *, hand_over: Callable[[frozenset[str]], frozenset[str]] | None = None,
-                 note: Callable[[Any, str], str] | None = None, more: Iterable[tuple[dict, Callable[..., str]]] = ()) -> None:  # fmt: skip
+                 note: Callable[[Any, str], str] | None = None, more: Iterable[tuple[dict, Callable[..., str]]] = (), sorts: bool = False) -> None:  # fmt: skip
         self._hand_over, self._note = hand_over or (lambda ids: ids), note
         more = tuple(more)
         self.more = {tool["name"]: call for tool, call in more}  # tools of one kind of task, with what answers them
-        self.tools = (*TOOLS, *(tool for tool, _call in more))
+        self._sorts: dict[str, frozenset[str]] = {}  # {"contract": its papers}, read once when first asked for
+        self.tools = (*(map(_with_sorts, TOOLS) if sorts else TOOLS), *(tool for tool, _call in more))
         self.opened: set[tuple[str, int]] = set()
         self.pictured: set[tuple[str, int]] = set()  # the ones seen as a picture
         self.withheld: set[str] = set()
@@ -173,11 +183,19 @@ class Reader:
             return [{"type": "text", "text": errors.fell_back(f"library_reader: {name}", exc, f"This could not be opened ({type(exc).__name__}).")}], True
         return (said if isinstance(said, list) else [{"type": "text", "text": _whole(said)}]), False
 
-    def search_library(self, query: str, document_id: str | None = None, limit: int | None = None) -> str:
+    def search_library(self, query: str, document_id: str | None = None, limit: int | None = None, only_in: str | None = None) -> str:
         from . import search
 
         within = frozenset([self._open(document_id)["id"]]) if document_id else self.ids
         with self._heavy:
+            if only_in and not document_id:
+                if only_in not in self._sorts:
+                    from . import search_only_in
+
+                    self._sorts[only_in] = search_only_in.ids(self.ids, only_in)
+                within = self._sorts[only_in]
+                if not within:
+                    return "None of the papers open to you is of this sort: search without only_in."
             found = search.search(str(query), limit=_limit(limit, 8, 20), document_id=document_id or None, allowed_document_ids=within)
         hits = [h for h in found.get("hits") or [] if h.get("document_id") in within]
         given = self._may_go(h["document_id"] for h in hits)
