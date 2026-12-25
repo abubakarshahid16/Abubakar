@@ -157,16 +157,27 @@ _CURRENCY = r"(?:us ?\$|\$|\busd\b|\b(?:(?:united states|u\.?s\.?|american) )?do
 _NO_SUM = re.compile(rf"{_CURRENCY}(?:[^\w.\u2026]{{0,4}}{_BLANK_MARK}|[^\w.\u2026)]{{0,3}} \))|{_BLANK_MARK}[^\w]{{0,4}}{_CURRENCY}")
 _A_SUM = re.compile(rf"{_CURRENCY}[^\w)]{{0,4}}\d|(?<!\d)(?!(?:19|20)\d\d\b)\d{{4}}|\d[ .]\d{{3}}|\b(?:hundred|thousand|million|billion)\b(?! per ?cent)")
 
+#: Between the words "contract price" and the blank: a new sentence, or a word that makes the blank another sum (a bond, a change, a rate, a part).
+_ANOTHER_SUM = re.compile(r"[a-z)]{3}[.;] |%|\b(?:per ?cent\w*|bonds?|guarantees?|insurances?|increas\w*|decreas\w*|reduc\w*|adjust\w*|revis\w*|amend\w*|chang\w*|vari\w*|add\w*|deduct\w*|less|minus|plus|"
+                          r"rates?|per|dail?y|days?|weekly|weeks?|month\w*|invoic\w*|instal\w*|milestones?|option\w*|advances?|retention|damages|delay\w*|penalt\w*|portions?|parts?|exceed\w*|limit\w*|caps?|liab\w*|if|when|where|unless|paid|payments?)\b")
+
 
 def unfilled(document_id: str, price: float) -> bool:
     """Does this paper leave the contract price blank? Wherever it speaks of the contract price, a sum that is still to be written stands beside its
-    currency at least once, no sum follows it anywhere, and the price itself is on no page. A line to sign on is no blank price. The first words of
-    the sentence do not matter: a schedule and its attachment word it differently (live, 25 Dec 2026)."""
+    currency at least once with no word between them that makes it another sum, no sum stands near it anywhere, and the price
+    itself is on no page. A line to sign on is no blank price. The first words of the sentence do not matter: a schedule and its attachment word it
+    differently (live, 25 Dec 2026)."""
     with connect() as conn:
         rows = conn.execute("SELECT p.text, o.text AS scanned FROM pages p LEFT JOIN page_ocr o ON o.document_id=p.document_id AND o.page_no=p.page_no AND o.error IS NULL WHERE p.document_id=? ORDER BY p.page_no", (document_id,)).fetchall()
     text = _plain(" ".join((r["text"] or "").strip() or r["scanned"] or "" for r in rows))
-    near = [text[m.end() : m.end() + 250] for m in re.finditer(r"\b(?:total |lump sum )?contract (?:price|sum|value|amount)\b", text)]
-    return any(_NO_SUM.search(a) for a in near) and not any(_A_SUM.search(a) for a in near) and not re.search(rf"(?<!\d){price:.0f}(?!\d)", text)
+    left = False
+    for m in re.finditer(r"\b(?:total |lump sum )?contract (?:price|sum|value|amount)\b", text):
+        before, after = text[max(0, m.start() - 100) : m.start()], text[m.end() : m.end() + 250]
+        if _A_SUM.search(before) or _A_SUM.search(after):
+            return False
+        blank = _NO_SUM.search(after)
+        left = left or bool(blank and not _ANOTHER_SUM.search(after[: blank.start()]) and not re.search(r"(?:%|per ?cent\w*)\)? of (?:the )?$", before))
+    return left and not re.search(rf"(?<!\d){price:.0f}(?!\d)", text)
 
 
 def _figure(key: str, value: Any) -> bool:
