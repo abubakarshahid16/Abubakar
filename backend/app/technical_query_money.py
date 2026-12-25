@@ -28,8 +28,8 @@ _SPEAKS = re.compile(
 #: The form's own print, wherever a line breaks: its boxes "COST IMPACT Yes No N/A" (the tick is a mark the text does not hold) and its note on
 #: what a query with an impact leads to.
 _PRINT = re.compile(
-    r"(?i)(?<!with )\b(?:schedule|cost|time)(?:\s*(?:/|and|&)\s*(?:schedule|cost|time))?\s+impact\s*[:?]?(?:[\s/|\u2610-\u2612\[\]()xX]*\b(?:yes|no|n/?a)\b)+"
-    r"|\b(?:note\s*\d*\s*:?\s*)?if this (?:tq|cfc|technical query|query|clarification)\b[^.]{0,400}(?:\.|$)"
+    r"(?i)(?<!with )\b(?:schedule|cost|time)(?:\s*(?:/|and|&)\s*(?:schedule|cost|time))?\s+impact\s*[:?]?(?:[\s/|\u2610-\u2612\[\]()xX]*\b(?:yes|no|n/?a)\b)+(?!\W*(?:usd|us\s?\$|\$|\d+ (?:days?|weeks?|months?)|due|because|for\b))"
+    r"|\b(?:note\s*\d*\s*:?\s*)?if this (?:tq|cfc|technical query|query|clarification)\s+results?\s+in\b[^.]{0,40}\bimpact\b(?:[^.]{0,400}?\bparties to the contract\b)?"
 )
 
 

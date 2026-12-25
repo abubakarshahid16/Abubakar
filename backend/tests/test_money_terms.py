@@ -135,7 +135,7 @@ P, D, U, A = money_terms._PERCENT, money_terms._DAYS, money_terms._USD, money_te
     ("for US$ 10,000,000 in all", 10_000_000, U, True), ("Ten Million (US $ 10,000,000)", 10_000_000, U, True), ("of US$ 10 million", 10, U, False), ("of US$ 10,000,000.50 in all", 10_000_000, U, False), ("of US$ 10,000,000.50 in all", 10_000_000.5, U, True),
     ("10,000,000 pipes for US$ 5 each", 10_000_000, U, False), ("in USD 12,345.67, paid", 12345.67, U, True), ("The Contract Price is US$ 10,000,", 10_000, U, False), ("price is US$ 10.", 10, U, False), ("price is US$ 10", 10, U, False),
     ("on 3 October 2025", "2025-10-03", A, True), ("on the 3rd of October, 2025.", "2025-10-03", A, True), ("October 3, 2025", "2025-10-03", A, True), ("03-Oct-2025", "2025-10-03", A, True), ("on 13 October 2025", "2025-10-03", A, False), ("signed on 3 October 2025, the work starts on 3 December 2025", "2025-10-03", A, False), ("signed on 3 October 2025, starts on the 5th day of November 2025", "2025-10-03", A, False), ("signed on 3 October 2025, starts on 05/11/2025", "2025-10-03", A, False), ("signed 5 March, effective 6 March 2026", "2026-03-06", A, False),
-    ("signed Sept 5, 2026 and effective 6 October 2026", "2026-10-06", A, False), ("4 or 5 March 2026", "2026-03-05", A, False), ("starts, as may be agreed, for Package 3 on 5 March 2026", "2026-03-05", A, True), ("starts thirty (30) days after 3 October 2025", "2025-10-03", A, False), ("signed on 3 October 2025, starts on the first day of the following month", "2025-10-03", A, False), ("on 1 3 October 2025", "2025-10-03", A, False), ("on 3 October 2026", "2025-10-03", A, False),
+    ("signed Sept 5, 2026 and effective 6 October 2026", "2026-10-06", A, False), ("4 or 5 March 2026", "2026-03-05", A, False), ("starts, as may be agreed, for Package 3 on 5 March 2026", "2026-03-05", A, True), ("starts thirty (30) days after 3 October 2025", "2025-10-03", A, False), ("starts one (1) year after 3 October 2025", "2025-10-03", A, False), ("signed on 3 October 2025, starts on the first day of the following month", "2025-10-03", A, False), ("on 1 3 October 2025", "2025-10-03", A, False), ("on 3 October 2026", "2025-10-03", A, False),
     ("letter 3 of 5 October 2025", "2025-10-03", A, False), ("3 May 2025 and October 2025", "2025-10-03", A, False), ("03/10/2025", "2025-10-03", A, False),
 ))  # fmt: skip
 def test_m2_a_figure_must_stand_beside_its_unit(quote, value, unit, good):
@@ -160,7 +160,7 @@ def test_m2_a_rate_whose_weeks_are_not_proven_gives_no_sum(contract, tmp_path):
     assert shown()["late"] is None
 
 
-@pytest.mark.parametrize("words", ("two tenths percent (0.2%) per day for each week after week 4.", "two tenths percent (0.2%) per month for weeks after week 4."))
+@pytest.mark.parametrize("words", ("two tenths percent (0.2%) per day for each week after week 4.", "two tenths percent (0.2%) per month for weeks after week 4.", "two tenths percent (0.2%) per\nday for each week after week 4.", "two tenths percent (0.2%) per working day for each week after week 4."))
 def test_m2_a_rate_for_a_day_or_a_month_is_none_for_a_week(contract, tmp_path, words):
     _doc("day", "Widget letter.pdf", words)
     write(tmp_path, [*contract[:-1], contract[-1] | {"document_id": "day", "quote": words}])

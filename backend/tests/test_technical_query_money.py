@@ -26,9 +26,15 @@ def test_the_contractors_words_are_found_across_lines_and_printed_ones_are_not()
 
 def test_the_forms_boxes_and_its_note_are_no_contractors_words():
     printed = "SCHEDULE IMPACT\nYes\nNo\nN/A\nCOST IMPACT: Yes No N/A\nPrepared by Note: If this TQ results in schedule/cost impact, a Change Order is agreed by the parties to the contract."
-    assert technical_query_money.spoken([row(1, printed), row(2, "SCHEDULE IMPACT Yes COST IMPACT Yes")])[0] == {}
+    assert technical_query_money.spoken([row(1, printed), row(2, "SCHEDULE IMPACT Yes COST IMPACT Yes 5. Description of the query")])[0] == {}
     found, _begun = technical_query_money.spoken([row(1, f"This is a Change with Cost Impact for us.\n{printed}")])
     assert "Change with Cost Impact for us." in found["q1"] and "Yes" not in found["q1"]
+
+
+@pytest.mark.parametrize("claim", ("If this TQ is not answered by 5 January, it will delay the project and cause extra cost.", "Kindly note if this query remains open, further delay to the project is expected.",
+                                   "COST IMPACT: Yes, USD 50,000 for the pipe.", "Note: If this TQ results in schedule/cost impact, a note follows\nThe header is outside the scope of the package."))  # fmt: skip
+def test_a_claim_beside_the_forms_print_stays(claim):
+    assert technical_query_money.spoken([row(1, claim)])[0]["q1"]
 
 
 def test_companys_words_are_never_given():

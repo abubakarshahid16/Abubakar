@@ -101,7 +101,7 @@ def says(quote: str, value: Any, unit: str) -> bool:
     text = _plain(quote)
     if unit == _DAY:
         day = date.fromisoformat(value)
-        if re.search(r"\b(?:days?|weeks?|months?|later|following|thereafter)\b", text):
+        if re.search(r"\b(?:days?|weeks?|fortnights?|months?|years?|later|following|thereafter)\b", text):
             return False  # a day counted from the one that is named
         found = [m for form in _DATES for m in re.finditer(form, text)]
         if len(found) != 1 or (int(found[0]["d"]), found[0]["m"][:3], int(found[0]["y"])) != (day.day, _MONTHS[day.month - 1][:3], day.year):
@@ -186,7 +186,7 @@ def _holds(conn, item: dict[str, Any]) -> bool:
         return False
     if weeks is None:
         return True
-    if re.search(r"(?i)\b(?:(?:per|each|every|a) (?:calendar )?(?:day|month)|daily|monthly)\b", " ".join([item["quote"], str(item.get("weeks") or "")])):
+    if re.search(r"\b(?:days?|daily|months?|monthly)\b", _plain(f"{item['quote']} {(item.get('weeks') or {}).get('quote', '')}")):
         return False  # a rate for a day or a month is none for a week
     where = item.get("weeks")  # the words that name the weeks can stand on the page before
     return _span(item["quote"]) == weeks if where is None else _span(where["quote"]) == weeks and _on_page(where["quote"], _page(conn, doc, where["page"]))
