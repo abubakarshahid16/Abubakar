@@ -1,6 +1,6 @@
 """What the in-app assistant shows before anyone asks (owner, 24 Dec 2026).
 
-    GET /api/assistant/brief?page=    {on, figures, first, first_ask, note, boundary, here, letters}
+    GET /api/assistant/brief?page=    {on, figures, first, first_why, first_ask, also, changes, asks, note, boundary, here}
     GET /api/assistant/findings       {findings, boundary}: what the questions tell the business (`assistant_findings`)
     GET /api/assistant/queries/{id}   the open query: what it asks, where it stands, what is missing (`chat_queries.explain`)
 All three are worked out by code, use no AI and only read.
@@ -20,6 +20,7 @@ from pydantic import BaseModel
 from .. import (
     access,
     assistant_findings,
+    assistant_opening,
     assistant_today,
     chat_queries,
     chat_quick,
@@ -69,10 +70,11 @@ class AssistantHere(BaseModel):
     points: list[AssistantPoint] = []
 
 
-class AssistantLetters(BaseModel):
+class AssistantStep(BaseModel):
     text: str
-    late: int
     ask: str
+    #: past its date
+    late: bool = False
 
 
 class AssistantBriefOut(BaseModel):
@@ -83,21 +85,33 @@ class AssistantBriefOut(BaseModel):
     first_ask: str | None = None
     note: str | None = None
     boundary: str | None = None
-    #: what stands on the page the person is on, where that page is not about the contractor's questions (`chat_quick.beside`)
+    #: why this comes first (`assistant_opening`)
+    first_why: str | None = None
+    first_late: bool = True
+    #: what waits next, in one line each
+    also: list[AssistantStep] = []
+    #: what is new since `since`; []: nothing; None: the time of the last visit is not known
+    changes: list[str] | None = None
+    #: questions that fit the page and the records of now
+    asks: list[str] = []
+    #: what stands on the page the person is on, or in the paper they have open (`chat_quick.beside`, `assistant_opening.paper`)
     here: AssistantHere | None = None
-    #: the letters that need our reply; None: none waits, or the page is their own
-    letters: AssistantLetters | None = None
 
 
 @router.get("/api/assistant/brief", response_model=AssistantBriefOut, responses={**schemas.ERRORS_401})
-def assistant_brief(request: Request, page: str | None = None, scope: access.AccessScope = Depends(access.current_scope)):
+def assistant_brief(request: Request, page: str | None = None, paper: str | None = None, since: str | None = None, scope: access.AccessScope = Depends(access.current_scope)):
+    """`since`: when this person last looked, as their browser remembers it."""
     _require_identity_to_write(scope)  # signed in: the same 401 as everywhere
-    reject_unknown_params(request, {"page"})
-    _tables()
-    found = chat_queries.brief(user_id=scope.user_id, is_admin=scope.is_admin, readable=None if scope.unrestricted else scope.readable_with_attachments)
-    if found is None:
+    reject_unknown_params(request, {"page", "paper", "since"})
+    if not technical_queries.enabled():
         return {"on": False}
-    return {"on": True, **found, "here": _part(lambda: chat_quick.beside(page, scope)), "letters": _part(lambda: chat_quick.letters_wait(scope)) if page != "letters" else None}
+    _tables()
+    readable = None if scope.unrestricted else scope.readable_with_attachments
+    rows = chat_queries._rows(scope.user_id, scope.is_admin, readable)
+    found = chat_queries.brief(user_id=scope.user_id, is_admin=scope.is_admin, readable=readable, every=rows)
+    first = _part(lambda: assistant_opening.opening(rows, scope, page, since, found["figures"])) or {}
+    here = _part(lambda: assistant_opening.paper(paper, scope) if paper else chat_quick.beside(page, scope))
+    return {"on": True, **found, **first, "here": here}
 
 
 class AssistantQueryLink(BaseModel):
