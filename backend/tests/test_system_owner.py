@@ -140,7 +140,7 @@ def test_only_the_owner_reads_the_engines_name_in_the_connection(
     for user in (manager, world["plain"]):
         said = client.get(path, headers=auth_headers(user)).json()
         assert (said["words"], said["waiting_words"]) == (
-            "The AI is not available now.",
+            "The AI does not answer now.",
             "1 step waits for the AI",
         )
         assert (

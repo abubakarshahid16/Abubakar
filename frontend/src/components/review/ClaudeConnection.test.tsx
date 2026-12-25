@@ -40,7 +40,7 @@ describe("ClaudeConnection: is the AI connected to this computer", () => {
   });
 
   it.each([[true, 1], [false, 0]])("not the system owner, the AI stopped: may start it again %s", async (may, buttons) => {
-    get.mockResolvedValue(answer({ state: "off", words: "The AI is not available now.", manages: false, may_connect: may }));
+    get.mockResolvedValue(answer({ state: "off", words: "The AI does not answer now.", manages: false, may_connect: may }));
     render(<ClaudeConnection />);
     expect(await screen.findByText("Not connected")).toBeInTheDocument();
     expect(screen.queryAllByRole("button", { name: "Connect the AI" })).toHaveLength(buttons);

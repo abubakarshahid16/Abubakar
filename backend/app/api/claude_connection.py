@@ -53,7 +53,7 @@ def _for_reader(state: dict, scope: access.AccessScope) -> dict:
         return {**state, "manages": True, "may_connect": True}
     said = {k: _NAME.sub("AI", v) if isinstance(v, str) and k.endswith("words") else v for k, v in state.items() if k != "engine_words"}
     if state["state"] in _PLAIN or not state["connected"]:
-        said["words"] = _PLAIN.get(state["state"], "The AI is not available now.")
+        said["words"] = _PLAIN.get(state["state"], "The AI does not answer now.")
     stopped = connection.switched_off()
     if stopped:
         said["words"] = "The AI is switched off. The system owner can switch it on again."
