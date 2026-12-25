@@ -42,7 +42,7 @@ vi.mock("../../../../api/paperPicker", () => {
   const items = names.map(([id, name]) => ({ id, name, number: null, title: null, role: "CONTRACTOR_SUBMITTAL" }));
   const empty = (name: string) => ({ name, count: 0, items: [] });
   return { paperPicker: { find: async () => ({ ok: true, data: { ids: [], partial: false } }), load: async () => ({ ok: true, data: { total: 4, boundary: "4 documents you may open",
-    groups: [{ name: "Submittals", count: 4, items }, empty("Contracts and Specifications"), empty("Drawings"), empty("Correspondence"), empty("Other")] } }) } };
+    groups: [{ name: "Submittals", count: 4, items }, empty("Contracts and Specifications"), empty("Drawings"), empty("Letters and messages"), empty("Other")] } }) } };
 });
 vi.mock("../NewReviewDropZone", () => ({
   NewReviewDropZone: ({ isAdmin }: { isAdmin?: boolean }) => <p data-testid="drop-zone">{`admin: ${String(isAdmin)}`}</p>,

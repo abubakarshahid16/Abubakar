@@ -12,7 +12,7 @@ named):
     "approved" = signed, or "reply_unsigned" = written, signing not proven). Its reply area becomes a proposed source of the query
     (`technical_queries.store_found`: verbatim on its page), so the reply can cite it and every existing check judges it. Whether a row
     is such a reply, and its signing, are read NOW from `correspondence_items` (`ruling_docs`), never from the stored place;
-    `evidence_authority` labels an unsigned one "correspondence, not a signed reply".
+    `evidence_authority` labels an unsigned one "a letter or message, not a signed reply".
   * A QUERY RECORD IN THIS APP: the earlier query the request names, when the person may see it: its reply SENT from the mailbox (the
     papers it relied on are not recorded: said), or its draft an engineer APPROVED (the latest decision). A draft nobody approved is
     never a reply: it is said to be a draft, and its text is never given. An approved draft that cites a document the person may not
@@ -220,7 +220,7 @@ def same_query_reply_ids(conn, item: dict[str, Any]) -> frozenset[str]:
 
 def numbered_reply_ids(readable: frozenset[str], conn) -> frozenset[str]:
     """The readable library documents holding a numbered COMPANY reply, signed or not (the look-through may cite them; each is labelled
-    by `evidence_authority`: an unsigned one is "correspondence, not a signed reply")."""
+    by `evidence_authority`: an unsigned one is "a letter or message, not a signed reply")."""
     return frozenset(reply_rows(conn, frozenset(readable)))
 
 

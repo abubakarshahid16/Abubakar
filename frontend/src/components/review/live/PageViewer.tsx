@@ -6,6 +6,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { useRoomAtLeast } from "../../../room";
 import { api, documentReading, type DocumentReading, type LiveFinding, type LivePage } from "../../../api/client";
 import { Button, StatusChip } from "../../kit/Kit";
 import { useAuthedImage } from "../../useAuthedImage";
@@ -164,14 +165,7 @@ export function PageViewer({ docId, title, pages, selected, onSelect, findingsOn
   const up = useCallback(() => { startX.current = null; window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); }, [move]);
   useEffect(() => up, [up]);
   const current = pages.find((p) => p.page === selected) ?? null;
-  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(max-width: 639px)").matches);
-  useEffect(() => {
-    if (typeof window.matchMedia !== "function") return;
-    const mq = window.matchMedia("(max-width: 639px)");
-    const on = () => setNarrow(mq.matches);
-    mq.addEventListener?.("change", on);
-    return () => mq.removeEventListener?.("change", on);
-  }, []);
+  const narrow = !useRoomAtLeast(512); // where the two columns stand under one another (`sm:`)
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:gap-0" data-testid="live-viewer">
       <div style={{ width: narrow ? "100%" : rail }} className="shrink-0" data-testid="live-rail">

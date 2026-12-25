@@ -18,7 +18,7 @@ function list(over: Partial<Record<string, PickerItem[]>> = {}): PaperPickerList
     Submittals: [item("s1", "Pump datasheet.pdf", { number: "XX-100" }), item("s2", "Valve list.pdf")],
     "Contracts and Specifications": [item("c1", "Main agreement.pdf", { role: "CONTRACT_DOCUMENT" })],
     Drawings: [item("d1", "Layout sheet.pdf", { title: "General layout" }), item("d2", "Cooling pump datasheet", { file_name: "scan-0042.pdf", title: "Impeller data" })],
-    Correspondence: [] as PickerItem[],
+    "Letters and messages": [] as PickerItem[],
     Other: [item("o1", "Site notes.pdf", { role: null })],
     Standards: [item("k1", "Piping rules.pdf", { role: "COMPANY_STANDARD" })],
     ...over,
@@ -37,12 +37,12 @@ describe("PaperPicker", () => {
   it("shows six groups, Standards last and folded, each with a count equal to what it lists", async () => {
     render(<PaperPicker chosen="" onChoose={vi.fn()} />);
     await screen.findByText("7 documents you may open");
-    const names = ["Submittals", "Contracts and Specifications", "Drawings", "Correspondence", "Other", "Standards"];
+    const names = ["Submittals", "Contracts and Specifications", "Drawings", "Letters and messages", "Other", "Standards"];
     expect(screen.getAllByTestId(/^picker-group-/).map((g) => g.getAttribute("data-testid"))).toEqual(names.map((n) => `picker-group-${n}`));
     expect(screen.getByRole("button", { name: "Submittals (2)" })).toHaveAttribute("aria-expanded", "true");
     expect(within(screen.getByTestId("picker-group-Submittals")).getAllByRole("button").length).toBe(1 + 2); // heading + two papers
     expect(screen.getByRole("button", { name: "Drawings (2)" })).toHaveAttribute("aria-expanded", "false");
-    expect(screen.getByTestId("picker-group-Correspondence")).toHaveTextContent("Correspondence (0): none yet");
+    expect(screen.getByTestId("picker-group-Letters and messages")).toHaveTextContent("Letters and messages (0): none yet");
     await userEvent.click(screen.getByRole("button", { name: "Drawings (2)" }));
     expect(screen.getByRole("button", { name: /Layout sheet/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Standards (1)" })).toHaveAttribute("aria-expanded", "false");

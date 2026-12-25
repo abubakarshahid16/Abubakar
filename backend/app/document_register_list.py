@@ -706,7 +706,7 @@ def kind_of(document_id: str, allowed_document_ids) -> str | None:
 #: so the picker can read `kinds` instead of its own fields (owner C.6 for C.10). A contractor submittal is a role, not a kind: by role.
 _GROUP_OF_KIND = {
     "contract": "Contracts and Specifications", "specification": "Contracts and Specifications",
-    "drawing": "Drawings", "pid": "Drawings", "correspondence": "Correspondence", "standard": "Standards",
+    "drawing": "Drawings", "pid": "Drawings", "correspondence": "Letters and messages", "standard": "Standards",
 }
 
 

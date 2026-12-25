@@ -372,7 +372,7 @@ export function Shell({
   }, [density]);
 
   return (
-    <div className={`density-${density} flex flex-col bg-ink-900 md:flex-row ${fill ? "md:h-dvh md:overflow-hidden" : ""}`} data-fill={fill ? "true" : undefined}>
+    <div className={`density-${density} flex flex-col bg-ink-900 min-[48rem]:flex-row ${fill ? "min-[48rem]:h-dvh min-[48rem]:overflow-hidden" : ""}`} data-fill={fill ? "true" : undefined}>
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-[var(--radius-sm)] focus:bg-ink-700 focus:px-3 focus:py-2 focus:text-slateish-200 focus:shadow-[var(--shadow-floating)]"
@@ -380,7 +380,7 @@ export function Shell({
         Skip to content
       </a>
 
-      <header className="flex items-center justify-between border-b border-ink-700 px-4 py-3 md:hidden">
+      <header className="flex items-center justify-between border-b border-ink-700 px-4 py-3 min-[48rem]:hidden">
         <span className="font-semibold tracking-wide text-slateish-200">RAG Intelligence System</span>
         <div className="flex items-center gap-2">
           <ThemeToggle theme={theme} onChange={onThemeChange} compact />
@@ -402,7 +402,7 @@ export function Shell({
         // THE MENU FILLS THE WINDOW'S HEIGHT (owner's 03:30 list, G: it stopped part way down and left a light strip under it); a long
         // menu (Chat's saved chats) scrolls inside it. The new look only; the classic look keeps its own.
         style={fill ? ({ "--side-w": `${side.width}px` } as React.CSSProperties) : undefined}
-        className={`${menuOpen ? "flex" : "hidden"} w-full shrink-0 flex-col border-b border-ink-700 bg-ink-850 shadow-[var(--shadow-raised)] ${sideShown ? "md:flex" : "md:hidden"} ${fill ? "tight-targets-md md:relative md:w-[var(--side-w)] md:h-full md:min-h-0 md:overflow-y-auto" : NEW_LOOK ? "md:w-72 md:h-screen md:overflow-y-auto md:self-start md:sticky md:top-0" : "md:w-64 md:self-start md:sticky md:top-0"} md:shrink-0 md:border-b-0 md:border-r`}
+        className={`${menuOpen ? "flex" : "hidden"} w-full shrink-0 flex-col border-b border-ink-700 bg-ink-850 shadow-[var(--shadow-raised)] ${sideShown ? "min-[48rem]:flex" : "min-[48rem]:hidden"} ${fill ? "tight-targets-md min-[48rem]:relative min-[48rem]:w-[var(--side-w)] min-[48rem]:h-full min-[48rem]:min-h-0 min-[48rem]:overflow-y-auto" : NEW_LOOK ? "min-[48rem]:w-72 min-[48rem]:h-screen min-[48rem]:overflow-y-auto min-[48rem]:self-start min-[48rem]:sticky min-[48rem]:top-0" : "min-[48rem]:w-64 min-[48rem]:self-start min-[48rem]:sticky min-[48rem]:top-0"} min-[48rem]:shrink-0 min-[48rem]:border-b-0 min-[48rem]:border-r`}
       >
         {fill && (
           <>
@@ -412,7 +412,7 @@ export function Shell({
               aria-label="Hide the menu"
               aria-expanded="true"
               aria-controls="sidebar-nav"
-              className="absolute end-1 top-1 z-10 hidden min-w-6 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs text-slateish-400 hover:bg-ink-800 hover:text-slateish-100 md:block"
+              className="absolute end-1 top-1 z-10 hidden min-w-6 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs text-slateish-400 hover:bg-ink-800 hover:text-slateish-100 min-[48rem]:block"
             >
               «
             </button>
@@ -426,7 +426,7 @@ export function Shell({
             name rather than a wrap, and the privacy line - which is the
             product's single best argument and stays - is a sentence rather
             than a boxed callout. */}
-        <div className="menu-name hidden px-4 pb-3 pt-5 md:block">
+        <div className="menu-name hidden px-4 pb-3 pt-5 min-[48rem]:block">
           {/* ONE TEXT NODE. A <br/> here set the name on two tidy lines and
               split it into two nodes, so `getByText("RAG Intelligence System")`
               stopped finding it - and a screen reader stopped hearing one
@@ -489,7 +489,7 @@ export function Shell({
                         a size down, so the seven destinations scan as seven
                         destinations rather than fourteen lines of equal
                         weight. */}
-                    <span className={`${fill ? "md:hidden" : ""} block truncate text-xs leading-snug text-slateish-500`}>
+                    <span className={`${fill ? "min-[48rem]:hidden" : ""} block truncate text-xs leading-snug text-slateish-500`}>
                       {item.hint}
                     </span>
                   </span>
@@ -588,14 +588,14 @@ export function Shell({
           aria-label="Show the menu"
           aria-expanded="false"
           aria-controls="sidebar-nav"
-          className="hidden shrink-0 border-e border-ink-700 bg-ink-850 px-2 text-sm text-slateish-300 hover:bg-ink-800 md:block"
+          className="hidden shrink-0 border-e border-ink-700 bg-ink-850 px-2 text-sm text-slateish-300 hover:bg-ink-800 min-[48rem]:block"
         >
           »
         </button>
       )}
       <main
         id="main"
-        className={fill ? "relative flex min-h-0 min-w-0 flex-1 flex-col px-4 py-2 md:h-full md:overflow-hidden md:px-6" : "min-w-0 flex-1 px-4 py-6 md:px-8"}
+        className={fill ? "app-page relative flex min-h-0 min-w-0 flex-1 flex-col px-4 py-2 min-[48rem]:h-full min-[48rem]:overflow-hidden min-[48rem]:px-6" : "app-page min-w-0 flex-1 px-4 py-6 min-[48rem]:px-8"}
       >
         {children}
       </main>
@@ -615,7 +615,7 @@ function SidebarHandle({ width, onWidth }: { width: number; onWidth: (w: number)
       aria-valuenow={width}
       tabIndex={0}
       data-testid="sidebar-handle"
-      className="group absolute inset-y-0 end-0 z-10 hidden w-3 cursor-col-resize md:block"
+      className="group absolute inset-y-0 end-0 z-10 hidden w-3 cursor-col-resize min-[48rem]:block"
       onPointerDown={(e) => {
         e.preventDefault();
         const startX = e.clientX;

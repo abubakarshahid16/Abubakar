@@ -27,6 +27,17 @@
 
 @import "tailwindcss";
 
+/* EVERY PAGE FOLLOWS THE ROOM IT REALLY HAS (owner, 25 Dec 2026: "the app is not adjusting itself"): beside the menu and the assistant's
+   panel a page is far narrower than the window, so `sm:` to `2xl:` measure the page (`main`, without its margins), not the window. The
+   widths are the old window widths less the menu and the margins. Only the frame around the pages asks the window (`min-[48rem]:`). */
+.app-page { container: app-page / inline-size; }
+@custom-variant sm (@container app-page (width >= 32rem));
+@custom-variant md (@container app-page (width >= 36rem));
+@custom-variant lg (@container app-page (width >= 42rem));
+@custom-variant xl (@container app-page (width >= 58rem));
+@custom-variant 2xl (@container app-page (width >= 74rem));
+@custom-variant max-sm (@container app-page (width < 32rem));
+
 /* Keep collapsed disclosures out of document flow. Tailwind's preflight does
    not provide the user-agent details rule in every browser, so relying on it
    can leave closed panels contributing their full height to the page. */

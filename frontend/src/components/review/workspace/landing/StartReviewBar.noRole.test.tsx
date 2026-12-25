@@ -19,7 +19,7 @@ vi.mock("../../../../api/paperPicker", () => ({
           { name: "Submittals", count: 1, items: [{ id: "b", name: "b.pdf", number: null, title: null, role: "CONTRACTOR_SUBMITTAL" }] },
           { name: "Contracts and Specifications", count: 0, items: [] },
           { name: "Drawings", count: 0, items: [] },
-          { name: "Correspondence", count: 0, items: [] },
+          { name: "Letters and messages", count: 0, items: [] },
           { name: "Other", count: 1, items: [{ id: "a", name: "a.pdf", number: null, title: null, role: null }] },
         ],
       },
