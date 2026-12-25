@@ -125,6 +125,22 @@ it("words not saved are still there after another letter was looked at, and gone
   expect(screen.getByRole("article", { name: "The reply" }).textContent).toContain("COMPANY agrees");
 });
 
+it("a wish to the AI stays until a newer text has come", async () => {
+  api.draft.mockImplementation(() => ok(draft()));
+  api.write.mockImplementation(() => ok(draft({ failed: "The AI did not finish." })));
+  const first = render(<LetterReplyPart letter={letter()} />);
+  fireEvent.change(await screen.findByLabelText("What should be different?"), { target: { value: "Shorter." } });
+  fireEvent.click(button("Write it again"));
+  await screen.findByText("The AI did not finish.");
+  first.unmount();
+  const second = render(<LetterReplyPart letter={letter()} />);
+  expect((await screen.findByLabelText("What should be different?") as HTMLTextAreaElement).value).toBe("Shorter.");
+  second.unmount();
+  api.draft.mockImplementation(() => ok(draft({}, { version: 3 })));
+  render(<LetterReplyPart letter={letter()} />);
+  expect((await screen.findByLabelText("What should be different?") as HTMLTextAreaElement).value).toBe("");
+});
+
 it("a check of our own letter says its verdict first, with the corrected letter", async () => {
   api.draft.mockImplementation(() => ok(draft({ kind: "check" }, { result: "wrong", verdict: "Wrong: it turns the duty round.", findings: ["COMPANY provides the list [S1]."] })));
   render(<LetterReplyPart letter={letter({ side: "out", state: null })} />);

@@ -25,7 +25,7 @@ _NOT_SENT = re.compile(r"\b(?:not|to be|yet|unsent|sign|draft\w*|review|cancel\w
 RIGHT, INCOMPLETE, WRONG, UNCLEAR = "right", "incomplete", "wrong", "unclear"
 _FIELDS = ("subject", "references", "letter", "decide", "notes", "sources")
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
-ROUND_IT = 60  # so many characters beside the form are said ("Here is the letter:" is not)
+_LEAD_IN = re.compile(r"^(?:(?:here (?:is|it is)|this is|below is|the)\b[^.!?:]{0,50}[:.]?)?$", re.IGNORECASE)  # "Here is the letter:" says nothing
 NO_FORM = "its answer could not be read"
 
 
@@ -36,9 +36,9 @@ def shown_as_sent(row: dict[str, Any]) -> bool:
 
 
 def _text(found: Any) -> str:
-    """One entry as words. An answer that parts a point into fields ({"question": ..., "for": ...}) loses none of them."""
+    """One entry as words. An answer that parts a point into fields ({"question": ..., "for": ...}) loses none of them, nor what each part is."""
     if isinstance(found, dict):
-        return "; ".join(x for x in map(_text, found.values()) if x)
+        return "; ".join(f"{str(k).replace('_', ' ')}: {x}" for k, v in found.items() if k not in ("n", "document_id") and (x := _text(v)))
     if isinstance(found, list):
         return "; ".join(x for x in map(_text, found) if x)
     return "" if found is None else _CONTROL.sub("", str(found)).strip()
@@ -63,6 +63,8 @@ def _form(text: str) -> tuple[dict[str, Any], str]:
         at = end
         if isinstance(found, dict) and all(k in found for k in _FIELDS) and all(_text(found[k]) for k in ("subject", "letter")):
             form = found
+        else:  # also a "correction" that is no whole answer: it is said, never dropped
+            round_it.append(text[start:end])
     if form is None:
         raise D.NotWritten(NO_FORM)
     return form, " ".join(re.sub(r"```(?:json)?", " ", " ".join([*round_it, text[at:]])).split())
@@ -86,7 +88,8 @@ def _sources(found: list) -> dict[int, dict]:
     """{n: the source}, also where a number is written "S1" or a page "12-13". One that cannot be read is left out: its marks are then named."""
     whole = []
     for s in found:
-        if isinstance(s, dict) and (n := re.search(r"\d{1,3}", str(s.get("n")))) and (page := re.search(r"\d{1,5}", str(s.get("page")))):
+        s = {k: _CONTROL.sub("", v) if isinstance(v, str) else v for k, v in s.items()} if isinstance(s, dict) else None
+        if s and (n := re.search(r"\d{1,3}", str(s.get("n")))) and (page := re.search(r"\d{1,5}", str(s.get("page")))):
             whole.append({**s, "n": int(n[0]), "page": int(page[0])})
     return D.sources_of([json.dumps(whole)]) if whole else {}
 
@@ -110,6 +113,7 @@ def made(text: str, check: bool, reader, held: str, rows: list[dict[str, Any]]) 
         verdict = f"{'No clear result' if result == UNCLEAR else said.capitalize()}{f': {why}' if why else ''}"
     notes = _lines(form["notes"])
     letter = _text(form["letter"] if not isinstance(form["letter"], list) else "\n\n".join(_entries(form["letter"]))).replace("\\n", "\n")
+    letter = re.sub(r"\(\s*(S\d{1,3}(?:\s*[,;]\s*S\d{1,3})*)\s*\)", r"[\1]", letter)  # a mark in round brackets
     sources, read = [], {d for d, _page in reader.opened}  # words that are right by chance in a paper nobody opened prove nothing
     with connect() as conn:
         for n, s in sorted(_sources(form["sources"] if isinstance(form["sources"], list) else []).items()):
@@ -121,7 +125,7 @@ def made(text: str, check: bool, reader, held: str, rows: list[dict[str, Any]]) 
                             "quote": got["words"] or s["quote"], "found": "yes" if got["words"] else "picture" if got["seen"] else "no", "clause_seen": got["clause_seen"]})  # fmt: skip
         opened = " ".join(D._page_text(conn, d, p, p) for d, p in sorted(reader.opened))
     said = {
-        "result": result, "verdict": verdict, "findings": findings, "subject": _text(form["subject"]), "references": _entries(form["references"]), "letter": letter, "round_it": round_it[:600] if len(round_it) > ROUND_IT else "",
+        "result": result, "verdict": verdict, "findings": findings, "subject": _text(form["subject"]), "references": _entries(form["references"]), "letter": letter, "round_it": "" if _LEAD_IN.match(round_it) else round_it,
         "decide": [_DECIDE.sub("", x) or x for x in [*_lines(form["decide"]), *(x for x in notes if _DECIDE.match(x))]], "notes": [x for x in notes if not _DECIDE.match(x)], "sources": sources,
         "numbers": D.lone_numbers(re.sub(r"(?m)^\s*\d{1,2}[.)]\s", "", _marks(letter)), f"{opened} {held}"),
     }  # fmt: skip
@@ -131,8 +135,7 @@ def made(text: str, check: bool, reader, held: str, rows: list[dict[str, Any]]) 
 def again(said: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
     """The text as it stands now, its marks in one shape, with its faults and blanks (after the AI, and after each change by a person)."""
     plain = re.sub(r"(?m)^[ \t]*[-\u2013\u2014*]{3,}[ \t]*$", "", _CONTROL.sub("", said["letter"].replace("\r", "")))
-    known = {s["n"] for s in said["sources"]}
-    letter = re.sub(r"\(\s*S(\d{1,3})\s*\)", lambda m: f"[S{int(m[1])}]" if int(m[1]) in known else m[0], _marks(plain))
+    letter = _marks(plain)
     said = {
         **said,
         "subject": " ".join(clean(_marks(_CONTROL.sub("", said["subject"]))).replace("**", "").split()),
@@ -148,6 +151,8 @@ def again(said: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
         faults.append("The AI gave no clear result for this letter. Read what it says before you rely on it.")
     if said.get("round_it"):
         faults.append(f"The AI wrote this beside its answer: {said['round_it']}")
+    if left := re.findall(r"\(\s*S\d{1,3}\b[^()]{0,40}\)", letter):
+        faults.append(f"The letter holds {', '.join(dict.fromkeys(left))}. If this is a source mark, take it out.")
     if gone := sorted(n for n in used if n not in listed or listed[n]["found"] == "no"):
         faults.append(f"The words behind {_which(gone)} were not found on the page named. Read the page before you rely on the sentence.")
     if seen := sorted(n for n in used if n in listed and listed[n]["found"] == "picture"):

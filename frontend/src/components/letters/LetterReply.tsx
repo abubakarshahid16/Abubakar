@@ -39,6 +39,8 @@ function Points({ lines, sources }: { lines: string[]; sources: LetterSource[] }
 /** Words a person typed and did not save, for as long as this page is open: another letter may be looked at meanwhile. */
 interface Unsaved { base: LetterText; subject: string; refs: string; words: string }
 const unsaved = new Map<string, Unsaved>();
+/** The same for a wish to the AI; once asked for, it goes when a newer text than the one it speaks of has come. */
+const wishes = new Map<string, { words: string; asked: number | null }>();
 
 /** `onMoved`: the list says how far each letter is, so it is read again when this one moved on. */
 export function LetterReplyPart({ letter: x, onMoved }: { letter: Letter; onMoved?: () => void }) {
@@ -94,7 +96,9 @@ function Written({ letter: x, text: t, busy, press, onWrite, editing, onEdit }: 
   const [words, setWords] = useState(kept?.words ?? t.letter);
   const [refs, setRefs] = useState(kept?.refs ?? t.references.join("\n"));
   useEffect(() => { if (editing) unsaved.set(x.letter, { base: t, subject, refs, words }); }, [editing, x.letter, t, subject, refs, words]);
-  const [remark, setRemark] = useState("");
+  const wish = wishes.get(x.letter);
+  const [remark, setRemark] = useState(wish && (wish.asked === null || wish.asked >= t.version) ? wish.words : "");
+  const wishFor = (said: string, asked: number | null = null) => { setRemark(said); wishes.set(x.letter, { words: said, asked }); };
   const [settled, setSettled] = useState(false);
   const ours = x.side === "out", open = t.decide.length + t.faults.length;
   const right = ours && t.result === "right";
@@ -104,9 +108,9 @@ function Written({ letter: x, text: t, busy, press, onWrite, editing, onEdit }: 
       {t.decide.length > 0 ? <Notice tone="warn" title={`Decide first (${t.decide.length})`}><Points lines={t.decide} sources={t.sources} /></Notice> : null}
       {t.blanks.length > 0 ? <Notice tone="warn" title={`Fill in (${t.blanks.length})`}><Points lines={t.blanks.map((b) => b.replace(/^[[(]\s*COMPANY\s*:?\s*(?:to fill in|fill in|to|has to|must)?[: ]*|[\])]$/gi, "") || b)} sources={[]} /></Notice> : null}
       {editing ? <Stack gap={3}>
-        <TextField id="draft-subject" label="Subject" value={subject} maxLength={300} onChange={(e) => setSubject(e.target.value)} />
-        <TextArea id="draft-references" label="Reference, one line each" rows={3} value={refs} maxLength={4000} onChange={(e) => setRefs(e.target.value)} />
-        <TextArea id="draft-text" label="The letter" rows={18} value={words} maxLength={20000} onChange={(e) => setWords(e.target.value)} hint="[S1] marks a source. The marks are not in the Word file of the letter." />
+        <TextField id="draft-subject" label="Subject" disabled={busy} value={subject} maxLength={300} onChange={(e) => setSubject(e.target.value)} />
+        <TextArea id="draft-references" disabled={busy} label="Reference, one line each" rows={3} value={refs} maxLength={4000} onChange={(e) => setRefs(e.target.value)} />
+        <TextArea id="draft-text" disabled={busy} label="The letter" rows={18} value={words} maxLength={20000} onChange={(e) => setWords(e.target.value)} hint="[S1] marks a source. The marks are not in the Word file of the letter." />
         <Row><Button size="sm" variant="primary" disabled={busy || !words.trim() || !subject.trim()} onClick={() => void press(lettersApi.edit(x.letter, t.version, subject, refs.split("\n").map((r) => r.trim()).filter(Boolean), words)).then((saved) => { if (saved) onEdit(false); })}>Save the text</Button><Button size="sm" onClick={() => { onEdit(false); setWords(t.letter); setSubject(t.subject); setRefs(t.references.join("\n")); }}>Cancel</Button></Row>
       </Stack> : <article aria-label={ours ? "The letter, corrected" : "The reply"}>
         <Stack gap={3}>
@@ -125,8 +129,8 @@ function Written({ letter: x, text: t, busy, press, onWrite, editing, onEdit }: 
       {t.notes.length > 0 ? <Fold title={`Notes for us, never sent (${t.notes.length})`}><Points lines={t.notes} sources={t.sources} /></Fold> : null}
       {editing ? null : <Fold title="Ask the AI to change it">
         <Stack gap={3}>
-          <TextArea id="draft-remark" label="What should be different?" rows={3} value={remark} maxLength={4000} onChange={(e) => setRemark(e.target.value)} hint="For example your answer to a point under Decide first" />
-          <Row><Button size="sm" disabled={busy || !remark.trim()} onClick={() => void onWrite(remark.trim())}>Write it again</Button></Row>
+          <TextArea id="draft-remark" label="What should be different?" rows={3} value={remark} maxLength={4000} onChange={(e) => wishFor(e.target.value)} hint="For example your answer to a point under Decide first" />
+          <Row><Button size="sm" disabled={busy || !remark.trim()} onClick={() => { wishFor(remark, t.version); void onWrite(remark.trim()); }}>Write it again</Button></Row>
         </Stack>
       </Fold>}
       {t.approved_at ? <Small>Words approved by {t.approved_by} on {formatSaudi(t.approved_at)}. Nothing was sent: the COMPANY Representative signs the letter.</Small> : editing ? null : <Stack gap={3}>

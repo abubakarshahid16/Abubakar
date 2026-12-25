@@ -345,9 +345,9 @@ def test_a_right_taken_back_while_the_letter_waits_stops_it(ai, monkeypatch):
 
 
 def test_a_point_parted_into_fields_loses_none_of_them(ai):
-    ai[1][:] = [_said(decide=[{"question": "Who pays?", "for COMPANY": "7.1.9"}], notes="Keep a copy.", references=[{"number": "Letter 9", "date": "4 November 2031"}])]
+    ai[1][:] = [_said(decide=[{"question": "Who pays?", "for COMPANY": "7.1.9"}], notes="Keep a copy.", references=[{"n": 1, "number": "Letter 9", "document_id": "d9", "date": "4 November 2031"}])]
     text = _write()["text"]
-    assert text["decide"] == ["Who pays?; 7.1.9"] and text["notes"] == ["Keep a copy."] and text["references"] == ["Letter 9; 4 November 2031"]
+    assert text["decide"] == ["question: Who pays?; for COMPANY: 7.1.9"] and text["notes"] == ["Keep a copy."] and text["references"] == ["number: Letter 9; date: 4 November 2031"]
 
 
 def test_of_two_answers_the_last_counts_and_words_beside_it_hold_the_approval(ai):
@@ -366,3 +366,16 @@ def test_nothing_is_saved_or_approved_while_the_ai_writes_that_letter(ai):
     api.stop_draft(KEY, ALL())
     _done()
     assert api.approve_draft(KEY, api.ApproveIn(version=1, settled=True), ALL())["text"]["approved_at"]
+
+
+@pytest.mark.parametrize("after", ["Clause 7.1.9 could not be verified.", json.dumps({"subject": "A", "letter": "The corrected one."})])
+def test_a_short_remark_or_half_a_correction_beside_the_answer_is_said(ai, after):
+    ai[1][:] = [f"Here is the letter:\n{_said()}\n{after}"]
+    faults = _write()["text"]["faults"]
+    assert len(faults) == 1 and "beside its answer" in faults[0] and "Here is" not in faults[0].split(":")[0]
+
+
+def test_marks_in_round_brackets_are_read_and_what_stays_is_said(ai):
+    ai[1][:] = [_said("They come first (S1; S1). See the sheet (S7, page 2).")]
+    text = _write()["text"]
+    assert text["letter"].startswith("They come first [S1].") and any("(S7, page 2)" in f for f in text["faults"])
