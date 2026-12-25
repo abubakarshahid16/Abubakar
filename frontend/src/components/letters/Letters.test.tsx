@@ -160,6 +160,12 @@ it("a file with the reply's number in which no letter was read is not taken for 
   expect(document.body.textContent).not.toMatch(/came with a TQ or CFC e-mail and is kept/);
 });
 
+it("a late letter with a found reply still waits after the others are answered, and the card does not deny it", async () => {
+  api.list.mockImplementation(() => ok({ ...DATA, rows: [letter(20, { days_late: 3 }), letter(21, { days_late: 2, state: "Reply found, to confirm", replies: [FOUND] })] }));
+  render(<LettersList />);
+  expect(await screen.findByText(/Once answered, no letter without a written reply is late\./)).toBeTruthy();
+});
+
 it("a letter only the log knows says so and cannot be opened", async () => {
   api.list.mockImplementation(() => ok({ ...DATA, rows: [letter(15, { document_id: null })] }));
   render(<LettersList />);

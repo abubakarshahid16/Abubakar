@@ -39,9 +39,9 @@ export function LettersBand({ rows, eyebrow }: { rows: Letter[]; eyebrow: string
 }
 
 /** What answering them gains, where the rows can count it. */
-function gain(t: Task, late: number, writtenLate: boolean): string {
+function gain(t: Task, late: number, replyThere: boolean): string {
   if (t.late === 0) return "";
-  return late === t.late ? ` Once answered, no letter ${writtenLate ? "without a written reply " : ""}is late.` : ` Once answered, the late letters ${writtenLate ? "without a written reply " : ""}drop from ${late} to ${late - t.late}.`;
+  return late === t.late ? ` Once answered, no letter ${replyThere ? "without a written reply " : ""}is late.` : ` Once answered, the late letters ${replyThere ? "without a written reply " : ""}drop from ${late} to ${late - t.late}.`;
 }
 
 export function LettersFirst({ rows, mayName, onKind, onFilter, onOpen }: { rows: Letter[]; mayName: boolean; onKind: (kind: LetterKind) => void; onFilter: (f: LetterFilter) => void; onOpen: (letter: string) => void }) {
@@ -59,7 +59,7 @@ export function LettersFirst({ rows, mayName, onKind, onFilter, onOpen }: { rows
     <Decisions id="letters-first" aside={<Small>Late means past the reply date in the log or the letter, not late by the contract.</Small>} title={cards <= 1 ? "What to do first" : `The ${cards === 2 ? "two" : "three"} things to do first`} then={then} decisions={[...send, ...now.map((t) => ({
       key: t.kind, title: `Answer ${plural(t.letters.length, "letter")} ${KINDS[t.kind].about}`, sign: <PaperSign type={KINDS[t.kind].type} family={KINDS[t.kind].family} />,
       when: t.late > 0 ? `${t.late} late` : t.letters.some((x) => x.due) ? "None late" : "No date known", tone: t.late > 0 ? "late" as const : undefined,
-      stake: `${t.late > 0 ? "Waits longest" : "First"}: ${calmTitle(t.oldest.subject)}.${gain(t, late, writtenLate > 0)}`, advice: KINDS[t.kind].advice,
+      stake: `${t.late > 0 ? "Waits longest" : "First"}: ${calmTitle(t.oldest.subject)}.${gain(t, late, writtenLate > 0 || confirm.some((x) => x.days_late > 0))}`, advice: KINDS[t.kind].advice,
       who: t.people.length > 0 ? t.people.join(", ") : undefined, missing: t.nameless.length === 0 ? undefined : `Nobody has ${t.people.length === 0 ? t.letters.length === 1 ? "it" : "them" : `${t.nameless.length} of the ${t.letters.length}`} yet${mayName ? ": name a person" : ""}`, onMissing: mayName ? () => onOpen(t.nameless[0].letter) : undefined,
       about: t.letters.slice(0, 4).map((x) => ({ key: x.letter, name: shortNumber(x.reference), title: calmTitle(x.subject), onOpen: () => onOpen(x.letter) })),
       go: t.letters.length === 1 ? "Show this letter" : `Show these ${t.letters.length} letters`, onGo: () => onKind(t.kind),
