@@ -28,6 +28,7 @@ from .. import (
     errors,
     gmail_auth,
     gmail_import_jobs,
+    gmail_inbox_look,
     gmail_worker,
     gmail_sync,
     technical_queries,
@@ -753,7 +754,7 @@ def gmail_mailboxes(scope: access.AccessScope = Depends(access.current_scope)):
             f"SELECT id,email,label_id,connection_state,{checked} FROM gmail_mailboxes WHERE owner_user_id=? ORDER BY email",
             (scope.user_id,),
         ).fetchall()
-        items = [{**dict(row), "import_job": gmail_import_jobs.latest(conn, row["id"]), "given_up": gmail_worker.given_up(conn, row["id"])} for row in rows]
+        items = [{**dict(row), "import_job": gmail_import_jobs.latest(conn, row["id"]), "given_up": gmail_worker.given_up(conn, row["id"]), "not_taken": gmail_inbox_look.not_taken(conn, row["id"])} for row in rows]
     return {"items": items}
 
 
@@ -868,6 +869,24 @@ def gmail_given_up_seen(mailbox_id: str, up_to: str | None = Query(default=None,
         if conn.execute("SELECT 1 FROM gmail_mailboxes WHERE id=? AND owner_user_id=?", (mailbox_id, scope.user_id)).fetchone() is None:
             raise HTTPException(status_code=404, detail="mailbox not found")
     gmail_worker.forget_failure(mailbox_id, up_to=up_to)  # one given up after the page was loaded is still said
+    return gmail_mailboxes(scope)
+
+
+class NotTakenIn(BaseModel):
+    read_it_in: bool
+
+
+@router.post("/api/technical-queries/providers/gmail/mailboxes/{mailbox_id}/not-taken/{message_id}", response_model=RowsOut)
+def gmail_not_taken(mailbox_id: str, message_id: str, body: NotTakenIn, scope: access.AccessScope = Depends(access.current_scope)):
+    """A person says what a mail without the label is: a question to read in now, or none. The mailboxes, as now."""
+    _require_identity_to_write(scope)
+    if not scope.is_admin or not scope.user_id:
+        raise HTTPException(status_code=403, detail="an administrator is required")
+    with connect() as conn:
+        if conn.execute("SELECT 1 FROM gmail_mailboxes WHERE id=? AND owner_user_id=? AND connection_state='active'", (mailbox_id, scope.user_id)).fetchone() is None:
+            raise HTTPException(status_code=404, detail="mailbox not found")
+    if gmail_inbox_look.decide(mailbox_id, message_id, body.read_it_in) and body.read_it_in:
+        gmail_import_jobs.check_now(mailbox_id)
     return gmail_mailboxes(scope)
 
 

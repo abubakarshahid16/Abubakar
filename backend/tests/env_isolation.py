@@ -84,6 +84,7 @@ TEST_ALLOWED_HOSTS = "testserver"
 #: switch the owner turned on by default; EGRESS_SAFE still checks the value.
 TEST_PINS: dict[str, object] = {
     "technical_query_decide_first_enabled": False,  # see EGRESS_SAFE below
+    "gmail_inbox_look_enabled": False,  # the inbox mails without the label (25 Dec 2026): its tests turn it on with a fake Gmail
     "technical_query_check_mail_enabled": False,
     "letter_check_mail_enabled": False,
     "assistant_analyst_enabled": False,
@@ -251,6 +252,7 @@ EGRESS_SAFE: dict[str, object] = {
     "technical_query_find_sources_enabled": True,  # the source of a labelled sentence looked for once (23 Dec 2026): the same Claude app and send gate
     "tq_eml_export_enabled": True,  # the reply email file (22 Dec 2026; on in the app): builds a file, sends nothing
     "technical_query_test_send_enabled": False,  # the test copy to the own mailbox: off by default; its tests turn it on with a fake Gmail
+    "gmail_inbox_look_enabled": False,  # the inbox mails without the label (25 Dec 2026)
     "technical_query_check_mail_enabled": False,  # replies to COMPANY's own engineer for a check (25 Dec 2026): its tests turn it on with a fake Gmail
     "letter_check_mail_enabled": False,  # the same for the replies to letters
     "library_pictures_enabled": True,
