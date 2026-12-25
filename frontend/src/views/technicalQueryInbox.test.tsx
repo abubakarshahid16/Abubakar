@@ -84,16 +84,16 @@ describe("the inbox on the page", () => {
     render(<TechnicalQueriesView />);
     await waitFor(() => expect(rowsShown()).toHaveLength(5));
     expect(within(list()).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["TQ/CFC number", "Subject", "Received(Saudi time)", "Latestfollow-up", "Responsedeadline", "Days left", "Status", "Next action"]);
-    expect(names()).toEqual(["due", "again", "yday", "week", "old"]);
-    expect(screen.getAllByTestId("day-heading").map((h) => h.textContent)).toEqual(["Answer first: late or due within a week (1)", "Today, 10 Mar 2026 (1)", "Yesterday, 9 Mar 2026 (1)", "4 Mar 2026 (1)", "1 Feb 2026 (1)"]);
+    expect(names()).toEqual(["yday", "due", "again", "week", "old"]);
+    expect(screen.getAllByTestId("day-heading").map((h) => h.textContent)).toEqual(["Do first: late or due within a week (2)", "Today, 10 Mar 2026 (1)", "4 Mar 2026 (1)", "1 Feb 2026 (1)"]);
     expect(api.get).not.toHaveBeenCalled(); // no query is opened by itself
-    const again = rowsShown()[1]; // one row: when it first came and its follow-up
+    const again = rowsShown()[2]; // one row: when it first came and its follow-up
     expect(within(again).getByTestId("row-received").textContent).toBe("21 Feb 2026, 00:30");
     expect(within(again).getByTestId("row-follow-up").textContent).toBe("10 Mar 2026, 11:57");
-    expect(within(rowsShown()[2]).getByTestId("row-days")).toHaveClass("kit-late");
-    expect(within(rowsShown()[0]).getByTestId("row-days")).toHaveClass("kit-check");
+    expect(within(rowsShown()[0]).getByTestId("row-days")).toHaveClass("kit-late");
+    expect(within(rowsShown()[1]).getByTestId("row-days")).toHaveClass("kit-check");
     expect(within(rowsShown()[3]).queryByTestId("row-days")).toBeNull(); // sent: never overdue
-    expect(rowsShown()[2].textContent).toContain("Prepare the email and send it");
+    expect(rowsShown()[0].textContent).toContain("Prepare the email and send it");
   });
 
   it("late rows stand first, the most overdue on top; in a day the ones still owed stand before the finished; an empty filter is not offered", async () => {
@@ -150,7 +150,7 @@ describe("the inbox on the page", () => {
   it("a doubtful deadline says so and why; a person confirms it on the row", async () => {
     render(<TechnicalQueriesView />);
     await waitFor(() => expect(rowsShown()).toHaveLength(5));
-    expect(within(rowsShown()[1]).getByTestId("row-deadline").textContent).toBe("3 Apr 2026 Please confirm");
+    expect(within(rowsShown()[2]).getByTestId("row-deadline").textContent).toBe("3 Apr 2026 Please confirm");
     fireEvent.click(screen.getByRole("button", { name: "Please confirm" }));
     expect(screen.getByText(/day and the month could be the other way round/)).toBeInTheDocument();
     const box = screen.getByLabelText("Response deadline", { selector: "input" });
@@ -177,7 +177,7 @@ describe("the inbox on the page", () => {
     const onShow = vi.fn();
     render(<TechnicalQueriesView onShow={onShow} />);
     await waitFor(() => expect(rowsShown()).toHaveLength(5));
-    fireEvent.click(within(rowsShown()[2]).getByTestId("status-chip"));
+    fireEvent.click(within(rowsShown()[0]).getByTestId("status-chip"));
     expect((await screen.findByTestId("query-deadline")).textContent).toContain("8 Mar 2026 (read from the form) · 2 days overdue");
     expect(screen.getByTestId("query-status").textContent).toBe("Approved. Next: prepare the email and send it.");
     expect(onShow).toHaveBeenLastCalledWith("yday");
