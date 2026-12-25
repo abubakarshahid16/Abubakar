@@ -229,13 +229,14 @@ def look(run=claude_session.run) -> str | None:
 
 
 def _opened(found: list[dict[str, Any]], about: str, run, today: date) -> list[dict[str, Any]]:
-    """The same reports with what their pages say; one that could not be opened stays as the search gave it."""
+    """The same reports with what their pages say; one that could not be opened, or gave nothing that holds, stays as the
+    search gave it and never replaces an older reading of its page."""
     got = run(OPEN, f"{about}\nPAGES:\n" + "\n".join(f["url"] for f in found), None, step=OPEN_STEP, feature=claude_host.CHAT, seconds=SECONDS, sites=sorted({urlsplit(f["url"]).hostname for f in found}))
     if got.ended != claude_session.FINISHED:
         return found
     _pages, read = _returned(got.web)
     better = {b["url"]: b for b in checked(got.text, {f["url"]: f["title"] for f in found}, read, today) or []}
-    return [{k: better.get(f["url"], {}).get(k) or v for k, v in f.items()} | {"opened": int(f["url"] in better)} for f in found]
+    return [{k: better.get(f["url"], {}).get(k) or v for k, v in f.items()} | {"opened": int(bool(better.get(f["url"], {}).get("what")))} for f in found]
 
 
 def start() -> None:

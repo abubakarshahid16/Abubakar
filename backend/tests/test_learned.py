@@ -151,6 +151,19 @@ def test_l5_a_persons_way_goes_with_their_own_questions_only():
     assert "LIKES ANSWERS" not in given()[0]
 
 
+@pytest.mark.parametrize("answered,shown", (
+    ("Which insurance must the contractor hold? Four policies, all before work starts.", []), ("The header is stainless steel.", ["steel"]), ("Plan for 47 metres.", ["steel"]),
+    ("As corrected on 3 May, ask first.", ["steel", "forklift"]), ("Who lifts the forklifts of KJO?", ["forklift"]), ("The contract says that the contractor pays.", [])))
+def test_only_a_correction_that_bears_on_the_answer_stands_under_it(answered, shown):
+    lessons = [{"id": "steel", "question": "What is the header made of?", "said": RIGHT}, {"id": "forklift", "question": "What must KJO bring?", "said": "KJO lifts with forklifts, the contract says."}]
+    assert [x["id"] for x in learned.bearing_on(lessons, answered)] == shown
+
+
+@pytest.mark.parametrize("way,short", (("short, with the cost first", True), ("Keep it brief", True), ("not too short please", False), ("not short", False), ("with a table", False), ("in fewer words", True)))
+def test_short_is_told_with_its_measure(way, short):
+    assert learned.as_way(way).startswith(way) and ("at most 20 words" in learned.as_way(way)) is short
+
+
 def test_switched_off_nothing_is_given(answered, monkeypatch):
     learned.correct(answered, "m2", RIGHT, user_id="u1", is_admin=True)
     learned.set_way("Short", "u1")

@@ -23,6 +23,7 @@ NEWS_MEANS = "I did not guess the news from your papers."
 REPORTS = 4
 NEW_ASK = "What is new in the app this week?"
 DECIDE_ASK = "What should I decide today, and why?"
+MONEY_ASK = "What do the contractor's letters on money and claims say, what can they cost us, and what should we answer?"
 #: How many of the late questions are named; the list holds them all.
 NAMED = 3
 
@@ -88,6 +89,8 @@ _LETTERS = frozenset(
     "which what where all list show me us our the are is a any an of in on to for from do does did we i have has had how many much count total number please you can tell app "
     "late overdue pending waiting wait waits need needs needing reply replies open still contractor contractors came received there and that".split()
 )
+#: What a letter is about, as far as the Letters page knows it: the kind it gives a letter on contract, money or claims.
+_MONEY = frozenset("money cost costs payment payments price prices claim claims".split())
 _LETTER = frozenset("letter letters leter leters lettr lettrs lettes leterr leterrs letr letrs".split())
 _ASKS_LETTERS = {**_SHORT, "r": "are", "hw": "how", "hwo": "how", "wich": "which", "whch": "which", "mny": "many", "recieved": "received", "recived": "received", "ovrdue": "overdue", "replys": "replies", "contarctor": "contractor", "contracter": "contractor"}
 
@@ -97,7 +100,12 @@ def asks_letters(question: str) -> bool:
     words = re.findall(r"[a-z]+|\d+", re.sub(r"['\u2019]", "", (question or "").lower()))
     said = [_ASKS_LETTERS.get(w, w) for w in words]
     rest = {w for w in said if w not in _LETTER}
-    if len(said) > 16 or len(rest) == len(set(said)) or rest - _LETTERS:
+    money = bool(rest & _MONEY)
+    if money:  # what the letters are about, never what they cost or claim
+        if not re.search(rf"\b(?:about|on)(?: the)? (?:{'|'.join(_MONEY)})\b|\b(?:{'|'.join(_MONEY)}) (?:{'|'.join(_LETTER)})\b", " ".join(said)):
+            return False
+        rest -= _MONEY | {"about"}
+    if len(said) > 16 or not set(said) & _LETTER or rest - _LETTERS:
         return False
     text = " ".join("letters" if w in _LETTER and w[-1] == "s" else "letter" if w in _LETTER else w for w in said)
     if re.search(r"\bletters? number\b|\b(?:the|a|this|my|what) letter\b|\bin the letters\b|\bour letters\b|\b(?:which|what) contractors?\b", text):
@@ -106,7 +114,7 @@ def asks_letters(question: str) -> bool:
         return False  # who owes whom?
     if rest & {"did", "do", "does", "have", "has", "had", "came", "received", "are", "there"} and rest & {"reply", "replies"} and not rest & {"need", "needs", "needing", "waiting", "wait", "waits", "pending"}:
         return False  # what is answered already
-    return bool(rest & {"how", "where", "count", "total", "number", "which", "what", "list", "show", "any", "late", "overdue", "pending", "waiting", "open", "need", "needs", "all"})
+    return money or bool(rest & {"how", "where", "count", "total", "number", "which", "what", "list", "show", "any", "late", "overdue", "pending", "waiting", "open", "need", "needs", "all"})
 
 
 def _letters(scope, today) -> dict:
@@ -131,6 +139,35 @@ def _letters(scope, today) -> dict:
         points.append({"text": f"There {'is' if found + written == 1 else 'are'} also {' and '.join(parts)}.", "to": "/technicalQueries?kind=LETTER"})
     head = f"{_n(len(wanting), 'letter needs', 'letters need')} our reply." if wanting else "No letter from the contractor waits for our reply, by what the app knows."
     return {"head": f"The app holds {_n(len(rows), 'letter', 'letters')}. {head}", "points": points, "named": [r["document_id"] for r in rows if r["document_id"]]}
+
+
+def _about_money(question: str) -> bool:
+    return bool(_MONEY & set(re.findall(r"[a-z]+", question.lower())))
+
+
+def _money_letters(scope, today) -> dict:
+    """The contractor's letters the Letters page puts under contract, money or claims and that have no reply, the longest late first. The kind is
+    read from a letter's subject, or chosen by a person: what the letters say is the reader's question (it took 80 to 157 s in live, 25 Dec 2026)."""
+    from . import letters
+
+    came = [r for r in letters.overview(scope, today)["rows"] if r["side"] != letters.OUT and r["kind"] == "contract"]
+    wanting = sorted((r for r in came if r["state"] == letters.OPEN), key=lambda r: (-r["days_late"], r["due"] or "9999", r["reference"]))
+    late = sum(1 for r in wanting if r["days_late"])
+    found = sum(1 for r in came if r["state"] in (letters.CONFIRM, letters.WRITTEN))
+    to = "/technicalQueries?kind=LETTER"
+
+    def when(r) -> str:
+        return f"{_n(r['days_late'], 'day', 'days')} late" if r["days_late"] else f"reply by {_day_words(r['due'])}" if r["due"] and not r["due_doubt"] else "no sure reply date"
+
+    points = [{"text": f"{r['reference']}, {when(r)}{': ' + r['subject'] if r['subject'] else ''}", "to": to} for r in wanting[:NAMED]]
+    if len(wanting) > NAMED:
+        points.append({"text": f"And {len(wanting) - NAMED} more on the Letters page.", "to": to})
+    if found:
+        points.append({"text": f"{_n(found, 'more has', 'more have')} a reply that was found or written; a person must confirm it.", "to": to})
+    if not wanting:
+        return {"head": "No letter on contract, money or claims waits for our reply, by what the app knows.", "points": points, "named": [r["document_id"] for r in came if r["document_id"]]}
+    past = "none is past a reply date the app knows" if not late else "it is past its reply date" if late == len(wanting) == 1 else f"{late} {'is' if late == 1 else 'are'} past the reply date"
+    return {"head": f"{_n(len(wanting), 'letter', 'letters')} on contract, money or claims {'waits' if len(wanting) == 1 else 'wait'} for our reply; {past}.", "points": points, "named": [r["document_id"] for r in came if r["document_id"]]}
 
 
 def _reviews(scope) -> dict:
@@ -274,22 +311,30 @@ def asks_summary(question: str, *, alone: bool = True) -> bool:
 def _summary(question: str, *, allowed: frozenset[str], attachments: frozenset[str], user_id: str | None, is_admin: bool) -> dict | None:
     """The project as the newest checked readings and the app's own counts say it, each with its time. None: there is no reading this person may
     see whole, so the question goes to the reader."""
-    from . import access, assistant_today, money_terms, technical_queries
+    from . import access, assistant_today, learned, money_terms, technical_queries
     from . import chat_queries as Q
 
     scope = access.AccessScope(user_id=user_id, allowed_document_ids=frozenset(allowed), unrestricted=is_admin, query_attachment_ids=frozenset(attachments))
     if not technical_queries.enabled() or not assistant_today.allowed(scope):
         return None
     risks = re.search(r"(?i)\b(?:risks?|problems?|issues?)\b", question) is not None
+    stands = not risks and re.search(r"(?i)\bhow\b|\bstat|\bsituation\b", question) is not None
     parts, how, papers = [], [], set()
     for about, name in ((assistant_today.TODAY, "To decide"), (money_terms.READING, "Money and risk")):
         shown = assistant_today.shown(scope, about)
         # a sentence over all points stands only while none of its questions changed; an old reading is no picture of today
         if shown["state"] != "ready" or not shown["headline"] or not _of_these_days(shown.get("looked_at") or shown["made_at"]):
             continue
+        # three questions, three answers: where we stand is the counts and the sentence of each reading; the risks are its risks; a summary is all
+        # of it. What was left out is said, and KJO's own answer to a question behind the sentence stays beside it.
+        cards = [] if stands else [c for c in shown["cards"] if c["tone"] == "risk"] or shown["cards"] if risks else shown["cards"]
+        left = [c for c in shown["cards"] if c not in cards]
         points = [{"text": f"{c['title']}: {c['text'] or ''}{'' if c['proven'] else ' (no quote stands behind this point)'}{' KJO has answered already: ' + ', '.join(c['answered']) + '.' if c['answered'] else ''}",
                    "to": f"/technicalQueries/{c['questions'][0]['id']}" if c["questions"] else "/dashboard"}
-                  for c in sorted(shown["cards"], key=lambda c: c["tone"] != "risk")]  # fmt: skip
+                  for c in sorted(cards, key=lambda c: c["tone"] != "risk")]  # fmt: skip
+        if left:
+            closed = sorted({q for c in left for q in c["answered"]})
+            points.append({"text": f"{_n(len(left), 'point' if stands else 'other point', 'points' if stands else 'other points')} behind this on the Dashboard.{' KJO has answered already: ' + ', '.join(closed) + '.' if closed else ''}", "to": "/dashboard"})
         # what code could not prove or count, and what changed since, stands with the sentence it is about, as on the Dashboard
         if doubt := " ".join(p for p in ((shown["note"] or "").replace(about.label, "").strip(), shown["trouble"]) if p):
             points.insert(0, {"text": f"Read this first: {doubt}", "to": None})
@@ -306,10 +351,13 @@ def _summary(question: str, *, allowed: frozenset[str], attachments: frozenset[s
     if risks:  # what can cost money or time; the day's work is another question
         parts.reverse()
         how.insert(0, "The cards the AI marked as a risk stand first in each part. Nobody ranked them by money or by chance.")
-    elif re.search(r"(?i)\bhow\b|\bstat|\bsituation\b", question):  # where do we stand: the counts, then what they mean
+    elif stands:  # where do we stand: the counts, then what they mean
         parts.insert(0, now)
     else:
         parts.append(now)
+    fixed = learned.for_question(question, user_id=user_id, is_admin=is_admin, readable=allowed | attachments, files=attachments)[0]
+    if fixed:  # the daily readings are for everybody and take no corrections
+        parts.append({"head": f"{_n(len(fixed), 'correction', 'corrections')} by people {'is' if len(fixed) == 1 else 'are'} in use and not in these readings.", "points": [{"text": "\u201cRead everything again now\u201d uses " + ("it." if len(fixed) == 1 else "them."), "to": None}]})
     how.append(Q._boundary(is_admin))
     if not risks:
         how.append("The counts are the app's own.")
@@ -479,8 +527,12 @@ def answer(question: str, *, allowed: frozenset[str], attachments: frozenset[str
         named = parts[-1].pop("named", [])
         how.append("One review is counted for each paper, its newest, as on the Dashboard. Papers you may not open are not counted.")
     if letters_too:
-        parts.append(_letters(scope, today))
+        money = _about_money(question)
+        parts.append((_money_letters if money else _letters)(scope, today))
         named = parts[-1].pop("named", [])
+        if money:
+            how.append("What a letter is about is read from its subject, or chosen by a person. A letter with another subject can still cost money.")
+            step = {"label": "Read what they say and what they can cost", "ask": MONEY_ASK, "note": "The AI reads the letters. This takes 1 to 3 minutes."}
         how.append("Counted as on the Letters page, over the letters you may open. A reply that went out another way may not be known here.")
     if not asked["news"]:
         how.append("Counted by the app itself. No AI wrote this.")

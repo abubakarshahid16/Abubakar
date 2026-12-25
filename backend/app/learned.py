@@ -179,5 +179,25 @@ def beside(question: str, *, user_id: str | None, **rights) -> tuple[list[dict[s
         return [], frozenset(), frozenset(), ""
 
 
+#: words of nearly every question here: two of them shared say nothing
+_EVERYWHERE = _words("contract contractor company project KJO paper papers document question answer reply says gives needs days page clause")
+
+
+def bearing_on(lessons: list[dict[str, Any]], answered: str) -> list[dict[str, Any]]:
+    """Of the corrections given, the ones to show under the answer: those that share two telling words, or a number of two figures, with the question and its answer. All, when
+    the answer says it rests on one and none is found this way. (Trial, 25 Dec 2026: a word on forklifts stood under an answer on insurance.)"""
+    words = _words(answered) - _EVERYWHERE
+    figures = frozenset(re.findall(r"\d{2,}", answered))
+    near = [x for x in lessons if len(words & (_words(f"{x['question']} {x['said']}") - _EVERYWHERE)) >= 2 or figures & frozenset(re.findall(r"\d{2,}", x["said"]))]
+    return near or (lessons if re.search(r"(?i)\bcorrect(?:ed|ion)\b", answered) else [])
+
+
+def as_way(way: str) -> str:
+    """A person's way as the reader is told it. "Short" alone changed nothing (214 words against 217, trial of 25 Dec 2026), so it gets its measure."""
+    short = re.search(r"(?i)\b(?:short\w*|brief\w*|concise|few(?:er)? words|less (?:text|words))\b", way) and not re.search(r"(?i)\b(?:not|n't|never|less|too)\s+(?:\w+\s+)?(?:short|brief)", way)
+    return way + (". SHORT means here: a headline of at most 20 words, at most 2 cards (in a summary of several papers still one for each) of at most 14 words, \"why\" empty, "
+                  "\"decide\" only when there is a decision to make, \"against\" at most 20 words, \"limits\" at most 15. A warning that could change the decision always stays." if short else "")
+
+
 def as_told(lessons: list[dict[str, Any]]) -> str:
     return "\n".join(f"- ({x['day']}) asked: \u201c{x['question']}\u201d; the person says: {x['said']}" for x in lessons)

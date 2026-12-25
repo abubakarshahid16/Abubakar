@@ -115,6 +115,30 @@ def test_the_letters_are_counted_as_their_own_page_does(monkeypatch):
         assert out["context_document_ids"] == ["d1", "d2", "d3", "d4", "d5"]
 
 
+def test_the_letters_about_money_are_listed_at_once(monkeypatch):
+    """Live, 25 Dec 2026: "which letters are about money and late" took 80 to 157 s, and the Letters page knew it."""
+    def row(n, kind="contract", side=letters.IN, state=letters.OPEN, late=0, due=None, subject="Invented subject"):
+        return {"letter": f"L-{n}", "reference": f"INV-L-{n}", "side": side, "state": state, "days_late": late, "document_id": f"d{n}", "kind": kind, "due": due, "due_doubt": False, "subject": subject}
+
+    held = {"rows": [row(1, late=9), row(2, due="2027-01-05", subject=None), row(3, kind="technical", late=30), row(4, side=letters.OUT, state=None), row(5, state=letters.CONFIRM), row(6, late=12), row(7)]}
+    monkeypatch.setattr(letters, "overview", lambda scope, today: held)
+    for question in ("which letters are about money and late", "wich leters about payment", "how many letters on claims", "show me the money letters", "list all letters on cost and claims"):
+        out = chat_quick.answer(question, allowed=frozenset(), user_id="u1")
+        part = out["quick"]["parts"][0]
+        assert part["head"] == "4 letters on contract, money or claims wait for our reply; 2 are past the reply date.", question
+        assert [p["text"] for p in part["points"]] == ["INV-L-6, 12 days late: Invented subject", "INV-L-1, 9 days late: Invented subject", "INV-L-2, reply by 5 January 2027",
+                                                       "And 1 more on the Letters page.", "1 more has a reply that was found or written; a person must confirm it."]  # fmt: skip
+        assert out["context_document_ids"] == ["d1", "d2", "d5", "d6", "d7"]
+    assert chat_quick.answer(chat_quick.MONEY_ASK, allowed=frozenset(), user_id="u1") is None  # what they say is the reader's
+    held["rows"] = held["rows"][2:3]
+    assert chat_quick.answer("letters about money", allowed=frozenset(), user_id="u1")["quick"]["parts"][0]["head"].startswith("No letter on contract, money or claims waits")
+
+
+@pytest.mark.parametrize("question", ("how much do the letters cost", "what do the letters claim", "how much money do letters need", "which letters are not about money", "what do letters say about cost", "letters about cost of the pump"))
+def test_what_letters_cost_is_for_the_papers(question):
+    assert not chat_quick.asks_letters(question)
+
+
 @pytest.mark.parametrize("question", ("what does letter 38 say", "letter from contractor about delay", "is there a letter about the pump", "write a letter", "how many letters today", "which letters did contractor not reply", "how many letters are waiting for contractor", "how many answered letters",
     "how many letters did we answer", "which contractor has late letters", "which is the latest letter", "which better answer", "what is better to answer now", "which latter is open", "how many litter", "how many letters did we reply to", "how many letters have reply",
     "what does the letter say", "how many tqs and letters are open"))
