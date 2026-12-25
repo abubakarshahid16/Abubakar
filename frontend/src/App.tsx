@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 
 import { auth, onSignedOut, setCookieSession, setToken } from "./api/client";
 import {
@@ -11,7 +11,7 @@ import {
 import { DisconnectedState, Spinner } from "./components/states";
 import { AppFileLinks } from "./components/AppFileLinks";
 import { CommandPalette } from "./components/CommandPalette";
-import { AssistantDock } from "./components/assistant/AssistantDock";
+import type { AssistantDockProps } from "./components/assistant/AssistantDock";
 import { RecentChats } from "./components/chat/RecentChats";
 import { DashboardView } from "./views/DashboardView";
 import { LoginView, RoleBadge, type LoginOutcome } from "./views/LoginView";
@@ -45,6 +45,9 @@ const SubmittalsLandingView = lazy(() => import("./views/SubmittalsLandingView")
 const DocumentsView = lazy(() => import("./views/DocumentsView").then((m) => ({ default: m.DocumentsView })));
 const IngestionView = lazy(() => import("./views/IngestionView").then((m) => ({ default: m.IngestionView })));
 const ReviewWorkspace = lazy(() => import("./components/review/workspace/ReviewWorkspace").then((m) => ({ default: m.ReviewWorkspace })));
+// The assistant beside every page draws Chat's answers: it comes right after the first screen, not with it (25 Dec 2026). A tab left open over an
+// install may not find it any more: the page goes on without its icon until it is loaded again.
+const AssistantDock = lazy<ComponentType<AssistantDockProps>>(() => import("./components/assistant/AssistantDock").then((m) => ({ default: m.AssistantDock }), () => ({ default: () => null })));
 
 //: One key, named once. A typo in a second literal is a preference that
 //: silently never persists.
@@ -619,8 +622,10 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
     </Shell>
     {/* The assistant beside every page, for whoever is signed in; a new person starts with an empty panel. */}
     {person !== undefined && route.kind === "view" && (
-      <AssistantDock key={person} view={route.view} recordId={route.recordId} technicalQueries={technicalQueries} onOpen={openAddress}
-        onOpenChat={(id) => { setChatId(id); guardedNavigate("chat"); }} />
+      <Suspense fallback={null}>
+        <AssistantDock key={person} view={route.view} recordId={route.recordId} technicalQueries={technicalQueries} onOpen={openAddress}
+          onOpenChat={(id) => { setChatId(id); guardedNavigate("chat"); }} />
+      </Suspense>
     )}
     </NavigationContext.Provider>
   );

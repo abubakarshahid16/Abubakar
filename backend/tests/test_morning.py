@@ -4,6 +4,7 @@ session is a stand-in."""
 from __future__ import annotations
 
 import json
+import threading
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -29,6 +30,12 @@ from tests.test_assistant_today import (  # noqa: F401 - its fixtures and stand-
 )
 
 SEVEN = datetime(2030, 1, 10, 2, 5, tzinfo=UTC)  # 07:05 PKT
+
+
+@pytest.fixture(autouse=True)
+def not_stopped(monkeypatch):
+    """The app's own stop, left set by an earlier test that closed an app, ended every run here."""
+    monkeypatch.setattr(morning, "_stop", threading.Event())
 
 
 @pytest.fixture
