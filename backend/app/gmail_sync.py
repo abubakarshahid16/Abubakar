@@ -30,10 +30,10 @@ def read_letters() -> None:
         _log.warning("letters were not read (%s)", type(exc).__name__)
 
 
-def write_new_letters(owners: list[str]) -> None:
+def write_new_letters() -> None:
     """The reply to a letter that came with the mail is begun by itself; a fault never stops the mail."""
     try:
-        letter_reply.for_new_letters(owners)
+        letter_reply.for_new_letters()
     except Exception as exc:  # noqa: BLE001 - logged by its class only
         _log.warning("new letters were not put in the line (%s)", type(exc).__name__)
 
@@ -48,7 +48,7 @@ def run_once() -> int:
         mailboxes = conn.execute(
             "SELECT id,owner_user_id FROM gmail_mailboxes WHERE connection_state='active'"
         ).fetchall()
-    write_new_letters(list(dict.fromkeys(m["owner_user_id"] for m in mailboxes if m["owner_user_id"])))
+    write_new_letters()
     processed = 0
     for mailbox in mailboxes:
         with connect() as conn:

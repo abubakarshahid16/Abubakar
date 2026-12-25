@@ -229,7 +229,7 @@ def _as_it_is(path: str) -> bool:
 _REPLY_PATHS = re.compile(r"/api/technical-quer.*")
 #: A letter's draft is opened in an editor and saved again, too, and it names people and papers.
 _LETTER_PATHS = re.compile(r"/api/letters/.*")
-_LETTER_WORDS = frozenset({"letter", "references", "findings", "decide", "notes", "verdict", "blanks"})
+_LETTER_WORDS = frozenset({"letter", "references", "blanks"})
 
 
 def _own_words(path: str) -> frozenset[str]:

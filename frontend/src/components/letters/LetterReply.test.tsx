@@ -164,13 +164,13 @@ it("writes to every open letter that has none, and counts only those with a read
 });
 
 it("a date the AI proposes stands open and is taken with one press", async () => {
-  api.draft.mockImplementation(() => ok(draft({}, { letter: "Send it by [COMPANY to confirm: 9\nDecember 2031]. [S1] Ask [COMPANY to fill in: name].", blanks: ["[COMPANY to confirm: 9 December 2031]", "[COMPANY to fill in: name]"] })));
+  api.draft.mockImplementation(() => ok(draft({}, { references: ["Letter 9 of [COMPANY to confirm: 9 December 2031]"], letter: "Send it by [COMPANY to confirm: 9\nDecember 2031]. [S1] Ask [COMPANY to fill in: name].", blanks: ["[COMPANY to confirm: 9 December 2031]", "[COMPANY to confirm: whether the papers were approved]"] })));
   api.edit.mockImplementation(() => ok(draft({}, { version: 3 })));
   render(<LetterReplyPart letter={letter()} />);
   expect(await screen.findByText("Fill in (2)")).toBeTruthy();
   expect(screen.getAllByRole("button", { name: /^Use / })).toHaveLength(1);
   fireEvent.click(button("Use 9 December 2031"));
-  await waitFor(() => expect(api.edit).toHaveBeenCalledWith("99001-ABCDE-XYZ-L-15", 2, "Site access", ["Letter 9"], "Send it by 9 December 2031. [S1] Ask [COMPANY to fill in: name]."));
+  await waitFor(() => expect(api.edit).toHaveBeenCalledWith("99001-ABCDE-XYZ-L-15", 2, "Site access", ["Letter 9 of 9 December 2031"], "Send it by 9 December 2031. [S1] Ask [COMPANY to fill in: name]."));
 });
 
 it("a wish the AI did not finish is still there after a person saved another text", async () => {

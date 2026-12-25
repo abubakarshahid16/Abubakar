@@ -18,7 +18,7 @@ _MARK = re.compile(r"\[S(\d{1,3})\]")
 _MARKS = re.compile(r"[\[\u3010]\s*(S\s?\d{1,3}(?:\s*(?:,|;|&|and|to|-|\u2013)\s*S?\s?\d{1,3}\b)*)(?:\s*[,;]?\s*(?:pages?|pp?\.)\s*\d[\d ,\u2013-]*)?\s*[\]\u3011]", re.IGNORECASE)
 _SPAN = re.compile(r"(\d{1,3})\s*(?:-|\u2013|to)\s*S?\s?(\d{1,3})", re.IGNORECASE)
 #: A place COMPANY fills in: whatever stands in square brackets and is no source mark, closed or not; the asked words in round ones; a line to write on.
-_BLANK = re.compile(r"\[(?!S\d{1,3}\])[^\[\]]{0,400}\]?|\(\s*COMPANY (?:to|has to|must) (?:fill|insert|complete|add)\b[^()]{0,400}\)?|[<{]\s*COMPANY\b[^<>{}]{0,400}|\bTB[CD]\b|_{3,}", re.IGNORECASE)
+_BLANK = re.compile(r"\[(?!S\d{1,3}\])[^\[\]]{0,400}\]?|\(\s*COMPANY (?:to|has to|must) (?:fill|insert|complete|add|confirm)\b[^()]{0,400}\)?|[<{]\s*COMPANY\b[^<>{}]{0,400}|\bTB[CD]\b|_{3,}", re.IGNORECASE)
 _DECIDE = re.compile(r"^(?:\[S\d{1,3}\]|[\W\d_])*decide first\b\W*", re.IGNORECASE)
 _SENT = re.compile(r"\b(?:closed|open|issued|sent|transmitted|delivered)\b", re.IGNORECASE)
 _NOT_SENT = re.compile(r"\b(?:not|to be|yet|unsent|sign|draft\w*|review|cancel\w*|hold|pending|await\w*|approv\w*|intern\w*)\b", re.IGNORECASE)
@@ -26,7 +26,7 @@ RIGHT, INCOMPLETE, WRONG, UNCLEAR = "right", "incomplete", "wrong", "unclear"
 _FIELDS = ("subject", "references", "letter", "decide", "notes", "sources")
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 #: "Here is the corrected letter:" says nothing; any other word beside the answer is shown.
-_LEAD_IN = re.compile(r"^(?:(?:(?:here|this|below) is )?the (?:corrected |checked )?(?:letter|reply|answer|json)(?: object)?[:.]?)?$", re.IGNORECASE)
+_LEAD_IN = re.compile(r"^(?:here it is[:.]?|(?:(?:here|this|below) is )?the (?:corrected |checked )?(?:letter|reply|answer|json)(?: object)?[:.]?)?$", re.IGNORECASE)
 NO_FORM = "its answer could not be read"
 
 
@@ -105,6 +105,8 @@ def made(text: str, check: bool, reader, held: str, rows: list[dict[str, Any]]) 
     """The AI's answer as it is stored and shown. `held`: the words it was given beside the opened pages, without an earlier text of its own.
     Raises `NotWritten` when it is not the form asked for."""
     form, round_it = _form(text)
+    known = {*_FIELDS, *(("result", "why", "findings") if check else ())}
+    round_it = "; ".join(x for x in (round_it, _text({k: v for k, v in form.items() if k not in known}, named=True)) if x)  # a field nobody asked for is said
     findings = _lines(form.get("findings")) if check else []
     result = verdict = None
     if check:

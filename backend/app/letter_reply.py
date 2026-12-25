@@ -30,6 +30,7 @@ from . import (
     claude_approved,
     claude_host,
     claude_session,
+    letter_reader,
     letter_reply_checks,
     letters,
     library_reader,
@@ -69,12 +70,13 @@ CREATE TABLE IF NOT EXISTS letter_replies (
 CREATE TABLE IF NOT EXISTS letter_reply_papers (
     letter TEXT NOT NULL, document_id TEXT NOT NULL, user_id TEXT, at TEXT NOT NULL, PRIMARY KEY (letter, document_id, user_id)
 );
+CREATE TABLE IF NOT EXISTS letter_reply_left (letter TEXT PRIMARY KEY, at TEXT NOT NULL);
 """
 
 _RULES = """Before you decide
 - List every request, claim, date, statement and reservation of the contractor's letter. Each one gets an answer, or a plain statement of who gives it and by which route.
 - Search the project letters of both sides on the same matter, also later ones, and open them. Never contradict a letter COMPANY has sent without saying so in the notes.
-- Letters on the same matter get one answer. Where the app has already written a text for one of them (given below), keep its decision, its date and what it asks for. When a page proves that text wrong, or a letter says something new, the first entry of "decide" says which letter says what and which of the two has to change.
+- Letters on the same matter get one answer. The words of a letter COMPANY has sent are its position and go before any draft. Where the app has written a text for one of them (given below), keep its decision, its date and what it asks for, unless a page proves it wrong, it is marked there as not proven, or a sent letter or a later one says otherwise: then the first entry of "decide" says which letter says what and which has to change. What is still to decide there is not decided here either.
 - For each point open the contract clause that decides it, whole, with its neighbours and exceptions, and the company standard that governs it. Check every clause the contractor cites: a wrong or half-quoted one is corrected in one short sentence with the clause that does govern. For one that is not found write exactly "Clause X of Schedule Y was not found in the contract documents held.", never that it does not exist. Before you write that, look for the paper's other editions and other file names; when another edition holds the clause, the letter says which one.
 - The contract says which paper goes before which, and which edition of a standard applies. Use the revision in force.
 - Whose duty is it? COMPANY promises to obtain, confirm, issue or pay nothing that the contractor has to do, and never denies or turns round a duty that the contract gives COMPANY.
@@ -118,12 +120,14 @@ BRIEF = {
            "after. Read the contractor's letters it answers first, whole, and work out what the right answer is before you judge COMPANY's text. Check: is every "
            "request answered; does it answer what was asked, and not the opposite; is every clause, date and letter number right; does it take on, admit or "
            "waive anything it should not, or deny a duty of COMPANY; does it clash with another letter; is a later letter changing the picture. "
-           "A signature, the layout and the wording's style are no faults. Judge the letter by what was known on its own date.\n\n"
+           "A signature, the layout and the wording's style are no faults. The task says whether the letter is shown as sent. "
+           "Sent: judge it by what was known on its own date; what came later goes to the notes and begins with \"Since then:\", and when it calls for a new letter that is the first "
+           "entry of decide. Not shown as sent: it can still be changed, so anything later that changes the answer is a finding.\n\n"
            "A finding is a fault that changes what the contractor reads as COMPANY's decision, has to do, or can claim. A small improvement goes to the notes and begins with "
-           "\"Small point:\"; what came after the letter's date goes there too and begins with \"Since then:\". Neither counts for the result. The result is wrong only when "
+           "\"Small point:\"; it does not count for the result and is no reason to change a letter without a finding. The result is right when there is no finding; it is wrong only when "
            "a decision, a clause, a date or an instruction in the text is itself wrong, turns the matter round or gives a right away; it is incomplete when what stands there "
            "holds but something the contractor needs, or COMPANY's own duty, is left out.\n\nThen write the corrected letter. When the text is right, give it back unchanged, without marks.\n\n"
-           + _RULES + "\n\n" + _FORM.format(first='"result": "right, incomplete or wrong: one of these three words; right only when nothing is to be changed",\n "why": "one short sentence that says why",\n '
+           + _RULES + "\n\n" + _FORM.format(first='"result": "right, incomplete or wrong: one of these three words; right when there is no finding",\n "why": "one short sentence that says why",\n '
                                             '"findings": ["one for each fault, the worst first: what COMPANY\'s text says, what is right, with its source; [] when there is none"],\n '),
 }  # fmt: skip
 
@@ -143,8 +147,6 @@ _queue: deque[Job] = deque()
 _now: Job | None = None
 _worker: threading.Thread | None = None
 _failed: dict[str, str] = {}
-#: Stopped by a person: not begun again by itself.
-_stopped: set[str] = set()
 _pages = 0
 
 
@@ -238,11 +240,15 @@ def _same_matter(conn, rows: list[dict[str, Any]], row: dict[str, Any], readable
         rests = frozenset((kept or {}).get("made", {}).get("rests") or ())
         if not kept or x not in names or kept["document_id"] != names[x]["document_id"] or not rests or not rests <= readable or gate(rests) != rests:
             continue
-        made = kept["made"]
-        what = f"{'COMPANY letter' if kept['kind'] == CHECK else 'Reply to'} {names[x]['reference']} ({'words approved by a person' if kept['approved_at'] else 'draft'})"
+        made, name = kept["made"], names[x]["reference"]
+        if kept["kind"] == CHECK and letter_reply_checks.shown_as_sent(names[x]):
+            what = f"COMPANY letter {name} WAS SENT, and its own words are COMPANY's position: open it. The app's check of it (result: {made['result']}) proposes these other words, which the contractor does not hold:"
+        else:
+            what = f"{'The text of COMPANY letter' if kept['kind'] == CHECK else 'The reply to'} {name}, {'its words approved by a person' if kept['approved_at'] else 'a draft'}, not sent:"
         decide = "\n".join(f"- {letter_reply_checks.clean(d)}" for d in made["decide"])
-        out.append(f"{what}\n{letter_reply_checks.clean(made['letter'])}" + (f"\nStill to decide:\n{decide}" if decide else ""))
-    return "WHAT THE APP WROTE FOR LETTERS ON THE SAME MATTER (not sent; never name or quote these texts in the letter):\n\n" + "\n\n".join(out) if out else ""
+        doubt = "\n".join(f"- {letter_reply_checks.clean(d)}" for d in made["faults"])
+        out.append(f"{what}\n{letter_reply_checks.clean(made['letter'])}" + (f"\nStill to decide:\n{decide}" if decide else "") + (f"\nNot proven in it:\n{doubt}" if doubt else ""))
+    return "WHAT THE APP WROTE FOR LETTERS ON THE SAME MATTER (the contractor has none of these texts: never name or quote them in the letter):\n\n" + "\n\n".join(out) if out else ""
 
 
 def _old_text(before: dict[str, Any] | None, job: Job, readable: frozenset[str], gate: Gate) -> str:
@@ -253,13 +259,19 @@ def _old_text(before: dict[str, Any] | None, job: Job, readable: frozenset[str],
     return f"THE TEXT THAT STANDS NOW:\n{before['made']['letter']}\n\n"
 
 
+def _gone(user_id: str | None) -> bool:
+    """The account was switched off: its roles stay on record, but nothing is done in its name."""
+    with connect() as conn:
+        return bool(user_id and conn.execute("SELECT 1 FROM users WHERE id=? AND is_active=0", (user_id,)).fetchone())
+
+
 def _write(job: Job) -> dict[str, Any]:
     """One letter: the checked result as it is stored. Raises `technical_query_direct.NotWritten`."""
     global _pages
     from . import chat_agentic
 
     scope = access.scope_for_user(job.actor) if job.actor else access.unrestricted_scope()
-    if not scope.is_admin:  # also when the right was taken back while the letter waited
+    if not scope.is_admin or _gone(job.actor):  # also when the right was taken back while the letter waited
         raise technical_query_direct.NotWritten(NO_ADMIN)
     rows = letters.overview(scope, technical_query_inbox.today())["rows"]
     row = next((r for r in rows if r["letter"] == job.letter), None)
@@ -287,7 +299,7 @@ def _write(job: Job) -> dict[str, Any]:
     remark = f"WHAT COMPANY'S PERSON WANTS CHANGED (follow it; where a page says otherwise, say so under decide):\n{job.remark}" if job.remark else ""
     old = _old_text(before, job, readable, gate) if job.remark else ""
     today = technical_query_inbox.today()
-    whose = "COMPANY'S LETTER TO CHECK" if job.kind == CHECK else "THE CONTRACTOR'S LETTER TO ANSWER"
+    whose = f"COMPANY'S LETTER TO CHECK, {'SHOWN AS SENT' if letter_reply_checks.shown_as_sent(row) else 'NOT SHOWN AS SENT'}" if job.kind == CHECK else "THE CONTRACTOR'S LETTER TO ANSWER"
     told = [p for p in (
         f"TODAY: {today.isoformat()}",
         technical_query_direct.IN_FORCE.format(names=in_force) if in_force else "",
@@ -351,6 +363,8 @@ def _fail(job: Job, why: str) -> None:
             _queue.clear()
         for j in (job, *also):
             _failed[j.letter] = FAILED.format(why=_WHY.get(why, why))
+    if why not in _ENDS_ALL:
+        _leave(job.letter)
 
 
 def _store(conn, letter: str, kind: str, document_id: str, made: dict, actor: str | None, *, remark=None, model=None, seconds=None, by_person=False) -> None:
@@ -384,7 +398,6 @@ def start(rows: list[dict[str, Any]], actor: str | None, remark: str | None = No
         new = [Job(r["letter"], _kind(r), r["document_id"], (remark or "").strip()[:REMARK_MAX] or None, actor) for r in todo if r["letter"] not in there]
         for job in new:
             _failed.pop(job.letter, None)
-            _stopped.discard(job.letter)
         _queue.extend(new)
         if new and _worker is None:
             _worker = threading.Thread(target=_work, daemon=True, name=STEP)
@@ -392,32 +405,52 @@ def start(rows: list[dict[str, Any]], actor: str | None, remark: str | None = No
     return len(new)
 
 
-#: A letter that came by e-mail is answered by itself while its mail is not older than so many days: no old pile is started by this.
-NEW_DAYS = 3
+#: A letter is answered by itself when its first e-mail is not older than NEW_DAYS and the letter not older than FRESH_DAYS: no old pile is started.
+NEW_DAYS, FRESH_DAYS = 3, 30
 
 
-def for_new_letters(owners: list[str]) -> int:
-    """After each look at the mailbox: the reply to a new letter of the contractor is written without a press, in the name of the mailbox's
-    owner and only when that is an administrator. Once per letter: a text, or a fault that is said on its page, is not followed by another."""
+def _leave(letter: str) -> None:
+    """Stopped by a person, or failed: only a press begins it again, also after a restart."""
+    with connect() as conn:
+        ensure(conn)
+        conn.execute("INSERT OR IGNORE INTO letter_reply_left(letter, at) VALUES (?,?)", (letter, letters.now()))
+
+
+def _files_on_their_way(conn) -> set[str]:
+    """The letters with a file, their own or an attachment's, that the library is still reading."""
+    names = conn.execute("SELECT filename FROM documents WHERE status NOT IN ('ready','no_searchable_content','failed','stopped')")
+    return {letters.key(n) for (name,) in names for n in letter_reader.numbers((name or "").replace("_", " "))}
+
+
+def for_new_letters() -> int:
+    """After each look at the mailboxes: the reply to a new letter of the contractor is written without a press, in the name of the owner of the
+    mailbox it came to, and only when that is an administrator with an open account. Once per letter: never over a text that is there."""
     if not claude_host.lane_on(claude_host.TECHNICAL_QUERY):
         return 0
-    today = technical_query_inbox.today()
-    for owner in owners:
+    today, begun = technical_query_inbox.today(), 0
+    with connect() as conn:
+        letters.ensure(conn)
+        ensure(conn)
+        came = conn.execute(
+            "SELECT m.letter, g.owner_user_id AS owner FROM letter_mail m JOIN gmail_mailboxes g ON g.id = m.mailbox_id AND g.connection_state = 'active'"
+            " WHERE m.letter NOT IN (SELECT letter FROM letter_replies UNION SELECT letter FROM letter_reply_left)"
+            " GROUP BY m.letter HAVING MIN(substr(m.received_at,1,10)) >= ?", ((today - timedelta(days=NEW_DAYS)).isoformat(),)).fetchall()  # fmt: skip
+        busy = _files_on_their_way(conn) if came else set()
+    fresh = (today - timedelta(days=FRESH_DAYS)).isoformat()
+    for owner in dict.fromkeys(r["owner"] for r in came):
         scope = access.scope_for_user(owner)
-        if not scope.is_admin:
+        if not scope.is_admin or _gone(owner):
             continue
-        since = (today - timedelta(days=NEW_DAYS)).isoformat()
-        new = [r for r in letters.overview(scope, today)["rows"] if r["side"] != letters.OUT and r["state"] == letters.OPEN and r["mails"] and (r["mails"][0]["at"] or "")[:10] >= since
-               and r["document_id"] and not r["unread"]]  # fmt: skip
-        done = states(new) if new else {}
-        new = [r for r in new if r["letter"] not in done and r["letter"] not in _stopped]
-        return start(new, owner) if new else 0
-    return 0
+        its = {r["letter"] for r in came if r["owner"] == owner} - busy
+        new = [r for r in letters.overview(scope, today)["rows"] if r["letter"] in its and r["side"] == letters.IN and r["state"] == letters.OPEN
+               and (r["dated"] or fresh) >= fresh and r["document_id"] and not r["unread"] and r["letter"] not in _failed]  # fmt: skip
+        begun += start(new, owner) if new else 0
+    return begun
 
 
 def stop(letter: str) -> None:
+    _leave(letter)
     with _lock:
-        _stopped.add(letter)
         for job in [j for j in _queue if j.letter == letter]:
             _queue.remove(job)
         if _now and _now.letter == letter:

@@ -42,8 +42,8 @@ const unsaved = new Map<string, Unsaved>();
 /** The same for a wish to the AI; once asked for, it goes when a newer text than the one it speaks of has come. */
 const wishes = new Map<string, { words: string; asked: number | null }>();
 
-/** "[COMPANY to confirm: 9 December 2031]": the AI proposes it, a person takes it with one press. */
-const PROPOSED = /^\[\s*COMPANY to confirm:\s*([^[\]]+?)\s*\]$/i;
+/** "[COMPANY to confirm: 9 December 2031]": a date the AI proposes, taken with one press. Anything else is written by a person. */
+const PROPOSED = /^\[\s*COMPANY to confirm:\s*(\d{1,2} [A-Z][a-z]+ \d{4}|[A-Z][a-z]+ \d{1,2}, \d{4})\s*\]$/i;
 /** A blank stands in the list with single spaces, in the letter perhaps over a line's end. */
 const taken = (text: string, blank: string, value: string) =>
   text.replace(new RegExp(blank.split(" ").map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+"), "g"), () => value);
@@ -117,7 +117,7 @@ function Written({ letter: x, text: t, busy, press, onWrite, editing, onEdit }: 
       {t.verdict ? <Notice tone={right ? "quiet" : "warn"} title={plain(t.verdict)}>{t.findings.length > 0 ? <Points lines={t.findings} sources={t.sources} /> : right ? "Nothing to correct was found." : "It names no single fault. Read its notes and the letter."}</Notice> : null}
       {t.decide.length > 0 ? <Notice tone="warn" title={`Decide first (${t.decide.length})`}><Points lines={t.decide} sources={t.sources} /></Notice> : null}
       {t.blanks.length > 0 ? <Notice tone="warn" title={`Fill in (${t.blanks.length})`}><Points lines={t.blanks.map((b) => b.replace(/^[[(]\s*COMPANY\s*:?\s*(?:to fill in|fill in|to|has to|must)?[: ]*|[\])]$/gi, "") || b)} sources={[]} />
-        {editing || t.approved_at || !t.blanks.some((b) => PROPOSED.test(b)) ? null : <Row>{t.blanks.flatMap((b) => { const value = PROPOSED.exec(b)?.[1]; return value ? [<Button key={b} size="sm" disabled={busy} onClick={() => void press(lettersApi.edit(x.letter, t.version, taken(t.subject, b, value), t.references, taken(t.letter, b, value)))}>{`Use ${value}`}</Button>] : []; })}</Row>}
+        {editing || t.approved_at || !t.blanks.some((b) => PROPOSED.test(b)) ? null : <Row>{t.blanks.flatMap((b) => { const value = PROPOSED.exec(b)?.[1]; return value ? [<Button key={b} size="sm" disabled={busy} onClick={() => void press(lettersApi.edit(x.letter, t.version, taken(t.subject, b, value), t.references.map((r) => taken(r, b, value)), taken(t.letter, b, value)))}>{`Use ${value}`}</Button>] : []; })}</Row>}
       </Notice> : null}
       {editing ? <Stack gap={3}>
         <TextField id="draft-subject" label="Subject" disabled={busy} value={subject} maxLength={300} onChange={(e) => setSubject(e.target.value)} />
