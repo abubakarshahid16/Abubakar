@@ -51,6 +51,11 @@
   & .kit-time__line + .kit-time__line { margin-top: 4px; }
   & .kit-time__source, & .kit-time__source .kit-link { font-size: var(--size-note); text-align: left; }
   & .kit-time__words .kit-time__source { display: block; margin-top: 6px; }
+  & .kit-meaning { display: grid; gap: 8px; margin: 0; padding: 14px 18px; border-radius: 12px; background: color-mix(in oklab, var(--kit-panel-accent) 9%, var(--kit-card)); font-size: var(--size-text); line-height: 1.5; color: var(--color-slateish-200); }
+  & .kit-meaning > div { display: flex; flex-wrap: wrap; gap: 0 16px; }
+  & .kit-meaning + * { margin-top: 16px; }
+  & .kit-meaning dt { flex: 0 0 12rem; font-weight: var(--weight-strong); color: var(--kit-panel-accent); }
+  & .kit-meaning dd { flex: 1 1 15rem; margin: 0; }
   & .kit-limits { padding-top: 16px; border-top: 1px solid var(--color-ink-600); font-size: var(--size-text); line-height: 1.5; color: var(--color-slateish-200); }
   & .kit-limits ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
   & .kit-limits p { margin: 10px 0 0; color: var(--color-slateish-300); }

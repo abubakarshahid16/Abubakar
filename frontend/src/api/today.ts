@@ -2,7 +2,7 @@
  *  then shows its counted figures only. */
 import { request, type ShapeCheck } from "./client";
 
-export interface TodayCard { title: string; text: string | null; tone: string; questions: Array<{ id: string; ref: string }>;
+export interface TodayCard { title: string; text: string | null; tone: string; questions: Array<{ id: string; ref: string; /** What it is about, in words. */ about?: string | null }>;
   /** False: no contract, standard or contractor text is quoted for it. */ proven?: boolean; /** A date or a mark; for the money question, who acts. */ tag?: string | null; /** The pages its quoted words stand on. */ papers?: Array<{ document_id: string; name: string; page: number | null; quote?: string | null }>;
   /** What is at stake, and the next step: one line each. A reading made before 25 Dec 2026, 12:00 has none. */ short?: string | null; do?: string | null;
   /** The questions it speaks of that KJO has answered already. */ answered?: string[] }

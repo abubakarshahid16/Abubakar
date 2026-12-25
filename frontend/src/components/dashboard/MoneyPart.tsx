@@ -12,8 +12,8 @@ import { formatSaudi, saudiDay } from "../../format/when";
 import { Fold, LinkButton, Small, Stack, Table } from "../kit/Kit";
 import { Insight } from "../kit/KitInsight";
 import { Decisions, type Decision } from "../kit/KitManager";
-import { Curve, PagePart, Sums, TimeLimits, TimeLine, TimeWords, WideAndNarrow } from "../kit/KitStanding";
-import { curveOf, daysTitle, dollars, heldName, heldNote, heldUse, lateNote, lateTitle, NO_LATE, LATE_CLAIM, limitWords, missingWords, momentsOf, moneyTitle, paperWord, stepNote, stepRows, where } from "./moneyWords";
+import { Curve, Meaning, PagePart, Sums, TimeLimits, TimeLine, TimeWords, WideAndNarrow } from "../kit/KitStanding";
+import { curveOf, daysTitle, dollars, heldName, heldNote, heldUse, lateNote, dayInWords, meansRows, nextDay, NOT_OURS, lateTitle, NO_LATE, LATE_CLAIM, limitWords, missingWords, momentsOf, moneyTitle, paperWord, stepNote, stepRows, termsNote, where } from "./moneyWords";
 import { PaperSign } from "../kit/PaperSign";
 import { familyOf } from "../register/typeFamily";
 import { openPage } from "../openPage";
@@ -87,23 +87,26 @@ export function useMoneyPart(today: string | undefined, onOpen: Open) {
   const at = cards.findIndex((c) => c.when === "Risk");
   // it stands apart from the reading, among what is counted: so it says itself whose words it is, of when, and who checks
   const lead: Decision | undefined = at < 0 ? undefined : { ...cards[at]!, when: "Most at risk", sign: <PaperSign type="contract" family={familyOf("contract")} />, note: `${by}. The contract person checks it before anyone acts.${cards[at]!.note ? ` ${cards[at]!.note}` : ""}` };
-  return { money, waiting: !today || reading.waiting, reading, made, by, lead, cards: cards.filter((_, i) => i !== at) };
+  return { money, says: at < 0 ? undefined : { ids: t!.cards[at]!.questions.map((q) => q.id), time: `${on} at ${formatSaudi(made!).split(", ")[1] ?? ""}`, note: cards[at]!.note }, waiting: !today || reading.waiting, reading, made, by, lead, cards: cards.filter((_, i) => i !== at) };
 }
 
 export function MoneyPart({ part: { money, reading, made, by, lead, cards } }: { part: ReturnType<typeof useMoneyPart> }) {
   const t = reading.today;
   if (!money || (!money.terms && !t)) return null;
-  const terms = money.terms, gone = missingWords(money), late = terms?.late ?? null;
+  const terms = money.terms, gone = missingWords(money), late = terms?.late ?? null, next = terms ? nextDay(terms) : undefined;
   const held = (terms?.held ?? []).filter((h) => h.id !== "delay" || !late); // the price cut has its own picture
   const said = made ? <Reading t={t!} by={by} /> : null;
   return (
     <PagePart id="money-title" title={TITLE}>
       {terms ? (
         <>
+          <Small>{termsNote(terms)}</Small>
           <WideAndNarrow>
             {late ? (
-              <Insight testId="money-late" title={lateTitle()} note={<>{lateNote(late)} <Page at={late.at} /></>}>
+              <Insight testId="money-late" title={lateTitle(late)} note={<>{lateNote(late)} <Page at={late.at} /></>}>
+                <Meaning label="What a late finish means" rows={meansRows(late.means)} />
                 <Curve label="Price cut for a late plant" unit="weeks late" points={curveOf(late)} />
+                <Small>{NOT_OURS}</Small>
                 <Fold title="How the price cut is worked out" testId="money-steps">
                   <Table scroll caption="Price cut for a late plant, step by step" columns={["Weeks late", "For each week", "US$ a week", "Added up", "US$ in all", "Where"]}
                     rows={stepRows(late).map((r) => ({ key: r.key, cells: [r.weeks, r.rate, r.week, r.sum, r.usd, <Page key="at" at={r.at} />] }))} />
@@ -111,15 +114,16 @@ export function MoneyPart({ part: { money, reading, made, by, lead, cards } }: {
                 </Fold>
               </Insight>
             ) : <Insight testId="money-late" title="What a delay costs is not shown"><Small>{NO_LATE}</Small></Insight>}
-            {held.length > 0 ? <Insight testId="money-held" title={moneyTitle(terms)} note={heldNote(terms)}>
-              <Sums rows={held.map((h) => ({ key: h.id, sum: dollars(h.usd), name: heldName(h.id), words: <>{heldUse(h.id, h.percent, money.missing)}. <Page at={h.at} /></> }))} />
+            {held.length > 0 ? <Insight testId="money-held" title={moneyTitle(terms)} note={heldNote()}>
+              <Sums rows={held.map((h) => ({ key: h.id, sum: dollars(h.usd), name: heldName(h.id), words: <>{heldUse(h.id, h.percent, money.missing)}. {h.means?.for_us ? `${h.means.for_us} ` : null}<Page at={h.at} /></> }))} />
             </Insight> : null}
           </WideAndNarrow>
           {terms.days.length + terms.limits.length > 0 ? (
             <Insight testId="money-days" title={daysTitle(terms)}>
               <Stack gap={4}>
+                {next ? <Meaning label={`What ${dayInWords(next.day)} means`} rows={meansRows(next.means, dayInWords(next.day))} /> : null}
                 <TimeLine label="Days that decide about money" moments={momentsOf(terms).map((m) => ({ key: m.key, when: m.when, name: m.name, gap: m.gap, state: m.state, words: <TimeWords lines={m.lines} source={m.at ? <Page at={m.at} /> : null} /> }))} />
-                {terms.limits.length > 0 ? <TimeLimits rows={terms.limits.flatMap((l) => { const w = limitWords(l.id, l.days); return w ? [{ key: l.id, name: w.name, words: w.words, source: <Page at={l.at} /> }] : []; })} note={terms.limits.some((l) => l.id === "claim_notice") ? LATE_CLAIM : undefined} /> : null}
+                {terms.limits.length > 0 ? <TimeLimits rows={terms.limits.flatMap((l) => { const w = limitWords(l.id, l.days); return w ? [{ key: l.id, name: w.name, words: l.means?.for_us ? `${w.words}. ${l.means.for_us}` : w.words, source: <Page at={l.at} /> }] : []; })} note={terms.limits.some((l) => l.id === "claim_notice") ? LATE_CLAIM : undefined} /> : null}
               </Stack>
             </Insight>
           ) : null}

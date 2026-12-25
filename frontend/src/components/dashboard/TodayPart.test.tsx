@@ -28,8 +28,8 @@ it("a server without it, or a reader who may not see every question, gets the co
 it("today's reading stands first, with its time, who checks it and what speaks against it; the counted things stay below", async () => {
   serve({}); const onOpen = show();
   expect(await screen.findByRole("heading", { name: "The limit is missing" })).toBeInTheDocument();
-  expect(screen.getByText("The AI\u2019s reading at 09:30, an engineer checks")).toBeInTheDocument();
-  expect(screen.getByText("The form may be older.")).toBeVisible();
+  expect(screen.getByText("The AI read the open questions today at 09:30. An engineer or the contract person checks each point before anyone acts.")).toBeInTheDocument();
+  expect(screen.getByText("The form may be older.").closest("details")!.querySelector("summary")).toHaveTextContent("what speaks against them"); // behind a fold that names it
   expect(screen.getByRole("button", { name: "Ask again" })).toBeInTheDocument();
   expect(screen.getAllByText("buttons")).toHaveLength(1);
   expect(screen.getByTestId("counted-fold")).toHaveTextContent("counted");
@@ -39,7 +39,7 @@ it("today's reading stands first, with its time, who checks it and what speaks a
 
 it("a card that speaks of questions KJO has answered says so, whatever its words advise", async () => {
   const card = READY.cards[0]!;
-  serve({ cards: [{ ...card, answered: ["TQ-0001"] }, { ...card, title: "Two", answered: ["CFC-0002", "TQ-0001"] }, { ...card, title: "Open", answered: [] }] }); show();
+  serve({ cards: [{ ...card, answered: ["TQ-0001"] }, { ...card, title: "Two", questions: [{ id: "q2", ref: "CFC-0002" }], answered: ["CFC-0002", "TQ-0001"] }, { ...card, title: "Open", questions: [], answered: [] }] }); show();
   expect(await screen.findByText("KJO has already answered TQ-0001. Read that reply before anything new is written.")).toBeVisible();
   expect(screen.getByText("KJO has already answered CFC-0002 and TQ-0001. Read those replies before anything new is written.")).toBeVisible();
   expect(screen.getAllByText(/KJO has already answered/)).toHaveLength(2);
@@ -56,7 +56,7 @@ it("a reading of an earlier day, or one whose every point has changed, does not 
 
 it("a reading looked at again today stands with both times, and one before a failed run with its own date and what went wrong", async () => {
   serve({ made_at: "2026-03-09T06:30:00Z", looked_at: "2026-03-10T04:05:00Z", cards: [{ ...READY.cards[0]!, tag: "Piping lead" }] }); show();
-  expect(await screen.findByText(/reading of Monday 9 March at 09:30, looked at again today at 07:05: nothing new, an engineer checks/)).toBeInTheDocument();
+  expect(await screen.findByText(/read the open questions on Monday 9 March at 09:30, looked at again today at 07:05: nothing new\. An engineer/)).toBeInTheDocument();
   expect(screen.getByText("Piping lead", { exact: false })).toHaveTextContent("Who: Piping lead");
   serve({ made_at: "2026-03-08T06:30:00Z", trouble: "It did not work this morning.", cards: [{ ...READY.cards[0]!, title: "Older", tag: "12 March" }] }); show();
   expect(await screen.findByText("Older")).toBeInTheDocument();
@@ -111,12 +111,12 @@ it("what was taken back because a question changed is never called 'the AI named
   expect(await screen.findByText(/Not shown, because a question has changed since/)).toBeVisible();
   expect(screen.getByText("A question changed since this was written.")).toBeVisible();
   expect(screen.queryByText(/The AI named nothing/)).toBeNull();
-  expect(screen.getByText(/an engineer checks\. No contract, standard or contractor text is quoted for this point/)).toBeVisible();
+  expect(screen.getByText(/^No contract, standard or contractor text is quoted for this point/)).toBeVisible();
 });
 
 it("a reading that names nothing against it says that", async () => {
   serve({ against: null }); show();
-  expect(await screen.findByText(/The AI named nothing/)).toBeVisible();
+  expect(await screen.findByText(/The AI named nothing/)).toBeInTheDocument();
   serve({ cards: [], against: null }); show();
   expect(await screen.findByText("The AI\u2019s reading at 09:30; an engineer checks it.")).toBeVisible(); // no card, but a decision may stand below
   serve({ cards: [], headline: null, against: null, decide: null }); show();
@@ -125,7 +125,7 @@ it("a reading that names nothing against it says that", async () => {
 
 it("beside the AI's own points the one about money stands first, three at most, and the fourth stays in a fold", async () => {
   const card = READY.cards[0]!;
-  serve({ cards: ["One", "Two", "Three"].map((title) => ({ ...card, title })) });
+  serve({ cards: ["One", "Two", "Three"].map((title, i) => ({ ...card, title, questions: [{ id: `q${i}`, ref: `TQ-${i}` }] })) });
   const { container } = render(<TodayPart day="2026-03-10" lead={{ key: "m", title: "Widget letter", note: "said by the AI" }} counted={(_, lead) => <div>counted {lead?.title}</div>} onOpen={vi.fn()} />);
   await screen.findByRole("heading", { name: "Widget letter" });
   expect([...container.querySelectorAll("section.kit-decide")][0]!.querySelectorAll("h3")).toHaveLength(3);
@@ -154,4 +154,25 @@ it("a server that does not answer keeps nobody waiting: the counted things stand
   expect(screen.queryByText("counted")).toBeNull();
   await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
   expect(screen.getByText("counted")).toBeVisible();
+});
+
+it("two readings make one order: a point on a question of an earlier one is a part of it, and what KJO has answered stays in view", async () => {
+  const card = READY.cards[0]!, q = (n: number, about?: string) => ({ id: `q${n}`, ref: `TQ-${n}`, about });
+  serve({ note: "5 contractor questions have changed or come in since. The AI's reading.", decide: { what: "Settle it.", who: "Lead", by: "28 December" }, cards: [
+    { ...card, title: "The fence moves", questions: [q(5), q(7)], answered: ["TQ-5"] },
+    { ...card, title: "The tank", short: "It can cost a week.", do: "Answer it.", questions: [q(6, "which tank rule applies")] },
+    { ...card, title: "The road", questions: [q(7)] }] });
+  const onOpen = vi.fn();
+  const { container } = render(<TodayPart day="2026-03-10" lead={{ key: "m", title: "Fence letter", stake: "Money.", note: "said of the lead alone" }} says={{ ids: ["q5"], time: "today at 09:18" }} counted={() => <div>counted</div>} onOpen={onOpen} />);
+  await screen.findByRole("heading", { name: "Fence letter" });
+  expect([...container.querySelectorAll(".kit-decision h3")].map((h) => h.textContent)).toEqual(["Fence letter", "The tank", "The road"]); // no chain: the road shares nothing with the letter itself
+  const first = container.querySelector<HTMLElement>(".kit-decision")!;
+  expect(first).toHaveTextContent("Also part of this: The fence moves");
+  expect(screen.getByText("KJO has already answered TQ-5. Read that reply before anything new is written.")).toBeVisible();
+  expect(first).not.toHaveTextContent("said of the lead alone"); // said once, over all of them
+  expect(screen.getByText(/today at 09:30, and the letters and the contract today at 09:18 \(number 1\)\..* 5 contractor questions have changed or come in since\.$/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "TQ-6: which tank rule applies" })).toBeVisible();
+  expect(screen.getByText("Answer it.")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Open TQ-6" }));
+  expect(onOpen).toHaveBeenCalledWith({ view: "technicalQueries", id: "q6" });
 });

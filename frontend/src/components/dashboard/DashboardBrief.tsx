@@ -93,7 +93,7 @@ export function DashboardBrief({ delivery, isAdmin, onRetry, onOpen, actions }: 
       <>
         <ManagerBand work={work} today={brief.today} onOpen={onOpen} eyebrow={readAt(brief)} note={isAdmin ? undefined : OWN_FIGURES}><SinceLast brief={brief} before={before} onOpen={onOpen} /></ManagerBand>
         <div className="kit-manager">
-          <TodayPart day={brief.today} actions={actions} lead={money.lead} waiting={money.waiting} quick={quickest(work)} onOpen={onOpen} counted={(buttons, lead) => <DecisionPart actions={buttons} lead={lead} work={work} today={brief.today} people={people} onName={setNaming} onOpen={onOpen} />} />
+          <TodayPart day={brief.today} actions={actions} lead={money.lead} says={money.says} waiting={money.waiting} quick={quickest(work)} onOpen={onOpen} counted={(buttons, lead) => <DecisionPart actions={buttons} lead={lead} work={work} today={brief.today} people={people} onName={setNaming} onOpen={onOpen} />} />
           <MoneyPart part={money} />
           <PagePart id="progress-title" title="Progress, and what comes next">
             <Pair>

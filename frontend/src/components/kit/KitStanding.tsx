@@ -57,9 +57,9 @@ export function Curve({ label, points, unit }: { label: string; points: Array<{ 
   );
 }
 
-export interface Moment { key: string; when: string; name: string; words?: ReactNode; /** How long from the one before, in words. */ gap?: string; state?: "past" | "today" | "next" }
+export interface Moment { key: string; when: string; name: string; words?: ReactNode; /** How far from today, in words. */ gap?: string; state?: "past" | "today" | "next" }
 
-/** Days on a line of time, the next one marked; the time between them is said in words, for the line is not to scale. */
+/** Days on a line of time, the next one marked; how far each is from today is said in words, for the line is not to scale. */
 export function TimeLine({ label, moments }: { label: string; moments: Moment[] }) {
   return (
     <ol className="kit-time" aria-label={label}>
@@ -78,6 +78,11 @@ export function TimeLine({ label, moments }: { label: string; moments: Moment[] 
 /** A day's words: one short sentence a line, the page it stands on small under them. */
 export function TimeWords({ lines, source }: { lines: string[]; source?: ReactNode }) {
   return <>{lines.map((l) => <span key={l} className="kit-time__line">{l}{" "}</span>)}{source ? <span className="kit-time__source">{source}</span> : null}</>;
+}
+
+/** One matter for somebody who has never seen it: each question with its short answer, one line each. */
+export function Meaning({ rows, label }: { rows: Array<{ name: string; words: ReactNode }>; label: string }) {
+  return rows.length > 0 ? <dl className="kit-meaning" aria-label={label}>{rows.map((r) => <div key={r.name}><dt>{r.name}</dt><dd>{r.words}</dd></div>)}</dl> : null;
 }
 
 /** How many days somebody has, one line each, and what to do about them. */

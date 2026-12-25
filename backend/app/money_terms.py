@@ -238,6 +238,22 @@ def _holds(conn, item: dict[str, Any]) -> bool:
     return _span(item["quote"]) == weeks if where is None else _span(where["quote"]) == weeks and _on_page(where["quote"], _page(conn, doc, where["page"]))
 
 
+#: What a term means for a manager, in plain words: kept in the private file beside its quote, for the words come from the contract.
+MEANS = ("happens", "for_us", "do", "who")
+
+
+def _means(conn, item: dict[str, Any]) -> dict[str, Any] | None:
+    """The plain words of a term, only while every passage they rest on still stands on its page of the same paper; without a passage there are none."""
+    means = item.get("means")
+    if not isinstance(means, dict) or not isinstance(proof := means.get("proof"), list) or not proof:
+        return None
+    for p in proof:
+        if not (isinstance(p, dict) and isinstance(p.get("page"), int) and isinstance(p.get("quote"), str) and p["quote"].strip() and _on_page(p["quote"], _page(conn, item["document_id"], p["page"]))):
+            return None
+    said = {k: " ".join(means[k].split()) for k in MEANS if isinstance(means.get(k), str) and means[k].strip()}
+    return said or None
+
+
 def _proven(conn, scope: AccessScope) -> tuple[dict[str, list[dict[str, Any]]], int]:
     """({term: its entries that code proved}, how many were left out). Two answers to one question prove neither. All of it is judged over the whole
     library; then the terms of a paper the person may not open are left out unsaid."""
@@ -262,7 +278,7 @@ def _proven(conn, scope: AccessScope) -> tuple[dict[str, list[dict[str, Any]]], 
             held = False
         if held:
             name = conn.execute("SELECT filename FROM documents WHERE id=?", (doc,)).fetchone()["filename"]
-            good.setdefault(item["key"], []).append(item | {"name": name, "clause": _clause(conn, item)})
+            good.setdefault(item["key"], []).append(item | {"name": name, "clause": _clause(conn, item), "means": _means(conn, item)})
         else:
             lost += isinstance(doc, str) and scope.may_read(doc)
     for key in [k for k, v in good.items() if k != "delay_rates" and len(v) > 1]:
@@ -315,17 +331,17 @@ def terms(scope: AccessScope, today: date) -> dict[str, Any] | None:
     if "delay_cap" in one and (worked := _late(price, proven.get("delay_rates", []), float(one["delay_cap"]["value"]))):
         first = on("damages_day")
         cap = float(one["delay_cap"]["value"])
-        late = worked | {"from_day": first.isoformat() if first else None, "cap_usd": price * cap / 100, "cap_percent": cap, "at": _at(one["delay_cap"])}
+        late = worked | {"from_day": first.isoformat() if first else None, "cap_usd": price * cap / 100, "cap_percent": cap, "at": _at(one["delay_cap"]), "means": one["delay_cap"]["means"]}
     for name, key in (("delay", "delay_cap"), ("bond", "bond"), ("retention", "retention_most")):
         if key in one:
             percent = float(one[key]["value"])
-            held.append({"id": name, "percent": percent, "usd": price * percent / 100, "at": _at(one[key])})
-    days = [{"id": name, "day": day.isoformat(), "left": (day - today).days, "at": _at(one[key])}
+            held.append({"id": name, "percent": percent, "usd": price * percent / 100, "at": _at(one[key]), "means": one[key]["means"]})
+    days = [{"id": name, "day": day.isoformat(), "left": (day - today).days, "at": _at(one[key]), "means": one[key]["means"]}
             for name, key in (("conflicts", "conflict_days"), ("damages", "damages_day"), ("completion", "completion_day")) if (day := on(key))]  # fmt: skip
     return {
         "read_on": str(_file().get("read_on") or ""), "price_usd": price, "price_at": _at(one["price"]), "held": sorted(held, key=lambda h: -h["usd"]), "late": late, "days": days,
         "start": {"day": start.isoformat(), "at": _at(one["start"])} if start else None,
-        "limits": [{"id": name, "days": one[key]["value"], "at": _at(one[key])} for name, key in (("claim_notice", "claim_notice_days"), ("claim_details", "claim_details_days")) if key in one],
+        "limits": [{"id": name, "days": one[key]["value"], "at": _at(one[key]), "means": one[key]["means"]} for name, key in (("claim_notice", "claim_notice_days"), ("claim_details", "claim_details_days")) if key in one],
         "unproven": lost,
     }  # fmt: skip
 

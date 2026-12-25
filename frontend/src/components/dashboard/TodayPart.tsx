@@ -9,6 +9,8 @@ import { readToday, startToday, type Today, type TodayCard } from "../../api/tod
 import { formatSaudi, saudiDay } from "../../format/when";
 import { Button, Fold, Notice, Small } from "../kit/Kit";
 import { Decisions, type Decision } from "../kit/KitManager";
+import { PaperSign } from "../kit/PaperSign";
+import { familyOf } from "../register/typeFamily";
 import type { Target } from "./needsYou";
 import { longDay } from "./workTargets";
 
@@ -81,8 +83,22 @@ export function ReadingAsk({ reading: { today: t, lost, start }, again, question
     : <>{t?.trouble ? <Notice tone="problem" title="The newest reading did not work">{t.trouble}</Notice> : null}{ask(again ? "Ask again" : question)}</>;
 }
 
+interface Point { ids: string[]; words?: string; card: Decision }
+/** One order out of two readings: a later point that rests on a question of an earlier one is a part of that matter, never a second decision beside it. What KJO has answered already stays in view. */
+export function oneOrder(points: Point[]): Decision[] {
+  const kept: Point[] = [];
+  for (const p of points) {
+    const same = kept.find((k) => k.ids.some((id) => p.ids.includes(id)));
+    if (same) same.card = { ...same.card, known: [...new Set([same.card.known, p.card.known].filter(Boolean))].join(" ") || undefined, also: [...(same.card.also ?? []), { key: p.card.key, title: p.card.title, words: [p.words, p.card.advice, p.card.who && `Who: ${p.card.who}.`, p.card.note].filter(Boolean).join(" ") }] };
+    else kept.push({ ...p });
+  }
+  return kept.map((k) => k.card);
+}
+/** How many questions moved after the reading, out of its note: it decides whether to ask again. */
+const changedSince = (note: string | null) => { const said = /\d[\d,]* contractor questions? (?:has|have) changed or come in since\./.exec(note ?? "")?.[0]; return said ? ` ${said}` : ""; };
+
 /** `counted` draws the things to do from the counts; the page's own buttons stand in the heading that is shown. */
-export function TodayPart({ day, actions, lead, waiting, quick, counted, onOpen }: { day: string; /** The point about money is still being read. */ waiting?: boolean; /** What is quickest to clear, for the line over the counted things. */ quick?: string; /** The point about money: it stands first, whatever else is decided today. */ lead?: Decision; actions?: ReactNode; counted: (actions?: ReactNode, lead?: Decision) => ReactNode; onOpen: (to: Target) => void }) {
+export function TodayPart({ day, actions, lead, says, waiting, quick, counted, onOpen }: { day: string; /** The point about money is still being read. */ waiting?: boolean; /** The questions that point rests on, when it was read, and what is not proven of it. */ says?: { ids: string[]; time: string; note?: string }; /** What is quickest to clear, for the line over the counted things. */ quick?: string; /** The point about money: it stands first, whatever else is decided today. */ lead?: Decision; actions?: ReactNode; counted: (actions?: ReactNode, lead?: Decision) => ReactNode; onOpen: (to: Target) => void }) {
   const reading = useReading(readToday, startToday), t = reading.today;
   // the counted cards first and the AI's in their place a moment later: a press could meet another card than the one it was meant for
   if (reading.waiting || waiting) return <Decisions id="today-title" title="What to decide today" aside={actions} decisions={[]}><p className="kit-decide__wait">Reading what is to be decided.</p></Decisions>;
@@ -92,15 +108,18 @@ export function TodayPart({ day, actions, lead, waiting, quick, counted, onOpen 
   const made = t.state === "ready" && !!t.made_at && (of === day || again || (!!t.trouble && of >= daysBefore(day, 3))), fresh = made && t.cards.length > 0;
   const state = <ReadingAsk reading={reading} again={fresh} question="What should I decide today, and why?" busy="The AI is reading the open questions. This takes about 2 minutes." what="The AI reads the open questions and answers in about 2 minutes. An engineer checks what it says." />;
   if (!fresh) return <div>{counted(actions, lead)}{made ? <Said t={t} /> : null}{state}</div>;
-  const by = `The AI\u2019s reading ${of === day ? "" : `of ${longDay(of)} `}at ${time(t.made_at!)}${again && of !== day ? `, looked at again today at ${time(t.looked_at!)}: nothing new` : ""}, an engineer checks`;
-  const cards = t.cards.slice(0, 3).map((c, i): Decision => ({ key: `${i}-${c.title}`, title: c.title, stake: c.text ?? undefined, known: answeredWords(c), who: actor(c.tag), tone: c.tone === "risk" ? "late" as const : undefined,
-    note: c.proven === false ? `${by}. No contract, standard or contractor text is quoted for this point` : by,
-    about: c.questions.map((q) => ({ key: q.id, name: q.ref, onOpen: () => onOpen({ view: "technicalQueries", id: q.id }) })) }));
-  const all = lead ? [lead, ...cards] : cards, more = all.slice(3);
+  const at = `${of === day ? "today" : `on ${longDay(of)}`} at ${time(t.made_at!)}${again && of !== day ? `, looked at again today at ${time(t.looked_at!)}: nothing new` : ""}`;
+  const cards = t.cards.map((c, i) => ({ ids: c.questions.map((q) => q.id), words: c.short ?? c.text ?? undefined, card: { key: `${i}-${c.title}`, title: c.title, stake: c.short ?? c.text ?? undefined, advice: c.do ?? undefined, known: answeredWords(c), who: actor(c.tag), sign: <PaperSign type="correspondence" family={familyOf("correspondence")} />, go: c.questions[0] ? `Open ${c.questions[0].ref}` : undefined, onGo: c.questions[0] ? () => onOpen({ view: "technicalQueries", id: c.questions[0]!.id }) : undefined, when: i === 0 && c.do && t.decide?.by ? `By ${t.decide.by}` : c.tone === "risk" ? "Risk" : undefined, tone: c.tone === "risk" ? "late" as const : undefined,
+    note: c.proven === false ? "No contract, standard or contractor text is quoted for this point." : undefined,
+    about: c.questions.map((q) => ({ key: q.id, name: q.about ? `${q.ref}: ${q.about}` : q.ref, onOpen: () => onOpen({ view: "technicalQueries", id: q.id }) })) } satisfies Decision }));
+  const all = oneOrder([...(lead ? [{ ids: says?.ids ?? [], words: lead.stake, card: { ...lead, note: says ? says.note : lead.note } }] : []), ...cards]), more = all.slice(3);
+  // a point that was taken back is never behind a fold; else the fold's own title names what is in it
+  const plain = t.dropped > 0 || t.headline === null;
+  const said = `The AI read the open questions ${at}${lead && says ? `, and the letters and the contract ${says.time} (number 1)` : ""}. An engineer or the contract person checks each point before anyone acts.${changedSince(t.note)}${t.note?.includes("Not proven") ? " Some of its figures are not proven: they are named below." : ""}`;
   return (
     <div>
-      <Decisions id="today-title" title="What to decide today" aside={actions} decisions={all.slice(0, 3)}>
-        <Said t={t} />
+      <Decisions ranked id="today-title" title="What to decide today" lead={said} aside={actions} decisions={all.slice(0, 3)}>
+        {plain ? <Said t={t} /> : <Fold title={"The AI\u2019s reasons, what speaks against them, and what it could not check"} testId="today-reading"><Said t={t} /></Fold>}
       </Decisions>
       {state}
       {more.length > 0 ? <Fold title={`Also from the AI\u2019s reading: ${more[0]!.title}`} testId="today-more"><Decisions id="today-more-title" title="One more point" decisions={more} /></Fold> : null}

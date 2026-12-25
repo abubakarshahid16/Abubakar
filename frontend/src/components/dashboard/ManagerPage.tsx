@@ -67,7 +67,7 @@ export function DecisionPart({ work, today, people, actions, lead, onName, onOpe
   const named = new Set(loads(work.kinds).map((r) => r.id)); // only work that still waits has somebody named for it
   const whoOf = (k: WorkKind) => (people && named.has(k.id) ? people.people[k.id] ?? NOBODY : undefined);
   return (
-    <Decisions id="first-title" title={shown === 1 ? "1 thing to decide today" : `${shown} things to decide today`} aside={actions}
+    <Decisions ranked id="first-title" title={shown === 1 ? "1 thing to decide today" : `${shown} things to decide today`} aside={actions}
       decisions={[...(lead ? [lead] : []), ...first.map((t) => { const who = t.key === "record" ? undefined : whoOf(t.kind), ask = who === NOBODY && people?.may_name === true; return {
         key: t.key, title: t.ask, stake: t.stake, detail: t.why, advice: t.advice, when: t.when, tone: t.late ? "late" as const : t.key.startsWith("soon") ? "soon" as const : undefined, sign: sign(t.kind),
         who: ask ? "nobody yet, name a person" : who, onName: ask ? () => onName(t.kind.id) : undefined,

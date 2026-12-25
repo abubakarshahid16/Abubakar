@@ -59,7 +59,9 @@ class Fixed:
 
 #: How many new papers are named to the reader; the others are counted.
 NEW_NAMED = 30
-LOOK_FOR = """Look for what matters to KJO's business in the questions, letters and papers: extra cost, a delay, a claim, money or time KJO can save. Begin with what is new or changed since the last reading, when that decides something; say in "why" what changed. In each card the tag names who acts (a role, never a person's name)."""
+LOOK_FOR = """Look for what matters to KJO's business in the questions, letters and papers: extra cost, a delay, a claim, money or time KJO can save. Begin with what is new or changed since the last reading, when that decides something; say in "why" what changed. In each card the tag names who acts (a role, never a person's name).
+The first reader is a manager who has never seen the project, so every card can be explained to another person in one sentence. One card, one matter: what belongs to the same matter stands in one card, and two cards never rest on the same question. The title is the step to take, in at most six plain words, without a code. Give each card two more fields: "short", one sentence of at most 16 words with what it can cost or save us, and "do", one sentence of at most 16 words with the next step and its date when there is one. Both are as careful as the text and say nothing that the text does not say; the rules for the text hold for them too.
+There is one order: the first card is the matter that "decide" and the headline speak of, and they name no other step beside it."""
 
 
 def since(scope: AccessScope, about: Fixed) -> dict[str, Any] | None:
@@ -199,6 +201,13 @@ def _answered(card: dict[str, Any]) -> list[str]:
     return sorted(q["ref"] for q in card["questions"] if q.get("status") in chat_analyst.ANSWERED)  # a reading made before the card kept them
 
 
+def _about(scope: AccessScope, ids: set[str]) -> dict[str, str]:
+    """{question id: what it is about}, as its own page says it: a number alone says nothing to a manager."""
+    from . import chat_queries
+
+    return chat_queries._titles([r for r in chat_queries._rows(scope.user_id, scope.is_admin, scope.readable_with_attachments) if r.row["id"] in ids])
+
+
 def shown(scope: AccessScope, about: Fixed = TODAY) -> dict[str, Any]:
     if not allowed(scope):
         return {"allowed": False, "state": "none"}
@@ -218,10 +227,11 @@ def shown(scope: AccessScope, about: Fixed = TODAY) -> dict[str, Any]:
     whole = not changed
     doubtful = [*analysis["unchecked"], *analysis["uncounted"]]
     settled = [s for s in analysis["settled"] if s not in changed]
+    about_words = _about(scope, {q["id"] for c in cards for q in c["questions"]})
     since = sum(now.get(i) != stamp for i, stamp in stood.items()) + sum(i not in stood for i in now)
     return out | {
         "state": "ready", "made_at": made_at, "dropped": len(analysis["cards"]) - len(cards),
-        "cards": [{k: c[k] for k in ("title", "text", "tone", "questions", "proven")} | {"tag": c.get("tag"), "short": c.get("short") or None, "do": c.get("do") or None, "papers": _papers(c, analysis), "answered": _answered(c)} for c in cards],
+        "cards": [{k: c[k] for k in ("title", "text", "tone", "proven")} | {"questions": [q | {"about": about_words.get(q["id"]) or None} for q in c["questions"]], "tag": c.get("tag"), "short": c.get("short") or None, "do": c.get("do") or None, "papers": _papers(c, analysis), "answered": _answered(c)} for c in cards],
         "headline": analysis["headline"] if whole else None, "decide": analysis["decide"] if whole and analysis["decide"]["what"] else None,
         "against": (analysis["against"] or None) if whole else None, "limits": (analysis["limits"] or None) if whole else None,
         "note": " ".join(p for p in (

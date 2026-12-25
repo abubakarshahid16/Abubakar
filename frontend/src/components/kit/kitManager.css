@@ -23,7 +23,8 @@
 
   /* the decisions */
   & .kit-decide__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; }
-  & .kit-decide__lead { margin: 4px 0 0; font-size: var(--size-lead); line-height: 1.45; color: var(--color-slateish-200); }
+  & .kit-decide__lead { margin: 6px 0 0; font-size: var(--size-list); line-height: 1.45; color: var(--color-slateish-300); }
+  & .kit-decide__cards + * { margin-top: 14px; }
   & .kit-decide__aside { display: flex; flex-wrap: wrap; gap: 10px; }
   & .kit-decide__cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 16px; margin: 12px 0 0; padding: 0; list-style: none; }
   & .kit-decision { display: flex; flex-direction: column; min-width: 0; padding: 14px 18px 16px; border-radius: 16px; background: var(--kit-card); box-shadow: var(--kit-card-edge); }
@@ -33,6 +34,11 @@
   & .kit-decision__when--late { background: var(--kit-overdue-bg); color: var(--kit-overdue-fg); }
   & .kit-decision__when--soon { background: var(--kit-soon-bg); color: var(--kit-soon-fg); }
   & .kit-decision h3 { margin: 0; font-size: var(--size-lead); line-height: 1.3; font-weight: var(--weight-head); letter-spacing: -0.01em; color: var(--color-slateish-100); }
+  & .kit-decide__cards--ranked { counter-reset: kit-decision; }
+  & .kit-decide__cards--ranked .kit-decision h3 { counter-increment: kit-decision; }
+  & .kit-decide__cards--ranked .kit-decision h3::before { content: counter(kit-decision) ". "; color: var(--kit-panel-accent); }
+  & .kit-decision__also { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: var(--size-list); line-height: 1.45; color: var(--color-slateish-300); }
+  & .kit-decision__also strong { display: block; font-weight: var(--weight-strong); color: var(--color-slateish-200); }
   & .kit-decision__stake { margin: 4px 0 10px; font-size: var(--size-list); line-height: 1.45; color: var(--color-slateish-300); }
   & .kit-decision__about { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; padding: 0; list-style: none; }
   & .kit-decision__about button.kit-open { padding: 3px 11px; border-radius: 14px; background: var(--kit-soon-bg); font-size: var(--size-note); line-height: 1.6; font-weight: var(--weight-strong); color: var(--kit-soon-fg); }

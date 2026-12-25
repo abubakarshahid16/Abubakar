@@ -185,6 +185,8 @@ class AssistantQueryRef(BaseModel):
     id: str
     ref: str
     status: str | None = None
+    #: what it is about, in words
+    about: str | None = None
 
 
 class AssistantTodayPaper(BaseModel):

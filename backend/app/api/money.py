@@ -28,12 +28,22 @@ class MoneyPage(BaseModel):
     quote: str
 
 
+class MoneyMeans(BaseModel):
+    """What a term means for a manager, one plain sentence or two each; every passage it rests on was found on its page."""
+
+    happens: str | None = None
+    for_us: str | None = None
+    do: str | None = None
+    who: str | None = None
+
+
 class MoneyHeld(BaseModel):
     #: delay | bond | retention
     id: str
     percent: float
     usd: float
     at: MoneyPage
+    means: MoneyMeans | None = None
 
 
 class MoneyPoint(BaseModel):
@@ -62,6 +72,7 @@ class MoneyLate(BaseModel):
     points: list[MoneyPoint]
     steps: list[MoneyStep]
     at: MoneyPage
+    means: MoneyMeans | None = None
 
 
 class MoneyDay(BaseModel):
@@ -70,6 +81,7 @@ class MoneyDay(BaseModel):
     day: str
     left: int
     at: MoneyPage
+    means: MoneyMeans | None = None
 
 
 class MoneyLimit(BaseModel):
@@ -77,6 +89,7 @@ class MoneyLimit(BaseModel):
     id: str
     days: int
     at: MoneyPage
+    means: MoneyMeans | None = None
 
 
 class MoneyStart(BaseModel):
