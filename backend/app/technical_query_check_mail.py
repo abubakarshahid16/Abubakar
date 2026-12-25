@@ -696,10 +696,24 @@ def seen_right(item: dict[str, Any], approved: bool) -> bool:
     return approved == (item.get("status") == APPROVED)
 
 
+def not_ready(user_id: str | None) -> tuple[str, str, str | None] | None:
+    """What this computer still needs before a person can send a check by hand: (why, go, mailbox_id), or None. Asked for a query's reply and for a letter's."""
+    from . import gmail_auth
+
+    setting_now, box = _row(), mailbox()
+    if not setting_now["is_on"] or address_now() is None:
+        return "The e-mail to your engineer is not set up yet.", SETTING, None
+    if box is None:
+        return NO_MAILBOX, SETTING, None
+    if not gmail_auth.may_send(box):
+        return "Google has not yet allowed the app to send. This is asked once.", GOOGLE, box["id"] if user_id and box["owner_user_id"] == user_id else None
+    return (NO_SENDER, SETTING, None) if _sender() is None else None
+
+
 def by_hand(item: dict[str, Any], user_id: str | None, *, is_admin: bool = True) -> dict[str, Any]:
     """May a person send this reply to the engineer now? `why`: the one reason that it cannot go, in plain words; `go`: what the person can do about it
     (`google`: Google's permission is missing; `setting`: the setting in Administration); `mailbox_id`: this person may ask Google for it right here."""
-    from . import gmail_auth, technical_query_approval, technical_query_jobs, technical_query_unfinished
+    from . import technical_query_approval, technical_query_jobs, technical_query_unfinished
 
     def no(why: str, go: str | None = None, mailbox_id: str | None = None) -> dict[str, Any]:
         if go and not is_admin:  # the setting's page is an administrator's: nobody else is led there
@@ -725,15 +739,8 @@ def by_hand(item: dict[str, Any], user_id: str | None, *, is_admin: bool = True)
         return no("This is an older or unfinished reply. Write it again first.")
     if not allowed_here():
         return no(OFF_WORDS)
-    setting_now, box = _row(), mailbox()
-    if not setting_now["is_on"] or address_now() is None:
-        return no("The e-mail to your engineer is not set up yet.", SETTING)
-    if box is None:
-        return no(NO_MAILBOX, SETTING)
-    if not gmail_auth.may_send(box):
-        return no("Google has not yet allowed the app to send. This is asked once.", GOOGLE, box["id"] if user_id and box["owner_user_id"] == user_id else None)
-    if _sender() is None:
-        return no(NO_SENDER, SETTING)
+    if missing := not_ready(user_id):
+        return no(*missing)
     if full:
         return no(f"{MOST_A_DAY} e-mails went out today. That is the most for one day.")
     return {"can": True, "why": None, "go": None, "mailbox_id": None}

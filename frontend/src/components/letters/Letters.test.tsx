@@ -143,6 +143,7 @@ it("a reply that is there comes before the one the app could write, and a text t
   render(<LettersList />);
   const card = (await screen.findByRole("heading", { name: "Get 1 written reply signed and sent" })).closest("li")!;
   expect(card.textContent).toContain("Its text can't be read in the app: load the file first.");
+  expect(card.textContent).toContain('Our advice: Load the missing file first, at the end of this page under "Load letters or a newer log". Then check');
   fireEvent.click(within(card).getByRole("button", { name: "L-20" }));
   expect(screen.getByTestId("letters-written").getAttribute("aria-pressed")).toBe("true"); // the record and the list are the same letter's
   expect(subjects()).toEqual(["Matter 20"]);
@@ -363,4 +364,17 @@ it("the AI reads only after a press, says how far it is, and is offered to admin
   render(<LettersList />);
   await screen.findByRole("table", { name: "Letters" });
   expect(screen.queryByRole("button", { name: "Read 2 letters" })).toBeNull();
+});
+
+it("a letter with a text by the app is read in the list's place, and Back brings the list again", async () => {
+  api.draft.mockImplementation(() => new Promise(() => undefined));
+  api.list.mockImplementation(() => ok({ ...DATA, rows: [letter(15, { draft: "written" }), letter(16)] }));
+  const { container } = render(<LettersList />);
+  await screen.findByRole("table", { name: "Letters" });
+  choose(16);
+  expect(container.querySelector(".kit-desk--wide")).toBeNull();
+  choose(15);
+  expect(container.querySelector(".kit-desk--wide")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Back to the list" }));
+  expect(container.querySelector(".kit-desk--wide")).toBeNull();
 });

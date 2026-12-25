@@ -192,6 +192,22 @@
   & button.kit-count-chip:focus-visible, & button.kit-read__part:focus-visible, & button.kit-due__item:focus-visible { outline: 2px solid var(--kit-panel-accent); outline-offset: 2px; }
   & .kit-desk { display: grid; grid-template-columns: minmax(0, 2.15fr) minmax(320px, 1fr); gap: 20px; align-items: start; }
   & .kit-desk__list { min-width: 0; }
+  /* a record to read, not to look up: it takes the list's place, nothing scrolls inside it */
+  & .kit-desk--wide { display: block; } & .kit-desk--wide > .kit-desk__list { display: none; }
+  & .kit-desk--wide > .kit-desk__record { position: static; max-height: none; overflow: visible; padding: 26px 28px; }
+  & .kit-read { display: flex; flex-direction: column; gap: 20px; }
+  & .kit-desk--wide .kit-read { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(300px, 1fr); gap: 28px; align-items: start; }
+  & .kit-way { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px 10px; font-size: var(--size-list); color: var(--color-slateish-300); }
+  & .kit-way > li { padding: 5px 12px; border-radius: 999px; border: 1px solid var(--kit-record-line); }
+  & .kit-way > li[data-at="done"] { color: var(--color-slateish-200); }
+  & .kit-way > li[aria-current] { background: var(--kit-card); border-color: currentColor; color: var(--color-slateish-100); font-weight: var(--weight-head); }
+  & .kit-read > * { min-width: 0; }
+  & .kit-paper { padding: 28px 32px; border-radius: 12px; background: var(--kit-card); box-shadow: var(--kit-card-edge); color: var(--color-slateish-100); font-size: var(--size-lead); line-height: 1.6; overflow-wrap: anywhere; }
+  & .kit-paper p { margin: 0; max-width: 68ch; }
+  & .kit-choices { margin: 0; padding: 0; list-style: none; counter-reset: point; }
+  & .kit-choices > li { counter-increment: point; display: grid; grid-template-columns: 28px minmax(0, 1fr); padding: 14px 0; border-top: 1px solid var(--kit-record-line); line-height: 1.5; }
+  & .kit-choices > li::before { content: counter(point); font-weight: var(--weight-head); }
+  & .kit-choices > li > div { display: flex; flex-direction: column; gap: 6px; }
   & .kit-desk__record { box-shadow: var(--kit-card-edge); position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; min-width: 0; padding: 22px 24px; border-radius: 14px; background: var(--kit-record-bg); display: flex; flex-direction: column; gap: 20px; }
   & .kit-record-wrap { overflow-x: auto; container-type: inline-size; padding: 4px 8px 6px; border-radius: 16px; background: var(--kit-card); box-shadow: var(--kit-card-edge); }
   & .kit-record-table { font-size: var(--size-list); }
@@ -266,6 +282,8 @@
   @container app-page (width < 50rem) { /* the list and the record no longer fit side by side; RegisterDesk's `wide` says the same width */
     & .kit-desk { display: flex; flex-direction: column; align-items: stretch; }
     & .kit-desk__record { position: static; max-height: none; order: -1; }
+    & .kit-desk--wide .kit-read { display: flex; flex-direction: column; align-items: stretch; gap: 20px; }
+    & .kit-paper { padding: 20px; }
   }
   @container app-page (width < 42rem) {
     & .kit-needs { display: flex; flex-direction: column; gap: 6px; }

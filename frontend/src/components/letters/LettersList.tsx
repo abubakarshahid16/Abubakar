@@ -4,6 +4,7 @@
  * reply that is not sent is neither our work nor an answer: it stands in a quiet list of its own. Kit parts only (kitPages).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { Result } from "../../api/client";
 import { lettersApi, type Letter, type LetterKind, type Letters } from "../../api/letters";
 import { formatDay } from "../../format/when";
@@ -13,7 +14,7 @@ import { PaperSign } from "../kit/PaperSign";
 import { ReadTheLetters } from "./LetterAsks";
 import { LetterDetail } from "./LetterDetail";
 import { LetterFiles } from "./LetterFiles";
-import { draftWords, WriteTheLetters } from "./LetterReply";
+import { draftWords, hasText, WriteTheLetters } from "./LetterReply";
 import { LettersBand, LettersFirst, LettersPictures } from "./LettersTop";
 import { byUrgency, calmTitle, daysLate, dueDay, FILTERS, finds, initials, KINDS, plural, PROBLEM_WORDS, shows, type LetterFilter } from "./letterWords";
 
@@ -28,6 +29,7 @@ export function LettersList({ start = "open" }: { start?: LetterFilter } = {}) {
   const [words, setWords] = useState("");
   const [shown, setShown] = useState(STEP);
   const [open, setOpen] = useState<string | null>(null);
+  const [read, setRead] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
   const take = useCallback((r: Result<Letters>) => { if (r.ok) { setData(r.data); setError(null); } else setError(r.error.message); }, []);
@@ -48,11 +50,13 @@ export function LettersList({ start = "open" }: { start?: LetterFilter } = {}) {
     goToList(to); setShown(Math.max(STEP, data.rows.filter((r) => shows(to, r)).sort(byUrgency).findIndex((r) => r.letter === letter) + 1)); setOpen(letter);
   };
   const close = (letter: string) => { // the keyboard goes back to the row it came from
-    setOpen(null);
+    flushSync(() => setOpen(null)); // a wide letter hides the list: only a row that is shown can take the keyboard
     listRef.current?.querySelector<HTMLElement>(`[data-letter="${CSS.escape(letter)}"]`)?.closest("button")?.focus();
     if (document.activeElement === document.body) listRef.current?.querySelector<HTMLElement>("button")?.focus(); // its row left this list
   };
   const picked = data.rows.find((x) => x.letter === open);
+  if (picked && hasText(picked) && read !== picked.letter) setRead(picked.letter);
+  const wide = !!picked && (hasText(picked) || read === picked.letter); // it stays wide while the AI writes the text again
   const rows = data.rows.filter((x) => shows(filter, x) && (!kind || x.kind === kind) && finds(words, x)).sort(byUrgency);
   const count = (f: LetterFilter) => data.rows.filter((x) => shows(f, x)).length;
   const chips = (names: LetterFilter[]) => FILTERS.filter(([f]) => names.includes(f) && (count(f) > 0 || f === filter)).map(([f, name]) =>
@@ -79,8 +83,8 @@ export function LettersList({ start = "open" }: { start?: LetterFilter } = {}) {
               <strong data-testid="letters-count">{plural(rows.length, "letter")}</strong>
               {kind ? <span>{KINDS[kind].name}. <LinkButton tone="action" onClick={() => setKind(null)}>Show every subject</LinkButton></span> : null}
             </ListBar>
-            <ListAndRecord label="The chosen letter"
-              record={picked ? <LetterDetail key={picked.letter} letter={picked} mayChange={data.may_change} onChange={take} onClose={() => close(picked.letter)} /> : null}
+            <ListAndRecord label="The chosen letter" wide={wide}
+              record={picked ? <LetterDetail key={picked.letter} letter={picked} mayChange={data.may_change} onChange={take} onClose={() => close(picked.letter)} wide={wide} /> : null}
               list={rows.length > 0 ? <Stack gap={3}>
                 {ours && marks.length > 0 ? <Small>Your log gives only initials for who has {rows.every(initials) ? "these letters" : "some letters"}{marks.length === 1 ? `: ${marks[0]}` : ""}. The app does not know whose they are.{data.may_change ? " Open a letter to write the name." : ""}</Small> : null}
                 <RecordTable caption="Letters" columns={[{ key: "letter", label: "Letter" }, { key: "due", label: filter === "ours" ? "" : "Reply asked for" }, { key: "status", label: ours ? "Who has it" : "Status" }]}
