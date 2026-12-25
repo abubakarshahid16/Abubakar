@@ -88,6 +88,7 @@ def check_not_last(user_id: str) -> None:
 
 def set_rights(user_id: str, body: RightsIn, actor: dict | None) -> dict:
     """Whether a person is an administrator and a system owner. An owner is always an administrator."""
+    admin.ensure_schema()
     conn = connect()
     wanted_admin = body.is_admin or body.is_system_owner
     with conn:
@@ -129,8 +130,12 @@ def set_rights(user_id: str, body: RightsIn, actor: dict | None) -> dict:
                 (user_id,),
             )
         owner_role = conn.execute(
-            "SELECT id FROM roles WHERE name = ?", (ROLE,)
+            "SELECT id FROM roles WHERE name = ? AND kind = 'capability'", (ROLE,)
         ).fetchone()
+        if owner_role is None:
+            raise admin._fail(
+                409, "owner_role_taken", f"a team is already named {ROLE}"
+            )
         for role, wanted in (
             (admin_role["id"], wanted_admin),
             (owner_role["id"], body.is_system_owner),

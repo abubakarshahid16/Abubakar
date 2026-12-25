@@ -504,13 +504,14 @@ def issue_password_reset(user_id: str, actor: dict | None) -> dict:
         raise _not_found()
     from . import system_owner
 
-    system_owner.check_may_manage(user_id, actor)
-
     token = secrets.token_urlsafe(32)
     now = _now()
     expires = (datetime.now(timezone.utc)
                + timedelta(seconds=SETUP_TOKEN_TTL_SECONDS))
     with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        # inside the write: a code asked for while the person is being made an administrator is not given
+        system_owner.check_may_manage(user_id, actor)
         conn.execute(
             """INSERT INTO user_setup_tokens
                    (user_id, token_sha256, created_at, expires_at, redeemed_at)

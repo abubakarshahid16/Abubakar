@@ -315,3 +315,50 @@ def test_only_the_owner_undoes_a_disconnect(client, two, world, monkeypatch, tmp
         is True
     )
     assert not (tmp_path / "disconnect").exists()
+
+
+def test_a_library_that_never_gave_a_code_can_name_its_owner(client, world):  # noqa: F811
+    with db.connect() as conn:
+        conn.execute("DROP TABLE IF EXISTS user_setup_tokens")
+    assert (
+        _rights(
+            client, world["admin"], world["admin"], admin=True, owner=True
+        ).status_code
+        == 200
+    )
+
+
+def test_a_team_of_that_name_is_said_and_nobody_joins_it(client, world):  # noqa: F811
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO roles (id, name, description, kind, created_at) VALUES ('role_x', 'system_owner', '', 'discipline', '2026-12-25')"
+        )
+    assert (
+        _rights(
+            client, world["admin"], world["plain"], admin=True, owner=True
+        ).status_code
+        == 409
+    )
+    assert not access.scope_for_user(world["plain"]).is_admin
+
+
+def test_a_code_asked_for_while_the_person_is_raised_is_not_given(
+    client, two, world, monkeypatch
+):  # noqa: F811
+    from app import admin
+
+    owner, manager = two
+
+    def raised_meanwhile(_n):
+        assert (
+            _rights(client, owner, world["plain"], admin=True, owner=True).status_code
+            == 200
+        )
+        return "a-code"
+
+    monkeypatch.setattr(admin.secrets, "token_urlsafe", raised_meanwhile)
+    with pytest.raises(HTTPException) as said:
+        admin.issue_password_reset(
+            world["plain"], {"id": manager, "email": "manager@example.com"}
+        )
+    assert said.value.status_code == 403 and not _holds_code(world["plain"])
