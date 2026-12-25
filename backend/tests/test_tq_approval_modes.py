@@ -374,6 +374,35 @@ def test_optional_release_is_refused_to_a_person_who_may_not_open_the_query():
 # ---------------------------------------------------------------- in every mode
 
 
+def test_the_sources_are_kept_or_left_out_together_or_not_at_all():
+    """One request for all sources before an approval (74 single requests took a minute, 25 Dec 2026), under the same rights and locks."""
+    item = waiting(1)
+    first = item["evidence"][0]["id"]
+    added = tq.add_evidence(item["id"], DOC, "The design pressure limit is 12 bar", 1, 1, None, frozenset({DOC}), "rev1", False, False, "rev1")
+    second = next(e["id"] for e in added["evidence"] if e["id"] != first)
+    url = f"/api/technical-queries/{item['id']}/evidence"
+    before = {e["id"]: e["evidence_state"] for e in tq.get(item["id"], "rev1", False, False)["evidence"]}
+
+    def ask(*pairs, scope=REV):
+        return as_(scope).patch(url, json={"decisions": [{"evidence_id": i, "evidence_state": s, "supersession_state": "current"} for i, s in pairs]})
+
+    states = lambda: {e["id"]: e["evidence_state"] for e in tq.get(item["id"], "rev1", False, False)["evidence"]}  # noqa: E731
+    other = waiting(2)["evidence"][0]["id"]
+    assert ask((first, "rejected"), (other, "verified")).status_code == 404 and states() == before  # a source of another query: nothing is saved
+    assert ask((first, "rejected"), (second, "approved")).status_code == 422 and states() == before
+    assert ask((second, "verified"), scope=MEM).status_code == 403 and states() == before
+    assert as_(REV).patch(url, json={"decisions": []}).status_code == 422
+    assert ask((first, "verified"), (second, "rejected")).status_code == 200
+    assert states() == {first: "verified", second: "rejected"}
+    with db.connect() as conn:
+        told = [r["detail"] for r in conn.execute("SELECT * FROM query_events WHERE query_id=? AND event='evidence_classified' ORDER BY rowid", (item["id"],))]
+    assert len([t for t in told if second in t]) == 1  # each source has its own line in the history
+    assert approve_one(item).json()["status"] == "approved"
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET status='sent' WHERE id=?", (item["id"],))
+    assert ask((first, "rejected")).status_code == 409 and states()[first] == "verified"
+
+
 @pytest.mark.parametrize("mode", ["individual", "bulk", "optional"])
 def test_changing_the_reply_after_approval_withdraws_it(mode):
     set_mode(mode)

@@ -1,7 +1,7 @@
 import { cleanPageWords, firstPageOf, plainMarkdown, usefulLocator } from "./technicalQueryPlain";
 import { InfoFold } from "../components/look/LookParts";
 import { APP_AWAY, TOP_SOURCES, signInNote, appAway, draftAuthor, draftEngine, querySteps, sourceWhy, writtenLocally } from "./technicalQueryEngine";
-import { LIST_FOUND, itemSourcesLine, splitDrafts, statusNote, groupByItem, leadParagraphs, matchWords, pageHeaderSplit, replyBeingRewritten, mailboxChip, problemChips, approvalHold, askWords, boldSplit, decisionFor, fromSubjectHint, historyWords, markedPieces, shortQuote, wordReplyWhyNot, plainMark, citedSplit, NONE_CONFIRMED, noneConfirmed, currentSources, honestMarks, plainStatus, queryHeadline, evenTag, numberWidth, listSubject, queryTag, sharedSource, notInText, readableLines, readyLine, notWritten, staleSources, startingText, withRequest } from "./technicalQueryQuestion";
+import { LIST_FOUND, itemSourcesLine, splitDrafts, statusNote, groupByItem, leadParagraphs, matchWords, pageHeaderSplit, replyBeingRewritten, mailboxChip, problemChips, approvalHold, askWords, boldSplit, decisionFor, fromSubjectHint, historyWords, markedPieces, shortQuote, wordReplyWhyNot, plainMark, citedSplit, NONE_CONFIRMED, noneConfirmed, currentSources, honestMarks, plainStatus, queryHeadline, evenTag, replyChip, numberWidth, listSubject, queryTag, sharedSource, notInText, readableLines, readyLine, notWritten, staleSources, startingText, withRequest } from "./technicalQueryQuestion";
 import { classification } from "../api/client";
 import { confirmBody } from "../components/classification/metadataBody";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -22,7 +22,7 @@ import { askAgain } from "../hooks/askAgain";
 import { LookThrough } from "./TechnicalQueryLookThrough";
 import { MadeFold, PointsToCheck, ReplyText, RevisionLines } from "./TechnicalQueryReadableParts";
 import { HeldSentences } from "./TechnicalQueryHeldSentences";
-import { AtAGlance, PLACES } from "./TechnicalQueryAtAGlance";
+import { WhatNow, withAnswer, PLACES } from "./TechnicalQueryAtAGlance";
 import { LetterWithEvidence, decideFirst } from "./TechnicalQueryLetter";
 import { TechnicalQueryCheckMail } from "./TechnicalQueryCheckMail";
 import { TechnicalQueryApprovalStatus } from "./TechnicalQueryApprovalStatus";
@@ -173,6 +173,8 @@ function readQuick(): QuickView | null {
 const LIST_AGAIN_MS = 5 * 60 * 1000;
 const FORMS_AGAIN_MS = 4000;
 
+const NOTHING = "";
+
 export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { queryId?: string; isAdmin?: boolean; /** The query shown goes in the address; none: the inbox. */ onShow?: (queryId?: string) => void }) {
   const [items, setItems] = useState<TechnicalQuery[]>([]);
   const [today, setToday] = useState<string | null>(null); // the Saudi day, from the server
@@ -187,6 +189,8 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
   const busy = acting || (selected !== null && waitingFor.includes(selected.id));
   // which file the returned-document block offers: with the contractor's form shown, the older letter is only a separate extra
   const [returnedKind, setReturnedKind] = useState<string | null>(null);
+  const [emailHeld, setEmailHeld] = useState<string | null | undefined>(undefined);
+  const [usingAnswer, setUsingAnswer] = useState<{ draftId: string; n: number } | null>(null);
   const [editedAnswer, setEditedAnswer] = useState("");
   /** The editor of the reply is open under its title (owner, 23 Dec 2026: one visible "Edit the response"). */
   const [editingReply, setEditingReply] = useState(false);
@@ -321,28 +325,24 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
     const prepared = await technicalQueriesApi.prepareEvidence(selected!.id);
     return prepared.ok ? prepared : confirmed;
   });
-  /** KEEP THE CITED, REJECT THE OTHERS (lead-4, 26 Nov 2026): the same calls as each source's own Keep and Reject, one per source, then
+  /** KEEP THE CITED, REJECT THE OTHERS (lead-4, 26 Nov 2026): the same decision as each source's own Keep and Reject, all in one request, then
    *  the query read again; what was done is said on the page and every source stays changeable before Approve. */
   const [bulkNote, setBulkNote] = useState<{ queryId: string; kept: number; rejected: number } | null>(null);
   const keepCited = () => {
     const split = citedSplit(selected?.evidence, selected?.drafts?.at(-1)?.citations_json);
     const id = selected!.id;
     act(async () => {
-      for (const e of split.keep) {
-        const r = await technicalQueriesApi.classifyEvidence(id, e.id, "verified", e.supersession_state);
-        if (!r.ok) return r;
-      }
-      for (const e of split.reject) {
-        const r = await technicalQueriesApi.classifyEvidence(id, e.id, "rejected", e.supersession_state);
-        if (!r.ok) return r;
-      }
+      if (split.keep.length + split.reject.length) { const r = await technicalQueriesApi.keepAndReject(id, split.keep, split.reject); if (!r.ok) return r; }
       setBulkNote({ queryId: id, kept: split.keep.length, rejected: split.reject.length });
       return technicalQueriesApi.get(id);
     });
   };
+  /** THE CHECK BY COMPANY'S ENGINEER, sent by hand (owner, 25 Dec 2026): the server knows the one address and refuses everything else. */
+  const sendCheck = () => { const draftId = selected?.drafts?.at(-1)?.id; if (selected && draftId) act(() => technicalQueriesApi.sendCheckMail(selected.id, draftId)); };
+  const allowSending = (mailboxId: string) => { setError(null); void technicalQueriesApi.startGmailSend(mailboxId).then((result) => { if (result.ok) window.location.assign(result.data.authorization_url); else setError(result.error.message); }); };
   /** APPROVE ONCE (owner, 26 Nov 2026 22:41; lead-4's keep-cited decision): the cited sources kept and the others for this question
    *  rejected (the same calls as their own buttons, said on the page before the press), then the reply approved. */
-  const [approveRefused, setApproveRefused] = useState<{ queryId: string; message: string } | null>(null);
+  const [approveRefused, setApproveRefused] = useState<{ queryId: string; draftId?: string; message: string } | null>(null);
   const approveOnce = () => {
     // held for a fault the engineer must fix: nothing is saved and nothing is asked of the server (`approvalHold` reads the server's own marks)
     if (approvalHold(selected?.ready) || citedSplit(selected?.evidence, selected?.drafts?.at(-1)?.citations_json).ask.length) return;
@@ -356,14 +356,16 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
       if (noneConfirmed(shown?.evidence, shown?.drafts?.at(-1)?.citations_json)) {
         const now = await technicalQueriesApi.get(id);
         if (!now.ok) return now;
-        if (now.data.drafts?.at(-1)?.id !== draftId) { setApproveRefused({ queryId: id, message: "This reply changed a moment ago. Read the new version, then approve." }); return now; }
-        if (noneConfirmed(now.data.evidence, now.data.drafts?.at(-1)?.citations_json)) { setApproveRefused({ queryId: id, message: NONE_CONFIRMED }); return now; }
+        if (now.data.drafts?.at(-1)?.id !== draftId) { setApproveRefused({ queryId: id, draftId: now.data.drafts?.at(-1)?.id, message: "This reply changed a moment ago. Read the new version, then approve." }); return now; }
+        if (noneConfirmed(now.data.evidence, now.data.drafts?.at(-1)?.citations_json)) { setApproveRefused({ queryId: id, draftId, message: NONE_CONFIRMED }); return now; }
       }
-      for (const e of split.keep) { const r = await technicalQueriesApi.classifyEvidence(id, e.id, "verified", e.supersession_state); if (!r.ok) return r; }
-      for (const e of split.reject) { const r = await technicalQueriesApi.classifyEvidence(id, e.id, "rejected", e.supersession_state); if (!r.ok) return r; }
-      if (split.keep.length + split.reject.length) setBulkNote({ queryId: id, kept: split.keep.length, rejected: split.reject.length });
+      if (split.keep.length + split.reject.length) {
+        const r = await technicalQueriesApi.keepAndReject(id, split.keep, split.reject);
+        if (!r.ok) return r;
+        setBulkNote({ queryId: id, kept: split.keep.length, rejected: split.reject.length });
+      }
       return technicalQueriesApi.decide(id, "approve", draftId);
-    }, (message) => setApproveRefused({ queryId: id, message }));
+    }, (message) => setApproveRefused({ queryId: id, draftId, message }));
   };
   /** Save the wording without confirming it: the sources and a draft follow by themselves (builder A's POST /question). */
   const saveQuestion = () => act(() => technicalQueriesApi.saveQuestion(selected!.id, questionDraft.trim()));
@@ -719,6 +721,17 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
   const canClose = Boolean(selected?.can_review && ["approved", "sent", "awaiting_confirmation"].includes(selected.status));
   // a reply known from outside the app: a person marks the question as answered without approving another reply
   const recorded = selected?.inbox?.on_record ?? null;
+  /** The AI may be asked to correct this reply with a remark (`TechnicalQueryRemark`). */
+  const mayRemark = Boolean(selected && current?.letter && /claude/i.test(current.model ?? "") && ["awaiting_review", "drafting", "changes_requested"].includes(selected.status) && !selected.ready?.draft_old && !current.for_earlier_wording && !replyBeingRewritten(selected.ready) && claudeWriting?.id !== selected.id);
+  /** The one next step stands on top (owner, 25 Dec 2026): for a reply to decide on, and for an approved one that is not marked as answered. */
+  const nowBox = Boolean(current && claudeWriting?.id !== selected?.id && (toDecide || (canClose && selected?.status === "approved")));
+  const nextWords = selected?.inbox && !nowBox ? ` Next: ${selected.inbox.next_action.toLowerCase()}.` : NOTHING;
+  const recordNote = selected && (recorded ? <div data-testid="on-record" className="mt-3 text-sm">
+            <Notice tone="quiet" title={recorded.state === "replied" ? "A reply to this question is already on record" : "The form already holds COMPANY\u2019s text, unsigned"}>
+              {recorded.state === "replied" ? `${recordWords(recorded)}. If it answers the question, mark it as answered.` : "If that reply went out, mark the question as answered. If not, go on with the reply below."}{" "}
+              {selected.can_review ? <Button variant="secondary" size="sm" disabled={busy} onClick={() => act(() => technicalQueriesApi.confirmResolution(selected.id))}>Mark as answered</Button> : null}
+            </Notice>
+          </div> : null);
   return (
     <div ref={topRef} className={`mx-auto grid w-full min-w-0 gap-5 ${selected || !NEW_LOOK ? "py-6 max-sm:-mx-2 max-sm:w-auto sm:px-4" : "pb-6"} ${selected ? "xl:grid-cols-[20rem_minmax(0,1fr)]" : ""}`} aria-labelledby="technical-queries-title" role="region">
       <OnItsWay>{opening ? "Opening the question\u2026" : null}</OnItsWay>
@@ -861,16 +874,15 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
           <p data-testid="query-kind" className="text-sm font-semibold text-slateish-300">{QUERY_KIND[(selected.ref_type ?? "").toUpperCase()] ?? "Technical Query / CFC"}</p>
           <h2 className="kit-title mt-1">{[evenTag(queryTag(selected), numberWidth(items)), listSubject(selected)].filter(Boolean).join(": ")}</h2>
           <p data-testid="query-headline" className="mt-1 text-sm text-slateish-300">{queryHeadline(selected, questionDraft)}</p>
-          <p data-testid="query-status" className="mt-1 text-sm text-slateish-300">{selected.inbox ? `${statusWords(selected.inbox.status)}${selected.priority && selected.priority !== "normal" ? ` · ${selected.priority} priority` : ""}. Next: ${selected.inbox.next_action.toLowerCase()}.` : plainStatus(selected.status, selected.priority, selected.waiting_on_person)}</p>
-          {recorded ? <div data-testid="on-record" className="mt-3 text-sm">
-            <Notice tone="quiet" title={recorded.state === "replied" ? "A reply to this question is already on record" : "The form already holds COMPANY\u2019s text, unsigned"}>
-              {recorded.state === "replied" ? `${recordWords(recorded)}. If it answers the question, mark it as answered.` : "If that reply went out, mark the question as answered. If not, go on with the reply below."}{" "}
-              {selected.can_review ? <Button variant="secondary" size="sm" disabled={busy} onClick={() => act(() => technicalQueriesApi.confirmResolution(selected.id))}>Mark as answered</Button> : null}
-            </Notice>
-          </div> : null}
+          <p data-testid="query-status" className="mt-1 text-sm text-slateish-300">{selected.inbox ? `${statusWords(selected.inbox.status)}${selected.priority && selected.priority !== "normal" ? ` · ${selected.priority} priority` : ""}.${nextWords}` : plainStatus(selected.status, selected.priority, selected.waiting_on_person)}</p>
+          {nowBox ? null : recordNote}
           <DeadlineLine key={selected.id} query={selected} onSaved={keepChanged} />
           {statusNote(selected) && <p data-testid="status-note" className="mt-1 text-sm text-warn-500">{statusNote(selected)}</p>}
-          {toDecide && current ? <AtAGlance open={{ hold: Boolean(approvalHold(selected.ready)) || citedSplit(selected.evidence, selected.drafts?.at(-1)?.citations_json).ask.length > 0, decide: (current.letter?.notes ?? []).filter(decideFirst).length, held: heldPoints.length, revisions: unconfirmedNames.length, points: pointGroups(decisionMarks, heldPoints.map((p) => p.sentence)).total }} /> : null}
+          {nowBox && current ? <WhatNow approved={!toDecide} canClose={canClose} busy={busy} record={recordNote} onSend={sendCheck} onAllow={allowSending} onApprove={approveOnce}
+            onAnswered={() => act(() => technicalQueriesApi.confirmResolution(selected.id))} send={selected.check_send ?? null} mail={selected.check_mails?.[0] ?? null} version={current.version} replied={recorded?.state === "replied"} emailHeld={emailHeld} refused={approveRefused?.queryId === selected.id && approveRefused.draftId === current.id ? approveRefused.message : null}
+            onUseAnswer={mayRemark ? (words) => { setRemarks((now) => ({ ...now, [current.id]: withAnswer(now[current.id] ?? "", words) })); setUsingAnswer((now) => ({ draftId: current.id, n: (now?.n ?? 0) + 1 })); setTimeout(() => document.getElementById(PLACES.remark)?.scrollIntoView?.({ block: "center" }), 0); } : null}
+            onRewrite={writtenLocally(current) || replyChip(selected) ? () => writeWithClaude() : null}
+            open={{ hold: approvalHold(selected.ready), ask: citedSplit(selected.evidence, selected.drafts?.at(-1)?.citations_json).ask.length, decide: (current.letter?.notes ?? []).filter(decideFirst).length, held: heldPoints.length, revisions: unconfirmedNames.length, points: pointGroups(decisionMarks, heldPoints.map((p) => p.sentence)).total }} /> : null}
           <ol data-testid="query-summary" aria-label="Where this query stands" className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
             {querySteps(selected, questionDraft).map((step) => <li key={step.label} className={step.state === "done" ? "text-slateish-100" : step.state === "warn" ? "text-pill-review-fg" : "text-slateish-400"}><span aria-hidden="true" className="mr-1 font-semibold">{step.state === "done" ? "✓" : step.state === "working" ? "…" : step.state === "warn" ? "!" : "○"}</span>{step.label}{step.state === "working" ? " (working)" : step.state === "todo" ? " (not yet)" : step.state === "stale" ? " (for an earlier wording)" : ""}</li>)}
           </ol>
@@ -970,8 +982,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
           {!selected.drafts?.length && !searching && selected.ready?.draft !== "waiting_app" && <div className="mt-3" data-testid="first-reply"><Button variant="secondary" disabled={busy} onClick={() => writeWithClaude()}>{appAway(selected.draft_engines) ? "Retry: write the reply" : "Write the reply"}</Button><p className="mt-1 text-sm text-slateish-300">{appAway(selected.draft_engines) ? APP_AWAY : "The AI writes the reply, from the best sources found, at no extra cost."}</p></div>}
           {/* the Claude app's look-through, beside the reply it is writing (never only inside the closed Redo fold) */}
           {claudeWriting?.id === selected.id && <LookThrough key={selected.id} queryId={selected.id} />}
-          {current?.letter && /claude/i.test(current.model ?? "") && ["awaiting_review", "drafting", "changes_requested"].includes(selected.status) && !selected.ready?.draft_old && !current.for_earlier_wording && !replyBeingRewritten(selected.ready) && claudeWriting?.id !== selected.id
-            && <TechnicalQueryRemark key={current.id} busy={busy} remark={remarks[current.id] ?? ""} onRemark={(words) => setRemarks((now) => ({ ...now, [current.id]: words }))} onWrite={(remark) => writeWithClaude([], remark)} />}
+          {mayRemark && current && <div id={PLACES.remark}><TechnicalQueryRemark key={`${current.id}-${usingAnswer?.draftId === current.id ? usingAnswer.n : 0}`} startOpen={usingAnswer?.draftId === current.id} busy={busy} remark={remarks[current.id] ?? ""} onRemark={(words) => setRemarks((now) => ({ ...now, [current.id]: words }))} onWrite={(remark) => writeWithClaude([], remark)} /></div>}
           {/* WHAT IS STILL OPEN, THEN WHAT IT RESTS ON (walk of 24 Dec 2026: the open points stood under the long list of sources): every point
               a person must settle before approval, right under the reply, all in plain sight (reviewer B, 1 Dec 2026: the marks a decision
               depends on are never only inside a closed fold); then the references. Once approved, the points are kept in the team notes. */}
@@ -984,10 +995,10 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
           {replySources}
           {selected.evidence_job && (selected.evidence_job.state === "queued" || selected.evidence_job.state === "running") && <p role="status" className="mt-3 text-xs text-slateish-300" data-testid="evidence-progress">Finding the sources: {selected.evidence_job.label ?? "queued"}{selected.evidence_job.progress_total > 0 ? ` (${selected.evidence_job.progress_done} of ${selected.evidence_job.progress_total})` : ""}. You can leave this page; it carries on.</p>}
           {selected.evidence_job?.state === "failed" && <p role="alert" className="mt-3 text-xs text-warn-500">The sources could not be found: {selected.evidence_job.error}</p>}
-          <TechnicalQueryCheckMail mails={selected.check_mails ?? []} version={selected.drafts?.at(-1)?.version ?? null} />
+          <TechnicalQueryCheckMail queryId={selected.id} mails={selected.check_mails ?? []} version={selected.drafts?.at(-1)?.version ?? null} send={selected.check_send ?? null} waiting={selected.status === "awaiting_review"} busy={busy} onSend={sendCheck} onAllow={allowSending} />
           {/* THE ACTIONS, always on the page with their own names (owner, 23 Dec 2026): one that is not possible yet is shown off, with why */}
-          <h3 className={PART_TITLE}>Actions</h3>
-          {selected.drafts?.length ? <TechnicalQueryReturnedDocument queryId={selected.id} status={selected.status} draftId={selected.drafts.at(-1)?.id ?? null} onKind={setReturnedKind}
+          <h3 className={PART_TITLE}>The form and the approval</h3>
+          {selected.drafts?.length ? <TechnicalQueryReturnedDocument queryId={selected.id} status={selected.status} draftId={selected.drafts.at(-1)?.id ?? null} onKind={setReturnedKind} onEmailHeld={setEmailHeld}
             letter={(() => {
               // the reply letter: the Word download itself when no form is offered, a separate extra beside the form, nothing when the form IS the letter
               if (returnedKind === "letter") return null;
@@ -1014,18 +1025,19 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
             if (decision.kind !== "decide") return selected.status === "approved" && selected.can_review ? null
               : <p data-testid="approval-not-now" className="mt-2 text-base">{selected.status === "awaiting_review" ? "This reply cannot be approved: it is an older one. Write the reply again first." : `Nothing to approve now. ${plainStatus(selected.status, null, selected.waiting_on_person)}.`}</p>;
             const split = citedSplit(selected.evidence, selected.drafts?.at(-1)?.citations_json);
-            const hold = approvalHold(selected.ready) ?? (split.ask.length ? `First check the ${split.ask.length === 1 ? "clause" : `${split.ask.length} clauses`} below: press Keep or Do not use.` : null);
+            const hold = approvalHold(selected.ready) ?? (split.ask.length ? `Approve opens when you have pressed Keep or Do not use for ${split.ask.length === 1 ? "the clause" : `each of the ${split.ask.length} clauses`} above.` : null);
             return <div className="kit-action-area mt-2" data-testid="approve-once">
+              {/* what must be done first stands first, then the button it opens (owner, 25 Dec 2026) */}
+              {split.ask.length > 0 && <div id={PLACES.clauses} data-testid="suggested-clauses" className="mb-4 scroll-mt-4">
+                <p className="text-sm">The app found {split.ask.length === 1 ? "this source" : "these sources"} by a clause number or a quote in the reply. Is it the one the reply means?</p>
+                {split.ask.map((e) => renderEvidence(e as EvidenceRow))}
+              </div>}
               <div className="flex flex-wrap items-center gap-2">
                 <Button variant="primary" disabled={busy || Boolean(hold)} onClick={approveOnce} title={hold ?? undefined}>Approve the reply</Button>
                 <Button variant="secondary" disabled={busy} onClick={() => setSendingBack(true)}>Send back with a note</Button>
               </div>
               {hold && <p data-testid="approve-held" className="mt-1 text-sm text-warn-500">{hold}</p>}
-              {!hold && approveRefused && approveRefused.queryId === selected.id && <p role="alert" data-testid="approve-refused" className="mt-1 text-xs text-warn-500">{approveRefused.message}</p>}
-              {split.ask.length > 0 && <div data-testid="suggested-clauses" className="mt-2">
-                <p className="text-sm">The app found {split.ask.length === 1 ? "this source" : "these sources"} by a clause number or a quote in the reply. Is it the one the reply means?</p>
-                {split.ask.map((e) => renderEvidence(e as EvidenceRow))}
-              </div>}
+              {!hold && approveRefused && approveRefused.queryId === selected.id && approveRefused.draftId === current?.id && <p role="alert" data-testid="approve-refused" className="mt-1 text-xs text-warn-500">{approveRefused.message}</p>}
               <p data-testid="decision-hint" className="mt-1 text-xs text-slateish-400">{decision.hint}</p>
               {split.citesNone && currentSources(selected.evidence).length > 0 && <p data-testid="cites-none" className="mt-1 text-xs text-slateish-400">The reply cites none of the sources found, so approving keeps or sets aside none of them.</p>}
               {split.keep.length + split.reject.length > 0 && <p className="mt-1 text-xs text-slateish-400">{split.keep.length > 0 ? `Approving keeps the ${split.keep.length} source${split.keep.length === 1 ? "" : "s"} the reply cites. The other ${split.reject.length} found stay listed as not used; nothing is deleted.` : `Approving marks ${split.reject.length} source${split.reject.length === 1 ? "" : "s"}, not cited and not decided yet, as not used. Nothing is deleted.`} Change any first under &ldquo;All sources found&rdquo;.</p>}

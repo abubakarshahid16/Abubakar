@@ -35,7 +35,8 @@ const rows = [
 const list = () => screen.getByLabelText("Technical query list");
 const rowsShown = () => [...list().querySelectorAll<HTMLElement>(".kit-grouped__row")];
 const names = () => rowsShown().map((r) => /Invented subject ([a-z]+)/.exec(r.textContent!)![1]);
-const filters = () => screen.getByRole("group", { name: "Inbox filters" });
+const chips = () => screen.getAllByRole("group", { name: /^(Inbox|More) filters$/ }).flatMap((g) => within(g).getAllByRole("button"));
+const openFilters = () => fireEvent.click(screen.getByRole("button", { name: "Filters" }));
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -83,16 +84,16 @@ describe("the inbox on the page", () => {
     render(<TechnicalQueriesView />);
     await waitFor(() => expect(rowsShown()).toHaveLength(5));
     expect(within(list()).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["TQ/CFC number", "Subject", "Received(Saudi time)", "Latestfollow-up", "Responsedeadline", "Days left", "Status", "Next action"]);
-    expect(names()).toEqual(["due", "again", "yday", "week", "old"]);
-    expect(screen.getAllByTestId("day-heading").map((h) => h.textContent)).toEqual(["Answer first: late or due within a week (1)", "Today, 10 Mar 2026 (1)", "Yesterday, 9 Mar 2026 (1)", "4 Mar 2026 (1)", "1 Feb 2026 (1)"]);
+    expect(names()).toEqual(["yday", "due", "again", "week", "old"]);
+    expect(screen.getAllByTestId("day-heading").map((h) => h.textContent)).toEqual(["Do first: late or due within a week (2)", "Today, 10 Mar 2026 (1)", "4 Mar 2026 (1)", "1 Feb 2026 (1)"]);
     expect(api.get).not.toHaveBeenCalled(); // no query is opened by itself
-    const again = rowsShown()[1]; // one row: when it first came and its follow-up
+    const again = rowsShown()[2]; // one row: when it first came and its follow-up
     expect(within(again).getByTestId("row-received").textContent).toBe("21 Feb 2026, 00:30");
     expect(within(again).getByTestId("row-follow-up").textContent).toBe("10 Mar 2026, 11:57");
-    expect(within(rowsShown()[2]).getByTestId("row-days")).toHaveClass("kit-late");
-    expect(within(rowsShown()[0]).getByTestId("row-days")).toHaveClass("kit-check");
+    expect(within(rowsShown()[0]).getByTestId("row-days")).toHaveClass("kit-late");
+    expect(within(rowsShown()[1]).getByTestId("row-days")).toHaveClass("kit-check");
     expect(within(rowsShown()[3]).queryByTestId("row-days")).toBeNull(); // sent: never overdue
-    expect(rowsShown()[2].textContent).toContain("Prepare the email and send it");
+    expect(rowsShown()[0].textContent).toContain("Prepare the email and send it");
   });
 
   it("late rows stand first, the most overdue on top; in a day the ones still owed stand before the finished; an empty filter is not offered", async () => {
@@ -104,8 +105,9 @@ describe("the inbox on the page", () => {
       query("far", "TQ", "5", "awaiting_review", { ...on("2026-02-03T08:00:00Z"), status: "Awaiting approval", deadline: "2026-04-09", days_left: 30 })] } });
     render(<TechnicalQueriesView />);
     await waitFor(() => expect(rowsShown()).toHaveLength(5));
-    expect(names()).toEqual(["later", "late", "open", "done", "far"]);
-    const offered = within(filters()).getAllByRole("button").map((b) => b.textContent);
+    expect(names()).toEqual(["later", "late", "done", "open", "far"]); // "done" is approved, due in 3 days and not recorded as sent
+    openFilters();
+    const offered = chips().map((b) => b.textContent);
     expect(offered).toContain("Received Today 2");
     expect(offered.filter((w) => / 0$/.test(w!))).toEqual([]);
   });
@@ -113,15 +115,17 @@ describe("the inbox on the page", () => {
   it("each chip has its number, filters on a press, is kept in the address, and a second press shows all", async () => {
     render(<TechnicalQueriesView />);
     await waitFor(() => expect(rowsShown()).toHaveLength(5));
-    expect(within(filters()).getAllByRole("button").map((b) => b.textContent)).toEqual([
-      "Received Today 2", "Yesterday 1", "Last 7 Days 4", "Due Today 1", "Overdue 1", "Awaiting Review 1", "Approved and Ready to Send 1", "Sent 1", "Deadline to confirm 1"]);
+    // the work that waits stays in sight, every other figure is behind "Filters" (owner, 25 Dec 2026)
+    expect(chips().map((b) => b.textContent)).toEqual(["Due Today 1", "Overdue 1", "Awaiting Review 1", "Approved and Ready to Send 1"]);
+    openFilters();
+    expect(chips().slice(4).map((b) => b.textContent)).toEqual(["Received Today 2", "Yesterday 1", "Last 7 Days 4", "Sent 1", "Due within a week 1", "Deadline to confirm 1"]);
     for (const { view, words } of CHIPS) {
-      const chip = within(filters()).getByRole("button", { name: new RegExp(`^${words} \\d`) });
-      fireEvent.click(chip);
+      const chip = () => screen.getAllByRole("button", { name: new RegExp(`^${words} \\d`) })[0];
+      fireEvent.click(chip());
       expect(names().sort()).toEqual(rows.filter((q) => quickMatch(view, q, TODAY)).map((q) => q.id).sort());
-      expect(chip).toHaveAttribute("aria-pressed", "true");
+      expect(chip()).toHaveAttribute("aria-pressed", "true");
       expect(window.location.search).toBe(`?show=${view}`);
-      fireEvent.click(chip);
+      fireEvent.click(chip());
       expect(rowsShown()).toHaveLength(5);
     }
   });
@@ -130,6 +134,7 @@ describe("the inbox on the page", () => {
     render(<TechnicalQueriesView />);
     await waitFor(() => expect(rowsShown()).toHaveLength(5));
     fireEvent.click(screen.getByRole("button", { name: "TQ 2" }));
+    openFilters();
     fireEvent.click(screen.getByRole("button", { name: "Last 7 Days 1" }));
     expect(names()).toEqual(["week"]);
   });
@@ -145,7 +150,7 @@ describe("the inbox on the page", () => {
   it("a doubtful deadline says so and why; a person confirms it on the row", async () => {
     render(<TechnicalQueriesView />);
     await waitFor(() => expect(rowsShown()).toHaveLength(5));
-    expect(within(rowsShown()[1]).getByTestId("row-deadline").textContent).toBe("3 Apr 2026 Please confirm");
+    expect(within(rowsShown()[2]).getByTestId("row-deadline").textContent).toBe("3 Apr 2026 Please confirm");
     fireEvent.click(screen.getByRole("button", { name: "Please confirm" }));
     expect(screen.getByText(/day and the month could be the other way round/)).toBeInTheDocument();
     const box = screen.getByLabelText("Response deadline", { selector: "input" });
@@ -172,7 +177,7 @@ describe("the inbox on the page", () => {
     const onShow = vi.fn();
     render(<TechnicalQueriesView onShow={onShow} />);
     await waitFor(() => expect(rowsShown()).toHaveLength(5));
-    fireEvent.click(within(rowsShown()[2]).getByTestId("status-chip"));
+    fireEvent.click(within(rowsShown()[0]).getByTestId("status-chip"));
     expect((await screen.findByTestId("query-deadline")).textContent).toContain("8 Mar 2026 (read from the form) · 2 days overdue");
     expect(screen.getByTestId("query-status").textContent).toBe("Approved. Next: prepare the email and send it.");
     expect(onShow).toHaveBeenLastCalledWith("yday");

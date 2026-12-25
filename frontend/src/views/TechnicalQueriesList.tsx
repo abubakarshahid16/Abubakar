@@ -56,6 +56,7 @@ export function mailboxWords(words: string): { word: string; detail?: string } {
 /** The kind named in the address; one that no question has is not a filter. */
 const kindFromAddress = () => new URLSearchParams(window.location.search).get("kind");
 const kindOf = (item: TechnicalQuery): string => item.ref_type?.toUpperCase() || "other";
+const IN_SIGHT: readonly QuickView[] = ["due", "overdue", "waiting", "approved"]; // what a manager looks for; the rest is under Filters
 const FIRST_KINDS = ["TQ", "CFC"]; // then every other kind the questions have, those without one last
 
 export function TechnicalQueriesList(props: {
@@ -98,6 +99,9 @@ export function TechnicalQueriesList(props: {
   const noContractor = real.filter((item) => !item.contractor_name).length;
   const nobodyAll = real.length > 1 && real.every((i) => !i.assignee_user_id);
   const toggle = (view: QuickView) => props.onQuick(quick === view ? null : view);
+  const chipOf = ({ view, words }: { view: QuickView; words: string }) => <Button key={view} size="sm" aria-pressed={quick === view} onClick={() => toggle(view)}>{words} {count(view)}</Button>;
+  const otherWords = (view: QuickView) => ({ soon: "Due within a week", record: "Reply on record", confirm: "Deadline to confirm", person: "Needs a query number" } as Partial<Record<QuickView, string>>)[view]
+    ?? line.parts.find((part) => part.view === view)?.words.replace(/^./, (c) => c.toUpperCase()) ?? "Chosen";
   const row = (item: TechnicalQuery) => {
     const said = inboxOf(item);
     const tag = evenTag(queryTag(item), width);
@@ -148,21 +152,13 @@ export function TechnicalQueriesList(props: {
           {([[null, `All ${real.length}`], ...kinds.map((k) => [k, `${k === "other" ? "Other" : k} ${ofKind(k)}`])] as Array<[string | null, string]>).map(([k, words]) => (
             <Button key={words} size="sm" variant={kind === k ? "primary" : "secondary"} aria-pressed={kind === k} onClick={() => setKind(k)}>{words}</Button>))}
         </div> : null}
+        {/* A FEW BY SIGHT, THE REST BEHIND "FILTERS" (owner, 25 Dec 2026: the rows of counters were confusing): the work that waits; every other
+            figure is one press away, and a filter that is on always stays in sight */}
         {items.length > 0 ? <Filters label="Inbox filters">
-          {/* a filter that holds nothing is not offered; "Received Today 0" is an answer in itself */}
-          {CHIPS.filter(({ view }) => view === "today" || quick === view || count(view) > 0).map(({ view, words }) => <Button key={view} size="sm" aria-pressed={quick === view} onClick={() => toggle(view)}>{words} {count(view)}</Button>)}
-          {quick === "soon" ? <Button size="sm" aria-pressed onClick={() => toggle("soon")}>Due within a week {count("soon")}</Button> : null}
-          {count("record") > 0 || quick === "record" ? <Button size="sm" aria-pressed={quick === "record"} onClick={() => toggle("record")}>Reply on record {count("record")}</Button> : null}
-          {count("confirm") > 0 || quick === "confirm" ? <Button size="sm" data-tone="check" aria-pressed={quick === "confirm"} onClick={() => toggle("confirm")}>Deadline to confirm {count("confirm")}</Button> : null}
+          {CHIPS.filter(({ view }) => quick === view || (IN_SIGHT.includes(view) && count(view) > 0)).map(chipOf)}
+          {quick && !CHIPS.some(({ view }) => view === quick) ? <Button size="sm" aria-pressed onClick={() => toggle(quick)}>{otherWords(quick)} {count(quick)}</Button> : null}
+          {quick ? <LinkButton onClick={() => props.onQuick(null)}>show all</LinkButton> : null}
         </Filters> : null}
-        {/* EVERY STATUS WITH ITS NUMBER, EACH A FILTER: the parts add up to the total; "of them" is said apart, never added */}
-        <p data-testid="count-line" className="kit-small">
-          <strong>{line.total} quer{line.total === 1 ? "y" : "ies"}{props.activeFilters > 0 ? " match the filters" : ""}</strong>{line.parts.length ? ": " : ""}
-          {line.parts.map((part, index) => <span key={part.view}>{index ? ", " : ""}<LinkButton pressed={quick === part.view} onClick={() => toggle(part.view)}>{part.n} {part.words}</LinkButton></span>)}
-          {line.tests ? `. ${line.tests} test record${line.tests === 1 ? " is" : "s are"} not counted` : null}
-          {line.ofThem ? <>. <LinkButton pressed={quick === "person"} onClick={() => toggle("person")}>{line.ofThem.n} of them {line.ofThem.words}</LinkButton></> : null}
-          {quick ? <> · <LinkButton onClick={() => props.onQuick(null)}>show all</LinkButton></> : null}
-        </p>
       </>}
       <div role="toolbar" aria-label="Query actions" className="kit-row kit-gap-2">
           <Button size="sm" onClick={props.onHand} aria-expanded={props.handOpen}>New query</Button>
@@ -171,6 +167,19 @@ export function TechnicalQueriesList(props: {
           {props.panels.more !== null ? <MoreMenu testId="more-menu">{props.panels.more}</MoreMenu> : null}
       </div>
       {props.panels.handForm}
+      {props.filtersOpen && !props.loading && items.length > 0 ? <div data-testid="more-filters" className="kit-stack kit-gap-2">
+        <Filters label="More filters">
+          {CHIPS.filter(({ view }) => !IN_SIGHT.includes(view) && (view === "today" || count(view) > 0)).map(chipOf)}
+          {(["soon", "record", "confirm"] as const).filter((view) => count(view) > 0).map((view) => <Button key={view} size="sm" data-tone={view === "confirm" ? "check" : undefined} aria-pressed={quick === view} onClick={() => toggle(view)}>{otherWords(view)} {count(view)}</Button>)}
+        </Filters>
+        {/* EVERY STATUS WITH ITS NUMBER, EACH A FILTER: the parts add up to the total; "of them" is said apart, never added */}
+        <p data-testid="count-line" className="kit-small">
+          <strong>{line.total} quer{line.total === 1 ? "y" : "ies"}{props.activeFilters > 0 ? " match the filters" : ""}</strong>{line.parts.length ? ": " : ""}
+          {line.parts.map((part, index) => <span key={part.view}>{index ? ", " : ""}<LinkButton pressed={quick === part.view} onClick={() => toggle(part.view)}>{part.n} {part.words}</LinkButton></span>)}
+          {line.tests ? `. ${line.tests} test record${line.tests === 1 ? " is" : "s are"} not counted` : null}
+          {line.ofThem ? <>. <LinkButton pressed={quick === "person"} onClick={() => toggle("person")}>{line.ofThem.n} of them {line.ofThem.words}</LinkButton></> : null}
+        </p>
+      </div> : null}
       {props.panels.filters}
       {/* a problem every query shares is said ONCE, never as a chip on every row (H's audit, 27 Nov 2026, (d)); setup advice sits
           UNDER the list as quiet lines, not as boxes above the work (walk of 22 Dec 2026) */}
@@ -181,7 +190,7 @@ export function TechnicalQueriesList(props: {
         {shown.length > 0 ? <GroupedTable caption="Technical queries and CFCs: late or due within a week first, then the newest e-mail first. Times are Saudi time." columns={COLUMNS}
           groups={groups(shown, byNumber).map(({ day, rows }) => ({
             key: day ?? "none",
-            title: byNumber ? undefined : <span data-testid="day-heading">{day === FIRST ? "Answer first: late or due within a week" : dayHeading(day, today)} <span className="kit-grouped__count">({rows.length})</span></span>,
+            title: byNumber ? undefined : <span data-testid="day-heading">{day === FIRST ? "Do first: late or due within a week" : dayHeading(day, today)} <span className="kit-grouped__count">({rows.length})</span></span>,
             rows: rows.map((item) => row(item)),
           }))} /> : null}
       </div>}
