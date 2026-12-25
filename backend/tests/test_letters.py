@@ -377,6 +377,7 @@ def test_a_file_nobody_could_read_yet_is_in_the_list_and_read_again_once_its_pic
     monkeypatch,
 ):
     on(monkeypatch)
+    _paper("d0", f"{MINE}00014.pdf", _in("00014"))
     _paper("d1", f"{MINE}00015.pdf", "")
     _paper("d2", f"{MINE}00016.pdf", "", status="failed")
     letters.note_file("d2", f"{MINE}00016.pdf", "u1")
@@ -537,8 +538,62 @@ def test_a_table_made_before_the_files_own_name_was_kept_gets_its_columns():
 
 
 def test_a_letter_whose_file_failed_to_load_is_still_in_the_list():
+    _paper("d30", f"{MINE}00030.pdf", _in("00030"))
     _paper("d31", f"{MINE}00031.pdf", "")
     with db.connect() as conn:
         conn.execute("UPDATE documents SET status='failed' WHERE id='d31'")
     letters.read_files()
-    assert [r["letter"] for r in letters.overview(access.unrestricted_scope(), TODAY)["rows"]] == [A + "31"]
+    assert [r["letter"] for r in letters.overview(access.unrestricted_scope(), TODAY)["rows"]] == [A + "30", A + "31"]
+
+
+def _numbers() -> list[str]:
+    return [r["letter"] for r in letters.overview(ALL(), TODAY)["rows"]]
+
+
+def test_a_library_of_standards_and_drawings_holds_no_letter():
+    _paper("s1", "ABCD-L-105 Piping limits.pdf", "ABCD-L-105\nSubject: Piping limits\nDate: 1 May 2030")
+    _paper("s2", "31-ABCDEF-L-012.pdf", "31-ABCDEF-L-012\nSubject: Valves")
+    _paper("d1", "77001-2003-NM-L-0101.pdf", "77001-2003-NM-L-0101\nPIPING PLAN")  # a drawing with a number as long as a letter's
+    _paper("d2", "77001-2003-NM-L-0102.pdf", "")  # and one that is only a picture
+    letters.read_files()
+    got = letters.overview(ALL(), TODAY)
+    assert (got["rows"], got["counts"], got["late"], got["hidden"], got["waiting"]) == ([], {}, 0, 0, 0)
+    assert not any(got["problems"].values())
+    _paper("l1", f"{MINE}00015.pdf", _in())  # the first real letter brings none of them along
+    letters.read_files()
+    assert _numbers() == [A + "15"] and not any(letters.overview(ALL(), TODAY)["problems"].values())
+
+
+def test_what_an_earlier_reader_took_for_a_letter_is_gone_at_once():
+    _paper("s1", "ABCD-L-105.pdf", "Piping limits")
+    with db.connect() as conn:
+        letters.ensure(conn)
+        conn.execute("INSERT INTO letter_files(document_id,letter,is_letter,reader,read_at) VALUES ('s1','ABCD-L-105',0,2,'2031')")
+    assert _numbers() == []
+    letters.read_files()
+    with db.connect() as conn:
+        assert conn.execute("SELECT letter FROM letter_files").fetchone()["letter"] is None
+
+
+def test_a_loaded_letter_is_counted_while_the_app_still_reads_it_and_then_joins_the_list(monkeypatch):
+    on(monkeypatch)
+    _paper("d1", f"{MINE}00015.pdf", _in(), status="processing")
+    letters.note_file("d1", f"{MINE}00015.pdf", "u1")
+    letters.read_files()
+    got = letters.overview(ALL(), TODAY)
+    assert (got["rows"], got["waiting"], got["problems"]["not_read"]) == ([], 1, [])
+    assert letters.overview(access.AccessScope("u2", frozenset({"d1"})), TODAY)["waiting"] == 0
+    with db.connect() as conn:
+        conn.execute("UPDATE documents SET status='ready'")
+    letters.read_files()
+    assert _numbers() == [A + "15"] and letters.overview(ALL(), TODAY)["waiting"] == 0
+
+
+def test_a_file_a_person_loads_as_a_letter_is_never_lost_even_when_the_library_knew_it(monkeypatch):
+    on(monkeypatch)
+    _paper("d1", f"{MINE}00015.pdf", "")
+    letters.read_files()
+    assert _numbers() == []  # a number in a name alone: nothing says yet that it is a letter
+    letters.note_file("d1", f"{MINE}00015.pdf", "u1")
+    letters.read_files()
+    assert _numbers() == [A + "15"] and _row(A + "15")["unread"]

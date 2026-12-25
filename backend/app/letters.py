@@ -13,6 +13,9 @@ as confirmed. A reply still waiting for a signature answers nothing yet.
 DAYS LATE count from the day the letter asks for, else from the log's own due date, and the row says which. The contract gives no reply time
 for letters, so nothing here says "late by contract".
 
+WHAT IS A LETTER: a paper that reads as one (`letter_reader.is_letter`), a line of the log, an e-mail kept with a letter. A paper that only
+carries such a number in its name counts when a letter of the same series is known or a person loaded it as a letter; else it may be a drawing.
+
 ACCESS (rule 5): a letter is shown only to who may open its file; one known only from the log, only to an administrator. What is not shown is
 counted. Nothing is deleted: a link a person refuses is kept as refused.
 """
@@ -69,7 +72,7 @@ CREATE TABLE IF NOT EXISTS letter_mail (
 );
 """
 #: Raised when the reader changes what it reads: every file is then read again.
-READER = 2
+READER = 3
 #: What a file's name must hold to be looked at; the reader then decides.
 _NAMED = " OR ".join(f"n LIKE '%-{word}-%'" for word in ("L", "LTR", "LET"))
 
@@ -144,6 +147,8 @@ def note_file(document_id: str, name: str, actor: str | None) -> str | None:
             " ON CONFLICT(document_id) DO UPDATE SET letter=excluded.letter, reader=0, name=excluded.name WHERE letter_files.letter IS NULL",
             (document_id, key(named[0]), now(), name),
         )
+        # known from the library already: a person now says that it is a letter
+        conn.execute("UPDATE letter_files SET name=? WHERE document_id=? AND letter=? AND name IS NULL", (name, document_id, key(named[0])))
         held = conn.execute(
             "SELECT letter FROM letter_files WHERE document_id=?", (document_id,)
         ).fetchone()["letter"]
@@ -190,7 +195,7 @@ def read_files() -> int:
                 except Exception as exc:  # noqa: BLE001 - this one is listed as not read; the others go on
                     log_.warning("a letter could not be read (%s)", type(exc).__name__)
             # an attachment carries its letter's number in its name but has none of its own on the page
-            own = bool(found and found.reference and found.subject)
+            own = bool(found and letter_reader.is_letter(found))
             letter = found.reference if own else named[0] if named else None
             conn.execute(
                 "INSERT INTO letter_files(document_id,letter,is_letter,facts,reader,read_at,pictures) VALUES (?,?,?,?,?,?,?) ON CONFLICT(document_id)"
@@ -409,8 +414,9 @@ def _read_all(conn, scope: access.AccessScope):
     rows = [
         (r, scope.unrestricted or scope.may_read_attachment(r["document_id"]))
         for r in conn.execute(
-            "SELECT document_id, letter, is_letter, facts FROM letter_files WHERE letter IS NOT NULL ORDER BY read_at, document_id"
+            "SELECT document_id, letter, is_letter, facts, reader, name FROM letter_files WHERE letter IS NOT NULL ORDER BY read_at, document_id"
         )
+        if _parts(r["letter"])[0].count("-") >= 2  # kept by an earlier reader, which took a standard's number for a letter's
     ]
     # the caller's own files first; of two copies of a letter the one with a page of its own stands in front at the end
     for r, mine in sorted(
@@ -434,14 +440,23 @@ def _read_all(conn, scope: access.AccessScope):
         r["letter"]: json.loads(r["facts"])
         for r in conn.execute("SELECT letter, facts FROM letter_log")
     }
-    named = {r["letter"] for r, _ in rows}
+    held = {r["letter"] for r, _ in rows}
+    told = set(files) | set(log) | {r["letter"] for r in conn.execute("SELECT letter FROM letter_mail")}
+    known_series = {_parts(x)[0] for x in told}
+    # a number in a file's name alone is no letter yet; a paper the app has still to read is only counted
+    named = {
+        r["letter"]
+        for r, _ in rows
+        if r["letter"] in told or (r["reader"] and (r["name"] or _parts(r["letter"])[0] in known_series))
+    }
+    waiting = {r["letter"] for r, _ in rows if not r["reader"]} - named
     # the log and the e-mails were granted to nobody: an administrator reads them, others only the line of a letter they may open. A
     # letter whose file somebody may not open is shut to them, log or no log
     closed = {r["letter"] for r, mine in rows if not mine}
     shut = {
-        x for x in named if x not in opened and (x in closed or not papers.get(x))
+        x for x in held if x not in opened and (x in closed or not papers.get(x))
     }
-    return files, papers, log, twice, opened, named, shut
+    return files, papers, log, twice, opened, named, shut, len(waiting)
 
 
 def _mails(conn) -> dict[str, list[dict]]:
@@ -499,9 +514,10 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
                 "late": 0,
                 "hidden": 0,
                 "problems": {},
+                "waiting": 0,
                 "log_loaded_at": None,
             }
-        files, papers, log, twice, opened, named, shut = _read_all(conn, scope)
+        files, papers, log, twice, opened, named, shut, waiting = _read_all(conn, scope)
         mails = _mails(conn)
         choices = {
             r["letter"]: r
@@ -621,5 +637,6 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
         }
         if scope.is_admin
         else {},
+        "waiting": waiting if scope.is_admin else 0,
         "log_loaded_at": loaded,
     }

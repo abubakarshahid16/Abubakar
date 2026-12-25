@@ -13,7 +13,7 @@ export interface Letter {
 }
 export interface Letters {
   rows: Letter[]; counts: Record<string, number>; late: number; /** Letters this person may not open: counted, never named. */ hidden: number;
-  problems: Partial<Record<"number_missing" | "no_file" | "not_in_log" | "used_twice" | "not_read" | "due_before_dated", string[]>>; log_loaded_at: string | null; may_change: boolean;
+  problems: Partial<Record<"number_missing" | "no_file" | "not_in_log" | "used_twice" | "not_read" | "due_before_dated", string[]>>; /** Loaded letters the app has still to read: not in the list yet. */ waiting: number; log_loaded_at: string | null; may_change: boolean;
 }
 export interface LetterFile { filename: string; state: "loaded" | "known" | "log" | "refused"; words: string; letter: string | null }
 

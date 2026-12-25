@@ -26,9 +26,10 @@ KINDS = (
 )
 
 # "<project>-<contractor>-<company>-L-<number>", with a two-figure year at the end on some letters ("-L-0014-26"). "IQ-L-0001"
-# is an interface query, never a letter.
+# is an interface query, never a letter. Who writes to whom takes three parts before the L: with fewer it is a standard's or a
+# drawing's number ("ABCD-L-105").
 _LETTER_NO = re.compile(
-    r"(?<![A-Za-z0-9-])(?P<series>(?:[A-Za-z0-9]+-){1,6})(?<![IT]Q-)(?<!CFC-)L(?:TR|ET)?-(?P<num>\d{3,6})(?:-(?P<year>\d{2}))?(?![\dA-Za-z])",
+    r"(?<![A-Za-z0-9-])(?P<series>(?:[A-Za-z0-9]+-){3,6})(?<![IT]Q-)(?<!CFC-)L(?:TR|ET)?-(?P<num>\d{3,6})(?:-(?P<year>\d{2}))?(?![\dA-Za-z])",
     re.IGNORECASE,
 )
 _SHORT = re.compile(r"(?<![A-Za-z0-9-])L-(?P<num>\d{3,6})(?![\d-])")
@@ -208,6 +209,7 @@ class Letter:
     reference: str | None  # the letter's own number, capitals, without spaces
     series: str | None  # the part before "L-"
     number: int | None
+    printed: bool  # its number stands on the page itself, not only in the file's name
     subject: str | None
     dated: date | None
     date_doubt: bool  # the printed year is not the year in the letter's own number: a person looks
@@ -222,6 +224,11 @@ class Letter:
     kind: str
     needs_person: bool
     signs: tuple[str, ...]  # what in the letter speaks of contract, money or law
+
+
+def is_letter(found: Letter) -> bool:
+    """Read as a letter for sure: its own number and its subject both stand on the page."""
+    return found.printed and bool(found.subject)
 
 
 def _joined(text: str) -> str:
@@ -359,6 +366,7 @@ def read(text: str | None, filename: str | None = None) -> Letter:
         reference=own,
         series=parts["series"].rstrip("-") if parts else None,
         number=int(parts["num"]) if parts else None,
+        printed=own in numbers(text) if own else False,
         subject=subject or None,
         dated=dated,
         date_doubt=bool(dated and year and dated.year % 100 != int(year)),
