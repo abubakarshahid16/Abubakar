@@ -256,9 +256,17 @@ def test_t10_what_a_card_is_about_for_kjo_and_a_sum_only_when_proven(monkeypatch
     got = client.get("/api/assistant/today").json()
     assert [(c["side"], c["save"], c["sum"]) for c in got["cards"]] == [("lose", first["save"], None), (None, None, None)] and "7,777" in got["note"]
     assert got["cards"][0]["questions"][0]["about"]  # its subject, not only its number
-    analysis = {"unchecked": ["7,777"]}
-    assert assistant_today._sum({"proven": True, "sum": "US$ 500"}, analysis) == "US$ 500"
-    assert all(assistant_today._sum(c, analysis) is None for c in ({"proven": False, "sum": "US$ 500"}, {"proven": True, "sum": "a large amount"}, {"proven": True}))
+
+
+@pytest.mark.parametrize(("said", "shown"), [
+    ("US$ 500", True), ("USD 500.00", True), ("$2.5 million", True), ("US$ 5 million", False), ("US$ 50", False), ("SAR 500", False), ("US$ 2.5", False), ("a large amount", False), (None, False),
+])  # fmt: skip
+def test_t10_a_sum_stands_only_as_a_found_quote_of_the_card_prints_it(said, shown):
+    """One figure alone, a wrong unit or another currency is no proof; nor is a quote of another card, or one that was not found."""
+    quotes = [{"n": 1, "found": True, "quote": "The sum is US$ 500 and at most USD 2.5 million."}, {"n": 2, "found": True, "quote": "US$ 5 million"}, {"n": 3, "found": False, "quote": "US$ 50"}]
+    card = {"proven": True, "sum": said, "sources": [1, 3]}
+    assert assistant_today._sum(card, {"evidence": quotes}) == (said if shown else None)
+    assert assistant_today._sum(card | {"proven": False}, {"evidence": quotes}) is None
 
 
 def test_t10_the_money_question_asks_for_both_lines():

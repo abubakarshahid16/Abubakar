@@ -24,6 +24,8 @@ import { longDay } from "./workTargets";
 
 type Open = (to: Target) => void;
 const TITLE = "Money and risk for KJO";
+/** An older reading of the letters still stands, with its day, but does not lead the page. */
+const FRESH_DAYS = 3;
 const QUESTION = "Where can we lose money, and what should we do?";
 
 const Page = ({ at }: { at: TermPage }) => <LinkButton title={at.name} onClick={() => openPage({ documentId: at.document_id, page: at.page, name: at.name, quote: at.quote })}>{where(at)}</LinkButton>;
@@ -50,7 +52,7 @@ export function useMoneyPart(today: string | undefined, onOpen: Open) {
   const made = t?.state === "ready" && t.made_at ? t.made_at : null;
   const day = made ? saudiDay(made) ?? today : today, on = day === today || !day ? "today" : longDay(day);
   const by = made ? `The AI\u2019s reading, ${on} at ${formatSaudi(made).split(", ")[1] ?? ""}` : "";
-  const points = (made ? t!.cards : []).map((c, i): Point => { const { rest, ...act } = actOn(c, onOpen); return { ids: c.questions.map((q) => q.id), card: c, shown: {
+  const points = (made ? t!.cards : []).map((c, i): Point => { const { rest, ...act } = actOn(c, onOpen); return { ids: c.questions.map((q) => q.id), card: c, by: `${by}. The contract person checks it before anyone acts.`, shown: {
     key: `money-${i}`, title: c.title, sign: <PaperSign type="contract" family={familyOf("contract")} />, proven: c.proven, sum: sumOf(c), stake: c.short ?? (c.text ? firstSentence(c.text) : undefined), advice: c.do ?? undefined, known: answeredWords(c), tone: c.tone === "risk" ? "late" as const : undefined, when: c.tone === "risk" ? "Risk" : "To check",
     note: c.proven === false ? "The app could not prove this point from a contract, a letter or a contractor\u2019s question." : undefined,
     who: c.tag || "nobody named yet", why: <Why c={c} by={by} rest={rest} />, ...act } }; });
@@ -58,7 +60,8 @@ export function useMoneyPart(today: string | undefined, onOpen: Open) {
   const at = cards.findIndex((c) => c.when === "Risk");
   // it stands apart from the reading, among what is counted: so it says itself whose words it is, of when, and who checks
   const lead: Decision | undefined = at < 0 ? undefined : { ...cards[at]!, when: "Most at risk", note: `${by}. The contract person checks it before anyone acts.${cards[at]!.note ? ` ${cards[at]!.note}` : ""}` };
-  return { money, points, /** Nothing went wrong, nothing is running, no point was taken back: its own lines may stand behind a fold. */ calm: !!made && !reading.lost && !t!.trouble && t!.dropped === 0 && t!.cards.length > 0, unproven: t?.note?.includes("Not proven") ? /Not proven[^.]*(?:\.\d[^.]*)*\./.exec(t.note)?.[0] : undefined, time: made ? `${on} at ${formatSaudi(made).split(", ")[1] ?? ""}` : undefined, waiting: !today || reading.waiting, reading, made, by, lead };
+  const calm = !!made && !reading.lost && !t!.trouble && t!.dropped === 0 && t!.cards.length > 0, age = day && today ? (Date.parse(today) - Date.parse(day)) / 86_400_000 : 0;
+  return { money, points, sure: !!made && !reading.lost && !t!.trouble && t!.dropped === 0 && age <= FRESH_DAYS, old: age > FRESH_DAYS, /** Nothing went wrong, nothing is running, no point was taken back: its own lines may stand behind a fold. */ calm, unproven: t?.note?.includes("Not proven") ? /Not proven[^.]*(?:\.\d[^.]*)*\./.exec(t.note)?.[0] : undefined, time: made ? `${on} at ${formatSaudi(made).split(", ")[1] ?? ""}` : undefined, waiting: !today || reading.waiting, reading, made, by, lead };
 }
 
 /** Whose words the points about money are, what speaks against them, and how to ask again. */

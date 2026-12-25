@@ -85,7 +85,7 @@ export function ReadingAsk({ reading: { today: t, lost, start }, again, againWor
 }
 
 /** A point of a reading: the questions it rests on, the reading's own card, and what the page draws of it. */
-export interface Point { ids: string[]; card: TodayCard; shown: Decision }
+export interface Point { ids: string[]; card: TodayCard; shown: Decision; /** Whose words it is and when it was read. */ by?: string }
 /** One order out of two readings: a later point that rests on a question of an earlier one is a part of that matter, whole, never a second decision beside it. What KJO has answered already stays in view. */
 export function oneOrder(points: Point[]): Decision[] {
   const kept: Point[] = [];
@@ -98,22 +98,22 @@ export function oneOrder(points: Point[]): Decision[] {
 }
 
 /** What the page knows beside the reading of the day: the points about money, what the contract gives us and until when, and what is late with us. */
-export interface Beside { points: Point[]; /** When the money was read, in words. */ time?: string; /** Which of its figures code could not prove. */ unproven?: string; rights?: Decision[]; late?: Decision[] }
+export interface Beside { points: Point[]; /** When the money was read, in words. */ time?: string; /** The letters and the contract were read, whole, and every point of it stands here. */ sure?: boolean; /** That reading is more than three days old: it no longer leads the page. */ old?: boolean; /** Which of its figures code could not prove. */ unproven?: string; rights?: Decision[]; late?: Decision[] }
 /** THE FOUR QUESTIONS OF A MANAGER (owner, 25 Dec 2026: "we have to talk about our interest, what benefit"). Each point stands under the question it
  *  answers; one that names a saving too stands under that question as well, with its own sentence. An older reading of the day does not say what its
  *  points are about: they stand last, sorted by nobody. */
-export function kjoQuestions(day: Point[], { points: money, rights = [], late = [] }: Beside, /** The papers were read today. */ read: boolean): { /** The matter to decide first; none when nothing proves it. */ first?: Decision; questions: Question[]; rest: Decision[] } {
-  const all = [...money.map((p) => ({ ...p, side: p.card.side ?? "lose" })), ...day.map((p) => ({ ...p, side: p.card.side ?? null }))];
-  const first = all.find((p) => p.card.tone === "risk" && p.card.proven !== false) ?? all.find((p) => p.card.tone === "risk") ?? all[0];
+export function kjoQuestions(day: Point[], { points: money, rights = [], late = [], old = false }: Beside, /** Everything was read, and no point is missing or unsorted: only then "found none" is true. */ sure: boolean): { /** The matter to decide first, and whose words it is; none when nothing proves it. */ first?: Decision; by?: string; questions: Question[]; rest: Decision[] } {
+  const paid = money.map((p) => ({ ...p, side: p.card.side ?? "lose" })), asked = day.map((p) => ({ ...p, side: p.card.side ?? null })), all = old ? [...asked, ...paid] : [...paid, ...asked];
+  const first = all.find((p) => p.card.tone === "risk" && p.card.proven !== false) ?? all.find((p) => p.card.proven !== false);
   const marked = all.map((p) => (p === first ? { ...p, shown: { ...p.shown, when: ["Decide first", p.shown.when?.startsWith("By ") ? p.shown.when.replace(/^By/, "by") : ""].filter(Boolean).join(", "), first: true } } : p));
   const of = (side: string) => oneOrder([...marked].filter((p) => p.side === side).sort((a, b) => rank(a, first) - rank(b, first)));
   const saved = marked.filter((p) => p.card.save && p.side !== "save").map((p) => ({ ...p, shown: { ...p.shown, key: `${p.shown.key}-save`, title: p.card.save!.replace(/\.$/, ""), stake: `Goes with: ${p.shown.title}.`, first: undefined, advice: undefined, sum: undefined, when: undefined, tone: undefined } }));
-  const none = (words: string) => (read ? `The AI found no point about this in today\u2019s papers. ${words}` : "The AI has not read the papers today. Ask below.");
-  return { first: first && first.card.proven !== false ? marked[all.indexOf(first)]!.shown : undefined, rest: oneOrder(marked.filter((p) => p.side === null)), questions: [
+  const none = (words: string) => (sure ? `The AI found no point about this in the papers it read. ${words}` : "Not known now: the AI\u2019s reading for this is missing, old or not complete. Ask again below.");
+  return { first: first ? marked[all.indexOf(first)]!.shown : undefined, by: first?.by, rest: oneOrder(marked.filter((p) => p.side === null)), questions: [
     { key: "lose", tone: "lose", ask: "Where can KJO lose money?", points: of("lose"), none: none("That does not prove that there is none.") },
     { key: "save", tone: "save", ask: "Where can KJO save money or claim a credit?", points: [...of("save"), ...oneOrder(saved)], none: none("Ask the contract person when the contractor\u2019s work gets less.") },
     { key: "delay", tone: "delay", ask: "What can delay the project, or waits for KJO?", points: [...of("delay"), ...late], none: none("Nothing with a known date is late with KJO.") },
-    { key: "right", tone: "right", ask: "Which rights and time limits run out?", points: [...rights, ...of("right")], none: "The app has no contract day that it can prove on its page." },
+    { key: "right", tone: "right", ask: "Which rights and time limits run out?", points: [...rights, ...of("right")], none: "No contract day that the app can prove is shown now." },
   ] };
 }
 const rank = (p: { card: TodayCard }, first?: { card: TodayCard }) => (p.card === first?.card ? 0 : p.card.proven === false ? 2 : 1);
@@ -129,12 +129,13 @@ export function dayOf(t: Today, day: string, beside: Beside, onOpen: (to: Target
   const of = t.made_at ? saudiDay(t.made_at) ?? "" : "", again = !!t.looked_at && saudiDay(t.looked_at) === day;
   const made = t.state === "ready" && !!t.made_at && (of === day || again || (!!t.trouble && of >= daysBefore(day, 3))), fresh = made && t.cards.length > 0;
   const at = made ? `${of === day ? "today" : `on ${longDay(of)}`} at ${time(t.made_at!)}${again && of !== day ? `, looked at again today at ${time(t.looked_at!)}: nothing new` : ""}` : "";
-  const points = (fresh ? t.cards : []).map((c, i): Point => { const { rest: all, ...act } = actOn(c, onOpen), rest = all.filter((r) => !c.questions.some((q) => q.id === r.key)), said = c.short ?? c.text ?? undefined; return { ids: c.questions.map((q) => q.id), card: c, shown: {
+  const points = (fresh ? t.cards : []).map((c, i): Point => { const { rest: all, ...act } = actOn(c, onOpen), rest = all.filter((r) => !c.questions.some((q) => q.id === r.key)), said = c.short ?? c.text ?? undefined; return { ids: c.questions.map((q) => q.id), card: c, by: `The AI\u2019s reading, ${at}. An engineer checks it before anyone acts.`, shown: {
     key: `${i}-${c.title}`, title: c.title, proven: c.proven, stake: said, sum: sumOf(c), advice: c.do ?? undefined, known: answeredWords(c), who: actor(c.tag), sign: <PaperSign type="correspondence" family={familyOf("correspondence")} />, when: i === 0 && c.do && t.decide?.by ? `By ${t.decide.by}` : c.tone === "risk" ? "Risk" : undefined, tone: c.tone === "risk" ? "late" : undefined,
     note: c.proven === false ? "No contract, standard or contractor text is quoted for this point." : undefined,
     about: c.questions.map((q) => ({ key: q.id, name: q.about ? `${q.ref}: ${q.about}` : q.ref, onOpen: () => onOpen({ view: "technicalQueries", id: q.id }) })),
     why: (c.text && c.text !== said) || rest.length > 0 ? <Why c={c.text === said ? { ...c, text: null } : c} rest={rest} /> : undefined, ...act } }; });
-  return { made, fresh, at, ...(fresh || beside.points.length > 0 ? kjoQuestions(points, beside, made) : { first: undefined, questions: null, rest: [] }) };
+  const sure = made && t.dropped === 0 && !t.trouble && t.cards.every((c) => !!c.side) && beside.sure === true;
+  return { made, fresh, at, sure, ...(fresh || beside.points.length > 0 ? kjoQuestions(points, beside, sure) : { first: undefined, by: undefined, questions: null, rest: [] }) };
 }
 export function TodayView({ day, actions, lead, beside = { points: [] }, also, calm = true, waiting, quick, counted, onOpen, reading }: PartProps & { reading: ReturnType<typeof useReading> }) {
   const t = reading.today;

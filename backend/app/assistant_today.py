@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -209,10 +210,27 @@ def _answered(card: dict[str, Any]) -> list[str]:
     return sorted(q["ref"] for q in card["questions"] if q.get("status") in chat_analyst.ANSWERED)  # a reading made before the card kept them
 
 
+#: One printed amount: its currency before or after it, the figure, and the word that makes it a thousand or a million.
+_COIN = r"(?:US\s?\$|USD|\$|SAR|SR|KWD|KD|EUR|€)"
+_AMOUNT = re.compile(rf"(?P<a>{_COIN})?\s?(?<![\d.,])(?P<n>\d[\d,]*(?:\.\d+)?)\s?(?P<w>thousand|million|billion|mn|m|k|bn)?(?![\w%])\s?(?P<b>{_COIN})?", re.I)
+_WORD = {"mn": "million", "m": "million", "k": "thousand", "bn": "billion"}
+
+
+def _amount(m: re.Match[str]) -> tuple[str, str, str]:
+    coin = re.sub(r"\s", "", (m["a"] or m["b"] or "").upper())
+    figure = m["n"].replace(",", "")
+    word = (m["w"] or "").lower()
+    return {"US$": "USD", "$": "USD", "SR": "SAR", "KD": "KWD", "€": "EUR"}.get(coin, coin), figure.rstrip("0").rstrip(".") if "." in figure else figure, _WORD.get(word, word)
+
+
 def _sum(card: dict[str, Any], analysis: dict[str, Any]) -> str | None:
-    """The amount a card names, only when the card is proven and code found every figure of the amount on the pages read."""
+    """The amount a card names, only when a quote of the card, found on its page, prints that same amount: figure, "million" and currency together."""
     said = card.get("sum") or ""
-    return said if card["proven"] and any(c.isdigit() for c in said) and not any(n in said for n in analysis["unchecked"]) else None
+    asked = [_amount(m) for m in _AMOUNT.finditer(said)]
+    if not card["proven"] or not asked:
+        return None
+    behind = [e["quote"] for e in analysis["evidence"] if e["found"] and e.get("quote") and e["n"] in (card.get("sources") or [])]
+    return said if any(set(asked) <= {_amount(m) for m in _AMOUNT.finditer(q)} for q in behind) else None
 
 
 def _about(scope: AccessScope, ids: set[str]) -> dict[str, str]:

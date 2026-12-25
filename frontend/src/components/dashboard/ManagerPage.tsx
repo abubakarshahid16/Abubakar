@@ -30,18 +30,18 @@ const n = (v: number) => v.toLocaleString("en-US");
 const NOBODY = "nobody named yet";
 
 /** What the band says beside the counts: the first matter to decide, how many points cost or save, and the contract's next day. */
-export interface Stand { first?: Decision; tally?: TallyRow[]; next?: { left: number; of?: number; name: string; when: string; words?: string; onGo: () => void } }
+export interface Stand { first?: Decision; /** Whose words the first matter is, and who checks it. */ by?: string; tally?: TallyRow[]; next?: { left: number; of?: number; name: string; when: string; words?: string; onGo: () => void } }
 /** THE FIRST VIEW: what to decide first, or without a reading how the questions stand; then the drawn figures, each opening its own list. */
 export function ManagerBand({ work, today, eyebrow, note, actions, stand = {}, onOpen, children }: { work: Work; today: string; eyebrow: string; note?: string; actions?: ReactNode; stand?: Stand; onOpen: Open; children?: ReactNode }) {
-  const all = openAll(work), title = standingTitle(work), lead = otherWork(work, title === null), { first, tally, next } = stand, busy = inWork(work); // without open questions the headline is about the other work itself
-  const whole = wholeOf(work, today), settled = whole[0]!.value;
+  const all = openAll(work), title = standingTitle(work), lead = otherWork(work, title === null && !stand.first), { first, by, tally, next } = stand, busy = inWork(work); // without open questions and without a matter of the AI's the headline is about the other work itself
+  const whole = wholeOf(work, today);
   return (
     <section className="kit-band" aria-labelledby="dashboard-title">
-      {first ? <TopLead id="dashboard-title" eyebrow={eyebrow} tag="Decide first" title={first.title} words={[first.stake, first.sum && `Sum: ${first.sum}.`].filter(Boolean).join(" ")} known={first.known} who={first.who} go={first.go} onGo={first.onGo} actions={actions} note={note} />
+      {first ? <TopLead id="dashboard-title" eyebrow={eyebrow} tag="Decide first" title={first.title} words={[first.stake, first.sum && `Sum: ${first.sum}.`].filter(Boolean).join(" ")} known={first.known} who={first.who} go={first.go} onGo={first.onGo} actions={actions} by={by} note={note} />
         : <TopLead id="dashboard-title" eyebrow={eyebrow} title={title ?? workHeadline(work)} actions={actions} note={note} />}
       {all > 0 || tally || next ? <TopTiles>
         {tally ? <TopTile title="What KJO can lose or save"><Tally rows={tally} /></TopTile> : null}
-        {all > 0 ? <TopTile tone="wide" title={settled > 0 ? `${n(all + settled)} contractor questions and letters: ${n(all)} still open` : `${n(all)} contractor questions and letters are open`}>
+        {all > 0 ? <TopTile tone="wide" title={`${n(all)} contractor ${all === 1 ? "question or letter is" : "questions and letters are"} still open`}>
           <Whole label="Contractor questions and letters" parts={whole} rows={standing(work, today).map((f) => ({ key: f.key, tone: f.key, value: f.value, name: f.name, change: f.change, parts: f.parts.map((p) => ({ key: p.kind.id, words: p.words, onOpen: () => onOpen(openKind(p.kind, `${p.kind.search ?? "?"}${p.kind.search ? "&" : ""}show=${p.show}`)) })) }))} />
           <p>{busy > 0 ? `Another ${n(busy)} of the open ones ${busy === 1 ? "is" : "are"} still in work. ` : ""}TQ: a technical question. CFC: a conflict the contractor found in the papers.</p>
         </TopTile> : null}

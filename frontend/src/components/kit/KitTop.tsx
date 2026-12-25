@@ -11,7 +11,7 @@ import "./kitTop.css";
 const n = (value: number) => value.toLocaleString("en-US");
 
 /** The one matter that comes first, as the page's own headline. */
-export function TopLead({ id, tag, title, words, known, who, go, onGo, eyebrow, actions, note }: { id: string; tag?: string; title: string; words?: string; /** A fact to know before acting. */ known?: string; who?: string; go?: string; onGo?: () => void; eyebrow?: string; actions?: ReactNode; note?: string }) {
+export function TopLead({ id, tag, title, words, known, who, go, onGo, eyebrow, actions, by, note }: { /** Whose words it is, when they were made, and who checks them. */ by?: string; id: string; tag?: string; title: string; words?: string; /** A fact to know before acting. */ known?: string; who?: string; go?: string; onGo?: () => void; eyebrow?: string; actions?: ReactNode; note?: string }) {
   return (
     <div className="kit-top">
       <div className="kit-top__text">
@@ -19,6 +19,7 @@ export function TopLead({ id, tag, title, words, known, who, go, onGo, eyebrow, 
         <h1 id={id} className="kit-band__title">{tag ? <><span className="kit-top__tag">{tag}</span>{" "}</> : null}{title}</h1>
         {words ? <p className="kit-top__words">{words}</p> : null}
         {known ? <p className="kit-top__words"><strong>Known already:</strong> {known}</p> : null}
+        {by ? <p className="kit-band__updated">{by}</p> : null}
         {go || who ? <p className="kit-top__act">{go ? <button type="button" className="kit-btn kit-btn--primary" onClick={onGo}>{go}</button> : null}{who ? <span>Who: {who}</span> : null}</p> : null}
         {note ? <p className="kit-band__updated">{note}</p> : null}
       </div>
@@ -34,7 +35,7 @@ export function TopTile({ title, tone, children }: { title: string; /** The midd
   return <section className={`kit-tile${tone ? ` kit-tile--${tone}` : ""}`} aria-label={title}><h2>{title}</h2>{children}</section>;
 }
 
-export interface TallyRow { key: "lose" | "save" | "delay"; value: number; words: string; /** What they are called. */ names: string[]; /** Said when there is none. */ none: string; onOpen: () => void }
+export interface TallyRow { key: "lose" | "save" | "delay"; value: number; words: string; /** What they are called. */ names: string[]; /** What stands beside them without a proof. */ more?: string; /** Said when there is none. */ none: string; onOpen: () => void }
 /** How many points are of each kind, one block a point; each row goes to its points. */
 export function Tally({ rows }: { rows: TallyRow[] }) {
   return (
@@ -42,7 +43,8 @@ export function Tally({ rows }: { rows: TallyRow[] }) {
       {rows.map((r) => (
         <li key={r.key} className={`kit-tally__row kit-tally__row--${r.key}`}>
           <button type="button" className="kit-open" onClick={r.onOpen}>
-            {r.value > 0 ? <><strong>{n(r.value)}</strong> <span className="kit-tally__words">{r.words}</span><span className="kit-tally__blocks" aria-hidden="true">{Array.from({ length: Math.min(r.value, 12) }, (_, i) => <i key={i} />)}</span> <span className="kit-tally__names">{r.names.slice(0, 2).join("; ")}{r.names.length > 2 ? `; and ${r.names.length - 2} more` : ""}</span></> : <span className="kit-tally__words">{r.none}</span>}
+            {r.value > 0 ? <><strong>{n(r.value)}</strong> <span className="kit-tally__words">{r.words}</span><span className="kit-tally__blocks" aria-hidden="true">{Array.from({ length: Math.min(r.value, 12) }, (_, i) => <i key={i} />)}</span> <span className="kit-tally__names">{r.names.slice(0, 2).join("; ")}{r.names.length > 2 ? `; and ${r.names.length - 2} more` : ""}</span></> : r.none ? <span className="kit-tally__words">{r.none}</span> : null}
+            {r.more ? <span className="kit-tally__names">{r.more}</span> : null}
           </button>
         </li>
       ))}

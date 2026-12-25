@@ -8,7 +8,7 @@ import "./kitStanding.css";
 import "./kitWork.css"; // the colours of the shares
 
 
-export interface Figure { key: string; value: number; name: string; /** What it is made of, each part opening its own list. */ parts: Array<{ key: string; words: string; onOpen: () => void }>; /** Said when it is made of nothing. */ none?: string; /** What moved lately. */ change?: string; tone: "late" | "soon" | "engineer" | "send" }
+export interface Figure { key: string; value: number; name: string; /** What it is made of, each part opening its own list. */ parts: Array<{ key: string; words: string; onOpen: () => void }>; /** What moved lately. */ change?: string; tone: "late" | "soon" | "engineer" | "send" }
 
 const W = 640, H = 210, LEFT = 8, RIGHT = 92, TOP = 30, FLOOR = 178;
 /** A sum that grows week by week up to its limit: a line with its named points. */

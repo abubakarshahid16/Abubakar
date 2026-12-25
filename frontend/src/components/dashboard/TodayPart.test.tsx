@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import type { Today, TodayCard } from "../../api/today";
-import { kjoQuestions, TodayPart, type Point } from "./TodayPart";
+import { dayOf, kjoQuestions, TodayPart, type Point } from "./TodayPart";
 
 const READY: Today = { allowed: true, state: "ready", made_at: "2026-03-10T06:30:00Z", headline: "One reply leaves out the limit.", against: "The form may be older.", decide: { what: "Who reads it again?", who: "Piping" }, limits: null, dropped: 0, note: null,
   cards: [{ title: "The limit is missing", text: "The reply names no limit.", tone: "risk", questions: [{ id: "q1", ref: "TQ-0001" }] }] };
@@ -137,9 +137,24 @@ it("each point stands under the question it answers; one that names a saving too
 
 it("a question without a point says so, and never that there is nothing", () => {
   const none = (read: boolean) => kjoQuestions([], { points: [] }, read).questions.map((x) => x.none);
-  expect(none(true)[1]).toMatch(/^The AI found no point about this in today\u2019s papers\./);
-  expect(none(false)[0]).toBe("The AI has not read the papers today. Ask below.");
-  expect(none(true)[3]).toBe("The app has no contract day that it can prove on its page.");
+  expect(none(true)[1]).toMatch(/^The AI found no point about this in the papers it read\./);
+  expect(none(false)[0]).toBe("Not known now: the AI\u2019s reading for this is missing, old or not complete. Ask again below.");
+  expect(none(true)[3]).toBe("No contract day that the app can prove is shown now.");
+});
+
+it("says \"none found\" only after both readings are whole and sorted, and lets neither an unproven point nor an old reading lead", () => {
+  const card = { title: "A", text: "T.", tone: "risk", proven: true, questions: [], papers: [], side: "delay" } as unknown as TodayCard;
+  const t = { allowed: true, state: "ready", made_at: "2026-03-10T05:00:00+00:00", cards: [card], dropped: 0, headline: "H" } as unknown as Today;
+  const sure = (day: Partial<Today>, money: boolean | undefined) => dayOf({ ...t, ...day }, "2026-03-10", { points: [], sure: money }, vi.fn()).sure;
+  expect(sure({}, true)).toBe(true);
+  expect([sure({}, false), sure({}, undefined), sure({ dropped: 1 }, true), sure({ trouble: "x" }, true), sure({ cards: [{ ...card, side: undefined }] }, true), sure({ made_at: "2026-03-01T05:00:00+00:00" }, true)]).toEqual(Array(6).fill(false));
+  const point = (title: string, proven: boolean, tone = "risk") => ({ ids: [title], by: `by ${title}`, card: { ...card, title, proven, tone } as TodayCard, shown: { key: title, title } });
+  const first = (day: Point[], money: Point[], old = false) => { const got = kjoQuestions(day, { points: money, old }, true); return [got.first?.title, got.by]; };
+  expect(first([point("day", true)], [point("money", true)])).toEqual(["money", "by money"]);
+  expect(first([point("day", true)], [point("money", true)], true)).toEqual(["day", "by day"]);
+  expect(first([point("day", true, "calm")], [point("money", false)])).toEqual(["day", "by day"]);
+  expect(first([], [point("money", false)])).toEqual([undefined, undefined]);
+  expect(kjoQuestions([], { points: [point("money", false)] }, true).questions.flatMap((q) => q.points.map((p) => p.first))).toEqual([undefined]);
 });
 
 it("nothing is drawn that would change under the reader's hand: neither the counted cards nor the AI's before both readings are known", async () => {

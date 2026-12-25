@@ -20,7 +20,7 @@ const split = (of: readonly WorkKind[], what: (k: WorkKind) => number) => {
   return parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
 };
 
-export interface Standing { key: "late" | "soon" | "engineer" | "send"; value: number; name: string; parts: Array<{ kind: WorkKind; words: string; /** The filter of the questions' page that holds exactly these; the letters' page has one for the late ones, and lists the rest by their date. */ show: string }>; none: string; change?: string }
+export interface Standing { key: "late" | "soon" | "engineer" | "send"; value: number; name: string; parts: Array<{ kind: WorkKind; words: string; /** The filter of the questions' page that holds exactly these; the letters' page has one for the late ones, and lists the rest by their date. */ show: string }>; change?: string }
 
 /** All open questions and letters: what each figure is a part of. */
 export const openAll = (work: Work) => sum(asked(work), (k) => (isLetter(k) ? (k.answer_wanted ?? 0) + (k.answer_written ?? 0) : k.stages ? k.stages.app + k.stages.engineer + k.stages.send : 0));
@@ -35,10 +35,10 @@ export function standing(work: Work, today: string): Standing[] {
   const since = sure ? written.map((k) => k.since!).sort()[0] : undefined;
   const late = sum(all, lateOf), soon = sum(all, soonOf), old = since ? daysBetween(since, today) : 0;
   return [
-    { key: "late", value: late, name: "Past their date", parts: parts(lateOf, "overdue"), none: "none that the app knows of", change: fresh === 0 ? undefined : fresh === late ? "all in the last 7 days" : `${n(fresh)} of them in the last 7 days` },
-    { key: "soon", value: soon, name: "Due within a week", parts: parts(soonOf, "soon"), none: "none with a known date", change: soon > 0 && next !== undefined ? `the first ${next === 0 ? "today" : next === 1 ? "tomorrow" : `in ${next} days`}` : undefined },
-    { key: "engineer", value: sum(questions, engineer), name: "Written, an engineer must check", parts: parts(engineer, "waiting"), none: "none", change: old > 1 ? `the oldest came ${n(old)} days ago` : undefined },
-    { key: "send", value: sum(questions, send), name: "Approved, no sending recorded", parts: parts(send, "approved"), none: "none", change: sum(questions, send) > 0 ? "check which went out" : undefined },
+    { key: "late", value: late, name: "Past their date", parts: parts(lateOf, "overdue"), change: fresh === 0 ? undefined : fresh === late ? "all in the last 7 days" : `${n(fresh)} of them in the last 7 days` },
+    { key: "soon", value: soon, name: "Due within a week", parts: parts(soonOf, "soon"), change: soon > 0 && next !== undefined ? `the first ${next === 0 ? "today" : next === 1 ? "tomorrow" : `in ${next} days`}` : undefined },
+    { key: "engineer", value: sum(questions, engineer), name: "Written, an engineer must check", parts: parts(engineer, "waiting"), change: old > 1 ? `the oldest came ${n(old)} days ago` : undefined },
+    { key: "send", value: sum(questions, send), name: "Approved, no sending recorded", parts: parts(send, "approved"), change: sum(questions, send) > 0 ? "check which went out" : undefined },
   ];
 }
 
@@ -95,6 +95,6 @@ export function lateness(work: Work): { title: string; note: string; kinds: Work
 /** All questions and letters as one whole, each counted once: settled, late, due within a week, and the other open ones. */
 export function wholeOf(work: Work, today: string): Array<{ key: "done" | "late" | "soon" | "rest"; value: number; words: string }> {
   const at = (key: string) => standing(work, today).find((s) => s.key === key)!.value, late = at("late"), soon = at("soon");
-  return [{ key: "done", value: sum(work.kinds.filter((k) => isQuestion(k) && k.stages), (k) => k.stages!.record + k.stages!.done), words: "with a KJO reply on record, or closed" }, { key: "late", value: late, words: "past their date" },
+  return [{ key: "done", value: sum(work.kinds.filter((k) => isQuestion(k) && k.stages), (k) => k.stages!.record + k.stages!.done), words: "TQs and CFCs with a KJO reply on record, or closed" }, { key: "late", value: late, words: "past their date" },
     { key: "soon", value: soon, words: "due within a week" }, { key: "rest", value: Math.max(0, openAll(work) - late - soon), words: "later, or without a date" }];
 }
