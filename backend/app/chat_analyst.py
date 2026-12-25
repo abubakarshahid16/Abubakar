@@ -400,6 +400,8 @@ def answer(question: str, *, user_id: str | None, is_admin: bool, allowed: froze
         return _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, say, run, with_questions, seconds, first)
     except Exception as exc:  # noqa: BLE001 - the person's question is still answered, by the ways below; only the kind of fault is logged
         log.warning("analyst: no answer (%s)", type(exc).__name__)
+        if first is not None:
+            first("")
         return None
     finally:
         _SLOTS.release()
@@ -513,7 +515,7 @@ def _headline(text: str) -> str:
         words = _said(json.loads(m[1]), 320)
     except ValueError:
         return ""
-    return "" if re.search(r'["\u201c\u201d]', words) else words  # words given as a quote are shown only after they were found on their page
+    return "" if re.search(r"[\"\u201c\u201d\u00ab\u00bb]|(?:^|[\s(])['\u2018]\w", words) else words  # words given as a quote are shown only after they were found on their page
 
 
 def _object(text: str) -> dict[str, Any] | None:

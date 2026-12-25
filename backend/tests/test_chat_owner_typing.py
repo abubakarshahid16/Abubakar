@@ -55,6 +55,11 @@ def test_a_word_put_right_is_said():
     ("how many tqs from sample steel and how many cfcs", "**3 TQs** from Sample Steel Co", "**4 CFCs** in all"),
     ("which tqs are late and which cfcs are due today", "**2 TQs** overdue", "**0 CFCs** due on 24 Dec 2026"),
     ("which tqs are late and which are open", "**2 TQs** overdue", "**5 TQs** still open"),
+    ("how many overdue tqs and how many of those are from sample steel", "**2 TQs** overdue", "Of those, **1 TQ** from Sample Steel Co"),
+    ("which tqs are late and which of them are from sample steel", "**2 TQs** overdue", "Of those, **1 TQ** from Sample Steel Co"),
+    ("how many open tqs and how many of them from civil", "**5 TQs** still open", "Of those, **1 TQ** of discipline CIVIL"),
+    ("how many tqs came this week and how many of those are open", "**3 TQs** received since 20 Dec 2026", "Of those, **3 TQs** still open"),
+    ("how many tqs from sample steel and which ones are late", "**3 TQs** from Sample Steel Co", "Of those, **1 TQ** overdue"),
     ("how many tq how many cfc", "**7 TQs** in all", "**4 CFCs** in all"),
 ))  # fmt: skip
 def test_two_questions_in_one_line_both_get_their_number(question, first, second):
@@ -67,6 +72,7 @@ def test_two_questions_in_one_line_both_get_their_number(question, first, second
 @pytest.mark.parametrize("question", (
     "how many tqs from sample steel and how many are late", "how many tqs came this week and how many approved",
     "how many tqs are late and why", "how many tqs are open and what do they ask", "how many tqs did the engineer reject", "which tq is most urgent for piping",
+    "how many tqs and how many cfcs are late", "how many tqs and how many cfcs came this week", "how many tqs were not checked by contractor", "tqs waiting for engine",
     "how many tqs replied by engineer", "which engineer checks tqs",
 ))  # fmt: skip
 def test_what_code_cannot_place_whole_is_still_read_by_claude(question):
@@ -97,7 +103,9 @@ def test_the_letters_are_counted_as_their_own_page_does(monkeypatch):
         assert out["context_document_ids"] == ["d1", "d2", "d3", "d4", "d5"]
 
 
-@pytest.mark.parametrize("question", ("what does letter 38 say", "letter from contractor about delay", "is there a letter about the pump", "write a letter", "what does the letter say", "how many tqs and letters are open"))
+@pytest.mark.parametrize("question", ("what does letter 38 say", "letter from contractor about delay", "is there a letter about the pump", "write a letter", "how many letters today", "which letters did contractor not reply", "how many letters are waiting for contractor", "how many answered letters",
+    "how many letters did we answer", "which contractor has late letters", "which is the latest letter", "which better answer", "what is better to answer now", "which latter is open", "how many litter", "how many letters did we reply to",
+    "what does the letter say", "how many tqs and letters are open"))
 def test_what_a_letter_says_is_for_the_papers(question):
     assert not chat_quick.asks_letters(question)
 

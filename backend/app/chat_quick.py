@@ -79,22 +79,31 @@ def asks_unsigned_reviews(question: str) -> bool:
     return bool(has & {"review", "reviews"}) and ("unsigned" in has or bool(signing and waits)) and not (has & {"by", "from"})
 
 
-#: "how many letters", "which letters are late", "letter pending from contractor": the letters as their own page counts them.
+#: "how many letters", "which letters are late", "letters that need our reply": only what `_letters` answers whole. A day, a subject, an answered
+#: letter or what the contractor owes us is no word of this list, so such a question goes on to the ways that read it.
 _LETTERS = frozenset(
-    "letter letters which what all list show me us my our the are is a any an of in on to for from do does did we i have has had how many much count total number please you can tell app now today "
-    "late overdue pending waiting wait waits need needs needing reply replies answer answers answered replied open still not no yet without contractor contractors came received there status and".split()
+    "which what all list show me us our the are is a any an of in on to for from do does did we i have has had how many much count total number please you can tell app "
+    "late overdue pending waiting wait waits need needs needing reply replies open still contractor contractors came received there and that".split()
 )
+_LETTER = frozenset("letter letters leter leters lettr lettrs lettes leterr leterrs letr letrs".split())
+_ASKS_LETTERS = {**_SHORT, "r": "are", "hw": "how", "hwo": "how", "wich": "which", "whch": "which", "mny": "many", "recieved": "received", "recived": "received", "ovrdue": "overdue", "replys": "replies", "contarctor": "contractor", "contracter": "contractor"}
 
 
 def asks_letters(question: str) -> bool:
     """A count or a list of letters, in these words only: what a letter SAYS, or one letter of a number, is for the papers."""
     words = re.findall(r"[a-z]+|\d+", re.sub(r"['\u2019]", "", (question or "").lower()))
-    said = [w if w in _LETTERS else next(iter(difflib.get_close_matches(w, _LETTERS, n=1, cutoff=0.8)), None) if len(w) >= 5 else {**_SHORT, "r": "are", "hw": "how", "hwo": "how", "wich": "which", "mny": "many"}.get(w) for w in words]
-    if not said or len(said) > 16 or None in said or not set(said) & {"letter", "letters"}:
+    said = [_ASKS_LETTERS.get(w, w) for w in words]
+    rest = {w for w in said if w not in _LETTER}
+    if len(said) > 16 or len(rest) == len(set(said)) or rest - _LETTERS:
         return False
-    if re.search(r"\bletters? (?:no|number)\b|\b(?:the|a|this|my) letter\b", " ".join(said)):
-        return False  # one letter is meant
-    return bool(set(said) & {"how", "count", "total", "number", "which", "what", "list", "show", "any", "late", "overdue", "pending", "waiting", "open", "need", "needs", "status", "all"})
+    text = " ".join("letters" if w in _LETTER and w[-1] == "s" else "letter" if w in _LETTER else w for w in said)
+    if re.search(r"\bletters? number\b|\b(?:the|a|this|my|what) letter\b|\b(?:which|what) contractors?\b", text):
+        return False  # one letter is meant, or a contractor
+    if rest & {"contractor", "contractors"} and rest & {"reply", "replies", "waiting", "wait", "waits", "need", "needs", "needing", "pending", "open"}:
+        return False  # who owes whom?
+    if "did" in rest and rest & {"reply", "replies"}:
+        return False  # what we answered already
+    return bool(rest & {"how", "count", "total", "number", "which", "what", "list", "show", "any", "late", "overdue", "pending", "waiting", "open", "need", "needs", "all"})
 
 
 def _letters(scope, today) -> dict:

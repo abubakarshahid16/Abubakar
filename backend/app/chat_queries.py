@@ -165,11 +165,11 @@ _BEFORE_APPROVAL = frozenset(["pending", "awaiting", "waiting", "for", "my", "ou
 _SHORT = {"tmrw": "tomorrow", "tmr": "tomorrow", "tmrow": "tomorrow", "2moro": "tomorrow", "2day": "today", "tdy": "today", "yday": "yesterday", "ystrdy": "yesterday", "snt": "sent", "recd": "received",
           "rcvd": "received", "apprvd": "approved", "aprvd": "approved", "apprd": "approved", "whats": "what is", "wats": "what is", "wht": "what", "wat": "what", "whch": "which", "hw": "how", "mny": "many",
           "wk": "week", "mnth": "month", "ths": "this", "lst": "last", "nxt": "next", "qry": "query", "qries": "queries", "tq's": "tqs", "wich": "which", "whcih": "which", "wihch": "which", "whichh": "which", "tis": "this", "thsi": "this", "teh": "the", "hwo": "how", "hwow": "how", "chek": "check", "chekc": "check", "chk": "check",
-          "wen": "when", "shw": "show", "opne": "open", "opn": "open", "oldst": "oldest", "cnt": "count", "nedd": "need", "ned": "need", "latr": "late", "lat": "late", "wrk": "work", "todya": "today", "toady": "today", "tday": "today",
+          "wen": "when", "shw": "show", "opne": "open", "opn": "open", "oldst": "oldest", "cnt": "count", "nedd": "need", "ned": "need", "latr": "late", "wrk": "work", "todya": "today", "toady": "today", "tday": "today",
           "wit": "with", "frm": "from", "repli": "reply", "rply": "reply", "ansr": "answer", "answrd": "answered", "urgnt": "urgent", "giv": "give", "gve": "give", "wek": "week", "weak": "week", "shoud": "should", "shuld": "should", "shud": "should", "didnt": "didn t", "isnt": "isn t", "arent": "aren t", "hasnt": "hasn t",
           "havent": "haven t", "wasnt": "wasn t", "werent": "weren t", "tqz": "tqs", "tsq": "tqs", "cfsc": "cfcs", "ccf": "cfc"}  # fmt: skip
 #: Real words that look like one of the above and are not it: never "repaired".
-_NOT_SPELLED = frozenset(["reviewed", "reviews", "reviewer", "relieved", "deceived", "approve", "approver", "contract", "contracts", "contractual", "close", "closes", "checked", "checks", "documented", "documentation", "contact", "contacts", "subcontractor", "subcontractors", "engineering", "engineered", "standardised", "standardized", "replay", "relies", "letter", "letters", "latter", "latest", "answer", "answers", "clarify", "months", "resolved", "statuses"])
+_NOT_SPELLED = frozenset(["reviewed", "reviews", "reviewer", "relieved", "deceived", "approve", "approver", "contract", "contracts", "contractual", "close", "closes", "checked", "checks", "documented", "documentation", "contact", "contacts", "engine", "engines", "repaired", "relied", "applied", "reapplied", "supplied", "cloned", "replica", "replicas", "subcontractor", "subcontractors", "engineering", "engineered", "standardised", "standardized", "replay", "relies", "letter", "letters", "latter", "latest", "answer", "answers", "clarify", "months", "resolved", "statuses"])
 
 
 #: A question that names no query and asks what came, is due or was done: "what came yesterday", "did anything come in today".
@@ -490,7 +490,7 @@ def asked(question: str, rows: list[dict] | None = None, today: date | None = No
     if m := re.search(r"\bwhich\s+(contractor|discipline)s?\s+(?:has|have|had|sent|raised|got)\s+(?:the\s+)?(?:most|maximum|highest|more)\b", text):
         got.by, text = m[1], f"{text[: m.start()]} {text[m.end() :]}"
     elif m := _BY.search(text):
-        if (m[1] or m[2]).startswith("contractor") and not _OURS.search(text) and (theirs := re.search(r"\b(?:sen[dt]|answered|replied|issued?)\b", text)):
+        if (m[1] or m[2]).startswith("contractor") and not _OURS.search(text) and (theirs := re.search(r"\b(?:sen[dt]|answered|replied|issued?|checked)\b", text)):
             left.append(theirs[0])  # sent by them, or our replies, contractor by contractor?
         got.by = {"c": "contractor", "s": "status", "d": "discipline", "m": "month", "k": "kind", "t": "kind"}[(m[1] or m[2])[0]]
         text = _BY.sub(" ", text, count=1)  # a second one stays, and is said back
@@ -992,8 +992,9 @@ def library_count(question: str, **who) -> dict | None:
 _SECOND = re.compile(r"\s+(?:(?:and|also|then|plus)\s+)*(?=how\s+many\b)|\s+(?:and|also|then|plus)\s+(?:also\s+)?(?=(?:which|what)\b)")
 
 
-def _halves(text: str) -> tuple[str, str] | None:
-    """The two questions of one line, the second with the queries of the first named in it (None: it is one question, or more than two)."""
+def _halves(text: str) -> tuple[str, str, bool] | None:
+    """The two questions of one line, the second with the queries of the first named in it, and whether it asks only about those of the first
+    ("how many of them") (None: it is one question, or more than two)."""
     cuts = [m for m in _SECOND.finditer(text) if m.start()]
     noun = _NOUNS.search(text)
     if len(cuts) != 1 or not noun or noun.start() >= cuts[0].start():
@@ -1001,12 +1002,14 @@ def _halves(text: str) -> tuple[str, str] | None:
     first, second = text[: cuts[0].start()], text[cuts[0].end() :]
     if not _COUNT.search(first) and not re.match(r"(?:which|what|show|list|give)\b", first):
         return None
+    of_them = False
     if not _NOUN.search(second):
-        lead = re.match(r"(how\s+many|which|what)(?:\s+(?:ones?|of\s+(?:them|these|those)))?\b", second)
+        lead = re.match(r"(how\s+many|which|what)(\s+(?:ones?|of\s+(?:them|these|those)))?\b", second)
         if not lead:
             return None
+        of_them = bool(lead[2])
         second = f"{lead[1]} {noun[0]} {second[lead.end() :].strip()}"
-    return first, second
+    return first, second, of_them
 
 
 def _both(question: str, text: str, rows: list[_Row], user_id: str | None, is_admin: bool, today: date) -> dict | None:
@@ -1014,17 +1017,27 @@ def _both(question: str, text: str, rows: list[_Row], user_id: str | None, is_ad
     if (halves := _halves(text)) is None:
         return None
     records = [r.row for r in rows if not r.test]
-    first, second = (asked(half, records, today) for half in halves)
+    first, second = (asked(half, records, today) for half in halves[:2])
     if any(g is None or g.left or g.todo or g.one or g.reference or g.pick for g in (first, second)):
         return None
-    own = _NOUN.search(text[_SECOND.search(text).end() :])
-    if (first.contractor or first.discipline or first.mine) and not own:
-        return None  # "how many from Sample Steel and how many are late": of those, or of all?
-    if first.period and not own and not second.period:  # "how many came this week and how many are late": every late one, and it says so
-        if not set(second.statuses) <= _NOW:
-            return None  # "... and how many approved": approved in that time, or approved now?
-        second.whenever = True
-    a, b = (_counted(question, g, rows, user_id, is_admin, today) for g in (first, second))
+    own, narrow = _NOUN.search(text[_SECOND.search(text).end() :]), bool(first.statuses or first.contractor or first.discipline or first.mine or first.period or first.by)
+    if own and not (narrow or first.received) and (second.statuses or second.period or second.contractor or second.discipline):
+        return None  # "how many TQs and how many CFCs are late": the late ones of both may be meant
+    theirs: list[_Row] = []
+    if halves[2]:  # "how many of them are open": counted among those of the first question only
+        a = _counted(question, first, rows, user_id, is_admin, today, theirs)
+        b = _counted(question, second, theirs, user_id, is_admin, today)
+        words = b["query_records"]["summary"].split("\n")
+        summary = "\n".join([f"Of those, {words[0]}", *words[1:]])
+        b = {**b, "answer": summary + b["answer"][len(b["query_records"]["summary"]) :], "query_records": {**b["query_records"], "summary": summary, "view": None, "view_count": None}}
+    else:
+        if (first.contractor or first.discipline or first.mine) and not own:
+            return None  # "how many from Sample Steel and how many are late": of those, or of all?
+        if first.period and not own and not second.period:  # "how many came this week and how many are late": every late one, and it says so
+            if not set(second.statuses) <= _NOW:
+                return None  # "... and how many approved": approved in that time, or approved now?
+            second.whenever = True
+        a, b = (_counted(question, g, rows, user_id, is_admin, today) for g in (first, second))
     if not a["query_records"]["rows"] or not b["query_records"]["rows"]:
         holds = b if b["query_records"]["rows"] else a
     else:
@@ -1445,6 +1458,8 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
     scoped = rows  # before any time or status: what the notes below are said of
     notes: list[str] = []
     statuses = [s for s in got.statuses if s != DUE] if len(got.statuses) > 1 and OVERDUE in got.statuses else list(got.statuses)
+    if UNAPPROVED in statuses and OPEN in statuses:
+        statuses.remove(OPEN)  # what is open and not approved is open
     period, event = got.period, None
     happened: dict[str, set[date]] = {}
     if got.ever and len(statuses) == 1 and statuses[0] in _EVENTS:
