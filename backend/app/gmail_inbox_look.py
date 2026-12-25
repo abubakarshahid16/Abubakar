@@ -65,8 +65,8 @@ def _names(message, fetch) -> list[str]:
         if technical_query_zip.is_zip(source["filename"]):
             try:
                 names += [name for name, _ in technical_query_zip.files_in(fetch(source) or b"")]
-            except technical_query_zip.Refused:
-                pass  # it cannot be opened: the mail is said on the page
+            except technical_query_zip.Refused:  # it cannot be opened: the mail is said on the page
+                log.info("gmail inbox look: a .zip was not opened")
     return names
 
 
