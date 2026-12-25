@@ -19,14 +19,16 @@ const n = (count: number, one: string, many: string) => `${count} ${count === 1 
 export interface OpenPoints { hold: string | null; ask: number; decide: number; held: number; revisions: number; points: number }
 
 export function openLines(open: OpenPoints) {
-  return [
+  const lines = [
     { id: PLACES.decide, count: open.decide, words: n(open.decide, "point that COMPANY must decide first", "points that COMPANY must decide first") },
     { id: PLACES.held, count: open.held, words: n(open.held, "sentence to check beside its source", "sentences to check beside their sources") },
     { id: PLACES.clauses, count: open.ask, words: n(open.ask, "clause to look at: press Keep or Do not use", "clauses to look at: press Keep or Do not use") },
     { id: PLACES.revisions, count: open.revisions, words: n(open.revisions, "document whose revision is not confirmed", "documents whose revision is not confirmed") },
     { id: PLACES.points, count: open.points, words: n(open.points, "point from the app's own checks", "points from the app's own checks") },
-    { id: PLACES.decision, count: open.hold ? 1 : 0, words: open.hold ?? "" },
   ].filter((l) => l.count > 0);
+  if (!open.hold) return lines;
+  // the whole reason stands beside the Approve button; it repeats what is counted above, so here it is one short line and no point of its own
+  return lines.length ? [...lines, { id: PLACES.decision, count: 0, words: "All that still shuts the approval, beside the Approve button" }] : [{ id: PLACES.decision, count: 1, words: open.hold }];
 }
 
 /** The button that sends the reply to COMPANY's own engineer, or the one thing that is missing with a button straight to it. */
