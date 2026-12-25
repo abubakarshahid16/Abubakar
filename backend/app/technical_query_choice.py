@@ -18,15 +18,15 @@ from .technical_query_reply_format import HEADINGS, NOTES_HEADING, notes_span
 #: What the session writes, and what the reader of the stored letter sees.
 ASKED = "[COMPANY decides {n}]"
 PLACE = "[COMPANY chooses text A or text B of choice {n}]"
-_DECIDES = r"(?:deci[ds]|choos|choice|select)"
-_MODAL = r"(?:(?:to|will|shall|must|has[ \t]+to)[ \t]+)?"
-#: Any wording of an open place holds approval, asked of the letter without its bold and source marks: a square or curly bracket that names COMPANY or a
-#: numbered choice or decision; a round one that says only that COMPANY decides; the same words with a number and no bracket; the app's own place
-#: with its bracket taken off. What COMPANY decided before ("(as COMPANY decided in its letter 4)") is a sentence like any other.
-_OPEN = re.compile(r"[\[{\u3010](?!\s*COMPANY\s*[\]}])[^\[\]{}\u3010\u3011]{0,80}?(?:\bCOMPANY\b|\b(?:choice|decision)\s*\d)"
-                   rf"|\(\s*COMPANY(?:['\u2019]s)?\s+{_MODAL}(?:decides?|chooses?|(?:choice|decision)(?!\s+(?:in|of|dated)\s+(?!text\b)[^()]*\d))\b[^()]{{0,30}}\)|\(\s*(?:choice|decision)\s*\d\s*\)"
-                   rf"|\bCOMPANY(?:['\u2019]s|[\]}}])?\s*{_MODAL}(?:decides?|chooses?|choice|decision)\s*[(\[]?\d[)\]]?\s*(?:$|[.;,:])"
-                   r"|\btext\s+A\s+or\s+(?:text\s+)?B\s+of\s+choice\b", re.IGNORECASE | re.MULTILINE)  # fmt: skip
+_DECIDES = r"(?:deci[ds]|choos|chose|choice|select)"
+#: AN OPEN PLACE HOLDS APPROVAL, asked of the letter without its bold and source marks. Only shapes that no finished letter has: a square or curly
+#: bracket in which COMPANY decides or a numbered choice stands, "COMPANY decides 1" as a sentence's end, the app's own place with its bracket taken off.
+_OPEN = re.compile(rf"[\[{{\u3010][^\[\]{{}}\u3010\u3011]{{0,80}}?(?:\bCOMPANY\b[^\[\]{{}}\u3010\u3011]{{0,80}}?\b{_DECIDES}|\b{_DECIDES}[^\[\]{{}}\u3010\u3011]{{0,80}}?\bCOMPANY\b|\b(?:choice|decision)\s*\d)"
+                   r"|\bCOMPANY[\]}]?\s*(?:to\s+)?(?:decides?|chooses?)\s*[(\[]?\d[)\]]?\s*(?:$|[.;,:])|\btext\s+A\s+or\s+(?:text\s+)?B\s+of\s+choice\b", re.IGNORECASE | re.MULTILINE)  # fmt: skip
+#: A round bracket or a bare name with such words may be an open point or an earlier decision ("(COMPANY's decision in its letter 4)"); no pattern can
+#: tell. So it is asked ONCE, when the AI's reply is stored: a note names the words, and an engineer settles them or takes the note out.
+_MAYBE = re.compile(rf"\([^()\n]{{0,80}}?(?:\bCOMPANY\b[^()\n]{{0,80}}?\b{_DECIDES}|\b{_DECIDES}[^()\n]{{0,80}}?\bCOMPANY\b)[^()\n]{{0,80}}\)|\[COMPANY\]\s*(?:to\s+)?{_DECIDES}\w*", re.IGNORECASE)
+MAYBE = "- Decide first: is this still open, or an earlier decision? \"{words}\" Settle it in the letter, or take this note out."
 _SOURCE_MARK = re.compile(r"\[S\d{1,3}\b[^\[\]\n]{0,900}\]", re.IGNORECASE)
 _PLACE = re.compile(rf"\[\s*(?:COMPANY\b[^\[\]\n]{{0,40}}?\b{_DECIDES}[^\[\]\n]{{0,60}}?|(?:choice|decision)[ \t]*)(\d)\s*\]", re.IGNORECASE)
 _LINE = r"^[ \t]{0,8}(?:[-*\u2022][ \t]+)?[*_# \t]{0,10}"
@@ -312,6 +312,12 @@ def _marks(latest: dict[str, Any], text: str) -> list[str]:
         was = {K._key(h["bare"]) for h in K._found(letter_part(before), set(), True)}
         kept += [K.AI_COST + h["bare"] for h in K._found(letter, K.checked_sentences(latest), True) if "cost" in h["kinds"] and K._key(h["bare"]) not in was]
     return kept
+
+
+def maybe_open(letter: list[str]) -> list[str]:
+    """A note for each place of the letter as written that may be an open point in other words."""
+    text = re.sub(r"[*_`]", "", _SOURCE_MARK.sub("", "\n".join(letter)))
+    return [MAYBE.format(words=words) for words in dict.fromkeys(m[0].replace('"', "'") for m in _MAYBE.finditer(text))]
 
 
 def as_asked(answer: str) -> str:

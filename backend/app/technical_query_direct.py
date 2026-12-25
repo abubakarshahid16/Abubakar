@@ -490,7 +490,7 @@ def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[d
     # both texts of a choice stand in the letter while it is checked, and leave it at the end (`technical_query_choice.to_notes`)
     choices, unread = technical_query_choice.read(plain_marks("\n".join(parts["choices"])).split("\n"))
     parts["evaluation"], parts["resolution"], after_pick = technical_query_choice.shown_in_letter(parts["evaluation"], parts["resolution"], choices)
-    parts["notes"] = [*technical_query_choice.notes_of(choices), *unread, *after_pick, *parts["notes"]]
+    parts["notes"] = [*technical_query_choice.notes_of(choices), *unread, *after_pick, *technical_query_choice.maybe_open([*parts["evaluation"], *parts["resolution"]]), *parts["notes"]]
     letter_lines = [*parts["evaluation"], *parts["resolution"]]
     used = list(dict.fromkeys(int(n) for line in [*letter_lines, *parts["notes"]] for n in _MARK.findall(line)))
     numbers: dict[int, int] = {}  # the session's source number -> the reply's
