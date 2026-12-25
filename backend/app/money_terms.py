@@ -43,6 +43,8 @@ QUESTION = (
     "Before a card speaks of a saving, read what the contract says about who gets it: a proposal of the contractor's own may give them a share, a change that we order may not. "
     "Never advise to ask the contractor for a proposal or a price: name both ways and leave the choice to the contract person. "
     "Where the contractor may be right, or a paper speaks against us, say it as a question for the contract person to check, with whose words they are; what a bidder or a licensor said is not our word. "
+    "A clause with an exception is told with both sides in the same sentence, what stays with the contractor first; when 45 words do not hold both, leave the clause to the contract person. "
+    "Call the contractor \"the contractor\" or \"they\". "
     "When a draft of ours says something else than your card, say so. "
     "A draft of ours proves no saving, and a draft that says there is no cost is no saving. A saving is ours to claim only when a paper says so; otherwise say what the contract person should check. "
     "Give a sum only when a paper states it. In each card's tag give the role that acts, and rest each card on the letter, question or clause it comes from. Give no chart."
