@@ -772,24 +772,15 @@ def ollama_generate(system: str, prompt: str) -> synthesis.Generation:
         model_transport.post_json("/api/generate", body, timeout=180.0))
 
 
-#: A source marker written after the full stop of the sentence it belongs to. Not when that sentence has one before its full stop, and not
-#: before a small letter ("[S4] mandates that ..."): there the marker opens the next sentence.
-_LATE_MARKERS = re.compile(r"(?<![\]])([.!?])[ \t]*((?:\[S\d+\][ \t]*)+)(?=[A-Z0-9*#\-]|\n|$)")
+#: What Claude is told besides the shared rules, for the answer and the advice alike. A marker it still puts after the full stop is NOT moved
+#: by code: that gave a sentence the source of the next one (review, 25 Dec 2026); the sentence is left out, as any without a source.
+CLAUDE_FORM = "\n- Plain sentences only: no heading, no list, no bold. Put the source markers before the full stop, as [S1][S2]."
 
 
-def markers_in_place(text: str) -> str:
-    """Claude's usual ways to cite, in the one form the checks read: "[S1, S2]" is "[S1][S2]", and "280 um. [S1] Next" is "280 um [S1].
-    Next". Before, the first emptied a right answer and the second gave a source to the wrong sentence."""
-    from .evidence_authority import _plain_tags
-
-    return _LATE_MARKERS.sub(lambda m: f" {m.group(2).strip()}{m.group(1)} ", _plain_tags(text)).strip()
-
-
-def _claude_rules(system: str, *, wide: bool) -> str:
-    """The same rules, with what Claude needs besides: plain sentences, the marker's place, and room for a wide answer."""
-    if wide:
-        system = system.replace("- 2 to 4 sentences.", "- 6 to 12 sentences, one paragraph for each point.")
-    return system + "\n- Plain sentences only: no heading, no list, no bold. Put the source markers before the full stop, as [S1][S2]."
+def _summary_rules(*, wide: bool) -> str:
+    """The summary's rules, with room for a wide answer."""
+    rules = synthesis.SUMMARY_SYSTEM_PROMPT
+    return rules.replace("- 2 to 4 sentences.", "- 6 to 12 sentences, one paragraph for each point.") if wide else rules
 
 
 def _may_go(ids: frozenset[str]) -> frozenset[str]:
@@ -814,13 +805,15 @@ def app_generate(document_ids: frozenset[str]):
 
     def generate(system: str, prompt: str) -> synthesis.Generation:
         packet = reasoning_provider.Packet(
-            prompt=prompt, system=system, num_ctx=settings.num_ctx, num_predict=settings.chat_max_output_tokens,
+            prompt=prompt, system=system + CLAUDE_FORM, num_ctx=settings.num_ctx, num_predict=settings.chat_max_output_tokens,
             temperature=settings.temperature, step=chat_model.CHAT_STEP, prompt_version="analysis-summary-v1")
+        from .evidence_authority import _plain_tags  # "[S1, S2]" is "[S1][S2]": the checks read only the second
+
         provider = chat_model.provider(chat_model.CLAUDE)
         provider.waits = False  # this page has no chat turn to say "waiting" in and no Stop: a missing app is said at once, not after 30 minutes
         with claude_app_lane.chat_documents(document_ids), claude_approved.carrying(document_ids):
             response = provider.reason(packet)
-        return synthesis.Generation(markers_in_place(response.text), truncated=response.truncated, model=response.model_tag)
+        return synthesis.Generation(_plain_tags(response.text), truncated=response.truncated, model=response.model_tag)
 
     return generate
 
@@ -1353,11 +1346,9 @@ def _claude_words(exc: Exception) -> str:
     if getattr(exc, "app_words", None):
         return exc.app_words
     state = claude_host.state(claude_host.CHAT)
-    if state in ("switched_off", "not_connected"):
-        return CLAUDE_OFF if state == "switched_off" else CLAUDE_AWAY
-    if not isinstance(exc, claude_host.HostTimeout):
-        return CLAUDE_DID_NOT_WRITE
-    return CLAUDE_BUSY if state == "busy" else CLAUDE_TOOK_TOO_LONG
+    if isinstance(exc, claude_host.HostTimeout):  # it was connected when asked; a long answer makes it look away afterwards
+        return CLAUDE_BUSY if state == "busy" else CLAUDE_TOOK_TOO_LONG
+    return {"switched_off": CLAUDE_OFF, "not_connected": CLAUDE_AWAY}.get(state, CLAUDE_DID_NOT_WRITE)
 
 
 def _generate_or_refuse(fn, *args, **kwargs):
@@ -1431,7 +1422,7 @@ def _synthesise(question: str, evidence: list[dict], limit: int,
         with synthesis.provider_window(CLAUDE_COLLECTION_PROMPT_TOKENS):
             return _generate_or_refuse(
                 synthesis.summarise, question, shown, app_generate(frozenset(e["document_id"] for e in shown)),
-                system=_claude_rules(synthesis.SUMMARY_SYSTEM_PROMPT, wide=wide))
+                system=_summary_rules(wide=wide))
     model = generate or ollama_generate
     if is_comprehensive(limit):
         return _generate_or_refuse(synthesis.map_reduce, question, evidence, model)

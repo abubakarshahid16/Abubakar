@@ -124,7 +124,8 @@ def test_without_the_app_the_page_says_so_at_once(route):
 
 
 @pytest.mark.parametrize(
-    "state, words", [("ready", analysis.CLAUDE_TOOK_TOO_LONG), ("busy", analysis.CLAUDE_BUSY), ("switched_off", analysis.CLAUDE_OFF)]
+    "state, words",
+    [("ready", analysis.CLAUDE_TOOK_TOO_LONG), ("busy", analysis.CLAUDE_BUSY), ("not_connected", analysis.CLAUDE_TOOK_TOO_LONG)],
 )
 def test_no_answer_in_time_is_said_with_its_reason(monkeypatch, state, words):
     def slow(*_a, **_k):
@@ -136,22 +137,16 @@ def test_no_answer_in_time_is_said_with_its_reason(monkeypatch, state, words):
     assert answer.status_code == 503 and answer.json()["detail"]["message"] == words
 
 
+def test_several_markers_in_one_bracket_are_read(asked, monkeypatch):
+    monkeypatch.setitem(globals(), "ANSWER", "The dry film thickness of coating system no. 1 shall be 280 um [S1, S2].")
+    got = _post("summary").json()
+    assert got["summary"] and "[S1][S2]" in got["summary"]
+
+
 @pytest.mark.parametrize(
-    "written, read",
-    [
-        ("It is 280 um [S1, S2].", "It is 280 um [S1][S2]."),
-        ("It is 280 um. [S1] Spray is used. [S2]", "It is 280 um [S1]. Spray is used [S2]."),
-        ("It is 280 um [S1]. [S2] Requires a gauge.", "It is 280 um [S1]. [S2] Requires a gauge."),
-        ("It is 280 um. [S4] mandates a gauge.", "It is 280 um. [S4] mandates a gauge."),
-        ("It is 0.5 mm [S1] on 3.2 Limits.", "It is 0.5 mm [S1] on 3.2 Limits."),
-    ],
+    "route, limit, words", [("summary", 8, "2 to 4 sentences"), ("summary", 24, "6 to 12 sentences"), ("recommendations", 8, "")]
 )
-def test_the_markers_stand_where_the_checks_read_them(written, read):
-    assert analysis.markers_in_place(written) == read
-
-
-def test_a_wide_answer_may_be_longer_and_a_short_one_stays_short():
-    rules = analysis.synthesis.SUMMARY_SYSTEM_PROMPT
-    assert "2 to 4 sentences" in analysis._claude_rules(rules, wide=False)
-    wide = analysis._claude_rules(rules, wide=True)
-    assert "2 to 4 sentences" not in wide and "6 to 12 sentences" in wide
+def test_claude_is_told_the_form_and_the_length(asked, route, limit, words):
+    _post(route, limit)
+    assert asked and all("before the full stop" in request for request in asked)
+    assert words in asked[0]
