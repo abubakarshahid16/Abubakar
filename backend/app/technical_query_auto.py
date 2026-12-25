@@ -657,6 +657,7 @@ EXCEPTION_REASON = ("A clause this reply rests on has an exception that was not 
 CONFLICT_REASON = ("Two design papers contradict each other and an engineer has to decide which one stands: see the notes for the engineer. Correct the letter if "
                    "needed, then take the note out.")
 SMALL_AI_REASON = "This reply was written by the earlier, smaller AI and may answer another question: have Claude write it again, or write it yourself."
+WORKING_NOTES_REASON = "This is an old reply with working notes inside the letter: have Claude write it again, or write it yourself."
 SETTLE_REASON = "COMPANY has a point of its own to settle before this letter goes: see the notes for the engineer, then take the note out."
 #: A check that did not finish is no check passed (independent audit, 23 Dec 2026: this note alone held nothing).
 RULE_NOT_RUN_REASON = ("The check that each contract rule fits this case did not finish, so nothing is shown yet: press Write the reply again, or look at "
@@ -749,10 +750,12 @@ def approval_reasons(draft: dict[str, Any] | None, item: dict[str, Any] | None =
         out.append(MARKED_REASON)
     if _CLAUSE_LABEL_LOOSE.search(answer):
         out.append(CLAUSE_REASON)
-    from .technical_query_approval import small_ai
+    from .technical_query_approval import small_ai, working_notes
 
     if small_ai(draft):
         out.append(SMALL_AI_REASON)
+    if working_notes(draft):
+        out.append(WORKING_NOTES_REASON)
     # an AI's cost / schedule position with no source of its own stays in its reply (highlighted) and holds approval by itself
     from .technical_query_checked import ai_cost_open, without_checked
 
@@ -1474,9 +1477,9 @@ def unanswered_mark(answer: str, question: str) -> str | None:
     if not missing:
         return None
     if len(missing) == len(items):
-        return "The reply does not say which of the numbered questions it answers. Check each one by hand."
+        return "Look whether each numbered question is answered: the reply does not number its answers."
     plural = len(missing) > 1
-    return f"The reply does not answer question{'s' if plural else ''} {', '.join(map(str, missing))}. Check {'them' if plural else 'it'} by hand."
+    return f"Look whether question{'s' if plural else ''} {', '.join(map(str, missing))} {'are' if plural else 'is'} answered. The app only compares words and found no match."
 
 
 def items_of_question(question: str) -> list[str]:

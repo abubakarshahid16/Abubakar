@@ -1044,6 +1044,7 @@ def search(question: str, limit: int = 10, candidates: int | None = None,
                 return out
     # the stamp just read is handed to `_search`'s ranked-field memory, so one search reads the library's state once
     token = _STAMP.set(stamp)
+    left_out = acronyms.left_out()
     try:
         result = _search(question, limit, candidates, document_id, rerank, dense,
                          allowed_document_ids=allowed_document_ids, progress_id=progress_id,
@@ -1051,7 +1052,7 @@ def search(question: str, limit: int = 10, candidates: int | None = None,
                          labelled=labelled)
     finally:
         _STAMP.reset(token)
-    if key is not None:
+    if key is not None and acronyms.left_out() == left_out:  # found without some papers' abbreviations: right now, not worth keeping
         with _cache_lock:
             _cache[key] = (time.monotonic(), copy.deepcopy(result))
             _cache.move_to_end(key)
@@ -1179,10 +1180,11 @@ def _ranked_field(question: str, candidates: int | None, document_id: str | None
         # the same cores; a bounded wait, then this caller builds its own
         if not running.wait(FIELD_WAIT_SECONDS):
             break
+    left_out = acronyms.left_out()
     try:
         field = _build_field(question, candidates, document_id, rerank, dense, allowed_document_ids=allowed_document_ids,
                              progress_id=progress_id, soft_identifiers=soft_identifiers, rerank_candidates=rerank_candidates)
-        if not (rerank and field["pool_before_rerank"] and not field["reranked"]):
+        if acronyms.left_out() == left_out and not (rerank and field["pool_before_rerank"] and not field["reranked"]):
             with _cache_lock:
                 _fields[key] = (time.monotonic(), field)
                 _fields.move_to_end(key)

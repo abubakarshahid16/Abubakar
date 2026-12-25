@@ -2619,6 +2619,8 @@ export interface CorpusMetrics {
   documents: number;
   /** WP008: merged PDFs split into their documents, kept as the original; not in `documents` nor `pages_declared` */
   merged_files_kept?: number;
+  /** a paper held twice counts once: its copies, kept and set aside; not in any number here */
+  copies_set_aside?: number;
   by_status: Partial<Record<DocStatus, number>>;
   /** from the PDF manifest */
   pages_declared: number;

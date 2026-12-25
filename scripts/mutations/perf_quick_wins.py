@@ -132,7 +132,7 @@ MUTATIONS: tuple[Mutation, ...] = (
         id="M1341", phase=1330,
         description="no per-document cache: every new scope re-harvests every document",
         path=APP / "acronyms.py",
-        anchor="        cached = _doc_cache.get(key)\n",
+        anchor="        cached = _doc_cache.get(key[:2])\n",
         replacement="        cached = None\n",
         target=_T, keyword="harvest_each_document_once",
     ),
@@ -158,11 +158,11 @@ MUTATIONS: tuple[Mutation, ...] = (
     ),
     Mutation(
         id="M1344", phase=1330,
-        description="an unbounded per-document cache",
+        description="the maps of papers that are gone stay in memory for ever",
         path=APP / "acronyms.py",
-        anchor="            _doc_cache.popitem(last=False)",
-        replacement="            break",
-        target=_T, keyword="bounded",
+        anchor="            del _doc_cache[key]\n",
+        replacement="            pass\n",
+        target=_T, keyword="one_map_a_document",
     ),
     # --------------------------------------------------------------- warm-up
     Mutation(

@@ -324,6 +324,8 @@ def _rank(conn, rows: list[dict], words: list[Word], raw: str, kind_words: dict[
         places += [
             (_WEIGHT[c], str(row[c])) for c in ("number", "title", "name") if row.get(c)
         ]
+        # found by the file name of its copy too (`document_copies`)
+        places += [(_WEIGHT["name"], c["filename"]) for c in row.get("copies") or ()]
         places += [(_WEIGHT["tags"], tag) for tag in recorded.get(doc, ())]
 
         long = _about_words(about[doc]) if about.get(doc) else None

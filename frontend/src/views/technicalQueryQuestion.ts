@@ -476,10 +476,10 @@ export function numberWidth(items: Array<Parameters<typeof queryTag>[0]>): numbe
 export function evenTag(tag: string | null, width: number): string | null {
   return tag ? tag.replace(/\d+$/, (n) => n.padStart(width, "0")) : null;
 }
-/** A reply the older AI on this computer wrote, not one to approve as it stands. (That there is no reply yet is the status itself.) */
+/** A reply the older AI on this computer wrote, or one with working notes in its letter: not one to approve as it stands. (That there is no reply yet is the status itself.) */
 export function replyChip(q: { status: string; reply_by?: string | null }): string | null {
   if (["approved", "send_pending", "sent", "awaiting_confirmation", "resolved", "duplicate", "cancelled"].includes(q.status)) return null;
-  return q.reply_by === "local" ? "Old reply" : null;
+  return q.reply_by === "local" || q.reply_by === "old" ? "Old reply" : null;
 }
 
 const FILE_NAME_SUBJECT = /\.(pdf|docx?|xlsx?|pptx?|txt|msg|eml|png|jpe?g|tiff?|zip)\s*$/i;

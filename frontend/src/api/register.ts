@@ -69,6 +69,8 @@ export interface RegisterRow {
   same_number?: SameNumber[];
   /** What tells the papers of one number apart, in words, as far as the app could see. */
   same_number_why?: string | null;
+  /** The copies of this paper set aside for it, each with the words that differ ("" when none do). */
+  copies?: { id: string; filename: string; difference: string; set_at: string }[];
   /** What the app takes this paper to be for, and why; a person confirms it. */
   role_suggestion?: { role: string; label: string; reason: string } | null;
   /** The page's lists this paper stands on: the server's one answer, never worked out again here. */

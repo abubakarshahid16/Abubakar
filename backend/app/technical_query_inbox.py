@@ -124,9 +124,9 @@ def delivery_status(query_row: dict[str, Any], latest_draft: dict[str, Any] | No
         return APPROVED
     if not latest_draft:
         return IN_PROGRESS
-    from .technical_query_approval import small_ai
+    from .technical_query_approval import old_reply
 
-    return AWAITING if status == "awaiting_review" and not small_ai(latest_draft) else DRAFT
+    return AWAITING if status == "awaiting_review" and not old_reply(latest_draft) else DRAFT
 
 
 def next_action(query_row: dict[str, Any], status: str, deadline_state: str) -> str:
@@ -555,9 +555,11 @@ def describe(conn, rows: list[dict[str, Any]], readable: frozenset[str] | None =
             )
         else:
             files[a["query_id"]].append({"filename": a["filename"], "at": when(a["received_at"]), "numbers": [], "dates": [], "has_text": False})
+    from .technical_query_approval import WORKING_NOTE
+
     drafts = {
         d["query_id"]: dict(d)
-        for d in conn.execute(f"SELECT query_id, id, version, model, prompt_version FROM query_drafts WHERE query_id IN {among} ORDER BY version", (ids,))  # the newest stays
+        for d in conn.execute(f"SELECT query_id, id, version, model, prompt_version, earlier_rulings_json, CASE WHEN instr(answer, ?) THEN answer END AS answer FROM query_drafts WHERE query_id IN {among} ORDER BY version", (WORKING_NOTE, ids))  # the newest stays
     }
     for s in conn.execute(f"SELECT query_id, draft_id, state, is_test, created_at FROM query_sends WHERE query_id IN {among}", (ids,)):
         sends[s["query_id"]].append(dict(s))
