@@ -24,9 +24,9 @@ const NAMED: readonly [Place, readonly string[]][] = [
   [{ name: "Administration", address: "/admin", admin: true }, ["administration", "admin"]],
 ];
 
-const SMALL = ["the", "th", "teh", "my", "our", "your", "this", "that", "a", "of", "in", "for", "me", "to", "please", "now", "app", "application", "system", "feature", "features", "section", "page", "pages", "screen", "menu", "tab", "module", "part"];
+const SMALL = ["the", "th", "teh", "my", "our", "your", "a", "of", "in", "for", "me", "to", "please", "now", "app", "application", "system", "feature", "features", "section", "page", "pages", "screen", "menu", "tab", "module", "part"];
 const VERB = ["open", "opn", "launch", "goto"];
-const BEFORE = /^\W*(?:(?:please|pls|plz|can you|could you|i want to|i want you to|just)\s+)*/;
+const BEFORE = /^\W*(?:(?:please|pls|plz|can you|could you|i want to|i want you to|just|kindly|hey|hi)\s+)*/;
 /** One question of ours, by its number: "TQ-30", "cfc 7". */
 const ONE = /^(?:the\s+)?(tq|cfc)[\s-]*0*(\d{1,5})[\s.!?]*$/;
 
@@ -47,6 +47,7 @@ function slips(a: string, b: string): number {
 /** How far a typed word is from a known one; null: it is another word. A short word forgives only two swapped letters, a long one two slips. */
 function far(typed: string, known: string): number | null {
   if (typed === known) return 0;
+  if (typed === "latter") return null;
   if (known.length < 4 || typed.length < 4) return null;
   if (known.length < 5) return slips(typed, known) === 1 && [...typed].sort().join() === [...known].sort().join() ? 1 : null;
   const n = slips(typed, known);
@@ -54,6 +55,8 @@ function far(typed: string, known: string): number | null {
 }
 
 const isOne = (word: string, known: readonly string[]) => known.some((k) => far(word, k) !== null);
+/** A small word is left out; a slip is forgiven in the long ones only ("pager" is no "page"). */
+const isSmall = (word: string) => SMALL.includes(word) || isOne(word, SMALL.filter((k) => k.length > 6));
 
 /** What the person wants opened, in lower case and without "open"; null: they ask for no opening. */
 function wanted(text: string): string | null {
@@ -65,7 +68,7 @@ function wanted(text: string): string | null {
 }
 
 /** "tqs", "queries" alone: the ones still open, a list, and no page. */
-const STILL_OPEN = /^(?:tqs|cfcs|queries)[\s.!?]*$/;
+const STILL_OPEN = /^(?:the\s+)?(?:tqs|cfcs|queries)[\s.!?]*$/;
 
 function named(words: string[]): Place[] {
   let best = Infinity, places: Place[] = [];
@@ -87,7 +90,7 @@ function named(words: string[]): Place[] {
 export function placesMeant(text: string, technicalQueries = true): Place[] {
   const what = wanted(text);
   if (what === null || STILL_OPEN.test(what)) return [];
-  const parts = what.replace(/[&+,/]/g, " and ").split(/\s+(?:and|or)\s+/).map((part) => part.replace(/[^a-z0-9\s-]/g, "").split(/[\s-]+/).filter((w) => w && !(isOne(w, SMALL) && named([w]).length === 0)));
+  const parts = what.replace(/[&+,/]/g, " and ").split(/\s+(?:and|or)\s+/).map((part) => part.replace(/[^a-z0-9\s-]/g, "").split(/[\s-]+/).filter((w) => w && !isSmall(w)));
   const whole = named(parts.flat());
   const each = parts.filter((p) => p.length > 0).map(named);
   const found = whole.length > 0 ? whole : each.every((p) => p.length > 0) ? [...new Set(each.flat())] : [];
