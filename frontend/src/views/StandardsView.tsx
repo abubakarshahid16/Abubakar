@@ -72,6 +72,15 @@ export function StandardsView({ isAdmin = false, missingFirst = false }: { isAdm
   const [query, setQuery] = useState("");
   // Rows shown per family; the rest wait behind "Show all" so 280 books are not drawn at once.
   // H's audit 27: a family of 272 drew all 272 at once after "Show all"; it now opens 25 more at a time
+  const place = useRef<HTMLDivElement>(null);
+  // the button that was pressed is gone after the press: the reader goes on at the heading of what came in its place
+  const [moved, setMoved] = useState(0);
+  useEffect(() => {
+    if (moved === 0) return;
+    const at = place.current?.querySelector<HTMLElement>("[data-family-title]") ?? place.current?.querySelector<HTMLElement>("#families-title");
+    if (!at) return;
+    at.tabIndex = -1; at.focus({ preventScroll: true }); at.scrollIntoView?.({ block: "nearest" });
+  }, [moved]);
   const [family, setFamily] = useState<Family | null>(null); // the door that was opened; a search looks through all of them
   const [shownOf, setShownOf] = useState<ReadonlyMap<string, number>>(new Map());
 
@@ -116,6 +125,8 @@ export function StandardsView({ isAdmin = false, missingFirst = false }: { isAdm
   const all = groupByFamily(load.standards), asked = query.trim() !== "", doors = NEW_LOOK && all.length > FEW && !asked;
   const chosen = doors ? all.filter((g) => g.family === family) : [];
   const found = groupByFamily(matches, answer !== null), groups = doors ? chosen : found;
+  const seen = new Set<string>(), twins = new Set<string>();
+  for (const x of load.standards) { const w = sameWords(x); if (seen.has(w)) twins.add(w); seen.add(w); }
   const familyTotals = new Map(all.map((g) => [g.family, g.rows.length]));
 
   // it opens under the row that was pressed (walk of 24 Dec 2026: it opened below the whole library, so a press seemed to do nothing);
@@ -151,7 +162,7 @@ export function StandardsView({ isAdmin = false, missingFirst = false }: { isAdm
             const shown = group.rows.slice(0, limitOf(group));
             return (
               <section key={group.family} aria-label={`${group.family} standards`} className="flex flex-col gap-2">
-                <h3 className="text-sm font-medium opacity-80">
+                <h3 data-family-title className="text-sm font-medium opacity-80">
                   {group.family}{familyAbout(group.family) ? `, ${familyAbout(group.family)}` : ""}{" "}
                   <span className="font-normal opacity-70">
                     ({query.trim() !== ""
@@ -162,7 +173,7 @@ export function StandardsView({ isAdmin = false, missingFirst = false }: { isAdm
                 <ul className="flex flex-col gap-2">
                   {shown.map((standard) => (
                     <li key={standard.id}>
-                      <StandardRow standard={standard} open={current?.id === standard.id} onOpen={() => setSelected(current?.id === standard.id ? null : standard)} />
+                      <StandardRow standard={standard} twin={twins.has(sameWords(standard))} open={current?.id === standard.id} onOpen={() => setSelected(current?.id === standard.id ? null : standard)} />
                       {current?.id === standard.id ? detail : null}
                     </li>
                   ))}
@@ -184,17 +195,17 @@ export function StandardsView({ isAdmin = false, missingFirst = false }: { isAdm
           {load.standards.length > 0 ? <BandSearch id="standards-find" label="Search the standards library" value={query} placeholder="For example: fire pumps, coating, or a number" onChange={setQuery} /> : null}
         </Band>
         <div className="kit-manager">
-          <div className="flex flex-col gap-4">
+          <div ref={place} className="flex flex-col gap-4">
             {missingFirst ? <MissingStandards open /> : null}
             {load.standards.length === 0 ? none : (
               <>
-                <ListBar label="What the list holds" views={doors && chosen.length === 0 ? null : toggle}>
-                  <span data-testid="standards-shown">{shownWords}</span>
-                  {chosen.length > 0 ? <>{" "}<LinkButton tone="action" onClick={() => { setFamily(null); setSelected(null); }}>All families</LinkButton></> : null}
+                <ListBar label="What the list holds" views={toggle}>
+                  <span data-testid="standards-shown">{shownWords}{includeSuperseded ? "" : ". Superseded ones are left out"}</span>
+                  {chosen.length > 0 ? <>{" "}<LinkButton tone="action" onClick={() => { setFamily(null); setSelected(null); setMoved((n) => n + 1); }}>All families</LinkButton></> : null}
                 </ListBar>
                 {doors && chosen.length === 0 ? (
                   <Doors id="families-title" title="Which standards do you look for?" doors={all.map((g) => ({ key: g.family, name: g.family === "Other" ? "Others" : g.family, value: g.rows.length,
-                    sign: <PaperSign type="standard" family={signFamily("standard")} />, words: familyAbout(g.family) || undefined, onOpen: () => { setFamily(g.family); setSelected(null); } }))} />
+                    sign: <PaperSign type="standard" family={signFamily("standard")} />, words: familyAbout(g.family) || undefined, onOpen: () => { setFamily(g.family); setSelected(null); setMoved((n) => n + 1); } }))} />
                 ) : null}
                 {list}
                 {/* what is worth knowing once, not every time: under the list (walk of 25 Dec 2026: the top was full of notes for an administrator) */}
@@ -202,6 +213,7 @@ export function StandardsView({ isAdmin = false, missingFirst = false }: { isAdm
                   <Stack gap={2}>
                     <Small><span data-testid="standards-in-force">Superseded: replaced by a newer one. Two rows with one number can be two editions; the app does not say which one governs.</span></Small>
                     <Small><span data-testid="standards-to-confirm-note">To confirm: not yet confirmed by an engineer.</span></Small>
+                    {waiting > 0 ? <Small>Reviews do not use it yet: an administrator has not confirmed it as a standard. Everyone can read and search it.</Small> : null}
                     {kinds ? <Small><span data-testid="standards-kinds">{kinds}</span></Small> : null}
                     {waiting > 0 && !isAdmin ? <Small><span data-testid="standards-waiting">{waitingWords}</span></Small> : null}
                   </Stack>
@@ -246,10 +258,13 @@ export function StandardsView({ isAdmin = false, missingFirst = false }: { isAdm
   );
 }
 
+/** What a row says of a standard, to find two that read the same. */
+const sameWords = (s: StandardSummary) => [displayName(s), s.title || s.shown_title, s.revision, s.effective_date].join("|");
+
 /** One row of the library. */
 function StandardRow({
-  standard, open, onOpen,
-}: { standard: StandardSummary; open: boolean; onOpen: () => void }) {
+  standard, twin = false, open, onOpen,
+}: { standard: StandardSummary; /** Another row reads the same: only the file name tells them apart. */ twin?: boolean; open: boolean; onOpen: () => void }) {
   const said = standard.title || standard.shown_title, title = said && said !== displayName(standard) ? said : null;
   return (
     <button
@@ -269,7 +284,7 @@ function StandardRow({
         )}
         {/* SAID ONCE, NOT ON EVERY ROW (owner, 27 Nov 2026 10:25): "Active" was on all 272 rows; the list says once that a book is in
             force unless marked, and only a superseded book carries a chip */}
-        {NEW_LOOK && standard.held_for_confirmation ? <Tag>Not confirmed yet</Tag> : null}
+        {NEW_LOOK && standard.held_for_confirmation ? <Tag>Reviews do not use it yet</Tag> : null}
         {NEW_LOOK ? (standard.superseded ? <StatusChip word="Superseded" /> : null) : standard.superseded ? (
           <span className="rounded bg-warn-500/20 px-2 py-0.5 text-xs text-warn-500">
             Superseded
@@ -302,7 +317,7 @@ function StandardRow({
       </div>
       {!NEW_LOOK && title && <p className="mt-1 text-sm text-slateish-300">{title}</p>}
       {/* the file's name only when nothing else names the paper; it always stands under "Details". Before: only when it says more than the title above (C's walk: "File: x.pdf" under the title "x" on every row) */}
-      {standard.filename.replace(/\.(pdf|docx?|xlsx?)$/i, "") !== displayName(standard) && !(NEW_LOOK && (standard.title || standard.shown_title)) && (
+      {standard.filename.replace(/\.(pdf|docx?|xlsx?)$/i, "") !== displayName(standard) && (!NEW_LOOK || twin || !title) && (
         <p className="mt-1 text-sm text-slateish-300">File: {standard.filename}</p>
       )}
       <p className="mt-1 text-sm text-slateish-300">

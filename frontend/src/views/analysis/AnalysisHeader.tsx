@@ -6,7 +6,15 @@ import { InfoFold } from "../../components/look/LookParts";
 export function AnalysisHeader() {
   return (
     <div>
-      <PageHeader title="Analysis Hub" lead="Ask one question across all your papers. Every answer shows the page it comes from." />
+      <PageHeader title="Analysis Hub" lead="For one question that needs proof: the AI looks through all your papers, and every answer shows its page. For a quick talk, use Chat." />
+      {/* The market rule (samples are labelled samples) now sits in the market panel, where it applies (walk W3, 17 Dec 2026). */}
+    </div>
+  );
+}
+
+/** How an answer is checked: for who wants to know, beside the answer and not above the question. */
+export function HowChecked() {
+  return (
       <InfoFold title="How answers are checked">
           <p className="text-sm text-slateish-300">
             Every sentence of an answer must rest on a page of your papers. Anything from the internet is kept apart.
@@ -16,7 +24,5 @@ export function AnalysisHeader() {
             <Notice title="Advice">Advice is kept apart from what the documents say, and an engineer checks it.</Notice>
           </div>
       </InfoFold>
-      {/* The market rule (samples are labelled samples) now sits in the market panel, where it applies (walk W3, 17 Dec 2026). */}
-    </div>
   );
 }

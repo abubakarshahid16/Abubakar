@@ -98,7 +98,7 @@ import * as model from "./analysisModel";
 import * as store from "./analysisStore";
 import { AnalysisResultSections } from "./AnalysisResultSections";
 import { AnalysisControls } from "./AnalysisControls";
-import { AnalysisHeader } from "./AnalysisHeader";
+import { AnalysisHeader, HowChecked } from "./AnalysisHeader";
 import { AnalysisSources } from "./AnalysisSources";
 export function hasBody<T>(slot: model.Slot<T>): boolean {
   return slot.s !== "off" && slot.s !== "idle";
@@ -326,6 +326,7 @@ export function AnalysisModeScreen() {
             </ul>
           </details>
 
+          <HowChecked />
           <AnalysisSources selectedItem={selectedItem} sourcesRef={sourcesRef} />
         </aside>
       </div>
