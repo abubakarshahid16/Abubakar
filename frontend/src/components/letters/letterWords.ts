@@ -1,9 +1,10 @@
 /** The words, filters and figures of the letters page, apart from its screens. Every figure is counted from the rows its list shows. */
-import type { Letter, LetterKind } from "../../api/letters";
+import { NO_REPLY, type Letter, type LetterKind } from "../../api/letters";
 import { formatDay } from "../../format/when";
 import type { PaperFamily } from "../kit/PaperSign";
 
-export const NO_REPLY = "No reply yet", CONFIRM = "Reply found, to confirm", WRITTEN = "Reply written, not sent";
+export { NO_REPLY };
+export const CONFIRM = "Reply found, to confirm", WRITTEN = "Reply written, not sent";
 
 interface KindWords { name: string; /** The task, after its count: "Answer 9 letters ..." */ about: string; advice: string; type: string; family: PaperFamily }
 export const KINDS: Record<LetterKind, KindWords> = {
