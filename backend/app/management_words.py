@@ -92,6 +92,11 @@ def _slug_words(topic: str) -> str:
     return out
 
 
+_NUMBER_RANGE = re.compile(r"\d\s+(?:to|and|&)\s+(?:TQ|CFC|IQ)\b", re.IGNORECASE)
+_MAIL_PREFIX = re.compile(r"^(?:(?:fwd?|re)\s*:\s*)+", re.IGNORECASE)
+_SHORT_NUMBER = re.compile(r"\b(?:TQ|CFC|IQ(?:-[A-Za-z])?)\s*[-\u2013]?\s*\d+", re.IGNORECASE)
+
+
 def subject_of(query: dict) -> str:
     """What the query is about, as every list shows it (`listSubject` of the same file): its stored line, else its short title or subject
     without its own number; a subject that is only a file name gives the file name's words."""
@@ -99,12 +104,12 @@ def subject_of(query: dict) -> str:
     if query.get("about"):
         words = str(query["about"])
     else:
-        title = query.get("title_short")
-        words = str(title if title is not None else query.get("subject") or "").strip()
+        titles = [_MAIL_PREFIX.sub("", str(query.get(k) or "").strip()) for k in ("title_short", "subject")]
+        words = next((t for t in titles if re.search(r"[A-Za-z]{2,}", _SHORT_NUMBER.sub("", t, count=1))), titles[0] or titles[1])
         if _FILE_END.search(words):
             words = _LEADING_NUMBER.sub("", _FILE_END.sub("", words))
             words = re.sub(r"\s+", " ", words.replace("_", " ")).strip()
-        words = _slug_words(_without_own_number(words, tag))
+        words = _slug_words(words if _NUMBER_RANGE.search(words) else _without_own_number(words, tag))
         if not re.search(r"[A-Za-z]{2,}", words):
             words = tag or "No subject"
     return words[:1].upper() + words[1:]

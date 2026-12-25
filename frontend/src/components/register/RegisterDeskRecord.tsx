@@ -15,7 +15,7 @@ import { Facts, Files, RecordHead, RecordPart } from "../kit/KitInsight";
 import { PaperSign } from "../kit/PaperSign";
 import { familyOf, signOf } from "./typeFamily";
 import { COLUMN_WORDS, readFrom, typeCell } from "./RegisterTable";
-import { emptyWords, standing, titleLine, unclear } from "./needWords";
+import { emptyWords, numberWords, standing, titleLine, unclear } from "./needWords";
 
 /** The server's words as one sentence. */
 const sentence = (words: string) => `${words.charAt(0).toUpperCase()}${words.slice(1).replace(/\.$/, "")}.`;
@@ -87,7 +87,7 @@ export function RegisterDeskRecord({ row, isAdmin, asked, onOpen, onReview, onDe
   const roleWords = ROLE_OPTIONS.find((o) => o.value === row.role)?.label;
   return (
     <>
-      <RecordHead sign={<PaperSign type={signOf(row)} family={familyOf(signOf(row))} size="large" />} number={row.number ?? "No number found"} title={titleLine(row)} titleRef={title}
+      <RecordHead sign={<PaperSign type={signOf(row)} family={familyOf(signOf(row))} size="large" />} number={numberWords(row)} title={titleLine(row)} titleRef={title}
         actions={<>
           <Button variant="primary" onClick={() => onOpen(row.document_id)}>Open the paper</Button>
           {onReview ? <Button onClick={() => onReview(row.document_id)}>Review it</Button> : null}
@@ -95,6 +95,7 @@ export function RegisterDeskRecord({ row, isAdmin, asked, onOpen, onReview, onDe
         {titleLine(row) !== row.name ? <>File: {row.name}. </> : null}Added {formatDay(row.uploaded_at)}. {stand ? <StatusChip word={stand.word} why={stand.why} /> : null}
       </RecordHead>
       {row.state_words && row.state_words !== "Current" ? <Small>{row.state_words}.</Small> : null}
+      {row.older_than ? <Small>A newer revision{row.older_than.revision ? ` (${row.older_than.revision})` : ""} of {row.part ?? "this paper"} is in the library. <LinkButton tone="action" onClick={() => onChoose(row.older_than!.document_id)}>Show the newer one</LinkButton></Small> : null}
 
       {shared.length > 0 ? (
         <RecordPart title={`${shared.length} other ${shared.length === 1 ? "file has" : "files have"} this number`}

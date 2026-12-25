@@ -358,6 +358,8 @@ export interface AdminViewProps {
   technicalQueryReviewersSection?: React.ReactNode;
   /** Project facts (owner order W19 section 9), passed in already built. */
   projectFactsSection?: React.ReactNode;
+  /** Finished replies by e-mail to COMPANY's own engineer: the switch and Google's permission. */
+  checkMailSection?: React.ReactNode;
 }
 
 export function AdminView(props: AdminViewProps) {
@@ -485,6 +487,9 @@ export function AdminView(props: AdminViewProps) {
       )}
 
       {created && <SetupTokenBlock created={created} onDismiss={onDismissCreated} />}
+
+      {/* near the top: it is what an administrator comes for, and it stood at the far end (walk of 25 Dec 2026) */}
+      {props.checkMailSection}
 
       {!NEW_LOOK && controls}
 
