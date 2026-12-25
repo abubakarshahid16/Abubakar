@@ -10,7 +10,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app import chat_calc_check, chat_claude_first, reader_transport
+from app import answer_sections, chat_calc_check, chat_claude_first, reader_transport
 from app import reasoning_provider as rp
 from app.config import settings
 from app.main import app
@@ -194,11 +194,11 @@ def test_the_first_send_with_no_document_selected_is_fixed_text_tools_and_the_qu
     sent, question = _no_selection_first_send(monkeypatch, tmp_path, earlier_document_turn=False)
     assert set(sent) == {"model", "max_tokens", "messages", "tools", "system"}
     assert sent["messages"] == [{"role": "user", "content": question}]
-    assert [b["text"] for b in sent["system"]] == [chat_claude_first.SYSTEM_PROMPT + chat_calc_check.PROMPT]  # goal 6: told the calc block
+    assert [b["text"] for b in sent["system"]] == [chat_claude_first.SYSTEM_PROMPT + chat_calc_check.PROMPT + answer_sections.writing()]  # goal 6: told the calc block
     assert {t["name"] for t in sent["tools"]} == {
         "search_documents", "read_document", "get_datasheet_fields", "list_cited_standards", "look_at_page"}
     # nothing but the fixed system prompt, the fixed tool definitions and the question: the size is their sum plus JSON syntax
-    fixed = json.dumps(sent["tools"]) + json.dumps(chat_claude_first.SYSTEM_PROMPT + chat_calc_check.PROMPT, ensure_ascii=False) + question
+    fixed = json.dumps(sent["tools"]) + json.dumps(chat_claude_first.SYSTEM_PROMPT + chat_calc_check.PROMPT + answer_sections.writing(), ensure_ascii=False) + question
     assert len(json.dumps(sent, ensure_ascii=False)) <= len(fixed) + 400
     for fragment in ("NDFT", "280", "ZZQ", "777", "spec.pdf", "doc_"):
         assert fragment not in json.dumps(sent), fragment

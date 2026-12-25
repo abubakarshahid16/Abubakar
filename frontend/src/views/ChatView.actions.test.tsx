@@ -253,6 +253,8 @@ describe("@ a document", () => {
     // looked up anew at each try: the question's row is drawn again when the stored conversation replaces the one just sent
     await waitFor(() => expect(screen.getByText("Read all selected documents and summarize them in one page")).toBeInTheDocument());
     expect(screen.getByText("10 documents selected")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("article", { name: "Answer being written" })).toBeNull());
+    await waitFor(() => expect(thread.scrollTop).toBeLessThan(500)); // an answer that came all at once is shown from its first line, not its end
   });
 
   it("sends exactly the documents picked, and none once they are removed", async () => {

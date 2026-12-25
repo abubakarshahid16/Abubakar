@@ -5,6 +5,15 @@
 .insight .insight__head { font-family: var(--font-heading, inherit); font-size: var(--size-lead, 18px); line-height: 1.4; font-weight: 650; letter-spacing: -.01em; color: var(--color-slateish-100); overflow-wrap: anywhere; }
 .insight .insight__head p { font: inherit; color: inherit; }
 .insight .insight__head strong { color: var(--kit-check-fg); font-weight: 700; }
+.insight__part + .insight__part { margin-top: var(--kit-space-4); padding-top: var(--kit-space-4); border-top: 1px solid var(--color-ink-700); }
+.insight .insight__points { margin-top: var(--kit-space-3); padding-inline-start: 18px; list-style: disc; }
+.insight__points li { font-size: var(--size-list, 15px); line-height: 1.5; color: var(--color-slateish-200); overflow-wrap: anywhere; }
+.insight__points li + li { margin-top: 6px; }
+.insight__points a { color: var(--color-signal-300); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+.insight__next { margin-top: var(--kit-space-4); }
+.insight__next button, .answer-next { min-height: 44px; padding: 8px 18px; border: 0; border-radius: 12px; cursor: pointer; background: var(--kit-primary-bg); color: var(--kit-primary-fg); font-size: var(--size-list, 15px); font-weight: 600; text-align: start; }
+.insight__next button:disabled, .answer-next:disabled { opacity: .5; cursor: default; }
+.insight .insight__next p { margin-top: 6px; }
 .insight .insight__label { margin-top: var(--kit-space-4); font-size: var(--size-note, 14px); font-weight: 600; color: var(--color-slateish-200); }
 .insight .insight__cards { display: grid; gap: var(--kit-space-3); margin-top: var(--kit-space-4); padding: 0; list-style: none; }
 .insight__card { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: var(--kit-space-3) var(--kit-space-4); border: 1px solid var(--color-ink-600); border-top: 4px solid var(--kit-check-bd); border-radius: 14px; background: var(--color-ink-800); }
@@ -44,3 +53,15 @@
 @container (min-width: 680px) { .insight .insight__cards { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); } }
 /* such an answer gets more of a wide screen; the page beside it stays in use */
 @media (min-width: 1760px) { :root:has(.assistant-dock:not([hidden]) .insight[data-wide]) { --assistant-width: 560px; } }
+
+/* A WRITTEN ANSWER, the same in Chat and beside a page: the answer in one larger sentence, quiet marks, one closed line for how it was made. */
+.answer .answer-lead { font-size: var(--size-lead, 18px); line-height: 1.45; font-weight: 600; color: var(--color-slateish-100); }
+.answer .answer-lead strong { font-weight: inherit; }
+.answer .answer-basis { margin-top: 4px; font-size: var(--size-note, 14px); line-height: 1.4; }
+.answer-doubt { margin: var(--kit-space-3) 0 0; font-size: var(--size-note, 14px); line-height: 1.5; color: var(--kit-check-fg); }
+.answer-next { margin-top: var(--kit-space-3); }
+.answer-how { margin-top: var(--kit-space-3); }
+.answer-how > summary { width: fit-content; cursor: pointer; font-size: var(--size-note, 14px); font-weight: 600; color: var(--color-slateish-300); }
+.answer-how > summary:hover { color: var(--color-slateish-100); }
+.answer-how > div { margin-top: var(--kit-space-2); padding: var(--kit-space-3); border: 1px solid var(--color-ink-700); border-radius: 12px; }
+.answer-how :is(p, li) { font-size: var(--size-note, 14px); }

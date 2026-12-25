@@ -3827,6 +3827,7 @@ class ChatEvidenceSection(BaseModel):
     why: str | None = None
     line: int = Field(description="the line of the answer the label is drawn above")
     anchor: str = Field(description="SHA-256 of that line, normalised as the screen reads it")
+    until: int | None = Field(default=None, description="the last line of the section; not kept by answers written before 25 Dec 2026")
 
 
 class ChatEvidenceLabels(BaseModel):
@@ -3898,6 +3899,8 @@ class ChatPresentation(BaseModel):
     analysis: dict | None = Field(
         None, description="the side panel's analyst (`chat_analyst`): {headline, cards, why, decide, against, limits, chart, evidence, unchecked, ...}; "
         "quotes, counts and numbers checked by code, the rest an AI reading to be checked")
+    quick: dict | None = Field(
+        None, description="a known question answered at once by code (`chat_quick`): {parts: [{head, points: [{text, to}]}], next: {label, ask, note}, how}")
     review_offer: list[dict] = Field(
         [], description="'review / check these': the selected papers to start the real Review on (the comment sheet)")
     picked: list[dict] = Field(

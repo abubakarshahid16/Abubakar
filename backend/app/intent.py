@@ -19,6 +19,7 @@ a genuine question because it looked chatty.
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 
@@ -317,7 +318,10 @@ def example_questions(
     """
     examples: list[str] = []
     if allowed_document_ids:
-        marks = ",".join("?" * len(allowed_document_ids))
+        # the first papers of the order below are enough for three questions: every text piece of the whole library was grouped, 6 s for a "hi"
+        marks = """SELECT d.id FROM documents d LEFT JOIN document_classification cl ON cl.document_id = d.id
+                   WHERE d.status IN ('ready', 'partially_searchable') AND d.id IN (SELECT value FROM json_each(?))
+                   ORDER BY (cl.document_role = 'CONTRACTOR_SUBMITTAL') DESC, d.uploaded_at DESC, d.id LIMIT 60"""
         try:
             rows = connect().execute(
                 f"""SELECT c.document_id, d.filename, cl.title, cl.document_role,
@@ -334,7 +338,7 @@ def example_questions(
                    -- most substantial clause (most chunks) wins.
                    ORDER BY (cl.document_role = 'CONTRACTOR_SUBMITTAL') DESC,
                             d.uploaded_at DESC, c.document_id, n DESC""",
-                sorted(allowed_document_ids),
+                (json.dumps(sorted(allowed_document_ids)),),
             ).fetchall()
         except Exception as exc:  # noqa: BLE001 - a suggestion is never worth an error
             log.debug("intent: suggestion lookup failed (%s)", type(exc).__name__)
@@ -351,6 +355,8 @@ def example_questions(
                     continue
                 title = _clean_title(r["section"])
                 if len(title.split()) < 2 or len(title) > 60 or _GENERIC_HEADING.match(title):
+                    continue
+                if re.fullmatch(r"(?=\S*\d)\S{8,}", _document_title(r)):  # a file number and nothing else: no person asks for a paper that way
                     continue
                 question = f"What does {_document_title(r)} say about {title}?"
                 if question in examples:
@@ -496,6 +502,9 @@ def is_spec_shaped(text: str) -> bool:
 #: Small talk: answered naturally, never searched, never a model call.
 SMALL_TALK = ("greeting", "thanks", "acknowledgement", "farewell", "about_the_assistant",
               "empty", "not_a_question")
+
+#: Of these, what code answers at once in one friendly line on every engine. Not "yes" or "ok": they may answer what the model just offered.
+SAID_BY_CODE = frozenset({"greeting", "thanks", "farewell", "empty"})
 
 #: Rewrite styles, in the words the chips and the reader use.
 STYLES = {
@@ -720,10 +729,10 @@ def is_collection_summary(message: str, *, selected_document_count: int = 0) -> 
 def small_talk_reply(kind: str, *, provider_line: str) -> str:
     """A natural reply to small talk. `provider_line` says honestly who answers."""
     replies = {
-        "greeting": "Hi! Ask me anything - about your documents, a standard, or engineering in general.",
+        "greeting": "Hello! What would you like to know?",
         "thanks": "You're welcome. Anything else?",
         "acknowledgement": "Okay. What would you like to look at next?",
-        "farewell": "Goodbye - your conversation is saved here if you want to pick it up later.",
+        "farewell": "Goodbye. Your conversation is saved here.",
         "about_the_assistant": (
             "I'm the chat in RAG Intelligence. I answer from your documents and show the page each "
             "point came from, and I can answer general engineering questions too - those are "

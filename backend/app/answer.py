@@ -1229,6 +1229,64 @@ _QUOTE_BEFORE_MARKER = re.compile(
     r'(["\u201c])(?![^"\u201c\u201d\n\]]*\[S\d)([^"\u201c\u201d\n\]]{8,400}?)(["\u201d])(?=[ \t]{0,3}\[S(\d+)\])')
 
 
+#: What stands inside a source mark: a quoted passage, or a source number (S7) that opens the mark, follows a separator, or stands before a quote.
+_MARK_PART = re.compile(r'["\u201c]([^"\u201c\u201d]{1,900})["\u201d]|(?<![\w-])S(\d{1,3})(?!\w)|(?<=[\s,;:])\'([^\'\n]{8,900})\'(?=[\s,;\]])')
+#: Several numbers at the start of a mark: "S1, S2", "S1 and S2", "S1-S3".
+_MARK_LIST = re.compile(r"S\d{1,3}(?:[ \t]{0,3}(?:,|;|&|and|to|-|\u2013)[ \t]{0,3}S\d{1,3}(?!\w)){0,20}")
+_MARK_RANGE = re.compile(r"S(\d{1,3})[ \t]{0,3}(?:to|-|\u2013)[ \t]{0,3}S(\d{1,3})")
+#: A mark with other brackets inside: [S17 [X] Process; [X] Piping] (a form's ticked boxes). Never over another source's mark.
+_NESTED_MARK = re.compile(r"\[S\d{1,3}(?!\w)(?:[^\[\]\n]|\[(?!S\d)[^\[\]\n]{0,80}\]){0,1200}\]")
+
+
+_ANY_QUOTE = re.compile(r'["\u201c][^"\u201c\u201d]{1,900}["\u201d]')
+
+
+#: Two marks in one pair of brackets: [S1 "...", S2 "..."].
+_NEXT_MARK = re.compile(r'(["\u201d])[ \t]{0,3}(?:[,;&]|and)[ \t]{0,3}(S\d{1,3}[ \t]{0,3}[:,]?[ \t]{0,3}["\u201c])')
+
+
+def _clean_mark(m: re.Match) -> str:
+    mark = m.group(0)
+    if len(_MARK_PART.findall(mark)) < 3 and _QUOTED_CITATION.fullmatch(mark):
+        return mark
+    listed = _MARK_LIST.match(mark, 1)
+    head = listed.group(0)
+    first: list[int] = [int(n) for n in re.findall(r"S(\d{1,3})", head)]
+    for a, b in _MARK_RANGE.findall(head):
+        if 0 < int(b) - int(a) <= 10:
+            first += range(int(a) + 1, int(b))
+    quotes: list[tuple[int, str]] = []
+    said = sorted(set(first))
+    at = first[-1] if not _MARK_RANGE.search(head) else said[-1]
+    for part in _MARK_PART.finditer(mark, listed.end()):
+        if part.group(2):
+            if re.match(r'[ \t]{0,3}[:,]?[ \t]{0,3}["\u201c]', mark[part.end():]):
+                at = int(part.group(2))
+            else:  # a source with no quote of its own: a mark of its own, to be checked like any other
+                said.append(int(part.group(2)))
+        else:
+            quotes.append((at, part.group(1) or part.group(3)))
+    if not any(len(re.findall(r"\w+", q or "")) >= 3 for _n, q in quotes):
+        quotes = []  # a title such as Schedule "H" names the source, it quotes nothing
+    if re.search(r"[\"\u201c\u201d\u2018]|(?<!\w)'", _MARK_PART.sub(" ", mark)):
+        quotes.append((at, None))  # quoted words that could not be read whole are never passed over: the source stands again, with nothing proved
+    out = [f"[S{n}]" for n in dict.fromkeys(said) if all(n != q[0] for q in quotes)]
+    return " ".join(out + [f'[S{n} "{q}"]' if q else f"[S{n}]" for n, q in quotes])
+
+
+def clean_marks(text: str) -> str:
+    """A source mark with something else in it than the exact quote, as marks the check and the screen can read: "[S27 Schedule "H" and its
+    Attachments]" printed the machine's own mark in 14 of 16 lines (live, 25 Dec 2026). EVERY passage quoted inside becomes a quote to be
+    checked, at the source it stands after; a source's name is taken out; "[S1, S2]" is two marks. None is ever dropped or made up."""
+    if "[S" not in text:
+        return text
+    from .technical_query_reply_format import _whole_quotes
+
+    text = _NESTED_MARK.sub(lambda m: "[" + re.sub(r"[\[\]]", "", m.group(0)) + "]", text)
+    text = SOURCE_MARK.sub(lambda m: _NEXT_MARK.sub(r"\1] [\2", m.group(0)), text)
+    return SOURCE_MARK.sub(_clean_mark, _whole_quotes(text))
+
+
 def lift_quote_before_marker(text: str) -> str:
     """`"exact words" [S1]` -> `"exact words" [S1 "exact words"]` (see `_QUOTE_BEFORE_MARKER`); other text is unchanged."""
     def repl(m: re.Match) -> str:
@@ -1376,6 +1434,12 @@ _OPENING_BOLD = re.compile(r"^(\s*(?:[-*\u2022]\s+)?\*\*[^*\n]{1,160}?\*\*:?)\s+
 
 #: A line that is only a bold heading ("**3. Flange rating**", "**Response:**").
 _HEADING_LINE = re.compile(r"^\s*(?:#{1,6}\s+|(?:[-*\u2022]\s+)?\*\*[^*\n]{1,160}\*\*:?\s*$)")
+
+
+def _heads(line: str) -> bool:
+    """A line that is only a heading. A bold line with a source in it is the answer itself ("**Yes, within 30 days [S1 "..."].**"): content, with a
+    label of its own, so a doubt on it is never lost."""
+    return bool(_HEADING_LINE.match(line)) and (line.lstrip().startswith("#") or "[S" not in line)
 
 
 #: A reply's own structure, never a claim (owner's live CFC, 16 Dec 2026: every heading, the subject line and the proposed-position
@@ -1843,6 +1907,8 @@ def verify_claims(text: str, passages: list[dict], *,
     stashed = chat_visual_blocks.Stash()
     if visual_blocks:
         text, stashed = chat_visual_blocks.stash(text, passages)
+    if evidence_labels:
+        text = clean_marks(text)
     text = lift_quote_before_marker(text)  # `"exact words" [S1]` is checked as the quote the screen shows
     labelled = bool(evidence_labels)
     query_labels = bool(label_failed) and not labelled
@@ -1900,6 +1966,7 @@ def verify_claims(text: str, passages: list[dict], *,
 
     raw_lines = text.splitlines()
     in_fence = informing = False
+    rows = answer_sections.table_rows(raw_lines) if labelled else set()
 
     def in_table(at: int) -> bool:
         # the line sits between two rows of a pipe table (blank lines aside)
@@ -1912,6 +1979,7 @@ def verify_claims(text: str, passages: list[dict], *,
         return row(-1) and row(1)
 
     for line_index, line in enumerate(raw_lines):
+        heads = _heads(line) if labelled else bool(_HEADING_LINE.match(line))
         if labelled:
             # SECTIONS (W19 P9-3): a heading opens one; a label line belongs to the section it is in; inside a code fence or a
             # table neither counts. A label line is never kept in the text: the label is stored apart (`answer_sections`).
@@ -1925,11 +1993,16 @@ def verify_claims(text: str, passages: list[dict], *,
                     lines.append({"segments": [], "lost_tail": False, "blank": True, "drop": False, "heading": False,
                                   "section": len(sections) - 1})
                 continue
-            if not in_fence and not fence_line and _HEADING_LINE.match(line) and not line.lstrip().startswith("|"):
+            if not in_fence and not fence_line and heads and not line.lstrip().startswith("|"):
                 if sections[-1].seen or sections[-1].heading:
                     sections.append(answer_sections.Section(heading=True))
                 sections[-1].heading = True
             elif line.strip():
+                if sections[-1].seen and not in_fence and not fence_line and _HEADING_LINE.match(line):  # a bold line with a source begins its own part
+                    sections.append(answer_sections.Section())
+                elif sections[-1].seen and not in_fence and not (line_index in rows and line_index - 1 in rows):  # a table's rows stay together, with or without outer bars; the words above it are not of it
+                    above = sections[-1]  # each line is checked apart; what belongs together is joined again below (`by_line`)
+                    sections.append(answer_sections.Section(claimed=above.claimed, explicit=above.explicit, part_of=len(sections) - 1 if above.part_of is None else above.part_of))
                 sections[-1].seen = True
             if fence_line:
                 in_fence = not in_fence
@@ -1958,6 +2031,8 @@ def verify_claims(text: str, passages: list[dict], *,
                         lost_tail = True
                         note(segment, "promises an action instead of answering")
                         continue
+                    if answer_sections.states_something(segment) and not (line_index in rows and line_index - 1 not in rows):  # a table's headings are titles
+                        section().bare = True
                     kept_segments.append([segment, "plain", []])
                     lost_tail = False
                     continue
@@ -2124,7 +2199,7 @@ def verify_claims(text: str, passages: list[dict], *,
             note(opening.group(1), "heading whose content was removed")
             kept_segments = []
         lines.append({"segments": kept_segments, "lost_tail": lost_tail,
-                      "blank": not line.strip(), "drop": False, "heading": bool(_HEADING_LINE.match(line))})
+                      "blank": not line.strip(), "drop": False, "heading": heads})
         if labelled:
             lines[-1]["section"] = len(sections) - 1
 
@@ -2155,7 +2230,12 @@ def verify_claims(text: str, passages: list[dict], *,
             content_gone = entry["lost_tail"] or nxt is None or not nxt["segments"] or nxt["drop"]
             if content_gone:
                 note(segs[-1][0], "lead-in whose content was removed")
-                drop_segment(segs.pop())
+                gone = segs.pop()
+                drop_segment(gone)
+                if labelled and gone[1] == "verified":
+                    # what proved it is not shown any more
+                    counted = "picture" if gone[2] and all(passages[c["n"] - 1].get("ai_reading") for c in gone[2]) else "verified"
+                    setattr(sections[entry["section"]], counted, max(0, getattr(sections[entry["section"]], counted) - 1))
                 if not segs:
                     entry["drop"] = True
         # a heading on a line of its own whose block below was all removed (up to the next heading or the end): no bare title
@@ -2177,13 +2257,17 @@ def verify_claims(text: str, passages: list[dict], *,
     if labelled:
         import uuid
 
+        sections, at_lines = answer_sections.by_line(sections, [entry["section"] for entry in lines])
+        for entry, at in zip(lines, at_lines, strict=True):
+            entry["section"] = at
         for entry in lines:  # which section shows anything (a heading alone is not content)
             if not entry["drop"] and entry["segments"] and not entry["heading"]:
                 sections[entry["section"]].content = True
         labels = [s.label() for s in sections]
         marker = f"\x00evidence-{uuid.uuid4().hex}-"
     placed: set[int] = set()
-    for entry in lines:
+    last_of = {entry["section"]: n for n, entry in enumerate(lines) if labelled and entry["segments"] and not (entry["heading"] or entry["drop"] or entry["blank"])}
+    for n, entry in enumerate(lines):
         if entry["drop"] or (not entry["segments"] and not entry["blank"]):
             continue
         if labelled and entry["segments"] and not entry["heading"]:
@@ -2195,12 +2279,18 @@ def verify_claims(text: str, passages: list[dict], *,
         for seg in entry["segments"]:
             claims.extend(seg[2])
         kept_lines.append(" ".join(seg[0] for seg in entry["segments"]))
+        if labelled and last_of.get(entry["section"]) == n and labels[entry["section"]][0]:
+            kept_lines.append(f"{marker}end-{entry['section']}")
     clean = chat_visual_blocks.restore(re.sub(r"\n{3,}", "\n\n", "\n".join(kept_lines)).strip(), stashed)
     anchors: dict[int, tuple[int, str]] = {}
+    ends: dict[int, int] = {}
     if labelled:
         out_lines: list[str] = []
         pending: list[int] = []
         for line in clean.split("\n"):
+            if line.startswith(f"{marker}end-"):  # the section's last line of content: the screen says the label there, before the next heading
+                ends[int(line[len(marker) + 4:])] = len(out_lines) - 1
+                continue
             if line.startswith(marker):
                 pending.append(int(line[len(marker):]))
                 continue
@@ -2217,7 +2307,7 @@ def verify_claims(text: str, passages: list[dict], *,
     if front:
         verification["front_matter"] = front
     if labelled:
-        verification["evidence_labels"] = answer_sections.summary(sections, labels, anchors)
+        verification["evidence_labels"] = answer_sections.summary(sections, labels, anchors, ends)
     return clean, verification, claims, total - verified - front - kept_failed
 
 
