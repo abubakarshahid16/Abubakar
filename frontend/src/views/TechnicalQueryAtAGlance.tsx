@@ -123,7 +123,7 @@ export function WhatNow({ open, approved, canClose, mail, version, send, record,
         {refused ? <p role="alert" className="mt-1 text-danger-500">{refused}</p> : null}
         {button ? <div className="mt-3">{button}</div> : null}
         <p className="mt-2 text-sm">{then}</p>
-        {!approved && lines.length > 0 ? <Fold title={`Look at these first: ${lines.length === 1 && lines[0].count === 1 ? "1 open point" : `${lines.reduce((sum, l) => sum + l.count, 0)} open points`}`} testId="now-open">
+        {!approved && lines.length > 0 ? <Fold title={`Look at these first: ${n(lines.reduce((sum, l) => sum + l.count, 0), "open point", "open points")}`} testId="now-open">
           <ul className="list-disc space-y-1 pl-5">{lines.map((l) => <li key={l.id}><LinkButton tone="action" onClick={() => go(l.id)}>{l.words}</LinkButton></li>)}</ul>
         </Fold> : null}
         {record}

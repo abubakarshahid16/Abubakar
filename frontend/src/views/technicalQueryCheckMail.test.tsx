@@ -176,7 +176,7 @@ describe("the signature under the engineer's answer", () => {
   it("a signature in bold, as Gmail writes it in plain text, is one too", () => {
     const parts = answerParts("TEST ANSWER\n\nKind regards,\n\n*Invented Name* | Tel. +00 11 222 3333\n\nInvented Title\n\n*Invented motto*");
     expect(parts.own).toBe("TEST ANSWER");
-    expect(answerParts("OK\nRegards\nwww.example.test\n* point 2 stays open").signature).toBe("");
+    for (const line of ["* case two stays", "*case two stays", "-Winter case governs"]) expect(answerParts(`OK\nRegards\nwww.example.test\n${line}`).signature).toBe("");
   });
   it("the reason beside Approve is no point of its own where the points are listed", () => {
     const none = { hold: "A long reason.", ask: 0, decide: 0, held: 0, revisions: 0, points: 0 };

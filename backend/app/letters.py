@@ -263,15 +263,16 @@ def load_log(rows: list, actor: str | None) -> int:
 
 
 def in_files(conn, ids: frozenset[str]) -> list[dict[str, Any]]:
-    """The project letters among these files, the newest first, one line each as the reader read it. Who may see `ids` is the caller's to say."""
+    """The files among these that hold a project letter, the newest letter first, as the reader read each. Who may see `ids` is the caller's
+    to say; two files of one letter are two lines, for one of them may be shut to him."""
     if not _tables(conn):
         return []
-    found: dict[str, dict[str, Any]] = {}
+    found = []
     for r in conn.execute("SELECT document_id, letter, facts FROM letter_files WHERE is_letter=1 AND letter IS NOT NULL AND facts IS NOT NULL ORDER BY document_id"):
         if r["document_id"] in ids and _of_the_project(r["letter"]):
             facts = json.loads(r["facts"])
-            found.setdefault(r["letter"], {"document_id": r["document_id"], **{k: facts.get(k) for k in ("reference", "dated", "subject")}})
-    return sorted(found.values(), key=lambda x: (x["dated"] or "", x["reference"] or ""), reverse=True)
+            found.append({"letter": r["letter"], "document_id": r["document_id"], **{k: facts.get(k) for k in ("reference", "dated", "date_doubt", "subject")}})
+    return sorted(found, key=lambda x: (x["dated"] or "", x["reference"] or ""), reverse=True)
 
 
 def known(conn, letter: str) -> bool:
