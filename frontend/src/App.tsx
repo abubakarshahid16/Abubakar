@@ -623,7 +623,7 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
     {/* The assistant beside every page, for whoever is signed in; a new person starts with an empty panel. */}
     {person !== undefined && route.kind === "view" && (
       <Suspense fallback={null}>
-        <AssistantDock key={person} view={route.view} recordId={route.recordId} technicalQueries={technicalQueries} onOpen={openAddress}
+        <AssistantDock key={person} view={route.view} recordId={route.recordId} technicalQueries={technicalQueries} isAdmin={canAdmin} onOpen={openAddress}
           onOpenChat={(id) => { setChatId(id); guardedNavigate("chat"); }} />
       </Suspense>
     )}

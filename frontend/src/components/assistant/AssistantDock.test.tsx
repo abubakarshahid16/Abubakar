@@ -396,6 +396,42 @@ describe("the assistant beside every page", () => {
     expect(onOpen).not.toHaveBeenCalled();
   });
 
+  it("opens what is meant in any spelling, shows two pages as links, and Administration only to an administrator", async () => {
+    askStream.mockResolvedValue(answer([row(7)]));
+    const { rerender } = render(dock());
+    openIt();
+    type("oepn the application tq and cfc fearure");
+    expect(onOpen).toHaveBeenLastCalledWith("/technicalQueries");
+    type("open leters");
+    expect(onOpen).toHaveBeenLastCalledWith("/technicalQueries?kind=LETTER");
+    onOpen.mockClear();
+    type("open administration");
+    expect(screen.getByText("Administration opens only for an administrator.")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Administration" })).toBeNull();
+    type("open library");
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(screen.getByRole("link", { name: "Documents" })).toHaveAttribute("href", "/documents");
+    fireEvent.click(screen.getByRole("link", { name: "Standards Library" }));
+    expect(onOpen).toHaveBeenLastCalledWith("/standards");
+    rerender(dock({ isAdmin: true }));
+    type("open administration");
+    expect(onOpen).toHaveBeenLastCalledWith("/admin");
+    expect(askStream).not.toHaveBeenCalled();
+    type("show me cfc 7");
+    await waitFor(() => expect(onOpen).toHaveBeenLastCalledWith("/technicalQueries/q7"));
+    expect(askStream.mock.calls[0][1]).toMatchObject({ question: "open CFC-7" });
+  });
+
+  it("where the panel lies over the page, it makes room for the page it opens", () => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("1199"), addEventListener: () => undefined, removeEventListener: () => undefined }));
+    render(dock());
+    openIt();
+    type("open reports");
+    expect(onOpen).toHaveBeenLastCalledWith("/reports");
+    expect(screen.getByRole("button", { name: "Ask the assistant" })).toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
+
   it("opens a page, and one query found, when asked to", async () => {
     askStream.mockResolvedValue(answer([row(7)]));
     render(dock());
