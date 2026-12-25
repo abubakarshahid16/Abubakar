@@ -73,7 +73,7 @@ _SPANS = (
     (rf"(?<!after the )(?<!beyond the )(?<!until the )(?<!following the )(?<!following )(?<!completion of )(?<!of the )(?<!after )(?<!beyond )\bfirst {_WEEK} weeks?\b", lambda m: (1, int(m[1]))),
     (rf"\bweeks? {_WEEK} (?:till|until|to|through|-) (?:week )?{_WEEK}(?!\w)", lambda m: (int(m[1]), int(m[2]))),
     # open to the end only in these very words with nothing after them: an end, or a number of weeks, can be said in too many ways to list
-    (rf"(?:^|\b(?:for|in)\s)(?:(?:each|every|all|the)\s)?weeks? after (?:the )?(?:said )?(?:first )?(?:week )?{_WEEK}(?: weeks?)?(?: of delay)?[.:;,]?$", lambda m: (int(m[1]) + 1, None)),
+    (rf"(?:^|\b(?:for|in)\s)(?:(?:each |every )week|(?:all |the )?weeks) after (?:the )?(?:said )?(?:first )?(?:week )?{_WEEK}(?: weeks?)?(?: of delay)?[.:;,]?$", lambda m: (int(m[1]) + 1, None)),
 )
 
 
@@ -101,6 +101,8 @@ def says(quote: str, value: Any, unit: str) -> bool:
     text = _plain(quote)
     if unit == _DAY:
         day = date.fromisoformat(value)
+        if re.search(r"\b(?:days?|weeks?|months?|later|following|thereafter)\b", text):
+            return False  # a day counted from the one that is named
         found = [m for form in _DATES for m in re.finditer(form, text)]
         if len(found) != 1 or (int(found[0]["d"]), found[0]["m"][:3], int(found[0]["y"])) != (day.day, _MONTHS[day.month - 1][:3], day.year):
             return False
@@ -116,6 +118,8 @@ def says(quote: str, value: Any, unit: str) -> bool:
 def _span(quote: str) -> tuple[int, int | None] | None:
     """The weeks of delay these words speak of: (from, to), to None for all later ones. None when they name none, or two that differ."""
     text = _plain(quote)
+    if re.search(r"\b(?:next|further|additional|another|excluding|up to|until|maximum)\b", text):
+        return None
     found = {of(m) for form, of in _SPANS for m in re.finditer(form, text)}
     if len(found) != 1:
         return None
@@ -182,6 +186,8 @@ def _holds(conn, item: dict[str, Any]) -> bool:
         return False
     if weeks is None:
         return True
+    if re.search(r"(?i)\b(?:(?:per|each|every|a) (?:calendar )?(?:day|month)|daily|monthly)\b", " ".join([item["quote"], str(item.get("weeks") or "")])):
+        return False  # a rate for a day or a month is none for a week
     where = item.get("weeks")  # the words that name the weeks can stand on the page before
     return _span(item["quote"]) == weeks if where is None else _span(where["quote"]) == weeks and _on_page(where["quote"], _page(conn, doc, where["page"]))
 
