@@ -2700,7 +2700,7 @@ def query_check_mail_send(query_id: str, body: ReviewSentIn, scope: access.Acces
     now = _check_send(item, scope)
     if not now["can"]:
         raise _refuse(409, now["why"])
-    if not technical_query_check_mail.send(query_id, pressed_by=scope.user_id, draft_id=body.draft_id):
+    if not technical_query_check_mail.send(query_id, pressed_by=scope.user_id, draft_id=body.draft_id, passes_on=item["status"] == technical_query_check_mail.APPROVED):
         raise _refuse(409, technical_query_check_mail.NOT_SENT_YET)
     return _safe_item(technical_queries.get(query_id, *_visible(scope)), scope)
 

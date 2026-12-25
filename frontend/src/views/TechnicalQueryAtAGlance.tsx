@@ -31,6 +31,9 @@ export function openLines(open: OpenPoints) {
   return lines.length ? [...lines, { id: PLACES.decision, count: 0, words: "All that still shuts the approval, beside the Approve button" }] : [{ id: PLACES.decision, count: 1, words: open.hold }];
 }
 
+/** The newest e-mail of the kind that counts now: the check of a reply that waits, or the approved reply that was sent to be passed on. */
+export const mailOf = (mails: readonly CheckMail[] | null | undefined, approved: boolean): CheckMail | null => mails?.find((m) => Boolean(m.passed_on) === approved) ?? null;
+
 /** The button that sends the reply to COMPANY's own engineer, or the one thing that is missing with a button straight to it. */
 export function SendToEngineer({ send, busy, onSend, onAllow }: { send: CheckSend; busy: boolean; onSend: () => void; onAllow: (mailboxId: string) => void }) {
   if (send.can) return <Button variant="primary" disabled={busy} data-testid="check-send" onClick={onSend}>Send it to the engineer now</Button>;
@@ -77,16 +80,25 @@ export function WhatNow({ open, approved, canClose, mail, version, send, record,
   const failed = its && mail!.state === "failed";
   const notSent = failed ? "The e-mail to the engineer could not be sent. " : NOTHING;
   // an approved reply goes, by a press, to the one address of COMPANY's own engineer, who passes it on (owner, 25 Dec 2026)
-  const passOn = approved && send?.can ? <Button disabled={busy} data-testid="now-pass-on" onClick={onSend}>Send this approved reply to the engineer's address</Button> : null;
+  const passOn = approved && send?.can ? <><Button disabled={busy} data-testid="now-pass-on" onClick={onSend}>Send this approved reply to the engineer's address</Button><Button onClick={() => go(PLACES.check)}>See that e-mail first</Button></> : null;
+  const passed = approved && !failed ? sent : null;
+  const answered = canClose ? <Button disabled={busy} onClick={onAnswered}>I have sent it: mark as answered</Button> : null;
+  const sorry = failed ? "The e-mail to the engineer's address could not be sent. Try it again. " : NOTHING;
   let step: string, button: ReactNode, then: string;
-  if (approved && emailHeld === undefined) {
+  if (passed) {
+    const said = passed.answers.at(-1);
+    step = said ? `The engineer answered on ${formatWhen(said.at)}. Read it first.` : passed.state === "sending" ? "The approved reply is being sent to the engineer's address now." : passed.state === "uncertain" ? "It is not known whether the approved reply went to the engineer's address. Look in the mailbox."
+      : `The approved reply went to the engineer's address on ${formatWhen(passed.at)}. The engineer passes it on: do not send it to the contractor as well.`;
+    button = said || answered ? <Row>{said ? <Button variant="primary" onClick={() => go(PLACES.check)}>Read the answer</Button> : null}{answered}</Row> : null;
+    then = "Mark it as answered only when the contractor has it.";
+  } else if (approved && emailHeld === undefined) {
     step = "The reply is approved. Its e-mail to the contractor is being made.";
     button = null;
     then = "The app never writes to the contractor.";
   } else if (approved && emailHeld) {
     step = "The reply is approved, but its e-mail to the contractor waits.";
     button = <Row><Button variant="primary" onClick={() => go(PLACES.email)}>See why</Button>{passOn}</Row>;
-    then = emailHeld;
+    then = sorry + emailHeld;
   } else if (!approved && replied) {
     step = "A reply to this question is already on record. Look at that one first.";
     button = null;
@@ -97,8 +109,8 @@ export function WhatNow({ open, approved, canClose, mail, version, send, record,
     then = "The new reply takes its place. This one is kept under earlier replies.";
   } else if (approved) {
     step = "The reply is approved. Send it to the contractor from your own mail program.";
-    button = <Row><Button variant="primary" onClick={() => go(PLACES.email)}>Go to the e-mail</Button>{canClose ? <Button disabled={busy} onClick={onAnswered}>I have sent it: mark as answered</Button> : null}{passOn}</Row>;
-    then = "The app never writes to the contractor.";
+    button = <Row><Button variant="primary" onClick={() => go(PLACES.email)}>Go to the e-mail</Button>{answered}{passOn}</Row>;
+    then = `${sorry}The app never writes to the contractor.`;
   } else if (sent?.answers.length) {
     step = `The engineer answered on ${formatWhen(sent.answers.at(-1)!.at)}. Read it first.`;
     const own = sent.answers.map((a) => answerParts(a.words).own);

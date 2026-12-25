@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { CheckMail } from "../api/technicalQueries";
 import { TechnicalQueryCheckMail } from "./TechnicalQueryCheckMail";
-import { ENGINEER_ANSWERED, WhatNow, openLines, withAnswer } from "./TechnicalQueryAtAGlance";
+import { ENGINEER_ANSWERED, WhatNow, mailOf, openLines, withAnswer } from "./TechnicalQueryAtAGlance";
 import { CheckMailSection } from "./admin/CheckMailSection";
 
 const req = vi.hoisted(() => vi.fn());
@@ -79,6 +79,12 @@ describe("The check on the query's page", () => {
     expect(screen.queryByTestId("check-send")).toBeNull(); // this version went out
     rerender(<TechnicalQueryCheckMail {...PAGE} version={2} mails={[]} send={{ can: true, why: null, go: null, mailbox_id: null }} waiting={false} />);
     expect(screen.queryByTestId("check-send")).toBeNull();
+    // an approved reply: the check that went before the approval does not hide the e-mail to look at, and the one that went does
+    rerender(<TechnicalQueryCheckMail {...PAGE} version={2} mails={[mail({})]} send={{ can: true, why: null, go: null, mailbox_id: null }} waiting={false} approved />);
+    expect(screen.getByTestId("check-preview")).toBeEnabled();
+    rerender(<TechnicalQueryCheckMail {...PAGE} version={2} mails={[mail({ passed_on: true }), mail({})]} send={{ can: true, why: null, go: null, mailbox_id: null }} waiting={false} approved />);
+    expect(screen.queryByTestId("check-preview")).toBeNull();
+    expect(screen.getAllByTestId("check-mail")[0]).toHaveTextContent("The approved reply went to the engineer's address");
   });
 
   it("what to do now names one step: send, wait, read the answer, or go on by oneself; an approved reply leads to the e-mail", () => {
@@ -137,6 +143,19 @@ describe("The check on the query's page", () => {
     expect(screen.getByTestId("now-pass-on")).toBeEnabled();
     rerender(<WhatNow {...NOW} approved canClose send={{ can: false, why: "It goes once only.", go: null, mailbox_id: null }} />);
     expect(screen.queryByTestId("now-pass-on")).toBeNull();
+    // and the box says that it went, that it did not, or that it is not known; the check of the same letter before the approval is not taken for it
+    const gone = { can: false, why: "It goes once only.", go: null, mailbox_id: null };
+    rerender(<WhatNow {...NOW} approved canClose emailHeld="An open point holds the e-mail." send={gone} mail={mail({ passed_on: true })} />);
+    expect(step()).toMatch(/went to the engineer's address on .* do not send it to the contractor as well/);
+    rerender(<WhatNow {...NOW} approved canClose send={gone} mail={mail({ passed_on: true, state: "uncertain" })} />);
+    expect(step()).toMatch(/^It is not known/);
+    rerender(<WhatNow {...NOW} approved canClose send={gone} mail={mail({ passed_on: true, answers: said })} />);
+    expect(step()).toMatch(/^The engineer answered on/);
+    rerender(<WhatNow {...NOW} approved canClose mail={mail({ passed_on: true, state: "failed" })} />);
+    expect(screen.getByTestId("what-now")).toHaveTextContent("could not be sent. Try it again.");
+    expect(screen.getByTestId("now-pass-on")).toBeEnabled();
+    expect(mailOf([mail({})], true)).toBeNull();
+    expect(mailOf([mail({ passed_on: true }), mail({ version: 1 })], false)?.version).toBe(1);
     rerender(<WhatNow {...NOW} approved canClose emailHeld="An open point holds the e-mail." />);
     expect(screen.getByTestId("what-now")).toHaveTextContent("An open point holds the e-mail.");
     expect(screen.queryByRole("button", { name: /mark as answered/ })).toBeNull();

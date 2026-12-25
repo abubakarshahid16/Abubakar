@@ -18,6 +18,7 @@ from fastapi import HTTPException
 
 from app import access, db, gmail_auth, gmail_worker, technical_queries
 from app import technical_query_check_mail as M
+from app import technical_query_hold
 from app.api import technical_queries as api
 from app.config import settings
 from app.gmail_client import GmailApiClient, GmailMessage
@@ -144,7 +145,7 @@ def _approve(notes="**Notes for the engineer (not sent)**\n- An invented inside 
 
 
 def _send_on(google):
-    return M.send("q1", pressed_by="u1", draft_id="d-q1", client_for=google.client)
+    return M.send("q1", pressed_by="u1", draft_id="d-q1", client_for=google.client, passes_on=True)
 
 
 def test_an_approved_reply_goes_only_by_a_press_once_to_the_one_address_and_carries_no_inside_note(google, monkeypatch):
@@ -163,6 +164,7 @@ def test_an_approved_reply_goes_only_by_a_press_once_to_the_one_address_and_carr
     assert M.APPROVED_HEAD in text and M.ASK_FIRST in text and M.OWN_TEXT not in text and len(list(mail.iter_attachments())) == 1
     item = api.get_technical_query("q1", ADMIN)
     assert not item["check_send"]["can"] and "once only" in item["check_send"]["why"]
+    assert [m["passed_on"] for m in item["check_mails"]] == [True, False]
     assert _send_on(google) == "" and len(google.sent) == 2
 
 
@@ -175,6 +177,34 @@ def test_an_approved_reply_whose_form_holds_companys_own_text_says_so(google, mo
     mail = email.message_from_bytes(M.compose(item, made, to=ENGINEER, code="0123456789")[0], policy=policy.default)
     assert M.OWN_TEXT in mail.get_body(("plain",)).get_content()
     assert M.preview(item, made)["subject"].startswith("Approved, for you to send")
+
+
+def test_an_approved_reply_on_hold_says_so_without_the_reason_and_an_answer_to_it_is_read_alone(google, monkeypatch):
+    from app import technical_query_records, technical_query_unfinished
+
+    _on()
+    _approve()
+    with db.connect() as conn:
+        technical_query_hold.put(conn, api.get_technical_query("q1", ADMIN), "an invented inside reason", None)
+    monkeypatch.setattr(technical_query_records, "for_email", lambda _row: {"state": technical_query_records.UNREADABLE})
+    monkeypatch.setattr(technical_query_unfinished, "stored", lambda _draft: True)  # approved all the same: it goes
+    assert api.get_technical_query("q1", ADMIN)["check_send"]["can"]
+    assert _send_on(google) == M.SENT
+    mail = google.mail()
+    text, page = (mail.get_body((kind,)).get_content() for kind in ("plain", "html"))
+    assert mail["Subject"].startswith("Approved, but on hold: reply to")
+    for said in (text, page):
+        assert f"1. {M.ON_HOLD}" in said and f"2. {M.RECORD_UNREAD}" in said and "invented inside reason" not in said and M.ON_RECORD not in said
+    back = email.message.EmailMessage()
+    back.set_content("Done.\n\n" + text)
+    assert M.own_words(back) == "Done."
+
+
+def test_a_press_on_an_approved_reply_never_ends_as_the_check_mail_with_its_notes(google):
+    _on()
+    assert _send_on(google) == "" and google.sent == []  # its approval was taken back meanwhile
+    _approve()
+    assert M.send("q1", pressed_by="u1", draft_id="d-q1", client_for=google.client) == "" and google.sent == []  # and the other way round
 
 
 def test_an_approval_taken_back_during_the_send_stops_it(google, monkeypatch):
