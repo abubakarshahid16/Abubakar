@@ -135,10 +135,10 @@ def _ask(scope: AccessScope, about: Fixed) -> None:
 
 def _ask_now(scope: AccessScope, about: Fixed) -> None:
     try:
-        before = _stamps(scope)
+        before, began = _stamps(scope), datetime.now(UTC).isoformat(timespec="seconds")  # what comes in while it is read is new to the next one
         made = chat.create_conversation(about.title, owner_user_id=scope.user_id)["id"]
         known, papers = about.facts(scope) if about.facts else ("", frozenset())
-        message = chat.ask(made, f"{about.question}\n\n{known}" if known else about.question, tier="generated", model="claude", allowed_document_ids=scope.allowed_document_ids, query_attachment_ids=scope.query_attachment_ids,
+        message = chat.ask(made, about.question, facts=known, tier="generated", model="claude", allowed_document_ids=scope.allowed_document_ids, query_attachment_ids=scope.query_attachment_ids,
                            include_unowned_records=scope.is_admin, asker_user_id=scope.user_id, asker_unrestricted=scope.unrestricted, analyst=True)["assistant_message"]  # fmt: skip
         if not message.get("analysis"):
             about.failed = str(message.get("text") or "") if message.get("answer_type") == "guidance" else NOT_GIVEN
@@ -151,7 +151,7 @@ def _ask_now(scope: AccessScope, about: Fixed) -> None:
                 # the answer rests on these papers too: a right taken away later withholds it
                 payload["context_document_ids"] = sorted(papers | set(payload.get("context_document_ids") or ()))
                 conn.execute("UPDATE messages SET payload=? WHERE id=?", (json.dumps(payload), message["id"]))
-            conn.execute(f"INSERT INTO {about.table}(made_at, message_id, stamps) VALUES (?,?,?)", (datetime.now(UTC).isoformat(timespec="seconds"), message["id"], json.dumps(before)))
+            conn.execute(f"INSERT INTO {about.table}(made_at, message_id, stamps) VALUES (?,?,?)", (began, message["id"], json.dumps(before)))
     except Exception as exc:  # noqa: BLE001 - said on the page; only the kind of fault is logged
         about.failed = NOT_GIVEN
         log.warning("%s: no answer (%s)", about.table, type(exc).__name__)

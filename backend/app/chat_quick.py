@@ -246,22 +246,29 @@ def _when(iso: str | None) -> str:
 #: "how is the project going", "project summary", "what are the biggest risks", "any business insight": in these words only. What is asked of
 #: ONE thing (a discipline, a paper, a sum) holds another word and goes on to the reader.
 _SUMMARY = frozenset(
-    "summary summarise summarize status overview insight insights risk risks biggest main top major big business project our overall key current important problem problems issue issues how going doing "
-    "stand stands standing situation what are is the a any give me show tell us we do does have now today please can you i want need of for in on my this kjo health report quick short brief and money".split()
+    "summary summarise summarize status overview insight insights risks biggest main top major big business project our overall key current important problems issues how going doing "
+    "stand stands standing situation what are is the a any give me show tell us we do does have now today please can you i want need of for in on my this kjo quick short brief and".split()
 )
-_SUMMARY_OF = frozenset("summary summarise summarize status overview insight insights risk risks situation problem problems issue issues".split())
+_SUMMARY_OF = frozenset("summary summarise summarize status overview insight insights risks situation problems issues".split())
 
 
-def asks_summary(question: str) -> bool:
+def asks_summary(question: str, *, alone: bool = True) -> bool:
+    """`alone`: nothing stands beside the question that it could mean instead: no question open, no earlier answer in the conversation. Then "the
+    biggest risks" can only be the project's; else the project must be named."""
     words = re.findall(r"[a-z]+|\d+", re.sub(r"['\u2019]s?\b", "", (question or "").lower()))
     words = [{"r": "are", "wat": "what", "hw": "how"}.get(w, w) for w in words]
     said = [_SHORT.get(w, w) if w in _SUMMARY or len(w) < 4 else next(iter(difflib.get_close_matches(w, _SUMMARY, n=1, cutoff=0.82)), None) for w in words]
     if not said or len(said) > 16 or any(w not in _SUMMARY for w in said):
         return False
     has, text = set(said), " ".join(said)
-    if re.search(r"\b(?:this|the|a) (?:report|risk|issue|problem|status|insight)\b(?! (?:of|for|in) (?:the |our |my )?project\b)|\bwhat is (?:a |the )?(?:risk|insight|status|business)\b", text):
+    if re.search(r"\bthis\b(?! (?:project|business)\b)|\bwhat is (?:a |the )?(?:insight|status|business|project)$", text):
         return False  # one thing the person means, or what a word means
-    return bool(has & _SUMMARY_OF) or "project" in has and bool(re.search(r"\bhow (?:is|are) (?:the |our |my )?project\b|\bhow (?:do|does) (?:the |our |my )?project (?:stand|going|doing)\b", text))
+    named = "project" in has or bool(re.search(r"\b(?:our|my|the|kjo) business\b|\bbusiness (?:insights?|risks|status|overview|summary)\b", text))
+    if has & _SUMMARY_OF and named:
+        return True
+    if alone and has & {"risks", "problems", "issues"} and has & {"biggest", "main", "top", "major", "big", "key", "important"}:
+        return True
+    return "project" in has and bool(re.search(r"\bhow (?:is|are) (?:the |our |my )?project\b|\bhow (?:do|does) (?:the |our |my )?project (?:stand|going|doing)\b", text))
 
 
 def _summary(question: str, *, allowed: frozenset[str], attachments: frozenset[str], user_id: str | None, is_admin: bool) -> dict | None:
@@ -281,6 +288,11 @@ def _summary(question: str, *, allowed: frozenset[str], attachments: frozenset[s
             continue
         points = [{"text": f"{c['title']}: {c['text'] or ''}{'' if c['proven'] else ' (no quote stands behind this point)'}{' KJO has answered already: ' + ', '.join(c['answered']) + '.' if c['answered'] else ''}",
                    "to": f"/technicalQueries/{c['questions'][0]['id']}" if c["questions"] else "/dashboard"} for c in shown["cards"]]  # fmt: skip
+        # what code could not prove or count, and what changed since, stands with the sentence it is about, as on the Dashboard
+        if doubt := " ".join(p for p in ((shown["note"] or "").replace(about.label, "").strip(), shown["trouble"]) if p):
+            points.append({"text": f"Read this first: {doubt}", "to": None})
+        if shown["limits"]:
+            points.append({"text": f"What the AI could not check: {shown['limits']}", "to": None})
         if shown["against"]:
             points.append({"text": f"What speaks against this: {shown['against']}", "to": None})
         parts.append({"head": f"{name}: {shown['headline']}", "points": points})
@@ -407,10 +419,10 @@ def _new(scope, queries: list, today) -> dict:
     return {"head": f"In the last 7 days {said} came in." if said else "Nothing new came into the app in the last 7 days.", "points": points}
 
 
-def answer(question: str, *, allowed: frozenset[str], attachments: frozenset[str] = frozenset(), user_id: str | None = None, is_admin: bool = False, web: bool = False) -> dict | None:
+def answer(question: str, *, allowed: frozenset[str], attachments: frozenset[str] = frozenset(), user_id: str | None = None, is_admin: bool = False, web: bool = False, alone: bool = True) -> dict | None:
     """The answer written by code (None: a question these do not know whole). `quick`: the same for the screen: parts, each a bold sentence and
-    at most three points with the page that shows them, the one next step, and how it was counted."""
-    if not web and asks_summary(question) and (ready := _summary(question, allowed=allowed, attachments=attachments, user_id=user_id, is_admin=is_admin)):
+    at most three points with the page that shows them, the one next step, and how it was counted. `alone`: see `asks_summary`."""
+    if not web and asks_summary(question, alone=alone) and (ready := _summary(question, allowed=allowed, attachments=attachments, user_id=user_id, is_admin=is_admin)):
         return ready
     asked = read(question)
     reviews = asks_unsigned_reviews(question)

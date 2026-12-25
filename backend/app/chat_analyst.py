@@ -411,12 +411,13 @@ def _earlier(conversation_id: str | None, before: str, records: Listed, *, user_
 
 def answer(question: str, *, user_id: str | None, is_admin: bool, allowed: frozenset[str], attachments: frozenset[str] = frozenset(), beside: str | None = None,
            conversation_id: str | None = None, before: str = "", before_papers: frozenset[str] = frozenset(), stop: threading.Event | None = None, tell=None, first=None,
-           with_questions: bool = True, picked: tuple[str, ...] = (), each: bool = False, seconds: float = SECONDS, run=claude_session.run) -> dict[str, Any] | None:  # fmt: skip
+           with_questions: bool = True, picked: tuple[str, ...] = (), each: bool = False, facts: str = "", seconds: float = SECONDS, run=claude_session.run) -> dict[str, Any] | None:  # fmt: skip
     """The answer in chat's own form with `analysis` for the screen; None: it could not be given and the usual ways answer.
     `allowed`: the library papers the person may open; `attachments`: files of questions they may open. `beside`: the question open beside the
     panel. `before`: this conversation so far, already held to what the person may read and the app may have. `with_questions=False`: a page
     about the papers alone (the Analysis Hub): the list of contractor questions is neither read nor given, and with no paper to open nothing is asked.
-    `picked`: the papers the person ticked, in their order; nothing else is opened. `each`: a summary of several papers, one card for each."""
+    `picked`: the papers the person ticked, in their order; nothing else is opened. `each`: a summary of several papers, one card for each. `facts`: what the app itself
+    knows for a fixed question of its own."""
     if not enabled() or claude_session.program() is None:
         return None
     # `first`: takes the answer's first sentence while the rest is still being written; "" takes it back
@@ -427,7 +428,7 @@ def answer(question: str, *, user_id: str | None, is_admin: bool, allowed: froze
         log.warning("analyst: every place is taken, handed on")
         return _says(question, BUSY)
     try:
-        return _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, say, run, with_questions, seconds, first, picked, each)
+        return _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, say, run, with_questions, seconds, first, picked, each, facts)
     except Exception as exc:  # noqa: BLE001 - the person's question is still answered, by the ways below; only the kind of fault is logged
         log.warning("analyst: no answer (%s)", type(exc).__name__)
         if first is not None:
@@ -467,7 +468,7 @@ def _proven_days(readable: frozenset[str]) -> tuple[str, frozenset[str]]:
     return said, papers
 
 
-def _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, say, run, with_questions=True, seconds=SECONDS, first=None, picked=(), each=False) -> dict[str, Any] | None:
+def _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, say, run, with_questions=True, seconds=SECONDS, first=None, picked=(), each=False, facts="") -> dict[str, Any] | None:
     from . import chat_agentic, technical_query_direct
     from .config import settings
 
@@ -504,6 +505,7 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
         days,
         f"THE MANAGER TICKED {len(ticked)} PAPER{'' if len(ticked) == 1 else 'S'}: \"it\", \"this\" and \"these\" mean them, and only they can be opened.\n" + "\n".join(reader.line(d) for d in ticked) if ticked else "",
         EACH if each else "",
+        f"WHAT THE APP GIVES YOU FOR THIS QUESTION:\n{facts}" if facts else "",
         f"THE CONVERSATION SO FAR:\n{so_far}" if so_far else "",
         f"THE QUESTION OPEN BESIDE THE MANAGER (\"this\" and \"it\" can mean it): {open_one}" if open_one else "",
         f"THE MANAGER ASKS:\n{question}") if p)  # fmt: skip
@@ -561,7 +563,7 @@ def names_papers(question: str, readable: frozenset[str]) -> bool:
     """Does a line ask for some papers together, by their number or their names ("summarise these ten papers: ...")? The whole library or a
     whole kind of papers is another task."""
     said = _plain(question)
-    if re.search(r" (?:[2-9]|1\d|20|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)(?: \w+){0,2} (?:papers|documents|files|pdfs|specifications|standards|schedules|exhibits|datasheets|procedures) ", said):
+    if re.search(r"(?<! in)(?<! all) (?:[2-9]|1\d|20|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)(?: \w+){0,2} (?:papers|documents|files|pdfs|specifications|standards|schedules|exhibits|datasheets|procedures) ", said):
         return True
     with connect() as conn:
         rows = conn.execute("SELECT d.id, d.filename, d.display_name, k.title, k.document_number FROM documents d LEFT JOIN document_classification k ON k.document_id=d.id "

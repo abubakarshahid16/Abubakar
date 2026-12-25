@@ -99,7 +99,7 @@ def test_which_lines_name_some_papers():
     may = frozenset(PAPERS)
     for q in ("summarise these ten papers: a, b", "summary of the 3 contract schedules", "summarise all of Invented pump paper and invented valve paper"):
         assert chat_analyst.names_papers(q, may), q
-    for q in ("summarise all documents", "summarise all of Invented pump paper", "summary of these files"):
+    for q in ("summarise all documents", "summarise all of Invented pump paper", "summary of these files", "summarise all 20 documents", "summarise all documents in two short files"):
         assert not chat_analyst.names_papers(q, may), q
     assert not chat_analyst.names_papers("summarise Invented pump paper and invented valve paper", frozenset({"p1"}))
 
@@ -133,3 +133,8 @@ def turn(monkeypatch):
 def test_chat_gives_ticked_papers_to_the_same_reader(turn, question, each):
     got = turn(question, document_ids=frozenset({"p1", "p2"}))
     assert set(got["picked"]) == {"p1", "p2"} and got["each"] is each
+
+
+@pytest.mark.parametrize("question", ["show me the drawing on page 4", "draft a letter from this", "translate this", "compare these papers", "make a table of the pressures"])
+def test_another_form_than_cards_keeps_its_own_way(turn, question):
+    assert turn(question, document_ids=frozenset({"p1", "p2"})) == {}

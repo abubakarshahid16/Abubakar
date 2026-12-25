@@ -108,3 +108,19 @@ def test_only_an_administrator_sets_the_names_or_presses(monkeypatch):
         assert client.post("/api/news").json()["may_set"] is True
     finally:
         app.dependency_overrides.pop(access.current_scope)
+
+
+def test_a_date_that_can_be_two_days_is_not_given():
+    assert project_news._day("2030-01-03", A, "Published 03/01/2030") is None
+    assert project_news._day("2029-12-23", A, "Published 23/12/2029") == "2029-12-23"
+
+
+def test_words_of_outside_pages_are_not_handed_to_a_later_answer():
+    from app import chat, chat_model
+
+    project_news.set_words("Zorvo", "u")
+    project_news.look(run=session([item(A)]))
+    conversation = chat.create_conversation(owner_user_id="u1")["id"]
+    chat.ask(conversation, "latest news of our project", allowed_document_ids=frozenset(), model="local")
+    said = chat_model.transcript(chat_model.history(conversation, allowed_document_ids=frozenset(), app_lane=True))
+    assert "latest news" in said and "builder" not in said

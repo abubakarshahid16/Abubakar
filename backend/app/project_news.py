@@ -157,7 +157,7 @@ def _day(said: Any, url: str, read: str) -> str | None:
         return said if day <= date.today() and (re.search(stated, read, re.I) or f"{day:%B}-{day.year}".lower() in url.lower() or f"/{day.year}/{day.month:02d}/" in url) else None
     month, short = f"{day:%B}", f"{day:%b}"
     number = rf"0?{day.day}(?:st|nd|rd|th)?"
-    ways = rf"{day.isoformat()}|\b{number}\s+(?:of\s+)?(?:{month}|{short})\.?,?\s+{day.year}|\b(?:{month}|{short})\.?\s+{number},?\s+{day.year}|\b{day.year}/{day.month:02d}/{day.day:02d}\b|\b{day.day:02d}/{day.month:02d}/{day.year}\b"
+    ways = rf"{day.isoformat()}|\b{number}\s+(?:of\s+)?(?:{month}|{short})\.?,?\s+{day.year}|\b(?:{month}|{short})\.?\s+{number},?\s+{day.year}|\b{day.year}/{day.month:02d}/{day.day:02d}\b" + (rf"|\b{day.day:02d}/{day.month:02d}/{day.year}\b" if day.day > 12 else "")  # 03/12 can be March or December
     return day.isoformat() if day <= date.today() + timedelta(days=1) and (re.search(ways, read, re.I) or f"/{day.year}/{day.month:02d}/{day.day:02d}" in url) else None
 
 

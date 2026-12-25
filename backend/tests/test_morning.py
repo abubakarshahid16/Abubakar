@@ -9,6 +9,7 @@ import pytest
 
 from app import (
     assistant_today,
+    chat_analyst,
     chat_quick,
     claude_session,
     db,
@@ -94,14 +95,14 @@ def test_the_reader_is_told_what_to_look_for_and_what_is_new(monkeypatch, client
     asked: list = []
     says(monkeypatch)
     real = assistant_today.chat.ask
-    monkeypatch.setattr(assistant_today.chat, "ask", lambda made, question, **kw: asked.append(question) or real(made, question, **kw))
+    monkeypatch.setattr(assistant_today.chat, "ask", lambda made, question, **kw: asked.append((question, kw["facts"])) or real(made, question, **kw))
     press(client)
-    assert asked[0].startswith(assistant_today.QUESTION) and "extra cost" in asked[0] and "The last reading" not in asked[0]
+    assert asked[0][0] == assistant_today.QUESTION and "extra cost" in asked[0][1] and "The last reading" not in asked[0][1]
     with db.connect() as conn:
         conn.execute("UPDATE assistant_today SET made_at='2001-01-01T00:00:00+00:00'")
         conn.execute("UPDATE documents SET uploaded_at='2030-01-01T00:00:00+00:00' WHERE id='spec'")
     press(client)
-    assert "INV-SPEC-100.pdf (id spec)" in asked[1] and "The last reading was made on 2001-01-01 00:00 UTC." in asked[1]
+    assert "INV-SPEC-100.pdf (id spec)" in asked[1][1] and "The last reading was made on 2001-01-01 00:00 UTC." in asked[1][1]
 
 
 @pytest.mark.parametrize("question", ["how is the project", "project summary", "what are the biggest risks", "give me the project status please", "any business insight", "what r the main risks", "give me business insigts"])
@@ -113,6 +114,47 @@ def test_a_summary_is_known_by_its_words(question):
                                       "how do we do this", "what are the risks for the contractor", "are there no risks", "what is our business", "money", "project"])
 def test_another_question_goes_to_the_reader(question):
     assert not chat_quick.asks_summary(question), question
+
+
+@pytest.mark.parametrize("question", ["summarise this", "can you summarise this", "summary please", "what are my problems", "health issues", "what are risks in this", "give me a short summary", "status"])
+def test_what_may_mean_another_thing_is_no_project_summary(question):
+    assert not chat_quick.asks_summary(question), question
+
+
+def test_beside_a_question_or_an_earlier_answer_the_project_must_be_named():
+    assert chat_quick.asks_summary("what are the main risks") and not chat_quick.asks_summary("what are the main risks", alone=False)
+    assert chat_quick.asks_summary("what are the main risks of the project", alone=False) and chat_quick.asks_summary("how is the project", alone=False)
+
+
+def test_a_figure_nobody_proved_keeps_its_warning_in_the_summary(monkeypatch, client, day):  # noqa: F811
+    says(monkeypatch, SAID_TODAY | {"headline": "Damages reach 47 million dollars.", "limits": "The payment list is not here."})
+    press(client)
+    got = ask_summary()
+    assert "Damages reach 47 million" in got["answer"] and "Read this first: Not proven, check before using: 47" in got["answer"]
+    assert "What the AI could not check: The payment list is not here." in got["answer"]
+
+
+def test_a_new_papers_title_never_changes_how_the_question_is_answered(monkeypatch, client, day):  # noqa: F811
+    given: list = []
+    says(monkeypatch)
+    real = chat_analyst.answer
+    monkeypatch.setattr(chat_analyst, "answer", lambda typed, **kw: given.append((typed, kw.get("each"), kw["facts"])) or real(typed, **kw))
+    monkeypatch.setattr(assistant_today.TODAY, "facts", lambda scope: ("New papers: Summary of all Vendor Documents; Overview of Piping Classes for these 5 papers", frozenset()))
+    press(client)
+    assert given == [(assistant_today.QUESTION, None, "New papers: Summary of all Vendor Documents; Overview of Piping Classes for these 5 papers")]
+
+
+def test_a_run_cut_off_by_a_restart_has_used_a_try(monkeypatch):
+    def cut(now):
+        raise SystemExit
+
+    monkeypatch.setattr(morning, "PARTS", {"a": cut})
+    for minutes in (0, 5, 61, 122, 183, 244):
+        try:
+            morning.run_once(SEVEN + timedelta(minutes=minutes))
+        except SystemExit:
+            continue
+    assert len(morning._runs(SEVEN.date(), "a")) == 3 and morning.last("a") is None
 
 
 def ask_summary(**who):

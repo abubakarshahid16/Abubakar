@@ -31,6 +31,8 @@ POLL = 60.0
 LONGEST = 20 * 60.0
 
 DONE, SAME, TROUBLE = "done", "same", "trouble"
+#: Noted before a part begins, so a restart in the middle has used one of the tries.
+BEGUN = "begun"
 _stop = threading.Event()
 _thread: threading.Thread | None = None
 
@@ -45,10 +47,19 @@ def _runs(day: date, part: str) -> list[dict[str, Any]]:
         return [dict(r) for r in conn.execute("SELECT at, ended FROM morning_runs WHERE day=? AND part=? ORDER BY id", (day.isoformat(), part))]
 
 
-def _note(day: date, part: str, ended: str, now: datetime) -> None:
+def _note(day: date, part: str, ended: str, now: datetime) -> int:
     with connect() as conn:
         _tables(conn)
-        conn.execute("INSERT INTO morning_runs(day, part, at, ended) VALUES (?,?,?,?)", (day.isoformat(), part, now.astimezone(UTC).isoformat(timespec="seconds"), ended))
+        return int(conn.execute("INSERT INTO morning_runs(day, part, at, ended) VALUES (?,?,?,?)", (day.isoformat(), part, now.astimezone(UTC).isoformat(timespec="seconds"), ended)).lastrowid or 0)
+
+
+def _over(run: int, ended: str | None, now: datetime) -> None:
+    """How it ended; None: there was nothing to do, so nothing is noted."""
+    with connect() as conn:
+        if ended is None:
+            conn.execute("DELETE FROM morning_runs WHERE id=?", (run,))
+        else:
+            conn.execute("UPDATE morning_runs SET ended=?, at=? WHERE id=?", (ended, now.astimezone(UTC).isoformat(timespec="seconds"), run))
 
 
 def due(part: str, now: datetime) -> bool:
@@ -58,7 +69,7 @@ def due(part: str, now: datetime) -> bool:
     runs = _runs(here.date(), part)
     if not runs:
         return True
-    return runs[-1]["ended"] == TROUBLE and len(runs) < TRIES and now - datetime.fromisoformat(runs[-1]["at"]) >= AGAIN
+    return runs[-1]["ended"] in (TROUBLE, BEGUN) and len(runs) < TRIES and now - datetime.fromisoformat(runs[-1]["at"]) >= AGAIN
 
 
 def person(table: str = assistant_today.TABLE) -> access.AccessScope | None:
@@ -113,13 +124,16 @@ def run_once(now: datetime | None = None) -> list[str]:
         if _stop.is_set() or not due(part, now_):
             continue
         day = now_.astimezone(PKT).date()
+        run = _note(day, part, BEGUN, now_)
         try:
             ended = make(now_)
         except Exception as exc:  # noqa: BLE001 - the other parts go on; named by its class
             log.warning("morning: %s failed (%s)", part, type(exc).__name__)
             ended = TROUBLE
-        if ended is not None and not _stop.is_set():
-            _note(day, part, ended, now or datetime.now(UTC))
+        if _stop.is_set():
+            break
+        _over(run, ended, now or datetime.now(UTC))
+        if ended is not None:
             did.append(f"{part}: {ended}")
     return did
 
@@ -128,7 +142,7 @@ def last(part: str) -> dict[str, Any] | None:
     """How the newest morning run of this part went."""
     with connect() as conn:
         _tables(conn)
-        row = conn.execute("SELECT at, ended FROM morning_runs WHERE part=? ORDER BY id DESC LIMIT 1", (part,)).fetchone()
+        row = conn.execute("SELECT at, ended FROM morning_runs WHERE part=? AND ended<>? ORDER BY id DESC LIMIT 1", (part, BEGUN)).fetchone()
     return dict(row) if row else None
 
 
