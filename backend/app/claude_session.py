@@ -31,6 +31,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 from . import claude_host, library_reader
 
@@ -102,12 +103,12 @@ def sweep(root: Path | None = None, older_than: float = 3600.0) -> int:
     return gone
 
 
-def command(claude: str, system: str, config: Path, model: str, names: Iterable[str] = library_reader.NAMES) -> list[str]:
+def command(claude: str, system: str, config: Path, model: str, names: Iterable[str] = library_reader.NAMES, parts: bool = False) -> list[str]:
     """The program's command line. It holds the standing instructions only; the task itself goes through standard input."""
     return [claude, "-p", "--system-prompt", system, "--mcp-config", str(config), "--strict-mcp-config", "--setting-sources", "",
             "--tools", "", "--disable-slash-commands", "--no-session-persistence",
             "--allowedTools", *(f"mcp__{SERVER}__{name}" for name in names),
-            "--model", model, "--effort", "high", "--output-format", "stream-json", "--verbose"]  # fmt: skip
+            "--model", model, "--effort", "high", "--output-format", "stream-json", "--verbose", *(["--include-partial-messages"] if parts else [])]  # fmt: skip
 
 
 def _environment(claude: str) -> dict[str, str]:
@@ -165,6 +166,9 @@ class _Talk:
     """What the program says, line by line: counts, the model, the final answer. No line is kept or logged."""
 
     def __init__(self) -> None:
+        self.writing = ""  # the words of the message being written now (only when asked for: `run(said=...)`)
+        self.heard_first: float | None = None  # when it asked Claude the first time, and when the last message's first words came
+        self.words_first: float | None = None
         self.requests: set[str] = set()
         self.model = self.text = ""
         self.paid = self.failed = self.used_up = self.signed_out = False
@@ -178,10 +182,13 @@ class _Talk:
             return
         if not isinstance(said, dict):
             return
-        if said.get("type") == "system" and said.get("subtype") == "init":
+        if said.get("type") == "stream_event":
+            self._part(said.get("event"))
+        elif said.get("type") == "system" and said.get("subtype") == "init":
             self.paid = str(said.get("apiKeySource") or "none") != "none"
         elif said.get("type") == "assistant":
             message = said.get("message") or {}
+            self.heard_first = self.heard_first or time.monotonic()
             self.requests.add(str(message.get("id")))
             self.model = str(message.get("model") or self.model)
         elif said.get("type") == "user" and KEPT_BACK in line:
@@ -192,6 +199,17 @@ class _Talk:
             self.used_up = self.failed and bool(re.search(r"\blimit\b", str(said.get("result") or ""), re.IGNORECASE))
             self.signed_out = self.failed and bool(re.search(r"not logged in|/login\b|authentication", str(said.get("result") or ""), re.IGNORECASE))
             self.text = str(said.get("result") or "")
+
+    def _part(self, event: Any) -> None:
+        """A piece of the message being written. Its thinking is never taken up, only its words; a new message begins anew."""
+        if not isinstance(event, dict):
+            return
+        if event.get("type") == "message_start":
+            self.heard_first = self.heard_first or time.monotonic()
+            self.writing, self.words_first = "", None
+        elif event.get("type") == "content_block_delta" and isinstance(delta := event.get("delta"), dict) and delta.get("type") == "text_delta":
+            self.words_first = self.words_first or time.monotonic()
+            self.writing += str(delta.get("text") or "")
 
 
 def _end(process: subprocess.Popen) -> None:
@@ -231,9 +249,10 @@ def _serve(folder: Path, reader: library_reader.Reader, over: threading.Event) -
 
 
 def run(system: str, task: str, reader: library_reader.Reader, *, step: str, feature: str, seconds: float, stop: threading.Event | None = None,
-        model: str = MODEL, heard: Callable[[int, int], None] | None = None) -> Answer:  # fmt: skip
+        model: str = MODEL, heard: Callable[[int, int], None] | None = None, said: Callable[[str], None] | None = None) -> Answer:  # fmt: skip
     """The session's answer to `task`. Never raises for the program's own failure: `ended` says how it went. `heard(requests, calls)` is told
-    the counts while it works. The caller has asked the send gate for what `task` holds; `reader` asks it for every paper."""
+    the counts while it works. `said(words)` is told the message being written, whole so far, a few times a second: it is NOT checked, may be a remark
+    before a look-up instead of the answer, and starts anew with each message; only the returned text is the answer. The caller has asked the send gate for what `task` holds; `reader` asks it for every paper."""
     began, answer, stop = time.monotonic(), Answer(), stop or threading.Event()
     claude = program()
     if claude is None:
@@ -254,7 +273,7 @@ def run(system: str, task: str, reader: library_reader.Reader, *, step: str, fea
         _write(folder / "owner.json", {"pid": os.getpid()})  # the relay ends the session when this app is gone
         config = folder / "config.json"
         _write(config, {"mcpServers": {SERVER: {"command": sys.executable, "args": [str(RELAY), "--dir", str(folder)]}}})
-        process = subprocess.Popen(command(claude, system, config, model, [t["name"] for t in reader.tools]), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        process = subprocess.Popen(command(claude, system, config, model, [t["name"] for t in reader.tools], parts=said is not None), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                    text=True, encoding="utf-8", cwd=folder / "work", env=_environment(claude), start_new_session=True)  # fmt: skip
 
         def listen() -> None:
@@ -269,7 +288,7 @@ def run(system: str, task: str, reader: library_reader.Reader, *, step: str, fea
         threads = [threading.Thread(target=t, daemon=True, name="claude-session") for t in (listen, tell, lambda: _serve(folder, reader, over))]
         for thread in threads:
             thread.start()
-        answer.ended = _watched(process, talk, reader, stop, began + seconds, heard)
+        answer.ended = _watched(process, talk, reader, stop, began + seconds, heard, said)
         threads[0].join(GRACE)
         if answer.ended == FINISHED:
             answer.text = talk.text.strip()
@@ -286,16 +305,20 @@ def run(system: str, task: str, reader: library_reader.Reader, *, step: str, fea
         shutil.rmtree(folder, ignore_errors=True)
     answer.model, answer.requests, answer.calls, answer.kept_back = talk.model, len(talk.requests), reader.calls, talk.kept_back
     answer.seconds = round(time.monotonic() - began, 1)
+
+    def since(at: float | None) -> float | None:
+        return None if at is None else round(at - began, 1)
+
     claude_host._usage({"at": round(time.time(), 3), "feature": feature, "step": step, "ok": answer.ended == FINISHED, "seconds": answer.seconds,
                         "prompt_chars": len(system) + len(task), "answer_chars": len(answer.text), "model": answer.model, "requests": answer.requests,
-                        "tool_calls": answer.calls, "kept_back": answer.kept_back, "documents": sorted({d for d, _page in set(reader.opened)} | reader.given | reader.handed)})  # fmt: skip
+                        "tool_calls": answer.calls, "first_heard": since(talk.heard_first), "last_words_from": since(talk.words_first), "kept_back": answer.kept_back, "documents": sorted({d for d, _page in set(reader.opened)} | reader.given | reader.handed)})  # fmt: skip
     return answer
 
 
-def _watched(process, talk: _Talk, reader: library_reader.Reader, stop: threading.Event, end: float, heard) -> str:
+def _watched(process, talk: _Talk, reader: library_reader.Reader, stop: threading.Event, end: float, heard, said=None) -> str:
     """Wait for the program: until it ends, is stopped, runs out of time, or is not on the subscription."""
     away = claude_host.queue_dir() / "disconnect"
-    last = None
+    last, told = None, ""
     while process.poll() is None and not talk.done:
         if talk.paid:
             return PAID
@@ -308,4 +331,7 @@ def _watched(process, talk: _Talk, reader: library_reader.Reader, stop: threadin
         if heard is not None and (now := (len(talk.requests), reader.calls)) != last:
             last = now
             heard(*now)
+        if said is not None and (words := talk.writing) and words != told:
+            told = words
+            said(words)
     return FINISHED
