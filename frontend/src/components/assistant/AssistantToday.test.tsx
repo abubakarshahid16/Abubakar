@@ -43,6 +43,7 @@ describe("the assistant's first screen", () => {
 
   it("opens with what is new since the last visit, and why the first step comes first", () => {
     const now = new Date(2026, 11, 25, 16), since = new Date(2026, 11, 25, 11, 19).toISOString();
+    vi.useFakeTimers({ toFake: ["Date"], now }); // "since 11:19" is said of the same day only: with the real clock this failed after every midnight
     const { rerender } = render(<AssistantToday brief={{ ...brief, since, changes: ["2 new CFCs", "1 more is past its date"], first_why: "The longest is 62 days late.", also: [{ text: "3 letters need our reply", ask: "Which letters need a reply?", late: false }, { text: "3 contractor questions are overdue", ask: "What is overdue?", late: true }] }} onAsk={vi.fn()} limits now={now} />);
     expect(screen.getByText(/2 new CFCs, 1 more is past its date\./)).toHaveTextContent("Since 11:19: 2 new CFCs");
     expect(screen.getByRole("button", { name: /Send 2 overdue replies first.*The longest is 62 days late/ })).toBeInTheDocument();
