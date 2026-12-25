@@ -593,8 +593,8 @@ def _told(day: date) -> str:
 
 
 def _filled_elsewhere(ticked: list[str], may_read: frozenset[str], reader) -> tuple[str, frozenset[str]]:
-    """(one line when a ticked paper has the contract price's own sentence without the sum while another copy the person may open has it filled in,
-    that copy): "the price is blank" is true of the ticked copy, but the Dashboard shows the price (live, 25 Dec 2026). By code, the sum itself is not told."""
+    """(one line when a ticked paper leaves the contract price blank while another one the person may open gives it,
+    that one): "the price is blank" is true of the ticked copy, but the Dashboard shows the price (live, 25 Dec 2026). By code, the sum itself is not told."""
     from . import money_terms
     from .access import AccessScope
 
@@ -603,13 +603,13 @@ def _filled_elsewhere(ticked: list[str], may_read: frozenset[str], reader) -> tu
         if not got or got["price_at"]["document_id"] in ticked:
             return "", frozenset()
         at = got["price_at"]
-        blank = [d for d in ticked if money_terms.unfilled(d, at["quote"], got["price_usd"])]
+        blank = [d for d in ticked if money_terms.unfilled(d, got["price_usd"])]
     except Exception as exc:  # noqa: BLE001 - a help for the reader, never a condition of the answer
         log.warning("analyst: the other copies were not compared (%s)", type(exc).__name__)
         return "", frozenset()
     if not blank:
         return "", frozenset()
-    return f"The contract price is left blank in \"{_name(reader, blank[0])}\", which you ticked. Another copy in the library has it filled in: \"{at['name']}\", page {at['page']}.", frozenset([at["document_id"]])
+    return f"The contract price is left blank in \"{_name(reader, blank[0])}\", which you ticked. Another paper in the library gives it: \"{at['name']}\", page {at['page']}.", frozenset([at["document_id"]])
 
 
 def _of_a_letter(raw: str, parts: list[str], own: dict[str, frozenset]) -> bool:

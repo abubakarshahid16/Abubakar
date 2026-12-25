@@ -151,25 +151,22 @@ def _on_page(quote: str, text: str) -> bool:
     return bool(re.search(rf"(?<!\d)(?<!\d[.,]){spaced}(?!\d|[.,]\d)", text, re.I))
 
 
-def unfilled(document_id: str, quote: str, price: float) -> bool:
-    """Is the sentence that gives the price in another copy left blank in this paper? It is known by its first words, before any figure; wherever it
-    stands, the same sentence must have the mark of a blank and nothing near it may be a sum, in digits or in words: a line to sign on is no blank price."""
-    words = re.findall(r"[a-z]+|\d", _plain(quote))
-    start = []
-    for w in words:
-        if w.isdigit() or w in ("us", "usd", "united", "hundred", "million", "thousand") or re.fullmatch(_COUNT, w):
-            break
-        start.append(w)
-    if len(start) < 4:
-        return False
+#: How a form marks a sum that is still to be written, and the currency that stands directly beside it.
+_BLANK_MARK = r"(?:_{3,}|\.{4,}|\u2026|(?:_ ){2,}|\[[\s_.\u25cf\u2022*x]*\]|\(\s*\))"
+_CURRENCY = r"(?:us ?\$|\$|\busd\b|\b(?:(?:united states|u\.?s\.?|american) )?dollars?\b)"
+_NO_SUM = re.compile(rf"{_CURRENCY}[^\w.\u2026]{{0,4}}(?:{_BLANK_MARK}|\))|{_BLANK_MARK}[^\w]{{0,4}}{_CURRENCY}")
+_A_SUM = re.compile(rf"{_CURRENCY}[^\w]{{0,4}}\d|(?<!\d)(?!(?:19|20)\d\d\b)\d{{4}}|\d[ .]\d{{3}}|\b(?:hundred|thousand|million|billion)\b")
+
+
+def unfilled(document_id: str, price: float) -> bool:
+    """Does this paper leave the contract price blank? Wherever it speaks of the contract price, a sum that is still to be written stands beside its
+    currency at least once, no sum follows it anywhere, and the price itself is on no page. A line to sign on is no blank price. The first words of
+    the sentence do not matter: a schedule and its attachment word it differently (live, 25 Dec 2026)."""
     with connect() as conn:
-        rows = conn.execute("SELECT p.text, o.text AS scanned FROM pages p LEFT JOIN page_ocr o ON o.document_id=p.document_id AND o.page_no=p.page_no AND o.error IS NULL WHERE p.document_id=?", (document_id,)).fetchall()
+        rows = conn.execute("SELECT p.text, o.text AS scanned FROM pages p LEFT JOIN page_ocr o ON o.document_id=p.document_id AND o.page_no=p.page_no AND o.error IS NULL WHERE p.document_id=? ORDER BY p.page_no", (document_id,)).fetchall()
     text = _plain(" ".join((r["text"] or "").strip() or r["scanned"] or "" for r in rows))
-    after = [text[m.end() : m.end() + 200] for m in re.finditer(r"\b" + r"[^a-z\d]+".join(start) + r"\b", text)]
-    # only words that lead up to a sum may stand before the blank
-    blank = (r"(?:\b(?:is|of|shall|be|the|a|an|sum|amount|total|fixed|firm|lump|in|figures|words|united|states|us|usd|dollars?|and|for|to|as|say)\b|[^\w.\u2026\[])*"
-             r"(?:_{3,}|\.{4,}|\u2026|(?:_ ){2,}|\[[\s_.\u25cf\u2022*x]*\]|\(\s*\))")
-    return bool(after) and all(re.match(blank, a) and not re.search(r"\d{3}|\b(?:hundred|thousand|million|billion)\b", a) for a in after) and not re.search(rf"(?<!\d){price:.0f}(?!\d)", text)
+    near = [text[m.end() : m.end() + 250] for m in re.finditer(r"\b(?:total |lump sum )?contract (?:price|sum|value|amount)\b", text)]
+    return any(_NO_SUM.search(a) for a in near) and not any(_A_SUM.search(a) for a in near) and not re.search(rf"(?<!\d){price:.0f}(?!\d)", text)
 
 
 def _figure(key: str, value: Any) -> bool:
