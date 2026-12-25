@@ -593,8 +593,8 @@ def _told(day: date) -> str:
 
 
 def _filled_elsewhere(ticked: list[str], may_read: frozenset[str], reader) -> tuple[str, frozenset[str]]:
-    """(one line when a ticked paper leaves the contract price blank while another one the person may open gives it,
-    that one): "the price is blank" is true of the ticked copy, but the Dashboard shows the price (live, 25 Dec 2026). By code, the sum itself is not told."""
+    """(one line when a ticked paper leaves the contract price blank while another one the person may open gives it, and the id of
+    that other paper): "the price is blank" is true of the ticked copy, but the Dashboard shows the price (live, 25 Dec 2026). By code, the sum itself is not told."""
     from . import money_terms
     from .access import AccessScope
 
