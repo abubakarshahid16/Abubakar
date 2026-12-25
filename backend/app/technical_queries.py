@@ -13,7 +13,7 @@ import re
 import uuid
 from contextvars import ContextVar
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Sequence
 
 from . import document_copies
 from . import technical_query_direction as _direction
@@ -1457,11 +1457,29 @@ def update_evidence(
     *,
     reviewer: bool = False,
 ) -> dict[str, Any] | None:
+    return update_evidence_many(
+        query_id, [(evidence_id, evidence_state, supersession_state, conflict_group)], actor_user_id, user_id, is_admin, unrestricted, reviewer=reviewer
+    )
+
+
+def update_evidence_many(
+    query_id: str,
+    decisions: Sequence[tuple[str, str, str, str | None]],
+    actor_user_id: str | None,
+    user_id: str | None,
+    is_admin: bool,
+    unrestricted: bool,
+    *,
+    reviewer: bool = False,
+) -> dict[str, Any] | None:
+    """A person's decisions on sources of one query (id, state, supersession, conflict group), saved together or not at all: approving a
+    reply with 74 sources took a minute when each was its own request (25 Dec 2026). None: the query or one of the sources is not there."""
     _require_reviewer(reviewer, unrestricted, "change evidence")
-    if evidence_state not in EVIDENCE_STATES:
-        raise ValueError("unknown evidence state")
-    if supersession_state not in {"current", "superseded", "unknown"}:
-        raise ValueError("unknown supersession state")
+    for _id, evidence_state, supersession_state, _group in decisions:
+        if evidence_state not in EVIDENCE_STATES:
+            raise ValueError("unknown evidence state")
+        if supersession_state not in {"current", "superseded", "unknown"}:
+            raise ValueError("unknown supersession state")
     current = get(query_id, user_id, is_admin, unrestricted)
     if current is None:
         return None
@@ -1473,28 +1491,25 @@ def update_evidence(
     }:
         raise ValueError("sent query evidence is locked; import a follow-up first")
     with connect() as conn:
-        row = conn.execute(
-            "SELECT id FROM query_evidence WHERE id=? AND query_id=?",
-            (evidence_id, query_id),
-        ).fetchone()
-        if row is None:
+        held = {r["id"]: r["document_id"] for r in conn.execute("SELECT id, document_id FROM query_evidence WHERE query_id=?", (query_id,))}
+        if any(evidence_id not in held for evidence_id, *_rest in decisions):
             return None
-        doc = conn.execute("SELECT document_id FROM query_evidence WHERE id=?", (evidence_id,)).fetchone()
-        supersession_state = passage_standing(  # the source's own standing wins over a stale one sent back by the screen
-            supersession_state, _source_supersession(conn, doc["document_id"]) if doc else "unknown"
-        )
-        conn.execute(
-            "UPDATE query_evidence SET evidence_state=?,supersession_state=?,conflict_group=? WHERE id=?",
-            (evidence_state, supersession_state, conflict_group, evidence_id),
-        )
-        _approval_withdrawn(conn, query_id, actor_user_id, "evidence_classified")
-        _event(
-            conn,
-            query_id,
-            "evidence_classified",
-            actor_user_id,
-            f"evidence={evidence_id};state={evidence_state};supersession={supersession_state}",
-        )
+        for evidence_id, evidence_state, supersession_state, conflict_group in decisions:
+            supersession_state = passage_standing(  # the source's own standing wins over a stale one sent back by the screen
+                supersession_state, _source_supersession(conn, held[evidence_id])
+            )
+            conn.execute(
+                "UPDATE query_evidence SET evidence_state=?,supersession_state=?,conflict_group=? WHERE id=?",
+                (evidence_state, supersession_state, conflict_group, evidence_id),
+            )
+            _approval_withdrawn(conn, query_id, actor_user_id, "evidence_classified")
+            _event(
+                conn,
+                query_id,
+                "evidence_classified",
+                actor_user_id,
+                f"evidence={evidence_id};state={evidence_state};supersession={supersession_state}",
+            )
     return get(query_id, user_id, is_admin, unrestricted)
 
 

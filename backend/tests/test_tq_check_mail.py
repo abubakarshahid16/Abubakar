@@ -688,3 +688,132 @@ def test_a_listed_cost_line_has_the_cost_title_and_the_basis_stands_last():
 def test_a_papers_clause_is_its_own_number_never_a_part_of_another(locator, said):
     item = {"drafts": [{"citations_json": '[{"label": "S1", "evidence_id": "e", "page": 3}]'}], "evidence": [{"id": "e", "source_name": "Plan", "locator": locator}]}
     assert M._sources(item, ["See [S1]."]) == [f"[S1] Plan, {said}"]
+
+
+# ---------------------------------------------------------------------------------------------- the button beside the reply (owner, 25 Dec 2026)
+
+
+def _button(user="u1"):
+    with db.connect() as conn:
+        draft = conn.execute("SELECT * FROM query_drafts WHERE query_id='q1' ORDER BY version DESC LIMIT 1").fetchone()
+        status = conn.execute("SELECT status FROM technical_queries WHERE id='q1'").fetchone()[0]
+    return M.by_hand({"id": "q1", "status": status, "drafts": [dict(draft)]}, user)
+
+
+def _press(draft="d1", scope=ADMIN):
+    return api.query_check_mail_send("q1", api.ReviewSentIn(draft_id=draft), scope)
+
+
+def _draft_id():
+    with db.connect() as conn:
+        return conn.execute("SELECT id FROM query_drafts WHERE query_id='q1' ORDER BY version DESC LIMIT 1").fetchone()[0]
+
+
+def test_the_button_says_the_one_reason_and_where_to_go(google, monkeypatch):
+    assert _button()["go"] == M.SETTING and not _button()["can"]  # nobody switched it on
+    _on()
+    assert _button() == {"can": True, "why": None, "go": None, "mailbox_id": None}
+    with db.connect() as conn:
+        conn.execute("UPDATE gmail_mailboxes SET granted_scopes=?", (READ,))
+    assert (_button()["go"], _button()["mailbox_id"], _button("u2")["mailbox_id"]) == (M.GOOGLE, "mb", None)  # only the person who connected it may ask Google
+    with db.connect() as conn:
+        conn.execute("DELETE FROM gmail_mailboxes")
+    assert (_button()["why"], _button()["go"]) == (M.NO_MAILBOX, M.SETTING)
+    monkeypatch.setattr(settings, "technical_query_check_mail_enabled", False)
+    assert (_button()["why"], _button()["go"]) == (M.OFF_WORDS, None)
+
+
+def test_a_press_sends_the_reply_once_to_the_stored_address_also_one_that_waits_in_no_line(google, monkeypatch):
+    from app import technical_query_inbox, technical_query_send
+
+    _on(per_day=0)
+    monkeypatch.setattr(technical_query_send, "_gmail", google.client)
+    describe = technical_query_inbox.describe
+    with monkeypatch.context() as only:  # a reply on record: the line leaves it out, a person may still send it
+        only.setattr(technical_query_inbox, "describe", lambda *a, **k: {i: {**line, "on_record": {"state": "company_text"}} for i, line in describe(*a, **k).items()})
+        assert M.waiting() == []
+        out = _press(_draft_id())
+    assert len(google.sent) == 1 and google.mail()["To"] == ENGINEER and google.mail()["Cc"] is None and google.mail()["Bcc"] is None
+    assert out["check_mails"][0]["state"] == "sent" and out["status"] == "awaiting_review"
+    assert not out["check_send"]["can"]
+    with pytest.raises(HTTPException) as again:
+        _press(_draft_id())
+    assert again.value.status_code == 409 and len(google.sent) == 1 and M.run_once(google.client) == 0
+    with db.connect() as conn:
+        assert conn.execute("SELECT actor_user_id FROM query_events WHERE event=?", (M.EVENT,)).fetchone()[0] == "u1"
+
+
+def test_a_press_is_refused_for_another_version_a_decided_reply_and_a_full_day(google, monkeypatch):
+    from app import technical_query_send
+
+    _on()
+    monkeypatch.setattr(technical_query_send, "_gmail", google.client)
+    with pytest.raises(HTTPException) as old:
+        _press("another-version")
+    assert old.value.status_code == 409
+    assert M.send("q1", client_for=google.client, pressed_by="u1", draft_id="another-version") == ""
+    with monkeypatch.context() as only:
+        only.setattr(M, "MOST_A_DAY", 0)
+        assert not _button()["can"] and M.send("q1", client_for=google.client, pressed_by="u1") == ""
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET status='approved'")
+    assert not _button()["can"] and google.sent == []
+
+
+def test_a_press_after_a_failed_try_or_a_fresh_edit_does_not_wait(google, monkeypatch):
+    from app import technical_query_send
+
+    _on()
+    monkeypatch.setattr(technical_query_send, "_gmail", google.client)
+    google.fault = 403
+    assert M.run_once(google.client) == 0
+    google.fault = None
+    with db.connect() as conn:
+        conn.execute("UPDATE gmail_mailboxes SET granted_scopes=?", (f"{READ} {SEND}",))
+        conn.execute("UPDATE query_drafts SET version=2, created_at=?", (technical_queries.now(),))
+    assert M.waiting() == [] and _button()["can"]
+    _press(_draft_id())
+    assert len(google.sent) == 1
+
+
+def test_only_a_person_who_may_send_this_reply_sees_the_button_the_mail_or_sends_it(google, monkeypatch):
+    _on()
+    other = access.AccessScope("u9", frozenset({"d1"}), unrestricted=True, capabilities=frozenset())
+    monkeypatch.setattr(api, "_may_review_mail", lambda _item, scope: scope is not other)
+    assert api._safe_item(technical_queries.get("q1", None, True, True), other)["check_send"] is None
+    for call in (lambda: _press(_draft_id(), other), lambda: api.query_check_mail_preview("q1", other)):
+        with pytest.raises(HTTPException) as no:
+            call()
+        assert no.value.status_code == 403
+    assert google.sent == []
+
+
+def test_the_mail_is_seen_before_it_goes_without_an_address_or_a_code_and_writes_nothing_down(google):
+    _on()
+    seen = api.query_check_mail_preview("q1", ADMIN)
+    assert "COMPANY accepts the proposed seal flush plan 53B" in seen["html"] and seen["attachment"].endswith("-DRAFT.docx")
+    assert ENGINEER not in json.dumps(seen) and M.CODE.search(json.dumps(seen)) is None and google.sent == [] and _shown() == []
+
+
+def test_ticking_a_sentence_keeps_the_answer_with_the_letter_and_another_letter_does_not(google):
+    _on()
+    assert M.run_once(google.client) == 1 and _shown()[0]["same_letter"]
+    new = "INSERT INTO query_drafts(id,query_id,version,answer,citations_json,created_at) SELECT ?,query_id,?,answer || ?,citations_json,'2026-12-01T00:00:00Z' FROM query_drafts WHERE version=1"
+    with db.connect() as conn:
+        conn.execute(new, ("d2", 2, ""))
+    assert _shown()[0]["same_letter"]
+    with db.connect() as conn:
+        conn.execute(new, ("d3", 3, "\nAnother sentence."))
+    assert not _shown()[0]["same_letter"]
+
+
+def test_the_page_opens_although_a_stored_row_cannot_be_read_and_only_an_administrator_is_led_to_the_setting(google):
+    assert _button()["go"] == M.SETTING
+    with db.connect() as conn:
+        draft = dict(conn.execute("SELECT * FROM query_drafts").fetchone())
+    off = M.by_hand({"id": "q1", "status": "awaiting_review", "drafts": [draft]}, "u2", is_admin=False)
+    assert off["go"] is None and "An administrator" in off["why"]
+    item = technical_queries.get("q1", None, True, True)
+    with db.connect() as conn:
+        conn.execute("UPDATE query_drafts SET citations_json='{broken'")
+    assert api._check_send(item, ADMIN)["can"] is False

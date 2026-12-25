@@ -33,7 +33,7 @@ const query = {
 const FORM = { kind: "word", approved: false, label: "AI draft, to be checked by an engineer", filename: "f.docx", sentence: "Written into: table 1.", placed: "in_form", fallback: null, attachment_id: "a1",
   choices: [], email_enabled: true, email_ready: false, email_why_not: "After approval.", email_how: "", reply_text: null, email_to: null, email_to_from: "", email_cc: [], email_caution: null };
 const api = vi.hoisted(() => ({
-  list: vi.fn(), get: vi.fn(), metrics: vi.fn(), mailboxes: vi.fn(), assignees: vi.fn(), routingRules: vi.fn(), reopenOffers: vi.fn(), returnedDocument: vi.fn(), returnedDocumentView: vi.fn(), createDraft: vi.fn(), classifyEvidence: vi.fn(), decide: vi.fn(),
+  list: vi.fn(), get: vi.fn(), metrics: vi.fn(), mailboxes: vi.fn(), assignees: vi.fn(), routingRules: vi.fn(), reopenOffers: vi.fn(), returnedDocument: vi.fn(), returnedDocumentView: vi.fn(), createDraft: vi.fn(), classifyEvidence: vi.fn(), keepAndReject: vi.fn(), decide: vi.fn(),
 }));
 vi.mock("../api/client", () => ({ technicalQueriesApi: api, classification: {}, returnedFileHref: (id: string, _a: string, kind: string) => `/invented/${id}/${kind}` }));
 
@@ -196,11 +196,11 @@ describe("the opened query: references, preview, editor", () => {
     await open({ evidence, ready, reply_holds: null });
     fireEvent.click(screen.getByRole("button", { name: "Approve the reply" }));
     await waitFor(() => expect(screen.getByTestId("approve-refused").textContent).toContain("Confirm source document"));
-    expect(api.classifyEvidence).not.toHaveBeenCalled();
+    expect(api.keepAndReject).not.toHaveBeenCalled();
     // an administrator confirmed the document on another computer: the same press goes through, without a reload
     const confirmed = { ...query, ready, reply_holds: null };
     api.get.mockResolvedValue({ ok: true, data: { ...confirmed } });
-    api.classifyEvidence.mockResolvedValue({ ok: true, data: confirmed });
+    api.keepAndReject.mockResolvedValue({ ok: true, data: confirmed });
     api.decide.mockResolvedValue({ ok: true, data: { ...confirmed, status: "approved" } });
     fireEvent.click(screen.getByRole("button", { name: "Approve the reply" }));
     await waitFor(() => expect(api.decide).toHaveBeenCalledWith("q1", "approve", "r1"));
@@ -220,7 +220,7 @@ describe("the opened query: references, preview, editor", () => {
     for (const one of seen) expect(one.closest("details")).toBeNull();
     for (const why of screen.getAllByTestId("source-why")) expect(why.closest('[data-testid="query-more"]')).not.toBeNull();
     expect(within(screen.getAllByTestId("reply-source")[0]).getByText("Show the whole quote")).toBeInTheDocument();
-    for (const name of ["Approve the reply", "Send back with a note", "Open form", "Prepare email", "I checked this", "Write the reply again", "Save who handles it", "Edit the response"]) {
+    for (const name of ["Approve the reply", "Send back with a note", "Open form", "I checked this", "Write the reply again", "Save who handles it", "Edit the response"]) {
       expect(screen.getByRole("button", { name, hidden: true })).toBeInTheDocument();
     }
   });

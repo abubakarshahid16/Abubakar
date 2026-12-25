@@ -52,25 +52,25 @@ describe("the opened query in the owner's order", () => {
     const heading = (name: string | RegExp) => screen.getByRole("heading", { name });
     const original = within(screen.getByTestId("original-documents")).getByRole("link", { name: "invented form.docx" });
     expect(original).toHaveAttribute("href", "/api/technical-queries/q1/attachments/a1/original");
-    const email = screen.getByRole("button", { name: "Prepare email" });
+    const email = await screen.findByTestId("contractor-later");
     const parts = [heading("TQ-0099: Invented lid"), heading("Contractor\u2019s question"), original, heading(/^Proposed COMPANY response/),
       // what is still open stands straight under the reply (owner, 25 Dec 2026: "fix all"): whoever approves reads it before the sources
-      screen.getByTestId("revision-line"), screen.getByTestId("decision-marks"), heading("Contractual basis"), screen.getByTestId("reply-source"), heading("Actions"),
+      screen.getByTestId("revision-line"), screen.getByTestId("decision-marks"), heading("Contractual basis"), screen.getByTestId("reply-source"), heading("The form and the approval"),
       screen.getByRole("button", { name: "Open form" }), download, heading("Engineering approval"), screen.getByRole("button", { name: "Approve the reply" }), email, screen.getByTestId("query-more")];
     expect(inOrder(parts)).toBe(true);
-    for (const part of parts.slice(0, -1)) expect((part as HTMLElement).closest("details")).toBeNull();
+    for (const part of parts.filter((p) => p !== email).slice(0, -1)) expect((part as HTMLElement).closest("details")).toBeNull();
     // approval first, unchanged: the email waits, and the whole reason that holds the approval is read without a press
     expect(screen.getByRole("button", { name: "Approve the reply" })).toBeDisabled();
-    expect(email).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Prepare email" })).toBeNull(); // one e-mail at a time (owner, 25 Dec 2026)
     expect(screen.getByTestId("approve-held")).toHaveTextContent(HOLD);
     expect(screen.getByTestId("approve-held").closest("details")).toBeNull();
   });
 
   it("the top of the page never says that nothing is open while the approval is held", async () => {
     await open({ ready: { ...base.ready, marks: [] } });
-    const top = screen.getByTestId("at-a-glance");
-    expect(top).toHaveTextContent("The approval is held: the reason stands beside the Approve button");
-    expect(top).not.toHaveTextContent("no open point");
+    const top = screen.getByTestId("what-now");
+    expect(top).toHaveTextContent(HOLD);
+    expect(top).not.toHaveTextContent("Read the reply, then approve it");
   });
 
   it("what COMPANY has written in the form already stands before the app's own response, to compare", async () => {

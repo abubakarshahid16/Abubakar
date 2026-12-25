@@ -281,6 +281,14 @@ class EvidenceClassificationIn(BaseModel):
     conflict_group: str | None = Field(default=None, max_length=200)
 
 
+class EvidenceDecisionIn(EvidenceClassificationIn):
+    evidence_id: str = Field(min_length=1, max_length=200)
+
+
+class EvidenceDecisionsIn(BaseModel):
+    decisions: list[EvidenceDecisionIn] = Field(min_length=1, max_length=5000)
+
+
 class DecisionIn(BaseModel):
     decision: Literal["request_changes", "approve", "reject", "close"]
     comment: str | None = Field(default=None, max_length=10_000)
@@ -554,7 +562,18 @@ def _safe_item(item: dict, scope: access.AccessScope) -> dict:
             shown["inbox"] = technical_query_inbox.describe(conn, [shown], _may_open(scope)).get(shown["id"])
             # what COMPANY's engineer answered speaks of the reply and may quote it: only for a person who may read the reply
             shown["check_mails"] = [] if shown.get("source_access_revoked") else technical_query_check_mail.shown(conn, shown["id"])
+        # the button beside the reply: on, or why it is off and what to do about it
+        hidden = shown.get("source_access_revoked") or shown.get("attachment_text_hidden")
+        shown["check_send"] = _check_send(shown, scope) if not hidden and _may_review_mail(shown, scope) else None
     return shown
+
+
+def _check_send(shown: dict, scope: access.AccessScope) -> dict:
+    try:
+        return technical_query_check_mail.by_hand(shown, scope.user_id, is_admin=bool(scope.is_admin))
+    except Exception as exc:  # noqa: BLE001 - a stored row that cannot be read never keeps the question from being opened
+        log.warning("technical query: whether the check e-mail can go was not decided (%s)", type(exc).__name__)
+        return {"can": False, "why": "The app could not decide whether this reply can go by e-mail.", "go": None, "mailbox_id": None}
 
 
 def _may_open(scope: access.AccessScope) -> frozenset[str] | None:
@@ -2028,18 +2047,23 @@ def classify_query_evidence(
     body: EvidenceClassificationIn,
     scope: access.AccessScope = Depends(access.current_scope),
 ):
+    return _classify(query_id, [(evidence_id, body.evidence_state, body.supersession_state, body.conflict_group)], scope)
+
+
+@router.patch("/api/technical-queries/{query_id}/evidence", response_model=QueryOut)
+def classify_query_evidence_together(
+    query_id: str,
+    body: EvidenceDecisionsIn,
+    scope: access.AccessScope = Depends(access.current_scope),
+):
+    """A person's decisions on several sources, saved together or not at all (the one press before an approval)."""
+    return _classify(query_id, [(d.evidence_id, d.evidence_state, d.supersession_state, d.conflict_group) for d in body.decisions], scope)
+
+
+def _classify(query_id: str, decisions: list[tuple[str, str, str, str | None]], scope: access.AccessScope) -> dict:
     _require_identity_to_write(scope)
     try:
-        item = technical_queries.update_evidence(
-            query_id,
-            evidence_id,
-            body.evidence_state,
-            body.supersession_state,
-            body.conflict_group,
-            scope.user_id,
-            *_visible(scope),
-            reviewer=_reviewer(scope),
-        )
+        item = technical_queries.update_evidence_many(query_id, decisions, scope.user_id, *_visible(scope), reviewer=_reviewer(scope))
     except PermissionError as exc:
         raise _refuse(403, str(exc)) from exc
     except ValueError as exc:
@@ -2643,6 +2667,41 @@ def query_review_sent(query_id: str, body: ReviewSentIn, scope: access.AccessSco
             raise _refuse(409, "this reply is recorded as sent for internal review already")
     except technical_query_word_import.Refused as exc:
         raise _refuse(409, str(exc)) from exc
+    return _safe_item(technical_queries.get(query_id, *_visible(scope)), scope)
+
+
+class CheckMailPreviewOut(BaseModel):
+    """The e-mail for COMPANY's own engineer, as it goes out (`technical_query_check_mail`)."""
+
+    subject: str
+    html: str
+    attachment: str
+
+
+@router.get("/api/technical-queries/{query_id}/check-mail-preview", response_model=CheckMailPreviewOut)
+def query_check_mail_preview(query_id: str, scope: access.AccessScope = Depends(access.current_scope)):
+    """The check e-mail to look at before it goes, made from what this person may open. Nothing is sent or written down."""
+    _require_identity_to_write(scope)
+    item, made = technical_query_check_mail.made_for(query_id, scope)
+    if not _may_review_mail(item, scope):
+        raise _refuse(403, NOT_REVIEW_PERMITTED)
+    return technical_query_check_mail.preview(item, made)
+
+
+@router.post("/api/technical-queries/{query_id}/check-mail-send", response_model=QueryOut)
+def query_check_mail_send(query_id: str, body: ReviewSentIn, scope: access.AccessScope = Depends(access.current_scope)):
+    """A person sends the reply they see to the ONE stored address of COMPANY's own engineer (owner, 25 Dec 2026). No address is taken from the request."""
+    _require_identity_to_write(scope)
+    item = _reply_item(query_id, scope)
+    if not _may_review_mail(item, scope):
+        raise _refuse(403, NOT_REVIEW_PERMITTED)
+    if not item.get("drafts") or item["drafts"][-1]["id"] != body.draft_id:
+        raise _refuse(409, "The reply has changed since this page was opened. Load the page again.")
+    now = _check_send(item, scope)
+    if not now["can"]:
+        raise _refuse(409, now["why"])
+    if not technical_query_check_mail.send(query_id, pressed_by=scope.user_id, draft_id=body.draft_id):
+        raise _refuse(409, technical_query_check_mail.NOT_SENT_YET)
     return _safe_item(technical_queries.get(query_id, *_visible(scope)), scope)
 
 
