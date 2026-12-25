@@ -774,7 +774,7 @@ def test_who_may_not_open_a_letter_gets_nothing_of_it_from_the_assistant():
     def given(user, admin, allowed):
         return chat_analyst._letters(user, admin, frozenset(allowed), frozenset(), reader).text
 
-    assert A + "15" in given("u2", False, {"d1"}) and "17" not in given("u2", False, {"d1"}) and "SECRET" not in given("u2", False, {"d1"})
+    assert A + "00015" in given("u2", False, {"d1"}) and "00017" not in given("u2", False, {"d1"}) and "SECRET" not in given("u2", False, {"d1"})
     assert given("u3", False, set()) == ""
     nobody = access.AccessScope("u3", frozenset())
     assert chat_quick.letters_wait(nobody) is None and A not in str(chat_quick.beside("letters", nobody))

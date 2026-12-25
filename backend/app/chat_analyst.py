@@ -100,7 +100,7 @@ Your last message is ONE JSON object and nothing else:
 {"headline": "the answer in one or two short sentences, at most 30 words",
  "cards": [at most 3, the most important first: {"title": "at most 6 words, or one question's number", "text": "at most 22 words", "tag": "at most 5 words: a date or a mark", "tone": "risk", "info" or "quiet", "questions": [{"q": "CFC-8", "words": "3 to 12 words copied from its text or our reply that put it in this group"}, ...], "sources": [1]}],
  "why": "why it matters for the project, at most 40 words, or empty",
- "decide": {"what": "the one step you recommend, begun with a verb, at most 25 words, or empty", "why": "why this step first, at most 18 words", "who": "the role that decides", "by": "the day it is needed by, only as a paper or the list gives it, or empty", "then": "what follows it, at most 25 words, or empty"},
+ "decide": {"what": "the one step you recommend, begun with a verb, at most 25 words, or empty", "why": "why this step first, at most 18 words", "who": "the role that decides", "by": "the day THIS step is needed by, only as a paper or the list gives it: for a step about a letter or a question, its own due date (the earliest of several), never the date of another duty; or empty", "then": "what follows it, at most 25 words, or empty"},
  "against": "what speaks against this answer, at most 45 words, never empty when you name a card or a decision",
  "limits": "what you could not check, at most 30 words, or empty",
  "chart": null, or {"title": "...", "parts": [{"label": "at most 4 words", "questions": [the same form as in a card]}]} with 2 to 5 parts when groups of questions say more than words,
