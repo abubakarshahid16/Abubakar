@@ -334,6 +334,11 @@ describe("an answer is written as it streams", () => {
     push!(sse([["delta", { text: "The test pressure is covered. " }]]));
     expect(await screen.findByText(/The test pressure is covered\./)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Stop/ })).toBeInTheDocument();
+    // the first answer, still being checked, takes the place of what was shown; it is not added to it
+    push!(sse([["delta", { text: "*First answer, still being checked. It may change.*\n\nTest at 90 bar.", replace: true }]]));
+    expect(await screen.findByText(/Test at 90 bar\./)).toBeInTheDocument();
+    expect(screen.getByText(/still being checked/)).toBeInTheDocument();
+    expect(screen.queryByText(/The test pressure is covered\./)).toBeNull();
 
     push!(sse([["done", done("does it meet the hydrotest requirement", answer)]]));
     end!();

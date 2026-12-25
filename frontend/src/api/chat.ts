@@ -96,7 +96,8 @@ export const market = {
 export type StreamEvent =
   | { event: "turn"; data: { turn_id: string } }
   | { event: "step"; data: ChatStep }
-  | { event: "delta"; data: { text: string } }
+  /** `replace`: this text takes the place of what was shown (the first answer, or nothing when it is withdrawn) */
+  | { event: "delta"; data: { text: string; replace?: boolean } }
   | { event: "sources"; data: { sources: ChatSource[] } }
   | { event: "verification"; data: ChatVerification }
   | { event: "notice"; data: { text: string } };

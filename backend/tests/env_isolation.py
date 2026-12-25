@@ -129,6 +129,9 @@ TEST_PINS: dict[str, object] = {
     # 2 Dec 2026: agentic chat (ON in production, behind chat's app lane) would be rounds of app requests before a chat answer a
     # test plays; its own tests (`test_agentic_rag_chat.py`) turn it on.
     "chat_agentic_enabled": False,
+    # 25 Dec 2026: code's search ahead (ON in production) would give sources their numbers before the rounds a test plays; its own tests
+    # (`test_chat_first_answer.py`) turn it on.
+    "chat_first_answer_enabled": False,
     # 15 Dec 2026: a weak fit in chat is read by the model and labelled (ON in production); the suite keeps the older refusal
     # its tests were written for; its own tests (`test_chat_weak_match_investigate.py`) turn it on.
     "chat_weak_match_answer_enabled": False,
@@ -259,6 +262,9 @@ EGRESS_SAFE: dict[str, object] = {
     "technical_query_agent_minutes": 15,
     # agentic chat (ON in code) needs chat's app lane, so the host switch above; off here too, its own tests turn it on
     "chat_agentic_enabled": False,
+    # 25 Dec 2026: code's search ahead (ON in production) would give sources their numbers before the rounds a test plays; its own tests
+    # (`test_chat_first_answer.py`) turn it on.
+    "chat_first_answer_enabled": False,
     "chat_weak_match_answer_enabled": False,  # a weak fit labelled (ON in code); its own tests turn it on
     "chat_standards_by_subject_enabled": True,  # the investigation also searches held standards: local search, nothing sent by it
     "chat_contract_sweep_tidy_enabled": True,  # local code only: repeats shortened, batch documents opened first
