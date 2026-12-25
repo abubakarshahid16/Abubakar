@@ -16,7 +16,7 @@ it("says in one line whether all works, and names what does not", () => {
   expect(stateWords({ state: "offline" } as unknown as Connection, ai())).toEqual({ words: "The app cannot be reached", bad: true });
   expect(stateWords(online({ stalled: true }), ai())).toEqual({ words: "Reading of papers has stopped", bad: true });
   expect(stateWords(online(), ai({ connected: false }))).toEqual({ words: "The AI is not connected", bad: true });
-  expect(stateWords(online(), null).bad).toBe(false);
+  for (const unknown of [null, ai({ enabled: false })]) expect(stateWords(online(), unknown)).toEqual({ words: "The app is working", bad: false });
 });
 
 it("shows the person with the main role; the menu shuts on Escape, which gives the focus back, and on a press elsewhere", () => {

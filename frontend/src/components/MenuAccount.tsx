@@ -16,7 +16,8 @@ export function stateWords(connection: Connection, ai: ClaudeConnection | null):
   const reading = connection.health.ingestion;
   if (reading.stalled && !reading.busy) return { words: "Reading of papers has stopped", bad: true };
   if (ai?.enabled && !ai.connected) return { words: "The AI is not connected", bad: true };
-  return { words: "All working", bad: false };
+  // The AI switched off, or not known to be on: only what is known is said.
+  return { words: ai?.enabled && ai.connected ? "All working" : "The app is working", bad: false };
 }
 
 const mainRole = (roles: string[]) => (roles.some((r) => r.toLowerCase() === "admin") ? "admin" : roles[0]);
