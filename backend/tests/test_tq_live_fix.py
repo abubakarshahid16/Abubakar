@@ -794,3 +794,25 @@ def test_connecting_a_revoked_mailbox_again_reuses_its_row_and_asks_for_the_labe
     assert got["mailbox_id"] == "mb" and saved == ["mb"] and got["connection_state"] == "needs_label"
     box = _box_state()
     assert box["connection_state"] == "needs_label" and box["label_id"] is None and box["status_note"] is None
+
+
+def test_a_given_up_message_google_no_longer_has_is_set_aside_and_one_that_is_there_stays():
+    """25 Dec 2026: two old numbers of our own changed drafts stood on the page after every new try."""
+    from app import gmail_worker
+
+    class Box:
+        def message(self, message_id):
+            if message_id == "there":
+                return {"id": message_id}
+            code = {"away": 404, "busy": 503}[message_id]
+            request = httpx.Request("GET", "https://mail.invalid/x")
+            raise httpx.HTTPStatusError("x", request=request, response=httpx.Response(code, request=request))
+
+    error = ValueError("x")
+    for message_id in ("there", "away", "busy"):
+        for _ in range(gmail_worker.MAX_TRIES):
+            gmail_worker._note_failure("box-1", message_id, error)
+    assert gmail_worker.set_aside_gone(Box(), "box-1") == 1
+    with db.connect() as conn:
+        states = dict(conn.execute("SELECT provider_message_id, state FROM gmail_failed_messages WHERE mailbox_id='box-1'").fetchall())
+        assert states == {"there": "failed", "away": "gone", "busy": "failed"}

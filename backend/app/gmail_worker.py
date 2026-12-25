@@ -360,6 +360,27 @@ def given_up(conn, mailbox_id: str) -> list[str]:
         "ORDER BY f.updated_at DESC", (mailbox_id,))]  # fmt: skip
 
 
+def set_aside_gone(client: GmailApiClient, mailbox_id: str) -> int:
+    """A person asked to read the given-up messages again: one that Google says twice does not exist any more is kept as `gone`, so the page stops
+    asking for it (25 Dec 2026: two old numbers of our own changed drafts stood there after every new try). Returns how many."""
+    with connect() as conn:
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='gmail_failed_messages'").fetchone() is None:
+            return 0
+        ids = [r[0] for r in conn.execute("SELECT provider_message_id FROM gmail_failed_messages WHERE mailbox_id=? AND state='failed'", (mailbox_id,))]
+    aside = 0
+    for message_id in ids:
+        try:
+            client.message(message_id)
+        except httpx.HTTPStatusError as exc:
+            if is_gone(client, message_id, exc):
+                with connect() as conn:
+                    aside += conn.execute("UPDATE gmail_failed_messages SET state='gone' WHERE mailbox_id=? AND provider_message_id=? AND state='failed'",
+                                          (mailbox_id, message_id)).rowcount  # fmt: skip
+        except Exception as exc:  # noqa: BLE001 - not known now: the page goes on saying it
+            log.info("gmail import: a given-up message could not be asked for (%s)", type(exc).__name__)
+    return aside
+
+
 def process_history(
     client: GmailApiClient,
     history_id: str,

@@ -89,7 +89,7 @@ export function WhatNow({ open, approved, canClose, claimWays = [], unread = [],
   const failed = its && mail!.state === "failed";
   const notSent = failed ? "The e-mail to the engineer could not be sent. " : NOTHING;
   // an approved reply goes, by a press, to the one address of COMPANY's own engineer, who passes it on (owner, 25 Dec 2026)
-  const passOn = approved && send?.can ? <><Button disabled={busy} data-testid="now-pass-on" onClick={onSend}>Send this approved reply to the engineer's address</Button><Button onClick={() => go(PLACES.check)}>See that e-mail first</Button></> : null;
+  const passOn = approved && send?.can ? <><Button disabled={busy} data-testid="now-pass-on" onClick={onSend}>Send this approved reply to the engineer's address</Button><Button onClick={() => { go(PLACES.check); document.querySelector<HTMLButtonElement>("[data-testid=check-preview]")?.click(); }}>See that e-mail first</Button></> : null;
   const passed = approved && !failed ? sent : null;
   const answered = canClose ? <Button disabled={busy} onClick={onAnswered}>{passed ? "The contractor has it: mark as answered" : "I have sent it: mark as answered"}</Button> : null;
   // an approved reply that is with the engineer and does not stand any more: the contractor must not get two answers

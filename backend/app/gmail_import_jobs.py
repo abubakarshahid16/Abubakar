@@ -327,6 +327,9 @@ def run_job(job_id: str, *, client=None) -> None:
             _poll(job_id, client, box, admin_role)
         else:
             _import(job_id, client, box, job["label_id"] or box["label_id"], admin_role)
+            from . import gmail_worker
+
+            gmail_worker.set_aside_gone(client, box["id"])
     except Interrupted:  # the server is stopping: the job stays queued, nothing is lost, no try is counted
         _set(job_id, state="queued")
         return
