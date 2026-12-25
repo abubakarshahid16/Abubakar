@@ -33,6 +33,7 @@ LONGEST = 20 * 60.0
 DONE, SAME, TROUBLE = "done", "same", "trouble"
 #: Noted before a part begins, so a restart in the middle has used one of the tries.
 BEGUN = "begun"
+CUT_OFF = timedelta(hours=1)
 _stop = threading.Event()
 _thread: threading.Thread | None = None
 
@@ -142,8 +143,13 @@ def last(part: str) -> dict[str, Any] | None:
     """How the newest morning run of this part went."""
     with connect() as conn:
         _tables(conn)
-        row = conn.execute("SELECT at, ended FROM morning_runs WHERE part=? AND ended<>? ORDER BY id DESC LIMIT 1", (part, BEGUN)).fetchone()
-    return dict(row) if row else None
+        rows = conn.execute("SELECT at, ended FROM morning_runs WHERE part=? ORDER BY id DESC LIMIT 5", (part,)).fetchall()
+    for row in rows:
+        if row["ended"] != BEGUN:
+            return dict(row)
+        if datetime.now(UTC) - datetime.fromisoformat(row["at"]) > CUT_OFF:
+            return {"at": row["at"], "ended": TROUBLE}  # begun and never ended: the app was stopped in the middle
+    return None
 
 
 def enabled() -> bool:

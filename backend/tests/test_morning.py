@@ -116,7 +116,7 @@ def test_another_question_goes_to_the_reader(question):
     assert not chat_quick.asks_summary(question), question
 
 
-@pytest.mark.parametrize("question", ["summarise this", "can you summarise this", "summary please", "what are my problems", "health issues", "what are risks in this", "give me a short summary", "status"])
+@pytest.mark.parametrize("question", ["summarise this", "can you summarise this", "summary please", "what are my problems", "health issues", "what are risks in this", "give me a short summary", "status", "what are project risks", "what is a project risk"])
 def test_what_may_mean_another_thing_is_no_project_summary(question):
     assert not chat_quick.asks_summary(question), question
 
@@ -154,7 +154,7 @@ def test_a_run_cut_off_by_a_restart_has_used_a_try(monkeypatch):
             morning.run_once(SEVEN + timedelta(minutes=minutes))
         except SystemExit:
             continue
-    assert len(morning._runs(SEVEN.date(), "a")) == 3 and morning.last("a") is None
+    assert len(morning._runs(SEVEN.date(), "a")) == 3 and morning.last("a")["ended"] == morning.TROUBLE
 
 
 def ask_summary(**who):

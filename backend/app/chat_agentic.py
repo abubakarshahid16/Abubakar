@@ -391,7 +391,7 @@ _OTHER_FORM = re.compile(r"(?i)\b(?:charts?|gantt|timelines?|graphs?|draw|diagra
 
 
 #: The same without the words of a summary: what one session cannot give as a sentence and cards.
-_DRAWN = re.compile(r"(?i)\b(?:charts?|gantt|timelines?|graphs?|draw|diagrams?|sketch|pictures?|plot|tabulat\w+|(?:a|as|in)\s+tables?|compar\w+|(?:a|as|in)\s+lists?|in\s+detail|detailed|drafts?|write|rewrite|letters?|e-?mails?|translat\w+)\b|^\W*(?:please\s+)?list\b")
+_DRAWN = re.compile(r"(?i)\b(?:charts?|gantt|timelines?|graphs?|draw|diagrams?|sketch|pictures?|plot|tabulat\w+|(?:a|as|in)\s+tables?|compar\w+|(?:a|as|in)\s+lists?|in\s+detail|detailed|translate|rewrite|(?:draft|write|prepare|compose|make|create)\s+(?:me\s+|us\s+)?(?:an?|the|our)\s+(?:\w+\s+)?(?:letter|e-?mail|reply|memo|report|minutes))\b|^\W*(?:please\s+)?(?:list|draft|write)\b")
 
 
 def wants_a_form(question: str) -> bool:

@@ -261,7 +261,7 @@ def asks_summary(question: str, *, alone: bool = True) -> bool:
     if not said or len(said) > 16 or any(w not in _SUMMARY for w in said):
         return False
     has, text = set(said), " ".join(said)
-    if re.search(r"\bthis\b(?! (?:project|business)\b)|\bwhat is (?:a |the )?(?:insight|status|business|project)$", text):
+    if re.search(r"\bthis\b(?! (?:project|business)\b)|\bwhat is (?:a |the )?(?:insight|status|business|project)$|\bwhat (?:is a|are) (?:project|business) (?:risks?|issues?|problems?|status|insights?|summary)$", text):
         return False  # one thing the person means, or what a word means
     named = "project" in has or bool(re.search(r"\b(?:our|my|the|kjo) business\b|\bbusiness (?:insights?|risks|status|overview|summary)\b", text))
     if has & _SUMMARY_OF and named:
@@ -290,7 +290,7 @@ def _summary(question: str, *, allowed: frozenset[str], attachments: frozenset[s
                    "to": f"/technicalQueries/{c['questions'][0]['id']}" if c["questions"] else "/dashboard"} for c in shown["cards"]]  # fmt: skip
         # what code could not prove or count, and what changed since, stands with the sentence it is about, as on the Dashboard
         if doubt := " ".join(p for p in ((shown["note"] or "").replace(about.label, "").strip(), shown["trouble"]) if p):
-            points.append({"text": f"Read this first: {doubt}", "to": None})
+            points.insert(0, {"text": f"Read this first: {doubt}", "to": None})
         if shown["limits"]:
             points.append({"text": f"What the AI could not check: {shown['limits']}", "to": None})
         if shown["against"]:

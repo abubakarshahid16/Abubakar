@@ -135,6 +135,13 @@ def test_chat_gives_ticked_papers_to_the_same_reader(turn, question, each):
     assert set(got["picked"]) == {"p1", "p2"} and got["each"] is each
 
 
-@pytest.mark.parametrize("question", ["show me the drawing on page 4", "draft a letter from this", "translate this", "compare these papers", "make a table of the pressures"])
+@pytest.mark.parametrize("question", ["show me the drawing on page 4", "draft a letter from this", "write the reply", "translate this", "compare these papers", "make a table of the pressures"])
 def test_another_form_than_cards_keeps_its_own_way(turn, question):
     assert turn(question, document_ids=frozenset({"p1", "p2"})) == {}
+
+
+def test_a_letter_or_an_address_asked_about_is_a_question_not_a_form():
+    from app import chat_agentic
+
+    for question in ("what is the email address of the contractor", "which letters are named here", "is a letter of credit required"):
+        assert not chat_agentic.wants_a_form(question), question
