@@ -43,6 +43,13 @@ export function shows(filter: LetterFilter, x: Letter): boolean {
   }
 }
 
+/** How many replies of ours the letters with a written reply wait for: one reply may answer several letters. Null where a letter's reply is not known. */
+export function unsentReplies(written: Letter[]): number | null {
+  const waits = written.map((x) => x.replies.filter((r) => r.step));
+  if (waits.some((w) => w.length === 0 || w.some((r) => r.letter.startsWith("hidden-")))) return null;
+  return new Set(waits.flat().map((r) => r.letter)).size;
+}
+
 /** Capitals read slowly: "REQUEST FOR ACCESS TO SAP" becomes "Request for Access to SAP". A subject already in small letters stays as it is. */
 export function calmTitle(subject: string | null): string {
   if (!subject) return "The subject could not be read";
