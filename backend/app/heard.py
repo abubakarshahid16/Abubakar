@@ -11,10 +11,12 @@ Where the computer has no such tool (not a Mac, an older macOS, a language not i
 
 from __future__ import annotations
 
+import difflib
 import hashlib
 import io
 import json
 import logging
+import re
 import shutil
 import subprocess
 import sys
@@ -24,6 +26,7 @@ import wave
 from pathlib import Path
 
 from .config import settings
+from .db import connect
 from .vector_convert import _sandbox_profile, sandbox_exec
 
 log = logging.getLogger(__name__)
@@ -35,12 +38,29 @@ LONGEST_S = 60
 #: one minute of 16 kHz, 16 bit, one channel, and its head
 MOST_BYTES = RATE * 2 * (LONGEST_S + 1) + 4096
 BUILD_S, HEAR_S, CHECK_S = 180, 45, 20
-#: words of this work that everyday speech does not hold; no name of a project, a company or a paper (the code is public)
-NAMES = ("TQ", "TQs", "CFC", "CFCs", "SAES", "SAES-L-150", "SAEP", "API", "ASME", "NACE", "ISO", "HAZOP", "P&ID", "FEED", "EPC", "CRS", "hydrotest", "datasheet", "off-gas", "contractor")
+#: What the tool makes of "SAES" (tried on the Mac with three voices, 25 Dec 2026: "CCL 150", "C's L 150", "sees D100", "these W 017"). Put right only
+#: when the letter and the number after it are a standard the person may open: "these" alone stays "these". A list of names given to the tool changed nothing.
+_SAES = re.compile(r"\b(?:(?i:SAES|SAS|SES|CC|CZ|CS|C[\u2019']s|CES|sees|these|says))[\s-]*([A-Z])[\s-]*(\d{3})\b")
+_ALWAYS = ((re.compile(r"(?i)\bhydro[\s-]test"), "hydrotest"), (re.compile(r"\bT\.?G\.?[\s-]?(\d{1,3})\b"), r"TQ \1"), (re.compile(r"\bP and ID"), "P&ID"), (re.compile(r"(?i)\bhazock\b"), "HAZOP"))
 
 _BUILD = threading.Lock()
 _EAR = threading.Lock()  # one reading at a time
 _state: dict[str, bool] = {}
+
+
+def put_right(text: str, *, standards: frozenset[str] = frozenset(), names: str = "") -> str:
+    """The words of this work the tool cannot know. `standards`: "SAES-L-150", those the person may open; `names`: the public names an administrator typed."""
+    for wrong, right in _ALWAYS:
+        text = wrong.sub(right, text)
+    text = _SAES.sub(lambda m: said if (said := f"SAES-{m[1]}-{m[2]}") in standards else m[0], text)
+    own = {w for w in re.findall(r"[^\W\d_]{4,}", names) if w[0].isupper()}
+    return re.sub(r"\b[A-Z][a-z]{3,}\b", lambda m: next(iter(difflib.get_close_matches(m[0], own, n=1, cutoff=0.85)), m[0]), text)
+
+
+def standards_of(scope) -> frozenset[str]:
+    with connect() as conn:
+        rows = conn.execute("SELECT document_id, document_number FROM document_classification WHERE document_number LIKE 'SAES-_-___%'").fetchall()
+    return frozenset(r["document_number"][:10].upper() for r in rows if scope.may_read(r["document_id"]))
 
 
 class NotHeard(Exception):
@@ -61,16 +81,16 @@ def _build() -> bool:
     program.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="voice-build-", dir=program.parent) as folder:
         made = Path(folder) / "hear"
-        subprocess.run([compiler, "-O", str(SOURCE), "-o", str(made)], check=True, timeout=BUILD_S, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # noqa: S603 - argv list
+        subprocess.run([compiler, "-O", str(SOURCE), "-o", str(made)], check=True, timeout=BUILD_S, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         made.replace(program)
     return True
 
 
-def _call(arguments: list[str], *, folder: Path, seconds: int, told: str = "") -> subprocess.CompletedProcess:
+def _call(arguments: list[str], *, folder: Path, seconds: int) -> subprocess.CompletedProcess:
     box = sandbox_exec()
     if box is None:  # without the box nothing proves that the sound stays here
         raise FileNotFoundError("sandbox-exec")
-    return subprocess.run([box, "-p", _sandbox_profile(folder), str(_program()), *arguments], input=told, capture_output=True, text=True, timeout=seconds, check=False)  # noqa: S603 - argv list
+    return subprocess.run([box, "-p", _sandbox_profile(folder), str(_program()), *arguments], input="", capture_output=True, text=True, timeout=seconds, check=False)
 
 
 def _find_out() -> None:
@@ -125,7 +145,7 @@ def hear(sound: bytes, language: str) -> str:
         with tempfile.TemporaryDirectory(prefix="voice-") as folder:
             file = Path(folder) / "said.wav"
             file.write_bytes(sound)
-            got = _call([str(file), language], folder=Path(folder), seconds=HEAR_S, told="\n".join(NAMES))
+            got = _call([str(file), language], folder=Path(folder), seconds=HEAR_S)
         if got.returncode != 0:
             log.warning("voice: the speech tool ended with %s", got.returncode)
             raise NotHeard("I could not read that recording. Try again, or type it.")

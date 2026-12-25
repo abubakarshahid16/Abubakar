@@ -5,13 +5,15 @@ import json
 import subprocess
 import threading
 import wave
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app import heard, main
+from app import access, heard, main
 from app.config import settings
 from tests.test_chat_analyst import ready, storage  # noqa: F401 - an empty database
+from tests.test_wp009_tq_agent import _doc
 
 
 def sound(seconds=1.0, *, rate=heard.RATE, channels=1) -> bytes:
@@ -40,8 +42,7 @@ def mac(monkeypatch, tmp_path):
         rest = argv[4:]
         if rest[0] == "--check":
             return subprocess.CompletedProcess(argv, 0, json.dumps({"ready": rest[1] != "en-IN"}), "")
-        with open(rest[0], "rb") as f:
-            calls.append({"argv": argv, "sound": f.read(), "told": kw["input"], "file": rest[0]})
+        calls.append({"argv": argv, "sound": Path(rest[0]).read_bytes(), "told": kw["input"], "file": rest[0]})
         return subprocess.CompletedProcess(argv, 0, json.dumps({"text": " how many  TQs are late "}), "")
 
     monkeypatch.setattr(heard.subprocess, "run", run)
@@ -53,10 +54,9 @@ def test_the_words_come_back_and_the_sound_is_gone(mac, caplog):
     said = sound()
     assert heard.hear(said, "en-GB") == "how many TQs are late"
     call = mac[0]
-    assert call["sound"] == said and "SAES" in call["told"] and call["argv"][-1] == "en-GB"
+    assert call["sound"] == said and call["told"] == "" and call["argv"][-1] == "en-GB"
     assert "(deny network-outbound (remote tcp))" in call["argv"][2]
-    with pytest.raises(FileNotFoundError):
-        open(call["file"], "rb")
+    assert not Path(call["file"]).exists()
     assert "late" not in caplog.text
 
 
@@ -103,6 +103,20 @@ def test_the_first_look_does_not_keep_the_screen_waiting(mac, monkeypatch):
     go.set()
     next(t for t in threading.enumerate() if t.name == "voice-ready").join(5)
     assert heard.ready() == ["en-US", "en-GB"]
+
+
+@pytest.mark.parametrize("said,right", (
+    ("Show me the hydro test pressure for CCL 150.", "Show me the hydrotest pressure for SAES-L-150."), ("for C's L 150", "for SAES-L-150"), ("CZL 150", "SAES-L-150"), ("sees D100 now", "SAES-D-100 now"),
+    ("SAES L 150", "SAES-L-150"), ("these L 150 metres", "SAES-L-150 metres"), ("CCL 151", "CCL 151"), ("these pumps and these 150 valves", "these pumps and these 150 valves"), ("What does TG 37 ask?", "What does TQ 37 ask?"),
+    ("How is the Zorva project?", "How is the Zorrva project?"), ("Close the fields", "Close the fields"), ("a hazard in the P and ID", "a hazard in the P&ID")))
+def test_words_of_this_work_are_put_right_only_where_they_fit(said, right):
+    assert heard.put_right(said, standards=frozenset({"SAES-L-150", "SAES-D-100"}), names="Zorrva gas field") == right
+
+
+def test_a_standard_the_person_may_not_open_is_not_named():
+    _doc("d1", "a.pdf", "x", role="COMPANY_STANDARD", number="SAES-L-150")
+    _doc("d2", "b.pdf", "x", role="COMPANY_STANDARD", number="SAES-W-017")
+    assert heard.standards_of(access.AccessScope(user_id="u1", allowed_document_ids=frozenset({"d1"}))) == {"SAES-L-150"}
 
 
 def test_the_route(mac, monkeypatch):

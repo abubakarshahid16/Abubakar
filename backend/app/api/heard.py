@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from .. import access, heard, schemas
+from .. import access, heard, project_news, schemas
 from ..api_utils import _require_identity_to_write, reject_unknown_params
 
 router = APIRouter()
@@ -43,6 +43,7 @@ async def hear(request: Request, language: str = "en-US", scope: access.AccessSc
         if len(sound) > heard.MOST_BYTES:
             raise HTTPException(status_code=422, detail="Speak for one minute at most.")
     try:
-        return {"text": await run_in_threadpool(heard.hear, bytes(sound), language if language in heard.ready() else heard.ready()[0])}
+        text = await run_in_threadpool(heard.hear, bytes(sound), language if language in heard.ready() else heard.ready()[0])
+        return {"text": await run_in_threadpool(lambda: heard.put_right(text, standards=heard.standards_of(scope), names=" ".join(project_news.words())))}
     except heard.NotHeard as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
