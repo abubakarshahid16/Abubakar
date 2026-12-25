@@ -233,7 +233,7 @@ def test_a_blocked_paper_is_never_handed_over(ai, monkeypatch):
 
 
 @pytest.mark.parametrize("place", ["[COMPANY to fill in: date, see S1]", "[COMPANY to fill in: date [S1]]", "[COMPANY to fill in: name [and title]]", "[COMPANY: fill in the date; S1]",
-                                   "[To be filled in by COMPANY]", "[TBC]", "[date, S1]", "[COMPANY to fill in: steel grade S355]", "dated ____", "[COMPANY to fill in: the date", "(COMPANY to fill in: date)", "by ____"])  # fmt: skip
+                                   "[To be filled in by COMPANY]", "[TBC]", "[date, S1]", "[COMPANY to fill in: steel grade S355]", "dated ____", "[COMPANY to fill in: the date", "(COMPANY to fill in: date)", "(COMPANY to confirm the date)", "(COMPANY to confirm)", "by ____"])  # fmt: skip
 def test_an_empty_place_in_any_shape_holds_the_approval(ai, place):
     ai[1][:] = [_said(f"CONTRACTOR sends them first. [S1]\n\n2. COMPANY answers {place}")]
     text = _write()["text"]
@@ -572,3 +572,63 @@ def test_a_persons_name_in_a_letter_stays_as_it_is():
     body = json.dumps({"text": {"letter": "Claude signs it.", "faults": ["Claude stopped"]}}).encode()
     got = json.loads(ai_words._json(body, ai_words._own_words("/api/letters/x/draft")))
     assert got["text"]["letter"] == "Claude signs it." and "Claude" not in got["text"]["faults"][0]
+
+
+def test_contract_and_money_come_first_then_the_latest(ai, monkeypatch):
+    got = []
+    row = {"document_id": "d", "unread": False, "draft": None, "side": "in", "state": letters.OPEN, "dated": None}
+    rows = [{**row, "letter": n, "kind": k, "days_late": d} for n, k, d in (("a", "technical", 30), ("b", "contract", 0), ("c", "staff", 40), ("d", "contract", 5))]
+    monkeypatch.setattr(api, "_list", lambda _s: {"rows": rows})
+    monkeypatch.setattr(letter_reply, "start", lambda todo, _u: got.extend(r["letter"] for r in todo))
+    api.write_letters(api.WriteIn(which="open"), ALL())
+    assert got == ["d", "b", "c", "a"]
+
+
+def test_a_choice_left_open_at_a_sent_letter_found_right_reaches_the_next_one(ai):
+    from app import letter_log
+
+    _paper("o14", "XYZ-AB-PKG9-L-0014-31.pdf", _out())
+    letters.read_files()
+    rows, _left = letter_log.read(_log(("XYZ-AB-PKG9-L-0014-31", None, None, "Response", None, None, None, None, None, "Closed"), sheet="OUT"))
+    letters.load_log(rows, None)
+    ai[1][:] = [_said("COMPANY sends the data sheet.", result="right", why="It holds.", findings=[], decide=["Send a new letter?"])]
+    _write(next(r for r in api._list(ALL())["rows"] if r["side"] == "out")["letter"])
+    _write()
+    assert "found it right: open it.\nStill to decide:\n- Send a new letter?" in ai[0][-1][1] and "does not hold" not in ai[0][-1][1]
+
+
+@pytest.mark.parametrize(("sentence", "said"), [
+    ("CONTRACTOR may submit a change request under Article 9.", True),
+    ("If CONTRACTOR considers that more time is due, it notifies COMPANY within 30 days.", True),
+    ("Any adjustment of the price is reviewed later.", True),
+    ("COMPANY does not accept the claim.", False),
+    ("The work is in the scope, so no additional cost is due.", False),
+    ("CONTRACTOR submits the drawings under Clause 7.1.9.", False),
+    ("COMPANY will state its position on price and time later.", True),
+    ("CONTRACTOR gives its notice within the period of Clause 9.2.", True),
+    ("CONTRACTOR is free to raise a claim.", True),
+    ("CONTRACTOR shall send its priced proposal.", True),
+    ("COMPANY will review the cost impact after receipt of details.", True),
+    ("The request for additional costs remains open.", True),
+    ("COMPANY does not accept more cost until its review is done.", True),
+    ("The data sheets are in the scope under Clause 7.1.9, so no additional cost is due.", False),
+    ("The pressure adjustment of the valve is done in accordance with the data sheet.", False),
+    ("CONTRACTOR submits the variation in wall thickness.", False),
+])
+def test_a_sentence_that_may_open_a_way_to_a_claim_is_shown(ai, sentence, said):
+    ai[1][:] = [_said(f"{sentence} [S1]")]
+    assert any("way to a claim" in f and sentence in f for f in _write()["text"]["faults"]) is said
+
+
+def test_the_brief_forbids_a_way_to_a_claim():
+    for brief in letter_reply.BRIEF.values():
+        assert "never shows the contractor a way to a claim" in brief and "softer" in brief
+
+
+def test_a_refusal_passed_on_to_the_next_letter_is_not_called_unproven(ai):
+    _paper("o14", "XYZ-AB-PKG9-L-0014-31.pdf", _out())
+    letters.read_files()
+    ai[1][:] = [_said("CONTRACTOR may submit a claim. [S1]")]
+    assert any(f.startswith(letter_reply.letter_reply_checks.CLAIM_WAY) for f in _write()["text"]["faults"])
+    _write(next(r for r in api._list(ALL())["rows"] if r["side"] == "out")["letter"])
+    assert "a draft, not sent:" in ai[0][-1][1] and "Not proven" not in ai[0][-1][1]

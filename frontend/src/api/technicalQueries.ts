@@ -14,7 +14,7 @@ export interface ReplyLetter { header: string | null; text: string; lines: Lette
   direction?: string | null }
 
 /** One sentence of the reply a check could not confirm; `can_check` false: wrong as it stands, it is corrected. */
-export interface CheckMail { at: string; state: "sending" | "sent" | "failed" | "uncertain"; kind: "ready" | "decide"; version: number | null; /** Its letter reads as the one of now (ticking a sentence makes a new version, not another letter). */ same_letter?: boolean; answers: { words: string; at: string }[] }
+export interface CheckMail { at: string; state: "sending" | "sent" | "failed" | "uncertain"; kind: "ready" | "decide"; version: number | null; /** Its letter reads as the one of now (ticking a sentence makes a new version, not another letter). */ same_letter?: boolean; /** An approved reply that a person sent to be passed on, not a check. */ passed_on?: boolean; answers: { words: string; at: string }[] }
 
 /** The button that sends a reply to COMPANY's own engineer: on, or the one reason that it is off and what to do about it. */
 export interface CheckSend { can: boolean; why: string | null; go: "google" | "setting" | null; /** This person may ask Google for the permission right here. */ mailbox_id: string | null }
@@ -424,7 +424,7 @@ export const technicalQueriesApi = {
   loadWordReply: (file: File): Promise<Result<WordReplyResult>> => { const body = new FormData(); body.append("file", file); return request("/technical-query-word-replies", { method: "POST", body }); },
   checkMailPreview: (id: string): Promise<Result<CheckMailPreview>> => request(`/technical-queries/${encodeURIComponent(id)}/check-mail-preview`),
   /** Sends the reply on the page to the one stored address of COMPANY's own engineer. The server knows the address; none is given here. */
-  sendCheckMail: (id: string, draftId: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/check-mail-send`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ draft_id: draftId }) }),
+  sendCheckMail: (id: string, draftId: string, approved: boolean): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/check-mail-send`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ draft_id: draftId, approved }) }),
   /** The person sent the internal review e-mail from their own mail program: recorded once per version. */
   reviewSent: (id: string, draftId: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/review-sent`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ draft_id: draftId }) }),
   confirmResolution: (id: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/confirm-resolution`, { method: "POST" }),
