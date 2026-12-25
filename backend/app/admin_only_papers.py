@@ -1,6 +1,6 @@
 """New contract papers, prices and letters start closed: only an administrator opens them (owner, 25 Dec 2026).
 
-WHEN. When a paper that came in on or after `RULE_FROM` (UTC) has been read and its kind is known, and again when its role is set later.
+WHEN. When a paper that came in on or after `RULE_FROM` (UTC) has been read and its kind is known, and again when its role or type is set later.
 Until it is read, the teams its uploader chose can open it. A paper that was in the library before is the administrator's own decision
 and is never touched here; nor is a new part of a file that was here before.
 
@@ -38,11 +38,13 @@ def _wants_admin(conn, document_id: str) -> str | None:
     one = {document_id}
     if document_register_list.kinds_among(one, one).get(document_id) == "contract":
         return "contract"
+    # what a person confirmed comes before what the register read
     row = conn.execute(
-        "SELECT register_kind FROM document_classification WHERE document_id = ?",
+        "SELECT COALESCE((SELECT kind FROM document_kinds WHERE document_id = d.id AND state = 'confirmed'), "
+        "(SELECT register_kind FROM document_classification WHERE document_id = d.id)) AS kind FROM documents d WHERE d.id = ?",
         (document_id,),
     ).fetchone()
-    if row is not None and row["register_kind"] in _LETTERS:
+    if row is not None and row["kind"] in _LETTERS:
         return "letter"
     held = conn.execute(
         "SELECT DISTINCT duplicate_of FROM merged_pdf_parts WHERE parent_id = ? AND state = 'duplicate' AND duplicate_of IS NOT NULL",

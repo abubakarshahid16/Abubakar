@@ -337,7 +337,7 @@ export interface AdminViewProps {
   onChangeAccess?: (body: AccessChangeRequest) => void;
   /** What the last change of many papers did. */
   accessDone?: string | null;
-  accessStill?: { document_ids: string[]; words: string; close: () => void } | null;
+  accessStill?: { document_ids: string[]; words: string; name: string; close: () => void } | null;
   onSetTeams?: (userId: string, teams: string[]) => void;
   onRetry: () => void;
   /** A row-level action in flight, so the row it belongs to can say so. */

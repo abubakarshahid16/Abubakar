@@ -207,6 +207,7 @@ describe("closing papers that a merged file still shows", () => {
     await userEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(await screen.findByTestId("admin-still-shown")).toHaveTextContent('1 in "whole.pdf"');
     await userEvent.click(screen.getByRole("button", { name: "Close that file too" }));
+    expect(screen.getByText("Close it to the IT team, with all papers inside?")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Close" }));
     await waitFor(() => expect(changeAccess).toHaveBeenLastCalledWith({ document_ids: ["doc_whole"], discipline: "IT", open: false }));
     await waitFor(() => expect(screen.queryByTestId("admin-still-shown")).toBeNull());

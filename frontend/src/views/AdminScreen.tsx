@@ -364,7 +364,7 @@ export function AdminScreen({
       onRevoke={(body) => void changeGrant(body, false)}
       onChangeAccess={(body) => void changeAccess(body)}
       accessDone={accessDone}
-      accessStill={accessStill && { document_ids: accessStill.request.document_ids, words: accessStill.words, close: () => void changeAccess(accessStill.request) }}
+      accessStill={accessStill && { document_ids: accessStill.request.document_ids, words: accessStill.words, name: accessStill.request.discipline ? `the ${accessStill.request.discipline} team` : (users?.find((u) => u.user_id === accessStill.request.user_id)?.email ?? "this person"), close: () => void changeAccess(accessStill.request) }}
       onSetTeams={(id, teams) => void setTeams(id, teams)}
       onRetry={() => void load()}
       busyKey={busyKey}

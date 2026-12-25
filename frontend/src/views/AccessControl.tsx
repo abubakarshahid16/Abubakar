@@ -31,7 +31,7 @@ export function ManyPapers({ matches, chosen, teams, users, busy, done, still = 
   busy: boolean;
   done: string | null;
   /** the last closing left these merged files open: they still show the closed papers' pages */
-  still?: { document_ids: string[]; words: string; close: () => void } | null;
+  still?: { document_ids: string[]; words: string; name: string; close: () => void } | null;
   onChange: (body: AccessChangeRequest) => void;
 }) {
   const [who, setWho] = useState("");
@@ -73,7 +73,7 @@ export function ManyPapers({ matches, chosen, teams, users, busy, done, still = 
         <div className="flex flex-wrap items-center gap-3 text-sm text-warn-500" data-testid="admin-still-shown">
           <span>{still.words}</span>
           <DangerAction label={still.document_ids.length === 1 ? "Close that file too" : `Close those ${still.document_ids.length} files too`} confirmLabel="Close"
-            question="All papers inside close with it. Close it?" busy={busy} onConfirm={still.close} />
+            question={`Close it to ${still.name}, with all papers inside?`} busy={busy} onConfirm={still.close} />
         </div>
       )}
       {chosen && staysOpen && <p className="text-sm text-slateish-200" data-testid="admin-stays-open">{staysOpen}</p>}

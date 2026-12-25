@@ -11,6 +11,7 @@ from app import (
     admin_only_papers,
     classification,
     db,
+    doc_router,
     document_register_store,
 )
 from app.config import settings
@@ -212,6 +213,19 @@ def test_the_classification_form_closes_the_paper_too(world):  # noqa: F811
         )
     document_register_store.after_person_change(doc, before)
     assert not _open(world["plain"], doc)
+
+
+@pytest.mark.parametrize(
+    ("said", "closed"), [("contract", True), ("letter", True), ("datasheet", False)]
+)
+def test_a_type_a_person_sets_counts(world, said, closed):  # noqa: F811
+    doc = _paper(
+        "doc_new", "Example paper.pdf", kind="letter" if said == "datasheet" else None
+    )
+    doc_router.confirm(doc, said, world["admin"])
+    assert _open(world["plain"], doc) is not closed
+    admin_only_papers.on_indexed(doc)
+    assert _open(world["plain"], doc) is not closed
 
 
 def test_the_end_of_a_split_asks_about_the_file(world, monkeypatch):  # noqa: F811

@@ -46,7 +46,7 @@ describe("many papers at once", () => {
 
   it("says which merged file still shows closed papers, and closes it too", async () => {
     const close = vi.fn();
-    show({ still: { document_ids: ["whole"], words: 'Still inside: 59 in "whole.pdf".', close } });
+    show({ still: { document_ids: ["whole"], words: 'Still inside: 59 in "whole.pdf".', name: "the IT team", close } });
     expect(screen.getByTestId("admin-still-shown")).toHaveTextContent('59 in "whole.pdf"');
     await userEvent.click(screen.getByRole("button", { name: "Close that file too" }));
     expect(close).not.toHaveBeenCalled();
