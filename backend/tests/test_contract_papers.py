@@ -166,3 +166,13 @@ def test_a_paper_the_person_may_not_open_neither_marks_nor_names(contract):
 def test_a_search_says_which_word_is_missing(contract):
     page = _page(contract, q="job specification bananas", sort="best")
     assert page["partial_match"] and page["missing_words"] == [{"word": "bananas", "papers": page["total"]}]
+
+
+def test_a_copy_set_aside_is_said_once(contract):
+    from app import db, document_copies
+
+    with db.connect() as conn:
+        assert document_copies.set_aside(conn, "b7x", "b7", difference="none", actor=(None, "admin"))
+    seen = {r["document_id"]: r for r in L.all_rows(access.AccessScope(user_id=None, allowed_document_ids=frozenset(contract)), with_kept_apart=True)}
+    assert seen["b7"]["also_held"] == [] and seen["b7"]["part"] and [c["id"] for c in seen["b7"]["copies"]] == ["b7x"]
+    assert seen["b7x"]["part"] is None and seen["b6"]["older_than"]["document_id"] == "b7"

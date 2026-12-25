@@ -320,7 +320,7 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
         out.append(row)
     library = allowed if not with_kept_apart else library_ids(scope.allowed_document_ids)
     _contract_parts(conn, out, open_ids, {i: d["filename"] for i, d in docs.items()},
-                    frozenset(i for i in docs if isinstance(e := _evidence(cls.get(i, {}).get("register_evidence")).get(R.FIELDS["title"]), dict) and e.get("where") == R.WHERE_BY_HAND))
+                    frozenset(i for i in docs if isinstance(e := _evidence(cls.get(i, {}).get("register_evidence")).get(R.FIELDS["title"]), dict) and e.get("where") == R.WHERE_BY_HAND), library)
     _same_number(out, library, conn)
     readable = frozenset(scope.allowed_document_ids)
     now = document_copies.aside(conn)
@@ -332,12 +332,12 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
     return out
 
 
-def _contract_parts(conn, rows: list[dict], open_ids: set[str], files: dict[str, str], by_hand: frozenset[str]) -> None:
+def _contract_parts(conn, rows: list[dict], open_ids: set[str], files: dict[str, str], by_hand: frozenset[str], library) -> None:
     """The contract's papers by the part they are (`contract_papers`): their order, their names in the contract's own index, and which file
-    is an older revision of a part held newer."""
+    is an older revision of a part held newer. `library`: a paper set aside as a copy is said by its own line (`copies`), not here too."""
     for row in rows:
         row["part"], row["older_than"], row["also_held"] = None, None, []
-    mine = [r for r in rows if r["button"] == "contract"]
+    mine = [r for r in rows if r["button"] == "contract" and r["document_id"] in library]
     if not mine:
         return
     ids = [r["document_id"] for r in mine]
