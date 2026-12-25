@@ -12,7 +12,7 @@ import { formatSaudi, saudiDay } from "../format/when";
 import { subjectView } from "../format/plainWords";
 import { NEW_LOOK } from "../look";
 import { evenTag, listSubject, numberWidth, queryTag, replyChip } from "./technicalQueryQuestion";
-import { CHIPS, asksDeadline, recordWords, countLine, dayHeading, daysWords, deadlineWords, inboxOf, newestFirst, quickMatch, chipStatus, type QuickView } from "./technicalQueryInbox";
+import { CHIPS, asksDeadline, recordWords, countLine, dayHeading, daysWords, deadlineWords, inboxOf, newestFirst, answerFirst, stillOwed, quickMatch, chipStatus, type QuickView } from "./technicalQueryInbox";
 import { DeadlineEditor } from "./TechnicalQueryDeadline";
 import { approvalChipWords, type ApprovalMode } from "../api/replyApproval";
 
@@ -93,7 +93,7 @@ export function TechnicalQueriesList(props: {
   const line = countLine(pool);
   const count = (view: QuickView) => pool.filter((item) => quickMatch(view, item, today)).length;
   const shown = pool.filter((item) => !quick || quickMatch(quick, item, today))
-    .sort((a, b) => (byNumber ? 0 : newestFirst(a, b)) || byNumberOrder(a, b));
+    .sort((a, b) => (byNumber ? 0 : firstThings(a, b)) || byNumberOrder(a, b));
   const width = numberWidth(items);
   const noContractor = real.filter((item) => !item.contractor_name).length;
   const nobodyAll = real.length > 1 && real.every((i) => !i.assignee_user_id);
@@ -149,7 +149,8 @@ export function TechnicalQueriesList(props: {
             <Button key={words} size="sm" variant={kind === k ? "primary" : "secondary"} aria-pressed={kind === k} onClick={() => setKind(k)}>{words}</Button>))}
         </div> : null}
         {items.length > 0 ? <Filters label="Inbox filters">
-          {CHIPS.map(({ view, words }) => <Button key={view} size="sm" aria-pressed={quick === view} onClick={() => toggle(view)}>{words} {count(view)}</Button>)}
+          {/* a filter that holds nothing is not offered; "Received Today 0" is an answer in itself */}
+          {CHIPS.filter(({ view }) => view === "today" || quick === view || count(view) > 0).map(({ view, words }) => <Button key={view} size="sm" aria-pressed={quick === view} onClick={() => toggle(view)}>{words} {count(view)}</Button>)}
           {quick === "soon" ? <Button size="sm" aria-pressed onClick={() => toggle("soon")}>Due within a week {count("soon")}</Button> : null}
           {count("record") > 0 || quick === "record" ? <Button size="sm" aria-pressed={quick === "record"} onClick={() => toggle("record")}>Reply on record {count("record")}</Button> : null}
           {count("confirm") > 0 || quick === "confirm" ? <Button size="sm" data-tone="check" aria-pressed={quick === "confirm"} onClick={() => toggle("confirm")}>Deadline to confirm {count("confirm")}</Button> : null}
@@ -177,10 +178,10 @@ export function TechnicalQueriesList(props: {
       {props.rowsHidden ? null : <div className={`kit-stack kit-gap-2${props.shortList ? " kit-short-list" : ""}`} aria-label="Technical query list">
         {items.length === 0 && !props.loading ? <Small>{props.importing ? "The import is running: queries appear here as their messages arrive." : "No technical queries have been imported."}</Small> : null}
         {items.length > 0 && shown.length === 0 ? <Small>None right now.</Small> : null}
-        {shown.length > 0 ? <GroupedTable caption="Technical queries and CFCs, the newest e-mail first. Times are Saudi time." columns={COLUMNS}
+        {shown.length > 0 ? <GroupedTable caption="Technical queries and CFCs: late or due within a week first, then the newest e-mail first. Times are Saudi time." columns={COLUMNS}
           groups={groups(shown, byNumber).map(({ day, rows }) => ({
             key: day ?? "none",
-            title: byNumber ? undefined : <span data-testid="day-heading">{dayHeading(day, today)} <span className="kit-grouped__count">({rows.length})</span></span>,
+            title: byNumber ? undefined : <span data-testid="day-heading">{day === FIRST ? "Answer first: late or due within a week" : dayHeading(day, today)} <span className="kit-grouped__count">({rows.length})</span></span>,
             rows: rows.map((item) => row(item)),
           }))} /> : null}
       </div>}
@@ -208,12 +209,25 @@ function setupNotes(noContractor: number, nobodyAll: boolean, total: number, isA
   );
 }
 
-/** The rows under each day, in the order given; one group when they stand by number. */
+/** The key of the group above the days. */
+const FIRST = "answer-first";
+const groupOf = (item: TechnicalQuery) => (answerFirst(item) ? FIRST : inboxOf(item).day);
+
+/** What to answer first, the most overdue on top; then the days, the newest first, and in a day what is still owed before what is done. */
+function firstThings(a: TechnicalQuery, b: TechnicalQuery): number {
+  const [x, y] = [answerFirst(a), answerFirst(b)];
+  if (x !== y) return x ? -1 : 1;
+  if (x) return (inboxOf(a).days_left ?? 0) - (inboxOf(b).days_left ?? 0) || newestFirst(a, b);
+  const sameDay = inboxOf(a).day === inboxOf(b).day;
+  return (sameDay ? Number(!stillOwed(a)) - Number(!stillOwed(b)) : 0) || newestFirst(a, b);
+}
+
+/** The rows under each heading, in the order given; one group when they stand by number. */
 function groups(shown: TechnicalQuery[], byNumber: boolean): Array<{ day: string | null; rows: TechnicalQuery[] }> {
   if (byNumber) return [{ day: null, rows: shown }];
   const out: Array<{ day: string | null; rows: TechnicalQuery[] }> = [];
   for (const item of shown) {
-    const day = inboxOf(item).day;
+    const day = groupOf(item);
     if (out.at(-1)?.day === day && out.length) out.at(-1)!.rows.push(item);
     else out.push({ day, rows: [item] });
   }

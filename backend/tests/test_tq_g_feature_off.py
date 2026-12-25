@@ -1224,6 +1224,7 @@ def test_preparing_evidence_is_a_job_with_progress_that_waits_for_a_running_revi
     # a review is running: the job says it waits, and does not start
     flags = iter([True, False])
     monkeypatch.setattr(J, "_review_running", lambda: next(flags))
+    monkeypatch.setattr(J, "_stop", __import__("threading").Event())  # an app closed by an earlier test leaves the module's own one set: the wait is then skipped
     monkeypatch.setattr(J._stop, "wait", lambda s: None)
     J.run_job(job["id"])
     assert any(f.get("label") == J.WAITING_WORDS for f in seen)
