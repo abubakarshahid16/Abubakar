@@ -4523,6 +4523,36 @@ class AdminStillShownIn(BaseModel):
     document_id: str
     filename: str
     papers: int
+    #: the papers in it that are open and were not asked for: they would close with it
+    others: int = 0
+
+
+class AdminContractPaper(BaseModel):
+    document_id: str
+    filename: str
+    why: Literal["contract", "letter", "unknown", "file"]
+    suggested: bool
+    disciplines: list[str]
+    people: int
+    #: for a merged file: the papers in it that stay open when it closes
+    stay_open: int
+
+
+class AdminContractPapersClosed(BaseModel):
+    """The last closing that can be taken back."""
+
+    at: str
+    documents: int
+
+
+class AdminContractPapers(BaseModel):
+    items: list[AdminContractPaper]
+    last: AdminContractPapersClosed | None = None
+
+
+class AdminContractPapersDone(BaseModel):
+    documents: int
+    last: AdminContractPapersClosed | None = None
 
 
 class AdminAccessChanged(BaseModel):

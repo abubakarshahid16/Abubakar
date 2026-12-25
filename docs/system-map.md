@@ -31,6 +31,7 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `admin` | Administration: users, disciplines and document grants |
 | `admin_test_accounts` | Which accounts are test accounts (a reserved test e-mail domain or a name that is a test marker); moved out of `admin.py`. |
 | `admin_access` | The administrator opens or closes papers for a team or one person, many at once, and sets a person's teams. |
+| `contract_papers_close` | One press closes every contract paper, price and letter that is still open to a team or a person; one press takes it back. |
 | `admin_only_papers` | A new contract paper, price or letter starts closed to the teams; only an administrator opens it. |
 | `system_owner` | The level above the administrator: who sees the AI engine, the raw database and says who is an administrator. |
 | `admin_explorer` | Read-only database explorer for the Administration page. Phase 8 |
