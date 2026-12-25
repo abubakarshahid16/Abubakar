@@ -179,6 +179,14 @@ def for_register(conn, ids: set[str]) -> dict[str, dict[str, tuple[str, str]]]:
     return out
 
 
+def reads_as_letter(conn, document_id: str, name: str) -> bool:
+    """Is this paper a letter by its name and its first pages? For one `read_files` has not come to yet. It raises when it cannot tell."""
+    if not letter_reader.numbers(name.replace("_", " ")):
+        return False
+    pages = correspondence_store.page_texts(conn, document_id, 6)
+    return letter_reader.is_letter(letter_reader.read("\n\f".join(pages), name))
+
+
 def read_files() -> int:
     """Read the ready papers whose name carries a letter's number: those not read yet, and those that said nothing before the app had read
     their scanned pages. Returns how many were read; one that cannot be read is marked and never stops the others."""
