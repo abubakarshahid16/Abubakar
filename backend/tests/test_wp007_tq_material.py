@@ -557,3 +557,17 @@ def test_once_a_reply_is_on_record_no_attachment_is_given_and_the_mail_stays(mon
         before, all_of_it = technical_query_material.material(conn, item["id"], frozenset({"d1", "a1"}))
     assert "E-mail 1:" in given and PAGE not in given and "they may hold that answer" in given and carried == frozenset()
     assert PAGE in before and all_of_it == frozenset({"a1"})  # a query that waits: nothing changes
+
+
+@pytest.mark.parametrize("state", ["replied", None])
+def test_the_older_way_gives_no_attachment_either_once_a_reply_is_on_record(monkeypatch, state):
+    from app import technical_query_agent, technical_query_records
+
+    item, _scope = draft_ready(monkeypatch, docs=("d1",))
+    _attach(item["id"], "a1", "signed reply.pdf")
+    monkeypatch.setattr(technical_query_records, "for_email", lambda _row: state and {"state": state})
+    given = {}
+    monkeypatch.setattr(technical_query_agent, "Investigation", lambda *_a, **kw: given.update(kw) or (_ for _ in ()).throw(RuntimeError("stop")))
+    with pytest.raises(RuntimeError, match="stop"):
+        technical_query_agent.investigate_for_draft(item["id"], item, "?", [], allowed=frozenset({"d1", "a1"}), attachment_documents={"a1"}, user_id=None)
+    assert (PAGE in given["material"]) is (state is None) and given["own"] == (frozenset() if state else frozenset({"a1"}))

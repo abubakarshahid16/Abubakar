@@ -273,6 +273,27 @@ def add_to(points: list[dict], readable: frozenset[str]) -> None:
         errors.fell_back("other_edition: a look at the other editions failed, logged; the points say nothing about it", exc, None)
 
 
+def beside_sources(rows: list[dict], cited: set[str], readable: frozenset[str]) -> None:
+    """The same sentence, `other_edition`, on every source row a reply cites (a TQ or CFC) whose standard is held in two editions; a
+    row without it says nothing. A look that fails leaves the rows as they are, and is logged."""
+    from .db import connect
+
+    quoted = [r for r in rows if r.get("id") in cited and r.get("exact_quote")]
+    if not quoted:
+        return
+    try:
+        conn = connect()
+        of = others(conn, {str(r["document_id"]) for r in quoted}, readable)
+        for r in quoted:
+            if doc := of.get(str(r["document_id"])):
+                number = re.match(r"\d+(?:\.\d+)+", r.get("locator") or "")
+                said = note(beside(conn, str(r["document_id"]), r["exact_quote"], doc, number and number.group()))
+                if said:
+                    r["other_edition"] = said
+    except Exception as exc:  # noqa: BLE001 - a side note never fails the query page
+        errors.fell_back("other_edition: a look at the other editions failed, logged; the sources say nothing about it", exc, None)
+
+
 def _sentence(e: dict) -> str:
     page = f" (page {e['page']})" if e.get("page") else ""
     if e["words"]:

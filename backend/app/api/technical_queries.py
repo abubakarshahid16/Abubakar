@@ -543,6 +543,12 @@ def _safe_item(item: dict, scope: access.AccessScope) -> dict:
 
     # the letter only: a mark in the engineer's notes holds nothing (`technical_query_auto.approval_reasons`)
     shown["reply_holds"] = {"draft_id": latest["id"], "points": technical_query_checked.points(latest)} if latest else None
+    if latest and shown.get("evidence"):  # beside a cited standard held in two editions: whether the other one says the same
+        from .. import other_edition
+
+        cited = {str(c.get("evidence_id")) for c in technical_query_checked._list(latest.get("citations_json")) if isinstance(c, dict)}
+        shown["evidence"] = [dict(e) for e in shown["evidence"]]
+        other_edition.beside_sources(shown["evidence"], cited, scope.allowed_document_ids)
     if shown.get("id") and shown.get("status"):
         with connect() as conn:
             shown["inbox"] = technical_query_inbox.describe(conn, [shown], _may_open(scope)).get(shown["id"])
@@ -1722,7 +1728,7 @@ def _generated(query_id: str, scope: access.AccessScope, body: GenerateDraftIn |
         from .. import technical_query_material
 
         with connect() as conn:
-            material, own = technical_query_material.material(conn, query_id, scope.allowed_document_ids)
+            material, own = technical_query_material.material(conn, query_id, scope.allowed_document_ids, answered=technical_query_records.replied(current))
             earlier = technical_query_rulings.app_context(conn, rulings)  # the earlier query records: context, never a source
         material = "\n\n".join(t for t in (material, earlier, technical_query_clause_exists.prompt_text(clause_results)) if t)
         # an approved earlier reply given as context carries the documents it cites: declared and recorded with the rest (rule 1), as

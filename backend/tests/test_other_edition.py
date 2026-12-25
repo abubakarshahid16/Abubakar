@@ -185,3 +185,18 @@ def test_a_failed_look_leaves_the_page_standing(pair, monkeypatch):
     p = _point("Total dry film thickness shall be at least 75 micrometers for one coat.")
     O.add_to([p], frozenset(pair))
     assert p["other_edition"] is None and p["_editions"] == []
+
+
+def test_a_source_a_reply_cites_says_what_the_other_edition_says(pair, monkeypatch):
+    coat = "Total dry film thickness shall be at least 75 micrometers for one coat."
+    rows = [{"id": "e1", "document_id": "doc_old", "exact_quote": "3.2 " + coat, "locator": "3.2 Coating"},
+            {"id": "e2", "document_id": "doc_old", "exact_quote": coat}]  # fmt: skip
+    O.beside_sources(rows, {"e1"}, frozenset(pair))
+    assert "2024-10-21" in rows[0]["other_edition"] and "105" in rows[0]["other_edition"] and "an engineer decides" in rows[0]["other_edition"]
+    assert "other_edition" not in rows[1]  # the reply does not cite it
+    hidden = [dict(rows[1], id="e1")]
+    O.beside_sources(hidden, {"e1"}, frozenset({"doc_old"}))  # the other edition is not this reader's: no hint of it
+    assert "other_edition" not in hidden[0]
+    monkeypatch.setattr(O, "others", lambda *_a: 1 / 0)
+    O.beside_sources(hidden, {"e1"}, frozenset(pair))  # a look that fails never fails the page
+    assert "other_edition" not in hidden[0]

@@ -112,6 +112,11 @@ def for_email(row: dict[str, Any]) -> dict | None:
     return found
 
 
+def replied(row: dict[str, Any]) -> bool:
+    """COMPANY's own reply to the query is on record: none of the query's papers may be given to a writer, any may be that reply."""
+    return (for_email(row) or {}).get("state") == REPLIED
+
+
 def mark(known: dict, row: dict[str, Any]) -> str:
     """The record a person looked at and the reply they want sent beside it: with another record or a newer reply they look again."""
     drafts = row.get("drafts") or [{}]

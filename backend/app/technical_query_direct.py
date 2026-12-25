@@ -393,7 +393,7 @@ def written(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
 
     scope = A.Investigation(query_id, question, allowed=allowed, attachment_documents=attachment_documents, user_id=user_id, item=item, provider=None)
     # COMPANY's reply is on record: any own paper may be that reply, as words or as a picture, so none is given or opened; the question is
-    answered = (technical_query_records.for_email(item) or {}).get("state") == technical_query_records.REPLIED
+    answered = technical_query_records.replied(item)
     with connect() as conn:
         material, own = M.material(conn, query_id, allowed, answered=answered)
     may_open = frozenset(d for d in own if not answered and not M.form_begun(d))  # COMPANY has begun to write in it: its words are given without COMPANY's, never its pages

@@ -750,10 +750,10 @@ def investigate_for_draft(query_id: str, item: dict[str, Any], question: str, st
     """The investigation before a Claude-app reply with nothing ticked (api/technical_queries.generate_query_draft): the query's own
     mail and attachments as context (`technical_query_material`), the automatic selection as the first sources, the connected app as
     the provider; the history line written at the end."""
-    from . import claude_host, technical_query_material, technical_query_rulings
+    from . import claude_host, technical_query_material, technical_query_records, technical_query_rulings
 
     with connect() as conn:
-        material, own = technical_query_material.material(conn, query_id, allowed)
+        material, own = technical_query_material.material(conn, query_id, allowed, answered=technical_query_records.replied(item))
         if rulings is not None:  # the earlier query records (technical_query_rulings): context, never a source
             material = "\n\n".join(t for t in (material, technical_query_rulings.app_context(conn, rulings)) if t)
     # the documents an approved earlier reply cites ride with every request (declared, recorded first) as CITED papers
