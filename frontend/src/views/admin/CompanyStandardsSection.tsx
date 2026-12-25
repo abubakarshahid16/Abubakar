@@ -117,7 +117,7 @@ export function CompanyStandardsSection({ client }: { client: AdminClient }) {
           </p>
           {(rows.length > PAGE || query !== "") && (
             <input type="search" value={query} onChange={(e) => { setQuery(e.target.value); setLimit(PAGE); }} placeholder="Search by file name" aria-label="Search the waiting standards"
-              className="w-full max-w-md rounded-[var(--radius-xs)] border border-ink-500 bg-ink-850 px-3 py-1.5 text-sm text-slateish-200" />
+              className="kit-input max-w-md" />
           )}
           {shown.length > 0 && (
             <ul className="divide-y divide-ink-700 rounded-[var(--radius-md)] border border-ink-600">
