@@ -45,41 +45,15 @@ export function workHeadline(work: Work): string {
   return total(work, open) > 0 ? `${n(total(work, open))} ${one(total(work, open), "item is", "items are")} in work, none waits for an engineer` : "Nothing from a contractor waits";
 }
 
-/** The open contractor questions of every kind, by who has them. */
-export function openQuestions(work: Work): { app: number; engineer: number; send: number; all: number } {
-  const sum = (of: (k: WorkKind) => number) => work.kinds.filter(isQuestion).reduce((a, k) => a + of(k), 0);
-  const app = sum((k) => k.stages?.app ?? 0), engineer = sum(waits), send = sum(toSend);
-  return { app, engineer, send, all: app + engineer + send };
-}
-
-/** One sentence of what is sure: how many of our replies are written and wait for an engineer's check; an approved one may have gone out already, so it is never in this count. */
-export function managerHeadline(work: Work): string {
-  const { engineer } = openQuestions(work);
-  if (engineer > 0) return `${n(engineer)} ${one(engineer, "reply", "replies")} to the contractor ${one(engineer, "is written. An engineer must check it.", "are written. An engineer must check them.")}`;
-  // an approved late reply may have gone out: it is not called late here, and then no deadline is called kept either
-  return work.kinds.some((k) => k.late_to_send > 0) ? workHeadline({ ...work, kinds: work.kinds.map((k) => ({ ...k, late: k.late - k.late_to_send, dated: 0 })) }) : workHeadline(work);
-}
-/** What stands beside the headline: how many are past their date, how many come next, and the reviews that wait for a signature. */
-export function managerLead(work: Work): { late: string; rest: string } {
-  const asked = work.kinds.filter(isQuestion), others = work.kinds.filter((k) => !isQuestion(k));
-  const sum = (of: WorkKind[], what: (k: WorkKind) => number) => of.reduce((a, k) => a + what(k), 0);
-  const late = sum(asked, (k) => k.late), soon = sum(asked, (k) => (k.soon ? k.soon.app + k.soon.engineer + k.soon.send : 0));
-  const approved = late > 0 && late === sum(asked, (k) => k.late_to_send);
-  const signs = sum(others.filter(isReview), waits);
-  const say = (c: number, single: string, several: string, rest: string) => (c > 0 ? `${n(c)} ${one(c, single, several)} ${rest}.` : "");
-  return {
-    late: [say(late, approved ? "approved reply is" : "question is", approved ? "approved replies are" : "questions are", `past ${one(late, "its", "their")} deadline`),
-      ...others.map((k) => say(k.late, `${k.one} is`, `${k.many} are`, "late"))].filter(Boolean).join(" "),
-    rest: [say(soon, "question is", "questions are", "due within a week"), say(signs, "review waits", "reviews wait", "for a signature"),
-      ...others.map((k) => say(k.soon ? k.soon.app + k.soon.engineer + k.soon.send : 0, `${k.one} is`, `${k.many} are`, "due within a week")),
-      ...others.filter((k) => !isReview(k)).map((k) => say(waits(k) - (k.twice ?? 0), `${k.one} waits`, `${k.many} wait`, "for an engineer"))].filter(Boolean).join(" "),
-  };
-}
 /** How the letters stand, where their own page counts them. */
 const answers = (k: WorkKind) => (typeof k.answer_wanted !== "number" ? undefined : `${k.answer_wanted === 0 ? "none needs a reply" : `${n(k.answer_wanted)} ${one(k.answer_wanted, "needs", "need")} a reply`}${k.answer_late ? `, ${n(k.answer_late)} late` : ""}`);
 /** The one thing worth knowing about a kind before its list is opened. */
 export function doorWords(k: WorkKind): string {
   if (k.total === 0) return "none here yet";
+  // how many are late or wait stands in the page's figures: said once, so here only that some do
+  if (k.stages === null && (k.answer_wanted ?? 0) > 0) return k.answer_late ? "some are late" : "some need a reply";
+  if (isQuestion(k) && k.late > 0) return "some are late";
+  if (isQuestion(k) && waits(k) + toSend(k) > 0) return waits(k) > 0 ? "some wait for a check" : "some may not have gone out";
   if (k.stages === null) return answers(k) ?? "in the app, answers not recorded";
   if (k.late > 0) return k.late === k.late_to_send ? `${n(k.late)} past deadline` : `${n(k.late)} late`;
   const s = k.stages;
@@ -137,7 +111,7 @@ export function firstThings(work: Work, today: string, day: (iso: string) => str
   const kinds = inOrder(work.kinds);
   for (const k of kinds.filter((x) => x.late > 0)) {
     const send = k.late_to_send === k.late, held = k.late_with_text ?? 0;
-    const worst = Math.max(0, ...k.items.map((i) => -(i.days_left ?? 0)));
+    const worst = Math.max(0, ...k.items.map((i) => -(i.days_left ?? 0)), -(k.days?.[0] ?? 0));
     out.push({
       key: `late-${k.id}`, kind: k, late: true, title: `${send && !k.late_with_text ? "Check and send" : "Finish"} the ${k.late === 1 ? "" : `${n(k.late)} `}late ${nameOf(k, k.late)}`,
       why: `${send ? `${one(k.late, "Its reply is", "The replies are")} approved, with no sending recorded.` : k.late_to_send > 0 ? `${n(k.late_to_send)} ${one(k.late_to_send, "is", "are")} approved, with no sending recorded.` : "A late one can hold up the contractor\u2019s work."} The oldest is ${n(worst)} ${one(worst, "day", "days")} late, by the dates the app could read.${text(k)}`,

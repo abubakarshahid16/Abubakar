@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { WorkItem, WorkKind } from "../../api/dashboardWork";
-import { busyWeeks, doorWords, firstThings, inOrder, managerHeadline, managerLead, openQuestions, outsideNote, trackOrder, waitNote, waitOf, weeksWords, wordsOf, workHeadline } from "./workWords";
+import { busyWeeks, doorWords, firstThings, inOrder, outsideNote, trackOrder, waitNote, waitOf, weeksWords, wordsOf, workHeadline } from "./workWords";
 import { openKind } from "./workTargets";
 
 const TODAY = "2026-03-10";
@@ -29,36 +29,20 @@ describe("the first sentence", () => {
 describe("what a manager reads first (owner, 25 Dec 2026)", () => {
   const cfc = kind("CFC", "CFC", 16, { stages: { app: 5, engineer: 16, send: 20, record: 0, done: 0 }, late: 7, late_to_send: 7, soon: { app: 0, engineer: 2, send: 6, first: "2026-03-12" } });
   const sub = kind("submittal", "submittal", 5, { page: "review" });
-  it("counts only what surely waits for our approval; an approved reply may have gone out, so it stands apart", () => {
-    expect(managerHeadline(work(cfc, sub))).toBe("16 replies to the contractor are written. An engineer must check them.");
-    expect(openQuestions(work(cfc, sub))).toEqual({ app: 5, engineer: 16, send: 20, all: 41 }); // a review is no question
-    expect(managerLead(work(cfc, sub))).toEqual({ late: "7 approved replies are past their deadline.", rest: "8 questions are due within a week. 5 reviews wait for a signature." });
-  });
-  it("a quiet day says so, with nothing late", () => {
-    expect(managerHeadline(work(kind("CFC", "CFC", 0)))).toBe("Nothing from a contractor waits");
-    expect(managerLead(work(kind("CFC", "CFC", 0)))).toEqual({ late: "", rest: "" });
-  });
   it("a decision asks whether approved late replies went out, and advises to check before sending", () => {
     const [late, soon] = firstThings(work(cfc), TODAY, day);
     expect([late.ask, late.go]).toEqual(["Did the 7 late CFC replies go out?", "Check the 7 late CFCs"]);
     expect(late.advice).toBe("check which went out already. Send the rest after an engineer has read them.");
     expect([soon.when, soon.advice]).toEqual(["First in 2 days", "have the 2 written ones checked first."]);
   });
-  it("one word under each door, the most pressing", () => {
+  it("one word under each door, the most pressing; a figure the page has said already is not said again", () => {
     const at = (over: object) => ({ stages: { app: 0, engineer: 0, send: 0, record: 0, done: 1, ...over }, total: 1 });
     expect([cfc, sub, kind("TQ", "TQ", 3), kind("TQ", "TQ", 0, at({ send: 1 })), kind("TQ", "TQ", 0, at({ record: 1 })), kind("TQ", "TQ", 0, at({})), kind("t", "t", 0)].map(doorWords))
-      .toEqual(["7 past deadline", "5 to sign", "3 for an engineer to check", "1 approved, sending not recorded", "1 to close", "all done", "none here yet"]);
+      .toEqual(["some are late", "5 to sign", "some wait for a check", "some may not have gone out", "1 to close", "all done", "none here yet"]);
   });
   it("replies that wait are always a thing to decide, also when one of them has a later date", () => {
     const [t] = firstThings(work(kind("TQ", "TQ", 10, { dated: 1 })), TODAY, day);
     expect([t.key, t.stake]).toEqual(["order-TQ", "Our replies are written. The contractor gets them only after an engineer has checked them."]);
-  });
-  it("never calls an approved reply late, nor says a deadline is kept that may be missed", () => {
-    const stages = { app: 0, engineer: 0, send: 7, record: 0, done: 0 }, sent = kind("CFC", "CFC", 0, { stages, late: 7, late_to_send: 7, dated: 7 });
-    expect(managerHeadline(work(sent))).toBe("7 approved replies have no sending recorded, and none waits for an engineer");
-    expect(managerHeadline(work(sent, sub))).toBe("5 items wait for an engineer");
-    expect(managerHeadline(work(sent, sub, kind("TQ", "TQ", 0, { dated: 1 })))).toBe("5 items wait for an engineer"); // another kind's date changes nothing
-    expect(managerHeadline(work({ ...sent, late: 9 }))).toBe("2 CFCs are late");
   });
   it("replies that wait stay a thing to do beside an approved late one; a paper already named as a submittal is not named twice", () => {
     const cfc15 = kind("CFC", "CFC", 15, { stages: { app: 0, engineer: 15, send: 1, record: 0, done: 0 }, late: 1, late_to_send: 1, dated: 1 });
@@ -79,7 +63,6 @@ describe("what a manager reads first (owner, 25 Dec 2026)", () => {
     expect(firstThings(work(kind("deliverable", "deliverable", 1, { page: "deliverables", soon: { app: 0, engineer: 1, send: 0, first: TODAY } })), TODAY, day)[0]).toMatchObject({ stake: "1 waits for an engineer.", advice: "name an engineer for the one that waits." });
     const own = kind("deliverable", "deliverable", 2, { page: "deliverables", late: 1 });
     expect(firstThings(work(own), TODAY, day)[0]).toMatchObject({ stake: "A late one can hold up the work that follows it.", advice: "ask who has it, and agree a new date." });
-    expect(managerLead(work(own))).toEqual({ late: "1 deliverable is late.", rest: "2 deliverables wait for an engineer." });
   });
 });
 
@@ -88,10 +71,10 @@ describe("a line of the board", () => {
     const none = kind("transmittal", "transmittal", 0), letters = kind("letter", "letter", 0, { total: 14, stages: null });
     expect([none, letters, kind("TQ", "TQ", 2)].map(wordsOf)).toEqual(["none in the app yet", "14 kept, answers not recorded", undefined]);
     expect(inOrder([none, letters, kind("TQ", "TQ", 2)]).map((k) => k.id)).toEqual(["TQ", "letter", "transmittal"]);
-    // once their own page counts them, the tile says the same and leads there
+    // their figures stand at the top of the page; the door says what kind of thing waits and leads there
     const counted = { ...letters, answer_wanted: 5, answer_late: 2 };
     expect([doorWords(letters), doorWords(counted), doorWords({ ...counted, answer_wanted: 1, answer_late: 0 }), doorWords({ ...counted, answer_wanted: 0, answer_late: 0 }), wordsOf(counted)])
-      .toEqual(["in the app, answers not recorded", "5 need a reply, 2 late", "1 needs a reply", "none needs a reply", "14 kept, 5 need a reply, 2 late"]);
+      .toEqual(["in the app, answers not recorded", "some are late", "some need a reply", "none needs a reply", "14 kept, 5 need a reply, 2 late"]);
     expect(openKind(counted)).toEqual({ view: "technicalQueries", search: "?kind=LETTER" });
   });
   it("letters that wait for our answer are among the things to do: late ones before what is only due, none when none waits", () => {

@@ -1,7 +1,7 @@
 /**
  * MONEY AND RISK FOR COMPANY (owner, 25 Dec 2026: "business insight", cost control, our benefit). Three things a manager can use: where money or
  * time may be asked of us and what to do so as not to lose our position (Claude's reading, one press, an engineer or contract person checks);
- * what the contract gives us, in dollars worked out by code from words proven on their page; and the days that decide about money. The
+ * what a delay costs and what we may hold on to, in dollars worked out by code from words proven on their page; and the days that decide about money. The
  * price cut is an estimate in whole weeks and says so, and what the app does not hold is said. A server without it, or a reader who may not see it: the part stays away.
  */
 import { useCallback, useEffect, useState } from "react";
@@ -10,9 +10,10 @@ import { readMoney, startMoney, type Money, type TermPage } from "../../api/mone
 import type { Today, TodayCard } from "../../api/today";
 import { formatSaudi, saudiDay } from "../../format/when";
 import { Fold, LinkButton, Small, Stack, Table } from "../kit/Kit";
-import { Facts, Insight, RankBars } from "../kit/KitInsight";
-import { Decisions, Pair } from "../kit/KitManager";
-import { dayName, dayWhen, dayWords, dollars, heldName, heldNote, heldUse, lateNote, lateTitle, NO_LATE, limitTitle, limitWords, missingWords, moneyLead, moneyTitle, paperWord, stepNote, startWords, stepRows, where } from "./moneyWords";
+import { Insight } from "../kit/KitInsight";
+import { Decisions, type Decision } from "../kit/KitManager";
+import { Curve, PagePart, Sums, TimeLine, WideAndNarrow } from "../kit/KitStanding";
+import { curveOf, daysTitle, dollars, heldName, heldNote, heldUse, lateNote, lateTitle, NO_LATE, limitWords, missingWords, momentsOf, moneyTitle, paperWord, stepNote, stepRows, where } from "./moneyWords";
 import { openPage } from "../openPage";
 import type { Target } from "./needsYou";
 import { answeredWords, ReadingAsk, Said, useReading } from "./TodayPart";
@@ -58,54 +59,63 @@ function Reading({ t, by }: { t: Today; by: string }) {
   );
 }
 
-export function MoneyPart({ today, onOpen }: { today: string; onOpen: Open }) {
+/** The money part's figures and reading, and its points as cards: the first one that is a risk stands among the day's decisions (`lead`), the others here. */
+export function useMoneyPart(today: string | undefined, onOpen: Open) {
   const [money, setMoney] = useState<Money | null>(null);
-  useEffect(() => { let here = true; void readMoney().then((r) => { if (here && r.ok) setMoney(r.data); }); return () => { here = false; }; }, []);
+  useEffect(() => { if (!today) return undefined; let here = true; void readMoney().then((r) => { if (here && r.ok) setMoney(r.data); }); return () => { here = false; }; }, [today]);
   const read = useCallback(() => readMoney().then((r) => (r.ok ? { ...r, data: r.data.reading } : r)), []);
   const start = useCallback(() => startMoney().then((r) => (r.ok ? { ...r, data: r.data.reading } : r)), []);
-  const reading = useReading(read, start), t = reading.today;
-  if (!money || (!money.terms && !t)) return null;
-  const terms = money.terms, gone = missingWords(money);
+  const reading = useReading(read, start, !!today), t = reading.today;
   const made = t?.state === "ready" && t.made_at ? t.made_at : null;
-  const day = made ? saudiDay(made) ?? today : today, on = day === today ? "today" : longDay(day);
+  const day = made ? saudiDay(made) ?? today : today, on = day === today || !day ? "today" : longDay(day);
   const by = made ? `The AI\u2019s reading, ${on} at ${formatSaudi(made).split(", ")[1] ?? ""}` : "";
+  const cards = (made ? t!.cards : []).map((c, i): Decision => { const { rest, ...act } = actOn(c, onOpen); return {
+    key: `money-${i}`, title: c.title, stake: c.short ?? (c.text ? firstSentence(c.text) : undefined), advice: c.do ?? undefined, known: answeredWords(c), tone: c.tone === "risk" ? "late" as const : undefined, when: c.tone === "risk" ? "Risk" : "To check",
+    note: c.proven === false ? "The app could not prove this point from a contract, a letter or a contractor\u2019s question." : undefined,
+    who: c.tag || "nobody named yet", why: <Why c={c} by={by} rest={rest} />, ...act }; });
+  const at = cards.findIndex((c) => c.when === "Risk");
+  const lead: Decision | undefined = at < 0 ? undefined : { ...cards[at]!, when: "Money at risk" };
+  return { money, reading, made, by, lead, cards: cards.filter((_, i) => i !== at) };
+}
+
+export function MoneyPart({ part: { money, reading, made, by, lead, cards } }: { part: ReturnType<typeof useMoneyPart> }) {
+  const t = reading.today;
+  if (!money || (!money.terms && !t)) return null;
+  const terms = money.terms, gone = missingWords(money), late = terms?.late ?? null;
+  const said = made ? <Reading t={t!} by={by} /> : null;
   return (
-    <div className="kit-money">
-      <Decisions id="money-title" title={TITLE} lead={terms ? moneyLead(terms) : undefined} decisions={(made ? t!.cards : []).map((c, i) => { const { rest, ...act } = actOn(c, onOpen); return {
-        key: `${i}-${c.title}`, title: c.title, stake: c.short ?? (c.text ? firstSentence(c.text) : undefined), advice: c.do ?? undefined, known: answeredWords(c), tone: c.tone === "risk" ? "late" as const : undefined, when: c.tone === "risk" ? "Risk" : "To check",
-        note: c.proven === false ? "The app could not prove this point from a contract, a letter or a contractor\u2019s question." : undefined,
-        who: c.tag || "nobody named yet", why: <Why c={c} by={by} rest={rest} />, ...act }; })}>
-        {made ? <Reading t={t!} by={by} /> : null}
-        {t ? <ReadingAsk reading={reading} again={!!made} question={QUESTION} busy="The AI is reading the questions, the letters and the contract. This takes a few minutes." what={made ? "The AI reads everything again. This takes a few minutes." : "The AI reads the questions, the letters and the contract, and answers in a few minutes. The contract person checks it before anyone acts."} /> : null}
-      </Decisions>
+    <PagePart id="money-title" title={TITLE}>
       {terms ? (
         <>
-          <Pair>
-            <Insight testId="money-held" title={moneyTitle(terms)} note={heldNote(terms)}>
-              <RankBars rows={terms.held.map((h) => ({ key: h.id, name: <>{heldName(h.id)}{" "}<small className="kit-small">{heldUse(h.id, h.percent, money.missing)}. <Page at={h.at} /></small></>, value: h.usd, words: <strong>{dollars(h.usd)}</strong> }))} />
-            </Insight>
-            {terms.late ? (
-              <Insight testId="money-late" title={lateTitle(terms.late)} note={lateNote(terms.late)}>
-                <RankBars rows={terms.late.points.map((p) => ({ key: String(p.weeks), name: `${p.weeks} weeks late`, value: p.usd, words: <strong>{dollars(p.usd)}</strong> }))} />
+          <WideAndNarrow>
+            {late ? (
+              <Insight testId="money-late" title={lateTitle()} note={<>{lateNote(late)} <Page at={late.at} /></>}>
+                <Curve label="Price cut for a late plant" unit="weeks late" points={curveOf(late)} />
+                <Fold title="How the price cut is worked out" testId="money-steps">
+                  <Table scroll caption="Price cut for a late plant, step by step" columns={["Weeks late", "For each week", "US$ a week", "Added up", "US$ in all", "Where"]}
+                    rows={stepRows(late).map((r) => ({ key: r.key, cells: [r.weeks, r.rate, r.week, r.sum, r.usd, <Page key="at" at={r.at} />] }))} />
+                  <Small>{stepNote(terms)} <Page at={terms.price_at} /></Small>
+                </Fold>
               </Insight>
-            ) : <Small>{NO_LATE}</Small>}
-          </Pair>
-          {terms.late ? (
-            <Fold title="How the price cut is worked out" testId="money-steps">
-              <Table scroll caption="Price cut for a late plant, step by step" columns={["Weeks late", "For each week", "US$ a week", "Added up", "US$ in all", "Where"]}
-                rows={stepRows(terms.late).map((r) => ({ key: r.key, cells: [r.weeks, r.rate, r.week, r.sum, r.usd, <Page key="at" at={r.at} />] }))} />
-              <Small>{stepNote(terms)} <Page at={terms.price_at} /></Small>
-            </Fold>
+            ) : <Insight testId="money-late" title="What a delay costs is not shown"><Small>{NO_LATE}</Small></Insight>}
+            <Insight testId="money-held" title={moneyTitle(terms)} note={heldNote(terms)}>
+              <Sums rows={terms.held.filter((h) => h.id !== "delay" || !late).map((h) => ({ key: h.id, sum: dollars(h.usd), name: heldName(h.id), words: <>{heldUse(h.id, h.percent, money.missing)}. <Page at={h.at} /></> }))} />
+            </Insight>
+          </WideAndNarrow>
+          {terms.days.length + terms.limits.length > 0 ? (
+            <Insight testId="money-days" title={daysTitle(terms)}>
+              <Stack gap={4}>
+                <TimeLine label="Days that decide about money" moments={momentsOf(terms).map((m) => ({ key: m.key, when: m.when, name: m.name, gap: m.gap, state: m.state, words: m.at ? <>{m.words} <Page at={m.at} /></> : m.words }))} />
+                {terms.limits.length > 0 ? <Small>{terms.limits.map((l) => <span key={l.id}>{limitWords(l.id, l.days)} <Page at={l.at} /> </span>)}</Small> : null}
+              </Stack>
+            </Insight>
           ) : null}
-          {terms.days.length + terms.limits.length > 0 ? <Insight testId="money-days" title="Days that decide about money" note={terms.start ? <>{startWords(terms)} <Page at={terms.start.at} /></> : undefined}>
-            <Facts rows={[
-              ...terms.days.map((d) => ({ key: d.id, name: dayName(d.id), value: dayWhen(d.day, d.left), from: <>{dayWords(d.id, d.left)} <Page at={d.at} /></> })),
-              ...(terms.limits.length > 0 ? [{ key: "claims", name: "Claims", value: limitTitle(terms.limits), from: <>{terms.limits.map((l) => <span key={l.id}>{limitWords(l.id, l.days)} <Page at={l.at} /> </span>)}</> }] : []),
-            ]} />
-          </Insight> : null}
         </>
       ) : null}
+      {cards.length > 0 ? <Fold title={`${cards.length} more ${cards.length === 1 ? "point" : "points"} about money: ${cards.map((c) => c.title).join("; ")}`} testId="money-more"><Decisions id="money-more-title" title={lead ? "After the point among today\u2019s decisions" : "What the AI found"} decisions={cards} /></Fold> : null}
+      {said}
+      {t ? <ReadingAsk reading={reading} again={!!made} question={QUESTION} busy="The AI is reading the questions, the letters and the contract. This takes a few minutes." what={made ? "The AI reads everything again. This takes a few minutes." : "The AI reads the questions, the letters and the contract, and answers in a few minutes. The contract person checks it before anyone acts."} /> : null}
       {gone ? <Small>{gone}</Small> : null}
-    </div>
+    </PagePart>
   );
 }

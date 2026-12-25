@@ -16,6 +16,7 @@ does not know whether a letter still waits, and says so. Read only: no model, no
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Iterable
 from datetime import date, timedelta
 from typing import Any
 from urllib.parse import quote
@@ -53,7 +54,7 @@ _QUESTION_PAPERS = frozenset({"tq", "cfc", "iq"})
 
 def _kind(kid: str, page: str, items: list[dict], *, total: int, stages: Counter | None, search: str | None = None,
           late: int = 0, late_to_send: int = 0, dated: int = 0, stopped: int = 0, soon: dict | None = None, since: date | None = None,
-          not_timed: int = 0, word: str | None = None, **more: int) -> dict:
+          not_timed: int = 0, word: str | None = None, days: Iterable[int] = (), **more: int) -> dict:
     name = word or kid
     label, one, many, sign = WORDS.get(kid, (name, name, name, "other"))
     return {
@@ -64,6 +65,8 @@ def _kind(kid: str, page: str, items: list[dict], *, total: int, stages: Counter
         "soon": soon,
         # the day the longest waiting one came (a question) or was reviewed (a paper); `not_timed`: those whose day the app does not know
         "since": since.isoformat() if since else None, "not_timed": not_timed,
+        # every open one with a date: days left, below 0 late; the Dashboard draws how late and what is coming from it
+        "days": sorted(days),
         "page": page, "search": search, "items": items[:SHOWN], **more,
     }  # fmt: skip
 
@@ -112,6 +115,7 @@ def _questions(pairs: list[tuple[dict, dict]], about: dict, loaded: set[str], to
             late=len(late), late_to_send=sum(1 for p in late if stage[p[0]["id"]] == SEND), dated=len(dated),
             soon=_soon([(stage[r["id"]], i["days_left"]) for r, i in soon], today), since=min(timed, default=None), not_timed=len(owed) - len(timed),
             stopped=sum(1 for _, i in owed if i["status"] == I.FAILED),
+            days=(i["days_left"] for _, i in dated),
             late_with_text=sum(1 for _, i in late if i["on_record"]), record_not_held=sum(1 for i in recorded if not i["on_record"]["held"]),
         ))  # fmt: skip
     return out
@@ -221,7 +225,7 @@ def _deliverables(allowed: frozenset[str], today: date, waiting: set[str]) -> li
     order = sorted((r for r in rows if stage[r["id"]] != DONE), key=lambda r: (left.get(r["id"]) is None, left.get(r["id"], 0), r["title"]))
     items = [_item(r["id"], r["wbs_code"] or r["title"], stage[r["id"]], r["title"], days_left=left.get(r["id"])) for r in order[:SHOWN]]
     return [_kind("deliverable", "deliverables", items, total=len(rows), stages=Counter(stage.values()), late=sum(1 for v in left.values() if v < 0),
-                  soon=_soon([(stage[k], v) for k, v in left.items() if 0 <= v <= SOON], today), dated=len(left),
+                  soon=_soon([(stage[k], v) for k, v in left.items() if 0 <= v <= SOON], today), dated=len(left), days=left.values(),
                   twice=sum(1 for r in rows if stage[r["id"]] == ENGINEER and r["document_id"] in waiting))]  # one paper waits once
 
 

@@ -27,18 +27,23 @@ const DAYS: Record<string, { name: string; words: (passed: boolean) => string }>
 };
 export const dayName = (id: string) => DAYS[id]?.name ?? id;
 export const dayWords = (id: string, left: number) => DAYS[id]?.words(left < 0) ?? "";
-export const dayWhen = (day: string, left: number) => (left < 0 ? `${year(day)}, passed` : left === 0 ? "today" : left <= 120 ? `${year(day)}, ${left} ${plural(left, "day", "days")} left` : year(day));
 
 const LIMITS: Record<string, (days: number) => string> = {
   claim_notice: (d) => `The contract gives the contractor ${d} days to tell us of a claim in writing. Ask the contract person before you refuse a late one: when the ${d} days begin can be disputed.`,
   claim_details: (d) => `The details follow within ${d} days after we get the claim letter.`,
 };
-export const limitTitle = (limits: MoneyTerms["limits"]) => (limits[0]!.id === "claim_notice" ? `${limits[0]!.days} days` : "Days not proven");
 export const limitWords = (id: string, days: number) => LIMITS[id]?.(days) ?? "";
 
-export const moneyTitle = (t: MoneyTerms) => `What the contract lets us ask for (price ${dollars(t.price_usd)})`;
-export const lateTitle = (t: NonNullable<MoneyTerms["late"]>) => `Not ready for start-up tests on time: a price cut of at most ${dollars(t.cap_usd)}`;
-export const lateNote = (t: NonNullable<MoneyTerms["late"]>) => `An estimate in whole weeks, on the original price${t.from_day ? `, after ${year(t.from_day)}` : ""}. The cut stops growing in week ${t.cap_week}, so settle a slipping plan long before. The contract does not say how part of a week counts. Ask the contract person what else we could claim.`;
+export const moneyTitle = (t: MoneyTerms) => `What protects us in a contract of ${dollars(t.price_usd)}`;
+type Late = NonNullable<MoneyTerms["late"]>;
+export const lateTitle = () => "What each week of delay takes off the price";
+export const lateNote = (t: Late) => `Late means: not ready for start-up tests${t.from_day ? ` on ${year(t.from_day)}` : " on time"}. An estimate in whole weeks. After week ${t.cap_week} it grows no more, so settle a slipping plan long before.`;
+/** The line's points: where the server named a sum, and where a weekly rate changes; the last one is the limit. */
+export function curveOf(t: Late): Array<{ at: number; value: number; words: string; named: boolean }> {
+  const at = new Map<number, { value: number; named: boolean }>(t.steps.map((s) => [s.to_week, { value: s.sum_usd, named: false }]));
+  for (const p of t.points) at.set(p.weeks, { value: p.usd, named: true });
+  return [...at].sort((a, b) => a[0] - b[0]).map(([week, p]) => ({ at: week, value: p.value, words: dollars(p.value), named: p.named }));
+}
 /** Why the cut is not shown though the price is. */
 export const NO_LATE = "The price cut for a late plant is not shown: the app could not prove every weekly rate and the limit on their pages.";
 
@@ -48,12 +53,30 @@ export function missingWords(m: Money): string | null {
   return `No file name in the app looks like: ${m.missing.join(", ")}. They may be here under another name. The app does not work out what was spent, or what a change will cost.`;
 }
 
-/** The opening sentence: the largest sum and the next date, both the server's. */
-export function moneyLead(t: MoneyTerms): string {
-  const next = t.days.find((d) => d.left >= 0);
-  return [t.late ? `If the plant is not ready for start-up tests on time, the price is cut by at most ${dollars(t.late.cap_usd)}.` : `The contract is worth ${dollars(t.price_usd)}.`, next ? `The next money date is ${dayWhen(next.day, next.left)}: ${NEXT[next.id] ?? dayName(next.id)}.` : ""].filter(Boolean).join(" ");
+const DAY = 86_400_000;
+/** "36 days", "7 months", "3 years 8 months": how long from one day to another. */
+export function apart(from: string, to: string): string {
+  const days = Math.round((Date.parse(to) - Date.parse(from)) / DAY);
+  if (days <= 120) return `${days} ${plural(days, "day", "days")}`;
+  const months = Math.round(days / 30.44), y = Math.floor(months / 12), m = months % 12;
+  return [y ? `${y} ${plural(y, "year", "years")}` : "", m ? `${m} ${plural(m, "month", "months")}` : ""].filter(Boolean).join(" ");
 }
-const NEXT: Record<string, string> = { conflicts: "the last day in the contract for the contractor to report conflicts in our design papers", damages: "the last day on time for start-up tests", completion: "everything must be finished" };
+export interface MoneyMoment { key: string; when: string; name: string; words: string; gap?: string; state?: "past" | "today" | "next"; at?: TermPage }
+/** The start of the work, today, and every day that decides about money, in their order. Today is worked out from the server's own "days left". */
+export function momentsOf(t: MoneyTerms): MoneyMoment[] {
+  const ref = t.days[0], today = ref ? new Date(Date.parse(ref.day) - ref.left * DAY).toISOString().slice(0, 10) : null;
+  const next = t.days.filter((d) => d.left >= 0).sort((a, b) => a.left - b.left)[0];
+  const all: Array<MoneyMoment & { day: string }> = [
+    ...(t.start ? [{ key: "start", day: t.start.day, when: year(t.start.day), name: "Start of the work", words: "Every day here is counted from it.", state: "past" as const, at: t.start.at }] : []),
+    ...(today ? [{ key: "today", day: today, when: "Today", name: "", words: "", state: "today" as const }] : []),
+    ...t.days.map((d) => ({ key: d.id, day: d.day, when: d.left < 0 ? `${year(d.day)}, passed` : year(d.day), name: dayName(d.id), words: dayWords(d.id, d.left), state: d.left < 0 ? "past" as const : d === next ? "next" as const : undefined, at: d.at })),
+  ].sort((a, b) => a.day.localeCompare(b.day) || (a.key === "today" ? -1 : b.key === "today" ? 1 : 0));
+  return all.map(({ day, ...m }, i) => ({ ...m, gap: i > 0 && day !== all[i - 1]!.day ? `${apart(all[i - 1]!.day, day)} later` : undefined }));
+}
+export function daysTitle(t: MoneyTerms): string {
+  const next = t.days.filter((d) => d.left >= 0).sort((a, b) => a.left - b.left)[0];
+  return next ? `The next day that decides about money ${next.left === 0 ? "is today" : `comes in ${next.left <= 120 ? `${next.left} ${plural(next.left, "day", "days")}` : apart(new Date(Date.parse(next.day) - next.left * DAY).toISOString().slice(0, 10), next.day)}`}` : "Days that decide about money";
+}
 const exact = (usd: number) => usd.toLocaleString("en-US", { maximumFractionDigits: 0 });
 const pct = (n: number) => `${+n.toFixed(4)}%`;
 /** The rows a reader can work out again on paper; the last one says that the limit stopped it. */
@@ -62,10 +85,9 @@ export const stepRows = (t: NonNullable<MoneyTerms["late"]>) => t.steps.map((s, 
   return { key: String(s.from_week), at: s.at, weeks: s.from_week === s.to_week ? `${s.from_week}` : `${s.from_week} to ${s.to_week}`, rate: `${s.percent}% of the price`, week: exact(s.week_usd),
     sum: `${before ? `${pct(before)} + ` : ""}${weeks} x ${s.percent}% = ${pct(full)}${stopped ? `, stopped at the limit of ${pct(s.sum_percent)}` : ""}`, usd: exact(s.sum_usd) };
 });
-export const stepNote = (t: MoneyTerms) => `Price: US$ ${exact(t.price_usd)}. Each late week cuts the price by the rate shown for that week. The weeks are added up, to at most ${t.late?.cap_percent ?? 0}%.`;
-export const startWords = (t: MoneyTerms) => (t.start ? `Counted from the start of the work, ${year(t.start.day)}.` : "");
+export const stepNote = (t: MoneyTerms) => `Price: US$ ${exact(t.price_usd)}. Each late week cuts the price by the rate shown for that week. The weeks are added up, to at most ${t.late?.cap_percent ?? 0}%. The contract does not say how part of a week counts. Ask the contract person what else we could claim.`;
 /** Whose words these are, when they were read, and what was left out. */
-export const heldNote = (t: MoneyTerms) => `The AI read the terms in the contract${t.read_on ? ` on ${year(t.read_on)}` : ""}; the app finds their words on the page each time. Not yet confirmed by the contract person. These are limits, not money in hand. Do not add them up.${t.unproven > 0 ? ` ${t.unproven} ${plural(t.unproven, "term is", "terms are")} left out. For each, the app could not prove it on the page, found two entries for it, or cannot tell that its paper is the newest revision.` : ""}`;
+export const heldNote = (t: MoneyTerms) => `Limits, not money in hand: do not add them up. The AI read them in the contract${t.read_on ? ` on ${year(t.read_on)}` : ""}, and the app finds their words on the page each time. The contract person has not confirmed them yet.${t.unproven > 0 ? ` ${t.unproven} ${plural(t.unproven, "term is", "terms are")} left out. For each, the app could not prove it on the page, found two entries for it, or cannot tell that its paper is the newest revision.` : ""}`;
 
 const NAME_MOST = 48;
 /** A paper's name, short enough for a card: a letter by the end of its number, a contract part by its letter, any other paper by its title without

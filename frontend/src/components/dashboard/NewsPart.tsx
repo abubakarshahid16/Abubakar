@@ -59,17 +59,17 @@ export function NewsPart() {
       {news.items.length === 0 ? <Small>{news.words.length === 0 ? "Nothing is searched yet. Type the public names of the project below." : news.running ? "Looking for news now. This takes a few minutes." : news.looked_at ? "No report was found." : "News was not looked for yet."}</Small> : <Reports items={first} />}
       {rest.length > 0 ? <Fold title={`${rest.length} older ${rest.length === 1 ? "report" : "reports"}`} testId="news-more"><Reports items={rest} /></Fold> : null}
       {news.trouble ? <Notice tone="problem" title="The last search did not work">{news.trouble}</Notice> : null}
-      {news.running && news.items.length > 0 ? <p role="status"><Small>Looking for news now. You can go on working.</Small></p> : null}
+      {news.running && news.items.length > 0 ? <div role="status"><Small>Looking for news now. You can go on working.</Small></div> : null}
       {news.may_set ? (
         <Fold title="What is searched" testId="news-words">
           <TextField id="news-names" label="Public names of the project" value={words} maxLength={400} onChange={(e) => setTyped(e.target.value)}
-            hint="Up to 6 names with commas between them, letters only. These words are the only thing that leaves this computer. The app looks once every morning." />
+            hint="Up to 6 names with commas between them, letters only. The search sends out nothing but these words. The app looks once every morning." />
           {refused ? <Notice tone="problem" title="Not saved">{refused}</Notice> : null}
-          <p className="kit-ask">
+          <div className="kit-ask">
             <Button variant="primary" disabled={typed === null || running} onClick={() => void send(() => setNewsWords(words))}>Save and look now</Button>
             <Button disabled={news.words.length === 0 || running || !news.on || typed !== null} onClick={() => void send(lookForNews)}>Look now</Button>
             {news.on ? null : <Small>The search is switched off, or the AI is not connected.</Small>}
-          </p>
+          </div>
         </Fold>
       ) : null}
     </Insight>

@@ -6,11 +6,12 @@
 import type { ReactNode } from "react";
 
 import type { DashboardBrief as Brief } from "../../api/dashboardBrief";
-import type { Insight as Figures } from "../../api/dashboardInsight";
+import type { Insight as Named } from "../../api/dashboardInsight";
 import type { Work, WorkKind } from "../../api/dashboardWork";
 import { formatSaudi, saudiDay } from "../../format/when";
 import { Fold, LinkButton, Small } from "../kit/Kit";
-import { Decisions, Doors, News, OpenBar, type Door } from "../kit/KitManager";
+import { Decisions, Doors, News, type Decision, type Door } from "../kit/KitManager";
+import { Figures } from "../kit/KitStanding";
 import { WorkBoard, type WorkStage } from "../kit/KitWork";
 import { PaperSign } from "../kit/PaperSign";
 import { familyOf } from "../register/typeFamily";
@@ -18,7 +19,8 @@ import { newsLines, sinceVisit } from "./lastVisit";
 import { plural, shortTag, subjectOf, tagOf, type Target } from "./needsYou";
 import { loads } from "./insightWords";
 import { longDay, openItem, openKind } from "./workTargets";
-import { doorWords, firstThings, inOrder, managerHeadline, managerLead, openQuestions, outsideNote, trackOrder, waitNote, waitOf, wordsOf } from "./workWords";
+import { openAll, otherWork, standing, standingTitle } from "./standingWords";
+import { doorWords, firstThings, inOrder, outsideNote, trackOrder, waitNote, waitOf, wordsOf, workHeadline } from "./workWords";
 
 type Open = (to: Target) => void;
 const STAGES: Record<WorkStage, string> = { app: "In work", engineer: "Waits for an engineer", send: "Approved, not recorded as sent", record: "Reply on record, to close", done: "Done" };
@@ -26,22 +28,19 @@ const DECISIONS = 3;
 const NEW_SHOWN = 3;
 const NOBODY = "nobody named yet";
 
-/** What is wrong, and beside it how the open questions stand. */
-export function ManagerBand({ work, eyebrow, note, children }: { work: Work; eyebrow: string; note?: string; children?: ReactNode }) {
-  const lead = managerLead(work), q = openQuestions(work);
+/** Where we stand: the conclusion in a line, then four figures, each once on the page and each part opening its own list. */
+export function ManagerBand({ work, today, eyebrow, note, onOpen, children }: { work: Work; today: string; eyebrow: string; note?: string; onOpen: Open; children?: ReactNode }) {
+  const all = openAll(work), lead = otherWork(work);
   return (
     <section className="kit-band" aria-labelledby="dashboard-title">
-      <div className="kit-band__pair">
-        <div className="kit-band__text">
-          <p className="kit-band__eyebrow">{eyebrow}</p>
-          <h1 id="dashboard-title" className="kit-band__title">{managerHeadline(work)}</h1>
-          {lead.late || lead.rest ? <p className="kit-band__lead">{lead.late ? <span className="kit-band__late">{lead.late}</span> : null}{lead.late && lead.rest ? " " : null}{lead.rest}</p> : null}
-          {note ? <p className="kit-band__updated">{note}</p> : null}
-        </div>
-        {q.all > 0 ? <OpenBar id="open-title" title={q.all === 1 ? "Where the 1 open contractor question stands" : `Where the ${q.all.toLocaleString("en-US")} open contractor questions stand`} shares={[
-          { key: "app", value: q.app, words: "In work" }, { key: "engineer", value: q.engineer, words: q.engineer === 1 ? "Reply written" : "Replies written", note: `an engineer must check ${q.engineer === 1 ? "it" : "them"}` }, { key: "send", value: q.send, words: "Approved", note: "check whether they went out" },
-        ]} /> : null}
+      <div className="kit-band__text">
+        <p className="kit-band__eyebrow">{eyebrow}</p>
+        <h1 id="dashboard-title" className="kit-band__title">{standingTitle(work) ?? workHeadline(work)}</h1>
+        {lead ? <p className="kit-band__lead">{lead}</p> : null}
+        {note ? <p className="kit-band__updated">{note}</p> : null}
       </div>
+      {all > 0 ? <Figures label="Where the open questions and letters stand" of={all} note={`Each bar is a part of the ${all.toLocaleString("en-US")} open contractor questions and letters. One can stand in two figures.`}
+        figures={standing(work, today).map((f) => ({ key: f.key, tone: f.key, value: f.value, name: f.name, none: f.none, change: f.change, parts: f.parts.map((p) => ({ key: p.kind.id, words: p.words, onOpen: () => onOpen(openKind(p.kind, `${p.kind.search ?? "?"}${p.kind.search ? "&" : ""}show=${p.show}`)) })) }))} /> : null}
       {children}
     </section>
   );
@@ -61,26 +60,26 @@ export function SinceLast({ brief, before, onOpen }: { brief: Brief; before: str
 const sign = (k: WorkKind) => <PaperSign type={k.sign} family={familyOf(k.sign)} />;
 
 /** The three things to decide, most urgent first, and what comes after them. */
-export function DecisionPart({ work, today, people, actions, onName, onOpen }: { actions?: ReactNode; work: Work; today: string; people: Figures | null; onName: (kind: string) => void; onOpen: Open }) {
+export function DecisionPart({ work, today, people, actions, lead, onName, onOpen }: { actions?: ReactNode; /** The point about money that comes before what is only counted. */ lead?: Decision; work: Work; today: string; people: Named | null; onName: (kind: string) => void; onOpen: Open }) {
   const things = firstThings(work, today, longDay);
-  if (things.length === 0) return <Decisions id="first-title" title="Nothing waits for you today, as far as the app can see" decisions={[]} aside={actions} />;
-  const first = things.slice(0, DECISIONS), then = things.slice(DECISIONS);
+  if (things.length === 0 && !lead) return <Decisions id="first-title" title="Nothing waits for you today, as far as the app can see" decisions={[]} aside={actions} />;
+  const room = DECISIONS - (lead ? 1 : 0), first = things.slice(0, room), then = things.slice(room), shown = first.length + (lead ? 1 : 0);
   const named = new Set(loads(work.kinds).map((r) => r.id)); // only work that still waits has somebody named for it
   const whoOf = (k: WorkKind) => (people && named.has(k.id) ? people.people[k.id] ?? NOBODY : undefined);
   return (
-    <Decisions id="first-title" title={first.length === 1 ? "1 thing for you to do" : `${first.length} things for you to do first`} aside={actions}
-      decisions={first.map((t) => { const who = t.key === "record" ? undefined : whoOf(t.kind), ask = who === NOBODY && people?.may_name === true; return {
+    <Decisions id="first-title" title={shown === 1 ? "1 thing to decide today" : `${shown} things to decide today`} aside={actions}
+      decisions={[...(lead ? [lead] : []), ...first.map((t) => { const who = t.key === "record" ? undefined : whoOf(t.kind), ask = who === NOBODY && people?.may_name === true; return {
         key: t.key, title: t.ask, stake: t.stake, detail: t.why, advice: t.advice, when: t.when, tone: t.late ? "late" as const : t.key.startsWith("soon") ? "soon" as const : undefined, sign: sign(t.kind),
         who: ask ? "name a person" : who, onName: ask ? () => onName(t.kind.id) : undefined,
         about: t.items?.map((i) => ({ key: i.id, name: i.query ? shortTag(i.query) : i.name, title: i.query && subjectOf(i.query) !== tagOf(i.query) ? subjectOf(i.query) : i.text ?? undefined, onOpen: () => onOpen(openItem(t.kind, i)) })),
         go: t.go, onGo: () => onOpen(openKind(t.kind, t.search)),
-      }; })}
+      }; })]}
       then={then.map((t) => ({ key: t.key, title: t.title, detail: t.why, onOpen: () => onOpen(openKind(t.kind, t.search)) }))} />
   );
 }
 
 /** One door to every list, and folded under it the board with every step of every kind. */
-export function DoorsPart({ brief, work, onOpen }: { brief: Brief; work: Work; onOpen: Open }) {
+export function DoorsPart({ brief, work, onOpen, children }: { brief: Brief; work: Work; onOpen: Open; children?: ReactNode }) {
   const kinds = inOrder(work.kinds), rules = brief.documents.kinds.find((k) => k.id === "standard");
   const doors: Door[] = [
     ...trackOrder(work.kinds).map((k) => ({ key: k.id, name: k.label, value: k.total, sign: sign(k), words: doorWords(k), late: k.late > 0 || (k.answer_late ?? 0) > 0, onOpen: k.total > 0 ? () => onOpen(openKind(k)) : undefined })),
@@ -95,6 +94,7 @@ export function DoorsPart({ brief, work, onOpen }: { brief: Brief; work: Work; o
             rows={kinds.map((k) => ({ id: k.id, name: k.label, sign: sign(k), parts: k.stages ?? {}, words: wordsOf(k), late: k.late, wait: waitOf(k, brief.today), onOpen: k.total > 0 ? () => onOpen(openKind(k)) : undefined }))} />
         </div>
       </Fold>
+      {children}
       {outsideNote(work) ? <Small>{outsideNote(work)} <LinkButton onClick={() => onOpen({ view: "technicalQueries" })}>See all questions</LinkButton></Small> : null}
     </Doors>
   );

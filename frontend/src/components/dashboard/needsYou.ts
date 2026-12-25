@@ -250,10 +250,13 @@ export function dueTitle(due: Array<{ day: string; queries: unknown[] }>): strin
   return `The next reply is due ${next === due[0] ? "today" : `on ${at.name} ${at.date} ${at.month}`}`;
 }
 
-/** The same count in few words, where the days stand right under it. */
+/** The busiest of the next days, where they stand right under it; how many are due in all is a figure at the top of the page. */
 export function weekTitle(due: Array<{ day: string; queries: unknown[] }>): string {
-  const all = due.slice(0, 8).reduce((s, d) => s + d.queries.length, 0);
-  return all === 0 ? "No reply is due within a week" : `${n(all)} ${plural(all, "reply is", "replies are")} due within a week`;
+  const week = due.slice(0, 8), most = Math.max(0, ...week.map((d) => d.queries.length)), top = week.filter((d) => d.queries.length === most);
+  if (most === 0) return "No reply is due within a week";
+  if (most === 1 || top.length > 1) return "What is due in the next seven days";
+  const p = dayParts(top[0].day);
+  return `${top[0] === week[0] ? "Today" : `${p.name} ${p.date} ${p.month}`} is the busiest day: ${n(most)} replies are due`;
 }
 
 /** What the list of due days holds and what it cannot hold. */
