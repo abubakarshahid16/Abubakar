@@ -29,8 +29,17 @@ const pages = (r: { pages: number; of: number | null }) => (r.of ? `${r.pages} o
 
 /** The papers a card rests on, each opened at the words found there: on the card itself (owner's screen, 25 Dec 2026: only the question had a link). */
 function behind(card: Analysis["cards"][number], evidence: AnalysisEvidence[]): AnalysisEvidence[] {
-  const of = evidence.filter((e) => e.found && e.document_id && !e.question && (card.sources ?? []).includes(e.n));
+  return firstThree(evidence.filter((e) => (card.sources ?? []).includes(e.n)));
+}
+
+/** At most three pages on which code found the quoted words, each page once. */
+function firstThree(evidence: AnalysisEvidence[]): AnalysisEvidence[] {
+  const of = evidence.filter((e) => e.found && e.document_id && !e.question);
   return of.filter((e, i) => of.findIndex((x) => x.name === e.name) === i).slice(0, 3);
+}
+
+function Pages({ of }: { of: AnalysisEvidence[] }) {
+  return <>{of.map((e, n) => <span key={e.n}>{n > 0 && ", "}<PageLink source={{ name: e.name.replace(/, pages? [\d-]+$/, ""), documentId: e.document_id!, page: e.page ?? null, quote: e.quote }}>{e.name}</PageLink></span>)}</>;
 }
 
 function Card({ card, evidence, read }: { card: Analysis["cards"][number]; evidence: AnalysisEvidence[]; read?: NonNullable<Analysis["read"]>[number] }) {
@@ -50,7 +59,7 @@ function Card({ card, evidence, read }: { card: Analysis["cards"][number]; evide
         : <p className="insight__refs"><Refs of={card.questions} /> <span className="insight__small">{stand(card.questions)}</span></p>)}
       {one && one.status && <p className="insight__small">{statusWords(one.status)}</p>}
       {card.paper && <p className="insight__refs"><PageLink source={{ name: card.paper.name, documentId: card.paper.document_id, page: null, quote: undefined }}>{card.paper.name}</PageLink>{read && <> <span className="insight__small">{read.pages > 0 ? pages(read) : "Not opened, so do not rely on this card."}</span></>}</p>}
-      {papers.length > 0 && <p className="insight__refs">{papers.map((e, n) => <span key={e.n}>{n > 0 && ", "}<PageLink source={{ name: e.name.replace(/, pages? [\d-]+$/, ""), documentId: e.document_id!, page: e.page ?? null, quote: e.quote }}>{e.name}</PageLink></span>)}</p>}
+      {papers.length > 0 && <p className="insight__refs"><Pages of={papers} /></p>}
       {!card.proven && <p className="insight__small">No quote stands behind this point: check it in the papers.</p>}
     </li>
   );
@@ -73,10 +82,13 @@ export function AnalystAnswer({ analysis: a }: { analysis: Analysis }) {
   const read = a.read ?? [];
   const alone = read.filter((r) => !a.cards.some((c) => c.paper?.document_id === r.document_id));
   const about = [a.decide.who, a.decide.by && `by ${a.decide.by}`].filter(Boolean).join(", ");
+  // an answer of one sentence has no card to carry its pages: they stand right under it, not only in the fold below (exam, 25 Dec 2026)
+  const under = a.cards.some((c) => c.paper || behind(c, a.evidence).length > 0) ? [] : firstThree(a.evidence);
   const missing = a.evidence.filter((e) => !e.found).length;
   return (
     <section aria-label="Answer from the records and papers" className="insight" data-wide="">
       <h2 className="insight__head">{a.headline}</h2>
+      {under.length > 0 && <p className="insight__refs">{under.length === 1 ? "Page: " : "Pages: "}<Pages of={under} /></p>}
       {a.cards.length > 0 && <ul className="insight__cards">{a.cards.map((c, n) => <Card key={n} card={c} evidence={a.evidence} read={read.find((r) => r.document_id === c.paper?.document_id)} />)}</ul>}
       {(a.watch ?? []).length > 0 && (
         <div className="insight__call" data-tone="care"><strong>To watch across these papers</strong>

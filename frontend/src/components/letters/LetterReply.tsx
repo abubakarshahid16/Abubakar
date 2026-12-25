@@ -4,7 +4,7 @@
  */
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Result } from "../../api/client";
-import { lettersApi, NO_REPLY, type Letter, type LetterDraft, type Letters, type LetterSource, type LetterText } from "../../api/letters";
+import { lettersApi, NO_REPLY, type Letter, type LetterCheckMail, type LetterDraft, type Letters, type LetterSource, type LetterText } from "../../api/letters";
 import { formatSaudi } from "../../format/when";
 import { Button, ButtonLink, CheckField, Fold, Notice, Row, Small, Stack, StatusChip, TextArea, TextField } from "../kit/Kit";
 import { RecordPart } from "../kit/KitInsight";
@@ -96,8 +96,22 @@ export function LetterReplyPart({ letter: x, onMoved }: { letter: Letter; onMove
         </Stack> : null}
         {newer ? <Notice tone="warn" title="A newer text was written meanwhile">Your words are still here, but they can no longer be saved. Copy what you need, then press Cancel to read the newer text.</Notice> : null}
         {text ? <Written key={text.version} letter={x} text={text} busy={busy || !!step} press={press} onWrite={write} editing={!!editing} onEdit={(on) => { unsaved.delete(x.letter); setEditing(on ? text : null); }} /> : null}
+        {draft.check_mails.map((m) => <CheckMail key={`${m.at}${m.version}`} mail={m} now={m.version === draft.text?.version} />)}
       </Stack>
     </RecordPart>
+  );
+}
+
+/** The reply mailed to our own reviewer, and the answer. An answer changes nothing by itself. */
+function CheckMail({ mail: m, now }: { mail: LetterCheckMail; now: boolean }) {
+  const which = now ? "this text" : `text ${m.version}`, when = formatSaudi(m.at);
+  return (
+    <Stack gap={2}>
+      <Small>{m.state === "sent" ? `Sent by e-mail for a check on ${when}, ${which}.${m.kind === "decide" ? " It asks for a decision." : ""}${m.answers.length === 0 ? " No answer yet." : ""}`
+        : m.state === "sending" ? `Being sent for a check now, ${which}.` : m.state === "failed" ? `The e-mail for a check could not be sent (${which}). The app tries again by itself. After five refused tries it stops.`
+        : `It is not known whether the e-mail of ${when} went out (${which}). Look in the mailbox.`}</Small>
+      {m.answers.map((a, i) => <Notice key={i} tone="quiet" title={`Answer by e-mail, ${formatSaudi(a.at)}`}><span className="kit-own-lines">{a.words}</span></Notice>)}
+    </Stack>
   );
 }
 

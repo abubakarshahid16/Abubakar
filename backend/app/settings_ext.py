@@ -790,6 +790,9 @@ class SettingsExt(BaseModel):
     #: "YES"; `technical_query_check_mail`). Nothing goes out before an administrator stores the address and switches it on in the app. The way-back
     #: switch. Env: TECHNICAL_QUERY_CHECK_MAIL_ENABLED.
     technical_query_check_mail_enabled: bool = True
+    #: The reply the app wrote to a contractor's letter goes the same way to the same one address (owner, 25 Dec 2026: "same thing for letters";
+    #: `letter_check_mail`), only while the check mail above is switched on in the app. The way-back switch. Env: LETTER_CHECK_MAIL_ENABLED.
+    letter_check_mail_enabled: bool = True
     #: An e-mail file holding three or more query forms gives each form its own query with its own pages (22 Dec 2026: 20 forms were
     #: kept as one query; `technical_query_bundle`). Local only. The way-back switch. Env: TECHNICAL_QUERY_BUNDLE_SPLIT_ENABLED.
     technical_query_bundle_split_enabled: bool = True

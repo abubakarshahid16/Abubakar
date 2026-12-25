@@ -187,7 +187,7 @@ def mailbox() -> dict[str, Any] | None:
 
 def setting(user_id: str | None) -> dict[str, Any]:
     """What the administrator sees (the route lets nobody else ask)."""
-    from . import gmail_auth
+    from . import gmail_auth, letter_check_mail
 
     row, box = _row(), mailbox()
     may = box is not None and gmail_auth.may_send(box)
@@ -201,6 +201,9 @@ def setting(user_id: str | None) -> dict[str, Any]:
         last = conn.execute("SELECT MAX(created_at) FROM query_check_mails WHERE state=?", (SENT,)).fetchone()[0]
         gave_up = conn.execute(f"SELECT COUNT(*) FROM (SELECT draft_id FROM query_check_mails WHERE state='{FAILED}' AND error<>? GROUP BY draft_id HAVING COUNT(*)>=?)", (OFFLINE, MOST_TRIES)).fetchone()[0]
         kept = sum(left_out(conn, r[0]) is not None for r in conn.execute("SELECT id FROM technical_queries WHERE status='awaiting_review' AND upper(ref_type) IN (?,?)", KINDS).fetchall())
+        mailed, at = letter_check_mail.sent_since(conn, _day_start())
+        gave_up, kept = gave_up + letter_check_mail.gave_up(conn), kept + letter_check_mail.left_out(conn)
+    today, last = today + mailed, max(filter(None, (last, at)), default=None)
     return {"address": row["address"], "on": bool(row["is_on"]), "own_engineer": bool(row["own_engineer"]), "per_day": row["per_day"], "problem": problem,
             "mailbox_id": box["id"] if box else None, "needs_permission": box is not None and not may,
             "can_grant": bool(row["is_on"] and box and not may and user_id and box["owner_user_id"] == user_id), "sent_today": today, "last_at": last, "gave_up": gave_up, "left_out": kept}  # fmt: skip
@@ -553,11 +556,16 @@ def check_bytes(raw: bytes) -> None:
     if now_to is None:
         raise NotSent("switched off, or the address is not allowed now")
     names, to = [str(n).lower() for n in msg], msg["To"]
-    code = CODE.search(str(msg["Subject"] or ""))
+    subject = str(msg["Subject"] or "")
+    code = CODE.search(subject)
     if msg.defects or set(names) - _HEADERS or len(names) != len(set(names)) or to is None or to.defects or [a.addr_spec.lower() for a in to.addresses] != [now_to.lower()]:
         raise NotSent("the message carries an address or a line this lane never writes")
     with connect() as conn:
         if code is None or conn.execute("SELECT 1 FROM query_check_mails WHERE code=? AND state=?", (code.group(1).lower(), SENDING)).fetchone() is None:
+            from . import letter_check_mail
+
+            if code is None and letter_check_mail.written_down(conn, subject):
+                return
             raise NotSent("the message is not one of the checks written down")
 
 
@@ -615,7 +623,11 @@ def _spent(conn, draft: dict[str, Any], *, by_hand: bool = False) -> bool:
 
 
 def _today(conn, more: str = "") -> int:
-    return conn.execute("SELECT COUNT(*) FROM query_check_mails WHERE state<>? AND created_at>=?" + more, (FAILED, _day_start())).fetchone()[0]
+    """Mails of today. The day's most counts queries and letters together; `more`: the queries only, of that kind."""
+    from . import letter_check_mail
+
+    mine = conn.execute("SELECT COUNT(*) FROM query_check_mails WHERE state<>? AND created_at>=?" + more, (FAILED, _day_start())).fetchone()[0]
+    return mine if more else mine + letter_check_mail.today(conn)
 
 
 def waiting() -> list[tuple[str, bool]]:
@@ -736,11 +748,37 @@ def preview(item: dict[str, Any], made: dict[str, Any]) -> dict[str, str]:
     return {"subject": f"{'NEEDS YOUR DECISION' if points else 'Please check'}: reply to {_name(item)}", "html": as_html(kind, item, made, points, check), "attachment": R._header(made["filename"], 120)}
 
 
+def deliver(box: dict[str, Any], raw: bytes, still, client_for=None) -> tuple[str, str | None, str | None, str | None]:
+    """The one request to Google for a mail that is written down already: (state, conversation, message, what went wrong). Never repeated here. A letter's
+    reply (`letter_check_mail`) goes through here too."""
+    from . import gmail_auth, technical_queries
+    from .technical_query_send import NotSent, _gmail, _permission_gone
+
+    state, thread, provider, error = FAILED, None, None, None
+    try:
+        check_bytes(raw)
+        answer = (client_for or _gmail)(box["id"]).send_check(raw, mailbox_address=box["email"], still=still)
+        thread, provider = str(answer.get("threadId") or "") or None, str(answer.get("id") or "") or None
+        state = SENT if provider and thread else UNCERTAIN
+    except (httpx.ConnectError, httpx.ConnectTimeout):
+        error = OFFLINE
+    except (NotSent, gmail_auth.GrantWithdrawn, technical_queries.FeatureOff) as exc:
+        error = str(exc) if isinstance(exc, NotSent) else type(exc).__name__
+    except httpx.HTTPStatusError as exc:
+        said = exc.response.status_code
+        state, error = (FAILED if 400 <= said < 500 and said != 408 else UNCERTAIN), f"Google answered {said}"
+        if _permission_gone(exc.response):
+            gmail_auth.forget_send_permission(box["id"])
+    except Exception as exc:  # noqa: BLE001 - a cut line or an unreadable answer: Google may have the message, so it is never repeated by itself
+        state, error = UNCERTAIN, type(exc).__name__
+        log.warning("check mail: a send ended without a clear answer (%s)", type(exc).__name__)
+    return state, thread, provider, error
+
+
 def send(query_id: str, *, older: bool = False, client_for=None, pressed_by: str | None = None, draft_id: str | None = None, passes_on: bool = False) -> str:
     """One mail to the engineer. Returns its state, or "" when nothing was to be sent. `pressed_by`: the person who sends it by hand, `draft_id` the reply they saw,
     `passes_on`: they saw it as approved. Without that press an approved reply never goes, and one whose approval was taken back meanwhile does not go as a check."""
     from . import gmail_auth, technical_queries
-    from .technical_query_send import NotSent, _gmail, _permission_gone
 
     to, box, scope = address_now(), mailbox(), _sender()
     if to is None or box is None or scope is None or not gmail_auth.may_send(box):
@@ -768,24 +806,8 @@ def send(query_id: str, *, older: bool = False, client_for=None, pressed_by: str
         conn.execute("INSERT INTO query_check_mails(id,query_id,draft_id,letter_sha,code,kind,older,to_address,mailbox_id,state,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                      (check_id, query_id, draft["id"], (PASSED_ON if approved else "") + _letter_sha(draft), code, kind, int(older), to, box["id"], SENDING, technical_queries.now()))  # fmt: skip
     state, thread, provider, error = FAILED, None, None, why
-    try:
-        if why is None:
-            check_bytes(raw)
-            answer = (client_for or _gmail)(box["id"]).send_check(raw, mailbox_address=box["email"], still=lambda: _stands(query_id, draft["id"], APPROVED) if approved else _stands(query_id, draft["id"]))
-            thread, provider = str(answer.get("threadId") or "") or None, str(answer.get("id") or "") or None
-            state = SENT if provider and thread else UNCERTAIN
-    except (httpx.ConnectError, httpx.ConnectTimeout):
-        error = OFFLINE
-    except (NotSent, gmail_auth.GrantWithdrawn, technical_queries.FeatureOff) as exc:
-        error = str(exc) if isinstance(exc, NotSent) else type(exc).__name__
-    except httpx.HTTPStatusError as exc:
-        said = exc.response.status_code
-        state, error = (FAILED if 400 <= said < 500 and said != 408 else UNCERTAIN), f"Google answered {said}"
-        if _permission_gone(exc.response):
-            gmail_auth.forget_send_permission(box["id"])
-    except Exception as exc:  # noqa: BLE001 - a cut line or an unreadable answer: Google may have the message, so it is never repeated by itself
-        state, error = UNCERTAIN, type(exc).__name__
-        log.warning("check mail: a send ended without a clear answer (%s)", type(exc).__name__)
+    if why is None:
+        state, thread, provider, error = deliver(box, raw, lambda: _stands(query_id, draft["id"], APPROVED if approved else "awaiting_review"), client_for)
     if state != SENT:
         log.warning("check mail: not sent (%s)", state)
     with connect() as conn:
@@ -998,12 +1020,14 @@ def run_once(client_for=None) -> int:
     sent = 0
     for query_id, older in waiting():
         if _stop.is_set():
-            break
+            return sent
         state = send(query_id, older=older, client_for=lambda _id: client)
         sent += state == SENT
         if state == UNCERTAIN:  # the line is bad: the others wait for the next round
-            break
-    return sent
+            return sent
+    from . import letter_check_mail
+
+    return sent + letter_check_mail.run(client, box)  # letters come after the queries, and take what the day still has
 
 
 def _loop() -> None:

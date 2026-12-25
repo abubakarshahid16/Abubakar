@@ -234,7 +234,9 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
       // Test renders mount/unmount the whole app repeatedly. Do not let a
       // previous in-memory navigation change the next independent render;
       // real browser refreshes and pasted links still use their URL normally.
-      if (window.history.state?.__epcRoute) window.history.replaceState({}, "", "/");
+      // Tests only: React's development mode, which also serves the installed app, runs this once at every load, and a reload of
+      // /admin then left "/" in the address, so the next reload opened another page (25 Dec 2026).
+      if (import.meta.env.MODE === "test" && window.history.state?.__epcRoute) window.history.replaceState({}, "", "/");
     };
   }, []);
   useEffect(() => {

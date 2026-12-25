@@ -46,9 +46,22 @@ describe("the thinking answer", () => {
     expect(step).toHaveTextContent("Decide: Ask for a new schedule. (Project manager, by 9 January) Why this first: It shows the lost days. Then: Answer the letter.");
   });
 
+  it("shows the pages right under an answer of one sentence, and not twice when a card carries them", () => {
+    const more = [...analysis.evidence, { ...analysis.evidence[0], n: 4 }, { ...analysis.evidence[0], n: 5, name: "INV-SPEC-200, page 9", page: 9, found: false }];
+    const { unmount } = show({ payload: { analysis: { ...analysis, cards: [], evidence: more } } } as unknown as Partial<Message>);
+    const line = screen.getByText(/^Page:/);
+    expect(within(line).getAllByRole("link")).toHaveLength(1); // each page once, and never one whose words were not found
+    expect(within(line).getByRole("link", { name: analysis.evidence[0].name })).toHaveAttribute("href", "/api/documents/spec/original#page=3");
+    unmount();
+    show({ payload: { analysis: { ...analysis, cards: [{ ...analysis.cards[0], sources: [1] }] } } } as unknown as Partial<Message>);
+    expect(screen.queryByText(/^Pages?:/)).toBeNull();
+  });
+
   it("opens a quote on its page and says which words were not found", () => {
     show();
-    expect(screen.getByRole("link", { name: analysis.evidence[0].name })).toHaveAttribute("href", "/api/documents/spec/original#page=3");
+    const all = screen.getAllByRole("link", { name: analysis.evidence[0].name }); // under the sentence, since no card carries it, and beside its quote
+    expect(all).toHaveLength(2);
+    for (const one of all) expect(one).toHaveAttribute("href", "/api/documents/spec/original#page=3");
     expect(screen.getByText("Sources: the exact words (1 not found)")).toBeInTheDocument();
     expect(screen.getByText("These words were not found there.")).toBeInTheDocument();
     expect(screen.getByText("Our own reply is not proof.")).toBeInTheDocument();
