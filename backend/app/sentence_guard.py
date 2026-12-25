@@ -33,6 +33,8 @@ NOT_AN_ABBREVIATION = (
 #: stood in the middle of a revision number). Only "Rev.", and never before the article "A": after "5 bar Max." or "the answer is No." a new
 #: sentence begins, and one joined to its neighbour would borrow that one's source.
 #: Nor between "El." and its height ("El. +104.050"): no sentence begins with a bare height.
+#: Nor inside "Sr. No. 1243" (26 Dec 2026): that is how a written bid answer is named. "No." alone still ends a sentence.
 NOT_INSIDE_A_REVISION = (
-    r"(?!(?<=\bRev\.)[ \t]+(?:[A-Z]{0,3}\d|[B-Z]\b)|(?<=\b(?i:EL)\.)[ \t]+\(?[+\-\u2212\u00b1]?[ \t]?\d+[.,]\d)"
+    r"(?!(?<=\bRev\.)[ \t]+(?:[A-Z]{0,3}\d|[B-Z]\b)|(?<=\b(?i:EL)\.)[ \t]+\(?[+\-\u2212\u00b1]?[ \t]?\d+[.,]\d"
+    r"|(?:(?<=\b(?i:SR)\.)|(?<=\bS\.))[ \t]+(?:(?i:NO)\.?[ \t]*)?\d|(?:(?<=\b(?i:SR)\. (?i:NO)\.)|(?<=\b(?i:SR) (?i:NO)\.)|(?<=\bS\. (?i:NO)\.))[ \t]+\d)"
 )
