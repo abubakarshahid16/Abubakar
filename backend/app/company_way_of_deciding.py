@@ -54,11 +54,18 @@ _read: tuple[tuple[str, int, int] | None, tuple[dict[str, dict[str, str]], dict[
 
 
 #: "CFC-501", "CFC No. 0501 Rev 1", "CFC_501", "TQs 500 and 501": every number of a query, however it is written.
-_NUMBERS = re.compile(r"(?<![^\W\d_])(TQ|CFC|IQ)s?[\W_]{0,3}(?:(?:no|nr|num|number)s?[\W_]{1,3})?(\d+(?:\s?(?:,|and|&|/|to|or)\s?(?:and\s)?\d+)*)", re.IGNORECASE)
+_NUMBERS = re.compile(r"(?<![^\W\d_])(TQ|CFC|IQ)s?[\W_]{0,3}(?:(?:no|nr|num|number|ref|reference|n\u00ba|n\u00b0)s?[\W_]{0,3})?(\d+(?:(?:-|\s?(?:,|and|&|/|to|or)\s?(?:and\s)?)\d+)*)", re.IGNORECASE)
 
 
 def numbers_in(text: str) -> frozenset[str]:
     return frozenset(f"{m.group(1).upper()}-{int(n)}" for m in _NUMBERS.finditer(text) for n in re.findall(r"\d+", m.group(2)))
+
+
+def _once(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """A line written twice in the file: nobody knows which one counts."""
+    if len(dict(pairs)) != len(pairs):
+        raise ValueError("a line stands twice")
+    return dict(pairs)
 
 
 def _one(number: Any) -> str:
@@ -81,7 +88,7 @@ def _held() -> tuple[dict[str, dict[str, str]], dict[str, frozenset[str]]]:
         s = path.stat()
         stamp = (str(path), s.st_mtime_ns, s.st_size)
         if _read[0] != stamp:
-            got = json.loads(path.read_text("utf-8"))
+            got = json.loads(path.read_text("utf-8"), object_pairs_hook=_once)
             # a line that says who must not see which answer and cannot be read: then nobody gets any
             apart: dict[str, frozenset[str]] = {}
             for number, others in (got.get("not_for") or {}).items():

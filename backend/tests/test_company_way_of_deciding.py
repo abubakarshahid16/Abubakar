@@ -42,7 +42,7 @@ def test_the_nearest_matter_comes_first_and_a_stranger_stays_away(held):
     assert len(W.nearest("invented pump", None, most=1)) == 1
 
 
-@pytest.mark.parametrize("own", ["CFC-503", "cfc 00503", "CFC-90503", "CFC-503 Rev 1", "CFC No. 503", "CFC_503", "CFC\u2013503"])
+@pytest.mark.parametrize("own", ["CFC-503", "cfc 00503", "CFC-90503", "CFC-503 Rev 1", "CFC No. 503", "CFC_503", "CFC No503", "CFC Ref. 503", "CFC-1225-503", "CFC\u2013503"])
 def test_no_query_ever_gets_the_answer_to_itself(held, own):
     held(ONE, SAME, not_for={"CFC-90503": ["CFC-00503"], "CFC-090503": ["CFC-777"]})
     text, given = W.examples(SAME["asks"], own, admin=True)
@@ -52,7 +52,8 @@ def test_no_query_ever_gets_the_answer_to_itself(held, own):
 
 
 @pytest.mark.parametrize("broken", ["{", "[]", json.dumps({"decisions": [ONE], "not_for": {"CFC-900": ["a word"]}}), json.dumps({"decisions": [ONE], "not_for": {"x": ["CFC-501"]}}),
-                                    json.dumps({"decisions": [ONE], "not_for": {"CFC-900": "CFC-501"}}), json.dumps({"decisions": [ONE], "not_for": [1]}), "[" * 100_000])  # fmt: skip
+                                    json.dumps({"decisions": [ONE], "not_for": {"CFC-900": "CFC-501"}}), json.dumps({"decisions": [ONE], "not_for": [1]}), "[" * 100_000,
+                                    json.dumps({"decisions": [ONE]})[:-1] + ', "not_for": {"CFC-900": ["CFC-501"], "CFC-900": ["CFC-1"]}}'])  # fmt: skip
 def test_a_file_that_cannot_be_trusted_gives_nothing(held, broken):
     held(ONE)
     assert W.nearest(ONE["asks"], None)
