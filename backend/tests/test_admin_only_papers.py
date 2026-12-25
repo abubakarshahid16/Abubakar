@@ -12,6 +12,7 @@ from app import (
     classification,
     db,
     doc_router,
+    document_register_list,
     document_register_store,
 )
 from app.config import settings
@@ -428,3 +429,16 @@ def test_a_letter_whose_reading_failed_starts_closed(world):  # noqa: F811
     _reads_as_a_letter(doc)
     admin_only_papers.close_new_letters()
     assert not _open(world["plain"], doc)
+
+
+def test_a_loose_sheet_of_a_merged_contract_starts_as_open_as_before(world):  # noqa: F811
+    """The Documents page calls it the contract's; who may open it is decided without that guess."""
+    whole = _paper("doc_whole", "all of it.pdf")
+    sheet = _paper("doc_sheet", "Widget sheet.pdf", role="CONTRACT_DOCUMENT")
+    with db.connect() as conn:
+        conn.execute("INSERT INTO pages (document_id, page_no, text, char_count, batch_no) VALUES (?, 1, '3 widgets, 40 mm', 16, 0)", (sheet,))
+    put_together(whole, sheet)
+    everything = access.unrestricted_scope().allowed_document_ids
+    assert document_register_list._kinds(db.connect(), {sheet}, everything) == {sheet: "contract"}
+    admin_only_papers.on_indexed(sheet)
+    assert _open(world["plain"], sheet)

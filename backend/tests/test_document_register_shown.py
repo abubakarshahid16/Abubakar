@@ -68,6 +68,10 @@ def _rows(*ids: str) -> dict[str, dict]:
     (f"{FEED}_02_Interface Plan Rev 03.pdf", FEED, None),
     (f"{FEED}_01_Sheet 2.pdf", FEED, None),
     (f"{FEED}_01_Copy.pdf", FEED, None),
+    (f"{FEED}_01_Pages 1-4.pdf", FEED, None),
+    (f"{FEED}_02_Appendix B.pdf", FEED, None),
+    (f"{FEED}_02_Interface Plan_R03.pdf", FEED, None),
+    (f"{FEED}_02_Interface Plan Revision 03.pdf", FEED, None),
     (f"{FEED}_05_INCH LINE.pdf", FEED, None),
     # a copy mark, a date, a size or the title's own words is no revision; two statements that differ give none
     (f"{FEED}_1_.pdf", FEED, None),
@@ -465,6 +469,8 @@ def test_one_page_quoting_another_revision_does_not_hide_the_running_foot():
     assert shown.page_revision(quoting) == ("01", 1)
     # a cover with only the other one: the foot may be an older paper's
     assert shown.page_revision([(0, "Rev 02"), *foot]) is None
+    # a cover that carries the old foot and a NEWER revision
+    assert shown.page_revision([(0, "Rev 02\nRev 01"), *foot]) is None
     # two pages with the other one, a third revision, or a short paper: nothing is decided
     assert shown.page_revision([*quoting, (8, "Rev 00")]) is None
     assert shown.page_revision([*quoting, (8, "Rev 02")]) is None

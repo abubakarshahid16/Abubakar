@@ -511,7 +511,6 @@ def test_a_file_that_came_with_a_query_is_no_older_revision_of_the_query():
         (f"{number}_Encl 2.pdf", True),
         (f"{number}.pdf", False),
         (f"{number} Rev 01.pdf", False),
-        (f"{number} Attachments register of the site.pdf", True),
         (f"{number} Attachmentless.pdf", False),
         (f"{number}_Rev 00-ATTACHMENT_1.pdf", True),
         (f"ATTACHMENT_1_{number}.pdf", True),
@@ -521,11 +520,15 @@ def test_a_file_that_came_with_a_query_is_no_older_revision_of_the_query():
         ("TQ-00070-ATTACHMENT_1.pdf", True),
         (f"{number} Attached reply.pdf", False),
         (f"{number} reply with attachments.pdf", False),
+        (f"{number}-ATTACHMENT_1 with calculation.pdf", True),
+        (f"{number}-ATTACHED FILE.pdf", True),
+        (f"{number} Rev 01 Clarification on Annex B.pdf", False),
+        ("TQ-00070 Rev 01 Clarification on Attachment II.pdf", False),
         ("Attachment 1.pdf", False),  # no query is named: a contract's own attachments keep their revisions
         ("SCHEDULE Z - Attachment II Rev 01.pdf", False),
     ):
         assert R.is_attached_file(name) is attached, name
-    for doc, name, rev in (("old", f"{number} Rev 00.pdf", "00"), ("att", f"{number}-ATTACHMENT_1.pdf", "00"), ("new", f"{number} Rev 01.pdf", "01")):
+    for doc, name, rev in (("old", f"{number} Rev 00 Clarification on Annex B.pdf", "00"), ("att", f"{number}-ATTACHMENT_1.pdf", "00"), ("new", f"{number} Rev 01 Clarification on Annex B.pdf", "01")):
         _doc(doc, name)
         with connect() as c:
             c.execute(

@@ -46,8 +46,8 @@ _PAPER_NUMBER = re.compile(rf"(?<![0-9A-Za-z])(?:{_FEED_SHAPE}|{_STANDARD_SHAPE}
 _NUMBERED_REVISION = re.compile(r"^(?:_(?P<a>\d{1,2}|[A-Z]\d?)|[ _-]{1,3}rev[ ._]{0,2}(?P<b>\d{1,2}|[A-Z]\d?)(?=$|[ _]+-[ _]+\S))(?P<rest>.*)$", re.I)
 #: ... or two figures from "00" to "09" and then the title ("_02_Interface Plan"); a month, a second "Rev" or a mark of a part
 #: or a size ("_01_Sheet 2", "_05_Inch") decides nothing.
-_REVISION_THEN_TITLE = re.compile(r"^_(?P<r>0\d)_(?!(?:sheet|sht|copy|part|page|vol(?:ume)?|inch|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?"
-    r"|nov(?:ember)?|dec(?:ember)?)(?![a-z]))(?!.*(?<![a-z])rev(?![a-z]))(?!.*(?<![a-z])revision(?![a-z]))(?=[A-Z]{3})", re.I)
+_REVISION_THEN_TITLE = re.compile(r"^_(?P<r>0\d)_(?!(?:sheets?|sht|copy|parts?|pages?|vol(?:ume)?|section|attachment|appendix|annex|inch|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?"
+    r"|nov(?:ember)?|dec(?:ember)?)(?![a-z]))(?!.*(?<![a-z])(?:rev(?:ision)?(?![a-z])|r\d{1,2}(?![0-9a-z])))(?=[A-Z]{3})", re.I)
 #: The revision of a paper with NO number: "Rev 08" as the very end of the name.
 _LAST_REVISION = re.compile(r"[ _-]rev[ ._]{0,2}(?P<r>\d{1,2}|[A-Z]\d?)$", re.I)
 #: The name speaks of another paper: its revision and words may be that paper's.
@@ -208,7 +208,7 @@ _FOOT_PAGES = 5
 def page_revision(pages: list[tuple[int, str]]) -> tuple[str, int] | None:
     """(revision, page) when a line that is ONLY a revision stands on at least half of the first pages that have text (the paper's running
     foot) and all of them say the same one; else None. A revision table prints several, and a file made of several papers prints
-    one here and there: both decide nothing. One page of the foot that also quotes another revision does not hide a foot that stands on five pages or more."""
+    one here and there: both decide nothing. One page of the foot that also quotes an OLDER revision does not hide a foot that stands on five pages or more."""
     found: dict[str, list[int]] = {}
     with_text = [n for n, text in pages if (text or "").strip()]
     for n, text in pages:
@@ -220,8 +220,11 @@ def page_revision(pages: list[tuple[int, str]]) -> tuple[str, int] | None:
     if not found:
         return None
     (revision, on), *others = sorted(found.items(), key=lambda f: -len(f[1]))
-    if others and (len(on) < _FOOT_PAGES or len(others) > 1 or len(others[0][1]) > 1 or others[0][1][0] not in on):
-        return None
+    if others:
+        (quoted, at), *more = others
+        older = quoted.isdigit() and revision.isdigit() and int(quoted) < int(revision)
+        if len(on) < _FOOT_PAGES or more or len(at) > 1 or at[0] not in on or not older:
+            return None
     return (revision, on[0]) if 2 * len(on) >= len(with_text) else None
 
 
