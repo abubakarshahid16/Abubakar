@@ -266,6 +266,22 @@ def test_a_note_may_quote_any_words_of_its_cited_page_and_the_letter_only_the_ke
     assert label in held
 
 
+@pytest.mark.parametrize(("record", "given"), [({"state": "replied"}, False), ({"state": "company_text"}, True), ({"state": "unreadable"}, True), (None, True)])
+def test_the_querys_own_papers_stay_closed_once_a_reply_is_on_record(library, monkeypatch, record, given):
+    from app import technical_query_records
+
+    item, readable = library
+    _doc("ownpaper", "signed.pdf", "We confirm the invented answer: class 300.")
+    with db.connect() as conn:
+        message = conn.execute("SELECT id FROM query_messages WHERE query_id=?", (item["id"],)).fetchone()[0]
+        conn.execute("INSERT INTO query_attachments(id,message_id,filename,media_type,size_bytes,document_id,created_at) VALUES ('a1',?,'signed.pdf','application/pdf',1,'ownpaper','x')", (message,))
+    monkeypatch.setattr(technical_query_records, "for_email", lambda _row: record)
+    monkeypatch.setattr(D._Gate, "__call__", lambda _self, ids: frozenset(ids))
+    seen = []
+    draft(item, readable | {"ownpaper"}, played(letter([PLAN]), seen=seen), attachments=frozenset({"ownpaper"}))
+    assert ("ownpaper" in seen[0]["reader"].ids) is given and ("We confirm the invented answer" in seen[0]["task"]) is given
+
+
 def test_d4_a_source_the_letter_names_but_does_not_give_is_labelled(library):
     from app.answer import QUERY_QUOTE_LABEL
 
@@ -304,7 +320,7 @@ def test_the_forms_company_boxes_and_this_querys_own_reply_are_never_given(libra
 
     item, readable = library
     _doc("form", "INV-TQ-0002.pdf", "The contractor asks which plan applies. COMPANY writes: the hidden invented answer.")
-    monkeypatch.setattr(M, "material", lambda conn, query_id, allowed: ("The contractor asks which plan applies.", frozenset({"form"})))
+    monkeypatch.setattr(M, "material", lambda conn, query_id, allowed, **_k: ("The contractor asks which plan applies.", frozenset({"form"})))
     monkeypatch.setattr(M, "form_begun", lambda document_id: True)
     monkeypatch.setattr(D._Gate, "_refusal", lambda self, ids: None)
     seen = []

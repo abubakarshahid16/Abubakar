@@ -296,10 +296,11 @@ def form_begun(document_id: str) -> bool:
         return any(written(str(name or ""), seen, _own(conn, query_id)) for query_id, name in queries)
 
 
-def material(conn, query_id: str, allowed_document_ids) -> tuple[str, frozenset[str]]:
+def material(conn, query_id: str, allowed_document_ids, *, answered: bool = False) -> tuple[str, frozenset[str]]:
     """(the material as one labelled text block, the attachment documents it actually carries). ("", {}) when the query has none.
     An attachment the caller may not send, a blocked one and one not read yet are left out and counted, never named; one cut out
-    entirely by the size limit is not declared as carried."""
+    entirely by the size limit is not declared as carried. `answered`: COMPANY's reply to the query is on record, so
+    any attachment may be or hold that reply (a letter, a badly read scan, a mixed file): all are left out and counted; the question stays."""
     may = own_attachment_ids(conn, query_id, allowed_document_ids)
     out = _held_out(
         conn, query_id
@@ -321,7 +322,7 @@ def material(conn, query_id: str, allowed_document_ids) -> tuple[str, frozenset[
     given: list[str] = []
     carried: set[str] = set()
     seen: set[str] = set()
-    not_read = not_allowed = held = blocked = cut_out = 0
+    not_read = not_allowed = held = blocked = cut_out = maybe_reply = 0
     for row in rows:
         if row[0] is None:
             not_read += (
@@ -340,6 +341,9 @@ def material(conn, query_id: str, allowed_document_ids) -> tuple[str, frozenset[
             continue
         if _blocked(conn, doc):
             blocked += 1
+            continue
+        if answered:
+            maybe_reply += 1
             continue
         if room <= 200:
             cut_out += 1
@@ -361,6 +365,7 @@ def material(conn, query_id: str, allowed_document_ids) -> tuple[str, frozenset[
             (blocked, "are not given: they are blocked"),
             (not_read, "have not been read yet and are not given"),
             (cut_out, "are not given: the size limit was reached"),
+            (maybe_reply, "are not given: COMPANY has answered this query before, and they may hold that answer"),
         )
         if k
     ]
