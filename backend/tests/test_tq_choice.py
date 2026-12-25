@@ -118,7 +118,7 @@ def test_a_choice_without_a_place_gets_one_and_a_place_without_a_choice_holds(li
     assert "does not accept another plan" in made["answer"]  # the words are not lost
 
 
-@pytest.mark.parametrize("place", ["[COMPANY decides 1]", "[ company chooses 1 ]", "[COMPANY to decide 1]", "COMPANY decides 1", "[COMPANY's choice 1]", "[**COMPANY** shall decide 1]", "{COMPANY decides 1}", "[Choice 1]", "[to be decided by COMPANY]", "[decision by COMPANY]", "[COMPANY] decides 1", "[COMPANY decision 1]", "[COMPANY's decision 1]", "[text A or text B, to be chosen by COMPANY]", "[Decision 1]", "COMPANY decides (1)", "COMPANY decides [1].", "[COMPANY\ndecides 1]", "1. Choice 1, evaluation A: Yes.", "COMPANY chooses text A or text B of choice 1", "- Choice 1, evaluation A: COMPANY accepts it.", "[COMPANY decides", "[COMPANY chooses text A or text B of choice 1]"])
+@pytest.mark.parametrize("place", ["[COMPANY decides 1]", "[ company chooses 1 ]", "[COMPANY to decide 1]", "COMPANY decides 1", "[COMPANY's choice 1]", "[**COMPANY** shall decide 1]", "{COMPANY decides 1}", "[Choice 1]", "[COMPANY to confirm]", "[COMPANY determines 1]", "[TBD by COMPANY]", "[to be confirmed]", "[to be decided by COMPANY]", "[decision by COMPANY]", "[COMPANY] decides 1", "[COMPANY decision 1]", "[COMPANY's decision 1]", "[text A or text B, to be chosen by COMPANY]", "[Decision 1]", "COMPANY decides (1)", "COMPANY decides [1].", "[COMPANY\ndecides 1]", "1. Choice 1, evaluation A: Yes.", "COMPANY chooses text A or text B of choice 1", "- Choice 1, evaluation A: COMPANY accepts it.", "[COMPANY decides", "[COMPANY chooses text A or text B of choice 1]"])
 def test_an_open_place_holds_however_it_is_written(place):
     assert A.CHOICE_REASON in A.approval_reasons({"answer": f"**Company evaluation**\n{place}"})
 
@@ -131,11 +131,11 @@ def test_an_ordinary_sentence_is_no_open_place(words):
 
 
 @pytest.mark.parametrize("words", ["(COMPANY decides later)", "(COMPANY's decision pending)", "(COMPANY decision required)", "(COMPANY's choice of Plan 53B or Plan 54)", "(to be decided by COMPANY)", "(COMPANY to select text A or B)",
-                                   "[COMPANY] to decide", "(COMPANY's decision in TQ-12 is pending)", "(COMPANY's decision in TQ-12)"])  # fmt: skip
+                                   "[COMPANY] to decide", "(COMPANY to confirm)", "(COMPANY's decision pending, see Clause 4.2(b))", "(COMPANY's decision in TQ-12 is pending)", "(COMPANY's decision in TQ-12)"])  # fmt: skip
 def test_words_that_may_be_an_open_point_are_asked_when_the_reply_is_stored(library, words):  # noqa: F811
     text = reply(evaluation=f"Plan 53B is required [S1]. The gap follows {words}.", resolution="- Supply Plan 53B [S1].").replace(CHOICE, "")
     latest = stored(library, text)["drafts"][-1]
-    assert words in latest["answer"].split("Decide this first")[-1] and A.SETTLE_REASON in A.approval_reasons(latest)
+    assert words.split("(b")[0] in latest["answer"].split("Decide this first")[-1] and QUERY_QUOTE_LABEL not in latest["answer"] and A.SETTLE_REASON in A.approval_reasons(latest)
 
 
 def test_a_place_a_person_wrote_over_is_said_when_the_other_one_is_filled(library):  # noqa: F811
@@ -273,3 +273,16 @@ def test_hostile_text_is_read_quickly():
     for text in ("[" * 100_000, "[COMPANY " * 12_000, "COMPANY " * 12_000, "- Choice 1, evaluation A: " * 4_000, "choice " * 14_000, "A" + " " * 100_000):
         C.open_in(text), C.read([text]), C.listed({"answer": text}), C.to_notes(text)
     assert time.monotonic() - began < 5
+
+
+def test_a_question_about_words_of_the_text_not_taken_goes_with_it(library):  # noqa: F811
+    item = stored(library, reply(choice=CHOICE.replace("another plan [S1].", "another plan (COMPANY's decision pending) [S1].")))
+    assert A.approval_reasons(press(item, "B")["drafts"][-1]) == []
+    assert A.SETTLE_REASON in A.approval_reasons(press(stored_again(item), "A")["drafts"][-1])
+
+
+def stored_again(item):
+    """The first version once more, as the newest one."""
+    first = item["drafts"][-1]
+    now = TQ.get(item["id"], *OWNER)
+    return TQ.add_draft(item["id"], first["answer"], [], [], "u1", *OWNER, model="claude-app", checked_from=now["drafts"][-1]["id"])
