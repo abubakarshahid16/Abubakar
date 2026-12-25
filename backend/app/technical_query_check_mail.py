@@ -361,7 +361,7 @@ def open_points(item: dict[str, Any]) -> tuple[list[str], list[str]]:
         return " ".join(start.split()).lower() in note.lower()
 
     #: these marks only count or repeat the sentences and notes that are said one by one below
-    said_above = (RC.UNCONFIRMED_MARK, RC.COST_KEPT_MARK, RC.FIRST_PERSON_MARK,
+    said_above = (RC.UNCONFIRMED_MARK, RC.COST_KEPT_MARK, RC.OLD_COST_KEPT_MARK, RC.FIRST_PERSON_MARK,
                   A.RECOMMENDATION_MARK, A.FALSE_QUOTE_MARK, A.BARE_MARK, A.QUOTE_CHECK_MARK_HEAD, KEPT_OUT, CHECKED, EDITED, *A._UNKNOWN_SOURCE_STARTS)  # fmt: skip
     decide = _decisions(latest)
     check = [note for note in _notes(latest) if note not in decide and has(note, DOUBT)]
