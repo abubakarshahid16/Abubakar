@@ -375,6 +375,11 @@ class Section:
     def troubled(self) -> bool:
         return bool(self.failed or self.unresolved or self.unchecked or self.unquoted)
 
+    def standing(self) -> tuple[bool, bool]:
+        """(something is wrong with it, something of it is proved): only lines alike in both are one part, so a line that proves nothing never
+        stands under its neighbour's "verified"."""
+        return self.troubled(), bool(self.verified or self.picture)
+
     def take(self, other: Section) -> None:
         """`other`'s content joins this one."""
         for f in ("verified", "picture", "failed", "unchecked", "unquoted", "unresolved"):
@@ -439,7 +444,7 @@ def by_line(sections: list[Section], lines: list[int]) -> tuple[list[Section], l
     out: list[Section] = []
     place: list[int] = []
     for n, s in enumerate(sections):
-        joins = n > 0 and home[n] == home[n - 1] and (home[n] not in troubled or s.troubled() == sections[n - 1].troubled())
+        joins = n > 0 and home[n] == home[n - 1] and (home[n] not in troubled or s.standing() == sections[n - 1].standing())
         if joins:
             out[-1].take(s)
         else:
@@ -456,9 +461,10 @@ def summary(
     sections: list[Section],
     labels: list[tuple[str | None, str | None]],
     anchors: dict[int, tuple[int, str]],
+    ends: dict[int, int] | None = None,
 ) -> dict:
     """What is stored with the answer's verification, the ONLY place the screen draws a label from: per labelled section its
-    label, what the AI claimed, why code changed it, the line it is drawn above and that line's SHA-256 (fixed words, numbers and a
+    label, what the AI claimed, why code changed it, the line it is drawn above and that line's SHA-256, and its last line `until` (fixed words, numbers and a
     hash only)."""
     rows = []
     for at, (s, (label, why)) in enumerate(zip(sections, labels, strict=True)):
@@ -472,6 +478,7 @@ def summary(
                 "why": why,
                 "line": line,
                 "anchor": digest,
+                "until": max((ends or {}).get(at, line), line),
             }
         )
     return {

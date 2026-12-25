@@ -23,15 +23,16 @@ import {
   type BlockKind,
 } from "./visual/visualSpec";
 import type { ChatEvidenceSection, VisualCheck } from "../../types/api";
-import { EvidenceLabel, type EvidenceClass, placeLabels, quietLabels } from "./evidenceLabel";
+import { EvidenceLabel, type EvidenceClass, UNCONFIRMED, headingLine, placeLabels, type PlacedLabel } from "./evidenceLabel";
 
 type Block =
   | { kind: "visual"; visual: BlockKind | "table"; raw: string }
   | { kind: "code"; text: string }
   | { kind: "rule" }
+  | { kind: "summary" }
   | { kind: "evidence"; label: EvidenceClass; why: string | null }
   | { kind: "heading"; level: number; text: string }
-  | { kind: "list"; ordered: boolean; items: string[] }
+  | { kind: "list"; ordered: boolean; items: string[]; start?: number }
   | { kind: "paragraph"; lines: string[] };
 
 /** A first paragraph longer than this is prose, not the answer in one sentence. */
@@ -43,7 +44,7 @@ const HEADING = /^\s*(#{1,3})\s+(.*)$/;
 export function blocksOf(text: string, evidenceSections?: readonly ChatEvidenceSection[] | null): Block[] {
   const blocks: Block[] = [];
   let paragraph: string[] = [];
-  let list: { ordered: boolean; items: string[] } | null = null;
+  let list: { ordered: boolean; items: string[]; start?: number } | null = null;
   const flush = () => {
     if (paragraph.length) blocks.push({ kind: "paragraph", lines: paragraph });
     if (list) blocks.push({ kind: "list", ...list });
@@ -54,13 +55,34 @@ export function blocksOf(text: string, evidenceSections?: readonly ChatEvidenceS
   const all = normaliseText(text).split("\n");
   // W19 P9-3: a section's evidence label comes only from the server's record, drawn above the line it names (evidenceLabel.tsx)
   const labels = placeLabels(all, evidenceSections);
+  let of: PlacedLabel | null = null; // the label whose part is being read: said after the part's last line, so it is never read as the next part's
+  let opened = false;
+  /** Says it; one that goes on in the very next lines is said once, at the end of the last of them. A doubt is said each time. */
+  const say = () => {
+    const { label, why, end } = of!;
+    of = null;
+    let next = end + 1;
+    while (next < all.length && !all[next].trim()) next++;
+    if (label !== UNCONFIRMED && labels.get(next)?.label === label) return;
+    flush();
+    blocks.push({ kind: "evidence", label, why });
+  };
   for (let at = 0; at < all.length; at++) {
     const raw = all[at];
     const line = raw.trimEnd();
+    if (of && at > of.end) say();
+    // an opening nobody labelled, with labelled parts after it, is the AI's own summing-up and says so, before the first heading or part
+    if (labels.size > 0 && !opened && blocks.length + paragraph.length + (list ? 1 : 0) > 0 && (labels.has(at) || headingLine(line))) {
+      flush();
+      if (blocks.some((b) => b.kind !== "heading" && b.kind !== "rule")) blocks.push({ kind: "summary" });
+      opened = true;
+    }
     const placed = labels.get(at);
     if (placed) {
+      if (of) say();
       flush();
-      blocks.push({ kind: "evidence", ...placed });
+      opened = true;
+      of = placed;
     }
     // A fenced block of a kind in BLOCK_KINDS (```chart, ```diagram, ```gantt, ```timeline, ```visual, ```calc) is drawn (visual/); any other fence is shown as the characters it is.
     const fence = FENCE_OPEN.exec(line);
@@ -122,7 +144,7 @@ export function blocksOf(text: string, evidenceSections?: readonly ChatEvidenceS
     } else if (bullet || numbered) {
       const ordered = Boolean(numbered);
       if (paragraph.length || (list && list.ordered !== ordered)) flush();
-      if (!list) list = { ordered, items: [] };
+      if (!list) list = { ordered, items: [], start: ordered ? Number(/\d+/.exec(line)?.[0]) || 1 : undefined }; // a list a label divides goes on counting
       list.items.push((bullet ?? numbered)![1]);
     } else if (list && /^\s{2,}/.test(raw)) {
       // an indented continuation of the previous point
@@ -133,6 +155,7 @@ export function blocksOf(text: string, evidenceSections?: readonly ChatEvidenceS
     }
   }
   flush();
+  if (of) say();
   return blocks;
 }
 
@@ -284,7 +307,7 @@ export function Markdown({
   evidenceSections?: readonly ChatEvidenceSection[] | null;
   className?: string;
 }) {
-  const blocks = quietLabels(blocksOf(text, evidenceSections));
+  const blocks = blocksOf(text, evidenceSections);
   // the answer itself, when it comes in one short paragraph: read first, so drawn larger
   const opening = blocks.find((b) => b.kind !== "evidence");
   const lead = opening?.kind === "paragraph" && opening.lines.join(" ").replace(/\[S\d[^\]]*\]/g, "").length <= LEAD_LONGEST ? opening : null;
@@ -294,7 +317,7 @@ export function Markdown({
       {blocks.map((b, i) => {
         if (b.kind === "visual") return <WideBlock key={i} label={blockTitle(b.visual, b.raw)} render={() => <VisualBlock kind={b.visual} raw={b.raw} passages={passages} checks={visualChecks} onCite={onCite} />} />;
         if (b.kind === "rule") return <hr key={i} />;
-        if ((b.kind as string) === "summary") return <p key={i} className="answer-basis text-slateish-400">AI summary of the points below, to be checked</p>;
+        if (b.kind === "summary") return <p key={i} className="answer-basis text-slateish-400">AI summary of the points below, to be checked</p>;
         if (b.kind === "evidence") return <EvidenceLabel key={i} label={b.label} why={b.why} />;
         if (b.kind === "code") return <pre key={i} className="overflow-x-auto whitespace-pre-wrap rounded bg-ink-800 p-2 text-xs">{b.text}</pre>;
         if (b.kind === "heading") {
@@ -307,7 +330,7 @@ export function Markdown({
         if (b.kind === "list") {
           const List = b.ordered ? "ol" : "ul";
           return (
-            <List key={i} className={`${b.ordered ? "list-decimal" : "list-disc"} space-y-1 ps-6 marker:text-slateish-500`}>
+            <List key={i} {...(b.ordered && (b.start ?? 1) > 1 ? { start: b.start } : {})} className={`${b.ordered ? "list-decimal" : "list-disc"} space-y-1 ps-6 marker:text-slateish-500`}>
               {b.items.map((item, j) => (
                 <li key={j}>
                   <Inline text={item} onCite={onCite} activeSource={activeSource} verified={verified} />

@@ -57,10 +57,12 @@ export function ReviewOffer({ offer }: { offer: NonNullable<Message["review_offe
  *  server stands in sight, so a new warning is never hidden by a list that does not know it. */
 const HOW_IT_WAS_MADE = /^(?:Investigated with |Claude's reading of the records and papers\b|Looked at \d+ page picture|What agrees and what differs is the AI's view|\d+ point\(s\) could not be confirmed on the pages they cited: shown without)/;
 
+const quiet = (notice: string) => HOW_IT_WAS_MADE.test(notice) && !/stopped early/i.test(notice);
+
 /** What a reader must know before using the answer; the details are in "How I got this". */
 export function doubts(m: Message): string[] {
   const said: string[] = [];
-  said.push(...(m.notices ?? []).filter((n) => !HOW_IT_WAS_MADE.test(n)));
+  said.push(...(m.notices ?? []).filter((n) => !quiet(n)));
   const left = (m.unverified_points?.length ?? 0) + (m.unverified_more ?? 0);
   if (left > 0) said.push(`${left} ${left === 1 ? "statement was" : "statements were"} left out because ${left === 1 ? "it" : "they"} could not be checked.`);
   return said;
@@ -226,7 +228,7 @@ export function AssistantAnswer({
   const answered = !withheld && type !== "guidance" && type !== null;
   const documentAnswer = type != null && DOCUMENT_TYPES.has(type);
   const talk = type === "guidance";
-  const failed = type === "model_unavailable" || type === "insufficient_evidence"; // asking again is the next step: in sight
+  const failed = type === "model_unavailable" || type === "insufficient_evidence" || type === "cancelled"; // asking again is the next step: in sight
   const code = Boolean(view.quick); // counted by code: it says itself how
   const general = !withheld && type === "general" && !draftText && m.answer_kind !== "action";
   const written = !withheld && (type === "extract" || type === "generated") && !draftText;
@@ -240,7 +242,7 @@ export function AssistantAnswer({
       {reasons.length > 0 && <p className="mb-2">Labels the app changed: {[...new Set(reasons)].join("; ")}.</p>}
       <UnverifiedPoints points={m.unverified_points} more={m.unverified_more ?? 0} />
       {notUsed.length > 0 && <p className="mb-2">Also read, not used: {notUsed.join(", ")}.</p>}
-      <Notices notices={(m.notices ?? []).filter((n) => HOW_IT_WAS_MADE.test(n))} />
+      <Notices notices={(m.notices ?? []).filter(quiet)} />
       {(onRetry || onExactWording) && answered && (
         <AnswerActions label="Ask it another way" text={null} onRetry={failed ? undefined : onRetry} onExactWording={documentAnswer && type !== "extract" && type !== "metadata" ? onExactWording : undefined} disabled={busy} />
       )}

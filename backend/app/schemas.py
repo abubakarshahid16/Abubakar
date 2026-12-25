@@ -3827,6 +3827,7 @@ class ChatEvidenceSection(BaseModel):
     why: str | None = None
     line: int = Field(description="the line of the answer the label is drawn above")
     anchor: str = Field(description="SHA-256 of that line, normalised as the screen reads it")
+    until: int | None = Field(default=None, description="the last line of the section; not kept by answers written before 25 Dec 2026")
 
 
 class ChatEvidenceLabels(BaseModel):

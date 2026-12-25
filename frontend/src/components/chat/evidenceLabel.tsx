@@ -21,9 +21,13 @@ export const EVIDENCE_CLASSES = [
 ] as const;
 
 export type EvidenceClass = (typeof EVIDENCE_CLASSES)[number];
-export type PlacedLabel = { label: EvidenceClass; why: string | null };
+/** `end`: the last line it speaks of */
+export type PlacedLabel = { label: EvidenceClass; why: string | null; end: number };
 
-/** Which line each recorded label is drawn above: the recorded line when its hash matches, else the next line (in order) whose
+/** A line that is only a heading, as the server reads it (`answer._HEADING_LINE`), or a rule. */
+export const headingLine = (line: string) => /^\s*(?:#{1,6}\s+\S|(?:[-*\u2022]\s+)?\*\*[^*\n]{1,160}\*\*:?\s*$|-{3,}\s*$)/.test(line);
+
+/** Which line each recorded label belongs to, and where its part ends: the recorded line when its hash matches, else the next line (in order) whose
  *  hash does, else the recorded line. A record naming no known class, or out of range, is not drawn. */
 export function placeLabels(lines: readonly string[], sections: readonly ChatEvidenceSection[] | null | undefined): Map<number, PlacedLabel> {
   const placed = new Map<number, PlacedLabel>();
@@ -43,9 +47,18 @@ export function placeLabels(lines: readonly string[], sections: readonly ChatEvi
       while (k < lines.length && hashOf(k) !== s.anchor) k++;
       if (k < lines.length) at = k;
     }
-    if (!placed.has(at)) placed.set(at, { label, why: typeof s.why === "string" ? s.why : null });
+    if (!placed.has(at)) placed.set(at, { label, why: typeof s.why === "string" ? s.why : null, end: typeof s.until === "number" ? Math.min(s.until + at - s.line, lines.length - 1) : -1 });
     from = at + 1;
   }
+  // an answer kept without its last lines: up to the next label or the first heading below, whichever comes first
+  const starts = [...placed.keys()].sort((a, b) => a - b);
+  starts.forEach((start, n) => {
+    const one = placed.get(start)!;
+    if (one.end >= start) return;
+    let end = start;
+    for (let i = start + 1; i < (starts[n + 1] ?? lines.length) && !headingLine(lines[i]); i++) if (lines[i].trim()) end = i;
+    one.end = end;
+  });
   return placed;
 }
 
@@ -70,7 +83,7 @@ export const PLAIN_BASIS: Record<EvidenceClass, string> = {
 };
 
 /** One small quiet line for the part it belongs to; the full class and the reason stand in the closed "How I got this". */
-export function EvidenceLabel({ label, why }: PlacedLabel) {
+export function EvidenceLabel({ label, why }: Pick<PlacedLabel, "label" | "why">) {
   return (
     <p className={`answer-basis ${tone(label)}`} data-evidence={label} title={why ?? undefined}>
       {PLAIN_BASIS[label]}
@@ -78,22 +91,4 @@ export function EvidenceLabel({ label, why }: PlacedLabel) {
   );
 }
 
-const SUMMARY = { kind: "summary" };
-
 export const UNCONFIRMED: EvidenceClass = "unverified, needs confirmation";
-
-/** The labels where they are read: after the part they speak of, every one of them, so no label is read as the next part's; one that repeats is
- *  said once, at the end of its last part. An opening nobody labelled, with labelled parts after it, is the AI's own summing-up and says so.
- *  `blocks` in the order they are drawn. */
-export function quietLabels<B extends { kind: string }>(blocks: readonly B[]): B[] {
-  type Evidence = B & PlacedLabel;
-  const parts: { label: Evidence | null; body: B[] }[] = [{ label: null, body: [] }];
-  for (const b of blocks) {
-    if (b.kind === "evidence") parts.push({ label: b as Evidence, body: [] });
-    else parts[parts.length - 1].body.push(b);
-  }
-  return parts.flatMap(({ label, body }, i) => {
-    if (!label) return parts.length > 1 && body.some((b) => b.kind !== "heading") ? [...body, SUMMARY as unknown as B] : body;
-    return parts[i + 1]?.label?.label === label.label ? body : [...body, label];
-  });
-}

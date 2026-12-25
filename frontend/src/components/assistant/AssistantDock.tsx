@@ -89,6 +89,10 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
   /** the last question got no answer, or was stopped: the waiting ones are asked only when the person says so */
   const [held, setHeld] = useState(false);
   const typed = useRef("");
+  /** a question given back after a failure, with what it was about: asked again unchanged, it is still about that */
+  const givenBack = useRef<Next | null>(null);
+  /** what each answer was about, for "Try again" on another page */
+  const [askedAbout, setAskedAbout] = useState<Record<string, Next>>({});
   typed.current = text;
   const insideFor = useRef<string | null>(null);
   const busy = Boolean(writing) || looking;
@@ -138,14 +142,14 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
     }
     const from = here.current;
     const answered = await thread.ask(asked, { documentIds: paper ? [paper.id] : [], queryId: about });
-    setHeld(!answered);
+    setHeld(!answered || answered.answer_type === "cancelled" || answered.answer_type === "model_unavailable");
     const rows = answered && (answered.query_records ?? answered.payload?.query_records)?.rows;
-    if (answered) insideFor.current = null;
+    if (answered) { insideFor.current = null; setAskedAbout((all) => ({ ...all, [answered.id]: { asked, paper, inside, about } })); }
     // the question is given back when no answer came; never over what the person is typing now
-    if (!answered) { if (typed.current.trim()) setWaiting((all) => [{ asked, paper, inside, about }, ...all]); else setText(asked); }
+    if (!answered) { if (typed.current.trim()) setWaiting((all) => [{ asked, paper, inside, about }, ...all]); else { setText(asked); givenBack.current = { asked, paper, inside, about }; } }
     else if (asksToOpen(asked) && rows?.length === 1 && here.current === from) onOpen(`/technicalQueries/${encodeURIComponent(rows[0].id)}`);
   };
-  const sendTyped = () => { const asked = text; setText(""); typed.current = ""; void send(asked); };
+  const sendTyped = () => { const asked = text; setText(""); typed.current = ""; const back = givenBack.current; givenBack.current = null; void send(asked, back?.asked === asked.trim() ? back : undefined); };
   const ask = useRef(send);
   ask.current = send;
   const askNext = () => { const [next, ...rest] = waiting; setWaiting(rest); setHeld(false); void ask.current(next.asked, next); };
@@ -167,7 +171,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
     ? <p className="assistant-unread" role="alert">I could not read this as a count or a list, and Claude, which reads the rest, is not connected now. Try a full sentence, such as &ldquo;How many CFCs are for an engineer to check?&rdquo;</p>
     : <ErrorState error={failure} />);
   const inChat = () => onOpenChat(thread.id);
-  const startNew = () => { setWaiting([]); setHeld(false); insideFor.current = null; setAsides([]); thread.startNew(); };
+  const startNew = () => { setWaiting([]); setHeld(false); insideFor.current = null; givenBack.current = null; setAskedAbout({}); setAsides([]); thread.startNew(); };
   const last = asides[asides.length - 1];
   const asidesAfter = (n: number) => asides.filter((a) => a.after === n).map((a) => (
     <div key={`beside-${a.key}`} className="assistant-aside" ref={a === last && a.after === messages.length ? turn : undefined}>
@@ -201,7 +205,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
           if (records) return <Fragment key={m.id}><QueryRecordsAnswer records={records} />{asidesAfter(i + 1)}</Fragment>;
           return (
             <Fragment key={m.id}><AssistantAnswer beside message={m} question={messages[i - 1]?.text ?? null} activeSource={null} onSelectSource={inChat}
-              onAsk={(q) => void send(q)} busy={Boolean(writing)}
+              onAsk={(q) => void send(q)} onRetry={messages[i - 1]?.text ? () => void send(messages[i - 1].text!, askedAbout[m.id]) : undefined} busy={Boolean(writing)}
               onFeedback={thread.id ? async (helpful) => {
                 const r = await api.chatFeedback(thread.id!, m.id, helpful);
                 if (r.ok) thread.setMessages((all) => all.map((x) => (x.id === m.id ? { ...x, feedback: helpful } : x)));
@@ -242,7 +246,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
         <form onSubmit={(e) => { e.preventDefault(); sendTyped(); }}>
           <textarea
             ref={box} value={text} rows={2} maxLength={LONGEST} aria-label="Your question" placeholder={query ? "Ask about this question" : "Ask anything"}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => { setText(e.target.value); if (!e.target.value.trim()) givenBack.current = null; }}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); sendTyped(); } }}
           />
           <button type="submit" disabled={!text.trim()}>{busy ? "Ask next" : "Ask"}</button>

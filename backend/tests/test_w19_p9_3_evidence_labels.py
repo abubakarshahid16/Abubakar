@@ -428,7 +428,7 @@ def test_e6_the_stored_summary_holds_labels_hashes_and_counts_only():
     assert set(summary) == {"sections", "relabelled", "unconfirmed", "not_checked"}
     allowed = set(answer_sections.CLASSES) | {None}
     for row in summary["sections"]:
-        assert set(row) == {"label", "claimed", "why", "line", "anchor"}
+        assert set(row) == {"label", "claimed", "why", "line", "anchor", "until"}
         assert (
             row["label"] in allowed
             and row["claimed"] in allowed

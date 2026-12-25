@@ -56,7 +56,8 @@ def test_known_questions_are_read_typing_mistakes_included(question, parts):
 @pytest.mark.parametrize("question", (
     "", "hello", "open ones", "the closed ones", "are my ISO standards searchable", "are my IFC documents searchable", "are my HVDC contracts searchable",
     "what is new in project 4 this week", "what do i have to do today on job 5", "is my library unorganised", "are my contacts searchable",
-    "what is new in the app and what do i have to do next week", "any news on the warranty", "any news on the leak", "views", "are welding contracts searchable", "who has to do what today", chat_quick.DECIDE_ASK, "search my contracts for penalties", "what is due today",
+    "what is new in the app and what do i have to do next week", "any news on the warranty", "any news on the leak", "any news from the client", "news of the permit",
+    "what should we do now?", "what do we do next", "what do we have to do first with this", "is this document searchable", "is this contract organised", "can you organise my library", "search my library", "views", "are welding contracts searchable", "who has to do what today", chat_quick.DECIDE_ASK, "search my contracts for penalties", "what is due today",
     "what tq do i have to do today", "what must the contractor do now", "what do our contracts say about work", "what do i have to do today for CFC-101",
     "how do i search documents", "what is the latest standard", "what is a gate valve", "any news from the contractor", "any news on the delay penalties",
     "news about the valve datasheet", "news on CFC 12", "any news about ahmed and what do i have to do today for welding", "what must we do first in the gas field project",
@@ -83,7 +84,7 @@ def test_new_this_week_counts_what_came(files):
 
 
 @pytest.mark.parametrize("question,mine", (
-    ("wich reviews are not singed", True), ("show me all reviews waiting for a signature", True), ("how many unsigned reviews", True), ("which reviews are signed", False), ("which reviews are not assigned", False), ("which reviews do not need a signature", False), ("how do i sign a review", False), ("how many reviews wait for me to sign", False),
+    ("wich reviews are not singed", True), ("show me all reviews waiting for a signature", True), ("how many unsigned reviews", True), ("which reviews are signed", False), ("which reviews are not assigned", False), ("which reviews do not need a signature", False), ("how do i sign a review", False), ("is a signature needed for a review", False), ("how many reviews wait for me to sign", False),
     ("which valve reviews are not signed", False), ("which letters are not signed", False), ("which reviews are not signed by the contractor", False), ("review the pump datasheet", False),
 ))  # fmt: skip
 def test_the_reviews_that_wait_for_a_signature_are_the_dashboards_own(files, monkeypatch, question, mine):
@@ -232,6 +233,40 @@ def test_only_the_line_without_a_source_is_unconfirmed(sentence):
     ((label, _line),) = labels(f"{PROVED} {sentence}")  # in one line with it: the whole line is in doubt
     assert label == answer_sections.UNVERIFIED
     assert len(labels(f"- {PROVED}\n- {PROVED}\n\n{PROVED}")) == 1  # nothing wrong: one part, one label
+
+
+@pytest.mark.parametrize("text, doubtful", (
+    (f"The cap is 15 percent:\n- {PROVED}\n- The limit is 20 percent.", ("The cap is 15 percent:", "- The limit is 20 percent.")),
+    (f"{PROVED}\nThe owner may end it at any time without cause.\nThe limit is 20 percent.", ("The owner may end it at any time without cause.",)),
+))  # fmt: skip
+def test_a_line_that_proves_nothing_never_stands_under_its_neighbours_verified(text, doubtful):
+    clean, checked, _claims, _removed = answer.verify_claims(f"[Evidence: verified contract fact]\n{text}", PAGE, evidence_labels=True)
+    lines, starts = clean.split("\n"), {s["line"]: s["label"] for s in checked["evidence_labels"]["sections"]}
+    for line in doubtful:
+        assert starts[max(n for n in starts if n <= lines.index(line))] == answer_sections.UNVERIFIED
+
+
+def test_quoted_words_that_cannot_be_read_whole_are_never_passed_over():
+    good = '"within 30 days of the event"'
+    for rest in (", 'the owner's right to cancel at will'", " and \u2018sent by registered post only\u2019", ', "sent by registered post only', " ('sent by registered post only')", "/'sent by registered post only'"):
+        text = f"[Evidence: verified contract fact]\nNotice is due within 30 days and must be sent by post [S1 {good}{rest}]."
+        (section,) = answer.verify_claims(text, PAGE, evidence_labels=True)[1]["evidence_labels"]["sections"]
+        assert section["label"] == answer_sections.UNVERIFIED, rest
+
+
+def test_a_part_says_where_it_ends():
+    text = f"## Rule\n[Evidence: verified contract fact]\n{PROVED}\n- {PROVED}\n\n## Advice\nSend it early."
+    clean, checked, _claims, _removed = answer.verify_claims(text, PAGE, evidence_labels=True)
+    (row, *_rest) = checked["evidence_labels"]["sections"]
+    assert clean.split("\n")[row["until"]].startswith("- Notice") and row["until"] > row["line"]
+
+
+@pytest.mark.parametrize("mark", ('[S1 "within 30 days of the event", S2]', '[S1 "within 30 days of the event" and S99]'))
+def test_a_source_named_beside_a_good_quote_is_still_checked(mark):
+    assert ("[S2]" in answer.clean_marks(mark)) != ("[S99]" in answer.clean_marks(mark))
+    text = f"[Evidence: verified contract fact]\nNotice is due within 30 days and no valve is fire safe {mark}."
+    (section,) = answer.verify_claims(text, PAGE, evidence_labels=True)[1]["evidence_labels"]["sections"]
+    assert section["label"] == answer_sections.UNVERIFIED
 
 
 def test_a_quote_that_is_not_there_still_makes_the_whole_part_unconfirmed():

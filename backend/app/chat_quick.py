@@ -43,7 +43,7 @@ _NEWS = frozenset(
 NAMES = 2
 _OURS = re.compile(
     r"^(?:pump|valve|pipe|piping|vessel|tank|cable|weld|coat|paint|data ?sheet|drawing|repl|letter|review|submi|transmi|approv|reject|answer|quer|question|comment|clause|article|schedul|"
-    r"delay|penalt|payment|invoice|warrant|guarant|leak|strike|insur|claim|budget|cost|price|deadline|accident|incident|safety|progress|inspect|test|vendor|supplier|material|design|procedure|calculation|specification|revision|deliver|milestone|meeting|email|mail)"
+    r"delay|penalt|payment|invoice|warrant|guarant|leak|strike|insur|claim|budget|cost|price|deadline|accident|incident|safety|progress|inspect|permit|variation|client|test|vendor|supplier|material|design|procedure|calculation|specification|revision|deliver|milestone|meeting|email|mail)"
 )
 _NEW = frozenset("new news app system week today arrived added came received since happened happening changed latest recent update updates been library project".split())
 #: Real words a typing mistake must never be read out of: each would change what is asked.
@@ -70,7 +70,7 @@ def asks_unsigned_reviews(question: str) -> bool:
     if not said or len(said) > 20 or None in said:
         return False
     has = set(said)
-    if re.search(r"\bneeds? no\b|\bnot need|\bno (?:signature|sign)|\b(?:do|does) (?:we|i|it) (?:need|sign)|\bhow do\b|\bi (?:sign|need)\b|\bme to\b", " ".join(said)):
+    if re.search(r"\bneeds? no\b|\bnot need|\bno (?:signature|sign)|\b(?:do|does) (?:we|i|it) (?:need|sign)|\bhow do\b|\bi (?:sign|need)\b|\bme to\b|\bis (?:a|the|our|my) (?:sign|review)", " ".join(said)):
         return False  # which need none, how one signs, or one person's own: other questions
     signing = has & {"signed", "sign", "signing", "signature", "signatures"}
     waits = has & {"not", "waiting", "wait", "waits", "awaiting", "need", "needs", "needing", "pending", "without", "no", "still"}
@@ -128,9 +128,12 @@ def read(question: str) -> dict[str, Any] | None:
         return None  # "what do I have to do next week" is not today
     if {"contracts", "standards"} & {_HOLDINGS.get(w) for w in said} and not re.search(r"\b(?:contracts?|standards?) and (?:\w+ )?(?:documents?|files?|papers?)\b", " ".join(said)):
         said = [w for w in said if _HOLDINGS.get(w) != "documents"]  # "my contracts in the library", "contract files": the contracts are asked about
+    text = " ".join(said)
+    if re.search(r"\b(?:this|that|it|them|these|those)\b(?! (?:week|app|system|month|year|project|library|my|our|the|all)\b)", text) or re.match(r"(?:please |can |could |will |you )*(?:organi[sz]e|search|find|sort)\b", text):
+        return None  # one thing the person means, or something to be done: no question about the whole library or day
     news = "news" in has or ("public" in has and bool(has & {"update", "updates"}))
     library = [_HOLDINGS[w] for w in dict.fromkeys(said) if w in _HOLDINGS] if has & _STATE else []
-    today = bool(has & {"today", "now", "tasks", "task", "first", "next"}) and bool(has & {"do", "tasks", "task", "work", "start"}) and "what" in has and _todo(said)
+    today = bool(has & {"today", "tasks", "task"}) and bool(has & {"do", "tasks", "task", "work", "start"}) and "what" in has and _todo(said)
     new = not news and "what" in has | ({"what"} if "whats" in has else set()) and "new" in has and bool(has & {"app", "system", "week", "today", "library"})
     if not (news or library or today or new) or (names and not news):
         return None
