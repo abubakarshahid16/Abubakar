@@ -298,6 +298,7 @@ describe("AnalysisModeScreen: the rendered scope count is the server's, never a 
     await user.click(screen.getByRole("button", { name: "Get the answer" }));
 
     expect(await screen.findByText(/7 papers of these types/)).toBeInTheDocument();
+    expect(screen.getByTestId("analysis-choices").querySelector("summary")).toHaveTextContent("1 type of paper (7 papers of this type)");
   });
 
   it("shows the pending notice, not a stale count, once the ticks change after a run", async () => {

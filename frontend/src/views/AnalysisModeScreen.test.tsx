@@ -173,11 +173,11 @@ describe("AnalysisModeScreen: four states, four renderings", () => {
   it("says how it will answer in the line that holds the choices, and the line follows them", async () => {
     render(<AnalysisModeScreen />);
     const line = screen.getByTestId("analysis-choices").querySelector("summary")!;
-    expect(line).toHaveTextContent("Change how it answers. Now: short answer, all papers");
+    expect(line).toHaveTextContent("Change how it answers. Next answer: short answer, all papers");
     await userEvent.click(screen.getByRole("checkbox", { name: /Add advice/ }));
-    expect(line).toHaveTextContent("Now: short answer, with advice, all papers");
+    expect(line).toHaveTextContent("Next answer: short answer, with advice, all papers");
     await userEvent.click(screen.getByRole("radio", { name: /Quotes only/ }));
-    expect(line).toHaveTextContent("Now: quotes only, all papers"); // advice cannot stand on quotes alone
+    expect(line).toHaveTextContent("Next answer: quotes only, all papers"); // advice cannot stand on quotes alone
   });
 
   it("shows a loading state while the request is in flight", async () => {
