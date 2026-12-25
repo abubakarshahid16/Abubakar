@@ -247,3 +247,27 @@ describe("SummaryCard: the line reaches the live hub (#1026)", () => {
     expect(screen.queryByTestId("summary-boundary")).toBeNull();
   });
 });
+
+describe("a sentence stands once", () => {
+  const finding = (claim: string) => ({ claim, citation_ids: ["e1"], source_kind: "document" as const, text_source: "extracted" as const });
+
+  it("a finding the answer already says is not listed again, another one is", () => {
+    const result = makeResult({
+      summary: "The valve is fire safe [S1]. It is tested twice [S2].",
+      documented_findings: [finding("The valve is fire safe [S1]."), finding("The bolts are coated [S2].")],
+    });
+    render(<SummaryCard result={result} onCite={() => {}} />);
+    expect(screen.getAllByText(/The valve is fire safe/)).toHaveLength(1);
+    expect(screen.getByText(/The bolts are coated/)).toBeInTheDocument();
+  });
+
+  it("a sentence read from a picture keeps its mark", () => {
+    render(<SummaryCard result={makeResult({ summary: "The valve is fire safe [S1].", documented_findings: [{ ...finding("The valve is fire safe [S1]."), text_source: "recognised" }] })} onCite={() => {}} />);
+    expect(screen.getByText(/from a page read as a picture/)).toBeInTheDocument();
+  });
+
+  it("no heading stands over nothing when the answer says them all", () => {
+    render(<SummaryCard result={makeResult({ summary: "The valve is fire safe [S1].", documented_findings: [finding("The valve is fire safe [S1].")] })} onCite={() => {}} />);
+    expect(screen.queryByText("Also found in the papers")).toBeNull();
+  });
+});

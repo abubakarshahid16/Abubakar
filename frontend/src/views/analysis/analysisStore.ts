@@ -1,6 +1,6 @@
 import { analysis as analysisApi, isSignedIn, market as marketApi } from "../../api/client";
 import type { AppliedScope, ClassificationScope } from "../../api/client";
-import type { AnalysisGapsResult, EvidenceItem, EgressState, MarketFinding } from "../../types/api";
+import type { Analysis, AnalysisGapsResult, EvidenceItem, EgressState, MarketFinding } from "../../types/api";
 import type { AnalysisResult, BaselineSelection, ClaimCluster, GapAnalysis, Recommendation } from "../../types/analysis";
 import type { AnalysisMode, AnalysisToggles } from "../../components/analysis/ModeSelector";
 import { citedFindings, citedSummary, enginesFor, locate, onlySamples, slotFrom, toAnalysisResult, toClaimClusters, toGapAnalysis, toGapItems, toRecommendation, str } from "./analysisModel";
@@ -33,6 +33,8 @@ function toNames(value: unknown): string[] {
 }
 
 export interface SummarySlotData {
+  /** The short answer when Claude opened the papers itself (as on the Chat page); the rest is empty then. */
+  read?: Analysis | null;
   result: AnalysisResult;
   refusal: string | null;
   removed: RemovedEntry[];
@@ -359,8 +361,10 @@ export async function runAnalysis(overrideBaseline?: string | null): Promise<voi
             const namedNotRead = toNames(d.named_documents_not_read);
             // #633: a named document the answer could not read keeps the slot
             // alive on its own - "nothing was read" is what the reader must see.
-            if (prose === null && findings.length === 0 && refusal === null && namedNotRead.length === 0) return null;
+            const read = d.analysis ?? null;
+            if (read === null && prose === null && findings.length === 0 && refusal === null && namedNotRead.length === 0) return null;
             return {
+              read,
               result: toAnalysisResult(d, prose, findings),
               refusal,
               removed,

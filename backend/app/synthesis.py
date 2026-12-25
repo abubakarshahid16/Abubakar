@@ -718,6 +718,35 @@ def _text_source(sources: Sequence[Mapping[str, object]]) -> TextSource:
     return "mixed"
 
 
+#: Words that make a name of the number behind them, whatever paper is meant. No "class", "schedule", "grade" or "phase": those name a
+#: rating or a stage, and a file called "Class 300 Valves" must not vouch for "Class 300" over a page that says 150.
+_NAMING_WORD = r"(?:attachment|annexure|exhibit|enclosure|volume|addendum|bulletin|amendment|appendix|annex)"
+#: A file name that itself says it is a paper, so that all of its words in a row are the name and nothing else.
+_PAPER_WORD = re.compile(rf"(?i)^(?:{_NAMING_WORD}|list|report|specifications?|datasheets?|procedure|register|contract|scope|minutes|letter|index|manual)$")
+#: What makes a number in front of it a figure, and a second number that goes with it.
+_NOT_A_NAME = r"(?!\s*(?:%|\u00b0))(?!\s*(?:-|\u2013|\u2014|,|to|and|&)\s*\d)(?!\w|[.,]\d)"
+_NOT_MEASURED = r"(?!\s*(?:mm|cm|km|m\d?|in|inch(?:es)?|ft|kg|g|t|tons?|tonnes?|l|lit(?:re|er)s?|gallons?|barrels?|bar|psi|days?|weeks?|months?|years?|hours?|minutes?|working|calendar|percent)\b)"
+#: No comma and no spaced dash: "in the appendix, 7 valves" is no name.
+_BETWEEN = r"(?:[\s_]|[\s_]?[-\u2013\u2014](?=\w))"
+
+
+def _without_file_names(sentence: str, cited: Sequence[Mapping[str, object]]) -> str:
+    """The sentence without the numbers that only name a cited paper: "Attachment 14" of "Attachment 14 - Spare Parts.pdf" is its name,
+    not a figure (live, 25 Dec 2026: a good sentence was cut for it). Only the whole name of a file that calls itself a paper, or a
+    naming word with its number, and only as the cited file has it; every other number stays a figure the page must hold."""
+    for source in cited:
+        words = re.findall(r"[^\W_]+", re.sub(r"\.\w{1,5}$", "", str(source.get("filename") or "")))
+        if not any(w.isdigit() for w in words):
+            continue
+        if len(words) > 2 and (_PAPER_WORD.match(words[0]) or _PAPER_WORD.match(words[-1])):
+            whole = r"[\s_\-\u2013\u2014]{1,3}".join(re.escape(w) + (_NOT_MEASURED if w.isdigit() else "") for w in words)
+            sentence = re.sub(rf"(?i)(?<!\w){whole}{_NOT_A_NAME}", " ", sentence)
+        for name, number in zip(words, words[1:], strict=False):
+            if number.isdigit() and re.fullmatch(_NAMING_WORD, name, re.IGNORECASE):
+                sentence = re.sub(rf"(?i)(?<!\w){name}{_BETWEEN}{number}{_NOT_A_NAME}{_NOT_MEASURED}", " ", sentence)
+    return sentence
+
+
 def _cite(
     text: str, sources: Sequence[Mapping[str, object]]
 ) -> tuple[tuple[CitedSentence, ...], tuple[tuple[str, str], ...]]:
@@ -761,7 +790,10 @@ def _cite(
         # of BOTH sides before the comparison: a span's "clause 6" must not
         # vouch for a sentence's "6 mm".
         supported = span_numbers(spans)
-        unsupported = claimed_numbers(sentence) - supported
+        checked, unsupported = sentence, claimed_numbers(sentence) - supported
+        if unsupported:  # it may only be a paper's name; asked second, so that it can free a sentence and never cut one
+            checked = _without_file_names(sentence, cited)
+            unsupported = claimed_numbers(checked) - supported
         if unsupported:
             # #653 the same quantity in another unit, checked by the ONE
             # shared figure check the answer lanes use.
@@ -771,7 +803,7 @@ def _cite(
                            if not answer._converted_on_page(sentence, v, spans)}
         if unsupported:
             # Named as the reader sees it: "value 300 not in cited passage".
-            value = first_unsupported_value(sentence, supported) or sorted(unsupported)[0]
+            value = first_unsupported_value(checked, supported) or sorted(unsupported)[0]
             dropped.append((sentence, f"value {value} not in cited passage"))
             continue
         wrong_unit = first_unit_conflict(sentence, spans)

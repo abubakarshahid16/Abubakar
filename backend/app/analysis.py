@@ -1381,6 +1381,8 @@ def summary(question: str, scope: access.AccessScope, *, limit: int = 8,
     why the single pass could not be made to mean "more documents" simply by
     handing it more passages.
     """
+    if read := _read_by_claude(question, scope, limit, generate):
+        return read
     evidence, raw = gather(question, scope, limit=limit)
     given, held_back = _for_the_writer(evidence, generate)
     result = _synthesise(question, given, limit, generate)
@@ -1391,6 +1393,42 @@ def summary(question: str, scope: access.AccessScope, *, limit: int = 8,
         "named_documents_not_read": raw.get("analysis_named_not_read") or [],
         **synthesis.summary_to_api(result),
         **({"refusal": NONE_MAY_GO} if held_back and not given else {}),
+        "not_implemented_sections": not_implemented_sections(),
+    }
+
+
+#: The longest the reader may take here (seconds): 17 questions on real papers took 103 at most. After it the passages answer.
+READER_SECONDS = 240.0
+
+
+def _read_by_claude(question: str, scope: access.AccessScope, limit: int, generate) -> dict | None:
+    """The short answer by the reader the Chat page and the assistant use: Claude searches and opens the papers itself, revisions in
+    force first, and code checks each quote. None: that reader is off, busy or gave none, and the passages below answer.
+
+    One search of eight passages left the deciding page out (live, 25 Dec 2026: spare parts, answered from an older revision)."""
+    from . import chat_analyst, claude_host, claude_only
+
+    if generate is not None or not claude_only.on() or is_comprehensive(limit) or not chat_analyst.enabled() or not scope.allowed_document_ids:
+        return None
+    if claude_host.state(claude_host.CHAT) in ("switched_off", "not_connected"):  # as in Chat: nobody is asked while the app is away
+        return None
+    said = chat_analyst.answer(question, user_id=scope.user_id, is_admin=False, allowed=scope.allowed_document_ids, with_questions=False, seconds=READER_SECONDS)
+    if said is None or not (read := said.get("analysis")) or not any(e["found"] for e in read["evidence"]):
+        return None  # this page answers from the papers: an answer with no proven quote is none
+    named = _as_shown(scope, named_documents(question, _corpus_filenames(scope)))
+    opened = frozenset(said["opened"]) | {e["document_id"] for e in read["evidence"] if e["found"]}
+    held = frozenset(said["held_back"])
+    asked_for = {name: named_document_ids(scope, [name]) for name in named}
+    held_back = {name for name, ids in asked_for.items() if ids and frozenset(ids) <= held}
+    if held:  # a paper on this subject that Claude may not read is named even when the question does not name it
+        held_back |= {str(e["filename"]) for e in gather(question, scope, limit=limit)[0] if e["document_id"] in held}
+    return {
+        "question": question,
+        "analysis": read,
+        "evidence_ledger": [],
+        "papers_not_given": sorted(held_back),
+        "named_documents_not_read": [n for n, ids in asked_for.items() if n not in held_back and not opened & frozenset(ids or ())],
+        **synthesis.summary_to_api(synthesis.Summary(None, False, (), (), ())),
         "not_implemented_sections": not_implemented_sections(),
     }
 

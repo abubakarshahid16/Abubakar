@@ -1890,6 +1890,8 @@ export interface AnalysisSummaryResult {
   /** #633: documents the question NAMED that could not be read; the answer
    *  did not examine them. */
   named_documents_not_read?: string[];
+  /** The short answer when Claude opened the papers itself, as on the Chat page; `summary` is null then. */
+  analysis?: Analysis | null;
   /** Null when synthesis did not run or was refused. Null renders as NOTHING -
    *  never an empty prose block. */
   summary: string | null;

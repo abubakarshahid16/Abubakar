@@ -236,6 +236,9 @@ def run(system: str, task: str, reader: library_reader.Reader, *, step: str, fea
     if claude is None:
         answer.ended = NOT_FOUND
         return answer
+    if (claude_host.queue_dir() / "disconnect").exists():  # a person pressed Disconnect: nothing is handed over, not even the question
+        answer.ended = DISCONNECTED
+        return answer
     sweep()
     folder = _root() / uuid.uuid4().hex
     for part in ("calls", "answers", "work"):
