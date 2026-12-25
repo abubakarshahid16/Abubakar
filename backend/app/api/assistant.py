@@ -139,6 +139,8 @@ class AssistantTodayPaper(BaseModel):
     document_id: str
     name: str
     page: int | None = None
+    #: the words found on that page, which it is opened at
+    quote: str | None = None
 
 
 class AssistantTodayCard(BaseModel):

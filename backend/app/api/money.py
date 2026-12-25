@@ -24,6 +24,8 @@ class MoneyPage(BaseModel):
     page: int
     #: empty when its number does not stand near the words
     clause: str
+    #: the contract's own words, which the page is opened at
+    quote: str
 
 
 class MoneyHeld(BaseModel):

@@ -86,7 +86,7 @@ def test_m1_every_sum_can_be_worked_out_again(contract):
 
 
 def test_m1_the_last_week_never_goes_over_the_limit():
-    steps = [{"document_id": "d", "name": "n", "page": 1, "clause": "A", "value": v} for v in ({"from_week": 1, "to_week": 2, "percent": 0.3}, {"from_week": 3, "to_week": None, "percent": 0.4})]
+    steps = [{"document_id": "d", "name": "n", "page": 1, "clause": "A", "quote": "w", "value": v} for v in ({"from_week": 1, "to_week": 2, "percent": 0.3}, {"from_week": 3, "to_week": None, "percent": 0.4})]
     late = money_terms._late(1000, steps, 1.1)
     assert late["cap_week"] == 4 and [round(s["sum_percent"], 6) for s in late["steps"]] == [0.6, 1.1] and round(late["points"][-1]["usd"], 6) == 11
     assert money_terms._late(1000, steps, 0.6)["cap_week"] == 2  # reached exactly at the end of a step: no step of nothing follows

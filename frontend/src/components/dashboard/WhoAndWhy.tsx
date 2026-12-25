@@ -52,7 +52,7 @@ function People({ rows, figures, onSaved, asked, onDone }: { rows: Load[]; figur
   };
   const begin = (r: Load) => { setNaming(r); setName(has(r) ?? ""); setFailed(false); };
   return (
-    <Insight testId="people" title={peopleTitle(rows, figures.people)} note="Work that still waits for a reply, a review or a signature. Letters and other mail are not listed: the app does not know which of them still wait.">
+    <Insight testId="people" title={peopleTitle(rows, figures.people)} note="Work that still waits for a reply, a review or a signature. Letters have their own page. Other mail is not listed: the app does not know which of it still waits.">
       <Stack gap={4}>
         <RankBars rows={rows.map((r) => ({ key: r.id, name: r.label, value: r.open, words: <>{r.open.toLocaleString("en-US")} open, {figures.may_name
           ? <LinkButton weight="semibold" tone="action" onClick={() => begin(r)}>{has(r) ?? "name a person"}{" "}<span className="sr-only">for {r.label}</span></LinkButton> : has(r) ?? "nobody yet"}</> }))} />

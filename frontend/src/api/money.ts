@@ -4,7 +4,7 @@ import { request, type ShapeCheck } from "./client";
 import { isToday, type Today } from "./today";
 
 /** Where a term stands. */
-export interface TermPage { document_id: string; name: string; page: number; /** Empty: its number does not stand near the words. */ clause: string }
+export interface TermPage { document_id: string; name: string; page: number; /** Empty: its number does not stand near the words. */ clause: string; /** The contract's own words there. */ quote?: string }
 export interface MoneyTerms {
   /** The day the terms were read from the contract. */ read_on: string;
   price_usd: number; price_at: TermPage;

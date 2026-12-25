@@ -1,10 +1,10 @@
 /** Money and risk on the Dashboard: an invented contract. The sums and pages are the server's; the page says them, opens the paper and never fills a gap. */
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { readMoney, type Money } from "../../api/money";
 import { MoneyPart } from "./MoneyPart";
-import { dollars } from "./moneyWords";
+import { dollars, paperWord } from "./moneyWords";
 
 vi.mock("../../api/money", () => ({ readMoney: vi.fn(), startMoney: vi.fn() }));
 const at = (clause: string, page = 7) => ({ document_id: "w1", name: "Widget terms", page, clause });
@@ -18,7 +18,7 @@ const MONEY: Money = {
     days: [{ id: "conflicts", day: "2026-03-20", left: 10, at: at("A 2") }], limits: [{ id: "claim_notice", days: 21, at: at("A 5") }],
   },
   reading: { allowed: true, state: "ready", made_at: "2026-03-10T06:00:00Z", headline: "One letter can cost money.", against: "A reply may have gone out.", decide: null, limits: null, dropped: 0, note: null,
-    cards: [{ title: "Widget letter", text: "The contractor wants us to pay.", tone: "risk", questions: [], proven: true, tag: "Contracts team", papers: [{ document_id: "l5", name: "Letter 5", page: 2 }] },
+    cards: [{ title: "Widget letter", text: "The contractor wants us to pay.", tone: "risk", questions: [], proven: true, tag: "Contracts team", papers: [{ document_id: "l5", name: "Letter 5", page: 2, quote: "COMPANY shall pay" }] },
       { title: "Pipe size", text: "A claim is announced.", tone: "risk", questions: [{ id: "q9", ref: "CFC-9" }], proven: false, tag: null, papers: [] }] },
 };
 const answer = (data: Money) => vi.mocked(readMoney).mockResolvedValue({ ok: true, data } as never);
@@ -30,8 +30,16 @@ it("opens with the sum and the next date, and says who acts with one button a ca
   expect(await screen.findByText(/If the plant is not ready for start-up tests on time, the price is cut by at most US\$ 100,000\. The next money date is 20 March 2026, 10 days left/)).toBeInTheDocument();
   const [letter, pipe] = screen.getAllByRole("listitem").filter((li) => li.className.includes("kit-decision"));
   expect(letter).toHaveTextContent("Who: Contracts team");
+  // the page itself, with the words marked: the app's own link is pressed, which `AppFileLinks` opens
+  const pressed: Array<[string | null, string | undefined, string]> = [];
+  const seen = (e: MouseEvent) => { const a = (e.target as Element).closest("a"); if (a) { e.preventDefault(); pressed.push([a.getAttribute("href"), a.dataset.quote, a.title]); } };
+  document.addEventListener("click", seen);
   fireEvent.click(within(letter!).getByRole("button", { name: "Open the paper (see page 2)" }));
-  expect(onOpen).toHaveBeenLastCalledWith({ view: "documents", search: "?open=l5" });
+  fireEvent.click(screen.getAllByRole("button", { name: "A 7, page 7" })[0]!);
+  document.removeEventListener("click", seen);
+  expect(pressed).toEqual([["/api/documents/l5/original#page=2", "COMPANY shall pay", "Open Letter 5"], ["/api/documents/w1/original#page=7", undefined, "Open Widget terms"]]);
+  expect(document.querySelector("a[hidden]")).toBeNull();
+  expect(onOpen).not.toHaveBeenCalled();
   expect(pipe).toHaveTextContent("nobody named yet");
   for (const card of [letter, pipe]) expect(card).toHaveTextContent("Claude\u2019s reading, today at 09:00. The contract person checks it before anyone acts.");
   expect(letter).toHaveTextContent("Risk");
@@ -79,3 +87,29 @@ it("stays away from who may see neither", async () => {
 });
 
 it("writes sums as a manager reads them", () => expect([dollars(2_500_000_000), dollars(12_345_678), dollars(950)]).toEqual(["US$ 2.50 billion", "US$ 12.3 million", "US$ 950"]));
+
+describe("the names of papers on a card", () => {
+  it.each([
+    ["Letters 90001-ABC-XYZ-L-00012 90001-ABC-XYZ-L-00012, b), page 2", 2, "Letter L-00012, page 2"],
+    ["Letters 90001-ABC-XYZ-L-00007 XYZ-TR-P9-L-0003-26, f, page 2", 2, "Letters L-00007 and L-0003-26, page 2"],
+    ["SCHEDULE J, clause 1010, page 308", 308, "Schedule J, 1010, page 308"],
+    ["Invented Plant Project - SCHEDULE A - General Terms, clause 9.6, page 23", 23, "Schedule A, 9.6, page 23"],
+    ["PRO_DOC-123456C-0000-CN-0001-0001_Drain & Vent Rules, page 6", 6, "Drain & Vent Rules, page 6"],
+    ["PRO_GEN_ Oil-Required-First-Filling, page 2", 2, "Oil Required First Filling, page 2"],
+    ["Pump data sheet, Rev 2, page 4", 4, "Pump data sheet, Rev 2, page 4"],
+    ["Design note", null, "Design note"],
+    ["SAES-L-310.pdf, page 5", 5, "SAES-L-310, page 5"],
+    ["PUMP-L-101 line list, page 1", 1, "PUMP-L-101 line list, page 1"],
+    ["CFC-57_Rev A, page 1", 1, "CFC-57_Rev A, page 1"],
+    ["ASTM_A_105_Forgings, page 2", 2, "ASTM_A_105_Forgings, page 2"],
+    ["PRO_DOC-123456C-0000-CN-0001-0001_Rev 07", null, "PRO_DOC-123456C-0000-CN-0001-0001_Rev 07"],
+    ["API_DOC-610_Pumps", null, "API_DOC-610_Pumps"],
+    ["XYZ-CFC_57_Valves", null, "XYZ-CFC_57_Valves"],
+    ["SAES_L_310_Invented title", null, "SAES_L_310_Invented title"],
+    ["Procedure for welding, painting, page 3", 3, "Procedure for welding, painting, page 3"],
+  ])("%s", (name, page, words) => { expect(paperWord(name, page)).toBe(words); });
+
+  it("shows where a long name is cut", () => {
+    expect(paperWord("A very long invented title of a paper about many different things in a plant", 3)).toBe("A very long invented title of a paper about\u2026, page 3");
+  });
+});
