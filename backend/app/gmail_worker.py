@@ -12,7 +12,7 @@ from typing import Any
 
 import httpx
 
-from . import access, attachment_safety, technical_query_bundle, technical_query_files, technical_query_zip
+from . import access, attachment_safety, letter_mail, technical_query_bundle, technical_query_files, technical_query_zip
 from . import upload as upload_mod
 from .config import settings
 from .db import connect
@@ -142,6 +142,24 @@ def take_in(
     return item
 
 
+def _content(client, message, source: dict[str, Any]) -> bytes | None:
+    """An attachment's bytes; None when the message does not give them."""
+    if source.get("attachment_id"):
+        content = client.attachment(message.provider_message_id, source["attachment_id"])
+    elif source.get("inline_data"):
+        encoded = source["inline_data"]
+        content = base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))
+    else:
+        return None
+    if source["size_bytes"] and len(content) != source["size_bytes"]:
+        raise ValueError("the Gmail attachment size did not match its metadata")
+    return content
+
+
+#: The e-mails whose papers Google did not hand over once, while the app looked for a letter.
+_WAITED: set[tuple[str, str]] = set()
+
+
 def _process_message(
     client: GmailApiClient,
     message_id: str,
@@ -169,6 +187,23 @@ def _process_message(
         }
     if why:
         return None
+    fetched: dict[int, bytes | None] = {}
+
+    def content_of(source: dict[str, Any]) -> bytes | None:  # asked for twice, fetched once
+        if id(source) not in fetched:
+            fetched[id(source)] = _content(client, message, source)
+        return fetched[id(source)]
+
+    try:  # a letter is no question: it goes to the letters list
+        letter = letter_mail.take(message, mailbox_id, actor_user_id, admin_role, content_of, lambda: _store_raw_email(client.raw_message(message_id)))
+    except Exception as exc:  # noqa: BLE001 - whatever fails there, the e-mail goes the way it always did
+        if is_transient(exc) and (mailbox_id, message_id) not in _WAITED:
+            _WAITED.add((mailbox_id, message_id))  # Google did not answer: one more try, then it is stored among the questions, never left out
+            raise
+        log.warning("letter mail: not taken as a letter (%s)", type(exc).__name__)
+        letter = None
+    if letter:
+        return {"message_id": message_id, **letter}
     raw_hash, raw_ref = _store_raw_email(client.raw_message(message_id))
     item, duplicate = import_message(
         {
@@ -207,17 +242,9 @@ def _process_message(
             or stored.get("scan_status") in (technical_query_zip.OPENED, technical_query_zip.NOT_OPENED)
         ):
             continue
-        if source.get("attachment_id"):
-            content = client.attachment(
-                message.provider_message_id, source["attachment_id"]
-            )
-        elif source.get("inline_data"):
-            encoded = source["inline_data"]
-            content = base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))
-        else:
+        content = content_of(source)
+        if content is None:
             continue
-        if source["size_bytes"] and len(content) != source["size_bytes"]:
-            raise ValueError("the Gmail attachment size did not match its metadata")
         if technical_query_zip.is_zip(source["filename"]):  # the forms inside are read like any other attachment
             technical_query_zip.open_attachment(item["id"], stored["id"], content, actor_user_id, admin_role)
             continue
