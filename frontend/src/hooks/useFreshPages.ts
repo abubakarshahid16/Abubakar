@@ -21,7 +21,7 @@ async function served(): Promise<string | null> {
 }
 const inSignIn = (e: EventTarget | null) => e instanceof Element && e.closest("main.sign-in") !== null;
 /** A press on the menu only turns the page; any other button may have begun something. */
-const began = (e: Event) => e.type !== "click" || (e.target instanceof Element && e.target.closest("button, a[download]") !== null && e.target.closest("#sidebar-nav") === null);
+const began = (e: Event) => e.type !== "click" || (e.target instanceof Element && e.target.closest('button, a[download], a[href*="/api/"]') !== null && e.target.closest("#sidebar-nav, .new-version") === null);
 const TRIED = "app-version-loaded";
 const signInUntouched = () => [...document.querySelectorAll<HTMLInputElement>("main.sign-in input")].every((i) => i.value === "");
 
@@ -55,8 +55,10 @@ export function useFreshPages(signedOut: boolean, holds: () => boolean, load: ()
     // The page server's client waits for its listeners before it loads the page again: one that never ends keeps the person's work.
     let here = true;
     const wait = () => (here && held() ? new Promise<void>(() => undefined) : undefined);
-    hot.on("vite:ws:disconnect", wait); hot.on("vite:beforeFullReload", wait);
-    return () => { here = false; hot.off?.("vite:ws:disconnect", wait); hot.off?.("vite:beforeFullReload", wait); };
+    // Asked only once the server is back: what was typed while it was away counts too.
+    const back = async () => { while (here && (await served()) === null) await new Promise((r) => setTimeout(r, 1000)); await wait(); };
+    hot.on("vite:ws:disconnect", back); hot.on("vite:beforeFullReload", wait);
+    return () => { here = false; hot.off?.("vite:ws:disconnect", back); hot.off?.("vite:beforeFullReload", wait); };
   }, [held]);
 
   useEffect(() => {

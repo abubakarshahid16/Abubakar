@@ -7,7 +7,7 @@ const load = vi.fn();
 let now = "aaaaaaaaaaaa", hidden = false;
 function Page({ out = false, holds = false }: { out?: boolean; holds?: boolean }) {
   const newer = useFreshPages(out, () => holds, load);
-  return <>{out ? <main className="sign-in"><input aria-label="Email" /></main> : <><input aria-label="Reply" /><button>Ask</button><nav id="sidebar-nav"><button>Chat</button></nav></>}{newer ? <p>newer</p> : null}</>;
+  return <>{out ? <main className="sign-in"><input aria-label="Email" /></main> : <><input aria-label="Reply" /><button>Ask</button><a href="/api/letters/checks.docx" onClick={(e) => e.preventDefault()}>All checks</a><nav id="sidebar-nav"><button>Chat</button></nav></>}{newer ? <p>newer</p> : null}</>;
 }
 const wait = () => act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
 const look = async (away: boolean) => { hidden = away; await act(async () => { fireEvent(document, new Event("visibilitychange")); await vi.advanceTimersByTimeAsync(1); }); };
@@ -43,9 +43,9 @@ it.each([["typed text", false], ["unsaved decisions", true]])("never loads by it
   expect(load).not.toHaveBeenCalled();
 });
 
-it("a pressed button may have begun something, a turn of the page has not", async () => {
+it.each(["Ask", "All checks"])("a press on %s may have begun something, a turn of the page has not", async (what) => {
   const asked = render(<Page />);
-  fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+  fireEvent.click(screen.getByText(what));
   now = "bbbbbbbbbbbb";
   await wait(); await look(true);
   expect(load).not.toHaveBeenCalled();
