@@ -1020,6 +1020,7 @@ class IngestionWorker(ReviewDrain):
             _refresh_page_ledger(doc_id)
             _recognise_correspondence(doc_id)
             _read_register(doc_id)  # a scan with no text: the register still reads its file name
+            _close_new_contract_paper(doc_id)
             return
 
         if row["embedded_count"] >= row["chunk_count"]:
@@ -1051,6 +1052,7 @@ class IngestionWorker(ReviewDrain):
             _recognise_correspondence(doc_id)
             _read_drawing_tags(doc_id)
             _read_register(doc_id)
+            _close_new_contract_paper(doc_id)
             _queue_drawing_pictures(doc_id)
 
 
@@ -1067,6 +1069,13 @@ def _read_register(doc_id: str) -> None:
     from . import document_register_store
 
     document_register_store.on_indexed(doc_id)
+
+
+def _close_new_contract_paper(doc_id: str) -> None:
+    """A new contract paper or letter starts closed to the teams, once the register knows what it is (`admin_only_papers`; it never raises)."""
+    from . import admin_only_papers
+
+    admin_only_papers.on_indexed(doc_id)
 
 
 def _read_drawing_tags(doc_id: str) -> None:

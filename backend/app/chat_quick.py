@@ -280,6 +280,7 @@ def _summary(question: str, *, allowed: frozenset[str], attachments: frozenset[s
     scope = access.AccessScope(user_id=user_id, allowed_document_ids=frozenset(allowed), unrestricted=is_admin, query_attachment_ids=frozenset(attachments))
     if not technical_queries.enabled() or not assistant_today.allowed(scope):
         return None
+    risks = re.search(r"(?i)\b(?:risks?|problems?|issues?)\b", question) is not None
     parts, how, papers = [], [], set()
     for about, name in ((assistant_today.TODAY, "To decide"), (money_terms.READING, "Money and risk")):
         shown = assistant_today.shown(scope, about)
@@ -287,7 +288,8 @@ def _summary(question: str, *, allowed: frozenset[str], attachments: frozenset[s
         if shown["state"] != "ready" or not shown["headline"] or not _of_these_days(shown.get("looked_at") or shown["made_at"]):
             continue
         points = [{"text": f"{c['title']}: {c['text'] or ''}{'' if c['proven'] else ' (no quote stands behind this point)'}{' KJO has answered already: ' + ', '.join(c['answered']) + '.' if c['answered'] else ''}",
-                   "to": f"/technicalQueries/{c['questions'][0]['id']}" if c["questions"] else "/dashboard"} for c in shown["cards"]]  # fmt: skip
+                   "to": f"/technicalQueries/{c['questions'][0]['id']}" if c["questions"] else "/dashboard"}
+                  for c in sorted(shown["cards"], key=lambda c: c["tone"] != "risk")]  # fmt: skip
         # what code could not prove or count, and what changed since, stands with the sentence it is about, as on the Dashboard
         if doubt := " ".join(p for p in ((shown["note"] or "").replace(about.label, "").strip(), shown["trouble"]) if p):
             points.insert(0, {"text": f"Read this first: {doubt}", "to": None})
@@ -300,7 +302,14 @@ def _summary(question: str, *, allowed: frozenset[str], attachments: frozenset[s
         papers |= assistant_today.rests_on(scope, about)
     if not parts:
         return None
-    parts.append(_today(Q._rows(user_id, is_admin, allowed | attachments)))
+    now = _today(Q._rows(user_id, is_admin, allowed | attachments))
+    if risks:  # what can cost money or time; the day's work is another question
+        parts.reverse()
+        how.insert(0, "The cards the AI marked as a risk stand first in each part. Nobody ranked them by money or by chance.")
+    elif re.search(r"(?i)\bhow\b|\bstat|\bsituation\b", question):  # where do we stand: the counts, then what they mean
+        parts.insert(0, now)
+    else:
+        parts.append(now)
     how.append(Q._boundary(is_admin))
     how.append("The counts are the app's own.")
     return _made(question, parts, {"label": "Read everything again now", "ask": DECIDE_ASK, "note": "The AI reads every contractor question again. This takes 2 to 3 minutes."}, how, papers)

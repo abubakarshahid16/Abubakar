@@ -147,3 +147,16 @@ def test_a_letter_or_an_address_asked_about_is_a_question_not_a_form():
         assert not chat_agentic.wants_a_form(question), question
     for question in ("can you write letter for this", "prepare letter to contractor", "i need a letter to the contractor", "give me a draft reply", "pls write reply", "translation in arabic"):
         assert chat_agentic.wants_a_form(question), question
+
+
+def test_a_paper_without_a_stored_name_is_read_like_any_other(monkeypatch):
+    monkeypatch.setattr("app.technical_query_contracts.source_of", lambda conn, d: (None, ""))
+    out = ask(picked=("p1",), each=False, run=session({"cards": [], "evidence": [proof("p1", 1)]}, opens=("p1",)))
+    assert out["analysis"]["evidence"][0]["found"] and out["analysis"]["evidence"][0]["name"]
+
+
+def test_no_second_line_counts_the_papers_otherwise():
+    from app import chat_coverage
+
+    out = ask(run=session({"cards": [card("p1", 1), card("p2", 2)], "evidence": [proof("p1", 1), proof("p2", 2)]}))
+    assert "paper_coverage" not in chat_coverage.attach(out, "summarise these papers", {"p1", "p2"}, chat_coverage.sources_of(out))

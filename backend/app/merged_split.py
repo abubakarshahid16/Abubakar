@@ -480,6 +480,9 @@ def _finish(conn, parent_id: str) -> bool:
             (_now(), parent_id),
         )
     pass_role(parent_id)
+    from . import admin_only_papers
+
+    admin_only_papers.on_indexed(parent_id)  # it may repeat a contract paper or a letter that is held and closed
     return True
 
 
