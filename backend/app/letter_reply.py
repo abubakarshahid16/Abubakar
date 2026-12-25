@@ -38,6 +38,7 @@ from . import (
     technical_query_inbox,
 )
 from .db import connect
+from .states import TERMINAL_STATES
 
 log = logging.getLogger(__name__)
 
@@ -75,7 +76,7 @@ CREATE TABLE IF NOT EXISTS letter_reply_left (letter TEXT PRIMARY KEY, at TEXT N
 
 _RULES = """Before you decide
 - List every request, claim, date, statement and reservation of the contractor's letter. Each one gets an answer, or a plain statement of who gives it and by which route.
-- Search the project letters of both sides on the same matter, also later ones, and open them. Never contradict a letter COMPANY has sent without saying so in the notes.
+- Search the project letters of both sides on the same matter, also later ones, and open them. Never contradict a letter COMPANY has sent without saying so under "decide".
 - Letters on the same matter get one answer. The words of a letter COMPANY has sent are its position and go before any draft. Where the app has written a text for one of them (given below), keep its decision, its date and what it asks for, unless a page proves it wrong, it is marked there as not proven, or a sent letter or a later one says otherwise: then the first entry of "decide" says which letter says what and which has to change. What is still to decide there is not decided here either.
 - For each point open the contract clause that decides it, whole, with its neighbours and exceptions, and the company standard that governs it. Check every clause the contractor cites: a wrong or half-quoted one is corrected in one short sentence with the clause that does govern. For one that is not found write exactly "Clause X of Schedule Y was not found in the contract documents held.", never that it does not exist. Before you write that, look for the paper's other editions and other file names; when another edition holds the clause, the letter says which one.
 - The contract says which paper goes before which, and which edition of a standard applies. Use the revision in force.
@@ -121,8 +122,8 @@ BRIEF = {
            "request answered; does it answer what was asked, and not the opposite; is every clause, date and letter number right; does it take on, admit or "
            "waive anything it should not, or deny a duty of COMPANY; does it clash with another letter; is a later letter changing the picture. "
            "A signature, the layout and the wording's style are no faults. The task says whether the letter is shown as sent. "
-           "Sent: judge it by what was known on its own date; what came later goes to the notes and begins with \"Since then:\", and when it calls for a new letter that is the first "
-           "entry of decide. Not shown as sent: it can still be changed, so anything later that changes the answer is a finding.\n\n"
+           "Sent: judge it by what was known on its own date; what came later goes to the notes and begins with \"Since then:\", and when it calls for a new letter that is an "
+           "entry of decide. The corrected text would go out as a new letter, so it may use what is known today. Not shown as sent: it can still be changed, so anything later that changes the answer is a finding.\n\n"
            "A finding is a fault that changes what the contractor reads as COMPANY's decision, has to do, or can claim. A small improvement goes to the notes and begins with "
            "\"Small point:\"; it does not count for the result and is no reason to change a letter without a finding. The result is right when there is no finding; it is wrong only when "
            "a decision, a clause, a date or an instruction in the text is itself wrong, turns the matter round or gives a right away; it is incomplete when what stands there "
@@ -242,11 +243,15 @@ def _same_matter(conn, rows: list[dict[str, Any]], row: dict[str, Any], readable
             continue
         made, name = kept["made"], names[x]["reference"]
         if kept["kind"] == CHECK and letter_reply_checks.shown_as_sent(names[x]):
-            what = f"COMPANY letter {name} WAS SENT, and its own words are COMPANY's position: open it. The app's check of it (result: {made['result']}) proposes these other words, which the contractor does not hold:"
+            if made["result"] == letter_reply_checks.RIGHT:
+                out.append(f"COMPANY letter {name} WAS SENT, and the app's check found it right: open it.")
+                continue
+            what = f"COMPANY letter {name} WAS SENT, and its own words are COMPANY's position: open it. The app's check of it ({made['verdict']}) proposes these other words, which the contractor does not hold:"
         else:
             what = f"{'The text of COMPANY letter' if kept['kind'] == CHECK else 'The reply to'} {name}, {'its words approved by a person' if kept['approved_at'] else 'a draft'}, not sent:"
-        decide = "\n".join(f"- {letter_reply_checks.clean(d)}" for d in made["decide"])
-        doubt = "\n".join(f"- {letter_reply_checks.clean(d)}" for d in made["faults"])
+        open_, doubts = ([], []) if kept["approved_at"] else (made["decide"], made["faults"])  # a person settled them before the approval
+        decide = "\n".join(f"- {letter_reply_checks.clean(d)}" for d in open_)
+        doubt = "\n".join(f"- {letter_reply_checks.clean(d)}" for d in doubts)
         out.append(f"{what}\n{letter_reply_checks.clean(made['letter'])}" + (f"\nStill to decide:\n{decide}" if decide else "") + (f"\nNot proven in it:\n{doubt}" if doubt else ""))
     return "WHAT THE APP WROTE FOR LETTERS ON THE SAME MATTER (the contractor has none of these texts: never name or quote them in the letter):\n\n" + "\n\n".join(out) if out else ""
 
@@ -313,7 +318,7 @@ def _write(job: Job) -> dict[str, Any]:
     got = claude_session.run(BRIEF[job.kind], "\n\n".join([*told, *([same] if same else []), *([old + remark] if remark else [])]), reader, step=STEP, feature=claude_host.TECHNICAL_QUERY, seconds=SECONDS, stop=job.stop, heard=heard)
     if got.ended != claude_session.FINISHED:
         raise technical_query_direct.NotWritten(got.ended)
-    made = letter_reply_checks.made(got.text, job.kind == CHECK, reader, "\n".join([*told, remark]), rows)  # no text the app wrote itself proves a number
+    made = letter_reply_checks.made(got.text, job.kind == CHECK, reader, "\n".join([*told, remark]), rows, letter_reply_checks.shown_as_sent(row))  # no text the app wrote itself proves a number
     made = letter_reply_checks.again({**made, "kept_back": got.kept_back}, rows)
     made |= {"pages": len(reader.opened), "papers": len({d for d, _p in reader.opened}), "rests": sorted(gate.given)}
     return {"made": made, "model": got.model, "seconds": got.seconds}
@@ -353,7 +358,7 @@ def _work() -> None:
                 _fail(job, str(exc))
         except Exception as exc:  # noqa: BLE001 - said on the page; only the kind of fault is logged
             log.warning("a letter could not be written (%s)", type(exc).__name__)
-            _failed[job.letter] = FAILED.format(why="a fault in the app")
+            _fail(job, "a fault in the app")
 
 
 def _fail(job: Job, why: str) -> None:
@@ -364,7 +369,10 @@ def _fail(job: Job, why: str) -> None:
         for j in (job, *also):
             _failed[j.letter] = FAILED.format(why=_WHY.get(why, why))
     if why not in _ENDS_ALL:
-        _leave(job.letter)
+        try:
+            _leave(job.letter)
+        except Exception as exc:  # noqa: BLE001 - the line of letters goes on; at worst this one is begun once more after a restart
+            log.warning("a failed letter was not noted (%s)", type(exc).__name__)
 
 
 def _store(conn, letter: str, kind: str, document_id: str, made: dict, actor: str | None, *, remark=None, model=None, seconds=None, by_person=False) -> None:
@@ -418,7 +426,8 @@ def _leave(letter: str) -> None:
 
 def _files_on_their_way(conn) -> set[str]:
     """The letters with a file, their own or an attachment's, that the library is still reading."""
-    names = conn.execute("SELECT filename FROM documents WHERE status NOT IN ('ready','no_searchable_content','failed','stopped')")
+    done = json.dumps(sorted(TERMINAL_STATES))
+    names = conn.execute("SELECT filename FROM documents WHERE status NOT IN (SELECT value FROM json_each(?))", (done,))
     return {letters.key(n) for (name,) in names for n in letter_reader.numbers((name or "").replace("_", " "))}
 
 
@@ -449,12 +458,12 @@ def for_new_letters() -> int:
 
 
 def stop(letter: str) -> None:
-    _leave(letter)
     with _lock:
         for job in [j for j in _queue if j.letter == letter]:
             _queue.remove(job)
         if _now and _now.letter == letter:
             _now.stop.set()
+    _leave(letter)
 
 
 # ------------------------------------------------------------------------------------------------------------- what a person decides

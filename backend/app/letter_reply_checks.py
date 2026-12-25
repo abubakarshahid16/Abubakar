@@ -18,8 +18,9 @@ _MARK = re.compile(r"\[S(\d{1,3})\]")
 _MARKS = re.compile(r"[\[\u3010]\s*(S\s?\d{1,3}(?:\s*(?:,|;|&|and|to|-|\u2013)\s*S?\s?\d{1,3}\b)*)(?:\s*[,;]?\s*(?:pages?|pp?\.)\s*\d[\d ,\u2013-]*)?\s*[\]\u3011]", re.IGNORECASE)
 _SPAN = re.compile(r"(\d{1,3})\s*(?:-|\u2013|to)\s*S?\s?(\d{1,3})", re.IGNORECASE)
 #: A place COMPANY fills in: whatever stands in square brackets and is no source mark, closed or not; the asked words in round ones; a line to write on.
-_BLANK = re.compile(r"\[(?!S\d{1,3}\])[^\[\]]{0,400}\]?|\(\s*COMPANY (?:to|has to|must) (?:fill|insert|complete|add|confirm)\b[^()]{0,400}\)?|[<{]\s*COMPANY\b[^<>{}]{0,400}|\bTB[CD]\b|_{3,}", re.IGNORECASE)
+_BLANK = re.compile(r"\[(?!S\d{1,3}\])[^\[\]]{0,400}\]?|\(\s*COMPANY (?:to|has to|must) (?:(?:fill|insert|complete|add)\b|confirm\s*:)[^()]{0,400}\)?|[<{]\s*COMPANY\b[^<>{}]{0,400}|\bTB[CD]\b|_{3,}", re.IGNORECASE)
 _DECIDE = re.compile(r"^(?:\[S\d{1,3}\]|[\W\d_])*decide first\b\W*", re.IGNORECASE)
+_LATER = re.compile(r"^\W*since then\b", re.IGNORECASE)
 _SENT = re.compile(r"\b(?:closed|open|issued|sent|transmitted|delivered)\b", re.IGNORECASE)
 _NOT_SENT = re.compile(r"\b(?:not|to be|yet|unsent|sign|draft\w*|review|cancel\w*|hold|pending|await\w*|approv\w*|intern\w*)\b", re.IGNORECASE)
 RIGHT, INCOMPLETE, WRONG, UNCLEAR = "right", "incomplete", "wrong", "unclear"
@@ -101,7 +102,15 @@ def _clause(said: str) -> str:
     return number.group(0) if number else said
 
 
-def made(text: str, check: bool, reader, held: str, rows: list[dict[str, Any]]) -> dict[str, Any]:
+def _other_words(letter: str, held: str) -> bool:
+    """A letter given back as right whose words are for a good part not those of the pages it was given."""
+    said, there = (re.findall(r"\w+", x.lower()) for x in (_MARK.sub("", letter), held))
+    runs = [tuple(said[i : i + 4]) for i in range(len(said) - 3)]
+    known = {tuple(there[i : i + 4]) for i in range(len(there) - 3)}
+    return bool(runs) and sum(r in known for r in runs) < 0.8 * len(runs)
+
+
+def made(text: str, check: bool, reader, held: str, rows: list[dict[str, Any]], sent: bool = False) -> dict[str, Any]:
     """The AI's answer as it is stored and shown. `held`: the words it was given beside the opened pages, without an earlier text of its own.
     Raises `NotWritten` when it is not the form asked for."""
     form, round_it = _form(text)
@@ -109,12 +118,13 @@ def made(text: str, check: bool, reader, held: str, rows: list[dict[str, Any]]) 
     round_it = "; ".join(x for x in (round_it, _text({k: v for k, v in form.items() if k not in known}, named=True)) if x)  # a field nobody asked for is said
     findings = _lines(form.get("findings")) if check else []
     result = verdict = None
+    notes = _lines(form["notes"])
     if check:
         said = _text(form.get("result")).lower().strip(" .")
         why = " ".join(_MARK.sub("", _marks(_text(form.get("why")))).split())
-        result = said if said in (INCOMPLETE, WRONG) or (said == RIGHT and not findings) else UNCLEAR  # "right" beside a fault is not right
+        result = said if said in (INCOMPLETE, WRONG) or (said == RIGHT and not findings and (sent or not any(_LATER.match(x) for x in notes))) else UNCLEAR
+        # "right" beside a fault is not right, nor is a letter still to go out that something later has overtaken
         verdict = f"{'No clear result' if result == UNCLEAR else said.capitalize()}{f': {why}' if why else ''}"
-    notes = _lines(form["notes"])
     letter = _text(form["letter"] if not isinstance(form["letter"], list) else "\n\n".join(_entries(form["letter"]))).replace("\\n", "\n")
     listed = _sources(form["sources"] if isinstance(form["sources"], list) else [])
     # a mark in round brackets; "(S355)" is a grade of steel, not a mark, unless the answer lists such a source
@@ -130,7 +140,7 @@ def made(text: str, check: bool, reader, held: str, rows: list[dict[str, Any]]) 
                             "quote": got["words"] or s["quote"], "found": "yes" if got["words"] else "picture" if got["seen"] else "no", "clause_seen": got["clause_seen"]})  # fmt: skip
         opened = " ".join(D._page_text(conn, d, p, p) for d, p in sorted(reader.opened))
     said = {
-        "result": result, "verdict": verdict, "findings": findings, "subject": _text(form["subject"]), "references": _entries(form["references"]), "letter": letter, "round_it": "" if _LEAD_IN.match(round_it) else round_it,
+        "result": result, "verdict": verdict, "findings": findings, "subject": _text(form["subject"]), "references": _entries(form["references"]), "letter": letter, "other_words": result == RIGHT and _other_words(letter, held), "round_it": "" if _LEAD_IN.match(round_it) else round_it,
         "decide": [_DECIDE.sub("", x) or x for x in [*_lines(form["decide"]), *(x for x in notes if _DECIDE.match(x))]], "notes": [x for x in notes if not _DECIDE.match(x)], "sources": sources,
         "numbers": D.lone_numbers(re.sub(r"(?m)^\s*\d{1,2}[.)]\s", "", _marks(letter)), f"{opened} {held}"),
     }  # fmt: skip
@@ -154,6 +164,8 @@ def again(said: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
     faults = []
     if said.get("result") == UNCLEAR:
         faults.append("The AI gave no clear result for this letter. Read what it says before you rely on it.")
+    if said.get("other_words"):
+        faults.append("The AI calls the letter right, but gave back other words than COMPANY's own. Use COMPANY's own letter.")
     if said.get("round_it"):
         faults.append(f"The AI wrote this beside its answer: {said['round_it']}")
     if left := re.findall(r"\(\s*S\d{1,3}\b[^()]{0,40}\)", letter):

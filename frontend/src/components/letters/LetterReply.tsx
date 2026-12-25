@@ -43,7 +43,8 @@ const unsaved = new Map<string, Unsaved>();
 const wishes = new Map<string, { words: string; asked: number | null }>();
 
 /** "[COMPANY to confirm: 9 December 2031]": a date the AI proposes, taken with one press. Anything else is written by a person. */
-const PROPOSED = /^\[\s*COMPANY to confirm:\s*(\d{1,2} [A-Z][a-z]+ \d{4}|[A-Z][a-z]+ \d{1,2}, \d{4})\s*\]$/i;
+const MONTH = "(?:January|February|March|April|May|June|July|August|September|October|November|December)";
+const PROPOSED = new RegExp(`^\\[\\s*COMPANY to confirm:\\s*(\\d{1,2} ${MONTH} \\d{4}|${MONTH} \\d{1,2}, \\d{4})\\s*\\]$`);
 /** A blank stands in the list with single spaces, in the letter perhaps over a line's end. */
 const taken = (text: string, blank: string, value: string) =>
   text.replace(new RegExp(blank.split(" ").map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+"), "g"), () => value);

@@ -522,7 +522,7 @@ def test_a_letter_of_ours_that_was_sent_goes_before_the_apps_correction_of_it(ai
     rows, _left = letter_log.read(_log(("XYZ-AB-PKG9-L-0014-31", None, None, "Response", None, None, None, None, None, "Closed"), sheet="OUT"))
     letters.load_log(rows, None)
     _write()
-    assert "XYZ-AB-PKG9-L-0014-31 WAS SENT" in ai[0][-1][1] and "result: wrong" in ai[0][-1][1]
+    assert "XYZ-AB-PKG9-L-0014-31 WAS SENT" in ai[0][-1][1] and "(Wrong: It pays.)" in ai[0][-1][1]
     _write(ours)
     assert "TO CHECK, SHOWN AS SENT" in ai[0][-1][1]
 
@@ -531,6 +531,39 @@ def test_a_field_nobody_asked_for_is_said_and_a_place_in_round_brackets_holds(ai
     ai[1][:] = [_said("Send it by (COMPANY to confirm: 9 December 2031). [S1]", summary="It must not go out.")]
     text = _write()["text"]
     assert any("It must not go out." in f for f in text["faults"]) and text["blanks"] == ["(COMPANY to confirm: 9 December 2031)"]
+    ai[1][:] = [_said("CONTRACTOR writes again (COMPANY to confirm receipt in 3 days). [S1]")]
+    assert _write()["text"]["blanks"] == []
+
+
+@pytest.mark.parametrize(("letter", "notes", "result", "said"), [
+    ("COMPANY sends the data sheet.", [], "right", ""),
+    ("Totally different words, COMPANY pays within seven days.", [], "right", "other words"),
+    ("COMPANY sends the data sheet.", ["Since then: CONTRACTOR withdrew it."], "unclear", "no clear result"),
+])
+def test_right_holds_only_for_companys_own_words_that_nothing_overtook(ai, letter, notes, result, said):
+    _paper("o14", "XYZ-AB-PKG9-L-0014-31.pdf", _out())
+    letters.read_files()
+    ours = next(r for r in api._list(ALL())["rows"] if r["side"] == "out")["letter"]
+    ai[1][:] = [_said(letter, result="right", why="It holds.", findings=[], notes=notes)]
+    text = _write(ours)["text"]
+    assert text["result"] == result and (said in " ".join(text["faults"]) if said else text["faults"] == [])
+
+
+def test_points_a_person_settled_are_not_open_again_for_the_next_letter(ai):
+    _paper("o14", "XYZ-AB-PKG9-L-0014-31.pdf", _out())
+    letters.read_files()
+    ai[1][:] = [_said(decide=["Who pays?"])]
+    _write()
+    api.approve_draft(KEY, api.ApproveIn(version=1, settled=True), ALL())
+    _write(next(r for r in api._list(ALL())["rows"] if r["side"] == "out")["letter"])
+    assert "approved by a person" in ai[0][-1][1] and "Who pays?" not in ai[0][-1][1]
+
+
+def test_a_fault_of_the_database_while_a_failure_is_noted_does_not_end_the_line(ai, monkeypatch):
+    monkeypatch.setattr(letter_reply, "_leave", lambda _x: 1 / 0)
+    ai[1][:] = ["no letter", _said()]
+    assert _write()["failed"] and letter_reply._worker is None
+    assert _write()["text"]["version"] == 1
 
 
 def test_a_persons_name_in_a_letter_stays_as_it_is():
