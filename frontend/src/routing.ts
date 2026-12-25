@@ -1,3 +1,4 @@
+import { APP_NAME } from "./brand";
 import type { ViewId } from "./components/Shell";
 
 /** Order 95 piece 3 / order 104: the review inbox (/review/inbox) stays off
@@ -121,7 +122,7 @@ export const asksLate = (search: string): boolean => new URLSearchParams(search)
 export const asksLetters = (search: string): boolean => new URLSearchParams(search).get("kind")?.toUpperCase() === "LETTER";
 
 export function titleForView(view: ViewId, search = ""): string {
-  return `${view === "technicalQueries" && asksLetters(search) ? "Letters" : titles[view]} · RAG Intelligence System`;
+  return `${view === "technicalQueries" && asksLetters(search) ? "Letters" : titles[view]} · ${APP_NAME}`;
 }
 
 export function parseRoute(pathname: string): AppRoute {
