@@ -194,7 +194,7 @@ function Written({ draft, letter: x, text: t, busy, press, onWrite, editing, onE
       </Stack>
     </Fold>
   </Stack>;
-  if (x.replies.length > 0) return <Stack gap={4}>
+  if (!ours && x.replies.length > 0) return <Stack gap={4}>
     <Notice tone="warn" title="Only to compare">{x.replies.some((r) => r.link === "confirmed") ? "This letter has a reply on record already" : "A letter that may be the reply was found"}. Do not send this text as well.</Notice>
     <ReadBeside paper={paper} beside={beside} />
   </Stack>;

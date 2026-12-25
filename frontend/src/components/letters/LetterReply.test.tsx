@@ -247,3 +247,11 @@ it("a check by e-mail that never went is not called done, and a text beside a re
   expect(await screen.findByText(/Do not send this text as well/)).toBeTruthy();
   expect(screen.queryByText(/sign it and send it yourself/)).toBeNull();
 });
+
+it("our own letter that the contractor answered keeps its corrected text to use", async () => {
+  api.draft.mockImplementation(() => ok(draft({ kind: "check" }, { result: "wrong", verdict: "One number is wrong.", blanks: [], decide: [], choices: [], faults: [] })));
+  render(<LetterReplyPart letter={letter({ side: "out", replies: [{ letter: "99001-ABCDE-XYZ-L-15", link: "confirmed" }] as unknown as Letter["replies"] })} />);
+  expect(await screen.findByRole("heading", { name: "Is this letter right?" })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Approve the words" })).toBeTruthy();
+  expect(screen.queryByText(/Do not send this text as well/)).toBeNull();
+});
