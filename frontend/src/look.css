@@ -163,19 +163,19 @@
 
 /* THE WHOLE MENU IN ONE WINDOW (owner, 25 Dec 2026: "side bar problem"): twelve lines and the foot fit without a scroll bar of their own;
    a lower window gets lower lines. The layout test measures it. */
-@media (min-width: 768px) and (max-height: 860px) {
+@media (min-width: 768px) and (max-height: 900px) {
   :root[data-look="new"] #sidebar-nav .menu-item { min-height: 36px; padding-block: 4px; font-size: 0.875rem; }
   :root[data-look="new"] #sidebar-nav .menu-name { padding-block: 14px 8px; }
   :root[data-look="new"] #sidebar-nav .menu-list { padding-bottom: 8px; }
   :root[data-look="new"] #sidebar-nav .menu-rule { margin-top: 6px; padding-top: 6px; }
 }
-@media (min-width: 768px) and (max-height: 720px) {
+@media (min-width: 768px) and (max-height: 780px) {
   :root[data-look="new"] #sidebar-nav .menu-item { min-height: 28px; padding-block: 2px; }
   :root[data-look="new"] #sidebar-nav .menu-name { padding-block: 8px 4px; }
   :root[data-look="new"] #sidebar-nav .menu-name__line { display: none; }
   :root[data-look="new"] #sidebar-nav .menu-foot { padding-block: 8px; }
 }
-@media (min-width: 768px) and (max-height: 600px) {
+@media (min-width: 768px) and (max-height: 640px) {
   :root[data-look="new"] #sidebar-nav .menu-item { min-height: 24px; padding-block: 0; }
 }
 
