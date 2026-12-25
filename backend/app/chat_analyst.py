@@ -110,7 +110,7 @@ A quote is copied word for word, one unbroken passage of 6 to 60 words. A questi
 #: Several papers in one summary (owner, 25 Dec 2026: ten papers together): added to the task, it changes the form above.
 EACH = """THIS IS A SUMMARY OF SEVERAL PAPERS. Open every one of them; ask for several papers in one step. In a long paper read its contents first, then the pages that decide what it asks, what it costs or what can go wrong. Change the form in these points:
 - "headline": what a manager must know of these papers together, at most 35 words.
-- "cards": exactly one for each paper, in the order they are named, at most 20: {"document_id": "...", "title": "what the paper is, at most 7 words", "text": "what it settles and the one or two points that matter most for the project, with their figures, at most 45 words", "tag": "at most 5 words, or empty", "tone": as above, "sources": [1]}.
+- "cards": exactly one for each paper, in the order they are named, at most 20: {"document_id": "...", "title": "what the paper is, at most 7 words", "text": "what it settles and the one or two points that matter most for the project, with their figures, at most 45 words; a rate or limit that has steps is given with all its steps, and a right that holds only under a condition is given with that condition", "tag": "at most 5 words, or empty", "tone": as above, "sources": [1]}.
 - "watch": at most 5 {"text": "one risk, open point or contradiction between these papers and who should act, at most 30 words", "sources": [2]}, the most serious first; [] when there is none.
 - "why" and "decide" may stay empty: never repeat a card there.
 - "evidence": one or two for each paper, at most 45 in all. A card or a watch point without a source from the opened page is marked as not proven.
@@ -780,7 +780,7 @@ def checked(text: str, records: Listed, reader, task: str, each: bool = False) -
                 if where not in ("asks", "form"):  # our own draft and a line of the app say what they say; they prove nothing about the project
                     continue
             elif str(e.get("document_id") or "") in reader.ids:
-                source = {"document_id": str(e["document_id"]), "page": min(max(_whole(e.get("page")) or 0, 0), PAGE_MAX), "clause": _said(e.get("clause"), 40), "quote": quote, "picture": False}
+                source = {"document_id": str(e["document_id"]), "page": min(max(_whole(e.get("page")) or 0, 0), PAGE_MAX), "clause": _said(e.get("clause"), 40), "quote": quote, "picture": False, "paper": ""}
                 source = D.checked_source(conn, source, reader)
                 if not _clause_there(conn, source):
                     source["clause"] = ""  # a clause that does not stand near the words is not shown
