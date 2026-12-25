@@ -387,7 +387,7 @@ def library_question(question: str) -> bool:
 
 
 #: Another form than an answer in cards: a drawing, a table, a list, a summary, papers side by side. The investigation gives those.
-_OTHER_FORM = re.compile(r"(?i)\b(?:charts?|gantt|timelines?|graphs?|draw|diagrams?|sketch|pictures?|plot|(?:a|as|in)\s+tables?|compar\w+|summar\w+|overview|(?:a|as|in)\s+lists?)\b|^\W*(?:please\s+)?list\b")
+_OTHER_FORM = re.compile(r"(?i)\b(?:charts?|gantt|timelines?|graphs?|draw|diagrams?|sketch|pictures?|plot|tabulat\w+|(?:a|as|in)\s+tables?|compar\w+|summar\w+|overview|(?:a|as|in)\s+lists?)\b|^\W*(?:please\s+)?list\b")
 
 
 def asks_the_papers(question: str) -> bool:

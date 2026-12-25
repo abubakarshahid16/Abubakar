@@ -617,3 +617,11 @@ def test_e9_words_are_never_cut_out_of_a_sentence(text, whole):
     # "After the Letter of Intent comes [60], then Schedule A" left out the paper that ranks third (live, 25 Dec 2026)
     clean, _verification, _claims, _removed = answer.verify_claims(text, P, evidence_labels=True)
     assert whole in clean, clean
+
+
+def test_e9_many_citations_in_a_row_are_read_at_once():
+    began = time.monotonic()
+    assert not answer_sections.needs_words("The plan comes " + "[S1] , and " * 5000 + "and it is late")
+    assert answer_sections.needs_words('It comes [S1 "Schedule X"], [S2 "Schedule Y"] and ')
+    assert not answer_sections.needs_words("The plan that the Contract names", "the plan that the contract names")  # said already
+    assert time.monotonic() - began < 1

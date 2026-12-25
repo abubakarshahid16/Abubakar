@@ -53,7 +53,7 @@ describe("the thinking answer", () => {
   });
 
   it("shows a sum the app did again, quietly, apart from what is not proven", () => {
-    show({ payload: { analysis: { ...analysis, sums: [{ result: "400", sum: "0.2 ÷ 100 × 1,400,000 ÷ 7" }] } } } as unknown as Partial<Message>);
+    show({ payload: { analysis: { ...analysis, sums: [{ result: "400", sum: "0.2 ÷ 100 × 1,400,000 ÷ 7", about: false }] } } } as unknown as Partial<Message>);
     expect(screen.getByText(/Calculated again by the app/)).toHaveTextContent("400 = 0.2 ÷ 100 × 1,400,000 ÷ 7.");
     expect(screen.getByText("450").closest("p")).toHaveTextContent("Check before using: 450");
   });

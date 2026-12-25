@@ -2115,7 +2115,7 @@ def verify_claims(text: str, passages: list[dict], *,
             image_cites = {m.start() for m in from_image}
             if told and names_a_source(segment, basis_lines):  # a quote a sentence says in its own words: its number alone here too
                 image_cites |= {m.start() for m in cites if _quote_key(m) in told}
-            inside = {m.start() for m in cites if labelled and m.group(2) and answer_sections.needs_words(segment[:m.start()])}  # never cut out of the sentence
+            inside = {m.start() for m in cites if labelled and m.group(2) and answer_sections.needs_words(segment[:m.start()], m.group(2))}  # never cut out of the sentence
 
             def cite_shown(m: re.Match, seg: str = segment, img: set = image_cites, inside: set = inside) -> str:
                 if m.start() in inside:  # a picture's words are the AI's reading, so without quotation marks

@@ -697,33 +697,42 @@ _TURNS = frozenset({7.0, 12.0, 24.0, 100.0, 365.0, 1000.0, 1000000.0})
 _DOES = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv}
 
 
-def _worked_out(said: Any, unproven: list[str], held: str) -> list[dict[str, str]]:
+def _worked_out(said: Any, unproven: list[str], held: str) -> list[dict[str, Any]]:
     """The sums Claude names for a number no page prints ("0.1 / 100 * 11,800,000 / 7"), done again by code. Only the four rules of
-    arithmetic, only with numbers that stand on an opened page, and only when the result agrees: a right sum looked like a fault (live,
-    25 Dec 2026). A person still judges whether these are the right numbers to use, so the sum is shown."""
-    printed = {k for k in numparse.number_keys(held) if isinstance(k, float)} | _TURNS
+    arithmetic, only with numbers that stand on an opened page (at least one of them), and only when the result agrees to the last figure
+    given: a right sum looked like a fault (live, 25 Dec 2026). A person still judges whether these are the right numbers to use, so the
+    sum is shown, written from what code read, never in Claude's own words; `about`: the result is rounded."""
+    printed = {k for k in numparse.number_keys(held) if isinstance(k, float)}
 
-    def value(node: ast.AST) -> float:
-        if isinstance(node, ast.Constant) and type(node.value) in (int, float) and float(node.value) in printed:
+    def value(node: ast.AST, used: set[float]) -> float:
+        if isinstance(node, ast.Constant) and type(node.value) in (int, float) and float(node.value) in printed | _TURNS:
+            used.add(float(node.value))
             return float(node.value)
         if isinstance(node, ast.BinOp) and type(node.op) in _DOES:
-            return _DOES[type(node.op)](value(node.left), value(node.right))
+            return _DOES[type(node.op)](value(node.left, used), value(node.right, used))
         raise ValueError("not a sum of printed numbers")
 
-    done: list[dict[str, str]] = []
+    done: list[dict[str, Any]] = []
     for s in _dicts(said, 8):
         result, way = _said(s.get("result"), 24), _said(s.get("sum"), 80)
         shown = next((n for n in unproven if numparse.as_number(n) == numparse.as_number(result)), None) if result else None
         if shown is None or any(d["result"] == shown for d in done):
             continue
+        way = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", way).replace("\u00d7", "*").replace("\u00f7", "/")
+        used: set[float] = set()
         try:
-            tree = ast.parse(re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", way).replace("\u00d7", "*").replace("\u00f7", "/").replace("%", "/100"), mode="eval").body
-            exact = value(tree)
+            tree = ast.parse(re.sub(r"(\d+(?:\.\d+)?)\s*%", r"(\1/100)", way), mode="eval").body
+            exact = value(tree, used)
         except (SyntaxError, ValueError, ZeroDivisionError, OverflowError, RecursionError, MemoryError):
             continue
         stated = numparse.as_number(shown)
-        if isinstance(tree, ast.BinOp) and stated and abs(exact - stated) <= abs(stated) * 0.005:
-            done.append({"result": shown, "sum": way.replace("*", "\u00d7").replace("/", "\u00f7")})
+        if not isinstance(tree, ast.BinOp) or not stated or not used - _TURNS:
+            continue
+        figures = re.sub(r"[^\d.]", "", shown)
+        step = 10.0 ** -len(figures.partition(".")[2]) if "." in figures else 10.0 ** (len(figures) - len(figures.rstrip("0")))  # 235,000 is given to the thousand
+        if abs(exact - stated) <= min(step / 2, abs(stated) * 0.005) + 1e-9:
+            plain = re.sub(r"\d+(?:\.\d+)?", lambda m: f"{int(m[0]):,}" if m[0].isdigit() else m[0], ast.unparse(tree))
+            done.append({"result": shown, "sum": plain.replace("*", "\u00d7").replace("/", "\u00f7"), "about": abs(exact - stated) > 1e-6})
     return done
 
 
@@ -760,7 +769,7 @@ def as_text(a: dict[str, Any]) -> str:
     if a["against"]:
         lines.append(f"\nWhat speaks against this: {a['against']}")
     if a.get("sums"):
-        lines.append("\nCalculated again by the app from numbers on the opened pages: " + "; ".join(f"{s['result']} = {s['sum']}" for s in a["sums"]))
+        lines.append("\nCalculated again by the app from numbers on the opened pages: " + "; ".join(f"{s['result']} {'is about' if s['about'] else '='} {s['sum']}" for s in a["sums"]))
     if doubtful := [*a["unchecked"], *a["uncounted"]]:
         lines.append(f"\nWorked out by Claude or not found on a page, so check before using: {', '.join(doubtful)}")
     if a["settled"]:

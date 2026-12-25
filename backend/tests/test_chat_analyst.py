@@ -585,6 +585,8 @@ def test_a4_a_group_by_standing_and_words_with_a_gap_hold():
         ("__import__('os').getpid()", False),
         ("1400000 / (7 - 7)", False),
         ("(" * 79, False),
+        ("100 * 100 / 24", False),  # no number of a page in it
+        ("400", False),
     ],
 )
 def test_a3_a_number_worked_out_is_calculated_again_by_code(way, right):
@@ -597,6 +599,13 @@ def test_a3_a_number_worked_out_is_calculated_again_by_code(way, right):
 def test_a3_a_sum_never_clears_a_number_it_does_not_give():
     page = "The price is 1,400,000 and the rate is 0.2 % for each week."
     assert chat_analyst._worked_out([{"result": "450", "sum": "0.2/100*1400000/7"}], ["450", "400"], page) == []
+    price = "The price is 1,200,000 and the rate is 10 %."
+    assert chat_analyst._worked_out([{"result": "8,400", "sum": "7*12*100"}], ["8,400"], price) == []
+    assert chat_analyst._worked_out([{"result": "1,205,000", "sum": "1200000*100/100"}], ["1,205,000"], price) == []  # given to the thousand, 5,000 off
+    assert chat_analyst._worked_out([{"result": "120,000", "sum": "1,200,000 * 10% # the contract says so"}], ["120,000"], price) == [
+        {"result": "120,000", "sum": "1,200,000 \u00d7 (10 \u00f7 100)", "about": False}]  # fmt: skip
+    assert chat_analyst._worked_out([{"result": "12,000,000", "sum": "1200000 / 10%"}], ["12,000,000"], price)
+    assert chat_analyst._worked_out([{"result": "171,000", "sum": "1200000 / 7"}], ["171,000"], price)[0]["about"] is True
     assert chat_analyst._worked_out("no list", ["400"], page) == [] == chat_analyst._worked_out([{"sum": "1400000/7"}], ["400"], page)
     got = ask({"headline": "It costs 450 a day.", "sums": [{"result": "450", "sum": "90 * 5"}]})["analysis"]
     assert got["unchecked"] == ["450"] and got["sums"] == []

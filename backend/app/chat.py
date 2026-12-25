@@ -753,7 +753,7 @@ _PAYLOAD_KEYS = (
     "query_records",
     # ... and what its analyst found, for the screen's cards (`chat_analyst`): its papers are `context_document_ids`, so a revoked grant withholds it
     "analysis",
-    # ... and a known question's answer, for the screen's points and its next step (`chat_quick`): counts, no document's name or text
+    # ... and a known question's answer, for the screen's points and its next step (`chat_quick`): counts; a paper it names is in `context_document_ids`
     "quick",
 )
 
