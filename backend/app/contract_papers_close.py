@@ -115,7 +115,10 @@ def _why(conn) -> dict[str, tuple[str, bool]]:
     }
     # asked of every paper, the second copy of one that is held twice too: a copy can be read as well
     kinds = document_register_list._kinds(
-        conn, set(about), access.unrestricted_scope().allowed_document_ids
+        conn,
+        set(about),
+        access.unrestricted_scope().allowed_document_ids,
+        sheets=False,  # a loose sheet of unknown kind is proposed as unknown, never ticked as the contract
     )
     read_as_letter = (
         {
