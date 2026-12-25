@@ -96,7 +96,7 @@ class LetterOut(BaseModel):
     mails: list[LetterMailOut]
     #: What it asks and what it can cost, for administrators; null: not read by the AI yet.
     asks: LetterAsksOut | None = None
-    #: The app's own reply or check, for administrators: waiting, writing, written, approved; for a letter of ours its verdict in one word.
+    #: The app's own reply or check, for administrators: waiting, writing, failed, written, approved; for a letter of ours right, incomplete, wrong or unclear.
     draft: str | None = None
 
 
@@ -136,7 +136,8 @@ class LetterTextOut(BaseModel):
     subject: str
     references: list[str]
     letter: str
-    #: Of our own letter: Right, Incomplete or Wrong, with one sentence; null for a reply.
+    #: Of our own letter: right, incomplete, wrong or unclear, and the AI's sentence; null for a reply.
+    result: str | None = None
     verdict: str | None = None
     findings: list[str]
     decide: list[str]
@@ -174,6 +175,7 @@ class TextIn(BaseModel):
     model_config = {"extra": "forbid"}
     version: int
     subject: str = Field(max_length=300)
+    references: list[str] = Field(max_length=40)
     letter: str = Field(max_length=letter_reply.TEXT_MAX)
 
 
@@ -395,10 +397,11 @@ def _word(data: bytes, name: str) -> Response:
 def get_checks_file(scope: access.AccessScope = Depends(access.current_scope)) -> Response:
     """Every check of our own letters in one Word file: what is wrong, and the corrected letters."""
     _administrator(scope)
-    found = letter_reply.all_checks([r for r in _rows(scope) if r["document_id"]])
+    ours = [r for r in _rows(scope) if r["document_id"] and r["side"] == letters.OUT]
+    found = letter_reply.all_checks(ours)
     if not found:
         raise HTTPException(status_code=404, detail="no letter of ours was checked yet")
-    return _word(letter_reply_docx.checks(found, technical_query_inbox.today()), "our-letters-checked")
+    return _word(letter_reply_docx.checks(found, len(ours) - len(found), technical_query_inbox.today()), "our-letters-checked")
 
 
 @router.post("/api/letters/write", response_model=LettersOut, responses=schemas.ERRORS_422)
@@ -408,7 +411,7 @@ def write_letters(body: WriteIn, scope: access.AccessScope = Depends(access.curr
     ours = body.which == "ours"
     todo = [
         r for r in _list(scope)["rows"]
-        if r["document_id"] and not r["unread"] and not r["draft"] and ((r["side"] == letters.OUT) if ours else (r["side"] != letters.OUT and r["state"] == letters.OPEN))
+        if r["document_id"] and not r["unread"] and r["draft"] in (None, "failed") and ((r["side"] == letters.OUT) if ours else (r["side"] != letters.OUT and r["state"] == letters.OPEN))
     ]  # fmt: skip
     todo.sort(key=lambda r: (-r["days_late"], r["dated"] or ""))
     if todo:
@@ -453,7 +456,7 @@ def edit_draft(letter: str, body: TextIn, scope: access.AccessScope = Depends(ac
     _administrator(scope)
     rows = _rows(scope)
     row = _one(rows, letter)
-    _said(letter_reply.edit, letter, body.version, body.subject, body.letter, scope.user_id, rows)
+    _said(letter_reply.edit, row, body.version, body.subject, body.references, body.letter, scope.user_id, rows)
     return letter_reply.shown(row)
 
 
@@ -462,7 +465,7 @@ def approve_draft(letter: str, body: ApproveIn, scope: access.AccessScope = Depe
     """A person approves the words. Nothing is sent: COMPANY's Representative signs the letter outside the app."""
     _administrator(scope)
     row = _one(_rows(scope), letter)
-    _said(letter_reply.approve, letter, body.version, body.settled, scope.user_id)
+    _said(letter_reply.approve, row, body.version, body.settled, scope.user_id)
     return letter_reply.shown(row)
 
 

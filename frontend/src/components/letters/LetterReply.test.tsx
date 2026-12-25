@@ -9,7 +9,7 @@ import { LetterReplyPart, WriteTheLetters } from "./LetterReply";
 
 const letter = (more: Partial<Letter> = {}) => ({ letter: "99001-ABCDE-XYZ-L-15", side: "in", state: "No reply yet", document_id: "d15", unread: false, draft: null, ...more }) as Letter;
 const TEXT: LetterText = {
-  version: 2, subject: "Site access", references: [], letter: "COMPANY agrees to the visit [S1].\n\n1. The list is missing [S2].", verdict: null, findings: [], decide: [], notes: ["Ask the gate [S1]."],
+  version: 2, subject: "Site access", references: ["Letter 9"], letter: "COMPANY agrees to the visit [S1].\n\n1. The list is missing [S2].", result: null, verdict: null, findings: [], decide: [], notes: ["Ask the gate [S1]."],
   sources: [{ n: 1, document_id: "c1", name: "Invented Terms", page: 12, clause: "7.1", quote: "visits need a list", found: "yes", clause_seen: true }, { n: 2, document_id: null, name: "", page: 3, clause: "", quote: "x", found: "no", clause_seen: false }],
   faults: [], blanks: [], by_person: false, made_at: "2031-12-20T08:00:00Z", made_by: null, seconds: 120, pages: 14, papers: 3, approved_at: null, approved_by: null,
 };
@@ -45,6 +45,18 @@ it("asks again while the AI writes, and shows the text when it is there", async 
   expect(api.draft.mock.calls.length).toBe(calls);
 });
 
+it("the list is read again when the letter moved on, and the letter when the list did, without going round", async () => {
+  const onMoved = vi.fn();
+  api.draft.mockImplementationOnce(() => ok(draft({}, null))).mockImplementation(() => ok(draft()));
+  const { rerender } = render(<LetterReplyPart letter={letter()} onMoved={onMoved} />);
+  await screen.findByRole("button", { name: "Write the reply" });
+  expect(onMoved).not.toHaveBeenCalled();
+  rerender(<LetterReplyPart letter={letter({ draft: "written" })} onMoved={onMoved} />);
+  expect((await screen.findByRole("article", { name: "The reply" })).textContent).toContain("Reference: Letter 9");
+  await waitFor(() => expect(onMoved).toHaveBeenCalledTimes(1));
+  expect(api.draft).toHaveBeenCalledTimes(2);
+});
+
 it("a source opens its page; one that was not found is said, never a link", async () => {
   api.draft.mockImplementation(() => ok(draft()));
   render(<LetterReplyPart letter={letter()} />);
@@ -77,14 +89,16 @@ it("a person's own words are saved on the text they read, and a refusal keeps th
   render(<LetterReplyPart letter={letter()} />);
   fireEvent.click(await screen.findByRole("button", { name: "Change the text" }));
   fireEvent.change(screen.getByLabelText("The letter"), { target: { value: "COMPANY agrees." } });
+  fireEvent.change(screen.getByLabelText("Reference, one line each"), { target: { value: "Letter 9\n\nLetter 10 " } });
+  expect(screen.queryByText("Ask the AI to change it")).toBeNull();
   fireEvent.click(button("Save the text"));
   expect(await screen.findByText(/A newer text/)).toBeTruthy();
-  expect(api.edit).toHaveBeenCalledWith("99001-ABCDE-XYZ-L-15", 2, "Site access", "COMPANY agrees.");
+  expect(api.edit).toHaveBeenCalledWith("99001-ABCDE-XYZ-L-15", 2, "Site access", ["Letter 9", "Letter 10"], "COMPANY agrees.");
   expect((screen.getByLabelText("The letter") as HTMLTextAreaElement).value).toBe("COMPANY agrees.");
 });
 
 it("a check of our own letter says its verdict first, with the corrected letter", async () => {
-  api.draft.mockImplementation(() => ok(draft({ kind: "check" }, { verdict: "Wrong: it turns the duty round.", findings: ["COMPANY provides the list [S1]."] })));
+  api.draft.mockImplementation(() => ok(draft({ kind: "check" }, { result: "wrong", verdict: "Wrong: it turns the duty round.", findings: ["COMPANY provides the list [S1]."] })));
   render(<LetterReplyPart letter={letter({ side: "out", state: null })} />);
   expect(await screen.findByText("Wrong: it turns the duty round.")).toBeTruthy();
   expect(screen.getByRole("article", { name: "The letter, corrected" })).toBeTruthy();

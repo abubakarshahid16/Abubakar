@@ -48,7 +48,7 @@ def ready(storage, tmp_path, monkeypatch):  # noqa: F811 - the database first
     _done()
 
 
-def _done(least=None):
+def _done():
     worker = letter_reply._worker
     if worker:
         worker.join(20)
@@ -116,7 +116,7 @@ def test_points_to_decide_hold_approval_until_settled_and_a_blank_always(ai):
     assert text["decide"] == ["Who pays? For COMPANY: 7.1.9."] and text["notes"] == ["A plain note."]
     with pytest.raises(HTTPException, match="fill in"):
         api.approve_draft(KEY, api.ApproveIn(version=1, settled=True), ALL())
-    text = api.edit_draft(KEY, api.TextIn(version=1, subject=text["subject"], letter="COMPANY sends them by 9 December 2031. [S1]"), ALL())["text"]
+    text = api.edit_draft(KEY, api.TextIn(version=1, subject=text["subject"], references=text["references"], letter="COMPANY sends them by 9 December 2031. [S1]"), ALL())["text"]
     assert text["blanks"] == [] and text["by_person"] and text["version"] == 2
     with pytest.raises(HTTPException, match="Settle"):
         api.approve_draft(KEY, api.ApproveIn(version=2), ALL())
@@ -227,3 +227,107 @@ def test_a_blocked_paper_is_never_handed_over(ai, monkeypatch):
     assert text["sources"][0]["found"] == "no" and any("not found" in f for f in text["faults"])
     with db.connect() as conn:
         assert "contract" not in {r[0] for r in conn.execute("SELECT document_id FROM letter_reply_papers")}
+
+
+@pytest.mark.parametrize("place", ["[COMPANY to fill in: date, see S1]", "[COMPANY to fill in: date [S1]]", "[COMPANY to fill in: name [and title]]", "[COMPANY: fill in the date; S1]",
+                                   "[To be filled in by COMPANY]", "[TBC]", "[COMPANY to fill in: the date", "(COMPANY to fill in: date)", "by ____"])  # fmt: skip
+def test_an_empty_place_in_any_shape_holds_the_approval(ai, place):
+    ai[1][:] = [_said(f"CONTRACTOR sends them first. [S1]\n\n2. COMPANY answers {place}")]
+    text = _write()["text"]
+    assert len(text["blanks"]) == 1 and "S1" not in text["blanks"][0]
+    with pytest.raises(HTTPException, match="fill in"):
+        api.approve_draft(KEY, api.ApproveIn(version=1, settled=True), ALL())
+
+
+@pytest.mark.parametrize("notes", [
+    "1. A plain note.\n2. Decide first: Who pays?", "- A plain note.\nDecide first: Who pays?", "- A plain note.\n- [S1] Decide first: Who pays?", "- A plain note.\n**Decide first**\n- Who pays?",
+    "DECIDE FIRST: Who pays?\nNOTES\n- A plain note.", "DECIDE FIRST\n- Who pays?\nNOTES\n- A plain note.",
+])  # fmt: skip
+def test_a_point_to_decide_in_any_shape_holds_the_approval(ai, notes):
+    ai[1][:] = [_said(notes=notes)]
+    text = _write()["text"]
+    assert [x.replace("[S1]", "").strip() for x in text["decide"]] == ["Who pays?"] and text["notes"] == ["A plain note."]
+    with pytest.raises(HTTPException, match="Settle"):
+        api.approve_draft(KEY, api.ApproveIn(version=1), ALL())
+
+
+def test_notes_after_the_sources_are_read_too(ai):
+    ai[1][:] = [_said() + "\nDECIDE FIRST\n- Who pays?"]
+    assert _write()["text"]["decide"] == ["Who pays?"]
+
+
+def test_no_source_mark_reaches_the_contractors_file_and_each_reference_has_its_line(ai):
+    ai[1][:] = [_said("CONTRACTOR sends them first. [S1]").replace("SUBJECT\nPump data sheets\n", "SUBJECT: Pump data sheets [S1]\n").replace("REFERENCE\n", f"REFERENCE\n{MINE}00009 [S1, S2]\n")]
+    text = _write()["text"]
+    assert text["subject"] == "Pump data sheets" and text["references"] == [f"{MINE}00009", f"{MINE}00015, dated 4 November 2031"]
+    api.edit_draft(KEY, api.TextIn(version=1, subject="Data sheets", references=["Letter 9 [s1]", ""], letter="They come first [s1] [S 1]."), ALL())
+    assert api.get_draft(KEY, ALL())["text"]["references"] == ["Letter 9"]
+    assert "[" not in _words(api.get_draft_file(KEY, "letter", ALL()).body).replace("[COMPANY to fill in]", "")
+
+
+@pytest.mark.parametrize(("said", "result"), [
+    ("VERDICT: Wrong. It turns the duty round.", "wrong"), ("VERDICT\n**Wrong.** It turns it round.", "wrong"), ("VERDICT\nPartly wrong: one date.", "wrong"), ("VERDICT\nNot right.", "wrong"),
+    ("VERDICT\nCorrect.", "right"), ("VERDICT\nRight, but the date is not.", "unclear"), ("VERDICT\nIt depends.", "unclear"),
+])  # fmt: skip
+def test_a_result_is_read_in_other_words_and_never_guessed_as_right(ai, said, result):
+    _paper("o14", "XYZ-AB-PKG9-L-0014-31.pdf", _out())
+    letters.read_files()
+    ai[1][:] = [_said(head=f"{said}\nFINDINGS\n- A date. [S1]\n")]
+    text = _write(OURS)["text"]
+    assert text["result"] == result and _row(OURS)["draft"] == result
+    assert any("no clear result" in f for f in text["faults"]) == (result == "unclear")
+
+
+def test_a_number_of_an_earlier_text_proves_nothing_the_second_time(ai):
+    ai[1][:] = [_said("COMPANY pays 4,711 dollars. [S1]")]
+    _write()
+    text = _write(remark="Shorter.")["text"]
+    assert "4,711" in ai[0][1][1] and any("4,711" in f for f in text["faults"])
+
+
+def test_a_blocked_letter_and_a_text_resting_on_a_blocked_paper_stay_here(ai, monkeypatch):
+    from app import claude_approved, letter_log
+
+    _paper("d16", f"{MINE}00016.pdf", _in("00016", "A SECRET VALVE MATTER"))
+    letters.read_files()
+    rows, _left = letter_log.read(_log((f"{MINE}00077", None, None, "ONLY IN THE LOG", None, None, None, None, None, "Open"), sheet="IN"))
+    letters.load_log(rows, None)
+    _write()
+    blocked = {"d16"}
+    real = claude_approved.refusal
+    monkeypatch.setattr(claude_approved, "refusal", lambda: ("BLOCKED", "no") if blocked & set(claude_approved.carried() or ()) else real())
+    _write(remark="Shorter.")
+    assert "SECRET" not in ai[0][1][1] and "00016" not in ai[0][1][1] and "ONLY IN THE LOG" not in ai[0][1][1]
+    blocked.add("contract")
+    _write(remark="Shorter still.")
+    assert "Shorter still." in ai[0][2][1] and "COMPANY does not send the data sheets." not in ai[0][2][1]
+
+
+def test_an_attachment_already_sent_is_named(ai):
+    _paper("a15", f"{MINE}00015 attachment.pdf", "Invented list of pumps.")
+    letters.read_files()
+    _write()
+    assert "ITS ATTACHMENTS HELD (document ids): a15" in ai[0][0][1]
+
+
+def test_when_the_allowance_is_used_up_the_line_ends_and_each_letter_says_so(ai):
+    _paper("d16", f"{MINE}00016.pdf", _in("00016", "REQUEST FOR VALVE DATA"))
+    letters.read_files()
+    ai[1][:] = [claude_session.Answer(ended=claude_session.USED_UP)]
+    api.write_letters(api.WriteIn(which="open"), ALL())
+    _done()
+    assert len(ai[0]) == 1 and {_row()["draft"], _row(f"{MINE}16")["draft"]} == {"failed"}
+    said = api.get_draft(f"{MINE}16", ALL())["failed"]
+    assert "the AI's allowance is used up" in said and "Claude" not in said
+
+
+def test_every_reason_is_said_in_the_apps_own_words():
+    reasons = [v for k, v in vars(claude_session).items() if k.isupper() and isinstance(v, str) and " " in v and k not in ("KEPT_BACK",)]
+    assert [w for w in reasons if "claude" in letter_reply._WHY.get(w, w).lower() and w in (*letter_reply._WHY, *letter_reply._ENDS_ALL)] == []
+
+
+def test_a_right_taken_back_while_the_letter_waits_stops_it(ai, monkeypatch):
+    monkeypatch.setattr(access, "scope_for_user", lambda uid: access.AccessScope(user_id=uid, allowed_document_ids=frozenset({"d15", "contract"}), unrestricted=False))
+    letter_reply.start([_row()], "u9")
+    _done()
+    assert ai[0] == [] and "only an administrator" in letter_reply._failed[KEY]

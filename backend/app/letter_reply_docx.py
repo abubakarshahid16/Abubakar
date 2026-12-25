@@ -77,14 +77,14 @@ def notes(row: dict[str, Any], kept: dict[str, Any], _today: date) -> bytes:
     return _package([D._para(D._run(title), "Title"), D._para(D._run(TEAM), "Banner"), *_notes_body(kept)], row["reference"][:140], TEAM)
 
 
-def checks(found: list[tuple[dict[str, Any], dict[str, Any]]], today: date) -> bytes:
+def checks(found: list[tuple[dict[str, Any], dict[str, Any]]], unchecked: int, today: date) -> bytes:
     """Every check of COMPANY's own letters: one table first, then each letter with what is wrong and its corrected text."""
     table = [["Our letter", "Subject", "Result"]] + [[r["reference"], r["subject"] or "", k["made"]["verdict"] or ""] for r, k in found]
     body = [D._para(D._run("Our letters to the contractor, checked"), "Title"), D._para(D._run(TEAM), "Banner"),
-            D._p(f"{len(found)} letters, checked by the app against the contract, the standards and the letters of both sides. State of {_day(today)}."),
+            D._p(f"{len(found)} letters, checked by the app against the contract, the standards and the letters of both sides. {f'{unchecked} more of our letters with a file are not checked yet. ' if unchecked else ''}State of {_day(today)}."),
             D._table(table, [2700, 3300, 3360], header=True)]  # fmt: skip
     for r, k in found:
         body += [D._heading(r["reference"]), D._p(r["subject"] or ""), *_notes_body(k)]
-        if not (k["made"]["verdict"] or "").lower().startswith("right"):
+        if k["made"]["result"] != K.RIGHT:
             body += [D._heading("The letter, corrected", 2), *_letter_body(r, k, today)]
     return _package(body, "Our letters, checked", TEAM)

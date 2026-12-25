@@ -16,13 +16,13 @@ export interface Letter {
   /** The e-mails kept with it, the newest first; `left_out`: their files that are not in the app. */ mails: LetterMail[];
   /** For administrators; null: not read by the AI yet. */
   asks: LetterAsks | null;
-  /** The app's own reply or check: waiting, writing, written, approved; for a letter of ours right, incomplete or wrong. Administrators only. */
+  /** The app's own reply or check: waiting, writing, failed, written, approved; for a letter of ours right, incomplete, wrong or unclear. Administrators only. */
   draft: string | null;
 }
 export interface LetterSource { n: number; document_id: string | null; name: string; page: number; clause: string; quote: string; found: "yes" | "picture" | "no"; clause_seen: boolean }
 /** The letter the AI wrote, to be checked: with its source marks ([S1]) and what a person settles before it goes. */
 export interface LetterText {
-  version: number; subject: string; references: string[]; letter: string; /** Of our own letter: Right, Incomplete or Wrong, with one sentence. */ verdict: string | null; findings: string[];
+  version: number; subject: string; references: string[]; letter: string; /** Of our own letter: Right, Incomplete or Wrong, with one sentence. */ result: "right" | "incomplete" | "wrong" | "unclear" | null; verdict: string | null; findings: string[];
   decide: string[]; notes: string[]; sources: LetterSource[]; faults: string[]; /** Places COMPANY has to fill in: they hold approval. */ blanks: string[]; by_person: boolean;
   made_at: string; made_by: string | null; seconds: number | null; pages: number; papers: number; approved_at: string | null; approved_by: string | null;
 }
@@ -71,7 +71,7 @@ export const lettersApi = {
   /** The app writes the reply (or checks our own letter); with a remark it writes the text again as asked. */
   write: (letter: string, remark?: string) => send("POST", letter, "", { remark: remark || null }),
   stopDraft: (letter: string) => send("POST", letter, "/stop"),
-  edit: (letter: string, version: number, subject: string, text: string) => send("PUT", letter, "", { version, subject, letter: text }),
+  edit: (letter: string, version: number, subject: string, references: string[], text: string) => send("PUT", letter, "", { version, subject, references, letter: text }),
   approve: (letter: string, version: number, settled: boolean) => send("POST", letter, "/approve", { version, settled }),
   writeAll: (which: "open" | "ours") => told(request<Letters>("/letters/write", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ which }) }, isLetters)),
 };

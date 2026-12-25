@@ -74,7 +74,7 @@ _LONE_COLON = re.compile(
     re.IGNORECASE | re.MULTILINE,
 )
 _STACKED = re.compile(
-    r"^(?P<subject>[ \t]*subject[ \t]*:)[ \t]*\n(?P<reference>[ \t]*references?[ \t]*:)[ \t]*\n(?P<words>(?:(?!with\s|dear\b)[^\n]*\S[^\n]*\n){2,6})",
+    r"^(?P<subject>[ \t]*subject[ \t]*:)[ \t]*\n(?P<reference>[ \t]*references?[ \t]*:)[ \t]*\n(?P<words>(?:(?!with\s|dear\b)[ \t]*\S[^\n]{0,400}\n){2,6})",
     re.IGNORECASE | re.MULTILINE,
 )
 _REFERENCE = re.compile(

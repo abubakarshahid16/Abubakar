@@ -181,3 +181,11 @@ def test_labels_printed_above_each_other_keep_their_own_words():
 def test_labels_above_each_other_without_a_letter_number_stay_as_printed():
     got = lr.read(_out(reference="").replace("Subject:  Response to pump data\nReference:  ", "Subject: \nReference: \nResponse to pump data"))
     assert got.answers == ()
+
+
+def test_a_very_long_line_is_read_quickly():
+    import time
+
+    began = time.monotonic()
+    lr.read("Subject:\nReference:\n" + "a " * 100_000)
+    assert time.monotonic() - began < 2
