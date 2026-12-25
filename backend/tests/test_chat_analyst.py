@@ -300,8 +300,10 @@ def test_a5_what_a_second_search_would_not_mend_is_said_at_once(monkeypatch):
     late = ask(ended=claude_session.TOO_LONG)
     assert late["answer_type"] == "guidance" and "8 minutes" in late["answer"]
     monkeypatch.setattr(chat_analyst, "WAIT", 0.01)
-    with chat_analyst._ONE:
-        assert ask()["answer"] == chat_analyst.BUSY
+    with chat_analyst._SLOTS:
+        assert ask()["answer_type"] != "guidance"  # one place taken (the Dashboard's own question): a person is still answered
+        with chat_analyst._SLOTS:
+            assert ask()["answer"] == chat_analyst.BUSY
 
 
 def test_a5_switch_program_and_stop(monkeypatch):
@@ -443,6 +445,7 @@ def test_a_paper_titled_with_a_bare_word_is_named_by_its_file():
 
 @pytest.mark.parametrize("question, goes, web", (
     ("What are the delay penalties and is there a maximum?", True, False), ("How long is the warranty period?", True, False), ("Which valves must be fire safe tested, and to which standard?", True, False),
+    ("If two contract papers say different things, which one wins?", True, False), ("What are the long lead items?", True, False), ("Draw a chart of the contract milestones", False, False), ("Compare the two contract schedules", False, False),
     ("how many days do we hav to replay a contractor document sent for review", True, False), ("What must the contractor deliver before handover?", True, False), ("how many days in a leap year", False, False), ("How do I handle a tight deadline", False, False),
     ("list the documents about spare parts", False, False), ("how many days of annual leave does a company give", False, False),
     ("What are the delay penalties and is there a maximum?", False, True), ("Which colour does the painting document name?", False, False),
@@ -570,3 +573,48 @@ def test_a4_a_group_by_standing_and_words_with_a_gap_hold():
         conn.execute("UPDATE technical_queries SET proposed_question='The invented case is not covered by the invented standard.' WHERE id='q02'")
     for words in ("Awaiting approval", "invented case ... invented standard"):
         assert ask({"cards": [{"title": "A", "questions": [{"q": "TQ-9052", "words": words}]}]})["analysis"]["cards"][0]["questions"]
+
+
+@pytest.mark.parametrize(
+    "way, right",
+    [
+        ("0.2 / 100 * 1,400,000 / 7", True),
+        ("(1400000 × 0.2%) ÷ 7", True),
+        ("0.3 / 100 * 1400000 / 7", False),  # 0.3 stands on no page
+        ("1400000 / 7 * 0.2", False),  # another result
+        ("400", False),  # no sum at all
+        ("1400000 ** 99999999", False),
+        ("__import__('os').getpid()", False),
+        ("1400000 / (7 - 7)", False),
+        ("(" * 79, False),
+        ("100 * 100 / 24", False),  # no number of a page in it
+        ("400", False),
+    ],
+)
+def test_a3_a_number_worked_out_is_calculated_again_by_code(way, right):
+    # right sums stood in a red "check before using" band (live, 25 Dec 2026)
+    page = "The price is 1,400,000 and the rate is 0.2 % for each week."
+    got = chat_analyst._worked_out([{"result": "400", "sum": way}], ["400"], page)
+    assert [s["result"] for s in got] == (["400"] if right else [])
+
+
+def test_a3_a_sum_never_clears_a_number_it_does_not_give():
+    page = "The price is 1,400,000 and the rate is 0.2 % for each week."
+    assert chat_analyst._worked_out([{"result": "450", "sum": "0.2/100*1400000/7"}], ["450", "400"], page) == []
+    price = "The price is 1,200,000 and the rate is 10 %."
+    assert chat_analyst._worked_out([{"result": "8,400", "sum": "7*12*100"}], ["8,400"], price) == []
+    assert chat_analyst._worked_out([{"result": "1,205,000", "sum": "1200000*100/100"}], ["1,205,000"], price) == []  # given to the thousand, 5,000 off
+    assert chat_analyst._worked_out([{"result": "120,000", "sum": "1,200,000 * 10% # the contract says so"}], ["120,000"], price) == [
+        {"result": "120,000", "sum": "1,200,000 \u00d7 (10 \u00f7 100)", "gives": "120,000"}]  # fmt: skip
+    assert chat_analyst._worked_out([{"result": "12,000,000", "sum": "1200000 / 10%"}], ["12,000,000"], price)
+    assert chat_analyst._worked_out([{"result": "171,000", "sum": "1200000 / 7"}], ["171,000"], price)[0]["gives"] == "171,428.57"
+    assert chat_analyst._worked_out("no list", ["400"], page) == [] == chat_analyst._worked_out([{"sum": "1400000/7"}], ["400"], page)
+    for said in ("USD 2.4 million a day", "USD2.4 to 2.6 million", "2.4 USD million", "2.4 a day"):
+        assert chat_analyst._not_in_full("2.4", said), said  # a small number may stand for any scale
+    for said in ("USD2,400 million", "2,400 to 2,600 thousand", "**2,400**k", "2,400 (million)", "2,400-2,600 mln", "2,400 USD million", "2,400 %", "USD 2,400 to USD 2,600 thousand", "between $2,400 and $2,600 thousand",
+                 "USD million 2,400", "KUSD 2,400", "2,400 kUSD", "2,400 (in thousands)", "2,400, 2,600 and 2,800 thousand", "2,400 / 2,600 K", "2,400 AED thousand"):
+        assert chat_analyst._not_in_full("2,400", said), said
+    for said in ("USD 2,400 a day", "USD2,400 to 2,600 a day.", "2,400 months", "The price is 1.2 million. That is 2,400 a day.", "2,400, or 0.2 % of the price"):
+        assert not chat_analyst._not_in_full("2,400", said), said
+    got = ask({"headline": "It costs 450 a day.", "sums": [{"result": "450", "sum": "90 * 5"}]})["analysis"]
+    assert got["unchecked"] == ["450"] and got["sums"] == []

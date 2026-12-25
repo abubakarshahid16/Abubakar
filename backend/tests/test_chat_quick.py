@@ -96,6 +96,8 @@ def test_the_reviews_that_wait_for_a_signature_are_the_dashboards_own(files, mon
     if mine:
         (part,) = ask(question)["quick"]["parts"]
         assert part["head"] == "4 reviews wait for a signature." and part["points"][0]["to"] == "/review?show=unsigned" and scopes[0].allowed_document_ids == frozenset(FILES)
+        assert part["points"][0]["text"].startswith("The newest are: ") and part["points"][0]["text"].endswith(", and 1 more.")
+        assert ask(question)["context_document_ids"] == ["c1", "c2", "c3"]  # a grant taken away withholds the names too
     else:
         assert ask(question) is None
 

@@ -248,7 +248,7 @@ function Inline({
       const plain = texToPlain(token);
       out.push(plain === null ? token : <code key={key++} data-testid="formula" className="rounded bg-ink-800 px-1 font-mono text-[0.92em]">{plain}</code>);
     } else if (token.startsWith("**")) {
-      out.push(<strong key={key++} className="font-semibold text-slateish-100">{token.slice(2, -2)}</strong>);
+      out.push(<strong key={key++} className="font-semibold text-slateish-100"><Inline text={token.slice(2, -2)} onCite={onCite} activeSource={activeSource} verified={verified} /></strong>);
     } else if (token.startsWith("`")) {
       out.push(<code key={key++} className="rounded bg-ink-800 px-1 font-mono text-[0.92em]">{token.slice(1, -1)}</code>);
     } else if (token.startsWith("[S")) {

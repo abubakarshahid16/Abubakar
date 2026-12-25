@@ -19,8 +19,10 @@ reply filed in the library can be opened like any other paper the person may rea
 
 from __future__ import annotations
 
+import ast
 import json
 import logging
+import operator
 import re
 import threading
 from collections import Counter
@@ -43,8 +45,11 @@ PAGE_MAX = 100_000
 #: The longest question and draft as given whole, and the longest list: a longer one is cut the same for all, and says "..." where.
 ASKS_MAX, REPLY_MAX, LIST_MAX = 1_500, 5_000, 420_000
 HISTORY_MAX = 6_000
-#: One session at a time: each reads much, and a reply being written needs the same subscription. A second question waits this long (seconds).
-_ONE = threading.Semaphore(1)
+#: Two sessions at a time: each reads much, and a reply being written needs the same subscription. What the Dashboard asks by itself takes one at a time
+#: (`assistant_today._turn`), so it never holds up a person: a manager's question found the one place taken and got the long way (live, 25 Dec 2026).
+#: A third question waits this long (seconds).
+SLOTS = 2
+_SLOTS = threading.Semaphore(SLOTS)
 WAIT = 15.0
 #: Ends of a session after which a second long search would not help: said at once.
 SAID_AT_ONCE = {
@@ -90,6 +95,7 @@ Your last message is ONE JSON object and nothing else:
  "limits": "what you could not check, at most 30 words, or empty",
  "chart": null, or {"title": "...", "parts": [{"label": "at most 4 words", "questions": [the same form as in a card]}]} with 2 to 5 parts when groups of questions say more than words,
  "counts": [{"number": 6, "questions": [the questions it counts]}] for EVERY number of questions, drafts or replies you state,
+ "sums": [{"result": "2,400", "sum": "0.2 / 100 * 1200000"}] for EVERY number you worked out yourself: only + - * / and brackets, only numbers printed on pages you opened,
  "evidence": [at most 8: {"n": 1, "document_id": "...", "page": 12, "clause": "2.2", "quote": "..."} for a page you opened, or {"n": 2, "question": "CFC-14", "quote": "..."} for the list]}
 A card's sources point to a page you opened or to the contractor's own words. Our draft is no proof of anything but itself.
 A quote is copied word for word, one unbroken passage of 6 to 60 words. A question is named by its short number as in the list. Leave cards empty when one sentence says it all."""
@@ -379,7 +385,8 @@ def answer(question: str, *, user_id: str | None, is_admin: bool, allowed: froze
     about the papers alone (the Analysis Hub): the list of contractor questions is neither read nor given, and with no paper to open nothing is asked."""
     if not enabled() or claude_session.program() is None:
         return None
-    if not _ONE.acquire(timeout=WAIT):
+    if not _SLOTS.acquire(timeout=WAIT):
+        log.warning("analyst: every place is taken, handed on")
         return _says(question, BUSY)
     try:
         return _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, tell or (lambda _words: None), run, with_questions, seconds)
@@ -387,7 +394,7 @@ def answer(question: str, *, user_id: str | None, is_admin: bool, allowed: froze
         log.warning("analyst: no answer (%s)", type(exc).__name__)
         return None
     finally:
-        _ONE.release()
+        _SLOTS.release()
 
 
 def _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, say, run, with_questions=True, seconds=SECONDS) -> dict[str, Any] | None:
@@ -427,13 +434,13 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
     if got.ended == claude_session.STOPPED:
         return _chat(question, {}, got, "cancelled")
     if got.ended != claude_session.FINISHED:
-        log.info("analyst: no answer (%s)", got.ended)
+        log.warning("analyst: no answer (%s)", got.ended)
         words = SAID_AT_ONCE.get(got.ended)
         return _says(question, words.format(minutes=round(seconds / 60))) if words else None
     say("Checking every quote and number")
     analysis = checked(got.text, records, reader, task)
     if analysis is None:
-        log.info("analyst: its answer was not in the form asked for")
+        log.warning("analyst: its answer was not in the form asked for")
         return None
     analysis |= {"seconds": round(got.seconds), "papers": len({d for d, _p in reader.opened}), "pages": len(reader.opened), "questions": len(records.rows),
                  "closed": records.closed, "drafts_out": records.drafts_out, "given": sorted(r.row["id"] for r in records.rows.values())}  # fmt: skip
@@ -666,6 +673,8 @@ def checked(text: str, records: Listed, reader, task: str) -> dict[str, Any] | N
     told = " ".join([out["headline"], out["why"], out["decide"]["what"], out["against"], *(f"{c['title']} {c['text']} {c['tag']}" for c in cards)])
     held = " ".join([task, *texts, " ".join(map(str, counts))])
     unproven = [n for n in D.lone_numbers(told, held) if not _rounded(n, told, held)]
+    out["sums"] = sums = _worked_out(raw.get("sums"), [n for n in unproven if not _not_in_full(n, told)], " ".join(texts))
+    unproven = [n for n in unproven if n not in {s["result"] for s in sums}]
     counts |= {len(c["questions"]) for c in cards} | {p["count"] for p in (chart or {"parts": []})["parts"]}
     out["uncounted"] = list(dict.fromkeys(raw for raw, n in _claims(_NAMED.sub("it", told)) if n not in counts))[:8]
     named_all |= set(_questions(named_in(f"{told} {out['limits']} {out['decide']['who']}"), records))
@@ -673,7 +682,7 @@ def checked(text: str, records: Listed, reader, task: str) -> dict[str, Any] | N
     out["names"] = {s: records.rows[s].row["id"] for s in sorted(named_all | set(_questions(_spoken_of(raw, records), records)))}
     out["settled"] = sorted(s for s in named_all if records.rows[s].status in SETTLED)
     out["named"] = len(named_all)
-    out["check_first"] = CHECK_FIRST if _ADVISES.search(told) else None
+    out["check_first"] = CHECK_FIRST if named_all and _ADVISES.search(told) else None  # only where one of the contractor's questions is meant
     out["unchecked"] = list(dict.fromkeys(unproven))[:8]
     return out
 
@@ -690,6 +699,68 @@ def _rounded(raw: str, told: str, held: str) -> bool:
     digits = len(raw.partition(".")[2])
     numbers = [k for k in numparse.number_keys(held) if isinstance(k, float)]
     return all(any(k >= _SCALE[w.lower()] / 10 and round(k / _SCALE[w.lower()], digits) == float(raw) for k in numbers) for w in said)
+
+
+#: Numbers a sum may use that no page prints: they turn percent, thousands, weeks, days and years into one another.
+_TURNS = frozenset({7.0, 12.0, 24.0, 100.0, 365.0, 1000.0, 1000000.0})
+_DOES = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv}
+
+
+#: A scale anywhere in a sentence: the word, its short forms after a number, and the ones joined to a currency ("KUSD", "kUSD", "MUSD").
+_SCALE_SAID = re.compile(r"(?i)(?:\b(?:hundreds?|thousands?|millions?|billions?|trillions?|lakhs?|crores?|dozens?|mln|mio|mn|bn|tn|mm|mil)\b|\d(?:thousand|million|billion|mln|mio|mn|bn|tn|mm|mil|[kmb])\b|\d[\s*_`()\-]{1,6}[kmb]\b"
+                         r"|\b[kmb](?:usd|sar|eur|kwd|aed|gbp)\b|\b(?:usd|sar|eur|kwd|aed|gbp|[$\u20ac\u00a3])\s?[kmb]\b|\b000s?\b(?<![\d.,]000)|'000)")
+_PERCENT_AFTER = r"[\s*_`()\-]{0,6}(?:%|per\s*cent|percent|pct)"
+
+
+def _not_in_full(raw: str, told: str) -> bool:
+    """Only an amount written out in full can be proven by a sum: 1,000 or more, with no scale anywhere in a sentence that states it. A sum
+    that gives 2.4 or 2,400 says nothing of "2.4 million" or "USD 2,400 to USD 2,600 thousand"; the ways to write that have no end, so the
+    whole sentence is looked at and a needless "check before using" is accepted."""
+    n = numparse.as_number(raw)
+    if n is None or abs(n) < 1000:
+        return True
+    here = re.compile(rf"(?<![\d.,]){re.escape(raw)}(?!\d|[.,]\d)")
+    return any(here.search(one) and (_SCALE_SAID.search(one) or re.search(here.pattern + _PERCENT_AFTER, one, re.IGNORECASE)) for one in re.split(r"(?<=[.!?;])\s+", told))
+
+
+def _worked_out(said: Any, unproven: list[str], held: str) -> list[dict[str, Any]]:
+    """The sums Claude names for a number no page prints ("0.1 / 100 * 11,800,000 / 7"), done again by code. Only the four rules of
+    arithmetic, only with numbers that stand on an opened page (at least one of them), and only when the result agrees to the last figure
+    given: a right sum looked like a fault (live, 25 Dec 2026). A person still judges whether these are the right numbers to use, so the
+    sum is shown, written from what code read, never in Claude's own words; `gives`: what code got from the numbers as printed. The screen says that much and asks the reader to check
+    the unit: code cannot know every way an answer names thousands or millions."""
+    printed = {k for k in numparse.number_keys(held) if isinstance(k, float)}
+
+    def value(node: ast.AST, used: set[float]) -> float:
+        if isinstance(node, ast.Constant) and type(node.value) in (int, float) and float(node.value) in printed | _TURNS:
+            used.add(float(node.value))
+            return float(node.value)
+        if isinstance(node, ast.BinOp) and type(node.op) in _DOES:
+            return _DOES[type(node.op)](value(node.left, used), value(node.right, used))
+        raise ValueError("not a sum of printed numbers")
+
+    done: list[dict[str, Any]] = []
+    for s in _dicts(said, 8):
+        result, way = _said(s.get("result"), 24), _said(s.get("sum"), 80)
+        shown = next((n for n in unproven if numparse.as_number(n) == numparse.as_number(result)), None) if result else None
+        if shown is None or any(d["result"] == shown for d in done):
+            continue
+        way = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", way).replace("\u00d7", "*").replace("\u00f7", "/")
+        used: set[float] = set()
+        try:
+            tree = ast.parse(re.sub(r"(\d+(?:\.\d+)?)\s*%", r"(\1/100)", way), mode="eval").body
+            exact = value(tree, used)
+        except (SyntaxError, ValueError, ZeroDivisionError, OverflowError, RecursionError, MemoryError):
+            continue
+        stated = numparse.as_number(shown)
+        if not isinstance(tree, ast.BinOp) or not stated or not used - _TURNS:
+            continue
+        figures = re.sub(r"[^\d.]", "", shown)
+        step = 10.0 ** -len(figures.partition(".")[2]) if "." in figures else 10.0 ** (len(figures) - len(figures.rstrip("0")))  # 235,000 is given to the thousand
+        if abs(exact - stated) <= min(step / 2, abs(stated) * 0.005) + 1e-9:
+            plain = re.sub(r"\d+(?:\.\d+)?", lambda m: f"{int(m[0]):,}" if m[0].isdigit() else m[0], ast.unparse(tree))
+            done.append({"result": shown, "sum": plain.replace("*", "\u00d7").replace("/", "\u00f7"), "gives": f"{exact:,.2f}".removesuffix(".00")})
+    return done
 
 
 def _link(short: str, records: Listed) -> dict[str, str]:
@@ -724,6 +795,8 @@ def as_text(a: dict[str, Any]) -> str:
         lines.append(f"\nDecide: {a['decide']['what']}" + (f" ({a['decide']['who']})" if a["decide"]["who"] else ""))
     if a["against"]:
         lines.append(f"\nWhat speaks against this: {a['against']}")
+    if a.get("sums"):
+        lines.append("\nWorked out by Claude. The app did the sum again with the numbers as printed: " + "; ".join(f"{s['sum']} = {s['gives']}" for s in a["sums"]) + ". Check the unit.")
     if doubtful := [*a["unchecked"], *a["uncounted"]]:
         lines.append(f"\nWorked out by Claude or not found on a page, so check before using: {', '.join(doubtful)}")
     if a["settled"]:

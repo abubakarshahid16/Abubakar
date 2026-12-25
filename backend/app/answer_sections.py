@@ -318,6 +318,29 @@ def _in_grammar(before: str) -> bool:
     return bool(word) and tail[-1].isalpha() and word.group(1).lower() in _GRAMMAR_WORDS
 
 
+#: ... and, for `needs_words` alone (the letters keep their own list above), words after which a sentence names a paper or a title.
+_GOES_ON = _GRAMMAR_WORDS | frozenset("comes come came titled entitled headed then after before means mean equals follows precedes prevails".split())
+_ONE_CITE = re.compile(r"\[S\d{1,3}(?!\w)[^\[\]\n]{0,1200}\]")
+
+
+def needs_words(before: str, quote: str = "") -> bool:
+    """The sentence goes on in the quote itself ("after the Letter of Intent comes [S1 "Schedule H"], then"): without its words a paper or a
+    title is gone from the sentence, although the rest of it reads well (live, 25 Dec 2026). A long quote the sentence has said already is
+    not said twice."""
+    said = " ".join(quote.lower().split())
+    if len(said.split()) >= 5 and said in " ".join(before.lower().split()):
+        return False
+    tail = before[-4000:].rstrip(" \t*,;")
+    for _ in range(40):  # "comes [S1 "Schedule H"] and [S2 "Schedule C"]": the citations before this one, one at a time
+        cut = tail.removesuffix(" and").removesuffix(" or").rstrip(" \t*,;")
+        at = cut.rfind("[S") if cut.endswith("]") else -1
+        if at < 0 or not _ONE_CITE.fullmatch(cut, at):
+            break
+        tail = cut[:at].rstrip(" \t*,;")
+    word = _LAST_WORD.search(tail[-30:])
+    return bool(word) and tail[-1].isalpha() and word.group(1).lower() in _GOES_ON and not _LEAD_IN_TAIL.search(tail[-80:])
+
+
 def without_citations(segment: str, citation: re.Pattern, found=None) -> str:
     """A failed sentence without its citations and quotes, tidied: a lead-in that pointed at a citation ("as stated in", "see",
     "per") goes with it, then empty brackets, an emptied bold, double spaces and a space before punctuation; a clause number left

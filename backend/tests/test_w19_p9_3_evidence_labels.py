@@ -602,3 +602,26 @@ def test_e9_a_table_rule_is_read_at_once_whatever_its_length():
     answer_sections.table_rows(["| a |", "|" + "   |" * 30 + " x"])
     answer_sections.table_rows(["| a |", "| -- " + "|   " * 60 + " x"])
     assert time.perf_counter() - started < 0.1
+
+
+@pytest.mark.parametrize(
+    "text, whole",
+    [
+        ('Within the plan comes [S1 "the inspection plan"], then the inspection.', "comes \u201cthe inspection plan\u201d [S1], then the inspection."),
+        ('In this Schedule the plan is titled [S1 "the inspection plan"].', "titled \u201cthe inspection plan\u201d [S1]."),
+        ('The pump inspection plan is due within 30 days [S1 "within 30 days"].', "within 30 days [S1]."),
+        ('The plan is due within 30 days as stated in [S1 "within 30 days"].', "as stated in [S1]."),
+    ],
+)
+def test_e9_words_are_never_cut_out_of_a_sentence(text, whole):
+    # "After the Letter of Intent comes [60], then Schedule A" left out the paper that ranks third (live, 25 Dec 2026)
+    clean, _verification, _claims, _removed = answer.verify_claims(text, P, evidence_labels=True)
+    assert whole in clean, clean
+
+
+def test_e9_many_citations_in_a_row_are_read_at_once():
+    began = time.monotonic()
+    assert not answer_sections.needs_words("The plan comes " + "[S1] , and " * 5000 + "and it is late")
+    assert answer_sections.needs_words('It comes [S1 "Schedule X"], [S2 "Schedule Y"] and ')
+    assert not answer_sections.needs_words("The plan that the Contract names", "the plan that the contract names")  # said already
+    assert time.monotonic() - began < 1

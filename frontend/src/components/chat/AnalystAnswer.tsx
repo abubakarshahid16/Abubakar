@@ -67,6 +67,7 @@ export function AnalystAnswer({ analysis: a }: { analysis: Analysis }) {
       {a.chart && <><InsightBar title={a.chart.title} parts={a.chart.parts} /><p className="insight__small">Claude sorted the questions into these groups; the app counted them.</p></>}
       {a.why && <p className="insight__call" data-tone="care"><strong>Why it matters: </strong>{a.why}</p>}
       {a.decide.what && <p className="insight__call"><strong>Decide: </strong>{a.decide.what}{a.decide.who && <> <span className="insight__small">({a.decide.who})</span></>}</p>}
+      {(a.sums ?? []).length > 0 && <p className="insight__small">Worked out by Claude. The app did the sum again with the numbers as printed: {a.sums!.map((s) => `${s.sum} = ${s.gives}`).join("; ")}. Check the unit.</p>}
       {a.unchecked.length > 0 && <p className="insight__call" data-tone="risk">Check before using: <strong>{a.unchecked.join(", ")}</strong>. {a.unchecked.length === 1 ? "This number was" : "These numbers were"} worked out by Claude, or not found on a page it opened.</p>}
       {(a.against || a.cards.length > 0 || a.decide.what) && <p className="insight__call" data-tone="quiet"><strong>What speaks against this: </strong>{a.against || "Claude named nothing. Ask for it before you rely on this answer."}</p>}
       {settled.length > 0 && <p className="insight__call" data-tone="care"><strong>Not open any more:</strong> {settled.map((s) => s.split("/")[0]).join(", ")} (approved, sent, closed, or a KJO reply is on record).</p>}

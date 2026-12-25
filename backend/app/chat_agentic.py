@@ -386,12 +386,24 @@ def library_question(question: str) -> bool:
     return bool(_GENERIC.search(q) and _SECOND.search(q))
 
 
+#: Another form than an answer in cards: a drawing, a table, a list, a summary, papers side by side. The investigation gives those.
+_OTHER_FORM = re.compile(r"(?i)\b(?:charts?|gantt|timelines?|graphs?|draw|diagrams?|sketch|pictures?|plot|tabulat\w+|(?:a|as|in)\s+tables?|compar\w+|summar\w+|overview|(?:a|as|in)\s+lists?)\b|^\W*(?:please\s+)?list\b")
+
+
+def asks_the_papers(question: str) -> bool:
+    """A plain question about the project or its contract ("if two contract papers disagree, which one wins?"): one short answer is wanted."""
+    from . import intent as intent_mod
+
+    q = question or ""
+    return (library_question(q) or about_contract_terms(q) or intent_mod.is_spec_shaped(q)) and not _OTHER_FORM.search(q)
+
+
 #: What a contract settles, in the words people use for it: money, time, duties and risk. Such a question names no document, and one search with
 #: everyday words misses it, because the contract says it in its own ("penalties" stands there as liquidated damages).
 _CONTRACT_TERMS = re.compile(
     r"\b(?:penalt(?:y|ies)|damages|liquidated|late\s+(?:delivery|completion|payment)|delays?|liabilit(?:y|ies)|liable|indemnit(?:y|ies)|indemnif\w+|insurance|warrant(?:y|ies)|guarantees?"
     r"|payments?|invoic\w+|retention|bonds?|terminat\w+|suspen(?:d|ded|sion)|force\s+majeure|variations?|change\s+orders?|claims?|disputes?|arbitration|governing\s+law|order\s+of\s+precedence"
-    r"|milestones?|completion|defects?|responsib(?:le|ility|ilities)|obligations?|entitled|who\s+(?:pays|bears|provides|supplies)|extension\s+of\s+time|contract\s+price)\b",
+    r"|milestones?|completion|defects?|long[\s-]+lead|spare\s+parts|responsib(?:le|ility|ilities)|obligations?|entitled|who\s+(?:pays|bears|provides|supplies)|extension\s+of\s+time|contract\s+price)\b",
     re.IGNORECASE,
 )
 

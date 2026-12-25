@@ -52,6 +52,8 @@ _NOT_THESE = frozenset(
     "manager manual date dates update dated field filed than then them they one two undo redo tonight yesterday tomorrow without except only before after else more less most ones open one contact contacts".split()
 )
 _SHORT = {"mya": "my", "myy": "my", "yu": "you", "yr": "your", "ur": "your", "pls": "please", "plz": "please"}
+#: How many reviews are named in an answer; the page lists them all.
+NAMED = 3
 _VOWEL = re.compile(r"[aeiouy]")
 
 
@@ -79,13 +81,18 @@ def asks_unsigned_reviews(question: str) -> bool:
 
 def _reviews(scope) -> dict:
     """The papers whose newest review waits for a signature: the Dashboard's own count (`main.review_dashboard_figures`), never a second one."""
-    from . import main
+    from . import chat_presentation, main
 
-    waiting = len(main.review_dashboard_figures(scope)["awaiting_document_ids"])
+    papers = main.review_dashboard_figures(scope)["awaiting_document_ids"]
+    waiting = len(papers)
     if not waiting:
         return {"head": "No review waits for a signature.", "points": []}
-    points = [{"text": f"{'It is' if waiting == 1 else 'They are'} listed on AI Submittal Review. Open one, read its comments and sign it there.", "to": "/review?show=unsigned"}]
-    return {"head": f"{_n(waiting, 'review waits', 'reviews wait')} for a signature.", "points": points}
+    known = chat_presentation._roles(papers[:NAMED])
+    names = [chat_presentation.display_name(known[p]) for p in papers[:NAMED] if p in known]
+    more = waiting - len(names)
+    points = [{"text": f"{'It is' if waiting == 1 else 'The newest are' if more else 'They are'}: {'; '.join(names)}{f', and {more} more' if more else ''}.", "to": "/review?show=unsigned"}] if names else []
+    points += [{"text": f"{'It is' if waiting == 1 else 'They are'} listed on AI Submittal Review. Open one, read its comments and sign it there.", "to": "/review?show=unsigned"}]
+    return {"head": f"{_n(waiting, 'review waits', 'reviews wait')} for a signature.", "points": points, "named": papers[:NAMED]}
 
 
 def _near(word: str, known: frozenset[str]) -> str | None:
@@ -279,7 +286,7 @@ def answer(question: str, *, allowed: frozenset[str], attachments: frozenset[str
     scope = access.AccessScope(user_id=user_id, allowed_document_ids=frozenset(allowed), unrestricted=is_admin, query_attachment_ids=frozenset(attachments))
     today = inbox.today()
     queries = Q._rows(user_id, is_admin, readable) if on and (asked["today"] or asked["new"]) else []
-    parts, how, step = [], [], None
+    parts, how, step, named = [], [], None, []
     if asked["library"]:
         parts.append(_library(asked["library"], scope))
         how.append("Files are counted over the library papers you may open. \"Can be searched\" means the app has read the file's words.")
@@ -300,6 +307,7 @@ def answer(question: str, *, allowed: frozenset[str], attachments: frozenset[str
         step = step or {"label": NEW_ASK, "ask": NEW_ASK, "note": None}
     if reviews:
         parts.append(_reviews(scope))
+        named = parts[-1].pop("named", [])
         how.append("One review is counted for each paper, its newest, as on the Dashboard. Papers you may not open are not counted.")
     how.append("Counted by the app itself. No AI wrote this.")
     lines = []
@@ -308,5 +316,6 @@ def answer(question: str, *, allowed: frozenset[str], attachments: frozenset[str
     return {
         "question": question, "retrieval_mode": "metadata", "reranked": False, "timings": {}, "candidates_considered": 0, "answer_type": "metadata",
         "answer": "\n".join(lines).strip(), "reason": REASON, "input_kind": "records_question", "examples": [], "passages": [], "seconds": 0.0,
+        "context_document_ids": sorted(named),  # papers named here: a grant taken away withholds the answer too
         "quick": {"parts": parts, "next": step, "how": how},
     }  # fmt: skip
