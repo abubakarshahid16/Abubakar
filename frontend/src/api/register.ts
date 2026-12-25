@@ -13,7 +13,7 @@ export type RegisterSort = RegisterField | "state" | "name" | "uploaded_at" | "b
 export interface RegisterFlag {
   /** not_applicable: the field is not on this kind of paper (a TQ has no issue status), never a failed read (W32). */
   /** by_date: a standard with an issue date and no revision, the date is its edition. */
-  state: "not_read" | "not_yet" | "not_applicable" | "not_found" | "waiting" | "by_date";
+  state: "not_read" | "not_yet" | "not_applicable" | "not_found" | "waiting" | "by_date" | "piece";
   words: string;
   why: string;
   /** A value seen but not taken (a number quoted on the first page outside its Document No. line). */

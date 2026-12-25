@@ -44,6 +44,10 @@ _PAPER_NUMBER = re.compile(rf"(?<![0-9A-Za-z])(?:{_FEED_SHAPE}|{_STANDARD_SHAPE}
 #: The revision of a NUMBERED paper stands right after its number: "_01" as the whole rest of the name ("_1_" is a downloaded copy,
 #: "_24.01.2024" a date, "_24 Inch" words), or "Rev 07" and then the end or " - " and the title.
 _NUMBERED_REVISION = re.compile(r"^(?:_(?P<a>\d{1,2}|[A-Z]\d?)|[ _-]{1,3}rev[ ._]{0,2}(?P<b>\d{1,2}|[A-Z]\d?)(?=$|[ _]+-[ _]+\S))(?P<rest>.*)$", re.I)
+#: ... or two figures from "00" to "09" and then the title ("_02_Interface Plan"); a month, a second "Rev" or a mark of a part
+#: or a size ("_01_Sheet 2", "_05_Inch") decides nothing.
+_REVISION_THEN_TITLE = re.compile(r"^_(?P<r>0\d)_(?!(?:sheets?|sht|copy|parts?|pages?|vol(?:ume)?|section|attachment|appendix|annex|inch|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?"
+    r"|nov(?:ember)?|dec(?:ember)?)(?![a-z]))(?!.*(?<![a-z])(?:rev(?:ision)?(?![a-z])|r\d{1,2}(?![0-9a-z])))(?=[A-Z]{3})", re.I)
 #: The revision of a paper with NO number: "Rev 08" as the very end of the name.
 _LAST_REVISION = re.compile(r"[ _-]rev[ ._]{0,2}(?P<r>\d{1,2}|[A-Z]\d?)$", re.I)
 #: The name speaks of another paper: its revision and words may be that paper's.
@@ -79,7 +83,7 @@ WHERE_FORM = "the form's own heading on page {n} (shown only, not stored)"
 WHERE_REVISION = "revision printed on page {n} (shown only, not stored)"
 #: A line that is ONLY a revision ("Rev. 00", "Rev. No. 02", "Revision 3"): the paper's own footer or title block.
 #: A letter stands apart: the heading "REVISIONS" of a drawing's revision table is not revision "S".
-_REVISION_LINE = re.compile(r"^rev(?:ision)?\.?(?: ?no\.?)? ?[:.]? ?(?P<r>\d{1,2}|(?<![a-z])[A-Z]\d?)$", re.I)
+_REVISION_LINE = re.compile(r"^(?:page \d+ of \d+ ?[/|,-]? ?)?rev(?:ision)?\.?(?: ?no\.?)? ?[:.]? ?(?P<r>\d{1,2}|(?<![a-z])[A-Z]\d?)$", re.I)
 
 
 def _name_match(filename: str) -> re.Match | None:
@@ -115,6 +119,8 @@ def name_revision(filename: str) -> str | None:
     if not m:
         last = _LAST_REVISION.search(stem)
         return last["r"].upper() if last else None
+    if titled := _REVISION_THEN_TITLE.match(stem[m.end() :]):
+        return titled["r"]
     got = _NUMBERED_REVISION.match(stem[m.end() :])
     if not got or (got["a"] and got["rest"]):
         return None
@@ -196,10 +202,13 @@ def head_title(number: str, page: str) -> str | None:
     return None
 
 
+_FOOT_PAGES = 5
+
+
 def page_revision(pages: list[tuple[int, str]]) -> tuple[str, int] | None:
     """(revision, page) when a line that is ONLY a revision stands on at least half of the first pages that have text (the paper's running
     foot) and all of them say the same one; else None. A revision table prints several, and a file made of several papers prints
-    one here and there: both decide nothing."""
+    one here and there: both decide nothing. One page of the foot that also quotes an OLDER revision does not hide a foot that stands on five pages or more."""
     found: dict[str, list[int]] = {}
     with_text = [n for n, text in pages if (text or "").strip()]
     for n, text in pages:
@@ -208,9 +217,14 @@ def page_revision(pages: list[tuple[int, str]]) -> tuple[str, int] | None:
                 on = found.setdefault(m["r"].upper(), [])
                 if n not in on:
                     on.append(n)
-    if len(found) != 1:
+    if not found:
         return None
-    revision, on = next(iter(found.items()))
+    (revision, on), *others = sorted(found.items(), key=lambda f: -len(f[1]))
+    if others:
+        (quoted, at), *more = others
+        older = quoted.isdigit() and revision.isdigit() and int(quoted) < int(revision)
+        if len(on) < _FOOT_PAGES or more or len(at) > 1 or at[0] not in on or not older:
+            return None
     return (revision, on[0]) if 2 * len(on) >= len(with_text) else None
 
 
@@ -295,6 +309,13 @@ _TITLE_KIND = tuple((kind, re.compile(words, re.I)) for kind, words in (
     ("procedure", r"\bprocedures?\b|\bplan\b|\bstrategy\b|\bmanual\b|\binstructions?\b|\bguidelines?\b"),
     ("study", r"\btopographic\b|\bgeophysical\b|\bgeotechnical\b|\bsurvey\b"),
 ))
+#: Asked last, and only of a paper that carries a project number: a whole phrase of its title that no word above decides (25 Dec 2026).
+_NUMBERED_TITLE_KIND = tuple((kind, re.compile(words, re.I)) for kind, words in (
+    ("procedure", r"\bmanagement program(?:me)?\b"),
+    ("calculation", r"\bpower consumption\b"),
+    ("study", r"\bdensity index\b|\bprocess hazards\b"),
+    ("specification", r"\bguarantee data\b|\bbooklet\b"),
+))
 #: The type code in a FEED number, used only when no title could be read (a drawing often has none), and only a code whose papers are
 #: all of one kind. The codes used for several kinds (SP, CN, JSS, JSD, NM, RT, PP) are left out: their papers wait for a title.
 _CODE_KIND = {"PDS": "datasheet", "PID": "pid", "PFD": "drawing", "MSD": "drawing", "EL": "list"}
@@ -362,8 +383,9 @@ def _block_words(pages: list[tuple[int, str]]) -> str | None:
     return None
 
 
-def _title_kind(words: str) -> str | None:
-    return next((kind for kind, pattern in _TITLE_KIND if pattern.search(words)), None)
+def _title_kind(words: str, numbered: bool = False) -> str | None:
+    """`numbered`: the paper carries a project number, so the last words may be asked too."""
+    return next((kind for kind, pattern in _TITLE_KIND + (_NUMBERED_TITLE_KIND if numbered else ()) if pattern.search(words)), None)
 
 
 #: A paper ABOUT another paper: "Comments on the pump datasheet" is no datasheet.
@@ -385,7 +407,7 @@ def _cover_kind(number: str, pages: list[tuple[int, str]]) -> str | None:
     for _n, text in pages:
         lines = [" ".join(ln.split()) for ln in text.splitlines() if ln.strip()]
         if any(m and _is(number, m["v"]) for m in map(_FEED_END.match, lines)):
-            found = {_title_kind(ln) for ln in lines if len(ln) <= _COVER_LINE and not _NOT_A_TITLE.search(ln)} - {None}
+            found = {_title_kind(ln, True) for ln in lines if len(ln) <= _COVER_LINE and not _NOT_A_TITLE.search(ln)} - {None}
             return found.pop() if len(found) == 1 else None
     return None
 
@@ -420,7 +442,7 @@ def contract_kind(filename: str, title: str | None, pages: list[tuple[int, str]]
     if code:
         title = title or _block_words(pages)
         own_number = R._stem(filename).strip().split("_")[0].split(" ")[0]
-        kind = _title_kind(title) if title else _cover_kind(own_number, pages)
+        kind = _title_kind(title, True) if title else _cover_kind(own_number, pages)
         if code in _DRAWING_CODES:
             return kind if kind == "pid" else "drawing"
         if kind:

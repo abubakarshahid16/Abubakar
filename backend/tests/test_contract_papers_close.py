@@ -204,7 +204,7 @@ def test_a_paper_of_unknown_kind_with_a_document_number_has_no_tick(
     monkeypatch.setattr(
         document_register_list,
         "_kinds",
-        lambda _conn, ids, _allowed: dict.fromkeys(ids, "design"),
+        lambda _conn, ids, _allowed, **_k: dict.fromkeys(ids, "design"),
     )
     _paper("doc_x", name, role="CONTRACT_DOCUMENT", kind="other")
     got = _items(client, boss).get("doc_x")
@@ -421,7 +421,7 @@ def test_the_file_of_a_closed_unsure_paper_is_offered(
     monkeypatch.setattr(
         document_register_list,
         "_kinds",
-        lambda *a: {**real(*a), "doc_unsure": "design"},
+        lambda *a, **k: {**real(*a, **k), "doc_unsure": "design"},
     )
     _paper(
         "doc_unsure",
@@ -443,3 +443,15 @@ def test_a_paper_with_a_schedule_of_its_own_has_no_tick(client, world, library, 
     _paper("doc_cable", "Cable Schedule B.pdf", kind="datasheet")
     got = _items(client, boss)["doc_cable"]
     assert (got["why"], got["suggested"]) == ("contract", False)
+
+
+def test_loose_sheets_of_a_merged_contract_are_offered_as_unknown(client, world, boss):  # noqa: F811
+    names = {"doc_sheet": "Widget sheet.pdf", "doc_numbered": "123456A-9999-RT-9999-0001_00.pdf"}
+    _paper("doc_whole", "all of it.pdf")
+    for doc, name in names.items():
+        _paper(doc, name, role="CONTRACT_DOCUMENT")
+        with db.connect() as conn:
+            conn.execute("INSERT INTO pages (document_id, page_no, text, char_count, batch_no) VALUES (?, 1, '3 widgets, 40 mm', 16, 0)", (doc,))
+    put_together("doc_whole", *names)
+    got = _items(client, boss)
+    assert {d: (got[d]["why"], got[d]["suggested"]) for d in names} == {"doc_sheet": ("unknown", True), "doc_numbered": ("unknown", False)}

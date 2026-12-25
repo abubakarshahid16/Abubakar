@@ -15,7 +15,7 @@ import { LetterDetail } from "./LetterDetail";
 import { LetterFiles } from "./LetterFiles";
 import { draftWords, WriteTheLetters } from "./LetterReply";
 import { LettersBand, LettersFirst, LettersPictures } from "./LettersTop";
-import { byUrgency, calmTitle, daysLate, dueDay, FILTERS, finds, KINDS, personWords, plural, PROBLEM_WORDS, shows, type LetterFilter } from "./letterWords";
+import { byUrgency, calmTitle, daysLate, dueDay, FILTERS, finds, initials, KINDS, plural, PROBLEM_WORDS, shows, type LetterFilter } from "./letterWords";
 
 const STEP = 25;
 
@@ -57,6 +57,7 @@ export function LettersList({ start = "open" }: { start?: LetterFilter } = {}) {
   const count = (f: LetterFilter) => data.rows.filter((x) => shows(f, x)).length;
   const chips = (names: LetterFilter[]) => FILTERS.filter(([f]) => names.includes(f) && (count(f) > 0 || f === filter)).map(([f, name]) =>
     <CountChip key={f} name={name} count={String(count(f))} pressed={filter === f} onPress={() => go(f)} testId={`letters-${f}`} />);
+  const marks = [...new Set(rows.flatMap((x) => initials(x) ?? []))];
   const ours = filter === "open"; // every row of this list has the same status: who has it says more
   const problems = (Object.keys(PROBLEM_WORDS) as Array<keyof typeof PROBLEM_WORDS>).filter((k) => data.problems[k]?.length);
   return (
@@ -81,8 +82,9 @@ export function LettersList({ start = "open" }: { start?: LetterFilter } = {}) {
             <ListAndRecord label="The chosen letter"
               record={picked ? <LetterDetail key={picked.letter} letter={picked} mayChange={data.may_change} onChange={take} onClose={() => close(picked.letter)} /> : null}
               list={rows.length > 0 ? <Stack gap={3}>
+                {ours && marks.length > 0 ? <Small>Your log gives only initials for who has {rows.every(initials) ? "these letters" : "some letters"}{marks.length === 1 ? `: ${marks[0]}` : ""}. The app does not know whose they are.{data.may_change ? " Open a letter to write the name." : ""}</Small> : null}
                 <RecordTable caption="Letters" columns={[{ key: "letter", label: "Letter" }, { key: "due", label: filter === "ours" ? "" : "Reply asked for" }, { key: "status", label: ours ? "Who has it" : "Status" }]}
-                  rows={rows.slice(0, shown).map((x) => row(x, ours, x.letter === open, () => setOpen(x.letter)))} />
+                  rows={rows.slice(0, shown).map((x) => row(x, ours, marks.length === 1, x.letter === open, () => setOpen(x.letter)))} />
                 <ShowMore shown={Math.min(shown, rows.length)} total={rows.length} step={STEP} onMore={() => setShown((n) => n + STEP)} />
               </Stack> : <p>No letter fits this choice.</p>} />
           </Stack>
@@ -100,15 +102,15 @@ export function LettersList({ start = "open" }: { start?: LetterFilter } = {}) {
   );
 }
 
-function row(x: Letter, withPerson: boolean, chosen: boolean, onChoose: () => void) {
+function row(x: Letter, withPerson: boolean, once: boolean, chosen: boolean, onChoose: () => void) {
   const { name, type, family } = KINDS[x.kind];
-  const ours = x.side === "out";
+  const ours = x.side === "out", who = once && initials(x) ? "No name yet" : x.person ?? "Nobody yet";
   return {
-    key: x.letter, chosen, onChoose, sign: <PaperSign type={ours ? "correspondence" : type} family={ours ? "unclear" : family} />, first: calmTitle(x.subject), tight: withPerson ? personWords(x) ?? "nobody has it yet" : x.state ?? undefined,
+    key: x.letter, chosen, onChoose, sign: <PaperSign type={ours ? "correspondence" : type} family={ours ? "unclear" : family} />, first: calmTitle(x.subject), tight: withPerson ? who : x.state ?? undefined,
     second: <><span data-letter={x.letter}>{x.reference}</span>{x.dated ? `, ${formatDay(x.dated)}` : ", no date read"}{ours ? null : <>{" · "}<TypeLabel family={family}>{name}</TypeLabel></>}{x.unread ? " \u00b7 Its file is not read yet" : x.document_id ? null : x.with_question ? " \u00b7 Its file is with a TQ or CFC e-mail" : " \u00b7 The letter itself is not in the app"}{x.draft ? <>{" \u00b7 "}<span className="kit-nowrap">{draftWords(x.draft)}</span></> : null}{!ours && x.asks?.stake ? <><br /><span className="kit-late">It can cost us:</span> {x.asks.stake.text ?? "see the letter"}</> : null}</>,
     cells: [
       ours ? "" : <span key="due"><span className="kit-nowrap">{dueDay(x)}</span>{x.days_late > 0 ? <><br /><span className="kit-nowrap kit-late">{daysLate(x)}</span></> : x.due_doubt ? <><br /><span className="kit-nowrap">Check the date</span></> : null}</span>,
-      withPerson ? personWords(x) ?? "Nobody yet" : x.state ? <StatusChip key="state" word={x.state} /> : ours ? "Our letter" : "",
+      withPerson ? who : x.state ? <StatusChip key="state" word={x.state} /> : ours ? "Our letter" : "",
     ],
   };
 }
