@@ -78,6 +78,9 @@ def write(folder, items):
     ("The bond equals ten percent (10%) of the Contract Price, namely US$ ________.", False), ("The Contract Price is increased by US$ ________.", False),
     ("The Contract Price stands in Schedule C. The daily rate for a foreman is US$ ______ per day.", False), ('COMPANY pays US$ 9,500,000 (the "Contract Price"). Optional work: US$ ______.', False),
     ("Revised Contract Price: see the form. Bond sum in Contract Price currency, for the guarantee: US$ ______", False),
+    ("Change in the Contract Price: US$ ______", False), ("Effect on Contract Price: US$ ______", False), ("Ten percent (10%) of the total Lump Sum Contract Price, US$ ______", False),
+    ("Balance of the Contract Price: US$ ______", False), ("Revised Contract Price: US$ ______", False), ("The Contract Price is defined in Schedule B; the mobilization fee is US$ ______", False),
+    ("The Contract Price includes a training fee of US$ ______", False), ("Contract Price Breakdown 1. Engineering US$ ______", False),
     ("The Contract Price of US$ ______ was nine million.", False), ("The Contract Price stands in Schedule C.", False),
 ))  # fmt: skip
 def test_a_blank_contract_price_is_known_by_its_currency_and_not_by_its_first_words(contract, words, blank):

@@ -157,14 +157,17 @@ _CURRENCY = r"(?:us ?\$|\$|\busd\b|\b(?:(?:united states|u\.?s\.?|american) )?do
 _NO_SUM = re.compile(rf"{_CURRENCY}(?:[^\w.\u2026]{{0,4}}{_BLANK_MARK}|[^\w.\u2026)]{{0,3}} \))|{_BLANK_MARK}[^\w]{{0,4}}{_CURRENCY}")
 _A_SUM = re.compile(rf"{_CURRENCY}[^\w)]{{0,4}}\d|(?<!\d)(?!(?:19|20)\d\d\b)\d{{4}}|\d[ .]\d{{3}}|\b(?:hundred|thousand|million|billion)\b(?! per ?cent)")
 
-#: Between the words "contract price" and the blank: a new sentence, or a word that makes the blank another sum (a bond, a change, a rate, a part).
-_ANOTHER_SUM = re.compile(r"[a-z)]{3}[.;] |%|\b(?:per ?cent\w*|bonds?|guarantees?|insurances?|increas\w*|decreas\w*|reduc\w*|adjust\w*|revis\w*|amend\w*|chang\w*|vari\w*|add\w*|deduct\w*|less|minus|plus|"
-                          r"rates?|per|dail?y|days?|weekly|weeks?|month\w*|invoic\w*|instal\w*|milestones?|option\w*|advances?|retention|damages|delay\w*|penalt\w*|portions?|parts?|exceed\w*|limit\w*|caps?|liab\w*|if|when|where|unless|paid|payments?)\b")
+#: Only words that lead up to the price itself may stand between "contract price" and its blank: a list of the words that make it another sum (a bond, a
+#: change, a fee, a rate) never ends (two reviews, 25 Dec 2026). What is missing here leaves a blank unsaid, never a wrong one said.
+_LEADS_UP = re.compile(r"(?:[^\w.;\u2026]|\b(?:is|of|shall|will|be|being|the|a|an|this|which|sum|amount|total|fixed|firm|lump|price|contract|in|figures?|words?|numbers?|united|states|us|usd|dollars?|and|or|"
+                       r"for|to|as|say|namely|equals?|all|whole|entire|complete|works?|services|contractor|company|currency)\b)*")
+#: "Change in the", "balance of the", "effect on": what follows is a part of the price or a change to it.
+_PART_OF_IT = re.compile(r"\b(?:of|to|in|on|from|by|against|under|within|above|over|new|revised|adjusted|amended|added|additional)[^\w.;]+(?:(?:the|original|initial|current|agreed|total|fixed|firm|lump|sum)\b[^\w.;]*)*$")
 
 
 def unfilled(document_id: str, price: float) -> bool:
     """Does this paper leave the contract price blank? Wherever it speaks of the contract price, a sum that is still to be written stands beside its
-    currency at least once with no word between them that makes it another sum, no sum stands near it anywhere, and the price
+    currency at least once with nothing between them that could make it another sum, no sum stands near it anywhere, and the price
     itself is on no page. A line to sign on is no blank price. The first words of the sentence do not matter: a schedule and its attachment word it
     differently (live, 25 Dec 2026)."""
     with connect() as conn:
@@ -176,7 +179,7 @@ def unfilled(document_id: str, price: float) -> bool:
         if _A_SUM.search(before) or _A_SUM.search(after):
             return False
         blank = _NO_SUM.search(after)
-        left = left or bool(blank and not _ANOTHER_SUM.search(after[: blank.start()]) and not re.search(r"(?:%|per ?cent\w*)\)? of (?:the )?$", before))
+        left = left or bool(blank and _LEADS_UP.fullmatch(after[: blank.start()]) and not _PART_OF_IT.search(before))
     return left and not re.search(rf"(?<!\d){price:.0f}(?!\d)", text)
 
 
