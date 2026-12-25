@@ -64,14 +64,14 @@ export function TechnicalQueryCheckMail({ queryId, mails, version, send, waiting
   if (!first && !offer) return null;
   return (
     <div id={PLACES.check} className="mt-4 scroll-mt-4" data-testid="check-mail-card">
-      <Card title="Check by your engineer, by e-mail">
+      <Card title={approved ? "E-mail to your engineer" : "Check by your engineer, by e-mail"}>
         <Stack gap={3}>
           {first ? <One mail={first} now={first.version === version || Boolean(first.same_letter)} /> : null}
           {offer && !tried ? <>
             <p>{approved ? "The approved reply and the filled form can go to the one address set in the app. The engineer there passes them on; the app sends the contractor nothing."
               : "The engineer gets the question, the reply, the points to decide and the filled form, at the one address set in the app. The contractor gets nothing."}</p>
             {!offer.can && offer.why ? <p data-testid="check-why">{offer.why}</p> : null}
-            <Row><SendToEngineer send={offer} busy={busy} onSend={onSend} onAllow={onAllow} /><Preview key={`${queryId}-${version ?? ""}`} queryId={queryId} /></Row>
+            <Row><SendToEngineer words={approved ? "Send this approved reply" : undefined} send={offer} busy={busy} onSend={onSend} onAllow={onAllow} /><Preview key={`${queryId}-${version ?? ""}`} queryId={queryId} /></Row>
             {offer.go === "google" && !offer.mailbox_id ? <Notice tone="quiet">The administrator who connected the mailbox gives this permission.</Notice> : null}
           </> : null}
           {first && first.answers.length > 0 && <Small>The answer changes nothing by itself. The text of the earlier e-mail is left out here; the whole answer is in the mailbox.</Small>}

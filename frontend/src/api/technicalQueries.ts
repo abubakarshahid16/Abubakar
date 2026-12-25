@@ -424,7 +424,7 @@ export const technicalQueriesApi = {
   loadWordReply: (file: File): Promise<Result<WordReplyResult>> => { const body = new FormData(); body.append("file", file); return request("/technical-query-word-replies", { method: "POST", body }); },
   checkMailPreview: (id: string): Promise<Result<CheckMailPreview>> => request(`/technical-queries/${encodeURIComponent(id)}/check-mail-preview`),
   /** Sends the reply on the page to the one stored address of COMPANY's own engineer. The server knows the address; none is given here. */
-  sendCheckMail: (id: string, draftId: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/check-mail-send`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ draft_id: draftId }) }),
+  sendCheckMail: (id: string, draftId: string, approved: boolean): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/check-mail-send`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ draft_id: draftId, approved }) }),
   /** The person sent the internal review e-mail from their own mail program: recorded once per version. */
   reviewSent: (id: string, draftId: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/review-sent`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ draft_id: draftId }) }),
   confirmResolution: (id: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/confirm-resolution`, { method: "POST" }),

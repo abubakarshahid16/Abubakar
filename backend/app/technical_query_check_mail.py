@@ -456,6 +456,7 @@ SAY_SO = "Answer this e-mail when it has gone out, or write what is wrong with i
 ON_HOLD = "This reply is on hold in the app. Do not send it before the open point there is settled."
 OWN_TEXT = "COMPANY's own text already stands in the form of this query. Compare the two on decision, cost and time, and let an engineer settle them, before one of them goes out."
 ON_RECORD = "A reply to this query is already on record. Look at that one first."
+REPLACES = "This replaces version {version}, which came to you as approved. Do not send that one; if it has gone to the contractor already, say so before you send this one."
 RECORD_UNREAD = "The app could not read its list of replies already on record. Look there first."
 
 
@@ -497,6 +498,7 @@ def _approved_parts(item: dict[str, Any], made: dict[str, Any]) -> tuple[list[st
 
     known = (technical_query_records.for_email(item) or {}).get("state")
     first = [ON_HOLD] if technical_query_hold.why(item) else []
+    first += [REPLACES.format(version=v) for v in passed_on_before(item)]
     if known:
         first.append({technical_query_records.COMPANY_TEXT: OWN_TEXT, technical_query_records.UNREADABLE: RECORD_UNREAD}.get(known, ON_RECORD))
     return ([f"{n}. {x}" for n, x in enumerate([*first, ASK_FIRST, PASS_ON, SAY_SO], 1)], [t for p in made["paras"] if (t := p.text().strip())])
@@ -587,6 +589,16 @@ def _passed_on(conn, draft: dict[str, Any]) -> bool:
                         (draft["query_id"], FAILED, PASSED_ON + _letter_sha(draft), draft["id"], PASSED_ON + "%")).fetchone() is not None  # fmt: skip
 
 
+def passed_on_before(item: dict[str, Any]) -> list[int]:
+    """The versions with another letter that went to the engineer as approved, or may have: they must not go to the contractor beside the reply of now."""
+    drafts = item.get("drafts") or [{}]
+    with connect() as conn:
+        now = conn.execute("SELECT * FROM query_drafts WHERE id=?", (drafts[-1].get("id"),)).fetchone()
+        rows = conn.execute("SELECT DISTINCT d.version FROM query_check_mails m JOIN query_drafts d ON d.id=m.draft_id WHERE m.query_id=? AND m.state<>? AND m.letter_sha LIKE ? AND m.letter_sha<>? ORDER BY d.version",
+                            (item["id"], FAILED, PASSED_ON + "%", PASSED_ON + _letter_sha(dict(now)) if now else "")).fetchall()  # fmt: skip
+    return [r["version"] for r in rows]
+
+
 def _spent(conn, draft: dict[str, Any], *, by_hand: bool = False) -> bool:
     """This version had its mail or may not be tried now. The same letter is mailed again only when it was called ready and now leaves a point to decide.
     `by_hand`: a person presses now, so neither the wait after an edit nor the one after a failed try holds it."""
@@ -667,6 +679,11 @@ GOOGLE, SETTING = "google", "setting"
 NOT_SENT_YET = "Nothing was sent. Load the page again to see why."
 
 
+def seen_right(item: dict[str, Any], approved: bool) -> bool:
+    """The person who presses saw the reply as it stands: an approval given or taken back since makes another e-mail of it."""
+    return approved == (item.get("status") == APPROVED)
+
+
 def by_hand(item: dict[str, Any], user_id: str | None, *, is_admin: bool = True) -> dict[str, Any]:
     """May a person send this reply to the engineer now? `why`: the one reason that it cannot go, in plain words; `go`: what the person can do about it
     (`google`: Google's permission is missing; `setting`: the setting in Administration); `mailbox_id`: this person may ask Google for it right here."""
@@ -729,7 +746,7 @@ def send(query_id: str, *, older: bool = False, client_for=None, pressed_by: str
     if to is None or box is None or scope is None or not gmail_auth.may_send(box):
         return ""
     check_id, code = str(uuid.uuid4()), secrets.token_hex(5)
-    raw, kind, why, approved = b"", READY, None, False
+    raw, kind, why, approved = b"", READY, None, passes_on and pressed_by is not None
     with connect() as conn:
         row = conn.execute("SELECT * FROM query_drafts WHERE query_id=? ORDER BY version DESC LIMIT 1", (query_id,)).fetchone()
         kept_back = left_out(conn, query_id)
@@ -738,8 +755,7 @@ def send(query_id: str, *, older: bool = False, client_for=None, pressed_by: str
     draft = dict(row)
     try:
         item, made = made_for(query_id, scope)
-        approved = bool(made["approved"])
-        if approved != (passes_on and pressed_by is not None) or item["drafts"][-1]["id"] != draft["id"]:
+        if bool(made["approved"]) != approved or item["drafts"][-1]["id"] != draft["id"]:
             return ""
         raw, kind = compose(item, made, to=to, code=code)
     except Exception as exc:  # noqa: BLE001 - a paper this person may not open any more, a form that cannot be made: written down, tried again later, the next reply goes on

@@ -207,6 +207,42 @@ def test_a_press_on_an_approved_reply_never_ends_as_the_check_mail_with_its_note
     assert M.send("q1", pressed_by="u1", draft_id="d-q1", client_for=google.client) == "" and google.sent == []  # and the other way round
 
 
+def test_a_press_on_a_page_that_showed_another_state_sends_nothing(google, monkeypatch):
+    from app import technical_query_send
+
+    _on()
+    monkeypatch.setattr(technical_query_send, "_gmail", google.client)
+    with pytest.raises(HTTPException) as back:
+        _press("d-q1", approved=True)  # the page still showed the approval that was taken back
+    _approve()
+    with pytest.raises(HTTPException) as given:
+        _press("d-q1")  # approved since the page was opened
+    assert (back.value.status_code, given.value.status_code) == (409, 409) and google.sent == []
+    assert _press("d-q1", approved=True)["check_mails"][0]["passed_on"] and len(google.sent) == 1
+
+
+def test_a_failed_press_on_an_approved_reply_is_written_down_as_that(google, monkeypatch):
+    _on()
+    assert M.run_once(google.client) == 1  # the check before the approval
+    _approve()
+    with monkeypatch.context() as only:
+        only.setattr(M, "compose", lambda *a, **k: 1 / 0)
+        assert _send_on(google) == M.FAILED
+    assert [(m["passed_on"], m["state"]) for m in _shown()] == [(True, "failed"), (False, "sent")]
+    assert _send_on(google) == M.SENT  # it can be pressed again
+
+
+def test_a_new_approved_letter_names_the_approved_one_it_replaces(google):
+    _on()
+    _approve()
+    assert _send_on(google) == M.SENT
+    with db.connect() as conn:
+        conn.execute("INSERT INTO query_drafts(id,query_id,version,answer,citations_json,created_at) SELECT 'd2',query_id,2,replace(answer,'accepts','does not accept'),citations_json,'2026-12-03T00:00:00Z' FROM query_drafts WHERE version=1")
+        conn.execute("INSERT INTO query_decisions(id,query_id,draft_id,actor_user_id,decision,comment,created_at) VALUES ('dec2','q1','d2',NULL,'approve',NULL,'2026-12-04T00:00:00Z')")
+    assert M.send("q1", pressed_by="u1", draft_id="d2", client_for=google.client, passes_on=True) == M.SENT
+    assert f"1. {M.REPLACES.format(version=1)}" in google.mail().get_body(("plain",)).get_content()
+
+
 def test_an_approval_taken_back_during_the_send_stops_it(google, monkeypatch):
     _on()
     _approve()
@@ -785,8 +821,8 @@ def _button(user="u1"):
     return M.by_hand({"id": "q1", "status": status, "drafts": [dict(draft)]}, user)
 
 
-def _press(draft="d1", scope=ADMIN):
-    return api.query_check_mail_send("q1", api.ReviewSentIn(draft_id=draft), scope)
+def _press(draft="d1", scope=ADMIN, approved=False):
+    return api.query_check_mail_send("q1", api.CheckMailSendIn(draft_id=draft, approved=approved), scope)
 
 
 def _draft_id():

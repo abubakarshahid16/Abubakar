@@ -338,7 +338,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
     });
   };
   /** THE CHECK BY COMPANY'S ENGINEER, sent by hand (owner, 25 Dec 2026): the server knows the one address and refuses everything else. */
-  const sendCheck = () => { const draftId = selected?.drafts?.at(-1)?.id; if (selected && draftId) act(() => technicalQueriesApi.sendCheckMail(selected.id, draftId)); };
+  const sendCheck = () => { const draftId = selected?.drafts?.at(-1)?.id; if (selected && draftId) act(() => technicalQueriesApi.sendCheckMail(selected.id, draftId, selected.status === "approved")); };
   const allowSending = (mailboxId: string) => { setError(null); void technicalQueriesApi.startGmailSend(mailboxId).then((result) => { if (result.ok) window.location.assign(result.data.authorization_url); else setError(result.error.message); }); };
   /** APPROVE ONCE (owner, 26 Nov 2026 22:41; lead-4's keep-cited decision): the cited sources kept and the others for this question
    *  rejected (the same calls as their own buttons, said on the page before the press), then the reply approved. */
@@ -879,7 +879,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
           <DeadlineLine key={selected.id} query={selected} onSaved={keepChanged} />
           {statusNote(selected) && <p data-testid="status-note" className="mt-1 text-sm text-warn-500">{statusNote(selected)}</p>}
           {nowBox && current ? <WhatNow approved={!toDecide} canClose={canClose} busy={busy} record={recordNote} onSend={sendCheck} onAllow={allowSending} onApprove={approveOnce}
-            onAnswered={() => act(() => technicalQueriesApi.confirmResolution(selected.id))} send={selected.check_send ?? null} mail={mailOf(selected.check_mails, !toDecide)} version={current.version} replied={recorded?.state === "replied"} emailHeld={emailHeld} refused={approveRefused?.queryId === selected.id && approveRefused.draftId === current.id ? approveRefused.message : null}
+            onAnswered={() => act(() => technicalQueriesApi.confirmResolution(selected.id))} send={selected.check_send ?? null} mail={mailOf(selected.check_mails, !toDecide)} gone={(selected.check_mails ?? []).filter((m) => m.passed_on && m.state !== "failed")} version={current.version} replied={recorded?.state === "replied"} emailHeld={emailHeld} refused={approveRefused?.queryId === selected.id && approveRefused.draftId === current.id ? approveRefused.message : null}
             onUseAnswer={mayRemark ? (words) => { setRemarks((now) => ({ ...now, [current.id]: withAnswer(now[current.id] ?? "", words) })); setUsingAnswer((now) => ({ draftId: current.id, n: (now?.n ?? 0) + 1 })); setTimeout(() => document.getElementById(PLACES.remark)?.scrollIntoView?.({ block: "center" }), 0); } : null}
             onRewrite={writtenLocally(current) || replyChip(selected) ? () => writeWithClaude() : null}
             open={{ hold: approvalHold(selected.ready), ask: citedSplit(selected.evidence, selected.drafts?.at(-1)?.citations_json).ask.length, decide: (current.letter?.notes ?? []).filter(decideFirst).length, held: heldPoints.length, revisions: unconfirmedNames.length, points: pointGroups(decisionMarks, heldPoints.map((p) => p.sentence)).total }} /> : null}

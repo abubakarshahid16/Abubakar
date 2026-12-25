@@ -154,6 +154,10 @@ describe("The check on the query's page", () => {
     rerender(<WhatNow {...NOW} approved canClose mail={mail({ passed_on: true, state: "failed" })} />);
     expect(screen.getByTestId("what-now")).toHaveTextContent("could not be sent. Try it again.");
     expect(screen.getByTestId("now-pass-on")).toBeEnabled();
+    rerender(<WhatNow {...NOW} mail={null} gone={[mail({ passed_on: true })]} />); // its approval was taken back
+    expect(screen.getByTestId("now-recall")).toHaveTextContent("Tell the engineer not to send it.");
+    rerender(<WhatNow {...NOW} approved canClose mail={mail({ passed_on: true })} gone={[mail({ passed_on: true })]} />);
+    expect(screen.queryByTestId("now-recall")).toBeNull();
     expect(mailOf([mail({})], true)).toBeNull();
     expect(mailOf([mail({ passed_on: true }), mail({ version: 1 })], false)?.version).toBe(1);
     rerender(<WhatNow {...NOW} approved canClose emailHeld="An open point holds the e-mail." />);
