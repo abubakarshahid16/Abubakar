@@ -396,7 +396,7 @@ _OTHER_FORM = re.compile(rf"(?i){_MADE}|\b(?:summar\w+|overview)\b|^\W*which\s+(
 #: The same without the words of a summary: what one session cannot give as a sentence and cards.
 _DRAWN = re.compile(rf"(?i){_MADE}|\b(?:in\s+detail|detailed)\b")
 #: Something to be written for the person ("pls write reply", "i need a letter"); a question about a letter ("who must prepare the letter?") is none.
-_WRITTEN = re.compile(r"(?i)\b(?:draft|write|rewrite|translat\w+|(?:prepare|compose|make|create|need|want|give|send)\b[^?.]{0,30}\b(?:letter|e-?mail|reply|memo|draft))\b")
+_WRITTEN = re.compile(r"(?i)\b(?:draft|write|rewrite|translat\w+|(?:prepare|compose|make|create|need|want|give|send)\b[^?.]{0,30}\b(?:letter|e-?mail|reply|memo|draft|transmittal|checklist|template|script|code))\b")
 _ASKS = re.compile(r"(?i)^\W*(?:who|what|which|when|where|why|how|is|are|was|were|does|do|did|has|have|must|should)\b")
 
 
@@ -424,7 +424,7 @@ def for_the_reader(question: str) -> bool:
     from . import intent as intent_mod
 
     q = question or ""
-    return not _OTHER_FORM.search(q) and (not _HOW_TO.search(q) or library_question(q) or about_contract_terms(q) or intent_mod.is_spec_shaped(q) or wants(q, 0))
+    return not _OTHER_FORM.search(q) and not (_WRITTEN.search(q) and not _ASKS.search(q)) and (not _HOW_TO.search(q) or library_question(q) or about_contract_terms(q) or intent_mod.is_spec_shaped(q) or wants(q, 0))
 
 
 #: What a contract settles, in the words people use for it: money, time, duties and risk. Such a question names no document, and one search with

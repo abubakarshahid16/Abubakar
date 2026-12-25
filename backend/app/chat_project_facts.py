@@ -309,6 +309,9 @@ def _used(text: str, value: str) -> bool:
     return bool(value) and value in (text or "")
 
 
+NOT_USED = "The project dates and facts people entered in the app were read too; this answer does not use them."
+
+
 def notices(turn: TurnFacts, answer_text: str | None) -> list[str]:
     """Plain words for the turn: which facts the answer used and their basis; what code calculated; what it refused and why; facts
     the person may read that were not sent to the Claude API (counted). Facts of scopes the person may not read: nothing at all."""
@@ -325,7 +328,7 @@ def notices(turn: TurnFacts, answer_text: str | None) -> list[str]:
         listed = "; ".join(f"{project_facts.KIND_WORDS[f.kind]} {f.value} ({f.label_for(turn.access)})" for f in used)
         out.append(f"This answer uses project facts entered by people, not the contract: {listed}.")
     else:
-        out.append("The project dates and facts people entered in the app were read too; this answer does not use them.")
+        out.append(NOT_USED)
     if turn.computed:  # code's own results, said whether or not the answer repeats them
         out.append("Dates calculated by code: " + "; ".join(f"{c['date']} = {c['how']}" for c in turn.computed) + ".")
     for r in turn.refused:

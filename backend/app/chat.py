@@ -1335,12 +1335,17 @@ def ask(
         from . import chat_stream
 
         live = chat_stream.current()
+        # the dates people typed in ("when does phase 2 start") go with the question as they go with the ways below
+        dates_from = facts_turn.document_ids() if facts_text and facts is None else frozenset()
+        typed_in = facts_text if facts is None and chat_analyst.hand_over(dates_from) == dates_from else ""
         counted = chat_analyst.answer(
             typed, user_id=conversation.get("owner_user_id"), is_admin=include_unowned_records, allowed=allowed_document_ids & app_turn.readable,
-            attachments=query_attachment_ids, beside=query_id, facts=facts, papers=of_papers and not analyst, conversation_id=conversation_id, before=app_turn.transcript or "", before_papers=frozenset(app_turn.ids or ()),
+            attachments=query_attachment_ids, beside=query_id, facts=facts, papers=of_papers and not analyst, typed_in=(typed_in, dates_from), conversation_id=conversation_id, before=app_turn.transcript or "", before_papers=frozenset(app_turn.ids or ()),
             stop=live.cancel if live is not None else None,
             first=(lambda words: live.emit("first", {"text": words})) if live is not None else None,
             tell=(lambda words: live.emit("step", {"label": words, "count": None, "done": False})) if live is not None else None)
+        if typed_in and counted is not None and counted.get("analysis"):
+            facts_turn.sent = True
         if counted is not None and counted.get("answer_type") == "guidance" and not (analyst or names_one):
             counted = None  # busy, away or out of time: the investigation below answers this one
         if counted is None:
@@ -1817,6 +1822,8 @@ def ask(
         told_facts = chat_project_facts.notices(facts_turn, result.get("answer") if isinstance(result.get("answer"), str) else "")
         if result.get("query_records") or result.get("quick"):
             told_facts = []  # code answered from the queries' own records: no AI was given, or refused, a fact
+        if result.get("analysis"):
+            told_facts = [n for n in told_facts if n != chat_project_facts.NOT_USED]  # said under nearly every short answer, it would only be clutter
         if told_facts:
             result["notices"] = [*(result.get("notices") or []), *told_facts]
         result["project_facts"] = chat_project_facts.record(facts_turn)

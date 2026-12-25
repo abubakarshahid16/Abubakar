@@ -434,12 +434,13 @@ def _earlier(conversation_id: str | None, before: str, records: Listed, *, user_
 
 def answer(question: str, *, user_id: str | None, is_admin: bool, allowed: frozenset[str], attachments: frozenset[str] = frozenset(), beside: str | None = None,
            conversation_id: str | None = None, before: str = "", before_papers: frozenset[str] = frozenset(), stop: threading.Event | None = None, tell=None, first=None,
-           with_questions: bool = True, papers: bool = False, picked: tuple[str, ...] = (), each: bool = False, facts: str | None = None, seconds: float = SECONDS, run=claude_session.run) -> dict[str, Any] | None:  # fmt: skip
+           with_questions: bool = True, papers: bool = False, typed_in: tuple[str, frozenset[str]] = ("", frozenset()), picked: tuple[str, ...] = (), each: bool = False, facts: str | None = None, seconds: float = SECONDS, run=claude_session.run) -> dict[str, Any] | None:  # fmt: skip
     """The answer in chat's own form with `analysis` for the screen; None: it could not be given and the usual ways answer.
     `allowed`: the library papers the person may open; `attachments`: files of questions they may open. `beside`: the question open beside the
     panel. `before`: this conversation so far, already held to what the person may read and the app may have. `with_questions=False`: a page
     about the papers alone (the Analysis Hub): the list of contractor questions is neither read nor given, and with no paper to open nothing is asked.
-    `papers`: the router knows it for a question about the papers: the list is left out unless its words need it. `picked`: the papers the person ticked, in their order; nothing else is opened. `each`: a summary of several papers, one card for each. `facts`: what the app itself
+    `papers`: the router knows it for a question about the papers: the list is left out unless its words need it. `typed_in`: the project dates
+    people typed into the app, and the papers they are kept for. `picked`: the papers the person ticked, in their order; nothing else is opened. `each`: a summary of several papers, one card for each. `facts`: what the app itself
     knows for a fixed question of its own."""
     if not enabled() or claude_session.program() is None:
         return None
@@ -451,7 +452,7 @@ def answer(question: str, *, user_id: str | None, is_admin: bool, allowed: froze
         log.warning("analyst: every place is taken, handed on")
         return _says(question, BUSY)
     try:
-        return _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, say, run, with_questions, seconds, first, picked, each, facts, papers)
+        return _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, say, run, with_questions, seconds, first, picked, each, facts, papers, typed_in)
     except Exception as exc:  # noqa: BLE001 - the person's question is still answered, by the ways below; only the kind of fault is logged
         log.warning("analyst: no answer (%s)", type(exc).__name__)
         if first is not None:
@@ -622,7 +623,7 @@ def _names(text: str, letter: str) -> bool:
     return bool(re.search(rf"(?<![A-Za-z0-9]){re.escape(letter)}(?![A-Za-z0-9])", text.lower()))
 
 
-def _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, say, run, with_questions=True, seconds=SECONDS, first=None, picked=(), each=False, facts=None, papers=False) -> dict[str, Any] | None:
+def _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, say, run, with_questions=True, seconds=SECONDS, first=None, picked=(), each=False, facts=None, papers=False, typed_in=("", frozenset())) -> dict[str, Any] | None:
     from . import chat_agentic, learned, technical_query_direct
     from .config import settings
 
@@ -654,8 +655,8 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
     reader.given |= behind
     # a reading for everybody (`facts`, the Analysis Hub) stands for days and is written in nobody's own way: it is made from the papers alone
     lessons, their_papers, their_questions, way = learned.beside(question, user_id=user_id, is_admin=is_admin, readable=may_read, files=records.papers) if personal else ([], frozenset(), frozenset(), "")
-    behind |= their_papers
-    reader.given |= their_papers
+    behind |= their_papers | (typed_in[1] if typed_in[0] else frozenset())
+    reader.given |= behind
     today = inbox.today()
     open_one = next((s for s, r in records.rows.items() if beside and r.row["id"] == beside), None)
     so_far = "\n\n".join(p for p in (before.strip()[-HISTORY_MAX:], earlier[-HISTORY_MAX:]) if p)
@@ -676,6 +677,7 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
         about_letters += f"\n\nTHE LETTER ON CONTRACT, MONEY OR CLAIMS THAT WAITS LONGEST: {letters_.waiting[0][0]}. The Letters page puts it first. When you put another letter first because more is at stake, say so in \"why\" beside the decision: \"most at risk: ...; the one waiting longest is {_short_letter(letters_.waiting[0][0])}\"."
     # a person's word stands apart from `task`, against which the numbers of the answer are checked: a figure only a person gave is not "found"
     told_by_people = "\n\n".join(p for p in (
+        f"{typed_in[0].strip()}\nWhere the answer rests on one of these, say that a person typed it into the app; no paper proves it." if typed_in[0] else "",
         f"{CORRECTED}\n{learned.as_told(lessons)}" if lessons else "",
         f"HOW THIS PERSON LIKES ANSWERS (words and length only; it changes no fact, no warning, no quote and not the form you must return): {learned.as_way(way)}" if way else "") if p)  # fmt: skip
     told = [0]
@@ -1040,7 +1042,8 @@ def checked(text: str, records: Listed, reader, task: str, each: bool = False, l
     letters = letters or {}
     # a letter's own number is a name, not a figure
     bare = [re.sub("|".join(rf"(?<![A-Za-z0-9]){re.escape(x)}(?![A-Za-z0-9])" for x in sorted(letters, key=len, reverse=True)), "the letter", p, flags=re.I) for p in parts_told] if letters else parts_told
-    unproven = [n for n in D.lone_numbers(" ".join(bare), held) if not _rounded(n, told, held) and not _of_a_letter(n, parts_told, letters)]
+    papers = " ".join(reader.line(d) for d in {d for d, _p in reader.opened})
+    unproven = [n for n in D.lone_numbers(" ".join(bare), held) if not _rounded(n, told, held) and not _in_metres(n, told, " ".join(texts)) and not _of_a_letter(n, parts_told, letters) and not _names_a_paper(n, told, papers)]
     out["sums"] = sums = _worked_out(raw.get("sums"), [n for n in unproven if not _not_in_full(n, told)], " ".join(texts))
     done = {s["result"] for s in sums}  # "82.1 million" is the sum 82,106,750 that code did again, rounded
     unproven = [n for n in unproven if n not in done and not _rounded(n, told, " ".join(done))]
@@ -1057,6 +1060,23 @@ def checked(text: str, records: Listed, reader, task: str, each: bool = False, l
 
 
 _SCALE = {"thousand": 1e3, "million": 1e6, "billion": 1e9}
+
+
+def _in_metres(raw: str, told: str, pages: str) -> bool:
+    """"12.5 m" where an opened page prints 12500 or 12,500 and speaks of millimetres: the page's own size in another unit."""
+    said = re.findall(rf"(?<![\w.,]){re.escape(raw)}(?![\d]|[.,]\d)\s*([\w²³]*)", told)
+    value = numparse.as_number(raw)
+    if not said or any(w.lower() not in ("m", "metre", "metres", "meter", "meters") for w in said) or not isinstance(value, int | float) or not re.search(r"(?i)\bmm\b|\dmm\b|millimet", pages):
+        return False
+    size = value * 1000
+    return size >= 100 and abs(size - round(size)) < 1e-6 and bool(re.search(rf"(?<![\d.]){round(size)}(?![\d]|\.\d)", re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", pages)))
+
+
+def _names_a_paper(raw: str, told: str, papers: str) -> bool:
+    """A number that stands in the answer only as the number of a paper that was opened ("report 4512", "drawing no. 7301")."""
+    every = len(re.findall(rf"(?<![\w.,]){re.escape(raw)}(?![\d]|[.,]\d)", told))
+    as_name = len(re.findall(rf"(?i)\b(?:report|document|drawing|sheet|specification|procedure|paper|letter|transmittal)\s+(?:(?:no\.?|number|nr\.?)\s*)?{re.escape(raw)}(?![\d]|[.,]\d)", told))
+    return len(raw) >= 3 and 0 < every == as_name and bool(re.search(rf"(?<!\d){re.escape(raw)}(?!\d)", papers))
 
 
 def _rounded(raw: str, told: str, held: str) -> bool:

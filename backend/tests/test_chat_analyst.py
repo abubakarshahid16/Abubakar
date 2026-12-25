@@ -482,7 +482,7 @@ def test_a7_the_chat_page_hands_what_the_contract_or_a_standard_settles_to_the_s
 
 
 @pytest.mark.parametrize("question, goes", (("what is a gate valve", True), ("plot plan distance pump p-101 to tank", True), ("title block date of cable layout dwg", True), ("How do I size a pump", False), ("how do we get paid under the contract", True), ("the flow diagram of the flare: which drum comes first", True), ("draw the piping of the pump", False),
-                                            ("show me a diagram of the flare", False), ("is there a table of the pump loads", True), ("timeline of the contract milestones", False), ("graph the pump pressures", False), ("sketch the layout of the plant", False), ("give the pump loads in table format", False), ("What pumps are best for slurry?", True), ("Which datasheets are held?", False), ("which pump is bigger, compare the two data sheets", True), ("summarise the pump data sheet", False)))  # fmt: skip
+                                            ("show me a diagram of the flare", False), ("is there a table of the pump loads", True), ("timeline of the contract milestones", False), ("graph the pump pressures", False), ("sketch the layout of the plant", False), ("give the pump loads in table format", False), ("What pumps are best for slurry?", True), ("Prepare a memo on the pump delay", False), ("prepare a transmittal letter for the data sheets", False), ("write a clause about noise", False), ("translate this into Arabic", False), ("make a checklist for the pump test", False), ("who must prepare the memo for the pump test", True), ("Which datasheets are held?", False), ("which pump is bigger, compare the two data sheets", True), ("summarise the pump data sheet", False)))  # fmt: skip
 def test_a7_a_word_that_only_names_a_drawing_keeps_the_question_with_the_reader(question, goes):
     from app import chat_agentic
 
@@ -510,10 +510,32 @@ def test_a7_an_answer_for_which_no_page_was_opened_says_so(question, calls):
     assert chat_analyst.UNREAD in out["analysis"]["check_first"] and chat_analyst.UNREAD in out["answer"] and chat_analyst.UNREAD not in ask()["answer"]
 
 
+@pytest.mark.parametrize("said, doubtful", (
+    ("The tank is 12.5 m from the pump.", []), ("The tank is 12.5 metres away and 3.2 m high.", []), ("The tank is 12.6 m away.", ["12.6"]), ("The load is 12.5 kN.", ["12.5"]), ("It is 12.5 m and weighs 12.5 tonnes.", ["12.5"]),
+    ("Report no. 4512 gives it.", []), ("The report 4512 gives it.", []), ("The pressure is 4512.", ["4512"]), ("Report 4512 gives 4512 bar.", ["4512"]), ("Report 4513 gives it.", ["4513"]),
+))  # fmt: skip
+def test_a3_a_size_in_metres_and_a_papers_own_number_raise_no_alarm(said, doubtful):
+    """Three of seven right answers carried "check before using" on right numbers (exam, 25 Dec 2026)."""
+    _doc("report", "Layout report 4512.pdf", "All sizes in mm. Tank to pump 12,500. Height 3200. Reference of nothing else.", role="CONTRACT_DOCUMENT", number="INV-LAY-4512")
+    out = ask({"headline": said, "cards": [], "counts": [], "decide": {}, "why": "", "against": ""}, allowed=frozenset({"report"}), opens=(("read_pages", {"document_id": "report", "first_page": 1}),))
+    assert out["analysis"]["unchecked"] == doubtful
+
+
 def chat_agentic_turn(question, kind):
     from app import chat_agentic, chat_answers
 
     return chat_agentic.Turn(result={**chat_answers._base(question, "x"), "answer_type": kind, "answer": "Grey.", "reason": None, "examples": [], "seconds": 1.0})
+
+
+def test_a_date_a_person_typed_in_goes_with_the_question_and_never_proves_a_number():
+    seen: list = []
+
+    def run(system, task, reader, **kw):
+        seen.append(task)
+        return claude_session.Answer(text='{"headline": "Phase 2 starts on 14 March 2031."}', ended=claude_session.FINISHED)
+
+    out = chat_analyst.answer("when does phase 2 start", user_id="u1", is_admin=True, allowed=frozenset({"spec"}), papers=True, typed_in=("PROJECT FACTS entered by people: 2031-03-14", frozenset({"spec"})), run=run)
+    assert "2031-03-14" in seen[0] and "a person typed it into the app" in seen[0] and "spec" in out["context_document_ids"] and "2031" in out["analysis"]["unchecked"]
 
 
 @pytest.mark.parametrize("question, alone", (("What is the design pressure of the raw gas compressor, and has it a spare?", True), ("What did we reply about the compressor?", False), ("What are the open conflicts on the flare?", False), ("Which questions about the compressor are waiting?", False), ("what does the contractor say of the pump", False), ("compare 10-P-1234 with the data sheet", True)))  # fmt: skip
