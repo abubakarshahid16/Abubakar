@@ -117,11 +117,24 @@ def test_nothing_that_was_read_before_is_lost(tool):
     for new, old in (
         ("DESIGN TEMP 35 C AND MORE", "DESIGN TEMP 85 C"), ("DISTANCE 15 M TO FENCE", "DISTANCE 1.5 M"), ("V-20 VALVE", "V-2"),
         ("ELEVATION 451", "EL 45"), ("12.5 PERCENT", "12,5 %"), ("TEMP 200 HERE", "TEMP -200"),
-        ("SEE NOTES FOR VALVE OPENING", "DO NOT OPEN VALVE"), ("SEE NOTES", "DO NOT"),
+        ("SEE NOTES FOR VALVE OPENING", "DO NOT OPEN VALVE"), ("SEE NOTES", "DO NOT"), ("DO NOTE THE", "DO NOT"),
+        ("SET AT 35 C\nROOM 85", "SET AT 85 C"), ("DO OPEN VALVE\nNOT USED", "DO NOT OPEN VALVE"), ("GAP 5 MM", "GAP .5 MM"), (">5 BAR", "<5 BAR"),
+        ("FROM 20 C", "FROM - 20 C"), ("LEVEL 20", "LEVEL \u00b1 20"), ("VALVE FAILS SHUT\nOPENING", "VALVE FAILS OPEN"), ("OPENING", "OPEN"),
+        ("DETAIL B", "DETAIL A"),
     ):  # fmt: skip
         assert old in tool.judged(new + " AND MORE WORDS", old)[1].split("\n"), old
     assert "P-12" in tool.judged("PUMP P-1234 AND TANK", "P-12")[1].split("\n")
     assert tool.judged("", OLD)[0] == "same" and tool.judged(OLD, OLD)[0] == "same"
+
+
+def test_a_paper_a_person_or_review_relies_on_is_left_alone(tool, sheet, monkeypatch):
+    doc_id, work, _read = sheet
+    old = _held(doc_id)
+    _run(tool, "read", work)
+    assert tool._relied_on(settings.db_path, doc_id) is False
+    monkeypatch.setattr(tool, "_relied_on", lambda *_a: True)
+    _run(tool, "apply", work, "--write")
+    assert _held(doc_id) == old
 
 
 def test_reading_leaves_the_database_alone_and_goes_on_where_it_was(tool, sheet, capsys):

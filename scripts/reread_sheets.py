@@ -11,8 +11,8 @@ before it. On a plan 9 of 32 lines of notes had lost their beginning or stood in
 READ writes nothing into the database: it opens it read only, for a moment for each paper, so the server may run. One page at a time in a
 process of its own. Run it under `nice -n 19`. It can be stopped at any time and goes on where it was. Local only, no AI.
 
-NOTHING THAT WAS READ IS LOST. The new text of a page is the new reading, then every line of the old text that holds a word or number the
-new one does not have. A page whose new reading adds nothing keeps its row as it is, and so does one the reader failed on.
+NOTHING THAT WAS READ IS LOST. The new text of a page is the new reading, then every line of the old text that does not stand whole in one
+line of the new one. A page whose new reading adds nothing keeps its row as it is, and so does one the reader failed on.
 
 APPLY needs the server STOPPED. Without --write it only counts. A live database is cleared by `live_guard` first (backup and restore
 drill). A page is brought in only when its file and its stored text are still the ones that were read; the old row is kept in WORK. The
@@ -68,29 +68,30 @@ def _hash(text: str) -> str:
 
 
 def words(text: str) -> list[str]:
-    """The words, tags and numbers of a line or page: any number, however short, with its sign and comma (-200 is not 200, 1.5 M is not
-    5 M), and any word of two letters."""
-    found = (w.strip("()[]{}<>;:,.!?*|\u2022\"'").casefold() for w in text.split())
-    return [w for w in found if any(c.isdigit() for c in w) or sum(c.isalpha() for c in w) >= 2]
+    """The words, tags, numbers and signs of a line or page as they stand (-200, .5, <5 and \u00b1 are not 200, 5, >5 and nothing); only the
+    stop or comma after a word is left out."""
+    return [w.rstrip(".,;:") or w for w in text.casefold().split()]
 
 
-def _cut_piece(line: list[str], at: int, longer: set[str]) -> bool:
-    """The first word of an old line may be the end of a longer word, its last one the beginning: BEG of BEGINS. Never a number or tag
-    (P-12 may be another pump than P-1234), and never a "not"."""
-    word = line[at]
-    if len(word) < 3 or word == "not" or not word.isalpha():
-        return False
-    return (at == 0 and any(w != word and w.endswith(word) for w in longer)) or (at == len(line) - 1 and any(w != word and w.startswith(word) for w in longer))
+def _stands_in(line: list[str], page: str) -> bool:
+    """All words of the old line stand side by side in one line of the new page. The first may be the end of a longer word there and the
+    last one the beginning (BEG of BEGINS: the old reading cut it), never a number, a tag, a "not" or a line of one word."""
+
+    def cut(word: str) -> bool:
+        return len(line) > 1 and len(word) >= 3 and word.isalpha() and word != "not"
+
+    said, at = " ".join(line), -1
+    while (at := page.find(said, at + 1)) >= 0:
+        before, after = page[at - 1], page[at + len(said)]
+        if (before.isspace() or (before.isalpha() and cut(line[0]))) and (after.isspace() or (after.isalpha() and cut(line[-1]))):
+            return True
+    return False
 
 
 def with_what_is_missing(new: str, old: str) -> tuple[str, int]:
-    """(the new text and, under it, the old lines that hold something the new one lacks; how many)."""
-    has = set(words(new))
-    kept = []
-    for line in dict.fromkeys(old.split("\n")):
-        said = words(line)
-        if any(w not in has and not _cut_piece(said, at, has) for at, w in enumerate(said)):
-            kept.append(line)
+    """(the new text and, under it, every old line that does not stand whole in one new line; how many)."""
+    page = "\n" + "\n".join(" ".join(words(line)) for line in new.split("\n")) + "\n"
+    kept = [line for line in dict.fromkeys(old.split("\n")) if any(c.isalnum() for c in line) and not _stands_in(words(line), page)]
     return "\n".join([new, *kept]), len(kept)
 
 
@@ -152,6 +153,9 @@ def read(db: Path, work: sqlite3.Connection, hours: float, limit: int | None) ->
     model, end, done, trouble, failures = ocr.model_signature(), time.monotonic() + hours * 3600, 0, 0, 0
     papers = _look(db, "SELECT DISTINCT d.id, d.sha256, d.stored_path FROM documents d JOIN page_ocr o ON o.document_id = d.id "
                        "WHERE d.status = 'ready' AND o.error IS NULL AND o.char_count > 0 AND o.model != ? ORDER BY d.page_count, d.id", (model,))  # fmt: skip
+    # papers with pages that failed before come last: bad pages never keep the rest from being read
+    bad = {r[0] for r in work.execute("SELECT DISTINCT document_id FROM sheets WHERE state = 'failed'")}
+    papers.sort(key=lambda paper: paper["id"] in bad)
     pool, used = None, 0
 
     def stopped() -> bool:
@@ -230,6 +234,7 @@ def _bring(db: Path, work: sqlite3.Connection, back: bool, write: bool) -> dict:
     counts: Counter[str] = Counter()
     if write:
         settings.db_path, settings.data_dir = db, db.parent
+        settings.sqlite_synchronous = "FULL"  # a power cut never takes back what WORK already calls done
         if live_guard.is_live_shaped(db):
             print(f"rollback point: {live_guard.prepare_live_write(db, reason='reread_sheets: better readings of drawing sheets').backup_path}", file=sys.stderr)
         from app import db as store
@@ -248,6 +253,9 @@ def _bring(db: Path, work: sqlite3.Connection, back: bool, write: bool) -> dict:
         doc = _look(db, "SELECT sha256, status FROM documents WHERE id = ?", (doc_id,))
         if not doc or doc[0]["status"] not in HELD_STATES:
             counts["pages of papers that are gone or not ready"] += len(rows)
+            continue
+        if not back and _relied_on(db, doc_id):
+            counts["pages of papers whose requirements a person or a review relies on: left alone"] += len(rows)
             continue
         ready = []
         for r in rows:
@@ -274,8 +282,17 @@ def _by_paper(rows: list[sqlite3.Row]) -> dict[str, list[sqlite3.Row]]:
     return papers
 
 
+def _relied_on(db: Path, doc_id: str) -> bool:
+    """Cutting a paper again replaces its passages, and the way back would not bring back what hangs on them."""
+    return bool(_look(db, "SELECT 1 FROM standard_requirements r WHERE r.chunk_id IN (SELECT id FROM chunks WHERE document_id = ?) AND "
+                          "(r.confirmed_by IS NOT NULL OR EXISTS (SELECT 1 FROM review_findings f WHERE f.requirement_id = r.id)) LIMIT 1", (doc_id,)))  # fmt: skip
+
+
 def _settled(db: Path, work: sqlite3.Connection, doc_id: str, rows: list[sqlite3.Row]) -> bool:
     """A paper whose change was cut short holds the new rows, the old ones or old passages: its old rows go back, and it is cut again."""
+    doc = _look(db, "SELECT status FROM documents WHERE id = ?", (doc_id,))
+    if doc and doc[0]["status"] in ("stopped", "split_into_parts"):
+        return False  # a person set it aside since: its marks stay
     ready = []
     for r in rows:
         held = _look(db, "SELECT * FROM page_ocr WHERE document_id = ? AND page_no = ?", (doc_id, r["page_no"]))
