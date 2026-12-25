@@ -360,8 +360,8 @@ def _step(status: str | None) -> str | None:
 
 
 def first_order(rows: list[dict]) -> list[dict]:
-    """The one order in which open letters are named first, on every page and by the assistant: contract, money and claims, then the most days
-    past the date, then the nearest date. Whoever puts another letter first says why beside it."""
+    """Which open letter comes first across all kinds: contract, money and claims, then the most days past the date, then the nearest date.
+    Whoever puts another letter first says why beside it. The Letters page sorts the same way inside each kind."""
     return sorted(
         rows,
         key=lambda r: (
@@ -604,6 +604,7 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
                 "document_id": _open(papers.get(r))
                 if r in seen
                 else None,
+                "with_mail": r in seen and bool(mails.get(r)),  # its file came with a TQ or CFC e-mail: held, but not opened from here
             }
             for n, (r, state) in enumerate(sorted(linked.get(x, {}).items()))
         ]

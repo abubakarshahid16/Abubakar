@@ -4,7 +4,7 @@ import { Small } from "../kit/Kit";
 import { Band, Insight, PairBars, ProgressRows } from "../kit/KitInsight";
 import { Decisions, OpenBar, Pair } from "../kit/KitManager";
 import { PaperSign } from "../kit/PaperSign";
-import { byUrgency, calmTitle, dateDoubtful, KIND_ORDER, KINDS, letterWord, plural, shortNumber, shows, tasks, trend, unsentReplies, weeks, type LetterFilter, type Task } from "./letterWords";
+import { byUrgency, calmTitle, dateDoubtful, KIND_ORDER, KINDS, letterWord, plural, shortNumber, shows, tasks, textAway, trend, unsentReplies, weeks, type LetterFilter, type Task } from "./letterWords";
 
 const of = (rows: Letter[], f: LetterFilter) => rows.filter((x) => shows(f, x)).length;
 
@@ -46,7 +46,7 @@ function gain(t: Task, late: number, writtenLate: boolean): string {
 
 export function LettersFirst({ rows, mayName, onKind, onFilter, onOpen }: { rows: Letter[]; mayName: boolean; onKind: (kind: LetterKind) => void; onFilter: (f: LetterFilter) => void; onOpen: (letter: string) => void }) {
   const all = tasks(rows), confirm = rows.filter((x) => shows("confirm", x)), writtenRows = rows.filter((x) => shows("written", x)), written = writtenRows.length, replies = unsentReplies(writtenRows) ?? written, writtenLate = writtenRows.filter((x) => x.days_late > 0).length, late = of(rows, "late");
-  const texts = new Map(writtenRows.flatMap((x) => x.replies.filter((r) => r.step).map((r) => [r.letter, !!r.document_id]))), away = [...texts.values()].filter((held) => !held).length;
+  const texts = new Map(writtenRows.flatMap((x) => x.replies.filter((r) => r.step).map((r) => [r.letter, textAway(r)]))), away = [...texts.values()].filter(Boolean).length;
   const send = written === 0 ? [] : [{ key: "written", title: `Get ${plural(replies, "written reply", "written replies")} signed and sent`, sign: <PaperSign type="correspondence" family="contract" />,
     when: writtenLate > 0 ? `${writtenLate} late` : writtenRows.some((x) => x.due) ? "None late" : "No date known", tone: writtenLate > 0 ? "late" as const : undefined, stake: `The quickest gain: the writing is done, and ${written === 1 ? "1 letter gets its" : `${written} letters get their`} answer.${away > 0 ? ` ${replies === 1 ? "Its text is" : away === replies ? "Their texts are" : `The text${away === 1 ? "" : "s"} of ${away} of the ${replies} ${away === 1 ? "is" : "are"}`} not in the app: load the file${away === 1 ? "" : "s"} first.` : ""}`,
     advice: "Check each text once more, then have it signed and sent.", go: written === 1 ? "Show this letter" : `Show these ${written} letters`, onGo: () => onFilter("written"),

@@ -8,7 +8,7 @@ import { Facts, RecordHead, RecordPart } from "../kit/KitInsight";
 import { PaperSign } from "../kit/PaperSign";
 import { LetterAsksPart } from "./LetterAsks";
 import { LetterReplyPart } from "./LetterReply";
-import { calmTitle, daysLate, dueDay, KIND_ORDER, KINDS } from "./letterWords";
+import { calmTitle, daysLate, dueDay, KIND_ORDER, KINDS, textAway } from "./letterWords";
 
 const itself = (id: string) => `/api/documents/${encodeURIComponent(id)}/original#page=1`; // opens in the app's own viewer (AppFileLinks)
 const record = (id: string) => `/documents?open=${encodeURIComponent(id)}`;
@@ -63,7 +63,8 @@ function Reply({ r, busy, mayChange, onSay }: { r: LetterReply; busy: boolean; m
   return (
     <Stack gap={2}>
       <span>{r.document_id ? <a className="kit-link" href={itself(r.document_id)}>{r.reference}</a> : r.reference}</span>
-      {r.document_id || r.letter.startsWith("hidden-") ? null : <Small>Its text is not in the app: only your log or a number names it.{mayChange ? " Load its file at the foot of this page to read it here." : ""}</Small>}
+      {r.with_mail && !r.document_id ? <Small>Its file came with a TQ or CFC e-mail and is kept there.</Small> : null}
+      {!textAway(r) ? null : <Small>Its text is not in the app: only your log or a number names it.{mayChange ? " Load its file at the foot of this page to read it here." : ""}</Small>}
       <Small>{r.link === "proposed" ? "It names this letter. Does it answer it?" : r.step ?? "Confirmed"}</Small>
       {mayChange && !r.letter.startsWith("hidden-") ? <Row>
         {r.link === "proposed" ? <Button size="sm" variant="primary" disabled={busy} onClick={() => onSay(true)}>Yes, it answers it</Button> : null}

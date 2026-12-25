@@ -268,10 +268,9 @@ def _kept(conn) -> dict[str, dict[str, Any]]:
 
 
 def _todo(rows: list[dict[str, Any]]) -> list[tuple[str, str]]:
-    """The open letters still to read: on contract, money or claims first, then the latest past their date, then the oldest."""
+    """The open letters still to read: in the one order of `letters.first_order`, those that failed before last."""
     left = [r for r in rows if r["side"] != letters.OUT and r["state"] == letters.OPEN and r["document_id"] and not r["unread"] and not r["asks"]]
-    left.sort(key=lambda r: (r["letter"] in _hard, r["kind"] != "contract", -r["days_late"], r["dated"] or ""))
-    return [(r["letter"], r["document_id"]) for r in left]
+    return [(r["letter"], r["document_id"]) for r in sorted(letters.first_order(left), key=lambda r: r["letter"] in _hard)]
 
 
 def add(shown: dict[str, Any], scope: access.AccessScope) -> dict[str, Any]:

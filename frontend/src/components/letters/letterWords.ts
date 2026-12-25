@@ -1,5 +1,5 @@
 /** The words, filters and figures of the letters page, apart from its screens. Every figure is counted from the rows its list shows. */
-import { NO_REPLY, type Letter, type LetterKind } from "../../api/letters";
+import { NO_REPLY, type Letter, type LetterKind, type LetterReply } from "../../api/letters";
 import { formatDay } from "../../format/when";
 import type { PaperFamily } from "../kit/PaperSign";
 
@@ -72,8 +72,11 @@ export function finds(words: string, x: Letter): boolean {
   return words.toLowerCase().split(/\s+/).every((w) => hay.includes(w));
 }
 
-/** Most days past the date first, then the nearest date; then the number; the server's `first_order`. */
+/** Most days past the date first, then the nearest date; then the number. Inside one kind this is the server's `first_order`; the list shows all kinds by date. */
 export const byUrgency = (a: Letter, b: Letter) => b.days_late - a.days_late || (a.due ?? "9999").localeCompare(b.due ?? "9999") || a.reference.localeCompare(b.reference);
+
+/** True: its text can't be read in the app. A reply this person may not open is there, only not for them. */
+export const textAway = (r: LetterReply) => !r.document_id && !r.with_mail && !r.letter.startsWith("hidden-");
 
 export const dueDay = (x: Letter) => x.due ? formatDay(x.due) : x.soon ? "Soon, no day given" : "No date given";
 export const daysLate = (x: Letter) => `${x.days_late} day${x.days_late === 1 ? "" : "s"} late`;

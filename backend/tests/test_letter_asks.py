@@ -246,13 +246,13 @@ def test_two_hard_letters_come_last_at_the_next_press(monkeypatch):
         _letter(n, f"CLAIM FOR COST {n}", MONEY)
 
     def away(document_id, pages):
-        if document_id != "d00016":
+        if document_id != "d00018":
             raise claude_host.HostTimeout("no answer")
         return letter_asks.checked(GOOD, pages), "invented"
 
     monkeypatch.setattr(letter_asks, "_ask", away)
-    assert _press()[MINE + "16"]["asks"] is None and api._list(ALL())["asks_failed"] == letter_asks.STOPPED
-    assert _press()[MINE + "16"]["asks"]["asks"]
+    assert _press()[MINE + "18"]["asks"] is None and api._list(ALL())["asks_failed"] == letter_asks.STOPPED
+    assert _press()[MINE + "18"]["asks"]["asks"]
 
 
 def test_one_hard_letter_never_holds_up_the_others_and_nothing_is_kept_of_it(monkeypatch):

@@ -91,7 +91,7 @@ export function LetterReplyPart({ letter: x, onMoved }: { letter: Letter; onMove
           </Stack>
         </Notice> : null}
         {!text && !step ? <Stack gap={3}>
-          <span>{ours ? "The app can check this letter against the contract, the standards and the letters of both sides, and correct it." : there ? "A reply is on record already, see above. The app can write its own, so that you can compare the two." : "The app can write the reply from the contract, the standards and the letters of both sides, each point with its page."}</span>
+          <span>{ours ? "The app can check this letter against the contract, the standards and the letters of both sides, and correct it." : there ? `${x.replies.some((r) => r.link === "confirmed") ? "A reply is on record already" : "A letter that may be the reply was found"}, see above. The app can write its own, so that you can compare the two.` : "The app can write the reply from the contract, the standards and the letters of both sides, each point with its page."}</span>
           <span><Button size="sm" variant={there ? undefined : "primary"} disabled={busy} onClick={() => void write()}>{ours ? "Check this letter" : there ? "Write one to compare" : "Write the reply"}</Button></span>
         </Stack> : null}
         {newer ? <Notice tone="warn" title="A newer text was written meanwhile">Your words are still here, but they can no longer be saved. Copy what you need, then press Cancel to read the newer text.</Notice> : null}
