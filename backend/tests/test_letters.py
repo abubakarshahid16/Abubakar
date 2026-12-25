@@ -650,3 +650,38 @@ def test_lines_and_mails_an_earlier_reader_kept_for_a_standard_are_passed_over(m
     assert letters.note_file("s1", f"{MINE}00015.pdf", "u1") is None
     letters.read_files()
     assert _numbers() == [A + "15"]
+
+
+@pytest.mark.parametrize("printed", ["99001-ABCDE-XYZ-L- 00015", "99001-ABCDE-XYZ-L-0OO15"])
+def test_a_poor_scan_of_a_known_series_keeps_what_could_be_read(printed):
+    page = _in(by="14th December 2031").replace(f"{MINE}00015", printed)
+    _paper("d1", f"{MINE}00015.pdf", page)
+    letters.read_files()
+    assert _numbers() == []  # alone it proves no series
+    _paper("d2", f"{MINE}00014.pdf", _in("00014"))
+    letters.read_files()
+    row = _row(A + "15")
+    assert (row["days_late"], row["unread"], bool(row["subject"])) == (6, False, True)
+
+
+@pytest.mark.parametrize("status", ["ready", "extracting"])
+def test_a_reply_a_person_confirms_answers_even_when_its_scan_says_nothing(monkeypatch, status):
+    on(monkeypatch)
+    _paper("d1", f"{MINE}00015.pdf", _in(by="14th December 2031"))
+    _paper("d2", "XYZ-AB-PKG9-L-0014-31.pdf", "", status=status)
+    letters.note_file("d2", "XYZ-AB-PKG9-L-0014-31.pdf", "u1")
+    letters.read_files()
+    letters.link(A + "15", B + "14-31", True, "u1")
+    row = _row(A + "15")
+    assert (row["state"], row["days_late"], row["replies"][0]["reference"]) == ("Answered", 0, B + "14-31")
+
+
+def test_a_reply_the_log_names_is_never_said_to_be_shut_to_who_may_open_it(monkeypatch):
+    on(monkeypatch)
+    _paper("d2", "XYZ-AB-PKG9-L-0014-31.pdf", "")
+    letters.note_file("d2", "XYZ-AB-PKG9-L-0014-31.pdf", "u1")
+    letters.read_files()
+    line = (MINE + "00015", None, None, "PUMPS", "Yes", None, None, B + "0014-31", date(2031, 12, 5), "Open")
+    letters.load_log(letter_log.read(_log(line))[0], "u1")
+    row = _row(A + "15")
+    assert (row["state"], row["replies"][0]["reference"]) == ("Answered", B + "14-31")

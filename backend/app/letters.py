@@ -13,8 +13,9 @@ as confirmed. A reply still waiting for a signature answers nothing yet.
 DAYS LATE count from the day the letter asks for, else from the log's own due date, and the row says which. The contract gives no reply time
 for letters, so nothing here says "late by contract".
 
-WHAT IS A LETTER: a paper that reads as one (`letter_reader.is_letter`), a line of the log, an e-mail kept with a letter. A paper that only
-carries such a number in its name counts when a letter of the same series is known; else it may be a drawing, and is named as unsure.
+WHAT IS A LETTER: a paper that reads as one (`letter_reader.is_letter`), a line of the log, an e-mail kept with a letter, a reply a person
+confirmed. These say which series of numbers are letters. A paper that only carries such a number in its name (a poor scan, an attachment)
+counts, with what could be read of it, when its series is known; else it may be a drawing, and is named as unsure.
 
 ACCESS (rule 5): a letter is shown only to who may open its file; one known only from the log, only to an administrator. What is not shown is
 counted. Nothing is deleted: a link a person refuses is kept as refused.
@@ -201,7 +202,8 @@ def read_files() -> int:
                 except Exception as exc:  # noqa: BLE001 - this one is listed as not read; the others go on
                     log_.warning("a letter could not be read (%s)", type(exc).__name__)
             # an attachment carries its letter's number in its name but has none of its own on the page
-            own = bool(found and letter_reader.is_letter(found))
+            sure = bool(found and letter_reader.is_letter(found))
+            own = bool(found and found.reference and found.subject)
             letter = found.reference if own else named[0] if named else None
             conn.execute(
                 "INSERT INTO letter_files(document_id,letter,is_letter,facts,reader,read_at,pictures) VALUES (?,?,?,?,?,?,?) ON CONFLICT(document_id)"
@@ -210,7 +212,7 @@ def read_files() -> int:
                 (
                     doc["id"],
                     key(letter) if letter else None,
-                    own,
+                    sure,
                     json.dumps(_facts(found)) if own else None,
                     READER,
                     now(),
@@ -424,15 +426,26 @@ def _read_all(conn, scope: access.AccessScope):
         )
         if _of_the_project(r["letter"])
     ]
+    log = {
+        r["letter"]: json.loads(r["facts"])
+        for r in conn.execute("SELECT letter, facts FROM letter_log")
+        if _of_the_project(r["letter"])
+    }
+    # which series are the project's letters: said by a letter that reads as one, the log, an e-mail, or a person
+    told = {r["letter"] for r, _ in rows if r["is_letter"]} | set(log) | set(_mails(conn))
+    told |= {key(n) for line in log.values() for n in (*line["replies"], *line["answers"])}
+    told |= {x for r in conn.execute("SELECT reply, letter FROM letter_links WHERE state=?", (CONFIRMED,)) for x in (r["reply"], r["letter"])}
+    series = {_parts(x)[0] for x in told if _of_the_project(x)}
     # the caller's own files first; of two copies of a letter the one with a page of its own stands in front at the end
     for r, mine in sorted(
         rows, key=lambda x: (not x[1], scope.may_read(x[0]["document_id"]))
     ):
         x = r["letter"]
+        reads = r["is_letter"] or (r["facts"] and _parts(x)[0] in series)
         if mine:
-            opened.add(x) if r["is_letter"] else None
-            papers[x].insert(0 if r["is_letter"] else len(papers[x]), r["document_id"])
-        if not r["is_letter"]:
+            opened.add(x) if reads else None
+            papers[x].insert(0 if reads else len(papers[x]), r["document_id"])
+        if not reads:
             continue
         facts = json.loads(r["facts"])
         if (
@@ -442,14 +455,7 @@ def _read_all(conn, scope: access.AccessScope):
         ):
             twice.add(x)
         files.setdefault(x, facts)
-    log = {
-        r["letter"]: json.loads(r["facts"])
-        for r in conn.execute("SELECT letter, facts FROM letter_log")
-        if _of_the_project(r["letter"])
-    }
     held = {r["letter"] for r, _ in rows}
-    told = set(files) | set(log) | set(_mails(conn))
-    series = {_parts(x)[0] for x in told}
     # a number in a file's name alone is no letter yet; a paper the app has still to read is only counted
     read = {r["letter"] for r, _ in rows if r["reader"]}
     named = (held & told) | {x for x in read if _parts(x)[0] in series}
@@ -543,7 +549,7 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
         return held[0] if held and scope.may_read(held[0]) else None
 
     letters = named | set(log) | set(mails)
-    unsure, kept = held - letters - waiting, letters | held
+    unsure, kept = held - letters - waiting, letters | shut
     series = {_parts(x)[0] for x in letters}
     seen = {x for x in letters if x in opened or (scope.is_admin and x not in shut)}
     side, linked = sides(letters), _links(files, log, decided)
