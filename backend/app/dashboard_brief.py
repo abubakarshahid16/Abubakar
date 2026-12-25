@@ -90,10 +90,13 @@ def _letters(scope: access.AccessScope, today) -> dict[str, Any] | None:
             for r in held["rows"]
             if r["days_late"] and r["state"] == letters.OPEN
         ),
+        # a reply written and not sent: the contractor still waits, so the Letters page's headline counts these as well
+        "answer_written": held["counts"].get(letters.WRITTEN, 0),
+        "answer_written_late": sum(1 for r in held["rows"] if r["days_late"] and r["state"] == letters.WRITTEN),
         "days": [
             (date.fromisoformat(r["due"]) - today).days
             for r in held["rows"]
-            if r["due"] and not r["due_doubt"] and r["state"] == letters.OPEN
+            if r["due"] and not r["due_doubt"] and r["state"] in (letters.OPEN, letters.WRITTEN)
         ],
     }
 

@@ -739,17 +739,21 @@ def test_a_found_reply_that_waits_for_a_yes_is_not_said_to_need_one_or_to_be_lat
             {"state": letters.OPEN, "days_late": 0, "due": None, "due_doubt": False},
             {"state": letters.OPEN, "days_late": 0, "due": (TODAY + timedelta(days=4)).isoformat(), "due_doubt": False},
             {"state": letters.OPEN, "days_late": 0, "due": "2020-01-01", "due_doubt": True},
+            {"state": letters.WRITTEN, "days_late": 3, "due": (TODAY - timedelta(days=3)).isoformat(), "due_doubt": False},
         ],
-        "counts": {letters.CONFIRM: 1, letters.OPEN: 3},
+        "counts": {letters.CONFIRM: 1, letters.OPEN: 3, letters.WRITTEN: 1},
         "late": 1,
     }
     monkeypatch.setattr(letters, "overview", lambda scope, today: held)
     assert dashboard_brief._letters(ALL(), TODAY) == {
-        "total": 4,
+        "total": 5,
         "answer_wanted": 3,
         "answer_late": 0,
+        # written and not sent: the contractor still waits
+        "answer_written": 1,
+        "answer_written_late": 1,
         # only an open letter with a sure date has a place on the chart
-        "days": [4],
+        "days": [4, -3],
     }
 
 

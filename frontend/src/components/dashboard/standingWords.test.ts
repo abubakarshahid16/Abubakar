@@ -38,6 +38,12 @@ it("no figure is made up where nothing is known", () => {
   expect(standing(work(kind("CFC", { soon: { app: 1, engineer: 2, send: 0, first: TODAY } })), TODAY)[1].value).toBe(3);
 });
 
+it("a letter whose reply is written and not sent still waits: late and open count it, as the Letters page does", () => {
+  const one = work({ ...LETTER, answer_wanted: 6, answer_late: 2, answer_written: 3, answer_written_late: 3 });
+  const late = standing(one, "2026-12-25").find((s) => s.key === "late")!;
+  expect([late.value, late.parts[0]!.words, openAll(one)]).toEqual([5, "5 letters", 9]);
+});
+
 it("the line at the top draws the conclusion, repeats no figure and never calls an approved reply unanswered", () => {
   expect(standingTitle(work(LETTER, TQ))).toBe("Some answers to the contractor are past their date, and written replies wait for an engineer\u2019s check");
   expect(standingTitle(work(CFC))).toBe("Find out whether the late approved replies went out; other written replies wait for an engineer\u2019s check");

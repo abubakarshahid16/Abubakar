@@ -46,7 +46,7 @@ export function workHeadline(work: Work): string {
 }
 
 /** How the letters stand, where their own page counts them. */
-const answers = (k: WorkKind) => (typeof k.answer_wanted !== "number" ? undefined : `${k.answer_wanted === 0 ? "none needs a reply" : `${n(k.answer_wanted)} ${one(k.answer_wanted, "needs", "need")} a reply`}${k.answer_late ? `, ${n(k.answer_late)} late` : ""}`);
+const answers = (k: WorkKind) => (typeof k.answer_wanted !== "number" ? undefined : `${k.answer_wanted === 0 ? "none needs a reply" : `${n(k.answer_wanted)} ${one(k.answer_wanted, "needs", "need")} a reply`}${k.answer_late ? `, ${n(k.answer_late)} late` : ""}${k.answer_written ? `; ${n(k.answer_written)} more ${one(k.answer_written, "has", "have")} a written reply that is not sent` : ""}`);
 /** The one thing worth knowing about a kind before its list is opened. */
 export function doorWords(k: WorkKind): string {
   if (k.total === 0) return "none here yet";

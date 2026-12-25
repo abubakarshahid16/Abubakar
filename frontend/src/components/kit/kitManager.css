@@ -71,7 +71,7 @@
   & button.kit-door:hover { outline: 2px solid var(--kit-panel-accent); }
   & .kit-door--shut { box-shadow: inset 0 0 0 1px var(--color-ink-600); background: transparent; }
   & .kit-door__text { display: grid; min-width: 0; }
-  & .kit-door__name { font-size: var(--size-note); line-height: 1.35; font-weight: var(--weight-strong); color: var(--color-slateish-200); }
+  & .kit-door__name { overflow-wrap: anywhere; font-size: var(--size-note); line-height: 1.35; font-weight: var(--weight-strong); color: var(--color-slateish-200); }
   & .kit-door strong { font-size: var(--size-head); line-height: 1.2; font-weight: var(--weight-head); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
   & .kit-door__words { font-size: var(--size-note); line-height: 1.35; color: var(--color-slateish-300); }
   & .kit-door__words--late { font-weight: var(--weight-strong); color: var(--kit-panel-late); }
@@ -79,6 +79,7 @@
   & .kit-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 20px; }
   & .kit-two > :only-child { grid-column: 1 / -1; }
   @container kit-manager (width < 860px) { & .kit-two { grid-template-columns: minmax(0, 1fr); } }
+  @container kit-manager (width < 960px) { & .kit-doors > ul { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
   @container kit-manager (width < 760px) { & .kit-doors > ul { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
   @container kit-manager (width < 540px) { & .kit-doors > ul { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @container kit-open-band (width < 1000px) { & .kit-band__pair .kit-band__lead { font-size: var(--size-text); } }
