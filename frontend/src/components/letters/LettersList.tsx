@@ -19,10 +19,11 @@ import { byUrgency, calmTitle, daysLate, dueDay, FILTERS, finds, KINDS, plural, 
 
 const STEP = 25;
 
-export function LettersList() {
+/** `start`: the list that is chosen when the page opens; a press on the Dashboard's late letters opens those. */
+export function LettersList({ start = "open" }: { start?: LetterFilter } = {}) {
   const [data, setData] = useState<Letters | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [filter, setFilter] = useState<LetterFilter>("open");
+  const [filter, setFilter] = useState<LetterFilter>(start);
   const [kind, setKind] = useState<LetterKind | null>(null);
   const [words, setWords] = useState("");
   const [shown, setShown] = useState(STEP);

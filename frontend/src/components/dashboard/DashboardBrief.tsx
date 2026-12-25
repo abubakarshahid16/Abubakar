@@ -13,21 +13,23 @@ import { documentsApi, reviews as reviewsApi } from "../../api/client";
 import { formatSaudi, saudiDay } from "../../format/when";
 import { usePoll } from "../../hooks/usePoll";
 import type { ManagementSummary, MissingStandard, ReviewDashboard } from "../../types/api";
-import { Button, LinkButton, Notice, OpenButton, Small, Stack } from "../kit/Kit";
+import { Button, Fold, LinkButton, Notice, OpenButton, Small, Stack } from "../kit/Kit";
 import { Band, BandPart, Columns, DayBars, DueList, Feed, Files, Horizon, Insight, NeedsBoard, PairBars, ProgressRows, RankBars, Reason, type DueRow, type HorizonDay, type HorizonMark } from "../kit/KitInsight";
 import { OnCard, Pair } from "../kit/KitManager";
+import { PagePart } from "../kit/KitStanding";
 import { StackBars, Steps } from "../kit/KitWork";
 import { PaperSign } from "../kit/PaperSign";
 import { dashboardInsight, type Insight as Figures } from "../../api/dashboardInsight";
 import type { Work, WorkKind } from "../../api/dashboardWork";
 import { visit } from "./lastVisit";
 import { DecisionPart, DoorsPart, ManagerBand, SinceLast } from "./ManagerPage";
-import { MoneyPart } from "./MoneyPart";
+import { MoneyPart, useMoneyPart } from "./MoneyPart";
 import { NewsPart } from "./NewsPart";
+import { lateness } from "./standingWords";
 import { TodayPart } from "./TodayPart";
 import { openItem, shortDay } from "./workTargets";
 import { busyWeeks, weeksWords } from "./workWords";
-import { Trend, WhoAndWhy } from "./WhoAndWhy";
+import { NamedMost, Trend, WhoHasIt } from "./WhoAndWhy";
 import { familyOf } from "../register/typeFamily";
 import {
   addedTitle, changeWords, dayParts, dueNote, dueTitle, weekTitle, headline, MISSING_SHOWN, missingFigures, missingFirst, missingNote, missingTitle, needOf, needs, plural, readingNote, readingTitle,
@@ -82,24 +84,34 @@ export function DashboardBrief({ delivery, isAdmin, onRetry, onOpen, actions }: 
   // who has the work, once a visit; when it cannot be read its parts stay away, and the rest of the page stands
   useEffect(() => { let here = true; void dashboardInsight().then((r) => { if (here && r.ok) setPeople(r.data); }); return () => { here = false; }; }, []);
 
+  const money = useMoneyPart(brief?.today, onOpen);
   const figures = { brief, reviews, missing, delivery, isAdmin };
   const work = brief?.work;
   if (brief && work) {
     const list = needs(figures);
     return (
       <>
-        <ManagerBand work={work} eyebrow={readAt(brief)} note={isAdmin ? undefined : OWN_FIGURES}><SinceLast brief={brief} before={before} onOpen={onOpen} /></ManagerBand>
+        <ManagerBand work={work} today={brief.today} onOpen={onOpen} eyebrow={readAt(brief)} note={isAdmin ? undefined : OWN_FIGURES}><SinceLast brief={brief} before={before} onOpen={onOpen} /></ManagerBand>
         <div className="kit-manager">
-          <TodayPart day={brief.today} actions={actions} onOpen={onOpen} counted={(buttons) => <DecisionPart actions={buttons} work={work} today={brief.today} people={people} onName={setNaming} onOpen={onOpen} />} />
-          <MoneyPart today={brief.today} onOpen={onOpen} />
-          <NewsPart />
-          <DoorsPart brief={brief} work={work} onOpen={onOpen} />
-          <Pair>
-            <Trend brief={brief} />
+          <TodayPart day={brief.today} actions={actions} lead={money.lead} onOpen={onOpen} counted={(buttons, lead) => <DecisionPart actions={buttons} lead={lead} work={work} today={brief.today} people={people} onName={setNaming} onOpen={onOpen} />} />
+          <MoneyPart part={money} />
+          <PagePart id="progress-title" title="Progress, and what comes next">
+            <Pair>
+              <Late work={work} />
+              <Trend brief={brief} />
+            </Pair>
             {brief.queries && (brief.queries.open > 0 || brief.queries.late.count > 0) ? <OnCard><Deadlines queries={brief.queries} onOpen={onOpen} ahead /></OnCard> : null}
-          </Pair>
-          <Findings brief={brief} missing={missing} onOpen={onOpen} library={list.filter((x) => QUIET.has(x.id))}
-            who={<WhoAndWhy brief={brief} figures={people} onFigures={setPeople} naming={naming} onNamed={() => setNaming(null)} onOpen={onOpen} />} />
+            <Pair>
+              <WhoHasIt brief={brief} figures={people} onFigures={setPeople} naming={naming} onNamed={() => setNaming(null)} />
+              <Changed brief={brief} onOpen={onOpen} />
+            </Pair>
+          </PagePart>
+          <NewsPart />
+          <DoorsPart brief={brief} work={work} onOpen={onOpen}>
+            <Fold title="Show how the library, the reviews and the standards stand" testId="library-fold">
+              <Findings brief={brief} missing={missing} onOpen={onOpen} library={list.filter((x) => QUIET.has(x.id))} who={<NamedMost figures={people} onOpen={onOpen} />} />
+            </Fold>
+          </DoorsPart>
         </div>
       </>
     );
@@ -192,6 +204,18 @@ function Deadlines({ queries: q, onOpen, ahead = false }: { queries: NonNullable
   );
 }
 
+/** How late what is late is, and how much comes next, one colour a kind. */
+function Late({ work }: { work: Work }) {
+  const l = lateness(work);
+  if (!l) return null;
+  return (
+    <Insight testId="lateness" title={l.title} note={l.note}>
+      <StackBars label="Open questions and letters by how late they are or when they are due" kinds={l.kinds.map((k) => ({ id: k.id, name: k.label, tone: Math.min(6, work.kinds.indexOf(k) + 1) }))}
+        weeks={l.steps.map((s) => ({ key: s.key, name: s.name, about: s.about, counts: s.counts, group: s.late ? "Late" : "To come" }))} />
+    </Insight>
+  );
+}
+
 /** What came in, week by week, one colour a kind. */
 function WorkWeeks({ work }: { work: Work }) {
   const w = weeksWords(work);
@@ -241,7 +265,6 @@ function Findings({ brief, missing, onOpen, library = [], who }: { brief: Brief;
   return (
     <Stack gap={12}>
       <Columns>
-        {brief.work ? <Changed brief={brief} onOpen={onOpen} /> : null}
         {who}
         {brief.work && brief.work.kinds.some((k) => k.page !== "technicalQueries" && brief.work!.weeks.some((w) => (w.counts[k.id] ?? 0) > 0)) ? <WorkWeeks work={brief.work} /> : null}
         {brief.work ? <Reviewed work={brief.work} onOpen={onOpen} /> : null}

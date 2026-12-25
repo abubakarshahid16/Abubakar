@@ -3,7 +3,8 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { readMoney, type Money } from "../../api/money";
-import { MoneyPart } from "./MoneyPart";
+import { Decisions } from "../kit/KitManager";
+import { MoneyPart, useMoneyPart } from "./MoneyPart";
 import { dollars, paperWord } from "./moneyWords";
 
 vi.mock("../../api/money", () => ({ readMoney: vi.fn(), startMoney: vi.fn() }));
@@ -22,14 +23,26 @@ const MONEY: Money = {
       { title: "Pipe size", text: "A claim is announced. No sum is given.", tone: "risk", questions: [{ id: "q9", ref: "CFC-9" }], answered: ["CFC-9"], proven: false, tag: null, papers: [] }] },
 };
 const answer = (data: Money) => vi.mocked(readMoney).mockResolvedValue({ ok: true, data } as never);
-const show = () => { const onOpen = vi.fn(); render(<MoneyPart today="2026-03-10" onOpen={onOpen} />); return onOpen; };
+/** The page: the first risk stands among the day's decisions, the rest in the money part. */
+function Page({ onOpen }: { onOpen: () => void }) {
+  const part = useMoneyPart("2026-03-10", onOpen);
+  return <>{part.lead ? <Decisions id="d" title="To decide" decisions={[part.lead]} /> : null}<MoneyPart part={part} /></>;
+}
+const show = () => { const onOpen = vi.fn(); render(<Page onOpen={onOpen} />); return onOpen; };
 beforeEach(() => answer(MONEY));
 
-it("opens with the sum and the next date, and says who acts with one button a card", async () => {
+it("shows what a delay costs, when the next money day comes, and says who acts with one button a card", async () => {
   const onOpen = show();
-  expect(await screen.findByText(/If the plant is not ready for start-up tests on time, the price is cut by at most US\$ 100,000\. The next money date is 20 March 2026, 10 days left/)).toBeInTheDocument();
+  expect(await screen.findByRole("img", { name: "Price cut for a late plant: 4 weeks late, US$ 40,000; 7 weeks late, US$ 100,000" })).toBeInTheDocument();
+  expect(screen.getByText("The next day that decides about money comes in 10 days")).toBeInTheDocument();
+  const days = within(screen.getByRole("list", { name: "Days that decide about money" })).getAllByRole("listitem");
+  expect(days.map((d) => d.textContent!.replace(/\s+/g, " ").trim().slice(0, 40))).toEqual([expect.stringMatching(/^3 October 2025 Start of the work/), expect.stringMatching(/^5 months laterToday/), expect.stringMatching(/^10 days later20 March 2026 Conflicts/)]);
+  expect(screen.queryAllByText(/US\$ 100,000/).filter((x) => x.tagName !== "title")).toHaveLength(1); // the largest sum stands once
   const [letter, pipe] = screen.getAllByRole("listitem").filter((li) => li.className.includes("kit-decision"));
   expect(letter).toHaveTextContent("Who: Contracts team");
+  // among the counted decisions it says itself that the AI read it, when, and who checks
+  expect(within(letter!).getByText("The AI\u2019s reading, today at 09:00. The contract person checks it before anyone acts.")).toBeVisible();
+  expect(screen.queryByTestId("money-held")).toBeNull(); // the only sum is the price cut, which has its own picture: no empty box
   // the page itself, with the words marked: the app's own link is pressed, which `AppFileLinks` opens
   const pressed: Array<[string | null, string | undefined, string]> = [];
   const seen = (e: MouseEvent) => { const a = (e.target as Element).closest("a"); if (a) { e.preventDefault(); pressed.push([a.getAttribute("href"), a.dataset.quote, a.title]); } };
@@ -47,12 +60,13 @@ it("opens with the sum and the next date, and says who acts with one button a ca
   // two lines to read; the reason stays one press away
   expect(within(letter!).getByText("It may cost us one pump.")).toBeVisible();
   expect(letter).toHaveTextContent("Our advice: Answer in writing, accept nothing.");
-  expect(within(pipe!).getByText("A claim is announced.")).toBeVisible(); // a reading of before the short lines: its first sentence
+  expect(within(pipe!).getByText("A claim is announced.")).toBeInTheDocument(); // a reading of before the short lines: its first sentence
   for (const card of [letter, pipe]) expect(within(card!).getByText("Why").closest("details")).not.toHaveAttribute("open");
   expect(within(letter!).getByText("The contractor wants us to pay. Our clause may say otherwise.").closest("details")).not.toBeNull();
   // what speaks against it is behind a fold that names it
   expect(screen.getByText("A reply may have gone out.").closest("details")!.querySelector("summary")).toHaveTextContent("What to decide, what speaks against it, and what the AI could not check");
-  expect(letter).toHaveTextContent("Risk");
+  expect(letter).toHaveTextContent("Money at risk");
+  expect(screen.getByText(/^1 more point about money: Pipe size$/)).toBeInTheDocument();
   expect(letter).toHaveTextContent("In Letter 5, page 2.");
   expect(pipe).toHaveTextContent("The app could not prove this point from a contract, a letter or a contractor\u2019s question.");
   fireEvent.click(within(pipe!).getByRole("button", { name: "Open CFC-9" }));
@@ -72,13 +86,13 @@ it("says what is missing and what was left out", async () => {
   expect(await screen.findByText(/No file name in the app looks like: a list of Change Orders\. They may be here under another name/)).toBeInTheDocument();
   expect(screen.getByText(/could not prove every weekly rate/)).toBeInTheDocument();
   expect(screen.getByText(/2 terms are left out/)).toBeInTheDocument();
-  expect(screen.getByText(/The contract is worth US\$ 10\.0 million\./)).toBeInTheDocument();
+  expect(screen.getByText("What protects us in a contract of US$ 10.0 million")).toBeInTheDocument();
 });
 
 it("says that a day has passed, that a bond was not seen, and shows no empty part", async () => {
   const terms = MONEY.terms!;
   answer({ ...MONEY, missing: ["the bank\u2019s signed bonds"], terms: { ...terms, held: [{ id: "bond", percent: 4, usd: 400_000, at: at("A 5.2") }], days: [{ ...terms.days[0]!, day: "2026-03-01", left: -9 }] } });
-  const { unmount } = render(<MoneyPart today="2026-03-10" onOpen={vi.fn()} />);
+  const { unmount } = render(<Page onOpen={vi.fn()} />);
   expect(await screen.findByText(/The days for the contractor to report conflicts in our design papers are over/)).toBeInTheDocument();
   expect(screen.getByText(/The contract asks for a bank bond of 4% of the price\. The app has not seen the signed bond/)).toBeInTheDocument();
   expect(document.body.textContent).toContain("Bank bond The contract asks");
@@ -86,12 +100,12 @@ it("says that a day has passed, that a bond was not seen, and shows no empty par
   answer({ ...MONEY, reading: { ...MONEY.reading, cards: [], dropped: 2, headline: null }, terms: { ...terms, days: [], limits: [] } });
   show();
   expect(await screen.findByText(/No point of the AI\u2019s reading at 09:00 can be shown now/)).toBeInTheDocument();
-  expect(screen.queryByText("Days that decide about money")).toBeNull();
+  expect(screen.queryByTestId("money-days")).toBeNull();
 });
 
 it("stays away from who may see neither", async () => {
   answer({ missing: [], terms: null, reading: { ...MONEY.reading, allowed: false, state: "none", cards: [] } });
-  const { container } = render(<MoneyPart today="2026-03-10" onOpen={vi.fn()} />);
+  const { container } = render(<Page onOpen={vi.fn()} />);
   await vi.waitFor(() => expect(readMoney).toHaveBeenCalled());
   expect(container).toBeEmptyDOMElement();
 });

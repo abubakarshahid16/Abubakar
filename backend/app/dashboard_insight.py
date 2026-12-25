@@ -70,7 +70,16 @@ def insight(scope: access.AccessScope) -> dict[str, Any]:
             found = standards(conn, [r for r in rows if not inbox[r["id"]]["test"] and inbox[r["id"]]["status"] not in done], may_open)
             if scope.is_admin:  # to anybody else a paper they may not open would read as one the library lacks
                 _say_held(conn, found["rows"])
-    return {"people": people, "standards": found, "may_name": bool(scope.is_admin)}
+        accounts = _accounts(conn) if scope.is_admin else []
+    return {"people": people, "standards": found, "may_name": bool(scope.is_admin), "accounts": accounts}
+
+
+def _accounts(conn) -> list[str]:
+    """The people with an active account, by the name they are shown with (an account without one: its address); accounts made for tests are left out."""
+    from .admin import is_test_account
+
+    rows = conn.execute("SELECT email, display_name FROM users WHERE is_active = 1").fetchall()
+    return sorted({str(r["display_name"] or r["email"]).strip() for r in rows if not is_test_account(r["email"], r["display_name"])} - {""}, key=str.casefold)
 
 
 def _say_held(conn, shown: list[dict]) -> None:

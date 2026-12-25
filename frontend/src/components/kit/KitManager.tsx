@@ -54,7 +54,7 @@ export function Decisions({ id, title, lead, decisions, then, aside, children }:
             {d.about?.length ? <ul className="kit-decision__about">{d.about.map((a) => <li key={a.key}><button type="button" className="kit-open" title={a.title} onClick={a.onOpen}>{a.name}</button></li>)}</ul> : null}
             {d.known ? <p className="kit-decision__advice"><strong>Known already:</strong> {d.known}</p> : null}
             {d.advice ? <p className="kit-decision__advice"><strong>Our advice:</strong> {d.advice}</p> : null}
-            {d.who ? <p className="kit-decision__who"><strong>Who:</strong> {d.onName ? <button type="button" className="kit-link kit-link--action" onClick={d.onName}>{d.who}</button> : d.who}</p> : null}
+            {d.who ? <p className="kit-decision__who"><strong>Who:</strong> {d.onName ? <button type="button" className="kit-link kit-link--action" aria-label={`${d.who}: ${d.title}`} onClick={d.onName}>{d.who}</button> : d.who}</p> : null}
             {d.note ? <p className="kit-decision__who">{d.note}</p> : null}
             {d.go ? <button type="button" className="kit-btn kit-btn--primary kit-decision__go" onClick={d.onGo}>{d.go}</button> : null}
             {d.why ? <div className="kit-decision__why"><Fold title="Why">{d.why}</Fold></div> : null}
@@ -62,7 +62,7 @@ export function Decisions({ id, title, lead, decisions, then, aside, children }:
         ))}
       </ol> : null}
       {children}
-      {then?.length ? <p className="kit-decide__then"><span>After that:</span>{then.map((t) => <button key={t.key} type="button" className="kit-link kit-link--action" title={t.detail} onClick={t.onOpen}>{t.title}</button>)}</p> : null}
+      {then?.length ? <div className="kit-decide__then"><h3>After that</h3><ul>{then.map((t) => <li key={t.key}><button type="button" className="kit-part" title={t.detail} onClick={t.onOpen}>{t.title}</button></li>)}</ul></div> : null}
     </section>
   );
 }
