@@ -41,7 +41,7 @@ export function ManagerBand({ work, today, eyebrow, note, actions, stand = {}, o
         : <TopLead id="dashboard-title" eyebrow={eyebrow} title={title ?? workHeadline(work)} actions={actions} note={note} />}
       {all > 0 || tally || next ? <TopTiles>
         {tally ? <TopTile title="What KJO can lose or save"><Tally rows={tally} /></TopTile> : null}
-        {all > 0 ? <TopTile tone="wide" title={`${n(all)} contractor ${all === 1 ? "question or letter is" : "questions and letters are"} still open`}>
+        {all > 0 ? <TopTile tone="wide" title={`${n(all)} contractor ${all === 1 ? "question or letter is" : "questions and letters are"} still open${whole[0]!.value > 0 ? `, ${n(whole[0]!.value)} answered or closed` : ""}`}>
           <Whole label="Contractor questions and letters" parts={whole} rows={standing(work, today).map((f) => ({ key: f.key, tone: f.key, value: f.value, name: f.name, change: f.change, parts: f.parts.map((p) => ({ key: p.kind.id, words: p.words, onOpen: () => onOpen(openKind(p.kind, `${p.kind.search ?? "?"}${p.kind.search ? "&" : ""}show=${p.show}`)) })) }))} />
           <p>{busy > 0 ? `Another ${n(busy)} of the open ones ${busy === 1 ? "is" : "are"} still in work. ` : ""}TQ: a technical question. CFC: a conflict the contractor found in the papers.</p>
         </TopTile> : null}
