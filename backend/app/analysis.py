@@ -1397,8 +1397,8 @@ def summary(question: str, scope: access.AccessScope, *, limit: int = 8,
     }
 
 
-#: The longest the reader may take here (seconds): 12 questions on real papers took 61 at most. After it the passages answer.
-READER_SECONDS = 180.0
+#: The longest the reader may take here (seconds): 17 questions on real papers took 103 at most. After it the passages answer.
+READER_SECONDS = 240.0
 
 
 def _read_by_claude(question: str, scope: access.AccessScope, limit: int, generate) -> dict | None:
@@ -1416,14 +1416,17 @@ def _read_by_claude(question: str, scope: access.AccessScope, limit: int, genera
     if said is None or not (read := said.get("analysis")) or not any(e["found"] for e in read["evidence"]):
         return None  # this page answers from the papers: an answer with no proven quote is none
     named = _as_shown(scope, named_documents(question, _corpus_filenames(scope)))
-    opened, held = frozenset(said["opened"]), frozenset(said["held_back"])
+    opened = frozenset(said["opened"]) | {e["document_id"] for e in read["evidence"] if e["found"]}
+    held = frozenset(said["held_back"])
     asked_for = {name: named_document_ids(scope, [name]) for name in named}
-    held_back = sorted(name for name, ids in asked_for.items() if ids and frozenset(ids) <= held)
+    held_back = {name for name, ids in asked_for.items() if ids and frozenset(ids) <= held}
+    if held:  # a paper on this subject that Claude may not read is named even when the question does not name it
+        held_back |= {str(e["filename"]) for e in gather(question, scope, limit=limit)[0] if e["document_id"] in held}
     return {
         "question": question,
         "analysis": read,
         "evidence_ledger": [],
-        "papers_not_given": held_back,
+        "papers_not_given": sorted(held_back),
         "named_documents_not_read": [n for n, ids in asked_for.items() if n not in held_back and not opened & frozenset(ids or ())],
         **synthesis.summary_to_api(synthesis.Summary(None, False, (), (), ())),
         "not_implemented_sections": not_implemented_sections(),

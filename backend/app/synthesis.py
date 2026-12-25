@@ -725,7 +725,9 @@ _NAMING_WORD = r"(?:attachment|annexure|exhibit|enclosure|volume|addendum|bullet
 _PAPER_WORD = re.compile(rf"(?i)^(?:{_NAMING_WORD}|list|report|specifications?|datasheets?|procedure|register|contract|scope|minutes|letter|index|manual)$")
 #: What makes a number in front of it a figure, and a second number that goes with it.
 _NOT_A_NAME = r"(?!\s*(?:%|\u00b0))(?!\s*(?:-|\u2013|\u2014|,|to|and|&)\s*\d)(?!\w|[.,]\d)"
-_BETWEEN = r"[\s_.,\-\u2013\u2014]{1,4}"
+_NOT_MEASURED = r"(?!\s*(?:mm|cm|km|m\d?|in|inch(?:es)?|ft|kg|g|t|tons?|tonnes?|l|lit(?:re|er)s?|gallons?|barrels?|bar|psi|days?|weeks?|months?|years?|hours?|minutes?|working|calendar|percent)\b)"
+#: No comma and no spaced dash: "in the appendix, 7 valves" is no name.
+_BETWEEN = r"(?:[\s_]|[\s_]?[-\u2013\u2014](?=\w))"
 
 
 def _without_file_names(sentence: str, cited: Sequence[Mapping[str, object]]) -> str:
@@ -737,10 +739,11 @@ def _without_file_names(sentence: str, cited: Sequence[Mapping[str, object]]) ->
         if not any(w.isdigit() for w in words):
             continue
         if len(words) > 2 and (_PAPER_WORD.match(words[0]) or _PAPER_WORD.match(words[-1])):
-            sentence = re.sub(rf"(?i)(?<!\w){_BETWEEN.join(map(re.escape, words))}{_NOT_A_NAME}", " ", sentence)
+            whole = r"[\s_\-\u2013\u2014]{1,3}".join(re.escape(w) + (_NOT_MEASURED if w.isdigit() else "") for w in words)
+            sentence = re.sub(rf"(?i)(?<!\w){whole}{_NOT_A_NAME}", " ", sentence)
         for name, number in zip(words, words[1:], strict=False):
             if number.isdigit() and re.fullmatch(_NAMING_WORD, name, re.IGNORECASE):
-                sentence = re.sub(rf"(?i)(?<!\w){name}{_BETWEEN}{number}{_NOT_A_NAME}", " ", sentence)
+                sentence = re.sub(rf"(?i)(?<!\w){name}{_BETWEEN}{number}{_NOT_A_NAME}{_NOT_MEASURED}", " ", sentence)
     return sentence
 
 
@@ -787,8 +790,10 @@ def _cite(
         # of BOTH sides before the comparison: a span's "clause 6" must not
         # vouch for a sentence's "6 mm".
         supported = span_numbers(spans)
-        checked = _without_file_names(sentence, cited)
-        unsupported = claimed_numbers(checked) - supported
+        checked, unsupported = sentence, claimed_numbers(sentence) - supported
+        if unsupported:  # it may only be a paper's name; asked second, so that it can free a sentence and never cut one
+            checked = _without_file_names(sentence, cited)
+            unsupported = claimed_numbers(checked) - supported
         if unsupported:
             # #653 the same quantity in another unit, checked by the ONE
             # shared figure check the answer lanes use.

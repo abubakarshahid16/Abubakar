@@ -391,19 +391,26 @@ def library_question(question: str) -> bool:
 _CONTRACT_TERMS = re.compile(
     r"\b(?:penalt(?:y|ies)|damages|liquidated|late\s+(?:delivery|completion|payment)|delays?|liabilit(?:y|ies)|liable|indemnit(?:y|ies)|indemnif\w+|insurance|warrant(?:y|ies)|guarantees?"
     r"|payments?|invoic\w+|retention|bonds?|terminat\w+|suspen(?:d|ded|sion)|force\s+majeure|variations?|change\s+orders?|claims?|disputes?|arbitration|governing\s+law|order\s+of\s+precedence"
-    r"|milestones?|completion|defects?|responsib(?:le|ility|ilities)|obligations?|entitled|who\s+(?:pays|bears|provides|supplies)|extension\s+of\s+time|contract\s+price"
-    # what the contractor owes, and how long somebody has: people ask it without the word "contract"
-    r"|(?:must|shall|should|has|need)\s+(?:the\s+)?contractor|does\s+the\s+contractor|contractor\s+(?:must|shall|should|has\s+to|needs?\s+to)|spare\s+parts"
-    r"|(?:review|notice)\s+periods?"
-    # a number of days only of something the contract knows: "how many days in a leap year" is nobody's duty
-    r"|how\s+(?:many\s+(?:(?:working|calendar|business)\s+)?(?:days?|weeks?|months?|years?)|long)\b(?=[^.?!]*\b(?:contractor|company|submittals?|submit(?:ted)?|documents?|notice|spare|handover|warrant\w*|approv\w+)\b)"
-    r")\b",
+    r"|milestones?|completion|defects?|responsib(?:le|ility|ilities)|obligations?|entitled|who\s+(?:pays|bears|provides|supplies)|extension\s+of\s+time|contract\s+price)\b",
     re.IGNORECASE,
 )
 
 
+#: What the contractor owes, and how long somebody has: people ask it without the word "contract".
+_DUTY = re.compile(
+    r"\b(?:(?:must|shall|should|does)\s+(?:the\s+)?contractor(?!\s+mean)|the\s+contractor\s+(?:must|shall|should|has\s+to|needs?\s+to)|(?:review|notice)\s+periods?)\b"
+    # a number of days only of something the contract knows: "how many days in a leap year" is nobody's duty
+    r"|\bhow\s+(?:many\s+(?:(?:working|calendar|business)\s+)?(?:days?|weeks?|months?|years?)|long|much\s+time)\b(?=[^.?!]*\b(?:we|us|KJO|the\s+contractor|the\s+company|submittals?|handover|spare)\b)",
+    re.IGNORECASE,
+)
+#: A list or a count of papers or questions is another kind of answer than three points with their proof.
+_A_LIST = re.compile(r"^\W*(?:please\s+)?(?:list|show|find|which|give\s+me)\b|\bhow\s+many\s+(?:documents?|papers?|files?|drawings?|submittals?|questions?|quer(?:y|ies)|tqs?|cfcs?|letters?)\b|\b(?:tqs?|cfcs?)\b", re.IGNORECASE)
+
+
 def about_contract_terms(question: str) -> bool:
     """The question asks what a contract settles (money, time, duties, risk), whether or not it says "contract"."""
+    if _DUTY.search(question or "") and not _A_LIST.search(question or ""):
+        return True
     return bool(_CONTRACT_TERMS.search(question or "")) or any(_nearly_a_term(w) for w in re.findall(r"[a-z]{6,}", (question or "").lower()))
 
 

@@ -223,6 +223,19 @@ def test_a_named_paper_that_was_held_back_or_not_opened_is_said(asked, reader):
     assert got["analysis"] and got["papers_not_given"] == ["inspection.pdf"] and got["named_documents_not_read"] == []
 
 
+def test_a_held_back_paper_on_the_subject_is_said_though_nobody_named_it(asked, reader):
+    _block("inspection.pdf")
+    got = _post("summary").json()
+    assert got["analysis"] and got["papers_not_given"] == ["inspection.pdf"]
+
+
+def test_a_quoted_paper_is_never_said_to_be_unread(asked, reader, monkeypatch):
+    whole = chat_analyst.answer
+    monkeypatch.setattr(chat_analyst, "answer", lambda *a, **k: whole(*a, **k) | {"opened": []})
+    got = TestClient(app).post("/api/analysis/summary", json={"question": "what does spec.pdf say of the dry film thickness", "limit": 8}).json()
+    assert got["analysis"] and got["named_documents_not_read"] == []
+
+
 def test_an_answer_without_a_proven_quote_is_not_shown_as_read_from_the_papers(asked, reader, monkeypatch):
     whole = chat_analyst.answer
     monkeypatch.setattr(chat_analyst, "answer", lambda *a, **k: (lambda s: s["analysis"].update(evidence=[]) or s)(whole(*a, **k)))
@@ -256,6 +269,12 @@ def test_when_the_reader_gives_no_answer_the_passages_do(asked, reader, monkeypa
         ("Schedule 40 Pipe.pdf", "The pipe is schedule 40 [S1].", False),
         ("Letter 14 March 2027.pdf", "Handover is due in March 2027 [S1].", False),
         ("Datasheet for 3 Booster Pumps.pdf", "The contractor supplies 3 booster pumps [S1].", False),
+        ("Appendix 7.pdf", "In the appendix, 7 valves last 2 years [S1].", False),
+        ("Attachment 14 - Spare Parts.pdf", "The attachment - 14 days after award - is binding [S1].", False),
+        ("Volume 50 - Tanks.pdf", "The surge volume 50 litres lasts 2 years [S1].", False),
+        ("Class 300 Datasheet.pdf", "The rating is Class 300, datasheet page 2 [S1].", False),
+        ("Contract 24 Months.pdf", "Under the contract 24 months apply [S1].", False),
+        ("Appendix 3 Table.pdf", "Appendix 3 Table 5 lists parts for 2 years [S1].", True),
         ("14 - Spare Parts List.pdf", "The 14 Spare Parts List covers 2 years [S1].", True),
         ("Attachment 14 - Spare Parts.pdf", "The parts are delivered within 14 days [S1].", False),
         ("Attachment 14 - Spare Parts.pdf", "Fourteen lists hold 14 pumps for 2 years [S1].", False),
