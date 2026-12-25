@@ -15,7 +15,7 @@ const DRAFT_WORDS: Record<string, string> = {
   waiting: "Waits for the AI", failed: "The AI did not finish", unclear: "Checked: no clear result", writing: "The AI is writing", written: "Reply drafted by the AI", approved: "Words approved",
   right: "Checked: right", incomplete: "Checked: incomplete", wrong: "Checked: wrong",
 };
-const STEPS = ["KJO decides", "Fill in the open places", "Approve the words", "Download the Word file", "Sign and send it yourself, then write its number here"];
+const STEPS = ["Check it by e-mail", "KJO decides", "Fill in the open places", "Approve the words", "Download the Word file", "Sign and send it yourself, then write its number here"];
 /** The app has written a text for this letter: it is read in a wide view. */
 export const hasText = (x: Letter) => !!x.draft && !["waiting", "failed", "writing"].includes(x.draft);
 export const draftWords = (draft: string) => DRAFT_WORDS[draft] ?? "Checked";
@@ -103,7 +103,7 @@ export function LetterReplyPart({ letter: x, onMoved }: { letter: Letter; onMove
           <span><Button size="sm" variant={there ? undefined : "primary"} disabled={busy} onClick={() => void write()}>{ours ? "Check this letter" : there ? "Write one to compare" : "Write the reply"}</Button></span>
         </Stack> : null}
         {newer ? <Notice tone="warn" title="A newer text was written meanwhile">Your words are still here, but they can no longer be saved. Copy what you need, then press Cancel to read the newer text.</Notice> : null}
-        {text ? <Written key={text.version} letter={x} text={text} busy={busy || !!step} press={press} onWrite={write} editing={!!editing} onEdit={(on) => { unsaved.delete(x.letter); setEditing(on ? text : null); }} /> : null}
+        {text ? <Written key={text.version} draft={draft} letter={x} text={text} busy={busy || !!step} press={press} onWrite={write} editing={!!editing} onEdit={(on) => { unsaved.delete(x.letter); setEditing(on ? text : null); }} /> : null}
         {draft.check_mails.map((m) => <CheckMail key={`${m.at}${m.version}`} mail={m} now={m.version === draft.text?.version} />)}
       </Stack>
     </RecordPart>
@@ -123,7 +123,7 @@ function CheckMail({ mail: m, now }: { mail: LetterCheckMail; now: boolean }) {
   );
 }
 
-function Written({ letter: x, text: t, busy, press, onWrite, editing, onEdit }: { letter: Letter; text: LetterText; busy: boolean; press: (c: Promise<Result<LetterDraft>>) => Promise<boolean>; onWrite: (remark?: string) => Promise<boolean>; editing: boolean; onEdit: (on: boolean) => void }) {
+function Written({ draft, letter: x, text: t, busy, press, onWrite, editing, onEdit }: { draft: LetterDraft; letter: Letter; text: LetterText; busy: boolean; press: (c: Promise<Result<LetterDraft>>) => Promise<boolean>; onWrite: (remark?: string) => Promise<boolean>; editing: boolean; onEdit: (on: boolean) => void }) {
   const kept = editing ? unsaved.get(x.letter) : undefined;
   const [subject, setSubject] = useState(kept?.subject ?? t.subject);
   const [words, setWords] = useState(kept?.words ?? t.letter);
@@ -136,12 +136,15 @@ function Written({ letter: x, text: t, busy, press, onWrite, editing, onEdit }: 
   const [proof, setProof] = useState(false);
   const ours = x.side === "out", open = t.decide.length + t.faults.length;
   const right = ours && t.result === "right";
-  const at = t.approved_at ? 3 : t.blanks.length > 0 ? (t.choices.length > 0 ? 0 : 1) : open > 0 && !settled ? 0 : 2;
+  const mail = draft.check_send, went = draft.check_mails.some((m) => m.version === t.version && m.state !== "failed");
+  const toDo = t.approved_at ? 4 : t.blanks.length > 0 ? (t.choices.length > 0 ? 1 : 2) : open > 0 && !settled ? 1 : 3;
+  const at = toDo < 3 && mail?.can && !went ? 0 : toDo; // the check by e-mail stops nobody: without it the other steps go on
   const fill = () => { onEdit(true); requestAnimationFrame(() => { const box = document.getElementById("draft-text") as HTMLTextAreaElement | null, from = t.letter.indexOf(t.blanks[0] ?? "["); box?.focus(); if (box && from >= 0) box.setSelectionRange(from, from + (t.blanks[0]?.length ?? 1)); }); };
   const places = <LinkButton tone="action" onClick={fill}>fill in {plural(t.blanks.length, "place")}</LinkButton>;
   const next = editing ? "Next: change the words, then press Save the text."
-    : at === 3 ? <>Next: download the Word file, sign it and send it yourself. Then <LinkButton tone="action" onClick={() => document.getElementById("letter-reply")?.focus()}>write the number of the reply</LinkButton> here, so that the letter counts as answered.</>
-    : at === 2 ? "Next: read the letter once more, then approve the words."
+    : at === 0 ? "Next: send the reply to yourself for checking. It arrives with the points to decide."
+    : at === 4 ? <>Next: download the Word file, sign it and send it yourself. Then <LinkButton tone="action" onClick={() => document.getElementById("letter-reply")?.focus()}>write the number of the reply</LinkButton> here, so that the letter counts as answered.</>
+    : at === 3 ? "Next: read the letter once more, then approve the words."
     : t.blanks.length > 0 ? <>Next: {t.choices.length > 0 ? `KJO decides ${plural(t.choices.length, "point")}, then ` : ""}{places}.</>
     : `Next: settle ${plural(open, "point")}, then tick that it is done.`;
   const marked = (x: string) => <Marked text={x} sources={t.sources} />;
@@ -161,7 +164,7 @@ function Written({ letter: x, text: t, busy, press, onWrite, editing, onEdit }: 
     </Paper>
     <Row>
       <ButtonLink size="sm" variant={t.approved_at ? "primary" : undefined} href={file(x.letter, "letter")}>Word file of the letter</ButtonLink>
-      <Button size="sm" variant={t.blanks.length > 0 && !t.approved_at ? "primary" : undefined} disabled={busy} onClick={() => onEdit(true)}>Change the text</Button>
+      <Button size="sm" variant={at > 0 && t.blanks.length > 0 && !t.approved_at ? "primary" : undefined} disabled={busy} onClick={() => onEdit(true)}>Change the text</Button>
     </Row>
     <CheckField id="draft-proof" label="Show the source of each sentence" checked={proof} onChange={(e) => setProof(e.target.checked)} />
   </Stack>;
@@ -175,7 +178,7 @@ function Written({ letter: x, text: t, busy, press, onWrite, editing, onEdit }: 
     {t.faults.length > 0 ? <Notice tone="warn" title="Check before you use it"><Points lines={t.faults} sources={[]} /></Notice> : null}
     {t.approved_at ? <Small>Words approved by {t.approved_by} on {formatSaudi(t.approved_at)}. Nothing was sent: the COMPANY Representative signs the letter.</Small> : editing ? null : <Stack gap={3}>
       {open > 0 && t.blanks.length === 0 ? <CheckField id="draft-settled" label={`I have settled the ${plural(open, "point")} above`} checked={settled} onChange={(e) => setSettled(e.target.checked)} /> : null}
-      <Row><Button size="sm" variant={at === 2 ? "primary" : undefined} disabled={busy || t.blanks.length > 0 || (open > 0 && !settled)} onClick={() => void press(lettersApi.approve(x.letter, t.version, settled))}>Approve the words</Button><Small>{t.blanks.length > 0 ? `Not yet: ${plural(t.blanks.length, "place")} in the letter ${t.blanks.length === 1 ? "is" : "are"} still open. Fill ${t.blanks.length === 1 ? "it" : "them"} in with Change the text.` : open > 0 && !settled ? "Not yet: tick first that the points above are settled." : "Approving sends nothing. The COMPANY Representative signs the letter."}</Small></Row>
+      <Row><Button size="sm" variant={at === 3 ? "primary" : undefined} disabled={busy || t.blanks.length > 0 || (open > 0 && !settled)} onClick={() => void press(lettersApi.approve(x.letter, t.version, settled))}>Approve the words</Button><Small>{t.blanks.length > 0 ? `Not yet: ${plural(t.blanks.length, "place")} in the letter ${t.blanks.length === 1 ? "is" : "are"} still open. Fill ${t.blanks.length === 1 ? "it" : "them"} in with Change the text.` : open > 0 && !settled ? "Not yet: tick first that the points above are settled." : "Approving sends nothing. The COMPANY Representative signs the letter."}</Small></Row>
     </Stack>}
     {editing ? null : <Fold title="Ask the AI to change it">
       <Stack gap={3}>
@@ -195,6 +198,8 @@ function Written({ letter: x, text: t, busy, press, onWrite, editing, onEdit }: 
     <Stack gap={2}>
       <Steps label="From this text to the letter" names={STEPS} at={at} />
       <span>{next}</span>
+      {mail && !editing ? <Row><Button size="sm" variant={at === 0 ? "primary" : undefined} disabled={busy || !mail.can} onClick={() => void press(lettersApi.sendForCheck(x.letter, t.version, went))}>{went ? "Send it to me again" : "Send to me for checking"}</Button>
+        <Small>{mail.can ? "It goes to the one review address set in the app." : mail.why}</Small></Row> : null}
       <Small>The app never sends a letter to the contractor.</Small>
     </Stack>
     <ReadBeside paper={paper} beside={beside} />

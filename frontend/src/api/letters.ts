@@ -27,7 +27,7 @@ export interface LetterText {
   made_at: string; made_by: string | null; seconds: number | null; pages: number; papers: number; approved_at: string | null; approved_by: string | null;
 }
 export interface LetterChoice { question: string; yes: string | null; no: string | null; /** [label, words]: reasons, papers to read, exact words. */ more: string[][] }
-export interface LetterDraft { letter: string; kind: "reply" | "check"; step: "waiting" | "writing" | null; pages_read: number | null; failed: string | null; text: LetterText | null; /** The reply mailed to our own reviewer for a check, the newest first, and what came back. */ check_mails: LetterCheckMail[] }
+export interface LetterDraft { letter: string; kind: "reply" | "check"; step: "waiting" | "writing" | null; pages_read: number | null; failed: string | null; text: LetterText | null; /** The reply mailed to our own reviewer for a check, the newest first, and what came back. */ check_mails: LetterCheckMail[]; /** May it be sent for a check now, and if not, why. null: nothing to send. */ check_send?: { can: boolean; why: string | null } | null }
 export interface LetterCheckMail { at: string; state: "sending" | "sent" | "failed" | "uncertain"; kind: "ready" | "decide"; version: number; answers: { words: string; at: string }[] }
 export interface Letters {
   rows: Letter[]; counts: Record<string, number>; late: number; /** Letters this person may not open: counted, never named. */ hidden: number;
@@ -75,5 +75,7 @@ export const lettersApi = {
   stopDraft: (letter: string) => send("POST", letter, "/stop"),
   edit: (letter: string, version: number, subject: string, references: string[], text: string) => send("PUT", letter, "", { version, subject, references, letter: text }),
   approve: (letter: string, version: number, settled: boolean) => send("POST", letter, "/approve", { version, settled }),
+  /** To the one stored address of our own engineer. `again`: the person saw that this text was sent before. */
+  sendForCheck: (letter: string, version: number, again: boolean) => send("POST", letter, "/check-mail", { version, again }),
   writeAll: (which: "open" | "ours") => told(request<Letters>("/letters/write", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ which }) }, isLetters)),
 };

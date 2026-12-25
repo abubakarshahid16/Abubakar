@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+from fastapi import HTTPException
 
 from app import (
     access,
@@ -115,6 +116,58 @@ def test_our_own_letter_an_approved_text_and_an_answered_letter_do_not_go(google
     _write()
     api.approve_draft(KEY, api.ApproveIn(version=1, settled=True), ALL())
     assert Q.run_once(google.client) == 0 and google.sent == []
+
+
+def _press(version=1, again=False):
+    return api.send_draft_for_check(KEY, api.CheckSendIn(version=version, again=again), ALL())
+
+
+def test_a_person_sends_it_by_hand_and_again_but_a_second_click_makes_no_second_mail(google, ai, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(S, "_gmail", google.client)
+    assert api.get_draft(KEY, ALL())["check_send"] is None  # no text yet
+    _write()
+    said = api.get_draft(KEY, ALL())["check_send"]
+    assert not said["can"] and "Administration" in said["why"]
+    with pytest.raises(HTTPException) as no:
+        _press()
+    assert no.value.status_code == 409 and google.sent == []
+    _on()
+    assert api.get_draft(KEY, ALL())["check_send"] == {"can": True, "why": None}
+    assert _press()["check_mails"][0]["state"] == "sent" and google.mail()["To"] == ENGINEER
+    assert Q.run_once(google.client) == 0  # what a person sent does not go again by itself
+    with pytest.raises(HTTPException):
+        _press()
+    with pytest.raises(HTTPException):
+        _press(version=2, again=True)
+    assert len(google.sent) == 1
+    _press(again=True)
+    assert len(google.sent) == 2 and Q.setting("u1")["sent_today"] == 2
+    monkeypatch.setattr(Q, "MOST_A_DAY", 2)
+    with pytest.raises(HTTPException) as full:
+        _press(again=True)
+    assert "most for one day" in full.value.detail and len(google.sent) == 2
+
+
+def test_by_hand_the_same_refusals_hold(google, ai, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(S, "_gmail", google.client)
+    _write()
+    _on()
+    with monkeypatch.context() as m:
+        m.setattr("app.claude_approved.is_register_name", lambda name: name == "Invented Schedule B.pdf")
+        with pytest.raises(HTTPException):
+            _press()
+    with monkeypatch.context() as m:
+        m.setattr(settings, "letter_check_mail_enabled", False)
+        with pytest.raises(HTTPException):
+            _press()
+    with pytest.raises(HTTPException) as no:
+        api.send_draft_for_check(KEY, api.CheckSendIn(version=1), access.AccessScope(user_id="u2", allowed_document_ids=ALL().allowed_document_ids))
+    assert no.value.status_code == 403
+    api.approve_draft(KEY, api.ApproveIn(version=1, settled=True), ALL())
+    assert api.get_draft(KEY, ALL())["check_send"] is None
+    with pytest.raises(HTTPException):
+        _press()
+    assert google.sent == []
 
 
 def test_a_reply_that_rests_on_the_register_stays_in_the_app(google, ai, monkeypatch):  # noqa: F811

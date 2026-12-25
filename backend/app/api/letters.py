@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from .. import (
     access,
     letter_asks,
+    letter_check_mail,
     letter_log,
     letter_mail,
     letter_reader,
@@ -184,6 +185,13 @@ class LetterCheckMailOut(BaseModel):
     answers: list[LetterCheckAnswerOut]
 
 
+class LetterCheckSendOut(BaseModel):
+    """May the person send the text for a check now, and if not, why."""
+
+    can: bool
+    why: str | None = None
+
+
 class LetterDraftOut(BaseModel):
     letter: str
     kind: str  # reply: to the contractor's letter; check: of our own
@@ -193,6 +201,8 @@ class LetterDraftOut(BaseModel):
     text: LetterTextOut | None = None
     #: The newest first.
     check_mails: list[LetterCheckMailOut]
+    #: null: nothing to send (no text yet, a letter of our own, approved words).
+    check_send: LetterCheckSendOut | None = None
 
 
 class RemarkIn(BaseModel):
@@ -214,6 +224,14 @@ class ApproveIn(BaseModel):
     version: int
     #: The person says that every point to decide or to check is settled.
     settled: bool = False
+
+
+class CheckSendIn(BaseModel):
+    model_config = {"extra": "forbid"}
+    #: The text the person sees.
+    version: int
+    #: They saw that it was sent before.
+    again: bool = False
 
 
 class WriteIn(BaseModel):
@@ -455,11 +473,18 @@ def _said(call, *args) -> None:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
+def _shown(row: dict, scope: access.AccessScope) -> dict:
+    out = letter_reply.shown(row)
+    text = out["text"]
+    sends = out["kind"] == letter_reply.REPLY and text and not text["approved_at"]
+    return {**out, "check_send": letter_check_mail.by_hand(row, scope.user_id) if sends else None}
+
+
 @router.get("/api/letters/{letter}/draft", response_model=LetterDraftOut, responses=schemas.ERRORS_422)
 def get_draft(letter: str, scope: access.AccessScope = Depends(access.current_scope)) -> dict:
     """The app's reply to this letter, or its check of our own letter, and how far it is."""
     _administrator(scope)
-    return letter_reply.shown(_one(_rows(scope), letter))
+    return _shown(_one(_rows(scope), letter), scope)
 
 
 @router.post("/api/letters/{letter}/draft", response_model=LetterDraftOut, responses=schemas.ERRORS_422)
@@ -468,7 +493,7 @@ def write_draft(letter: str, body: RemarkIn, scope: access.AccessScope = Depends
     _administrator(scope)
     row = _one(_rows(scope), letter)
     _said(letter_reply.start, [row], scope.user_id, body.remark)
-    return letter_reply.shown(row)
+    return _shown(row, scope)
 
 
 @router.post("/api/letters/{letter}/draft/stop", response_model=LetterDraftOut, responses=schemas.ERRORS_422)
@@ -476,7 +501,7 @@ def stop_draft(letter: str, scope: access.AccessScope = Depends(access.current_s
     _administrator(scope)
     row = _one(_rows(scope), letter)
     letter_reply.stop(letter)
-    return letter_reply.shown(row)
+    return _shown(row, scope)
 
 
 @router.put("/api/letters/{letter}/draft", response_model=LetterDraftOut, responses=schemas.ERRORS_422)
@@ -486,7 +511,7 @@ def edit_draft(letter: str, body: TextIn, scope: access.AccessScope = Depends(ac
     rows = _rows(scope)
     row = _one(rows, letter)
     _said(letter_reply.edit, row, body.version, body.subject, body.references, body.letter, scope.user_id, rows)
-    return letter_reply.shown(row)
+    return _shown(row, scope)
 
 
 @router.post("/api/letters/{letter}/draft/approve", response_model=LetterDraftOut, responses=schemas.ERRORS_422)
@@ -495,7 +520,16 @@ def approve_draft(letter: str, body: ApproveIn, scope: access.AccessScope = Depe
     _administrator(scope)
     row = _one(_rows(scope), letter)
     _said(letter_reply.approve, row, body.version, body.settled, scope.user_id)
-    return letter_reply.shown(row)
+    return _shown(row, scope)
+
+
+@router.post("/api/letters/{letter}/draft/check-mail", response_model=LetterDraftOut, responses=schemas.ERRORS_422)
+def send_draft_for_check(letter: str, body: CheckSendIn, scope: access.AccessScope = Depends(access.current_scope)) -> dict:
+    """A person sends the text they see to the ONE stored address of COMPANY's own engineer. No address is taken from the request."""
+    _administrator(scope)
+    row = letter_asks.add({"rows": [_one(_rows(scope), letter)]}, scope)["rows"][0]
+    _said(letter_check_mail.press, row, body.version, body.again, scope.user_id)
+    return _shown(row, scope)
 
 
 @router.get("/api/letters/{letter}/draft.docx", response_class=Response, responses=_WORD_OUT)
