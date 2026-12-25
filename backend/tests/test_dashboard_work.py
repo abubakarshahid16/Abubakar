@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 from datetime import date
+from urllib.parse import unquote
 
 import pytest
 from fastapi.testclient import TestClient
@@ -151,6 +152,26 @@ def test_a_record_made_to_try_the_app_is_in_no_figure():
         c.execute("UPDATE technical_queries SET discipline_code = 'TEST' WHERE id = ?", (test,))
     brief = _brief()
     assert (brief["queries"]["open"], brief["queries"]["tests"], _kinds(brief)["CFC"]["total"]) == (1, 1, 1)
+
+
+def test_a_letter_with_no_recorded_type_is_other_mail_and_not_in_the_list_of_letters(monkeypatch):
+    for doc in ("one", "untyped"):
+        _paper(doc)
+        _type(doc, "letter")
+    real = L.all_rows
+    # known as a letter by its number or its mail, with no type on record: it shows the words of its button
+    monkeypatch.setattr(L, "all_rows", lambda *a, **k: [{**r, "type": None, "type_words": "Letters and messages"} if r["document_id"] == "untyped" else r for r in real(*a, **k)])
+    client = TestClient(app)
+    kinds = _kinds()
+    assert (kinds["letter"]["total"], kinds["mail"]["total"]) == (1, 1)
+    for kid, doc in (("letter", "one"), ("mail", "untyped")):
+        asked = dict(p.split("=") for p in unquote(kinds[kid]["search"][1:]).split("&"))
+        rows = client.get("/api/register", params={"button": asked["kind"], "type": asked["type"]}).json()["rows"]
+        assert [r["document_id"] for r in rows] == [doc]
+    # an address kept from before still opens the letters, and the old word still finds them
+    assert client.get("/api/register", params={"type": "Correspondence: letter"}).json()["total"] == 1
+    assert client.get("/api/register", params={"type": "Correspondence"}).json()["total"] == 1
+    assert client.get("/api/register", params={"q": "correspondence"}).json()["total"] == 2
 
 
 def test_the_press_of_a_letter_opens_exactly_the_letters():
