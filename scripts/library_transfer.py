@@ -285,8 +285,8 @@ def move(conn, copy_dir: Path, data_dir: Path, ids: list[str]) -> dict:
                 raise Refused(f"{table}: {counts.get(table, 0)} rows came over, not {want}")
         try:
             counts["closed, for the administrator only"] = admin_only_papers.close_moved_in(conn, ids)
-        except ValueError as exc:
-            raise Refused(f"{exc}: open it to the administrator in the copy first") from exc
+        except admin_only_papers.CannotClose as exc:
+            raise Refused(str(exc)) from exc
         conn.execute("INSERT INTO main.audit_events (at, actor_username, action, resource_type, outcome, detail)"
                      " VALUES (?, 'library_transfer', 'library.papers_moved_in', 'library', 'ok', ?)",
                      (datetime.now(UTC).isoformat(timespec="seconds"), json.dumps({"papers": len(ids), "from": copy_dir.name})))  # fmt: skip

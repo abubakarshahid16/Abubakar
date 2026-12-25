@@ -16,3 +16,5 @@ Thousands of new papers are read in a separate copy of the library. The live app
    app stopped, everything moves in one step after a verified backup, or nothing does. Papers the library got, changed or deleted meanwhile
    stay as they are. The app must have run once at the same version before (its keyword index is then up to date).
    Waiting work comes over too: a company standard's rules are taken out by the app after its next start, one paper at a time.
+   A contract paper, a price or a letter comes in closed: only the administrator opens it, whatever the copy let a team or a person open.
+   The other papers keep the rights they had in the copy.

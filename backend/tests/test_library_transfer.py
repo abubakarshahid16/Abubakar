@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from app import admin_only_papers, db, document_refs, fts_index
+from app import admin_only_papers, db, document_refs, fts_index, letter_reader
 from app.config import settings
 from app.db import connect
 
@@ -565,3 +565,22 @@ def test_loose_sheets_of_a_merged_file_keep_their_teams_as_after_an_upload(both)
     both["use"](both["live"])
     assert _run(both, "--write") == 0
     assert _open_to(sheet) == _open_to(whole) == {"admin", "Civil"}
+
+
+def test_an_attachment_with_a_letters_number_that_is_no_letter_stays_open(both):
+    paper = both["new"][0]
+    _teams(both, paper)
+    _reads(both, paper, "99001-ABCDE-XYZ-L-00015 pump curve.pdf", "datasheet", "Flow 40 m3/h, head 12 m")
+    assert _run(both, "--write") == 0
+    assert _open_to(paper) == {"admin", "Civil"}
+
+
+def test_a_page_that_cannot_be_read_names_its_paper_and_nothing_moves(both, monkeypatch, capsys):
+    paper = both["new"][0]
+    _teams(both, paper)
+    _reads(both, paper, "99001-ABCDE-XYZ-L-00015.pdf", "procedure", LETTER)
+    monkeypatch.setattr(letter_reader, "read", lambda *_: (_ for _ in ()).throw(ValueError("the page's own words")))
+    assert _run(both, "--write") == 2
+    said = capsys.readouterr().out
+    assert f"whether {paper} is a contract paper or a letter could not be read (ValueError)" in said and "own words" not in said
+    assert connect().execute("SELECT 1 FROM documents WHERE id = ?", (paper,)).fetchone() is None

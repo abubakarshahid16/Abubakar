@@ -48,6 +48,10 @@ _OWN_SCHEDULES = frozenset(
 )
 
 
+class CannotClose(RuntimeError):
+    """A paper that a transfer brings in and that cannot be closed: the paper and the reason."""
+
+
 def asked_as_query(kind: str | None) -> bool:
     """A technical query or a CFC, by its confirmed or register kind: it stays with the teams, also when its pages read as a letter."""
     return kind in ("tq", "cfc")
@@ -201,7 +205,13 @@ def close_moved_in(conn, document_ids) -> int:
     kinds = document_register_list._kinds(conn, ids, everything, sheets=False)
     why: dict[str, str] = {}
     for doc in sorted(ids):
-        if said := _wants_admin(conn, doc, kinds):
+        try:
+            said = _wants_admin(conn, doc, kinds)
+        except Exception as exc:
+            raise CannotClose(
+                f"whether {doc} is a contract paper or a letter could not be read ({type(exc).__name__})"
+            ) from exc
+        if said:
             for paper in (doc, *_files_above(conn, doc)):
                 why.setdefault(paper, said)
     others = "FROM document_role_access WHERE role_id NOT IN (SELECT id FROM roles WHERE name = 'admin')"
@@ -212,7 +222,9 @@ def close_moved_in(conn, document_ids) -> int:
             "SELECT 1 FROM document_role_access a JOIN roles r ON r.id = a.role_id WHERE a.document_id = ? AND r.name = 'admin'",
             (paper,),
         ).fetchone():
-            raise ValueError(f"{paper} would be open to no administrator")
+            raise CannotClose(
+                f"{paper} would be open to no administrator: open it to the administrator in the copy first"
+            )
     # a trigger closes the other parts of a file that closed: they are said too
     closed = before - {
         r[0] for r in conn.execute(f"SELECT DISTINCT document_id {others}")
