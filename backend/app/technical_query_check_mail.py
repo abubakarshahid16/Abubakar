@@ -10,6 +10,8 @@ reply; it changes nothing by itself. Nothing here ever writes to a contractor.
     a day, the nearest date first; a corrected version of a reply that was mailed before goes at once. Never more than `MOST_A_DAY` of all kinds.
   * WHAT: replies to TQs and CFCs, no other kind of paper; never a reply of the earlier small AI, one whose search or writing stopped before its end, or one with a reply already on record. A reply with an open
     point says NEEDS YOUR DECISION in the subject and on top.
+  * BY HAND: a person beside the reply may send it now (owner, 25 Dec 2026: the button on the page never worked). The same address, the same checks, once for a letter;
+    only what puts a reply in the line is passed over: a reply on record, a small group a day, the wait after an edit.
   * ONCE: a row is written before Google is called. An outcome that is not known is never repeated by itself.
 Way back: the switch on the page, or TECHNICAL_QUERY_CHECK_MAIL_ENABLED=false. No socket here (`gmail_client`), no AI step, no address or text in a log."""
 
@@ -536,16 +538,23 @@ def _letter_sha(draft: dict[str, Any]) -> str:
     return hashlib.sha256(" ".join(_without_labels(letter_part(draft.get("answer"))).split()).encode()).hexdigest()
 
 
-def _spent(conn, draft: dict[str, Any]) -> bool:
-    """This version had its mail or may not be tried now. The same letter is mailed again only when it was called ready and now leaves a point to decide."""
+def _spent(conn, draft: dict[str, Any], *, by_hand: bool = False) -> bool:
+    """This version had its mail or may not be tried now. The same letter is mailed again only when it was called ready and now leaves a point to decide.
+    `by_hand`: a person presses now, so neither the wait after an edit nor the one after a failed try holds it."""
     had = conn.execute("SELECT draft_id, kind FROM query_check_mails WHERE query_id=? AND state<>? AND (draft_id=? OR letter_sha=?)", (draft["query_id"], FAILED, draft["id"], _letter_sha(draft))).fetchall()
     if any(r["draft_id"] == draft["id"] or r["kind"] == DECIDE for r in had) or (had and not _decisions(draft)):
         return True
+    if by_hand:
+        return False
     now = datetime.now(UTC)
     if draft["version"] > 1 and str(draft["created_at"]) > _z(now - SETTLED_AFTER):
         return True
     failed = conn.execute("SELECT error, created_at FROM query_check_mails WHERE draft_id=? ORDER BY created_at", (draft["id"],)).fetchall()
     return bool(failed) and (sum(r["error"] != OFFLINE for r in failed) >= MOST_TRIES or failed[-1]["created_at"] > _z(now - RETRY_AFTER))
+
+
+def _today(conn, more: str = "") -> int:
+    return conn.execute("SELECT COUNT(*) FROM query_check_mails WHERE state<>? AND created_at>=?" + more, (FAILED, _day_start())).fetchone()[0]
 
 
 def waiting() -> list[tuple[str, bool]]:
@@ -569,9 +578,8 @@ def waiting() -> list[tuple[str, bool]]:
             order = (0, left) if left is not None and left >= 0 else (1, -left) if left is not None else (2, 0)
             mailed = conn.execute("SELECT 1 FROM query_check_mails WHERE query_id=? AND state<>? LIMIT 1", (item["id"], FAILED)).fetchone()
             (new if mailed or item["created_at"] >= since else older).append((order, item["created_at"], item["id"]))
-        counted = "SELECT COUNT(*) FROM query_check_mails WHERE state<>? AND created_at>=?"
-        total = conn.execute(counted, (FAILED, _day_start())).fetchone()[0]
-        old = conn.execute(counted + " AND older=1", (FAILED, _day_start())).fetchone()[0]
+        total = _today(conn)
+        old = _today(conn, " AND older=1")
     out = [(q, False) for *_o, q in sorted(new)] + [(q, True) for *_o, q in sorted(older)[: max(0, row["per_day"] - old)]]
     return out[: max(0, MOST_A_DAY - total)]
 
@@ -606,8 +614,61 @@ def _stands(query_id: str, draft_id: str) -> bool:
     return row is not None and row["status"] == "awaiting_review" and row["newest"] == draft_id
 
 
-def send(query_id: str, *, older: bool = False, client_for=None) -> str:
-    """One mail to the engineer. Returns its state, or "" when nothing was to be sent."""
+GOOGLE, SETTING = "google", "setting"
+NOT_SENT_YET = "Nothing was sent. Load the page again to see why."
+
+
+def by_hand(item: dict[str, Any], user_id: str | None, *, is_admin: bool = True) -> dict[str, Any]:
+    """May a person send this reply to the engineer now? `why`: the one reason that it cannot go, in plain words; `go`: what the person can do about it
+    (`google`: Google's permission is missing; `setting`: the setting in Administration); `mailbox_id`: this person may ask Google for it right here."""
+    from . import gmail_auth, technical_query_approval, technical_query_jobs, technical_query_unfinished
+
+    def no(why: str, go: str | None = None, mailbox_id: str | None = None) -> dict[str, Any]:
+        if go and not is_admin:  # the setting's page is an administrator's: nobody else is led there
+            return {"can": False, "why": f"{why} An administrator can change this, on the page Administration.", "go": None, "mailbox_id": None}
+        return {"can": False, "why": why, "go": go, "mailbox_id": mailbox_id}
+
+    latest = (item.get("drafts") or [None])[-1]
+    if latest is None or item.get("status") != "awaiting_review":
+        return no("Only a reply that waits for approval is sent for a check.")
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM query_drafts WHERE query_id=? ORDER BY version DESC LIMIT 1", (item["id"],)).fetchone()
+        if row is None or row["id"] != latest["id"]:
+            return no("The reply has changed since this page was opened. Load the page again.")
+        draft, kept, spent, full = dict(row), left_out(conn, item["id"]), _spent(conn, dict(row), by_hand=True), _today(conn) >= MOST_A_DAY
+    if kept:
+        return no("This one is not sent by e-mail: it rests on a paper that must stay on this computer." if kept == REGISTER else "This one is not sent by e-mail: it is a test record, or it reads like a claim or another letter.")
+    if spent:
+        return no("There is already an e-mail with this reply. It goes once only.")
+    if technical_query_jobs.is_drafting(item["id"]):
+        return no("A new reply is being written. Send that one.")
+    if technical_query_approval.old_reply(draft) or technical_query_unfinished.stored(draft):
+        return no("This is an older or unfinished reply. Write it again first.")
+    if not allowed_here():
+        return no(OFF_WORDS)
+    setting_now, box = _row(), mailbox()
+    if not setting_now["is_on"] or address_now() is None:
+        return no("The e-mail to your engineer is not set up yet.", SETTING)
+    if box is None:
+        return no(NO_MAILBOX, SETTING)
+    if not gmail_auth.may_send(box):
+        return no("Google has not yet allowed the app to send. This is asked once.", GOOGLE, box["id"] if user_id and box["owner_user_id"] == user_id else None)
+    if _sender() is None:
+        return no(NO_SENDER, SETTING)
+    if full:
+        return no(f"{MOST_A_DAY} e-mails went out today. That is the most for one day.")
+    return {"can": True, "why": None, "go": None, "mailbox_id": None}
+
+
+def preview(item: dict[str, Any], made: dict[str, Any]) -> dict[str, str]:
+    """The e-mail as the engineer gets it, for the person who sends it. No address, no code, nothing written down."""
+    points, check = open_points(item)
+    kind = DECIDE if points else READY
+    return {"subject": f"{'NEEDS YOUR DECISION' if points else 'Please check'}: reply to {_name(item)}", "html": as_html(kind, item, made, points, check), "attachment": R._header(made["filename"], 120)}
+
+
+def send(query_id: str, *, older: bool = False, client_for=None, pressed_by: str | None = None, draft_id: str | None = None) -> str:
+    """One mail to the engineer. Returns its state, or "" when nothing was to be sent. `pressed_by`: the person who sends it by hand, `draft_id` the reply they saw."""
     from . import gmail_auth, technical_queries
     from .technical_query_send import NotSent, _gmail, _permission_gone
 
@@ -619,7 +680,7 @@ def send(query_id: str, *, older: bool = False, client_for=None) -> str:
     with connect() as conn:
         row = conn.execute("SELECT * FROM query_drafts WHERE query_id=? ORDER BY version DESC LIMIT 1", (query_id,)).fetchone()
         kept_back = left_out(conn, query_id)
-    if row is None or kept_back:
+    if row is None or kept_back or (draft_id is not None and row["id"] != draft_id):
         return ""
     draft = dict(row)
     try:
@@ -632,7 +693,7 @@ def send(query_id: str, *, older: bool = False, client_for=None) -> str:
         log.warning("check mail: the file of a reply could not be made (%s)", type(exc).__name__)
     with connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        if _spent(conn, draft):
+        if _spent(conn, draft, by_hand=pressed_by is not None) or _today(conn) >= MOST_A_DAY:
             return ""
         conn.execute("INSERT INTO query_check_mails(id,query_id,draft_id,letter_sha,code,kind,older,to_address,mailbox_id,state,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                      (check_id, query_id, draft["id"], _letter_sha(draft), code, kind, int(older), to, box["id"], SENDING, technical_queries.now()))  # fmt: skip
@@ -659,7 +720,7 @@ def send(query_id: str, *, older: bool = False, client_for=None) -> str:
         log.warning("check mail: not sent (%s)", state)
     with connect() as conn:
         conn.execute("UPDATE query_check_mails SET state=?,thread_id=?,provider_message_id=?,error=?,finished_at=? WHERE id=?", (state, thread, provider, error, technical_queries.now(), check_id))
-        technical_queries._event(conn, query_id, EVENT, None, f"draft={draft['id']}; kind={kind}; outcome={state}")
+        technical_queries._event(conn, query_id, EVENT, pressed_by, f"draft={draft['id']}; kind={kind}; outcome={state}")
     return state
 
 
@@ -825,13 +886,16 @@ def read_answers(client) -> int:
 
 
 def shown(conn, query_id: str) -> list[dict[str, Any]]:
-    """Every check of this query for its page, newest first: when it went out, for which version, and the answers. No address."""
+    """Every check of this query for its page, newest first: when it went out, for which version, and the answers. No address.
+    `same_letter`: its letter reads as the one of now (a sentence ticked as checked makes a new version, not another letter)."""
     out = []
+    latest = conn.execute("SELECT * FROM query_drafts WHERE query_id=? ORDER BY version DESC LIMIT 1", (query_id,)).fetchone()
+    letter = _letter_sha(dict(latest)) if latest else None
     for row in conn.execute("SELECT m.*, d.version FROM query_check_mails m LEFT JOIN query_drafts d ON d.id=m.draft_id WHERE m.query_id=? ORDER BY m.created_at DESC, m.rowid DESC", (query_id,)):
         if row["state"] == FAILED and out:
             continue  # only the newest try is said when it did not go out
         answers = [dict(a) for a in conn.execute("SELECT words, at FROM query_check_answers WHERE check_id=? AND words IS NOT NULL ORDER BY at", (row["id"],))]
-        out.append({"at": row["finished_at"] or row["created_at"], "state": row["state"], "kind": row["kind"], "version": row["version"], "answers": answers})
+        out.append({"at": row["finished_at"] or row["created_at"], "state": row["state"], "kind": row["kind"], "version": row["version"], "same_letter": letter is not None and letter == row["letter_sha"], "answers": answers})
     return out
 
 
