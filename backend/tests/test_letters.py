@@ -192,6 +192,7 @@ def test_the_log_gives_its_own_due_date_and_what_does_not_fit_is_listed():
     got = letters.overview(ALL(), TODAY)
     row = _row(A + "15")
     assert left == 1
+    assert row["person_from_log"] is True
     assert (row["due_from"], row["person"], row["document_id"]) == (
         "your log",
         "AB/CD",
@@ -292,6 +293,7 @@ def test_a_person_sets_the_kind_and_the_name_and_takes_them_back():
     letters.choose(A + "15", "u1", person="  Invented   Person ")
     letters.choose(A + "15", "u1", kind="technical")
     row = _row(A + "15")
+    assert row["person_from_log"] is False
     assert (row["kind"], row["kind_by_person"], row["person"]) == (
         "technical",
         True,
