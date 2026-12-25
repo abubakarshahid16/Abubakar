@@ -14,6 +14,9 @@ keeps it. A paper opened for one person says nothing about a team.
 ONLY NARROWER. It takes team rows away and never writes one; the administrator's own row stays. A part of a merged file cannot be closed
 alone, because the whole file would still show its pages: the file closes, and the triggers on `document_role_access` close its parts.
 A merged file that repeats such a paper already held closes too.
+
+PAPERS READ IN A SEPARATE COPY (`scripts/library_transfer.py`) are new to the library whatever their date says: `close_moved_in` closes
+them in the transaction that brings them in, so no team ever sees one, and what the copy let a team open says nothing here.
 """
 
 from __future__ import annotations
@@ -60,8 +63,8 @@ def is_contract(button: str | None, filename: str) -> bool:
     )
 
 
-def _wants_admin(conn, document_id: str) -> str | None:
-    """Why this paper is an administrator's alone ("contract", "letter"), or None."""
+def _wants_admin(conn, document_id: str, buttons: dict | None = None) -> str | None:
+    """Why this paper is an administrator's alone ("contract", "letter"), or None. `buttons`: kinds decided already, for many at once."""
     from . import access, document_register_list, letters
 
     # what a person confirmed comes before what the register read
@@ -74,12 +77,14 @@ def _wants_admin(conn, document_id: str) -> str | None:
     if row is None or row["document_role"] == "COMPANY_STANDARD":
         return None  # a standard stays with the teams, whatever its name or its pages look like
     # asked of the paper itself, a second copy of one that is held too: a copy can be read as well
-    button = document_register_list._kinds(
-        conn,
-        {document_id},
-        access.unrestricted_scope().allowed_document_ids,
-        sheets=False,  # a loose sheet of unknown kind is said by its role below, as before
-    ).get(document_id)
+    if buttons is None or document_id not in buttons:
+        buttons = document_register_list._kinds(
+            conn,
+            {document_id},
+            access.unrestricted_scope().allowed_document_ids,
+            sheets=False,  # a loose sheet of unknown kind is said by its role below, as before
+        )
+    button = buttons.get(document_id)
     if is_contract(button, row["filename"]):
         return "contract"
     if row["kind"] in _LETTERS:
@@ -164,6 +169,34 @@ def close_new_letters() -> None:
     )
     for (doc,) in rows:
         on_indexed(doc)
+
+
+def close_moved_in(conn, document_ids) -> int:
+    """How many of these papers, just written by the caller's open transaction on `conn`, were closed to a team or more. It raises, so
+    that a paper which cannot be closed does not come in at all."""
+    from . import admin, document_register_list
+
+    if not settings.contract_papers_admin_only:
+        return 0
+    ids = set(document_ids)
+    everything = frozenset(r[0] for r in conn.execute("SELECT id FROM documents"))
+    buttons = document_register_list._kinds(conn, ids, everything, sheets=False)
+    closed: dict[str, str] = {}
+    for doc in sorted(ids):
+        if why := _wants_admin(conn, doc, buttons):
+            for paper in (doc, *_files_above(conn, doc)):
+                closed.setdefault(paper, why)
+    count = 0
+    for paper, why in closed.items():
+        # the file's trigger may have taken the rows of a part already: it is closed all the same
+        if conn.execute(
+            "DELETE FROM document_role_access WHERE document_id = ? AND permission = 'read' AND role_id IN "
+            "(SELECT id FROM roles WHERE kind = 'discipline')",
+            (paper,),
+        ).rowcount:
+            count += 1
+            admin._audit("paper_starts_closed", None, "document", paper, detail=why, conn=conn)
+    return count
 
 
 def close_if_new(document_id: str) -> int:
