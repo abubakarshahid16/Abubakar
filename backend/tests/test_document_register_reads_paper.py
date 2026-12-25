@@ -360,3 +360,123 @@ def test_a_list_answers_each_reader_the_same_whoever_asked_first(role):
 def test_many_small_changes_are_not_one_changed_name():
     text = " ".join(f"ask the coordinator about part {w}" for w in BASE.split()[:7])
     assert N.relation([_paper(text), _paper(text.replace("coordinator", "manager"))])[0] == "look"
+
+
+def test_the_contract_s_list_gives_the_discipline_of_a_paper():
+    rows = "DISCIPLINE\nDeliverable Title\nDocument Reference\n" + "".join(
+        f"{'Process (Example Firm)' if i % 2 else 'PROCESS'}\nWIDGET SHEET {i}\n{_n('SP', i)}\n" for i in range(1, 12)) + f"One Line Only\n{_n('SP', 99)}\n"
+    got = X.merge([("a", 1, rows)])
+    assert {X.lookup(got, _n("SP", i))[3] for i in range(1, 12)} == {("Process", 1)}
+    assert X.lookup(got, _n("SP", 99))[3] is None  # a title alone is no group
+    other = rows.replace("Process (Example Firm)", "Civil").replace("PROCESS", "Civil")
+    assert X.lookup(X.merge([("a", 1, rows), ("b", 1, other)]), _n("SP", 1))[3] is None  # two lists disagree: neither is taken
+    row = shown.read(f"{_n('SP', 1)}_00.pdf", [(1, "")], X.lookup(got, _n("SP", 1)))
+    assert row["discipline"][0] == "Process" and "document list, page 1" in row["discipline"][1]
+
+
+INDEX = "Index\nDiscipline\nDrawing number\nTitle\nRevision\n" + "".join(f"Civil\n{_n('DW', i, '-001')}\nWIDGET PLAN\nPART {i}\n{'02' if i % 3 else '00'}\n" for i in range(1, 8))
+
+
+def test_an_index_with_disciplines_and_revisions():
+    got = X.merge([("a", 3, INDEX)])
+    assert X.lookup(got, _n("DW", 2, "-001")) == ("WIDGET PLAN PART 2", "a", 3, ("Civil", 3), ("02", 3))
+    older = shown.read(f"{_n('DW', 2, '-001')}_01.pdf", [(1, "")], X.lookup(got, _n("DW", 2, "-001")))
+    assert older["revision"][0] == "01" and "page 3, names revision 02" in older["revision"][1]
+    for held in ("02", "03"):
+        same = shown.read(f"{_n('DW', 2, '-001')}_{held}.pdf", [(1, "")], X.lookup(got, _n("DW", 2, "-001")))
+        assert same["revision"][0] == held and "names revision" not in same["revision"][1]
+    whole = X.merge([("a", 3, INDEX.replace("-001\n", "\n"))])
+    assert X.lookup(whole, _n("DW", 2, "-001"))[4] is None  # the drawing's revision is not its sheet's
+
+
+@pytest.mark.parametrize(("name", "number", "revision"), [
+    ("999999X-1234-DW-1960_0852-001_01.pdf", "999999X-1234-DW-1960-0852-001", "01"),
+    ("999999X-1234-DW-1402-2060_02.pdf", "999999X-1234-DW-1402-2060", "02"),
+    ("999999X-1234-DW-1402_02.pdf", "999999X-1234-DW-1402", "02"),
+    ("999999X-1234-DW-1402-2024_02.pdf", None, None),  # it may be a year
+])
+def test_a_drawing_s_number_from_its_file_name(name, number, revision):
+    assert (shown.name_number(name), shown.name_revision(name)) == (number, revision)
+
+
+def _all(pages, code="SP", upto=9):
+    got = X.merge(pages)
+    return {X.lookup(got, _n(code, i))[3] for i in range(1, upto) if X.lookup(got, _n(code, i))}
+
+
+def test_words_of_a_title_and_remarks_are_never_a_discipline():
+    titles = "".join(f"PIPING AND INSTRUMENT DIAGRAM\nWIDGET UNIT {i}\n{_n('SP', i)}\n" for i in range(1, 9))
+    assert _all([("a", 1, "Title\nDocument Reference\n" + titles)]) == {None}  # the list has no such column
+    once = "Discipline\nTitle\nDocument Reference\nProcess\n" + "".join(f"PLOT PLAN\nWIDGET UNIT {i}\n{_n('SP', i)}\n" for i in range(1, 21))
+    assert _all([("a", 1, once)], upto=21) == {None}  # printed once for a whole group
+    unit = "Unit\nDiscipline\nTitle\nDocument Reference\n" + "".join(f"Unit A\nCivil\nWIDGET {i}\n{_n('SP', i)}\n" for i in range(1, 21))
+    assert _all([("a", 1, unit)]) == {None}  # the first column is another one
+    safety = "Title\nDocument Reference\n" + "".join(f"SAFETY\nWIDGET UNIT {i}\n{_n('SP', i)}\n" for i in range(1, 9))
+    other = "Discipline\nTitle\nDocument Reference\n" + "".join(f"Safety\nWIDGET {i}\n{_n('CN', i)}\n" for i in range(1, 9))
+    both = [("a", 1, other), ("b", 1, safety)]
+    assert (_all(both), _all(both, "CN")) == ({None}, {("Safety", 1)})  # another list's label is no label here
+
+
+@pytest.mark.parametrize("page", [
+    "Index\nDrawing number\nTitle\nRevision\nDiscipline\n" + "".join(f"{_n('DW', i)}\nWIDGET PLAN {i}\n00\n{'Civil' if i < 4 else 'Piping'}\n" for i in range(1, 9)),
+    "Index\nDiscipline\nDrawing number\nTitle\nRevision\nRemarks\nCivil\n" + "".join(f"{_n('DW', i)}\nWIDGET PLAN {i}\n00\nFor information\n" for i in range(1, 9)),
+])
+def test_an_index_in_another_order_gives_no_discipline(page):
+    assert _all([("a", 1, page)], "DW") == {None}
+
+
+def test_one_title_that_starts_with_a_discipline_does_not_spoil_a_long_list():
+    rows = "Discipline\nTitle\nDocument Reference\n" + "".join(f"{'HVAC' if i % 2 else 'Safety'}\nWIDGET {i}\n{_n('SP', i)}\n" for i in range(1, 300))
+    rows = rows.replace("HVAC\nWIDGET 7\n", "HVAC\nHVAC\nWIDGET 7\n")
+    got = X.merge([("a", 1, rows)])
+    assert (X.lookup(got, _n("SP", 7))[3], X.lookup(got, _n("SP", 8))[3]) == (("HVAC", 1), ("Safety", 1))
+
+
+def test_a_remark_beside_an_index_row_is_no_discipline():
+    page = INDEX.replace("PART 3\n00\n", "PART 3\n00\nOn hold\n")
+    assert X.lookup(X.merge([("a", 1, page)]), _n("DW", 4, "-001"))[3] is None
+
+
+def test_the_page_that_names_the_discipline_is_the_one_told_and_a_doubtful_row_gives_no_revision():
+    title = "Title\nDocument Reference\n" + "".join(f"WIDGET PLAN PART {i}\n{_n('DW', i, '-001')}\n" for i in range(1, 8))
+    got = X.lookup(X.merge([("a", 1, title), ("b", 9, INDEX)]), _n("DW", 2, "-001"))
+    assert (got[2], got[3], got[4]) == (1, ("Civil", 9), ("02", 9))
+    got = X.lookup(X.merge([("a", 1, title.replace("WIDGET PLAN PART", "GADGET STORY")), ("b", 9, INDEX)]), _n("DW", 2, "-001"))
+    assert got[4] is None
+
+
+def test_a_discipline_is_a_label_and_a_person_can_clear_it():
+    from app import document_register_store as store
+    _doc("list", "SCHEDULE Z.pdf", CON, "Discipline\nTitle\nDocument Reference\n" + "".join(f"Process\nWIDGET {i}\n{_n('SP', i)}\n" for i in range(1, 9)))
+    _doc("p", f"{_n('SP', 2)}_00.pdf", CON, "")
+    tables = ("document_role_access", "document_classification")
+    before = [connect().execute(f"SELECT * FROM {t}").fetchall() for t in tables]
+    row = _rows("list", "p")["p"]
+    assert row["discipline"] == "Process" and _rows("p")["p"]["discipline"] is None  # rule 5: nothing for who may not open the list
+    assert [tuple(map(tuple, r)) for r in before] == [tuple(map(tuple, connect().execute(f"SELECT * FROM {t}").fetchall())) for t in tables]
+    store.set_field("p", "discipline", "", None)
+    assert _rows("list", "p")["p"]["discipline"] is None
+
+
+def test_the_number_of_a_row_is_never_a_revision():
+    rows = "".join(f"{_n('CN', i)}\nWIDGET CALCULATION {i}\n{i + 9}\n" for i in range(1, 9))
+    for step in (-1, 2):
+        many = "".join(f"{_n('CN', i)}\nWIDGET CALCULATION {i}\n{40 + step * i}\n" for i in range(1, 9))
+        assert X.lookup(X.merge([("a", 1, "INDEX\nDocument No.\nTitle\nRevision\n" + many)]), _n("CN", 3))[4] is None
+    for head in ("INDEX\n", "INDEX\nDocument No.\nTitle\nPage\n", "INDEX\nDocument No.\nTitle\nRev\n"):
+        got = X.merge([("a", 1, head + rows)])
+        assert X.lookup(got, _n("CN", 3))[0] == "WIDGET CALCULATION 3" and X.lookup(got, _n("CN", 3))[4] is None
+
+
+@pytest.mark.parametrize(("code", "title", "kind"), [
+    ("DW", "FLOOR PLAN WIDGET WORKSHOP", "drawing"),
+    ("DW", "FOUNDATION SCHEDULE WIDGETS", "drawing"),
+    ("DW", "STEEL WIDGET RACK DETAIL", "drawing"),
+    ("STD", "TYPICAL WIDGET FOUNDATION", "drawing"),
+    ("DW", None, "drawing"),
+    ("PP", "WIDGET EXECUTION PLAN", "procedure"),
+    ("NM", "WIDGET SCHEDULE", "list"),
+    ("JSS", "WIDGET BOOKLET", "design"),
+])
+def test_the_number_of_a_drawing_says_that_it_is_one(code, title, kind):
+    assert shown.contract_kind(f"{_n(code, 2)}_00.pdf", title, [(1, "")]) == kind

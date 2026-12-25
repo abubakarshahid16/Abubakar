@@ -32,8 +32,10 @@ _FEED_SHAPE = r"\d{6}[A-Z]-\d{4}-[A-Z]{2,4}-\d{4}(?:-\d{4})?(?:-\d{3,4})?"
 _STANDARD_SHAPE = (r"(?:SAES|SABP)-[A-Z]{1,2}-\d{3}[A-Z]?|(?:SAEP|SAER)-\d{1,5}|\d{2}-SAMSS-\d{3}|SATIP-[A-Z]-\d{3}-\d{2}"
                    r"|(?:SAF|SEC)-\d{2}|\d{2}-SAIP-\d{2,3}")
 #: A FEED paper: `<6 digits><letter>-<4 digits>-<2 to 4 letters>-<4 digits>[-<4 digits>][-<3 or 4 digits>]`, the last part never a
-#: year. The end must be a real end: a longer number, or one with a part this shape does not know, is never cut short.
-_FEED = re.compile(rf"^(?P<n>{_FEED_SHAPE})(?<!-19\d\d)(?<!-20\d\d){_END}", re.I)
+#: year from 1900 to 2039. The end must be a real end: a longer number, or one with a part this shape does not know, is never cut short.
+_FEED = re.compile(rf"^(?P<n>{_FEED_SHAPE})(?<!-19\d\d)(?<!-20[0-3]\d){_END}", re.I)
+#: An underscore typed for the dash inside a FEED number ("...-1960_0851-001"): only where a three-digit sheet follows, so it is no revision.
+_SLIP = re.compile(r"^(\d{6}[A-Z]-\d{4}-[A-Z]{2,4}-\d{4})_(?=\d{4}-\d{3}(?![0-9A-Za-z]))", re.I)
 #: A company standard ("SAES-Z-999", "SAEP-9999", "99-SAMSS-001", "SAF-99"). Dashes only: "SEC 12" may be a section.
 _STANDARD = re.compile(rf"^(?P<n>{_STANDARD_SHAPE}){_END}", re.I)
 _PAPER_NUMBER = re.compile(rf"(?<![0-9A-Za-z])(?:{_FEED_SHAPE}|{_STANDARD_SHAPE})", re.I)
@@ -68,6 +70,8 @@ _HEAD_DATE = re.compile(rf"(?:\d{{1,2}} {_MONTH} \d{{4}}|{_MONTH} \d{{1,2}},? \d
 _HEAD_END = re.compile(r"^(?:©|page \d+ of \d+|saudi aramco:)", re.I)
 WHERE_HEAD = "running head on page {n} (shown only, not stored)"
 WHERE_LIST = "the contract's own document list, page {n} (shown only, not stored)"
+#: Said beside the paper's own revision, which stays: a person asks for the newer paper.
+NEWER_LISTED = "; the contract's own index, page {n}, names revision {r}, which is newer than this paper"
 WHERE_ISSUE = "issue date printed on page {n} (shown only, not stored)"
 WHERE_FORM = "the form's own heading on page {n} (shown only, not stored)"
 WHERE_REVISION = "revision printed on page {n} (shown only, not stored)"
@@ -77,7 +81,7 @@ _REVISION_LINE = re.compile(r"^rev(?:ision)?\.?(?: ?no\.?)? ?[:.]? ?(?P<r>\d{1,2
 
 
 def _name_match(filename: str) -> re.Match | None:
-    stem = R._stem(filename).strip()
+    stem = _SLIP.sub(r"\1-", R._stem(filename).strip())
     return _FEED.match(stem) or _STANDARD.match(stem)
 
 
@@ -287,6 +291,9 @@ _TITLE_KIND = tuple((kind, re.compile(words, re.I)) for kind, words in (
 #: The type code in a FEED number, used only when no title could be read (a drawing often has none), and only a code whose papers are
 #: all of one kind. The codes used for several kinds (SP, CN, JSS, JSD, NM, RT, PP) are left out: their papers wait for a title.
 _CODE_KIND = {"PDS": "datasheet", "PID": "pid", "PFD": "drawing", "MSD": "drawing", "EL": "list"}
+#: The codes of the contract's drawings (its own index calls every paper with one a drawing). The number decides: "FLOOR PLAN" is no
+#: procedure and "FOUNDATION SCHEDULE" no list when the paper is a drawing.
+_DRAWING_CODES = frozenset({"DW", "PFD", "MSD", "STD"})
 _COVER_LINE = 70
 _NOT_A_TITLE = re.compile(r"schedule$|revision", re.I)
 _FEED_CODE = re.compile(rf"(?=(?:{_FEED_SHAPE}){_END})\d{{6}}[A-Z]-\d{{4}}-(?P<code>[A-Z]{{2,4}})-", re.I)
@@ -396,8 +403,8 @@ def role_suggestion(filename: str, kind: str | None) -> dict | None:
 
 
 def contract_kind(filename: str, title: str | None, pages: list[tuple[int, str]]) -> str | None:
-    """What a paper of the contract package is. A FEED paper: its title's words, else its cover page, else its
-    number's type code, else "design" (nothing decided it: never a guess). Any other: the contract itself when its name, title or the
+    """What a paper of the contract package is. A FEED paper: a drawing when its number says so, else its title's words, else its
+    cover page, else its number's type code, else "design" (nothing decided it: never a guess). Any other: the contract itself when its name, title or the
     first line of its first pages says so; "design" when they were read and do not; None when not read yet."""
     own = _FEED_CODE.match(R._stem(filename).strip())
     code = own["code"].upper() if own else None
@@ -405,10 +412,14 @@ def contract_kind(filename: str, title: str | None, pages: list[tuple[int, str]]
         return "contract"  # the scope of work is an attachment of the contract
     if code:
         title = title or _block_words(pages)
-        if title and (kind := _title_kind(title)):
+        own_number = R._stem(filename).strip().split("_")[0].split(" ")[0]
+        kind = _title_kind(title) if title else _cover_kind(own_number, pages)
+        if code in _DRAWING_CODES:
+            return kind if kind == "pid" else "drawing"
+        if kind:
             return kind
         if not title:
-            return _cover_kind(R._stem(filename).strip().split("_")[0].split(" ")[0], pages) or _CODE_KIND.get(code, "design")
+            return _CODE_KIND.get(code, "design")
         return "design"
     if _CONTRACT_WORDS.search(filename.replace("_", " ")):
         return "contract"  # named as a schedule or an agreement, even when its first page is a design paper's title page
@@ -508,9 +519,9 @@ def form_lines(pages: list[tuple[int, str]]) -> tuple[str, str | None, str | Non
     return code[1].upper(), said if 0 < len(said) <= _FORM_TITLE else None, date, page
 
 
-def read(filename: str, pages: list[tuple[int, str]], listed: tuple[str, str, int] | None = None) -> dict[str, tuple[str, str]]:
+def read(filename: str, pages: list[tuple[int, str]], listed: tuple | None = None) -> dict[str, tuple[str, str]]:
     """{field: (value, where)} for the number, revision and title that can be read, the paper's own pages first, then the contract's
-    document list (`listed`: title, document id, page), then the file name. Pure."""
+    document list (`listed`: `document_index.Listed`), then the file name. Pure."""
     out: dict[str, tuple[str, str]] = {}
     number, revision = name_number(filename), name_revision(filename)
     if number:
@@ -525,14 +536,18 @@ def read(filename: str, pages: list[tuple[int, str]], listed: tuple[str, str, in
         out |= {field: (value, WHERE_FORM.format(n=form[3])) for field, value in zip(("number", "title", "date"), form) if value}
     if "number" not in out and (block := drawing_block(pages)):
         out |= {field: (value, WHERE_PAGE.format(n=pages[0][0])) for field, value in block.items()}
-    if "title" not in out and listed:
-        out["title"] = (listed[0], WHERE_LIST.format(n=listed[2]))
+    if listed:
+        out.setdefault("title", (listed[0], WHERE_LIST.format(n=listed[2])))
+        if listed[3]:
+            out["discipline"] = (listed[3][0], WHERE_LIST.format(n=listed[3][1]))
     if "title" not in out and (title := _name_title(filename)):
         out["title"] = (title, WHERE_NAME)
     if revision:
         out["revision"] = (revision, WHERE_NAME)
     elif "revision" not in out and not _MERGED.search(filename) and (got := page_revision(pages)):
         out["revision"] = (got[0], WHERE_REVISION.format(n=got[1]))
+    if listed and listed[4] and "revision" in out and out["revision"][0].isdigit() and int(listed[4][0]) > int(out["revision"][0]):
+        out["revision"] = (out["revision"][0], out["revision"][1] + NEWER_LISTED.format(r=listed[4][0], n=listed[4][1]))
     if "date" not in out and (got := printed_issue(number, pages)):
         out["date"] = (got[0], WHERE_ISSUE.format(n=got[1]) + (f" ({got[2]})" if got[2] else ""))
     elif "date" not in out and (month := practice_month(pages)):
@@ -585,7 +600,7 @@ def for_documents(conn, wanted: dict[str, str], allowed=None, *, issuer: bool = 
 AT_ONCE, FEW = 200, 20
 
 
-def read_papers(papers: dict[str, tuple[str, tuple[str, str, int] | None]]) -> dict[str, dict[str, tuple[str, str]]]:
+def read_papers(papers: dict[str, tuple[str, tuple | None]]) -> dict[str, dict[str, tuple[str, str]]]:
     """`read` for {document id: (file name, what a contract's list says of it)}, from the stored pages (in the look-up process when the
     server asks for many)."""
     from .db import connect

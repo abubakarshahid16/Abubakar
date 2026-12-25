@@ -378,7 +378,7 @@ def set_field(document_id: str, name: str, raw, user_id: str | None) -> dict:
         old = None if _blank(row[column]) else row[column]
         # a contract or a standard: the page may SHOW a value it does not store (`document_register_shown`), so clearing the empty
         # field is still a choice, recorded once. On any other paper it changes nothing, as before.
-        cleared = (value is None and name in document_register_shown.FIELDS and not _set_by_person(conn, document_id, column)
+        cleared = (value is None and name in (*document_register_shown.FIELDS, "discipline") and not _set_by_person(conn, document_id, column)
                    and row["document_role"] in ("CONTRACT_DOCUMENT", "COMPANY_STANDARD"))
         if old == value and not cleared:
             return {"document_id": document_id, "field": name, "value": value, "changed": False}
