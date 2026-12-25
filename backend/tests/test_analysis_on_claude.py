@@ -88,32 +88,70 @@ def test_claude_writes_the_advice(asked):
     assert len(asked) == 2
 
 
-def test_a_blocked_paper_is_left_out_by_name_and_the_rest_is_answered(asked, monkeypatch):
+def _block(*names: str) -> None:
+    """The owner's own block file, as in the live app."""
+    path = claude_approved.block_file_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
     with db.connect() as conn:
-        blocked = conn.execute("SELECT id FROM documents WHERE filename = 'inspection.pdf'").fetchone()[0]
-    real = claude_approved._block_stop
-    monkeypatch.setattr(claude_approved, "_block_stop", lambda ids: ("blocked", "blocked") if blocked in ids else real(ids))
-    # one passage of the coating paper alone is no answer to write: a second one is there too
-    monkeypatch.setattr(analysis.synthesis, "MIN_BATCH", 1)
-    answer = _post("summary")
+        rows = conn.execute("SELECT filename, sha256 FROM documents").fetchall()
+    path.write_text(json.dumps({"blocked_sha256": [h for n, h in rows if n in names]}))
+
+
+@pytest.mark.parametrize("route", ["summary", "recommendations"])
+def test_a_blocked_paper_is_left_out_by_name_and_the_rest_is_answered(asked, monkeypatch, route):
+    _block("inspection.pdf")
+    monkeypatch.setattr(analysis.synthesis, "MIN_BATCH", 1)  # one passage of the other paper is left: enough to write from here
+    answer = _post(route)
     assert answer.status_code == 200, answer.text
     assert answer.json()["papers_not_given"] == ["inspection.pdf"]
     assert asked and not any("calibrated gauge" in request for request in asked)
 
 
+def test_when_no_paper_may_go_nothing_is_asked_and_the_page_says_why(asked):
+    _block("inspection.pdf", "spec.pdf")
+    got = _post("summary").json()
+    assert got["summary"] is None and got["refusal"] == analysis.NONE_MAY_GO and not asked
+
+
 @pytest.mark.parametrize("route", ["summary", "recommendations"])
-def test_without_the_app_the_page_says_so_in_plain_words(monkeypatch, route):
-    monkeypatch.setattr(claude_host, "INTERACTIVE_WAIT_SECONDS", 0.2)
+def test_without_the_app_the_page_says_so_at_once(route):
+    started = time.monotonic()
     answer = _post(route)
+    assert time.monotonic() - started < 20  # it waited 30 minutes for the app before
     assert answer.status_code == 503, answer.text
     detail = answer.json()["detail"]
-    assert detail["code"] == "model_unavailable" and detail["message"] == analysis.CLAUDE_DID_NOT_WRITE
+    assert detail["code"] == "model_unavailable" and detail["message"] == analysis.CLAUDE_AWAY
 
 
-def test_an_app_that_does_not_answer_is_said_as_such(monkeypatch):
+@pytest.mark.parametrize(
+    "state, words", [("ready", analysis.CLAUDE_TOOK_TOO_LONG), ("busy", analysis.CLAUDE_BUSY), ("switched_off", analysis.CLAUDE_OFF)]
+)
+def test_no_answer_in_time_is_said_with_its_reason(monkeypatch, state, words):
     def slow(*_a, **_k):
         raise claude_host.HostTimeout("no answer")
 
     monkeypatch.setattr(claude_host.HostProvider, "reason", slow)
+    monkeypatch.setattr(claude_host, "state", lambda *_a: state)
     answer = _post("summary")
-    assert answer.status_code == 503 and answer.json()["detail"]["message"] == analysis.CLAUDE_TOOK_TOO_LONG
+    assert answer.status_code == 503 and answer.json()["detail"]["message"] == words
+
+
+@pytest.mark.parametrize(
+    "written, read",
+    [
+        ("It is 280 um [S1, S2].", "It is 280 um [S1][S2]."),
+        ("It is 280 um. [S1] Spray is used. [S2]", "It is 280 um [S1]. Spray is used [S2]."),
+        ("It is 280 um [S1]. [S2] Requires a gauge.", "It is 280 um [S1]. [S2] Requires a gauge."),
+        ("It is 280 um. [S4] mandates a gauge.", "It is 280 um. [S4] mandates a gauge."),
+        ("It is 0.5 mm [S1] on 3.2 Limits.", "It is 0.5 mm [S1] on 3.2 Limits."),
+    ],
+)
+def test_the_markers_stand_where_the_checks_read_them(written, read):
+    assert analysis.markers_in_place(written) == read
+
+
+def test_a_wide_answer_may_be_longer_and_a_short_one_stays_short():
+    rules = analysis.synthesis.SUMMARY_SYSTEM_PROMPT
+    assert "2 to 4 sentences" in analysis._claude_rules(rules, wide=False)
+    wide = analysis._claude_rules(rules, wide=True)
+    assert "2 to 4 sentences" not in wide and "6 to 12 sentences" in wide

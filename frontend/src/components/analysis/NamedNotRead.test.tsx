@@ -29,7 +29,7 @@ describe("papers Claude may not read", () => {
     expect(screen.queryByTestId("papers-not-given")).toBeNull();
     rerender(<NotGiven names={["held.pdf", "held.pdf"]} />);
     expect(screen.getByTestId("papers-not-given").textContent).toBe(
-      "Claude may not read this paper, so the answer was written without it: held.pdf",
+      "Claude may not read this paper, so nothing from it was used: held.pdf",
     );
   });
 });

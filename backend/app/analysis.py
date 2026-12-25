@@ -772,6 +772,26 @@ def ollama_generate(system: str, prompt: str) -> synthesis.Generation:
         model_transport.post_json("/api/generate", body, timeout=180.0))
 
 
+#: A source marker written after the full stop of the sentence it belongs to. Not when that sentence has one before its full stop, and not
+#: before a small letter ("[S4] mandates that ..."): there the marker opens the next sentence.
+_LATE_MARKERS = re.compile(r"(?<![\]])([.!?])[ \t]*((?:\[S\d+\][ \t]*)+)(?=[A-Z0-9*#\-]|\n|$)")
+
+
+def markers_in_place(text: str) -> str:
+    """Claude's usual ways to cite, in the one form the checks read: "[S1, S2]" is "[S1][S2]", and "280 um. [S1] Next" is "280 um [S1].
+    Next". Before, the first emptied a right answer and the second gave a source to the wrong sentence."""
+    from .evidence_authority import _plain_tags
+
+    return _LATE_MARKERS.sub(lambda m: f" {m.group(2).strip()}{m.group(1)} ", _plain_tags(text)).strip()
+
+
+def _claude_rules(system: str, *, wide: bool) -> str:
+    """The same rules, with what Claude needs besides: plain sentences, the marker's place, and room for a wide answer."""
+    if wide:
+        system = system.replace("- 2 to 4 sentences.", "- 6 to 12 sentences, one paragraph for each point.")
+    return system + "\n- Plain sentences only: no heading, no list, no bold. Put the source markers before the full stop, as [S1][S2]."
+
+
 def _may_go(ids: frozenset[str]) -> frozenset[str]:
     """Of these papers (each one the person may open), those the app's own send gate lets the connected Claude app read now."""
     from . import claude_app_lane, claude_approved
@@ -796,9 +816,11 @@ def app_generate(document_ids: frozenset[str]):
         packet = reasoning_provider.Packet(
             prompt=prompt, system=system, num_ctx=settings.num_ctx, num_predict=settings.chat_max_output_tokens,
             temperature=settings.temperature, step=chat_model.CHAT_STEP, prompt_version="analysis-summary-v1")
+        provider = chat_model.provider(chat_model.CLAUDE)
+        provider.waits = False  # this page has no chat turn to say "waiting" in and no Stop: a missing app is said at once, not after 30 minutes
         with claude_app_lane.chat_documents(document_ids), claude_approved.carrying(document_ids):
-            response = chat_model.provider(chat_model.CLAUDE).reason(packet)
-        return synthesis.Generation(response.text, truncated=response.truncated, model=response.model_tag)
+            response = provider.reason(packet)
+        return synthesis.Generation(markers_in_place(response.text), truncated=response.truncated, model=response.model_tag)
 
     return generate
 
@@ -1316,12 +1338,30 @@ class ModelUnavailable(Exception):
         self.words = words
 
 
-CLAUDE_DID_NOT_WRITE = "Claude did not write the answer this time. Check in Settings that the Claude app is connected, then ask again."
+CLAUDE_DID_NOT_WRITE = "Claude did not write the answer this time. Ask again."
+CLAUDE_AWAY = "The Claude app is not connected to this computer, so nothing was written. Open Settings, Connect Claude, then ask again."
+CLAUDE_OFF = "The Claude connection is switched off on this computer, so nothing was written."
+CLAUDE_BUSY = "Claude is busy with other work and did not reach your question in time. Ask again in a few minutes."
 CLAUDE_TOOK_TOO_LONG = "Claude did not answer in time. Ask again, or choose fewer papers."
+NONE_MAY_GO = "Claude may not read any of the papers found for this question, so no answer was written."
+
+
+def _claude_words(exc: Exception) -> str:
+    """Why Claude did not write, in plain words."""
+    from . import claude_host
+
+    if getattr(exc, "app_words", None):
+        return exc.app_words
+    state = claude_host.state(claude_host.CHAT)
+    if state in ("switched_off", "not_connected"):
+        return CLAUDE_OFF if state == "switched_off" else CLAUDE_AWAY
+    if not isinstance(exc, claude_host.HostTimeout):
+        return CLAUDE_DID_NOT_WRITE
+    return CLAUDE_BUSY if state == "busy" else CLAUDE_TOOK_TOO_LONG
 
 
 def _generate_or_refuse(fn, *args, **kwargs):
-    from . import claude_host, claude_spend, reasoning_provider
+    from . import claude_spend, reasoning_provider
 
     try:
         return fn(*args, **kwargs)
@@ -1332,8 +1372,7 @@ def _generate_or_refuse(fn, *args, **kwargs):
         # model is unavailable" would hide the one failure that must be loud.
         raise ModelUnavailable(type(exc).__name__) from exc
     except (reasoning_provider.ProviderRefused, claude_spend.StopRun) as exc:  # Claude is away, took too long, or may not read it
-        words = CLAUDE_TOOK_TOO_LONG if isinstance(exc, claude_host.HostTimeout) else CLAUDE_DID_NOT_WRITE
-        raise ModelUnavailable(type(exc).__name__, getattr(exc, "app_words", None) or words) from exc
+        raise ModelUnavailable(type(exc).__name__, _claude_words(exc)) from exc
 
 
 # ------------------------------------------------------------------ stage 3
@@ -1342,6 +1381,9 @@ def _generate_or_refuse(fn, *args, **kwargs):
 def summary(question: str, scope: access.AccessScope, *, limit: int = 8,
             generate=None) -> dict:
     """Generated prose over the retrieved evidence, every sentence cited.
+
+    On Claude: one request, over the top `QUICK_PASSAGES` (short) or over all passages found (wide). What follows is the local
+    model's way, reached by tests only.
 
     Quick is ONE pass over the top `QUICK_PASSAGES`. Comprehensive is a
     map-reduce over every document that has a passage. See QUICK_PASSAGES for
@@ -1357,6 +1399,7 @@ def summary(question: str, scope: access.AccessScope, *, limit: int = 8,
         "papers_not_given": held_back,
         "named_documents_not_read": raw.get("analysis_named_not_read") or [],
         **synthesis.summary_to_api(result),
+        **({"refusal": NONE_MAY_GO} if held_back and not given else {}),
         "not_implemented_sections": not_implemented_sections(),
     }
 
@@ -1383,10 +1426,12 @@ def _synthesise(question: str, evidence: list[dict], limit: int,
     if generate is None and claude_only.on():
         # one request for the short and the wide answer alike: Claude reads all of these passages together, so nothing is gained by
         # a request a paper, each a minute long
-        shown = evidence if is_comprehensive(limit) else evidence[:QUICK_PASSAGES]
+        wide = is_comprehensive(limit)
+        shown = evidence if wide else evidence[:QUICK_PASSAGES]
         with synthesis.provider_window(CLAUDE_COLLECTION_PROMPT_TOKENS):
             return _generate_or_refuse(
-                synthesis.summarise, question, shown, app_generate(frozenset(e["document_id"] for e in shown)))
+                synthesis.summarise, question, shown, app_generate(frozenset(e["document_id"] for e in shown)),
+                system=_claude_rules(synthesis.SUMMARY_SYSTEM_PROMPT, wide=wide))
     model = generate or ollama_generate
     if is_comprehensive(limit):
         return _generate_or_refuse(synthesis.map_reduce, question, evidence, model)
@@ -1769,7 +1814,7 @@ def recommendation(question: str, scope: access.AccessScope, *, limit: int = 8,
     evidence, _raw = gather(question, scope, limit=limit)
     gap = gaps(question, scope, limit=limit,
                baseline_document_id=baseline_document_id)
-    given, _held_back = _for_the_writer(evidence, generate)
+    given, held_back = _for_the_writer(evidence, generate)
     summarised = _synthesise(question, given, limit, generate)
 
     checks = synthesis.confidence_checks(
@@ -1808,6 +1853,7 @@ def recommendation(question: str, scope: access.AccessScope, *, limit: int = 8,
         return {
             "question": question,
             "evidence_ledger": evidence,
+            "papers_not_given": held_back,
             "recommendation": None,
             "recommendation_refusal": why or REFUSAL_NO_DOCUMENT_LAYER,
             "public_market_findings": market.findings()["findings"],
@@ -1825,6 +1871,7 @@ def recommendation(question: str, scope: access.AccessScope, *, limit: int = 8,
     return {
         "question": question,
         "evidence_ledger": evidence,
+        "papers_not_given": held_back,
         "recommendation": synthesis.recommendation_to_api(rec),
         # B34: what the checks took out of the advice, with why. Present
         # whether or not a recommendation survived - "every sentence was

@@ -1961,6 +1961,8 @@ class RecommendationOut(BaseModel):
 class AnalysisRecommendation(BaseModel):
     question: str
     evidence_ledger: list[EvidenceItem]
+    #: As on the summary: papers Claude was not given, by name.
+    papers_not_given: list[str] = []
     recommendation: RecommendationOut | None = Field(
         None, description="null is not an empty recommendation")
     recommendation_refusal: str | None = Field(

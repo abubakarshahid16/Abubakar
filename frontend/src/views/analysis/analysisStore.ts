@@ -56,6 +56,8 @@ export interface GapsSlotData {
 export interface RecommendationSlotData {
   recommendation: Recommendation | null;
   refusal: string | null;
+  /** Papers Claude may not read, by name, as on the summary. */
+  notGiven?: string[];
   removed: RemovedEntry[];
   findings: MarketFinding[];
   ledger: EvidenceItem[];
@@ -417,6 +419,7 @@ export async function runAnalysis(overrideBaseline?: string | null): Promise<voi
             return {
               recommendation: rec,
               refusal,
+              notGiven: toNames((d as { papers_not_given?: unknown }).papers_not_given),
               removed,
               findings,
               ledger: Array.isArray(d.evidence_ledger) ? d.evidence_ledger : [],

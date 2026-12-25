@@ -73,6 +73,7 @@ export function AnalysisResultSections({ ctx }: { ctx: RenderContext }) {
     </div>}</SlotBody></Section>}
     {engines.recommendation && hasBody(recSlot) && <Section title="Advice" eyebrow="an engineer must check it"><SlotBody<RecommendationSlotData> slot={recSlot} loadingLabel="Writing the advice" emptyTitle="No advice was written." emptyHint={filteredEmptyHint("Nothing was found with a page behind it, so there is nothing to advise on.")} onRetry={retry}>{(d: RecommendationSlotData) => <div className="space-y-3">
       {d.refusal && <p role="status" className="rounded-[var(--kit-radius)] border border-warn-500/50 bg-warn-500/10 px-3 py-2 text-sm text-warn-500">{d.refusal}</p>}
+      <NotGiven names={d.notGiven ?? []} />
       {d.recommendation && <RecommendationCard recommendation={d.recommendation} onCite={onCite} />}
       <RemovedSentences removed={d.removed} what="recommendation" />
     </div>}</SlotBody></Section>}
