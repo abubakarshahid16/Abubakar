@@ -222,10 +222,12 @@ export function SendTestCopy({ queryId, attachmentId, send, onAddressChanged }: 
   );
 }
 
-export function TechnicalQueryReturnedDocument({ queryId, status, draftId, onKind, letter, approval, after }: {
+export function TechnicalQueryReturnedDocument({ queryId, status, draftId, onKind, onEmailHeld, letter, approval, after }: {
   queryId: string; status: string; draftId: string | null;
   /** Tells the page which file this block offers (null: none), so the page shows ONE main download, not two. */
   onKind?: (kind: ReturnedDocument["kind"] | null) => void;
+  /** Why the e-mail of an approved reply cannot be made yet (null: it can, or it is not known yet). */
+  onEmailHeld?: (why: string | null) => void;
   /** The page's own parts, put in the owner's order of actions (23 Dec 2026): Open form, Download Word (the reply letter), Engineering
    *  approval, Prepare email, and what follows once it is sent. They show whatever this block could load. */
   letter?: ReactNode; approval?: ReactNode; after?: ReactNode;
@@ -252,6 +254,9 @@ export function TechnicalQueryReturnedDocument({ queryId, status, draftId, onKin
   }, [queryId, attachmentId, status, draftId, addressChanges]);
   const shownKind = load.state === "ready" ? load.doc.kind : null;
   useEffect(() => { onKind?.(shownKind); }, [onKind, shownKind]);
+
+  const emailHeld = load.state === "ready" && load.doc.approved && load.doc.email_enabled && !load.doc.email_ready ? load.doc.email_why_not : null;
+  useEffect(() => { onEmailHeld?.(emailHeld ?? null); }, [onEmailHeld, emailHeld]);
 
   // no email file can be offered: the button stays in its place, off, with why
   const emailOff = <div className="mt-2">

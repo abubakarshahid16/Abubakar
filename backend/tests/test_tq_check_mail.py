@@ -793,3 +793,27 @@ def test_the_mail_is_seen_before_it_goes_without_an_address_or_a_code_and_writes
     seen = api.query_check_mail_preview("q1", ADMIN)
     assert "COMPANY accepts the proposed seal flush plan 53B" in seen["html"] and seen["attachment"].endswith("-DRAFT.docx")
     assert ENGINEER not in json.dumps(seen) and M.CODE.search(json.dumps(seen)) is None and google.sent == [] and _shown() == []
+
+
+def test_ticking_a_sentence_keeps_the_answer_with_the_letter_and_another_letter_does_not(google):
+    _on()
+    assert M.run_once(google.client) == 1 and _shown()[0]["same_letter"]
+    new = "INSERT INTO query_drafts(id,query_id,version,answer,citations_json,created_at) SELECT ?,query_id,?,answer || ?,citations_json,'2026-12-01T00:00:00Z' FROM query_drafts WHERE version=1"
+    with db.connect() as conn:
+        conn.execute(new, ("d2", 2, ""))
+    assert _shown()[0]["same_letter"]
+    with db.connect() as conn:
+        conn.execute(new, ("d3", 3, "\nAnother sentence."))
+    assert not _shown()[0]["same_letter"]
+
+
+def test_the_page_opens_although_a_stored_row_cannot_be_read_and_only_an_administrator_is_led_to_the_setting(google):
+    assert _button()["go"] == M.SETTING
+    with db.connect() as conn:
+        draft = dict(conn.execute("SELECT * FROM query_drafts").fetchone())
+    off = M.by_hand({"id": "q1", "status": "awaiting_review", "drafts": [draft]}, "u2", is_admin=False)
+    assert off["go"] is None and "An administrator" in off["why"]
+    item = technical_queries.get("q1", None, True, True)
+    with db.connect() as conn:
+        conn.execute("UPDATE query_drafts SET citations_json='{broken'")
+    assert api._check_send(item, ADMIN)["can"] is False

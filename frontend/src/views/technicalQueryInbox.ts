@@ -119,8 +119,9 @@ export function newestFirst(a: Partial<Row>, b: Partial<Row>): number {
 const OWED: readonly InboxStatus[] = ["In progress", "Draft", "Awaiting approval", "Failed"];
 export const stillOwed = (q: Partial<Row>): boolean => !inboxOf(q).test && OWED.includes(inboxOf(q).status);
 
-/** Late, or due within a week, and still owed: these rows stand above the days (a manager opens the page to see them first). */
+/** Late, or due within a week, and not with the contractor as far as the app knows: a reply still owed, or an approved one nobody recorded as sent (the
+ *  Dashboard counts both as late). These rows stand above the days: a manager opens the page to see them first. */
 export function answerFirst(q: Partial<Row>): boolean {
   const left = inboxOf(q).days_left;
-  return stillOwed(q) && left !== null && left <= 7;
+  return (stillOwed(q) || (!inboxOf(q).test && inboxOf(q).status === "Approved")) && left !== null && left <= 7;
 }

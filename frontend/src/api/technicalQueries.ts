@@ -14,7 +14,7 @@ export interface ReplyLetter { header: string | null; text: string; lines: Lette
   direction?: string | null }
 
 /** One sentence of the reply a check could not confirm; `can_check` false: wrong as it stands, it is corrected. */
-export interface CheckMail { at: string; state: "sending" | "sent" | "failed" | "uncertain"; kind: "ready" | "decide"; version: number | null; answers: { words: string; at: string }[] }
+export interface CheckMail { at: string; state: "sending" | "sent" | "failed" | "uncertain"; kind: "ready" | "decide"; version: number | null; /** Its letter reads as the one of now (ticking a sentence makes a new version, not another letter). */ same_letter?: boolean; answers: { words: string; at: string }[] }
 
 /** The button that sends a reply to COMPANY's own engineer: on, or the one reason that it is off and what to do about it. */
 export interface CheckSend { can: boolean; why: string | null; go: "google" | "setting" | null; /** This person may ask Google for the permission right here. */ mailbox_id: string | null }

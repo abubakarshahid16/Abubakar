@@ -105,7 +105,7 @@ describe("the inbox on the page", () => {
       query("far", "TQ", "5", "awaiting_review", { ...on("2026-02-03T08:00:00Z"), status: "Awaiting approval", deadline: "2026-04-09", days_left: 30 })] } });
     render(<TechnicalQueriesView />);
     await waitFor(() => expect(rowsShown()).toHaveLength(5));
-    expect(names()).toEqual(["later", "late", "open", "done", "far"]);
+    expect(names()).toEqual(["later", "late", "done", "open", "far"]); // "done" is approved, due in 3 days and not recorded as sent
     openFilters();
     const offered = chips().map((b) => b.textContent);
     expect(offered).toContain("Received Today 2");

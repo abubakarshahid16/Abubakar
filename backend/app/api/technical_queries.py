@@ -555,8 +555,17 @@ def _safe_item(item: dict, scope: access.AccessScope) -> dict:
             # what COMPANY's engineer answered speaks of the reply and may quote it: only for a person who may read the reply
             shown["check_mails"] = [] if shown.get("source_access_revoked") else technical_query_check_mail.shown(conn, shown["id"])
         # the button beside the reply: on, or why it is off and what to do about it
-        shown["check_send"] = technical_query_check_mail.by_hand(shown, scope.user_id) if not shown.get("source_access_revoked") and _may_review_mail(shown, scope) else None
+        hidden = shown.get("source_access_revoked") or shown.get("attachment_text_hidden")
+        shown["check_send"] = _check_send(shown, scope) if not hidden and _may_review_mail(shown, scope) else None
     return shown
+
+
+def _check_send(shown: dict, scope: access.AccessScope) -> dict:
+    try:
+        return technical_query_check_mail.by_hand(shown, scope.user_id, is_admin=bool(scope.is_admin))
+    except Exception as exc:  # noqa: BLE001 - a stored row that cannot be read never keeps the question from being opened
+        log.warning("technical query: whether the check e-mail can go was not decided (%s)", type(exc).__name__)
+        return {"can": False, "why": "The app could not decide whether this reply can go by e-mail.", "go": None, "mailbox_id": None}
 
 
 def _may_open(scope: access.AccessScope) -> frozenset[str] | None:
@@ -2675,7 +2684,7 @@ def query_check_mail_send(query_id: str, body: ReviewSentIn, scope: access.Acces
         raise _refuse(403, NOT_REVIEW_PERMITTED)
     if not item.get("drafts") or item["drafts"][-1]["id"] != body.draft_id:
         raise _refuse(409, "The reply has changed since this page was opened. Load the page again.")
-    now = technical_query_check_mail.by_hand(item, scope.user_id)
+    now = _check_send(item, scope)
     if not now["can"]:
         raise _refuse(409, now["why"])
     if not technical_query_check_mail.send(query_id, pressed_by=scope.user_id, draft_id=body.draft_id):

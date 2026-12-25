@@ -612,12 +612,14 @@ GOOGLE, SETTING = "google", "setting"
 NOT_SENT_YET = "Nothing was sent. Load the page again to see why."
 
 
-def by_hand(item: dict[str, Any], user_id: str | None) -> dict[str, Any]:
+def by_hand(item: dict[str, Any], user_id: str | None, *, is_admin: bool = True) -> dict[str, Any]:
     """May a person send this reply to the engineer now? `why`: the one reason that it cannot go, in plain words; `go`: what the person can do about it
     (`google`: Google's permission is missing; `setting`: the setting in Administration); `mailbox_id`: this person may ask Google for it right here."""
     from . import gmail_auth, technical_query_approval, technical_query_jobs, technical_query_unfinished
 
     def no(why: str, go: str | None = None, mailbox_id: str | None = None) -> dict[str, Any]:
+        if go and not is_admin:  # the setting's page is an administrator's: nobody else is led there
+            return {"can": False, "why": f"{why} An administrator can change this, on the page Administration.", "go": None, "mailbox_id": None}
         return {"can": False, "why": why, "go": go, "mailbox_id": mailbox_id}
 
     latest = (item.get("drafts") or [None])[-1]
@@ -878,13 +880,16 @@ def read_answers(client) -> int:
 
 
 def shown(conn, query_id: str) -> list[dict[str, Any]]:
-    """Every check of this query for its page, newest first: when it went out, for which version, and the answers. No address."""
+    """Every check of this query for its page, newest first: when it went out, for which version, and the answers. No address.
+    `same_letter`: its letter reads as the one of now (a sentence ticked as checked makes a new version, not another letter)."""
     out = []
+    latest = conn.execute("SELECT * FROM query_drafts WHERE query_id=? ORDER BY version DESC LIMIT 1", (query_id,)).fetchone()
+    letter = _letter_sha(dict(latest)) if latest else None
     for row in conn.execute("SELECT m.*, d.version FROM query_check_mails m LEFT JOIN query_drafts d ON d.id=m.draft_id WHERE m.query_id=? ORDER BY m.created_at DESC, m.rowid DESC", (query_id,)):
         if row["state"] == FAILED and out:
             continue  # only the newest try is said when it did not go out
         answers = [dict(a) for a in conn.execute("SELECT words, at FROM query_check_answers WHERE check_id=? AND words IS NOT NULL ORDER BY at", (row["id"],))]
-        out.append({"at": row["finished_at"] or row["created_at"], "state": row["state"], "kind": row["kind"], "version": row["version"], "answers": answers})
+        out.append({"at": row["finished_at"] or row["created_at"], "state": row["state"], "kind": row["kind"], "version": row["version"], "same_letter": letter is not None and letter == row["letter_sha"], "answers": answers})
     return out
 
 

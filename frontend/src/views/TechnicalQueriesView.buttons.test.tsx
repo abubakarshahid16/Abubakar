@@ -124,7 +124,7 @@ describe("the query page's lower half", () => {
     api.stopInvestigation.mockResolvedValue({ ok: true, data: { stopped: false } });
     expect(screen.getByTestId("look-first").textContent).toBe("With nothing ticked, the Claude app first looks through the documents (up to 15 minutes), then writes the reply.");
     expect(screen.queryByTestId("look-through")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Write the reply again" }));
+    fireEvent.click(within(screen.getByTestId("more-actions")).getByRole("button", { name: "Write the reply again" }));
     const look = await screen.findByTestId("look-through");
     expect(look.textContent).toContain("3 steps, 7 places looked at, 42 s.");
     fireEvent.click(within(look).getByRole("button", { name: "Stop" }));
@@ -137,7 +137,7 @@ describe("the query page's lower half", () => {
       draft_engines: { claude: { available: true, why: null, via: "mcp", note: "invented", look_minutes: 15 } } });
     api.generateDraft.mockReturnValue(new Promise(() => {}));
     api.investigation.mockResolvedValue({ ok: true, data: { running: false, requests: 0, sources: 0, seconds: 0 } });
-    fireEvent.click(screen.getByRole("button", { name: "Write the reply again" }));
+    fireEvent.click(within(screen.getByTestId("more-actions")).getByRole("button", { name: "Write the reply again" }));
     await waitFor(() => expect(api.investigation).toHaveBeenCalled());
     expect(screen.queryByTestId("look-through")).toBeNull();
   });

@@ -81,7 +81,7 @@ describe("The check on the query's page", () => {
   });
 
   it("what to do now names one step: send, wait, read the answer, or go on by oneself; an approved reply leads to the e-mail", () => {
-    const NOW = { open: { hold: null, ask: 1, decide: 0, held: 0, revisions: 0, points: 2 }, approved: false, canClose: false, mail: null, send: { can: true, why: null, go: null, mailbox_id: null }, busy: false,
+    const NOW = { open: { hold: null, ask: 1, decide: 0, held: 0, revisions: 0, points: 2 }, approved: false, canClose: false, mail: null, version: 2, send: { can: true, why: null, go: null, mailbox_id: null }, busy: false,
       onSend: vi.fn(), onAllow: vi.fn(), onApprove: vi.fn(), onAnswered: vi.fn() };
     const step = () => screen.getByTestId("now-step").textContent;
     const { rerender } = render(<WhatNow {...NOW} />);
@@ -97,6 +97,27 @@ describe("The check on the query's page", () => {
     rerender(<WhatNow {...NOW} send={null} open={{ hold: null, ask: 0, decide: 0, held: 0, revisions: 0, points: 0 }} />);
     fireEvent.click(screen.getByRole("button", { name: "Approve the reply" }));
     expect(NOW.onApprove).toHaveBeenCalledTimes(1);
+    // what is true comes first: a sending that failed, a changed letter, a reply on record, an old reply, a held e-mail
+    rerender(<WhatNow {...NOW} mail={mail({ state: "failed" })} />);
+    expect(step()).toMatch(/could not be sent. Try it again/);
+    rerender(<WhatNow {...NOW} mail={mail({ state: "sending" })} />);
+    expect(step()).toContain("being sent now");
+    const said = [{ words: "Change it", at: "2026-12-25T07:00:00Z" }];
+    rerender(<WhatNow {...NOW} mail={mail({ version: 1, same_letter: true, answers: said })} />); // a ticked sentence made version 2
+    expect(step()).toMatch(/^The engineer answered on/);
+    rerender(<WhatNow {...NOW} mail={mail({ version: 1, same_letter: false, answers: said })} />);
+    expect(step()).toMatch(/^The reply was changed after the engineer's answer/);
+    rerender(<WhatNow {...NOW} replied record={<p>Replied by letter.</p>} />);
+    expect(step()).toContain("already on record");
+    expect(screen.getByText("Replied by letter.")).toBeInTheDocument();
+    expect(screen.queryByTestId("check-send")).toBeNull();
+    const again = vi.fn();
+    rerender(<WhatNow {...NOW} onRewrite={again} />);
+    fireEvent.click(screen.getByRole("button", { name: "Write the reply again" }));
+    expect(again).toHaveBeenCalledTimes(1);
+    rerender(<WhatNow {...NOW} approved canClose emailHeld="An open point holds the e-mail." />);
+    expect(screen.getByTestId("what-now")).toHaveTextContent("An open point holds the e-mail.");
+    expect(screen.queryByRole("button", { name: /mark as answered/ })).toBeNull();
     rerender(<WhatNow {...NOW} approved canClose />);
     expect(step()).toContain("Send it to the contractor from your own mail program");
     expect(screen.queryByTestId("check-send")).toBeNull();

@@ -190,7 +190,7 @@ export function TechnicalQueriesList(props: {
         {shown.length > 0 ? <GroupedTable caption="Technical queries and CFCs: late or due within a week first, then the newest e-mail first. Times are Saudi time." columns={COLUMNS}
           groups={groups(shown, byNumber).map(({ day, rows }) => ({
             key: day ?? "none",
-            title: byNumber ? undefined : <span data-testid="day-heading">{day === FIRST ? "Answer first: late or due within a week" : dayHeading(day, today)} <span className="kit-grouped__count">({rows.length})</span></span>,
+            title: byNumber ? undefined : <span data-testid="day-heading">{day === FIRST ? "Do first: late or due within a week" : dayHeading(day, today)} <span className="kit-grouped__count">({rows.length})</span></span>,
             rows: rows.map((item) => row(item)),
           }))} /> : null}
       </div>}

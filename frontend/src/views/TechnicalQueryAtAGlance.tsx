@@ -32,14 +32,20 @@ export function openLines(open: OpenPoints) {
 export function SendToEngineer({ send, busy, onSend, onAllow }: { send: CheckSend; busy: boolean; onSend: () => void; onAllow: (mailboxId: string) => void }) {
   if (send.can) return <Button variant="primary" disabled={busy} data-testid="check-send" onClick={onSend}>Send it to the engineer now</Button>;
   if (send.go === "google" && send.mailbox_id) return <Button variant="primary" disabled={busy} data-testid="check-allow" onClick={() => onAllow(send.mailbox_id!)}>Allow the app to send, at Google</Button>;
-  if (send.go) return <ButtonLink href={CHECK_MAIL_SETTING} data-testid="check-setting">Open the setting</ButtonLink>;
+  if (send.go === "setting" || (send.go === "google" && !send.mailbox_id)) return <ButtonLink href={CHECK_MAIL_SETTING} data-testid="check-setting">Open the setting</ButtonLink>;
   return null;
 }
 
-export function WhatNow({ open, approved, canClose, mail, send, record, busy, onSend, onAllow, onApprove, onAnswered }: {
+export function WhatNow({ open, approved, canClose, mail, version, send, record, replied, onRewrite, emailHeld, busy, onSend, onAllow, onApprove, onAnswered }: {
   open: OpenPoints; approved: boolean; canClose: boolean;
-  /** The newest e-mail to the engineer with THIS version of the reply. */
-  mail: CheckMail | null; send: CheckSend | null; record?: ReactNode;
+  /** The newest e-mail to the engineer, whatever version it held. */
+  mail: CheckMail | null; version: number | null; send: CheckSend | null; record?: ReactNode;
+  /** A reply is on record outside the app: the first thing to look at. */
+  replied?: boolean;
+  /** An old reply is written again before anybody approves it. */
+  onRewrite?: (() => void) | null;
+  /** Approved, but its e-mail cannot be made yet: why. */
+  emailHeld?: string | null;
   busy: boolean; onSend: () => void; onAllow: (mailboxId: string) => void; onApprove: () => void; onAnswered: () => void;
 }) {
   const lines = openLines(open);
@@ -47,9 +53,23 @@ export function WhatNow({ open, approved, canClose, mail, send, record, busy, on
   const here = first
     ? <Button data-testid="now-check-here" onClick={() => go(first.id)}>Check it here: go to the first open point</Button>
     : <Button data-testid="now-check-here" variant="primary" disabled={busy} onClick={onApprove}>Approve the reply</Button>;
-  const sent = mail && mail.state !== "failed" ? mail : null;
+  const its = Boolean(mail && (mail.version === version || mail.same_letter));
+  const sent = its && mail!.state !== "failed" ? mail : null;
+  const failed = its && mail!.state === "failed";
   let step: string, button: ReactNode, then: string;
-  if (approved) {
+  if (approved && emailHeld) {
+    step = "The reply is approved, but its e-mail to the contractor waits.";
+    button = <Button variant="primary" onClick={() => go(PLACES.email)}>See why</Button>;
+    then = emailHeld;
+  } else if (!approved && replied) {
+    step = "A reply to this question is already on record. Look at that one first.";
+    button = null;
+    then = "If it does not answer the question, go on with the reply below.";
+  } else if (!approved && onRewrite) {
+    step = "This is an old reply. Have it written again before anybody approves it.";
+    button = <Button variant="primary" disabled={busy} onClick={onRewrite}>Write the reply again</Button>;
+    then = "The new reply takes its place. This one is kept under earlier replies.";
+  } else if (approved) {
     step = "The reply is approved. Send it to the contractor from your own mail program.";
     button = <Row><Button variant="primary" onClick={() => go(PLACES.email)}>Go to the e-mail</Button>{canClose ? <Button disabled={busy} onClick={onAnswered}>I have sent it: mark as answered</Button> : null}</Row>;
     then = "The app never writes to the contractor.";
@@ -58,11 +78,11 @@ export function WhatNow({ open, approved, canClose, mail, send, record, busy, on
     button = <Row><Button variant={first ? "primary" : "secondary"} onClick={() => go(PLACES.check)}>Read the answer</Button>{here}</Row>;
     then = "After that: the e-mail to the contractor is prepared for you to send.";
   } else if (sent) {
-    step = sent.state === "uncertain" ? "It is not known whether the e-mail to the engineer went out. Look in the mailbox." : `The engineer has this reply since ${formatWhen(sent.at)}. Wait for the answer; it appears here.`;
+    step = sent.state === "sending" ? "The e-mail to the engineer is being sent now." : sent.state === "uncertain" ? "It is not known whether the e-mail to the engineer went out. Look in the mailbox." : `The engineer has this reply since ${formatWhen(sent.at)}. Wait for the answer; it appears here.`;
     button = here;
     then = "You can also check it here yourself, without waiting.";
   } else if (send && (send.can || send.go)) {
-    step = send.can ? "Send the reply to your engineer for a check. It goes to the one address set in the app, never to the contractor." : `The reply is ready for your engineer, but it cannot go yet. ${send.why}`;
+    step = failed ? "The e-mail to the engineer could not be sent. Try it again." : send.can && mail?.answers.length ? `The reply was changed after the engineer's answer of ${formatWhen(mail.answers.at(-1)!.at)}. Send the new version for a check.` : send.can ? "Send the reply to your engineer for a check. It goes to the one address set in the app, never to the contractor." : `The reply is ready for your engineer, but it cannot go yet. ${send.why}`;
     button = <Row><SendToEngineer send={send} busy={busy} onSend={onSend} onAllow={onAllow} />{here}</Row>;
     then = "After that: the engineer answers by e-mail, the reply is approved, and you send it to the contractor.";
   } else {
@@ -76,10 +96,10 @@ export function WhatNow({ open, approved, canClose, mail, send, record, busy, on
         <p data-testid="now-step">{step}</p>
         <div className="mt-3">{button}</div>
         <p className="mt-2 text-sm">{then}</p>
-        {!approved && lines.length > 0 ? <Fold title={`Before it can be approved: ${lines.length === 1 && lines[0].count === 1 ? "1 open point" : `${lines.reduce((sum, l) => sum + l.count, 0)} open points`}`} testId="now-open">
+        {!approved && lines.length > 0 ? <Fold title={`Look at these first: ${lines.length === 1 && lines[0].count === 1 ? "1 open point" : `${lines.reduce((sum, l) => sum + l.count, 0)} open points`}`} testId="now-open">
           <ul className="list-disc space-y-1 pl-5">{lines.map((l) => <li key={l.id}><LinkButton tone="action" onClick={() => go(l.id)}>{l.words}</LinkButton></li>)}</ul>
         </Fold> : null}
-        {record}
+        {approved ? null : record}
       </Notice>
     </div>
   );

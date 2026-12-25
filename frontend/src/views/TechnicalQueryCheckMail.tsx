@@ -54,13 +54,13 @@ export function TechnicalQueryCheckMail({ queryId, mails, version, send, waiting
 }) {
   const [first, ...before] = mails;
   const offer = waiting ? send : null;
-  const tried = Boolean(first && first.version === version && first.state !== "failed");
+  const tried = Boolean(first && (first.version === version || first.same_letter) && first.state !== "failed");
   if (!first && !offer) return null;
   return (
     <div id={PLACES.check} className="mt-4 scroll-mt-4" data-testid="check-mail-card">
       <Card title="Check by your engineer, by e-mail">
         <Stack gap={3}>
-          {first ? <One mail={first} now={first.version === version} /> : null}
+          {first ? <One mail={first} now={first.version === version || Boolean(first.same_letter)} /> : null}
           {offer && !tried ? <>
             <p>The engineer gets the question, the reply, the points to decide and the filled form, at the one address set in the app. The contractor gets nothing.</p>
             {!offer.can && offer.why ? <p data-testid="check-why">{offer.why}</p> : null}
