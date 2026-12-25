@@ -47,7 +47,7 @@ import sqlite3
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from . import chunker, claims, classification, document_copies, orphan_guard, provenance, requirement_quality, requirements_3b
+from . import chunker, claims, classification, document_copies, evidence_authority, orphan_guard, provenance, requirement_quality, requirements_3b
 from . import recommendations, rule_equipment_scope, submittal_review, table_cells
 from .config import settings
 from . import tables as tables_mod
@@ -1939,8 +1939,8 @@ def selectable_standard_ids(*, allowed_document_ids: frozenset[str]) -> frozense
         )
         .fetchall()
     )
-    # a paper held twice is offered once (`document_copies`)
-    return frozenset(row["id"] for row in rows) - frozenset(document_copies.aside(connect()))
+    # a paper held twice is offered once (`document_copies`), and a best practice is guidance: never a rule, whoever uploaded or confirmed it
+    return frozenset(row["id"] for row in rows) - frozenset(document_copies.aside(connect())) - evidence_authority.guidance_ids(connect())
 
 
 def revision_history(document_id: str, *,

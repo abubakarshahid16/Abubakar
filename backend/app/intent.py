@@ -356,6 +356,8 @@ def example_questions(
                 title = _clean_title(r["section"])
                 if len(title.split()) < 2 or len(title) > 60 or _GENERIC_HEADING.match(title):
                     continue
+                if re.fullmatch(r"(?=\S*\d)\S{8,}", _document_title(r)):  # a file number and nothing else: no person asks for a paper that way
+                    continue
                 question = f"What does {_document_title(r)} say about {title}?"
                 if question in examples:
                     continue

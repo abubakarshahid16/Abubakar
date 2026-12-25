@@ -43,7 +43,7 @@ def test_a_charged_first_call_that_falls_back_is_in_the_answers_cost(monkeypatch
     _failing_first_call(monkeypatch, calls)
     client = TestClient(app)
     convo = client.post("/api/conversations").json()["id"]
-    body = client.post(f"/api/conversations/{convo}/ask", json={"question": "hi"}).json()
+    body = client.post(f"/api/conversations/{convo}/ask", json={"question": "What is a gate valve?"}).json()
     ledger = claude_spend.entries()
     failed = [e for e in ledger if str(e.get("finish_reason", "")).startswith("failed:")]
     assert failed and failed[0]["cost_usd"] > 0, "positive control: the ledger charged it"

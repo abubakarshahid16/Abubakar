@@ -86,4 +86,4 @@ def test_the_drawings_not_read_for_tags_are_said_to_the_model_even_when_the_sear
     convo = client.post("/api/conversations").json()["id"]
     _ask(client, convo, "where is FIC-101?", document_id=doc, tier="generated")
     result = calls[1]["messages"][-1]["content"][0]["content"]
-    assert any(b.get("text") == said for b in result) and any("Invented passage." in (b.get("text") or "") for b in result)
+    assert any(said in (b.get("text") or "") for b in result) and any("Invented passage." in (b.get("text") or "") for b in result)

@@ -38,7 +38,7 @@ const DeliverablesView = lazy(() => import("./views/DeliverablesView").then((m) 
 // The three largest screens load when opened (lead-4, 26 Nov 2026: the bundle gate now counts what a user downloads FIRST, so a screen
 // nobody has opened yet is not part of every first visit).
 const ChatView = lazy(() => import("./views/ChatView").then((m) => ({ default: m.ChatView })));
-const TechnicalQueriesView = lazy(() => import("./views/TechnicalQueriesView").then((m) => ({ default: m.TechnicalQueriesView })));
+const QuestionsAndLetters = lazy(() => import("./views/QuestionsAndLetters").then((m) => ({ default: m.QuestionsAndLetters })));
 const SubmittalsLandingView = lazy(() => import("./views/SubmittalsLandingView").then((m) => ({ default: m.SubmittalsLandingView })));
 // The give-back for the shared kit (27 Nov 2026, lead 4: trim, do not raise the budget again): Documents and Ingestion load when
 // opened too. The first screen is the Dashboard; these two were the last whole pages in every first visit (first load -11,207 gzip).
@@ -560,7 +560,7 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
             <IngestionView connection={connection} onRetryConnection={recheck} />
           )}
           {view === "technicalQueries" && (
-            <TechnicalQueriesView key={visit} queryId={route.kind === "view" ? route.recordId : undefined} isAdmin={canAdmin}
+            <QuestionsAndLetters key={visit} search={search} onSearch={(next) => onNavigate("technicalQueries", undefined, undefined, next)} queryId={route.kind === "view" ? route.recordId : undefined} isAdmin={canAdmin}
               onShow={(id) => onNavigate("technicalQueries", id)} />
           )}
           {view === "dashboard" && (

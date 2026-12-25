@@ -397,6 +397,8 @@ from .api import upload_role_suggestion as upload_role_suggestion_mod  # noqa: E
 app.include_router(upload_role_suggestion_mod.router)  # one upload: the suggested role's switch and the review roles
 from .api import correspondence as correspondence_api_mod  # noqa: E402  owner 2 Dec 2026: recognised correspondence, numbers held out
 app.include_router(correspondence_api_mod.router)
+from .api import letters as letters_api_mod  # noqa: E402  owner 25 Dec 2026: the letters list on the TQ and CFC page
+app.include_router(letters_api_mod.router)
 from .api import uploads as api_uploads  # noqa: E402  owner order of 2 Dec 2026: a large upload in parts
 
 app.include_router(api_uploads.router)
@@ -1813,7 +1815,7 @@ def review_dashboard_figures(scope: access.AccessScope) -> dict:
                 row["text"] or "" for row in connect().execute(
                     "SELECT text FROM chunks WHERE document_id = ?",
                     (document_id,)))
-            names = datasheets_mod.referenced_standards(text)
+            names = applicability_mod.rule_names(datasheets_mod.referenced_standards(text))
             # THE SAME RULE THE CRS USES, from its one home. This inline copy
             # compared identifiers against document ids and reported every
             # cited standard missing: the tile read "21 of 21 cited standards

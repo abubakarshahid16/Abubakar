@@ -5,6 +5,7 @@
 import type { CSSProperties, ReactNode } from "react";
 
 import "./kitManager.css";
+import "./kitWork.css"; // the colours of the shares
 
 const n = (value: number) => value.toLocaleString("en-US");
 
@@ -14,7 +15,7 @@ export interface OpenShare { key: string; value: number; words: string; note?: s
 export function OpenBar({ id, title, shares }: { id: string; title: string; shares: OpenShare[] }) {
   const used = shares.filter((s) => s.value > 0);
   return (
-    <section className="kit-open-bar" aria-labelledby={id} style={{ "--kit-parts": used.map((s) => `minmax(min(122px, 30%), ${s.value}fr)`).join(" ") } as CSSProperties}>
+    <section className="kit-open-bar" aria-labelledby={id} style={{ "--kit-parts": used.map((s) => `minmax(min(122px, ${used.length > 3 ? 22 : 30}%), ${s.value}fr)`).join(" ") } as CSSProperties}>
       <h2 id={id}>{title}</h2>
       {used.map((s) => (
         <p key={s.key} className="kit-open-bar__share">
@@ -97,4 +98,12 @@ export function Pair({ children }: { children: ReactNode }) {
 /** A part made for the dark band, standing on a card. */
 export function OnCard({ children }: { children: ReactNode }) {
   return <div className="kit-insight kit-on-card">{children}</div>;
+}
+/** Which of a page's lists stands under it: over the page's own title, one press each. */
+export function PageSwitch({ label, choices }: { label: string; choices: Array<{ name: string; chosen: boolean; onChoose: () => void }> }) {
+  return (
+    <div className="kit-page-switch" role="group" aria-label={label}>
+      {choices.map((c) => <button key={c.name} type="button" className="kit-part kit-count-chip" aria-pressed={c.chosen} onClick={c.onChoose}>{c.name}</button>)}
+    </div>
+  );
 }

@@ -92,7 +92,10 @@ MARK_START = "Not a COMPANY requirement yet"
 CONFLICT_START = "Contract conflict"
 #: A reply that cites an AI's reading of a picture says so, even for a plain fact (6 Dec 2026: label, never block).
 READING_START = "This reply cites an AI's reading of a picture"
-READING_MARK = READING_START + " (AI reading of the picture, to be checked): its quotes were checked against that reading, not against the document's own text."
+READING_MARK = (
+    READING_START
+    + " (AI reading of the picture, to be checked): its quotes were checked against that reading, not against the document's own text."
+)
 MARK_STARTS = (MARK_START, CONFLICT_START, READING_START)
 
 #: Told to the model once, above the numbered sources, when any source's class is known.
@@ -119,10 +122,24 @@ _CORRESPONDENCE_KINDS = frozenset({"TQ", "CFC", "IQ", "LETTER"})
 
 
 def is_guidance(entry: dict) -> bool:
-    """Is this document a best practice (24 Dec 2026)? By its recorded number, else by how its file name starts. It may support
-    what a reply says; it is no requirement by itself (only what the contract makes of it)."""
-    named = str(entry.get("document_number") or entry.get("filename") or "")
-    return bool(_GUIDANCE_NUMBER.match(named))
+    """Is this document a best practice (24 Dec 2026)? By its recorded number, or by how its file name starts. It may support
+    what a reply says; it is no requirement by itself (only what the contract makes of it), so no review judges by it."""
+    return any(
+        _GUIDANCE_NUMBER.match(str(entry.get(k) or ""))
+        for k in ("document_number", "filename")
+    )
+
+
+def guidance_ids(conn) -> frozenset[str]:
+    """The best practices among the held standards, whoever uploaded or confirmed them."""
+    rows = conn.execute(
+        "SELECT d.id, d.filename, c.document_number FROM documents d JOIN document_classification c ON c.document_id = d.id"
+        " WHERE c.document_role = ? AND (d.filename LIKE '%SABP%' OR c.document_number LIKE '%SABP%')",
+        (_STANDARD_ROLE,),
+    )
+    return frozenset(
+        r[0] for r in rows if is_guidance({"filename": r[1], "document_number": r[2]})
+    )
 
 
 def classify(facts: dict | None) -> str:
@@ -424,6 +441,7 @@ def package_of(conn, cited: Iterable[str], allowed=None) -> list[str]:
     """The cited documents and their own contract package (`contract_package._package_ids`: the same merged file, the same recorded
     project), only those the caller may read (`allowed`; None: the cited documents only), contract documents only, in a stable order."""
     from .aim_review import contract_package
+
     cited = [str(d) for d in cited if d]
     ids = set(cited)
     if allowed is not None:
@@ -449,7 +467,11 @@ def precedence_of(conn, cited: Iterable[str], allowed=None) -> tuple[list, list[
         # 2026: the Form of Agreement was held outside the package, and its order of precedence was "not found")
         from .aim_review.references import project_of
 
-        loose = [str(d) for d in allowed if str(d) not in held and project_of(conn, str(d)) is None]
+        loose = [
+            str(d)
+            for d in allowed
+            if str(d) not in held and project_of(conn, str(d)) is None
+        ]
         held |= {doc: _list_of(conn, doc) for doc in package_of(conn, loose)}
     for doc, ranks in held.items():
         if ranks:
@@ -458,7 +480,9 @@ def precedence_of(conn, cited: Iterable[str], allowed=None) -> tuple[list, list[
             )
     if len(lists) == 1:
         return next(iter(lists.values()))
-    if lists:  # a shorter list that keeps the order of the longest one is no other order
+    if (
+        lists
+    ):  # a shorter list that keeps the order of the longest one is no other order
         longest = max(lists, key=len)
         if all(_same_order(longest, other) for other in lists if other != longest):
             return lists[longest]
@@ -532,8 +556,12 @@ def _conflict_words(conn, docs: list[str], allowed) -> str:
     top, low = CC._name((hi, None)), CC._name((lo, None))
     from .technical_query_revisions import in_the_book
 
-    loose = in_the_book(conn, docs) and not in_the_book(conn, holders)  # a tender copy of the agreement, while the contract itself is held as one book
-    return f"{where} ranks {top} above {low}, so {top} governs where they differ." + (" " + LOOSE_AGREEMENT if loose else "")
+    loose = in_the_book(conn, docs) and not in_the_book(
+        conn, holders
+    )  # a tender copy of the agreement, while the contract itself is held as one book
+    return f"{where} ranks {top} above {low}, so {top} governs where they differ." + (
+        " " + LOOSE_AGREEMENT if loose else ""
+    )
 
 
 def conflict_marks(
@@ -644,7 +672,11 @@ def label_points(conn, points: list[dict], paper_id: str | None = None) -> None:
     except Exception as exc:  # noqa: BLE001 - not read: every point says "not yet approved by an engineer"
         log.info("evidence authority: rule approval not read (%s)", type(exc).__name__)
         for p in points:
-            p["rule_approval"] = rule_approval.WORDS[rule_approval.TEXT_ONLY] if p.get("book_document_id") else ""
+            p["rule_approval"] = (
+                rule_approval.WORDS[rule_approval.TEXT_ONLY]
+                if p.get("book_document_id")
+                else ""
+            )
 
 
 def group_words(members: list[dict]) -> tuple[str, str]:
@@ -668,7 +700,9 @@ def label_groups(points: list[dict], groups: list[dict]) -> None:
                 )
             )
             g["rule_approval"] = "; ".join(
-                dict.fromkeys(m["rule_approval"] for m in members if m.get("rule_approval"))
+                dict.fromkeys(
+                    m["rule_approval"] for m in members if m.get("rule_approval")
+                )
             )
 
 

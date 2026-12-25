@@ -254,6 +254,18 @@ def test_the_facts_an_engineer_noted_for_the_project_go_to_every_session_and_sta
     assert "- The invented start date stands in INV-LET-9, page 1.\n" in seen[1]["task"] and "x" * 500 in seen[1]["task"] and "x" * 501 not in seen[1]["task"]
 
 
+def test_a_note_may_quote_any_words_of_its_cited_page_and_the_letter_only_the_kept_words(library):
+    item, readable = library
+    label = technical_query_auto.QUOTE_LABEL
+    beside = '"seal shall be tested at the vendor works"'  # on the page of [S1], outside the words kept for it
+    assert label not in draft(item, readable, played(letter([PLAN], notes=f"- Clause 7.3 says {beside} [S1].")))["result"]["answer"]
+    assert "page_texts" not in draft(item, readable, played(letter([PLAN])))["result"]
+    wrong = draft(item, readable, played(letter([PLAN], notes='- It says "seal shall be painted yellow" [S1].')))
+    assert label in wrong["result"]["answer"]
+    held = draft(item, readable, played(letter([PLAN], evaluation=f"Plan 53B is required, {beside} [S1]. {COST}")))["result"]["answer"]
+    assert label in held
+
+
 def test_d4_a_source_the_letter_names_but_does_not_give_is_labelled(library):
     from app.answer import QUERY_QUOTE_LABEL
 

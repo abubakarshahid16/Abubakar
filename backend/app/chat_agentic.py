@@ -42,6 +42,7 @@ THE GATES, in code (CLAUDE.md rules 1 and 5):
 from __future__ import annotations
 
 import contextlib
+import difflib
 import json
 import logging
 import re
@@ -397,7 +398,20 @@ _CONTRACT_TERMS = re.compile(
 
 def about_contract_terms(question: str) -> bool:
     """The question asks what a contract settles (money, time, duties, risk), whether or not it says "contract"."""
-    return bool(_CONTRACT_TERMS.search(question or ""))
+    return bool(_CONTRACT_TERMS.search(question or "")) or any(_nearly_a_term(w) for w in re.findall(r"[a-z]{6,}", (question or "").lower()))
+
+
+#: The words of `_CONTRACT_TERMS` people misspell, and real words that stand close to one of them.
+_TERM_WORDS = ("penalty", "penalties", "damages", "liquidated", "liability", "indemnity", "insurance", "warranty", "warranties", "guarantee", "payment", "invoice",
+               "retention", "termination", "suspension", "variation", "variations", "arbitration", "milestone", "completion", "obligation", "responsibility")
+_NOT_A_TERM = frozenset({"compilation", "validation", "validations", "detention", "intention", "attention", "completing", "completeness", "complexion", "competition", "determination", "germination",
+                         "suspicion", "assurance", "reliability", "availability", "viability", "guaranteed", "obligated"})
+
+
+def _nearly_a_term(word: str) -> bool:
+    """One slip of the fingers away from a contract word ("warrenty", "penelty"): the way of answering must not hang on spelling."""
+    return word not in _NOT_A_TERM and any(
+        word[0] == term[0] and abs(len(word) - len(term)) <= 2 and difflib.SequenceMatcher(None, word, term).ratio() >= 0.85 for term in _TERM_WORDS)
 
 
 def wants(question: str, picked: int) -> bool:

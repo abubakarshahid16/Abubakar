@@ -562,3 +562,43 @@ def test_e8_linear_on_long_runs_of_spaces(line):
     answer_sections.obligation_or_quote(line)
     answer._ONLY_CITATIONS_PUNCT.match(line)
     assert time.perf_counter() - started < 0.1
+
+
+# ------------------------------------------------------------------------------------------------------------ E9
+
+NOTICE = '[S1 "submit the inspection plan within 30 days"]'
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"[Evidence: verified contract fact]\nThe plan is due within 30 days {NOTICE}.\n\n**Plan timing {NOTICE}**\nSending it late has no effect on the claim.",
+        f"[Evidence: verified contract fact]\nThe penalty is 55%.\nSending it late has no effect on the claim.\nItem | Value\n---|---\nTime | 30 days {NOTICE}",
+        f"[Evidence: verified contract fact]\nThe penalty is 55%.\n\n| Item | Value |\n|---|---|\n| Time | 30 days {NOTICE} |\n| Sending it late | has no effect |",
+        f"[Evidence: verified contract fact]\nThe penalty is 55%.\n\n| Item | Value |\n|---|---|\n| Time | 30 days {NOTICE} |\n| Sending it late | has no effect [Schedule B] |",
+        f"[Evidence: verified contract fact]\nThe penalty is 55%.\nThe plan is due within 30 days {NOTICE}.\n```\nSending it late has no effect\n```",
+        f"[Evidence: verified contract fact]\nThe penalty is 55%.\nThe plan is due within 30 days {NOTICE}. Sending it late has no effect on the claim.",
+        f"[Evidence: verified contract fact]\nThe penalty is 55%.\nSending it late | early has no effect.\n| Item | Value |\n|---|---|\n| Time | 30 days {NOTICE} |",
+        f"[Evidence: verified contract fact]\nThe penalty is 55%.\nSending it late has no effect on the claim.\n| Item | Value |\n|---|---|\n| Time | 30 days {NOTICE} |",
+    ],
+)
+def test_e9_a_proof_never_reaches_the_words_beside_it(text):
+    # a bold line with a source begins its own part, and the words above a table are not of the table (review of 25 Dec 2026)
+    clean, verification, _claims, _removed = answer.verify_claims(text, P, evidence_labels=True)
+    lines = clean.splitlines()
+    at = next(i for i, line in enumerate(lines) if "Sending it late" in line)
+    over = [s for s in verification["evidence_labels"]["sections"] if s["line"] <= at <= s["until"]]
+    assert over and not over[-1]["label"].startswith("verified"), over
+
+
+def test_e9_a_proved_line_and_a_fully_cited_table_keep_their_proof():
+    text = f"[Evidence: verified contract fact]\nThe penalty is 55%.\n**Yes.** The plan is due within 30 days {NOTICE}.\n\n| Item | Value |\n|---|---|\n| Time | 30 days {NOTICE} |"
+    _clean, verification, _claims, _removed = answer.verify_claims(text, P, evidence_labels=True)
+    assert [s["label"] for s in verification["evidence_labels"]["sections"]] == ["unverified, needs confirmation", "verified contract fact"]
+
+
+def test_e9_a_table_rule_is_read_at_once_whatever_its_length():
+    started = time.perf_counter()
+    answer_sections.table_rows(["| a |", "|" + "   |" * 30 + " x"])
+    answer_sections.table_rows(["| a |", "| -- " + "|   " * 60 + " x"])
+    assert time.perf_counter() - started < 0.1
