@@ -4,20 +4,23 @@ what do I have to do today" took 78 seconds and "project news" 72 seconds of rea
 
 A question is taken only when EVERY word of it is one these answers know, typing mistakes included: a word that could be a condition ("welding",
 "who", "late") leaves the whole question to the ways that read it, so nothing the person asked is dropped in silence. Counts only, over what the
-person may open; no paper is read and nothing is sent. Public news is not looked up by the app yet: it says so instead of guessing from papers."""
+person may open; no paper is read and nothing is sent. Public news comes from what the app looked up in the morning (`project_news`), never from papers;
+"how is the project" and "what are the risks" from the newest checked readings of the Dashboard (`assistant_today`), each with its time."""
 
 from __future__ import annotations
 
 import difflib
 import re
-from datetime import timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from . import technical_query_inbox as inbox
 
 REASON = "counted from the app's own records, not from document text"
-NO_NEWS = "I cannot look up public news yet."
-NEWS_MEANS = "I read only what is in this app. I did not search the internet, and I did not guess the news from your papers."
+NO_NEWS = "I have no public news of the project."
+NEWS_MEANS = "I did not guess the news from your papers."
+#: How many reports are named; the Dashboard lists them all.
+REPORTS = 4
 NEW_ASK = "What is new in the app this week?"
 DECIDE_ASK = "What should I decide today, and why?"
 #: How many of the late questions are named; the list holds them all.
@@ -207,6 +210,115 @@ def _todo(said: list[str]) -> bool:
     return bool(re.search(r"\bwhat (?:\w+ ){0,3}?(?:i|we)\b(?: \w+){0,4}? do\b|\bto do (?:today|now|first|next)\b|\b(?:my|our) (?:tasks?|work)\b", text))
 
 
+def _day_words(day: str) -> str:
+    """"2 December 2026", "December 2026"."""
+    at = date.fromisoformat(f"{day}-01"[:10])
+    return f"{at:%B %Y}" if len(day) == 7 else f"{at.day} {at:%B %Y}"
+
+
+def _news() -> tuple[dict, list[str]]:
+    """What the app found in the public press, and how it was found."""
+    from . import project_news
+
+    held = project_news.shown()
+    if not held["items"]:
+        why = ("It is switched off or the AI is not connected." if not held["on"] else "No public names to search for are set. An administrator sets them on the Dashboard, under Project news." if not held["words"]
+               else held["trouble"] or ("It is being looked for now." if held["running"] else "Nothing was found." if held["looked_at"] else "It was not looked for yet."))  # fmt: skip
+        return {"head": NO_NEWS, "points": [{"text": f"{why} {NEWS_MEANS}", "to": None}]}, []
+    points = [{"text": f"{_day_words(i['day']) if i['day'] else 'Date not given'}, {i['site']}: {i['title']}.{' ' + i['what'] if i['what'] else ''}", "to": i["url"]} for i in held["items"][:REPORTS]]
+    more = len(held["items"]) - len(points)
+    if more > 0:
+        points.append({"text": f"{more} more {'is' if more == 1 else 'are'} on the Dashboard.", "to": "/dashboard"})
+    how = [f"From public web pages, last looked for on {_when(held['looked_at'])}. The summaries are the AI's: open the page before you rely on one. These reports are not project records."]
+    if held["trouble"]:
+        how.append(held["trouble"])
+    return {"head": "What the public press says about the project:", "points": points}, how
+
+
+def _when(iso: str | None) -> str:
+    """A moment of the app in Saudi time, as everywhere on its pages."""
+    if not iso:
+        return "a day not known"
+    at = datetime.fromisoformat(iso).astimezone(inbox.SAUDI)
+    return f"{at.day} {at:%B}, {at:%H:%M} Saudi time"
+
+
+#: "how is the project going", "project summary", "what are the biggest risks", "any business insight": in these words only. What is asked of
+#: ONE thing (a discipline, a paper, a sum) holds another word and goes on to the reader.
+_SUMMARY = frozenset(
+    "summary summarise summarize status overview insight insights risks biggest main top major big business project our overall key current important problems issues how going doing "
+    "stand stands standing situation what are is the a any give me show tell us we do does have now today please can you i want need of for in on my this kjo quick short brief and".split()
+)
+_SUMMARY_OF = frozenset("summary summarise summarize status overview insight insights risks situation problems issues".split())
+
+
+def asks_summary(question: str, *, alone: bool = True) -> bool:
+    """`alone`: nothing stands beside the question that it could mean instead: no question open, no earlier answer in the conversation. Then "the
+    biggest risks" can only be the project's; else the project must be named."""
+    words = re.findall(r"[a-z]+|\d+", re.sub(r"['\u2019]s?\b", "", (question or "").lower()))
+    words = [{"r": "are", "wat": "what", "hw": "how"}.get(w, w) for w in words]
+    said = [_SHORT.get(w, w) if w in _SUMMARY or len(w) < 4 else next(iter(difflib.get_close_matches(w, _SUMMARY, n=1, cutoff=0.82)), None) for w in words]
+    if not said or len(said) > 16 or any(w not in _SUMMARY for w in said):
+        return False
+    has, text = set(said), " ".join(said)
+    if re.search(r"\bthis\b(?! (?:project|business)\b)|\bwhat is (?:a |the )?(?:insight|status|business|project)$|\bwhat (?:is a|are) (?:project|business) (?:risks?|issues?|problems?|status|insights?|summary)$", text):
+        return False  # one thing the person means, or what a word means
+    named = "project" in has or bool(re.search(r"\b(?:our|my|the|kjo) business\b|\bbusiness (?:insights?|risks|status|overview|summary)\b", text))
+    if has & _SUMMARY_OF and named:
+        return True
+    if alone and has & {"risks", "problems", "issues"} and has & {"biggest", "main", "top", "major", "big", "key", "important"}:
+        return True
+    return "project" in has and bool(re.search(r"\bhow (?:is|are) (?:the |our |my )?project\b|\bhow (?:do|does) (?:the |our |my )?project (?:stand|going|doing)\b", text))
+
+
+def _summary(question: str, *, allowed: frozenset[str], attachments: frozenset[str], user_id: str | None, is_admin: bool) -> dict | None:
+    """The project as the newest checked readings and the app's own counts say it, each with its time. None: there is no reading this person may
+    see whole, so the question goes to the reader."""
+    from . import access, assistant_today, money_terms, technical_queries
+    from . import chat_queries as Q
+
+    scope = access.AccessScope(user_id=user_id, allowed_document_ids=frozenset(allowed), unrestricted=is_admin, query_attachment_ids=frozenset(attachments))
+    if not technical_queries.enabled() or not assistant_today.allowed(scope):
+        return None
+    risks = re.search(r"(?i)\b(?:risks?|problems?|issues?)\b", question) is not None
+    parts, how, papers = [], [], set()
+    for about, name in ((assistant_today.TODAY, "To decide"), (money_terms.READING, "Money and risk")):
+        shown = assistant_today.shown(scope, about)
+        # a sentence over all points stands only while none of its questions changed; an old reading is no picture of today
+        if shown["state"] != "ready" or not shown["headline"] or not _of_these_days(shown.get("looked_at") or shown["made_at"]):
+            continue
+        points = [{"text": f"{c['title']}: {c['text'] or ''}{'' if c['proven'] else ' (no quote stands behind this point)'}{' KJO has answered already: ' + ', '.join(c['answered']) + '.' if c['answered'] else ''}",
+                   "to": f"/technicalQueries/{c['questions'][0]['id']}" if c["questions"] else "/dashboard"}
+                  for c in sorted(shown["cards"], key=lambda c: c["tone"] != "risk")]  # fmt: skip
+        # what code could not prove or count, and what changed since, stands with the sentence it is about, as on the Dashboard
+        if doubt := " ".join(p for p in ((shown["note"] or "").replace(about.label, "").strip(), shown["trouble"]) if p):
+            points.insert(0, {"text": f"Read this first: {doubt}", "to": None})
+        if shown["limits"]:
+            points.append({"text": f"What the AI could not check: {shown['limits']}", "to": None})
+        if shown["against"]:
+            points.append({"text": f"What speaks against this: {shown['against']}", "to": None})
+        parts.append({"head": f"{name}: {shown['headline']}", "points": points})
+        how.append(f"\u201c{name}\u201d was read by the AI on {_when(shown['made_at'])}{', and nothing new was found on ' + _when(shown['looked_at']) if shown.get('looked_at') else ''}. {about.label}")
+        papers |= assistant_today.rests_on(scope, about)
+    if not parts:
+        return None
+    now = _today(Q._rows(user_id, is_admin, allowed | attachments))
+    if risks:  # what can cost money or time; the day's work is another question
+        parts.reverse()
+        how.insert(0, "The cards the AI marked as a risk stand first in each part. Nobody ranked them by money or by chance.")
+    elif re.search(r"(?i)\bhow\b|\bstat|\bsituation\b", question):  # where do we stand: the counts, then what they mean
+        parts.insert(0, now)
+    else:
+        parts.append(now)
+    how.append(Q._boundary(is_admin))
+    how.append("The counts are the app's own.")
+    return _made(question, parts, {"label": "Read everything again now", "ask": DECIDE_ASK, "note": "The AI reads every contractor question again. This takes 2 to 3 minutes."}, how, papers)
+
+
+def _of_these_days(iso: str) -> bool:
+    return datetime.now(UTC) - datetime.fromisoformat(iso) < timedelta(days=2)
+
+
 def _n(count: int, one: str, many: str) -> str:
     return f"{count:,} {one if count == 1 else many}"
 
@@ -316,9 +428,11 @@ def _new(scope, queries: list, today) -> dict:
     return {"head": f"In the last 7 days {said} came in." if said else "Nothing new came into the app in the last 7 days.", "points": points}
 
 
-def answer(question: str, *, allowed: frozenset[str], attachments: frozenset[str] = frozenset(), user_id: str | None = None, is_admin: bool = False, web: bool = False) -> dict | None:
+def answer(question: str, *, allowed: frozenset[str], attachments: frozenset[str] = frozenset(), user_id: str | None = None, is_admin: bool = False, web: bool = False, alone: bool = True) -> dict | None:
     """The answer written by code (None: a question these do not know whole). `quick`: the same for the screen: parts, each a bold sentence and
-    at most three points with the page that shows them, the one next step, and how it was counted."""
+    at most three points with the page that shows them, the one next step, and how it was counted. `alone`: see `asks_summary`."""
+    if not web and asks_summary(question, alone=alone) and (ready := _summary(question, allowed=allowed, attachments=attachments, user_id=user_id, is_admin=is_admin)):
+        return ready
     asked = read(question)
     reviews = asks_unsigned_reviews(question)
     letters_too = asked is None and not reviews and asks_letters(question)
@@ -355,7 +469,9 @@ def answer(question: str, *, allowed: frozenset[str], attachments: frozenset[str
             how.append("A record made to try the app is not counted; the page lists it.")
         how.append(f"Counted from the day each question or paper came into this app, {Q._date(today - timedelta(days=6))} to {Q._date(today)}. Papers and questions you may not open are not counted.")
     if asked["news"]:
-        parts.append({"head": NO_NEWS, "points": [{"text": NEWS_MEANS, "to": None}]})
+        said, note = _news()
+        parts.append(said)
+        how += note
         step = step or {"label": NEW_ASK, "ask": NEW_ASK, "note": None}
     if reviews:
         parts.append(_reviews(scope))
@@ -365,7 +481,12 @@ def answer(question: str, *, allowed: frozenset[str], attachments: frozenset[str
         parts.append(_letters(scope, today))
         named = parts[-1].pop("named", [])
         how.append("Counted as on the Letters page, over the letters you may open. A reply that went out another way may not be known here.")
-    how.append("Counted by the app itself. No AI wrote this.")
+    if not asked["news"]:
+        how.append("Counted by the app itself. No AI wrote this.")
+    return _made(question, parts, step, how, named)
+
+
+def _made(question: str, parts: list[dict], step: dict | None, how: list[str], named) -> dict:
     lines = []
     for p in parts:
         lines += [f"**{p['head']}**", *(f"- {x['text']}" for x in p["points"]), ""]

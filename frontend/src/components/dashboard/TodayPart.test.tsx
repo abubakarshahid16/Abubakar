@@ -54,6 +54,16 @@ it("a reading of an earlier day, or one whose every point has changed, does not 
   expect(await screen.findByText(/2 points of Claude\u2019s reading are left out/)).toBeInTheDocument();
 });
 
+it("a reading looked at again today stands with both times, and one before a failed run with its own date and what went wrong", async () => {
+  serve({ made_at: "2026-03-09T06:30:00Z", looked_at: "2026-03-10T04:05:00Z", cards: [{ ...READY.cards[0]!, tag: "Piping lead" }] }); show();
+  expect(await screen.findByText(/reading of Monday 9 March at 09:30, looked at again today at 07:05: nothing new, an engineer checks/)).toBeInTheDocument();
+  expect(screen.getByText("Piping lead", { exact: false })).toHaveTextContent("Who: Piping lead");
+  serve({ made_at: "2026-03-08T06:30:00Z", trouble: "It did not work this morning.", cards: [{ ...READY.cards[0]!, title: "Older", tag: "12 March" }] }); show();
+  expect(await screen.findByText("Older")).toBeInTheDocument();
+  expect(screen.getByText("It did not work this morning.")).toBeVisible();
+  expect(screen.queryByText(/12 March/)).toBeNull();
+});
+
 it("one press starts it, the page asks until it is there, and a failure is said", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   serve({ state: "none", cards: [] }, { state: "running", cards: [] }, 500, {});

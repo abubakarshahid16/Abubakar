@@ -3385,13 +3385,19 @@ export interface AnalysisEvidence { n: number; name: string; quote: string; foun
 
 export interface Analysis {
   headline: string;
-  cards: { title: string; text: string; tag: string; tone: "risk" | "info" | "quiet"; questions: { id: string; ref: string; /** where it stands, by the app's own rows */ status?: string }[]; proven: boolean; on_record: number }[];
+  cards: { title: string; text: string; tag: string; tone: "risk" | "info" | "quiet"; questions: { id: string; ref: string; /** where it stands, by the app's own rows */ status?: string }[]; proven: boolean; /** a summary of several papers: the one this card is about */ paper?: { document_id: string; name: string }; on_record: number }[];
   why: string;
   decide: { what: string; who: string };
   against: string;
   limits: string;
   chart: { title: string; parts: { label: string; count: number; /** "1 approved, 1 awaiting approval" */ stand?: string }[] } | null;
   evidence: AnalysisEvidence[];
+  /** what to watch across several papers read together */
+  watch?: { text: string; sources: number[]; proven: boolean }[];
+  /** the papers a person ticked, or a summary is about: pages opened, counted by code; `told`: false when the summary has no card for it */
+  read?: { document_id: string; name: string; pages: number; of: number | null; told?: boolean }[];
+  /** ticked papers that may not be read for this answer (never named) */
+  left_out?: number;
   /** numbers in the answer that code found nowhere */
   unchecked: string[];
   /** Sums the app did again, only with numbers from the opened pages. */
