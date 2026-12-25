@@ -154,6 +154,9 @@ def test_a1_a_question_closed_by_a_reply_of_kjo_says_so(monkeypatch, how):
     got = ask({"cards": [SAID["cards"][0] | {"questions": [{"q": "TQ-9056", "words": chat_analyst.KJO_REPLIED}]}]})["analysis"]
     assert got["cards"][0]["on_record"] == 1
     assert got["cards"][0]["answered"] == ["TQ-9056"] and "days ago" not in given
+    for text, known in (("Read our reply to TQ-9056.", ["TQ-9056"]), ("Letter L-9056 of the list, 9056 papers.", [])):  # a bare number names no question
+        card = ask({"cards": [SAID["cards"][0] | {"title": "One thing", "tag": "", "questions": [], "text": text}]})["analysis"]["cards"][0]
+        assert (card["answered"], "TQ-9056" in card["names"]) == (known, True)
 
 
 def test_a1_a_question_that_waits_is_never_called_answered():

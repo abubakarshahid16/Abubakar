@@ -227,3 +227,8 @@ def test_t9_a_card_says_which_question_kjo_has_answered(monkeypatch, client, sto
     press(client)
     cards = client.get("/api/assistant/today").json()["cards"]
     assert [c["answered"] for c in cards] == [["TQ-9056"], []]
+
+
+def test_t9_an_answered_question_the_card_does_not_show_is_not_named():
+    card = {"title": "Letter of 6 March", "text": "Compare it with TQ-9051.", "tag": None, "questions": [{"ref": "TQ-9054/1d2c", "status": "Approved"}]}
+    assert assistant_today._answered(card | {"answered": ["CFC-6", "TQ-6", "TQ-9051", "TQ-9054/1d2c"]}) == ["TQ-9051", "TQ-9054/1d2c"]

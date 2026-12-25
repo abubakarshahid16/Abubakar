@@ -41,7 +41,7 @@ it("opens with the sum and the next date, and says who acts with one button a ca
   expect(document.querySelector("a[hidden]")).toBeNull();
   expect(onOpen).not.toHaveBeenCalled();
   expect(pipe).toHaveTextContent("nobody named yet");
-  expect(pipe).toHaveTextContent("KJO has already answered CFC-9. Read that reply before anything new is written.");
+  expect(pipe).toHaveTextContent("Known already: KJO has already answered CFC-9. Read that reply before anything new is written.");
   expect(letter).not.toHaveTextContent("already answered");
   for (const card of [letter, pipe]) expect(card).toHaveTextContent("Claude\u2019s reading, today at 09:00. The contract person checks it before anyone acts.");
   expect(letter).toHaveTextContent("Risk");
@@ -109,6 +109,9 @@ describe("the names of papers on a card", () => {
     ["XYZ-CFC_57_Valves", null, "XYZ-CFC_57_Valves"],
     ["SAES_L_310_Invented title", null, "SAES_L_310_Invented title"],
     ["Procedure for welding, painting, page 3", 3, "Procedure for welding, painting, page 3"],
+    ["TQ 12345-ABCDE-XYZ-L-00077", 2, "Letter L-00077, page 2"],
+    ["TQ TQ-00003 - 12345-ABCDE-XYZ-TQ-00008, RESPONSE", 1, "TQ-8, the response, page 1"],
+    ["TQ 12345-ABCDE-XYZ-L-00077 annex", 2, "TQ 12345-ABCDE-XYZ-L-00077 annex, page 2"],
   ])("%s", (name, page, words) => { expect(paperWord(name, page)).toBe(words); });
 
   it("shows where a long name is cut", () => {

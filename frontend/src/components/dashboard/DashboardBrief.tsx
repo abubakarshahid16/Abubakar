@@ -103,7 +103,8 @@ export function DashboardBrief({ delivery, isAdmin, onRetry, onOpen, actions }: 
     );
   }
   const list = needs(figures);
-  const current = list.find((x) => x.id === chosen) ?? list[0];
+  // the reviews and standards arrive first: alone they would look like the whole day, so nothing is listed before the day is read
+  const current = brief === undefined ? undefined : list.find((x) => x.id === chosen) ?? list[0];
   const gone = missingFigures(figures);
 
   return (

@@ -649,8 +649,9 @@ def checked(text: str, records: Listed, reader, task: str) -> dict[str, Any] | N
             continue
         sources = [n for n in c.get("sources") or [] if _whole(n) is not None] if isinstance(c.get("sources"), list) else []
         behind = [e["name"] for e in evidence if e.get("question") and e["n"] in sources]
-        spoken = _questions([*_spoken_of(c, records), *behind], records)
-        cards.append({"names": spoken, "answered": sorted(s for s in {*spoken, *named} if records.stands[s] in ANSWERED), "title": title, "text": _said(c.get("text"), 360), "tag": _said(c.get("tag"), 48), "tone": c.get("tone") if c.get("tone") in ("risk", "info", "quiet") else "info",
+        # what the reader sees on the card, never `names`: a date or a letter's number is no question ("6 November", "L-0002-26")
+        seen = {*named, *_questions(named_in(f"{title} {_said(c.get('text'), 360)} {_said(c.get('tag'), 48)}"), records)}
+        cards.append({"names": _questions([*_spoken_of(c, records), *behind], records), "answered": sorted(s for s in seen if records.stands[s] in ANSWERED), "title": title, "text": _said(c.get("text"), 360), "tag": _said(c.get("tag"), 48), "tone": c.get("tone") if c.get("tone") in ("risk", "info", "quiet") else "info",
                       "questions": [_link(s, records) for s in named], "proven": bool(proven & set(sources)), "sources": sources,
                       "on_record": sum(records.rows[s].status == inbox.ON_RECORD or records.stands[s] == KJO_REPLIED for s in named)})  # fmt: skip
 

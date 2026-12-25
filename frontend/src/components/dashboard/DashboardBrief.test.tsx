@@ -1,6 +1,6 @@
 /** The Dashboard's first screen (owner, 24 Dec 2026): what is late or waiting comes first and in that order, each figure is the server's,
  *  and a figure that did not come is named, never shown as 0. Invented queries, papers and numbers only. */
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { BriefQuery, DashboardBrief as Brief } from "../../api/dashboardBrief";
@@ -224,6 +224,21 @@ describe("the page", () => {
     fireEvent.click(screen.getByRole("button", { name: /143 library papers carry the mark/ }));
     expect(open).toHaveBeenLastCalledWith({ view: "documents", search: "?needs=for_review" });
     expect(screen.queryByText(/System details/)).toBeNull();
+  });
+
+  it("says it is still reading while only the reviews are here: they are not the whole day", async () => {
+    const paths: string[] = [];
+    vi.mocked(globalThis.fetch).mockImplementation((input) => {
+      paths.push(String(input));
+      if (String(input).includes("/dashboard/brief")) return new Promise(() => undefined);
+      const body = String(input).includes("/reviews/dashboard") ? { submittals_total: 30, reviews_awaiting_decision: 20, reviews_running: 0, recent: [] } : String(input).includes("/standards/missing") ? [] : {};
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } }));
+    });
+    render(<DashboardBrief delivery={undefined} isAdmin onRetry={() => undefined} onOpen={() => undefined} />);
+    await waitFor(() => expect(paths.some((p) => p.includes("/reviews/dashboard"))).toBe(true));
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Reading today\u2019s figures");
+    expect(screen.queryByRole("group", { name: "What needs a person, most urgent first" })).toBeNull();
   });
 
   it("says the figures could not be read, with no zero in their place", async () => {
