@@ -119,6 +119,10 @@ def asks_letters(question: str) -> bool:
     return money or bool(rest & {"how", "where", "count", "total", "number", "which", "what", "list", "show", "any", "late", "overdue", "pending", "waiting", "open", "need", "needs", "all"})
 
 
+def _no_letters() -> dict:
+    return {"head": "I find no letters in the list on the Letters page.", "points": [{"text": "A letter that is only a paper of the library is not counted here.", "to": "/documents"}]}
+
+
 def _letters(scope, today) -> dict:
     """The letters as the Letters page counts them (`letters.overview`), never a second count."""
     from . import letters
@@ -126,7 +130,7 @@ def _letters(scope, today) -> dict:
     held = letters.overview(scope, today)
     rows = held["rows"]
     if not rows:
-        return {"head": "I find no letters in the list on the Letters page.", "points": [{"text": "A letter that is only a paper of the library is not counted here.", "to": "/documents"}]}
+        return _no_letters()
     came = [r for r in rows if r["side"] != letters.OUT]
     wanting = [r for r in came if r["state"] == letters.OPEN]
     late = sorted((r for r in wanting if r["days_late"]), key=lambda r: -r["days_late"])
@@ -152,7 +156,10 @@ def _money_letters(scope, today) -> dict:
     read from a letter's subject, or chosen by a person: what the letters say is the reader's question (it took 80 to 157 s in live, 25 Dec 2026)."""
     from . import letters
 
-    came = [r for r in letters.overview(scope, today)["rows"] if r["side"] != letters.OUT and r["kind"] == "contract"]
+    rows = letters.overview(scope, today)["rows"]
+    if not rows:
+        return _no_letters()
+    came = [r for r in rows if r["side"] != letters.OUT and r["kind"] == "contract"]
     wanting = sorted((r for r in came if r["state"] == letters.OPEN), key=lambda r: (-r["days_late"], r["due"] or "9999", r["reference"]))
     late = sum(1 for r in wanting if r["days_late"])
     found = sum(1 for r in came if r["state"] in (letters.CONFIRM, letters.WRITTEN))

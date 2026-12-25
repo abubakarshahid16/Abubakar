@@ -59,8 +59,11 @@ def put_right(text: str, *, standards: frozenset[str] = frozenset(), names: str 
 
 def standards_of(scope) -> frozenset[str]:
     with connect() as conn:
-        rows = conn.execute("SELECT document_id, document_number FROM document_classification WHERE document_number LIKE 'SAES-_-___%'").fetchall()
-    return frozenset(r["document_number"][:10].upper() for r in rows if scope.may_read(r["document_id"]))
+        rows = conn.execute("SELECT d.id, d.filename, d.display_name, k.document_number FROM documents d LEFT JOIN document_classification k ON k.document_id = d.id "
+                            "WHERE d.filename LIKE '%SAES%' OR d.display_name LIKE '%SAES%' OR k.document_number LIKE '%SAES%'").fetchall()
+    # many a book is known by its file's name alone
+    return frozenset(f"SAES-{letter.upper()}-{number}" for r in rows if scope.may_read(r["id"])
+                     for letter, number in re.findall(r"(?i)SAES[-_\s]*([A-Z])[-_\s]*(\d{3})(?!\d)", f"{r['document_number'] or ''} {r['display_name'] or ''} {r['filename'] or ''}"))
 
 
 class NotHeard(Exception):

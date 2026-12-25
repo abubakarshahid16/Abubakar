@@ -42,6 +42,14 @@ it("is not there when this computer has no speech tool", async () => {
   expect(screen.queryByRole("button")).toBeNull();
 });
 
+it("asks again while the server still looks for the tool", async () => {
+  vi.useFakeTimers();
+  readVoice.mockResolvedValueOnce({ ok: true, data: { languages: [] } });
+  render(mic());
+  await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
+  expect(screen.getByRole("button", { name: "Speak your question" })).toBeInTheDocument();
+});
+
 it("forgets a running recording when the panel closes", async () => {
   const { rerender } = render(mic());
   fireEvent.click(await speak());
@@ -87,6 +95,8 @@ it("reads the doubt aloud too", () => {
   expect(spoken(message).split("\n")).toEqual(["Two questions wait.", "Pipe. Alloy steel.", "To decide: Fix it.", "What speaks against this: May change.", "Not everything in this answer is proven. The marks on the screen show what to check."]);
   expect(spoken({ ...message, analysis: { ...analysis, limits: "One paper was shut.", check_first: "Check first." } } as unknown as Message)).toContain("What I could not check: One paper was shut.\nCheck first.");
   expect(spoken({ ...message, answer_type: "model_unavailable", analysis: undefined } as unknown as Message)).toBe("");
+  const rows = [1, 2, 3, 4].map((n) => ({ id: `q${n}`, ref: `CFC-${n}`, title: `Invented ${n}` }));
+  expect(spoken({ id: "a", role: "assistant", text: "", answer_type: "metadata", query_records: { summary: "**4 CFCs** overdue.", rows, more: 0 } } as unknown as Message)).toBe("4 CFCs overdue.\nCFC-1, Invented 1\nCFC-2, Invented 2\nCFC-3, Invented 3\nThe rest is on the screen.");
 });
 
 it("uses a voice of this computer only", () => {

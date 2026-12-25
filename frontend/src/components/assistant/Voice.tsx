@@ -23,7 +23,18 @@ export function Microphone({ open, onWords, onSay }: { open: boolean; onWords: (
   const now = useRef<Recording | null>(null);
   /** counts the recordings: what an older one brings after the panel closed is not used */
   const turn = useRef(0);
-  useEffect(() => { if (!open || languages.length > 0 || !canRecord()) return; let on = true; void readVoice().then((r) => { if (on && r?.ok) setLanguages(r.data.languages); }); return () => { on = false; }; }, [open, languages.length]);
+  // the server looks for the tool at the first asking and says none until it knows (about 4 seconds once): asked again a few times
+  useEffect(() => {
+    if (!open || languages.length > 0 || !canRecord()) return;
+    let later: ReturnType<typeof setTimeout> | undefined, on = true;
+    const look = async (left: number) => {
+      const r = await readVoice();
+      if (!on || !r?.ok) return;
+      if (r.data.languages.length > 0) setLanguages(r.data.languages); else if (left > 0) later = setTimeout(() => void look(left - 1), 3000);
+    };
+    void look(4);
+    return () => { on = false; clearTimeout(later); };
+  }, [open, languages.length]);
   const forget = () => { turn.current += 1; now.current?.drop(); now.current = null; setState("still"); };
   useEffect(() => { if (!open) forget(); }, [open]);
   useEffect(() => () => { turn.current += 1; now.current?.drop(); }, []);
@@ -74,6 +85,8 @@ export function Microphone({ open, onWords, onSay }: { open: boolean; onWords: (
 /** What is read aloud: the answer and its points, and the warning that some of it is not proven. Empty: nothing to read. */
 export function spoken(m: Message): string {
   const a = m.analysis ?? m.payload?.analysis, q = m.quick ?? m.payload?.quick;
+  const counted = m.query_records ?? m.payload?.query_records;
+  if (counted) return plainText([counted.summary, ...counted.rows.slice(0, 3).map((r) => `${r.short ?? r.ref}${r.title ? `, ${r.title}` : ""}`), counted.rows.length + counted.more > 3 ? "The rest is on the screen." : ""].filter(Boolean).join("\n"));
   if (q) return q.parts.flatMap((p) => [p.head, ...p.points.map((x) => x.text)]).join("\n");
   if (a) {
     const doubt = (a.unchecked?.length ?? 0) > 0 || a.cards.some((c) => !c.proven) || a.evidence.some((e) => !e.found);

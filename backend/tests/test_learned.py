@@ -173,7 +173,7 @@ def test_only_a_correction_that_bears_on_the_answer_stands_under_it(answered, sh
 
 @pytest.mark.parametrize("way,short", (("short, with the cost first", True), ("Keep it brief", True), ("not too short please", False), ("not short", False), ("with a table", False), ("in fewer words", True), ("don't be short", False), ("avoid short answers", False), ("no short answers please", False), ("list material shortages first", False), ("explain cost shortfalls", False)))
 def test_short_is_told_with_its_measure(way, short):
-    assert learned.as_way(way).startswith(way) and ("at most 20 words" in learned.as_way(way)) is short
+    assert learned.as_way(way).startswith(way) and ("in the headline;" in learned.as_way(way)) is ("first" in way) and ("at most 20 words" in learned.as_way(way)) is short
 
 
 def test_switched_off_nothing_is_given(answered, monkeypatch):

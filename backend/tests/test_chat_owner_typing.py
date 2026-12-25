@@ -163,4 +163,5 @@ def test_answered_counts_a_reply_on_record_too(monkeypatch):
 
 
 def test_with_no_letters_it_says_so():
+    assert chat_quick.answer("which letters are about money and late", allowed=frozenset(), user_id="u1")["answer"].startswith("**I find no letters in the list")  # never "none waits"
     assert chat_quick.answer("how many letters", allowed=frozenset(), user_id="u1")["answer"].startswith("**I find no letters in the list on the Letters page.**")

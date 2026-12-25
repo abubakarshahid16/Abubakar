@@ -115,8 +115,9 @@ def test_words_of_this_work_are_put_right_only_where_they_fit(said, right):
 
 def test_a_standard_the_person_may_not_open_is_not_named():
     _doc("d1", "a.pdf", "x", role="COMPANY_STANDARD", number="SAES-L-150")
+    _doc("d3", "SAES-D-100_2024.pdf", "x", role="COMPANY_STANDARD", number=None)
     _doc("d2", "b.pdf", "x", role="COMPANY_STANDARD", number="SAES-W-017")
-    assert heard.standards_of(access.AccessScope(user_id="u1", allowed_document_ids=frozenset({"d1"}))) == {"SAES-L-150"}
+    assert heard.standards_of(access.AccessScope(user_id="u1", allowed_document_ids=frozenset({"d1", "d3"}))) == {"SAES-L-150", "SAES-D-100"}
 
 
 def test_the_route(mac, monkeypatch):

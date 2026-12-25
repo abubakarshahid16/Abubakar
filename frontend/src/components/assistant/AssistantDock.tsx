@@ -214,7 +214,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
         {messages.map((m, i) => {
           if (m.role === "user") return <div key={m.id} ref={i === messages.length - 2 && last?.after !== messages.length ? turn : undefined}><UserMessage message={m} /></div>;
           const records = m.query_records ?? m.payload?.query_records;
-          if (records) return <Fragment key={m.id}><QueryRecordsAnswer records={records} />{asidesAfter(i + 1)}</Fragment>;
+          if (records) return <Fragment key={m.id}><QueryRecordsAnswer records={records} /><Listen message={m} open={open} />{asidesAfter(i + 1)}</Fragment>;
           return (
             <Fragment key={m.id}><AssistantAnswer beside message={m} question={messages[i - 1]?.text ?? null} activeSource={null} onSelectSource={inChat}
               onAsk={(q) => void send(q)} onRetry={messages[i - 1]?.text ? () => void send(messages[i - 1].text!, askedAbout[m.id]) : undefined} busy={Boolean(writing)}

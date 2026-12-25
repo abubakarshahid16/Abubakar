@@ -210,7 +210,8 @@ def bearing_on(lessons: list[dict[str, Any]], answered: str) -> list[dict[str, A
 def as_way(way: str) -> str:
     """A person's way as the reader is told it. "Short" alone changed nothing (214 words against 217, trial of 25 Dec 2026), so it gets its measure."""
     short = re.search(r"(?i)\b(?:short(?:er|ly)?|brief(?:er|ly)?|concise(?:ly)?|few(?:er)? words|less (?:text|words))\b", way) and not re.search(r"(?i)(?:\b(?:not|never|less|too|avoid|no|without)|n[\u2019']t|\bdont)\s+(?:\w+\s+){0,2}(?:short|brief|concise)", way)
-    return way + (". SHORT means here: a headline of at most 20 words, at most 2 cards (in a summary of several papers still one for each) of at most 14 words, \"why\" empty, "
+    first = ". What this person wants first is in the headline; when the papers do not give it, the headline says so" if re.search(r"(?i)\bfirst\b", way) else ""
+    return way + first + (". SHORT means here: a headline of at most 20 words, at most 2 cards (in a summary of several papers still one for each) of at most 14 words, \"why\" empty, "
                   "\"decide\" only when there is a decision to make, \"against\" at most 20 words, \"limits\" at most 15. A warning that could change the decision always stays." if short else "")
 
 
