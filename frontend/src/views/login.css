@@ -1,0 +1,31 @@
+/* The page before sign-in (LoginView.tsx), in the colours of the kit's band. Nothing stands beside this page, so the window is its measure. */
+main.sign-in { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; min-height: 100vh; min-height: 100dvh; background: var(--color-ink-900); }
+.sign-in__band { padding: 28px 24px 30px; background: radial-gradient(120% 110% at 92% -10%, #274673 0%, transparent 58%), radial-gradient(90% 80% at 0% 110%, #12474f 0%, transparent 60%), var(--kit-band-bg); color: var(--kit-band-fg); }
+main.sign-in .sign-in__band h1 { margin: 0; font-size: var(--size-page); line-height: 1.12; font-weight: var(--weight-head); letter-spacing: -0.024em; text-wrap: balance; color: var(--kit-band-fg); }
+main.sign-in .sign-in__band p { margin: 10px 0 0; max-width: 46ch; font-size: var(--size-lead); line-height: 1.5; color: var(--kit-band-soft); }
+.sign-in__picture { display: none; }
+.sign-in__side { display: grid; align-items: start; justify-items: center; padding: 32px 24px 40px; }
+.sign-in__form { width: 100%; max-width: 400px; }
+main.sign-in .sign-in__form h2 { margin: 0; font-size: var(--size-figure); line-height: 1.2; font-weight: var(--weight-head); letter-spacing: -0.02em; color: var(--color-slateish-100); }
+main.sign-in .sign-in__form :is(input.kit-input, button.kit-btn--primary) { width: 100%; min-height: 48px; }
+.sign-in__after { margin-top: 28px; padding-top: 18px; border-top: 1px solid var(--color-ink-600); font-size: var(--size-list); line-height: 1.5; color: var(--color-slateish-300); }
+
+@media (min-width: 900px) {
+  main.sign-in { grid-template-columns: minmax(0, 1.15fr) minmax(440px, 1fr); grid-template-rows: 1fr; }
+  .sign-in__band { display: flex; flex-direction: column; justify-content: center; gap: clamp(28px, 6vh, 64px); padding: 48px clamp(40px, 6vw, 104px); }
+  main.sign-in .sign-in__band h1 { font-size: clamp(38px, 4vw, 56px); }
+  .sign-in__side { align-items: center; padding: 48px 40px; }
+}
+@media (min-width: 900px) and (min-height: 620px) { .sign-in__picture { display: block; width: 100%; max-width: 540px; } }
+
+.sign-in__sheet { fill: #1a2941; stroke: #2f4262; }
+.sign-in__sheet--top { fill: #22344f; stroke: #405779; }
+.sign-in__line { fill: #5b7196; }
+.sign-in__line--answer { fill: #8ea3c4; }
+.sign-in__found { fill: rgb(95 211 201 / 0.2); stroke: var(--kit-band-accent); stroke-width: 2; }
+.sign-in__found path { fill: none; stroke-dasharray: 5 6; }
+.sign-in__found circle { fill: var(--kit-band-accent); }
+.sign-in__answer rect { fill: #1d2f4b; stroke: #4a6289; }
+.sign-in__answer circle { fill: var(--kit-band-accent); }
+.sign-in__answer path { fill: none; stroke: #0f1b2d; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.sign-in__source { fill: rgb(95 211 201 / 0.28); }

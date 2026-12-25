@@ -11,6 +11,7 @@ import { claudeConnection, type ClaudeConnection } from "../api/claudeConnection
 import type { AuthStatus } from "../types/api";
 import { NEW_LOOK } from "../look";
 import { useSidebarLayout, SIDEBAR_MIN, SIDEBAR_MAX, clampWidth } from "../layout/layoutPrefs";
+import { MenuAccount } from "./MenuAccount";
 import { InfoFold, NavIcon } from "./look/LookParts";
 import { LettersOpen } from "./letters/LettersOpen";
 import { asksLetters, LETTERS } from "../routing";
@@ -371,6 +372,80 @@ export function Shell({
     try { localStorage.setItem("rag-intelligence-density", density); } catch { /* memory-only fallback */ }
   }, [density]);
 
+  const foot = (
+    <>
+      {/* Identity sits ABOVE the connection badge on purpose: "who am I"
+          and "is the backend up" are different questions and a reader
+          must not have to disentangle one from the other. */}
+      {identity && <div className={NEW_LOOK ? "mb-2" : "mb-3"}>{identity}</div>}
+      {/* THE FOOT IS SMALL (owner, 25 Dec 2026: the menu had its own scroll bar and the Dark/Light switch was cut): one line each */}
+      <div className={NEW_LOOK ? "flex flex-wrap items-center gap-x-3 gap-y-0.5" : ""}>
+      <ConnectionBadge connection={connection} />
+      {/* The answer model's exact name and version used to sit here,
+          read from /api/health - which is unauthenticated, so it was
+          fingerprinting material available with no login. Health now says
+          only WHETHER a model is configured. The name is on the Dashboard,
+          which reads /api/metrics. That endpoint was described as
+          "scoped" here and in four other places while it was not:
+          it resolved an access scope and discarded it, so every
+          caller saw the whole corpus. Scoped as of the commit that
+          corrected this comment. */}
+      {connection.state === "online" && (
+        <p className={`${NEW_LOOK ? "" : "mt-1.5 "}text-xs text-slateish-500`} data-testid="menu-ai-status">
+          {claudeSeen === null || !claudeSeen.enabled
+            ? "AI: on"
+            : claudeSeen.connected ? "AI: connected" : "AI: waiting for the AI"}
+        </p>
+      )}
+      </div>
+      <div className={NEW_LOOK ? "mt-2" : "mt-4"}>
+        <ThemeToggle theme={theme} onChange={onThemeChange} />
+      </div>
+      {NEW_LOOK || fill ? (
+        <InfoFold title="About this app" className={`${NEW_LOOK ? "mt-2" : "mt-4"} text-xs`}>
+          <PrivacyLine />
+          <dl className="mt-3 space-y-1 text-xs text-slateish-400">
+            <div><dt className="inline font-semibold text-slateish-300">Documents: </dt><dd className="inline">kept on this computer.</dd></div>
+            <div><dt className="inline font-semibold text-slateish-300">Market prices: </dt><dd className="inline">example figures only, until you search for real ones.</dd></div>
+            <div><dt className="inline font-semibold text-slateish-300">Reports: </dt><dd className="inline">saved as a PDF that does not change later.</dd></div>
+          </dl>
+          <div className="mt-3 flex items-center gap-2 text-xs text-slateish-400" aria-label="Density">
+            <span>Text spacing</span>
+            <button type="button" aria-pressed={density === "comfortable"} onClick={() => setDensity("comfortable")} className="min-h-11 rounded-[var(--radius-xs)] border border-ink-600 px-2 py-1">Comfortable</button>
+            <button type="button" aria-pressed={density === "compact"} onClick={() => setDensity("compact")} className="min-h-11 rounded-[var(--radius-xs)] border border-ink-600 px-2 py-1">Compact</button>
+          </div>
+        </InfoFold>
+      ) : (
+        <>
+      <div className="mt-3 flex items-center gap-2 text-xs text-slateish-400" aria-label="Density">
+        <span>Density</span>
+        <button type="button" aria-pressed={density === "comfortable"} onClick={() => setDensity("comfortable")} className="min-h-11 rounded-[var(--radius-xs)] border border-ink-600 px-2 py-1">Comfortable</button>
+        <button type="button" aria-pressed={density === "compact"} onClick={() => setDensity("compact")} className="min-h-11 rounded-[var(--radius-xs)] border border-ink-600 px-2 py-1">Compact</button>
+      </div>
+      {/* THREE STANDING FACTS ABOUT THE DEPLOYMENT, not live status - which
+          is why they are quieter than the connection badge above and why
+          the amber one is the only coloured word. They earn their place:
+          each is a question a client asks in the first minute, and the
+          middle one is the answer nobody volunteers unprompted. */}
+      <dl className="mt-4 space-y-1 text-xs text-slateish-500">
+        <div className="flex items-baseline justify-between gap-2">
+          <dt>Documents</dt>
+          <dd className="text-slateish-400">on this machine</dd>
+        </div>
+        <div className="flex items-baseline justify-between gap-2">
+          <dt>Market data</dt>
+          <dd className="text-warn-500">sample only until searched</dd>
+        </div>
+        <div className="flex items-baseline justify-between gap-2">
+          <dt>Reports</dt>
+          <dd className="text-slateish-400">frozen PDF</dd>
+        </div>
+      </dl>
+        </>
+      )}
+    </>
+  );
+
   return (
     <div className={`density-${density} flex flex-col bg-ink-900 min-[48rem]:flex-row ${fill ? "min-[48rem]:h-dvh min-[48rem]:overflow-hidden" : ""}`} data-fill={fill ? "true" : undefined}>
       <a
@@ -509,75 +584,7 @@ export function Shell({
         {navExtra}
 
         <div className={`mt-auto border-t border-ink-700 px-4 ${NEW_LOOK ? "menu-foot py-3" : "py-4"}`}>
-          {/* Identity sits ABOVE the connection badge on purpose: "who am I"
-              and "is the backend up" are different questions and a reader
-              must not have to disentangle one from the other. */}
-          {identity && <div className={NEW_LOOK ? "mb-2" : "mb-3"}>{identity}</div>}
-          {/* THE FOOT IS SMALL (owner, 25 Dec 2026: the menu had its own scroll bar and the Dark/Light switch was cut): one line each */}
-          <div className={NEW_LOOK ? "flex flex-wrap items-center gap-x-3 gap-y-0.5" : ""}>
-          <ConnectionBadge connection={connection} />
-          {/* The answer model's exact name and version used to sit here,
-              read from /api/health - which is unauthenticated, so it was
-              fingerprinting material available with no login. Health now says
-              only WHETHER a model is configured. The name is on the Dashboard,
-              which reads /api/metrics. That endpoint was described as
-              "scoped" here and in four other places while it was not:
-              it resolved an access scope and discarded it, so every
-              caller saw the whole corpus. Scoped as of the commit that
-              corrected this comment. */}
-          {connection.state === "online" && (
-            <p className={`${NEW_LOOK ? "" : "mt-1.5 "}text-xs text-slateish-500`} data-testid="menu-ai-status">
-              {claudeSeen === null || !claudeSeen.enabled
-                ? "AI: on"
-                : claudeSeen.connected ? "AI: connected" : "AI: waiting for the AI"}
-            </p>
-          )}
-          </div>
-          <div className={NEW_LOOK ? "mt-2" : "mt-4"}>
-            <ThemeToggle theme={theme} onChange={onThemeChange} />
-          </div>
-          {NEW_LOOK || fill ? (
-            <InfoFold title="About this app" className={`${NEW_LOOK ? "mt-2" : "mt-4"} text-xs`}>
-              <PrivacyLine />
-              <dl className="mt-3 space-y-1 text-xs text-slateish-400">
-                <div><dt className="inline font-semibold text-slateish-300">Documents: </dt><dd className="inline">kept on this computer.</dd></div>
-                <div><dt className="inline font-semibold text-slateish-300">Market prices: </dt><dd className="inline">example figures only, until you search for real ones.</dd></div>
-                <div><dt className="inline font-semibold text-slateish-300">Reports: </dt><dd className="inline">saved as a PDF that does not change later.</dd></div>
-              </dl>
-              <div className="mt-3 flex items-center gap-2 text-xs text-slateish-400" aria-label="Density">
-                <span>Text spacing</span>
-                <button type="button" aria-pressed={density === "comfortable"} onClick={() => setDensity("comfortable")} className="min-h-11 rounded-[var(--radius-xs)] border border-ink-600 px-2 py-1">Comfortable</button>
-                <button type="button" aria-pressed={density === "compact"} onClick={() => setDensity("compact")} className="min-h-11 rounded-[var(--radius-xs)] border border-ink-600 px-2 py-1">Compact</button>
-              </div>
-            </InfoFold>
-          ) : (
-            <>
-          <div className="mt-3 flex items-center gap-2 text-xs text-slateish-400" aria-label="Density">
-            <span>Density</span>
-            <button type="button" aria-pressed={density === "comfortable"} onClick={() => setDensity("comfortable")} className="min-h-11 rounded-[var(--radius-xs)] border border-ink-600 px-2 py-1">Comfortable</button>
-            <button type="button" aria-pressed={density === "compact"} onClick={() => setDensity("compact")} className="min-h-11 rounded-[var(--radius-xs)] border border-ink-600 px-2 py-1">Compact</button>
-          </div>
-          {/* THREE STANDING FACTS ABOUT THE DEPLOYMENT, not live status - which
-              is why they are quieter than the connection badge above and why
-              the amber one is the only coloured word. They earn their place:
-              each is a question a client asks in the first minute, and the
-              middle one is the answer nobody volunteers unprompted. */}
-          <dl className="mt-4 space-y-1 text-xs text-slateish-500">
-            <div className="flex items-baseline justify-between gap-2">
-              <dt>Documents</dt>
-              <dd className="text-slateish-400">on this machine</dd>
-            </div>
-            <div className="flex items-baseline justify-between gap-2">
-              <dt>Market data</dt>
-              <dd className="text-warn-500">sample only until searched</dd>
-            </div>
-            <div className="flex items-baseline justify-between gap-2">
-              <dt>Reports</dt>
-              <dd className="text-slateish-400">frozen PDF</dd>
-            </div>
-          </dl>
-            </>
-          )}
+          {NEW_LOOK ? <MenuAccount me={auth?.user ?? null} connection={connection} ai={connection.state === "online" ? claudeSeen : null}>{foot}</MenuAccount> : foot}
         </div>
       </nav>
 

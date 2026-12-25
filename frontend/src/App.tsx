@@ -16,6 +16,8 @@ import { RecentChats } from "./components/chat/RecentChats";
 import { DashboardView } from "./views/DashboardView";
 import { LoginView, RoleBadge, type LoginOutcome } from "./views/LoginView";
 import { useSessionExpiry } from "./hooks/useSessionExpiry";
+import { useFreshPages } from "./hooks/useFreshPages";
+import { NewVersionLine } from "./components/NewVersionLine";
 import type { AuthStatus, Me } from "./types/api";
 import { FinishedReviewNotice } from "./components/review/workspace/FinishedReviewNotice";
 import { clearWatchedReviews, setWatchOwner } from "./components/review/workspace/reviewWatch";
@@ -468,13 +470,17 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
   // without the other.
   const canAdmin = hasAdminCapability(authStatus);
 
-  if (session.s === "required" && session.me === null) {
+  const signedOut = session.s === "required" && session.me === null;
+  const newer = useFreshPages(signedOut, () => workspaceUnsaved.current > 0 || tokenRef.current !== null);
+
+  if (signedOut) {
     return <LoginView onLogin={signIn} onResetPassword={resetPassword}
       connected={connection.state !== "offline"} expired={expiry.expired} />;
   }
 
   return (
     <NavigationContext.Provider value={guardedNavigate}>
+    {newer ? <NewVersionLine onLoad={() => guard("navigate", () => window.location.reload())} /> : null}
     <Shell
       view={view}
       search={route.kind === "view" && !route.recordId ? search : ""}
@@ -504,6 +510,7 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
           <RoleBadge
             me={session.s === "required" ? session.me : null}
             onLogout={guardedSignOut}
+            named={!NEW_LOOK}
           />
         )
       }
