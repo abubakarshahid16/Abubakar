@@ -62,7 +62,7 @@ export function Decisions({ id, title, lead, decisions, then, aside, children }:
         ))}
       </ol> : null}
       {children}
-      {then?.length ? <p className="kit-decide__then"><span>After that:</span>{then.map((t) => <button key={t.key} type="button" className="kit-link kit-link--action" title={t.detail} onClick={t.onOpen}>{t.title}</button>)}</p> : null}
+      {then?.length ? <div className="kit-decide__then"><h3>After that</h3><ul>{then.map((t) => <li key={t.key}><button type="button" className="kit-part" title={t.detail} onClick={t.onOpen}>{t.title}</button></li>)}</ul></div> : null}
     </section>
   );
 }

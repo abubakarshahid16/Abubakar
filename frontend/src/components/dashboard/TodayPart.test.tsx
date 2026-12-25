@@ -122,3 +122,14 @@ it("a reading that names nothing against it says that", async () => {
   serve({ cards: [], headline: null, against: null, decide: null }); show();
   expect(await screen.findByText(/No point of the AI\u2019s reading at 09:30 can be shown now/)).toBeVisible();
 });
+
+it("beside the AI's own points the one about money stands first, three at most, and the fourth stays in a fold", async () => {
+  const card = READY.cards[0]!;
+  serve({ cards: ["One", "Two", "Three"].map((title) => ({ ...card, title })) });
+  const { container } = render(<TodayPart day="2026-03-10" lead={{ key: "m", title: "Widget letter", note: "said by the AI" }} counted={(_, lead) => <div>counted {lead?.title}</div>} onOpen={vi.fn()} />);
+  await screen.findByRole("heading", { name: "Widget letter" });
+  expect([...container.querySelectorAll("section.kit-decide")][0]!.querySelectorAll("h3")).toHaveLength(3);
+  expect([...container.querySelectorAll(".kit-decision h3")].map((h) => h.textContent)).toEqual(["Widget letter", "One", "Two", "Three"]);
+  expect(screen.getByTestId("today-more")).toHaveTextContent("Three");
+  expect(screen.getByTestId("counted-fold")).not.toHaveTextContent("Widget letter"); // once on the page
+});

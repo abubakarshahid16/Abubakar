@@ -41,6 +41,13 @@ it("says what needs a reply first, keeps a written reply that is not sent apart,
   expect(screen.getByTestId("letters-problems").textContent).toContain("(1)");
 });
 
+it("opens with the late ones when the Dashboard's late letters were pressed", async () => {
+  render(<LettersList start="late" />);
+  await screen.findByRole("table", { name: "Letters" });
+  expect(screen.getByTestId("letters-late").getAttribute("aria-pressed")).toBe("true");
+  expect(subjects()).toHaveLength(1);
+});
+
 it("loaded letters the app has still to read are said, not listed", async () => {
   api.list.mockImplementation(() => ok({ ...DATA, rows: [], counts: {}, hidden: 0, problems: {}, waiting: 3 }));
   render(<LettersList />);

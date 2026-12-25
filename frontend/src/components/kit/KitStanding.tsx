@@ -21,7 +21,7 @@ export function Figures({ label, figures, of, note }: { label: string; figures: 
             <span className="kit-figure__name">{f.name}</span>{" "}
             <strong className="kit-figure__value">{n(f.value)}</strong>
             <span className="kit-figure__share" aria-hidden="true"><i style={{ width: `${of > 0 ? Math.min(100, (100 * f.value) / of) : 0}%` }} /></span>{" "}
-            <span className="kit-figure__words">{f.parts.length === 0 ? f.none : f.parts.map((p, i) => <span key={p.key}>{i === 0 ? "" : i === f.parts.length - 1 ? " and " : ", "}<button type="button" className="kit-open" onClick={p.onOpen}>{p.words}</button></span>)}</span>
+            <span className="kit-figure__words">{f.parts.length === 0 ? f.none : f.parts.map((p, i) => <span key={p.key}>{i === 0 ? "" : i === f.parts.length - 1 ? " and " : ", "}<button type="button" className="kit-open" aria-label={`${p.words}, ${f.name.toLowerCase()}`} onClick={p.onOpen}>{p.words}</button></span>)}</span>
             {f.change ? <>{" "}<span className="kit-figure__change">{f.change}</span></> : null}
           </li>
         ))}

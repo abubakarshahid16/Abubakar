@@ -19,7 +19,7 @@ import { newsLines, sinceVisit } from "./lastVisit";
 import { plural, shortTag, subjectOf, tagOf, type Target } from "./needsYou";
 import { loads } from "./insightWords";
 import { longDay, openItem, openKind } from "./workTargets";
-import { openAll, otherWork, standing, standingTitle } from "./standingWords";
+import { inWork, openAll, otherWork, standing, standingTitle } from "./standingWords";
 import { doorWords, firstThings, inOrder, outsideNote, trackOrder, waitNote, waitOf, wordsOf, workHeadline } from "./workWords";
 
 type Open = (to: Target) => void;
@@ -30,16 +30,16 @@ const NOBODY = "nobody named yet";
 
 /** Where we stand: the conclusion in a line, then four figures, each once on the page and each part opening its own list. */
 export function ManagerBand({ work, today, eyebrow, note, onOpen, children }: { work: Work; today: string; eyebrow: string; note?: string; onOpen: Open; children?: ReactNode }) {
-  const all = openAll(work), lead = otherWork(work);
+  const all = openAll(work), title = standingTitle(work), lead = title ? otherWork(work) : "", busy = inWork(work); // without open questions the headline is about the other work itself
   return (
     <section className="kit-band" aria-labelledby="dashboard-title">
       <div className="kit-band__text">
         <p className="kit-band__eyebrow">{eyebrow}</p>
-        <h1 id="dashboard-title" className="kit-band__title">{standingTitle(work) ?? workHeadline(work)}</h1>
+        <h1 id="dashboard-title" className="kit-band__title">{title ?? workHeadline(work)}</h1>
         {lead ? <p className="kit-band__lead">{lead}</p> : null}
         {note ? <p className="kit-band__updated">{note}</p> : null}
       </div>
-      {all > 0 ? <Figures label="Where the open questions and letters stand" of={all} note={`Each bar is a part of the ${all.toLocaleString("en-US")} open contractor questions and letters. One can stand in two figures.`}
+      {all > 0 ? <Figures label="Where the open questions and letters stand" of={all} note={`Of ${all.toLocaleString("en-US")} open contractor questions and letters${busy > 0 ? `, ${busy.toLocaleString("en-US")} still in work` : ""}. A late one can also wait for a check. TQ: technical query. CFC: conflict finding clarification.`}
         figures={standing(work, today).map((f) => ({ key: f.key, tone: f.key, value: f.value, name: f.name, none: f.none, change: f.change, parts: f.parts.map((p) => ({ key: p.kind.id, words: p.words, onOpen: () => onOpen(openKind(p.kind, `${p.kind.search ?? "?"}${p.kind.search ? "&" : ""}show=${p.show}`)) })) }))} /> : null}
       {children}
     </section>
@@ -53,8 +53,8 @@ export function SinceLast({ brief, before, onOpen }: { brief: Brief; before: str
   const { rows, since } = sinceVisit(brief.changes, before, yesterday);
   const when = since === null ? "yesterday" : saudiDay(since) === brief.today ? `the last visit at ${time(since)}` : `the last visit yesterday at ${time(since)}`;
   const lines = newsLines(rows, since, brief.today), more = lines.length - NEW_SHOWN;
-  return <News title={lines.length > 0 ? `New since ${when}:` : `Nothing new since ${when}.`} more={more > 0 ? `And ${more} more.` : undefined}
-    items={lines.slice(0, NEW_SHOWN).map((c) => ({ key: c.key, text: c.words, onOpen: c.query_id ? () => onOpen({ view: "technicalQueries", id: c.query_id! }) : undefined }))} />;
+  return <News title={lines.length > 0 ? `New since ${when}:` : `Nothing new since ${when}.`} more={more > 1 ? `And ${more} more.` : undefined}
+    items={lines.slice(0, more > 1 ? NEW_SHOWN : NEW_SHOWN + 1).map((c) => ({ key: c.key, text: c.words, onOpen: c.query_id ? () => onOpen({ view: "technicalQueries", id: c.query_id! }) : undefined }))} />;
 }
 
 const sign = (k: WorkKind) => <PaperSign type={k.sign} family={familyOf(k.sign)} />;
@@ -70,7 +70,7 @@ export function DecisionPart({ work, today, people, actions, lead, onName, onOpe
     <Decisions id="first-title" title={shown === 1 ? "1 thing to decide today" : `${shown} things to decide today`} aside={actions}
       decisions={[...(lead ? [lead] : []), ...first.map((t) => { const who = t.key === "record" ? undefined : whoOf(t.kind), ask = who === NOBODY && people?.may_name === true; return {
         key: t.key, title: t.ask, stake: t.stake, detail: t.why, advice: t.advice, when: t.when, tone: t.late ? "late" as const : t.key.startsWith("soon") ? "soon" as const : undefined, sign: sign(t.kind),
-        who: ask ? "name a person" : who, onName: ask ? () => onName(t.kind.id) : undefined,
+        who: ask ? "nobody yet, name a person" : who, onName: ask ? () => onName(t.kind.id) : undefined,
         about: t.items?.map((i) => ({ key: i.id, name: i.query ? shortTag(i.query) : i.name, title: i.query && subjectOf(i.query) !== tagOf(i.query) ? subjectOf(i.query) : i.text ?? undefined, onOpen: () => onOpen(openItem(t.kind, i)) })),
         go: t.go, onGo: () => onOpen(openKind(t.kind, t.search)),
       }; })]}

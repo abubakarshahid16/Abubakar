@@ -37,7 +37,7 @@ export const limitWords = (id: string, days: number) => LIMITS[id]?.(days) ?? ""
 export const moneyTitle = (t: MoneyTerms) => `What protects us in a contract of ${dollars(t.price_usd)}`;
 type Late = NonNullable<MoneyTerms["late"]>;
 export const lateTitle = () => "What each week of delay takes off the price";
-export const lateNote = (t: Late) => `Late means: not ready for start-up tests${t.from_day ? ` on ${year(t.from_day)}` : " on time"}. An estimate in whole weeks. After week ${t.cap_week} it grows no more, so settle a slipping plan long before.`;
+export const lateNote = (t: Late) => `Late means: not ready for start-up tests${t.from_day ? ` on ${year(t.from_day)}` : " on time"}. An estimate in whole weeks, on the original price. After week ${t.cap_week} it grows no more, so settle a slipping plan long before.`;
 /** The line's points: where the server named a sum, and where a weekly rate changes; the last one is the limit. */
 export function curveOf(t: Late): Array<{ at: number; value: number; words: string; named: boolean }> {
   const at = new Map<number, { value: number; named: boolean }>(t.steps.map((s) => [s.to_week, { value: s.sum_usd, named: false }]));

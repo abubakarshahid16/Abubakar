@@ -2,7 +2,7 @@
 import { expect, it } from "vitest";
 
 import type { WorkKind } from "../../api/dashboardWork";
-import { lateness, openAll, otherWork, standing, standingTitle } from "./standingWords";
+import { inWork, lateness, openAll, otherWork, standing, standingTitle } from "./standingWords";
 
 const TODAY = "2026-03-10";
 const kind = (id: string, over: Partial<WorkKind> = {}): WorkKind => ({
@@ -22,9 +22,13 @@ it("four figures, each with the parts that open its own list", () => {
   expect(late.parts.map((p) => [p.words, p.show])).toEqual([["3 CFCs", "overdue"], ["2 letters", "overdue"]]);
   expect(late.change).toBe("3 of them in the last 7 days");
   expect(soon.change).toBe("the first today");
-  expect(engineer.change).toBe("the oldest came 10 days ago"); // the CFCs' oldest may be one in work: only the TQs' age is sure
+  expect(engineer.change).toBeUndefined(); // the CFCs' oldest may be one in work: no age for the nine together
+  expect(standing(work(TQ, LETTER), TODAY)[2].change).toBe("the oldest came 10 days ago");
+  expect(standing(work({ ...TQ, not_timed: 1 }), TODAY)[2].change).toBeUndefined();
   expect(openAll(w)).toBe(6 + 7 + 6); // what has a reply on record is not open
+  expect(inWork(w)).toBe(1);
   expect(otherWork(w)).toBe("2 reviews wait for a signature.");
+  expect(otherWork(work(kind("deliverable", { page: "deliverables", late: 1, soon: { app: 2, engineer: 0, send: 0, first: TODAY } })))).toBe("1 deliverable is late. 2 deliverables are due within a week.");
 });
 
 it("no figure is made up where nothing is known", () => {
@@ -38,13 +42,15 @@ it("the line at the top draws the conclusion, repeats no figure and never calls 
   expect(standingTitle(work(LETTER, TQ))).toBe("Some answers to the contractor are past their date, and written replies wait for an engineer\u2019s check");
   expect(standingTitle(work(CFC))).toBe("Find out whether the late approved replies went out; other written replies wait for an engineer\u2019s check");
   expect(standingTitle(work(TQ))).toBe("Written replies wait for an engineer\u2019s check");
-  expect(standingTitle(work({ ...TQ, dated: 1 }))).toBe("No known date has passed. Written replies wait for an engineer\u2019s check");
+  expect(standingTitle(work({ ...TQ, dated: 1 }))).toBe("Written replies wait for an engineer\u2019s check");
+  expect(standingTitle(work({ ...LETTER, answer_late: 0, days: [9, 30] }))).toBe("Open questions and letters of the contractor wait for an answer");
   expect(standingTitle(work(kind("TQ")))).toBeNull();
+  expect(standingTitle(work(kind("TQ", { stages: stages(0, 0, 2) })))).toBeNull(); // an approved reply is not called unanswered
 });
 
 it("the chart holds every open one with a date once, and says how many have none", () => {
   const l = lateness(work(CFC, TQ, LETTER))!;
-  expect(l.steps.map((s) => [s.name, s.counts.CFC, s.counts.letter])).toEqual([["Over 4 weeks", 0, 1], ["2 to 4 weeks", 0, 0], ["1 to 2 weeks", 1, 0], ["Up to a week", 2, 1], ["This week", 2, 0], ["Next week", 0, 1], ["Later", 0, 1]]);
+  expect(l.steps.map((s) => [s.name, s.counts.CFC, s.counts.letter])).toEqual([["Over 4 weeks", 0, 1], ["2 to 4 weeks", 0, 0], ["1 to 2 weeks", 1, 0], ["Up to a week", 2, 1], ["Within 7 days", 2, 0], ["8 to 14 days", 0, 1], ["Later", 0, 1]]);
   expect(l.steps.flatMap((s) => Object.values(s.counts)).reduce((a, b) => a + b, 0)).toBe(9);
   expect(l.title).toBe("Most of the late ones are CFCs");
   expect(l.note).toBe("The longest is 41 days late. Open questions and letters by their date. 10 more have no date the app knows.");

@@ -5,7 +5,7 @@ import { expect, it, vi } from "vitest";
 import type { DashboardBrief } from "../../api/dashboardBrief";
 import type { Insight } from "../../api/dashboardInsight";
 import type { WorkKind } from "../../api/dashboardWork";
-import { DecisionPart, SinceLast } from "./ManagerPage";
+import { DecisionPart, ManagerBand, SinceLast } from "./ManagerPage";
 
 const kind = (over: Partial<WorkKind> = {}) => ({ id: "CFC", label: "CFCs", one: "CFC", many: "CFCs", sign: "other", total: 3, stages: { app: 0, engineer: 3, send: 0, record: 0, done: 0 }, late: 0, late_to_send: 0, dated: 0, stopped: 0,
   soon: null, since: null, not_timed: 0, page: "technicalQueries", search: "?kind=CFC", items: [], ...over }) as WorkKind;
@@ -14,7 +14,7 @@ const show = (k: WorkKind, who: Insight | null, onName = vi.fn(), onOpen = vi.fn
 
 it("a decision names who has it; only one who may name a person can press to do it", () => {
   const { onName, onOpen } = show(kind(), people(true));
-  fireEvent.click(screen.getByRole("button", { name: "name a person" }));
+  fireEvent.click(screen.getByRole("button", { name: "nobody yet, name a person" }));
   expect(onName).toHaveBeenCalledWith("CFC");
   fireEvent.click(screen.getByRole("button", { name: "Read the 3 replies" }));
   expect(onOpen).toHaveBeenCalledWith({ view: "technicalQueries", search: "?kind=CFC&show=waiting" });
@@ -23,7 +23,7 @@ it("a decision names who has it; only one who may name a person can press to do 
 it("for others the missing name is only said, a known name is shown, and an unread answer claims nothing", () => {
   show(kind(), people(false));
   expect(screen.getByText("nobody named yet")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "name a person" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "nobody yet, name a person" })).toBeNull();
   show(kind(), people(true, { CFC: "A. Example" }));
   expect(screen.getByText("A. Example")).toBeInTheDocument();
   show(kind(), null);
@@ -45,9 +45,40 @@ it("says what is new since the last visit, in Saudi time, and how much more stan
   const what = ["reply_written", "reply_approved", "query_received", "follow_up_received"];
   const brief = { today: "2026-03-10", changes: what.map((w, i) => ({ at: `2026-03-10T0${8 - i}:30:00Z`, what: w, count: null, ref: `INV-TQ-000${i + 1}`, query_id: String(i) })) } as unknown as DashboardBrief;
   const { rerender } = render(<SinceLast brief={brief} before={null} onOpen={() => undefined} />);
-  expect(screen.getByRole("region", { name: "New since yesterday:" })).toHaveTextContent("And 1 more.");
+  expect(screen.getByRole("region", { name: "New since yesterday:" })).toHaveTextContent("TQ-0004"); // one more is written, not counted
   rerender(<SinceLast brief={brief} before="2026-03-10T08:00:00Z" onOpen={() => undefined} />);
   expect(screen.getByRole("region", { name: "New since the last visit at 11:00:" })).toHaveTextContent("A new reply was written for TQ-0001.");
   rerender(<SinceLast brief={brief} before="2026-03-10T09:00:00Z" onOpen={() => undefined} />);
   expect(screen.getByRole("region", { name: "Nothing new since the last visit at 12:00." })).toBeInTheDocument();
+});
+
+it("the point about money stands first, three decisions at most, and what is left over stays one press away", () => {
+  const stages = { app: 0, engineer: 3, send: 0, record: 0, done: 0 }, onOpen = vi.fn();
+  const kinds = ["TQ", "CFC", "submittal", "deliverable"].map((id) => kind({ id, label: `${id}s`, one: id, many: `${id}s`, stages, page: id === "submittal" ? "review" : id === "deliverable" ? "deliverables" : "technicalQueries" }));
+  const part = (lead?: { key: string; title: string; note: string }) => <DecisionPart work={{ kinds, weeks: [] }} today="2026-03-10" people={null} lead={lead} onName={vi.fn()} onOpen={onOpen} />;
+  const titles = (c: HTMLElement) => [...c.querySelectorAll(".kit-decision h3")].map((h) => h.textContent);
+  const { container, rerender } = render(part());
+  const counted = titles(container), after = () => screen.getAllByRole("button").filter((b) => b.closest(".kit-decide__then")).length;
+  expect(counted).toHaveLength(3);
+  const before = after();
+  rerender(part({ key: "m", title: "Widget letter", note: "The AI\u2019s reading, today at 09:00." }));
+  expect(titles(container)).toEqual(["Widget letter", counted[0], counted[1]]);
+  expect(screen.getByRole("heading", { name: "3 things to decide today" })).toBeInTheDocument();
+  expect(after()).toBe(before + 1); // the third is not lost
+});
+
+it("the band says each figure once and never two things that disagree; every part has its own name and opens its own list", () => {
+  const onOpen = vi.fn(), band = (...kinds: WorkKind[]) => <ManagerBand work={{ kinds, weeks: [] }} today="2026-03-10" eyebrow="" onOpen={onOpen} />;
+  const letter = kind({ id: "letter", one: "letter", many: "letters", label: "Letters", stages: null as never, page: "documents", answer_wanted: 6, answer_late: 2, days: [-9, -2, 3] });
+  const { rerender } = render(band(kind({ late: 1, days: [-1, 0, 4] }), letter));
+  fireEvent.click(screen.getByRole("button", { name: "2 letters, past their date" }));
+  fireEvent.click(screen.getByRole("button", { name: "1 letter, due within a week" }));
+  fireEvent.click(screen.getByRole("button", { name: "1 CFC, past their date" }));
+  expect(onOpen.mock.calls.map((c) => c[0].search)).toEqual(["?kind=LETTER&show=overdue", "?kind=LETTER", "?kind=CFC&show=overdue"]);
+  // letters wait, none late, no question open: nothing says that nothing waits
+  rerender(band({ ...letter, answer_late: 0, days: [3] }));
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Open questions and letters of the contractor wait for an answer");
+  // only a review waits: said once
+  rerender(band(kind({ id: "review", one: "review", many: "reviews", page: "review" })));
+  expect(screen.getByRole("region").textContent!.match(/3 /g)).toHaveLength(1);
 });

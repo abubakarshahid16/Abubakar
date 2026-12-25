@@ -14,6 +14,8 @@ import { Insight } from "../kit/KitInsight";
 import { Decisions, type Decision } from "../kit/KitManager";
 import { Curve, PagePart, Sums, TimeLine, WideAndNarrow } from "../kit/KitStanding";
 import { curveOf, daysTitle, dollars, heldName, heldNote, heldUse, lateNote, lateTitle, NO_LATE, limitWords, missingWords, momentsOf, moneyTitle, paperWord, stepNote, stepRows, where } from "./moneyWords";
+import { PaperSign } from "../kit/PaperSign";
+import { familyOf } from "../register/typeFamily";
 import { openPage } from "../openPage";
 import type { Target } from "./needsYou";
 import { answeredWords, ReadingAsk, Said, useReading } from "./TodayPart";
@@ -74,7 +76,8 @@ export function useMoneyPart(today: string | undefined, onOpen: Open) {
     note: c.proven === false ? "The app could not prove this point from a contract, a letter or a contractor\u2019s question." : undefined,
     who: c.tag || "nobody named yet", why: <Why c={c} by={by} rest={rest} />, ...act }; });
   const at = cards.findIndex((c) => c.when === "Risk");
-  const lead: Decision | undefined = at < 0 ? undefined : { ...cards[at]!, when: "Money at risk" };
+  // it stands apart from the reading, among what is counted: so it says itself whose words it is, of when, and who checks
+  const lead: Decision | undefined = at < 0 ? undefined : { ...cards[at]!, when: "Money at risk", sign: <PaperSign type="contract" family={familyOf("contract")} />, note: `${by}. The contract person checks it before anyone acts.${cards[at]!.note ? ` ${cards[at]!.note}` : ""}` };
   return { money, reading, made, by, lead, cards: cards.filter((_, i) => i !== at) };
 }
 
@@ -82,6 +85,7 @@ export function MoneyPart({ part: { money, reading, made, by, lead, cards } }: {
   const t = reading.today;
   if (!money || (!money.terms && !t)) return null;
   const terms = money.terms, gone = missingWords(money), late = terms?.late ?? null;
+  const held = (terms?.held ?? []).filter((h) => h.id !== "delay" || !late); // the price cut has its own picture
   const said = made ? <Reading t={t!} by={by} /> : null;
   return (
     <PagePart id="money-title" title={TITLE}>
@@ -98,9 +102,9 @@ export function MoneyPart({ part: { money, reading, made, by, lead, cards } }: {
                 </Fold>
               </Insight>
             ) : <Insight testId="money-late" title="What a delay costs is not shown"><Small>{NO_LATE}</Small></Insight>}
-            <Insight testId="money-held" title={moneyTitle(terms)} note={heldNote(terms)}>
-              <Sums rows={terms.held.filter((h) => h.id !== "delay" || !late).map((h) => ({ key: h.id, sum: dollars(h.usd), name: heldName(h.id), words: <>{heldUse(h.id, h.percent, money.missing)}. <Page at={h.at} /></> }))} />
-            </Insight>
+            {held.length > 0 ? <Insight testId="money-held" title={moneyTitle(terms)} note={heldNote(terms)}>
+              <Sums rows={held.map((h) => ({ key: h.id, sum: dollars(h.usd), name: heldName(h.id), words: <>{heldUse(h.id, h.percent, money.missing)}. <Page at={h.at} /></> }))} />
+            </Insight> : null}
           </WideAndNarrow>
           {terms.days.length + terms.limits.length > 0 ? (
             <Insight testId="money-days" title={daysTitle(terms)}>

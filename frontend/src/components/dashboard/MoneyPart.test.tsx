@@ -40,6 +40,9 @@ it("shows what a delay costs, when the next money day comes, and says who acts w
   expect(screen.queryAllByText(/US\$ 100,000/).filter((x) => x.tagName !== "title")).toHaveLength(1); // the largest sum stands once
   const [letter, pipe] = screen.getAllByRole("listitem").filter((li) => li.className.includes("kit-decision"));
   expect(letter).toHaveTextContent("Who: Contracts team");
+  // among the counted decisions it says itself that the AI read it, when, and who checks
+  expect(within(letter!).getByText("The AI\u2019s reading, today at 09:00. The contract person checks it before anyone acts.")).toBeVisible();
+  expect(screen.queryByTestId("money-held")).toBeNull(); // the only sum is the price cut, which has its own picture: no empty box
   // the page itself, with the words marked: the app's own link is pressed, which `AppFileLinks` opens
   const pressed: Array<[string | null, string | undefined, string]> = [];
   const seen = (e: MouseEvent) => { const a = (e.target as Element).closest("a"); if (a) { e.preventDefault(); pressed.push([a.getAttribute("href"), a.dataset.quote, a.title]); } };

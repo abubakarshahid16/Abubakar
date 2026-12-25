@@ -19,7 +19,7 @@ const split = (of: readonly WorkKind[], what: (k: WorkKind) => number) => {
   return parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
 };
 
-export interface Standing { key: "late" | "soon" | "engineer" | "send"; value: number; name: string; parts: Array<{ kind: WorkKind; words: string; /** The filter of the questions' page that holds exactly these. */ show: string }>; none: string; change?: string }
+export interface Standing { key: "late" | "soon" | "engineer" | "send"; value: number; name: string; parts: Array<{ kind: WorkKind; words: string; /** The filter of the questions' page that holds exactly these; the letters' page has one for the late ones (with those whose found reply still needs a yes), and lists the rest by their date. */ show: string }>; none: string; change?: string }
 
 /** All open questions and letters: what each figure is a part of. */
 export const openAll = (work: Work) => sum(asked(work), (k) => (isLetter(k) ? k.answer_wanted ?? 0 : k.stages ? k.stages.app + k.stages.engineer + k.stages.send : 0));
@@ -29,8 +29,9 @@ export function standing(work: Work, today: string): Standing[] {
   const engineer = (k: WorkKind) => k.stages?.engineer ?? 0, send = (k: WorkKind) => k.stages?.send ?? 0;
   const parts = (what: (k: WorkKind) => number, show: string) => all.filter((k) => what(k) > 0).sort((a, b) => what(b) - what(a)).map((k) => ({ kind: k, words: `${n(what(k))} ${nameOf(k, what(k))}`, show }));
   const fresh = sum(all, (k) => inDays(k, -WEEK, -1)), next = all.flatMap((k) => (k.days ?? []).filter((d) => d >= 0)).sort((a, b) => a - b)[0];
-  // the oldest is that of the checks only where nothing else of its kind is open; else no age is claimed
-  const since = questions.filter((k) => engineer(k) > 0 && k.since && k.stages!.app + send(k) === 0).map((k) => k.since!).sort()[0];
+  // an age is claimed only where it is sure for every one counted: nothing else of its kind is open, and none has an unknown day
+  const written = questions.filter((k) => engineer(k) > 0), sure = written.every((k) => k.since && k.stages!.app + send(k) === 0 && !k.not_timed);
+  const since = sure ? written.map((k) => k.since!).sort()[0] : undefined;
   const late = sum(all, lateOf), soon = sum(all, soonOf), old = since ? daysBetween(since, today) : 0;
   return [
     { key: "late", value: late, name: "Past their date", parts: parts(lateOf, "overdue"), none: "none that the app knows of", change: fresh === 0 ? undefined : fresh === late ? "all in the last 7 days" : `${n(fresh)} of them in the last 7 days` },
@@ -46,15 +47,20 @@ export function standingTitle(work: Work): string | null {
   const check = "written replies wait for an engineer\u2019s check";
   if (late > sent) return engineer > 0 ? `Some answers to the contractor are past their date, and ${check}` : "Some answers to the contractor are past their date";
   if (late > 0) return engineer > 0 ? `Find out whether the late approved replies went out; other ${check}` : "Find out whether the late approved replies went out";
-  // that no date has passed is said only where the app knows one
-  return engineer > 0 ? `${all.some((k) => k.dated > 0 || (k.days?.length ?? 0) > 0) ? "No known date has passed. " : ""}${check.charAt(0).toUpperCase()}${check.slice(1)}` : null;
+  if (engineer > 0) return `${check.charAt(0).toUpperCase()}${check.slice(1)}`;
+  // approved replies alone wait for nobody's answer: the headline of the counts says what they need
+  return openAll(work) > sum(all, (k) => k.stages?.send ?? 0) ? "Open questions and letters of the contractor wait for an answer" : null;
 }
 
-/** What waits beside the questions and letters: reviews to sign, deliverables late. */
+/** Of the open ones, those the app or a person still works on: no figure of its own. */
+export const inWork = (work: Work) => sum(asked(work), (k) => k.stages?.app ?? 0);
+
+/** What waits beside the questions and letters: reviews to sign, deliverables late or due soon. */
 export function otherWork(work: Work): string {
   const rest = work.kinds.filter((k) => !isQuestion(k) && !isLetter(k)), signs = sum(rest.filter((k) => k.page === "review"), (k) => k.stages?.engineer ?? 0);
   return [signs > 0 ? `${n(signs)} ${signs === 1 ? "review waits" : "reviews wait"} for a signature.` : "",
     ...rest.map((k) => (k.late > 0 ? `${n(k.late)} ${nameOf(k, k.late)} ${k.late === 1 ? "is" : "are"} late.` : "")),
+    ...rest.map((k) => { const c = soonOf(k); return c > 0 ? `${n(c)} ${nameOf(k, c)} ${c === 1 ? "is" : "are"} due within a week.` : ""; }),
     ...rest.filter((k) => k.page !== "review").map((k) => { const c = (k.stages?.engineer ?? 0) - (k.twice ?? 0); return c > 0 ? `${n(c)} ${nameOf(k, c)} ${c === 1 ? "waits" : "wait"} for an engineer.` : ""; })].filter(Boolean).join(" ");
 }
 
@@ -63,8 +69,8 @@ const STEPS: Array<{ key: string; name: string; from: number; to: number; about:
   { key: "l2", name: "2 to 4 weeks", from: -28, to: -15, about: "2 to 4 weeks late" },
   { key: "l1", name: "1 to 2 weeks", from: -14, to: -8, about: "1 to 2 weeks late" },
   { key: "l0", name: "Up to a week", from: -7, to: -1, about: "up to a week late" },
-  { key: "d0", name: "This week", from: 0, to: 7, about: "due within a week" },
-  { key: "d1", name: "Next week", from: 8, to: 14, about: "due in 8 to 14 days" },
+  { key: "d0", name: "Within 7 days", from: 0, to: 7, about: "due within a week" },
+  { key: "d1", name: "8 to 14 days", from: 8, to: 14, about: "due in 8 to 14 days" },
   { key: "d2", name: "Later", from: 15, to: Infinity, about: "due later" },
 ];
 /** How late what is late is, and how much comes next: every open question and letter with a date, once. null: the server does not send the days, or none has one. */
