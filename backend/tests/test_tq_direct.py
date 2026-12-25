@@ -276,7 +276,7 @@ def test_the_pages_of_the_querys_own_form_stay_closed_once_a_reply_is_on_record(
     with db.connect() as conn:
         correspondence_store.ensure(conn)
         conn.execute("INSERT INTO correspondence_items(document_id,kind,reference,number,state,read_from,recogniser_version,recognised_at) VALUES ('ownform','TQ','TQ-7','7','unanswered','pages','v','x')")
-    monkeypatch.setattr(technical_query_material, "material", lambda *a, **k: ("THE FORM'S WORDS", frozenset({"ownform"})))
+    monkeypatch.setattr(technical_query_material, "material", lambda *_a, **_k: ("THE FORM'S WORDS", frozenset({"ownform"})))
     monkeypatch.setattr(technical_query_records, "for_email", lambda row: {"state": "replied"} if answered else None)
     monkeypatch.setattr(D._Gate, "__call__", lambda self, ids: frozenset(ids))
     seen = []
@@ -322,7 +322,7 @@ def test_the_forms_company_boxes_and_this_querys_own_reply_are_never_given(libra
 
     item, readable = library
     _doc("form", "INV-TQ-0002.pdf", "The contractor asks which plan applies. COMPANY writes: the hidden invented answer.")
-    monkeypatch.setattr(M, "material", lambda conn, query_id, allowed: ("The contractor asks which plan applies.", frozenset({"form"})))
+    monkeypatch.setattr(M, "material", lambda conn, query_id, allowed, **_k: ("The contractor asks which plan applies.", frozenset({"form"})))
     monkeypatch.setattr(M, "form_begun", lambda document_id: True)
     monkeypatch.setattr(D._Gate, "_refusal", lambda self, ids: None)
     seen = []
