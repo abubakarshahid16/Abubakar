@@ -20,7 +20,7 @@ function writtenWords(rows: Letter[], first: boolean): string {
 
 export function LettersBand({ rows, eyebrow }: { rows: Letter[]; eyebrow: string }) {
   const open = of(rows, "open"), late = rows.filter((x) => shows("late", x) && shows("open", x)), written = rows.filter((x) => shows("written", x)), oldest = Math.max(0, ...late.map((x) => x.days_late));
-  const theirs = rows.filter((x) => x.side !== "out"), word = letterWord(theirs), toConfirm = rows.filter((x) => shows("late", x) && shows("confirm", x)).length;
+  const theirs = rows.filter((x) => x.side !== "out"), word = letterWord(theirs), toConfirm = rows.filter((x) => x.days_late > 0 && shows("confirm", x)).length;
   const waiting = late.length + written.filter((x) => x.days_late > 0).length; // past the date and nothing sent, as far as the app knows; each letter once
   const undated = theirs.filter((x) => (shows("open", x) || shows("confirm", x)) && (!x.due || x.due_doubt)).length;
   return (

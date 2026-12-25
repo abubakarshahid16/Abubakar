@@ -35,7 +35,7 @@ export function shows(filter: LetterFilter, x: Letter): boolean {
   if (x.side === "out") return filter === "ours";
   switch (filter) {
     case "open": return x.state === NO_REPLY;
-    case "late": return x.days_late > 0; // a reply that is only written counts too: the same number as the headline and the Dashboard
+    case "late": return x.days_late > 0 && (x.state === NO_REPLY || x.state === WRITTEN); // the contractor still waits: the same number as the headline and the Dashboard
     case "confirm": return x.state === CONFIRM;
     case "written": return x.state === WRITTEN;
     case "done": return x.state !== NO_REPLY && x.state !== CONFIRM && x.state !== WRITTEN;

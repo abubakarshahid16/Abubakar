@@ -16,7 +16,14 @@ from collections import Counter
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
-from . import access, dashboard_work, states, technical_queries, technical_query_inbox, technical_query_records
+from . import (
+    access,
+    dashboard_work,
+    states,
+    technical_queries,
+    technical_query_inbox,
+    technical_query_records,
+)
 from . import document_register as R
 from . import document_register_list as L
 from .db import connect, rows_at_once
@@ -91,12 +98,12 @@ def _letters(scope: access.AccessScope, today) -> dict[str, Any] | None:
             if r["days_late"] and r["state"] == letters.OPEN
         ),
         # a reply written and not sent: the contractor still waits, so the Letters page's headline counts these as well
-        "answer_written": held["counts"].get(letters.WRITTEN, 0),
-        "answer_written_late": sum(1 for r in held["rows"] if r["days_late"] and r["state"] == letters.WRITTEN),
+        "answer_written": sum(1 for r in held["rows"] if r["state"] == letters.WRITTEN and r.get("side") != letters.OUT),
+        "answer_written_late": sum(1 for r in held["rows"] if r["days_late"] and r["state"] == letters.WRITTEN and r.get("side") != letters.OUT),
         "days": [
             (date.fromisoformat(r["due"]) - today).days
             for r in held["rows"]
-            if r["due"] and not r["due_doubt"] and r["state"] in (letters.OPEN, letters.WRITTEN)
+            if r["due"] and not r["due_doubt"] and r.get("side") != letters.OUT and r["state"] in (letters.OPEN, letters.WRITTEN)
         ],
     }
 

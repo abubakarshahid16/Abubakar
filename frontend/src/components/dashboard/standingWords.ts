@@ -20,7 +20,7 @@ const split = (of: readonly WorkKind[], what: (k: WorkKind) => number) => {
   return parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
 };
 
-export interface Standing { key: "late" | "soon" | "engineer" | "send"; value: number; name: string; parts: Array<{ kind: WorkKind; words: string; /** The filter of the questions' page that holds exactly these; the letters' page has one for the late ones (with those whose found reply still needs a yes), and lists the rest by their date. */ show: string }>; none: string; change?: string }
+export interface Standing { key: "late" | "soon" | "engineer" | "send"; value: number; name: string; parts: Array<{ kind: WorkKind; words: string; /** The filter of the questions' page that holds exactly these; the letters' page has one for the late ones, and lists the rest by their date. */ show: string }>; none: string; change?: string }
 
 /** All open questions and letters: what each figure is a part of. */
 export const openAll = (work: Work) => sum(asked(work), (k) => (isLetter(k) ? (k.answer_wanted ?? 0) + (k.answer_written ?? 0) : k.stages ? k.stages.app + k.stages.engineer + k.stages.send : 0));
