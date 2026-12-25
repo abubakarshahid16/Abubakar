@@ -938,6 +938,9 @@ def test_a_right_reply_is_not_doubted_and_a_short_time_line_is_not_missed():
     # a short word in quotation marks is paired before it is left out: what stands between two quotes is no quote
     line = 'Tick "No" for both. If so, write "the invented pump is red" [S1].'
     assert A.unsupported_quotes(line, {1: "the invented pump is red"}) == 0 and A.unsupported_quotes(line, {1: "it is blue"}) == 1
+    # an inch sign opens nothing: the real quote behind it is still read, exactly as before
+    for inch in ('The nozzle is 6", "the valve is purple" [S1].', 'DN 50 (2"), "the valve is purple" [S1].', '2" "the valve is purple" [S1].', 'a "2" "the valve is purple" [S1].', '"a 6" valve is purple" [S1].'):
+        assert A.unsupported_quotes(inch, {1: "the valve is green"}) >= 1
     # the app's own sentence, suggested in a note, is nobody's quotation; in the letter it still is checked
     own = 'write "This reply does not decide cost or time."'
     reply = f"**Company evaluation**\nIt is red. {{}}\n\n{NOTES_HEADING}\n- Decide first: is it red? If not, {{}}"
@@ -945,7 +948,8 @@ def test_a_right_reply_is_not_doubted_and_a_short_time_line_is_not_missed():
     assert A.label_reply_quotes(reply.format("", own), result, "")[1]["not_found"] == 0
     assert A.label_reply_quotes(reply.format(own, "say so."), result, "")[1]["not_found"] == 1
     assert A.label_reply_quotes(reply.format("", 'write "an invented sentence."'), result, "")[1]["not_found"] == 1
-    for said in ("Cost: nothing extra is due under Annex Q, 9.9 [S1].", "Time: no added time, because it was in scope from the start [S2].", "There is no extension of the invented date.", "Time: none."):
+    for said in ("Cost: nothing extra is due under Annex Q, 9.9 [S1].", "Time: no added time, because it was in scope from the start [S2].", "There is no extension of the invented date.", "Time: none.", "Cost, time: none", "Time impact: none.", "Cost - none", "This decision adds no time.", "No extension of time is due."):
         assert K.states(said)
-    for plain in ("Time: This reply does not decide time.", "This reply does not decide cost or time.", "**Cost and time**", "No extension piece is needed on the nozzle.", "Schedule B: the invented valve is red."):
+    for plain in ("Time: This reply does not decide time.", "This reply does not decide cost or time.", "**Cost and time**", "No extension piece is needed on the nozzle.", "Schedule B: the invented valve is red.", "Time: 10 s closing time.", "Time: 30 minutes at test pressure.", "Price: see Schedule C.",
+                  "The valve does not need more time to close than 10 s.", "No extension of the stem is required.", "Give no more time for curing."):  # fmt: skip
         assert not K.states(plain)

@@ -339,12 +339,17 @@ def citations_of(
 
 
 #: A phrase the draft puts in quotation marks (straight or curly double quotes), at least this many characters.
-_QUOTED = re.compile(r'["\u201c]([^"\u201c\u201d\n]*)["\u201d]')
+_QUOTED = re.compile(r'["\u201c]([^"\u201c\u201d\n]{4,}?)["\u201d]')
+#: A short word in quotation marks ("No"): its closing mark never opens the next quote. After a digit the mark is an inch sign and opens nothing.
+_SHORT_WORD = re.compile(r'(?<!\d)["\u201c]([^\W\d_]{1,3})["\u201d]')
 
 
 def _quoted(line: str) -> list[re.Match]:
-    """The quoted phrases of a line of four characters or more. A shorter one ("No") is paired first and then left out, so that its closing mark never opens the next."""
-    return [m for m in _QUOTED.finditer(line) if len(m.group(1)) > 3 and m.group(1).strip()]
+    """The quoted phrases of a line of four characters or more, each where it stands."""
+    if re.search(r"\d[\"\u201d]", line):  # an inch sign may stand in it: every reading counts, so that no quote behind it is missed
+        found = {m.span(): m for text in (line, _SHORT_WORD.sub(r" \1 ", line)) for m in _QUOTED.finditer(text)}
+        return [m for _span, m in sorted(found.items()) if m.group(1).strip()]
+    return [m for m in _QUOTED.finditer(_SHORT_WORD.sub(r" \1 ", line)) if m.group(1).strip()]
 
 
 #: The app's own fixed sentences, which a note may suggest for the letter: nobody's quotation.

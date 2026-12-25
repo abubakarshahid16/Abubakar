@@ -105,7 +105,7 @@ LOOSE_NOTES = "The letter has a line \"Notes\" of its own: check that nothing un
 KEPT_BACK_NOTE = "{n} answer(s) of the library were too long and reached Claude only in part: a page it asked for may not have been read. Ask for the reply again."
 CONTEXT_NOTE = "Named in the letter but no authority for COMPANY's position (a letter, a note, the contractor's own paper): {names}."
 CLAUSE_NOTE = "The clause number was not seen on the page of its source: {names}. Check it."
-LOST_QUOTE_NOTE = "The AI named words that the app did not find on their page. Read the page before you use the sentence that rests on them: {quotes}."
+LOST_QUOTE_NOTE = "The AI quoted words that the app did not find on their page. Read the page before you use the sentence that rests on it: {names}."
 WORK_NOTE = ("Claude opened the documents itself for this reply: {pages} page(s) of {papers} document(s), {seconds} s, no cost. The app checked that each "
              "quote stands on its page, not that it proves the sentence: read the sources.")
 OUTSIDE_NOTE = "Claude also wrote, outside the letter: {words}"
@@ -247,7 +247,7 @@ def _whole_words(text: str, start: int, end: int) -> bool:
     if (text[start].isalnum() and before[-1:].isalnum()) or (text[end - 1].isalnum() and after[:1].isalnum()):
         return False
     if text[start].isdigit() and (re.search(r"[.,]$|\d/$", before) or re.search(r"(?:^|\s)[-+]$", before)) and not (
-        re.search(r"(?:^|\s)-$", before) and re.match(r"\d+-[a-z]+-\d", text[start:])
+        re.search(r"(?:^|\s)-$", before) and re.match(r"\d{2}-[a-z]{2,}-\d{2}", text[start:])
     ):  # the dash of a list before a paper's number ("-99-PAINT-005") is no minus sign
         return False
     if text[start] == "-" and text[start + 1].isdigit() and before[-1:].isalnum():  # the dash of a range is no minus sign
@@ -502,7 +502,7 @@ def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[d
                     basis.append((n, f"- {name}"))
                     context.append(name)
                 elif not s["words"] and s["document_id"] in reader.ids:
-                    lost.append(f"\u201c{' '.join(s['quote'].split())[:300]}\u201d ({name})")
+                    lost.append(name)  # never the words: this note is shown to people who may not open the paper
                 continue
             row = conn.execute("SELECT * FROM query_evidence WHERE id = ?", (stored["evidence_id"],)).fetchone()
             if row["id"] not in [r["id"] for r in rows]:
@@ -549,7 +549,7 @@ def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[d
     if unseen_clauses:
         beside.append(CLAUSE_NOTE.format(names="; ".join(dict.fromkeys(unseen_clauses))))
     if lost:
-        beside.append(LOST_QUOTE_NOTE.format(quotes="; ".join(dict.fromkeys(lost))))
+        beside.append(LOST_QUOTE_NOTE.format(names="; ".join(dict.fromkeys(lost))))
     if lone := lone_numbers("\n".join(letter_lines), f"{texts} {task} " + " ".join(f"{s['page']} {s['clause']}" for n, s in named.items() if n in numbers)):
         beside.append(NUMBERS_NOTE.format(numbers=", ".join(lone[:20])))
     result = {"answer_type": "generated", "answer": "\n".join(out).strip(), "cited": sorted({n for n in numbers.values() if n}), "passages": passages,

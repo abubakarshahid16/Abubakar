@@ -36,10 +36,13 @@ _POSITION = re.compile(
     r"|\b(?:contract[ ]price|price|completion[ ]dates?|delivery[ ]dates?)[ ](?:is|are|will[ ]be|shall[ ]be|will|shall)?[ ]?(?:adjusted|maintained|kept|held|moves?|moved|extended|increased?|increases|reduced|reduces)\b"
     r"|\bchange[ ](?:in|of)[ ](?:the[ ])?scope\b", re.IGNORECASE)  # fmt: skip
 #: The short lines of a reply ("Time: no added time, ..."), missed until 25 Dec 2026: "no more time", "nothing extra is due", "no extension".
-_SHORT = re.compile(r"\b(?:no|not|without|nor|neither|any|gives?|gets?|allows?|grants?)\b[^.;]{0,30}\b(?:added|additional|extra|more|further)[ ]time\b|\bno[ ]extensions?\b(?=\W*$|[ ](?:of|to|is|are|will|shall)\b|[,;:])"
+_SHORT = re.compile(r"\b(?:no|without|nor|any|gives?|allows?|grants?)\b[^.;]{0,20}\b(?:(?:added|additional|extra|further)[ ]time\b|more[ ]time\b(?![ ](?:to|than|for)\b))|\badds?[ ]no[ ](?:costs?|time)\b"
+                    r"|\bno[ ]extensions?\b(?=\W*$|[ ]of[ ](?:the[ ])?(?:\w+[ ]){0,3}(?:time|dates?|schedule|completion)\b|[ ](?:is|are|will[ ]be)[ ](?:due|given|granted|allowed)\b|[,;:])"
                     r"|\bnothing[ ](?:extra|additional|more|further)\b[^.;]{0,30}\b(?:due|paid|payable|owed)\b", re.IGNORECASE)  # fmt: skip
-#: A line that opens with the word itself speaks of it, whatever follows.
-_LABELLED = re.compile(r"^\W*(?:(?:added|additional|extra)[ ])?(?:costs?|time|schedule|price)(?:[ ](?:and|or)[ ](?:costs?|time|schedule|price))?\W{0,3}:\W{0,3}(?=\w)", re.IGNORECASE)
+#: A line that opens with the word itself ("Time impact: none"), where what follows gives or refuses something.
+_LABEL_WORD = r"(?:costs?|time|schedule|price)(?:[ ](?:impacts?|effects?|positions?))?"
+_LABELLED = re.compile(rf"^\W*(?:(?:added|additional|extra)[ ])?{_LABEL_WORD}(?:(?:[ ](?:and|or)[ ]|,[ ]){_LABEL_WORD})?\W{{0,3}}(?::|[ ][-\u2013\u2014][ ])\W{{0,3}}(?=\w)", re.IGNORECASE)
+_GIVES = re.compile(r"\b(?:none|nothing|no|not|nil|zero|unchanged|remains?|stays?|added|additional|extra|more|extensions?|contractor|company)\b", re.IGNORECASE)
 _WHAT = r"(?:cost|price|time|schedule|money)"
 _BOTH = rf"{_WHAT}(?:(?:[ ](?:or|and)|,)[ ]{_WHAT})*"
 #: Whole sentences that decide nothing, closed on purpose: with any other word beside them the sentence is read like every other one (two reviews, 24 Dec 2026: "not yet decided"
@@ -85,8 +88,10 @@ def states(segment: str) -> bool:
     alone = _ITEM.sub("", bare, count=1)
     if _DECIDES_NOTHING.fullmatch(alone) or _REVIEWED_APART.fullmatch(_COST_LEFT_OPEN.sub("", alone, count=1)):  # "any cost or schedule impact is not confirmed by this reply", and nothing else
         return False
-    if label := _LABELLED.match(alone):
-        return not _DECIDES_NOTHING.fullmatch(alone[label.end():])
+    if (label := _LABELLED.match(alone)) and _DECIDES_NOTHING.fullmatch(alone[label.end():]):
+        return False
+    if label and _GIVES.search(alone[label.end():]):
+        return True
     if _SHORT.search(bare):
         return True
     said = " ".join(_QUOTED.sub(" ", _CITED.sub(" ", segment)).split())  # with the names of papers and tests too: "the impact test will not delay the works"
