@@ -732,3 +732,26 @@ def test_one_step_is_recommended_with_what_follows_and_its_day():
     assert "Decide: Ask for a new schedule. (Project manager, by 9 January)" in said and "Why this first: It shows" in said and "Then: Send" in said
     old = chat_analyst.as_text(out | {"decide": {"what": "Fix it.", "who": ""}})  # an answer kept from before
     assert "Decide: Fix it.\n" in old and "Then:" not in old
+
+
+def test_the_reader_gets_the_letters_as_their_page_lists_them(monkeypatch):
+    """The owner's question of 25 Dec 2026, "is the project moving forward": our own newer replies stood only in the list of letters, which nobody read."""
+    from app import letters
+
+    def row(reference, **kw):
+        return {"reference": reference, "side": "in", "dated": "2026-12-18", "subject": "Survey start", "state": letters.OPEN, "due": None, "due_doubt": False, "days_late": 0, "replies": [], "document_id": None} | kw
+
+    scopes = []
+    rows = [row("INV-L-9", replies=[{"reference": "INV-L-10", "step": letters.WRITTEN}], due="2026-12-20", days_late=4), row("INV-L-10", side=letters.OUT, state=letters.WRITTEN, document_id="spec"), row("INV-L-8", subject="Blocked words", document_id="secret")]
+    monkeypatch.setattr(letters, "overview", lambda scope, today: (scopes.append(scope), {"rows": rows})[1])
+    seen: list = []
+    out = ask({}, seen=seen)
+    assert "INV-L-9 | from the contractor | 2026-12-18 | Survey start |" in seen[0] and f"answered by INV-L-10 ({letters.WRITTEN})" in seen[0] and "4 days late" in seen[0] and "paper spec" in seen[0]
+    assert "INV-L-8 | may not be used here" in seen[0] and "Blocked words" not in seen[0]
+    assert scopes[0].allowed_document_ids and not scopes[0].unrestricted and out["analysis"]
+
+    def broken(scope, today):
+        raise RuntimeError("no")
+
+    monkeypatch.setattr(letters, "overview", broken)
+    assert ask({})["analysis"]  # the answer never waits for it

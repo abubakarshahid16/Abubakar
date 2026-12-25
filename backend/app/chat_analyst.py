@@ -77,8 +77,8 @@ How to work:
 - Try to refute your own answer before you give it. What speaks against it goes in "against". When that doubt could change the decision, the headline itself says so ("may", "if the contractor's figure is right"): a reader who sees only the headline must not be surer than you are.
 - Name a question under a finding only when its own words, or our reply to it, say that very thing. Read each one again before you name it, and copy the words that prove it: a question that says something near it, or the opposite, stays out. A short true group is better than a long one.
 - Recommend ONE step: the best one for COMPANY, by what the papers say. Two steps that can follow one another are no choice: the first goes in "what", the next in "then". Never leave the manager an "or". Only when a second decision really excludes the first and is nearly as good, name it in "against" and say that the choice is a judgement: a manager who asks again must not be surprised by other advice.
-- When a letter reserves rights, gives notice of a delay or a cost, or announces a claim, "what" or "then" says how COMPANY protects itself: a written answer within the time the contract gives, what it asks the contractor to prove, and that it accepts no cost and no time before that. Open the clause on notices and claims before you name a time. Contract people write it.
-- When the question is how the project goes, say what is finished, sent or accepted as well as what is late. Begin with the newest letters and reports: a later one can change what an earlier one says. Say in "limits" the date of the newest one you opened, and what is not in the app (a progress report, an accepted schedule).
+- When a letter reserves rights, gives notice of a delay or a cost, or announces a claim, "what" or "then" says how COMPANY protects itself: a written answer within the time the contract gives, what it asks the contractor to prove, and that it accepts no cost and no time before that. Open the clause on notices and claims before you name a time. Contract people write it. When the list of letters shows that our reply already waits for a signature, the step is to read and check that reply, never to write a second one.
+- When the question is how the project goes, say what is finished, sent or accepted as well as what is late. Begin with the newest letters and reports: a later one can change what an earlier one says. Look for formal notices (delay, safety, default) and for work that COMPANY itself changed or took out: say whose order it was, and say "on hold" only of the work that really waits. Say in "limits" the date of the newest one you opened, and what is not in the app (a progress report, an accepted schedule).
 - Before you advise a rule of the contract, read its whole clause and say what it allows for a limited time or as an exception.
 - Use each question's status as the list gives it. A reply that is approved is neither open nor a draft: say "our approved reply". Count open questions without the approved ones.
 - "Closed without a known reply" means that no approval and no sending of our draft is known there. It is no answer of KJO, no ruling and no example to follow: never say that another reply contradicts it or must agree with it. Only an approved or sent reply, a signed form or the contract can prove another reply wrong. The question may have been answered outside the app: say that this is not known.
@@ -473,6 +473,42 @@ def _proven_days(readable: frozenset[str]) -> tuple[str, frozenset[str]]:
     return said, papers
 
 
+#: How many letters the reader gets, the newest first.
+LETTERS_MOST = 150
+
+
+def _letters(user_id: str | None, is_admin: bool, allowed: frozenset[str], attachments: frozenset[str], reader) -> tuple[str, frozenset[str]]:
+    """(the letters as the Letters page lists them, the papers named there). Without it an answer about the project missed our own newer replies
+    (the owner's question of 25 Dec 2026). A letter whose paper may not go out stands there with its number alone."""
+    from . import letters
+    from .access import AccessScope
+
+    scope = AccessScope(user_id=user_id, allowed_document_ids=frozenset(allowed), unrestricted=is_admin, query_attachment_ids=frozenset(attachments))
+    try:
+        rows = letters.overview(scope, inbox.today())["rows"]
+    except Exception as exc:  # noqa: BLE001 - a help for the answer, never its condition
+        log.warning("analyst: the letters were not read (%s)", type(exc).__name__)
+        return "", frozenset()
+    shown = rows[:LETTERS_MOST]
+    held = {r["document_id"] for r in shown if r["document_id"]}
+    may_go = reader._may_go(held)
+    lines = []
+    for r in shown:
+        paper = r["document_id"]
+        if paper and paper not in may_go:
+            lines.append(f"{r['reference']} | may not be used here")
+            continue
+        late = r["days_late"]
+        parts = [r["reference"], "from us" if r["side"] == letters.OUT else "from the contractor" if r["side"] else "sender not known", r["dated"] or "no date", _cut(r["subject"] or "", 140), r["state"] or "",
+                 f"answer due {r['due']}" if r["due"] and not r["due_doubt"] else "", f"{late} day{'' if late == 1 else 's'} late" if late else "",
+                 "answered by " + ", ".join(f"{x['reference']}{f' ({x["step"]})' if x['step'] else ''}" for x in r["replies"][:3]) if r["replies"] else "",
+                 f"paper {paper}" if paper else "its paper is not in the library"]  # fmt: skip
+        lines.append(" | ".join(" ".join(p.split()) for p in parts if p))
+    if len(rows) > len(shown):
+        lines.append(f"({len(rows) - len(shown)} older letters are left out)")
+    return "\n".join(lines), frozenset(may_go)
+
+
 def _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, say, run, with_questions=True, seconds=SECONDS, first=None, picked=(), each=False, facts=None) -> dict[str, Any] | None:
     from . import chat_agentic, learned, technical_query_direct
     from .config import settings
@@ -500,7 +536,8 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
     if picked and not ticked:
         return None
     days, days_from = _proven_days(readable)
-    behind = records.papers | earlier_papers | before_papers | days_from
+    letters_, letters_from = _letters(user_id, is_admin, allowed, attachments, reader) if with_questions else ("", frozenset())
+    behind = records.papers | earlier_papers | before_papers | days_from | letters_from
     reader.given |= behind
     # a reading for everybody (`facts`, the Analysis Hub) stands for days and is written in nobody's own way: it is made from the papers alone
     lessons, their_papers, their_questions, way = learned.beside(question, user_id=user_id, is_admin=is_admin, readable=may_read, files=records.papers) if personal else ([], frozenset(), frozenset(), "")
@@ -512,6 +549,7 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
     task = "\n\n".join(p for p in (
         f"TODAY: {today:%A} {today.isoformat()} (Saudi time)",
         f"THE CONTRACTOR'S QUESTIONS ({len(records.rows)}; TQ and CFC; test records left out; a text that ends with ... is cut: read_question gives it whole):\n{records.text}" if records.rows else "No contractor question is open to this person." if with_questions else NOT_READ_HERE if alone else PAPERS_ONLY,
+        f"THE LETTERS, the newest first, as the Letters page lists them (a letter of ours that waits for a signature has NOT gone out; open a letter's paper before you say what it says):\n{letters_}" if letters_ else "",
         f"Contract papers held in more than one revision; the ones in force are:\n{in_force}\nNever rely on an older one." if in_force else "",
         days,
         f"THE MANAGER TICKED {len(ticked)} PAPER{'' if len(ticked) == 1 else 'S'}: \"it\", \"this\" and \"these\" mean them, and only they can be opened.\n" + "\n".join(reader.line(d) for d in ticked) if ticked else "",
