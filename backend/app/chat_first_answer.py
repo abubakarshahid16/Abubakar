@@ -36,18 +36,22 @@ AHEAD_WORDS = (
     "documents do not say it.\n{found}"
 )
 #: At most this many changes are written out; the rest are counted.
-TOLD = 3
+TOLD = 5
 WORDS_MAX = 220
+#: Words told on each side of a change inside a long sentence.
+AROUND = 6
+MORE_IN_IT = " (and further changes in it)"
 BLOCK_CHANGED = "A chart or diagram of the first answer changed after the check."
 REWRITTEN = "The check changed most of the first answer. Use this one, not the one shown before it."
 
 #: A clause number at the head of a passage or of its section: "7.3.2 Testing". Two levels at least: "7" alone may be any number.
 _CLAUSE = re.compile(r"\s*(?:clause\s+|section\s+)?(\d{1,3}(?:\.\d{1,3}){1,6})(?![\d.]*\d)", re.IGNORECASE)
-_BOLD = re.compile(r"\*\*|__|`|(?<!\w)[*_](?=\w)|(?<=[\w.!?])[*_](?!\w)")
+_BOLD = re.compile(r"(\*\*|__|`)(?=\S)(.+?)(?<=\S)\1|(?<![\w*])([*_])(?=[^\s*_])(.+?)(?<=[^\s*_])\3(?![\w*])")
 #: What stands before a line and is no word of it: a heading's marks, a bullet, an item's number (a sign before a figure is not one).
 _LEAD = re.compile(r"\s*(?:#{1,6}\s+)?(?:(?:[-*\u2022]|\d{1,3}[.)])\s+)?")
 _RULE = re.compile(r"[\s|:-]*\|[\s|:-]*")
 _SENTENCE = re.compile(r"(?<=[.!?])\s+(?=[A-Z(\"'\u201c])")
+_QUOTES = str.maketrans({"\u201c": "'", "\u201d": "'", '"': "'", "\u2018": "'", "\u2019": "'"})
 _UNVERIFIED = "unverified, needs confirmation"
 #: What each part of the first answer rests on, in the screen's own words (`evidenceLabel.tsx`, PLAIN_BASIS). A part that is not confirmed
 #: is not here: such an answer is not shown before its check has ended.
@@ -181,7 +185,7 @@ def _statements(text: str) -> list[_Said]:
         if block is not None:
             block.append(line.strip())
             continue
-        plain = _BOLD.sub("", answer_mod.drop_citations(line))
+        plain = _BOLD.sub(lambda m: m.group(2) or m.group(4), answer_mod.drop_citations(line).translate(_QUOTES))
         if plain.lstrip().startswith("|"):
             if not _RULE.fullmatch(plain):
                 row = " | ".join(" ".join(cell.split()) for cell in plain.strip().strip("|").split("|"))
@@ -194,21 +198,63 @@ def _statements(text: str) -> list[_Said]:
     return out
 
 
-def _cut(words: list[str], start: int) -> str:
-    """The words from a little before the change, both cuts marked."""
-    start = max(0, start - 8)
-    said = " ".join(words[start:])
-    if len(said) > WORDS_MAX:
-        said = said[:WORDS_MAX].rsplit(" ", 1)[0] + " ..."
-    return ("... " if start else "") + said
+def _whole(words: str) -> str:
+    return words if len(words) <= WORDS_MAX else words[:WORDS_MAX].rsplit(" ", 1)[0] + " ..."
 
 
-def _pair(was: list[_Said], now: list[_Said]) -> tuple[str, str]:
-    """Both texts, each beginning just before the first word in which they differ, so that the change is never cut away."""
-    a, b = (" ".join(s.words for s in part if s.words).replace('"', "'").split() for part in (was, now))
-    same = next((n for n, (x, y) in enumerate(zip(a, b, strict=False)) if x != y), min(len(a), len(b)))
-    long = max(len(" ".join(a)), len(" ".join(b))) > WORDS_MAX
-    return _cut(a, same if long else 0), _cut(b, same if long else 0)
+def _both(was: str, now: str) -> tuple[str, str]:
+    """Both texts as they are told: whole when short, else every place in which they differ with the words around it, so that no change
+    is cut away; what is left out is marked, and when even that is too long it is said that more of it changed."""
+    if max(len(was), len(now)) <= WORDS_MAX:
+        return was, now
+    a, b = was.split(), now.split()
+    places: list[list[int]] = []
+    for kind, i, j, k, m in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if kind == "equal":
+            continue
+        if places and i - places[-1][1] <= 2 * AROUND:
+            places[-1][1], places[-1][3] = j, m
+        else:
+            places.append([i, j, k, m])
+
+    def told(words: list[str], spans: list[tuple[int, int]]) -> str:
+        parts = [" ".join(words[max(0, start - AROUND) : end + AROUND]) for start, end in spans]
+        head = "... " if spans[0][0] > AROUND else ""
+        return head + " ... ".join(parts) + (" ..." if spans[-1][1] + AROUND < len(words) else "")
+
+    one, two = told(a, [(p[0], p[1]) for p in places]), told(b, [(p[2], p[3]) for p in places])
+    if max(len(one), len(two)) <= 2 * WORDS_MAX:
+        return one, two
+    first = places[0]
+    return tuple(_whole(told(w, [span])) + MORE_IN_IT for w, span in ((a, (first[0], first[1])), (b, (first[2], first[3]))))  # type: ignore[return-value]
+
+
+def _aligned(was: list[_Said], now: list[_Said]) -> list[tuple[_Said | None, _Said | None]]:
+    """Which statement became which: one by one when there are as many, else by likeness and in order; the rest left or came."""
+    if len(was) == len(now):
+        return list(zip(was, now, strict=True))
+    out: list[tuple[_Said | None, _Said | None]] = []
+    at = 0
+    for old in was:
+        alike = [
+            (difflib.SequenceMatcher(None, old.key.split(), n.key.split(), autojunk=False).ratio(), -k) for k, n in enumerate(now[at:])
+        ]
+        best = max(alike, default=(0.0, 0))
+        if best[0] < 0.5:
+            out.append((old, None))
+            continue
+        out += [(None, n) for n in now[at : at - best[1]]]
+        out.append((old, now[at - best[1]]))
+        at += 1 - best[1]
+    return out + [(None, n) for n in now[at:]]
+
+
+def _told(was: _Said | None, now: _Said | None) -> str:
+    if (was or now).words is None or (now or was).words is None:
+        return BLOCK_CHANGED
+    if was and now:
+        return 'Corrected after the check. First shown: "{}" Now: "{}"'.format(*_both(was.words, now.words))
+    return f'Taken out after the check: "{_whole(was.words)}"' if was else f'Added after the check: "{_whole(now.words)}"'
 
 
 def downgraded(verification: dict | None) -> list[str]:
@@ -223,23 +269,18 @@ def corrections(before: str, after: str) -> list[str]:
     (a changed citation alone changes nothing a person has read)."""
     old, new = _statements(before), _statements(after)
     match = difflib.SequenceMatcher(None, [s.key for s in old], [s.key for s in new], autojunk=False)
-    changes = [(old[a:b], new[c:d]) for kind, a, b, c, d in match.get_opcodes() if kind != "equal"]
+    changes = [pair for kind, a, b, c, d in match.get_opcodes() if kind != "equal" for pair in _aligned(old[a:b], new[c:d])]
     if not changes:
         return []
-    if len(old) > TOLD and match.ratio() < 0.5:
+    if len(old) > TOLD and match.ratio() < 0.5 and len(changes) > TOLD:
         return [REWRITTEN]
-    said = []
-    for was, now in changes[:TOLD]:
-        first_words, last_words = _pair(was, now)
-        if first_words and last_words:
-            said.append(f'Corrected after the check. First shown: "{first_words}" Now: "{last_words}"')
-        elif first_words:
-            said.append(f'Taken out after the check: "{first_words}"')
-        elif last_words:
-            said.append(f'Added after the check: "{last_words}"')
-        if any(s.words is None for s in (*was, *now)):
-            said.append(BLOCK_CHANGED)
-    more = len(changes) - TOLD
-    if more > 0:
-        said.append(f"{more} more part(s) of the first answer changed after the check.")
+    # a changed figure is told before a changed word
+    changes.sort(key=lambda c: _figures(c[0]) == _figures(c[1]))
+    said = [_told(was, now) for was, now in changes[:TOLD]]
+    if len(changes) > TOLD:
+        said.append(f"{len(changes) - TOLD} more statement(s) of the first answer changed after the check: read the whole answer again.")
     return list(dict.fromkeys(said))
+
+
+def _figures(statement: _Said | None) -> list[str]:
+    return re.findall(r"[-+]?\d[\d.,:/]*", statement.key) if statement else []

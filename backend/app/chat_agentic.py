@@ -1108,11 +1108,11 @@ def _investigate(
     if run.cancel.is_set() or result.stopped == "the person stopped it":
         # what the person had been shown stays, with its labels and sources, and says that its second check was not finished
         first = run.first
-        shown = {"answer": first.labelled, "notices": [chat_first_answer.STOPPED_NOTE], "verification": first.verification,
+        shown = {"answer": first.clean, "notices": [chat_first_answer.STOPPED_NOTE], "verification": first.verification,
                  "claims": first.claims, "cited": sorted({c["n"] for c in first.claims})} if first else {}  # fmt: skip
         return {**_REQUIRED, "answer_type": "cancelled", "answer": None, "reason": "stopped by the reader", "cancelled": True,
                 "passages": run.shown_passages(), "steps": _steps(run), "cited": [], "claims": [], "cost_usd": 0.0,
-                "candidates_considered": len(run.sources), "seconds": round(time.time() - started, 3), **_given(run), **shown}  # fmt: skip
+                "candidates_considered": len(run.sources), "seconds": round(time.time() - started, 3), **_given(run), **_pages_read(run), **shown}  # fmt: skip
     # its changes could not be placed and the whole answer came as plain text, not by `finish`: that is the newer one
     late = run.last_text.strip()
     text = late if run.not_placed and _an_answer(late) else run.answer_text or late
@@ -1188,16 +1188,19 @@ def _investigate(
         "rejected_citations": [], "notices": notices,
         "timings": dict(run.timings),  # where the time went, kept with the answer: Claude, the library, and the parts of its searches
     }  # fmt: skip
-    # the pages each document gave the app (its sources and the pages it read whole): page numbers only, for "which pages were read"
+    if run.library_counts:  # the counts code gave this turn: the final step marks a chart equal to them "counted by code"
+        out["library_counts"] = list(run.library_counts)
+    return {**out, **_pages_read(run), **_given(run)}
+
+
+def _pages_read(run: ChatInvestigation) -> dict:
+    """The pages each document gave the app (its sources and the pages it read whole): page numbers only, for "which pages were read"."""
     read: dict[str, set[int]] = {}
     for item in [*run.sources, *run.context]:
         first, last = item.get("page_start"), item.get("page_end")
         if item.get("document_id") and isinstance(first, int):
             read.setdefault(str(item["document_id"]), set()).update(range(first, (last if isinstance(last, int) and last >= first else first) + 1))
-    out["pages_read"] = {doc: sorted(pages) for doc, pages in read.items()}
-    if run.library_counts:  # the counts code gave this turn: the final step marks a chart equal to them "counted by code"
-        out["library_counts"] = list(run.library_counts)
-    return {**out, **_given(run)}
+    return {"pages_read": {doc: sorted(pages) for doc, pages in read.items()}}
 
 
 def _given(run: ChatInvestigation) -> dict:

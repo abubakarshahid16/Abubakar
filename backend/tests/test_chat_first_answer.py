@@ -122,8 +122,8 @@ def test_f3_the_words_of_a_change():
     long = "\n".join(f"Line {n} says one thing." for n in range(6))
     assert said(long, "Something else altogether.") == [chat_first_answer.REWRITTEN]
     many = said("\n".join(f"Row {n} is {n}." for n in range(20)), "\n".join(f"Row {n} is {n if n % 4 else 'x'}." for n in range(20)))
-    assert len(many) == 4 and many[-1].startswith("2 more")
-    assert said("Short.", "word " * 100)[0].endswith(' ..."')  # a cut is marked
+    assert len(many) == 5
+    assert said("Short.", "Short.\n" + "word " * 100)[0].endswith(' ..."')  # a cut is marked
 
 
 @pytest.mark.parametrize(("was", "now"), [
@@ -140,6 +140,60 @@ def test_f3_a_change_at_the_end_of_a_long_sentence_is_told_with_the_changed_word
     start = "The contractor sends the paper to the engineer named in the letter " * 5
     (told,) = chat_first_answer.corrections(f"{start}and the reply comes within 10 days.", f"{start}and the reply comes within 30 days.")
     assert "within 10 days" in told and "within 30 days" in told and told.count("... ") == 2
+
+
+def _all_told(was, now):
+    """Every figure that came or went stands in a notice, or the rest is counted."""
+    return " ".join(chat_first_answer.corrections(was, now))
+
+
+def test_f3_neighbouring_changes_are_told_one_by_one():
+    same = "\n".join(f"- Point {n} stays as it is." for n in range(6))
+    was = [
+        "The coat is 3 mm thick on every joint of the frame and the pipe",
+        "The test takes 4 hours",
+        "The delay costs 10 percent at most",
+        "Spare parts for 2 years",
+    ]
+    now = [
+        "The coat is 4 mm thick on every joint of the frame and the pipe",
+        "The test takes 6 hours",
+        "The delay costs 5 percent at most",
+        "Spare parts for 3 years",
+    ]
+    told = _all_told(same + "\n- " + ".\n- ".join(was), same + "\n- " + ".\n- ".join(now))
+    for figure in ("3 mm", "4 mm", "4 hours", "6 hours", "10 percent", "5 percent", "2 years", "3 years"):
+        assert figure in told
+
+
+def test_f3_every_changed_row_is_told_or_counted():
+    rows = "\n".join(f"| P{n} | {n} bar |" for n in range(1, 21))
+    more = rows
+    for n in range(4, 12):
+        more = more.replace(f"| P{n} | {n} bar |", f"| P{n} | {n}0 bar |")
+    told = chat_first_answer.corrections(rows, more)
+    assert len(told) == 6 and told[-1].startswith("3 more statement(s)")
+
+
+def test_f3_two_changes_in_one_long_sentence_are_both_told():
+    long = (
+        "The contractor pays {} days after the letter "
+        + "and the parties go on with the work as the schedule says " * 5
+        + "with a cap of {} percent of the price."
+    )
+    told = _all_told(long.format(10, 5), long.format(30, 50))
+    assert all(w in told for w in ("10 days", "30 days", "5 percent", "50 percent"))
+
+
+def test_f3_a_changed_word_never_pushes_a_changed_figure_out():
+    was = [f"Part {'abcdefgh'[n]} is grey today" for n in range(7)] + ["The cap is 10 percent"] + [f"Kept line {n}" for n in range(9)]
+    now = [w.replace("grey", "blue").replace("10 percent", "5 percent") for w in was]
+    assert "5 percent" in _all_told("\n".join(was), "\n".join(now))
+
+
+def test_f3_form_alone_is_no_correction():
+    assert chat_first_answer.corrections('**AB_12** says "ten days"', "AB_12 says \u201cten days\u201d.") == []
+    assert chat_first_answer.corrections("Take 10**3 Pa", "Take 103 Pa") != []
 
 
 def test_f3_an_item_taken_out_of_a_numbered_list_is_told_alone():
@@ -204,6 +258,7 @@ def test_f4_a_stopped_answer_names_every_paper_it_was_given_and_its_sources_open
             return super().reason(packet, cancel)
 
     result = ask(Stopped([[finish(RIGHT, POINTS)], [changes()]]))
+    assert "no page read" not in " ".join(chat_agentic.pages_read_notice(result, frozenset({"ctr"})))
     assert result["context_document_ids"] == ["std"] and result["verification"]["verified"] == 1 and result["cited"] == [1]
     shown = chat_presentation.present(result)
     assert [s["n"] for s in shown["sources"]][:1] == [1]
