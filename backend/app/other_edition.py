@@ -6,8 +6,8 @@ is an engineer's decision; code never makes it. What code can say, and says here
 `others` gives the other editions of a paper: company standards with the same number whose printed issue date is another one. A copy set
 aside, a paper marked as replaced and a best practice are no edition, and neither is a file without a date (nothing is guessed).
 `compare` puts one passage beside the other paper's words. It says only what code can prove, about words and never about meaning:
-  same       the passage stands there once, word for word and sign for sign, the words around it are the same too, and no second place says
-             nearly the same with other words
+  same       the passage stands there once, word for word and sign for sign, the words around it are the same too (but for the count of the
+             clauses, which is said), and no second place says nearly the same
   differs    the same words stand there, but not that surely (`words`), or it is worded in another way (`changes`: the first words)
   not found  no place holds most of its words
 ANY DOUBT IS "DIFFERS": a wrong "the same" would keep an engineer from looking. `note` is the sentence a person reads.
@@ -31,7 +31,15 @@ from . import (
 )
 from . import document_register_shown as shown
 
+#: So many words on each side of a passage are looked at.
+_AROUND = 25
 SAME, DIFFERS, NOT_FOUND = "same", "differs", "not found"
+#: What is known of the place where the same words stand.
+ALL = f"and the {_AROUND} words on each side are the same too"
+BUT_NUMBERS = f"and the {_AROUND} words on each side are the same too, but for numbers at the head of a line"
+AROUND = "but what is said around them is not all the same, so look at the place"
+TWICE = "but they, or nearly the same words, stand in more than one place, so look at the place"
+ALONE = "but the words around them could not be compared, so look at the place"
 #: Fewer words than this say nothing about a clause.
 _FEWEST = 6
 #: The part of the passage's words the other paper must hold in one place, to be called the same passage.
@@ -50,8 +58,6 @@ _TOKEN = re.compile(r"\.?\d+(?:[.,/:]\d+)*|[^\W\d_]+|[^\w\s]|_")
 _ENDS = frozenset(".;:,\u2022\u25aa\u25cf\uf0b7")
 #: The number of a clause or of a list entry at the head of a line: another count is no difference in the words around a passage.
 _CLAUSE = re.compile(r"^\s*(?:\d{1,2}(?:\.\d{1,2}){1,5}\.?|\(?[a-z0-9]{1,2}[.)])\s+", re.IGNORECASE)
-#: So many words on each side of a passage are looked at.
-_AROUND = 25
 
 
 @lru_cache(maxsize=20000)
@@ -106,9 +112,8 @@ def words_of(pages: list[tuple[int, str]]) -> Words:
             number = _CLAUSE.match(line)
             count.update(range(len(words), len(words) + (len(_TOKEN.findall(number.group())) if number else 0)))
             for token in _TOKEN.findall(line):
-                # "MW" is not "mW": the letters after a value keep their case
-                unit = bool(words) and len(words) - 1 not in count and words[-1][-1].isdigit() and len(token) <= 4
-                words.append(token if unit else token.casefold())
+                # the first word of a sentence is the word; "MW" is not "mW", and "M" is not "m"
+                words.append(token.casefold() if len(token) > 1 and token.istitle() else token)
                 at.append(page_no)
     out = Words(words)
     out.at, out.count = tuple(at), frozenset(count)
@@ -175,15 +180,16 @@ def _exact(q: Words, words: Words) -> list[int]:
     return [i for i, w in enumerate(words) if w == q[0] and words[i : i + len(q)] == tuple(q)] if q else []
 
 
-def _around(words: Words, at: int, size: int) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    before = [words[i] for i in range(max(0, at - 2 * _AROUND), at) if i not in words.count]
-    after = [words[i] for i in range(at + size, min(len(words), at + size + 2 * _AROUND)) if i not in words.count]
+def _around(words: Words, at: int, size: int, numbers: bool) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """The words before and after a passage; without `numbers`, the ones at the head of a line are left out."""
+    before = [words[i] for i in range(max(0, at - 2 * _AROUND), at) if numbers or i not in words.count]
+    after = [words[i] for i in range(at + size, min(len(words), at + size + 2 * _AROUND)) if numbers or i not in words.count]
     return tuple(before[-_AROUND:]), tuple(after[:_AROUND])
 
 
 def compare(quote: str, there: Words, own: Words = Words(), clause: str | None = None) -> dict | None:
-    """{"is": SAME | DIFFERS | NOT_FOUND, "page", "changes": [(here, there)]}, with "words" when the same words
-    stand there but more is said around them, or a second place says nearly the same; None when the passage is too short to say anything.
+    """{"is": SAME | DIFFERS | NOT_FOUND, "page", "changes": [(here, there)], "words"}; None when the passage is too short to say
+    anything. `words`: the same words stand there, and what is known of the place (`ALL` to `ALONE`); "" when they do not.
     `own`: the paper it was quoted from. `clause`: its clause number, which the other edition may count otherwise. Pure."""
     number = _CLAUSE.match(quote or "")
     if number and clause and number.group().strip(" .\t") == str(clause).strip(" ."):
@@ -193,14 +199,22 @@ def compare(quote: str, there: Words, own: Words = Words(), clause: str | None =
         return None
     places = _places(q, there)
     if not places:
-        return {"is": NOT_FOUND, "page": None, "changes": []}
+        return {"is": NOT_FOUND, "page": None, "changes": [], "words": ""}
     exact = _exact(q, there)
     best = exact[0] if exact else places[0][1]
     page = there.at[best] if best < len(there.at) else None
-    mine = {_around(own, i, len(q)) for i in _exact(q, own)}
-    if len(exact) == 1 and _around(there, best, len(q)) in mine and sum(n >= _NEARLY * len(q) for n, _ in places) == 1:
-        return {"is": SAME, "page": page, "changes": []}
-    return {"is": DIFFERS, "page": page, "words": bool(exact), "changes": [] if exact else _changes(q, there, best)}
+    out = {"is": DIFFERS, "page": page, "changes": [], "words": ""}
+    if not exact:
+        return {**out, "changes": _changes(q, there, best)}
+    mine = _exact(q, own)
+    if len(exact) > 1 or len(mine) > 1 or sum(n >= _NEARLY * len(q) for n, _ in places) > 1:
+        return {**out, "words": TWICE}
+    if not mine:
+        return {**out, "words": ALONE}
+    for numbers, words in ((True, ALL), (False, BUT_NUMBERS)):
+        if _around(there, best, len(q), numbers) == _around(own, mine[0], len(q), numbers):
+            return {**out, "is": SAME, "words": words}
+    return {**out, "words": AROUND}
 
 
 def _changes(q: Words, there: Words, at: int) -> list[tuple[str, str]]:
@@ -261,13 +275,11 @@ def add_to(points: list[dict], readable: frozenset[str]) -> None:
 
 def _sentence(e: dict) -> str:
     page = f" (page {e['page']})" if e.get("page") else ""
-    if e["is"] == SAME:
-        return f"the same words stand there{page}, and the words around them are the same too"
+    if e["words"]:
+        return f"the same words stand there{page}, {e['words']}"
     decides = ": compare the two, an engineer decides which edition governs"
     if e["is"] == NOT_FOUND:
         return "the app did not find this passage there, it may stand there in other words" + decides
-    if e.get("words"):
-        return f"the same words stand there{page}; what is said around them is not all the same, so look at the place"
     said = "; ".join(f"here \u201c{a or 'nothing'}\u201d, there \u201c{b or 'nothing'}\u201d" for a, b in e["changes"])
     return f"it is not worded the same there{page}" + (f", for example {said}" if said else "") + decides
 
@@ -281,19 +293,20 @@ def note(found: list[dict]) -> str:
 
 
 def of_book(document_id: str, points: list[dict]) -> str:
-    """One book's line on the sheet Editions: each other edition with how many quoted clauses say the same there, and which do not."""
+    """One book's line on the sheet Editions: each other edition with how many quoted clauses stand there, and which to look at."""
     by_date: dict[str, dict] = {}
     for p in points:
         if (p.get("books") or [{}])[0].get("id") != document_id:
             continue
         for e in p.get("_editions") or []:
-            held = by_date.setdefault(e["date"], {"same": 0, "not": []})
-            if e["is"] == SAME or e.get("words"):
+            held = by_date.setdefault(e["date"], {"same": 0, "look": [], "not": []})
+            if e["is"] == SAME:
                 held["same"] += 1
             else:
-                held["not"].append(str(p.get("clause") or "no clause number"))
+                held["look" if e.get("words") else "not"].append(str(p.get("clause") or "no clause number"))
+    said = (("look", "with the same words, but look at the place"), ("not", "in other words or not found, to compare by an engineer"))
     return "; ".join(
-        f"edition of {date}: {h['same']} quoted clause(s) with the same words there"
-        + (f", {len(h['not'])} in other words or not found, to compare by an engineer: {', '.join(dict.fromkeys(h['not']))}" if h["not"] else "")
+        f"edition of {date}: {h['same']} quoted clause(s) with the same words, also around them"
+        + "".join(f", {len(h[k])} {words}: {', '.join(dict.fromkeys(h[k]))}" for k, words in said if h[k])
         for date, h in sorted(by_date.items(), reverse=True)
     )

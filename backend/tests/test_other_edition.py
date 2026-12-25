@@ -110,8 +110,33 @@ COATS = "the vessel shall be coated inside with two coats of epoxy"
 ])  # fmt: skip
 def test_other_words_around_the_passage_are_said(own, there):
     got = O.compare(COATS, O.words_of([(2, there.format(COATS))]), O.words_of([(2, own.format(COATS))]))
-    assert got["is"] == O.DIFFERS and got["words"]
+    assert got["is"] == O.DIFFERS and got["words"] == O.AROUND
     assert _compare(COATS, own.format(COATS), own.format(COATS)) == O.SAME
+
+
+@pytest.mark.parametrize(("own", "there"), [
+    ("The test pressure of the shell is\n1.5 MPa at the top.\n{}.", "The test pressure of the shell is\n3.5 MPa at the top.\n{}."),
+    ("The number of anchors is\n10. The base is flat.\n{}.", "The number of anchors is\n24. The base is flat.\n{}."),
+    ("2.5 mm wall and more: {}.", "6.5 mm wall and more: {}."),
+    ("1.6 carbon\n{}.", "3.2 carbon\n{}."),
+])  # fmt: skip
+def test_a_number_at_the_head_of_a_line_is_said(own, there):
+    got = O.compare(COATS, O.words_of([(2, there.format(COATS))]), O.words_of([(2, own.format(COATS))]))
+    assert got["words"] == O.BUT_NUMBERS and "but for numbers" in O._sentence(got)
+
+
+@pytest.mark.parametrize(("quote", "paper", "words"), [
+    ("5.1 The pump shall be tested in the shop. 5.2 The pump shall stand on one base.", "5.1 The pump shall be tested in the shop.\n5.2 The pump shall stand on one base.", O.ALL),
+    ("The design pressure shall be at least 1.6 MPa for the whole system.", "The design pressure shall be at least\n1.6 MPa for the whole system.", O.ALL),
+    (COATS, f"Vessels: {COATS}.\nTanks: {COATS}.", O.TWICE),
+])  # fmt: skip
+def test_two_identical_papers_are_never_said_to_differ(quote, paper, words):
+    there = O.words_of([(2, paper)])
+    assert O.compare(quote, there, there)["words"] == words
+
+
+def test_a_quote_not_found_in_its_own_paper_is_said():
+    assert O.compare(COATS, O.words_of([(2, COATS)]), O.words_of([(2, "another text")]))["words"] == O.ALONE
 
 
 def test_a_word_alone_on_a_line_is_never_taken_for_a_page_head():
@@ -134,8 +159,8 @@ def test_the_note_names_both_dates_and_leaves_the_choice_to_an_engineer(pair):
     assert "\u201c75\u201d, there \u201c105\u201d" in p["other_edition"]
     same = _point("The vessel shall be coated inside with two coats of the epoxy named in the sheet.", clause="3.1")
     O.add_to([same], frozenset(pair))
-    assert "the same words stand there (page 2)" in same["other_edition"] and "engineer" not in same["other_edition"]
-    assert O.of_book("doc_old", [p, same]) == "edition of 2024-10-21: 1 quoted clause(s) with the same words there, 1 in other words or not found, to compare by an engineer: 3.2"
+    assert "the same words stand there (page 2), but" in same["other_edition"] and "engineer" not in same["other_edition"]
+    assert O.of_book("doc_old", [p, same]) == "edition of 2024-10-21: 0 quoted clause(s) with the same words, also around them, 1 with the same words, but look at the place: 3.1, 1 in other words or not found, to compare by an engineer: 3.2"
 
 
 def test_a_paper_the_reader_may_not_open_is_not_hinted_at(pair):

@@ -330,5 +330,5 @@ def test_the_row_says_what_the_quoted_clauses_say_in_the_other_edition(tmp_path,
     columns, rows, widths, _note = crs_editions.sheet(judged, points, [])
     said = {r[0]: r[-1] for r in rows}
     assert len(columns) == len(widths) == len(rows[0])
-    assert said["STD-A-001"] == "edition of 2012-01: 1 quoted clause(s) with the same words there, 1 in other words or not found, to compare by an engineer: 6.2"
+    assert said["STD-A-001"] == "edition of 2012-01: 1 quoted clause(s) with the same words, also around them, 1 in other words or not found, to compare by an engineer: 6.2"
     assert said["STD-B-001"] is None
