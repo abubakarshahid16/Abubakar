@@ -74,6 +74,7 @@ def write(folder, items):
     ("In return COMPANY pays CONTRACTOR the total Contract Price, being US$ ________ (United States Dollars ________).", True), ("CONTRACT PRICE\nLump sum for all work: ________ US Dollars (US$          )", True),
     ("The Contract Price is US$ 9,000,000. A later sum of US$ ______ may be added to the Contract Price.", False), ("The Contract Price is paid monthly. Signed ______ for COMPANY", False), ("A bond of US$ ______ is handed over.", False),
     ("The Contract Price is United States Dollars ________ (US$ ). 3.2 It stands for one hundred percent of the WORK.", True),
+    ("Breakdown of the Contract Price: Item, Description, Price (US$), Remarks", False),
     ("The Contract Price of US$ ______ was nine million.", False), ("The Contract Price stands in Schedule C.", False),
 ))  # fmt: skip
 def test_a_blank_contract_price_is_known_by_its_currency_and_not_by_its_first_words(contract, words, blank):

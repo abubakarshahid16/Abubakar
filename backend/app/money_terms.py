@@ -154,7 +154,7 @@ def _on_page(quote: str, text: str) -> bool:
 #: How a form marks a sum that is still to be written, and the currency that stands directly beside it.
 _BLANK_MARK = r"(?:_{3,}|\.{4,}|\u2026|(?:_ ){2,}|\[[\s_.\u25cf\u2022*x]*\]|\(\s*\))"
 _CURRENCY = r"(?:us ?\$|\$|\busd\b|\b(?:(?:united states|u\.?s\.?|american) )?dollars?\b)"
-_NO_SUM = re.compile(rf"{_CURRENCY}[^\w.\u2026]{{0,4}}(?:{_BLANK_MARK}|\))|{_BLANK_MARK}[^\w]{{0,4}}{_CURRENCY}")
+_NO_SUM = re.compile(rf"{_CURRENCY}(?:[^\w.\u2026]{{0,4}}{_BLANK_MARK}|[^\w.\u2026)]{{0,3}} \))|{_BLANK_MARK}[^\w]{{0,4}}{_CURRENCY}")
 _A_SUM = re.compile(rf"{_CURRENCY}[^\w)]{{0,4}}\d|(?<!\d)(?!(?:19|20)\d\d\b)\d{{4}}|\d[ .]\d{{3}}|\b(?:hundred|thousand|million|billion)\b(?! per ?cent)")
 
 
