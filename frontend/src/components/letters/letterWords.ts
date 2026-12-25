@@ -84,7 +84,7 @@ export const daysLate = (x: Letter) => `${x.days_late} day${x.days_late === 1 ? 
 export const letterWord = (rows: Letter[]) => (rows.some((x) => x.side === null) ? "letter" : "contractor letter");
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-export interface Task { kind: LetterKind; letters: Letter[]; late: number; oldest: Letter; /** Everybody named for them. */ people: string[]; /** Those nobody is named for. */ nameless: Letter[] }
+export interface Task { kind: LetterKind; letters: Letter[]; late: number; oldest: Letter; /** Everybody named for them. */ people: string[]; /** Some of them have only initials from the log. */ marked: boolean; /** Those nobody is named for. */ nameless: Letter[] }
 /** What still needs a reply, by kind: contract and money first, then the kind of the letter that waits longest, then the most late ones. */
 export function tasks(rows: Letter[]): Task[] {
   const longest = [...rows].filter((x) => shows("late", x) && shows("open", x)).sort(byUrgency)[0]?.kind;
@@ -92,12 +92,12 @@ export function tasks(rows: Letter[]): Task[] {
   return KIND_ORDER.map((kind) => {
     const letters = rows.filter((x) => x.kind === kind && shows("open", x)).sort(byUrgency);
     return { kind, letters, late: letters.filter((x) => x.days_late > 0).length, oldest: letters[0],
-      people: [...new Set(letters.flatMap((x) => personWords(x) ?? []))], nameless: letters.filter((x) => !x.person) };
+      people: [...new Set(letters.flatMap((x) => (initials(x) ? [] : x.person ?? [])))], marked: letters.some((x) => initials(x)), nameless: letters.filter((x) => !x.person) };
   }).filter((t) => t.letters.length > 0).sort((a, b) => first(b) - first(a) || b.late - a.late || b.letters.length - a.letters.length);
 }
 
-/** Who has a letter. Initials copied from the log are called that: the app does not know whose they are. */
-export const personWords = (x: Letter) => (x.person && x.person_from_log && !/^(?:ALL|TBD|TBC|NA|NIL|KJO)$/.test(x.person) && /^[A-Z]{2,4}(\s*[/,&]\s*[A-Z]{2,4})*$/.test(x.person) ? `initials in the log: ${x.person}` : x.person);
+/** Initials copied from the log: the app does not know whose they are. The list says that once, not on each row. */
+export const initials = (x: Letter) => (x.person && x.person_from_log && !/^(?:ALL|TBD|TBC|NA|NIL|KJO)$/.test(x.person) && /^[A-Z]{2,4}(\s*[/,&]\s*[A-Z]{2,4})*$/.test(x.person) ? x.person : null);
 
 export interface Week { key: string; name: string; came: number; went: number; /** Of ours: written, but not signed and sent. */ unsent: number }
 /** A letter whose own date cannot be right (read two ways, or still to come by this computer's day) stands in no week. */

@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+from fastapi import HTTPException
 
 from app import (
     access,
@@ -84,15 +85,18 @@ def test_a_reply_goes_once_to_the_one_address_with_the_word_file(google, ai):  #
     assert Q.setting("u1")["sent_today"] == 1
 
 
-def test_what_company_decides_stands_on_top(google, ai):  # noqa: F811
-    ai[1][:] = [_said("COMPANY sends them by [COMPANY to fill in: date]. [S1]", decide=["Who pays? For COMPANY: 7.1.9. [S1]"])]
+def test_the_reply_first_then_what_is_decided_with_yes_and_no_and_the_reasons_behind(google, ai):  # noqa: F811
+    ai[1][:] = [_said("COMPANY sends them by [COMPANY to fill in: date]. [S1]", decide=["Does CONTRACTOR pay? If yes: the letter stays as it is. If no: COMPANY pays. For: 7.1.9 says so. [S1]"])]
     _write()
     _on()
     Q.run_once(google.client)
     mail = google.mail()
     text = mail.get_body(("plain",)).get_content()
     assert mail["Subject"].startswith("NEEDS YOUR DECISION")
-    assert text.index("Who pays?") < text.index("COMPANY sends them by") and "Confirm or fill in this place of the letter: [COMPANY to fill in: date]" in text
+    drawn = mail.get_body(("html",)).get_content()
+    for said in (text, drawn):
+        assert [said.index(x) for x in ("COMPANY sends them by", "Does CONTRACTOR pay?", "the letter stays as it is.", "Point 1. For: 7.1.9 says so.")] == sorted(said.index(x) for x in ("COMPANY sends them by", "Does CONTRACTOR pay?", "the letter stays as it is.", "Point 1. For: 7.1.9 says so."))
+    assert "Confirm or fill in this place of the letter: [COMPANY to fill in: date]" in text
     assert "[S1] Invented Schedule, clause 7.1.9, page 1" in text
 
 
@@ -112,6 +116,70 @@ def test_our_own_letter_an_approved_text_and_an_answered_letter_do_not_go(google
     _write()
     api.approve_draft(KEY, api.ApproveIn(version=1, settled=True), ALL())
     assert Q.run_once(google.client) == 0 and google.sent == []
+
+
+def _press(version=1, again=False):
+    return api.send_draft_for_check(KEY, api.CheckSendIn(version=version, again=again), ALL())
+
+
+def test_a_person_sends_it_by_hand_and_again_but_a_second_click_makes_no_second_mail(google, ai, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(S, "_gmail", google.client)
+    assert api.get_draft(KEY, ALL())["check_send"] is None  # no text yet
+    _write()
+    said = api.get_draft(KEY, ALL())["check_send"]
+    assert not said["can"] and "Administration" in said["why"]
+    with pytest.raises(HTTPException) as no:
+        _press()
+    assert no.value.status_code == 409 and google.sent == []
+    _on()
+    assert api.get_draft(KEY, ALL())["check_send"] == {"can": True, "why": None}
+    assert _press()["check_mails"][0]["state"] == "sent" and google.mail()["To"] == ENGINEER
+    assert Q.run_once(google.client) == 0  # what a person sent does not go again by itself
+    with pytest.raises(HTTPException):
+        _press()
+    with pytest.raises(HTTPException):
+        _press(version=2, again=True)
+    assert len(google.sent) == 1
+    _press(again=True)
+    assert len(google.sent) == 2 and Q.setting("u1")["sent_today"] == 2
+    monkeypatch.setattr(Q, "MOST_A_DAY", 2)
+    with pytest.raises(HTTPException) as full:
+        _press(again=True)
+    assert "most for one day" in full.value.detail and len(google.sent) == 2
+
+
+def test_the_round_that_sent_it_between_two_looks_makes_the_press_send_nothing(google, ai, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(S, "_gmail", google.client)
+    _write()
+    _on()
+    monkeypatch.setattr(letter_check_mail, "_mailed", lambda conn, i, first=iter((False,)), look=letter_check_mail._mailed: next(first, None) is not False and look(conn, i))
+    row = api.letter_asks.add({"rows": [api._one(api._rows(ALL()), KEY)]}, ALL())["rows"][0]
+    assert Q.run_once(google.client) == 1
+    with pytest.raises(letter_check_mail.letter_reply.NotNow):
+        letter_check_mail.press(row, 1, False, "u1")
+    assert len(google.sent) == 1
+
+
+def test_by_hand_the_same_refusals_hold(google, ai, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(S, "_gmail", google.client)
+    _write()
+    _on()
+    with monkeypatch.context() as m:
+        m.setattr("app.claude_approved.is_register_name", lambda name: name == "Invented Schedule B.pdf")
+        with pytest.raises(HTTPException):
+            _press()
+    with monkeypatch.context() as m:
+        m.setattr(settings, "letter_check_mail_enabled", False)
+        with pytest.raises(HTTPException):
+            _press()
+    with pytest.raises(HTTPException) as no:
+        api.send_draft_for_check(KEY, api.CheckSendIn(version=1), access.AccessScope(user_id="u2", allowed_document_ids=ALL().allowed_document_ids))
+    assert no.value.status_code == 403
+    api.approve_draft(KEY, api.ApproveIn(version=1, settled=True), ALL())
+    assert api.get_draft(KEY, ALL())["check_send"] is None
+    with pytest.raises(HTTPException):
+        _press()
+    assert google.sent == []
 
 
 def test_a_reply_that_rests_on_the_register_stays_in_the_app(google, ai, monkeypatch):  # noqa: F811

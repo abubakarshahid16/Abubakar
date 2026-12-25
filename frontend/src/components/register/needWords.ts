@@ -84,6 +84,7 @@ export function emptyWords(flag: RegisterFlag | undefined): string {
   if (flag?.state === "waiting") return "Not read yet";
   if (flag?.state === "not_applicable") return "Not used"; // a letter carries no revision
   if (flag?.state === "by_date") return "By its date";
+  if (flag?.state === "piece") return "Part of a merged file";
   if (unclear(flag)) return "Not certain";
   return !flag || flag.state === "not_yet" ? "Not looked for yet" : "Not found";
 }

@@ -60,6 +60,19 @@ def _rows(*ids: str) -> dict[str, dict]:
     ("SAES-Z-999V _ Editorial Revision_.pdf", "SAES-Z-999V", None),
     ("SAEP-9999 _1_.pdf", "SAEP-9999", None),
     ("99-SAMSS-001.pdf", "99-SAMSS-001", None),
+    (f"{FEED}_02_Widget Interface Plan.pdf", FEED, "02"),
+    (f"{FEED}_02_Rev 03.pdf", FEED, None),
+    (f"{FEED}_02_Jan_2024.pdf", FEED, None),
+    (f"{FEED}_24_Inch Line.pdf", FEED, None),
+    (f"{FEED}_02_Marine Separator Plan.pdf", FEED, "02"),
+    (f"{FEED}_02_Interface Plan Rev 03.pdf", FEED, None),
+    (f"{FEED}_01_Sheet 2.pdf", FEED, None),
+    (f"{FEED}_01_Copy.pdf", FEED, None),
+    (f"{FEED}_01_Pages 1-4.pdf", FEED, None),
+    (f"{FEED}_02_Appendix B.pdf", FEED, None),
+    (f"{FEED}_02_Interface Plan_R03.pdf", FEED, None),
+    (f"{FEED}_02_Interface Plan Revision 03.pdf", FEED, None),
+    (f"{FEED}_05_INCH LINE.pdf", FEED, None),
     # a copy mark, a date, a size or the title's own words is no revision; two statements that differ give none
     (f"{FEED}_1_.pdf", FEED, None),
     (f"{FEED}_24.01.2024.pdf", FEED, None),
@@ -381,3 +394,101 @@ def test_the_route_takes_needs_and_refuses_an_unknown_one():
 
 def test_field_names_are_the_registers():
     assert set(shown.FIELDS) <= set(R.FIELDS)
+
+
+@pytest.mark.parametrize(
+    ("title", "kind"),
+    [
+        ("WIDGET MANAGEMENT PROGRAM (WMP) FOR TEST SITES", "procedure"),
+        ("CROWD DENSITY INDEX (CDI) FOR TEST LINES", "study"),
+        ("ANYCO - MAJOR PROCESS HAZARDS AND SAFETY SYSTEM", "study"),
+        ("ANYCO - PERFORMANCE TEST AND PROCESS GUARANTEE DATA", "specification"),
+        ("POWER CONSUMPTION - TEST SITE", "calculation"),
+        ("WIDGET BOOKLET", "specification"),
+        # an earlier, surer word still decides, and a project's own name decides nothing
+        ("DATA SHEET BOOKLET", "datasheet"),
+        ("INVENTED FIELD DEVELOPMENT PROGRAM", None),
+    ],
+)
+def test_titles_that_named_no_kind_before(title, kind):
+    assert shown.contract_kind(f"{FEED}_00.pdf", title, [(1, "")]) == (kind or "design")
+
+
+@pytest.mark.parametrize("title", ["WIDGET PRICE BOOKLET", "GUARANTEE DATA AND LIQUIDATED DAMAGES"])
+def test_a_paper_with_no_project_number_gets_no_kind_from_the_last_words(title):
+    assert shown.named_kind("x.pdf", title) is None
+
+
+def _piece(child: str, first: int, last: int) -> None:
+    with connect() as c:
+        c.execute(
+            "INSERT INTO merged_pdf_parts (parent_id, part_no, first_page, last_page, method, title, state, child_id)"
+            " VALUES ('whole',?,?,?,'gap','x','written',?)",
+            (first, first, last, child),
+        )
+
+
+def test_loose_sheets_of_a_merged_contract_are_the_contracts_and_miss_nothing():
+    _doc("whole", "all.pdf", "x")
+    _doc("sheet", "Part 9 - merged pages 5-6.pdf", "3 widgets, 40 mm", role=CON)
+    _doc(
+        "other", "Widget sheet.pdf", "3 widgets, 40 mm", role=CON
+    )  # the same words, but not cut from a merged file
+    _doc(
+        "sent", "Part 8 - merged pages 1-4.pdf", "3 widgets, 40 mm", role=SUB
+    )  # a contractor's merged file is no contract
+    _doc(
+        "known", f"{FEED}_01.pdf", FEED_PAGE, role=CON
+    )  # a piece whose own title says what it is keeps its kind and revision
+    for child, first, last in (("sheet", 5, 6), ("sent", 1, 4), ("known", 7, 9)):
+        _piece(child, first, last)
+    rows = _rows("sheet", "other", "sent", "known")
+    assert rows["sheet"]["button"] == "contract"
+    assert not {"kind", "revision"} & set(rows["sheet"]["needs"])
+    assert rows["sheet"]["flags"]["revision"]["state"] == "piece"
+    assert (
+        "pages 5 to 6 of one merged contract file"
+        in rows["sheet"]["flags"]["revision"]["why"]
+    )
+    assert {"kind", "revision"} <= set(rows["other"]["needs"]) and rows["other"][
+        "piece"
+    ] is None
+    assert "revision" in rows["sent"]["needs"] and rows["sent"]["piece"] is None
+    # who may open a paper is decided as before: a loose sheet is of unknown kind there
+    plain = L._kinds(connect(), {"sheet", "known"}, sheets=False)
+    assert plain == {"sheet": "design", "known": "specification"}
+    assert (rows["known"]["button"], rows["known"]["revision"]) == (
+        "specification",
+        "01",
+    )
+
+
+def test_one_page_quoting_another_revision_does_not_hide_the_running_foot():
+    foot = [(n, "Some words\nRev 01") for n in range(1, 7)]
+    quoting = [*foot, (7, "Rev 00\nas the bidder wrote\nRev 01")]
+    assert shown.page_revision(quoting) == ("01", 1)
+    # a cover with only the other one: the foot may be an older paper's
+    assert shown.page_revision([(0, "Rev 02"), *foot]) is None
+    # a cover that carries the old foot and a NEWER revision
+    assert shown.page_revision([(0, "Rev 02\nRev 01"), *foot]) is None
+    # two pages with the other one, a third revision, or a short paper: nothing is decided
+    assert shown.page_revision([*quoting, (8, "Rev 00")]) is None
+    assert shown.page_revision([*quoting, (8, "Rev 02")]) is None
+    assert shown.page_revision([*foot[:3], (4, "Rev 00")]) is None
+
+
+def test_a_revision_beside_the_page_count_is_the_running_foot():
+    assert shown.page_revision([(n, f"Some words\nPage {n} of 3 / Rev 07") for n in (1, 2, 3)]) == ("07", 1)
+    assert shown.page_revision([(1, "Page 1 of 1 / see drawing 5 Rev 07")]) is None
+
+
+def test_loose_sheets_that_name_a_schedule_are_not_that_schedule():
+    _doc("whole", "all.pdf", "x")
+    _doc("comments", "Remarks 3.pdf", "Item\nComment\nWidgets, see Schedule Z Attachment II\nNoted", role=CON)
+    _doc("real", "SCHEDULE Z - Attachment II.pdf", "SCHEDULE Z\nAttachment II\nInvented widgets", role=CON)
+    before = _rows("real")["real"]
+    _piece("comments", 5, 6)
+    _piece("real", 7, 9)
+    rows = _rows("comments", "real")
+    assert rows["comments"]["button"] == "contract" and rows["comments"]["part"] is None
+    assert rows["real"]["part"] == before["part"] is not None and not rows["real"]["also_held"]

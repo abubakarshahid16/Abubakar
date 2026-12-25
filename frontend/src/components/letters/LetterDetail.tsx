@@ -8,12 +8,19 @@ import { Facts, RecordHead, RecordPart } from "../kit/KitInsight";
 import { PaperSign } from "../kit/PaperSign";
 import { LetterAsksPart } from "./LetterAsks";
 import { LetterReplyPart } from "./LetterReply";
-import { calmTitle, daysLate, dueDay, KIND_ORDER, KINDS, textAway } from "./letterWords";
+import { calmTitle, daysLate, dueDay, initials, KIND_ORDER, KINDS, textAway } from "./letterWords";
 
 const itself = (id: string) => `/api/documents/${encodeURIComponent(id)}/original#page=1`; // opens in the app's own viewer (AppFileLinks)
 const record = (id: string) => `/documents?open=${encodeURIComponent(id)}`;
 
-export function LetterDetail({ letter: x, mayChange, onChange, onClose }: { letter: Letter; mayChange: boolean; onChange: (r: Result<Letters>) => void; onClose: () => void }) {
+/** Words of money or contract that code found, said so that they do not contradict what the AI read: the word may stand there without a cost. */
+function signs(x: Letter): string {
+  if (x.signs.length === 0) return "";
+  return x.asks?.stake_none ? `The letter mentions: ${x.signs.join(", ")}. The AI found no cost, delay or claim in it, but a person looks before it goes. ` : `The letter speaks of: ${x.signs.join(", ")}. `;
+}
+
+/** `wide`: the app has written its text, which is read first; what else is known of the letter stands under it. */
+export function LetterDetail({ letter: x, mayChange, onChange, onClose, wide = false }: { letter: Letter; wide?: boolean; mayChange: boolean; onChange: (r: Result<Letters>) => void; onClose: () => void }) {
   const [person, setPerson] = useState(x.person ?? "");
   const [reply, setReply] = useState("");
   const [busy, setBusy] = useState(false);
@@ -22,15 +29,17 @@ export function LetterDetail({ letter: x, mayChange, onChange, onClose }: { lett
   useEffect(() => { title.current?.focus(); }, []); // where the record stands over the list (a phone), the chosen letter comes into view
   const save = async (call: Promise<Result<Letters>>) => { setBusy(true); const r = await call; setBusy(false); setError(r.ok ? null : r.error.message); if (r.ok) onChange(r); return r.ok; };
   const theirs = x.side !== "out", { type, family } = KINDS[x.kind];
+  const asks = theirs && x.asks ? <LetterAsksPart asks={x.asks} documentId={x.document_id} /> : null;
   const replies = x.replies.length > 0 ? <RecordPart title="Replies"><Stack gap={3}>{x.replies.map((r) => <Reply key={r.letter} r={r} busy={busy} mayChange={mayChange} onSay={(yes) => void save(lettersApi.reply(x.letter, r.letter, yes))} />)}</Stack></RecordPart> : null;
   return (
     <>
       <RecordHead number={x.reference} title={calmTitle(x.subject)} titleRef={title} sign={<PaperSign type={theirs ? type : "correspondence"} family={theirs ? family : "unclear"} size="large" />}
-        actions={<>{x.document_id ? <ButtonLink size="sm" variant="primary" href={itself(x.document_id)}>{x.unread ? "Open the file" : "Open the letter"}</ButtonLink> : null}{x.document_id ? <ButtonLink size="sm" href={record(x.document_id)}>In Documents</ButtonLink> : null}<Button size="sm" onClick={onClose}>Close</Button></>} />
+        actions={<>{x.document_id ? <ButtonLink size="sm" variant={wide ? undefined : "primary"} href={itself(x.document_id)}>{x.unread ? "Open the file" : "Open the letter"}</ButtonLink> : null}{x.document_id ? <ButtonLink size="sm" href={record(x.document_id)}>In Documents</ButtonLink> : null}<Button size="sm" onClick={onClose}>{wide ? "Back to the list" : "Close"}</Button></>} />
       {error ? <Notice tone="problem">{error}</Notice> : null}
-      {theirs && x.asks ? <LetterAsksPart asks={x.asks} documentId={x.document_id} /> : null}
+      {wide ? null : asks}
       {replies /* a reply that is there comes before the one the app could write */}
       {mayChange && x.document_id && !x.unread ? <LetterReplyPart letter={x} onMoved={() => void lettersApi.list().then(onChange)} /> : null}
+      {wide ? asks : null}
       {x.due_doubt ? <Notice tone="warn" title="Check the dates">The reply is asked for before the letter&rsquo;s own date. One of the two is wrong, so it is not counted as late. If it is the log, correct it there and load the log again.</Notice> : null}
       <Facts rows={[
         ...(x.state && theirs ? [{ key: "state", name: "Status", value: <StatusChip word={x.state} /> }] : []),
@@ -38,7 +47,7 @@ export function LetterDetail({ letter: x, mayChange, onChange, onClose }: { lett
         ...(theirs ? [{ key: "due", name: "Reply asked for", value: `${dueDay(x)}${x.days_late > 0 ? `, ${daysLate(x)}` : ""}`, missing: !x.due, from: x.due_from ?? undefined }] : []),
         ...(x.document_id && !x.unread ? [] : [{ key: "file", name: "The letter itself", value: x.unread ? "Its file is here, but no letter could be read in it yet" : x.with_question ? "It came by an e-mail that stands among the TQs and CFCs: open it there" : "Not in the app", missing: true }]),
       ]} />
-      {theirs && (x.kind !== "technical" || x.signs.length > 0) ? <Notice tone="quiet" title="A person decides this letter">{x.signs.length > 0 ? `It speaks of: ${x.signs.join(", ")}. ` : ""}The app writes a proposal only; nothing in it is agreed before that person says so.</Notice> : null}
+      {theirs && (x.kind !== "technical" || x.signs.length > 0) ? <Notice tone="quiet" title="A person decides this letter">{signs(x)}The app writes a proposal only; nothing in it is agreed before that person says so.</Notice> : null}
       {x.mails.length > 0 ? <RecordPart title="Came by e-mail"><Stack gap={3}>{x.mails.map((m, i) => <div key={`${m.at}-${i}`}>
         <span>{formatSaudi(m.at)}: {m.subject || "no subject"}</span>
         {m.body?.trim() ? <Fold title="What the e-mail says"><p className="kit-own-lines">{m.body.trim()}</p></Fold> : null}
@@ -49,7 +58,7 @@ export function LetterDetail({ letter: x, mayChange, onChange, onClose }: { lett
           <SelectField id="letter-kind" label="What it is about" value={x.kind} disabled={busy} onChange={(e) => void save(lettersApi.choose(x.letter, { kind: e.target.value as LetterKind }))} hint={x.kind_by_person ? "Set by a person" : "Suggested by the app"}>
             {KIND_ORDER.map((k) => <option key={k} value={k}>{KINDS[k].name}</option>)}
           </SelectField>
-          <TextField id="letter-person" label="Who has it" value={person} maxLength={80} onChange={(e) => setPerson(e.target.value)} />
+          <TextField id="letter-person" label="Who has it" value={person} maxLength={80} onChange={(e) => setPerson(e.target.value)} hint={initials(x) ? "These are initials from your log. Write the name instead and save it." : undefined} />
           <Row><Button size="sm" disabled={busy || person.trim() === (x.person ?? "")} onClick={() => void save(lettersApi.choose(x.letter, { person }))}>Save the name</Button></Row>
           <TextField id="letter-reply" label="Number of the reply" value={reply} onChange={(e) => setReply(e.target.value)} hint="Also a reply sent outside the app, if your log has it" />
           <Row><Button size="sm" disabled={busy || !reply.trim()} onClick={() => void save(lettersApi.reply(x.letter, reply.trim(), true)).then((ok) => { if (ok) setReply(""); })}>Save the reply</Button></Row>

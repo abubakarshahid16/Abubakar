@@ -3,13 +3,13 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Letter, LetterDraft, Letters, LetterText } from "../../api/letters";
 
-const api = vi.hoisted(() => ({ list: vi.fn(), draft: vi.fn(), write: vi.fn(), stopDraft: vi.fn(), edit: vi.fn(), approve: vi.fn(), writeAll: vi.fn() }));
+const api = vi.hoisted(() => ({ list: vi.fn(), draft: vi.fn(), write: vi.fn(), stopDraft: vi.fn(), edit: vi.fn(), approve: vi.fn(), writeAll: vi.fn(), sendForCheck: vi.fn() }));
 vi.mock("../../api/letters", async (original) => ({ ...(await original<object>()), lettersApi: api }));
 import { LetterReplyPart, WriteTheLetters } from "./LetterReply";
 
 const letter = (more: Partial<Letter> = {}) => ({ letter: "99001-ABCDE-XYZ-L-15", side: "in", state: "No reply yet", document_id: "d15", unread: false, draft: null, replies: [], ...more }) as Letter;
 const TEXT: LetterText = {
-  version: 2, subject: "Site access", references: ["Letter 9"], letter: "COMPANY agrees to the visit [S1].\n\n1. The list is missing [S2].", result: null, verdict: null, findings: [], decide: [], notes: ["Ask the gate [S1]."],
+  version: 2, subject: "Site access", references: ["Letter 9"], letter: "COMPANY agrees to the visit [S1].\n\n1. The list is missing [S2].", result: null, verdict: null, findings: [], decide: [], choices: [], notes: ["Ask the gate [S1]."],
   sources: [{ n: 1, document_id: "c1", name: "Invented Terms", page: 12, clause: "7.1", quote: "visits need a list", found: "yes", clause_seen: true }, { n: 2, document_id: null, name: "", page: 3, clause: "", quote: "x", found: "no", clause_seen: false }],
   faults: [], blanks: [], by_person: false, made_at: "2031-12-20T08:00:00Z", made_by: null, seconds: 120, pages: 14, papers: 3, approved_at: null, approved_by: null,
 };
@@ -61,6 +61,10 @@ it("a source opens its page; one that was not found is said, never a link", asyn
   api.draft.mockImplementation(() => ok(draft()));
   render(<LetterReplyPart letter={letter()} />);
   const text = await screen.findByRole("article", { name: "The reply" });
+  expect(within(text).queryByRole("link")).toBeNull(); // first the letter as the contractor reads it
+  expect(text.textContent).toContain("COMPANY agrees to the visit.");
+  expect(text.textContent).toContain("(source 2 not found)");
+  fireEvent.click(screen.getByLabelText("Show the source of each sentence"));
   expect(within(text).getByRole("link").getAttribute("href")).toBe("/api/documents/c1/original#page=12");
   expect(text.textContent).toContain("(source 2 not found)");
 });
@@ -79,7 +83,7 @@ it("open points hold the approval until a person says they are settled; a blank 
   render(<LetterReplyPart letter={letter()} />);
   expect(await screen.findByText("Fill in (1)")).toBeTruthy();
   expect(screen.getByText("the name")).toBeTruthy();
-  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(screen.queryByRole("checkbox", { name: /I have settled/ })).toBeNull();
   expect(button("Approve the words").disabled).toBe(true);
 });
 
@@ -193,4 +197,61 @@ it("says when the reply went out for a check, for which text, and what came back
   expect(await screen.findByText(/Sent by e-mail for a check on .*, this text\. It asks for a decision\.$/)).toBeTruthy();
   expect(screen.getByText("Ask for the older sheet too.")).toBeTruthy();
   expect(screen.getByText(/It is not known whether .*text 1/)).toBeTruthy();
+});
+
+it("a point for KJO is a question with a line for yes and for no; the reasons stand behind a press", async () => {
+  api.draft.mockImplementation(() => ok(draft({}, { decide: ["x"], choices: [{ question: "Give the training?", yes: "the letter names a day.", no: null, more: [["For", "it was asked twice [S1]."]] }] })));
+  render(<LetterReplyPart letter={letter()} />);
+  const part = (await screen.findByRole("heading", { name: "What KJO decides (1)" })).closest("section")!;
+  const point = within(part).getByRole("listitem");
+  expect(point.textContent).toContain("Give the training?Yes: the letter names a day.");
+  expect(point.textContent).not.toContain("No:");
+  const behind = within(part).getByText("Reasons and exact words").closest("details")!;
+  expect(behind.open).toBe(false);
+  expect(behind.textContent).toContain("For: it was asked twice 1.");
+});
+
+it("the steps say what comes next, and a press sends the reply to our own engineer; again only as again", async () => {
+  api.draft.mockImplementation(() => ok(draft({ check_send: { can: true, why: null } }, { blanks: ["[COMPANY to fill in: date]"], decide: ["x"], choices: [{ question: "Give it?", yes: null, no: null, more: [] }] })));
+  api.sendForCheck.mockImplementation(() => ok(draft({ check_send: { can: true, why: null }, check_mails: [{ at: "2031-12-09T08:00:00Z", state: "sent", kind: "decide", version: TEXT.version, answers: [] }] }, { blanks: ["[COMPANY to fill in: date]"], decide: ["x"], choices: [{ question: "Give it?", yes: null, no: null, more: [] }] })));
+  render(<LetterReplyPart letter={letter()} />);
+  const now = async () => (await screen.findByRole("list", { name: "From this text to the letter" })).querySelector("[aria-current]")!.textContent;
+  expect(await now()).toBe("1. Check it by e-mail");
+  expect(screen.getByText("The app never sends a letter to the contractor.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Send to me for checking" }));
+  const again = await screen.findByRole("button", { name: "Send it to me again" });
+  expect(api.sendForCheck).toHaveBeenLastCalledWith(expect.any(String), TEXT.version, false);
+  expect(await now()).toBe("2. KJO decides");
+  expect(screen.getByText(/Not yet: 1 place in the letter is still open/)).toBeTruthy();
+  fireEvent.click(again);
+  await waitFor(() => expect(api.sendForCheck).toHaveBeenLastCalledWith(expect.any(String), TEXT.version, true));
+});
+
+it("a mail that cannot go says why and holds no other step", async () => {
+  api.draft.mockImplementation(() => ok(draft({ check_send: { can: false, why: "The e-mail to your engineer is not set up yet." } }, { blanks: [], decide: [], choices: [], faults: [] })));
+  render(<LetterReplyPart letter={letter()} />);
+  expect((await screen.findByRole("button", { name: "Send to me for checking" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByText("The e-mail to your engineer is not set up yet.")).toBeTruthy();
+  expect(screen.getByRole("list", { name: "From this text to the letter" }).querySelector("[aria-current]")!.textContent).toBe("4. Approve the words");
+});
+
+it("a check by e-mail that never went is not called done, and a text beside a reply on record is only to compare", async () => {
+  api.draft.mockImplementation(() => ok(draft({}, { blanks: [], decide: [], choices: [], faults: [] })));
+  const first = render(<LetterReplyPart letter={letter()} />);
+  const steps = await screen.findByRole("list", { name: "From this text to the letter" });
+  expect(within(steps).getByText(/Check it by e-mail/).textContent).toBe("1. Check it by e-mail");
+  expect(within(steps).getByText(/KJO decides/).textContent).toBe("2. KJO decides (done)");
+  first.unmount();
+  api.draft.mockImplementation(() => ok(draft({}, { approved_at: "2031-12-09T08:00:00Z", blanks: [] })));
+  render(<LetterReplyPart letter={letter({ replies: [{ letter: "XYZ-ABCDE-99001-L-0031", link: "confirmed" }] as unknown as Letter["replies"] })} />);
+  expect(await screen.findByText(/Do not send this text as well/)).toBeTruthy();
+  expect(screen.queryByText(/sign it and send it yourself/)).toBeNull();
+});
+
+it("our own letter that the contractor answered keeps its corrected text to use", async () => {
+  api.draft.mockImplementation(() => ok(draft({ kind: "check" }, { result: "wrong", verdict: "One number is wrong.", blanks: [], decide: [], choices: [], faults: [] })));
+  render(<LetterReplyPart letter={letter({ side: "out", replies: [{ letter: "99001-ABCDE-XYZ-L-15", link: "confirmed" }] as unknown as Letter["replies"] })} />);
+  expect(await screen.findByRole("heading", { name: "Is this letter right?" })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Approve the words" })).toBeTruthy();
+  expect(screen.queryByText(/Do not send this text as well/)).toBeNull();
 });
