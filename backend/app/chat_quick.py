@@ -421,25 +421,16 @@ def _library(asked: list[str], scope) -> dict:
     return {"head": head, "points": points}
 
 
-def letters_wait(scope) -> dict | None:
-    """The letters that need our reply, in one line of the opening; None: none waits. The menu's and the Letters page's own count."""
-    from . import letters
-
-    held = [r for r in letters.overview(scope, inbox.today())["rows"] if r["side"] != letters.OUT and r["state"] == letters.OPEN]
-    late = sum(1 for r in held if r["days_late"])
-    if not held:
-        return None
-    return {"text": f"{_n(len(held), 'letter needs', 'letters need')} our reply{f', {late} past the reply date' if late else ''}", "late": late, "ask": "Which letters need a reply?"}
-
-
 def beside(page: str | None, scope) -> dict | None:
     """What the assistant opens with on a page that is not about the contractor's questions: the same words Chat answers with (None: any other page)."""
-    if page == "review":
+    if page in ("review", "reports"):
         title, part = "Reviews now", _reviews(scope)
     elif page == "letters":
         title, part = "Letters now", _letters(scope, inbox.today())
     elif page in ("documents", "standards"):
         title, part = f"Can the {page} be searched?", _library([page], scope)
+    elif page in ("analysis", "ingestion"):
+        title, part = "Can the documents be searched?", _library(["documents"], scope)
     else:
         return None
     return {"title": title, "head": part["head"], "points": part["points"]}
