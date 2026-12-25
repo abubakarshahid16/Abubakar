@@ -34,9 +34,9 @@ _STANDARD_SHAPE = (r"(?:SAES|SABP)-[A-Z]{1,2}-\d{3}[A-Z]?|(?:SAEP|SAER)-\d{1,5}|
 #: A FEED paper: `<6 digits><letter>-<4 digits>-<2 to 4 letters>-<4 digits>[-<4 digits>][-<3 or 4 digits>]`, the last part never a
 #: year from 1900 to 2039. The end must be a real end: a longer number, or one with a part this shape does not know, is never cut short.
 _FEED = re.compile(rf"^(?P<n>{_FEED_SHAPE})(?<!-19\d\d)(?<!-20[0-3]\d){_END}", re.I)
-#: A company standard ("SAES-Z-999", "SAEP-9999", "99-SAMSS-001", "SAF-99"). Dashes only: "SEC 12" may be a section.
 #: An underscore typed for the dash inside a FEED number ("...-1960_0851-001"): only where a three-digit sheet follows, so it is no revision.
 _SLIP = re.compile(r"^(\d{6}[A-Z]-\d{4}-[A-Z]{2,4}-\d{4})_(?=\d{4}-\d{3}(?![0-9A-Za-z]))", re.I)
+#: A company standard ("SAES-Z-999", "SAEP-9999", "99-SAMSS-001", "SAF-99"). Dashes only: "SEC 12" may be a section.
 _STANDARD = re.compile(rf"^(?P<n>{_STANDARD_SHAPE}){_END}", re.I)
 _PAPER_NUMBER = re.compile(rf"(?<![0-9A-Za-z])(?:{_FEED_SHAPE}|{_STANDARD_SHAPE})", re.I)
 #: The revision of a NUMBERED paper stands right after its number: "_01" as the whole rest of the name ("_1_" is a downloaded copy,
@@ -532,7 +532,7 @@ def read(filename: str, pages: list[tuple[int, str]], listed: tuple | None = Non
     if listed:
         out.setdefault("title", (listed[0], WHERE_LIST.format(n=listed[2])))
         if listed[3]:
-            out["discipline"] = (listed[3], WHERE_LIST.format(n=listed[2]))
+            out["discipline"] = (listed[3][0], WHERE_LIST.format(n=listed[3][1]))
     if "title" not in out and (title := _name_title(filename)):
         out["title"] = (title, WHERE_NAME)
     if revision:
