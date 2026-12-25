@@ -21,6 +21,7 @@ import json
 import logging
 import re
 import secrets
+import textwrap
 import threading
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -443,7 +444,7 @@ def as_html(kind: str, item: dict[str, Any], made: dict[str, Any], points: list[
     latest, name = item["drafts"][-1], _name(item)
     about = technical_query_about.line(item) or str(item.get("title_short") or item.get("subject") or "")
     return technical_query_check_mail_page.page(
-        above=ABOVE, kind=kind, name=name, ref_type=str(item.get("ref_type") or "").upper(), about=R._header(about, 140), due=(said.get("Answer due") or [None])[0],
+        above=ABOVE, kind=kind, name=name, ref_type=str(item.get("ref_type") or "").upper(), about=textwrap.shorten(R._header(about, 5000), 300, placeholder=" \u2026"), due=(said.get("Answer due") or [None])[0],
         how=said["How to answer"], points=points, check=check, question=said["The question"], paras=made["paras"], version=latest["version"],
         notes=said.get(NOTES_FOR_YOU, []), papers=said.get(PAPERS, []))  # fmt: skip
 

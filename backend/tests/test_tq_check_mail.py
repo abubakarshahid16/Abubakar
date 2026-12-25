@@ -580,19 +580,52 @@ def test_the_day_starts_at_midnight_in_saudi_arabia():
     assert M._day_start().endswith("T21:00:00Z") and M._day_start() <= M._z(datetime.now(UTC))
 
 
-def test_the_look_of_the_mail_keeps_every_word_of_the_letter_in_its_order_and_escapes_it():
+def _drawn(paras, **changed):
     import html
     import re
 
     from app import technical_query_check_mail_page as P
+
+    given = dict(above=M.ABOVE, kind=M.DECIDE, name="TQ-1", ref_type="TQ", about="An invented seal", due="31 December 2026", how=["Answer.", "Nothing went out."], points=[], check=[],
+                 question=["1. Is it accepted?"], paras=paras, version=2, notes=["A note."], papers=["[S1] A paper"])  # fmt: skip
+    page = P.page(**{**given, **changed})
+    return page, " ".join(html.unescape(re.sub(r"<[^<>]+>", " ", page)).split())
+
+
+def _para(text, prefix="", bold=False):
     from app.technical_query_return import Para
 
-    said = ["COMPANY accepts plan 53B for pump <b>P-1</b>. Plan 11 gives no barrier liquid, see clause 4.2.", "The second pump stays as it is."]
-    does = ["Correct the data sheet.", "No added cost or time, because clause 1.2 already asks for this seal.", "Send it for review."]
-    paras = [Para([("Company evaluation", True, False)]), *(Para([(x, False, False)]) for x in said), Para([("Resolution / instruction", True, False)]), *(Para([(x, False, False)]) for x in does)]
-    page = P.page(above=M.ABOVE, kind=M.DECIDE, name="TQ-1", ref_type="TQ", about="An invented seal", due="31 December 2026", how=["Answer.", "Nothing went out."],
-                  points=["Decide first: which revision stands."], check=[], question=["1. Is it accepted?"], paras=paras, version=2, notes=["A note."], papers=["[S1] A paper"])  # fmt: skip
-    text = " ".join(html.unescape(re.sub(r"<[^<>]+>", " ", page)).split())
-    places = [text.index(" ".join(x.split())) for x in ("1 point needs your decision", "Which revision stands.", "1. Is it accepted?", *said, *does, "A note.", "[S1] A paper")]
+    return Para([(text, bold, False)], prefix)
+
+
+def test_the_look_of_the_mail_keeps_every_word_of_the_letter_in_its_order_and_escapes_it():
+    letter = [_para("Company evaluation", bold=True), _para("COMPANY accepts plan 53B for pump <b>P-1</b>. Plan 11 gives no barrier liquid, see clause 4.2."), _para("The second pump stays as it is."),
+              _para("Resolution / instruction", bold=True), _para("Correct the data sheet.", "1. "), _para("Fit it at no cost to COMPANY and stop work until then.", "2. "),
+              _para("No added cost or time, because clause 1.2 already asks for this seal."), _para("Next step: send it for review."),
+              _para("Information required from the contractor", bold=True), _para("The seal drawing.", "1. "), _para("Basis", bold=True), _para("Schedule X, clause 1.2.", "- ")]  # fmt: skip
+    page, text = _drawn(letter, points=["Decide first: which revision stands."])
+    said = ["1 point needs your decision", "1. Is it accepted?", "Which revision stands.", "What we decide and why", "COMPANY accepts plan 53B for pump <b>P-1</b>.", "Plan 11 gives no barrier liquid, see clause 4.2.",
+            "The second pump stays as it is.", "What the contractor does next 1. Correct the data sheet.", "2. Fit it at no cost to COMPANY and stop work until then.", "Cost and time No added cost or time, because clause 1.2",
+            "Next step: send it for review.", "What the contractor must send 1. The seal drawing.", "What it rests on - Schedule X, clause 1.2.", "A note.", "[S1] A paper"]  # fmt: skip
+    places = [text.index(x) for x in said]
     assert places == sorted(places) and "<b>P-1</b>" not in page and page.count("Cost and time") == 1
     assert "http" not in page and "<img" not in page and "underline" not in page
+    box = page[page.index("Cost and time"):]
+    assert "Next step" not in box[: box.index("</table>")]  # the title covers the cost sentence alone, not what follows it
+
+
+def test_a_letter_without_headings_is_drawn_whole_and_a_point_keeps_its_minus_sign_and_its_unit():
+    page, text = _drawn([_para("The seal is accepted."), _para("Install it before start-up.")], points=["Decide first -5 or -10 as the lowest temperature.", "Decide first: mm or inch?"])
+    assert "The seal is accepted. Install it before start-up." in text and "What we decide" not in text
+    assert "-5 or -10 as the lowest" in text and "mm or inch?" in text and "Mm or" not in text
+
+
+def test_a_long_subject_is_cut_at_a_word_with_a_mark(monkeypatch):
+    from app import technical_query_about
+
+    seen = {}
+    monkeypatch.setattr(technical_query_about, "line", lambda item: "invented " * 60)
+    monkeypatch.setattr("app.technical_query_check_mail_page.page", lambda **said: seen.update(said) or "")
+    monkeypatch.setattr(M, "sections", lambda *_a: [("How to answer", ["x"], False), ("The question", ["x"], False)])
+    M.as_html(M.READY, {"drafts": [{"version": 1}], "ref": "TQ-1", "ref_type": "TQ"}, {"paras": []}, [], [])
+    assert len(seen["about"]) <= 300 and seen["about"].endswith("invented \u2026")
