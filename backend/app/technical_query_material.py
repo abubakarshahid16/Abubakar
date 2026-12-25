@@ -296,19 +296,11 @@ def form_begun(document_id: str) -> bool:
         return any(written(str(name or ""), seen, _own(conn, query_id)) for query_id, name in queries)
 
 
-def _shows_the_boxes(conn, doc: str) -> bool:
-    """COMPANY's boxes are printed on it, so its words can be told from COMPANY's (`technical_query_company_words`)."""
-    from .technical_query_company_words import names_box
-
-    pages = conn.execute("SELECT page_no, text FROM pages WHERE document_id = ? ORDER BY page_no", (doc,)).fetchall()
-    return any(names_box(line) for text in _as_seen(conn, doc, [int(p[0]) for p in pages], [str(p[1] or "") for p in pages]) for line in text.splitlines())
-
-
 def material(conn, query_id: str, allowed_document_ids, *, answered: bool = False) -> tuple[str, frozenset[str]]:
     """(the material as one labelled text block, the attachment documents it actually carries). ("", {}) when the query has none.
     An attachment the caller may not send, a blocked one and one not read yet are left out and counted, never named; one cut out
-    entirely by the size limit is not declared as carried. `answered`: COMPANY's reply to the query is on record, so a paper that does not
-    print COMPANY's boxes may be that reply (a letter, a badly read scan): it is left out and counted."""
+    entirely by the size limit is not declared as carried. `answered`: COMPANY's reply to the query is on record, so
+    any attachment may be or hold that reply (a letter, a badly read scan, a mixed file): all are left out and counted; the question stays."""
     may = own_attachment_ids(conn, query_id, allowed_document_ids)
     out = _held_out(
         conn, query_id
@@ -350,7 +342,7 @@ def material(conn, query_id: str, allowed_document_ids, *, answered: bool = Fals
         if _blocked(conn, doc):
             blocked += 1
             continue
-        if answered and not _shows_the_boxes(conn, doc):
+        if answered:
             maybe_reply += 1
             continue
         if room <= 200:

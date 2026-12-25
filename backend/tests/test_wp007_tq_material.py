@@ -549,16 +549,11 @@ def test_a_faulty_sentence_never_has_a_decided_reply_decided_again_it_is_labelle
     assert technical_query_auto.QUOTE_LABEL in str(draft) and technical_query_auto.approval_reasons(draft)
 
 
-def test_once_a_reply_is_on_record_only_a_paper_that_prints_companys_boxes_is_given_and_without_its_answer(monkeypatch):
+def test_once_a_reply_is_on_record_no_attachment_is_given_and_the_mail_stays(monkeypatch):
     item, _scope = draft_ready(monkeypatch, docs=("d1",))
-    form = "CONTRACTOR QUERY\nWhich invented rating applies?\nCOMPANY EVALUATION\nInvented answer: class 300.\nCOMPANY RESOLUTION / INSTRUCTION\nInvented order."
-    for doc, name, text in (("a1", "signed reply.pdf", "We confirm the invented answer: class 300."), ("a2", "form.pdf", form)):
-        _attach(item["id"], doc, name, doc * 32)
-        with db.connect() as conn:
-            conn.execute("UPDATE pages SET text=? WHERE document_id=?", (text, doc))
+    _attach(item["id"], "a1", "signed reply.pdf")
     with db.connect() as conn:
-        given, carried = technical_query_material.material(conn, item["id"], frozenset({"d1", "a1", "a2"}), answered=True)
-        before, all_of_it = technical_query_material.material(conn, item["id"], frozenset({"d1", "a1", "a2"}))
-    assert "Which invented rating applies?" in given and "class 300" not in given and carried == frozenset({"a2"})
-    assert "they may hold that answer" in given
-    assert "We confirm" in before and all_of_it == frozenset({"a1", "a2"})  # a query that waits: nothing changes
+        given, carried = technical_query_material.material(conn, item["id"], frozenset({"d1", "a1"}), answered=True)
+        before, all_of_it = technical_query_material.material(conn, item["id"], frozenset({"d1", "a1"}))
+    assert "E-mail 1:" in given and PAGE not in given and "they may hold that answer" in given and carried == frozenset()
+    assert PAGE in before and all_of_it == frozenset({"a1"})  # a query that waits: nothing changes

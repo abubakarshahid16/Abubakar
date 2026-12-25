@@ -392,8 +392,8 @@ def written(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
     from . import technical_query_material as M
 
     scope = A.Investigation(query_id, question, allowed=allowed, attachment_documents=attachment_documents, user_id=user_id, item=item, provider=None)
-    # COMPANY has answered it outside the app: any own paper may be the answered form, whose words only its picture shows. None is opened then.
-    answered = technical_query_records.for_email(item) is not None
+    # COMPANY's reply is on record: any own paper may be that reply, as words or as a picture, so none is given or opened; the question is
+    answered = (technical_query_records.for_email(item) or {}).get("state") == technical_query_records.REPLIED
     with connect() as conn:
         material, own = M.material(conn, query_id, allowed, answered=answered)
     may_open = frozenset(d for d in own if not answered and not M.form_begun(d))  # COMPANY has begun to write in it: its words are given without COMPANY's, never its pages
