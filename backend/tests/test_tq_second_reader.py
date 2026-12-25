@@ -36,7 +36,7 @@ def full(*decisions, **kw):
 
 
 def point(**more):
-    return {"question": "Which flush plan?", "letter": "accepts Plan 11", "better": "Plan 53B", "why": "the service is hazardous", "effect": "unsafe",
+    return {"question": "Which flush plan?", "letter": "accepts Plan 11", "better": "Plan 53B", "why": "the service is hazardous", "effect": "unsafe", "asks": "more",
             "document_id": "spec", "page": 1, "quote": QUOTE, **more}  # fmt: skip
 
 
@@ -140,9 +140,10 @@ def test_s5_a_second_writing_that_fails_leaves_the_first_letter(library, on, aga
     assert "second AI reader" in first and "written again" not in first and "Plan 53B is required" in made["result"]["answer"]
 
 
-def test_s5_the_second_letter_still_with_the_easier_reading_is_said_anew(library, on):
-    run = sessions(full(choice()), json.dumps([point()]), full(choice(used=2)))
-    assert "asks less" in notes_of(draft(*library, run))[0]
+def test_s5_a_new_easier_reading_in_the_second_letter_is_said(library, on):
+    vent = {"question": "Is a vent needed?", "used": 2, "why": "x", "readings": [{"says": "a vent of 50 mm", "asks": "more"}, {"says": "no vent", "asks": "less"}]}
+    run = sessions(full(choice()), json.dumps([point()]), full(choice(), vent))
+    assert "Used: no vent" in notes_of(draft(*library, run))[0]
 
 
 def test_s3_a_field_of_an_objection_brings_no_quote_or_mark_into_the_note():
@@ -155,3 +156,29 @@ def test_s7_the_way_back_is_one_session(library, monkeypatch):
     run = sessions(letter([PLAN, TESTED]))
     draft(*library, run)
     assert len(run.seen) == 1 and run.seen[0]["system"] == D.BRIEF
+
+
+@pytest.mark.parametrize("more", [{"effect": "asks too much"}, {"asks": "less"}, {"effect": "wrong", "asks": ""}])
+def test_s8_a_point_that_would_ask_less_never_goes_back_and_is_an_ordinary_note(library, on, more):
+    run = sessions(full(choice()), json.dumps([point(better="Plan 11 is enough", **more)]))
+    made = draft(*library, run)
+    assert len(run.seen) == 2 and "left as it is" in notes_of(made)[0] and "Plan 11 is enough" in notes_of(made)[0] and not held(made)
+
+
+def test_s9_a_second_letter_with_an_easier_reading_is_not_used(library, on):
+    # the second list calls both readings "more", so its own choice looks like the strictest (first trial, 26 Dec 2026)
+    turned = choice(used=2, readings=[{"says": "Plan 53B for all pumps", "asks": "more"}, {"says": "Plan 11 for small pumps only", "asks": "more"}])
+    run = sessions(full(choice()), json.dumps([point()]), full(turned, evaluation="Plan 11 is accepted [S1]."))
+    made = draft(*library, run)
+    assert len(run.seen) == 3 and "Plan 53B is required" in made["result"]["answer"] and "Plan 11 is accepted" not in made["result"]["answer"]
+    assert "written again" not in notes_of(made)[0] and held(made)
+
+
+def test_s9_the_same_or_a_stricter_reading_in_other_words_is_no_easing():
+    other = {"question": "Is a vent needed?", "used": 1, "why": "x", "readings": [{"says": "a vent of 50 mm", "asks": "same"}]}
+    assert not R.eased([choice()], [other, choice(readings=[{"says": "all pumps get Plan 53B", "asks": "more"}])])
+    assert not R.eased([choice(used=2)], [choice(used=1)]) and not R.eased(None, [choice()]) and not R.eased([choice()], None)
+
+
+def test_s1_an_equal_reading_beside_a_stricter_one_is_no_fault():
+    assert R.faults([choice(used=2, readings=[{"says": "a", "asks": "more"}, {"says": "b", "asks": "same"}])]) == []

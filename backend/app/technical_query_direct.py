@@ -499,20 +499,21 @@ def _second_read(brief: str, whole: str, matter: str, answer, reader, other, *, 
         raise NotWritten(claude_session.STOPPED)
     points = R.objections(looked.text, proven) if looked.ended == claude_session.FINISHED else None
     missing = [] if points is not None else [R.NOT_READ.format(why="its answer could not be read" if looked.ended == claude_session.FINISHED else looked.ended)]
-    lines = [*(R.said(o) for o in points or []), *found, *missing]
+    lines = [*(R.said(o) for o in points or [] if not R.asks_less(o)), *found, *missing]
+    beside = R.advice(points or [])
     answer = replace(answer, text=letter, seconds=answer.seconds + looked.seconds)
     back = R.goes_back(found, points or [])
     if not back:
-        return answer, R.notes(lines)
+        return answer, [*R.notes(lines), *beside]
     once_more = R.BACK.format(points="\n".join(f"- {b}" for b in back), reply=letter)
     new = run(brief, f"{whole}\n\n{once_more}", reader, step=STEP, feature=claude_host.TECHNICAL_QUERY, seconds=SECONDS, stop=stop, heard=heard)
     if stop.is_set():
         raise NotWritten(claude_session.STOPPED)
-    decisions, letter = R.split(new.text)
-    if new.ended != claude_session.FINISHED or not _written_whole(letter):
-        return answer, R.notes(lines)  # the first letter stands, with every point open
+    before, (decisions, letter) = decisions, R.split(new.text)
+    if new.ended != claude_session.FINISHED or not _written_whole(letter) or R.eased(before, decisions):
+        return answer, [*R.notes(lines), *beside]  # the first letter stands, with every point open
     still = [f for f in R.faults(decisions) if f not in found]
-    return replace(new, text=letter, seconds=answer.seconds + new.seconds, kept_back=answer.kept_back + new.kept_back), [*R.notes(still), *R.notes(lines, again=True)]
+    return replace(new, text=letter, seconds=answer.seconds + new.seconds, kept_back=answer.kept_back + new.kept_back), [*R.notes(still), *R.notes(lines, again=True), *beside]
 
 
 def _written_whole(letter: str) -> bool:
