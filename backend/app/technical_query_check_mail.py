@@ -396,6 +396,9 @@ def _name(item: dict[str, Any]) -> str:
     return R._header(item.get("ref_display") or item.get("ref_key") or "Technical query", 80)
 
 
+NOTES_FOR_YOU, PAPERS = "Notes for you, not for the contractor", "The papers behind the marks"
+
+
 def sections(item: dict[str, Any], made: dict[str, Any], points: list[str], check: list[str]) -> list[tuple[str, list[str], bool]]:
     """The mail in order: (heading, its lines, a numbered list?). One home for the text and the HTML of it."""
     from .technical_query_auto import working
@@ -416,14 +419,13 @@ def sections(item: dict[str, Any], made: dict[str, Any], points: list[str], chec
     out.append(("The question", [x.strip() for x in question.split("\n") if x.strip()] or ["See the attached form."], False))
     out.append((f"The reply (version {latest['version']})", [t for p in made["paras"] if (t := p.text().strip())], False))
     if notes := [n for n in _notes(latest) if n not in points and n not in check]:
-        out.append(("Notes for you, not for the contractor", notes, True))
+        out.append((NOTES_FOR_YOU, notes, True))
     if papers := _sources(item, [x for _heading, lines, _numbered in out for x in lines]):
-        out.append(("The papers behind the marks", papers, False))
+        out.append((PAPERS, papers, False))
     return out
 
 
 HEAD = {READY: "READY FOR YOUR CHECK", DECIDE: "NEEDS YOUR DECISION"}
-_COLOUR = {READY: "#0f6b4f", DECIDE: "#a33a00"}
 
 
 def as_text(kind: str, name: str, parts: list[tuple[str, list[str], bool]]) -> str:
@@ -433,19 +435,17 @@ def as_text(kind: str, name: str, parts: list[tuple[str, list[str], bool]]) -> s
     return "\n".join(out)
 
 
-def as_html(kind: str, name: str, parts: list[tuple[str, list[str], bool]]) -> str:
-    def block(lines: list[str], numbered: bool) -> str:
-        if numbered:
-            return '<ol style="margin:0;padding-left:22px">' + "".join(f'<li style="margin:0 0 8px">{html.escape(x)}</li>' for x in lines) + "</ol>"
-        return "".join(f'<p style="margin:0 0 8px">{html.escape(x)}</p>' for x in lines)
+def as_html(kind: str, item: dict[str, Any], made: dict[str, Any], points: list[str], check: list[str]) -> str:
+    """The same parts drawn (`technical_query_check_mail_page`)."""
+    from . import technical_query_about, technical_query_check_mail_page
 
-    mark = f"border-left:4px solid {_COLOUR[kind]};padding-left:14px"
-    body = "".join(f'<h2 style="font-size:15px;margin:22px 0 8px">{html.escape(h)}</h2><div style="{mark if h.startswith(("Decide", "Look at")) else ""}">{block(lines, numbered)}</div>' for h, lines, numbered in parts)
-    return (
-        f'<html><body style="margin:0;background:#ffffff"><p style="color:#5b6673;font:12px Arial,sans-serif;margin:16px">--- {ABOVE} ---</p>'
-        '<div style="max-width:720px;margin:0 16px 24px;font:14px/1.55 Arial,Helvetica,sans-serif;color:#1b2733">'
-        f'<div style="background:{_COLOUR[kind]};color:#ffffff;padding:14px 18px;font-size:18px;font-weight:bold">{HEAD[kind]}'
-        f'<div style="font-size:14px;font-weight:normal;margin-top:2px">{html.escape(name)}</div></div>{body}</div></body></html>')  # fmt: skip
+    said = {heading: lines for heading, lines, _numbered in sections(item, made, points, check)}
+    latest, name = item["drafts"][-1], _name(item)
+    about = technical_query_about.line(item) or str(item.get("title_short") or item.get("subject") or "")
+    return technical_query_check_mail_page.page(
+        above=ABOVE, kind=kind, name=name, ref_type=str(item.get("ref_type") or "").upper(), about=R._header(about, 140), due=(said.get("Answer due") or [None])[0],
+        how=said["How to answer"], points=points, check=check, question=said["The question"], paras=made["paras"], version=latest["version"],
+        notes=said.get(NOTES_FOR_YOU, []), papers=said.get(PAPERS, []))  # fmt: skip
 
 
 def compose(item: dict[str, Any], made: dict[str, Any], *, to: str, code: str) -> tuple[bytes, str]:
@@ -458,7 +458,7 @@ def compose(item: dict[str, Any], made: dict[str, Any], *, to: str, code: str) -
     message["Subject"] = f"{'NEEDS YOUR DECISION' if points else 'Please check'}: reply to {name} [check {code}]".replace("=?", " ")
     message["Date"] = formatdate(localtime=True)
     message.set_content(as_text(kind, name, parts))
-    message.add_alternative(as_html(kind, name, parts), subtype="html")
+    message.add_alternative(as_html(kind, item, made, points, check), subtype="html")
     message.add_attachment(Path(made["path"]).read_bytes(), maintype="application", subtype="pdf" if made["kind"] == "pdf" else R.WORD_MEDIA.split("/", 1)[1],
                            filename=R._header(made["filename"], 120))  # fmt: skip
     return message.as_bytes(policy=policy.EmailPolicy(max_line_length=998)), kind

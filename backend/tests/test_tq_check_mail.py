@@ -151,7 +151,7 @@ def test_an_open_point_is_said_on_top_and_never_looks_finished(google, monkeypat
     raw, kind = M.compose(*M.made_for("q1", ADMIN), to=ENGINEER, code="0123456789")
     mail = email.message_from_bytes(raw, policy=policy.default)
     page = mail.get_body(("html",)).get_content()
-    assert kind == M.READY and mail["Subject"].startswith("Please check") and "READY FOR YOUR CHECK" in page and "Write OK" in page
+    assert kind == M.READY and mail["Subject"].startswith("Please check") and "Ready for your check" in page and "Write OK" in page
     assert "Look at these sentences first" in page and "cost or time" in page and "Keep" not in page
 
 
@@ -578,3 +578,21 @@ def test_no_address_and_no_word_of_the_mail_reach_a_log_or_the_history(google, c
 
 def test_the_day_starts_at_midnight_in_saudi_arabia():
     assert M._day_start().endswith("T21:00:00Z") and M._day_start() <= M._z(datetime.now(UTC))
+
+
+def test_the_look_of_the_mail_keeps_every_word_of_the_letter_in_its_order_and_escapes_it():
+    import html
+    import re
+
+    from app import technical_query_check_mail_page as P
+    from app.technical_query_return import Para
+
+    said = ["COMPANY accepts plan 53B for pump <b>P-1</b>. Plan 11 gives no barrier liquid, see clause 4.2.", "The second pump stays as it is."]
+    does = ["Correct the data sheet.", "No added cost or time, because clause 1.2 already asks for this seal.", "Send it for review."]
+    paras = [Para([("Company evaluation", True, False)]), *(Para([(x, False, False)]) for x in said), Para([("Resolution / instruction", True, False)]), *(Para([(x, False, False)]) for x in does)]
+    page = P.page(above=M.ABOVE, kind=M.DECIDE, name="TQ-1", ref_type="TQ", about="An invented seal", due="31 December 2026", how=["Answer.", "Nothing went out."],
+                  points=["Decide first: which revision stands."], check=[], question=["1. Is it accepted?"], paras=paras, version=2, notes=["A note."], papers=["[S1] A paper"])  # fmt: skip
+    text = " ".join(html.unescape(re.sub(r"<[^<>]+>", " ", page)).split())
+    places = [text.index(" ".join(x.split())) for x in ("1 point needs your decision", "Which revision stands.", "1. Is it accepted?", *said, *does, "A note.", "[S1] A paper")]
+    assert places == sorted(places) and "<b>P-1</b>" not in page and page.count("Cost and time") == 1
+    assert "http" not in page and "<img" not in page and "underline" not in page
