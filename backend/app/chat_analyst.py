@@ -673,7 +673,7 @@ def checked(text: str, records: Listed, reader, task: str) -> dict[str, Any] | N
     told = " ".join([out["headline"], out["why"], out["decide"]["what"], out["against"], *(f"{c['title']} {c['text']} {c['tag']}" for c in cards)])
     held = " ".join([task, *texts, " ".join(map(str, counts))])
     unproven = [n for n in D.lone_numbers(told, held) if not _rounded(n, told, held)]
-    out["sums"] = sums = _worked_out(raw.get("sums"), [n for n in unproven if not _scaled(n, told)], " ".join(texts))
+    out["sums"] = sums = _worked_out(raw.get("sums"), [n for n in unproven if not _not_in_full(n, told)], " ".join(texts))
     unproven = [n for n in unproven if n not in {s["result"] for s in sums}]
     counts |= {len(c["questions"]) for c in cards} | {p["count"] for p in (chart or {"parts": []})["parts"]}
     out["uncounted"] = list(dict.fromkeys(raw for raw, n in _claims(_NAMED.sub("it", told)) if n not in counts))[:8]
@@ -706,9 +706,16 @@ _TURNS = frozenset({7.0, 12.0, 24.0, 100.0, 365.0, 1000.0, 1000000.0})
 _DOES = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv}
 
 
-def _scaled(raw: str, told: str) -> bool:
-    """The answer writes a scale or a percent after this number ("2.4 million", "2.4k"): a sum that gives 2.4 does not prove it."""
-    return bool(re.search(rf"(?i)(?<![\w.,]){re.escape(raw)}(?:[a-z%]|[\s*_\-\u2010-\u2013]{{1,4}}(?:%|(?:per\s*cent|percent|hundreds?|thousands?|millions?|billions?|trillions?|lakhs?|crores?|dozens?|[kmb]|mn|mm|mil|bn|tn)\b))", told))
+_SCALES = r"(?:%|(?:per\s*cent|percent\w*|pct|hundreds?|thousands?|millions?|billions?|trillions?|lakhs?|crores?|dozens?|[kmb]|mn|mm|mil|mln|mio|bn|tn|m(?:usd|sar|eur))\b)"
+
+
+def _not_in_full(raw: str, told: str) -> bool:
+    """Only an amount written out in full (1,000 or more, no scale after it) can be proven by a sum: a sum that gives 2.4 says nothing of
+    "2.4 million", "USD2.4 to 2.6 million" or "2.4 (million)", and no list of such ways of writing is ever whole."""
+    n = numparse.as_number(raw)
+    gap = r"[\s*_`()\-\u2010-\u2013]{0,6}"
+    after = rf"{gap}(?:(?:to|and|or){gap})?(?:[\d.,]{{1,15}}{gap})?(?:(?:usd|sar|eur|kwd){gap})?{_SCALES}"
+    return n is None or abs(n) < 1000 or bool(re.search(rf"(?i)(?<![\d.,]){re.escape(raw)}{after}", told))
 
 
 def _worked_out(said: Any, unproven: list[str], held: str) -> list[dict[str, Any]]:
