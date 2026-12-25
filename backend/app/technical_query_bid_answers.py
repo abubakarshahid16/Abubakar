@@ -70,7 +70,7 @@ def entries(conn, contracts: list[str]) -> list[dict]:
         return []
     known: dict[str, dict] = {}
     for r in conn.execute(
-        f"SELECT document_id, page_start, page_end, text FROM chunks WHERE retrievable=1 AND document_id IN ({marks}) ORDER BY document_id, ordinal",
+        f"SELECT document_id, page_start, page_end, text FROM chunks WHERE retrievable IN (1, 2) AND document_id IN ({marks}) ORDER BY document_id, ordinal",
         contracts,
     ):
         text = str(r[3] or "").strip()

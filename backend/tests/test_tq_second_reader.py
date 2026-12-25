@@ -1,0 +1,157 @@
+"""The decision of a TQ / CFC reply is checked (`technical_query_second_reader`, 26 Dec 2026). Invented papers and queries only; no model.
+
+  S1 code sees an easier reading in use, and a list that is missing or cannot be read; the strictest or an equal reading is no fault;
+  S2 the list of decisions never stands in the stored reply;
+  S3 a proven objection goes back to the writer once, and stays the first note, which holds approval, also after the second writing;
+  S4 an objection whose words are not on the page does not go back, and still holds;
+  S5 a second reading that fails holds and loses no letter; a second writing that fails leaves the first letter;
+  S6 the second reader opens no paper the person may not read, and gets no earlier decision as an example;
+  S7 with the way-back switch off there is one session and the old brief."""
+
+# ruff: noqa: F811 - `library` is the shared fixture
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from app import claude_session, technical_query_auto
+from app import technical_query_direct as D
+from app import technical_query_second_reader as R
+from app.config import settings
+from tests.test_tq_direct import PLAN, TESTED, draft, letter
+from tests.test_tq_g_feature_off import storage  # noqa: F401
+from tests.test_wp009_tq_agent import library  # noqa: F401
+
+QUOTE = "The flush plan shall be Plan 53B for hazardous service."
+
+
+def choice(used=1, **more):
+    return {"question": "Which flush plan?", "governs": "INV-SPEC-100, page 1", "used": used, "why": "clause 7.2",
+            "readings": [{"says": "Plan 53B for all pumps", "asks": "more"}, {"says": "Plan 11 for small pumps", "asks": "less"}], **more}  # fmt: skip
+
+
+def full(*decisions, **kw):
+    return f"Decisions\n```json\n{json.dumps(list(decisions))}\n```\n\n{letter([PLAN, TESTED], **kw)}"
+
+
+def point(**more):
+    return {"question": "Which flush plan?", "letter": "accepts Plan 11", "better": "Plan 53B", "why": "the service is hazardous", "effect": "unsafe",
+            "document_id": "spec", "page": 1, "quote": QUOTE, **more}  # fmt: skip
+
+
+def sessions(*answers):
+    """Sessions that answer in turn; what each was given is kept in `.seen`."""
+    left, seen = list(answers), []
+
+    def run(system, task, reader, **kw):
+        seen.append({"system": system, "task": task, "reader": reader, **kw})
+        text = left.pop(0)
+        reader.call("read_pages", {"document_id": "spec", "first_page": 1})
+        ended = claude_session.FINISHED if text is not None else claude_session.TOO_LONG
+        return claude_session.Answer(text=text or "", ended=ended, model="claude-invented", seconds=1.0)
+
+    run.seen = seen
+    return run
+
+
+@pytest.fixture
+def on(monkeypatch):
+    monkeypatch.setattr(settings, "technical_query_second_reader_enabled", True)
+
+
+def notes_of(made):
+    lines = made["result"]["answer"].split("\n")
+    return [x for x in lines[lines.index(next(x for x in lines if "otes" in x and "engineer" in x.lower())) + 1:] if x.startswith("- ")]
+
+
+def held(made):
+    return technical_query_auto.SETTLE_REASON in technical_query_auto.approval_reasons({"answer": made["result"]["answer"], "model": "m"})
+
+
+def test_s1_code_sees_the_easier_reading():
+    assert R.faults([choice()]) == []
+    easier = R.faults([choice(used=2)])
+    assert len(easier) == 1 and "Used: Plan 11 for small pumps" in easier[0] and "Asks more: Plan 53B for all pumps" in easier[0]
+    same = choice(readings=[{"says": "a", "asks": "same"}, {"says": "b", "asks": "same"}])
+    assert R.faults([same]) == []
+
+
+@pytest.mark.parametrize("bad", [None, [], ["x"], [choice(used=3)], [choice(used=0)], [choice(used=True)], [choice(used="1")], [choice(readings=[])],
+                                 [choice(readings=[{"says": "a", "asks": "stricter"}])], [choice(readings=[{"says": "", "asks": "more"}])]])  # fmt: skip
+def test_s1_a_list_that_cannot_be_compared_is_said(bad):
+    assert R.faults(bad) == [R.NO_LIST]
+
+
+def test_s1_a_broken_entry_does_not_hide_an_easier_reading_before_it():
+    assert len(R.faults([choice(used=2), "x"])) == 2
+
+
+def test_s2_the_list_is_taken_off_the_letter():
+    decisions, rest = R.split(full(choice()))
+    assert decisions == [choice()] and rest.lstrip().startswith("Company evaluation") and "readings" not in rest
+    assert R.split(letter([PLAN])) == (None, letter([PLAN]))
+
+
+def test_s2_s6_a_reply_that_stands_is_stored_without_the_list(library, on):
+    run = sessions(full(choice()), "[]")
+    made = draft(*library, run)
+    assert len(run.seen) == 2 and "readings" not in made["result"]["answer"] and "Plan 53B" in made["result"]["answer"]
+    assert not held(made)
+    second = run.seen[1]
+    assert second["system"] == R.BRIEF and second["reader"] is not run.seen[0]["reader"]
+    assert "secret" not in second["reader"].ids and "THE REPLY TO CHECK" in second["task"]
+    assert R.ASKED in run.seen[0]["system"]
+
+
+def test_s3_a_proven_objection_goes_back_once_and_stays_on_top(library, on):
+    run = sessions(full(choice(used=2)), json.dumps([point()]), full(choice(), notes="- Corrected note."))
+    made = draft(*library, run)
+    assert len(run.seen) == 3
+    assert "YOUR REPLY WAS READ BY A SECOND ENGINEER" in run.seen[2]["task"] and "Open document spec, page 1" in run.seen[2]["task"]
+    first = notes_of(made)
+    assert "second AI reader" in first[0] and "written again" in first[0] and "may be unsafe" in first[0]
+    assert "asks less" in first[1] and "Corrected note." in first[-1]
+    assert held(made)
+
+
+def test_s4_an_objection_without_its_page_does_not_go_back(library, on):
+    run = sessions(full(choice()), json.dumps([point(quote="Plan 53B is never needed for any service at all.")]))
+    made = draft(*library, run)
+    assert len(run.seen) == 2 and "did not find the words" in notes_of(made)[0] and held(made)
+
+
+def test_s4_a_paper_the_person_may_not_read_proves_nothing(library, on):
+    run = sessions(full(choice()), json.dumps([point(document_id="secret")]))
+    made = draft(*library, run)
+    assert len(run.seen) == 2 and held(made) and "secret" not in made["result"]["answer"]
+
+
+@pytest.mark.parametrize("answer", [None, "It looks fine to me.", '["x"]'])
+def test_s5_a_second_reading_that_fails_holds(library, on, answer):
+    made = draft(*library, sessions(full(choice()), answer))
+    assert "did not finish" in notes_of(made)[0] and held(made) and "Plan 53B" in made["result"]["answer"]
+
+
+@pytest.mark.parametrize("again", [None, "no letter at all"])
+def test_s5_a_second_writing_that_fails_leaves_the_first_letter(library, on, again):
+    made = draft(*library, sessions(full(choice()), json.dumps([point()]), again))
+    first = notes_of(made)[0]
+    assert "second AI reader" in first and "written again" not in first and "Plan 53B is required" in made["result"]["answer"]
+
+
+def test_s5_the_second_letter_still_with_the_easier_reading_is_said_anew(library, on):
+    run = sessions(full(choice()), json.dumps([point()]), full(choice(used=2)))
+    assert "asks less" in notes_of(draft(*library, run))[0]
+
+
+def test_s3_a_field_of_an_objection_brings_no_quote_or_mark_into_the_note():
+    o = R.objections(json.dumps([point(why='see "this" [S1] page')]), lambda *a: "")[0]
+    assert '"' not in R.said(o) and "[S1]" not in R.said(o)
+
+
+def test_s7_the_way_back_is_one_session(library, monkeypatch):
+    monkeypatch.setattr(settings, "technical_query_second_reader_enabled", False)
+    run = sessions(letter([PLAN, TESTED]))
+    draft(*library, run)
+    assert len(run.seen) == 1 and run.seen[0]["system"] == D.BRIEF

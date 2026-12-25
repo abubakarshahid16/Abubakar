@@ -18,6 +18,7 @@ import logging
 import re
 import threading
 import time
+from dataclasses import replace
 from typing import Any
 
 from . import (
@@ -30,13 +31,14 @@ from . import (
     technical_query_clause_exists,
     technical_query_records,
     technical_query_remark,
+    technical_query_second_reader,
 )
 from .db import connect
 
 log = logging.getLogger(__name__)
 
 STEP = "tq-direct"
-PROMPT_VERSION = "tq-direct-v8"
+PROMPT_VERSION = "tq-direct-v9"
 #: The longest one reply may take (seconds). The test's replies took 2 to 7 minutes.
 SECONDS = 20 * 60.0
 
@@ -463,12 +465,62 @@ def written(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
     stop = threading.Event()
     shown, heard = _progress(query_id, stop, time.monotonic())
     with shown():  # the look through the bid answers too: a second press waits for it, and "being written" is said
-        whole = "\n\n".join(p for p in (company_way_of_deciding.WAY, earlier, task, bid_answers(item, question, scope.readable, gate, reader.ids), remark) if p)
-        answer = run(BRIEF, whole, reader, step=STEP, feature=claude_host.TECHNICAL_QUERY, seconds=SECONDS, stop=stop, heard=heard)
-    if answer.ended != claude_session.FINISHED:
-        raise NotWritten(answer.ended)
-    made = _made(scope, reader, answer, task, own, clauses, examples)  # the task without the old reply: a number that stood only there is still said beside the new one
+        given = bid_answers(item, question, scope.readable, gate, reader.ids)
+        whole = "\n\n".join(p for p in (company_way_of_deciding.WAY, earlier, task, given, remark) if p)
+        second = technical_query_second_reader.enabled()
+        brief = f"{BRIEF}\n\n{technical_query_second_reader.ASKED}" if second else BRIEF
+        answer = run(brief, whole, reader, step=STEP, feature=claude_host.TECHNICAL_QUERY, seconds=SECONDS, stop=stop, heard=heard)
+        if answer.ended != claude_session.FINISHED:
+            raise NotWritten(answer.ended)
+        first, read_too = [], frozenset()
+        if second:
+            other = library_reader.Reader(scope.readable | may_open, hand_over=gate, note=reader._note)
+            answer, first = _second_read(brief, whole, "\n\n".join(p for p in (company_way_of_deciding.WAY, task, given, remark) if p), answer, reader, other, run=run, stop=stop, heard=heard)
+            read_too = frozenset(d for d, _p in other.opened)
+    made = _made(scope, reader, answer, task, own, clauses, examples, first)  # the task without the old reply: a number that stood only there is still said beside the new one
+    made["opened"] |= read_too
     return {**made, "clauses": clauses, "named": made["named"] | behind, "behind_replies": behind_replies}
+
+
+def _second_read(brief: str, whole: str, matter: str, answer, reader, other, *, run, stop, heard) -> tuple[Any, list[str]]:
+    """(the reply without its list of decisions, written again once where a point was proven; the first notes about its decisions). `matter`:
+    the query as the second reader gets it (no earlier decisions as examples); `other`: the second reader's own look into the library."""
+    R = technical_query_second_reader
+
+    def proven(document_id: str, page: int, quote: str) -> str:
+        with connect() as conn:
+            s = checked_source(conn, {"document_id": document_id, "page": page, "paper": "", "clause": "", "quote": quote, "picture": False}, other)
+            return _name(conn, s) if s["words"] else ""
+
+    decisions, letter = R.split(answer.text)
+    found = R.faults(decisions)
+    looked = run(R.BRIEF, f"{matter}\n\nTHE REPLY TO CHECK:\n{answer.text}", other, step=R.STEP, feature=claude_host.TECHNICAL_QUERY, seconds=R.SECONDS, stop=stop, heard=heard)
+    if stop.is_set():
+        raise NotWritten(claude_session.STOPPED)
+    points = R.objections(looked.text, proven) if looked.ended == claude_session.FINISHED else None
+    missing = [] if points is not None else [R.NOT_READ.format(why="its answer could not be read" if looked.ended == claude_session.FINISHED else looked.ended)]
+    lines = [*(R.said(o) for o in points or []), *found, *missing]
+    answer = replace(answer, text=letter, seconds=answer.seconds + looked.seconds)
+    back = R.goes_back(found, points or [])
+    if not back:
+        return answer, R.notes(lines)
+    once_more = R.BACK.format(points="\n".join(f"- {b}" for b in back), reply=letter)
+    new = run(brief, f"{whole}\n\n{once_more}", reader, step=STEP, feature=claude_host.TECHNICAL_QUERY, seconds=SECONDS, stop=stop, heard=heard)
+    if stop.is_set():
+        raise NotWritten(claude_session.STOPPED)
+    decisions, letter = R.split(new.text)
+    if new.ended != claude_session.FINISHED or not _written_whole(letter):
+        return answer, R.notes(lines)  # the first letter stands, with every point open
+    still = [f for f in R.faults(decisions) if f not in found]
+    return replace(new, text=letter, seconds=answer.seconds + new.seconds, kept_back=answer.kept_back + new.kept_back), [*R.notes(still), *R.notes(lines, again=True)]
+
+
+def _written_whole(letter: str) -> bool:
+    try:
+        parts_of(letter)
+    except NotWritten:
+        return False
+    return True
 
 
 def _cited(item: dict[str, Any], question: str, material: str, readable: frozenset[str], gate) -> list[dict[str, Any]]:
@@ -512,7 +564,7 @@ def _unsaid(clauses: list[dict[str, Any]], letter: str) -> list[str]:
                 rf"(?:^|[.;:!?)-] )(?:the )?(?:cited )?(?:clause|section|article) {re.escape(r['clause'])}(?: (?:of|in) (?:the )?{re.escape(str(r['part']).casefold())})? (?:was|is) not found in the (?:held )?contract documents\b", said)]  # fmt: skip
 
 
-def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[dict[str, Any]] = (), examples: frozenset[str] = frozenset()) -> dict[str, Any]:
+def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[dict[str, Any]] = (), examples: frozenset[str] = frozenset(), first: list[str] = ()) -> dict[str, Any]:
     """The letter with its sources found on their pages, in the stored form of every reply."""
     from .answer import QUERY_QUOTE_LABEL
     from .technical_query_reply_format import HEADINGS, NOTES_HEADING
@@ -581,7 +633,7 @@ def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[d
         notes = [x if x.startswith("- ") else f"- {x}" for x in notes]
         notes = [_held_first(x) for x in notes]
     named_example = company_way_of_deciding.named_in("\n".join([*letter_lines, *parts["notes"]]), examples, task)
-    if notes := [*([f"- {named_example}"] if named_example else []), *_unsaid(clauses, "\n".join(letter_lines)), *notes]:
+    if notes := [*first, *([f"- {named_example}"] if named_example else []), *_unsaid(clauses, "\n".join(letter_lines)), *notes]:
         out += [NOTES_HEADING, *notes]
     loose_notes = any(_LATE_NOTES.match(line) for line in letter_lines)
     beside = [WORK_NOTE.format(pages=len(reader.opened), papers=len({d for d, _p in reader.opened}), seconds=round(answer.seconds))]

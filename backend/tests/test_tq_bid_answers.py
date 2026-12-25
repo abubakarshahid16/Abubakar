@@ -43,6 +43,16 @@ def test_the_entries_on_the_subject_are_found_whatever_the_file_is_called(librar
     assert all(e["page_start"] != 1 for e in got) and len(got) <= B.MOST
 
 
+def test_a_labelled_passage_of_the_record_is_an_entry_too(library):  # noqa: F811
+    _record()
+    with db.connect() as conn:
+        conn.execute("UPDATE chunks SET retrievable=2")
+    with db.connect() as conn:
+        got = B.nearest(conn, ["spec"], "Orchard fence", "", ["Can willow be used up to the gate?"])
+    assert got[0]["text"] == FENCE and got[1]["text"] == GATE  # the one beside it on its page follows
+    assert all(e["page_start"] != 1 for e in got) and len(got) <= B.MOST
+
+
 def test_a_long_record_whose_heading_stands_once_a_page_is_read_from_end_to_end(library):  # noqa: F811
     head = "No. Bidder query COMPANY response"
     lines = [f"{n} Is lamp type {n} blue? Lamps are green." for n in range(1, 25)]
