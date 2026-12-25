@@ -25,7 +25,9 @@ function Refs({ of }: { of: { id: string; ref: string }[] }) {
   return <>{of.map((q, n) => <span key={q.id}>{n > 0 && ", "}<a href={query(q.id)}>{q.ref}</a></span>)}</>;
 }
 
-function Card({ card }: { card: Analysis["cards"][number] }) {
+const pages = (r: { pages: number; of: number | null }) => (r.of ? `${r.pages} of ${r.of} pages opened` : `${r.pages} pages opened`);
+
+function Card({ card, read }: { card: Analysis["cards"][number]; read?: NonNullable<Analysis["read"]>[number] }) {
   const one = card.questions.length === 1 && card.questions[0].ref === card.title ? card.questions[0] : null;
   const many = card.questions.length;
   return (
@@ -40,6 +42,7 @@ function Card({ card }: { card: Analysis["cards"][number] }) {
         ? <details className="insight__refs"><summary>{stand(card.questions)}</summary><p><Refs of={card.questions} /></p></details>
         : <p className="insight__refs"><Refs of={card.questions} /> <span className="insight__small">{stand(card.questions)}</span></p>)}
       {one && one.status && <p className="insight__small">{statusWords(one.status)}</p>}
+      {card.paper && <p className="insight__refs"><PageLink source={{ name: card.paper.name, documentId: card.paper.document_id, page: null, quote: undefined }}>{card.paper.name}</PageLink>{read && <> <span className="insight__small">{read.pages > 0 ? pages(read) : "Not opened, so do not rely on this card."}</span></>}</p>}
       {!card.proven && <p className="insight__small">No quote stands behind this point: check it in the papers.</p>}
     </li>
   );
@@ -59,11 +62,24 @@ function Evidence({ of }: { of: AnalysisEvidence }) {
 
 export function AnalystAnswer({ analysis: a }: { analysis: Analysis }) {
   const settled = a.settled ?? [];
+  const read = a.read ?? [];
+  const alone = read.filter((r) => !a.cards.some((c) => c.paper?.document_id === r.document_id));
   const missing = a.evidence.filter((e) => !e.found).length;
   return (
     <section aria-label="Answer from the records and papers" className="insight" data-wide="">
       <h2 className="insight__head">{a.headline}</h2>
-      {a.cards.length > 0 && <ul className="insight__cards">{a.cards.map((c, n) => <Card key={n} card={c} />)}</ul>}
+      {a.cards.length > 0 && <ul className="insight__cards">{a.cards.map((c, n) => <Card key={n} card={c} read={read.find((r) => r.document_id === c.paper?.document_id)} />)}</ul>}
+      {(a.watch ?? []).length > 0 && (
+        <div className="insight__call" data-tone="care"><strong>To watch across these papers</strong>
+          <ul className="insight__points">{a.watch!.map((w, n) => <li key={n}>{w.text}{!w.proven && " (no quote stands behind this: check it)"}</li>)}</ul>
+        </div>
+      )}
+      {(alone.length > 0 || (a.left_out ?? 0) > 0) && (
+        <div className="insight__small insight__read">
+          {alone.length > 0 && <ul className="insight__points">{alone.map((r) => <li key={r.document_id}>{r.name}: {r.pages > 0 ? pages(r) : "not opened, so nothing here comes from it"}{r.told === false && ". No summary of it was written."}</li>)}</ul>}
+          {(a.left_out ?? 0) > 0 && <p>{a.left_out === 1 ? "One of the papers you ticked" : `${a.left_out} of the papers you ticked`} may not be read for this answer.</p>}
+        </div>
+      )}
       {a.chart && <><InsightBar title={a.chart.title} parts={a.chart.parts} /><p className="insight__small">Claude sorted the questions into these groups; the app counted them.</p></>}
       {a.why && <p className="insight__call" data-tone="care"><strong>Why it matters: </strong>{a.why}</p>}
       {a.decide.what && <p className="insight__call"><strong>Decide: </strong>{a.decide.what}{a.decide.who && <> <span className="insight__small">({a.decide.who})</span></>}</p>}

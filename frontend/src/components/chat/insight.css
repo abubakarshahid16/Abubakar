@@ -10,6 +10,7 @@
 .insight__points li { font-size: var(--size-list, 15px); line-height: 1.5; color: var(--color-slateish-200); overflow-wrap: anywhere; }
 .insight__points li + li { margin-top: 6px; }
 .insight__points a { color: var(--color-signal-300); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+.insight__read { margin-top: var(--kit-space-3); }
 .insight__next { margin-top: var(--kit-space-4); }
 .insight__next button, .answer-next { min-height: 44px; padding: 8px 18px; border: 0; border-radius: 12px; cursor: pointer; background: var(--kit-primary-bg); color: var(--kit-primary-fg); font-size: var(--size-list, 15px); font-weight: 600; text-align: start; }
 .insight__next button:disabled, .answer-next:disabled { opacity: .5; cursor: default; }

@@ -833,6 +833,12 @@ class SettingsExt(BaseModel):
     assistant_analyst_enabled: bool = True
     # how long Claude thinks over a plain question about the papers ("high", "medium" or "low"): chosen by a timed trial on real papers
     assistant_papers_effort: str = "high"
+    #: EVERY MORNING BY ITSELF (owner, 25 Dec 2026, asked how the insight is updated daily; `morning`): once a day after 07:00 PKT the public news is
+    #: looked up and the Dashboard's readings are made again when something changed. The way-back switch. Env: ASSISTANT_MORNING_ENABLED.
+    assistant_morning_enabled: bool = True
+    #: PUBLIC NEWS OF THE PROJECT (owner, 25 Dec 2026; `project_news`): words an administrator typed are searched on the public web by the Claude
+    #: program on the subscription (USD 0), with no paper given. Without words nothing is searched. Way-back switch. Env: PROJECT_NEWS_ENABLED.
+    project_news_enabled: bool = True
     #: WHO ASKS WHOM (IQ benchmark diagnosis, 16 Dec 2026; `technical_query_direction`): when a query's number does not say whether
     #: it is a contractor's TQ / CFC to COMPANY or another party's interface query, the connected Claude app reads it (its own step,
     #: inside the reply's lane and send gate) before the reply is drafted, and the reply frame follows. Off: the number decides, else
