@@ -637,3 +637,30 @@ def test_a3_a_sum_never_clears_a_number_it_does_not_give():
         assert not chat_analyst._not_in_full("2,400", said), said
     got = ask({"headline": "It costs 450 a day.", "sums": [{"result": "450", "sum": "90 * 5"}]})["analysis"]
     assert got["unchecked"] == ["450"] and got["sums"] == []
+
+
+def test_the_first_sentence_is_told_once_it_stands_whole_and_taken_back_when_the_answer_fails():
+    told: list[str] = []
+
+    def run(text, ended):
+        def go(system, task, reader, *, said, **kw):
+            for words in ('{"head', '{"headline": "Two clau', '{"headline": "Two clauses', "Let me look at a page.", '{"headline": "Two clauses decide it.", "cards"', '{"headline": "Two clauses decide it.", "cards": [], "why"'):
+                said(words)
+            return claude_session.Answer(text=text, ended=ended)
+
+        return go
+
+    who = {"user_id": "u1", "is_admin": False, "allowed": frozenset({"spec"}), "first": told.append}
+    good = chat_analyst.answer("why", run=run('{"headline": "Two clauses decide it."}', claude_session.FINISHED), **who)
+    assert told == ["Two clauses decide it."] and good["analysis"]["headline"] == told[0]
+    told.clear()
+    chat_analyst.answer("why", run=run("no form", claude_session.FINISHED), **who)
+    assert told == ["Two clauses decide it.", ""]
+    told.clear()
+    chat_analyst.answer("why", run=run("", "failed"), **who)
+    assert told == ["Two clauses decide it.", ""]
+
+
+def test_words_given_as_a_quote_wait_for_the_check():
+    assert chat_analyst._headline('{"headline": "The clause says \\"never\\" twice."') == ""
+    assert chat_analyst._headline('{"headline": "It is allowed.", ') == "It is allowed."

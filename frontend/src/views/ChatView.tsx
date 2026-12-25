@@ -79,6 +79,7 @@ interface Pending {
   question: string | null;
   turnId: string | null;
   steps: ChatStep[];
+  first?: string;
   text: string;
   verification: ChatVerification | null;
   stopping: boolean;
@@ -395,6 +396,7 @@ export function ChatView({
                 steps: withStep(p.steps, e.data),
               }));
             else if (e.event === "delta") update((p) => ({ ...p, text: p.text + e.data.text }));
+            else if (e.event === "first") update((p) => ({ ...p, first: e.data.text }));
             else if (e.event === "verification") update((p) => ({ ...p, verification: e.data }));
           },
         });
@@ -827,6 +829,7 @@ export function ChatView({
             <StreamingAnswer
               steps={pending.steps}
               text={pending.text}
+              first={pending.first}
               onStop={() => void stop()}
               stopping={pending.stopping}
               seconds={elapsed}

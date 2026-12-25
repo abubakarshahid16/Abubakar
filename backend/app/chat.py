@@ -39,7 +39,7 @@ from . import answer as answer_mod
 from . import analysis as analysis_mod
 from . import chat_answers, chat_original_pages, chat_reference
 from . import chat_db_tools, chat_records
-from . import chat_agentic, chat_analyst, chat_comparison, chat_continuation, chat_counts, chat_documents_compare, chat_library_counts, chat_queries, chat_query_reader, chat_quick
+from . import chat_agentic, chat_analyst, chat_comparison, chat_continuation, chat_documents_compare, chat_library_counts, chat_queries, chat_query_reader, chat_quick
 from . import chat_project_facts
 from . import family_search
 from . import chat_model
@@ -1271,7 +1271,7 @@ def ask(
     if counted is not None and counted.get("part_unread") and analyst and app_turn is not None and chat_analyst.enabled():
         counted, kept = None, counted  # "which subject causes most of them, and why": more than a count, so the panel's analyst is asked
     counted = counted or (
-        chat_counts.answer(
+        chat_queries.library_count(
             original,
             allowed_document_ids=allowed_document_ids,
             query_attachment_ids=query_attachment_ids,
@@ -1305,6 +1305,7 @@ def ask(
             typed, user_id=conversation.get("owner_user_id"), is_admin=include_unowned_records, allowed=allowed_document_ids & app_turn.readable,
             attachments=query_attachment_ids, beside=query_id, conversation_id=conversation_id, before=app_turn.transcript or "", before_papers=frozenset(app_turn.ids or ()),
             stop=live.cancel if live is not None else None,
+            first=(lambda words: live.emit("first", {"text": words})) if live is not None else None,
             tell=(lambda words: live.emit("step", {"label": words, "count": None, "done": False})) if live is not None else None)
         if counted is not None and counted.get("answer_type") == "guidance" and not (analyst or names_one):
             counted = None  # busy, away or out of time: the investigation below answers this one

@@ -381,7 +381,7 @@ def _earlier(conversation_id: str | None, before: str, records: Listed, *, user_
 
 
 def answer(question: str, *, user_id: str | None, is_admin: bool, allowed: frozenset[str], attachments: frozenset[str] = frozenset(), beside: str | None = None,
-           conversation_id: str | None = None, before: str = "", before_papers: frozenset[str] = frozenset(), stop: threading.Event | None = None, tell=None,
+           conversation_id: str | None = None, before: str = "", before_papers: frozenset[str] = frozenset(), stop: threading.Event | None = None, tell=None, first=None,
            with_questions: bool = True, seconds: float = SECONDS, run=claude_session.run) -> dict[str, Any] | None:  # fmt: skip
     """The answer in chat's own form with `analysis` for the screen; None: it could not be given and the usual ways answer.
     `allowed`: the library papers the person may open; `attachments`: files of questions they may open. `beside`: the question open beside the
@@ -389,6 +389,7 @@ def answer(question: str, *, user_id: str | None, is_admin: bool, allowed: froze
     about the papers alone (the Analysis Hub): the list of contractor questions is neither read nor given, and with no paper to open nothing is asked."""
     if not enabled() or claude_session.program() is None:
         return None
+    # `first`: takes the answer's first sentence while the rest is still being written; "" takes it back
     say = tell or (lambda _words: None)
     if not _a_place(stop, say):
         if stop is not None and stop.is_set():
@@ -396,7 +397,7 @@ def answer(question: str, *, user_id: str | None, is_admin: bool, allowed: froze
         log.warning("analyst: every place is taken, handed on")
         return _says(question, BUSY)
     try:
-        return _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, say, run, with_questions, seconds)
+        return _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, say, run, with_questions, seconds, first)
     except Exception as exc:  # noqa: BLE001 - the person's question is still answered, by the ways below; only the kind of fault is logged
         log.warning("analyst: no answer (%s)", type(exc).__name__)
         return None
@@ -416,7 +417,7 @@ def _a_place(stop: threading.Event | None, say) -> bool:
     return False
 
 
-def _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, say, run, with_questions=True, seconds=SECONDS) -> dict[str, Any] | None:
+def _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, say, run, with_questions=True, seconds=SECONDS, first=None) -> dict[str, Any] | None:
     from . import chat_agentic, technical_query_direct
 
     if with_questions:
@@ -449,7 +450,16 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
             told[0] = calls
             say(f"Opening the papers that decide it ({calls} look-up{'' if calls == 1 else 's'})")
 
-    got = run(BRIEF, task, reader, step=STEP if with_questions else PAPERS_STEP, feature=claude_host.CHAT, seconds=seconds, stop=stop, heard=heard)
+    shown = [""]
+
+    def said(text: str) -> None:
+        if first is not None and (words := _headline(text)) and words != shown[0]:
+            shown[0] = words
+            first(words)
+
+    got = run(BRIEF, task, reader, step=STEP if with_questions else PAPERS_STEP, feature=claude_host.CHAT, seconds=seconds, stop=stop, heard=heard, **({"said": said} if first is not None else {}))
+    if first is not None and shown[0] and got.ended != claude_session.FINISHED:
+        first("")
     if got.ended == claude_session.STOPPED:
         return _chat(question, {}, got, "cancelled")
     if got.ended != claude_session.FINISHED:
@@ -459,6 +469,8 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
     say("Checking every quote and number")
     analysis = checked(got.text, records, reader, task)
     if analysis is None:
+        if first is not None:
+            first("")
         log.warning("analyst: its answer was not in the form asked for")
         return None
     analysis |= {"seconds": round(got.seconds), "papers": len({d for d, _p in reader.opened}), "pages": len(reader.opened), "questions": len(records.rows),
@@ -488,6 +500,20 @@ def _chat(question: str, analysis: dict[str, Any], got, kind: str) -> dict[str, 
 
 
 # ---------------------------------------------------------------- what came back, held to the records and the pages
+
+
+_HEADLINE = re.compile(r'\{\s*"headline"\s*:\s*("(?:[^"\\]|\\.)*")')
+
+
+def _headline(text: str) -> str:
+    """The first sentence of an answer that is still being written ("" until it stands there whole)."""
+    if (m := _HEADLINE.search(text)) is None:
+        return ""
+    try:
+        words = _said(json.loads(m[1]), 320)
+    except ValueError:
+        return ""
+    return "" if re.search(r'["\u201c\u201d]', words) else words  # words given as a quote are shown only after they were found on their page
 
 
 def _object(text: str) -> dict[str, Any] | None:

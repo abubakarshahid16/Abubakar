@@ -44,15 +44,17 @@ _STATUS_WORDS: tuple[tuple[str, str], ...] = (
     (r"approved\s+(?:but|and)\s+(?:is\s+|are\s+)?not\s+(?:yet\s+)?(?:been\s+)?sent(?:\s+yet)?|(?:ready\s+)?to\s+(?:be\s+)?sen[dt]", inbox.APPROVED),
     (r"(?:awaiting|waiting(?:\s+for)?|waits?\s+for|needs?|needing|pending|ready\s+for|for)\s+(?:my\s+|our\s+|an?\s+|the\s+|your\s+|engineers?\s+)?(?:approval|review|approving|approve)"
      r"|(?:awaiting\s+|waiting\s+)?(?:with\s+(?:a\s+)?repl(?:y|ies)\s+)?(?:for|needs?|needing)\s+(?:an?\s+|the\s+|our\s+)?engineers?\s+to\s+(?:check|review|approve)"
+     r"|(?:awaiting|waiting(?:\s+(?:for|on|with))?|waits?\s+(?:for|on)|needs?|needing|pending\s+with)\s+(?:an?\s+|the\s+|our\s+)?engineers?(?:\s+(?:check(?:ing)?|review|approval))?|(?:for|with)\s+(?:an?\s+|the\s+|our\s+)?engineers?(?:\s+(?:check(?:ing)?|review|approval))?$"
+     r"|(?:not|never)\s+(?:yet\s+)?(?:been\s+)?checked(?:\s+by\s+(?:an?\s+|the\s+|our\s+)?engineers?)?(?:\s+yet)?"
      r"|to\s+be\s+approved|(?:left\s+|need\s+|have\s+)?to\s+approve", inbox.AWAITING),
     (r"(?:not|isn t|aren t|haven t|hasn t|weren t|wasn t|never)\s+(?:yet\s+)?(?:been\s+)?approved(?:\s+yet)?|unapproved", UNAPPROVED),
-    (r"(?:not|isn t|aren t|haven t|hasn t|weren t|wasn t|never)\s+(?:yet\s+)?(?:been\s+)?(?:answered|replied|closed|sent|finished|completed)(?:\s+yet)?|unanswered|unclosed|(?:awaiting|waiting(?:\s+for)?)\s+(?:an?\s+|our\s+|the\s+)?(?:reply|answer|response)|(?:have\s+|need\s+|still\s+|left\s+)*to\s+(?:be\s+)?(?:answer(?:ed)?|repl(?:y|ied)|respond(?:ed)?)(?:\s+to)?|outstanding|pending|still\s+open|open|opened|owed", OPEN),
+    (r"(?:not|isn t|aren t|haven t|hasn t|weren t|wasn t|never)\s+(?:yet\s+)?(?:been\s+)?(?:answered|replied|closed|sent|finished|completed)(?:\s+yet)?|(?:we|you)\s+(?:didn\s+t|haven\s+t|did\s+not|have\s+not)\s+(?:yet\s+)?(?:answer(?:ed)?|repl(?:y|ied)(?:\s+to)?)(?:\s+yet)?|unanswered|unclosed|(?:left|remaining|remain)$|(?:awaiting|waiting(?:\s+for)?)\s+(?:an?\s+|our\s+|the\s+)?(?:reply|answer|response)|(?:have\s+|need\s+|still\s+|left\s+)*to\s+(?:be\s+)?(?:answer(?:ed)?|repl(?:y|ied)|respond(?:ed)?)(?:\s+to)?|outstanding|pending|still\s+open|open|opened|owed", OPEN),
     (r"(?:no|without(?:\s+(?:a|any))?|missing(?:\s+a)?)\s+(?:deadline|due\s+date|response\s+date)s?|undated", UNDATED),
     (r"waiting", inbox.AWAITING),
     (r"deadlines?\s+(?:to\s+(?:be\s+)?confirm(?:ed)?|not\s+clear|unclear|to\s+check)|unclear\s+deadlines?", CONFIRM),
     (r"over\s?due|late|delayed|past\s+(?:their\s+|the\s+)?(?:due(?:\s+date)?|deadline)|missed\s+(?:their\s+|the\s+)?deadlines?", OVERDUE),
     (r"approved|(?:we|you)\s+approve", inbox.APPROVED),
-    (r"sent|answered|replied(?:\s+to)?|issued|(?:we|you)\s+(?:send|answer|reply\s+to|issue)", inbox.SENT),
+    (r"sent|answered|replied(?:\s+to)?|issued|(?:we|you)\s+(?:send|answer|reply(?:\s+to)?|issue)", inbox.SENT),
     (r"closed|resolved|(?:we|you)\s+(?:close|resolve)", inbox.CLOSED),
     (r"(?:(?:with|have|has)\s+)?(?:an?\s+|the\s+)?repl(?:y|ies)\s+(?:is\s+|are\s+)?(?:already\s+)?on\s+record", inbox.ON_RECORD),
     (r"failed|stopped", inbox.FAILED),
@@ -89,6 +91,13 @@ _NOUNS = re.compile("(?:{0})(?:\\s+(?:and|or|&)\\s+(?:{0}))*".format(re.sub(r"\?
 _ONE = re.compile(r"\b(?P<kind>tq|cfc|iq)\s*(?:no|number|nr)?\s*0*(?P<num>\d{1,9})\b(?!\s+(?:days?|weeks?|months?|hours?)\b)")
 #: The same questions in other words, put into the words read below.
 _REWORDED = (
+    # "tqs r open", "tq n cfc": one letter for a word, read only beside the queries' own words
+    (re.compile(r"\b(tqs?|cfcs?|iqs?|queries|which|what|how|they|that|replies|who)\s+r\b"), r"\1 are"),
+    (re.compile(r"\b(tqs?|cfcs?|iqs?|queries)\s+(?:n|nd|adn|an)\s+(?=(?:tqs?|cfcs?|iqs?)\b)"), r"\1 and "),
+    (re.compile(r"\b(tqs?)\s+(?=cfcs?\b)|\b(cfcs?)\s+(?=tqs?\b)"), lambda m: f"{m[1] or m[2]} and "),
+    (re.compile(r"^((?:(?:any|show|me|the|our|list|all|please|give)\s+)*new\s+(?:tqs?|cfcs?|iqs?|queries)(?:\s+(?:and|or)\s+(?:tqs?|cfcs?|iqs?))?)$"), r"\1 this week"),  # the answer names the days
+    (re.compile(r"\b(?P<kind>tqs?|cfcs?|iqs?|quer(?:y|ies)|questions?)\s+(?:is|are)\s+(?:the\s+)?(?P<which>oldest|newest|latest|earliest)$"), r"\g<which> \g<kind>"),
+    (re.compile(r"\breplies\s+(?=(?:(?:are\s+)?waiting|wait|need|awaiting|for)\s+(?:for\s+)?(?:an?\s+|the\s+|our\s+)?engineers?\b)"), "queries "),
     (re.compile(r"\breplies\s+(?=(?:(?:is|are)\s+)?(?:approved|ready\s+to\s+(?:be\s+)?sen[dt]|waiting|awaiting|pending|overdue|late|due)\b)"), "queries "),
     (re.compile(r"\b(?:replies|answers|responses)\s+(?=(?:have|did|had)\s+(?:we|you)\s+(?:sen[dt]|approved?|issued?)\b|(?:were|was|did|have|has)\s+(?:been\s+)?(?:sent|approved|issued)\b)"), "queries "),
     (re.compile(r"\b(which\s+(?:contractor|discipline)s?)\s+(?:asks?|asked|raises?|sends?)\s+(?:us\s+)?((?:the\s+)?(?:most|maximum|highest|more))\b(?:\s+(?:questions?|requests?|queries))?"), r"\1 has \2 queries"),
@@ -150,14 +159,17 @@ _M = "|".join(sorted([*_MONTHS, *_MON], key=len, reverse=True))
 #: Spelling is repaired only towards these words, and only where a word is close to exactly one of them.
 _SPELLED = ("received", "receive", "overdue", "approval", "approved", "contractor", "contractors", "yesterday", "tomorrow", "pending", "waiting", "awaiting",
             "answered", "unanswered", "unapproved", "deadline", "deadlines", "discipline", "disciplines", "technical", "queries", "query", "progress", "status",
-            "closed", "month", "review", "clarification", "clarifications", "assigned", "number", "january", "february", "september", "october", "november", "december")  # fmt: skip
+            "closed", "month", "review", "clarification", "clarifications", "assigned", "engineer", "engineers", "replies", "replied", "contracts", "contract", "standards", "standard", "documents", "document", "number", "january", "february", "september", "october", "november", "december")  # fmt: skip
 _BEFORE_APPROVAL = frozenset(["pending", "awaiting", "waiting", "for", "my", "our", "need", "needs", "needing", "your", "an", "under"])
 #: Short forms people type.
 _SHORT = {"tmrw": "tomorrow", "tmr": "tomorrow", "tmrow": "tomorrow", "2moro": "tomorrow", "2day": "today", "tdy": "today", "yday": "yesterday", "ystrdy": "yesterday", "snt": "sent", "recd": "received",
           "rcvd": "received", "apprvd": "approved", "aprvd": "approved", "apprd": "approved", "whats": "what is", "wats": "what is", "wht": "what", "wat": "what", "whch": "which", "hw": "how", "mny": "many",
-          "wk": "week", "mnth": "month", "ths": "this", "lst": "last", "nxt": "next", "qry": "query", "qries": "queries", "tq's": "tqs"}  # fmt: skip
+          "wk": "week", "mnth": "month", "ths": "this", "lst": "last", "nxt": "next", "qry": "query", "qries": "queries", "tq's": "tqs", "wich": "which", "whcih": "which", "wihch": "which", "whichh": "which", "tis": "this", "thsi": "this", "teh": "the", "hwo": "how", "hwow": "how", "chek": "check", "chekc": "check", "chk": "check",
+          "wen": "when", "shw": "show", "opne": "open", "opn": "open", "oldst": "oldest", "cnt": "count", "nedd": "need", "ned": "need", "latr": "late", "lat": "late", "wrk": "work", "todya": "today", "toady": "today", "tday": "today",
+          "wit": "with", "frm": "from", "repli": "reply", "rply": "reply", "ansr": "answer", "answrd": "answered", "urgnt": "urgent", "giv": "give", "gve": "give", "wek": "week", "weak": "week", "shoud": "should", "shuld": "should", "shud": "should", "didnt": "didn t", "isnt": "isn t", "arent": "aren t", "hasnt": "hasn t",
+          "havent": "haven t", "wasnt": "wasn t", "werent": "weren t", "tqz": "tqs", "tsq": "tqs", "cfsc": "cfcs", "ccf": "cfc"}  # fmt: skip
 #: Real words that look like one of the above and are not it: never "repaired".
-_NOT_SPELLED = frozenset(["reviewed", "reviews", "reviewer", "relieved", "deceived", "approve", "approver", "contract", "contracts", "contractual", "close", "closes", "answer", "answers", "clarify", "months", "resolved", "statuses"])
+_NOT_SPELLED = frozenset(["reviewed", "reviews", "reviewer", "relieved", "deceived", "approve", "approver", "contract", "contracts", "contractual", "close", "closes", "checked", "checks", "documented", "documentation", "contact", "contacts", "subcontractor", "subcontractors", "engineering", "engineered", "standardised", "standardized", "replay", "relies", "letter", "letters", "latter", "latest", "answer", "answers", "clarify", "months", "resolved", "statuses"])
 
 
 #: A question that names no query and asks what came, is due or was done: "what came yesterday", "did anything come in today".
@@ -209,6 +221,8 @@ class Asked:
     ever: bool = False
     #: ("newest" | "oldest", how many)
     pick: tuple[str, int] | None = None
+    #: a second question beside one with a time: this count is over all days, and says so
+    whenever: bool = False
     #: no kind of query was named: the answer says how the question was read
     unnamed: bool = False
     #: words the form has no place for
@@ -521,9 +535,10 @@ def asked(question: str, rows: list[dict] | None = None, today: date | None = No
     got.ever = got.period is None and bool(re.search(r"\b(?:we|you)\s+(?:have\s+)?(?:approved?|sen[dt]|answer(?:ed)?|repl(?:y|ied)|issued?|closed?|resolved?)\b", text))
     if re.search(r"\bsent\s+to\s+(?:the\s+)?contractors?\b", text):
         text = re.sub(r"\bto\s+(?:the\s+)?contractors?\b", " ", text)
-    found, words = [], {}
+    found, words, twice = [], {}, False
     for pattern, status in _STATUS:
         if m := pattern.search(text):
+            twice = twice or status in found or len({x[0] for x in pattern.finditer(text)}) > 1
             found.append(status)
             words[status] = m[0]
             text = pattern.sub(" ", text)
@@ -549,6 +564,8 @@ def asked(question: str, rows: list[dict] | None = None, today: date | None = No
     parts = len(statuses) + bool(got.period or got.received) + got.mine + bool(got.contractor) + bool(got.discipline)
     if parts > 1 and len(plain) <= 1 and not left and set(rest) <= {"and", "but"} and not (got.received and statuses & set(_EVENTS)):
         rest = []  # "overdue and not approved": both must hold, and the answer says both
+    if parts == 1 and twice and not left and rest == ["and"]:
+        rest = []  # "still pending and not replied": one thing, said twice
     if rows and rest:
         codes = {str(r["discipline_code"]).lower(): r["discipline_code"] for r in rows if r.get("discipline_code") and str(r["discipline_code"]).upper() not in KINDS}
         if (hit := [w for w in rest if w in codes]) and len(hit) == 1:
@@ -923,8 +940,12 @@ def answer(question: str, *, user_id: str | None = None, is_admin: bool = False,
     told = _by_rules(question, text, today, user_id, is_admin, readable, about)
     # an answer to what the app asked back is read together with it, or "the overdue ones" loses its "CFCs"; a whole new question is not one
     replying = replying and reader is not None and not (told is not None and told[1] and _NOUN.search(text) and len(text.split()) > 3)
-    if told is not None and told[1] and not guessed and not replying:
-        return told[0]  # every word is one the rules know
+    if told is not None and told[1] and not replying:
+        # every word is one the rules know, or was put right towards one: code answers at once, and says what it put right. Claude's reading of
+        # "how many cfc still pendng" took ten seconds (live, 25 Dec 2026).
+        return _with_guesses(told[0], guessed)
+    if not replying and told is None and _others_know(question, text):
+        return None  # a count of the library or a question for the contract: neither needs the form
     if reader is not None and (replying or _may_be_ours(question, text, about)):
         form = reader(question, bool(about))
         if form is not None:
@@ -933,11 +954,92 @@ def answer(question: str, *, user_id: str | None = None, is_admin: bool = False,
             return {**_result(question, []), "query_records": None, "answer_type": "cancelled", "answer": None, "reason": "stopped by the reader", "cancelled": True}
     if told is None:
         return None
-    if guessed:  # nobody confirmed the guess: it is said
-        note = "I read " + ", ".join(f"\u201c{a}\u201d as \u201c{b}\u201d" for a, b in guessed) + "."
-        told[0]["answer"] = f"{told[0]['answer']}\n\n{note}"
-        told[0]["query_records"]["summary"] += f"\n{note}"
-    return told[0]
+    return _with_guesses(told[0], guessed)
+
+
+def _with_guesses(out: dict, guessed: list[tuple[str, str]]) -> dict:
+    """The answer with the words it was read by: nobody confirmed the guess, so it is said."""
+    if guessed:
+        note = "I read " + ", ".join(f"\u201c{a}\u201d as \u201c{b}\u201d" for a, b in dict(guessed).items()) + "."
+        out["answer"] = f"{out['answer']}\n\n{note}"
+        if out.get("query_records"):
+            out["query_records"]["summary"] += f"\n{note}"
+    return out
+
+
+def _others_know(question: str, text: str) -> bool:
+    """Whether another way answers it without Claude's reading of the form: the library's own count, or the papers of the contract."""
+    from . import chat_agentic, chat_counts
+
+    if chat_counts.asked(text) is not None:
+        return True
+    return not (_NOUN.search(text) or _COUNT.search(text)) and chat_agentic.asks_the_papers(question)
+
+
+def library_count(question: str, **who) -> dict | None:
+    """`chat_counts.answer`, with the spelling put right where the typed words are no count ("how many contarct we have")."""
+    from . import chat_counts
+
+    if (out := chat_counts.answer(question, **who)) is not None:
+        return out
+    guessed: list[tuple[str, str]] = []
+    text = _spelled(_norm(question), guessed)
+    out = chat_counts.answer(text, **who) if text != _norm(question) else None
+    return None if out is None else _with_guesses(out, guessed)
+
+
+#: Where a second question begins: "how many TQs came and how many are answered", "... and which are late".
+_SECOND = re.compile(r"\s+(?:(?:and|also|then|plus)\s+)*(?=how\s+many\b)|\s+(?:and|also|then|plus)\s+(?:also\s+)?(?=(?:which|what)\b)")
+
+
+def _halves(text: str) -> tuple[str, str] | None:
+    """The two questions of one line, the second with the queries of the first named in it (None: it is one question, or more than two)."""
+    cuts = [m for m in _SECOND.finditer(text) if m.start()]
+    noun = _NOUNS.search(text)
+    if len(cuts) != 1 or not noun or noun.start() >= cuts[0].start():
+        return None
+    first, second = text[: cuts[0].start()], text[cuts[0].end() :]
+    if not _COUNT.search(first) and not re.match(r"(?:which|what|show|list|give)\b", first):
+        return None
+    if not _NOUN.search(second):
+        lead = re.match(r"(how\s+many|which|what)(?:\s+(?:ones?|of\s+(?:them|these|those)))?\b", second)
+        if not lead:
+            return None
+        second = f"{lead[1]} {noun[0]} {second[lead.end() :].strip()}"
+    return first, second
+
+
+def _both(question: str, text: str, rows: list[_Row], user_id: str | None, is_admin: bool, today: date) -> dict | None:
+    """Two questions in one line, each counted on its own (None: not two, or one of them is not placed whole)."""
+    if (halves := _halves(text)) is None:
+        return None
+    records = [r.row for r in rows if not r.test]
+    first, second = (asked(half, records, today) for half in halves)
+    if any(g is None or g.left or g.todo or g.one or g.reference or g.pick for g in (first, second)):
+        return None
+    own = _NOUN.search(text[_SECOND.search(text).end() :])
+    if (first.contractor or first.discipline or first.mine) and not own:
+        return None  # "how many from Sample Steel and how many are late": of those, or of all?
+    if first.period and not own and not second.period:  # "how many came this week and how many are late": every late one, and it says so
+        if not set(second.statuses) <= _NOW:
+            return None  # "... and how many approved": approved in that time, or approved now?
+        second.whenever = True
+    a, b = (_counted(question, g, rows, user_id, is_admin, today) for g in (first, second))
+    if not a["query_records"]["rows"] or not b["query_records"]["rows"]:
+        holds = b if b["query_records"]["rows"] else a
+    else:
+        holds = a if first.listing and not second.listing else b
+    said = (a, b) if holds is b else (b, a)  # the list stands under the words it belongs to
+    lines = list(dict.fromkeys(x for one in said for x in one["query_records"]["summary"].split("\n")))
+    if first.listing and second.listing and (named := said[0]["query_records"])["rows"]:  # the screen holds one list: the other's numbers are said
+        rest = len(named["rows"]) + named["more"] - FEW
+        lines[1:1] = [f"By number: {', '.join(r['short'] for r in named['rows'][:FEW])}{f' and {rest} more' if rest > 0 else ''}."]
+    last = _boundary(is_admin)
+    summary = "\n".join([*(x for x in lines if x != last), last])
+    listed = holds["answer"][len(holds["query_records"]["summary"]) :]
+    records_ = {**holds["query_records"], "summary": summary, "caution": list(dict.fromkeys([*a["query_records"]["caution"], *b["query_records"]["caution"]])),
+                "how": list(dict.fromkeys([*a["query_records"]["how"], *b["query_records"]["how"]]))}  # fmt: skip
+    return {**holds, "answer": summary + listed, "query_records": records_}
 
 
 #: "... and which comes first", "... and which should we answer first" after a question that lists: the same list, the first one named.
@@ -956,6 +1058,13 @@ _WHO_FOR_THIS = re.compile(
     r"^(?:(?:so|ok|and|then|please|pls|tell\s+me)\s+)*who\s+(?:must|should|shall|has\s+to|have\s+to|needs?\s+to|will|is)\s+"
     r"(?:act\s+on|work\s+on|reply\s+to|answer|responsible\s+for|in\s+charge\s+of|assigned\s+to)\s+(?:it|(?:this|the|that)(?:\s+open)?(?:\s+(?:query|question|tq|cfc|iq|one))?)(?:\s+(?:now|today|first|please|pls))*$"
 )
+#: "which one is most urgent", "most urgent tq", "what is the most urgent cfc now".
+_MOST_URGENT = re.compile(
+    r"^(?:(?:so|ok|and|then|please|pls|tell\s+me|show\s+me)\s+)*(?:(?:which|what)\s+)?(?:one\s+)?(?:(?P<kind>tqs?|cfcs?|iqs?|quer(?:y|ies))\s+)?(?:(?:is|are)\s+)?(?:the\s+)?(?:most|more)\s+urgent"
+    r"(?:\s+(?P<kind2>tqs?|cfcs?|iqs?|quer(?:y|ies)|one))?(?:\s+(?:now|today|please|pls|right|for|us|me))*$"
+)
+#: "which TQs should I check first": the same.
+_WHICH_TO_DO = re.compile(r"^(?:(?:so|ok|please|pls)\s+)*(?:which|what)\s+(?P<kind>tqs?|cfcs?|iqs?|quer(?:y|ies))\s+(?:should|must|do|shall)\s+(?:i|we)\s+(?:check|answer|do|handle|start|open|look|read|take)(?:\s+(?:with|at|on))?\s+first(?:\s+(?:now|today))*$")
 _WHAT_DAY = re.compile(r"^(?:what|which)\s+(?:is\s+)?(?:(?:the\s+)?(?:date|day)\s+(?:is\s+)?(?:it\s+)?(?:today|now)|(?:the\s+)?today(?:\s+s)?\s+(?:date|day)|(?:date|day)\s+is\s+it)$")
 
 
@@ -1008,6 +1117,9 @@ def _by_rules(question: str, text: str, today: date, user_id: str | None, is_adm
             name = _people().get(here[0].row.get("assignee_user_id") or "")
             out, line = _one("status", Asked(), rows, here), f"It is assigned to {name}." if name else "No responsible person is recorded for it."
             return out | {"question": question, "answer": f"{line}\n{out['answer']}", "query_records": out["query_records"] | {"summary": f"{line}\n{out['query_records']['summary']}"}}, True
+    if urgent := _MOST_URGENT.match(text) or _WHICH_TO_DO.match(text):  # the list of what is open, and the one to begin with
+        kind = urgent.groupdict().get("kind") or urgent.groupdict().get("kind2") or "one"
+        text = f"which {kind.replace('one', 'queries')} are open and which comes first"
     if _WHO_ACTS.match(text):
         return _who_acts(question, text, _rows(user_id, is_admin, readable), is_admin), True
     first = _WHICH_FIRST.search(text)
@@ -1033,6 +1145,8 @@ def _by_rules(question: str, text: str, today: date, user_id: str | None, is_adm
     if chat_records.kind_of(question) == chat_records.WAITING_EVIDENCE:
         return None  # Chat's own records answer (its switch is on) keeps this question
     rows = _rows(user_id, is_admin, readable)
+    if (two := _both(question, text, rows, user_id, is_admin, today)) is not None:
+        return two, True
     got = asked(question, [r.row for r in rows if not r.test], today)
     if got is None:
         return None
@@ -1421,6 +1535,8 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
     lines += _not_used(got.unused)
     if got.read_as:
         lines.append(got.read_as)
+    if got.whenever:
+        lines[0] = f"{lines[0].rstrip('.')}, whenever they came."
     if got.unnamed:
         lines.append("I read this as a question about the contractor questions (TQs and CFCs).")
     if got.by:

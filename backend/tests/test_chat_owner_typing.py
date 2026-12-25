@@ -1,0 +1,106 @@
+"""Short, misspelled and double questions are counted by code at once (owner, 25 Dec 2026: "it still stumbles over short or misspelled
+questions"; live, a misspelled count waited ten seconds for Claude to read it). Every number here was worked out by hand from the invented
+queries of `test_chat_queries`. The reader stands for Claude's reading step: none of these may reach it."""
+
+from __future__ import annotations
+
+import pytest
+
+from app import chat_queries, chat_quick, letters
+from tests.test_chat_queries import (
+    storage,  # noqa: F401 - autouse: invented queries on an invented day
+)
+from tests.test_chat_quick import FILES, files  # noqa: F401
+
+
+def by_code(question: str) -> str | None:
+    def reader(_question, _beside):
+        raise AssertionError(f"asked Claude to read {question!r}")
+
+    who = {"user_id": "u1", "is_admin": True}
+    out = chat_quick.answer(question, allowed=frozenset(FILES), **who) or chat_queries.answer(question, readable=frozenset(FILES), reader=reader, **who)
+    return (out or chat_queries.library_count(question, allowed_document_ids=frozenset(FILES), **who) or {}).get("answer")
+
+
+CHECKS = "**3 TQs** with a reply for an engineer to check"
+
+
+@pytest.mark.parametrize("question,starts", (
+    ("which tq wait for engineer", CHECKS), ("which tqs are waiting for engineer", CHECKS), ("tqs waiting for enginer to chek", CHECKS), ("tq for engineer", CHECKS),
+    ("show me tqs not checked", CHECKS), ("how many tqs were not checked by engineer", CHECKS),
+    ("which cfc need engineer", "**1 CFC** with a reply for an engineer to check"), ("whch replis wait for enginer check", "**4 contractor questions** with a reply for an engineer to check"),
+    ("how mny tq recived", "**7 TQs** in all"), ("tq cnt", "**7 TQs** in all"), ("total tq", "**7 TQs** in all"),
+    ("wich cfc are late", "**1 CFC** overdue"), ("late cfc", "**1 CFC** overdue"), ("giv me list of late cfc", "**1 CFC** overdue"), ("tq ovrdue", "**2 TQs** overdue"),
+    ("hwo many cfc we got tis week", "**1 CFC** received since 20 Dec 2026"), ("new cfc", "**1 CFC** received since 20 Dec 2026"),
+    ("which tqs r not aproved", "**4 TQs** still open and not approved yet"), ("hw many tqs r open", "**5 TQs** still open"), ("tqs we didnt answer", "**5 TQs** still open"),
+    ("how much tq left", "**5 TQs** still open"), ("cfc not answerd", "**4 CFCs** still open"), ("how many cfc still pendng and not replyed", "**4 CFCs** still open"),
+    ("how many tq n cfc", "**11 contractor questions** in all (7 TQs, 4 CFCs)"), ("tq cfc status", "**11 contractor questions** in all (7 TQs, 4 CFCs)"),
+    ("which one is most urgent", "Start with **INV-ABC-XYZ-TQ-09099**"), ("which tqs shoud i check first", "Start with **INV-ABC-XYZ-TQ-09099**"), ("most urgent cfc", "Start with **INV-ABC-XYZ-CFC-00007**"),
+    ("which tq is oldest", "The **oldest** by the day it came, of 7 TQs in all"), ("which cfc is newest", "The **newest** by the day it came, of 4 CFCs in all"),
+    ("how many contarcts do we have", "3 contract documents"),
+))  # fmt: skip
+def test_it_is_counted_at_once(files, question, starts):  # noqa: F811
+    assert (by_code(question) or "").startswith(starts)
+
+
+def test_a_word_put_right_is_said():
+    assert by_code("cfc not answerd").endswith("I read \u201canswerd\u201d as \u201canswered\u201d.")
+    assert "I read" not in by_code("cfc not answered")
+
+
+@pytest.mark.parametrize("question,first,second", (
+    ("how many tq recieved and how many answerd", "**7 TQs** in all", "**1 TQ** with our reply sent"),
+    ("how many tq did we receive and which are late", "**7 TQs** in all", "**2 TQs** overdue"),
+    ("how many tqs came this week and how many are late", "**3 TQs** received since 20 Dec 2026", "**2 TQs** overdue, whenever they came"),
+    ("how many tqs from sample steel and how many cfcs", "**3 TQs** from Sample Steel Co", "**4 CFCs** in all"),
+    ("which tqs are late and which cfcs are due today", "**2 TQs** overdue", "**0 CFCs** due on 24 Dec 2026"),
+    ("which tqs are late and which are open", "**2 TQs** overdue", "**5 TQs** still open"),
+    ("how many tq how many cfc", "**7 TQs** in all", "**4 CFCs** in all"),
+))  # fmt: skip
+def test_two_questions_in_one_line_both_get_their_number(question, first, second):
+    out = by_code(question)
+    if question.startswith("which") and question.endswith("open"):
+        assert "By number: TQ-9099, TQ-9053." in out  # the screen lists the second; the first's numbers are said
+    assert first in out and second in out and out.count("Counted on 24 Dec 2026") == 1
+
+
+@pytest.mark.parametrize("question", (
+    "how many tqs from sample steel and how many are late", "how many tqs came this week and how many approved",
+    "how many tqs are late and why", "how many tqs are open and what do they ask", "how many tqs did the engineer reject", "which tq is most urgent for piping",
+    "how many tqs replied by engineer", "which engineer checks tqs",
+))  # fmt: skip
+def test_what_code_cannot_place_whole_is_still_read_by_claude(question):
+    read = []
+    chat_queries.answer(question, user_id="u1", is_admin=True, readable=frozenset(), reader=lambda q, beside: read.append(q))
+    assert read == [question]
+
+
+@pytest.mark.parametrize("question", ("what does the contract say about delay penalties for the contractor", "how many contracts and tqs we have"))
+def test_a_question_for_the_papers_or_the_library_does_not_wait_for_that_reading(files, question):  # noqa: F811
+    by_code(question)
+
+
+def test_the_letters_are_counted_as_their_own_page_does(monkeypatch):
+    def row(n, side=letters.IN, state=letters.OPEN, late=0):
+        return {"letter": f"L-{n}", "reference": f"INV-L-{n}", "side": side, "state": state, "days_late": late, "document_id": f"d{n}"}
+
+    held = {"rows": [row(1, late=9), row(2), row(3, state=letters.ANSWERED), row(4, side=letters.OUT, state=None), row(5, state=letters.CONFIRM, late=3)]}
+    monkeypatch.setattr(letters, "overview", lambda scope, today: held)
+    for question in ("how many letter", "how many letters from contractor", "which letters need reply", "how mny leters are late"):
+        out = chat_quick.answer(question, allowed=frozenset(), user_id="u1")
+        assert out["quick"]["parts"][0]["head"] == "The app holds 5 letters. 2 letters need our reply."
+        assert [p["text"] for p in out["quick"]["parts"][0]["points"]] == [
+            "4 came from the contractor and 1 is ours.",
+            "2 have no reply that the app knows. 1 is past the reply date, the longest by 9 days: INV-L-1.",
+            "There is also 1 with a reply found that a person must confirm.",
+        ]
+        assert out["context_document_ids"] == ["d1", "d2", "d3", "d4", "d5"]
+
+
+@pytest.mark.parametrize("question", ("what does letter 38 say", "letter from contractor about delay", "is there a letter about the pump", "write a letter", "what does the letter say", "how many tqs and letters are open"))
+def test_what_a_letter_says_is_for_the_papers(question):
+    assert not chat_quick.asks_letters(question)
+
+
+def test_with_no_letters_it_says_so():
+    assert chat_quick.answer("how many letters", allowed=frozenset(), user_id="u1")["answer"].startswith("**The app holds no letters that you may open.**")

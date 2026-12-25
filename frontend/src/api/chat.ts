@@ -97,6 +97,8 @@ export type StreamEvent =
   | { event: "turn"; data: { turn_id: string } }
   | { event: "step"; data: ChatStep }
   | { event: "delta"; data: { text: string } }
+  /** The first sentence of an answer that is still being written and checked; empty: take it away again. */
+  | { event: "first"; data: { text: string } }
   | { event: "sources"; data: { sources: ChatSource[] } }
   | { event: "verification"; data: ChatVerification }
   | { event: "notice"; data: { text: string } };
@@ -115,7 +117,7 @@ function offlineError(e: unknown, fallback: string): ApiError {
   return r.ok ? { code: "internal", message: fallback } : r.error;
 }
 
-const STREAM_EVENTS = new Set(["turn", "step", "delta", "sources", "verification", "notice"]);
+const STREAM_EVENTS = new Set(["turn", "step", "delta", "first", "sources", "verification", "notice"]);
 
 /**
  * `ask`, streamed: progress steps, the text as it is written, then the same
