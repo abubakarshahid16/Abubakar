@@ -80,6 +80,8 @@ class PointOut(BaseModel):
     clause_quote: str | None = None
     paper_quote_note: str = ""
     clause_quote_note: str = ""
+    #: the book is in the library in another edition too: what the quoted words say there (an engineer's note, never a verdict)
+    other_edition: str | None = None
     decision: PointDecisionOut
 
 

@@ -317,3 +317,18 @@ def test_the_git_ignored_local_cutoff_file_is_read_when_no_env_names_one(
     assert "c-local" in se.load_policies()
     _cutoff(tmp_path, monkeypatch, contract="c-env")
     assert set(se.load_policies()) == {"c-env"}  # the environment's file wins
+
+
+def test_the_row_says_what_the_quoted_clauses_say_in_the_other_edition(tmp_path, monkeypatch):  # fmt: skip
+    """`other_edition`: the facts found for the page stand on the sheet too, for the book quoted and for no other."""
+    points = [
+        {"books": [{"id": "doc_std", "name": "STD-A-001"}], "clause": "6.1", "_editions": [{"date": "2012-01", "is": "same"}]},
+        {"books": [{"id": "doc_std", "name": "STD-A-001"}], "clause": "6.2", "_editions": [{"date": "2012-01", "is": "differs"}]},
+        {"books": [{"id": "doc_b", "name": "STD-B-001"}], "clause": "1", "_editions": []},
+    ]  # fmt: skip
+    judged = {d: {"book": n, "status": se.NOT_KNOWN, "printed": {}} for d, n in (("doc_std", "STD-A-001"), ("doc_b", "STD-B-001"))}  # fmt: skip
+    columns, rows, widths, _note = crs_editions.sheet(judged, points, [])
+    said = {r[0]: r[-1] for r in rows}
+    assert len(columns) == len(widths) == len(rows[0])
+    assert said["STD-A-001"] == "edition of 2012-01: 1 quoted clause(s) with the same words, also around them (numbers and letters at the head of a line aside), 1 in other words or not found, to compare by an engineer: 6.2"
+    assert said["STD-B-001"] is None
