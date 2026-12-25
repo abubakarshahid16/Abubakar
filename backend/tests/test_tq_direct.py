@@ -958,5 +958,5 @@ def test_a_right_reply_is_not_doubted_and_a_short_time_line_is_not_missed():
 def test_the_brief_never_leaves_the_contractor_waiting():
     """25 Dec 2026: sixteen of seventeen approved replies left a point open without a date or a basis to work on."""
     brief = " ".join(D.BRIEF.split())
-    assert "An open point never leaves the contractor waiting." in brief and "the letter still gives the basis to work to now" in brief
+    assert "An open point never leaves the contractor waiting." in brief and "the letter gives the basis an opened paper supports, never an assumed value" in brief
     assert "That no paper was found is never COMPANY's answer" in brief and "in the contract documents held.\"" in brief  # the one sentence the code reads word for word
