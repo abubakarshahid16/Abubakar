@@ -103,6 +103,11 @@ describe("the library list: search and families", () => {
     await screen.findByRole("region", { name: "SAES standards" });
     fireEvent.change(screen.getByLabelText("Search the standards library"), { target: { value: "610" } });
     expect(screen.queryByRole("region", { name: "SAES standards" })).toBeNull();
+    // a first part of the answer is never counted as if it were all
+    expect(screen.getByTestId("standards-shown").textContent).toBe("Searching");
+    expect(screen.getByText("Still searching. More can follow, and the order can change.")).toBeTruthy();
+    expect(screen.getByRole("region", { name: "API standards" })).not.toHaveTextContent("match");
+    await waitFor(() => expect(screen.queryByText(/Still searching/)).toBeNull());
     expect(screen.getByTestId("standards-shown").textContent).toBe("1 of 4 in your library match");
     expect(screen.getByRole("region", { name: "API standards" })).toHaveTextContent("API, oil and gas equipment (1 of 1 match)");
   });
