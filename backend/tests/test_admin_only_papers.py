@@ -323,23 +323,71 @@ def test_a_second_copy_and_a_schedule_known_by_its_name_start_closed(
     price = "Schedule C - Contract Price - Rev 07.pdf"
     first = _paper("doc_price1", price, role="CONTRACT_DOCUMENT")
     copy = _paper("doc_price2", price, role="CONTRACT_DOCUMENT")
-    named = _paper("doc_named", "SCHEDULE Z - Att II - Example.pdf", kind="list")
+    named = _paper("doc_named", "SCHEDULE Z - Att II - Example.pdf", kind="procedure")
     monkeypatch.setattr(document_copies, "aside", lambda _conn: {copy: first})
     for doc in (copy, named):
         admin_only_papers.on_indexed(doc)
         assert not _open(world["plain"], doc)
 
 
-@pytest.mark.parametrize(("kind", "closed"), [("procedure", True), ("tq", False)])
-def test_a_paper_that_reads_as_a_letter_starts_closed(world, kind, closed):  # noqa: F811
+@pytest.mark.parametrize(
+    ("name", "kind"),
+    [
+        ("TQ-00070 - Schedule B clarification.pdf", "tq"),
+        ("CFC-00090 Schedule C payment item.pdf", "cfc"),
+        ("Door Schedule A.pdf", "drawing"),
+        ("P and ID Schedule A.pdf", "pid"),
+        ("Cable Schedule B.pdf", "datasheet"),
+        ("Valve Schedule C.pdf", "list"),
+        ("Pipe wall thickness schedule D.pdf", "calculation"),
+    ],
+)
+def test_a_paper_with_a_schedule_of_its_own_stays_open(world, name, kind):  # noqa: F811
+    doc = _paper("doc_own", name, kind=kind)
+    admin_only_papers.on_indexed(doc)
+    assert _open(world["plain"], doc)
+
+
+def _reads_as_a_letter(doc: str) -> None:
     from app import letters
 
-    doc = _paper("doc_reads", "Example paper 0009.pdf", kind=kind)
     with db.connect() as conn:
         letters.ensure(conn)
         conn.execute(
             "INSERT INTO letter_files (document_id, is_letter, reader, read_at) VALUES (?, 1, 1, ?)",
             (doc, NEW),
         )
+
+
+def _register_has_read(doc: str, kind: str | None) -> None:
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE document_classification SET register_evidence = '{}', register_kind = ? WHERE document_id = ?",
+            (kind, doc),
+        )
+
+
+@pytest.mark.parametrize(
+    ("kind", "guess", "closed"),
+    [
+        ("procedure", None, True),
+        (None, "letter", True),
+        ("transmittal", None, True),
+        ("tq", None, False),
+        ("cfc", "letter", False),
+    ],
+)
+def test_a_paper_that_reads_as_a_letter_starts_closed(world, kind, guess, closed):  # noqa: F811
+    doc = _paper("doc_reads", "Example paper 0009.pdf")
+    if guess:
+        with db.connect() as conn:
+            conn.execute(
+                "INSERT INTO document_kinds (document_id, kind, state, routed_at) VALUES (?, ?, 'suggested', ?)",
+                (doc, guess, NEW),
+            )
+    _reads_as_a_letter(doc)
+    admin_only_papers.on_indexed(doc)
+    assert _open(world["plain"], doc)  # the register has not said yet what it is
+    _register_has_read(doc, kind)
     admin_only_papers.on_indexed(doc)
     assert _open(world["plain"], doc) is not closed

@@ -437,3 +437,9 @@ def test_the_file_of_a_closed_unsure_paper_is_offered(
         r = call(client, "POST", f"{URL}/close", {"document_ids": ["doc_unsure"]}, boss)
         assert r.json()["still_shown_in"] == ["mail of another day.pdf"]
     assert _items(client, boss)["doc_other"]["suggested"]
+
+
+def test_a_paper_with_a_schedule_of_its_own_has_no_tick(client, world, library, boss):  # noqa: F811
+    _paper("doc_cable", "Cable Schedule B.pdf", kind="datasheet")
+    got = _items(client, boss)["doc_cable"]
+    assert (got["why"], got["suggested"]) == ("contract", False)

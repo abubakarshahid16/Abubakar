@@ -29,35 +29,61 @@ log = logging.getLogger(__name__)
 RULE_FROM = "2026-12-25T12:00:00"
 #: The register's kinds that are letters: a letter, and an inquiry that is answered by one.
 _LETTERS = frozenset({"letter", "iq"})
+#: The buttons whose papers may have "schedule" in their name without being a schedule of the contract.
+_OWN_SCHEDULES = frozenset(
+    {
+        "standard",
+        "correspondence",
+        "drawing",
+        "pid",
+        "datasheet",
+        "list",
+        "calculation",
+    }
+)
+
+
+def asked_as_query(kind: str | None) -> bool:
+    """A technical query or a CFC, by its confirmed or register kind: it stays with the teams, also when its pages read as a letter."""
+    return kind in ("tq", "cfc")
+
+
+def is_contract(button: str | None, filename: str) -> bool:
+    """A contract paper by the one decision every page uses, or by a schedule's name. The name says nothing about a paper of a kind that
+    has schedules of its own (a door schedule, a cable schedule) or about a letter or query that speaks of a schedule."""
+    from .document_register_shown import is_schedule
+
+    return button == "contract" or bool(
+        button and button not in _OWN_SCHEDULES and is_schedule(filename)
+    )
 
 
 def _wants_admin(conn, document_id: str) -> str | None:
     """Why this paper is an administrator's alone ("contract", "letter"), or None."""
     from . import access, document_register_list, letters
-    from .document_register_shown import is_schedule
 
-    # asked of the paper itself, a second copy of one that is held too: a copy can be read as well
-    kind = document_register_list._kinds(
-        conn, {document_id}, access.unrestricted_scope().allowed_document_ids
-    ).get(document_id)
-    name = conn.execute(
-        "SELECT filename FROM documents WHERE id = ?", (document_id,)
-    ).fetchone()
-    if kind == "contract" or (
-        kind not in (None, "standard") and name and is_schedule(name["filename"])
-    ):
-        return "contract"
     # what a person confirmed comes before what the register read
     row = conn.execute(
-        "SELECT COALESCE((SELECT kind FROM document_kinds WHERE document_id = d.id AND state = 'confirmed'), "
-        "(SELECT register_kind FROM document_classification WHERE document_id = d.id)) AS kind FROM documents d WHERE d.id = ?",
+        "SELECT d.filename, c.register_evidence, COALESCE((SELECT kind FROM document_kinds WHERE document_id = d.id "
+        "AND state = 'confirmed'), c.register_kind) AS kind FROM documents d LEFT JOIN document_classification c "
+        "ON c.document_id = d.id WHERE d.id = ?",
         (document_id,),
     ).fetchone()
-    if row is not None and row["kind"] in _LETTERS:
+    if row is None:
+        return None
+    # asked of the paper itself, a second copy of one that is held too: a copy can be read as well
+    button = document_register_list._kinds(
+        conn, {document_id}, access.unrestricted_scope().allowed_document_ids
+    ).get(document_id)
+    if is_contract(button, row["filename"]):
+        return "contract"
+    if row["kind"] in _LETTERS:
         return "letter"
-    # its pages read as a letter (`letters.read_files`); one that is filed as a query or a CFC stays with the teams
+    # Its pages read as a letter (`letters.read_files`). The letter reader can come before the register: until the register has said
+    # what the paper is, it may be a query, and the end of the reading asks again.
     if (
-        kind != "correspondence"
+        row["register_evidence"] is not None
+        and not asked_as_query(row["kind"])
         and letters._tables(conn)
         and conn.execute(
             "SELECT 1 FROM letter_files WHERE document_id = ? AND is_letter = 1",
