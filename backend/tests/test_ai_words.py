@@ -34,6 +34,7 @@ def _on(monkeypatch):
         ("Engine: Claude", "Engine: AI"),
         ("Claude (claude-opus-4-8) through the Claude app", "the AI"),  # a name in a list
         ("Claude", "AI"),
+        ("AI reviewer on Claude and the local model", "AI reviewer and the local model"),
         ("claude_mcp: the Claude app did not answer in time", "the AI did not answer in time"),
         ("Open Terminal, run claude, and sign in; then press Connect Claude.", "Sign in to it again on the app's computer; then press Connect the AI."),
         ("Anthropic may keep requests.", "The AI service may keep requests."),
@@ -44,7 +45,7 @@ def test_the_name_becomes_the_ai_in_a_whole_sentence(said, read):
     assert plain(read) == read
 
 
-@pytest.mark.parametrize("kept", ["Claude Dupont signed it", "Dupont, Claude", "Claude DUPONT", "signed by Claude, Lead", "Mr. Claude asked", "Jean-Claude Martin", "claude", "claude-opus-4-8", "claude_mcp", "No name here"])
+@pytest.mark.parametrize("kept", ["Claude Dupont signed it", "Dupont, Claude", "Claude DUPONT", "signed by Claude, Lead", "Mr. Claude asked", "Jean-Claude Martin", "claude", "claude-opus-4-8", "claude_mcp", 'the paper says "Approved by Claude"', "It reads: \u201cClaude shall pay\u201d", "No name here"])
 def test_a_person_and_a_code_keep_their_name(kept):
     assert plain(kept) == kept
 
@@ -102,6 +103,8 @@ def test_a_documents_words_stay_at_any_depth_and_a_reply_comes_back_as_stored():
         "quotes": [{"text": "Claude shall pay"}],
         "evidence": [{"text": "Claude shall pay", "why": "Claude found it"}],
         "model": "claude-a, claude-b",
+        "paper_says": "Inspector: Claude, on site",
+        "rule_text": "Claude shall pay",
     }
     assert ai_words.clean(given) == given | {"evidence": [{"text": "Claude shall pay", "why": "The AI found it"}]}
     raw = b'{"drafts":[{"answer":"Claude shall pay","sentence":"Claude is right","note":"Claude read it"}]}'

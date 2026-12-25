@@ -45,6 +45,7 @@ _THIS_COMPUTER = r"(?: (?:connected to|on|through) this computer)?(?: \((?:MCP|t
 _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
     (re.compile(a), b)
     for a, b in (
+        (r"\bAI reviewer on Claude\b", "AI reviewer"),
         (r"^claude_\w+: ", ""),
         (rf"\bClaude \((?:{_ID}|[^()]*(?:not recorded|not reported)[^()]*|{_MODEL})\)(?:,? through the Claude (?:app|API))?", "Claude"),
         (rf"\bClaude {_MODEL}", "Claude"),
@@ -72,6 +73,8 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
         (rf"\b{_ID}", "the AI"),
     )
 )
+#: A quotation inside the app's own sentence: 'the paper says "Approved by Claude"'.
+_QUOTATION = re.compile(r'(?<=(?:says|hows|eads|ates|ires) )(?:"[^"\n]*"|\u201c[^\u201d\n]*\u201d)|(?<=(?:says|hows|eads|ates|ires): )(?:"[^"\n]*"|\u201c[^\u201d\n]*\u201d)')
 _WHO = re.compile(rf"Claude(?: \([^()]*\)| {_MODEL})(?: through the Claude (?:app|API))?")
 _SENTENCE_START = re.compile(r"(?:^|[.!?:]\s+|\n\s*|[\u201c\"(]|[·|]\s*)$")
 
@@ -105,7 +108,7 @@ def plain(text: str) -> str:
         people.append(found.group())
         return f"\x00{len(people) - 1}\x00"
 
-    said = _PERSON.sub(keep, text)
+    said = _PERSON.sub(keep, _QUOTATION.sub(keep, text))
     for rule, to in _RULES:
         said = rule.sub(to, said)
     said = _the_ai(said)
@@ -121,7 +124,7 @@ _QUOTED = frozenset(
     {
         "quote", "quotes", "quoted", "quotation", "exact_quote", "paper_quote", "clause_quote", "rule_quote", "quote_paper", "quote_rule", "excerpt",
         "excerpts", "original", "original_text", "source_text", "clause_text", "page_text", "raw", "raw_text", "paper_text", "text_on_page",
-        "words_on_page", "snippet",
+        "words_on_page", "snippet", "paper_says", "paper_value", "rule_text", "check_text", "requirement",
     }
 )  # fmt: skip
 #: Lists of sources: their "text" and "words" are a document's; what the app says about them is not.
