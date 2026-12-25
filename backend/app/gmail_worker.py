@@ -371,7 +371,7 @@ def set_aside_gone(client: GmailApiClient, mailbox_id: str) -> int:
     for message_id in ids:
         try:
             client.message(message_id)
-        except Exception as exc:  # noqa: BLE001 - anything but a double 404 is not known now: the page goes on saying it
+        except httpx.HTTPError as exc:  # anything but a double 404 is not known now: the page goes on saying it
             if not is_gone(client, message_id, exc):
                 continue
             with connect() as conn:
