@@ -643,19 +643,21 @@ def deactivate_user(user_id: str, actor: dict | None) -> dict:
     #
     # Asking "would an active admin remain?" cannot be skipped by having no
     # identity, because it does not mention the caller.
-    if _is_last_active_admin(user_id):
-        raise _fail(409, CANNOT_DEACTIVATE_LAST_ADMIN,
-                    "this is the only active administrator; grant the admin "
-                    "capability to another account first")
+    #
+    # ASKED INSIDE THE WRITE: two administrators who close each other's account at the same moment were both told "another one remains".
     from . import system_owner
 
-    system_owner.check_may_manage(user_id, actor)
-    system_owner.check_not_last(user_id)
-
     conn = connect()
-    if conn.execute("SELECT 1 FROM users WHERE id = ?", (user_id,)).fetchone() is None:
-        raise _not_found()
     with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if _is_last_active_admin(user_id):
+            raise _fail(409, CANNOT_DEACTIVATE_LAST_ADMIN,
+                        "this is the only active administrator; grant the admin "
+                        "capability to another account first")
+        system_owner.check_may_manage(user_id, actor)
+        system_owner.check_not_last(user_id)
+        if conn.execute("SELECT 1 FROM users WHERE id = ?", (user_id,)).fetchone() is None:
+            raise _not_found()
         conn.execute("UPDATE users SET is_active = 0 WHERE id = ?", (user_id,))
         # A9/#923: in the SAME transaction as the deactivation.
         _audit("admin_user_deactivated", actor, "user", user_id, conn=conn)

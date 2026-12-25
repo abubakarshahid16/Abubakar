@@ -128,6 +128,9 @@ export function RightsEditor({ user, busy, onSave }: { user: AdminUser; busy: bo
           <span>{l.word}<span className="block text-xs text-slateish-400">{l.may}</span></span>
         </label>
       ))}
+      {draft !== now && draft !== "team" && (
+        <p className="max-w-xs text-xs text-slateish-400">A code to set the password that is not used yet stops working. Give this person a new one with Reset password, also when somebody else made the account.</p>
+      )}
       <span className="flex gap-2">
         <Button size="sm" disabled={busy || draft === now} onClick={() => { onSave(LEVELS.find((l) => l.id === draft)!.rights); setDraft(null); }}>Save</Button>
         <Button variant="secondary" size="sm" onClick={() => setDraft(null)}>Cancel</Button>

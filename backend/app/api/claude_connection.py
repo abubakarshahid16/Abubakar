@@ -88,7 +88,8 @@ def claude_connect(
     """Start Claude on this computer now (also after a sign-in, a limit or several stops)."""
     _require_identity_to_write(scope)
     reject_unknown_params(request, set())
-    return _for_reader(connection.connect(), scope)
+    # a Disconnect of the system owner is undone by the system owner only
+    return _for_reader(connection.connect(keep_disconnect=not _owner(scope)), scope)
 
 
 @router.post(

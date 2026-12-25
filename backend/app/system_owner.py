@@ -119,6 +119,15 @@ def set_rights(user_id: str, body: RightsIn, actor: dict | None) -> dict:
             "INSERT OR IGNORE INTO roles (id, name, description, kind, created_at) VALUES (?, ?, 'The system owner', 'capability', ?)",
             (ROLE_ID, ROLE, admin._now()),
         )
+        gains = (wanted_admin and not admin.is_admin(user_id)) or (
+            body.is_system_owner and user_id not in named(conn)
+        )
+        if gains:
+            # whoever holds an unused code for this account (an administrator who made it) could set its password and be that person
+            conn.execute(
+                "DELETE FROM user_setup_tokens WHERE user_id = ? AND redeemed_at IS NULL",
+                (user_id,),
+            )
         for role, wanted in (
             (admin_role["id"], wanted_admin),
             (ROLE_ID, body.is_system_owner),
