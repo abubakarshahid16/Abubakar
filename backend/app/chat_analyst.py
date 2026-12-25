@@ -337,6 +337,18 @@ def still_open(payload: dict[str, Any], *, user_id: str | None, is_admin: bool, 
     return not given or given <= {r["id"] for r in technical_queries.list_queries(user_id, is_admin, False)}
 
 
+#: Words that make the contractor's questions, our replies or the letters part of a question about the papers.
+_NEEDS_THE_LIST = re.compile(r"(?i)\b(?:tqs?|cfcs?|iqs?|quer(?:y|ies)|questions?|letters?|repl(?:y|ies|ied)|drafts?|answer(?:s|ed)?|asked|raised|risks?|today|this week|late|overdue|this|that|it|we|our|why|urgent|problems?|issues?|delayed|claimed|happen(?:ed|ing)?|status|now)\b")
+
+
+def of_the_papers_alone(question: str) -> bool:
+    """A plain question for what the contract or a standard says ("what are the delay penalties"). It is answered without the list of the
+    contractor's questions: that list was most of what Claude had to read before every step, and more than half of the wait (25 Dec 2026)."""
+    from . import chat_agentic
+
+    return chat_agentic.asks_the_papers(question) and not _NEEDS_THE_LIST.search(question or "") and not DECIDES.search(question or "")
+
+
 def _papers(payload: dict[str, Any]) -> frozenset[str]:
     """Every paper a stored answer rests on or quotes."""
     from . import chat
@@ -421,7 +433,9 @@ def _a_place(stop: threading.Event | None, say) -> bool:
 
 def _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, say, run, with_questions=True, seconds=SECONDS, first=None) -> dict[str, Any] | None:
     from . import chat_agentic, technical_query_direct
+    from .config import settings
 
+    with_questions = with_questions and not (beside is None and of_the_papers_alone(question))
     if with_questions:
         say("Reading all contractor questions you may see")
     records = listed(user_id, is_admin, allowed | attachments) if with_questions else Listed()
@@ -450,7 +464,8 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
     def heard(_requests: int, calls: int) -> None:
         if calls and calls != told[0]:
             told[0] = calls
-            say(f"Opening the papers that decide it ({calls} look-up{'' if calls == 1 else 's'})")
+            pages, papers = len(reader.opened), len({d for d, _p in reader.opened})
+            say(f"Weighing what the papers say ({pages} page{'' if pages == 1 else 's'} of {papers} paper{'' if papers == 1 else 's'} read)" if pages else f"Finding the papers that decide it ({calls} look-up{'' if calls == 1 else 's'})")
 
     shown = [""]
 
@@ -459,7 +474,7 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
             shown[0] = words
             first(words)
 
-    got = run(BRIEF, task, reader, step=STEP if with_questions else PAPERS_STEP, feature=claude_host.CHAT, seconds=seconds, stop=stop, heard=heard, **({"said": said} if first is not None else {}))
+    got = run(BRIEF, task, reader, step=STEP if with_questions else PAPERS_STEP, feature=claude_host.CHAT, seconds=seconds, stop=stop, heard=heard, **({} if with_questions else {"effort": settings.assistant_papers_effort}), **({"said": said} if first is not None else {}))
     if first is not None and shown[0] and got.ended != claude_session.FINISHED:
         first("")
     if got.ended == claude_session.STOPPED:

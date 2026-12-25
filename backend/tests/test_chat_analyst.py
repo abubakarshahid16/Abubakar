@@ -664,3 +664,24 @@ def test_the_first_sentence_is_told_once_it_stands_whole_and_taken_back_when_the
 def test_words_given_as_a_quote_wait_for_the_check():
     assert chat_analyst._headline('{"headline": "The clause says \\"never\\" twice."') == ""
     assert chat_analyst._headline('{"headline": "It is allowed.", ') == "It is allowed."
+
+
+@pytest.mark.parametrize("question,alone", (
+    ("what are the delay penalties", True), ("if two contract papers disagree which one wins", True), ("what are the long lead items in the contract", True),
+    ("what does the contract say about TQs", False), ("why are the delay penalties a risk for us", False), ("what is a gate valve", False),
+    ("which contract clause causes most of our questions", False), ("what should I decide about the contract warranty", False),
+))  # fmt: skip
+def test_a_plain_contract_question_is_read_without_the_list_of_questions(question, alone):
+    assert chat_analyst.of_the_papers_alone(question) is alone
+    seen: dict = {}
+
+    def run(system, task, reader, **kw):
+        seen.update(task=task, **kw)
+        return claude_session.Answer(text='{"headline": "So."}', ended=claude_session.FINISHED)
+
+    for beside in (None, "q01"):
+        seen.clear()
+        out = chat_analyst.answer(question, user_id="u1", is_admin=True, allowed=frozenset({"spec"}), beside=beside, run=run)
+        left_out = alone and beside is None
+        assert ("THE CONTRACTOR'S QUESTIONS (" not in seen["task"]) is left_out and ("effort" in seen) is left_out
+        assert bool(out["analysis"]["given"]) is not left_out

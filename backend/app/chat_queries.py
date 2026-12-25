@@ -219,6 +219,8 @@ class Asked:
     reference: str | None = None
     #: "did we approve": what was ever done, not what has that status now
     ever: bool = False
+    #: "answered", not "sent": a reply that went out another way answers it too
+    answered: bool = False
     #: ("newest" | "oldest", how many)
     pick: tuple[str, int] | None = None
     #: a second question beside one with a time: this count is over all days, and says so
@@ -543,6 +545,7 @@ def asked(question: str, rows: list[dict] | None = None, today: date | None = No
             words[status] = m[0]
             text = pattern.sub(" ", text)
     got.statuses = tuple(dict.fromkeys(found))
+    got.answered = bool(re.match(r"answered|replied|(?:we|you)\s+(?:answer|reply)", words.get(inbox.SENT, "")))
     statuses = set(got.statuses)
     if got.period is None and len(statuses) == 1 and not got.received and (got.by == "month" or got.pick or inbox.SENT in statuses):
         got.ever = got.ever or got.statuses[0] in _EVENTS  # a query closed after our reply went is still one we sent
@@ -1004,12 +1007,28 @@ def _halves(text: str) -> tuple[str, str, bool] | None:
         return None
     of_them = False
     if not _NOUN.search(second):
-        lead = re.match(r"(how\s+many|which|what)(\s+(?:ones?|of\s+(?:them|these|those)))?\b", second)
+        lead = re.match(r"(how\s+many|which|what)(\s+(?:ones?|of\s+(?:them|these|those)))?(?:\s+(?:are|is)\s+(?:they|those|these|it))?(?:$|\b)", second)
         if not lead:
             return None
-        of_them = bool(lead[2])
+        of_them = bool(lead[2]) or lead[0] == second  # "... and which"
         second = f"{lead[1]} {noun[0]} {second[lead.end() :].strip()}"
     return first, second, of_them
+
+
+def _narrow(got: Asked) -> bool:
+    """Whether a condition is said (that it was received, with no time, is none)."""
+    return bool(got.statuses or got.period or got.contractor or got.discipline or got.mine or got.by)
+
+
+def _apart(first: Asked, second: Asked, own: bool) -> bool:
+    """Whether the two halves can only be read as two counts on their own. "How many TQs are late and how many CFCs" may mean the late CFCs, and
+    "... and how many from Sample Steel" the late ones of that firm: such a line is never split here. `own`: the second names its own kind."""
+    if own:
+        return _narrow(first) == _narrow(second) and not (first.received and not first.period and _narrow(second))
+    if not _narrow(first):
+        return True
+    where_it_stands = bool(second.statuses) and set(second.statuses) <= _NOW and not (second.period or second.contractor or second.discipline or second.mine or second.by)
+    return where_it_stands and not (first.contractor or first.discipline or first.mine or first.by)
 
 
 def _both(question: str, text: str, rows: list[_Row], user_id: str | None, is_admin: bool, today: date) -> dict | None:
@@ -1020,9 +1039,10 @@ def _both(question: str, text: str, rows: list[_Row], user_id: str | None, is_ad
     first, second = (asked(half, records, today) for half in halves[:2])
     if any(g is None or g.left or g.todo or g.one or g.reference or g.pick for g in (first, second)):
         return None
-    own, narrow = _NOUN.search(text[_SECOND.search(text).end() :]), bool(first.statuses or first.contractor or first.discipline or first.mine or first.period or first.by)
-    if own and not (narrow or first.received) and (second.statuses or second.period or second.contractor or second.discipline):
-        return None  # "how many TQs and how many CFCs are late": the late ones of both may be meant
+    own = bool(_NOUN.search(text[_SECOND.search(text).end() :]))
+    if halves[2] and not (_narrow(second) or second.received):  # "how many are late and which": the first count, named
+        first.listing = True
+        return _counted(question, first, rows, user_id, is_admin, today)
     theirs: list[_Row] = []
     if halves[2]:  # "how many of them are open": counted among those of the first question only
         a = _counted(question, first, rows, user_id, is_admin, today, theirs)
@@ -1031,18 +1051,15 @@ def _both(question: str, text: str, rows: list[_Row], user_id: str | None, is_ad
         summary = "\n".join([f"Of those, {words[0]}", *words[1:]])
         b = {**b, "answer": summary + b["answer"][len(b["query_records"]["summary"]) :], "query_records": {**b["query_records"], "summary": summary, "view": None, "view_count": None}}
     else:
-        if (first.contractor or first.discipline or first.mine) and not own:
-            return None  # "how many from Sample Steel and how many are late": of those, or of all?
-        if first.period and not own and not second.period:  # "how many came this week and how many are late": every late one, and it says so
-            if not set(second.statuses) <= _NOW:
-                return None  # "... and how many approved": approved in that time, or approved now?
-            second.whenever = True
+        if not _apart(first, second, own):
+            return None
+        second.whenever = bool(first.period)  # every late one, not only those that came in that time: it says so
         a, b = (_counted(question, g, rows, user_id, is_admin, today) for g in (first, second))
     if not a["query_records"]["rows"] or not b["query_records"]["rows"]:
         holds = b if b["query_records"]["rows"] else a
     else:
         holds = a if first.listing and not second.listing else b
-    said = (a, b) if holds is b else (b, a)  # the list stands under the words it belongs to
+    said = (a, b) if holds is b or halves[2] else (b, a)  # the list stands under the words it belongs to
     lines = list(dict.fromkeys(x for one in said for x in one["query_records"]["summary"].split("\n")))
     if first.listing and second.listing and (named := said[0]["query_records"])["rows"]:  # the screen holds one list: the other's numbers are said
         rest = len(named["rows"]) + named["more"] - FEW
@@ -1074,7 +1091,7 @@ _WHO_FOR_THIS = re.compile(
 #: "which one is most urgent", "most urgent tq", "what is the most urgent cfc now".
 _MOST_URGENT = re.compile(
     r"^(?:(?:so|ok|and|then|please|pls|tell\s+me|show\s+me)\s+)*(?:(?:which|what)\s+)?(?:one\s+)?(?:(?P<kind>tqs?|cfcs?|iqs?|quer(?:y|ies))\s+)?(?:(?:is|are)\s+)?(?:the\s+)?(?:most|more)\s+urgent"
-    r"(?:\s+(?P<kind2>tqs?|cfcs?|iqs?|quer(?:y|ies)|one))?(?:\s+(?:now|today|please|pls|right|for|us|me))*$"
+    r"(?:\s+(?P<kind2>tqs?|cfcs?|iqs?|quer(?:y|ies)|one))?(?:\s+(?:now|today|please|pls|right|for\s+us))*$"
 )
 #: "which TQs should I check first": the same.
 _WHICH_TO_DO = re.compile(r"^(?:(?:so|ok|please|pls)\s+)*(?:which|what)\s+(?P<kind>tqs?|cfcs?|iqs?|quer(?:y|ies))\s+(?:should|must|do|shall)\s+(?:i|we)\s+(?:check|answer|do|handle|start|open|look|read|take)(?:\s+(?:with|at|on))?\s+first(?:\s+(?:now|today))*$")
@@ -1460,7 +1477,7 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
     statuses = [s for s in got.statuses if s != DUE] if len(got.statuses) > 1 and OVERDUE in got.statuses else list(got.statuses)
     if UNAPPROVED in statuses and OPEN in statuses:
         statuses.remove(OPEN)  # what is open and not approved is open
-    period, event = got.period, None
+    period, event, split = got.period, None, ""
     happened: dict[str, set[date]] = {}
     if got.ever and len(statuses) == 1 and statuses[0] in _EVENTS:
         period = Period(date.min, today, _said(date.min, today))
@@ -1480,6 +1497,9 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
         happened = _event_days(event)
         rows = [r for r in rows if any(_in(d, period) for d in happened.get(r.row["id"], ())) or (got.ever and r.status == event)]
         where.append(f"{_EVENTS[event]} {past}")
+        if got.answered and got.ever and event == inbox.SENT and (elsewhere := [r for r in scoped if r.status == inbox.ON_RECORD and r not in rows]):
+            split = f"Sent by the app: {len(rows)}. With a reply on record that went out another way: {len(elsewhere)}."
+            rows, where = [*rows, *elsewhere], [*where[:-1], "answered so far"]
         if not got.ever:
             notes.append("Counted by the day it was done, not the day the query came.")
         if event == inbox.APPROVED and (again := sum(1 for r in rows if r.owed and r.status != inbox.APPROVED)):
@@ -1541,6 +1561,8 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
                      f"The app also opened {opened} from library papers in that time. The day {'it' if opened == 1 else 'they'} really came is not known."]  # fmt: skip
         else:
             lines.append(f"{len(mailed)} {how} and {opened} {'was' if opened == 1 else 'were'} opened by the app from library papers.")
+    if split:
+        lines.append(split)
     if unsure:
         lines = [unsure]
     if statuses == [OVERDUE]:

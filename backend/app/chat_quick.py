@@ -82,7 +82,7 @@ def asks_unsigned_reviews(question: str) -> bool:
 #: "how many letters", "which letters are late", "letters that need our reply": only what `_letters` answers whole. A day, a subject, an answered
 #: letter or what the contractor owes us is no word of this list, so such a question goes on to the ways that read it.
 _LETTERS = frozenset(
-    "which what all list show me us our the are is a any an of in on to for from do does did we i have has had how many much count total number please you can tell app "
+    "which what where all list show me us our the are is a any an of in on to for from do does did we i have has had how many much count total number please you can tell app "
     "late overdue pending waiting wait waits need needs needing reply replies open still contractor contractors came received there and that".split()
 )
 _LETTER = frozenset("letter letters leter leters lettr lettrs lettes leterr leterrs letr letrs".split())
@@ -101,9 +101,9 @@ def asks_letters(question: str) -> bool:
         return False  # one letter is meant, or a contractor
     if rest & {"contractor", "contractors"} and rest & {"reply", "replies", "waiting", "wait", "waits", "need", "needs", "needing", "pending", "open"}:
         return False  # who owes whom?
-    if "did" in rest and rest & {"reply", "replies"}:
-        return False  # what we answered already
-    return bool(rest & {"how", "count", "total", "number", "which", "what", "list", "show", "any", "late", "overdue", "pending", "waiting", "open", "need", "needs", "all"})
+    if rest & {"did", "do", "does", "have", "has", "had", "came", "received", "are", "there"} and rest & {"reply", "replies"} and not rest & {"need", "needs", "needing", "waiting", "wait", "waits", "pending"}:
+        return False  # what is answered already
+    return bool(rest & {"how", "where", "count", "total", "number", "which", "what", "list", "show", "any", "late", "overdue", "pending", "waiting", "open", "need", "needs", "all"})
 
 
 def _letters(scope, today) -> dict:
@@ -113,7 +113,7 @@ def _letters(scope, today) -> dict:
     held = letters.overview(scope, today)
     rows = held["rows"]
     if not rows:
-        return {"head": "The app holds no letters that you may open.", "points": []}
+        return {"head": "I find no letters in the list on the Letters page.", "points": [{"text": "A letter that is only a paper of the library is not counted here.", "to": "/documents"}]}
     came = [r for r in rows if r["side"] != letters.OUT]
     wanting = [r for r in came if r["state"] == letters.OPEN]
     late = sorted((r for r in wanting if r["days_late"]), key=lambda r: -r["days_late"])

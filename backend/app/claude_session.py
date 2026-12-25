@@ -103,12 +103,12 @@ def sweep(root: Path | None = None, older_than: float = 3600.0) -> int:
     return gone
 
 
-def command(claude: str, system: str, config: Path, model: str, names: Iterable[str] = library_reader.NAMES, parts: bool = False) -> list[str]:
+def command(claude: str, system: str, config: Path, model: str, names: Iterable[str] = library_reader.NAMES, parts: bool = False, effort: str = "high") -> list[str]:
     """The program's command line. It holds the standing instructions only; the task itself goes through standard input."""
     return [claude, "-p", "--system-prompt", system, "--mcp-config", str(config), "--strict-mcp-config", "--setting-sources", "",
             "--tools", "", "--disable-slash-commands", "--no-session-persistence",
             "--allowedTools", *(f"mcp__{SERVER}__{name}" for name in names),
-            "--model", model, "--effort", "high", "--output-format", "stream-json", "--verbose", *(["--include-partial-messages"] if parts else [])]  # fmt: skip
+            "--model", model, "--effort", effort, "--output-format", "stream-json", "--verbose", *(["--include-partial-messages"] if parts else [])]  # fmt: skip
 
 
 def _environment(claude: str) -> dict[str, str]:
@@ -249,7 +249,7 @@ def _serve(folder: Path, reader: library_reader.Reader, over: threading.Event) -
 
 
 def run(system: str, task: str, reader: library_reader.Reader, *, step: str, feature: str, seconds: float, stop: threading.Event | None = None,
-        model: str = MODEL, heard: Callable[[int, int], None] | None = None, said: Callable[[str], None] | None = None) -> Answer:  # fmt: skip
+        model: str = MODEL, heard: Callable[[int, int], None] | None = None, said: Callable[[str], None] | None = None, effort: str = "high") -> Answer:  # fmt: skip
     """The session's answer to `task`. Never raises for the program's own failure: `ended` says how it went. `heard(requests, calls)` is told
     the counts while it works. `said(words)` is told the message being written, whole so far, a few times a second: it is NOT checked, may be a remark
     before a look-up instead of the answer, and starts anew with each message; only the returned text is the answer. The caller has asked the send gate for what `task` holds; `reader` asks it for every paper."""
@@ -273,7 +273,7 @@ def run(system: str, task: str, reader: library_reader.Reader, *, step: str, fea
         _write(folder / "owner.json", {"pid": os.getpid()})  # the relay ends the session when this app is gone
         config = folder / "config.json"
         _write(config, {"mcpServers": {SERVER: {"command": sys.executable, "args": [str(RELAY), "--dir", str(folder)]}}})
-        process = subprocess.Popen(command(claude, system, config, model, [t["name"] for t in reader.tools], parts=said is not None), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        process = subprocess.Popen(command(claude, system, config, model, [t["name"] for t in reader.tools], parts=said is not None, effort=effort), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                    text=True, encoding="utf-8", cwd=folder / "work", env=_environment(claude), start_new_session=True)  # fmt: skip
 
         def listen() -> None:

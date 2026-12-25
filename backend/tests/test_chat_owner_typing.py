@@ -52,7 +52,9 @@ def test_a_word_put_right_is_said():
     ("how many tq recieved and how many answerd", "**7 TQs** in all", "**1 TQ** with our reply sent"),
     ("how many tq did we receive and which are late", "**7 TQs** in all", "**2 TQs** overdue"),
     ("how many tqs came this week and how many are late", "**3 TQs** received since 20 Dec 2026", "**2 TQs** overdue, whenever they came"),
-    ("how many tqs from sample steel and how many cfcs", "**3 TQs** from Sample Steel Co", "**4 CFCs** in all"),
+    ("how many late tqs and how many cfcs came this week", "**2 TQs** overdue", "**1 CFC** received since 20 Dec 2026"),
+    ("how many tqs are late and how many are open", "**2 TQs** overdue", "**5 TQs** still open"),
+    ("how many tqs came in november and how many of them are open", "**2 TQs**", "Of those, **0 TQs** still open"),
     ("which tqs are late and which cfcs are due today", "**2 TQs** overdue", "**0 CFCs** due on 24 Dec 2026"),
     ("which tqs are late and which are open", "**2 TQs** overdue", "**5 TQs** still open"),
     ("how many overdue tqs and how many of those are from sample steel", "**2 TQs** overdue", "Of those, **1 TQ** from Sample Steel Co"),
@@ -66,19 +68,27 @@ def test_two_questions_in_one_line_both_get_their_number(question, first, second
     out = by_code(question)
     if question.startswith("which") and question.endswith("open"):
         assert "By number: TQ-9099, TQ-9053." in out  # the screen lists the second; the first's numbers are said
-    assert first in out and second in out and out.count("Counted on 24 Dec 2026") == 1
+    assert -1 < out.find(first) and second in out and (not second.startswith("Of those") or out.index(first) < out.index(second)) and out.count("Counted on 24 Dec 2026") == 1
 
 
 @pytest.mark.parametrize("question", (
     "how many tqs from sample steel and how many are late", "how many tqs came this week and how many approved",
     "how many tqs are late and why", "how many tqs are open and what do they ask", "how many tqs did the engineer reject", "which tq is most urgent for piping",
     "how many tqs and how many cfcs are late", "how many tqs and how many cfcs came this week", "how many tqs were not checked by contractor", "tqs waiting for engine",
+    "how many tqs from sample steel and how many cfcs", "how many tq came today and how many cfc", "how many tqs are late and how many cfcs", "how many tqs are late and how many from sample steel",
+    "how many tqs are open and how many for piping", "how many tqs came this week and how many from sample steel",
     "how many tqs replied by engineer", "which engineer checks tqs",
 ))  # fmt: skip
 def test_what_code_cannot_place_whole_is_still_read_by_claude(question):
     read = []
     chat_queries.answer(question, user_id="u1", is_admin=True, readable=frozenset(), reader=lambda q, beside: read.append(q))
     assert read == [question]
+
+
+@pytest.mark.parametrize("question,starts,named", (("how many tqs are late and which", "**2 TQs** overdue", 2), ("how many cfc late and which ones", "**1 CFC** overdue", 1), ("how many tqs are open and which are they", "**5 TQs** still open", 5)))
+def test_and_which_names_the_ones_just_counted(question, starts, named):
+    out = by_code(question)
+    assert out.startswith(starts) and out.count("INV-ABC-XYZ-") == named
 
 
 @pytest.mark.parametrize("question", ("what does the contract say about delay penalties for the contractor", "how many contracts and tqs we have"))
@@ -92,7 +102,7 @@ def test_the_letters_are_counted_as_their_own_page_does(monkeypatch):
 
     held = {"rows": [row(1, late=9), row(2), row(3, state=letters.ANSWERED), row(4, side=letters.OUT, state=None), row(5, state=letters.CONFIRM, late=3)]}
     monkeypatch.setattr(letters, "overview", lambda scope, today: held)
-    for question in ("how many letter", "how many letters from contractor", "which letters need reply", "how mny leters are late"):
+    for question in ("how many letter", "how many letters from contractor", "which letters need reply", "where are the letters", "how mny leters are late"):
         out = chat_quick.answer(question, allowed=frozenset(), user_id="u1")
         assert out["quick"]["parts"][0]["head"] == "The app holds 5 letters. 2 letters need our reply."
         assert [p["text"] for p in out["quick"]["parts"][0]["points"]] == [
@@ -104,11 +114,26 @@ def test_the_letters_are_counted_as_their_own_page_does(monkeypatch):
 
 
 @pytest.mark.parametrize("question", ("what does letter 38 say", "letter from contractor about delay", "is there a letter about the pump", "write a letter", "how many letters today", "which letters did contractor not reply", "how many letters are waiting for contractor", "how many answered letters",
-    "how many letters did we answer", "which contractor has late letters", "which is the latest letter", "which better answer", "what is better to answer now", "which latter is open", "how many litter", "how many letters did we reply to",
+    "how many letters did we answer", "which contractor has late letters", "which is the latest letter", "which better answer", "what is better to answer now", "which latter is open", "how many litter", "how many letters did we reply to", "how many letters have reply",
     "what does the letter say", "how many tqs and letters are open"))
 def test_what_a_letter_says_is_for_the_papers(question):
     assert not chat_quick.asks_letters(question)
 
 
+def test_answered_counts_a_reply_on_record_too(monkeypatch):
+    """Live, 25 Dec 2026: "how many answered" began with 0 while 21 had a reply on record."""
+    whole = chat_queries.inbox.describe
+
+    def described(conn, rows, readable=None):
+        lines = whole(conn, rows, readable)
+        lines["q03"] = {**lines["q03"], "status": chat_queries.inbox.ON_RECORD, "days_left": None, "on_record": {"state": "signed", "replied_on": "2026-12-15", "source": "register", "held": True}}
+        return lines
+
+    monkeypatch.setattr(chat_queries.inbox, "describe", described)
+    out = by_code("how many tq answerd")
+    assert out.startswith("**2 TQs** answered so far.\nSent by the app: 1. With a reply on record that went out another way: 1.") and out.count("INV-ABC-XYZ-TQ-") == 2
+    assert by_code("how many tqs were sent").startswith("**1 TQ** with our reply sent")  # sent by the app is another question
+
+
 def test_with_no_letters_it_says_so():
-    assert chat_quick.answer("how many letters", allowed=frozenset(), user_id="u1")["answer"].startswith("**The app holds no letters that you may open.**")
+    assert chat_quick.answer("how many letters", allowed=frozenset(), user_id="u1")["answer"].startswith("**I find no letters in the list on the Letters page.**")
