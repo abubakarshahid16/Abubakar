@@ -19,17 +19,9 @@ class Choice(TypedDict):
     no: str | None
     #: The rest in the AI's own order, each with its label ("" for words without one).
     more: list[list[str]]
-    #: The AI says that the letter is right as it stands and a person only has to agree: shown lower down. Never for money, time, a claim or an open place.
+    #: The AI says that the letter is right as it stands and a person only has to agree. It is said beside the point; the point keeps its place among the
+    #: decisions, because no list of words can tell which matter is too heavy to stand lower (tried twice, 25 Dec 2026).
     agree: bool
-
-
-#: Matters of money, time, right or approval, any figure or date, and an open place. Too many words here only leave a point on top.
-_NEVER_LOWER = re.compile(
-    r"\b(?:claim|cost|pric|pay|paid|money|invoic|budget|expens|compensat|reimburs|damages|penalt|retention|bond|guarantee|insur|usd|dollar|"
-    r"time|date|day|week|month|late|later|delay|exten[ds]|postpon|earl|deadline|schedule|complet|milestone|"
-    r"notice|waiv|amend|variation|change|liab|entitl|right|contract|clause|terminat|suspen|breach|law|legal|dispute|"
-    r"approv|accept|reject|refus|consent|object|agree|allow|permit|grant|deviat|relax|exempt|releas|subcontract|vendor|safety)\w*|\[\s*COMPANY\b|\d",
-    re.IGNORECASE)  # fmt: skip
 
 
 def _quoted(text: str, at: int) -> bool:
@@ -50,7 +42,7 @@ def cut(text: str) -> Choice:
     parts = [[m[1].capitalize(), text[m.end() : (marks[i + 1].start() if i + 1 < len(marks) else len(text))].strip()] for i, m in enumerate(marks)]
     question, long = _short(head or text, _ASK)  # whole: yes may answer its last question, and a condition may stand behind it
     stands = [p for p in parts if p[0] == "Letter stands"]
-    agree = bool(stands) and all(p[0] != "Read first" for p in parts) and all(re.fullmatch(r"yes[.\s]*", p[1], re.IGNORECASE) for p in stands) and not _NEVER_LOWER.search(re.sub(r"\[S\d+\]", "", text))
+    agree = bool(stands) and all(p[0] != "Read first" for p in parts) and all(re.fullmatch(r"yes[.\s]*", p[1], re.IGNORECASE) for p in stands)
     more = [["", head]] if long and head else []
     lines: dict[str, str | None] = {"yes": None, "no": None}
     for side in lines:
@@ -63,4 +55,5 @@ def cut(text: str) -> Choice:
 
 
 def cut_all(decide: list[str]) -> list[Choice]:
-    return [cut(x) for x in decide]
+    """What is still open first, then what the letter already says."""
+    return sorted((cut(x) for x in decide), key=lambda c: c["agree"])

@@ -51,6 +51,7 @@ log = logging.getLogger(__name__)
 #: Never read as the code of a query's check, nor that one as this.
 CODE = re.compile(r"\[letter check ([0-9a-f]{10})\]", re.IGNORECASE)
 MARKED = "This letter speaks of contract, money or law. COMPANY's Representative decides it, whatever this draft says."
+AGREE = "The letter already says so: nothing to do if you agree."
 ATTACHED = "The reply is attached as a Word file. It is an AI draft, to be checked by a person and signed by COMPANY's Representative."
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS letter_check_mails (
@@ -117,11 +118,11 @@ def _checks(made: dict[str, Any]) -> list[str]:
 
 def _said(choice: letter_choices.Choice) -> str:
     """The point in at most three lines: the question, yes, no."""
-    return "\n".join([choice["question"], *(f"{name}: {choice[side]}" for name, side in (("Yes", "yes"), ("No", "no")) if choice[side])])
+    return "\n".join([choice["question"] + (f" {AGREE}" if choice["agree"] else ""), *(f"{name}: {choice[side]}" for name, side in (("Yes", "yes"), ("No", "no")) if choice[side])])
 
 
 def _behind(n: int, choice: letter_choices.Choice) -> str:
-    return f"{'Check' if choice['agree'] else 'Point'} {n}. " + " ".join(f"{label}: {words}" if label else words for label, words in choice["more"])
+    return f"Point {n}. " + " ".join(f"{label}: {words}" if label else words for label, words in choice["more"])
 
 
 def _paras(text: str) -> list[R.Para]:
@@ -138,10 +139,8 @@ def compose(row: dict[str, Any], kept: dict[str, Any], *, to: str, code: str) ->
     """The finished message and its kind."""
     made, name = kept["made"], R._header(row["reference"], 80)
     cut = letter_choices.cut_all([ai_words.written(x) for x in made["decide"]])
-    top, agree = [c for c in cut if not c["agree"]], [c for c in cut if c["agree"]]
-    decide = [_said(c) for c in top]
-    check = [f"The letter already gives this answer. Say so if you do not agree: {_said(c)}" for c in agree] + [ai_words.written(x) for x in _checks(made)]
-    behind = [_behind(n, c) for some in (top, agree) for n, c in enumerate(some, 1) if c["more"]]
+    decide, behind = [_said(c) for c in cut], [_behind(n, c) for n, c in enumerate(cut, 1) if c["more"]]
+    check = [ai_words.written(x) for x in _checks(made)]
     notes = [ai_words.written(x) for x in made["notes"]]
     kind = Q.DECIDE if decide or check or marked(row, made) else Q.READY  # what holds the approval in the app is never called ready here
     how = [(f"{MARKED} " if marked(row, made) else "") + "Answer this e-mail. " + ("Write what you decide on each point, and anything else that is wrong." if decide else "Write OK if you agree with everything, or write what is different." if check else "Write OK if everything is right, or write what is wrong."),

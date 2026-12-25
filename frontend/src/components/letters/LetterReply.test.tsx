@@ -256,12 +256,11 @@ it("our own letter that the contractor answered keeps its corrected text to use"
   expect(screen.queryByText(/Do not send this text as well/)).toBeNull();
 });
 
-it("a point that the letter already answers stands behind a press and is not counted as a decision", async () => {
+it("a point that the letter already answers says so and keeps its place among the decisions", async () => {
   api.draft.mockImplementation(() => ok(draft({}, { blanks: [], decide: ["x", "y"], choices: [{ question: "Give it?", yes: null, no: null, more: [] }, { question: "Does the list stay?", yes: null, no: null, more: [], agree: true }] })));
   render(<LetterReplyPart letter={letter()} />);
-  const part = (await screen.findByRole("heading", { name: "What KJO decides (1)" })).closest("section")!;
-  expect(within(part).queryByText("Does the list stay?")).toBeNull();
-  const fold = screen.getByText("The letter already answers this point: look if you agree").closest("details")!;
-  expect(fold.open).toBe(false);
-  expect(within(fold).getByText("Does the list stay?")).toBeTruthy();
+  const part = (await screen.findByRole("heading", { name: "What KJO decides (2)" })).closest("section")!;
+  const [first, second] = within(part).getAllByRole("listitem");
+  expect(first!.textContent).not.toContain("already says so");
+  expect(second!.textContent).toContain("Does the list stay? The letter already says so: nothing to do if you agree.");
 });

@@ -43,8 +43,8 @@ def test_a_long_line_is_cut_with_a_mark_and_stands_whole_behind():
     assert got["yes"].endswith("\u2026") and got["more"][0][0] == "If yes" and got["more"][0][1].endswith("end.")
 
 
-def test_only_a_point_that_the_letter_answers_and_that_is_not_on_money_or_open_stands_lower():
+def test_a_point_that_the_letter_answers_says_so_and_comes_after_the_open_ones():
     assert letter_choices.cut("Does the list stay? For: it is short. [S2] Letter stands: yes.")["agree"]
-    for text in ("Does the list stay?", "Does the list stay? Letter stands: no.", "Does COMPANY refuse the cost? Letter stands: yes.", "Is the person approved? Letter stands: yes.", "Does the list stay? Read first: letter 9. Letter stands: yes.", "Is it [COMPANY to fill in: place]? Letter stands: yes.", "Does the list stay? Letter stands: yes, once it is looked at.",
-                 *(f"Does COMPANY {x}? Letter stands: yes." for x in ("extend the completion", "give more time", "postpone it", "reject the invoice", "keep the retention", "consent to the new manager", "relax the rule", "terminate it", "send 3 people", "see any entitlement", "take the late submission"))):  # fmt: skip
+    for text in ("Does the list stay?", "Does the list stay? Letter stands: no.", "Does the list stay? Read first: letter 9. Letter stands: yes.", "Does the list stay? Letter stands: yes, once it is looked at."):
         assert not letter_choices.cut(text)["agree"]
+    assert [c["question"] for c in letter_choices.cut_all(["A? Letter stands: yes.", "B?", "C?"])] == ["B?", "C?", "A?"]
