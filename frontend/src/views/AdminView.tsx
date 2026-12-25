@@ -353,6 +353,8 @@ export interface AdminViewProps {
   busyKey: string | null;
   /** #620: Company standards waiting for an administrator's confirmation. */
   companyStandardsSection?: React.ReactNode;
+  /** One press closes the contract papers, prices and letters. */
+  contractPapersSection?: React.ReactNode;
   /** The read-only Database section, passed in already built so this view
    *  keeps no transport of its own. Absent in tests that do not care. */
   databaseSection?: React.ReactNode;
@@ -664,6 +666,7 @@ export function AdminView(props: AdminViewProps) {
           Documents and who can see them
         </h2>
 
+        {props.contractPapersSection}
         {documentsFailure && <SectionFailure failure={documentsFailure} onRetry={onRetry} />}
         {!documentsFailure && documents === null && <Spinner label="Loading documents" />}
         {!documentsFailure && documents !== null && documents.length === 0 && (
