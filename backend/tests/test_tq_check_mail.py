@@ -136,6 +136,61 @@ def test_a_finished_reply_goes_once_to_the_one_address_with_the_form(google):
     assert M.run_once(google.client) == 1 and len(google.sent) == marks + 1 and "THE REPLY (VERSION 3)" in google.mail().get_body(("plain",)).get_content()
 
 
+def _approve(notes="**Notes for the engineer (not sent)**\n- An invented inside note."):
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET status='approved'")
+        conn.execute("INSERT INTO query_decisions(id,query_id,draft_id,actor_user_id,decision,comment,created_at) VALUES ('dec','q1','d-q1',NULL,'approve',NULL,'2026-12-02T00:00:00Z')")
+        conn.execute("UPDATE query_drafts SET answer=answer || char(10) || ?", (notes,))
+
+
+def _send_on(google):
+    return M.send("q1", pressed_by="u1", draft_id="d-q1", client_for=google.client)
+
+
+def test_an_approved_reply_goes_only_by_a_press_once_to_the_one_address_and_carries_no_inside_note(google, monkeypatch):
+    _on()
+    assert M.run_once(google.client) == 1  # the check of the same reply, before the approval
+    _approve()
+    assert M.run_once(google.client) == 0 and len(google.sent) == 1  # never by itself
+    item = api.get_technical_query("q1", ADMIN)
+    assert item["status"] == "approved" and item["check_send"]["can"], item["check_send"]
+    assert _send_on(google) == M.SENT and len(google.sent) == 2
+    mail = google.mail()
+    assert mail["To"] == ENGINEER and mail["Cc"] is None and mail["Bcc"] is None and mail["Subject"].startswith("Approved, for you to send: reply to")
+    text, page = (mail.get_body((kind,)).get_content() for kind in ("plain", "html"))
+    for said in (text, page):
+        assert "COMPANY accepts the proposed seal flush plan 53B" in said and "invented inside note" not in said and "THE QUESTION" not in said
+    assert M.APPROVED_HEAD in text and M.ASK_FIRST in text and M.OWN_TEXT not in text and len(list(mail.iter_attachments())) == 1
+    item = api.get_technical_query("q1", ADMIN)
+    assert not item["check_send"]["can"] and "once only" in item["check_send"]["why"]
+    assert _send_on(google) == "" and len(google.sent) == 2
+
+
+def test_an_approved_reply_whose_form_holds_companys_own_text_says_so(google, monkeypatch):
+    from app import technical_query_records
+
+    _approve()
+    monkeypatch.setattr(technical_query_records, "for_email", lambda _row: {"state": technical_query_records.COMPANY_TEXT})
+    item, made = M.made_for("q1", ADMIN)
+    mail = email.message_from_bytes(M.compose(item, made, to=ENGINEER, code="0123456789")[0], policy=policy.default)
+    assert M.OWN_TEXT in mail.get_body(("plain",)).get_content()
+    assert M.preview(item, made)["subject"].startswith("Approved, for you to send")
+
+
+def test_an_approval_taken_back_during_the_send_stops_it(google, monkeypatch):
+    _on()
+    _approve()
+    real = M.check_bytes
+
+    def taken_back(raw):
+        with db.connect() as conn:
+            conn.execute("UPDATE technical_queries SET status='awaiting_review'")
+        return real(raw)
+
+    monkeypatch.setattr(M, "check_bytes", taken_back)
+    assert _send_on(google) == M.FAILED and google.sent == []
+
+
 def test_an_open_point_is_said_on_top_and_never_looks_finished(google, monkeypatch):
     _on()  # the seeded reply holds a sentence with a mark the app does not know: only a person can settle it
     with db.connect() as conn:
@@ -756,8 +811,9 @@ def test_a_press_is_refused_for_another_version_a_decided_reply_and_a_full_day(g
         only.setattr(M, "MOST_A_DAY", 0)
         assert not _button()["can"] and M.send("q1", client_for=google.client, pressed_by="u1") == ""
     with db.connect() as conn:
-        conn.execute("UPDATE technical_queries SET status='approved'")
+        conn.execute("UPDATE technical_queries SET status='approved'")  # by its status only: no approval of this version is on record
     assert not _button()["can"] and google.sent == []
+    assert M.send("q1", client_for=google.client, pressed_by="u1", draft_id="d-q1") != M.SENT and google.sent == []
 
 
 def test_a_press_after_a_failed_try_or_a_fresh_edit_does_not_wait(google, monkeypatch):

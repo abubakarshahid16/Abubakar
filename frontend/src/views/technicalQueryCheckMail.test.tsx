@@ -133,6 +133,11 @@ describe("The check on the query's page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Write the reply again" }));
     expect(again).toHaveBeenCalledTimes(1);
     rerender(<WhatNow {...NOW} approved canClose emailHeld="An open point holds the e-mail." />);
+    // an approved reply goes to the engineer's one address by a press; when it went already, the button is gone
+    expect(screen.getByTestId("now-pass-on")).toBeEnabled();
+    rerender(<WhatNow {...NOW} approved canClose send={{ can: false, why: "It goes once only.", go: null, mailbox_id: null }} />);
+    expect(screen.queryByTestId("now-pass-on")).toBeNull();
+    rerender(<WhatNow {...NOW} approved canClose emailHeld="An open point holds the e-mail." />);
     expect(screen.getByTestId("what-now")).toHaveTextContent("An open point holds the e-mail.");
     expect(screen.queryByRole("button", { name: /mark as answered/ })).toBeNull();
     rerender(<WhatNow {...NOW} approved canClose />);

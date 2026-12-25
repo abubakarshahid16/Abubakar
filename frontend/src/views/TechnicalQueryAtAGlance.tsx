@@ -76,6 +76,8 @@ export function WhatNow({ open, approved, canClose, mail, version, send, record,
   const sent = its && mail!.state !== "failed" ? mail : null;
   const failed = its && mail!.state === "failed";
   const notSent = failed ? "The e-mail to the engineer could not be sent. " : NOTHING;
+  // an approved reply goes, by a press, to the one address of COMPANY's own engineer, who passes it on (owner, 25 Dec 2026)
+  const passOn = approved && send?.can ? <Button disabled={busy} data-testid="now-pass-on" onClick={onSend}>Send this approved reply to the engineer's address</Button> : null;
   let step: string, button: ReactNode, then: string;
   if (approved && emailHeld === undefined) {
     step = "The reply is approved. Its e-mail to the contractor is being made.";
@@ -83,7 +85,7 @@ export function WhatNow({ open, approved, canClose, mail, version, send, record,
     then = "The app never writes to the contractor.";
   } else if (approved && emailHeld) {
     step = "The reply is approved, but its e-mail to the contractor waits.";
-    button = <Button variant="primary" onClick={() => go(PLACES.email)}>See why</Button>;
+    button = <Row><Button variant="primary" onClick={() => go(PLACES.email)}>See why</Button>{passOn}</Row>;
     then = emailHeld;
   } else if (!approved && replied) {
     step = "A reply to this question is already on record. Look at that one first.";
@@ -95,7 +97,7 @@ export function WhatNow({ open, approved, canClose, mail, version, send, record,
     then = "The new reply takes its place. This one is kept under earlier replies.";
   } else if (approved) {
     step = "The reply is approved. Send it to the contractor from your own mail program.";
-    button = <Row><Button variant="primary" onClick={() => go(PLACES.email)}>Go to the e-mail</Button>{canClose ? <Button disabled={busy} onClick={onAnswered}>I have sent it: mark as answered</Button> : null}</Row>;
+    button = <Row><Button variant="primary" onClick={() => go(PLACES.email)}>Go to the e-mail</Button>{canClose ? <Button disabled={busy} onClick={onAnswered}>I have sent it: mark as answered</Button> : null}{passOn}</Row>;
     then = "The app never writes to the contractor.";
   } else if (sent?.answers.length) {
     step = `The engineer answered on ${formatWhen(sent.answers.at(-1)!.at)}. Read it first.`;
