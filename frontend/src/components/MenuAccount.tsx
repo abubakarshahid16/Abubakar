@@ -43,7 +43,7 @@ export function MenuAccount({ me, connection, ai, children }: { me: Me | null; c
         </summary>
         <div className="menu-account__more">{children}</div>
       </details>
-      <p role="status" data-testid="menu-state" className={`menu-state${state.bad ? " menu-state--bad" : ""}`}><span aria-hidden="true" />{state.words}</p>
+      <p role={state.bad ? "status" : undefined} data-testid="menu-state" className={`menu-state${state.bad ? " menu-state--bad" : ""}`}><span aria-hidden="true" />{state.words}</p>
     </>
   );
 }

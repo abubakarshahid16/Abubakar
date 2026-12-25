@@ -336,26 +336,21 @@
 }
 
 /* THE FOOT OF THE MENU (MenuAccount.tsx): the person, and the small menu that opens above the line */
-:root[data-look="new"] #sidebar-nav {
-  & .menu-foot { position: relative; }
-  & .menu-account__line { display: flex; align-items: center; gap: 10px; margin-inline: -8px; padding: 6px 8px; border-radius: 12px; cursor: pointer; list-style: none; }
-  & .menu-account__line::-webkit-details-marker { display: none; }
-  & .menu-account__line:hover, & .menu-account[open] .menu-account__line { background: var(--color-ink-700); }
-  & .menu-account__initial { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--color-signal-500); font-size: 15px; font-weight: 700; color: var(--color-ink-950); }
-  & .menu-account__who { flex: 1; min-width: 0; font-size: 13px; line-height: 1.35; color: var(--color-slateish-400); }
-  & .menu-account__who > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  & .menu-account__who > strong { font-size: 14px; font-weight: 600; color: var(--color-slateish-100); }
-  & .menu-account__sign { flex: none; color: var(--color-slateish-400); }
-  & .menu-account[open] .menu-account__sign { rotate: 180deg; }
-  & .menu-account__more { margin-top: 8px; padding: 14px; border: 1px solid var(--color-ink-600); border-radius: 14px; background: var(--color-ink-800); }
-  & .menu-state { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; font-size: 13px; line-height: 1.4; color: var(--color-slateish-400); }
-  & .menu-state > span { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--color-signal-500); }
-  & .menu-state--bad { font-weight: 600; color: var(--color-danger-500); }
-  & .menu-state--bad > span { background: var(--color-danger-500); }
-  @media (min-width: 48rem) {
-    & .menu-account__more { position: absolute; inset: auto 8px calc(100% + 6px); z-index: 20; margin: 0; max-height: calc(100dvh - 110px); overflow-y: auto; box-shadow: 0 16px 40px rgb(0 0 0 / 0.45); }
-  }
+:root[data-look="new"] #sidebar-nav .menu-foot { position: relative; }
+:root[data-look="new"] #sidebar-nav .menu-account__line { display: flex; align-items: center; gap: 10px; margin-inline: -8px; padding: 6px 8px; border-radius: 12px; cursor: pointer; list-style: none; }
+:root[data-look="new"] #sidebar-nav .menu-account__line::-webkit-details-marker { display: none; }
+:root[data-look="new"] #sidebar-nav .menu-account__line:hover, :root[data-look="new"] #sidebar-nav .menu-account[open] .menu-account__line { background: var(--color-ink-700); }
+:root[data-look="new"] #sidebar-nav .menu-account__initial { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--color-signal-500); font-size: 15px; font-weight: 700; color: var(--color-ink-950); }
+:root[data-look="new"] #sidebar-nav .menu-account__who { flex: 1; min-width: 0; font-size: 13px; line-height: 1.35; color: var(--color-slateish-400); }
+:root[data-look="new"] #sidebar-nav .menu-account__who > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-look="new"] #sidebar-nav .menu-account__who > strong { font-size: 14px; font-weight: 600; color: var(--color-slateish-100); }
+:root[data-look="new"] #sidebar-nav .menu-account__sign { flex: none; color: var(--color-slateish-400); }
+:root[data-look="new"] #sidebar-nav .menu-account[open] .menu-account__sign { rotate: 180deg; }
+:root[data-look="new"] #sidebar-nav .menu-account__more { margin-top: 8px; padding: 14px; border: 1px solid var(--color-ink-600); border-radius: 14px; background: var(--color-ink-800); }
+:root[data-look="new"] #sidebar-nav .menu-state { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; font-size: 13px; line-height: 1.4; color: var(--color-slateish-400); }
+:root[data-look="new"] #sidebar-nav .menu-state > span { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--color-signal-500); }
+:root[data-look="new"] #sidebar-nav .menu-state--bad { font-weight: 600; color: var(--color-danger-500); }
+:root[data-look="new"] #sidebar-nav .menu-state--bad > span { background: var(--color-danger-500); }
+@media (min-width: 48rem) {
+  :root[data-look="new"] #sidebar-nav .menu-account__more { position: absolute; inset: auto 8px calc(100% + 6px); z-index: 20; margin: 0; max-height: calc(100dvh - 110px); overflow-y: auto; box-shadow: 0 16px 40px rgb(0 0 0 / 0.45); }
 }
-
-/* One line over the foot of the page after an install (NewVersionLine.tsx): never see-through, for it stands over other words */
-.new-version { position: fixed; bottom: 16px; left: 50%; z-index: 30; translate: -50% 0; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; width: max-content; max-width: calc(100vw - 32px); padding: 12px 16px; border: 1px solid var(--color-ink-600); border-radius: 16px; background: var(--color-ink-800); font-size: 14px; color: var(--color-slateish-100); box-shadow: 0 16px 40px rgb(0 0 0 / 0.35); }
