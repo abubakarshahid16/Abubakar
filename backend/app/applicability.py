@@ -47,7 +47,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import datasheets, errors, fts_index, standard_ids, standards, submittal_review
+from . import datasheets, errors, evidence_authority, fts_index, standard_ids, standards, submittal_review
 from .claude_auto_approve import lists_cited
 from .db import connect
 from .held_standards import mark_rows
@@ -1107,7 +1107,8 @@ def missing_references(library: list[dict], referenced: list[str]) -> list[str]:
         if not key or key in seen:
             continue
         seen.add(key)
-        if find_standard(library, name) is None:
+        # a best practice is no rule book, held or not: the review does not ask for one (the general review names it with its reason)
+        if find_standard(library, name) is None and not evidence_authority.is_guidance({"document_number": name}):
             missing.append(name.strip())
     return missing
 

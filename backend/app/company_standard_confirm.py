@@ -115,9 +115,15 @@ def _held_current(allowed_document_ids: frozenset[str] | None) -> list[dict]:
         )
         .fetchall()
     )
-    copies = document_copies.aside(connect())  # its other file is used: nothing to confirm, nothing left out
-    # a best practice is guidance, not a rule: no review judges by it (it stays held), so nobody is asked to confirm it and no review leaves it out
-    return [dict(r) for r in rows if r["id"] not in copies and not evidence_authority.is_guidance(dict(r))]
+    copies = document_copies.aside(
+        connect()
+    )  # its other file is used: nothing to confirm, nothing left out
+    # a best practice is guidance, not a rule: no review judges by it (`standards.selectable_standard_ids`), so nobody is asked to confirm it and no review leaves it out
+    return [
+        dict(r)
+        for r in rows
+        if r["id"] not in copies and not evidence_authority.is_guidance(dict(r))
+    ]
 
 
 def held_readable(allowed_document_ids: frozenset[str]) -> list[str]:
