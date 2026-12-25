@@ -129,7 +129,7 @@ def _returned(lines: list[str]) -> tuple[dict[str, str], str]:
                 try:
                     take(json.JSONDecoder().raw_decode(node[at:])[0])
                 except ValueError:
-                    pass
+                    log.debug("project news: a line of the search was no list of pages (ValueError)")
 
     for line in lines:
         try:

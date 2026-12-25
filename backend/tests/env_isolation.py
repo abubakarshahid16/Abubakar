@@ -86,6 +86,8 @@ TEST_PINS: dict[str, object] = {
     "technical_query_decide_first_enabled": False,  # see EGRESS_SAFE below
     "technical_query_check_mail_enabled": False,
     "assistant_analyst_enabled": False,
+    "assistant_morning_enabled": False,
+    "project_news_enabled": False,
     # On by default since #736 (owner decision 2026-10-10); in tests it would
     # be a model call per standard per review.
     "applicability_reasoning_enabled": False,
@@ -254,6 +256,8 @@ EGRESS_SAFE: dict[str, object] = {
     # for one draft request is not asked investigation rounds first; its own tests turn it on
     "technical_query_agent_enabled": False,
     "technical_query_direct_enabled": False,
+    "assistant_morning_enabled": False,  # it starts such sessions by itself; its own tests turn it on
+    "project_news_enabled": False,  # it searches the public web through one; its own tests turn it on
     "assistant_analyst_enabled": False,  # the same: a Claude session; its own tests turn it on
     "technical_query_direction_ai_enabled": False,  # the same: one app request before a draft; its own tests turn it on
     "technical_query_agent_minutes": 15,
