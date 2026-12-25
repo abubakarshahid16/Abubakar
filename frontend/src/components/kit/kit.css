@@ -199,7 +199,7 @@
 .kit-two-lines { min-width: 0; flex: 1 1 auto; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
 .kit-row-btn__first:has(.kit-two-lines) { align-items: flex-start; }
 /* a long list above the thing it opened (one column, under 1280px) scrolls in its own short area; beside it (two columns) nothing changes */
-@media (width < 80rem) {
+@container app-page (width < 58rem) {
   .kit-short-list { max-height: min(24rem, 50vh); overflow-y: auto; padding: var(--kit-space-1); border-block: 1px solid var(--color-ink-600); }
   .kit-short-list > * { flex-shrink: 0; }
 }
@@ -322,7 +322,7 @@
 @container (max-width: 40rem) {
   .kit-filters { flex-wrap: nowrap; overflow-x: auto; padding: 2px 2px var(--kit-space-2); scrollbar-width: thin; }
   .kit-filters > .kit-btn { flex: none; }
-  @media (min-width: 1280px) { .kit-filters { flex-wrap: wrap; overflow-x: visible; } } /* a narrow list beside an open record: rows, not a cut row with its own scroll bar */
+  @container app-page (width >= 58rem) { .kit-filters { flex-wrap: wrap; overflow-x: visible; } } /* a narrow list beside an open record: rows, not a cut row with its own scroll bar */
   .kit-filters > .kit-btn[aria-pressed="true"] { order: -1; } /* the filter that is on is never slid out of sight */
 }
 .kit-open, :root[data-look="new"] main button.kit-open { display: block; min-height: 0; padding: 0; border: 0; background: none; text-align: left; font: inherit; font-weight: var(--weight-strong); color: var(--color-slateish-100); overflow-wrap: anywhere; cursor: pointer; }

@@ -56,7 +56,7 @@ export function FinishedReviewNotice({ onOpenRun, panelOpen = false, openRunId =
       aria-live="polite"
       data-testid="finished-review-notice"
       data-placement={panelOpen ? "left" : "right"}
-      className={`fixed bottom-4 z-20 flex max-w-sm flex-col gap-2 ${panelOpen ? "left-4 md:left-[17rem]" : "right-4"}`}
+      className={`fixed bottom-4 z-20 flex max-w-sm flex-col gap-2 ${panelOpen ? "left-4 min-[48rem]:left-[17rem]" : "right-4"}`}
     >
       {finished.map((review) => (
         <div

@@ -130,7 +130,7 @@ def test_a_named_library_reply_becomes_a_labelled_source_and_comes_first_in_the_
         ).fetchone()[0]
     assert again == row["locator"]
     assert (
-        row["authority_words"] == "correspondence, not a signed reply"
+        row["authority_words"] == "a letter or message, not a signed reply"
     )  # an unsigned reply is never shown as a ruling
     assert row["source_kind"].startswith("earlier COMPANY reply (signing not proven")
     # another found passage ranks above it by score; the earlier reply still comes first among the finds

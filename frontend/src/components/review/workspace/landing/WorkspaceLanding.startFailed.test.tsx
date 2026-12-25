@@ -25,7 +25,7 @@ vi.mock("../../../../api/paperPicker", () => {
   const items = [["d1", "Invented paper one.pdf"], ["d2", "Invented paper two.pdf"]].map(([id, name]) => ({ id, name, number: null, title: null, role: null }));
   const empty = (name: string) => ({ name, count: 0, items: [] });
   return { paperPicker: { load: async () => ({ ok: true, data: { total: 2, boundary: "2 documents you may open",
-    groups: [empty("Submittals"), empty("Contracts and Specifications"), empty("Drawings"), empty("Correspondence"), { name: "Other", count: 2, items }] } }) } };
+    groups: [empty("Submittals"), empty("Contracts and Specifications"), empty("Drawings"), empty("Letters and messages"), { name: "Other", count: 2, items }] } }) } };
 });
 vi.mock("../NewReviewDropZone", () => ({ NewReviewDropZone: () => <p data-testid="drop-zone" /> }));
 
