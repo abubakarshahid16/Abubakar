@@ -426,7 +426,7 @@ export function Shell({
             name rather than a wrap, and the privacy line - which is the
             product's single best argument and stays - is a sentence rather
             than a boxed callout. */}
-        <div className="hidden px-4 pb-3 pt-5 md:block">
+        <div className="menu-name hidden px-4 pb-3 pt-5 md:block">
           {/* ONE TEXT NODE. A <br/> here set the name on two tidy lines and
               split it into two nodes, so `getByText("RAG Intelligence System")`
               stopped finding it - and a screen reader stopped hearing one
@@ -435,7 +435,7 @@ export function Shell({
           <span className="block text-base font-semibold leading-tight tracking-tight text-slateish-100">
             RAG Intelligence System
           </span>
-          <span className="mt-1 block text-xs leading-snug text-slateish-400">
+          <span className="menu-name__line mt-1 block text-xs leading-snug text-slateish-400">
             Cited answers from your own documents
           </span>
           {!NEW_LOOK && !fill && <PrivacyLine />}
@@ -446,7 +446,7 @@ export function Shell({
             seventh place to do work, when it is the place to decide who may do
             work anywhere else. A non-admin simply has no seventh entry, so
             there is no gap where something was removed. */}
-        <ul className="space-y-0.5 px-3 pb-4">
+        <ul className="menu-list space-y-0.5 px-3 pb-4">
           {items.map((item, i) => {
             const active = item.id === view && (item.id !== "technicalQueries" || (item.search === LETTERS) === asksLetters(search));
             const startsAdmin = item.id === "admin" && i > 0;
@@ -456,7 +456,7 @@ export function Shell({
             // separator alone carries the meaning - this is a different kind
             // of destination - and the item names itself.
             return (
-              <li key={item.label} className={startsAdmin ? "mt-3 border-t border-ink-700 pt-3" : ""}>
+              <li key={item.label} className={startsAdmin ? "menu-rule mt-3 border-t border-ink-700 pt-3" : ""}>
                 <button
                   type="button"
                   aria-current={active ? "page" : undefined}
@@ -468,7 +468,7 @@ export function Shell({
                   title={NEW_LOOK ? item.hint : undefined}
                   className={[
                     NEW_LOOK
-                      ? "relative flex min-h-11 w-full items-center justify-between overflow-hidden rounded-[var(--radius-sm)] px-3 py-2 text-left text-[0.95rem] font-medium motion-safe:transition-colors"
+                      ? "menu-item relative flex min-h-11 w-full items-center justify-between overflow-hidden rounded-[var(--radius-sm)] px-3 py-2 text-left text-[0.95rem] font-medium motion-safe:transition-colors"
                       : "relative flex w-full items-center justify-between overflow-hidden rounded-[var(--radius-sm)] px-3 py-1.5 text-left text-sm motion-safe:transition-colors",
                     active
                       ? "bg-signal-500/10 text-slateish-100 shadow-[var(--shadow-resting)] before:absolute before:inset-y-1 before:left-0 before:w-[3px] before:rounded-full before:bg-signal-500 before:content-['']"
@@ -508,11 +508,13 @@ export function Shell({
 
         {navExtra}
 
-        <div className="mt-auto border-t border-ink-700 px-4 py-4">
+        <div className={`mt-auto border-t border-ink-700 px-4 ${NEW_LOOK ? "menu-foot py-3" : "py-4"}`}>
           {/* Identity sits ABOVE the connection badge on purpose: "who am I"
               and "is the backend up" are different questions and a reader
               must not have to disentangle one from the other. */}
-          {identity && <div className="mb-3">{identity}</div>}
+          {identity && <div className={NEW_LOOK ? "mb-2" : "mb-3"}>{identity}</div>}
+          {/* THE FOOT IS SMALL (owner, 25 Dec 2026: the menu had its own scroll bar and the Dark/Light switch was cut): one line each */}
+          <div className={NEW_LOOK ? "flex flex-wrap items-center gap-x-3 gap-y-0.5" : ""}>
           <ConnectionBadge connection={connection} />
           {/* The answer model's exact name and version used to sit here,
               read from /api/health - which is unauthenticated, so it was
@@ -524,18 +526,20 @@ export function Shell({
               caller saw the whole corpus. Scoped as of the commit that
               corrected this comment. */}
           {connection.state === "online" && (
-            <p className="mt-1.5 text-xs text-slateish-500" data-testid="menu-ai-status">
+            <p className={`${NEW_LOOK ? "" : "mt-1.5 "}text-xs text-slateish-500`} data-testid="menu-ai-status">
               {claudeSeen === null || !claudeSeen.enabled
-                ? "AI: Claude app"
-                : claudeSeen.connected ? "AI: Claude app (connected)" : "AI: waiting for the Claude app"}
+                ? "AI: on"
+                : claudeSeen.connected ? "AI: connected" : "AI: waiting for the AI"}
             </p>
           )}
-          <div className="mt-4">
+          </div>
+          <div className={NEW_LOOK ? "mt-2" : "mt-4"}>
             <ThemeToggle theme={theme} onChange={onThemeChange} />
           </div>
           {NEW_LOOK || fill ? (
-            <InfoFold title="About this app" className="mt-4 text-xs">
-              <dl className="space-y-1 text-xs text-slateish-400">
+            <InfoFold title="About this app" className={`${NEW_LOOK ? "mt-2" : "mt-4"} text-xs`}>
+              <PrivacyLine />
+              <dl className="mt-3 space-y-1 text-xs text-slateish-400">
                 <div><dt className="inline font-semibold text-slateish-300">Documents: </dt><dd className="inline">kept on this computer.</dd></div>
                 <div><dt className="inline font-semibold text-slateish-300">Market prices: </dt><dd className="inline">example figures only, until you search for real ones.</dd></div>
                 <div><dt className="inline font-semibold text-slateish-300">Reports: </dt><dd className="inline">saved as a PDF that does not change later.</dd></div>
@@ -573,11 +577,6 @@ export function Shell({
             </div>
           </dl>
             </>
-          )}
-          {(NEW_LOOK || fill) && (
-            <InfoFold title="Private by design" className="mt-4 text-xs">
-              <PrivacyLine />
-            </InfoFold>
           )}
         </div>
       </nav>
@@ -638,14 +637,12 @@ function SidebarHandle({ width, onWidth }: { width: number; onWidth: (w: number)
   );
 }
 
-/** The privacy sentence: the product's single best argument, the same words in both looks (the new look folds it at the bottom). */
+/** Where answers come from, the same words in both looks (the new look folds them at the bottom). It never says that text stays here. */
 function PrivacyLine() {
   return (
     <p className="mt-3 border-l-2 border-signal-500/40 ps-2.5 text-xs leading-relaxed text-slateish-400">
-      <span className="font-medium text-slateish-300">Private by design.</span>{" "}
-      Your documents are stored on this machine, and every answer cites
-      its document and page. When Claude is switched on, the passages an
-      answer needs are sent to it.
+      Every answer names its document and page, so you can check it. The AI
+      reads the parts of your documents that an answer needs.
     </p>
   );
 }

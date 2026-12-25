@@ -893,11 +893,15 @@ def ask(
     asker_unrestricted: bool = False,
     query_id: str | None = None,
     analyst: bool = False,
+    facts: str | None = None,
 ) -> dict:
     """Answer a question inside a conversation and persist both turns.
 
     `query_id`: the technical query open beside the assistant. "Is it approved" is answered from its record; any other question that
     points at it is asked with the query named, its attachments' words only where this turn's engine may have them.
+
+    `facts`: what the app itself gives the analyst beside a fixed question of its own (`assistant_today`): no way of answering is chosen by these
+    words, and only the analyst may answer.
 
     `analyst`: asked in the side panel. What code cannot count there is answered by `chat_analyst`, from every contractor question the person
     may see and the papers it opens.
@@ -1250,7 +1254,7 @@ def ask(
     # which are overdue, what needs me, where TQ-9001 stands) is answered by code from the TQ and CFC page's own rows, before any model.
     asks_the_app = continuation is None and explain_of is None and not document_ids and document_id is None
     # "what should I decide today" asks for judgement, not a count: the panel's analyst first, the count only when it cannot answer
-    deciding = asks_the_app and analyst and app_turn is not None and chat_analyst.enabled() and chat_analyst.DECIDES.search(original) is not None
+    deciding = asks_the_app and analyst and app_turn is not None and chat_analyst.enabled() and (facts is not None or chat_analyst.DECIDES.search(original) is not None)
 
     def from_the_records():
         return chat_queries.answer(
@@ -1265,7 +1269,8 @@ def ask(
     # beside an open query it was asked above
     # what a manager asks every day and code knows whole (is it searchable, what to do today, what is new) comes at once, before any model
     quick = chat_quick.answer(typed, allowed=allowed_document_ids, attachments=query_attachment_ids, user_id=conversation.get("owner_user_id"),
-                              is_admin=include_unowned_records, web=web) if asks_the_app and of_open_query is None and not routed.get("command") else None  # fmt: skip
+                              is_admin=include_unowned_records, web=web,
+                              alone=query_id is None and user_message["ordinal"] <= 1) if asks_the_app and facts is None and of_open_query is None and not routed.get("command") else None  # fmt: skip
     counted = quick or of_open_query or (from_the_records() if asks_the_app and not open_query and not deciding else None)
     kept = None
     if counted is not None and counted.get("part_unread") and analyst and app_turn is not None and chat_analyst.enabled():
@@ -1295,7 +1300,32 @@ def ask(
 
     of_papers = (app_turn is not None and not web and not picked_count and not in_scope and route_kind in (intent_mod.DOCUMENT, intent_mod.EITHER)
                  and chat_agentic.asks_the_papers(original) and not chat_contracts.asks(original))
-    if (counted is None and asks_the_app and (analyst or names_one or of_papers) and app_turn is not None and not routed.get("small_talk") and not routed.get("command") and chat_analyst.enabled()
+    # THE PAPERS A PERSON TICKED, and ten papers named in one line (live, 25 Dec 2026: ten ticked papers fell to the small model, "0 of 10 read",
+    # and ten named ones took three minutes in the long form): the same session reads them, a card for each. A drawing, a table and a
+    # comparison keep their own ways below.
+    ticked = tuple(document_ids or ()) or ((selected_document,) if selected_document else ())
+    several = intent_mod.is_collection_summary(original, selected_document_count=len(ticked)) and len(ticked) != 1
+    reads_ticked = (counted is None and model == chat_model.CLAUDE and 0 < len(ticked) <= chat_analyst.PAPERS_MOST and continuation is None and explain_of is None and not web
+                    and not routed.get("small_talk") and not routed.get("command") and (several or route_kind in (intent_mod.DOCUMENT, intent_mod.EITHER))
+                    and not chat_agentic.wants_a_form(original) and not chat_original_pages.asks(original) and not chat_documents_compare.asks(original, len(ticked)))
+    names_several = (counted is None and asks_the_app and app_turn is not None and several and not web and not deciding and not chat_original_pages.asks(original) and not chat_agentic.wants_a_form(original)
+                     and not chat_contracts.asks(original) and chat_analyst.names_papers(original, allowed_document_ids & app_turn.readable))
+    if (reads_ticked or names_several) and chat_analyst.enabled() and chat_continuation.app_lane(model):
+        from . import chat_stream
+
+        live = chat_stream.current()
+        counted = chat_analyst.answer(
+            typed, user_id=conversation.get("owner_user_id"), is_admin=include_unowned_records, allowed=allowed_document_ids if ticked else allowed_document_ids & app_turn.readable,
+            conversation_id=None if ticked else conversation_id, picked=ticked, each=several,
+            before=(app_turn.transcript or "") if app_turn is not None else chat_model.transcript(chat_model.history(conversation_id, allowed_document_ids=history_allowed, max_turns=chat_continuation.TURNS)),
+            before_papers=frozenset(app_turn.ids or ()) if app_turn is not None else frozenset(ticked) & history_allowed,
+            stop=live.cancel if live is not None else None,
+            first=(lambda words: live.emit("first", {"text": words})) if live is not None else None,
+            tell=(lambda words: live.emit("step", {"label": words, "count": None, "done": False})) if live is not None else None)
+        named_were_asked = counted is None and names_several
+    else:
+        named_were_asked = False
+    if (counted is None and not named_were_asked and asks_the_app and (analyst or names_one or of_papers) and app_turn is not None and not routed.get("small_talk") and not routed.get("command") and chat_analyst.enabled()
             and corpus_mod.inventory_question(original) is None):  # "how many contracts are loaded" is counted by code below
         # the side panel: what the records and the papers mean together (`chat_analyst`); None: the ways below answer as before
         from . import chat_stream
@@ -1303,7 +1333,7 @@ def ask(
         live = chat_stream.current()
         counted = chat_analyst.answer(
             typed, user_id=conversation.get("owner_user_id"), is_admin=include_unowned_records, allowed=allowed_document_ids & app_turn.readable,
-            attachments=query_attachment_ids, beside=query_id, conversation_id=conversation_id, before=app_turn.transcript or "", before_papers=frozenset(app_turn.ids or ()),
+            attachments=query_attachment_ids, beside=query_id, facts=facts, conversation_id=conversation_id, before=app_turn.transcript or "", before_papers=frozenset(app_turn.ids or ()),
             stop=live.cancel if live is not None else None,
             first=(lambda words: live.emit("first", {"text": words})) if live is not None else None,
             tell=(lambda words: live.emit("step", {"label": words, "count": None, "done": False})) if live is not None else None)

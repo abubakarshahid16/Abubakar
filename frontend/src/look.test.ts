@@ -31,7 +31,7 @@ describe("the new look (owner, 26 Nov 2026): style only, the same app", () => {
     const app = readFileSync(path.resolve(__dirname, "App.tsx"), "utf8");
     expect(app).toMatch(/import \{ NEW_LOOK \} from "\.\/look";/);
     expect(app).not.toMatch(/import\.meta\.env\.VITE_UI_NEW_LOOK/);
-    const look = readFileSync(path.resolve(__dirname, "look.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const look = readFileSync(path.resolve(__dirname, "look.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/@media[^{]*\{/g, "");
     const selectors = look.split("}").map((block) => block.split("{")[0].trim()).filter(Boolean);
     expect(selectors.length).toBeGreaterThan(3);
     for (const selector of selectors) {

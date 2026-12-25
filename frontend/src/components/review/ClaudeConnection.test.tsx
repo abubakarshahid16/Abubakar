@@ -14,97 +14,97 @@ vi.mock("../../api/claudeConnection", () => ({
 
 const answer = (over: Record<string, unknown>) => ({
   ok: true,
-  data: { enabled: true, connected: false, state: "disconnected", words: "Claude is disconnected. Press Connect Claude.", since: null, ...over },
+  data: { enabled: true, connected: false, state: "disconnected", words: "The AI is disconnected. Press Connect the AI.", since: null, ...over },
 });
 
 beforeEach(() => { get.mockReset(); connect.mockReset(); disconnect.mockReset(); });
 afterEach(() => { vi.useRealTimers(); });
 
-describe("ClaudeConnection: is Claude connected to this computer", () => {
+describe("ClaudeConnection: is the AI connected to this computer", () => {
   it("connected: the done chip, the sentence and a Disconnect link", async () => {
-    get.mockResolvedValue(answer({ connected: true, state: "running", words: "Claude is connected." }));
+    get.mockResolvedValue(answer({ connected: true, state: "running", words: "The AI is connected." }));
     render(<ClaudeConnection />);
-    expect(await screen.findByText("Claude connected")).toHaveAttribute("data-word", "Claude connected");
-    expect(screen.getByText("Claude connected").className).toContain("kit-chip--done");
-    expect(screen.getByText("Claude is connected.")).toBeInTheDocument();
+    expect(await screen.findByText("Connected")).toHaveAttribute("data-word", "Connected");
+    expect(screen.getByText("Connected").className).toContain("kit-chip--done");
+    expect(screen.getByText("The AI is connected.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Disconnect" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Connect Claude" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Connect the AI" })).toBeNull();
   });
 
   it("not an administrator: the status is shown, no Connect or Disconnect button (review A of #2259)", async () => {
-    get.mockResolvedValue(answer({ connected: true, state: "running", words: "Claude is connected." }));
+    get.mockResolvedValue(answer({ connected: true, state: "running", words: "The AI is connected." }));
     const { unmount } = render(<ClaudeConnection isAdmin={false} />);
-    expect(await screen.findByText("Claude connected")).toBeInTheDocument();
+    expect(await screen.findByText("Connected")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Disconnect" })).toBeNull();
     unmount();
-    get.mockResolvedValue(answer({ connected: false, state: "disconnected", words: "Claude is disconnected. Press Connect Claude." }));
+    get.mockResolvedValue(answer({ connected: false, state: "disconnected", words: "The AI is disconnected. Press Connect the AI." }));
     render(<ClaudeConnection isAdmin={false} />);
-    expect(await screen.findByText("Claude not connected")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Connect Claude" })).toBeNull();
+    expect(await screen.findByText("Not connected")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Connect the AI" })).toBeNull();
   });
 
   it.each([
-    ["disconnected", "Claude is disconnected. Press Connect Claude."],
-    ["sign_in_needed", "Claude's sign-in has expired. Open Terminal, run claude, and sign in; then press Connect Claude."],
-    ["limit_reached", "Claude's usage limit is reached. It will work again when the limit resets."],
-    ["stopped_after_failures", "Claude stopped several times. Press Connect Claude to try again."],
-    ["not_installed", "Claude is not set up on this computer yet."],
-  ])("not connected (%s): the check chip, the server's sentence and Connect Claude", async (state, words) => {
+    ["disconnected", "The AI is disconnected. Press Connect the AI."],
+    ["sign_in_needed", "The AI's sign-in has expired. Open Terminal, run claude, and sign in; then press Connect the AI."],
+    ["limit_reached", "The AI's usage limit is reached. It will work again when the limit resets."],
+    ["stopped_after_failures", "The AI stopped several times. Press Connect the AI to try again."],
+    ["not_installed", "The AI is not set up on this computer yet."],
+  ])("not connected (%s): the check chip, the server's sentence and Connect the AI", async (state, words) => {
     get.mockResolvedValue(answer({ state, words }));
     render(<ClaudeConnection />);
     expect(await screen.findByText(words)).toBeInTheDocument();
-    expect(screen.getByText("Claude not connected").className).toContain("kit-chip--check");
-    expect(screen.getByRole("button", { name: "Connect Claude" })).toBeInTheDocument();
+    expect(screen.getByText("Not connected").className).toContain("kit-chip--check");
+    expect(screen.getByRole("button", { name: "Connect the AI" })).toBeInTheDocument();
   });
 
-  it("Claude-only reasoning: work waiting for the app is said in the server's sentence; nothing when none waits", async () => {
-    const waiting = "Waiting for the Claude app: it is not connected to this computer. Waiting now: 2 AI step(s).";
+  it("AI-only reasoning: work waiting for the app is said in the server's sentence; nothing when none waits", async () => {
+    const waiting = "Waiting for the AI: it is not connected to this computer. Waiting now: 2 AI step(s).";
     get.mockResolvedValue(answer({ waiting: 2, waiting_words: waiting }));
     const { unmount } = render(<ClaudeConnection />);
     expect(await screen.findByText(waiting)).toBeInTheDocument();
     unmount();
     get.mockResolvedValue(answer({ waiting: 0, waiting_words: null }));
     render(<ClaudeConnection />);
-    expect(await screen.findByText("Claude not connected")).toBeInTheDocument();
-    expect(screen.queryByText(/Waiting for the Claude app/)).toBeNull();
+    expect(await screen.findByText("Not connected")).toBeInTheDocument();
+    expect(screen.queryByText(/Waiting for the AI/)).toBeNull();
   });
 
-  it("Claude-only reasoning: the engine of the AI steps is said (Claude app with its model, or waiting), never local", async () => {
-    get.mockResolvedValue(answer({ connected: true, engine_words: "Claude app (invented-model-1)" }));
+  it("AI-only reasoning: the engine of the AI steps is said (AI with its model, or waiting), never local", async () => {
+    get.mockResolvedValue(answer({ connected: true, engine_words: "AI (invented-model-1)" }));
     const { unmount } = render(<ClaudeConnection />);
-    expect(await screen.findByText("AI steps: Claude app (invented-model-1)")).toBeInTheDocument();
+    expect(await screen.findByText("AI steps: AI (invented-model-1)")).toBeInTheDocument();
     unmount();
-    get.mockResolvedValue(answer({ engine_words: "waiting for the Claude app" }));
+    get.mockResolvedValue(answer({ engine_words: "waiting for the AI" }));
     render(<ClaudeConnection />);
-    expect(await screen.findByText("AI steps: waiting for the Claude app")).toBeInTheDocument();
+    expect(await screen.findByText("AI steps: waiting for the AI")).toBeInTheDocument();
     expect(screen.queryByText(/local/i)).toBeNull();
   });
 
-  it("a review's place in the Claude app's line is asked for that run and shown", async () => {
-    const place = "Claude app: 3 requests ahead of this review's next step.";
+  it("a review's place in the AI's line is asked for that run and shown", async () => {
+    const place = "AI: 3 requests ahead of this review's next step.";
     get.mockResolvedValue(answer({ place_words: place }));
     render(<ClaudeConnection runId="run-invented-1" isAdmin={false} />);
     expect(await screen.findByText(place)).toBeInTheDocument();
     expect(get).toHaveBeenCalledWith("run-invented-1");
   });
 
-  it("Connect Claude calls the server and shows its answer", async () => {
+  it("Connect the AI calls the server and shows its answer", async () => {
     get.mockResolvedValue(answer({}));
-    connect.mockResolvedValue(answer({ state: "starting", words: "Claude is starting. This takes up to a few minutes." }));
+    connect.mockResolvedValue(answer({ state: "starting", words: "The AI is starting. This takes up to a few minutes." }));
     render(<ClaudeConnection />);
-    fireEvent.click(await screen.findByRole("button", { name: "Connect Claude" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Connect the AI" }));
     await waitFor(() => expect(connect).toHaveBeenCalledTimes(1));
-    expect(await screen.findByText("Claude is starting. This takes up to a few minutes.")).toBeInTheDocument();
+    expect(await screen.findByText("The AI is starting. This takes up to a few minutes.")).toBeInTheDocument();
     expect(disconnect).not.toHaveBeenCalled();
   });
 
   it("Disconnect calls the server and shows its answer", async () => {
-    get.mockResolvedValue(answer({ connected: true, state: "running", words: "Claude is connected." }));
+    get.mockResolvedValue(answer({ connected: true, state: "running", words: "The AI is connected." }));
     disconnect.mockResolvedValue(answer({}));
     render(<ClaudeConnection />);
     fireEvent.click(await screen.findByRole("button", { name: "Disconnect" }));
     await waitFor(() => expect(disconnect).toHaveBeenCalledTimes(1));
-    expect(await screen.findByText("Claude not connected")).toBeInTheDocument();
+    expect(await screen.findByText("Not connected")).toBeInTheDocument();
     expect(connect).not.toHaveBeenCalled();
   });
 
@@ -116,8 +116,8 @@ describe("ClaudeConnection: is Claude connected to this computer", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("switched off: draws nothing (the review uses Claude the usual way)", async () => {
-    get.mockResolvedValue(answer({ enabled: false, words: "Claude through this computer is switched off." }));
+  it("switched off: draws nothing (the review uses the AI the usual way)", async () => {
+    get.mockResolvedValue(answer({ enabled: false, words: "The AI through this computer is switched off." }));
     const { container } = render(<ClaudeConnection />);
     await waitFor(() => expect(get).toHaveBeenCalled());
     expect(container).toBeEmptyDOMElement();

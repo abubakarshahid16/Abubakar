@@ -152,6 +152,9 @@ class AssistantTodayCard(BaseModel):
     proven: bool = False
     #: a date or a mark in a few words; for the money question, who acts
     tag: str | None = None
+    #: what is at stake and the next step, one line each, where the question asked for them; the text is then the reason behind them
+    short: str | None = None
+    do: str | None = None
     #: the pages its quoted words were found on
     papers: list[AssistantTodayPaper] = []
     #: the questions it speaks of that KJO has answered already
@@ -177,6 +180,10 @@ class AssistantTodayOut(BaseModel):
     #: cards left out because a question in them changed since
     dropped: int = 0
     note: str | None = None
+    #: the app looked again by itself at this time and found nothing new
+    looked_at: str | None = None
+    #: what went wrong since the reading that is shown: that one stands with its own time
+    trouble: str | None = None
 
 
 @router.get("/api/assistant/today", response_model=AssistantTodayOut, responses={**schemas.ERRORS_401})

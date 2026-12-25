@@ -86,6 +86,8 @@ TEST_PINS: dict[str, object] = {
     "technical_query_decide_first_enabled": False,  # see EGRESS_SAFE below
     "technical_query_check_mail_enabled": False,
     "assistant_analyst_enabled": False,
+    "assistant_morning_enabled": False,
+    "project_news_enabled": False,
     # On by default since #736 (owner decision 2026-10-10); in tests it would
     # be a model call per standard per review.
     "applicability_reasoning_enabled": False,
@@ -182,6 +184,7 @@ TEST_PINS["aim_question_set_answers_enabled"] = False
 TEST_PINS["aim_listed_papers_enabled"] = False
 # 7 Dec: the comment bar, ON in the app; OFF in a test session unless a test asks (`test_aim_comment_bar.py`): the suite proves the way back
 TEST_PINS["aim_comment_bar_enabled"] = False
+TEST_PINS["plain_names_enabled"] = False  # 25 Dec: people read "the AI"; the suite reads the records' own words, test_ai_words.py turns it on
 # 7 Dec: the checker challenges the bar, ON in the app; OFF in a test session unless a test asks (`test_aim_bar_check.py`): the suite proves the way back
 TEST_PINS["aim_ai_bar_check_enabled"] = False
 # 7 Dec: the figures a paper derives (one added AI step), ON in the app; OFF in a test session unless a test asks: the suite proves the way back
@@ -254,6 +257,9 @@ EGRESS_SAFE: dict[str, object] = {
     # for one draft request is not asked investigation rounds first; its own tests turn it on
     "technical_query_agent_enabled": False,
     "technical_query_direct_enabled": False,
+    "assistant_learning_enabled": True,  # it calls nothing itself: a correction goes only with a question of the analyst, which is off here
+    "assistant_morning_enabled": False,  # it starts such sessions by itself; its own tests turn it on
+    "project_news_enabled": False,  # it searches the public web through one; its own tests turn it on
     "assistant_analyst_enabled": False,  # the same: a Claude session; its own tests turn it on
     "technical_query_direction_ai_enabled": False,  # the same: one app request before a draft; its own tests turn it on
     "technical_query_agent_minutes": 15,
@@ -386,6 +392,7 @@ EGRESS_SAFE: dict[str, object] = {
     "aim_derived_figures_enabled": False,  # 7 Dec: the figures a paper derives (one added step through the run's own model and gates, the paper only), ON in the app; OFF in tests unless a test asks
     "aim_listed_papers_enabled": False,  # 7 Dec: the other papers on the list shown given to the focused review's writer and checking engineer, ON in the app; OFF in tests unless a test asks; every request through the run's model and its gates
     "aim_focused_review_enabled": False,  # 7 Dec: the focused review (writer, checking engineer, resolution), ON in the app; OFF in tests unless a test asks, so the suite proves the way back; every request through the run's model and its gates
+    "plain_names_enabled": False,  # 25 Dec: the engine's name said as "the AI" where words leave the server, ON in the app; OFF in tests unless a test asks (test_ai_words.py); changes words only, no egress
     "aim_comment_bar_enabled": False,  # 7 Dec: the comment bar (observations labelled, kept on All points), ON in the app; OFF in tests unless a test asks, so the suite proves the way back; prompt words and labels only, no new request
     "aim_ai_bar_check_enabled": False,  # 7 Dec: the checking engineer challenges the comment bar (labels only, in its existing request), ON in the app; OFF in tests unless a test asks, so the suite proves the way back; no new request
     "aim_discipline_reviewers_enabled": False,  # discipline reviewers on Claude, off; the local route gives their examples

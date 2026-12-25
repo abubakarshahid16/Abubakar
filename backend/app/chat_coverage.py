@@ -206,7 +206,8 @@ def attach(result: dict, question: str, selected, sources: list[dict]) -> dict:
     read_ids = {
         str(src.get("document_id")) for src in sources or [] if src.get("document_id")
     }
-    cov = coverage(selected, read_ids)
+    # an answer that lists the papers it opened with their pages says it itself (`chat_analyst`): it brings no passages to count here
+    cov = None if (result.get("analysis") or {}).get("read") else coverage(selected, read_ids)
     offer = review_offer(question, selected) if applies(selected) else []
     if cov is None and not offer:
         return result

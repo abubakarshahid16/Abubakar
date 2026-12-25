@@ -28,7 +28,7 @@ it("a server without it, or a reader who may not see every question, gets the co
 it("today's reading stands first, with its time, who checks it and what speaks against it; the counted things stay below", async () => {
   serve({}); const onOpen = show();
   expect(await screen.findByRole("heading", { name: "The limit is missing" })).toBeInTheDocument();
-  expect(screen.getByText("Claude\u2019s reading at 09:30, an engineer checks")).toBeInTheDocument();
+  expect(screen.getByText("The AI\u2019s reading at 09:30, an engineer checks")).toBeInTheDocument();
   expect(screen.getByText("The form may be older.")).toBeVisible();
   expect(screen.getByRole("button", { name: "Ask again" })).toBeInTheDocument();
   expect(screen.getAllByText("buttons")).toHaveLength(1);
@@ -50,8 +50,18 @@ it("a reading of an earlier day, or one whose every point has changed, does not 
   expect(await screen.findByRole("button", { name: "What should I decide today, and why?" })).toBeInTheDocument();
   expect(screen.queryByText("The limit is missing")).toBeNull();
   serve({ cards: [], dropped: 2 }); show();
-  expect(await screen.findByText(/No point of Claude\u2019s reading at 09:30 can be shown now/)).toBeInTheDocument();
-  expect(await screen.findByText(/2 points of Claude\u2019s reading are left out/)).toBeInTheDocument();
+  expect(await screen.findByText(/No point of the AI\u2019s reading at 09:30 can be shown now/)).toBeInTheDocument();
+  expect(await screen.findByText(/2 points of the AI\u2019s reading are left out/)).toBeInTheDocument();
+});
+
+it("a reading looked at again today stands with both times, and one before a failed run with its own date and what went wrong", async () => {
+  serve({ made_at: "2026-03-09T06:30:00Z", looked_at: "2026-03-10T04:05:00Z", cards: [{ ...READY.cards[0]!, tag: "Piping lead" }] }); show();
+  expect(await screen.findByText(/reading of Monday 9 March at 09:30, looked at again today at 07:05: nothing new, an engineer checks/)).toBeInTheDocument();
+  expect(screen.getByText("Piping lead", { exact: false })).toHaveTextContent("Who: Piping lead");
+  serve({ made_at: "2026-03-08T06:30:00Z", trouble: "It did not work this morning.", cards: [{ ...READY.cards[0]!, title: "Older", tag: "12 March" }] }); show();
+  expect(await screen.findByText("Older")).toBeInTheDocument();
+  expect(screen.getByText("It did not work this morning.")).toBeVisible();
+  expect(screen.queryByText(/12 March/)).toBeNull();
 });
 
 it("one press starts it, the page asks until it is there, and a failure is said", async () => {
@@ -59,7 +69,7 @@ it("one press starts it, the page asks until it is there, and a failure is said"
   serve({ state: "none", cards: [] }, { state: "running", cards: [] }, 500, {});
   show();
   fireEvent.click(await screen.findByRole("button", { name: "What should I decide today, and why?" }));
-  expect(await screen.findByRole("status")).toHaveTextContent("Claude is reading the open questions");
+  expect(await screen.findByRole("status")).toHaveTextContent("The AI is reading the open questions");
   await act(async () => { await vi.advanceTimersByTimeAsync(5_100); }); // one answer lost: it asks again
   expect(screen.getByRole("status")).toBeInTheDocument();
   await act(async () => { await vi.advanceTimersByTimeAsync(5_100); });
@@ -82,7 +92,7 @@ it("a start whose answer was lost is looked for, not started twice; one that did
   expect(calls).toEqual(["GET", "POST", "GET"]);
   serve({ state: "none", cards: [] }, 500, { state: "none", cards: [] }); show();
   fireEvent.click(await screen.findByRole("button", { name: "What should I decide today, and why?" }));
-  expect(await screen.findByText("No answer came. If Claude is already reading, asking again starts nothing twice.")).toBeInTheDocument();
+  expect(await screen.findByText("No answer came. If the AI is already reading, asking again starts nothing twice.")).toBeInTheDocument();
 });
 
 it("stops asking after ten minutes and says so", async () => {
@@ -96,19 +106,19 @@ it("stops asking after ten minutes and says so", async () => {
   expect(calls.length).toBe(asked);
 });
 
-it("what was taken back because a question changed is never called 'Claude named nothing'; a point with no quoted text says so", async () => {
+it("what was taken back because a question changed is never called 'the AI named nothing'; a point with no quoted text says so", async () => {
   serve({ headline: null, against: null, decide: null, dropped: 0, note: "A question changed since this was written.", cards: [{ ...READY.cards[0]!, proven: false }] }); show();
   expect(await screen.findByText(/Not shown, because a question has changed since/)).toBeVisible();
   expect(screen.getByText("A question changed since this was written.")).toBeVisible();
-  expect(screen.queryByText(/Claude named nothing/)).toBeNull();
+  expect(screen.queryByText(/The AI named nothing/)).toBeNull();
   expect(screen.getByText(/an engineer checks\. No contract, standard or contractor text is quoted for this point/)).toBeVisible();
 });
 
 it("a reading that names nothing against it says that", async () => {
   serve({ against: null }); show();
-  expect(await screen.findByText(/Claude named nothing/)).toBeVisible();
+  expect(await screen.findByText(/The AI named nothing/)).toBeVisible();
   serve({ cards: [], against: null }); show();
-  expect(await screen.findByText("Claude\u2019s reading at 09:30; an engineer checks it.")).toBeVisible(); // no card, but a decision may stand below
+  expect(await screen.findByText("The AI\u2019s reading at 09:30; an engineer checks it.")).toBeVisible(); // no card, but a decision may stand below
   serve({ cards: [], headline: null, against: null, decide: null }); show();
-  expect(await screen.findByText(/No point of Claude\u2019s reading at 09:30 can be shown now/)).toBeVisible();
+  expect(await screen.findByText(/No point of the AI\u2019s reading at 09:30 can be shown now/)).toBeVisible();
 });

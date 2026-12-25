@@ -10,7 +10,7 @@ import { StartReviewStep } from "../panels/StartReviewStep";
 import { Button } from "../../kit/Kit";
 
 export const LANE_CLOSED_REASON =
-  "The AI reviewer cannot start: the Claude connection is not open on this machine. An administrator opens it in the settings file.";
+  "The AI reviewer cannot start: the AI connection is not open on this machine. An administrator opens it in the settings file.";
 
 /** THE ONE START: the button opens the pre-start step (engine, what will leave this Mac, the list, the cost); its Start begins. */
 export function AgentStartButton({ status, documentId, filename = null, paperKind = null, onStarted }: {

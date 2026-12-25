@@ -94,6 +94,20 @@ describe("a line of the board", () => {
       .toEqual(["in the app, answers not recorded", "5 need a reply, 2 late", "1 needs a reply", "none needs a reply", "14 kept, 5 need a reply, 2 late"]);
     expect(openKind(counted)).toEqual({ view: "technicalQueries", search: "?kind=LETTER" });
   });
+  it("letters that wait for our answer are among the things to do: late ones before what is only due, none when none waits", () => {
+    const letter = (over: object) => kind("letter", "letter", 0, { total: 14, stages: null, ...over }), cfc = kind("CFC", "CFC", 4, { soon: { engineer: 4, send: 0, app: 0, first: "2026-03-12" } as never });
+    const things = (over: object) => firstThings(work(cfc, letter(over)), TODAY, day);
+    const late = things({ answer_wanted: 5, answer_late: 2 });
+    expect(late.map((t) => t.kind.id).slice(0, 2)).toEqual(["letter", "CFC"]);
+    expect(late[0]).toMatchObject({ ask: "Answer 5 contractor letters", when: "2 late", late: true, go: "Open the letters", stake: "The contractor asks for a reply, and the app knows of none. For 2, the reply date has passed.",
+      advice: "the late ones first. What speaks of money or the contract goes to the contract person." });
+    expect(things({ answer_wanted: 1, answer_late: 1 })[0]!.stake).toContain("Its reply date has passed.");
+    const calm = things({ answer_wanted: 1, answer_late: 0 });
+    expect(calm.map((t) => t.kind.id).slice(0, 2)).toEqual(["CFC", "letter"]);
+    expect([calm[1]!.ask, calm[1]!.when]).toEqual(["Answer 1 contractor letter", undefined]);
+    for (const none of [{ answer_wanted: 0 }, {}]) expect(things(none).some((t) => t.kind.id === "letter")).toBe(false);
+  });
+
   it("a waiting time is said only from a known day, and what it leaves out is said once", () => {
     const tq = kind("TQ", "TQ", 3, { since: "2026-03-01", not_timed: 2 });
     expect([waitOf(tq, TODAY), waitOf(kind("TQ", "TQ", 3), TODAY)]).toEqual(["oldest 9 days", undefined]);

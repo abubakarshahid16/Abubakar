@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
 from . import agent_review_open_points as agent_open_points_mod
+from . import ai_words
 from . import aim_review_dashboard as aim_review_dashboard_mod
 from . import aim_review_store as aim_review_store_mod
 from . import readable_refs as readable_refs_mod
@@ -304,8 +305,12 @@ async def lifespan(app: FastAPI):
     chat_contract_jobs.start()
     citations_ahead_mod.start()  # the standards each paper names, read ahead for the missing-standards list
     aim_review_runs_mod.count_ahead()  # the numbers of the review list, for its first opening
+    from . import morning
+
+    morning.start()  # once a day after 07:00 PKT: public news, then the Dashboard's readings
     warmup_mod.start()
     yield
+    morning.stop()
     citations_ahead_mod.stop()
     gmail_sync_mod.stop()
     from . import chat_contract_jobs as _contract_jobs
@@ -434,8 +439,12 @@ from .api import assistant as api_assistant  # noqa: E402
 
 app.include_router(api_assistant.router)
 from .api import money as api_money  # noqa: E402
+from .api import learned as api_learned  # noqa: E402
+from .api import news as api_news  # noqa: E402
 
 app.include_router(api_money.router)
+app.include_router(api_learned.router)
+app.include_router(api_news.router)
 
 
 #: The interactive API description. A map of every route, every parameter and
@@ -590,6 +599,10 @@ async def security_headers(request: Request, call_next):
     if "server" in response.headers:
         del response.headers["server"]
     return response
+
+
+# Added LAST, so it runs outermost: the words of every answer say "the AI", never the engine's name (owner, 25 Dec 2026).
+app.add_middleware(ai_words.PlainAiNames)
 
 
 # ------------------------------------------------------------------ health

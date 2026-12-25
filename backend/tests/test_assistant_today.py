@@ -139,7 +139,8 @@ def test_t5_no_answer_is_said(monkeypatch, client):
     says(monkeypatch, ended=claude_session.USED_UP)
     press(client)
     got = client.get("/api/assistant/today").json()
-    assert got["state"] == "failed" and "allowance is used up" in got["note"] and got["cards"] == []
+    # the last good reading stays with its own time, and what went wrong is said beside it
+    assert got["state"] == "ready" and got["cards"] and got["made_at"] and "allowance is used up" in got["trouble"]
 
 
 def test_t5_a_paper_taken_away_hides_it(monkeypatch, client):
@@ -234,3 +235,20 @@ def test_t9_an_answered_question_the_card_does_not_show_is_not_named():
     assert assistant_today._answered(card | {"answered": ["CFC-6", "TQ-6", "TQ-9051", "TQ-9054/1d2c"]}) == ["TQ-9051", "TQ-9054/1d2c"]
     assert assistant_today._answered(card | {"questions": [], "text": "Read our reply to TQ-9054/1d2c first.", "answered": ["TQ-9054/1d2c"]}) == ["TQ-9054/1d2c"]
     assert assistant_today._answered(card | {"answered": ["TQ-9051/9f00"]}) == []  # the second record of that number: the card means the first
+
+
+def test_t10_the_two_short_lines_reach_the_screen_and_are_checked_like_the_text(monkeypatch, client):
+    """A manager reads one line on what is at stake and one on what to do (owner, 25 Dec 2026); a reading without them has none."""
+    card = SAID["cards"][0] | {"questions": [], "short": "It may cost us 7,777 dollars.", "do": "Compare our reply to TQ-9051 first."}
+    says(monkeypatch, SAID_TODAY | {"cards": [card, SAID_TODAY["cards"][1]]})
+    press(client)
+    got = client.get("/api/assistant/today").json()
+    assert [(c["short"], c["do"]) for c in got["cards"]] == [(card["short"], card["do"]), (None, None)]
+    assert "7,777" in got["note"]  # no page prints it: said as not proven
+    assert assistant_today._answered({"title": "A", "text": None, "do": card["do"], "questions": [], "answered": ["TQ-9051"]}) == ["TQ-9051"]
+
+
+def test_t10_the_money_question_asks_for_both_lines():
+    from app import money_terms
+
+    assert '"short"' in money_terms.QUESTION and '"do"' in money_terms.QUESTION
