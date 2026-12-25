@@ -152,7 +152,7 @@ def compose(row: dict[str, Any], kept: dict[str, Any], *, to: str, code: str) ->
     paras, subject = _paras(made["letter"]), made["subject"]
     references = [f"Reference: {clean(x)}" for x in made["references"]]
     papers = _papers(made, [*decide, *check, *behind, *notes])
-    parts = [(f"The reply (version {kept['version']})", [subject, *(p.text() for p in paras), *references], False), ("What KJO decides", decide, True), ("Check these in the reply", check, True),
+    parts = [("Who decides", [MARKED] if marked(row, made) else [], False), (f"The reply (version {kept['version']})", [subject, *(p.text() for p in paras), *references], False), ("What KJO decides", decide, True), ("Check these in the reply", check, True),
              ("How to answer", how, False), ("Answer due", [due] if due else [], False), ("What the contractor asked", question, False), ("Behind the points", behind, False),
              (Q.NOTES_FOR_YOU, notes, True), (Q.PAPERS, papers, False)]  # fmt: skip
     drawn = technical_query_check_mail_page.page(

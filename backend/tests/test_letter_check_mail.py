@@ -107,11 +107,12 @@ def test_a_letter_on_money_always_says_who_decides_it():
 
 
 def test_only_real_decisions_stand_on_top_and_the_open_places_are_one_line_below(google, ai):  # noqa: F811
-    ai[1][:] = [_said("COMPANY sends them by [COMPANY to fill in: date] to [COMPANY to fill in: place]. [S1]", decide=["Does CONTRACTOR get them now? If yes: they go. If no: they wait.", "Does the list stay as it is? If yes: nothing changes. Against: it is long. Letter stands: yes."])]
+    ai[1][:] = [_said("COMPANY sends them by [COMPANY to fill in: date] to [COMPANY to fill in: place]. [S1]", decide=["Does CONTRACTOR get them now? If yes: they go. If no: they wait.", "Does the list stay as it is? If yes: the letter stays. Against: it is long. Letter stands: yes."])]
     _write()
     _on()
     Q.run_once(google.client)
     text = google.mail().get_body(("plain",)).get_content()
+    assert "WHO DECIDES" not in text  # no matter of contract, money or law
     decided, below = text.split("CHECK THESE IN THE REPLY")
     assert "Does CONTRACTOR get them now?" in decided and "Does the list stay" not in decided
     assert "1. The letter already gives this answer. Say so if you do not agree: Does the list stay as it is?" in below
