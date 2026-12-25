@@ -26,6 +26,9 @@ MOST_REQUESTS = 6
 #: page); in another file a labelled page counts when another one stands within `NEAR` pages.
 RECORD_PAGES, RECORD_SHARE, NEAR = 10, 0.1, 2
 _K1, _B = 1.2, 0.6
+#: {(database, document): (its pages' count and last row, its title), its pages of a record}: most papers hold none, and reading them all
+#: again took over ten seconds a query (26 Dec 2026). A paper read in anew has other rows, so it is looked at again.
+_SEEN: dict[tuple[str, str], tuple[tuple, set[int]]] = {}
 
 HEAD = (
     "COMPANY'S ANSWERS TO THE BIDDERS NEAREST THIS SUBJECT (chosen by code from the contract's record of clarifications): {refs}. Read each "
@@ -61,10 +64,18 @@ def entries(conn, contracts: list[str]) -> list[dict]:
     titles = {r[0]: " ".join(str(x or "") for x in r[1:]) for r in conn.execute(
         f"SELECT d.id, d.filename, c.title FROM documents d LEFT JOIN document_classification c ON c.document_id = d.id WHERE d.id IN ({marks})",
         contracts)}  # fmt: skip
+    base = str(conn.execute("PRAGMA database_list").fetchone()[2])
+    stamps = {r[0]: (r[1], r[2]) for r in conn.execute(
+        f"SELECT document_id, COUNT(*), MAX(rowid) FROM pages WHERE document_id IN ({marks}) GROUP BY document_id", contracts)}  # fmt: skip
     records = {}
     for doc in contracts:
-        pages = [(r[0], r[1] or "") for r in conn.execute("SELECT page_no, text FROM pages WHERE document_id=?", (doc,))]
-        if found := record_pages(pages, titles.get(doc, "")):
+        now = (stamps.get(doc), titles.get(doc, ""))
+        known_as, found = _SEEN.get((base, doc), (None, set()))
+        if known_as != now:
+            pages = [(r[0], r[1] or "") for r in conn.execute("SELECT page_no, text FROM pages WHERE document_id=?", (doc,))]
+            found = record_pages(pages, titles.get(doc, ""))
+            _SEEN[base, doc] = (now, found)
+        if found:
             records[doc] = found
     if not records:
         return []

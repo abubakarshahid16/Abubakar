@@ -33,7 +33,7 @@ Decisions
 
 Make this list before you write the letter, and write the letter from it. Under "readings" stands every value, level, limit, scope or meaning that an opened paper or its definition allows, also one you do not follow and one you name only in a note; "asks" is "more", "less" or "same", seen from what the contractor has to meet. "used" is the number of the reading the letter uses, counted from 1. For a level or a distance, first open the paper's own definition of what it is measured from. The letter and the notes never use or name another reading than this list."""
 
-BRIEF = """You are a second senior engineer of COMPANY. A colleague wrote the reply below to a contractor's query. Your task is to find where its DECISION is wrong, before it goes out. You did not write it and you trust nothing in it. Open the papers yourself.
+BRIEF = """You are a second senior engineer of COMPANY. A colleague wrote the reply below to a contractor's query. Your task is to find where its DECISION is wrong, before it goes out. You did not write it and you trust nothing in it. Open the papers yourself: begin with the pages the decisions and their sources name and their neighbours, then look only where a decision could turn. A decision that no other page can change needs no further search.
 
 For each decision of the letter:
 - Open the paper that governs it, and the paper's own definition of each level, limit, distance or word the decision rests on. Is there another reading, and does it ask more? A letter that uses the easier reading, or accepts a drawing that meets only the easier one, is wrong unless an opened page settles it.

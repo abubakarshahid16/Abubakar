@@ -201,3 +201,16 @@ def test_the_session_that_opens_the_papers_gets_them_too_and_they_prove_no_numbe
     assert D.bid_answers(item, "x", frozenset(readable), gate, frozenset({"std"})) == ""  # the session cannot open it
     monkeypatch.setattr(B, "nearest", lambda *a: 1 / 0)
     assert D.bid_answers(item, "x", frozenset(readable), gate, frozenset(readable)) == ""
+
+
+def test_a_paper_is_searched_for_its_record_once_and_again_when_it_is_read_in_anew(library, monkeypatch):  # noqa: F811
+    _record()
+    looked, real = [], B.record_pages
+    monkeypatch.setattr(B, "_SEEN", {})
+    monkeypatch.setattr(B, "record_pages", lambda pages, title: looked.append(title) or real(pages, title))
+    with db.connect() as conn:
+        first = B.entries(conn, ["spec", "std"])
+        assert first and B.entries(conn, ["spec", "std"]) == first and len(looked) == 2
+        assert B.entries(conn, ["std"]) == [] and len(looked) == 2  # what one person may read never brings another paper in
+        conn.execute("UPDATE pages SET rowid = rowid + 1000 WHERE document_id='spec'")
+        assert B.entries(conn, ["spec", "std"]) == first and len(looked) == 3
