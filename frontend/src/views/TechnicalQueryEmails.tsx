@@ -9,11 +9,11 @@ import { returnedFileHref, technicalQueriesApi, type ReturnedDocument } from "..
 import { Button, ButtonLink, StatusChip } from "../components/kit/Kit";
 import { formatWhen } from "../format/when";
 
-function Letter({ to, subject, attachment, body, inThread, testId }: { to: string; subject: string; attachment: string; body: string; inThread: boolean; testId: string }) {
+function Letter({ to, subject, attachment, body, inThread, testId, toNote }: { toNote?: string; to: string; subject: string; attachment: string; body: string; inThread: boolean; testId: string }) {
   return (
     <div data-testid={testId} className="mt-2 border border-ink-600 p-4 text-base">
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 [overflow-wrap:anywhere]">
-        <dt className="text-slateish-300">To</dt><dd>{to}</dd>
+        <dt className="text-slateish-300">To</dt><dd>{to}{toNote ? <span className="block text-sm text-slateish-300">{toNote}</span> : null}</dd>
         <dt className="text-slateish-300">Subject</dt><dd>{subject}</dd>
         <dt className="text-slateish-300">Attached</dt><dd>{attachment}</dd>
         <dt className="text-slateish-300">Thread</dt><dd>{inThread ? "Joins the original e-mail" : "The original e-mail's thread was not found: this starts a new one"}</dd>
@@ -63,6 +63,6 @@ export function InternalReviewEmail({ queryId, doc, onChanged }: { queryId: stri
 /** What the contractor's e-mail will be, in sight before the approval. The file itself is made only after it (`Prepare email`). */
 export function ContractorEmailPreview({ doc }: { doc: ReturnedDocument }) {
   if (!doc.email_subject || !doc.email_body) return null;
-  return <Letter testId="contractor-mail" to={doc.email_to ?? "No address the app can use: write it in your mail program"} subject={doc.email_subject}
+  return <Letter testId="contractor-mail" toNote={doc.email_to ? "The address the question came from. If someone forwarded it to you, put the contractor's address in before you send." : undefined} to={doc.email_to ?? "No address the app can use: write it in your mail program"} subject={doc.email_subject}
     attachment={doc.filename.replace(/-DRAFT(?=\.\w+$)/, "")} body={doc.email_body} inThread={Boolean(doc.email_in_thread)} />;
 }
