@@ -27,10 +27,13 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime
 
+from . import document_copies
 from .config import settings
 from .db import connect
 
 CONFIRMED_ACTION = "company_standard.confirmed"
+#: Who confirmed it, where the app did it by itself (`company_standard_clear`).
+BY_ITSELF = "the app: number and edition are clear"
 
 
 class NotAnAdministrator(PermissionError):
@@ -112,12 +115,18 @@ def _held_current(allowed_document_ids: frozenset[str] | None) -> list[dict]:
         )
         .fetchall()
     )
-    return [dict(r) for r in rows]
+    copies = document_copies.aside(connect())  # its other file is used: nothing to confirm, nothing left out
+    return [dict(r) for r in rows if r["id"] not in copies]
 
 
 def held_readable(allowed_document_ids: frozenset[str]) -> list[str]:
     """The ids of `_held_current`: what a review by this caller leaves out."""
     return [row["id"] for row in _held_current(allowed_document_ids)]
+
+
+def held_everywhere() -> frozenset[str]:
+    """The ids of every held standard, whoever may read it: for the app's own look (`company_standard_clear`)."""
+    return frozenset(row["id"] for row in _held_current(None))
 
 
 def list_held() -> list[dict]:
@@ -189,6 +198,13 @@ def confirm(document_id: str, *, actor_user_id: str, actor_username: str) -> boo
             (document_id, actor_user_id, actor_username, _now()),
         )
         if cur.rowcount == 0:
+            # what the app brought into use by itself (`company_standard_clear`) a person may still confirm, and then it is theirs
+            cur = conn.execute(
+                "UPDATE company_standard_confirmations SET confirmed_by = ?, confirmed_by_name = ?, confirmed_at = ?"
+                " WHERE document_id = ? AND confirmed_by_name = ?",
+                (actor_user_id, actor_username, _now(), document_id, BY_ITSELF),
+            )
+        if cur.rowcount == 0:
             return False
         conn.execute(
             "INSERT INTO audit_events (at, actor_user_id, actor_username, action,"
@@ -212,6 +228,7 @@ __all__ = [
     "NotAnAdministrator",
     "confirm",
     "held_clause",
+    "held_everywhere",
     "held_ids",
     "held_readable",
     "list_held",

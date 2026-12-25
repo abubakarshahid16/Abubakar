@@ -106,6 +106,16 @@ export function RegisterDeskRecord({ row, isAdmin, asked, onOpen, onReview, onDe
         </RecordPart>
       ) : null}
 
+      {row.copies && row.copies.length > 0 ? (
+        <RecordPart title={row.copies.length === 1 ? "The same paper, held twice" : `The same paper, held ${row.copies.length + 1} times`}
+          note="This file is the one that is searched, counted and used in reviews. The copy is kept and still opens.">
+          <Files rows={row.copies.map((c) => ({
+            key: c.id, name: c.filename, onOpen: () => onOpen(c.id),
+            note: `Set aside ${formatDay(c.set_at)}. ${c.difference ? `Different words: ${c.difference}` : "The words are the same"}`,
+          }))} />
+        </RecordPart>
+      ) : null}
+
       <RecordPart title="What this paper is for" note={roleWords ? undefined : suggested && isAdmin ? `The app suggests \u201c${suggested.label}\u201d: ${suggested.reason}. Nothing is saved until you confirm.` : row.needs?.includes("role") ? "Nobody has said yet: the contract, a standard, or something to review." : undefined}>
         {suggested && isAdmin && !picked ? <div><Button variant="primary" disabled={saving} onClick={() => void save(suggested.role)}>{saving ? "Saving\u2026" : `Yes, use it as ${suggested.label.toLowerCase()}`}</Button></div> : null}
         {roleWords && !(isAdmin && changing) ? <Row gap={3}><span data-testid="saved-use"><strong>{roleWords}</strong></span>{isAdmin ? <LinkButton tone="action" onClick={() => setChanging(true)}>Change</LinkButton> : null}</Row> : isAdmin ? (

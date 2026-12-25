@@ -99,7 +99,7 @@ def prepare(item: dict[str, Any], allowed) -> list[str]:
     from . import technical_queries
     from .db import connect
     from .technical_query_auto import PREPARABLE, key, working
-    from .technical_query_contracts import contract_ids
+    from .technical_query_contracts import contracts_in_use
     from .technical_query_match import key_terms
     from .technical_query_questions import form_subject
 
@@ -107,7 +107,7 @@ def prepare(item: dict[str, Any], allowed) -> list[str]:
     if not question or item.get("status") not in (*PREPARABLE, "awaiting_review"):
         return []
     try:
-        hits = find(question, str(item.get("subject") or ""), contract_ids(frozenset(str(d) for d in allowed or ())),
+        hits = find(question, str(item.get("subject") or ""), contracts_in_use(frozenset(str(d) for d in allowed or ())),
                     form_subject(item.get("attachment_context") or []))
         kept: list[str] = []
         with connect() as conn:

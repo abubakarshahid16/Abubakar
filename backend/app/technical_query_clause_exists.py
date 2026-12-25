@@ -78,14 +78,14 @@ def check(conn, item: dict[str, Any], allowed) -> list[dict[str, Any]]:
     """One result per cited clause: {"clause", "part", "state": "found" | "not_found" | "part_not_held" | "no_contract",
     "document_id", "page", "heading", "searched", "line"}."""
     from . import technical_query_cited as TC
-    from .technical_query_contracts import contract_ids
+    from .technical_query_contracts import contracts_in_use
     from .technical_query_named import query_texts
     from .technical_query_revisions import printed_revision
 
     cited = cited_clauses(query_texts(item))
     if not cited:
         return []
-    contracts = contract_ids(frozenset(str(d) for d in allowed or ()))
+    contracts = contracts_in_use(frozenset(str(d) for d in allowed or ()))
     pages: dict[str, list] = {}
 
     def pages_of(doc: str):

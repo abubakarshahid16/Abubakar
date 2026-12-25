@@ -1152,7 +1152,9 @@ def search(
     # A document that stopped without being answerable (failed, ...) is not
     # searched - states.NOT_SEARCHABLE_STATES. Narrowing only, and first, so
     # the acronym and spelling variants below read the same scope.
-    allowed_document_ids = states.searchable_scope(allowed_document_ids)
+    # a search inside ONE paper finds that paper, also when it is set aside as the copy of another (`document_copies`)
+    asked = states.searchable_scope(frozenset(allowed_document_ids) & {document_id}) if document_id else frozenset()
+    allowed_document_ids = states.searchable_scope(allowed_document_ids) | asked
     question = normalise_query(question)
     variants = _acronym_variants(
         question, document_id, allowed_document_ids=allowed_document_ids

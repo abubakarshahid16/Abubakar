@@ -444,7 +444,7 @@ def font_headings(document_id: str) -> tuple[frozenset[str], frozenset[str]] | N
     recognised = {r["page_no"] for r in page_rows if r["recognised"]}
     lines = _font_pages(row["stored_path"], recognised)
     confirmed = numbered_bold(lines) if lines else frozenset()
-    kinds = chunker.classify_document_pages(pages, row["page_count"] or len(pages))
+    kinds = chunker.classify_document_pages(pages, row["page_count"] or len(pages), chunker.waiting_pages(page_rows))
     running = chunker.detect_running_lines(pages)
     masked = chunker.mask_tables(pages, chunker._decode_tables(raw_tables), running)
     blocks, _ = chunker.segment_document(masked, running, kinds)

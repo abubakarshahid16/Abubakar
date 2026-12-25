@@ -57,8 +57,9 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from difflib import SequenceMatcher
+from pathlib import Path
 
-from . import errors, figure_page, intake_blocks, pdf_guard, stored_paths
+from . import errors, figure_page, intake_blocks, pdf_guard, sheet_ocr, stored_paths
 from .config import settings
 from .db import connect
 from .quality import normalise_text
@@ -74,7 +75,8 @@ def _now() -> str:
 
 
 def model_signature() -> str:
-    return f"{settings.ocr_det_model}+{settings.ocr_rec_model}"
+    sheets = f" (drawing sheets: {settings.ocr_sheet_rec_model})" if settings.ocr_sheets_in_parts else ""
+    return f"{settings.ocr_det_model}+{settings.ocr_rec_model}{sheets}"
 
 
 # ---------------------------------------------------------------- routing
@@ -85,7 +87,8 @@ def model_signature() -> str:
 #: the stored PDF without re-extracting its text.
 #:   1 - implicit, never stored: "fewer than 100 usable characters".
 #:   2 - image coverage and text density (audit F6).
-OCR_ROUTE_VERSION = "2"
+#:   3 - a drawing sheet whose words are drawn as lines (`sheet_ocr.is_thin`).
+OCR_ROUTE_VERSION = "3"
 
 #: One square inch in PDF user space (72 pt x 72 pt).
 _SQ_INCH = 72.0 * 72.0
@@ -189,6 +192,8 @@ def route_page(page, text: str) -> Route:
     page_area = (bounds[2] - bounds[0]) * (bounds[3] - bounds[1])
     if chars < settings.ocr_min_usable_chars:
         return route_decision(chars, page_area, 0.0, None)
+    if sheet_ocr.is_thin(page, chars):
+        return Route(True, "thin_sheet", f"thin_sheet: a drawing sheet with {chars} characters ({chars / (page_area / _SQ_INCH):.1f}/sq in)")
     try:
         images = [_clip(tuple(i["bbox"]), bounds)
                   for i in page.get_image_info(hashes=False, xrefs=False)]
@@ -436,12 +441,13 @@ def alphabet_violations(text: str, script: str = "latin") -> tuple[int, str]:
 # ----------------------------------------------------------------- worker
 
 
-def _build_engine():
+def _build_engine(other: dict | None = None):
     """Construct RapidOCR from VENDORED paths. Runs in a worker process.
 
     Every path is explicit. An unset model_path makes RapidOCR download from
     modelscope.cn on first construction, which on an air-gapped machine fails
-    at the first recognition rather than at install.
+    at the first recognition rather than at install. `other`: parameters that
+    differ from the usual ones (`sheet_ocr`).
     """
     from rapidocr import RapidOCR
 
@@ -458,6 +464,7 @@ def _build_engine():
         "EngineConfig.onnxruntime.intra_op_num_threads": settings.ocr_threads,
         "EngineConfig.onnxruntime.inter_op_num_threads": 1,
         "EngineConfig.onnxruntime.enable_cpu_mem_arena": False,
+        **(other or {}),
     })
 
 
@@ -467,6 +474,25 @@ def _box_origin(box) -> tuple[float, float]:
         return (float(min(pt[1] for pt in box)), float(min(pt[0] for pt in box)))
     except Exception as exc:  # noqa: BLE001 - a box of unexpected shape sorts first
         return errors.fell_back("ocr: odd box shape; sorts first", exc, (0.0, 0.0))
+
+
+def _recognised(engine, doc: dict, page_no: int) -> tuple[list, list[float], list, list | None]:
+    """One page's lines, their scores and their boxes, in dots of the page at `ocr_dpi`. A drawn sheet is read in parts, and its
+    `sheet_ocr.Line`s come last; None for a page read whole."""
+    from .pageimage import render_page
+
+    sheet = sheet_ocr.lines(doc["stored_path"], page_no)
+    if sheet is not None:
+        corners = [[(x0, y0), (x1, y0), (x1, y1), (x0, y1)] for x0, y0, x1, y1 in (one.box for one in sheet)]
+        return [one.text for one in sheet], [one.score for one in sheet], corners, sheet
+    res = engine(str(render_page(doc, page_no, dpi=settings.ocr_dpi)))
+    boxes, scores = getattr(res, "boxes", None), getattr(res, "scores", None)
+    return (
+        list(res.txts) if res.txts else [],
+        [float(s) for s in scores] if scores is not None else [],
+        list(boxes) if boxes is not None else [],
+        None,
+    )
 
 
 def recognise_batch(stored_path: str, sha256: str, page_nos: list[int]) -> list[tuple]:
@@ -485,8 +511,6 @@ def recognise_batch(stored_path: str, sha256: str, page_nos: list[int]) -> list[
     """
     import time
 
-    from .pageimage import render_page
-
     try:
         ocr = _build_engine()
     except Exception as exc:  # noqa: BLE001 - a missing model is every page failing, not the document
@@ -498,19 +522,16 @@ def recognise_batch(stored_path: str, sha256: str, page_nos: list[int]) -> list[
     for pno in page_nos:
         t0 = time.perf_counter()
         try:
-            image = render_page(doc, pno, dpi=settings.ocr_dpi)
-            res = ocr(str(image))
-            texts = list(res.txts) if res.txts else []
-            scores = [float(s) for s in res.scores] if res.scores is not None else []
-            boxes = getattr(res, "boxes", None)
-            boxes = list(boxes) if boxes is not None else []
+            texts, scores, boxes, sheet = _recognised(ocr, doc, pno)
             native = _native_lines(stored_path, pno, scale)
         except Exception as exc:  # noqa: BLE001 - one bad page must not kill a batch
             errors.fell_back("ocr: one page failed; recorded as failed", exc, None)
             out.append((pno, "", None, None, 0, 0, round(time.perf_counter() - t0, 3), 0, "",
                         f"{type(exc).__name__}: {exc}"[:500]))
             continue
-        if any(t.strip() for _, _, t in native):
+        if sheet is not None:
+            raw = sheet_ocr.beside_text_layer(stored_path, pno, sheet)
+        elif any(t.strip() for _, _, t in native):
             origins = [_box_origin(boxes[i]) if i < len(boxes) else (float("inf"), float(i))
                        for i in range(len(texts))]
             merged, added = merge_page_text(
@@ -753,6 +774,8 @@ def recognise_document(doc_id: str, progress=None, max_pages: int | None = None)
 
 #: #508: how long the side-by-side view waits for one scanned page's lines.
 PAGE_LINES_TIMEOUT_S = 60
+#: A drawn sheet is read in up to 54 parts, twice each (A0: about a minute alone on the Mac, longer beside other work).
+SHEET_LINES_TIMEOUT_S = 300
 
 #: (stored_path, sha256, page_no) -> lines. Only successes are kept: an engine
 #: that failed once is asked again next time, not remembered as "no text".
@@ -774,15 +797,8 @@ def recognise_page_lines(stored_path: str, sha256: str, page_no: int) -> list[tu
     and DPI."""
     import pymupdf
 
-    from .pageimage import render_page
-
     ocr = _build_engine()
-    image = render_page({"sha256": sha256, "stored_path": stored_path}, page_no,
-                        dpi=settings.ocr_dpi)
-    res = ocr(str(image))
-    texts = list(res.txts) if res.txts else []
-    boxes = getattr(res, "boxes", None)
-    boxes = list(boxes) if boxes is not None else []
+    texts, _, boxes, _ = _recognised(ocr, {"sha256": sha256, "stored_path": stored_path}, page_no)
     scale = settings.ocr_dpi / 72.0
     with pdf_guard.open_pdf(stored_paths.local(stored_path)) as doc:
         derotate = doc.load_page(page_no - 1).derotation_matrix
@@ -798,6 +814,13 @@ def recognise_page_lines(stored_path: str, sha256: str, page_no: int) -> list[tu
     return out
 
 
+def _lines_timeout(stored_path: str, page_no: int) -> int:
+    if not Path(stored_paths.local(stored_path)).is_file():
+        return PAGE_LINES_TIMEOUT_S  # the worker says what is wrong with the file
+    with pdf_guard.open_pdf(stored_paths.local(stored_path)) as doc:
+        return SHEET_LINES_TIMEOUT_S if sheet_ocr.is_drawn_sheet(doc.load_page(page_no - 1)) else PAGE_LINES_TIMEOUT_S
+
+
 def page_lines(stored_path: str, sha256: str, page_no: int) -> list[tuple]:
     """#508: the recognised lines of one scanned page, for placing a box on
     it. In a child process (the module docstring says why), one page, and
@@ -809,7 +832,7 @@ def page_lines(stored_path: str, sha256: str, page_no: int) -> list[tuple]:
     pool = stored_paths.recognition_pool(1)
     try:
         lines = pool.submit(recognise_page_lines, stored_path, sha256,
-                            int(page_no)).result(timeout=PAGE_LINES_TIMEOUT_S)
+                            int(page_no)).result(timeout=_lines_timeout(stored_path, int(page_no)))
     except cf.TimeoutError:
         # the child is stopped, not left recognising behind the request
         for proc in list(getattr(pool, "_processes", {}).values()):

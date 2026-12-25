@@ -21,6 +21,7 @@ import sqlite3
 
 from . import (
     access,
+    document_copies,
     document_issuer_list,
     document_names,
     letters,
@@ -328,6 +329,11 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
         out.append(row)
     library = allowed if not with_kept_apart else library_ids(scope.allowed_document_ids)
     _same_number(out, library, conn)
+    readable = frozenset(scope.allowed_document_ids)
+    now = document_copies.aside(conn)
+    kept_papers = set(now.values())
+    for row in out:
+        row["copies"] = document_copies.copies_of(conn, row["document_id"], readable, now) if row["document_id"] in kept_papers else []
     for row in out:
         row["needs"] = [need for need in NEEDS if in_need(row, need)]  # what the page marks on the row: the lists' own answer
     return out
@@ -508,7 +514,7 @@ def listing(
         # attachments not filed in the library, for an administrator too
         "boundary": " ".join(filter(None, (
             "Counts cover the library documents you can open."
-            + _kept_words(len(set(scope.allowed_document_ids)) - len(library_ids(scope.allowed_document_ids))),
+            + _kept_words(*counted_apart(scope.allowed_document_ids)),
             left_out_words(scope),
         ))),
         # over the same rows as the buttons, before the button and the need themselves narrow them
@@ -531,12 +537,27 @@ def listing(
 def library_ids(allowed_document_ids) -> set[str]:
     """THE ONE BOUNDARY of every count by kind: the documents the person may open (their read grants, rule 5; the scope already leaves
     out documents held out of search and query attachments not filed in the library: `access.scope_for_user`), less the merged
-    files kept as the original (`merged_state.kept_apart_sql`): their parts are the documents, as on the Dashboard."""
+    files kept as the original (`merged_state.kept_apart_sql`): their parts are the documents, as on the Dashboard; and less the copy
+    of a paper held twice (`document_copies`)."""
+    return set(allowed_document_ids or ()) - _merged_files(allowed_document_ids) - _copies(allowed_document_ids)
+
+
+def _merged_files(allowed_document_ids) -> set[str]:
     allowed = set(allowed_document_ids or ())
     if not allowed:
         return set()
-    kept = {r[0] for r in connect().execute(f"SELECT id FROM documents WHERE id IN {merged_state.kept_apart_sql()}")}
-    return allowed - kept
+    return allowed & {r[0] for r in connect().execute(f"SELECT id FROM documents WHERE id IN {merged_state.kept_apart_sql()}")}
+
+
+def _copies(allowed_document_ids) -> set[str]:
+    allowed = frozenset(allowed_document_ids or ())
+    return set(allowed - document_copies.without_copies(connect(), allowed)) if allowed else set()
+
+
+def counted_apart(allowed_document_ids) -> tuple[int, int]:
+    """(merged files kept as the original, copies of a paper held twice) that `library_ids` leaves out, each file once."""
+    merged = _merged_files(allowed_document_ids)
+    return len(merged), len(_copies(allowed_document_ids) - merged)
 
 
 #: The register reader's type for these roles is the role itself ("the document's role", `document_register.read_type`), not a
@@ -664,11 +685,18 @@ def left_out_words(scope: access.AccessScope) -> str:
     return f"Not in this number: {', and '.join(parts)}." if parts else ""
 
 
-def boundary_words(kept: int) -> str:
+def copy_words(copies: int) -> str:
+    """What a count says of the copies it leaves out."""
+    return f"{copies} {'copy of a paper' if copies == 1 else 'copies of papers'} held twice {'is' if copies == 1 else 'are'} not counted"
+
+
+def boundary_words(kept: int, copies: int = 0) -> str:
     """What every count by kind covers, in one sentence (rule 4: a count states its boundary)."""
     words = "Counted over the library documents you can open"
     if kept:
         words += f"; {kept} merged file{'' if kept == 1 else 's'} kept as the original {'is' if kept == 1 else 'are'} counted apart ({'its' if kept == 1 else 'their'} parts are counted)"
+    if copies:
+        words += f"; {copy_words(copies)}"
     return words + "."
 
 
@@ -690,13 +718,14 @@ def kind_counts(allowed_document_ids) -> dict:
         "by_kind": [{"kind": bid, "label": words, "count": per_kind[bid]} for bid, words in R.BUTTONS if bid not in R.SHOWN_AS],
         "awaiting_type": sum(1 for d in ids if d not in typed and found.get(d) in (None, "other")),
         "merged_files_kept": one["merged_files_kept"],
+        "copies_set_aside": one["copies_set_aside"],
         "boundary": one["boundary"],
     }
 
 
-def _kept_words(kept: int) -> str:
-    return (f" {kept} merged file{'' if kept == 1 else 's'} kept as the original {'is' if kept == 1 else 'are'} counted apart (its "
-            "parts are counted).") if kept else ""
+def _kept_words(kept: int, copies: int = 0) -> str:
+    return ((f" {kept} merged file{'' if kept == 1 else 's'} kept as the original {'is' if kept == 1 else 'are'} counted apart (its "
+            "parts are counted).") if kept else "") + (f" {copy_words(copies)}." if copies else "")
 
 
 # ------------------------------------------------------------------ THE ONE TOTAL AND THE REGISTER'S OWN FIELDS, FOR EVERY COUNT (goal 8)
@@ -712,16 +741,19 @@ NOT_APPLICABLE = "not applicable (correspondence)"
 
 
 def total(allowed_document_ids) -> dict:
-    """THE ONE TOTAL: {"documents", "merged_files_kept", "boundary", "ids"} over `library_ids` (the Documents page's own count: the
+    """THE ONE TOTAL: {"documents", "merged_files_kept", "copies_set_aside", "boundary", "ids"} over `library_ids` (the Documents page's own count: the
     documents the person may open, less the merged files kept as the original, whose parts are counted)."""
     allowed = set(allowed_document_ids or ())
     ids = library_ids(allowed)
-    kept = len(allowed) - len(ids)
-    return {"documents": len(ids), "merged_files_kept": kept, "boundary": boundary_words(kept), "ids": frozenset(ids)}
+    kept, copies = counted_apart(allowed)
+    return {"documents": len(ids), "merged_files_kept": kept, "copies_set_aside": copies, "boundary": boundary_words(kept, copies),
+            "ids": frozenset(ids)}
 
 
-def kept_words(kept: int) -> str:
+def kept_words(kept: int, copies: int = 0) -> str:
     """'not counting N merged copies ...' in plain words ('' when none): every total that leaves them out says so (rule 4)."""
+    if copies:
+        return ", ".join(w for w in (kept_words(kept), copy_words(copies)) if w)
     if not kept:
         return ""
     return (f"not counting {kept} merged {'copy' if kept == 1 else 'copies'} kept as the original, "

@@ -230,9 +230,13 @@ def _specific() -> list[tuple[re.Pattern, object]]:
 #: "-2022", " 2021") is not part of the identity and is ignored. Read only at
 #: the START of the text, where a citation or a library filename puts the
 #: identifier, so a number later in a title is never taken.
+#: Letters and digits that go on in turn ("ZN01CS1B01") are ONE code, compared whole: its first digits are no number of their own. "A193B7M"
+#: is a number with a grade and stays readable
+#: (25 Dec 2026: ZN09SD0S01 and ZN09SA0S01 were both read as "ZN 09S", so a review opened the one for the other).
+_NOT_IN_A_CODE = r"(?![A-Z]{1,3}\d+[A-Z]+\d)"
 _GENERIC = re.compile(
     r"^\s*(?P<fam>[A-Z]{2,6}(?:/[A-Z]{2,6})?)(?P<series>(?:[-\s]*[A-Z]{1,4}(?=[-\s]*\d))?)[-\s]*"
-    r"(?P<num>\d{1,5}(?:\.\d{1,3})*[A-Z]?)" + _END + _PART)
+    r"(?P<num>\d{1,5}(?:\.\d{1,3})*[A-Z]?)" + _END + _NOT_IN_A_CODE + _PART)
 
 
 def _clean(text: str) -> str:
