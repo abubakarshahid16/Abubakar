@@ -10,6 +10,7 @@ import { formatSaudi, saudiDay } from "../../format/when";
 import { Button, Fold, Notice, Small } from "../kit/Kit";
 import { Decisions } from "../kit/KitManager";
 import type { Target } from "./needsYou";
+import { longDay } from "./workTargets";
 
 const ASK_AGAIN = 5_000;
 const TRIES = 120; // ten minutes: a reading takes about two
@@ -68,21 +69,23 @@ export function ReadingAsk({ reading: { today: t, lost, start }, again, question
   const ask = (words: string) => <div className="kit-ask"><Button onClick={() => void go()} disabled={pressed}>{words}</Button><Small>{what}</Small></div>;
   return t?.state === "running" && !lost ? <p className="kit-ask" role="status">{busy} You can go on working.</p>
     : lost || t?.state === "failed" ? <><Notice tone="problem" title="The AI&#8217;s reading did not work">{lost ? "No answer came. If the AI is already reading, asking again starts nothing twice." : t?.note ?? "Nothing has changed. You can ask again."}</Notice>{ask("Ask again")}</>
-    : ask(again ? "Ask again" : question);
+    : <>{t?.trouble ? <Notice tone="problem" title="The newest reading did not work">{t.trouble}</Notice> : null}{ask(again ? "Ask again" : question)}</>;
 }
 
 /** `counted` draws the things to do from the counts; the page's own buttons stand in the heading that is shown. */
 export function TodayPart({ day, actions, counted, onOpen }: { day: string; actions?: ReactNode; counted: (actions?: ReactNode) => ReactNode; onOpen: (to: Target) => void }) {
   const reading = useReading(readToday, startToday), t = reading.today;
   if (!t) return <>{counted(actions)}</>;
-  const made = t.state === "ready" && !!t.made_at && saudiDay(t.made_at) === day, fresh = made && t.cards.length > 0;
+  // read today, or looked at again today with nothing new; after a reading that failed, the last good one stands with its date
+  const of = t.made_at ? saudiDay(t.made_at) ?? "" : "", again = !!t.looked_at && saudiDay(t.looked_at) === day;
+  const made = t.state === "ready" && !!t.made_at && (of === day || again || (!!t.trouble && of >= daysBefore(day, 3))), fresh = made && t.cards.length > 0;
   const state = <ReadingAsk reading={reading} again={fresh} question="What should I decide today, and why?" busy="The AI is reading the open questions. This takes about 2 minutes." what="The AI reads the open questions and answers in about 2 minutes. An engineer checks what it says." />;
   if (!fresh) return <div>{counted(actions)}{made ? <Said t={t} /> : null}{state}</div>;
-  const by = `The AI\u2019s reading at ${time(t.made_at!)}, an engineer checks`;
+  const by = `The AI\u2019s reading ${of === day ? "" : `of ${longDay(of)} `}at ${time(t.made_at!)}${again && of !== day ? `, looked at again today at ${time(t.looked_at!)}: nothing new` : ""}, an engineer checks`;
   return (
     <div>
       <Decisions id="today-title" title="What to decide today" aside={actions}
-        decisions={t.cards.slice(0, 3).map((c, i) => ({ key: `${i}-${c.title}`, title: c.title, stake: c.text ?? undefined, known: answeredWords(c), tone: c.tone === "risk" ? "late" as const : undefined, note: c.proven === false ? `${by}. No contract, standard or contractor text is quoted for this point` : by,
+        decisions={t.cards.slice(0, 3).map((c, i) => ({ key: `${i}-${c.title}`, title: c.title, stake: c.text ?? undefined, known: answeredWords(c), who: actor(c.tag), tone: c.tone === "risk" ? "late" as const : undefined, note: c.proven === false ? `${by}. No contract, standard or contractor text is quoted for this point` : by,
           about: c.questions.map((q) => ({ key: q.id, name: q.ref, onOpen: () => onOpen({ view: "technicalQueries", id: q.id }) })) }))}>
         <Said t={t} />
       </Decisions>
@@ -91,4 +94,7 @@ export function TodayPart({ day, actions, counted, onOpen }: { day: string; acti
     </div>
   );
 }
+const daysBefore = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
+/** Who acts, as the reading names it; a tag with a figure is a date or a count of an older reading. */
+const actor = (tag?: string | null) => (tag && !/\d/.test(tag) ? tag : undefined);
 const left = (n: number) => (n === 1 ? "1 point of the AI\u2019s reading is left out: its question has changed since." : `${n} points of the AI\u2019s reading are left out: their questions have changed since.`);

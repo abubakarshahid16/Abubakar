@@ -390,6 +390,18 @@ def library_question(question: str) -> bool:
 _OTHER_FORM = re.compile(r"(?i)\b(?:charts?|gantt|timelines?|graphs?|draw|diagrams?|sketch|pictures?|plot|tabulat\w+|(?:a|as|in)\s+tables?|compar\w+|summar\w+|overview|(?:a|as|in)\s+lists?)\b|^\W*(?:please\s+)?list\b")
 
 
+#: The same without the words of a summary: what one session cannot give as a sentence and cards.
+_DRAWN = re.compile(r"(?i)\b(?:charts?|gantt|timelines?|graphs?|draw|diagrams?|sketch|pictures?|plot|tabulat\w+|(?:a|as|in)\s+tables?|compar\w+|(?:a|as|in)\s+lists?|in\s+detail|detailed)\b|^\W*(?:please\s+)?list\b")
+#: Something to be written for the person ("pls write reply", "i need a letter"); a question about a letter ("who must prepare the letter?") is none.
+_WRITTEN = re.compile(r"(?i)\b(?:draft|write|rewrite|translat\w+|(?:prepare|compose|make|create|need|want|give|send)\b[^?.]{0,30}\b(?:letter|e-?mail|reply|memo|draft))\b")
+_ASKS = re.compile(r"(?i)^\W*(?:who|what|which|when|where|why|how|is|are|was|were|does|do|did|has|have|must|should)\b")
+
+
+def wants_a_form(question: str) -> bool:
+    q = question or ""
+    return bool(_DRAWN.search(q) or _WRITTEN.search(q) and not _ASKS.search(q))
+
+
 def asks_the_papers(question: str) -> bool:
     """A plain question about the project or its contract ("if two contract papers disagree, which one wins?"): one short answer is wanted."""
     from . import intent as intent_mod

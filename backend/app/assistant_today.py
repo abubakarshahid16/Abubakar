@@ -1,5 +1,6 @@
 """WHAT SHOULD I DECIDE TODAY (owner, 25 Dec 2026: the Dashboard's counts add no value for a manager). One press asks the assistant's analyst
-(`chat_analyst`) one fixed question; its newest answer stands on the Dashboard with its time. Nothing runs by itself.
+(`chat_analyst`) one fixed question; its newest answer stands on the Dashboard with its time. Every morning it is asked again by itself when something
+came in or changed (`morning`), with the news of the app beside it: what it finds new for cost, delay, claims and savings.
 
 It is an ordinary question of the person who pressed, asked in a conversation of their own through `chat.ask`: the same rights, send gate and
 checks, USD 0, and the whole answer with its evidence can be opened there. This module keeps only where that answer stands and how each
@@ -27,6 +28,7 @@ QUESTION = "What should I decide today, and why?"
 TITLE = "What to decide today"
 TABLE = "assistant_today"
 NOT_GIVEN = "Claude could not answer this now. The counted figures still stand. Try again later."
+MORNING_FAILED = "The reading of this morning did not work. What is shown is the last one that did, with its own time."
 AWAY = "Claude is not connected to the app now, so nobody was asked. Ask an administrator to connect it, then try again."
 CHANGED = "A question changed since this was written, so part of it is left out. Ask again for a new answer."
 
@@ -55,7 +57,42 @@ class Fixed:
         return self.running is not None and self.running.is_alive()
 
 
-TODAY = Fixed(QUESTION, TITLE, TABLE)
+#: How many new papers are named to the reader; the others are counted.
+NEW_NAMED = 30
+LOOK_FOR = """Look for what matters to KJO's business in the questions, letters and papers: extra cost, a delay, a claim, money or time KJO can save. Begin with what is new or changed since the last reading, when that decides something; say in "why" what changed. In each card the tag names who acts (a role, never a person's name)."""
+
+
+def since(scope: AccessScope, about: Fixed) -> dict[str, Any] | None:
+    """What came in or changed after the newest reading, over what this person may see; None: there is no reading to compare with."""
+    if (kept := _newest(scope, about)) is None:
+        return None
+    made_at, _analysis, stood = kept
+    now = _stamps(scope)
+    with connect() as conn:
+        came = [r["id"] for r in conn.execute("SELECT id FROM documents WHERE uploaded_at > ? ORDER BY uploaded_at DESC", (made_at,)) if scope.may_read(r["id"])]
+    return {"at": made_at, "questions": [i for i, stamp in now.items() if stood.get(i) != stamp], "papers": came}
+
+
+def _known(scope: AccessScope) -> tuple[str, frozenset[str]]:
+    """What the reading of the day starts from: what to look for, and what is new since the last one."""
+    from . import chat_queries
+
+    lines = [LOOK_FOR]
+    if (new := since(scope, TODAY)) is None:
+        return LOOK_FOR, frozenset()
+    refs = {r.row["id"]: chat_queries._short(r) for r in chat_queries._rows(scope.user_id, scope.is_admin, scope.readable_with_attachments)}
+    lines.append(f"The last reading was made on {new['at'][:16].replace('T', ' ')} UTC.")
+    lines.append(f"New or changed contractor questions since then ({len(new['questions'])}): {', '.join(sorted(refs.get(i, '') for i in new['questions'])) or 'none'}.")
+    named = chat_analyst.hand_over(frozenset(new["papers"][:NEW_NAMED]))
+    if new["papers"]:
+        with connect() as conn:
+            names = {r["id"]: r["title"] or r["filename"] for r in conn.execute("SELECT d.id, d.filename, k.title FROM documents d LEFT JOIN document_classification k ON k.document_id = d.id "
+                     "WHERE d.id IN (SELECT value FROM json_each(?))", (json.dumps(sorted(named)),))}  # fmt: skip
+        lines.append(f"New papers in the library since then ({len(new['papers'])}{f', the newest {len(names)} named' if len(names) < len(new['papers']) else ''}): " + "; ".join(f"{names[i]} (id {i})" for i in new["papers"] if i in names) + ".")
+    return "\n".join(lines), named
+
+
+TODAY = Fixed(QUESTION, TITLE, TABLE, facts=_known)
 
 
 def allowed(scope: AccessScope) -> bool:
@@ -98,10 +135,10 @@ def _ask(scope: AccessScope, about: Fixed) -> None:
 
 def _ask_now(scope: AccessScope, about: Fixed) -> None:
     try:
-        before = _stamps(scope)
+        before, began = _stamps(scope), datetime.now(UTC).isoformat(timespec="seconds")  # what comes in while it is read is new to the next one
         made = chat.create_conversation(about.title, owner_user_id=scope.user_id)["id"]
         known, papers = about.facts(scope) if about.facts else ("", frozenset())
-        message = chat.ask(made, f"{about.question}\n\n{known}" if known else about.question, tier="generated", model="claude", allowed_document_ids=scope.allowed_document_ids, query_attachment_ids=scope.query_attachment_ids,
+        message = chat.ask(made, about.question, facts=known, tier="generated", model="claude", allowed_document_ids=scope.allowed_document_ids, query_attachment_ids=scope.query_attachment_ids,
                            include_unowned_records=scope.is_admin, asker_user_id=scope.user_id, asker_unrestricted=scope.unrestricted, analyst=True)["assistant_message"]  # fmt: skip
         if not message.get("analysis"):
             about.failed = str(message.get("text") or "") if message.get("answer_type") == "guidance" else NOT_GIVEN
@@ -114,7 +151,7 @@ def _ask_now(scope: AccessScope, about: Fixed) -> None:
                 # the answer rests on these papers too: a right taken away later withholds it
                 payload["context_document_ids"] = sorted(papers | set(payload.get("context_document_ids") or ()))
                 conn.execute("UPDATE messages SET payload=? WHERE id=?", (json.dumps(payload), message["id"]))
-            conn.execute(f"INSERT INTO {about.table}(made_at, message_id, stamps) VALUES (?,?,?)", (datetime.now(UTC).isoformat(timespec="seconds"), message["id"], json.dumps(before)))
+            conn.execute(f"INSERT INTO {about.table}(made_at, message_id, stamps) VALUES (?,?,?)", (began, message["id"], json.dumps(before)))
     except Exception as exc:  # noqa: BLE001 - said on the page; only the kind of fault is logged
         about.failed = NOT_GIVEN
         log.warning("%s: no answer (%s)", about.table, type(exc).__name__)
@@ -128,6 +165,24 @@ def _newest(scope: AccessScope, about: Fixed) -> tuple[str, dict[str, Any], dict
     if not payload.get("analysis") or not chat_analyst.still_open(payload, user_id=scope.user_id, is_admin=scope.is_admin, readable=scope.readable_with_attachments):
         return None
     return row["made_at"], payload["analysis"], json.loads(row["stamps"])
+
+
+def rests_on(scope: AccessScope, about: Fixed) -> frozenset[str]:
+    """Every paper the newest reading rests on: an answer that repeats it is withheld with them."""
+    with connect() as conn:
+        _create(conn, about.table)
+        row = conn.execute(f"SELECT m.payload FROM {about.table} t JOIN messages m ON m.id = t.message_id ORDER BY t.id DESC LIMIT 1").fetchone()
+    return chat_analyst._papers(json.loads(row["payload"])) if row and row["payload"] else frozenset()
+
+
+def _went(about: Fixed, made_at: str | None) -> dict[str, Any]:
+    """How the app's own daily look went: when it last looked and found nothing new, and what went wrong after the reading that is shown."""
+    from . import morning
+
+    last = morning.last(about.table)
+    looked = last["at"] if last and last["ended"] == morning.SAME and (made_at is None or last["at"] > made_at) else None
+    trouble = MORNING_FAILED if last and last["ended"] == morning.TROUBLE and (made_at is None or last["at"] > made_at) else None
+    return {"looked_at": looked, "trouble": about.failed or trouble}
 
 
 def _papers(card: dict[str, Any], analysis: dict[str, Any]) -> list[dict[str, Any]]:
@@ -149,7 +204,9 @@ def shown(scope: AccessScope, about: Fixed = TODAY) -> dict[str, Any]:
         return {"allowed": False, "state": "none"}
     running, failed = about.busy(), about.failed
     out: dict[str, Any] = {"allowed": True, "state": "running" if running else "failed" if failed else "none", "note": None if running else failed}
-    if (kept := _newest(scope, about)) is None or running or failed:
+    kept = _newest(scope, about)
+    out |= _went(about, kept[0] if kept else None)
+    if kept is None or running:
         return out
     made_at, analysis, stood = kept
     now = _stamps(scope)
