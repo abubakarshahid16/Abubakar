@@ -4541,6 +4541,7 @@ class AdminContractPaper(BaseModel):
 class AdminContractPapersClosed(BaseModel):
     """The last closing that can be taken back."""
 
+    closing: str
     at: str
     documents: int
 
@@ -4552,6 +4553,8 @@ class AdminContractPapers(BaseModel):
 
 class AdminContractPapersDone(BaseModel):
     documents: int
+    #: merged files that somebody can still open and that show a paper just closed
+    still_shown_in: list[str] = []
     last: AdminContractPapersClosed | None = None
 
 

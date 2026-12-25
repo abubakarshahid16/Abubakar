@@ -25,8 +25,8 @@ describe("closing the contract papers", () => {
     await userEvent.click(screen.getByRole("checkbox", { name: /price/ }));
     await userEvent.click(screen.getByRole("button", { name: "Close 2 papers" }));
     expect(request).toHaveBeenCalledTimes(1); // nothing is sent before the yes
-    request.mockResolvedValueOnce(ok({ documents: 2, last: { at: "2026-12-25T10:00:00Z", documents: 2 } }));
-    request.mockResolvedValueOnce(ok({ items: [items[0]], last: { at: "2026-12-25T10:00:00Z", documents: 2 } }));
+    request.mockResolvedValueOnce(ok({ documents: 2, last: { closing: "c1", at: "2026-12-25T10:00:00Z", documents: 2 } }));
+    request.mockResolvedValueOnce(ok({ items: [items[0]], last: { closing: "c1", at: "2026-12-25T10:00:00Z", documents: 2 } }));
     await userEvent.click(screen.getByRole("button", { name: "Close" }));
     await waitFor(() => expect(changed).toHaveBeenCalled());
     expect(request.mock.calls[1][0]).toBe("/admin/contract-papers/close");
@@ -35,7 +35,7 @@ describe("closing the contract papers", () => {
   });
 
   it("takes the last closing back after a question", async () => {
-    const last = { at: "2026-12-25T10:00:00Z", documents: 3 };
+    const last = { closing: "c1", at: "2026-12-25T10:00:00Z", documents: 3 };
     request.mockResolvedValueOnce(ok({ items: [], last }));
     render(<ContractPapersSection onChanged={() => {}} />);
     await userEvent.click(await screen.findByRole("button", { name: /^Take back the closing of .*2026.* \(3 papers\)$/ }));
@@ -43,6 +43,18 @@ describe("closing the contract papers", () => {
     await userEvent.click(screen.getByRole("button", { name: "Open again" }));
     expect(await screen.findByRole("status")).toHaveTextContent("3 papers open again");
     expect(request.mock.calls[1][0]).toBe("/admin/contract-papers/reopen");
+    expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({ closing: "c1" });
+  });
+
+  it("says when a closed paper can still be read inside a merged file", async () => {
+    request.mockResolvedValueOnce(ok({ items, last: null }));
+    render(<ContractPapersSection onChanged={() => {}} />);
+    await userEvent.click(await screen.findByRole("button", { name: /Close them/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Close 3 papers" }));
+    request.mockResolvedValueOnce(ok({ documents: 3, last: null, still_shown_in: ["mail.pdf"] })).mockResolvedValueOnce(ok({ items, last: null }));
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("still be read inside a merged file that is open: mail.pdf");
+    expect(screen.getByRole("status")).not.toHaveTextContent("Only an administrator");
   });
 
   it("says a refusal in words and keeps the list", async () => {

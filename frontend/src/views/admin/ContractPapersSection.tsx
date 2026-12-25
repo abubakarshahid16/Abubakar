@@ -13,9 +13,9 @@ import { formatWhen } from "../../format/when";
 import { DangerAction } from "../AdminView";
 
 interface Paper { document_id: string; filename: string; why: "contract" | "letter" | "unknown" | "file"; suggested: boolean; disciplines: string[]; people: number; stay_open: number }
-interface Last { at: string; documents: number }
+interface Last { closing: string; at: string; documents: number }
 type Answer = { items: Paper[]; last: Last | null };
-type Done = { documents: number; last: Last | null };
+type Done = { documents: number; still_shown_in?: string[]; last: Last | null };
 
 const GROUPS: { why: Paper["why"]; word: string; hint?: string }[] = [
   { why: "contract", word: "Contract papers and prices" },
@@ -49,7 +49,11 @@ export function ContractPapersSection({ onChanged }: { onChanged: () => void }) 
     const r = await request<Done>(`/admin/contract-papers/${path}`, { method: "POST", ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}) });
     setBusy(false);
     if (!r.ok) { setFailure(r.disconnected ? "The app does not answer. Nothing may have changed: open this page again to see." : r.error.message); return; }
-    setSaid(path === "close" ? `${papers(r.data.documents)} closed. Only an administrator opens them now.` : `${papers(r.data.documents)} open again, as before.`);
+    const still = r.data.still_shown_in ?? [];
+    const inside = `But some can still be read inside ${still.length === 1 ? "a merged file that is" : `${still.length} merged files that are`} open: ${still.slice(0, 3).join(", ")}${still.length > 3 ? " and more" : ""}. Close ${still.length === 1 ? "it" : "them"} from the list too.`;
+    setSaid(path === "close"
+      ? `${papers(r.data.documents)} closed. ${still.length === 0 ? "Only an administrator opens them now." : inside}`
+      : `${papers(r.data.documents)} open again, as before.`);
     setShown(false);
     await load();
     onChanged();
@@ -74,7 +78,7 @@ export function ContractPapersSection({ onChanged }: { onChanged: () => void }) 
               {shown ? "Hide the list" : suggested > 0 ? "Close them to everyone but the administrator" : `Look at ${papers(items.length)} the app is not sure about`}
             </Button>
           )}
-          {last && <DangerAction label={`Take back the closing of ${formatWhen(last.at)} (${papers(last.documents)})`} confirmLabel="Open again" question={`Open ${papers(last.documents)} again to those who could read them before?`} busy={busy} onConfirm={() => void send("reopen")} />}
+          {last && <DangerAction label={`Take back the closing of ${formatWhen(last.at)} (${papers(last.documents)})`} confirmLabel="Open again" question={`Open ${papers(last.documents)} again to those who could read them before?`} busy={busy} onConfirm={() => void send("reopen", { closing: last.closing })} />}
         </div>
         {said && <p role="status" className="text-sm text-slateish-200">{said}</p>}
         {failure && <p role="alert" className="text-sm text-danger-500">{failure}</p>}

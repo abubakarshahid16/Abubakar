@@ -220,10 +220,11 @@ def admin_close_contract_papers(body: contract_papers_close.CloseIn,
 
 
 @router.post("/api/admin/contract-papers/reopen", response_model=schemas.AdminContractPapersDone,
-             responses={**schemas.ERRORS_409})
-def admin_reopen_contract_papers(actor: dict | None = Depends(admin_mod.current_admin)):
+             responses={**schemas.ERRORS_409, **schemas.ERRORS_422})
+def admin_reopen_contract_papers(body: contract_papers_close.TakeBackIn,
+                                 actor: dict | None = Depends(admin_mod.current_admin)):
     """Take the last closing back."""
-    return contract_papers_close.take_back(actor)
+    return contract_papers_close.take_back(body, actor)
 
 
 @router.put("/api/admin/users/{user_id}/disciplines", response_model=schemas.AdminUserTeams,

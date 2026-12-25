@@ -33,6 +33,13 @@ CHANGED = "access_did_not_settle"
 #: A project's own document number in a file name: groups of letters and digits joined by hyphens, beginning with a digit.
 _NUMBERED = re.compile(r"\d[A-Za-z0-9.]*(?:[-_][A-Za-z0-9.]+){2,}")
 
+
+class TakeBackIn(BaseModel):
+    model_config = {"extra": "forbid"}
+    #: the closing the page showed: when another one was made or taken back since, nothing happens
+    closing: str = Field(min_length=1, max_length=64)
+
+
 Row = tuple[str, str]  # the paper, the role
 
 
@@ -56,6 +63,12 @@ def _bring_to(conn, wanted: dict[Row, tuple[str, str | None]]) -> None:
     """The table holds exactly `wanted` afterwards. The triggers move the parts of a file with it, so it looks again after each step."""
     for _ in range(8):
         now = _open_rows(conn)
+        # a part that a trigger wrote carries its file's time and giver: its own come back
+        conn.executemany(
+            "UPDATE document_role_access SET granted_at = ?, granted_by = ? "
+            "WHERE document_id = ? AND role_id = ? AND permission = 'read'",
+            [(*wanted[k], *k) for k in now if k in wanted and now[k] != wanted[k]],
+        )
         extra = [k for k in now if k not in wanted]
         missing = [(k, wanted[k]) for k in wanted if k not in now]
         if not extra and not missing:
@@ -86,8 +99,9 @@ def _who(role: tuple[str, str]) -> str:
     )
 
 
-def _why(conn, open_ids: set[str], files: set[str]) -> dict[str, tuple[str, bool]]:
-    """Per open paper that may belong to the administrator alone: why, and whether it is ticked (the merged files come later)."""
+def _why(conn) -> dict[str, tuple[str, bool]]:
+    """Per paper that may belong to the administrator alone, open or closed: why, and whether it is ticked. A closed one counts too,
+    because an open merged file can still show it."""
     from . import access, admin_only_papers, document_register_list, letters
     from .document_register_shown import is_schedule
 
@@ -98,11 +112,10 @@ def _why(conn, open_ids: set[str], files: set[str]) -> dict[str, tuple[str, bool
             "AND k.state = 'confirmed'), c.register_kind) AS kind FROM documents d LEFT JOIN document_classification c "
             "ON c.document_id = d.id WHERE COALESCE(c.document_role, '') != 'COMPANY_STANDARD'"
         )
-        if r["id"] in open_ids
     }
     # asked of every paper, the second copy of one that is held twice too: a copy can be read as well
     kinds = document_register_list._kinds(
-        conn, set(about) - files, access.unrestricted_scope().allowed_document_ids
+        conn, set(about), access.unrestricted_scope().allowed_document_ids
     )
     read_as_letter = (
         {
@@ -147,7 +160,7 @@ def proposal() -> dict[str, Any]:
         "WHERE state IN ('written', 'duplicate') AND COALESCE(child_id, duplicate_of) IS NOT NULL"
     ):
         inside.setdefault(r["parent_id"], set()).add(r["paper"])
-    found = _why(conn, set(readers), set(inside))
+    found = _why(conn)
     why = {d: w for d, (w, _on) in found.items()}
     held = {
         d: 1 for d, (_w, on) in found.items() if on
@@ -159,15 +172,13 @@ def proposal() -> dict[str, Any]:
             if (n := sum(1 for p in papers if p in held)) and held.get(file) is None:
                 held[file], again = n, True
     items = []
-    for doc in {*why, *(f for f in held if f in inside)}:
-        if doc not in readers:
-            continue
+    for doc in {*why, *(f for f in held if f in inside)} & set(readers):
         others = inside.get(doc, set())
         items.append(
             {
                 "document_id": doc,
                 "filename": names[doc],
-                "why": why.get(doc, FILE),
+                "why": FILE if doc in inside else why[doc],
                 "suggested": doc in held,
                 "disciplines": sorted(
                     roles[r][0]
@@ -222,8 +233,24 @@ def close(body: CloseIn, actor: dict | None) -> dict[str, Any]:
                 detail=json.dumps({"closing": closing, "rows": was}),
                 conn=conn,
             )
-        last = _last(conn)
-    return {"documents": len(taken), "last": last}
+        last, still = _last(conn), _still_shown_in(conn, set(taken))
+    return {"documents": len(taken), "last": last, "still_shown_in": still}
+
+
+def _still_shown_in(conn, closed: set[str]) -> list[str]:
+    """The names of the merged files that somebody can still open and that show a paper just closed."""
+    listed = json.dumps(sorted(closed))
+    return [
+        r["filename"]
+        for r in conn.execute(
+            "WITH RECURSIVE up(id) AS (SELECT value FROM json_each(?) UNION SELECT p.parent_id FROM merged_pdf_parts p JOIN up u "
+            "ON COALESCE(p.child_id, p.duplicate_of) = u.id WHERE p.state IN ('written', 'duplicate')) "
+            "SELECT d.filename FROM documents d WHERE d.id IN (SELECT id FROM up) AND d.id NOT IN (SELECT value FROM json_each(?)) "
+            "AND EXISTS (SELECT 1 FROM document_role_access a JOIN roles r ON r.id = a.role_id WHERE a.document_id = d.id "
+            "AND a.permission = 'read' AND r.kind != 'capability') ORDER BY d.filename",
+            (listed, listed),
+        )
+    ]
 
 
 def _closings(conn) -> list[dict[str, Any]]:
@@ -252,16 +279,24 @@ def _closings(conn) -> list[dict[str, Any]]:
 
 def _last(conn) -> dict[str, Any] | None:
     got = _closings(conn)
-    return {"at": got[0]["at"], "documents": len(got)} if got else None
+    return (
+        {"closing": got[0]["closing"], "at": got[0]["at"], "documents": len(got)}
+        if got
+        else None
+    )
 
 
-def take_back(actor: dict | None) -> dict[str, Any]:
+def take_back(body: TakeBackIn, actor: dict | None) -> dict[str, Any]:
     conn = connect()
     with conn:
         conn.execute("BEGIN IMMEDIATE")
         papers = _closings(conn)
-        if not papers:
-            raise admin._fail(409, NOTHING, "no closing is left to take back")
+        if not papers or papers[0]["closing"] != body.closing:
+            raise admin._fail(
+                409,
+                NOTHING,
+                "this closing is not the last one any more: open the page again",
+            )
         roles, wanted = _roles(conn), _open_rows(conn)
         known = {r["id"] for r in conn.execute("SELECT id FROM documents")}
         newest = max(p["event"] for p in papers)
@@ -272,6 +307,23 @@ def take_back(actor: dict | None) -> dict[str, Any]:
                 (newest,),
             )
         }
+        file_of = {
+            r["child_id"]: r["parent_id"]
+            for r in conn.execute(
+                "SELECT child_id, parent_id FROM merged_pdf_parts WHERE state = 'written' AND child_id IS NOT NULL"
+            )
+        }
+
+        def newer(doc: str | None, who: str) -> bool:
+            """An administrator said something later about this team and the paper, or a file it is a part of (a part follows its file)."""
+            seen: set[str] = set()
+            while doc and doc not in seen:
+                if (doc, who) in since:
+                    return True
+                seen.add(doc)
+                doc = file_of.get(doc)
+            return False
+
         back: set[str] = set()
         for p in papers:
             for role, at, by in p["rows"]:
@@ -279,7 +331,7 @@ def take_back(actor: dict | None) -> dict[str, Any]:
                 if (
                     doc not in known
                     or role not in roles
-                    or (doc, _who(roles[role])) in since
+                    or newer(doc, _who(roles[role]))
                 ):
                     continue
                 if (doc, role) not in wanted:

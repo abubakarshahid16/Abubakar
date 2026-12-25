@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from app import access, admin, db, document_register_list
+from app import access, admin, db, document_copies, document_register_list
 from tests.test_admin import (
     auth_headers,
     call,
@@ -54,6 +54,17 @@ def library(world):  # noqa: F811
     return ["doc_price", "doc_letter", "doc_query", "doc_std", "doc_mail"]
 
 
+def _back(client, boss, closing=None):  # noqa: F811
+    last = client.get(URL, headers=boss).json()["last"] or {}
+    return call(
+        client,
+        "POST",
+        f"{URL}/reopen",
+        {"closing": closing or last.get("closing", "none")},
+        boss,
+    )
+
+
 def _items(client, boss):  # noqa: F811
     return {i["document_id"]: i for i in client.get(URL, headers=boss).json()["items"]}
 
@@ -95,7 +106,7 @@ def test_a_person_loses_the_paper_too(client, world, library, boss):  # noqa: F8
     assert _items(client, boss)["doc_price"]["people"] == 1
     call(client, "POST", f"{URL}/close", {"document_ids": ["doc_price"]}, boss)
     assert _open(guest, "doc_price") == [False]
-    call(client, "POST", f"{URL}/reopen", None, boss)
+    _back(client, boss)
     assert _open(guest, "doc_price") == [True]
 
 
@@ -110,13 +121,10 @@ def test_taking_it_back_brings_every_line_back_as_it_was(client, library, boss):
         boss,
     )
     assert client.get(URL, headers=boss).json()["last"]["documents"] == 2
-    assert (
-        call(client, "POST", f"{URL}/reopen", None, boss).json()["last"]["documents"]
-        == 1
-    )
-    assert call(client, "POST", f"{URL}/reopen", None, boss).json()["last"] is None
+    assert _back(client, boss).json()["last"]["documents"] == 1
+    assert _back(client, boss).json()["last"] is None
     assert _rows() == before
-    r = call(client, "POST", f"{URL}/reopen", None, boss)
+    r = _back(client, boss)
     assert r.status_code == 409 and r.json()["detail"]["code"] == "nothing_to_take_back"
 
 
@@ -136,7 +144,7 @@ def test_a_part_that_was_closed_before_is_not_opened_by_taking_it_back(
         {"document_ids": ["doc_letter", "doc_mail"]},
         boss,
     )
-    call(client, "POST", f"{URL}/reopen", None, boss)
+    _back(client, boss)
     assert _rows() == before and _open(world["plain"], "doc_query") == [False]
 
 
@@ -151,7 +159,7 @@ def test_a_newer_word_of_the_administrator_stands(client, world, library, boss):
     said = {"document_ids": ["doc_price"], "discipline": "Mechanical"}
     call(client, "PUT", "/api/admin/access", {**said, "open": True}, boss)
     call(client, "PUT", "/api/admin/access", {**said, "open": False}, boss)
-    call(client, "POST", f"{URL}/reopen", None, boss)
+    _back(client, boss)
     assert _open(world["plain"], "doc_price", "doc_letter") == [False, True]
 
 
@@ -176,7 +184,10 @@ def test_only_an_administrator_uses_it(client, world, library):  # noqa: F811
         ).status_code
         == 404
     )
-    assert call(client, "POST", f"{URL}/reopen", None, plain).status_code == 404
+    assert (
+        call(client, "POST", f"{URL}/reopen", {"closing": "x"}, plain).status_code
+        == 404
+    )
 
 
 @pytest.mark.parametrize(
@@ -239,3 +250,124 @@ def test_a_schedule_is_known_by_its_name_and_a_letter_filed_as_a_query_has_no_ti
         "doc_sent": ("letter", False),
         "doc_read": ("letter", True),
     }
+
+
+def test_a_file_that_shows_a_closed_paper_is_named_and_offered_again(
+    client, library, boss
+):  # noqa: F811
+    r = call(client, "POST", f"{URL}/close", {"document_ids": ["doc_letter"]}, boss)
+    assert r.json()["still_shown_in"] == ["mail of the day.pdf"]
+    assert _items(client, boss)["doc_mail"]["suggested"]
+    r = call(client, "POST", f"{URL}/close", {"document_ids": ["doc_mail"]}, boss)
+    assert r.json()["still_shown_in"] == [] and "doc_mail" not in _items(client, boss)
+
+
+@pytest.mark.parametrize("state", ["written", "duplicate"])
+def test_a_file_around_a_file_is_offered_and_its_other_parts_stay_open(
+    client, world, library, boss, state
+):  # noqa: F811
+    _paper("doc_box", "box of mails.pdf")
+    _paper("doc_draw", "Example drawing.pdf", kind="drawing")
+    put_together("doc_box", "doc_mail", state=state)
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO merged_pdf_parts (parent_id, part_no, first_page, last_page, method, title, state, child_id) "
+            "VALUES ('doc_box', 9, 9, 9, 'test', 'part', 'written', 'doc_draw')"
+        )
+    before, got = _rows(), _items(client, boss)
+    assert got["doc_box"]["why"] == "file" and got["doc_box"]["suggested"]
+    ticked = [d for d, i in got.items() if i["suggested"]]
+    call(client, "POST", f"{URL}/close", {"document_ids": ticked}, boss)
+    assert _open(
+        world["plain"], "doc_box", "doc_mail", "doc_letter", "doc_query", "doc_draw"
+    ) == [False, False, False, True, True]
+    _back(client, boss)
+    assert _rows() == before
+
+
+def test_every_line_has_its_own_time_and_giver_again(client, world, library, boss):  # noqa: F811
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE document_role_access SET granted_at = document_id || role_id"
+        )
+        conn.execute(
+            "UPDATE document_role_access SET granted_by = ? WHERE document_id = 'doc_letter'",
+            (world["admin"],),
+        )
+    before = _rows()
+    call(
+        client,
+        "POST",
+        f"{URL}/close",
+        {"document_ids": ["doc_letter", "doc_mail"]},
+        boss,
+    )
+    _back(client, boss)
+    assert _rows() == before
+
+
+def test_a_file_closed_by_hand_later_keeps_its_parts_closed(
+    client, world, library, boss
+):  # noqa: F811
+    call(
+        client,
+        "POST",
+        f"{URL}/close",
+        {"document_ids": ["doc_letter", "doc_mail"]},
+        boss,
+    )
+    call(
+        client,
+        "PUT",
+        "/api/admin/access",
+        {"document_ids": ["doc_mail"], "discipline": "Mechanical", "open": False},
+        boss,
+    )
+    _back(client, boss)
+    assert _open(world["plain"], "doc_letter", "doc_mail") == [False, False]
+
+
+def test_only_the_closing_the_page_showed_is_taken_back(client, world, library, boss):  # noqa: F811
+    call(client, "POST", f"{URL}/close", {"document_ids": ["doc_price"]}, boss)
+    seen = call(
+        client,
+        "POST",
+        f"{URL}/close",
+        {"document_ids": ["doc_letter", "doc_mail"]},
+        boss,
+    ).json()["last"]["closing"]
+    assert _back(client, boss, seen).status_code == 200
+    assert _back(client, boss, seen).status_code == 409
+    assert _open(world["plain"], "doc_price") == [False]
+
+
+def test_a_second_copy_of_a_price_is_offered_too(
+    client, world, library, boss, monkeypatch
+):  # noqa: F811
+    _paper(
+        "doc_copy",
+        "Schedule C - Contract Price - Rev 07 copy.pdf",
+        role="CONTRACT_DOCUMENT",
+    )
+    monkeypatch.setattr(
+        document_copies, "aside", lambda _conn: {"doc_copy": "doc_price"}
+    )
+    assert {"doc_copy", "doc_price"} <= set(_items(client, boss))
+
+
+def test_a_paper_or_a_team_that_is_gone_is_left_out(client, world, library, boss):  # noqa: F811
+    guest = make_user("guest@example.com", ("Civil Engineering",))
+    grant_row("doc_price", "Civil Engineering")
+    call(
+        client, "POST", f"{URL}/close", {"document_ids": ["doc_price", "doc_odd"]}, boss
+    )
+    with db.connect() as conn:
+        conn.execute(
+            "DELETE FROM user_roles WHERE role_id = (SELECT id FROM roles WHERE name = 'Civil Engineering')"
+        )
+        conn.execute("DELETE FROM roles WHERE name = 'Civil Engineering'")
+        conn.execute("DELETE FROM documents WHERE id = 'doc_odd'")
+    assert _back(client, boss).json()["documents"] == 1
+    assert _open(world["plain"], "doc_price") == [True] and _open(
+        guest, "doc_price"
+    ) == [False]
