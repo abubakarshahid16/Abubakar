@@ -22,7 +22,6 @@ import logging
 import re
 import sqlite3
 import threading
-import unicodedata
 from typing import Any
 
 from . import (
@@ -37,6 +36,7 @@ from . import (
 )
 from . import reasoning_provider as rp
 from .db import connect
+from .word_fold import fold_compat
 
 log = logging.getLogger(__name__)
 
@@ -103,7 +103,7 @@ _COUNTED = re.compile(
     r"|\w*(?:fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|teenth|tieth|hundredth|thousandth)s?|hal(?:f|ves)|quarters?|doubled?|tripled?"
     r"|twice|per\s?cent|percent(?:age)?|january|february|march|april|june|july|august|september|october|november|december"
     r"|(?:mon|tues|wednes|thurs|fri|satur|sun)days?"
-    r"|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec|\w+fold"
+    r"|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec|(?!mani|scaf)\w+fold"
     r"|(?:one|an?|another)[\s\-\u2010-\u2015](?:\w+[\s\-\u2010-\u2015])?(?:hour|day|week|month|year|dollar|euro|riyal|dinar|pound)s?)\b|(?<=\w[\s\-\u2010-\u2015])(?-i:May)\b",
     re.IGNORECASE,
 )
@@ -113,7 +113,7 @@ _ROUND, _ROUND_MOST = 4, 40
 
 def _plain(word: str) -> str:
     """A word only as it is compared, never as it is shown."""
-    text = unicodedata.normalize("NFKC", word).replace("\u2019", "'").strip(".,;:!?()[]{}\"'\u201c\u201d\u2018*_").lower()
+    text = fold_compat(word).replace("\u2019", "'").strip(".,;:!?()[]{}\"'\u201c\u201d\u2018*_")
     return re.sub(r"[-\u00ad\u2010-\u2015\u2212]", "", text)
 
 

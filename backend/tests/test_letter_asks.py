@@ -236,7 +236,7 @@ def test_a_paper_that_may_not_be_read_here_is_never_handed_over(app_answers):
     assert seen == []
 
 
-@pytest.mark.parametrize("said", ["Approve one valve.", "It may cost more time.", "Accept a changed pump and its extra cost.", "Confirm the first revision."])
+@pytest.mark.parametrize("said", ["Approve one valve.", "It may cost more time.", "Accept a changed pump and its extra cost.", "Confirm the first revision.", "Approve the manifold drawing."])
 def test_an_ordinary_sentence_is_shown(said):
     assert letter_asks.checked({**GOOD, "asks": said}, [_in("00016", "CLAIM", MONEY)])["asks"]["text"] == said
 
