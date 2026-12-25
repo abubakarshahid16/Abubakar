@@ -1,0 +1,228 @@
+/** The letters list (owner, 25 Dec 2026). Invented letters; the server is mocked. */
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { Letter, Letters } from "../../api/letters";
+
+const api = vi.hoisted(() => ({ list: vi.fn(), read: vi.fn(), load: vi.fn(), choose: vi.fn(), reply: vi.fn() }));
+vi.mock("../../api/letters", async (original) => ({ ...(await original<object>()), lettersApi: api }));
+import { LettersList } from "./LettersList";
+import { calmTitle, tasks, trend, weeks, type Week } from "./letterWords";
+
+const letter = (n: number, more: Partial<Letter> = {}): Letter => ({
+  letter: `99001-ABCDE-XYZ-L-${n}`, reference: `99001-ABCDE-XYZ-L-000${n}`, side: "in", subject: `MATTER ${n}`, dated: "2031-12-01", date_doubt: false, unread: false, with_question: false, kind: "technical",
+  kind_by_person: false, signs: [], person: null, state: "No reply yet", soon: false, due: null, due_from: null, due_doubt: false, days_late: 0, replies: [], document_id: `d${n}`, attachments: 0,
+  in_log: true, log_status: "Open", mails: [], ...more,
+});
+const FOUND = { letter: "XYZ-AB-PKG9-L-14-31", reference: "XYZ-AB-PKG9-L-0014-31", link: "proposed" as const, step: null, document_id: "r14" };
+const DATA: Letters = {
+  rows: [letter(15), letter(16, { days_late: 6, due: "2031-12-14", due_from: "your log", kind: "contract", signs: ["claim"], person: "AB" }),
+    letter(17, { state: "Reply found, to confirm", replies: [FOUND] }), letter(18, { state: "Answered" }), letter(20, { state: "Reply written, not sent", days_late: 9, due: "2031-12-11" }), letter(19, { side: "out", state: null })],
+  counts: {}, late: 1, hidden: 2, problems: { no_file: ["99001-ABCDE-XYZ-L-15"], used_twice: [] }, log_loaded_at: "2031-12-20T00:00:00Z", may_change: true,
+};
+const ok = (data: unknown) => Promise.resolve({ ok: true, data });
+const list = () => screen.getByRole("table", { name: "Letters" });
+const subjects = () => within(list()).getAllByRole("button").map((b) => /Matter \d+/.exec(b.textContent ?? "")?.[0]);
+const choose = (n: number) => fireEvent.click(within(list()).getByRole("button", { name: new RegExp(`Matter ${n}`) }));
+
+afterEach(() => { vi.useRealTimers(); });
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: new Date("2032-01-05T08:00:00Z") }); Object.values(api).forEach((f) => f.mockReset()); api.list.mockImplementation(() => ok(DATA)); api.read.mockImplementation(() => ok(DATA)); });
+
+it("says what needs a reply first, keeps a written reply that is not sent apart, and every count equals its list", async () => {
+  render(<LettersList />);
+  expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("2 contractor letters still need a reply");
+  expect(screen.getByTestId("letters-written-line").textContent).toBe("1 more has a written reply that is not signed and sent. The contractor still has no answer, and it is past the date.");
+  expect(subjects()).toEqual(["Matter 16", "Matter 15"]);
+  for (const [filter, count] of [["late", 1], ["confirm", 1], ["written", 1], ["done", 1], ["ours", 1], ["all", 6]] as const) {
+    fireEvent.click(screen.getByTestId(`letters-${filter}`));
+    expect(screen.getByTestId(`letters-${filter}`).textContent).toMatch(new RegExp(` ${count}$`));
+    expect(subjects()).toHaveLength(count);
+  }
+  expect(screen.getByText("2 more letters you may not open are not shown.")).toBeTruthy();
+  expect(screen.getByTestId("letters-problems").textContent).toContain("(1)");
+});
+
+it("a thing to do first opens exactly the letters it counts", async () => {
+  render(<LettersList />);
+  const task = (await screen.findByRole("heading", { name: "Answer 1 letter on contract, money or claims" })).closest("li")!;
+  fireEvent.click(within(task).getByRole("button", { name: "Show this letter" }));
+  expect(subjects()).toEqual(["Matter 16"]);
+  fireEvent.click(screen.getByRole("button", { name: "Get 1 written reply signed and sent" }));
+  expect(subjects()).toEqual(["Matter 20"]);
+});
+
+it("contract letters come first, then the letter that waits longest, then the most late ones", () => {
+  const rows = [letter(1, { kind: "staff", days_late: 9 }), letter(2, { kind: "vendor_list", days_late: 1 }), letter(3, { kind: "vendor_list", days_late: 1 }), letter(4, { kind: "contract" }), letter(6, { kind: "access", days_late: 30 }), letter(5, { state: "Answered" })];
+  expect(tasks(rows).map((t) => [t.kind, t.letters.length, t.late])).toEqual([["contract", 1, 0], ["access", 1, 1], ["vendor_list", 2, 2], ["staff", 1, 1]]);
+});
+
+it("puts letters in the week of their own date, theirs and ours apart", () => {
+  expect(weeks([letter(1, { dated: "2031-12-07" }), letter(2, { dated: "2031-12-13" }), letter(3, { dated: "2031-12-14", side: "out" }), letter(4, { dated: null })]))
+    .toEqual([{ key: "2031-12-07", name: "7 Dec", came: 2, went: 0, unsent: 0 }, { key: "2031-12-14", name: "14 Dec", came: 0, went: 1, unsent: 0 }]);
+});
+
+it("the graph's title follows the newest three weeks, not an old backlog", () => {
+  const week = (name: string, came: number, went: number): Week => ({ key: name, name, came, went, unsent: 0 });
+  const old = [week("1 Nov", 30, 1), week("8 Nov", 20, 2)];
+  expect(trend([...old, week("15 Nov", 3, 1), week("22 Nov", 2, 9), week("29 Nov", 1, 0)])).toBe("More written than came in: 6 came in, 10 written since 15 Nov");
+  expect(trend(old)).toBe("Letters come in faster than we write: 50 came in, 3 written since 1 Nov");
+  expect(trend([week("1 Nov", 2, 2)])).toBe("As many written as came in since 1 Nov: 2");
+});
+
+it("a task says what answering it gains, and asks for a name where nobody has a letter", async () => {
+  const rows = [letter(1, { kind: "contract", days_late: 4, person: "AB" }), letter(2, { kind: "contract" }), letter(3, { days_late: 2, person: "CD" })];
+  api.list.mockImplementation(() => ok({ ...DATA, rows }));
+  const { unmount } = render(<LettersList />);
+  const card = async (name: string) => (await screen.findByRole("heading", { name })).closest("li")!;
+  expect((await card("Answer 1 letter on technical matters")).textContent).toContain("Who: CD");
+  const contract = await card("Answer 2 letters on contract, money or claims");
+  expect(contract.textContent).toContain("Once answered, the late letters drop from 2 to 1.");
+  fireEvent.click(within(contract).getByRole("button", { name: "AB; nobody yet for 1 of 2, name a person" }));
+  expect(screen.getByRole("heading", { name: "Matter 2" })).toBeTruthy();
+  expect(screen.getByLabelText("Who has it")).toBeTruthy();
+  unmount();
+  api.list.mockImplementation(() => ok({ ...DATA, rows, may_change: false }));
+  render(<LettersList />);
+  expect((await card("Answer 2 letters on contract, money or claims")).textContent).toContain("Who: AB; nobody yet for 1 of 2");
+  expect(screen.queryByRole("button", { name: /name a person/ })).toBeNull();
+});
+
+it("a letter only the log knows says so and cannot be opened", async () => {
+  api.list.mockImplementation(() => ok({ ...DATA, rows: [letter(15, { document_id: null })] }));
+  render(<LettersList />);
+  expect(within(await screen.findByRole("table", { name: "Letters" })).getByText(/The letter itself is not in the app/)).toBeTruthy();
+  choose(15);
+  expect(screen.queryByRole("link", { name: "Open the letter" })).toBeNull();
+});
+
+it("reads capitals as a title and leaves abbreviations and numbers alone", () => {
+  expect(calmTitle("REQUEST FOR ACCESS TO CLIENT'S SAP SYSTEM REV.00 AND 38MM PIPES")).toBe("Request for Access to Client's SAP System REV.00 and 38MM Pipes");
+  expect(calmTitle("Already written well")).toBe("Already written well");
+});
+
+it("a reply date before the letter's own date is asked about, never called late", async () => {
+  api.list.mockImplementation(() => ok({ ...DATA, rows: [letter(15, { due: "2031-11-20", due_from: "your log", due_doubt: true })] }));
+  render(<LettersList />);
+  expect(within(await screen.findByRole("table", { name: "Letters" })).getByText("Check the date")).toBeTruthy();
+  expect(screen.getByText(/For 1 letter no sure reply date is known/)).toBeTruthy();
+  choose(15);
+  expect(screen.getByText("Check the dates")).toBeTruthy();
+});
+
+it("finds a letter by the number of its reply", async () => {
+  render(<LettersList />);
+  await screen.findByRole("table", { name: "Letters" });
+  fireEvent.click(screen.getByTestId("letters-all"));
+  fireEvent.change(screen.getByPlaceholderText("Number, subject or person"), { target: { value: "0014-31" } });
+  expect(subjects()).toEqual(["Matter 17"]);
+});
+
+it("a person confirms a found reply, and a claim is said to be a person's to decide", async () => {
+  api.reply.mockImplementation(() => ok({ ...DATA, rows: [letter(17, { state: "Answered", replies: [{ ...FOUND, link: "confirmed" }] })] }));
+  render(<LettersList />);
+  await screen.findByRole("table", { name: "Letters" });
+  choose(16);
+  expect(screen.getByRole("note").textContent).toContain("The app writes no reply to it.");
+  expect(screen.getByText("14 Dec 2031, 6 days late")).toBeTruthy();
+  fireEvent.click(screen.getByTestId("letters-confirm"));
+  choose(17);
+  fireEvent.click(screen.getByRole("button", { name: "Yes, it answers it" }));
+  expect(api.reply).toHaveBeenCalledWith("99001-ABCDE-XYZ-L-17", FOUND.letter, true);
+  expect(await screen.findByText("Answered")).toBeTruthy();
+});
+
+it("a refused change is said and the letter stays open", async () => {
+  api.choose.mockResolvedValue({ ok: false, error: { message: "an administrator is required" } });
+  render(<LettersList />);
+  await screen.findByRole("table", { name: "Letters" });
+  choose(15);
+  fireEvent.change(screen.getByLabelText("Who has it"), { target: { value: "Invented Person" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save the name" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("an administrator is required");
+  expect(screen.getByRole("heading", { level: 2, name: "Matter 15" })).toBeTruthy();
+});
+
+it("loads a folder one file at a time, passes over what it can't read, and a refused file stops nothing", async () => {
+  api.load.mockImplementation(async (f: File) => f.name === "b.pdf" ? { ok: false, error: { message: "The server did not answer." } } : { ok: true, data: { filename: f.name, state: "loaded", words: "loaded", letter: "x" } });
+  render(<LettersList />);
+  fireEvent.change(await screen.findByTestId("letters-folder"), { target: { files: ["a.pdf", "b.pdf", "c.docx", "d.zip", ".DS_Store"].map((n) => new File(["x"], n)) } });
+  await waitFor(() => expect(screen.getByTestId("letters-loaded").textContent).toBe("2 of 3 in place, 1 not loaded. 1 other file was passed over (only PDF, Word and Excel are read)."));
+  expect(api.load).toHaveBeenCalledTimes(3);
+  expect(api.read).toHaveBeenCalled();
+});
+
+it("someone who may not change anything sees the list and no way to change it", async () => {
+  api.list.mockImplementation(() => ok({ ...DATA, may_change: false }));
+  render(<LettersList />);
+  await screen.findByRole("table", { name: "Letters" });
+  fireEvent.click(screen.getByTestId("letters-confirm"));
+  choose(17);
+  expect(screen.queryByRole("button", { name: "Yes, it answers it" })).toBeNull();
+  expect(screen.queryByLabelText("Who has it")).toBeNull();
+});
+
+it("shows the e-mails a letter came with, and names their files that are not in the app", async () => {
+  api.list.mockImplementation(() => ok({ ...DATA, rows: [letter(15, { mails: [{ at: "2031-12-02T08:00:00Z", subject: "Pumps", body: "Which pressure?", left_out: ["list.xlsx"] }] })] }));
+  render(<LettersList />);
+  await screen.findByRole("table", { name: "Letters" });
+  choose(15);
+  expect(screen.getByText("2 Dec 2031, 11:00: Pumps")).toBeTruthy();
+  expect(screen.getByText("Which pressure?")).toBeTruthy();
+  expect(screen.getByText("Not in the app: list.xlsx. Open the e-mail to read it.")).toBeTruthy();
+});
+
+it("claims nothing it does not know: no side, no date, no letter that may be opened", async () => {
+  api.list.mockImplementation(() => ok({ ...DATA, rows: [letter(15, { side: null }), letter(16, { side: null })] }));
+  const first = render(<LettersList />);
+  expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("2 letters still need a reply");
+  expect(screen.getByText(/For 2 letters no sure reply date is known\..*the numbers do not say who wrote them/)).toBeTruthy();
+  expect(screen.queryByText(/contractor letter|None late|No letter has a date/)).toBeNull();
+  first.unmount();
+  api.list.mockImplementation(() => ok({ ...DATA, rows: [], hidden: 5, may_change: false }));
+  render(<LettersList />);
+  expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("No letter that you may open");
+  expect(screen.getByText(/holds 5 letters you may not open/)).toBeTruthy();
+});
+
+it("does not promise that nothing is late while a written reply is still past its date", async () => {
+  render(<LettersList />);
+  const card = (await screen.findByRole("heading", { name: "Answer 1 letter on contract, money or claims" })).closest("li")!;
+  expect(card.textContent).toContain("Once answered, no letter without a written reply is late.");
+});
+
+it("keeps the report of the first load when the first letters come in", async () => {
+  api.list.mockImplementation(() => ok({ ...DATA, rows: [] }));
+  api.load.mockImplementation((f: File) => ok({ filename: f.name, state: "refused", words: "its name has no letter number", letter: null }));
+  render(<LettersList />);
+  fireEvent.change(await screen.findByTestId("letters-files"), { target: { files: [new File(["x"], "cv.pdf")] } });
+  expect(await screen.findByRole("table", { name: "Letters" })).toBeTruthy();
+  expect(screen.getByTestId("letters-results").textContent).toContain("its name has no letter number");
+});
+
+it("a week without a letter keeps its place", () => {
+  expect(weeks([letter(1, { dated: "2031-11-09" }), letter(2, { dated: "2031-11-30" })]).map((w) => [w.name, w.came])).toEqual([["9 Nov", 1], ["16 Nov", 0], ["23 Nov", 0], ["30 Nov", 1]]);
+});
+
+it("a letter dated in the future stands in no week, and the words say so", async () => {
+  expect(weeks([letter(1, { dated: "2031-12-07" }), letter(2, { dated: "2033-12-13" }), letter(3, { dated: "2031-12-08", date_doubt: true })]).map((w) => w.came)).toEqual([1]);
+  api.list.mockImplementation(() => ok({ ...DATA, rows: [...DATA.rows, letter(21, { dated: "2033-01-01" })] }));
+  render(<LettersList />);
+  expect(await screen.findByText(/Left out: 1 letter whose own date cannot be right/)).toBeTruthy();
+});
+
+it("a file no letter was read in yet can be opened, and the row says so", async () => {
+  api.list.mockImplementation(() => ok({ ...DATA, rows: [letter(15, { unread: true })] }));
+  render(<LettersList />);
+  await screen.findByRole("table", { name: "Letters" });
+  expect(list().textContent).toContain("Its file is not read yet");
+  choose(15);
+  expect(await screen.findByRole("link", { name: "Open the file" })).toBeTruthy();
+});
+
+it("a letter whose e-mail stands among the questions says where its file is", async () => {
+  api.list.mockImplementation(() => ok({ ...DATA, rows: [letter(15, { document_id: null, with_question: true })] }));
+  render(<LettersList />);
+  await screen.findByRole("table", { name: "Letters" });
+  expect(list().textContent).toContain("Its file is with a TQ or CFC e-mail");
+  choose(15);
+  expect(await screen.findByText(/stands among the TQs and CFCs: open it there/)).toBeTruthy();
+});

@@ -1,0 +1,625 @@
+"""THE LETTERS OF THE PROJECT AND THEIR ANSWERS (owner, 25 Dec 2026: letters live on the TQ and CFC page, tracked, never answered by the app).
+
+ITS OWN TABLES. A letter is never a row of `technical_queries`: no count, draft, approval or sending of a TQ or CFC can see it, and nothing
+here writes a reply. A letter's file is an ordinary paper of the library; this module reads its number, dates and kind (`letter_reader`),
+keeps the person's own Excel log beside it (`letter_log`) and says where each letter stands.
+
+WHO WROTE IT is read from the numbers themselves: "<project>-<contractor>-<company>-L-<n>" comes to the company whose code begins the other
+series. A letter whose side cannot be told is shown as such.
+
+THE LINK to the answer: a number printed in the reply is a PROPOSAL until a person confirms it. A log line is the person's own record and counts
+as confirmed. A reply still waiting for a signature answers nothing yet.
+
+DAYS LATE count from the day the letter asks for, else from the log's own due date, and the row says which. The contract gives no reply time
+for letters, so nothing here says "late by contract".
+
+ACCESS (rule 5): a letter is shown only to who may open its file; one known only from the log, only to an administrator. What is not shown is
+counted. Nothing is deleted: a link a person refuses is kept as refused.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+from collections import defaultdict
+from datetime import UTC, date, datetime
+from itertools import pairwise
+from typing import Any
+
+from . import access, correspondence_store, letter_reader, technical_queries
+from .db import connect
+
+log_ = logging.getLogger(__name__)
+
+IN, OUT = "in", "out"
+OPEN, WRITTEN, CONFIRM, ANSWERED, CLOSED, NOTHING_ASKED = (
+    "No reply yet",
+    "Reply written, not sent",
+    "Reply found, to confirm",
+    "Answered",
+    "Closed in the log",
+    "No reply needed",
+)
+#: Still ours to work on. A written reply that is not sent is a list of its own (owner, 25 Dec 2026): not our
+#: writing work, yet the contractor has no answer, so its days past the date are still counted.
+WAITING = (OPEN, CONFIRM)
+PROPOSED, CONFIRMED, REFUSED = "proposed", "confirmed", "refused"
+NAME_MAX = 80
+#: A gap this wide in the numbers is another series ("...-L-20001"), not a missing letter.
+_GAP = 25
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS letter_files (
+    document_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE, letter TEXT, is_letter INTEGER NOT NULL DEFAULT 0, facts TEXT, reader INTEGER NOT NULL, read_at TEXT NOT NULL,
+    name TEXT, pictures INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_letter_files_letter ON letter_files(letter);
+CREATE TABLE IF NOT EXISTS letter_log (letter TEXT PRIMARY KEY, facts TEXT NOT NULL, loaded_by TEXT, loaded_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS letter_links (
+    reply TEXT NOT NULL, letter TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('confirmed','refused')), set_by TEXT, set_at TEXT NOT NULL,
+    PRIMARY KEY (reply, letter)
+);
+CREATE TABLE IF NOT EXISTS letter_choices (letter TEXT PRIMARY KEY, kind TEXT, person TEXT, set_by TEXT, set_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS letter_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, letter TEXT NOT NULL, what TEXT NOT NULL, set_by TEXT, set_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS letter_mail (
+    mailbox_id TEXT NOT NULL, provider_message_id TEXT NOT NULL, thread_id TEXT, letter TEXT NOT NULL, subject TEXT, received_at TEXT,
+    reference TEXT NOT NULL, body TEXT, left_out TEXT NOT NULL, raw_hash TEXT NOT NULL, raw_ref TEXT NOT NULL, kept_at TEXT NOT NULL, PRIMARY KEY (mailbox_id, provider_message_id)
+);
+"""
+#: Raised when the reader changes what it reads: every file is then read again.
+READER = 2
+#: What a file's name must hold to be looked at; the reader then decides.
+_NAMED = " OR ".join(f"n LIKE '%-{word}-%'" for word in ("L", "LTR", "LET"))
+
+
+def ensure(conn) -> None:
+    conn.executescript(_SCHEMA)
+    held = {r["name"] for r in conn.execute("PRAGMA table_info(letter_files)")}
+    if "pictures" not in held:  # a table made before the file's own name was kept
+        conn.execute("ALTER TABLE letter_files ADD COLUMN name TEXT")
+        conn.execute("ALTER TABLE letter_files ADD COLUMN pictures INTEGER NOT NULL DEFAULT 0")
+
+
+def now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def key(reference: str) -> str:
+    """One identity for a number written with more or fewer zeros ("L-0001" and "L-00001")."""
+    m = re.fullmatch(r"(.+-L-)(\d+)(-\d{2})?", reference.upper())
+    return f"{m[1]}{int(m[2])}{m[3] or ''}" if m else reference.upper()
+
+
+def _parts(letter: str) -> tuple[str, int]:
+    m = re.fullmatch(r"(.+)-L-(\d+)(?:-\d{2})?", letter)
+    return (m[1], int(m[2])) if m else (letter, 0)
+
+
+def _tables(conn) -> bool:
+    return bool(
+        conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='letter_files'"
+        ).fetchone()
+    )
+
+
+# ------------------------------------------------------------------------------------------------------------- reading the files
+
+
+def _facts(found: letter_reader.Letter) -> dict[str, Any]:
+    return {
+        "reference": found.reference,
+        "subject": found.subject,
+        "dated": found.dated.isoformat() if found.dated else None,
+        "date_doubt": found.date_doubt,
+        "answers": list(found.answers),
+        "wanted": found.reply_wanted,
+        "reply_by": found.reply_by.isoformat() if found.reply_by else None,
+        "reply_by_said": found.reply_by_said,
+        "soon": found.reply_soon,
+        "kind": found.kind,
+        "signs": list(found.signs),
+    }
+
+
+#: How much of a paper the app has read so far: more of it is a reason to look again.
+_PAGES = "((SELECT COUNT(*) FROM pages p WHERE p.document_id = d.id) + (SELECT COUNT(*) FROM page_ocr o WHERE o.document_id = d.id))"
+
+
+def note_file(document_id: str, name: str, actor: str | None) -> str | None:
+    """A letter's file is in the library: it stands in the list from now on, under the name it came with (the library may hold the same file
+    under another), whether or not it can be read later. A file so far known only as a question's attachment becomes a library paper.
+    Returns another letter's number when the file already stands under that one."""
+    named = letter_reader.numbers(name.replace("_", " "))
+    if not named:
+        return None
+    technical_queries.ensure_ready()
+    with connect() as conn:
+        ensure(conn)
+        technical_queries.mark_filed(conn, document_id, actor)
+        conn.execute(
+            "INSERT INTO letter_files(document_id,letter,is_letter,facts,reader,read_at,name) VALUES (?,?,0,NULL,0,?,?)"
+            " ON CONFLICT(document_id) DO UPDATE SET letter=excluded.letter, reader=0, name=excluded.name WHERE letter_files.letter IS NULL",
+            (document_id, key(named[0]), now(), name),
+        )
+        held = conn.execute(
+            "SELECT letter FROM letter_files WHERE document_id=?", (document_id,)
+        ).fetchone()["letter"]
+    return None if held == key(named[0]) else held
+
+
+def for_register(conn, ids: set[str]) -> dict[str, dict[str, tuple[str, str]]]:
+    """{document id: {field: (value, where)}}: a letter's own number, subject and date, for the Documents page, so both pages say the same.
+    Reads only; the caller passes the papers the person may open and never puts these over a value a person or the register holds."""
+    if not ids or not _tables(conn):
+        return {}
+    out = {}
+    for r in conn.execute("SELECT document_id, facts FROM letter_files WHERE is_letter = 1"):
+        if r["document_id"] not in ids:
+            continue
+        said = json.loads(r["facts"])
+        dated = None if said["date_doubt"] else said["dated"]
+        fields = {"number": said["reference"], "title": said["subject"], "date": dated}
+        out[r["document_id"]] = {k: (v, "the letter itself (shown only, not stored)") for k, v in fields.items() if v}
+    return out
+
+
+def read_files() -> int:
+    """Read the ready papers whose name carries a letter's number: those not read yet, and those that said nothing before the app had read
+    their scanned pages. Returns how many were read; one that cannot be read is marked and never stops the others."""
+    with connect() as conn:
+        ensure(conn)
+        todo = conn.execute(
+            f"SELECT d.id, COALESCE(f.name, d.filename) AS n, {_PAGES} AS pictures"
+            " FROM documents d LEFT JOIN letter_files f ON f.document_id = d.id WHERE d.status IN ('ready','no_searchable_content','failed')"
+            f" AND ({_NAMED.replace('n LIKE', 'COALESCE(f.name, d.filename) LIKE')})"
+            " AND (f.document_id IS NULL OR f.reader <> ? OR (f.is_letter = 0 AND f.pictures <>"
+            f" {_PAGES}))",
+            (READER,),
+        ).fetchall()
+    for doc in todo:
+        named = letter_reader.numbers(doc["n"].replace("_", " "))
+        with connect() as conn:
+            found = None
+            if named:
+                try:
+                    pages = correspondence_store.page_texts(conn, doc["id"], 6)
+                    found = letter_reader.read("\n\f".join(pages), doc["n"])
+                except Exception as exc:  # noqa: BLE001 - this one is listed as not read; the others go on
+                    log_.warning("a letter could not be read (%s)", type(exc).__name__)
+            # an attachment carries its letter's number in its name but has none of its own on the page
+            own = bool(found and found.reference and found.subject)
+            letter = found.reference if own else named[0] if named else None
+            conn.execute(
+                "INSERT INTO letter_files(document_id,letter,is_letter,facts,reader,read_at,pictures) VALUES (?,?,?,?,?,?,?) ON CONFLICT(document_id)"
+                " DO UPDATE SET letter=excluded.letter, is_letter=excluded.is_letter, facts=excluded.facts, reader=excluded.reader,"
+                " read_at=excluded.read_at, pictures=excluded.pictures",
+                (
+                    doc["id"],
+                    key(letter) if letter else None,
+                    own,
+                    json.dumps(_facts(found)) if own else None,
+                    READER,
+                    now(),
+                    doc["pictures"],
+                ),
+            )
+    return len(todo)
+
+
+def load_log(rows: list, actor: str | None) -> int:
+    """Keep the log's rows; a newer log replaces the line of the same letter, and a line it no longer has stays."""
+    with connect() as conn:
+        ensure(conn)
+        lines: dict[str, dict] = {}
+        for row in rows:
+            facts = {
+                "reference": row.reference,
+                "subject": row.subject,
+                "dated": row.dated.isoformat() if row.dated else None,
+                "wanted": row.reply_wanted,
+                "due": row.due.isoformat() if row.due else None,
+                "by_whom": row.by_whom,
+                "answers": list(row.answers),
+                "replies": list(row.replies),
+                "replied_on": row.replied_on.isoformat() if row.replied_on else None,
+                "status": row.status,
+            }
+            # a letter with two lines: the later one goes before, but never empties what the first one says
+            old = lines.get(key(row.reference), {})
+            lines[key(row.reference)] = {
+                **facts,
+                **{k: v for k, v in old.items() if facts[k] in (None, [])},
+                "replies": list(
+                    dict.fromkeys([*old.get("replies", []), *facts["replies"]])
+                ),
+            }
+        for letter, facts in lines.items():
+            conn.execute(
+                "INSERT INTO letter_log(letter,facts,loaded_by,loaded_at) VALUES (?,?,?,?) ON CONFLICT(letter) DO UPDATE"
+                " SET facts=excluded.facts, loaded_by=excluded.loaded_by, loaded_at=excluded.loaded_at",
+                (letter, json.dumps(facts), actor, now()),
+            )
+    return len(lines)
+
+
+# ------------------------------------------------------------------------------------------------------------- what a person decides
+
+
+def known(conn, letter: str) -> bool:
+    ensure(conn)
+    return bool(
+        conn.execute(
+            "SELECT 1 FROM letter_files WHERE letter=? UNION SELECT 1 FROM letter_log WHERE letter=? UNION SELECT 1 FROM letter_mail WHERE letter=?",
+            (letter, letter, letter),
+        ).fetchone()
+    )
+
+
+def choose(
+    letter: str,
+    actor: str | None,
+    *,
+    kind: str | None = None,
+    person: str | None = None,
+) -> None:
+    """A person sets the kind or the name; an empty name takes it away, kind "" goes back to what the app reads."""
+    said = " ".join((person or "").split())
+    if len(said) > NAME_MAX:
+        raise ValueError(f"a name has at most {NAME_MAX} letters")
+    if kind and kind not in letter_reader.KINDS:
+        raise ValueError("this kind is not known")
+    with connect() as conn:
+        if not known(conn, letter):
+            raise LookupError(letter)
+        old = conn.execute(
+            "SELECT kind, person FROM letter_choices WHERE letter=?", (letter,)
+        ).fetchone()
+        new = (
+            old["kind"] if old and kind is None else kind or None,
+            old["person"] if old and person is None else said or None,
+        )
+        conn.execute(
+            "INSERT INTO letter_choices(letter,kind,person,set_by,set_at) VALUES (?,?,?,?,?) ON CONFLICT(letter) DO UPDATE"
+            " SET kind=excluded.kind, person=excluded.person, set_by=excluded.set_by, set_at=excluded.set_at",
+            (letter, *new, actor, now()),
+        )
+        _note(
+            conn,
+            letter,
+            f"kind: {new[0] or 'as read'}"
+            if kind is not None
+            else f"person: {new[1] or 'none'}",
+            actor,
+        )
+
+
+def link(letter: str, reply: str, agreed: bool, actor: str | None) -> None:
+    """A person confirms, makes or refuses the link between a letter and a reply."""
+    with connect() as conn:
+        if letter == reply or not known(conn, letter) or not known(conn, reply):
+            raise LookupError(letter)
+        state = CONFIRMED if agreed else REFUSED
+        conn.execute(
+            "INSERT INTO letter_links(reply,letter,state,set_by,set_at) VALUES (?,?,?,?,?) ON CONFLICT(reply,letter) DO UPDATE"
+            " SET state=excluded.state, set_by=excluded.set_by, set_at=excluded.set_at",
+            (reply, letter, state, actor, now()),
+        )
+        _note(conn, letter, f"reply {reply}: {state}", actor)
+
+
+def _note(conn, letter: str, what: str, actor: str | None) -> None:
+    conn.execute(
+        "INSERT INTO letter_history(letter,what,set_by,set_at) VALUES (?,?,?,?)",
+        (letter, what, actor, now()),
+    )
+
+
+# ------------------------------------------------------------------------------------------------------------- the list
+
+
+def sides(letters) -> dict[str, str]:
+    """{series: in / out}. The company's code ends the contractor's series and begins its own."""
+    series = {_parts(x)[0] for x in letters}
+    company = {s.split("-")[-1] for s in series} & {s.split("-")[0] for s in series}
+    out = {}
+    for s in series:
+        first, last = s.split("-")[0], s.split("-")[-1]
+        if (first in company) != (last in company):
+            out[s] = OUT if first in company else IN
+    return out
+
+
+def _named_only(line: dict) -> str | None:
+    """A reply only the log names, with no line or file of its own: with its date it went out; without one a person looks."""
+    return None if line.get("replied_on") else "In your log without a date"
+
+
+def _step(status: str | None) -> str | None:
+    """A reply's own line in the log says it waits for a signature or is signed and not sent: it answers nothing yet."""
+    return WRITTEN if "sign" in (status or "").lower() else None
+
+
+def _links(files: dict, log: dict, decided: dict) -> dict[str, dict[str, str]]:
+    """{letter: {reply: proposed / confirmed}}; a person's word goes before the log's, the log's before the printed number."""
+    out: dict[str, dict[str, str]] = defaultdict(dict)
+    for reply, facts in files.items():
+        for n in facts["answers"]:
+            out[key(n)][reply] = PROPOSED
+    for letter, facts in log.items():
+        for n in facts["replies"]:
+            out[letter][key(n)] = CONFIRMED
+        for n in facts["answers"]:
+            out[key(n)][letter] = CONFIRMED
+    for (reply, letter), state in decided.items():
+        if state == REFUSED:
+            out[letter].pop(reply, None)
+        else:
+            out[letter][reply] = CONFIRMED
+    # a sender's own later letter that names an earlier one is a reminder, never the answer to it
+    return {
+        x: {r: how for r, how in found.items() if _parts(r)[0] != _parts(x)[0]}
+        for x, found in out.items()
+    }
+
+
+def _state(facts: dict, line: dict, replies: list[dict]) -> str:
+    done = [r for r in replies if r["link"] == CONFIRMED and not r["step"]]
+    closed = str(line.get("status") or "").lower() in (
+        "closed",
+        "withdrawn",
+        "info",
+        "n/a",
+    )
+    if done:
+        return ANSWERED
+    if closed:
+        return CLOSED
+    if any(r["step"] == WRITTEN and r["link"] == CONFIRMED for r in replies):
+        return WRITTEN
+    if replies:
+        return CONFIRM
+    wanted = (
+        line.get("wanted") if line.get("wanted") is not None else facts.get("wanted")
+    )
+    return NOTHING_ASKED if wanted is False else OPEN
+
+
+def _kind_of_log(line: dict) -> str:
+    """The log's subject alone can say a vendor list or a claim, never that a letter is only technical."""
+    kind = letter_reader.kind_of(line.get("subject") or "", "")[0]
+    return "unsure" if kind == "technical" else kind
+
+
+def _due(facts: dict, line: dict) -> tuple[str | None, str | None]:
+    if facts.get("reply_by"):
+        return facts["reply_by"], "the letter asks for it"
+    return (line["due"], "your log") if line.get("due") else (None, None)
+
+
+def _read_all(conn, scope: access.AccessScope):
+    """Everything the project holds, whoever asks: where a letter stands is one truth for all. Beside it, which letters the caller may see
+    (`seen`), and which files. Only `overview` turns this into what is shown."""
+    files: dict[str, dict] = {}
+    papers: dict[str, list[str]] = defaultdict(list)
+    twice: set[str] = set()
+    opened: set[str] = set()
+    rows = [
+        (r, scope.unrestricted or scope.may_read_attachment(r["document_id"]))
+        for r in conn.execute(
+            "SELECT document_id, letter, is_letter, facts FROM letter_files WHERE letter IS NOT NULL ORDER BY read_at, document_id"
+        )
+    ]
+    # the caller's own files first; of two copies of a letter the one with a page of its own stands in front at the end
+    for r, mine in sorted(
+        rows, key=lambda x: (not x[1], scope.may_read(x[0]["document_id"]))
+    ):
+        x = r["letter"]
+        if mine:
+            opened.add(x) if r["is_letter"] else None
+            papers[x].insert(0 if r["is_letter"] else len(papers[x]), r["document_id"])
+        if not r["is_letter"]:
+            continue
+        facts = json.loads(r["facts"])
+        if (
+            x in files
+            and mine
+            and _same(files[x]["subject"]) != _same(facts["subject"])
+        ):
+            twice.add(x)
+        files.setdefault(x, facts)
+    log = {
+        r["letter"]: json.loads(r["facts"])
+        for r in conn.execute("SELECT letter, facts FROM letter_log")
+    }
+    named = {r["letter"] for r, _ in rows}
+    # the log and the e-mails were granted to nobody: an administrator reads them, others only the line of a letter they may open. A
+    # letter whose file somebody may not open is shut to them, log or no log
+    closed = {r["letter"] for r, mine in rows if not mine}
+    shut = {
+        x for x in named if x not in opened and (x in closed or not papers.get(x))
+    }
+    return files, papers, log, twice, opened, named, shut
+
+
+def _mails(conn) -> dict[str, list[dict]]:
+    """The e-mails kept with each letter, the newest first."""
+    out: dict[str, list[dict]] = defaultdict(list)
+    for r in conn.execute(
+        "SELECT letter, reference, subject, received_at, body, left_out FROM letter_mail ORDER BY received_at DESC"
+    ):
+        out[r["letter"]].append(
+            {
+                "reference": r["reference"],
+                "at": r["received_at"],
+                "subject": r["subject"],
+                "body": r["body"],
+                "left_out": json.loads(r["left_out"]),
+            }
+        )
+    return dict(out)
+
+
+def _same(subject: str | None) -> str:
+    return re.sub(r"[^a-z0-9]", "", (subject or "").lower())[:40]
+
+
+def _missing(letters, seen: set, log: dict, named: set) -> dict[str, list[str]]:
+    """What does not fit between the numbers, the log and the files; each list names letters, never a guess of why."""
+    by_series: dict[str, list[int]] = defaultdict(list)
+    for x in letters:
+        series, n = _parts(x)
+        by_series[series].append(n)
+    gaps = []
+    for series, found in sorted(by_series.items()):
+        found = sorted(set(found))
+        for a, b in pairwise(found):
+            if 1 < b - a <= _GAP:
+                gaps += [f"{series}-L-{n}" for n in range(a + 1, b)]
+    return {
+        "number_missing": gaps,
+        "no_file": sorted((x for x in log if x in seen and x not in named), key=_parts),
+        "not_in_log": sorted(
+            (x for x in named if x in seen and x not in log), key=_parts
+        )
+        if log
+        else [],
+    }
+
+
+def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
+    """Every letter the caller may see, the newest first, with where it stands, and what does not fit."""
+    with connect() as conn:
+        if not _tables(conn):
+            return {
+                "rows": [],
+                "counts": {},
+                "late": 0,
+                "hidden": 0,
+                "problems": {},
+                "log_loaded_at": None,
+            }
+        files, papers, log, twice, opened, named, shut = _read_all(conn, scope)
+        mails = _mails(conn)
+        choices = {
+            r["letter"]: r
+            for r in conn.execute("SELECT letter, kind, person FROM letter_choices")
+        }
+        decided = {
+            (r["reply"], r["letter"]): r["state"]
+            for r in conn.execute("SELECT reply, letter, state FROM letter_links")
+        }
+        loaded = (
+            conn.execute("SELECT MAX(loaded_at) FROM letter_log").fetchone()[0]
+            if scope.is_admin
+            else None
+        )
+
+    def _open(held: list[str] | None) -> str | None:
+        return held[0] if held and scope.may_read(held[0]) else None
+
+    letters = named | set(log) | set(mails)
+    seen = {x for x in letters if x in opened or (scope.is_admin and x not in shut)}
+    side, linked = sides(letters), _links(files, log, decided)
+    shown = {
+        x: (files.get(x) or log.get(x) or {}).get("reference")
+        or (mails[x][0]["reference"] if x in mails else x)
+        for x in letters
+    }
+    rows = []
+    for x in seen:
+        facts, choice, mail = files.get(x, {}), choices.get(x), mails.get(x, [])
+        line = log.get(x, {})
+        replies = [
+            {
+                "letter": r if r in seen or r not in letters else f"hidden-{n}",
+                # that an answer exists is said to everybody who may open the letter; which one, only to who may open that too
+                "reference": shown.get(r, r)
+                if r in seen or r not in letters
+                else "A reply you may not open",
+                "link": state,
+                "step": _step(log.get(r, {}).get("status"))
+                if r in letters
+                else _named_only(line),
+                "document_id": _open(papers.get(r))
+                if r in seen
+                else None,
+            }
+            for n, (r, state) in enumerate(sorted(linked.get(x, {}).items()))
+        ]
+        where = side.get(_parts(x)[0])
+        state = (
+            _step(line.get("status")) if where == OUT else _state(facts, line, replies)
+        )
+        due, due_from = _due(facts, line)
+        dated = facts.get("dated") or line.get("dated")
+        # a reply can't be asked for before the letter was written: one date is wrong, so nothing is late by it until a person settles it
+        due_doubt = bool(
+            due
+            and where != OUT
+            and ((dated and due < dated) or facts.get("date_doubt"))
+        )
+        late = (
+            (today - date.fromisoformat(due)).days
+            if due and not due_doubt and state in (*WAITING, WRITTEN) and where != OUT
+            else 0
+        )
+        read_kind = facts.get("kind") or _kind_of_log(line)
+        rows.append(
+            {
+                "letter": x,
+                "reference": shown[x],
+                "side": where,
+                "subject": facts.get("subject")
+                or line.get("subject")
+                or (mail[-1]["subject"] if mail else None),
+                "unread": x in named and x not in files,
+                "dated": dated,
+                "date_doubt": bool(facts.get("date_doubt")),
+                "kind": (choice["kind"] if choice else None) or read_kind,
+                "kind_by_person": bool(choice and choice["kind"]),
+                "signs": facts.get("signs", []),
+                "person": (choice["person"] if choice else None) or line.get("by_whom"),
+                "state": state,
+                "soon": bool(facts.get("soon")),
+                "due": due,
+                "due_from": due_from,
+                "due_doubt": due_doubt,
+                "days_late": max(late, 0),
+                "replies": replies,
+                "document_id": _open(papers.get(x)) if x in seen else None,
+                # its file is only an attachment of a question so far: read, but no paper of the library with a page of its own
+                "with_question": x in seen
+                and bool(papers.get(x))
+                and not _open(papers.get(x)),
+                "attachments": len(papers.get(x, [])) - (x in opened),
+                "in_log": x in log,
+                "log_status": line.get("status"),
+                "mails": mail if scope.is_admin else [],
+            }
+        )
+    rows.sort(key=lambda r: (r["dated"] or "", _parts(r["letter"])), reverse=True)
+    came = [r for r in rows if r["side"] != OUT]
+    counts: dict[str, int] = defaultdict(int)
+    for r in came:
+        counts[r["state"]] += 1
+    return {
+        "rows": rows,
+        "counts": dict(counts),
+        "late": sum(1 for r in came if r["days_late"] and r["state"] in WAITING),
+        "hidden": len(letters - seen),
+        "problems": {
+            **_missing(letters, seen, log, named),
+            "not_read": sorted((r["letter"] for r in rows if r["unread"]), key=_parts),
+            "used_twice": sorted(twice, key=_parts),
+            "due_before_dated": sorted(
+                (r["letter"] for r in rows if r["due_doubt"] and not r["date_doubt"]),
+                key=_parts,
+            ),
+        }
+        if scope.is_admin
+        else {},
+        "log_loaded_at": loaded,
+    }
