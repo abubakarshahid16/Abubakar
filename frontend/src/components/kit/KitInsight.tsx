@@ -385,6 +385,15 @@ export function ReadBeside({ paper, beside }: { paper: ReactNode; beside: ReactN
   return <div className="kit-read"><div>{paper}</div><div>{beside}</div></div>;
 }
 
+/** What is done, what comes next, what is left: `at` is the step that is on. */
+export function Steps({ label, names, at }: { label: string; names: string[]; at: number }) {
+  return (
+    <ol className="kit-steps" aria-label={label}>
+      {names.map((name, i) => <li key={name} data-at={i < at ? "done" : undefined} aria-current={i === at ? "step" : undefined}>{i + 1}. {name}{i < at ? <span className="sr-only"> (done)</span> : null}</li>)}
+    </ol>
+  );
+}
+
 /** A letter as it reads on paper. */
 export function Paper({ label, children }: { label: string; children: ReactNode }) {
   return <article className="kit-paper" aria-label={label}>{children}</article>;

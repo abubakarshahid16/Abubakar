@@ -6,8 +6,8 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Result } from "../../api/client";
 import { lettersApi, NO_REPLY, type Letter, type LetterCheckMail, type LetterDraft, type Letters, type LetterSource, type LetterText } from "../../api/letters";
 import { formatSaudi } from "../../format/when";
-import { Button, ButtonLink, CheckField, Fold, Notice, Row, Small, Stack, StatusChip, TextArea, TextField } from "../kit/Kit";
-import { Choices, Paper, ReadBeside, RecordPart } from "../kit/KitInsight";
+import { Button, ButtonLink, CheckField, Fold, Notice, Row, LinkButton, Small, Stack, StatusChip, TextArea, TextField } from "../kit/Kit";
+import { Choices, Paper, ReadBeside, RecordPart, Steps } from "../kit/KitInsight";
 import { plural } from "./letterWords";
 
 const AGAIN_MS = 4000;
@@ -15,6 +15,7 @@ const DRAFT_WORDS: Record<string, string> = {
   waiting: "Waits for the AI", failed: "The AI did not finish", unclear: "Checked: no clear result", writing: "The AI is writing", written: "Reply drafted by the AI", approved: "Words approved",
   right: "Checked: right", incomplete: "Checked: incomplete", wrong: "Checked: wrong",
 };
+const STEPS = ["KJO decides", "Fill in the open places", "Approve the words", "Download the Word file", "Sign and send it yourself, then write its number here"];
 /** The app has written a text for this letter: it is read in a wide view. */
 export const hasText = (x: Letter) => !!x.draft && !["waiting", "failed", "writing"].includes(x.draft);
 export const draftWords = (draft: string) => DRAFT_WORDS[draft] ?? "Checked";
@@ -135,6 +136,14 @@ function Written({ letter: x, text: t, busy, press, onWrite, editing, onEdit }: 
   const [proof, setProof] = useState(false);
   const ours = x.side === "out", open = t.decide.length + t.faults.length;
   const right = ours && t.result === "right";
+  const at = t.approved_at ? 3 : t.blanks.length > 0 ? (t.choices.length > 0 ? 0 : 1) : open > 0 && !settled ? 0 : 2;
+  const fill = () => { onEdit(true); requestAnimationFrame(() => { const box = document.getElementById("draft-text") as HTMLTextAreaElement | null, from = t.letter.indexOf(t.blanks[0] ?? "["); box?.focus(); if (box && from >= 0) box.setSelectionRange(from, from + (t.blanks[0]?.length ?? 1)); }); };
+  const places = <LinkButton tone="action" onClick={fill}>fill in {plural(t.blanks.length, "place")}</LinkButton>;
+  const next = editing ? "Next: change the words, then press Save the text."
+    : at === 3 ? <>Next: download the Word file, sign it and send it yourself. Then <LinkButton tone="action" onClick={() => document.getElementById("letter-reply")?.focus()}>write the number of the reply</LinkButton> here, so that the letter counts as answered.</>
+    : at === 2 ? "Next: read the letter once more, then approve the words."
+    : t.blanks.length > 0 ? <>Next: {t.choices.length > 0 ? `KJO decides ${plural(t.choices.length, "point")}, then ` : ""}{places}.</>
+    : `Next: settle ${plural(open, "point")}, then tick that it is done.`;
   const marked = (x: string) => <Marked text={x} sources={t.sources} />;
   const paper = editing ? <Stack gap={3}>
     <TextField id="draft-subject" label="Subject" disabled={busy} value={subject} maxLength={300} onChange={(e) => setSubject(e.target.value)} />
@@ -151,14 +160,14 @@ function Written({ letter: x, text: t, busy, press, onWrite, editing, onEdit }: 
       </Stack>
     </Paper>
     <Row>
-      <ButtonLink size="sm" href={file(x.letter, "letter")}>Word file</ButtonLink>
-      <Button size="sm" disabled={busy} onClick={() => onEdit(true)}>Change the text</Button>
+      <ButtonLink size="sm" variant={t.approved_at ? "primary" : undefined} href={file(x.letter, "letter")}>Word file of the letter</ButtonLink>
+      <Button size="sm" variant={t.blanks.length > 0 && !t.approved_at ? "primary" : undefined} disabled={busy} onClick={() => onEdit(true)}>Change the text</Button>
     </Row>
     <CheckField id="draft-proof" label="Show the source of each sentence" checked={proof} onChange={(e) => setProof(e.target.checked)} />
   </Stack>;
   const beside = <Stack gap={6}>
     {t.verdict ? <Notice tone={right ? "quiet" : "warn"} title={plain(t.verdict)}>{t.findings.length > 0 ? <Points lines={t.findings} sources={t.sources} /> : right ? "Nothing to correct was found." : "It names no single fault. Read its notes and the letter."}</Notice> : null}
-    {t.choices.length > 0 ? <RecordPart title={`What KJO decides (${t.choices.length})`}><Choices rows={t.choices.map((c, i) => ({ key: String(i), question: marked(c.question), yes: c.yes, no: c.no,
+    {t.choices.length > 0 ? <RecordPart title={`What KJO decides (${t.choices.length})`}><Choices rows={t.choices.map((c, i) => ({ key: String(i), question: marked(c.question), yes: c.yes ? marked(c.yes) : null, no: c.no ? marked(c.no) : null,
       more: c.more.length > 0 ? <Fold title="Reasons and exact words"><Stack gap={2}>{c.more.map(([label, said], k) => <span key={k}>{label ? <strong>{label}: </strong> : null}{marked(said)}</span>)}</Stack></Fold> : undefined }))} /></RecordPart> : null}
     {t.blanks.length > 0 ? <Notice tone="warn" title={`Fill in (${t.blanks.length})`}><Points lines={t.blanks.map((b) => b.replace(/^[[(]\s*COMPANY\s*:?\s*(?:to fill in|fill in|to|has to|must)?[: ]*|[\])]$/gi, "") || b)} sources={[]} />
       {editing || t.approved_at || !t.blanks.some((b) => PROPOSED.test(b)) ? null : <Row>{t.blanks.flatMap((b) => { const value = PROPOSED.exec(b)?.[1]; return value ? [<Button key={b} size="sm" disabled={busy} onClick={() => void press(lettersApi.edit(x.letter, t.version, taken(t.subject, b, value), t.references.map((r) => taken(r, b, value)), taken(t.letter, b, value)))}>{`Use ${value}`}</Button>] : []; })}</Row>}
@@ -166,8 +175,7 @@ function Written({ letter: x, text: t, busy, press, onWrite, editing, onEdit }: 
     {t.faults.length > 0 ? <Notice tone="warn" title="Check before you use it"><Points lines={t.faults} sources={[]} /></Notice> : null}
     {t.approved_at ? <Small>Words approved by {t.approved_by} on {formatSaudi(t.approved_at)}. Nothing was sent: the COMPANY Representative signs the letter.</Small> : editing ? null : <Stack gap={3}>
       {open > 0 && t.blanks.length === 0 ? <CheckField id="draft-settled" label={`I have settled the ${plural(open, "point")} above`} checked={settled} onChange={(e) => setSettled(e.target.checked)} /> : null}
-      <Row><Button size="sm" variant="primary" disabled={busy || t.blanks.length > 0 || (open > 0 && !settled)} onClick={() => void press(lettersApi.approve(x.letter, t.version, settled))}>Approve the words</Button></Row>
-      <Small>{t.blanks.length > 0 ? "Fill in the open places first, with Change the text." : "Approving sends nothing. The COMPANY Representative signs the letter."}</Small>
+      <Row><Button size="sm" variant={at === 2 ? "primary" : undefined} disabled={busy || t.blanks.length > 0 || (open > 0 && !settled)} onClick={() => void press(lettersApi.approve(x.letter, t.version, settled))}>Approve the words</Button><Small>{t.blanks.length > 0 ? `Not yet: ${plural(t.blanks.length, "place")} in the letter ${t.blanks.length === 1 ? "is" : "are"} still open. Fill ${t.blanks.length === 1 ? "it" : "them"} in with Change the text.` : open > 0 && !settled ? "Not yet: tick first that the points above are settled." : "Approving sends nothing. The COMPANY Representative signs the letter."}</Small></Row>
     </Stack>}
     {editing ? null : <Fold title="Ask the AI to change it">
       <Stack gap={3}>
@@ -183,7 +191,14 @@ function Written({ letter: x, text: t, busy, press, onWrite, editing, onEdit }: 
       </Stack>
     </Fold>
   </Stack>;
-  return <ReadBeside paper={paper} beside={beside} />;
+  return ours ? <ReadBeside paper={paper} beside={beside} /> : <Stack gap={4}>
+    <Stack gap={2}>
+      <Steps label="From this text to the letter" names={STEPS} at={at} />
+      <span>{next}</span>
+      <Small>The app never sends a letter to the contractor.</Small>
+    </Stack>
+    <ReadBeside paper={paper} beside={beside} />
+  </Stack>;
 }
 
 /** One press for every letter that has no text yet; how far it is; and the file with all checks. */

@@ -82,12 +82,12 @@ def _part(inner: str, top: int = 28) -> str:
     return f'<tr><td style="padding:{top}px 24px 0">{inner}</td></tr>'
 
 
-def _sourced(text: str, papers: list[str]) -> str:
+def _sourced(text: str, papers: list[str], answers: bool = False) -> str:
     """A point, and under it the papers its marks mean: nobody knows a mark that is explained a page later. The marks stay in the sentence, they tie a value to
     its paper."""
     used = {m[0] for m in _MARK.finditer(text)}
     said = [x for x in papers if x.startswith("[") and x[1:].split("]")[0] in used]
-    first, *lines = re.split(r"\n(?=(?:Yes|No): )", text)  # a letter's point: its lines for yes and no
+    first, *lines = re.split(r"\n(?=(?:Yes|No): )", text) if answers else [text]  # a letter's point: its lines for yes and no
     text = _lead(first) + "".join(f'<div style="margin-top:6px"><b>{_e(x.partition(":")[0])}:</b>{_e(x.partition(":")[2])}</div>' for x in lines)
     return text + "".join(f' <div style="margin-top:4px;font-size:13px;line-height:1.45;color:{_SOFT}">{_e(x)}</div>' for x in said)
 
@@ -110,10 +110,10 @@ def _short_question(lines: list[str], most: int = 220) -> list[str]:
     return out
 
 
-def _numbered(lines: list[str], colour: str, ground: str, papers: list[str]) -> str:
+def _numbered(lines: list[str], colour: str, ground: str, papers: list[str], answers: bool = False) -> str:
     rows = "".join(
         f'<tr><td width="28" valign="top" style="padding:14px 0 14px 16px;font-size:16px;font-weight:700;color:{colour}">{n}</td>'
-        f'<td valign="top" style="padding:14px 16px 14px 8px">{_sourced(text, papers)}</td></tr>'
+        f'<td valign="top" style="padding:14px 16px 14px 8px">{_sourced(text, papers, answers)}</td></tr>'
         + ("" if n == len(lines) else f'<tr><td colspan="2" style="padding:0 16px"><div style="border-top:1px solid {_LINE}"></div></td></tr>')
         for n, text in enumerate(map(_point, lines), 1))  # fmt: skip
     return f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="{_TEXT};background:{ground};border-radius:8px">{rows}</table>'
@@ -204,7 +204,7 @@ def page(*, above: str, kind: str, name: str, ref_type: str, about: str, due: st
             f'<p style="margin:0">{_e(how[0])}</p></td></tr>')  # fmt: skip
     whole = _part(_title(f"The reply (version {version})") + _letter(paras))
     if behind is not None:
-        body += whole + (_part(_title("What KJO decides") + _numbered(points, colour, ground, papers)) if points else "")
+        body += whole + (_part(_title("What KJO decides") + _numbered(points, colour, ground, papers, answers=True)) if points else "")
     elif points:
         if opening := _opening(paras):
             body += _part(_title("How our reply opens") + f'<p style="margin:0;padding-left:14px;border-left:3px solid {_LINE}">{_e(opening)}</p><p style="margin:6px 0 0;font-size:13px;color:{_SOFT}">The whole reply stands below.</p>')

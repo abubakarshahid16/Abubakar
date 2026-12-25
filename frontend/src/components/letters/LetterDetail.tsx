@@ -34,7 +34,7 @@ export function LetterDetail({ letter: x, mayChange, onChange, onClose, wide = f
   return (
     <>
       <RecordHead number={x.reference} title={calmTitle(x.subject)} titleRef={title} sign={<PaperSign type={theirs ? type : "correspondence"} family={theirs ? family : "unclear"} size="large" />}
-        actions={<>{x.document_id ? <ButtonLink size="sm" variant="primary" href={itself(x.document_id)}>{x.unread ? "Open the file" : "Open the letter"}</ButtonLink> : null}{x.document_id ? <ButtonLink size="sm" href={record(x.document_id)}>In Documents</ButtonLink> : null}<Button size="sm" onClick={onClose}>{wide ? "Back to the list" : "Close"}</Button></>} />
+        actions={<>{x.document_id ? <ButtonLink size="sm" variant={wide ? undefined : "primary"} href={itself(x.document_id)}>{x.unread ? "Open the file" : "Open the letter"}</ButtonLink> : null}{x.document_id ? <ButtonLink size="sm" href={record(x.document_id)}>In Documents</ButtonLink> : null}<Button size="sm" onClick={onClose}>{wide ? "Back to the list" : "Close"}</Button></>} />
       {error ? <Notice tone="problem">{error}</Notice> : null}
       {wide ? null : asks}
       {replies /* a reply that is there comes before the one the app could write */}

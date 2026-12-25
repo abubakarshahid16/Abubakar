@@ -195,7 +195,12 @@
   /* a record to read, not to look up: it takes the list's place, nothing scrolls inside it */
   & .kit-desk--wide { display: block; } & .kit-desk--wide > .kit-desk__list { display: none; }
   & .kit-desk--wide > .kit-desk__record { position: static; max-height: none; overflow: visible; padding: 26px 28px; }
-  & .kit-read { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(300px, 1fr); gap: 28px; align-items: start; }
+  & .kit-read { display: flex; flex-direction: column; gap: 20px; }
+  & .kit-desk--wide .kit-read { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(300px, 1fr); gap: 28px; align-items: start; }
+  & .kit-steps { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px 10px; font-size: var(--size-list); color: var(--color-slateish-300); }
+  & .kit-steps > li { padding: 5px 12px; border-radius: 999px; border: 1px solid var(--kit-record-line); }
+  & .kit-steps > li[data-at="done"] { color: var(--color-slateish-200); }
+  & .kit-steps > li[aria-current] { background: var(--kit-card); border-color: currentColor; color: var(--color-slateish-100); font-weight: var(--weight-head); }
   & .kit-read > * { min-width: 0; }
   & .kit-paper { padding: 28px 32px; border-radius: 12px; background: var(--kit-card); box-shadow: var(--kit-card-edge); color: var(--color-slateish-100); font-size: var(--size-lead); line-height: 1.6; overflow-wrap: anywhere; }
   & .kit-paper p { margin: 0; max-width: 68ch; }
@@ -277,7 +282,7 @@
   @container app-page (width < 50rem) { /* the list and the record no longer fit side by side; RegisterDesk's `wide` says the same width */
     & .kit-desk { display: flex; flex-direction: column; align-items: stretch; }
     & .kit-desk__record { position: static; max-height: none; order: -1; }
-    & .kit-read { display: flex; flex-direction: column; align-items: stretch; gap: 20px; }
+    & .kit-desk--wide .kit-read { display: flex; flex-direction: column; align-items: stretch; gap: 20px; }
     & .kit-paper { padding: 20px; }
   }
   @container app-page (width < 42rem) {

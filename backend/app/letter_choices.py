@@ -7,11 +7,9 @@ from __future__ import annotations
 import re
 from typing import TypedDict
 
-from .letter_reply_checks import clean
-
-_LABEL = re.compile(r"(?:(?<=[.;?!\"'\u201d\u2019\]])|(?<=\*\*)|^)\s*\*{0,2}(If yes|If no|(?:Text|Words) (?:for|if) (?:yes|no)|For|Against|Read first|Other (?:words|way|wording)|Words)\s*:\s*\*{0,2}\s*", re.IGNORECASE)
-#: Longer than this, a line for yes or no is no line: it is cut with a mark, and stands whole behind the point.
-_LINE = 34
+_LABEL = re.compile(r"(?:(?<=[.;?!\"'\u201d\u2019\]])|^)\s*(If yes|If no|(?:Text|Words) (?:for|if) (?:yes|no)|For|Against|Read first|Other (?:words|way|wording)|Words)\s*:\s*", re.IGNORECASE)
+#: Longer than this, a question or a line for yes or no is cut with a mark, and stands whole behind the point.
+_ASK, _LINE = 45, 34
 
 
 class Choice(TypedDict):
@@ -23,29 +21,32 @@ class Choice(TypedDict):
     more: list[list[str]]
 
 
-def _short(text: str) -> tuple[str, bool]:
-    words = clean(text).split()
-    return (" ".join(words), False) if len(words) <= _LINE else (" ".join(words[:_LINE]) + " \u2026", True)
+def _quoted(text: str, at: int) -> bool:
+    """Inside quotation marks: there a label is a word of the letter, not of the point."""
+    before = text[:at]
+    return before.count('"') % 2 == 1 or before.count("\u201c") > before.count("\u201d")
+
+
+def _short(text: str, most: int) -> tuple[str, bool]:
+    words = text.split()
+    return (text, False) if len(words) <= most else (" ".join(words[:most]) + " \u2026", True)
 
 
 def cut(text: str) -> Choice:
-    text = " ".join(text.split())
-    marks = list(_LABEL.finditer(text))
+    text = " ".join(text.replace("**", "").split())
+    marks = [m for m in _LABEL.finditer(text) if not _quoted(text, m.start(1))]
     head = text[: marks[0].start()].strip() if marks else text
     parts = [[m[1].capitalize(), text[m.end() : (marks[i + 1].start() if i + 1 < len(marks) else len(text))].strip()] for i, m in enumerate(marks)]
-    asked = re.match(r"(?s).{0,400}?\?[\"'\u201d*]{0,3}(?:\s*\[S\d{1,3}\])*(?=\s|$)", head)
-    first = asked or (re.match(r"(?s).{20,300}?[a-z\d)\]]{4}[.](?=\s+[A-Z\"\u201c])", head) if len(head.split()) > 40 else None)
-    question, rest = (first[0], head[first.end() :].strip()) if first else (head, "")
-    more = [["", rest]] if rest else []
+    question, long = _short(head or text, _ASK)  # whole: yes may answer its last question, and a condition may stand behind it
+    more = [["", head]] if long and head else []
     lines: dict[str, str | None] = {"yes": None, "no": None}
     for side in lines:
         own = next((p for want in (f"If {side}", f"Text for {side}", f"Words if {side}") for p in parts if p[0] == want and p[1]), None)
         if own:
-            lines[side], was_cut = _short(own[1])
-            # the exact words, and whatever holds a source, stay behind the point too: the line on top has no marks
-            if not was_cut and own[0].startswith("If") and "[S" not in own[1]:
+            lines[side], long = _short(own[1], _LINE)
+            if not long:
                 parts.remove(own)
-    return {"question": question or text, "yes": lines["yes"], "no": lines["no"], "more": more + parts}
+    return {"question": question, "yes": lines["yes"], "no": lines["no"], "more": more + parts}
 
 
 def cut_all(decide: list[str]) -> list[Choice]:
