@@ -1265,7 +1265,7 @@ def ask(
     # beside an open query it was asked above
     # what a manager asks every day and code knows whole (is it searchable, what to do today, what is new) comes at once, before any model
     quick = chat_quick.answer(typed, allowed=allowed_document_ids, attachments=query_attachment_ids, user_id=conversation.get("owner_user_id"),
-                              is_admin=include_unowned_records, web=web) if asks_the_app and not routed.get("command") else None  # fmt: skip
+                              is_admin=include_unowned_records, web=web) if asks_the_app and of_open_query is None and not routed.get("command") else None  # fmt: skip
     counted = quick or of_open_query or (from_the_records() if asks_the_app and not open_query and not deciding else None)
     kept = None
     if counted is not None and counted.get("part_unread") and analyst and app_turn is not None and chat_analyst.enabled():
@@ -1304,8 +1304,8 @@ def ask(
             attachments=query_attachment_ids, beside=query_id, conversation_id=conversation_id, before=app_turn.transcript or "", before_papers=frozenset(app_turn.ids or ()),
             stop=live.cancel if live is not None else None,
             tell=(lambda words: live.emit("step", {"label": words, "count": None, "done": False})) if live is not None else None)
-        if counted is not None and counted.get("answer") == chat_analyst.BUSY and not (analyst or names_one):
-            counted = None  # it is reading for somebody else: the investigation below answers this one
+        if counted is not None and counted.get("answer_type") == "guidance" and not (analyst or names_one):
+            counted = None  # busy, away or out of time: the investigation below answers this one
         if counted is None:
             counted = kept or (from_the_records() if deciding and not open_query else None)
     collection_result = continuation_result if continuation_result is not None else counted

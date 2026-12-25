@@ -74,6 +74,15 @@ describe("evidence labels per section", () => {
       "Yes, within 30 days.", "AI summary of the points below, to be checked", "The notice is written.", "From the contract, words found on the page"]);
   });
 
+  it("a label stands under its own part, before the next part's heading, and a doubt is said in each part", () => {
+    const lines = ["## Rule", "The notice is written.", "", "## Advice", "Send it early.", "", "## Cost", "It costs 5.", "", "## Time", "It takes 6."];
+    const doubt = "unverified, needs confirmation";
+    const { container } = render(<Markdown text={lines.join("\n")} evidenceSections={[rec(lines, 1, "verified contract fact"), rec(lines, 7, doubt), rec(lines, 10, doubt)]} />);
+    const seen = [...container.querySelectorAll("h1,h2,h3,h4,h5,h6,p")].map((p) => p.textContent);
+    expect(seen).toEqual(["Rule", "The notice is written.", "From the contract, words found on the page", "Advice", "Send it early.",
+      "Cost", "It costs 5.", "Not confirmed: check before using", "Time", "It takes 6.", "Not confirmed: check before using"]);
+  });
+
   it("a long first paragraph is prose, not the answer in one sentence", () => {
     const { container } = render(<Markdown text={"word ".repeat(80)} />);
     expect(container.querySelector(".answer-lead")).toBeNull();

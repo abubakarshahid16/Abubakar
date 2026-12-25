@@ -51,6 +51,13 @@ describe("an answer is read first", () => {
     for (const w of warnings) expect(how).not.toContainElement(screen.getByText(w));
   });
 
+  it("keeps an early stop in sight, also inside the line that says how it was made", () => {
+    const line = "Investigated with the Claude app: 1 question(s); it stopped early: time.";
+    show(message({ notices: [line] }));
+    expect(screen.getAllByText(line)).toHaveLength(1);
+    expect(screen.getByText("How I got this").closest("details")).not.toContainElement(screen.getByText(line));
+  });
+
   it("offers to try again in sight when nothing was answered", () => {
     const onRetry = vi.fn();
     show(message({ answer_type: "model_unavailable", text: null, notices: [], suggestions: [], payload: {} }), { onRetry });

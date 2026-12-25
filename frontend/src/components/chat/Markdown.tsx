@@ -31,7 +31,7 @@ type Block =
   | { kind: "rule" }
   | { kind: "evidence"; label: EvidenceClass; why: string | null }
   | { kind: "heading"; level: number; text: string }
-  | { kind: "list"; ordered: boolean; items: string[] }
+  | { kind: "list"; ordered: boolean; items: string[]; start?: number }
   | { kind: "paragraph"; lines: string[] };
 
 /** A first paragraph longer than this is prose, not the answer in one sentence. */
@@ -43,7 +43,7 @@ const HEADING = /^\s*(#{1,3})\s+(.*)$/;
 export function blocksOf(text: string, evidenceSections?: readonly ChatEvidenceSection[] | null): Block[] {
   const blocks: Block[] = [];
   let paragraph: string[] = [];
-  let list: { ordered: boolean; items: string[] } | null = null;
+  let list: { ordered: boolean; items: string[]; start?: number } | null = null;
   const flush = () => {
     if (paragraph.length) blocks.push({ kind: "paragraph", lines: paragraph });
     if (list) blocks.push({ kind: "list", ...list });
@@ -122,7 +122,7 @@ export function blocksOf(text: string, evidenceSections?: readonly ChatEvidenceS
     } else if (bullet || numbered) {
       const ordered = Boolean(numbered);
       if (paragraph.length || (list && list.ordered !== ordered)) flush();
-      if (!list) list = { ordered, items: [] };
+      if (!list) list = { ordered, items: [], start: ordered ? Number(/\d+/.exec(line)?.[0]) || 1 : undefined }; // a list a label divides goes on counting
       list.items.push((bullet ?? numbered)![1]);
     } else if (list && /^\s{2,}/.test(raw)) {
       // an indented continuation of the previous point
@@ -307,7 +307,7 @@ export function Markdown({
         if (b.kind === "list") {
           const List = b.ordered ? "ol" : "ul";
           return (
-            <List key={i} className={`${b.ordered ? "list-decimal" : "list-disc"} space-y-1 ps-6 marker:text-slateish-500`}>
+            <List key={i} {...(b.ordered && (b.start ?? 1) > 1 ? { start: b.start } : {})} className={`${b.ordered ? "list-decimal" : "list-disc"} space-y-1 ps-6 marker:text-slateish-500`}>
               {b.items.map((item, j) => (
                 <li key={j}>
                   <Inline text={item} onCite={onCite} activeSource={activeSource} verified={verified} />

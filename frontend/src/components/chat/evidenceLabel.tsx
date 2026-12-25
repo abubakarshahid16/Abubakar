@@ -94,6 +94,12 @@ export function quietLabels<B extends { kind: string }>(blocks: readonly B[]): B
   }
   return parts.flatMap(({ label, body }, i) => {
     if (!label) return parts.length > 1 && body.some((b) => b.kind !== "heading") ? [...body, SUMMARY as unknown as B] : body;
-    return parts[i + 1]?.label?.label === label.label ? body : [...body, label];
+    // the server labels the first line under a heading, so the next part's own heading still stands at the end of this one: the label goes before it
+    let read = false;
+    const at = body.findIndex((b) => (b.kind === "heading" || b.kind === "rule" ? read : ((read = true), false)));
+    const own = at < 0 ? body : body.slice(0, at);
+    // a repeated doubt is said each time; any other once, at the end of the last of its lines
+    if (at < 0 && label.label !== UNCONFIRMED && parts[i + 1]?.label?.label === label.label) return body;
+    return [...own, label, ...body.slice(own.length)];
   });
 }

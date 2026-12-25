@@ -432,17 +432,16 @@ def test_a_paper_titled_with_a_bare_word_is_named_by_its_file():
 
 
 @pytest.mark.parametrize("question, goes, web", (
-    ("What are the delay penalties and is there a maximum?", True, False), ("Which valves must be fire safe tested, and to which standard?", True, False),
+    ("What are the delay penalties and is there a maximum?", True, False), ("How long is the warranty period?", True, False), ("Which valves must be fire safe tested, and to which standard?", True, False),
     ("What are the delay penalties and is there a maximum?", False, True), ("Which colour does the painting document name?", False, False),
 ))  # fmt: skip
 def test_a7_the_chat_page_hands_what_the_contract_or_a_standard_settles_to_the_same_reader(monkeypatch, question, goes, web):
     asked, stack = [], contextlib.ExitStack()
     monkeypatch.setattr(chat_continuation, "current_app_turn", lambda: chat_continuation.AppTurn(frozenset({"spec"}), 0, stack))
-    monkeypatch.setattr(chat_analyst, "answer", lambda typed, **kw: asked.append(typed) or chat_analyst._says(typed, chat_analyst.BUSY if question.startswith("Which") else "read"))
+    monkeypatch.setattr(chat_analyst, "answer", lambda typed, **kw: asked.append(typed) or chat_analyst._says(typed, chat_analyst.BUSY if question.startswith("Which") else "not signed in"))
     monkeypatch.setattr("app.chat_agentic.for_turn", lambda *a, **k: 1 / 0)  # the next way reached: this test ends there
     made = chat.create_conversation(owner_user_id="u1")["id"]
-    ends = goes and not question.startswith("Which")  # busy with somebody else's question: this one goes on to the investigation
-    with stack, pytest.raises(ZeroDivisionError) if not ends else contextlib.nullcontext():
+    with stack, pytest.raises(ZeroDivisionError):  # busy, or away: it goes on to the investigation, never ends there
         chat.ask(made, question, tier="generated", model="claude", allowed_document_ids=frozenset({"spec"}), web=web)
     assert bool(asked) is goes
 

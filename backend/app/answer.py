@@ -1230,7 +1230,7 @@ _QUOTE_BEFORE_MARKER = re.compile(
 
 
 #: What stands inside a source mark: a quoted passage, or a source number (S7) that opens the mark, follows a separator, or stands before a quote.
-_MARK_PART = re.compile(r'["\u201c]([^"\u201c\u201d]{1,900})["\u201d]|(?<![\w-])S(\d{1,3})(?!\w)')
+_MARK_PART = re.compile(r'["\u201c]([^"\u201c\u201d]{1,900})["\u201d]|(?<![\w-])S(\d{1,3})(?!\w)|(?<=[\s,;:])\'([^\'\n]{8,900})\'(?=[\s,;\]])')
 #: Several numbers at the start of a mark: "S1, S2", "S1 and S2", "S1-S3".
 _MARK_LIST = re.compile(r"S\d{1,3}(?:[ \t]{0,3}(?:,|;|&|and|to|-|\u2013)[ \t]{0,3}S\d{1,3}(?!\w)){0,20}")
 _MARK_RANGE = re.compile(r"S(\d{1,3})[ \t]{0,3}(?:to|-|\u2013)[ \t]{0,3}S(\d{1,3})")
@@ -1247,7 +1247,7 @@ _NEXT_MARK = re.compile(r'(["\u201d])[ \t]{0,3}(?:[,;&]|and)[ \t]{0,3}(S\d{1,3}[
 
 def _clean_mark(m: re.Match) -> str:
     mark = m.group(0)
-    if len(_ANY_QUOTE.findall(mark)) < 2 and _QUOTED_CITATION.fullmatch(mark):
+    if len(_MARK_PART.findall(mark)) < 3 and _QUOTED_CITATION.fullmatch(mark):
         return mark
     listed = _MARK_LIST.match(mark, 1)
     head = listed.group(0)
@@ -1262,11 +1262,13 @@ def _clean_mark(m: re.Match) -> str:
         if part.group(2):
             if re.match(r'[ \t]{0,3}[:,]?[ \t]{0,3}["\u201c]', mark[part.end():]):
                 at = int(part.group(2))
+            else:  # a source with no quote of its own: a mark of its own, to be checked like any other
+                said.append(int(part.group(2)))
         else:
-            quotes.append((at, part.group(1)))
+            quotes.append((at, part.group(1) or part.group(3)))
     if not any(len(re.findall(r"\w+", q)) >= 3 for _n, q in quotes):
         quotes = []  # a title such as Schedule "H" names the source, it quotes nothing
-    out = [f"[S{n}]" for n in said if all(n != q[0] for q in quotes)]
+    out = [f"[S{n}]" for n in dict.fromkeys(said) if all(n != q[0] for q in quotes)]
     return " ".join(out + [f'[S{n} "{q}"]' for n, q in quotes])
 
 

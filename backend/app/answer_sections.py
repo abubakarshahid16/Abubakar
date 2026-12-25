@@ -375,6 +375,11 @@ class Section:
     def troubled(self) -> bool:
         return bool(self.failed or self.unresolved or self.unchecked or self.unquoted)
 
+    def standing(self) -> tuple[bool, bool]:
+        """(something is wrong with it, something of it is proved): only lines alike in both are one part, so a line that proves nothing never
+        stands under its neighbour's "verified"."""
+        return self.troubled(), bool(self.verified or self.picture)
+
     def take(self, other: Section) -> None:
         """`other`'s content joins this one."""
         for f in ("verified", "picture", "failed", "unchecked", "unquoted", "unresolved"):
@@ -439,7 +444,7 @@ def by_line(sections: list[Section], lines: list[int]) -> tuple[list[Section], l
     out: list[Section] = []
     place: list[int] = []
     for n, s in enumerate(sections):
-        joins = n > 0 and home[n] == home[n - 1] and (home[n] not in troubled or s.troubled() == sections[n - 1].troubled())
+        joins = n > 0 and home[n] == home[n - 1] and (home[n] not in troubled or s.standing() == sections[n - 1].standing())
         if joins:
             out[-1].take(s)
         else:
