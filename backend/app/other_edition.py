@@ -147,7 +147,7 @@ def _paper(path: str, document_id: str, _stamp: str | None) -> Words:
     from .db import connect
 
     return words_of(_own_lines(connect().execute(
-        "SELECT p.page_no, CASE WHEN p.needs_ocr AND o.text IS NOT NULL THEN o.text ELSE p.text END FROM pages p"
+        "SELECT p.page_no, CASE WHEN p.needs_ocr AND trim(coalesce(o.text, '')) <> '' THEN o.text ELSE p.text END FROM pages p"
         " LEFT JOIN page_ocr o ON o.document_id = p.document_id AND o.page_no = p.page_no WHERE p.document_id = ? ORDER BY p.page_no",
         (document_id,)).fetchall()))  # fmt: skip  # a scanned page keeps its words in page_ocr
 
