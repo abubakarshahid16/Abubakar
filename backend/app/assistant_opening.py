@@ -43,6 +43,11 @@ def _after(text: Any, at: datetime) -> bool:
     return (when if when.tzinfo else when.replace(tzinfo=UTC)) > at
 
 
+def _past(held: list[dict]) -> list[dict]:
+    """Past the reply date and nothing sent, as far as the app knows: without a reply, or with one that is only written (the Letters page's headline)."""
+    return [r for r in held if r["side"] != letters.OUT and r["days_late"] and r["state"] in (letters.OPEN, letters.WRITTEN)]
+
+
 def _waiting(scope, today: date) -> tuple[list[dict], list[dict]]:
     """(the letters the person may open, those of the contractor that need our reply), as the Letters page counts them."""
     rows = letters.overview(scope, today)["rows"]
@@ -69,7 +74,7 @@ def changes(rows: list, held: list[dict], scope, since: datetime, today: date) -
     if came:
         said.append(_n(len(came), "new letter", "new letters"))
     late = sum(1 for r in rows if r.owed and (left := r.line["days_left"]) is not None and left < 0 and day and (today - day).days >= -left)
-    late += sum(1 for r in held if r["days_late"] and r["side"] != letters.OUT and r["state"] == letters.OPEN and day and (today - day).days >= r["days_late"])
+    late += sum(1 for r in _past(held) if day and (today - day).days >= r["days_late"])
     if late:
         said.append(_n(late, "more is past its date", "more are past their date"))
     ours = {r.row["id"] for r in rows if r.owed}
@@ -80,31 +85,32 @@ def changes(rows: list, held: list[dict], scope, since: datetime, today: date) -
     return said
 
 
-def steps(rows: list, wanting: list[dict]) -> list[dict]:
+def steps(rows: list, wanting: list[dict], past_letters: list[dict]) -> list[dict]:
     """What waits, the most pressing first: the kind with the most past their date, then what is due today, then what is open."""
     late = [-r.line["days_left"] for r in rows if chat_queries._has(chat_queries.OVERDUE, r)]
     due = sum(1 for r in rows if r.owed and r.line["days_left"] == 0)
-    late_letters = [r["days_late"] for r in wanting if r["days_late"]]
-    money = sum(1 for r in wanting if r["days_late"] and r["kind"] == "contract")
+    late_letters = [r["days_late"] for r in past_letters]
+    money = sum(1 for r in past_letters if r["kind"] == "contract")
+    written = sum(1 for r in past_letters if r["state"] == letters.WRITTEN)
     past = []
     if late:
         past.append((len(late), max(late), {"text": f"{_n(len(late), 'contractor question is', 'contractor questions are')} overdue", "ask": LATE}, ""))
     if late_letters:
-        past.append((len(late_letters), max(late_letters), {"text": f"{_n(len(late_letters), 'letter from the contractor is', 'letters from the contractor are')} past the reply date", "ask": LETTERS_LATE},
-                     f"; {money} {'is' if money == 1 else 'are'} about contract, money or claims" if money else ""))  # fmt: skip
+        past.append((len(late_letters), max(late_letters), {"text": f"{_n(len(late_letters), 'letter past its date still waits', 'letters past their date still wait')} for an answer", "ask": LETTERS_LATE},
+                     f"; {money} {'is' if money == 1 else 'are'} about contract, money or claims" * bool(money) + f"; {written} {'has' if written == 1 else 'have'} a reply that is written and not sent" * bool(written)))  # fmt: skip
     out = []
     for count, longest, step, more in sorted(past, key=lambda p: (-p[0], -p[1])):
         waited = f"It is {_n(longest, 'day', 'days')} late" if count == 1 else f"The longest is {_n(longest, 'day', 'days')} late"
         out.append(step | {"late": True, "why": f"{waited}{more}. Start there, and {CHECK_FIRST}."})
     if due:
         out.append({"text": f"{_n(due, 'contractor question is', 'contractor questions are')} due today", "ask": "Which queries are due today?", "late": False, "why": "The last day to answer in time."})
-    if (left := len(wanting) - len(late_letters)) > 0:
-        out.append({"text": f"{_n(left, 'letter needs', 'letters need')} our reply{' and is not late' if left == 1 and late_letters else ' and are not late' if late_letters else ''}", "ask": LETTERS_OPEN, "late": False, "why": "By what the app knows, no reply went out."})
+    if (left := sum(1 for r in wanting if not r["days_late"])) > 0:
+        out.append({"text": f"{_n(left, 'letter needs', 'letters need')} our reply{'; no known date has passed' if late_letters else ''}", "ask": LETTERS_OPEN, "late": False, "why": "By what the app knows, no reply went out."})
     if len(past) > 1:
         out[0]["why"] = f"More of these are late than anything else. {out[0]['why']}" if past[0][0] != past[1][0] else out[0]["why"]
     check = sum(1 for r in rows if r.status == inbox.AWAITING)
     if check and not out:
-        out.append({"text": f"{_n(check, 'reply waits', 'replies wait')} for an engineer to check", "ask": "Which replies must an engineer check?", "late": False, "why": "No question, and no letter without a reply, is past its date, so this comes first."})
+        out.append({"text": f"{_n(check, 'reply waits', 'replies wait')} for an engineer to check", "ask": "Which replies must an engineer check?", "late": False, "why": "No question and no unanswered letter is past its date, so this comes first."})
     return out
 
 
@@ -151,7 +157,7 @@ def opening(rows: list, scope, page: str | None, since: str | None, figures: lis
     rows = [r for r in rows if not r.test]
     held, wanting = _waiting(scope, today)
     # on their own page the letters are its own words, said above
-    order = steps(rows, [] if page == "letters" else wanting)
+    order = steps(rows, *(([], []) if page == "letters" else (wanting, _past(held))))
     first, also = (order[0], order[1:3]) if order else (None, [])
     at = moment(since)
     used = {s["ask"] for s in (*([first] if first else []), *also)} | {f["ask"] for f in figures}

@@ -35,10 +35,10 @@ def test_the_first_step_is_where_most_is_late_letters_included(held):
     late = next(f["count"] for f in chat_queries.brief(user_id="u1", readable=frozenset())["figures"] if f["key"] == "overdue")
     got = _open()
     assert got["first_ask"] == "What is overdue?" and "letter" not in str(got["also"]) + got["first_why"]
-    held += [_letter(late=9, kind="contract"), *[_letter(late=2) for _ in range(late)], _letter(), _letter(late=99, state=letters.WRITTEN), _letter(side=letters.OUT)]
+    held += [_letter(late=9, kind="contract"), *[_letter(late=2) for _ in range(late)], _letter(), _letter(late=4, state=letters.WRITTEN), _letter(late=99, state=letters.CONFIRM), _letter(side=letters.OUT)]
     got = _open()
-    assert got["first"] == f"{late + 1} letters from the contractor are past the reply date." and got["first_ask"] == "Which letters are late?" and got["first_late"]
-    assert got["first_why"].startswith("More of these are late than anything else. The longest is 9 days late; 1 is about contract, money or claims. Start there, and check first")
+    assert got["first"] == f"{late + 2} letters past their date still wait for an answer." and got["first_ask"] == "Which letters are late?" and got["first_late"]
+    assert got["first_why"].startswith("More of these are late than anything else. The longest is 9 days late; 1 is about contract, money or claims; 1 has a reply that is written and not sent. Start there, and check first")
     assert got["also"][0]["ask"] == "What is overdue?" and got["also"][0]["late"]
     assert "Which letters are late?" not in got["asks"] and not {f["ask"] for f in chat_queries.brief(user_id="u1")["figures"]} & set(got["asks"])
 
@@ -53,9 +53,9 @@ def test_with_nothing_late_it_says_so(held):
     with db.connect() as conn:
         conn.execute("UPDATE technical_queries SET due_at='2027-06-01'")
     rows = [r for r in chat_queries._rows("u1", False, frozenset()) if not chat_queries._has(chat_queries.OVERDUE, r) and r.line["days_left"] != 0]
-    (step,) = assistant_opening.steps(rows, [])
-    assert step["ask"] == "Which replies must an engineer check?" and step["why"].startswith("No question, and no letter without a reply, is past") and not step["late"]
-    assert assistant_opening.steps([], []) == []
+    (step,) = assistant_opening.steps(rows, [], [])
+    assert step["ask"] == "Which replies must an engineer check?" and step["why"].startswith("No question and no unanswered letter is past") and not step["late"]
+    assert assistant_opening.steps([], [], []) == []
 
 
 def test_what_is_new_since_the_last_visit(held, monkeypatch):

@@ -141,7 +141,9 @@ def _letters(scope, today) -> dict:
         said = f" {_n(len(late), 'is', 'are')} past the reply date, the longest by {_n(late[0]['days_late'], 'day', 'days')}" if late else " None is past a reply date the app knows"
         points.append({"text": f"{_n(len(wanting), 'has', 'have')} no reply that the app knows.{said}: {named}." if late else f"{_n(len(wanting), 'has', 'have')} no reply that the app knows: {named}.{said}.", "to": "/technicalQueries?kind=LETTER"})
     if found or written:
-        parts = [p for p in (f"{found} with a reply found that a person must confirm" if found else "", f"{written} with a reply written and not sent" if written else "") if p]
+        behind = sum(1 for r in came if r["state"] == letters.WRITTEN and r["days_late"])
+        past = "" if not behind else ", past its date" if written == 1 else f", {behind} of them past the date"
+        parts = [p for p in (f"{found} with a reply found that a person must confirm" if found else "", f"{written} with a reply written and not sent{past}" if written else "") if p]
         points.append({"text": f"There {'is' if found + written == 1 else 'are'} also {' and '.join(parts)}.", "to": "/technicalQueries?kind=LETTER"})
     head = f"{_n(len(wanting), 'letter needs', 'letters need')} our reply." if wanting else "No letter from the contractor waits for our reply, by what the app knows."
     return {"head": f"The app holds {_n(len(rows), 'letter', 'letters')}. {head}", "points": points, "named": [r["document_id"] for r in rows if r["document_id"]]}
