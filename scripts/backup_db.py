@@ -13,6 +13,8 @@ recreating the exact three-file trap - hence the DELETE-mode fold below.
 WHAT IT COSTS (owner, 25 Dec 2026: the disk was full of backups). The database is 9 GB. The first backup of a day in a folder is a full
 copy with blocks of its own, so that one bad block of the disk cannot spoil every backup. Each further one that day is a CLONE where the
 disk can make one (`_clone`): it shares the blocks that did not change, is a whole file of its own, and is verified the same way.
+NEVER beside a working app: on 25 Nov 2026 the server died in SQLite's reader of the -wal 3 s after its files had been cloned. While any
+program, this one included, has the database open, the copy is made by SQLite as before, and takes its full room.
 
 Usage:
   python scripts/backup_db.py backup  backend/data/rag_intelligence.sqlite  <backup_dir>
@@ -24,6 +26,7 @@ import datetime as _dt
 import os
 import pathlib
 import sqlite3
+import subprocess
 import sys
 
 
@@ -78,7 +81,11 @@ def backup(live_path: str, backup_dir: str, *, throwaway: bool = False) -> str:
     dest_file = _reserve_name(destination, stamp)
     dest_path = str(dest_file)
     full_today = destination / f"full-copy-{stamp[:8]}.txt"
-    cloned = (throwaway or _names_a_backup(full_today)) and _clone(source.resolve(), dest_file)
+    cloned = False
+    if throwaway or _names_a_backup(full_today):
+        src.close()  # our own look at the tables must not be open either
+        cloned = _nobody_has_it_open(source.resolve(), dest_file) and _clone(source.resolve(), dest_file)
+        src = sqlite3.connect(f"{source.resolve().as_uri()}?mode=ro", uri=True)
     dest = sqlite3.connect(dest_path)
     if not cloned:
         with dest:
@@ -107,6 +114,20 @@ def _names_a_backup(note: pathlib.Path) -> bool:
     except OSError:
         return False
     return bool(name) and (note.parent / name).is_file()
+
+
+def _nobody_has_it_open(source: pathlib.Path, ours: pathlib.Path) -> bool:
+    """True only when the system says that no process has the database, its -wal or its -shm open. `ours` is held open meanwhile and must
+    be in the answer, so that an answer that saw nothing is never taken for "nobody". (The database itself is not opened for this: closing
+    a second handle would drop the locks of a connection in this process.)"""
+    files = [str(f) for f in (source, source.with_name(source.name + "-wal"), source.with_name(source.name + "-shm")) if f.exists()]
+    try:
+        with ours.open("rb"):
+            said = subprocess.run(["lsof", "-n", "-P", "-w", "-F", "pfn", "--", str(ours), *files], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    names = {os.path.realpath(line[1:]) for line in said.stdout.splitlines() if line.startswith("n")}
+    return names == {os.path.realpath(ours)}
 
 
 def _clonefile(source: pathlib.Path, target: pathlib.Path) -> None:
