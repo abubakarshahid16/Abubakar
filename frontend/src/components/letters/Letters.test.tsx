@@ -6,7 +6,7 @@ import type { Letter, Letters } from "../../api/letters";
 const api = vi.hoisted(() => ({ list: vi.fn(), read: vi.fn(), load: vi.fn(), choose: vi.fn(), reply: vi.fn(), asks: vi.fn() }));
 vi.mock("../../api/letters", async (original) => ({ ...(await original<object>()), lettersApi: api }));
 import { LettersList } from "./LettersList";
-import { calmTitle, tasks, trend, weeks, type Week } from "./letterWords";
+import { calmTitle, tasks, trend, unsentReplies, weeks, type Week } from "./letterWords";
 
 const letter = (n: number, more: Partial<Letter> = {}): Letter => ({
   letter: `99001-ABCDE-XYZ-L-${n}`, reference: `99001-ABCDE-XYZ-L-000${n}`, side: "in", subject: `MATTER ${n}`, dated: "2031-12-01", date_doubt: false, unread: false, with_question: false, kind: "technical",
@@ -190,6 +190,15 @@ it("claims nothing it does not know: no side, no date, no letter that may be ope
   render(<LettersList />);
   expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("No letter that you may open");
   expect(screen.getByText(/holds 5 letters you may not open/)).toBeTruthy();
+});
+
+it("says how many replies of ours the letters with a written reply wait for", async () => {
+  const waits = (n: number, ...to: string[]) => letter(n, { state: "Reply written, not sent", replies: to.map((r) => ({ letter: r, reference: r, link: "confirmed", step: "Reply written, not sent", document_id: null })) });
+  api.list.mockImplementation(() => ok({ ...DATA, rows: [letter(15), waits(20, "R-1"), waits(21, "R-1", "R-2"), waits(22, "R-2")] }));
+  render(<LettersList />);
+  expect((await screen.findByTestId("letters-written-line")).textContent).toBe("3 more wait only for 2 replies of ours, which are written but not signed and sent. The contractor still has no answer.");
+  expect(screen.getByRole("button", { name: "Get 2 written replies signed and sent: that answers 3 letters" })).toBeTruthy();
+  expect(unsentReplies([waits(20, "R-1"), letter(23, { state: "Reply written, not sent" })])).toBeNull();
 });
 
 it("does not promise that nothing is late while a written reply is still past its date", async () => {

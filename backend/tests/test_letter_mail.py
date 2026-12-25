@@ -160,6 +160,9 @@ def test_a_mail_that_may_hold_a_question_stays_with_the_questions(files, subject
         "This e-mail is confidential and for the recipient only. Please advise the wall thickness.",
         "Is MS pipe in our contract",
         "Is this in our contract",
+        "Letter attached. Our contract",
+        "This e-mail is confidential and for the recipient only; send the pump curves",
+        "This e-mail is confidential and for the recipient only: send the pump curves",
         "Dear Eng. Confirm",
         " \n ",
     ],
@@ -175,11 +178,18 @@ def test_a_question_written_in_the_mail_itself_keeps_it_with_the_questions(body)
         "Dear Mr. Example,\n\nPlease find attached our letter for your records.\n\nBest regards,\nSender\nProject Manager, Vendor\nTel. +00 000 000",
         f"Dear Sir,\nKindly find the attached letter {LETTER}.\nRegards\n\nThis e-mail is confidential and meant for the recipient only.",
         "Please acknowledge receipt.",
+        "Letter attached.\nRegards\nContracts Manager",
         None,
     ],
 )
 def test_a_covering_mail_is_no_question(body):
     assert _bring(_mail({f"{LETTER}.pdf": PAPER}, "Our letter", body=body))["letter"] == A + "31"
+
+
+def test_a_word_that_asks_is_never_taken_for_a_part_of_the_senders_name():
+    assert LM._covers("Letter attached. Regards Example", "Example <approval.review@example.com>")
+    assert not LM._covers("Letter attached for approval", "Example <approval.review@example.com>")
+    assert not LM._covers("Letter for your review", "Review Team <a@example.com>")
 
 
 def test_our_own_letter_by_mail_stands_under_its_own_number_not_under_the_one_it_answers():
