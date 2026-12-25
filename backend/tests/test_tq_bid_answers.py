@@ -167,3 +167,26 @@ def test_the_writer_and_the_look_through_use_the_forms_own_item_numbers():
     system = " ".join(technical_query_agent.SYSTEM.split())
     assert "Take the requests and their numbers from the contractor's own form" in system
     assert "Read the drawing's own notes too" in system
+
+
+def test_the_session_that_opens_the_papers_gets_them_too_and_they_prove_no_number(library, monkeypatch):  # noqa: F811
+    """25 Dec 2026: 14 of 41 approved answers rest on a bid answer, and the session wrote twice that none was found."""
+    from app import claude_approved
+    from app import technical_query_direct as D
+
+    from .test_tq_direct import PLAN, TESTED, draft, letter, played
+
+    item, readable = library
+    _record()
+    monkeypatch.setattr(technical_query_auto, "items_of_question", lambda question: ["Can the orchard fence be of willow?"])
+    seen: list = []
+    made = draft(item, readable, played(letter([PLAN, TESTED], evaluation="Use 41 pieces of oak [S1]."), seen=seen))
+    task = seen[0]["task"]
+    assert "document_id spec, page 4: 41 Bidder query" in task and "oak from there" in task and D.BID_ANSWERS.split("{")[0] in task
+    assert any("41" in line and "stand on no page" in line for line in made["unresolved"])  # beside the task: no proof of a number
+    # a paper the gate keeps back is not shown, and a fault never costs the reply
+    monkeypatch.setattr(claude_approved, "refusal", lambda: ("blocked", "invented") if "spec" in claude_approved.carried() else None)
+    gate = D._Gate(item["id"], "u1")
+    assert D.bid_answers(item, "x", frozenset(readable), gate) == "" and "spec" not in gate.given
+    monkeypatch.setattr(B, "nearest", lambda *a: 1 / 0)
+    assert D.bid_answers(item, "x", frozenset(readable), gate) == ""

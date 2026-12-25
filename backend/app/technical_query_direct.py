@@ -36,7 +36,7 @@ from .db import connect
 log = logging.getLogger(__name__)
 
 STEP = "tq-direct"
-PROMPT_VERSION = "tq-direct-v7"
+PROMPT_VERSION = "tq-direct-v8"
 #: The longest one reply may take (seconds). The test's replies took 2 to 7 minutes.
 SECONDS = 20 * 60.0
 
@@ -88,6 +88,10 @@ Put [S1], [S2] after each sentence that rests on a source, letter and notes alik
 FORM = "The query is below: its e-mails and attachments, with what was read from their pictures."
 OPEN = "These attachments are also documents you may open with the tools, to see their pages as pictures: {ids}."
 IN_FORCE = "Contract papers held in more than one revision; the ones in force are:\n{names}\nOlder ones are left out of the library you see."
+#: COMPANY's answers to bidders beside the task, and how much of each.
+BID_ANSWERS = """COMPANY'S WRITTEN BID ANSWERS NEAREST THIS SUBJECT (chosen by code from the contract's record of clarifications, often in other words than the query's). Read each one to its answer. One on the same item or the same question is COMPANY's decision for this contract: open its page, name it in the letter with its number, and rest the decision on it. Leave out those about something else. They are not all the answers: search the record again in other words when a point is still open, and never write that no bid answer was found before you have done both.
+{answers}"""
+BID_CHARS = 1200
 FACTS = "Noted for this project, not confirmed by COMPANY. Open the paper a line names, check it there, and never give a line as COMPANY's word:\n{facts}"
 
 _HEADS = {"evaluation": r"company evaluation", "resolution": r"resolution\s*/?\s*(?:and\s+)?instructions?", "notes": r"(?:internal|engineer['\u2019]?s) notes?|notes? (?:for|to) [\w '\u2019]{0,40}engineer(?: \(not sent\))?|notes? \(not sent\)", "sources": r"sources"}
@@ -376,6 +380,31 @@ def writer_facts() -> tuple[str, ...]:
     return tuple(" ".join(x.split())[:500] for x in _local("writer_facts")[:12])
 
 
+def bid_answers(item: dict[str, Any], question: str, readable: frozenset[str], gate) -> str:
+    """COMPANY's written answers to the bidders nearest this query, chosen by code (`technical_query_bid_answers`), each with the page to open.
+    Why (25 Dec 2026): 14 of 41 approved answers rest on one, and twice the session wrote that none was found; the words of the query are not the
+    words of the record. A help: "" when the contract holds no record or it cannot be read (logged by its class)."""
+    from . import technical_query_auto
+    from . import technical_query_bid_answers as B
+    from .technical_query_contracts import contracts_in_use
+    from .technical_query_items import lead_of
+
+    try:
+        contracts = sorted(gate.lets_out(frozenset(contracts_in_use(readable))))
+        with connect() as conn:
+            found = B.nearest(conn, contracts, str(item.get("subject") or ""), lead_of(question), technical_query_auto.items_of_question(question) or [question])
+        given = gate(frozenset(e["document_id"] for e in found)) if found else frozenset()
+    except Exception as exc:  # noqa: BLE001 - a help, never a reason to lose the reply
+        log.info("technical query: the answers to bidders were not listed (%s)", type(exc).__name__)
+        return ""
+    shown = []
+    for e in found:
+        if e["document_id"] in given:
+            text = " ".join(e["text"].split())
+            shown.append(f"- document_id {e['document_id']}, page {e['page_start']}: {text if len(text) <= BID_CHARS else text[:BID_CHARS].rsplit(' ', 1)[0] + ' [goes on: open the page]'}")
+    return BID_ANSWERS.format(answers="\n".join(shown)) if shown else ""
+
+
 def _progress(query_id: str, stop: threading.Event, began: float):
     """The query page's own "being written" line and its Stop button (`technical_query_agent.progress`, `.stop`)."""
     from .technical_query_agent import Investigation as I
@@ -430,7 +459,7 @@ def written(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
     asked = f"{item.get('subject') or ''}\n{question}"
     own_number = f"{item.get('ref_type')}-{item.get('ref_number')}"
     earlier, examples = company_way_of_deciding.examples(asked, own_number, admin=access.is_admin(user_id), leave_out=company_way_of_deciding.numbers_in(item.get("subject") or ""))
-    whole = "\n\n".join(p for p in (company_way_of_deciding.WAY, earlier, task, remark) if p)
+    whole = "\n\n".join(p for p in (company_way_of_deciding.WAY, earlier, task, bid_answers(item, question, scope.readable, gate), remark) if p)
     stop = threading.Event()
     shown, heard = _progress(query_id, stop, time.monotonic())
     with shown():

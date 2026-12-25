@@ -127,4 +127,4 @@ def test_the_brief_and_the_way_say_the_same():
     # of two readings the one that keeps the requirement; a point of another query is not settled; the contractor's design stays the contractor's
     assert "the plain reading of the paper" not in brief and "the reading that keeps the paper's requirement" in brief
     assert "a hazard or a safety condition is still stated" in brief and "it does not fix the value itself" in brief and "is a starting point, never final" in way
-    assert D.PROMPT_VERSION == "tq-direct-v7"
+    assert D.PROMPT_VERSION == "tq-direct-v8"
