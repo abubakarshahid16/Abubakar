@@ -51,8 +51,8 @@ describe("the new look on the Dashboard (owner's notes)", () => {
     const buttons = within(nav).getAllByRole("button").filter((b) => b.getAttribute("title"));
     expect(buttons.map((b) => b.textContent)).toEqual([
       "Dashboard", "AI Submittal Review", "Documents", "Standards Library", "Analysis Hub", "Chat", "CRS & Reports",
-      "Deliverables", "Files being read", "Technical Queries and CFCs", "Administration",
-    ]); // the owner's 11 items (Administration for an admin reader)
+      "Deliverables", "Files being read", "Technical Queries and CFCs", "Letters", "Administration",
+    ]); // the owner's 11 items, and the letters' own line (Administration for an admin reader)
     for (const b of buttons) expect(b.querySelector("svg")).not.toBeNull();
     expect(buttons[0]).toHaveAttribute("title", "Overview of your work");
     expect(within(nav).queryByText("Overview of your work")).toBeNull(); // not a second grey line

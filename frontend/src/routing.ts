@@ -114,8 +114,12 @@ export function isRoutableView(view: string): view is ViewId {
   return ROUTABLE_VIEWS.has(view);
 }
 
-export function titleForView(view: ViewId): string {
-  return `${titles[view]} · RAG Intelligence System`;
+/** The letters' list on the page of the questions (owner, 25 Dec 2026: a third type there). */
+export const LETTERS = "?kind=LETTER";
+export const asksLetters = (search: string): boolean => new URLSearchParams(search).get("kind")?.toUpperCase() === "LETTER";
+
+export function titleForView(view: ViewId, search = ""): string {
+  return `${view === "technicalQueries" && asksLetters(search) ? "Letters" : titles[view]} · RAG Intelligence System`;
 }
 
 export function parseRoute(pathname: string): AppRoute {
