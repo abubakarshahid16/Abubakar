@@ -1084,6 +1084,12 @@ def library_citations(library: list[dict], text: str) -> dict[str, dict]:
     return out
 
 
+def rule_names(names: list[str]) -> list[str]:
+    """The cited names that can be a rule: a best practice is guidance, held or not, so the submittal check neither counts it nor asks
+    for it (the general review names it with its reason)."""
+    return [n for n in names if not evidence_authority.is_guidance({"document_number": n})]
+
+
 def missing_references(library: list[dict], referenced: list[str]) -> list[str]:
     """The standards a submittal CITES that the library does not hold.
 
@@ -1102,8 +1108,7 @@ def missing_references(library: list[dict], referenced: list[str]) -> list[str]:
     """
     missing: list[str] = []
     seen: set[str] = set()
-    # a best practice is no rule book, held or not: the review does not ask for one (the general review names it with its reason)
-    for name in (n for n in referenced if not evidence_authority.is_guidance({"document_number": n})):
+    for name in rule_names(referenced):
         key = standard_ids.key(name)
         if not key or key in seen:
             continue
@@ -1303,7 +1308,7 @@ def select(
     library = _library(allowed_document_ids)
     profile, kind_part = kind_rules.profile(submittal_document_id, allowed_document_ids)
     submittal_text = _submittal_text(submittal_document_id, allowed_document_ids)
-    referenced = datasheets.referenced_standards(submittal_text)
+    referenced = rule_names(datasheets.referenced_standards(submittal_text))
 
     governing, governing_missing = governing_standards(
         submittal_document_id, library, allowed_document_ids)

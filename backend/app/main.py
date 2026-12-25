@@ -1813,7 +1813,7 @@ def review_dashboard_figures(scope: access.AccessScope) -> dict:
                 row["text"] or "" for row in connect().execute(
                     "SELECT text FROM chunks WHERE document_id = ?",
                     (document_id,)))
-            names = datasheets_mod.referenced_standards(text)
+            names = applicability_mod.rule_names(datasheets_mod.referenced_standards(text))
             # THE SAME RULE THE CRS USES, from its one home. This inline copy
             # compared identifiers against document ids and reported every
             # cited standard missing: the tile read "21 of 21 cited standards

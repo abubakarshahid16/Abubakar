@@ -296,6 +296,7 @@ def test_a_best_practice_is_guidance_nobody_confirms_and_no_review_judges_by():
     }  # not by an administrator's upload, and not by a confirmation
     out = kept_out_books.kept_out(db.connect())
     assert out == dict.fromkeys(everything - {"rule"}, kept_out_books.GUIDANCE)
+    assert applicability.rule_names(["SABP-X-901", "SAEX-X-950"]) == ["SAEX-X-950"]  # what the counts are made of
     assert applicability.missing_references([], ["SABP-X-901", "SAEX-X-950"]) == [
         "SAEX-X-950"
     ]
