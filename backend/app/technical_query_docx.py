@@ -191,7 +191,7 @@ def _header_xml(left: str) -> str:
 
 
 def _footer_xml(label: str) -> str:
-    runs = _run(f"{label}  |  Page ") + _field("PAGE") + _run(" of ") + _field("NUMPAGES")
+    runs = _run(f"{label}  |  Page " if label else "Page ") + _field("PAGE") + _run(" of ") + _field("NUMPAGES")
     return f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr {_NS}>{_para(runs, "Footer")}</w:ftr>'
 
 

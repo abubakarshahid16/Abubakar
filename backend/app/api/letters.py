@@ -178,12 +178,13 @@ class LetterCheckAnswerOut(BaseModel):
 
 
 class LetterCheckMailOut(BaseModel):
-    """The reply mailed to COMPANY's own reviewer for a check (`letter_check_mail`), and what came back. No address."""
+    """The reply mailed to COMPANY's own reviewer for a check (`letter_check_mail`), where it went, and what came back. Only administrators read this."""
 
     at: str
     state: str  # sending / sent / failed / uncertain
     kind: str  # ready / decide
     version: int
+    to: str | None = None
     answers: list[LetterCheckAnswerOut]
 
 
@@ -192,6 +193,7 @@ class LetterCheckSendOut(BaseModel):
 
     can: bool
     why: str | None = None
+    to: str | None = None  # the one review address
 
 
 class LetterDraftOut(BaseModel):
@@ -543,4 +545,4 @@ def get_draft_file(letter: str, part: Literal["letter", "notes"] = "letter", sco
     if kept is None:
         raise HTTPException(status_code=404, detail="the app has not written this letter yet")
     make = letter_reply_docx.letter if part == "letter" else letter_reply_docx.notes
-    return _word(make(row, kept, technical_query_inbox.today()), f"{'reply-to' if row['side'] != letters.OUT else 'corrected'}-{letter}{'' if part == 'letter' else '-notes'}")
+    return _word(make(row, kept, technical_query_inbox.today()), f"{'reply-to' if row['side'] != letters.OUT else 'corrected'}-{letter}{'-notes' if part == 'notes' else '' if kept['approved_at'] else letter_reply_docx.NOT_APPROVED}")

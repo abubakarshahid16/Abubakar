@@ -8,12 +8,14 @@ from datetime import date
 from typing import Any
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from . import ai_words
+from . import ai_words, letter_form
 from . import letter_reply_checks as K
 from . import technical_query_docx as D
+from .db import connect
 
-DRAFT = "DRAFT, AI, to be checked: not approved by COMPANY"
-APPROVED = "Words approved in the app. Not valid before COMPANY's Representative signs."
+#: The letter file says nothing of the app (owner, 25 Dec 2026): that its words are not approved stands in the file's name, on the page and in the mail.
+NOT_APPROVED = "-not-approved"
+_ISSUED = "This letter is issued for the CONTRACTOR's information and necessary action."
 TEAM = "For COMPANY only, never for the contractor. AI, to be checked"
 _FOUND = {"yes": "found on the page", "picture": "read from the picture of the page, to be compared", "no": "NOT found on the page: read it yourself"}
 
@@ -39,17 +41,34 @@ def _package(body: list[str], left: str, foot: str) -> bytes:
     return out.getvalue()
 
 
-def _letter_body(row: dict[str, Any], kept: dict[str, Any], today: date) -> list[str]:
+def _open(what: str) -> str:
+    return f"[COMPANY to fill in: {what}]"
+
+
+def _pairs(rows: list[tuple[str, str]]) -> str:
+    """Label and words side by side without lines, as COMPANY's letters print them."""
+    return D._table([[D._p(k, bold=True), D._p(v)] for k, v in rows], [1700, 7660]).replace('<w:tblStyle w:val="TableGrid"/>', "", 1)
+
+
+def _letter_body(row: dict[str, Any], kept: dict[str, Any], today: date, form: letter_form.Form) -> list[str]:
+    """In the form of COMPANY's own letters. Names come from those letters; what they do not show is an open place."""
     made, own = kept["made"], kept["kind"] == "check"
-    head = [("Number", row["reference"] if own else "[COMPANY to fill in]"), ("Date", _day(today)), ("Attention", "CONTRACTOR's Representative"),
-            ("Subject", made["subject"]), ("Reference", K.clean("\n".join(made["references"])) or ("" if own else row["reference"]))]  # fmt: skip
+    reference = K.clean("\n".join(made["references"])) or ("" if own else row["reference"])
+    said = K.clean(made["letter"])
+    to = "\n".join(x for x in (form.addressee, "CONTRACTOR's Representative", form.addressee_company) if x)
+    project = "\n".join(x for x in (form.project, f"Contract No. {form.contract}" if form.contract else None) if x)
+    head = [("Letter No.", row["reference"] if own else _open("number")), ("Date", f"{today:%B} {today.day}, {today.year}"), ("Attention", to), ("Project", project),
+            ("Subject", made["subject"]), ("Reference", reference)]  # fmt: skip
+    keep = "<w:keepNext/><w:keepLines/>"
     return [
-        D._para(D._run(APPROVED if kept["approved_at"] else DRAFT), "Banner"),
-        D._table([[D._p(k, bold=True), D._p(v)] for k, v in head], [1700, 7660]),
-        D._p("Dear Sir,"),
-        *(D._p(block, md=True) for block in K.clean(made["letter"]).split("\n") if block.strip()),
-        D._p("Yours faithfully,"),
-        D._p("\n\n\nCOMPANY Representative\nName, signature and date"),
+        _pairs([(k, v) for k, v in head if v]),
+        *(D._p(block, md=True) for block in said.split("\n") if block.strip()),
+        *([] if "is issued for" in said else [D._p(_ISSUED)]),
+        D._para(D._run("Best Regards,"), extra=keep),
+        *(D._para("", extra=keep) for _ in range(3)),  # room for the signature; it never stands alone on a page
+        *(D._para(D._run(x), extra=keep + '<w:ind w:left="5200"/>') for x in (form.signatory or _open("name"), "COMPANY Representative", form.project) if x),
+        D._para("", extra=keep),
+        _pairs([("Attachment(s)", _open("titles, or N/A")), ("Reply required", "Yes \u2610   No \u2610")]),
     ]
 
 
@@ -70,7 +89,9 @@ def _notes_body(kept: dict[str, Any]) -> list[str]:
 
 
 def letter(row: dict[str, Any], kept: dict[str, Any], today: date) -> bytes:
-    return _package(_letter_body(row, kept, today), f"{row['reference']}"[:140], APPROVED if kept["approved_at"] else DRAFT)
+    with connect() as conn:
+        form = letter_form.of_company(conn)
+    return _package(_letter_body(row, kept, today, form), "", "")
 
 
 def notes(row: dict[str, Any], kept: dict[str, Any], _today: date) -> bytes:
@@ -84,8 +105,10 @@ def checks(found: list[tuple[dict[str, Any], dict[str, Any]]], unchecked: int, t
     body = [D._para(D._run("Our letters to the contractor, checked"), "Title"), D._para(D._run(TEAM), "Banner"),
             D._p(f"{len(found)} letters, checked by the app against the contract, the standards and the letters of both sides. {f'{unchecked} more of our letters with a file are not checked yet. ' if unchecked else ''}State of {_day(today)}."),
             D._table(table, [2700, 3300, 3360], header=True)]  # fmt: skip
+    with connect() as conn:
+        form = letter_form.of_company(conn)
     for r, k in found:
         body += [D._heading(r["reference"]), D._p(r["subject"] or ""), *_notes_body(k)]
         if k["made"]["result"] != K.RIGHT:
-            body += [D._heading("The letter, corrected", 2), *_letter_body(r, k, today)]
+            body += [D._heading("The letter, corrected", 2), *_letter_body(r, k, today, form)]
     return _package(body, "Our letters, checked", TEAM)

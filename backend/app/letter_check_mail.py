@@ -163,7 +163,7 @@ def compose(row: dict[str, Any], kept: dict[str, Any], *, to: str, code: str) ->
     message["Date"] = formatdate(localtime=True)
     message.set_content(Q.as_text(kind, f"Letter {name}", [p for p in parts if p[1]]))
     message.add_alternative(drawn, subtype="html")
-    message.add_attachment(letter_reply_docx.letter(row, kept, technical_query_inbox.today()), maintype="application", subtype=R.WORD_MEDIA.split("/", 1)[1], filename=f"Reply to {name}.docx")
+    message.add_attachment(letter_reply_docx.letter(row, kept, technical_query_inbox.today()), maintype="application", subtype=R.WORD_MEDIA.split("/", 1)[1], filename=f"Reply to {name}{letter_reply_docx.NOT_APPROVED}.docx")
     return message.as_bytes(policy=policy.EmailPolicy(max_line_length=998)), kind
 
 
@@ -300,7 +300,7 @@ def by_hand(row: dict[str, Any], user_id: str | None) -> dict[str, Any]:
     """May an administrator send the reply to the one stored address now? `why`: the one reason that it cannot go, in plain words."""
 
     def no(why: str) -> dict[str, Any]:
-        return {"can": False, "why": why}
+        return {"can": False, "why": why, "to": None}
 
     if not settings.letter_check_mail_enabled or not Q.allowed_here():
         return no(Q.OFF_WORDS)
@@ -320,7 +320,7 @@ def by_hand(row: dict[str, Any], user_id: str | None) -> dict[str, Any]:
         return no(f"{missing[0]} This is done on the page Administration.")
     if full:
         return no(f"{Q.MOST_A_DAY} e-mails went out today. That is the most for one day.")
-    return {"can": True, "why": None}
+    return {"can": True, "why": None, "to": Q.address_now()}
 
 
 def press(row: dict[str, Any], version: int, again: bool, user_id: str | None) -> None:
@@ -419,7 +419,7 @@ def run(client, box: dict[str, Any]) -> int:
 
 
 def shown(conn, letter: str) -> list[dict[str, Any]]:
-    """Every check of this letter's reply for its page, the newest first, with the answers. No address."""
+    """Every check of this letter's reply for its page, the newest first, where it went and the answers. For administrators only, who set the address."""
     out: list[dict[str, Any]] = []
     if not _there(conn):
         return out
@@ -427,5 +427,5 @@ def shown(conn, letter: str) -> list[dict[str, Any]]:
         if r["state"] == Q.FAILED and out:
             continue
         answers = [dict(a) for a in conn.execute("SELECT words, at FROM letter_check_answers WHERE check_id=? AND words IS NOT NULL ORDER BY at", (r["id"],))]
-        out.append({"at": r["finished_at"] or r["created_at"], "state": r["state"], "kind": r["kind"], "version": r["version"], "answers": answers})
+        out.append({"at": r["finished_at"] or r["created_at"], "state": r["state"], "kind": r["kind"], "version": r["version"], "to": r["to_address"], "answers": answers})
     return out
