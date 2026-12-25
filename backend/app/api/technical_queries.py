@@ -1647,6 +1647,9 @@ def _generated(query_id: str, scope: access.AccessScope, body: GenerateDraftIn |
         technical_query_app_draft.enqueue(query_id, technical_query_app_draft.caller_of(scope))
         return _safe_item(technical_queries.get(query_id, *_visible(scope)), scope)
 
+    asked = technical_queries.get(query_id, *_visible(scope))
+    if asked is not None and (held := technical_query_auto.keeps_its_reply(asked)):  # said before the line and the writing, never minutes later
+        raise _refuse(409, held)
     in_line = bool(body and body.in_line and not body.document_ids) and not technical_query_app_draft.on_line()
     if claude_only and (in_line or claude_host.state(claude_host.TECHNICAL_QUERY) != "ready"):
         return wait_for_app()

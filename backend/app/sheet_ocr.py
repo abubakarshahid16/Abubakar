@@ -29,6 +29,8 @@ from typing import NamedTuple
 from . import errors, pdf_guard, stored_paths
 from .config import settings
 
+#: Stored with every page read here (`ocr.model_signature`). 2: weak lines are read both ways round, and a cut half may end 20 dots early.
+WAY = 2
 #: A sheet: a side of A3 or longer, in PDF points (`drawing_sheet.SHEET_SIDE`).
 SHEET_SIDE = 1150.0
 #: Letters a square inch of page. Under this a sheet's text layer misses words (15 sheets of Volume 4 looked at one by one: under 2 it
@@ -44,6 +46,9 @@ PART, SHARED = 1000, 200
 MOST_PARTS = 150
 #: A line the recogniser is less sure of than this is left out: on a drawing it is a piece of the drawing.
 SURE = 0.60
+#: A weak line's second reading (`_both_ways`) counts only when it is this sure, and surer than the first by this much: on a P&ID a line
+#: number read at 0.7 lost to nonsense at 0.8 when the surer of the two simply won.
+SURER, CLEARLY = 0.90, 0.20
 #: A reading this much inside a better one says nothing new.
 INSIDE = 0.80
 #: Letters two halves of a cut line must both have read, and how many beside them the edge may have spoiled.
@@ -63,7 +68,9 @@ BESIDE = 0.70
 WATERMARK = 2.5
 #: A wide sheet is told field by field, this many dots wide.
 FIELD = 2000
-_EDGE = 4
+#: A line that ends this near (dots) to a part's edge is cut there. Within `_NEAR` it may be (the detector's box stops 5 to 13 dots before
+#: the edge): such a half is joined with its other half, but keeps its rank beside other readings, since it may as well be whole.
+_EDGE, _NEAR = 4, 20
 
 
 class Line(NamedTuple):
@@ -72,6 +79,7 @@ class Line(NamedTuple):
     box: tuple[float, float, float, float]
     turned: bool = False
     cut: bool = False
+    near: bool = False  # may be cut: it ends near the edge
     said: bool = False  # the text layer has words at this place
 
 
@@ -130,6 +138,7 @@ def _recogniser():
                 settings.ocr_model_dir / settings.ocr_sheet_rec_model
             ),
             "Det.unclip_ratio": 2.0,
+            "Global.text_score": 0.0,  # the weak lines come back too: `_read_part` reads them again, both ways round
         }
     )
 
@@ -185,6 +194,8 @@ def _halves(one: Line, other: Line) -> bool:
     """The two stand where two halves of one line would: side by side, the second beginning in the first and going on past it."""
     if one.turned != other.turned:
         return False
+    if not (one.cut or other.cut) and min(_inside(one.box, other.box), _inside(other.box, one.box)) >= INSIDE:
+        return False  # two whole readings of one place, not two halves: the surer one wins (`_once`)
     a, b = sorted((_along(one), _along(other)))
     side = min(a[3], b[3]) - max(a[2], b[2])
     return b[0] < a[1] < b[1] and side >= BESIDE * min(a[3] - a[2], b[3] - b[2])
@@ -237,9 +248,10 @@ def _joined(one: Line, other: Line) -> Line | None:
     letter = (a[1] - a[0]) / len(first.text)
     if same.size * letter > (a[1] - b[0]) + 3 * letter:
         return None  # more alike than the strip they share is long: a value that is repeated along the line
-    # the one letter that stands on the edge may be spoiled by it: there the half that is whole at that place is right
-    if _other_digit(tail[:-1], last.text[same.b + same.size :]) or _other_digit(
-        head[1:][::-1], first.text[: same.a][::-1]
+    # the one letter that stands on the edge may be spoiled by it: there the half that is whole at that place is right. A half that ends
+    # before the edge has no such letter
+    if _other_digit(tail[:-1] if first.cut else tail, last.text[same.b + same.size :]) or _other_digit(
+        (head[1:] if last.cut else head)[::-1], first.text[: same.a][::-1]
     ):
         return None
     return Line(
@@ -267,8 +279,8 @@ def _join_cut(found: list[Line], again=None, apart: set | None = None) -> list[L
     """The halves of each cut line as one line. `again(box, turned)` reads a place in one piece: asked where two halves stand and their
     letters do not say how they belong together. Without an answer both halves stay, and `apart` says so."""
     whole, cut = (
-        [f for f in found if not f.cut],
-        sorted((f for f in found if f.cut), key=_along),
+        [f for f in found if not (f.cut or f.near)],
+        sorted((f for f in found if f.cut or f.near), key=_along),
     )
     done: list[Line] = []
     for (
@@ -302,6 +314,20 @@ def _once(found: list[Line], again=None) -> list[Line]:
     return kept
 
 
+def _both_ways(engine, picture, points) -> tuple[str, float]:
+    """The line at `points` read as it stands and on its head, the surer one. The small model that turns lines the right way up turned
+    upright notes lines that a part's edge cut, and they were read as nonsense (25 Dec 2026: 5 of 32 lines of a plot plan)."""
+    import numpy as np
+
+    read = getattr(engine, "recognize_txt", None)
+    xs, ys = [p[0] for p in points], [p[1] for p in points]
+    piece = picture[max(0, int(min(ys))) : int(max(ys)) + 1, max(0, int(min(xs))) : int(max(xs)) + 1]
+    if read is None or min(piece.shape[:2]) < 5:
+        return "", 0.0
+    seen = read([np.ascontiguousarray(piece), np.ascontiguousarray(np.rot90(piece, 2))])
+    return max(zip(map(str, seen.txts), map(float, seen.scores), strict=True), key=lambda one: one[1])
+
+
 def _read_part(
     engine,
     picture,
@@ -316,23 +342,29 @@ def _read_part(
     picture = np.repeat(picture[:, :, None], 3, axis=2)
     out = []
     for turned in turns:
-        seen = engine(
-            np.ascontiguousarray(np.rot90(picture, -1)) if turned else picture
-        )
+        stands = np.ascontiguousarray(np.rot90(picture, -1)) if turned else picture
+        seen = engine(stands)
         if seen is None or not seen.txts:
             continue
         for points, text, score in zip(seen.boxes, seen.txts, seen.scores, strict=True):
             across = max(p[1] for p in points) - min(p[1] for p in points) > 1.5 * (
                 max(p[0] for p in points) - min(p[0] for p in points)
             )
-            if score < SURE or not str(text).strip() or (across and len(text) > 2):
+            if across and len(text) > 2:
                 continue  # a line that stands across is read in the other turn
+            if score < SURER - CLEARLY:
+                other = _both_ways(engine, stands, points)
+                if other[1] >= max(SURER, score + CLEARLY) and _letters(other[0]) >= BOTH_READ:
+                    text, score = other
+            if score < SURE or not str(text).strip():
+                continue
             x0, y0, x1, y1 = _box(points, turned, high)
-            cut = (
-                (x0 < _EDGE and left > 0)
-                or (y0 < _EDGE and top > 0)
-                or (x1 > wide - _EDGE and left + wide < whole[0] - 1)
-                or (y1 > high - _EDGE and top + high < whole[1] - 1)
+            cut, near = (
+                (x0 < edge and left > 0)
+                or (y0 < edge and top > 0)
+                or (x1 > wide - edge and left + wide < whole[0] - 1)
+                or (y1 > high - edge and top + high < whole[1] - 1)
+                for edge in (_EDGE, _NEAR)
             )
             out.append(
                 Line(
@@ -341,6 +373,7 @@ def _read_part(
                     (x0 + left, y0 + top, x1 + left, y1 + top),
                     turned,
                     cut,
+                    near,
                 )
             )
     return out

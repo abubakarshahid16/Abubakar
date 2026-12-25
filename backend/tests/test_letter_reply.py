@@ -577,7 +577,7 @@ def test_a_persons_name_in_a_letter_stays_as_it_is():
 def test_contract_and_money_come_first_then_the_latest(ai, monkeypatch):
     got = []
     row = {"document_id": "d", "unread": False, "draft": None, "side": "in", "state": letters.OPEN, "dated": None}
-    rows = [{**row, "letter": n, "kind": k, "days_late": d} for n, k, d in (("a", "technical", 30), ("b", "contract", 0), ("c", "staff", 40), ("d", "contract", 5))]
+    rows = [{**row, "letter": n, "reference": n, "due": None, "kind": k, "days_late": d} for n, k, d in (("a", "technical", 30), ("b", "contract", 0), ("c", "staff", 40), ("d", "contract", 5))]
     monkeypatch.setattr(api, "_list", lambda _s: {"rows": rows})
     monkeypatch.setattr(letter_reply, "start", lambda todo, _u: got.extend(r["letter"] for r in todo))
     api.write_letters(api.WriteIn(which="open"), ALL())
@@ -672,3 +672,12 @@ def test_a_refusal_passed_on_to_the_next_letter_is_not_called_unproven(ai):
     assert any(f.startswith(letter_reply.letter_reply_checks.CLAIM_WAY) for f in _write()["text"]["faults"])
     _write(next(r for r in api._list(ALL())["rows"] if r["side"] == "out")["letter"])
     assert "a draft, not sent:" in ai[0][-1][1] and "Not proven" not in ai[0][-1][1]
+
+
+def test_the_writer_hears_how_far_a_letter_of_ours_is_that_only_the_log_knows():
+    row = {"document_id": None, "with_question": False, "replies": [], "log_status": None, "in_log": True}
+    ours = {**row, "letter": "o1", "reference": "OUR-1", "side": letters.OUT, "state": letters.WRITTEN}
+    asked = {**row, "letter": "c1", "reference": "THEIRS-1", "side": "in", "state": letters.OPEN, "replies": [{"letter": "o1"}]}
+    told = letter_reply._around([asked, ours], asked, [], frozenset(), {})
+    assert f"OUR-1 | file not held | the log says: {letters.WRITTEN}" in told
+    assert "THEIRS-1" not in told

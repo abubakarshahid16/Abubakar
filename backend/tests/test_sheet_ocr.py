@@ -519,3 +519,122 @@ def test_a_page_keeps_its_tables_when_its_own_text_stays_first(monkeypatch, read
     conn.execute("INSERT INTO page_ocr VALUES ('d', 1, ?, 0.9, 0, '')", (read,))
     monkeypatch.setattr(chunker.document_parts, "folded", lambda _c, _d, pages: pages)
     assert (1 in chunker._load_pages(conn, "d")[1]) is kept
+
+
+REAL = pytest.mark.skipif(
+    not (settings.ocr_model_dir / settings.ocr_sheet_rec_model).exists(),
+    reason="the recogniser's files are not here",
+)
+
+
+@REAL
+def test_a_column_of_notes_keeps_the_beginning_of_every_line(tmp_path):
+    """A plot plan's notes stood across the edge of two parts: the "stands on its head" model turned the first halves (5 of 32 lines lost
+    their beginning), and a half that ended 13 dots before the edge was not known as one (4 lines in two pieces)."""
+    notes = [
+        f"{n}. ALL {what} SHALL BE CHECKED AT SITE BY THE CONTRACTOR BEFORE ANY WORK BEGINS IN AREA {n + 40}."
+        for n, what in enumerate(
+            ("LEVELS", "DIMENSIONS", "FOUNDATION BOLTS", "PIPE SLEEPERS", "ROAD WIDTHS", "FENCE LINES", "GATES", "CABLE TRENCHES",
+             "DRAIN PITS", "ELEVATIONS", "COORDINATES", "TIE-IN POINTS"), start=1)
+    ]
+    path = _sheet(tmp_path)
+    doc = pymupdf.open(path)
+    small = pymupdf.open()
+    page = small.new_page(width=620, height=16 * len(notes) + 10)
+    for i, note in enumerate(notes):
+        page.insert_text((4, 14 + 16 * i), note, fontsize=9)
+    place = pymupdf.Rect(2000, 1500, 2620, 1500 + page.rect.height)
+    doc[0].insert_image(place, stream=page.get_pixmap(dpi=200).tobytes("png"))
+    held = str(tmp_path / "notes.pdf")
+    doc.save(held)
+    read = {"".join(one.text.split()) for one in sheet_ocr.lines(held, 1)}
+    assert [n for n in notes if "".join(n.split()) not in read] == []
+
+
+def test_a_line_that_stands_on_its_head_is_read_the_other_way_round():
+    """Only where the first reading is not sure and the other is clearly surer: nonsense a little surer takes no line number."""
+    import numpy as np
+
+    def engine(score, other=0.97, turned="P-1178"):
+        found = SimpleNamespace(txts=["8LL0 l"], scores=[score], boxes=[[(100, 100), (300, 100), (300, 130), (100, 130)]])
+
+        class Engine:
+            asked = 0
+
+            def __call__(self, _picture):
+                return found
+
+            def recognize_txt(self, pieces):
+                self.asked += 1
+                return SimpleNamespace(txts=["nonsense", turned], scores=[0.2, other])
+
+        return Engine()
+
+    page = np.full((1000, 1000), 255, np.uint8)
+    for score, other, turned, text, asked in (
+        (0.3, 0.97, "P-1178", "P-1178", 1),
+        (0.65, 0.97, "P-1178", "P-1178", 1),
+        (0.65, 0.8, "P-1178", "8LL0 l", 1),  # not sure enough
+        (0.65, 0.97, "86", "8LL0 l", 1),  # two letters prove nothing
+        (0.75, 0.97, "P-1178", "8LL0 l", 0),
+    ):
+        one = engine(score, other, turned)
+        [line] = sheet_ocr._read_part(one, page, (0, 0), (1000, 1000), (False,))
+        assert (line.text, one.asked) == (text, asked)
+
+
+@REAL
+def test_words_that_read_downwards_are_no_confident_nonsense(tmp_path):
+    """Read as they stand, "95817" on its head is "L1896" at 0.86 (review of 25 Dec 2026): the turning model stays in charge of them."""
+    words = ["95817", "PSV-9801", "HOLD", "FT-1086", "V-202B"]
+    small = pymupdf.open()
+    path = _sheet(tmp_path)
+    doc = pymupdf.open(path)
+    for i, word in enumerate(words):
+        page = small.new_page(width=70, height=16)
+        page.insert_text((4, 12), word, fontsize=9)
+        doc[0].insert_image(pymupdf.Rect(1500 + 60 * i, 1500, 1516 + 60 * i, 1570), stream=page.get_pixmap(dpi=200).tobytes("png"), rotate=270)
+    held = str(tmp_path / "down.pdf")
+    doc.save(held)
+    read = {one.text for one in sheet_ocr.lines(held, 1)}
+    assert [w for w in words if w not in read] == []
+
+
+def test_a_half_that_ends_before_the_edge_is_known_as_cut():
+    """The detector's box stops 5 to 13 dots before the part's edge."""
+    import numpy as np
+
+    page = np.full((1000, 1000), 255, np.uint8)
+    for end, cut, near in ((999, True, True), (987, False, True), (970, False, False)):
+        found = SimpleNamespace(txts=["ALL LEVELS SHALL"], scores=[0.99], boxes=[[(600, 100), (end, 100), (end, 130), (600, 130)]])
+        [line] = sheet_ocr._read_part(lambda _p, found=found: found, page, (0, 0), (5000, 1000), (False,))
+        assert (line.cut, line.near) == (cut, near)
+
+
+def test_a_half_near_the_edge_is_joined_but_a_whole_tag_there_keeps_its_rank():
+    """Review of 25 Dec 2026: ranked behind every line that no edge cuts, a right number at 0.96 lost to a wrong one at 0.93."""
+    first = Line("ALL LEVELS SHALL BE CHEC", 0.99, (600, 100, 987, 130), near=True)
+    last = Line("BE CHECKED AT SITE", 0.99, (900, 100, 1200, 130), near=True)
+    assert [f.text for f in sheet_ocr._once([first, last])] == ["ALL LEVELS SHALL BE CHECKED AT SITE"]
+    right = Line("88599", 0.96, (100, 910, 125, 994), turned=True, near=True)
+    wrong = Line("66988", 0.93, (100, 910, 125, 995), turned=True)
+    assert [f.text for f in sheet_ocr._once([wrong, right])] == ["88599"]
+
+
+@pytest.mark.parametrize(("sure", "weak"), [("P-1234", "P-1238"), ("1234-PX", "7234-PX"), ("P-1234A", "P-1234")])
+def test_two_readings_of_one_tag_in_the_shared_strip_are_no_halves(sure, weak):
+    """Third review of 25 Dec 2026: joined, the weak reading's last digit took the place of the sure one's."""
+    for a, b in ((806, 807), (807, 806)):
+        found = [
+            Line(sure, 0.99, (a, 100, a + 184, 130), near=True),
+            Line(weak, 0.65, (b, 100, b + 184, 130), near=True),
+        ]
+        assert [f.text for f in sheet_ocr._once(found)] == [sure]
+        assert [f.text for f in sheet_ocr._once(found[::-1])] == [sure]
+
+
+def test_a_half_that_ends_before_the_edge_has_no_spoiled_digit():
+    first = Line("LINE P-1234", 0.99, (600, 100, 985, 130), near=True)
+    last = Line("P-1238 TO TANK", 0.70, (810, 100, 1300, 130), near=True)
+    assert sheet_ocr._joined(first, last) is None
+    assert sheet_ocr._joined(first._replace(cut=True), last).text == "LINE P-1238 TO TANK"  # there the edge may have spoiled the 4

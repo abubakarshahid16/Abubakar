@@ -44,7 +44,7 @@ it("follows the page's own list at once, and shows no number where nothing waits
   await menu();
   answer.counts = { "No reply yet": 1 };
   await act(async () => { await lettersApi.list(); });
-  expect(screen.getByTestId("menu-letters-open").textContent).toBe("1, 1 needs a reply");
+  expect(screen.getByTestId("menu-letters-open").textContent).toBe("1 to answer, 1 needs a reply");
   answer.counts = {};
   await act(async () => { await lettersApi.list(); });
   expect(screen.queryByTestId("menu-letters-open")).toBeNull();

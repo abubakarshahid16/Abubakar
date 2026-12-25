@@ -75,6 +75,9 @@ describe("a line of the board", () => {
     const counted = { ...letters, answer_wanted: 5, answer_late: 2 };
     expect([doorWords(letters), doorWords(counted), doorWords({ ...counted, answer_wanted: 1, answer_late: 0 }), doorWords({ ...counted, answer_wanted: 0, answer_late: 0 }), wordsOf(counted)])
       .toEqual(["in the app, answers not recorded", "some are late", "some need a reply", "none needs a reply", "14 kept, 5 need a reply, 2 late"]);
+    // a reply written and not sent: the contractor still waits, so it is late as well
+    const unsent = { ...counted, answer_wanted: 0, answer_late: 0, answer_written: 3, answer_written_late: 1 };
+    expect([doorWords(unsent), doorWords({ ...unsent, answer_written_late: 0 }), wordsOf(unsent)]).toEqual(["some are late", "some replies are not sent", "14 kept, 3 have a written reply that is not sent, 1 late"]);
     expect(openKind(counted)).toEqual({ view: "technicalQueries", search: "?kind=LETTER" });
   });
   it("letters that wait for our answer are among the things to do: late ones before what is only due, none when none waits", () => {

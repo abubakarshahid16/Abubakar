@@ -359,6 +359,20 @@ def _step(status: str | None) -> str | None:
     return WRITTEN if "sign" in (status or "").lower() else None
 
 
+def first_order(rows: list[dict]) -> list[dict]:
+    """Which open letter comes first across all kinds: contract, money and claims, then the most days past the date, then the nearest date.
+    Whoever puts another letter first says why beside it. The Letters page sorts the same way inside each kind."""
+    return sorted(
+        rows,
+        key=lambda r: (
+            r["kind"] != "contract",
+            -r["days_late"],
+            r["due"] or "9999",
+            r["reference"],
+        ),
+    )
+
+
 def _links(files: dict, log: dict, decided: dict) -> dict[str, dict[str, str]]:
     """{letter: {reply: proposed / confirmed}}; a person's word goes before the log's, the log's before the printed number."""
     out: dict[str, dict[str, str]] = defaultdict(dict)
@@ -590,6 +604,13 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
                 "document_id": _open(papers.get(r))
                 if r in seen
                 else None,
+                # a file with its number is held, but no letter was read in it: a scan not read yet, or only its attachment
+                "unread": r in seen and r in named and r not in files,
+                # read, but only as the file of a TQ or CFC e-mail: nothing opens it from here
+                "with_question": r in seen
+                and r in files
+                and bool(papers.get(r))
+                and not _open(papers.get(r)),
             }
             for n, (r, state) in enumerate(sorted(linked.get(x, {}).items()))
         ]

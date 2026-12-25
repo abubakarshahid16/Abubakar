@@ -960,3 +960,34 @@ def test_the_brief_never_leaves_the_contractor_waiting():
     brief = " ".join(D.BRIEF.split())
     assert "An open point never leaves the contractor waiting." in brief and "the letter gives the basis an opened paper supports, never an assumed value" in brief
     assert "That no paper was found is never COMPANY's answer" in brief and "in the contract documents held.\"" in brief  # the one sentence the code reads word for word
+
+
+@pytest.mark.parametrize(("status", "draft", "words"), [
+    ("awaiting_review", {"model": "claude-x", "prompt_version": "word-import-1"}, "CORRECTED_REPLY_STAYS"),
+    ("awaiting_review", {"model": None}, "CORRECTED_REPLY_STAYS"),
+    ("approved", {"model": "claude-x"}, "APPROVED_REPLY_STAYS"),
+])  # fmt: skip
+def test_a_reply_that_may_not_be_written_over_is_said_before_the_ai_starts(library, monkeypatch, status, draft, words):
+    """25 Dec 2026: the AI wrote for eight minutes and only then heard that its reply was not taken."""
+    from fastapi import HTTPException
+
+    item, readable = library
+    kept = {**item, "status": status, "drafts": [{"id": "d1", "version": 1, "answer": "Yes.", **draft}]}
+    monkeypatch.setattr(api.technical_queries, "get", lambda *a, **k: kept)
+    monkeypatch.setattr(api.technical_query_wording, "renew", lambda query_id: False)
+    monkeypatch.setattr(claude_host, "state", lambda feature: "ready")
+    monkeypatch.setattr(claude_host, "ready", lambda feature: (True, None))
+    monkeypatch.setattr(claude_host, "busy_with_review", lambda: False)
+    monkeypatch.setattr(claude_host, "lane_on", lambda feature: True)
+    monkeypatch.setattr(api, "_direct_draft", lambda *a, **k: pytest.fail("the AI was started"))
+    for in_line in (False, True):  # the page's own press asks for the line
+        with pytest.raises(HTTPException) as refused:
+            api._generated(item["id"], AccessScope("u1", readable, capabilities=REVIEWER), api.GenerateDraftIn(engine="claude", in_line=in_line), [])
+        assert refused.value.status_code == 409 and getattr(technical_query_auto, words) in str(refused.value.detail)
+
+
+@pytest.mark.parametrize("item", [
+    {"status": "changes_requested", "drafts": [{"model": None}]}, {"status": "drafting", "drafts": [{"model": "claude-x"}]}, {"status": "triage", "drafts": []},
+])  # fmt: skip
+def test_a_reply_that_was_sent_back_may_be_written_again(item):
+    assert technical_query_auto.keeps_its_reply(item) is None
