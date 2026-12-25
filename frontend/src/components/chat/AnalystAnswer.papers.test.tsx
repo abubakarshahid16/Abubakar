@@ -19,7 +19,7 @@ it("shows a card for each paper with how far it was read, what to watch, and wha
   expect(screen.getByText(/They differ\.$/)).toBeTruthy();
   expect(screen.getByText(/A guess\. \(no quote/)).toBeTruthy();
   expect(screen.getByText(/Cable paper: 1 of 1 pages opened\. No summary of it was written\./)).toBeTruthy();
-  expect(screen.getByText(/2 of the papers you ticked may not be read/)).toBeTruthy();
+  expect(screen.getByText(/2 of the papers you ticked could not be read/)).toBeTruthy();
 });
 
 it("a plain answer shows none of it", () => {

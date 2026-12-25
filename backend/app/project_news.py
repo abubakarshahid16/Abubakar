@@ -220,8 +220,8 @@ def look(run=claude_session.run) -> str | None:
         for f in [] if trouble else [f for f in found if f["title"]]:
             row = f | {"words": said, "now": now}
             fresh += conn.execute("INSERT INTO project_news(url, title, site, day, what, means, words, first_seen) VALUES (:url,:title,:site,:day,:what,:means,:words,:now) ON CONFLICT(url) DO NOTHING", row).rowcount
-            # a page seen before without its date or summary gets it; what stood is never taken back by a poorer look
-            conn.execute("UPDATE project_news SET words=:words, day=CASE WHEN length(COALESCE(day,'')) < length(COALESCE(:day,'')) THEN :day ELSE day END, what=COALESCE(what, :what), means=COALESCE(means, :means) WHERE url=:url", row)
+            # a page seen before gets its date and the newer summary; "Not confirmed" once read on it stays
+            conn.execute("UPDATE project_news SET words=:words, day=CASE WHEN length(COALESCE(day,'')) < length(COALESCE(:day,'')) THEN :day ELSE day END, what=CASE WHEN what LIKE 'Not confirmed%' THEN what ELSE COALESCE(:what, what) END, means=COALESCE(means, :means) WHERE url=:url", row)
         conn.execute("INSERT INTO project_news_looks(at, words, found, fresh, trouble) VALUES (?,?,?,?,?)", (now, said, None if trouble else len(found), None if trouble else fresh, trouble))
     if trouble:
         log.warning("project news: not looked up (%s)", got.ended if found is None else "no search was made")

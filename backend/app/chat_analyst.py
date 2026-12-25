@@ -988,7 +988,7 @@ def as_text(a: dict[str, Any]) -> str:
     for r in a.get("read") or []:
         lines.append((f"- {r['name']}: {r['pages']} of {r['of']} pages opened" if r["pages"] else f"- {r['name']}: not opened, so nothing here comes from it") + ("" if r.get("told", True) else ". The AI wrote no summary of it"))
     if n := a.get("left_out"):
-        lines.append(f"- {n} of the papers you ticked may not be read for this answer.")
+        lines.append(f"- {n} of the papers you ticked could not be read for this answer: still being read in, or not open to the AI.")
     if a["chart"]:
         lines.append(f"\n{a['chart']['title']}: " + "; ".join(f"{p['count']} {p['label']} ({p['stand']})" for p in a["chart"]["parts"]))
     if a["why"]:

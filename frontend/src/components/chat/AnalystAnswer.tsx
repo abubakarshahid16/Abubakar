@@ -77,7 +77,7 @@ export function AnalystAnswer({ analysis: a }: { analysis: Analysis }) {
       {(alone.length > 0 || (a.left_out ?? 0) > 0) && (
         <div className="insight__small insight__read">
           {alone.length > 0 && <ul className="insight__points">{alone.map((r) => <li key={r.document_id}>{r.name}: {r.pages > 0 ? pages(r) : "not opened, so nothing here comes from it"}{r.told === false && ". No summary of it was written."}</li>)}</ul>}
-          {(a.left_out ?? 0) > 0 && <p>{a.left_out === 1 ? "One of the papers you ticked" : `${a.left_out} of the papers you ticked`} may not be read for this answer.</p>}
+          {(a.left_out ?? 0) > 0 && <p>{a.left_out === 1 ? "One of the papers you ticked" : `${a.left_out} of the papers you ticked`} could not be read for this answer: still being read in, or not open to the AI.</p>}
         </div>
       )}
       {a.chart && <><InsightBar title={a.chart.title} parts={a.chart.parts} /><p className="insight__small">Claude sorted the questions into these groups; the app counted them.</p></>}
