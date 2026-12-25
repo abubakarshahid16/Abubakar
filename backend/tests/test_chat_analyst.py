@@ -670,7 +670,9 @@ def test_words_given_as_a_quote_wait_for_the_check():
     ("what are the delay penalties", True), ("if two contract papers disagree which one wins", True), ("what are the long lead items in the contract", True),
     ("what does the contract say about TQs", False), ("why are the delay penalties a risk for us", False), ("what is a gate valve", False),
     ("what does the contract say about TQ9054", False), ("what did the contractor ask about the warranty", False), ("any clarifications on liquidated damages", False), ("what claims has the contractor made", False),
-    ("does the contract support CFC7", False), ("what insurance must the contractor hold", True), ("what warranty period does the contractor give", True),
+    ("does the contract support CFC7", False), ("what does the contractor say about liquidated damages", False), ("what is the contractor's position on liquidated damages", False),
+    ("what variations does the contractor want", False), ("which contract clauses does the contractor dispute", False), ("is the contractor right about the warranty", False), ("what does the contract say about 9054", False),
+    ("who pays when the contractor must repair a defect", True), ("what insurance must the contractor hold", True), ("what warranty period does the contractor give", True),
     ("which contract clause causes most of our questions", False), ("what should I decide about the contract warranty", False),
 ))  # fmt: skip
 def test_a_plain_contract_question_is_read_without_the_list_of_questions(question, alone):
@@ -686,4 +688,4 @@ def test_a_plain_contract_question_is_read_without_the_list_of_questions(questio
         out = chat_analyst.answer(question, user_id="u1", is_admin=True, allowed=frozenset({"spec"}), beside=beside, run=run)
         left_out = alone and beside is None
         assert ("THE CONTRACTOR'S QUESTIONS (" not in seen["task"]) is left_out and ("effort" in seen) is left_out
-        assert bool(out["analysis"]["given"]) is not left_out
+        assert bool(out["analysis"]["given"]) is not left_out and (chat_analyst.NOT_READ_HERE in seen["task"]) is left_out

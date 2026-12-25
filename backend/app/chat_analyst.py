@@ -61,6 +61,9 @@ SAID_AT_ONCE = {
     claude_session.PAID: "Claude was not on the subscription, so I stopped it. Counts and lists still work.",
 }
 PAPERS_ONLY = "THE CONTRACTOR'S QUESTIONS are not part of this page: answer from the papers alone, and do not mention the missing list."
+#: The same for a plain contract question in Chat or the panel, where the list was left out to answer sooner: a question for it is never answered as if it were read.
+NOT_READ_HERE = ("THE CONTRACTOR'S QUESTIONS (TQ, CFC) and our replies were not given to you for this question: answer from the papers alone. "
+                 "When the manager asks what the contractor said, wants, thinks or disputes, the headline says first that the contractor's questions were not read for this answer.")
 BUSY = "I am still working on another question. Ask this one again in a few minutes."
 
 BRIEF = """You are the analyst of COMPANY (KJO) on a large gas project. A busy manager asks you one question. You get the list of the contractor's questions (TQ: technical query, CFC: conflict finding clarification) with our latest draft reply to each, and tools to open the contract, design papers and standards. Think across all of it: what several records mean together is worth more than any single one.
@@ -346,7 +349,10 @@ def of_the_papers_alone(question: str) -> bool:
     contractor's questions: that list was most of what Claude had to read before every step, and more than half of the wait (25 Dec 2026)."""
     from . import chat_agentic
 
-    return chat_agentic.asks_the_papers(question) and not named_in(question or "") and not _NEEDS_THE_LIST.search(question or "") and not DECIDES.search(question or "")
+    q = question or ""
+    if re.search(r"(?i)\bcontractors?\b", q) and not re.search(r"(?i)\b(?:must|shall|obliged|liable|responsible|gives?|provides?|pays?|holds?|bears?|carr(?:y|ies)|entitled|needs? to)\b", q):
+        return False  # what the contractor says, wants or disputes stands in its questions; what it must do, in the contract
+    return chat_agentic.asks_the_papers(question) and not named_in(q) and not re.search(r"\d{4,}", q) and not _NEEDS_THE_LIST.search(question or "") and not DECIDES.search(question or "")
 
 
 def _papers(payload: dict[str, Any]) -> frozenset[str]:
@@ -435,7 +441,8 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
     from . import chat_agentic, technical_query_direct
     from .config import settings
 
-    with_questions = with_questions and not (beside is None and of_the_papers_alone(question))
+    alone = with_questions and beside is None and of_the_papers_alone(question)
+    with_questions = with_questions and not alone
     if with_questions:
         say("Reading all contractor questions you may see")
     records = listed(user_id, is_admin, allowed | attachments) if with_questions else Listed()
@@ -454,7 +461,7 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
     so_far = "\n\n".join(p for p in (before.strip()[-HISTORY_MAX:], earlier[-HISTORY_MAX:]) if p)
     task = "\n\n".join(p for p in (
         f"TODAY: {today:%A} {today.isoformat()} (Saudi time)",
-        f"THE CONTRACTOR'S QUESTIONS ({len(records.rows)}; TQ and CFC; test records left out; a text that ends with ... is cut: read_question gives it whole):\n{records.text}" if records.rows else "No contractor question is open to this person." if with_questions else PAPERS_ONLY,
+        f"THE CONTRACTOR'S QUESTIONS ({len(records.rows)}; TQ and CFC; test records left out; a text that ends with ... is cut: read_question gives it whole):\n{records.text}" if records.rows else "No contractor question is open to this person." if with_questions else NOT_READ_HERE if alone else PAPERS_ONLY,
         f"Contract papers held in more than one revision; the ones in force are:\n{in_force}\nNever rely on an older one." if in_force else "",
         f"THE CONVERSATION SO FAR:\n{so_far}" if so_far else "",
         f"THE QUESTION OPEN BESIDE THE MANAGER (\"this\" and \"it\" can mean it): {open_one}" if open_one else "",
