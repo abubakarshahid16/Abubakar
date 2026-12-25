@@ -44,8 +44,9 @@ PART, SHARED = 1000, 200
 MOST_PARTS = 150
 #: A line the recogniser is less sure of than this is left out: on a drawing it is a piece of the drawing.
 SURE = 0.60
-#: Under this a line is read upside down as well, and the surer of the two readings is taken.
-SURER = 0.90
+#: An upside-down reading counts only when it is this sure, and surer than the upright one by this much: on a P&ID a line number read
+#: upright at 0.7 lost to nonsense at 0.8 when the surer of the two simply won.
+SURER, CLEARLY = 0.90, 0.20
 #: A reading this much inside a better one says nothing new.
 INSIDE = 0.80
 #: Letters two halves of a cut line must both have read, and how many beside them the edge may have spoiled.
@@ -346,8 +347,10 @@ def _read_part(
             )
             if across and len(text) > 2:
                 continue  # a line that stands across is read in the other turn
-            if score < SURER:
-                text, score = max((text, score), _overturned(engine, stands, points), key=lambda read: read[1])
+            if score < SURER - CLEARLY:
+                other = _overturned(engine, stands, points)
+                if other[1] >= max(SURER, score + CLEARLY) and _letters(other[0]) >= BOTH_READ:
+                    text, score = other
             if score < SURE or not str(text).strip():
                 continue
             x0, y0, x1, y1 = _box(points, turned, high)

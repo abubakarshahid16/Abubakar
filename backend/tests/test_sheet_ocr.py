@@ -535,7 +535,7 @@ def test_a_column_of_notes_keeps_the_beginning_of_every_line(tmp_path):
         f"{n}. ALL {what} SHALL BE CHECKED AT SITE BY THE CONTRACTOR BEFORE ANY WORK BEGINS IN AREA {n + 40}."
         for n, what in enumerate(
             ("LEVELS", "DIMENSIONS", "FOUNDATION BOLTS", "PIPE SLEEPERS", "ROAD WIDTHS", "FENCE LINES", "GATES", "CABLE TRENCHES",
-             "DRAIN PITS", "ELEVATIONS", "COORDINATES", "TIE-IN POINTS"), 1)  # fmt: skip
+             "DRAIN PITS", "ELEVATIONS", "COORDINATES", "TIE-IN POINTS"), start=1)
     ]
     path = _sheet(tmp_path)
     doc = pymupdf.open(path)
@@ -552,10 +552,10 @@ def test_a_column_of_notes_keeps_the_beginning_of_every_line(tmp_path):
 
 
 def test_a_line_that_stands_on_its_head_is_read_the_other_way_round():
-    """Only where the first reading is not sure, and the surer of the two is kept."""
+    """Only where the first reading is not sure and the other is clearly surer: nonsense a little surer takes no line number."""
     import numpy as np
 
-    def engine(score):
+    def engine(score, other=0.97, turned="P-1178"):
         found = SimpleNamespace(txts=["8LL0 l"], scores=[score], boxes=[[(100, 100), (300, 100), (300, 130), (100, 130)]])
 
         class Engine:
@@ -566,12 +566,18 @@ def test_a_line_that_stands_on_its_head_is_read_the_other_way_round():
 
             def recognize_txt(self, pieces):
                 self.asked += 1
-                return SimpleNamespace(txts=["P-1178"], scores=[0.97])
+                return SimpleNamespace(txts=[turned], scores=[other])
 
         return Engine()
 
     page = np.full((1000, 1000), 255, np.uint8)
-    for score, text, asked in ((0.3, "P-1178", 1), (0.7, "P-1178", 1), (0.95, "8LL0 l", 0)):
-        one = engine(score)
+    for score, other, turned, text, asked in (
+        (0.3, 0.97, "P-1178", "P-1178", 1),
+        (0.65, 0.97, "P-1178", "P-1178", 1),
+        (0.65, 0.8, "P-1178", "8LL0 l", 1),  # not sure enough
+        (0.65, 0.97, "86", "8LL0 l", 1),  # two letters prove nothing
+        (0.75, 0.97, "P-1178", "8LL0 l", 0),
+    ):
+        one = engine(score, other, turned)
         [line] = sheet_ocr._read_part(one, page, (0, 0), (1000, 1000), (False,))
         assert (line.text, one.asked) == (text, asked)
