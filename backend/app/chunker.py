@@ -2391,8 +2391,7 @@ def split_oversized(
         end = min(len(ids), start + limit)
         piece = tok.decode(ids[start:end]).strip()
         # decode -> encode is NOT the identity (notably on maths text), so the window length is not the real token count: the
-        # text is measured, and the window made shorter until its text fits. A Word query form of the live library had a piece of
-        # 481 tokens here, and the whole paper was refused for it (25 Dec 2026): nothing after this measures a Word file again.
+        # text is measured, and the window made shorter until its text fits. One piece of 481 tokens refused a whole paper.
         while (tokens := count_tokens(piece)) > limit and end - start > 1:
             end = max(start + 1, end - (tokens - limit))
             piece = tok.decode(ids[start:end]).strip()
@@ -2918,6 +2917,8 @@ def chunk_id(doc_sha: str, page_start: int, ordinal: int, chash: str) -> str:
 #: ("UG-150" / "GENERAL REQUIREMENTS", "44-2" / "GENERAL REQUIREMENTS") is a heading, when the document heads two or
 #: more paragraphs of the same series. Before, no such id was ever a heading and the code's rules carried stray
 #: table figures as their clause ("7.16", "2.5", "0.3").
+#: Not raised on 25 Dec 2026 (windows that fit, drawings that are no front matter): papers already searchable stay as they are, and the
+#: few that were not are read again by name (`scripts/reindex_chunking.py --apply --again --docs-file`).
 CHUNKER_VERSION = "12"
 
 

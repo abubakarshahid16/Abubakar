@@ -1,4 +1,4 @@
-"""Papers of the live library that could not be found by what they say (25 Dec 2026): one piece a token too long refused a whole paper, and
+"""Papers of the live library that could not be found by what they say (25 Dec 2026): one piece a token too long could refuse a whole paper, and
 one-sheet drawings were set aside as a book's front matter. All text here is invented."""
 
 from __future__ import annotations
