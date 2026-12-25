@@ -787,8 +787,8 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
           <Row><Button size="sm" variant="primary" disabled={busy || importing} onClick={() => { setError(null); void technicalQueriesApi.importAgain(mailbox.id).then((result) => { if (!result.ok) { setError(result.error.message); return; } void technicalQueriesApi.mailboxes().then((listed) => { if (listed.ok) setMailboxes(listed.data.items); }); }); }}>Try to read it again</Button>
             <Button size="sm" disabled={busy} onClick={() => { setError(null); void technicalQueriesApi.givenUpSeen(mailbox.id, mailbox.given_up![0]).then((result) => { if (result.ok) setMailboxes(result.data.items); else setError(result.error.message); }); }}>I have looked at it in the mailbox</Button></Row>
         </Notice>)}
-        {mailboxes.filter((mailbox) => mailbox.not_taken?.length).map((mailbox) => <Notice key={`new-${mailbox.id}`} tone="warn" title={`${mailbox.not_taken!.length} new e-mail${mailbox.not_taken!.length === 1 ? "" : "s"} not taken in: is it a question?`}>
-          <p>The app found no TQ, CFC or letter number in {mailbox.not_taken!.length === 1 ? "it" : "them"}. Say it here, or look in the mailbox first.</p>
+        {mailboxes.filter((mailbox) => mailbox.not_taken?.length).map((mailbox) => <Notice key={`new-${mailbox.id}`} tone="warn" title={`${mailbox.not_taken!.length} e-mail${mailbox.not_taken!.length === 1 ? "" : "s"} not taken in: is it a question?`}>
+          <p>The app did not read {mailbox.not_taken!.length === 1 ? "it" : "them"} in by itself: an e-mail in this list is an older one, or shows no TQ, CFC or letter number. Say here what it is, or look in the mailbox first.</p>
           <ul className="mt-2 space-y-2">{mailbox.not_taken!.slice(0, 10).map((mail) => <li key={mail.id}>
             <Row><span>{mail.subject || "No subject"}{mail.received_at ? `, ${formatWhen(mail.received_at)}` : ""}</span>
               <Button size="sm" variant="primary" disabled={busy || importing} onClick={() => sayWhatItIs(mailbox.id, mail.id, true)}>Read it in</Button>
