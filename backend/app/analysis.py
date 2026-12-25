@@ -1381,6 +1381,8 @@ def summary(question: str, scope: access.AccessScope, *, limit: int = 8,
     why the single pass could not be made to mean "more documents" simply by
     handing it more passages.
     """
+    if read := _read_by_claude(question, scope, limit, generate):
+        return read
     evidence, raw = gather(question, scope, limit=limit)
     given, held_back = _for_the_writer(evidence, generate)
     result = _synthesise(question, given, limit, generate)
@@ -1391,6 +1393,28 @@ def summary(question: str, scope: access.AccessScope, *, limit: int = 8,
         "named_documents_not_read": raw.get("analysis_named_not_read") or [],
         **synthesis.summary_to_api(result),
         **({"refusal": NONE_MAY_GO} if held_back and not given else {}),
+        "not_implemented_sections": not_implemented_sections(),
+    }
+
+
+def _read_by_claude(question: str, scope: access.AccessScope, limit: int, generate) -> dict | None:
+    """The short answer by the reader the Chat page and the assistant use: Claude searches and opens the papers itself, revisions in
+    force first, and code checks each quote. None: that reader is off, busy or gave none, and the passages below answer.
+
+    One search of eight passages left the deciding page out (live, 25 Dec 2026: spare parts, answered from an older revision)."""
+    from . import chat_analyst, claude_only
+
+    if generate is not None or not claude_only.on() or is_comprehensive(limit) or not chat_analyst.enabled():
+        return None
+    said = chat_analyst.answer(question, user_id=scope.user_id, is_admin=False, allowed=scope.allowed_document_ids, with_questions=False)
+    if said is None or not said.get("analysis"):
+        return None
+    return {
+        "question": question,
+        "analysis": said["analysis"],
+        "evidence_ledger": [],
+        "named_documents_not_read": unresolved_names(scope, _as_shown(scope, named_documents(question, _corpus_filenames(scope)))),
+        **synthesis.summary_to_api(synthesis.Summary(None, False, (), (), ())),
         "not_implemented_sections": not_implemented_sections(),
     }
 

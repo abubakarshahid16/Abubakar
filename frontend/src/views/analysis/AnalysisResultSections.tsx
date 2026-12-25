@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { AnalystAnswer } from "../../components/chat/AnalystAnswer";
 import { ClaimTable } from "../../components/analysis/ClaimTable";
 import { RemovedSentences } from "../../components/analysis/RemovedSentences";
 import { GapAnalysisCard } from "../../components/analysis/GapAnalysisCard";
@@ -69,6 +70,7 @@ export function AnalysisResultSections({ ctx }: { ctx: RenderContext }) {
     {engines.summary && hasBody(summarySlot) && <Section title="Answer" eyebrow="from your papers"><SlotBody<SummarySlotData> slot={summarySlot} loadingLabel="Writing the answer" emptyTitle="No answer could be written for this question." emptyHint={filteredEmptyHint("Nothing was found that could be written with a page behind every sentence.")} onRetry={retry}>{(d: SummarySlotData) => <div className="space-y-3">
       {d.refusal !== null && <p role="status" className="rounded-[var(--kit-radius)] border border-warn-500/50 bg-warn-500/10 px-3 py-2 text-sm text-warn-500">{d.refusal}</p>}
       <NamedNotRead names={d.namedNotRead} what="summary" /><NotGiven names={d.notGiven ?? []} />
+      {d.read && <><AnalystAnswer analysis={d.read} /><p className="text-xs text-slateish-400">Claude read the papers and wrote this. An engineer checks it before anyone acts on it.</p></>}
       <SummaryCard result={d.result} onCite={onCite} /><RemovedSentences removed={d.removed} what="summary" />
     </div>}</SlotBody></Section>}
     {engines.recommendation && hasBody(recSlot) && <Section title="Advice" eyebrow="an engineer must check it"><SlotBody<RecommendationSlotData> slot={recSlot} loadingLabel="Writing the advice" emptyTitle="No advice was written." emptyHint={filteredEmptyHint("Nothing was found with a page behind it, so there is nothing to advise on.")} onRetry={retry}>{(d: RecommendationSlotData) => <div className="space-y-3">

@@ -391,7 +391,10 @@ def library_question(question: str) -> bool:
 _CONTRACT_TERMS = re.compile(
     r"\b(?:penalt(?:y|ies)|damages|liquidated|late\s+(?:delivery|completion|payment)|delays?|liabilit(?:y|ies)|liable|indemnit(?:y|ies)|indemnif\w+|insurance|warrant(?:y|ies)|guarantees?"
     r"|payments?|invoic\w+|retention|bonds?|terminat\w+|suspen(?:d|ded|sion)|force\s+majeure|variations?|change\s+orders?|claims?|disputes?|arbitration|governing\s+law|order\s+of\s+precedence"
-    r"|milestones?|completion|defects?|responsib(?:le|ility|ilities)|obligations?|entitled|who\s+(?:pays|bears|provides|supplies)|extension\s+of\s+time|contract\s+price)\b",
+    r"|milestones?|completion|defects?|responsib(?:le|ility|ilities)|obligations?|entitled|who\s+(?:pays|bears|provides|supplies)|extension\s+of\s+time|contract\s+price"
+    # what the contractor owes, and how long somebody has: people ask it without the word "contract"
+    r"|(?:must|shall|should|does|has|need)\s+(?:the\s+)?contractor|contractor\s+(?:must|shall|should|has\s+to|needs?\s+to)|spare\s+parts"
+    r"|how\s+(?:many|much)\s+(?:(?:working|calendar|business)\s+)?(?:days?|weeks?|months?|years?|time)|(?:review|notice|response|reply|approval)\s+(?:periods?|times?)|time\s+limits?|deadlines?)\b",
     re.IGNORECASE,
 )
 

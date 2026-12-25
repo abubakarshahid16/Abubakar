@@ -718,6 +718,28 @@ def _text_source(sources: Sequence[Mapping[str, object]]) -> TextSource:
     return "mixed"
 
 
+def _without_file_names(sentence: str, cited: Sequence[Mapping[str, object]]) -> str:
+    """The sentence without the numbers that only name a cited paper: "Attachment 14" of "Attachment 14 - Spare Parts.pdf" is its name,
+    not a figure (live, 25 Dec 2026: a good sentence was cut for it). The sentence must repeat the name: the number with a word of the
+    name in front of it, or with two after it; a number with a unit or a word of time behind it stays a figure."""
+    for source in cited:
+        words = re.findall(r"[^\W_]+", re.sub(r"\.\w{1,5}$", "", str(source.get("filename") or "")))
+        for i, word in enumerate(words):
+            if not word.isdigit():
+                continue
+            gap = r"[\s_.,\-\u2013\u2014]{1,4}"
+            before = [re.escape(words[i - 1])] if i and len(words[i - 1]) > 2 and words[i - 1].isalpha() else []
+            after = [re.escape(w) for w in words[i + 1 : i + 3]] if all(w.isalpha() for w in words[i + 1 : i + 3]) else []
+            for run in ([*before, word] if before else [], [word, *after] if len(after) == 2 else []):
+                if run:
+                    sentence = re.sub(rf"(?i)(?<!\w){gap.join(run)}(?!\w|[.,]\d)(?!{_A_FIGURE})", " ", sentence)
+    return sentence
+
+
+#: What makes a number in front of it a figure, whatever a file is called.
+_A_FIGURE = r"\s*(?:%|\u00b0|(?:mm|cm|km|m|in|inch(?:es)?|ft|kg|g|t|bar|barg|psi|psig|kpa|mpa|ppm|kv|v|kw|mw|hz|um|\u00b5m|days?|weeks?|months?|years?|hours?|minutes?|working|calendar|percent)\b)"
+
+
 def _cite(
     text: str, sources: Sequence[Mapping[str, object]]
 ) -> tuple[tuple[CitedSentence, ...], tuple[tuple[str, str], ...]]:
@@ -761,7 +783,8 @@ def _cite(
         # of BOTH sides before the comparison: a span's "clause 6" must not
         # vouch for a sentence's "6 mm".
         supported = span_numbers(spans)
-        unsupported = claimed_numbers(sentence) - supported
+        checked = _without_file_names(sentence, cited)
+        unsupported = claimed_numbers(checked) - supported
         if unsupported:
             # #653 the same quantity in another unit, checked by the ONE
             # shared figure check the answer lanes use.
@@ -771,7 +794,7 @@ def _cite(
                            if not answer._converted_on_page(sentence, v, spans)}
         if unsupported:
             # Named as the reader sees it: "value 300 not in cited passage".
-            value = first_unsupported_value(sentence, supported) or sorted(unsupported)[0]
+            value = first_unsupported_value(checked, supported) or sorted(unsupported)[0]
             dropped.append((sentence, f"value {value} not in cited passage"))
             continue
         wrong_unit = first_unit_conflict(sentence, spans)

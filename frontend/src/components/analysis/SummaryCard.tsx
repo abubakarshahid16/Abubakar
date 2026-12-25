@@ -20,7 +20,7 @@ import { summaryBoundary } from "./summaryBoundary";
 import { Button } from "../kit/Kit";
 
 /**
- * WHY THE MARKER READS "S4" AND NOT "4".
+ * WHY THE MARKER READS "[4]" AND NOT "4" (and, since 25 Dec 2026, not "S4": a manager read that as a code).
  *
  * `[S4]` used to render as a pill containing the bare digit `4`. That was
  * survivable while the model put its markers at the END of a sentence - the
@@ -37,14 +37,14 @@ import { Button } from "../kit/Kit";
  *
  * The renderer was never position-dependent (the regex below has always matched
  * anywhere in the string), so the position was not the bug. The bug was that
- * the marker's own glyphs were a number and nothing else. They now carry the
- * source letter, so no marker can be mistaken for a quantity at any position,
+ * the marker's own glyphs were a number and nothing else. They now carry
+ * their brackets, so no marker can be mistaken for a quantity at any position,
  * and the pill carries a ring so it is a marked object rather than tinted text.
  * "30 percent" is prose and stays prose: only a literal `[S<digits>]` becomes a
  * marker, and a number the model merely wrote is never touched.
  */
 function markerLabel(n: number): string {
-  return `S${n}`;
+  return `[${n}]`;
 }
 
 function chipClass(): string {
@@ -56,7 +56,7 @@ function chipClass(): string {
  *
  * `label` exists because the two callers count in DIFFERENT vocabularies and
  * must not borrow each other's. In generated prose `n` IS the model's own
- * source number, so the marker reads "S4" and means [S4]. In a documented
+ * source number, so the marker reads "[4]" and means [S4]. In a documented
  * finding `n` is a position within THAT finding's `citation_ids` - finding 2's
  * first citation is "1" and has nothing to do with the summary's [S1] - so it
  * reads "source 1". Labelling the finding's chips "S1" would assert a number
@@ -172,7 +172,12 @@ export function SummaryCard({
   const ids = result.summary_cited_evidence_ids;
   const n = ids.length;
   const boundary = summaryBoundary(result);
-  const hasFindings = result.documented_findings.length > 0;
+  // The findings are the sentences of the answer itself. They are listed only when there is no answer above them, or for
+  // one the answer does not hold: the page printed every sentence twice (live, 25 Dec 2026).
+  const plain = (text: string) => text.replace(/\[S\d+\]/g, "").replace(/[\s.]+/g, " ").trim().toLowerCase();
+  const said = result.summary === null ? "" : plain(result.summary);
+  const findings = result.documented_findings.filter((f) => said === "" || !said.includes(plain(f.claim)));
+  const hasFindings = findings.length > 0;
 
   // Nothing at all to say: no prose and no findings. Renders as NOTHING - the
   // same rule as a null coverage verdict. A line saying the summary is absent
@@ -239,15 +244,15 @@ export function SummaryCard({
         </>
       ) : (
         <p id="summary-card-heading" className="sr-only">
-          Documented findings
+          Found in the papers
         </p>
       )}
 
       {hasFindings && (
         <div className={result.summary !== null ? "mt-3 border-t border-ink-700/60 pt-3" : ""}>
-          <p className="text-xs uppercase tracking-wide text-slateish-500">Documented findings</p>
+          <p className="text-xs uppercase tracking-wide text-slateish-500">Also found in the papers</p>
           <ul className="mt-1.5 space-y-1.5">
-            {result.documented_findings.map((f, i) => (
+            {findings.map((f, i) => (
               <Finding key={`${i}-${f.claim.slice(0, 32)}`} finding={f} onCite={onCite} />
             ))}
           </ul>

@@ -443,6 +443,7 @@ def test_a_paper_titled_with_a_bare_word_is_named_by_its_file():
 
 @pytest.mark.parametrize("question, goes, web", (
     ("What are the delay penalties and is there a maximum?", True, False), ("How long is the warranty period?", True, False), ("Which valves must be fire safe tested, and to which standard?", True, False),
+    ("how many days do we hav to replay a contractor document sent for review", True, False), ("What must the contractor deliver before handover?", True, False),
     ("What are the delay penalties and is there a maximum?", False, True), ("Which colour does the painting document name?", False, False),
 ))  # fmt: skip
 def test_a7_the_chat_page_hands_what_the_contract_or_a_standard_settles_to_the_same_reader(monkeypatch, question, goes, web):

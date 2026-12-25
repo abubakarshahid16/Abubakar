@@ -489,7 +489,7 @@ describe("AnalysisModeScreen: rules that must hold on screen", () => {
     routes({ "/analysis/summary": () => Promise.resolve(json(summaryBody())) });
     render(<AnalysisModeScreen />);
     await ask(user);
-    await screen.findByText(/Discharge pressure floor/);
+    await screen.findByText(/The discharge pressure floor/);
     expect(screen.queryByText(/analysis is complete/i)).toBeNull();
     expect(screen.queryByText("This analysis is partial")).toBeNull();
   });
@@ -570,7 +570,7 @@ describe("AnalysisModeScreen: intent does not override selected engines", () => 
     render(<AnalysisModeScreen />);
     await ask(user, "WHAT IS PID ??");
 
-    expect(await screen.findByText(/Discharge pressure floor is 250 kPa/)).toBeInTheDocument();
+    expect(await screen.findByText(/The discharge pressure floor is 250 kPa/)).toBeInTheDocument();
     expect(fetch.mock.calls.some(([input]) => String(input).includes("/analysis/summary"))).toBe(true);
     expect(fetch.mock.calls.some(([input]) => String(input).includes("/analysis/gaps"))).toBe(false);
   });
@@ -593,7 +593,7 @@ describe("AnalysisModeScreen: intent does not override selected engines", () => 
     await user.click(screen.getByRole("checkbox", { name: /add advice/i }));
     await ask(user, "WHAT IS PID ??");
 
-    expect(await screen.findByText(/Discharge pressure floor is 250 kPa/)).toBeInTheDocument();
+    expect(await screen.findByText(/The discharge pressure floor is 250 kPa/)).toBeInTheDocument();
     expect(fetch.mock.calls.some(([input]) => String(input).includes("/analysis/gaps"))).toBe(true);
     expect(fetch.mock.calls.some(([input]) => String(input).includes("/analysis/summary"))).toBe(true);
     expect(fetch.mock.calls.some(([input]) => String(input).includes("/analysis/recommendations"))).toBe(true);
