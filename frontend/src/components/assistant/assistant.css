@@ -35,6 +35,10 @@
 :root :is(main, .assistant-dock) .assistant-ready__list button { cursor: pointer; font-size: 15px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--color-ink-600); background: var(--color-ink-800); color: var(--color-slateish-100); }
 .assistant-note { font-size: 14px; color: var(--color-slateish-300); margin: var(--kit-space-3) 0 0; }
 .assistant-note + .assistant-note { margin-top: 2px; }
+.assistant-correct { display: grid; gap: var(--kit-space-3); justify-items: start; margin-top: var(--kit-space-3); }
+.assistant-lessons { margin: var(--kit-space-3) 0 0; padding: 0; list-style: none; }
+.assistant-lessons li { padding: var(--kit-space-3) 0; border-top: 1px solid var(--color-ink-700); overflow-wrap: anywhere; }
+.assistant-lessons :is(button) { margin: var(--kit-space-2) var(--kit-space-2) 0 0; }
 
 @media (max-width: 720px) {
   .assistant-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }

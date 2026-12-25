@@ -311,7 +311,8 @@ def _summary(question: str, *, allowed: frozenset[str], attachments: frozenset[s
     else:
         parts.append(now)
     how.append(Q._boundary(is_admin))
-    how.append("The counts are the app's own.")
+    if not risks:
+        how.append("The counts are the app's own.")
     return _made(question, parts, {"label": "Read everything again now", "ask": DECIDE_ASK, "note": "The AI reads every contractor question again. This takes 2 to 3 minutes."}, how, papers)
 
 

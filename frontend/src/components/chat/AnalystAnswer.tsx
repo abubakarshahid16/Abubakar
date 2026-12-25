@@ -77,7 +77,7 @@ export function AnalystAnswer({ analysis: a }: { analysis: Analysis }) {
       {(alone.length > 0 || (a.left_out ?? 0) > 0) && (
         <div className="insight__small insight__read">
           {alone.length > 0 && <ul className="insight__points">{alone.map((r) => <li key={r.document_id}>{r.name}: {r.pages > 0 ? pages(r) : "not opened, so nothing here comes from it"}{r.told === false && ". No summary of it was written."}</li>)}</ul>}
-          {(a.left_out ?? 0) > 0 && <p>{a.left_out === 1 ? "One of the papers you ticked" : `${a.left_out} of the papers you ticked`} may not be read for this answer.</p>}
+          {(a.left_out ?? 0) > 0 && <p>{a.left_out === 1 ? "One of the papers you ticked" : `${a.left_out} of the papers you ticked`} could not be read for this answer: still being read in, or not open to the AI.</p>}
         </div>
       )}
       {a.chart && <><InsightBar title={a.chart.title} parts={a.chart.parts} /><p className="insight__small">Claude sorted the questions into these groups; the app counted them.</p></>}
@@ -91,6 +91,9 @@ export function AnalystAnswer({ analysis: a }: { analysis: Analysis }) {
       {(a.uncounted ?? []).length > 0 && <p className="insight__call" data-tone="risk">Claude&rsquo;s own count, not the app&rsquo;s, so check before using: <strong>{a.uncounted!.join(", ")}</strong>.</p>}
       {a.evidence.length > 0 && (
         <details><summary>Sources: the exact words{missing > 0 ? ` (${missing} not found)` : ""}</summary><ul className="insight__list">{a.evidence.map((e) => <Evidence key={e.n} of={e} />)}</ul></details>
+      )}
+      {(a.lessons ?? []).length > 0 && (
+        <details><summary>Corrections the AI had for this answer</summary><ul className="insight__list">{a.lessons!.map((l) => <li key={l.id}>{l.said} <span className="insight__small">(a person&rsquo;s word, {l.day})</span></li>)}</ul></details>
       )}
       {(a.limits || a.closed > 0 || (a.drafts_out ?? 0) > 0) && (
         <details><summary>What I could not check</summary>

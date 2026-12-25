@@ -124,3 +124,17 @@ def test_words_of_outside_pages_are_not_handed_to_a_later_answer():
     chat.ask(conversation, "latest news of our project", allowed_document_ids=frozenset(), model="local")
     said = chat_model.transcript(chat_model.history(conversation, allowed_document_ids=frozenset(), app_lane=True))
     assert "latest news" in said and "builder" not in said
+
+
+def test_a_summary_read_on_the_page_is_not_taken_back_by_the_search_and_a_mark_stays():
+    project_news.set_words("Zorvo", "u")
+    project_news.look(run=session([item(A, what="A builder won the contract.")]))
+
+    def page_closed(system, task, reader, *, sites=(), **kw):
+        return claude_session.Answer(text=json.dumps({"news": [item(A, what="Only a line of the search.")]}), ended=claude_session.DISCONNECTED if sites else claude_session.FINISHED, web=list(SEARCH))
+
+    project_news.look(run=page_closed)
+    assert project_news.shown()["items"][0]["what"] == "A builder won the contract."
+    project_news.look(run=session([item(A, what="Not confirmed by its publisher: a builder won.")]))
+    project_news.look(run=session([item(A, what="A builder won the contract.")]))
+    assert project_news.shown()["items"][0]["what"].startswith("Not confirmed")
