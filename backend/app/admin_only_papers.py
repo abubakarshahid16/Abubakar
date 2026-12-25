@@ -75,7 +75,10 @@ def _wants_admin(conn, document_id: str) -> str | None:
         return None  # a standard stays with the teams, whatever its name or its pages look like
     # asked of the paper itself, a second copy of one that is held too: a copy can be read as well
     button = document_register_list._kinds(
-        conn, {document_id}, access.unrestricted_scope().allowed_document_ids
+        conn,
+        {document_id},
+        access.unrestricted_scope().allowed_document_ids,
+        sheets=False,  # a loose sheet of unknown kind is said by its role below, as before
     ).get(document_id)
     if is_contract(button, row["filename"]):
         return "contract"

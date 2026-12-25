@@ -357,6 +357,20 @@ def _labels(stem: str) -> tuple[str, list[re.Match]]:
     return rest, list(_LABEL.finditer(rest))
 
 
+#: The word right at the start of what is left of a file name beside its query's number ("Rev 00" may stand between them). Further on it
+#: is the title's: "Clarification on Annex B".
+_ATTACHED = re.compile(
+    r"[\W_]*(?:rev(?:ision)?[\s_.]*\w{1,3}[\W_]+)?(?:attachments?|attached[\s_]+files?|att|annex(?:es|ures?)?|appendix|appendices|encl(?:osures?)?)(?![A-Za-z])",
+    re.IGNORECASE)
+
+
+def is_attached_file(filename: str) -> bool:
+    """Is this a file that came WITH a query ("<query number>-ATTACHMENT_1")? It carries the query's number and is no revision of it."""
+    stem = _stem(filename)
+    rest = _LABEL.sub(" ", CORRESPONDENCE_NUMBER.sub(" ", stem))
+    return rest != stem and bool(_ATTACHED.match(rest))
+
+
 def _lead_conflict(stem: str) -> bool:
     """Does a TQ / CFC / IQ label in the file name disagree with its shaped correspondence number: another kind, or another running
     number? The running numbers are compared as INTEGERS (a six-digit "TQ-000027" against "...-TQ-00028" disagrees; "TQ-000028"

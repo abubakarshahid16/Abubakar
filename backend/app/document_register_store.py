@@ -262,7 +262,7 @@ def _group(conn, number: str, pending: dict | None) -> list[dict]:
             "document_id": d["document_id"],
             "revision": d.get("revision"),
             "superseded_by": d.get("superseded_by") or None,
-            "linkable": from_source and safe,
+            "linkable": from_source and safe and not R.is_attached_file(names[d["document_id"]]),
             "class": ("role", role) if role else (("type", kind) if kind else None),
         })
     return out

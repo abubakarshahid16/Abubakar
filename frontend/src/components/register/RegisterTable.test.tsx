@@ -121,6 +121,9 @@ it("a field this kind of paper does not carry is a dash, never 'could not be rea
   const standard = { flags: { revision: { state: "by_date", words: "known by its issue date", why: "no revision" } } } as unknown as RegisterRow;
   expect(legendWords([standard])).toContain("known by its issue date");
   expect(emptyWords(standard.flags.revision)).toBe("By its date");
+  const piece = { flags: { revision: { state: "piece", words: "part of a merged file", why: "pages 5 to 6" } } } as unknown as RegisterRow;
+  expect(legendWords([piece])).toContain("+ pages cut from one merged contract file");
+  expect(emptyWords(piece.flags.revision)).toBe("Part of a merged file");
   expect(legendWords([{ flags: {} } as unknown as RegisterRow])).toBeNull();
 });
 

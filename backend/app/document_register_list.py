@@ -110,6 +110,9 @@ QUERY_RECORD = "technical query record"
 BY_DATE_FLAG = {"state": "by_date", "words": "known by its issue date", "why": "no revision was read on this standard; the issue date it prints is its edition"}
 NOT_FOUND_FLAG = {"state": "not_found", "words": "not found on the paper",
                   "why": "the app searched the file name, the first pages and the contract's document list and did not find it"}
+#: Loose sheets of the contract, cut from one merged file: they are known by their pages in it.
+PIECE_FLAG = {"state": "piece", "words": "part of a merged file",
+              "why": "this paper is pages {} to {} of one merged contract file, and no revision was read on it"}
 PAPER_WAITS_FLAG = {"state": "waiting", "words": "not read yet", "why": "the paper itself is still waiting to be read"}
 
 
@@ -258,6 +261,7 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
         if cls.get(i, {}).get("document_role") in _TYPE_ECHOES_ROLE and kind[i] != "correspondence"
         and any(cls[i].get(R.FIELDS[f]) in (None, "") for f in shown_only.FIELDS)
     }, open_ids)
+    pieces = _contract_pieces(conn, set(docs))
     out = []
     for doc_id, d in docs.items():
         c = cls.get(doc_id, {})
@@ -283,6 +287,7 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
             "teams": teams.get(doc_id, []),
             "flags": {},
             "where": {},
+            "piece": pieces.get(doc_id),
         }
         correspondence = kind[doc_id] == "correspondence"
         known = from_query.get(doc_id, {})
@@ -317,6 +322,8 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
             # the paper was read and its first pages were searched: say so, never "not read yet"
             if name in row["flags"] and row["flags"][name]["state"] == "not_yet" and doc_id in blank:
                 row["flags"][name] = NOT_FOUND_FLAG if row["read"] else PAPER_WAITS_FLAG
+        if row["piece"] and row["flags"].get("revision", {}).get("state") == "not_found":
+            row["flags"]["revision"] = {**PIECE_FLAG, "why": PIECE_FLAG["why"].format(*row["piece"])}
         own_date = row["date"] and not document_issuer_list.from_list(row["where"].get("date"))
         if (c.get("document_role") == "COMPANY_STANDARD" and own_date and not document_issuer_list.is_drawing(d["filename"])
                 and row["flags"].get("revision", {}).get("state") == "not_found"):  # a drawing has a revision, read or not
@@ -332,8 +339,10 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
         row["role_suggestion"] = shown_only.role_suggestion(d["filename"], kind[doc_id]) if in_need(row, "role") else None
         out.append(row)
     library = allowed if not with_kept_apart else library_ids(scope.allowed_document_ids)
+    # loose sheets are the contract's, but no named part of it: a comment sheet that names a schedule is not that schedule
+    loose = {i for i in pieces if blank.get(i, {}).get("contract_kind", ("",))[0] == "design"}
     _contract_parts(conn, out, open_ids, {i: d["filename"] for i, d in docs.items()},
-                    frozenset(i for i in docs if isinstance(e := _evidence(cls.get(i, {}).get("register_evidence")).get(R.FIELDS["title"]), dict) and e.get("where") == R.WHERE_BY_HAND), library)
+                    frozenset(i for i in docs if isinstance(e := _evidence(cls.get(i, {}).get("register_evidence")).get(R.FIELDS["title"]), dict) and e.get("where") == R.WHERE_BY_HAND), library - loose)
     _same_number(out, library, conn)
     readable = frozenset(scope.allowed_document_ids)
     now = document_copies.aside(conn)
@@ -347,7 +356,7 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
 
 def _contract_parts(conn, rows: list[dict], open_ids: set[str], files: dict[str, str], by_hand: frozenset[str], library) -> None:
     """The contract's papers by the part they are (`contract_papers`): their order, their names in the contract's own index, and which file
-    is an older revision of a part held newer. `library`: a paper set aside as a copy is said by its own line (`copies`), not here too."""
+    is an older revision of a part held newer. `library`: a paper set aside as a copy is said by its own line (`copies`), not here too; nor loose sheets."""
     for row in rows:
         row["part"], row["older_than"], row["also_held"] = None, None, []
     mine = [r for r in rows if r["button"] == "contract" and r["document_id"] in library]
@@ -445,6 +454,8 @@ def _applies(row: dict, need: str) -> bool:
     """Can this need stand on this paper at all? A letter, a technical query or a CFC has no revision, and is known
     by its kind, so it needs no role either - when its own file name or a person says it is one: a data sheet that only CITES a query on
     its first page is typed as one too, and must stay on the list. Only a numbered paper can share."""
+    if need == "revision" and row.get("piece"):
+        return False  # sheets cut from one merged file: the revision is that file's, not theirs
     if need in ("role", "revision"):
         own = str(row["where"].get("type") or "").startswith((R.WHERE_FILE_NAME, R.WHERE_BY_HAND))
         return not (row["button"] == "correspondence" and own)
@@ -630,8 +641,21 @@ def type_of(register_kind: str | None, recorded: dict | None, role: str | None =
     return register_kind or recorded.get("kind") or None
 
 
-def _kinds(conn, ids: set[str], allowed=None) -> dict[str, str]:
-    """`allowed`: every id the person may open (a contract's document list among them may name a paper); default: only `ids`."""
+def _contract_pieces(conn, ids) -> dict[str, tuple[int, int]]:
+    """{paper: (first page, last page)} of the CONTRACT papers among `ids` that were cut out of one merged file (`merged_split`). Such a
+    piece may be a few loose sheets with no title page: it belongs to the contract, and it has no kind or revision of its own to ask for."""
+    try:
+        return {r["child_id"]: (r["first_page"], r["last_page"]) for r in dicts_at_once(conn,
+            "SELECT p.child_id, p.first_page, p.last_page FROM merged_pdf_parts p"
+            " JOIN document_classification c ON c.document_id = p.child_id AND c.document_role = 'CONTRACT_DOCUMENT'"
+            " WHERE p.child_id IS NOT NULL ORDER BY p.done_at, p.parent_id, p.part_no") if r["child_id"] in ids}
+    except sqlite3.OperationalError:
+        return {}  # no merged file was ever split here: no table
+
+
+def _kinds(conn, ids: set[str], allowed=None, *, sheets: bool = True) -> dict[str, str]:
+    """`sheets=False`: loose sheets of a merged contract stay of unknown kind, for the two places that decide who may open a paper.
+    `allowed`: every id the person may open (a contract's document list among them may name a paper); default: only `ids`."""
     if not ids:
         return {}
     cls = {r["document_id"]: r for r in dicts_at_once(conn, "SELECT document_id, register_kind, document_role, register_evidence, title FROM document_classification")
@@ -642,6 +666,7 @@ def _kinds(conn, ids: set[str], allowed=None) -> dict[str, str]:
     # the role says where a paper came from (the contract package, the standards folder), not what it is: its own name and title do
     own = shown_only.for_documents(conn, {i: names[i] for i in ids if i in names and i in cls and cls[i]["document_role"] in _TYPE_ECHOES_ROLE},
                                    allowed)
+    pieces = _contract_pieces(conn, ids) if sheets else {}
     out = {}
     for doc_id in ids:
         c = cls.get(doc_id)
@@ -672,6 +697,8 @@ def _kinds(conn, ids: set[str], allowed=None) -> dict[str, str]:
         if out[doc_id] in ("other", "design", "submittal") and doc_id in names:
             title = got.get("title", (None,))[0] or (c["title"] if c else None)
             out[doc_id] = shown_only.named_kind(names[doc_id], title) or out[doc_id]
+        if out[doc_id] in KIND_UNCLEAR and doc_id in pieces:
+            out[doc_id] = "contract"  # loose sheets of the contract's own file
     return out
 
 

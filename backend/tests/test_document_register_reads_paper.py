@@ -476,7 +476,7 @@ def test_the_number_of_a_row_is_never_a_revision():
     ("DW", None, "drawing"),
     ("PP", "WIDGET EXECUTION PLAN", "procedure"),
     ("NM", "WIDGET SCHEDULE", "list"),
-    ("JSS", "WIDGET BOOKLET", "design"),
+    ("JSS", "WIDGET FOLDER", "design"),
 ])
 def test_the_number_of_a_drawing_says_that_it_is_one(code, title, kind):
     assert shown.contract_kind(f"{_n(code, 2)}_00.pdf", title, [(1, "")]) == kind
