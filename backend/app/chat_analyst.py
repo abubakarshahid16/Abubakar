@@ -28,7 +28,8 @@ import threading
 import time
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import Any
+from datetime import date
+from typing import Any, NamedTuple
 
 from . import claude_host, claude_session, library_reader, management_words, numparse
 from . import technical_query_inbox as inbox
@@ -477,36 +478,57 @@ def _proven_days(readable: frozenset[str]) -> tuple[str, frozenset[str]]:
 LETTERS_MOST = 150
 
 
-def _letters(user_id: str | None, is_admin: bool, allowed: frozenset[str], attachments: frozenset[str], reader) -> tuple[str, frozenset[str]]:
-    """(the letters as the Letters page lists them, the papers named there). Without it an answer about the project missed our own newer replies
-    (the owner's question of 25 Dec 2026). A letter whose paper may not go out stands there with its number alone."""
+class Letters(NamedTuple):
+    #: one line each, for the reader; never part of the text against which the answer's numbers are checked
+    text: str = ""
+    papers: frozenset[str] = frozenset()
+    #: {a letter's number, whole and as people say it ("L-00038"): the numbers that are its own (its dates, its days past the date)}
+    own: dict[str, frozenset] = {}
+
+
+def _letters(user_id: str | None, is_admin: bool, allowed: frozenset[str], attachments: frozenset[str], reader) -> Letters:
+    """The letters as the Letters page lists them. Without it an answer about the project missed our own newer replies (the owner's question of
+    25 Dec 2026). A letter whose file may not go out, or is no paper of the library, stands there with its number and standing alone."""
     from . import letters
     from .access import AccessScope
 
     scope = AccessScope(user_id=user_id, allowed_document_ids=frozenset(allowed), unrestricted=is_admin, query_attachment_ids=frozenset(attachments))
     try:
         rows = letters.overview(scope, inbox.today())["rows"]
+        shown = rows[:LETTERS_MOST]
+        may_go = frozenset(reader._may_go({r["document_id"] for r in shown if r["document_id"]}))
+        lines, own = [], {}
+        for r in shown:
+            paper, late, ref = r["document_id"], r["days_late"], " ".join(r["reference"].split())
+            # words from a file are given only when that file may go; words from the log only when no file of the letter is held at all
+            open_ = paper in may_go if paper else bool(r["in_log"]) and not r["with_question"]
+            dated, due = (r["dated"], None if r["due_doubt"] else r["due"]) if open_ else (None, None)
+            parts = [ref, "from us" if r["side"] == letters.OUT else "from the contractor" if r["side"] else "sender not known", dated or "", _cut(r["subject"] or "", 140) if open_ else "", r["state"] or "",
+                     f"answer due {due}" if due else "", f"{late} day{'' if late == 1 else 's'} late" if late else "",
+                     "answered by " + ", ".join(f"{x['reference']}{' (' + x['step'] + ')' if x['step'] else ''}" for x in r["replies"][:3]) if r["replies"] else "",
+                     f"paper {paper}" if paper and open_ else "its paper is not in the library" if open_ else "its words may not be used here"]  # fmt: skip
+            lines.append(" | ".join(" ".join(p.split()) for p in parts if p))
+            days = [date.fromisoformat(d) for d in (dated, due) if d]
+            figures = frozenset(float(n) for n in (*(x for d in days for x in (d.day, d.year)), late) if n)
+            for name in {ref.lower(), *(m.group().lower() for m in [re.search(r"[A-Za-z]+-\d+(?:-\d+)?$", ref)] if m)}:
+                own[name] = own.get(name, frozenset()) | figures
+        if len(rows) > len(shown):
+            lines.append("(older letters are left out)")
+        return Letters("\n".join(lines), may_go, own)
     except Exception as exc:  # noqa: BLE001 - a help for the answer, never its condition
         log.warning("analyst: the letters were not read (%s)", type(exc).__name__)
-        return "", frozenset()
-    shown = rows[:LETTERS_MOST]
-    held = {r["document_id"] for r in shown if r["document_id"]}
-    may_go = reader._may_go(held)
-    lines = []
-    for r in shown:
-        paper = r["document_id"]
-        if paper and paper not in may_go:
-            lines.append(f"{r['reference']} | may not be used here")
-            continue
-        late = r["days_late"]
-        parts = [r["reference"], "from us" if r["side"] == letters.OUT else "from the contractor" if r["side"] else "sender not known", r["dated"] or "no date", _cut(r["subject"] or "", 140), r["state"] or "",
-                 f"answer due {r['due']}" if r["due"] and not r["due_doubt"] else "", f"{late} day{'' if late == 1 else 's'} late" if late else "",
-                 "answered by " + ", ".join(f"{x['reference']}{f' ({x["step"]})' if x['step'] else ''}" for x in r["replies"][:3]) if r["replies"] else "",
-                 f"paper {paper}" if paper else "its paper is not in the library"]  # fmt: skip
-        lines.append(" | ".join(" ".join(p.split()) for p in parts if p))
-    if len(rows) > len(shown):
-        lines.append(f"({len(rows) - len(shown)} older letters are left out)")
-    return "\n".join(lines), frozenset(may_go)
+        return Letters()
+
+
+def _of_a_letter(raw: str, parts: list[str], own: dict[str, frozenset]) -> bool:
+    """Is a number a named letter's own date or days past its date, wherever the answer states it? The part that states it must name the letter."""
+    key = numparse.as_number(raw)
+    told = [p for p in parts if re.search(rf"(?<![\w.,]){re.escape(raw)}(?![\d]|[.,]\d)", p)]
+    return isinstance(key, float) and bool(told) and all(any(abs(key) in figures and _names(p, name) for name, figures in own.items()) for p in told)
+
+
+def _names(text: str, letter: str) -> bool:
+    return bool(re.search(rf"(?<![A-Za-z0-9]){re.escape(letter)}(?![A-Za-z0-9])", text.lower()))
 
 
 def _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, say, run, with_questions=True, seconds=SECONDS, first=None, picked=(), each=False, facts=None) -> dict[str, Any] | None:
@@ -536,8 +558,8 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
     if picked and not ticked:
         return None
     days, days_from = _proven_days(readable)
-    letters_, letters_from = _letters(user_id, is_admin, allowed, attachments, reader) if with_questions else ("", frozenset())
-    behind = records.papers | earlier_papers | before_papers | days_from | letters_from
+    letters_ = _letters(user_id, is_admin, allowed, attachments, reader) if with_questions else Letters()
+    behind = records.papers | earlier_papers | before_papers | days_from | letters_.papers
     reader.given |= behind
     # a reading for everybody (`facts`, the Analysis Hub) stands for days and is written in nobody's own way: it is made from the papers alone
     lessons, their_papers, their_questions, way = learned.beside(question, user_id=user_id, is_admin=is_admin, readable=may_read, files=records.papers) if personal else ([], frozenset(), frozenset(), "")
@@ -549,7 +571,6 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
     task = "\n\n".join(p for p in (
         f"TODAY: {today:%A} {today.isoformat()} (Saudi time)",
         f"THE CONTRACTOR'S QUESTIONS ({len(records.rows)}; TQ and CFC; test records left out; a text that ends with ... is cut: read_question gives it whole):\n{records.text}" if records.rows else "No contractor question is open to this person." if with_questions else NOT_READ_HERE if alone else PAPERS_ONLY,
-        f"THE LETTERS, the newest first, as the Letters page lists them (a letter of ours that waits for a signature has NOT gone out; open a letter's paper before you say what it says):\n{letters_}" if letters_ else "",
         f"Contract papers held in more than one revision; the ones in force are:\n{in_force}\nNever rely on an older one." if in_force else "",
         days,
         f"THE MANAGER TICKED {len(ticked)} PAPER{'' if len(ticked) == 1 else 'S'}: \"it\", \"this\" and \"these\" mean them, and only they can be opened.\n" + "\n".join(reader.line(d) for d in ticked) if ticked else "",
@@ -558,6 +579,8 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
         f"THE CONVERSATION SO FAR:\n{so_far}" if so_far else "",
         f"THE QUESTION OPEN BESIDE THE MANAGER (\"this\" and \"it\" can mean it): {open_one}" if open_one else "",
         f"THE MANAGER ASKS:\n{question}") if p)  # fmt: skip
+    # the letters stand apart from `task` too: with a hundred of them almost any number would be "found" there
+    about_letters = f"THE LETTERS, the newest first, as the Letters page lists them (a letter of ours that waits for a signature has NOT gone out; open a letter's paper before you say what it says; name the letter beside every date or number of days you take from here):\n{letters_.text}" if letters_.text else ""
     # a person's word stands apart from `task`, against which the numbers of the answer are checked: a figure only a person gave is not "found"
     told_by_people = "\n\n".join(p for p in (
         f"{CORRECTED}\n{learned.as_told(lessons)}" if lessons else "",
@@ -577,7 +600,7 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
             shown[0] = words
             first(words)
 
-    got = run(BRIEF, f"{told_by_people}\n\n{task}" if told_by_people else task, reader, step=STEP if with_questions else PAPERS_STEP, feature=claude_host.CHAT, seconds=seconds, stop=stop, heard=heard, **({} if with_questions else {"effort": settings.assistant_papers_effort}), **({"said": said} if first is not None else {}))
+    got = run(BRIEF, "\n\n".join(p for p in (told_by_people, about_letters, task) if p), reader, step=STEP if with_questions else PAPERS_STEP, feature=claude_host.CHAT, seconds=seconds, stop=stop, heard=heard, **({} if with_questions else {"effort": settings.assistant_papers_effort}), **({"said": said} if first is not None else {}))
     if first is not None and shown[0] and got.ended != claude_session.FINISHED:
         first("")
     if got.ended == claude_session.STOPPED:
@@ -587,7 +610,7 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
         words = SAID_AT_ONCE.get(got.ended)
         return _says(question, words.format(minutes=round(seconds / 60))) if words else None
     say("Checking every quote and number")
-    analysis = checked(got.text, records, reader, task.replace(so_far, _said_before(conversation_id)) if so_far else task, each=each)
+    analysis = checked(got.text, records, reader, task.replace(so_far, _said_before(conversation_id)) if so_far else task, each=each, letters=letters_.own)
     if analysis is None:
         if first is not None:
             first("")
@@ -832,7 +855,7 @@ def _claims(text: str) -> list[tuple[str, int]]:
     return found
 
 
-def checked(text: str, records: Listed, reader, task: str, each: bool = False) -> dict[str, Any] | None:
+def checked(text: str, records: Listed, reader, task: str, each: bool = False, letters: dict[str, frozenset] | None = None) -> dict[str, Any] | None:
     from . import technical_query_direct as D
 
     raw = _object(text)
@@ -906,9 +929,13 @@ def checked(text: str, records: Listed, reader, task: str, each: bool = False) -
     decide = raw.get("decide") if isinstance(raw.get("decide"), dict) else {}
     out = {"headline": _said(raw["headline"], 320), "cards": cards, "why": _said(raw.get("why")), "decide": {"what": _said(decide.get("what")), "who": _said(decide.get("who"), 160), "by": _said(decide.get("by"), 80), "why": _said(decide.get("why"), 240), "then": _said(decide.get("then"), 320)},
            "against": _said(raw.get("against")), "limits": _said(raw.get("limits")), "chart": chart, "evidence": evidence, **({"watch": watch} if each else {})}  # fmt: skip
-    told = " ".join([out["headline"], out["why"], *(out["decide"][k] for k in ("what", "why", "by", "then")), out["against"], *(f"{c['title']} {c['text']} {c['tag']} {c['short']} {c['do']}" for c in cards), *(w["text"] for w in watch)])
+    parts_told = [out["headline"], out["why"], " ".join(out["decide"][k] for k in ("what", "why", "by", "then")), out["against"], *(f"{c['title']} {c['text']} {c['tag']} {c['short']} {c['do']}" for c in cards), *(w["text"] for w in watch)]
+    told = " ".join(parts_told)
     held = " ".join([task, *texts, " ".join(map(str, counts))])
-    unproven = [n for n in D.lone_numbers(told, held) if not _rounded(n, told, held)]
+    letters = letters or {}
+    # a letter's own number is a name, not a figure
+    bare = [re.sub("|".join(rf"(?<![A-Za-z0-9]){re.escape(x)}(?![A-Za-z0-9])" for x in sorted(letters, key=len, reverse=True)), "the letter", p, flags=re.I) for p in parts_told] if letters else parts_told
+    unproven = [n for n in D.lone_numbers(" ".join(bare), held) if not _rounded(n, told, held) and not _of_a_letter(n, parts_told, letters)]
     out["sums"] = sums = _worked_out(raw.get("sums"), [n for n in unproven if not _not_in_full(n, told)], " ".join(texts))
     done = {s["result"] for s in sums}  # "82.1 million" is the sum 82,106,750 that code did again, rounded
     unproven = [n for n in unproven if n not in done and not _rounded(n, told, " ".join(done))]

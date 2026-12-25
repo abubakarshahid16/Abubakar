@@ -276,7 +276,7 @@ def test_a3_counts_and_numbers_are_checked():
     assert [p["count"] for p in chart["parts"]] == [2, 1]
 
 
-@pytest.mark.parametrize("words, missed", (("9 questions wait for one decision.", ["9"]), ("Six open pipe questions wait.", ["Six"]), ("Two questions wait.", []), ("The limit is 7 years.", []), ("Two decisions settle nine questions.", ["nine"]), ("14 of the CFCs wait.", ["14"]), ("It is asked in six questions.", ["six"]),
+@pytest.mark.parametrize("words, missed", (("9 questions wait for one decision.", ["9"]), ("Six open pipe questions wait.", ["Six"]), ("Two questions wait.", []), ("The limit is 7 years.", []), ("Two decisions settle nine questions.", ["nine"]), ("14 of the CFCs wait.", ["57"]), ("It is asked in six questions.", ["six"]),
     ("KJO has 30 days to reply.", []), ("It takes 14 days for replies.", []), ("Clause 7 covers both questions.", []), ("A 12 inch pipe question.", []), ("Since 2024 no replies came.", []),
     ("Revision 3 changes the replies.", []), ("See page 40 of our drafts.", []), ("Three papers and two questions.", []), ("TQ-14 and CFC-7: other questions.", [])))
 def test_a3_a_number_of_questions_needs_the_questions_it_counts(words, missed):
@@ -734,24 +734,38 @@ def test_one_step_is_recommended_with_what_follows_and_its_day():
     assert "Decide: Fix it.\n" in old and "Then:" not in old
 
 
+def _letter(reference, **kw):
+    from app import letters
+
+    return {"reference": reference, "side": "in", "dated": "2026-12-18", "subject": "Survey start", "state": letters.OPEN, "due": None, "due_doubt": False, "days_late": 0,
+            "replies": [], "document_id": None, "with_question": False, "in_log": True} | kw  # fmt: skip
+
+
 def test_the_reader_gets_the_letters_as_their_page_lists_them(monkeypatch):
     """The owner's question of 25 Dec 2026, "is the project moving forward": our own newer replies stood only in the list of letters, which nobody read."""
     from app import letters
 
-    def row(reference, **kw):
-        return {"reference": reference, "side": "in", "dated": "2026-12-18", "subject": "Survey start", "state": letters.OPEN, "due": None, "due_doubt": False, "days_late": 0, "replies": [], "document_id": None} | kw
-
     scopes = []
-    rows = [row("INV-L-9", replies=[{"reference": "INV-L-10", "step": letters.WRITTEN}], due="2026-12-20", days_late=4), row("INV-L-10", side=letters.OUT, state=letters.WRITTEN, document_id="spec"), row("INV-L-8", subject="Blocked words", document_id="secret")]
+    rows = [_letter("INV-L-9", replies=[{"reference": "INV-L-10", "step": letters.WRITTEN}], due="2026-12-20", days_late=4), _letter("INV-L-10", side=letters.OUT, state=letters.WRITTEN, document_id="spec"),
+            _letter("INV-L-8", subject="Blocked words", document_id="secret"), _letter("INV-L-7", subject="Words of a held file", with_question=True), _letter("INV-L-6", subject="Words of a mail", in_log=False)]  # fmt: skip
     monkeypatch.setattr(letters, "overview", lambda scope, today: (scopes.append(scope), {"rows": rows})[1])
     seen: list = []
     out = ask({}, seen=seen)
     assert "INV-L-9 | from the contractor | 2026-12-18 | Survey start |" in seen[0] and f"answered by INV-L-10 ({letters.WRITTEN})" in seen[0] and "4 days late" in seen[0] and "paper spec" in seen[0]
-    assert "INV-L-8 | may not be used here" in seen[0] and "Blocked words" not in seen[0]
-    assert scopes[0].allowed_document_ids and not scopes[0].unrestricted and out["analysis"]
+    for ref, words in (("INV-L-8", "Blocked words"), ("INV-L-7", "Words of a held file"), ("INV-L-6", "Words of a mail")):  # a file that may not go out, or that is no paper of the library
+        line = next(x for x in seen[0].split("\n") if x.startswith(ref))
+        assert "may not be used here" in line and letters.OPEN in line and words not in seen[0] and "2026-12-18" not in line
+    assert scopes[0].allowed_document_ids and not scopes[0].unrestricted and "spec" in out["context_document_ids"] and "secret" not in out["context_document_ids"]
+    for broken in (lambda scope, today: 1 / 0, lambda scope, today: {"rows": [{"reference": None}]}):
+        monkeypatch.setattr(letters, "overview", broken)
+        assert ask({})["analysis"]  # the answer never waits for it
 
-    def broken(scope, today):
-        raise RuntimeError("no")
 
-    monkeypatch.setattr(letters, "overview", broken)
-    assert ask({})["analysis"]  # the answer never waits for it
+@pytest.mark.parametrize("card, doubtful", (
+    ("The contractor lost 27 days.", ["27"]), ("L-27 is 57 days late.", []), ("INV-L-27 came on 18 December.", []), ("The survey is 57 days late.", ["57"]), ("L-27 asks for 31 days.", ["31"]), ("L-26 is 57 days late.", ["57"]),
+))  # fmt: skip
+def test_a_number_of_the_letters_list_proves_only_its_own_letter(monkeypatch, card, doubtful):
+    from app import letters
+
+    monkeypatch.setattr(letters, "overview", lambda scope, today: {"rows": [_letter(f"INV-L-{n}", days_late=57 if n == 27 else 0) for n in range(40, 10, -1)]})
+    assert ask({"cards": [{"title": "Letters", "text": card, "tag": "", "questions": [], "sources": [1]}]})["analysis"]["unchecked"] == doubtful
