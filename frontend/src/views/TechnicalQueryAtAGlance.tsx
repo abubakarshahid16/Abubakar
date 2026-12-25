@@ -1,6 +1,7 @@
 /** WHAT TO DO NOW, at the top of an opened question (owner, 25 Dec 2026: the page is "difficult and confusing to understand"): the one next step
  *  with its one button, what comes after it in one line, and every open point in a closed list that leads to its place. It counts only what the
  *  page itself lists below and decides nothing: the points, their reasons and the approval stay where they are. */
+import { answerParts, nothingToChange } from "./technicalQueryAnswerWords";
 import type { ReactNode } from "react";
 import { Button, ButtonLink, Fold, LinkButton, Notice, Row } from "../components/kit/Kit";
 import type { CheckMail, CheckSend } from "../api/technicalQueries";
@@ -96,8 +97,10 @@ export function WhatNow({ open, approved, canClose, mail, version, send, record,
     then = "The app never writes to the contractor.";
   } else if (sent?.answers.length) {
     step = `The engineer answered on ${formatWhen(sent.answers.at(-1)!.at)}. Read it first.`;
-    button = <Row><Button variant={first ? "primary" : "secondary"} onClick={() => go(PLACES.check)}>Read the answer</Button>{onUseAnswer ? <Button data-testid="now-use-answer" disabled={busy} onClick={() => onUseAnswer([ENGINEER_ANSWERED, ...sent.answers.map((a) => a.words)])}>Correct the reply with this answer</Button> : null}{here}</Row>;
-    then = "If the answer changes the reply, have it corrected; the new version waits for approval. If the engineer agrees, approve it.";
+    const own = sent.answers.map((a) => answerParts(a.words).own);
+    const empty = own.every(nothingToChange);
+    button = <Row><Button variant={first ? "primary" : "secondary"} onClick={() => go(PLACES.check)}>Read the answer</Button>{onUseAnswer && !empty ? <Button data-testid="now-use-answer" disabled={busy} onClick={() => onUseAnswer([ENGINEER_ANSWERED, ...own])}>Correct the reply with this answer</Button> : null}{here}</Row>;
+    then = empty ? "The answer names nothing to change. If the engineer agrees with the reply, approve it." : "If the answer changes the reply, have it corrected; the new version waits for approval. If the engineer agrees, approve it.";
   } else if (sent) {
     step = sent.state === "sending" ? "The e-mail to the engineer is being sent now." : sent.state === "uncertain" ? "It is not known whether the e-mail to the engineer went out. Look in the mailbox." : `The engineer has this reply since ${formatWhen(sent.at)}. Wait for the answer; it appears here.`;
     button = here;

@@ -1,3 +1,4 @@
+import { answerParts } from "./technicalQueryAnswerWords";
 import { useState } from "react";
 import { technicalQueriesApi, type CheckMail, type CheckMailPreview, type CheckSend } from "../api/technicalQueries";
 import { Button, Card, Fold, Notice, Row, Small, Stack } from "../components/kit/Kit";
@@ -14,7 +15,8 @@ function One({ mail, now }: { mail: CheckMail; now: boolean }) {
       {mail.answers.map((a, i) => (
         <blockquote key={i} className="mt-2 border-l-4 border-solid pl-3" data-testid="check-mail-answer">
           <Small>The engineer answered on {formatWhen(a.at)}</Small>
-          <p className="whitespace-pre-line">{a.words}</p>
+          <p className="whitespace-pre-line">{answerParts(a.words).own}</p>
+          {answerParts(a.words).signature ? <details className="mt-1 text-sm text-slateish-400"><summary className="cursor-pointer">Signature</summary><p className="whitespace-pre-line">{answerParts(a.words).signature}</p></details> : null}
         </blockquote>
       ))}
       {mail.state === "sent" && mail.answers.length === 0 && <Small>No answer yet.</Small>}

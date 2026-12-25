@@ -286,7 +286,7 @@ class EvidenceDecisionIn(EvidenceClassificationIn):
 
 
 class EvidenceDecisionsIn(BaseModel):
-    decisions: list[EvidenceDecisionIn] = Field(min_length=1, max_length=1000)
+    decisions: list[EvidenceDecisionIn] = Field(min_length=1, max_length=5000)
 
 
 class DecisionIn(BaseModel):

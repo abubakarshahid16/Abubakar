@@ -1,3 +1,4 @@
+import { answerParts, nothingToChange } from "./technicalQueryAnswerWords";
 /** Finished replies by e-mail to COMPANY's own engineer. Invented address and words only. */
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -111,6 +112,9 @@ describe("The check on the query's page", () => {
     expect(step()).toContain("already on record");
     expect(screen.getByText("Replied by letter.")).toBeInTheDocument();
     expect(screen.queryByTestId("check-send")).toBeNull();
+    rerender(<WhatNow {...NOW} mail={mail({ answers: [{ words: "OK\nRegards\nInvented Name", at: "2026-12-25T07:00:00Z" }] })} onUseAnswer={vi.fn()} />);
+    expect(screen.queryByTestId("now-use-answer")).toBeNull();
+    expect(screen.getByText(/names nothing to change/)).toBeInTheDocument();
     const use = vi.fn();
     rerender(<WhatNow {...NOW} mail={mail({ answers: said })} onUseAnswer={use} />);
     fireEvent.click(screen.getByTestId("now-use-answer"));
@@ -159,5 +163,21 @@ describe("the engineer's answer in the remark", () => {
     expect(joined).toBe("My own words. Note this.\n\nNo"); // a short answer is not taken for a part of a word
     expect(withAnswer(joined, ["No", "Second\n\nanswer"])).toBe(`${joined}\n\nSecond\n\nanswer`);
     expect(withAnswer(`${joined}\n\nSecond\n\nanswer`, ["No", "Second\n\nanswer"])).toBe(`${joined}\n\nSecond\n\nanswer`);
+  });
+});
+
+describe("the signature under the engineer's answer", () => {
+  const SIGNED = "Point 1: yes.\n\nBest regards,\nInvented Name\nLead Engineer | Invented Company\nhttps://example.test/a?b=1";
+  it("stands apart from the words, which stay as they are", () => {
+    expect(answerParts(SIGNED).own).toBe("Point 1: yes.");
+    expect(answerParts(SIGNED).signature).toContain("Invented Name");
+    expect(answerParts(`${SIGNED}\n(1 file attached: open the mailbox to see it.)`).own).toBe("Point 1: yes.\n(1 file attached: open the mailbox to see it.)");
+  });
+  it.each(["Thanks,\nPoint 1: yes", "Good.\nThanks\nUse 12 mm", "Point 1: yes\nRegards\nInvented Name\nPS clause 5 is wrong", "Yes.\nRegards\n2) no", "Yes to all"])("nothing is taken out in doubt: %s", (words) => {
+    expect(answerParts(words)).toEqual({ own: words, signature: "" });
+  });
+  it("an answer that names nothing to change offers no new version", () => {
+    for (const w of ["OK", "ok.", "TEST ANSWER", "This is a test", "Agreed"]) expect(nothingToChange(w)).toBe(true);
+    for (const w of ["OK, but point 2: no", "No", "Test pressure is 12 bar", "Correct the first line"]) expect(nothingToChange(w)).toBe(false);
   });
 });
