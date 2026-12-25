@@ -1,7 +1,9 @@
 """The backup captures the WAL, stands alone, and survives a live writer."""
 import datetime
 import pathlib
+import shutil
 import sqlite3
+import subprocess
 import sys
 import threading
 import time
@@ -300,6 +302,7 @@ def clones(monkeypatch):
         made.append(pathlib.Path(target).name)
 
     monkeypatch.setattr(backup_db, "_clonefile", one)
+    monkeypatch.setattr(backup_db, "_nobody_has_it_open", lambda *_: True)  # the test's own connection stays open; asked for itself below
     return made
 
 
@@ -364,7 +367,7 @@ def test_a_write_between_the_two_clones_is_seen(live, clones, monkeypatch, alway
     assert not [p for p in folder.iterdir() if ".part" in p.name]
 
 
-def test_a_disk_that_cannot_clone_gets_the_ordinary_copy(live, monkeypatch):
+def test_a_disk_that_cannot_clone_gets_the_ordinary_copy(live, clones, monkeypatch):
     path, _conn, folder = live
     backup(str(path), str(folder))
 
@@ -406,7 +409,7 @@ def test_a_clone_that_is_damaged_is_refused_like_any_backup(live, clones, monkey
         backup(str(path), str(folder))
 
 
-def test_a_clone_that_cannot_be_folded_into_one_file_gives_way_to_the_ordinary_copy(live, monkeypatch):
+def test_a_clone_that_cannot_be_folded_into_one_file_gives_way_to_the_ordinary_copy(live, clones, monkeypatch):
     path, _conn, folder = live
     backup(str(path), str(folder))
     monkeypatch.setattr(backup_db, "_clonefile", lambda _s, target: pathlib.Path(target).write_bytes(b"no database" * 500))
@@ -420,6 +423,67 @@ def test_a_throwaway_copy_is_a_clone_and_never_counts_as_the_days_full_copy(live
     assert len(clones) == 2 and not list(folder.glob("full-copy-*.txt"))
     backup(str(path), str(folder))
     assert len(clones) == 2  # the first real backup of the day is a full one
+
+
+lsof = pytest.mark.skipif(shutil.which("lsof") is None, reason="needs lsof")
+
+
+@pytest.fixture()
+def counted(monkeypatch):
+    """How often a clone was tried, with the real question who has the database open."""
+    tried = []
+
+    def one(source, target):
+        tried.append(pathlib.Path(target).name)
+        pathlib.Path(target).write_bytes(pathlib.Path(source).read_bytes())
+
+    monkeypatch.setattr(backup_db, "_clonefile", one)
+    return tried
+
+
+@lsof
+def test_a_database_that_a_program_has_open_is_never_cloned(tmp_path, counted):
+    """The server died 3 s after its files had been cloned (25 Nov 2026)."""
+    path, folder = pathlib.Path(_db(tmp_path / "live.sqlite", 3)), tmp_path / "backups"
+    folder.mkdir()
+    backup(str(path), str(folder))
+    app = subprocess.Popen(
+        [sys.executable, "-c", "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute('PRAGMA journal_mode=WAL'); c.execute('INSERT INTO t VALUES (9)'); c.commit(); print('up', flush=True); sys.stdin.read()", str(path)],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+    )  # fmt: skip
+    try:
+        assert app.stdout.readline().strip() == "up"
+        assert _rows(backup(str(path), str(folder))) == 4
+        assert _rows(backup(str(path), str(folder), throwaway=True)) == 4
+        assert counted == []
+    finally:
+        app.communicate("")
+    assert _rows(backup(str(path), str(folder))) == 4
+    assert counted  # nobody has it open any more
+
+
+@lsof
+def test_a_connection_of_this_very_program_counts_too(live, counted):
+    path, _conn, folder = live
+    backup(str(path), str(folder))
+    assert _rows(backup(str(path), str(folder))) == 1
+    assert counted == []
+
+
+@pytest.mark.parametrize("answer", ["", "p1\nf3\nn/somewhere/else\n", None])
+def test_an_answer_that_proves_nothing_means_no_clone(tmp_path, counted, monkeypatch, answer):
+    path, folder = _db(tmp_path / "live.sqlite", 3), tmp_path / "backups"
+    folder.mkdir()
+    backup(path, str(folder))
+
+    def said(*_a, **_k):
+        if answer is None:
+            raise subprocess.TimeoutExpired("lsof", 60)
+        return types.SimpleNamespace(stdout=answer, returncode=1)
+
+    monkeypatch.setattr(backup_db.subprocess, "run", said)
+    assert _rows(backup(path, str(folder))) == 3
+    assert counted == []
 
 
 @mac
