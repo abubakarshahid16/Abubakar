@@ -27,8 +27,9 @@ import sqlite3
 import sys
 
 
-def backup(live_path: str, backup_dir: str) -> str:
-    """One consistent snapshot, timestamped, verified before returning.
+def backup(live_path: str, backup_dir: str, *, throwaway: bool = False) -> str:
+    """One consistent snapshot, timestamped, verified before returning. `throwaway`: a copy for looking only, deleted soon after, so it
+    may always be a clone and is never the full copy of a day.
 
     Refuses rather than succeeding on the wrong contents. Both of the guards
     below exist because the first version did exactly that, reproduced on the
@@ -77,7 +78,7 @@ def backup(live_path: str, backup_dir: str) -> str:
     dest_file = _reserve_name(destination, stamp)
     dest_path = str(dest_file)
     full_today = destination / f"full-copy-{stamp[:8]}.txt"
-    cloned = _names_a_backup(full_today) and _clone(source.resolve(), dest_file)
+    cloned = (throwaway or _names_a_backup(full_today)) and _clone(source.resolve(), dest_file)
     dest = sqlite3.connect(dest_path)
     if not cloned:
         with dest:
@@ -94,7 +95,7 @@ def backup(live_path: str, backup_dir: str) -> str:
     report = verify(dest_path)
     if not report["ok"]:
         raise RuntimeError(f"backup wrote a bad file: {report}")
-    if not cloned:
+    if not (cloned or throwaway):
         full_today.write_text(dest_file.name + "\n", encoding="utf-8")
     return dest_path
 

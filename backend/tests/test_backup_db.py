@@ -316,6 +316,7 @@ def test_the_first_backup_of_a_day_is_a_full_copy_and_the_next_ones_are_clones(l
     second = backup(str(path), str(folder))
     assert len(clones) == 2  # the database and its -wal
     assert (_rows(first), _rows(second)) == (1, 2)
+    assert next(folder.glob("full-copy-*.txt")).read_text().strip() == pathlib.Path(first).name  # never a clone
     assert sorted(p.name for p in folder.iterdir() if p.suffix != ".txt") == sorted(pathlib.Path(x).name for x in (first, second))
 
 
@@ -403,6 +404,22 @@ def test_a_clone_that_is_damaged_is_refused_like_any_backup(live, clones, monkey
     monkeypatch.setattr(backup_db, "verify", lambda _p: {"ok": False, "integrity": "bad"})
     with pytest.raises(RuntimeError, match="bad file"):
         backup(str(path), str(folder))
+
+
+def test_a_clone_that_cannot_be_folded_into_one_file_gives_way_to_the_ordinary_copy(live, monkeypatch):
+    path, _conn, folder = live
+    backup(str(path), str(folder))
+    monkeypatch.setattr(backup_db, "_clonefile", lambda _s, target: pathlib.Path(target).write_bytes(b"no database" * 500))
+    assert _rows(backup(str(path), str(folder))) == 1
+    assert not [p for p in folder.iterdir() if ".part" in p.name]
+
+
+def test_a_throwaway_copy_is_a_clone_and_never_counts_as_the_days_full_copy(live, clones):
+    path, _conn, folder = live
+    assert _rows(backup(str(path), str(folder), throwaway=True)) == 1
+    assert len(clones) == 2 and not list(folder.glob("full-copy-*.txt"))
+    backup(str(path), str(folder))
+    assert len(clones) == 2  # the first real backup of the day is a full one
 
 
 @mac
