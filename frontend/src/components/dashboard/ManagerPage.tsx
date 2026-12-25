@@ -43,7 +43,7 @@ export function ManagerBand({ work, today, eyebrow, note, actions, stand = {}, o
         {tally ? <TopTile title="What KJO can lose or save"><Tally rows={tally} /></TopTile> : null}
         {all > 0 ? <TopTile tone="wide" title={`${n(all)} contractor ${all === 1 ? "question or letter is" : "questions and letters are"} still open${whole[0]!.value > 0 ? `, ${n(whole[0]!.value)} ${whole[0]!.value === 1 ? "question" : "questions"} answered or closed` : ""}`}>
           <Whole label="Contractor questions and letters" parts={whole} rows={standing(work, today).map((f) => ({ key: f.key, tone: f.key, value: f.value, name: f.name, change: f.change, parts: f.parts.map((p) => ({ key: p.kind.id, words: p.words, onOpen: () => onOpen(openKind(p.kind, `${p.kind.search ?? "?"}${p.kind.search ? "&" : ""}show=${p.show}`)) })) }))} />
-          <p>{busy + letters > 0 ? `By step, the rest are ${[busy > 0 && `${n(busy)} ${plural(busy, "question", "questions")} still in work`, letters > 0 && `${n(letters)} ${plural(letters, "letter", "letters")}`].filter(Boolean).join(" and ")}. In the bar, each stands once by its date. ` : ""}TQ: a technical question. CFC: a conflict the contractor found in the papers.</p>
+          <p>{busy > 0 ? `Still in work: ${n(busy)} ${plural(busy, "question", "questions")}. ` : ""}{letters > 0 ? `Open letters: ${n(letters)}. ` : ""}{busy + letters > 0 ? "The bar counts each open one once, by its date. " : ""}TQ: a technical question. CFC: a conflict the contractor found in the papers.</p>
         </TopTile> : null}
         {next ? <TopTile title={"The contractor\u2019s next deadline"}><DaysLeft {...next} go="Open the contract page" /></TopTile> : null}
       </TopTiles> : null}
