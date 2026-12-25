@@ -86,9 +86,10 @@ def _who(role: tuple[str, str]) -> str:
     )
 
 
-def _why(conn, open_ids: set[str]) -> dict[str, str]:
-    """Per open paper, why it belongs to the administrator alone (without the merged files)."""
-    from . import access, admin_only_papers, document_register_list
+def _why(conn, open_ids: set[str], files: set[str]) -> dict[str, tuple[str, bool]]:
+    """Per open paper that may belong to the administrator alone: why, and whether it is ticked (the merged files come later)."""
+    from . import access, admin_only_papers, document_register_list, letters
+    from .document_register_shown import is_schedule
 
     about = {
         r["id"]: r
@@ -99,20 +100,33 @@ def _why(conn, open_ids: set[str]) -> dict[str, str]:
         )
         if r["id"] in open_ids
     }
-    kinds = document_register_list.kinds_among(
-        set(about), access.unrestricted_scope().allowed_document_ids
+    # asked of every paper, the second copy of one that is held twice too: a copy can be read as well
+    kinds = document_register_list._kinds(
+        conn, set(about) - files, access.unrestricted_scope().allowed_document_ids
     )
-    out: dict[str, str] = {}
+    read_as_letter = (
+        {
+            r[0]
+            for r in conn.execute(
+                "SELECT document_id FROM letter_files WHERE is_letter = 1"
+            )
+        }
+        if letters._tables(conn)
+        else set()
+    )
+    out: dict[str, tuple[str, bool]] = {}
     for doc, r in about.items():
-        if kinds.get(doc) == "contract":
-            out[doc] = CONTRACT
+        kind, name = kinds.get(doc), r["filename"]
+        if kind == "contract" or (kind and is_schedule(name)):
+            out[doc] = CONTRACT, True
         elif r["kind"] in admin_only_papers._LETTERS:
-            out[doc] = LETTER
+            out[doc] = LETTER, True
         elif (
-            kinds.get(doc) in ("other", "design")
-            and r["document_role"] == "CONTRACT_DOCUMENT"
-        ):
-            out[doc] = UNKNOWN
+            doc in read_as_letter
+        ):  # a letter that is filed as a query or a CFC: the engineers may need it, so a person says
+            out[doc] = LETTER, kind != "correspondence"
+        elif kind in ("other", "design") and r["document_role"] == "CONTRACT_DOCUMENT":
+            out[doc] = UNKNOWN, not _NUMBERED.search(name)
     return out
 
 
@@ -123,20 +137,20 @@ def proposal() -> dict[str, Any]:
     readers: dict[str, set[str]] = {}
     for doc, role in rows:
         readers.setdefault(doc, set()).add(role)
-    why = _why(conn, set(readers))
     names = {
         r["id"]: r["filename"]
         for r in conn.execute("SELECT id, filename FROM documents")
     }
-    tick = {d: w != UNKNOWN or not _NUMBERED.search(names[d]) for d, w in why.items()}
     inside: dict[str, set[str]] = {}
     for r in conn.execute(
         "SELECT parent_id, COALESCE(child_id, duplicate_of) AS paper FROM merged_pdf_parts "
         "WHERE state IN ('written', 'duplicate') AND COALESCE(child_id, duplicate_of) IS NOT NULL"
     ):
         inside.setdefault(r["parent_id"], set()).add(r["paper"])
+    found = _why(conn, set(readers), set(inside))
+    why = {d: w for d, (w, _on) in found.items()}
     held = {
-        d: 1 for d in why if tick[d]
+        d: 1 for d, (_w, on) in found.items() if on
     }  # the papers a file shows, through files inside files
     again = True
     while again:

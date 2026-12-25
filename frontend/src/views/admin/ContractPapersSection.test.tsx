@@ -38,7 +38,7 @@ describe("closing the contract papers", () => {
     const last = { at: "2026-12-25T10:00:00Z", documents: 3 };
     request.mockResolvedValueOnce(ok({ items: [], last }));
     render(<ContractPapersSection onChanged={() => {}} />);
-    await userEvent.click(await screen.findByRole("button", { name: "Take back the last closing (3 papers)" }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Take back the closing of .*2026.* \(3 papers\)$/ }));
     request.mockResolvedValueOnce(ok({ documents: 3, last: null })).mockResolvedValueOnce(ok({ items, last: null }));
     await userEvent.click(screen.getByRole("button", { name: "Open again" }));
     expect(await screen.findByRole("status")).toHaveTextContent("3 papers open again");

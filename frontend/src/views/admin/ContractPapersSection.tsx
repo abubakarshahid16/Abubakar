@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { hasArrayField, request } from "../../api/core";
 import { Button, Card } from "../../components/kit/Kit";
+import { formatWhen } from "../../format/when";
 import { DangerAction } from "../AdminView";
 
 interface Paper { document_id: string; filename: string; why: "contract" | "letter" | "unknown" | "file"; suggested: boolean; disciplines: string[]; people: number; stay_open: number }
@@ -18,8 +19,8 @@ type Done = { documents: number; last: Last | null };
 
 const GROUPS: { why: Paper["why"]; word: string; hint?: string }[] = [
   { why: "contract", word: "Contract papers and prices" },
-  { why: "letter", word: "Letters" },
-  { why: "unknown", word: "Came with the contract, kind not known", hint: "The app could not tell what these are. Those with a document number are probably technical papers, so they have no tick." },
+  { why: "letter", word: "Letters", hint: "A letter that is filed as a query or a CFC has no tick, because the teams may work with it." },
+  { why: "unknown", word: "Came with the contract, kind not known", hint: "The app could not tell what these are, and some may be technical papers. Those with a document number probably are, so they have no tick." },
   { why: "file", word: "Merged files that show such papers", hint: "The file itself closes. The papers inside that have no tick stay open." },
 ];
 
@@ -63,7 +64,8 @@ export function ContractPapersSection({ onChanged }: { onChanged: () => void }) 
       <div className="space-y-3" data-testid="contract-papers">
         <h3 className="text-sm font-semibold text-slateish-200">Contract papers, prices and letters</h3>
         <p className="text-sm text-slateish-300">
-          {suggested > 0 ? `Teams or persons can still open ${papers(suggested)} of these kinds.` : "Only an administrator opens the papers of these kinds."}
+          {suggested > 0 ? `Teams or persons can still open ${papers(suggested)} of these kinds.` : "Every paper the app knows to be of these kinds is open to an administrator only."}
+          {items.length > suggested && ` The app is not sure about ${papers(items.length - suggested)} more; ${items.length - suggested === 1 ? "it is" : "they are"} still open.`}
           {" "}New ones start closed.
         </p>
         <div className="flex flex-wrap items-center gap-3">
@@ -72,7 +74,7 @@ export function ContractPapersSection({ onChanged }: { onChanged: () => void }) 
               {shown ? "Hide the list" : suggested > 0 ? "Close them to everyone but the administrator" : `Look at ${papers(items.length)} the app is not sure about`}
             </Button>
           )}
-          {last && <DangerAction label={`Take back the last closing (${papers(last.documents)})`} confirmLabel="Open again" question={`Open ${papers(last.documents)} again to those who could read them before?`} busy={busy} onConfirm={() => void send("reopen")} />}
+          {last && <DangerAction label={`Take back the closing of ${formatWhen(last.at)} (${papers(last.documents)})`} confirmLabel="Open again" question={`Open ${papers(last.documents)} again to those who could read them before?`} busy={busy} onConfirm={() => void send("reopen")} />}
         </div>
         {said && <p role="status" className="text-sm text-slateish-200">{said}</p>}
         {failure && <p role="alert" className="text-sm text-danger-500">{failure}</p>}

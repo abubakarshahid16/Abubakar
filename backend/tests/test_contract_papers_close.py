@@ -192,8 +192,8 @@ def test_a_paper_of_unknown_kind_with_a_document_number_has_no_tick(
 ):  # noqa: F811
     monkeypatch.setattr(
         document_register_list,
-        "kinds_among",
-        lambda ids, _allowed: dict.fromkeys(ids, "design"),
+        "_kinds",
+        lambda _conn, ids, _allowed: dict.fromkeys(ids, "design"),
     )
     _paper("doc_x", name, role="CONTRACT_DOCUMENT", kind="other")
     got = _items(client, boss).get("doc_x")
@@ -214,3 +214,28 @@ def test_every_closed_paper_has_its_audit_line(client, world, library, boss):  #
         world["admin"]
     }
     assert admin and "Schedule" not in got[1]["detail"]
+
+
+def test_a_schedule_is_known_by_its_name_and_a_letter_filed_as_a_query_has_no_tick(
+    client, world, boss
+):  # noqa: F811
+    from app import letters
+
+    _paper("doc_sched", "14x - SCHEDULE Z - Att II - Example.docx", kind="procedure")
+    _paper("doc_sent", "Example query 0002.pdf", kind="tq")
+    _paper("doc_read", "Example paper 0003.pdf", kind="procedure")
+    with db.connect() as conn:
+        letters.ensure(conn)
+        conn.executemany(
+            "INSERT INTO letter_files (document_id, is_letter, reader, read_at) VALUES (?, 1, 3, '2026-12-25')",
+            [("doc_sent",), ("doc_read",)],
+        )
+    got = _items(client, boss)
+    assert {
+        d: (got[d]["why"], got[d]["suggested"])
+        for d in ("doc_sched", "doc_sent", "doc_read")
+    } == {
+        "doc_sched": ("contract", True),
+        "doc_sent": ("letter", False),
+        "doc_read": ("letter", True),
+    }
