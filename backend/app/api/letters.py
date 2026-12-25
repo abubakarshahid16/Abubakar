@@ -78,6 +78,8 @@ class LettersOut(BaseModel):
     #: Letters the caller may not open: counted, never named.
     hidden: int
     problems: dict[str, list[str]]
+    #: Loaded letters the app has still to read: counted, not in the list yet.
+    waiting: int
     log_loaded_at: str | None = None
     may_change: bool
 

@@ -156,3 +156,10 @@ def test_nothing_is_invented_for_an_empty_letter():
 @pytest.mark.parametrize("name", ["IQ IQ-L-0001 - 99001-IQ-L-0001 - signed.pdf", "Reply_to_99001-IQ-L-0001.pdf", "99001-ABCDE-TQ-L-0004.pdf"])
 def test_an_interface_query_is_no_letter(name):
     assert lr.numbers(name.replace("_", " ")) == ()
+
+
+@pytest.mark.parametrize(
+    "name", ["ABCD-L-105.pdf", "ABCD-L-105 Piping limits 2031-01.pdf", "XY-L-001.DOC", "31-ABCDEF-L-012.pdf", "Volume 3 - ABCD-L-105.pdf"]
+)
+def test_the_number_of_a_standard_is_no_letter(name):
+    assert lr.numbers(name.replace("_", " ")) == ()

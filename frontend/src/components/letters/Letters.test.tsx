@@ -17,7 +17,7 @@ const FOUND = { letter: "XYZ-AB-PKG9-L-14-31", reference: "XYZ-AB-PKG9-L-0014-31
 const DATA: Letters = {
   rows: [letter(15), letter(16, { days_late: 6, due: "2031-12-14", due_from: "your log", kind: "contract", signs: ["claim"], person: "AB" }),
     letter(17, { state: "Reply found, to confirm", replies: [FOUND] }), letter(18, { state: "Answered" }), letter(20, { state: "Reply written, not sent", days_late: 9, due: "2031-12-11" }), letter(19, { side: "out", state: null })],
-  counts: {}, late: 1, hidden: 2, problems: { no_file: ["99001-ABCDE-XYZ-L-15"], used_twice: [] }, log_loaded_at: "2031-12-20T00:00:00Z", may_change: true,
+  counts: {}, late: 1, hidden: 2, problems: { no_file: ["99001-ABCDE-XYZ-L-15"], used_twice: [] }, waiting: 0, log_loaded_at: "2031-12-20T00:00:00Z", may_change: true,
 };
 const ok = (data: unknown) => Promise.resolve({ ok: true, data });
 const list = () => screen.getByRole("table", { name: "Letters" });
@@ -39,6 +39,15 @@ it("says what needs a reply first, keeps a written reply that is not sent apart,
   }
   expect(screen.getByText("2 more letters you may not open are not shown.")).toBeTruthy();
   expect(screen.getByTestId("letters-problems").textContent).toContain("(1)");
+});
+
+it("loaded letters the app has still to read are said, not listed", async () => {
+  api.list.mockImplementation(() => ok({ ...DATA, rows: [], counts: {}, hidden: 0, problems: {}, waiting: 3 }));
+  render(<LettersList />);
+  expect(await screen.findByRole("heading", { name: "No letters yet" })).toBeTruthy();
+  expect(screen.getByText("3 letters still being read")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Look again" }));
+  await waitFor(() => expect(screen.queryByText("3 letters still being read")).toBeNull());
 });
 
 it("a thing to do first opens exactly the letters it counts", async () => {
