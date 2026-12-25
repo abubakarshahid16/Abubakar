@@ -500,6 +500,7 @@ def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[d
             basis.append((n, f"- {name} [S{numbers[n]}]"))
         passages = hits_from_evidence(conn, rows)
         texts = " ".join(_page_text(conn, d, p, p) for d, p in sorted(reader.opened))
+        page_texts = {n: _page_text(conn, r["document_id"], r["page_start"], r["page_end"] or r["page_start"]) for n, r in enumerate(rows, 1)}
     for hit, row in zip(passages, rows, strict=True):
         hit["text"] = row["exact_quote"]
 
@@ -537,7 +538,7 @@ def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[d
     if lone := lone_numbers("\n".join(letter_lines), f"{texts} {task} " + " ".join(f"{s['page']} {s['clause']}" for n, s in named.items() if n in numbers)):
         beside.append(NUMBERS_NOTE.format(numbers=", ".join(lone[:20])))
     result = {"answer_type": "generated", "answer": "\n".join(out).strip(), "cited": sorted({n for n in numbers.values() if n}), "passages": passages,
-              "model": f"{claude_host.MODEL_PREFIX} {answer.model}".strip(), "not_found": not rows}  # fmt: skip
+              "model": f"{claude_host.MODEL_PREFIX} {answer.model}".strip(), "not_found": not rows, "page_texts": page_texts}  # fmt: skip
     return {"result": result, "evidence_ids": [r["id"] for r in rows], "beside": beside, "texts": texts, "named": frozenset(papers), "opened": frozenset(d for d, _p in reader.opened) | own}
 
 
@@ -583,7 +584,7 @@ def drafted(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
     result, citations, advice, _fault = checked
     # a COMPANY position with no source, and an abbreviation's meaning no page gives, are labelled and hold approval, as in every reply
     text, unsourced = technical_query_unsupported.label(result["answer"], [], [*T.known_texts(item, question, result), made["texts"]])
-    result = {**result, "answer": technical_query_clause_exists.proven_absent(text, made["clauses"])}
+    result = {**{k: v for k, v in result.items() if k != "page_texts"}, "answer": technical_query_clause_exists.proven_absent(text, made["clauses"])}
     with connect() as conn:
         replies = frozenset(C.approved_reply_ids(made["opened"], conn)) | technical_query_rulings.numbered_reply_ids(made["opened"], conn)
     return {"result": result, "citations": citations, "unresolved": [*made["beside"], *(r["line"] for r in made["clauses"]), *unsourced, *T.reply_marks(result, advice, allowed)],
