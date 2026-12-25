@@ -290,6 +290,10 @@ contractor copy issued only after that sign-off. Until then every file is the te
    with an open point says NEEDS YOUR DECISION. The answer is read only in the conversations the app itself began, only when Google
    confirms the sender, and is shown beside the reply; it approves nothing. Off until an administrator switches it on; way back
    TECHNICAL_QUERY_CHECK_MAIL_ENABLED=false. Sending to a contractor stays off until the owner writes "sending approved", unchanged.
+   PUBLIC NEWS SEARCH (owner, 25 Dec 2026 13:04 PKT, in the project chat: "YES"; the owner writes it on #1584): "The app may search the
+   public web each day for the public names an administrator typed. No document text goes with it." How it is built: `project_news.py`,
+   through the connected Claude program with no paper given (USD 0); a name holds letters only; without names nothing is searched; way
+   back PROJECT_NEWS_ENABLED=false.
 2. **Never** commit `backend/.env`. Never print, log, paste or commit a secret.
    Never put a token in a URL. Keys live only in `backend/.env`.
 3. **The client's register PDF (`Engineering Deliverables.pdf`) is confidential.**
