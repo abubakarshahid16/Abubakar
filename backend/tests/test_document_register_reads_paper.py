@@ -480,3 +480,31 @@ def test_the_number_of_a_row_is_never_a_revision():
 ])
 def test_the_number_of_a_drawing_says_that_it_is_one(code, title, kind):
     assert shown.contract_kind(f"{_n(code, 2)}_00.pdf", title, [(1, "")]) == kind
+
+
+def test_an_index_row_names_the_firm_behind_its_discipline():
+    page = INDEX.replace("Civil\n", "Civil (Example Firm)\n")
+    assert X.lookup(X.merge([("a", 1, page)]), _n("DW", 4, "-001"))[3] == ("Civil", 1)
+
+
+def test_a_drawing_filed_without_its_sheet_takes_the_words_of_the_only_sheet():
+    one = X.merge([("a", 1, INDEX)])
+    assert X.lookup(one, _n("DW", 4))[0] == "WIDGET PLAN PART 4"
+    assert X.lookup(one, _n("DW", 4))[4] is None
+    two = X.merge([("a", 1, INDEX.replace(_n("DW", 5, "-001"), _n("DW", 4, "-002")))])
+    assert X.lookup(two, _n("DW", 4)) is None  # two sheets: which one it is, nothing says
+
+
+def test_a_discipline_printed_once_above_a_key_sheet_is_not_taken_from_the_titles_below():
+    rows = f"Discipline\nTitle\nDocument Reference\nProcess\nLEGEND\nSHEET 1\n{_n('SP', 1)}\n"
+    rows += "".join(f"PLOT PLAN\nWIDGET UNIT {i}\n{_n('SP', i)}\n" for i in range(2, 21))
+    assert _all([("a", 1, rows)], upto=20) == {None}
+
+
+def test_a_number_that_ends_like_a_year_counts_only_when_the_contract_lists_it():
+    year = _n("SP", 1)[:-4] + "2001"
+    name, listed = f"{year}_02.pdf", X.lookup(X.merge([("a", 1, INDEX.replace(_n("DW", 4, "-001"), year))]), year)
+    got = shown.read(name, [(1, "")], listed)
+    assert (got["number"][0], got["revision"][0], got["title"][0]) == (year, "02", "WIDGET PLAN PART 4")
+    assert "number" not in shown.read(name, [(1, "")], None)
+    assert shown.like_a_year(f"{year}_24.01.2024.pdf") is None
