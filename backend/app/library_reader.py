@@ -226,7 +226,7 @@ class Reader:
             hits = rows_at_once(conn, f"SELECT p.rowid AS r FROM {pages} WHERE p.document_id IN (SELECT value FROM json_each(?)) AND {text} LIKE ? ESCAPE '\\' "
                                 "ORDER BY p.document_id, p.page_no", (json.dumps(within), like))  # fmt: skip
             for i in range(0, len(hits), PAGES_A_TIME):
-                if len(rows) == most and " " not in asked:  # one word: SQL has found it exactly, and only the first pages are shown
+                if len(rows) == most and " " not in asked and "\0" not in asked:  # one word: SQL has found it exactly, and only the first pages are shown
                     found += len(hits) - i
                     break
                 some = json.dumps([r for (r,) in hits[i : i + PAGES_A_TIME]])

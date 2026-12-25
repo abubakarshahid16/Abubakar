@@ -139,6 +139,18 @@ def test_r2_the_word_search_finds_what_it_found(library, monkeypatch, words, lim
     assert said[0].startswith(f"{len(want)} page(s)") and [line.split(" | ")[0] for line in said[1:]] == want[:limit]
 
 
+def test_r2_the_word_search_reads_a_scanned_page_but_never_a_failed_scan(library):
+    for paper, error in (("s1", None), ("s2", "unreadable")):
+        _paper(library, paper, "")
+        library.execute(
+            "INSERT INTO page_ocr (document_id, page_no, text, char_count, engine, model, dpi, box_count, seconds, recognised_at, batch_no, error) VALUES (?, 1, 'a gasket seat', 13, 'x', 'x', 300, 1, 1, 'x', 0, ?)",
+            (paper, error),
+        )
+    library.commit()
+    said = library_reader.Reader(search.every_document_id()).call("find_words", {"words": "gasket seat"})[0][0]["text"].splitlines()
+    assert said[0].startswith("1 page(s)") and [line.split(" | ")[0] for line in said[1:]] == ["s1"]
+
+
 def test_r3_the_kept_counts_follow_the_library(library):
     def plain(scope):
         marks = ",".join("?" * len(scope))

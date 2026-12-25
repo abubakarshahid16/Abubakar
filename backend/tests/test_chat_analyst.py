@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import threading
 import re
 
 import pytest
@@ -312,6 +313,13 @@ def test_a5_what_a_second_search_would_not_mend_is_said_at_once(monkeypatch):
         assert ask()["answer_type"] != "guidance"  # two places taken (one by the Dashboard's own question): a person is still answered
         with chat_analyst._SLOTS:
             assert ask()["answer"] == chat_analyst.BUSY
+
+
+def test_a5_a_stop_while_it_waits_is_a_stop(monkeypatch):
+    stop = threading.Event()
+    stop.set()
+    monkeypatch.setattr(chat_analyst, "_SLOTS", threading.Semaphore(0))
+    assert ask(stop=stop)["answer_type"] == "cancelled"
 
 
 def test_a5_switch_program_and_stop(monkeypatch):
