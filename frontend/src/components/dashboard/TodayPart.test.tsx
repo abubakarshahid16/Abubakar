@@ -37,6 +37,14 @@ it("today's reading stands first, with its time, who checks it and what speaks a
   expect(onOpen).toHaveBeenCalledWith({ view: "technicalQueries", id: "q1" });
 });
 
+it("a card that speaks of questions KJO has answered says so, whatever its words advise", async () => {
+  const card = READY.cards[0]!;
+  serve({ cards: [{ ...card, answered: ["TQ-0001"] }, { ...card, title: "Two", answered: ["CFC-0002", "TQ-0001"] }, { ...card, title: "Open", answered: [] }] }); show();
+  expect(await screen.findByText("KJO has already answered TQ-0001. Read that reply before anything new is written.")).toBeVisible();
+  expect(screen.getByText("KJO has already answered CFC-0002 and TQ-0001. Read those replies before anything new is written.")).toBeVisible();
+  expect(screen.getAllByText(/KJO has already answered/)).toHaveLength(2);
+});
+
 it("a reading of an earlier day, or one whose every point has changed, does not stand for today", async () => {
   serve({ made_at: "2026-03-09T06:30:00Z" }); show();
   expect(await screen.findByRole("button", { name: "What should I decide today, and why?" })).toBeInTheDocument();
