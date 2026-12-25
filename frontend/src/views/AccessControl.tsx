@@ -73,7 +73,7 @@ export function ManyPapers({ matches, chosen, teams, users, busy, done, still = 
         <div className="flex flex-wrap items-center gap-3 text-sm text-warn-500" data-testid="admin-still-shown">
           <span>{still.words}</span>
           <DangerAction label={still.document_ids.length === 1 ? "Close that file too" : `Close those ${still.document_ids.length} files too`} confirmLabel="Close"
-            question={`Close it to ${still.name}, with all papers inside?`} busy={busy} onConfirm={still.close} />
+            question={`Close ${still.document_ids.length === 1 ? "it" : "them"} to ${still.name}, with all papers inside?`} busy={busy} onConfirm={still.close} />
         </div>
       )}
       {chosen && staysOpen && <p className="text-sm text-slateish-200" data-testid="admin-stays-open">{staysOpen}</p>}
