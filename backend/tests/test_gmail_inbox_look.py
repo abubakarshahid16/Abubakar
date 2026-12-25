@@ -31,7 +31,7 @@ def zipped(*names):
 
 class Gmail:
     def __init__(self):
-        self.mails, self.new, self.lost, self.broken = {}, [], False, {}
+        self.mails, self.new, self.lost, self.broken, self.meanwhile = {}, [], False, {}, []
 
     def add(self, mid, subject="Hello", labels=("INBOX", "CATEGORY_PERSONAL"), files=(), sender="a@contractor.example", thread=None, at="2099-01-01T00:00:00Z", new=True):
         papers = [{"filename": n, "media_type": "x", "size_bytes": 0, "attachment_id": f"{mid}/{i}", "inline_data": None, "inline_picture": False} for i, (n, _) in enumerate(files)]
@@ -51,7 +51,9 @@ class Gmail:
     def profile(self):
         return {"historyId": "h9"}
 
-    def list_message_ids(self, label):
+    def list_message_ids(self, label, limit=0):
+        if self.meanwhile:
+            self.meanwhile.pop()()
         return self._of(label, self.mails)
 
     def message(self, mid):
@@ -156,7 +158,31 @@ def test_the_first_look_only_says_an_old_question(box):
 def test_after_google_forgot_the_place_nothing_is_lost_silently(box):
     poll(box)
     box.add("m1", NUMBER)
+    box.add("m2", "Please see this", files=[("Scan.pdf", b"x")])
     box.lost = True
+    poll(box)
+    assert held() == ["m1"] and said() == ["m2"]
+    gmail_inbox_look.decide("mb", "m2", False)
+    poll(box)
+    assert held() == ["m1"] and said() == []
+
+
+def test_a_mail_that_comes_during_the_first_look_is_a_new_one(box, monkeypatch):
+    clock = iter(f"2026-01-01T00:00:{n:02d}Z" for n in range(60))
+    monkeypatch.setattr(gmail_inbox_look, "now", lambda: next(clock))
+    box.add("m0", "An old mail", at="2025-01-01T00:00:00Z", new=False)
+    box.meanwhile = [lambda: box.add("m1", "Please see this", at="2026-01-01T00:00:00.5Z", new=False), lambda: None]
+    poll(box)
+    box.new.append("m1")
+    poll(box)
+    assert said() == ["m1"]
+
+
+def test_a_label_set_and_taken_off_again_loses_nothing(box):
+    box.add("m1", "Please see this")
+    poll(box)
+    history = box.history_delta
+    box.history_delta = lambda cursor, label: (["m1"], "h2") if label == "L1" else history(cursor, label)
     poll(box)
     assert held() == [] and said() == ["m1"]
 
@@ -193,10 +219,16 @@ def test_a_mail_that_cannot_be_looked_at_is_said_and_the_labelled_one_still_come
         assert held() == ["m1"] and len(gmail_worker.given_up(conn, "mb")) == 1
 
 
-def test_an_outage_keeps_the_place(box):
+def refused(code):
+    r = httpx.Response(code, request=httpx.Request("GET", "https://example.test"))
+    return httpx.HTTPStatusError("no", request=r.request, response=r)
+
+
+@pytest.mark.parametrize("fault", [httpx.ConnectError("x"), refused(401), refused(403), refused(429), refused(503)])
+def test_an_outage_keeps_the_place(box, fault):
     box.add("m1", "Any")
-    box.broken["m1"] = httpx.ConnectError("x")
-    with pytest.raises(httpx.ConnectError):
+    box.broken["m1"] = fault
+    with pytest.raises(httpx.HTTPError):
         poll(box)
     with db.connect() as conn:
         assert conn.execute("SELECT last_history_id FROM gmail_mailboxes").fetchone()[0] == "h1"
@@ -206,3 +238,10 @@ def test_the_way_back(box, monkeypatch):
     monkeypatch.setattr(settings, "gmail_inbox_look_enabled", False)
     box.add("m1", NUMBER)
     assert poll(box) == [] and held() == [] and said() == []
+
+
+def test_the_way_back_hides_the_list_it_no_longer_serves(box, monkeypatch):
+    box.add("m1", "One")
+    poll(box)
+    monkeypatch.setattr(settings, "gmail_inbox_look_enabled", False)
+    assert said() == []

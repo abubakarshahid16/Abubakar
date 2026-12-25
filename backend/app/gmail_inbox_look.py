@@ -14,7 +14,15 @@ from __future__ import annotations
 
 import logging
 
-from . import gmail_worker, letter_reader, letters, technical_query_files, technical_query_subject, technical_query_zip
+from . import (
+    gmail_import_jobs,
+    gmail_worker,
+    letter_reader,
+    letters,
+    technical_query_files,
+    technical_query_subject,
+    technical_query_zip,
+)
 from .config import settings
 from .db import connect
 from .technical_queries import now
@@ -26,9 +34,11 @@ INBOX = "INBOX"
 _MACHINES = frozenset({"CATEGORY_PROMOTIONS", "CATEGORY_SOCIAL", "CATEGORY_UPDATES", "CATEGORY_FORUMS"})
 _PAPERS = (".pdf", ".docx", ".doc", ".zip")
 #: The mails of the first look, the newest first.
-MAX_FIRST_LOOK = 300
+MAX_FIRST_LOOK = 1000
 #: Later than every mail: in the first look all of them are old.
 ALL_OLD = "9999"
+#: A full inbox must not stop the poll.
+NO_LIMIT = 1_000_000
 
 
 def ensure(conn) -> None:
@@ -107,13 +117,13 @@ def _look(client, mailbox, ids: list[str], since: str | None) -> list[str]:
                 continue
             ours = _is_ours(client, mailbox["id"], message)
         except Exception as exc:  # noqa: BLE001 - an outage is tried again; a mail that is gone, or that cannot be looked at, never stops the poll
-            if gmail_worker.is_transient(exc):
+            if gmail_worker.is_transient(exc) or gmail_import_jobs._outage(exc):  # Google does not answer now: that says nothing about the mail
                 raise
             if not gmail_worker.is_gone(client, message_id, exc):
                 log.warning("gmail inbox: a mail could not be looked at (%s)", type(exc).__name__)
                 gmail_worker.give_up(mailbox["id"], message_id, exc)
             continue
-        old = bool(since) and (message.received_at or "") < since
+        old = bool(since) and (message.received_at or "")[:19] < since[:19]
         if ours and not old:
             take.append(message_id)
         elif ours or (ours is False and not old):
@@ -125,19 +135,26 @@ def new_mails(client, mailbox, cursor: str, labelled: list[str], cursor_lost: bo
     """The mails of the inbox to take in besides the labelled ones. `mailbox`: its id, label_id and email."""
     if not settings.gmail_inbox_look_enabled:
         return []
-    box = mailbox["id"]
+    box, started = mailbox["id"], now()  # before Google is asked: a mail that comes meanwhile is a new one at the next poll
     with connect() as conn:
         ensure(conn)
-        conn.executemany("DELETE FROM gmail_not_taken WHERE mailbox_id=? AND provider_message_id=?", [(box, m) for m in labelled])
-        asked = [r[0] for r in conn.execute("SELECT provider_message_id FROM gmail_not_taken WHERE mailbox_id=? AND state='take'", (box,))]
+        letters.ensure(conn)
+        conn.execute(  # labelled after all, and read in
+            "DELETE FROM gmail_not_taken WHERE mailbox_id=? AND provider_message_id IN (SELECT provider_message_id FROM query_messages WHERE mailbox_id=? "
+            "UNION SELECT provider_message_id FROM letter_mail WHERE mailbox_id=?)", (box, box, box))  # fmt: skip
+        listed = dict(conn.execute("SELECT provider_message_id, state FROM gmail_not_taken WHERE mailbox_id=?", (box,)).fetchall())
         looked = conn.execute("SELECT looked_at FROM gmail_inbox_looked WHERE mailbox_id=?", (box,)).fetchone()
+    asked = [m for m, state in listed.items() if state == "take"]
+    done = {*labelled, *listed}  # what is listed is said already, or a person has looked at it
+    since = looked["looked_at"] if looked else None
     new = [] if cursor_lost else client.history_delta(cursor, INBOX)[0]
-    found = _look(client, mailbox, [m for m in new if m not in labelled and m not in asked], looked["looked_at"] if looked else None)
+    found = _look(client, mailbox, [m for m in new if m not in done], since)
     if looked is None or cursor_lost:
-        known = {*labelled, *new, *client.list_message_ids(mailbox["label_id"])}
-        _look(client, mailbox, [m for m in client.list_message_ids(INBOX) if m not in known][:MAX_FIRST_LOOK], ALL_OLD)
+        done |= {*new, *client.list_message_ids(mailbox["label_id"], limit=NO_LIMIT)}
+        rest = [m for m in client.list_message_ids(INBOX, limit=NO_LIMIT) if m not in done]
+        found += _look(client, mailbox, rest[:MAX_FIRST_LOOK], since or ALL_OLD)
         with connect() as conn:
-            conn.execute("INSERT OR REPLACE INTO gmail_inbox_looked(mailbox_id,looked_at) VALUES (?,?)", (box, now()))
+            conn.execute("INSERT OR REPLACE INTO gmail_inbox_looked(mailbox_id,looked_at) VALUES (?,?)", (box, started))
     return [*asked, *found]
 
 
@@ -150,7 +167,7 @@ def taken(mailbox_id: str, message_ids: list[str]) -> None:
 
 def not_taken(conn, mailbox_id: str) -> list[dict]:
     """The mails a person has to look at, the newest first. Reads only."""
-    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='gmail_not_taken'").fetchone() is None:
+    if not settings.gmail_inbox_look_enabled or conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='gmail_not_taken'").fetchone() is None:
         return []
     return [dict(r) for r in conn.execute(
         "SELECT provider_message_id AS id, subject, received_at FROM gmail_not_taken WHERE mailbox_id=? AND state='new' ORDER BY received_at DESC", (mailbox_id,))]  # fmt: skip
