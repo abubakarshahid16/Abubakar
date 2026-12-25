@@ -99,14 +99,16 @@ export function setsLine(rows: readonly StandardSummary[]): string | null {
 }
 
 /** Groups in the fixed order of FAMILIES; empty groups are left out; rows sorted by name inside a group. `asGiven`: the rows stand best
- *  match first and stay so, and the family of the best one comes first. */
+ *  match first and stay so, and the family of the best one comes first, before papers of no known family. */
 export function groupByFamily(rows: readonly StandardSummary[], asGiven = false): FamilyGroup[] {
   const by = new Map<Family, StandardSummary[]>();
   for (const row of rows) {
     const family = familyOf(row);
     by.set(family, [...(by.get(family) ?? []), row]);
   }
-  if (asGiven) return [...by].map(([family, found]) => ({ family, rows: found })).sort((a, b) => Number(SETS.includes(a.family)) - Number(SETS.includes(b.family)));
+  // papers of no known family, then drawings and forms, come after the standards: a general guide never hides the standard on the subject
+  const after = (f: Family) => (SETS.includes(f) ? 2 : f === "Other" ? 1 : 0);
+  if (asGiven) return [...by].map(([family, found]) => ({ family, rows: found })).sort((a, b) => after(a.family) - after(b.family));
   return FAMILIES.filter((f) => by.has(f)).map((family) => ({
     family,
     rows: [...(by.get(family) ?? [])].sort((a, b) =>

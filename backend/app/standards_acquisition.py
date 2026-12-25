@@ -70,7 +70,7 @@ PUBLISHERS: tuple[tuple[re.Pattern, str, str, str], ...] = (
 )
 
 #: The client's own standards: obtained from the client, never a web source.
-_COMPANY = re.compile(r"\bSAES\b|\bSAMSS\b|\bKOC\b|KOC-", re.I)
+_COMPANY = re.compile(r"\bSAES\b|\bSAMSS\b|\bSAEP\b|\bSABP\b|\bSAER\b|\bSAIC\b|\bSATIP\b|\bKOC\b|KOC-", re.I)
 COMPANY_NOTE = ("Company standard - request it from the client's standards "
                 "custodian and upload it")
 #: Bodies known by the first letters of their numbers. No address of a shop is held for them, so none is given.

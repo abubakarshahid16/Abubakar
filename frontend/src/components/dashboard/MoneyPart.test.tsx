@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { readMoney, type Money } from "../../api/money";
 import { Decisions } from "../kit/KitManager";
-import { MoneyPart, useMoneyPart } from "./MoneyPart";
+import { actOn, MoneyPart, useMoneyPart } from "./MoneyPart";
 import { dollars, paperWord } from "./moneyWords";
 
 vi.mock("../../api/money", () => ({ readMoney: vi.fn(), startMoney: vi.fn() }));
@@ -67,7 +67,7 @@ it("shows what a delay costs, when the next money day comes, and says who acts w
   expect(within(letter!).getByText("The contractor wants us to pay. Our clause may say otherwise.").closest("details")).not.toBeNull();
   // what speaks against it is behind a fold that names it
   expect(screen.getByText("A reply may have gone out.").closest("details")!.querySelector("summary")).toHaveTextContent("What to decide, what speaks against it, and what the AI could not check");
-  expect(letter).toHaveTextContent("Money at risk");
+  expect(letter).toHaveTextContent("Most at risk");
   expect(screen.getByText(/^1 more point about money: Pipe size$/)).toBeInTheDocument();
   expect(letter).toHaveTextContent("In Letter 5, page 2.");
   expect(pipe).toHaveTextContent("The app could not prove this point from a contract, a letter or a contractor\u2019s question.");
@@ -140,5 +140,23 @@ describe("the names of papers on a card", () => {
 
   it("shows where a long name is cut", () => {
     expect(paperWord("A very long invented title of a paper about many different things in a plant", 3)).toBe("A very long invented title of a paper about\u2026, page 3");
+  });
+});
+
+describe("the button of a point about a letter", () => {
+  const card = (title: string, papers: string[], more: object = {}) => ({ title, text: null, tone: "risk", questions: [{ id: "q5", ref: "TQ-5" }], papers: papers.map((name, i) => ({ document_id: `d${i}`, name, page: 1 })), ...more });
+  it("opens that letter, not the question it also rests on", () => {
+    const act = actOn(card("Answer letter L-74", ["SAES-L-074.pdf", "INV-L-00074.pdf"]), vi.fn());
+    expect([act.go, act.rest.map((r) => r.key)]).toEqual(["Open letter L-00074", ["q5", "d0-1"]]);
+    expect(actOn(card("Pay nothing", ["INV-L-00074.pdf"], { do: "Answer L-00074 in writing." }), vi.fn()).rest.map((r) => r.name)).toEqual(["TQ-5"]);
+  });
+  it("leads to the letters when the letter is not among its papers", () => {
+    const onOpen = vi.fn(), act = actOn(card("Answer letter L-74", ["INV-L-00174.pdf"]), onOpen);
+    act.onGo!();
+    expect([act.go, onOpen.mock.calls[0]![0]]).toEqual(["Find letter L-00074", { view: "technicalQueries", search: "?kind=LETTER" }]);
+    expect(act.rest).toHaveLength(2);
+  });
+  it("stays the question where no letter is named, also beside a standard's number", () => {
+    for (const standard of ["SAES-L-100", "SATIP-L-350-01", "SAIC-L-2007"]) expect(actOn(card(`Follow ${standard}`, ["INV-L-00074.pdf"]), vi.fn()).go).toBe("Open TQ-5");
   });
 });

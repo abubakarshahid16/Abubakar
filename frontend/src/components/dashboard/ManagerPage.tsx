@@ -53,7 +53,7 @@ export function SinceLast({ brief, before, onOpen }: { brief: Brief; before: str
   const { rows, since } = sinceVisit(brief.changes, before, yesterday);
   const when = since === null ? "yesterday" : saudiDay(since) === brief.today ? `the last visit at ${time(since)}` : `the last visit yesterday at ${time(since)}`;
   const lines = newsLines(rows, since, brief.today), more = lines.length - NEW_SHOWN;
-  return <News title={lines.length > 0 ? `New since ${when}:` : `Nothing new since ${when}.`} more={more > 1 ? `And ${more} more.` : undefined}
+  return <News title={lines.length > 0 ? `New since ${when}:` : since !== null && brief.changes.length > 0 ? `Nothing since ${when}. Earlier changes stand further down.` : `Nothing new since ${when}.`} more={more > 1 ? `And ${more} more.` : undefined}
     items={lines.slice(0, more > 1 ? NEW_SHOWN : NEW_SHOWN + 1).map((c) => ({ key: c.key, text: c.words, onOpen: c.query_id ? () => onOpen({ view: "technicalQueries", id: c.query_id! }) : undefined }))} />;
 }
 

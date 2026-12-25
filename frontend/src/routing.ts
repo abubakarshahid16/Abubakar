@@ -132,7 +132,7 @@ export function parseRoute(pathname: string): AppRoute {
       return part;
     }
   });
-  if (parts.length === 0) return { kind: "view", view: "documents" };
+  if (parts.length === 0) return { kind: "view", view: "dashboard" }; // the bare address: a manager begins with how the project stands
   const view = parts[0] as ViewId;
   if (!isRoutableView(view)) {
     return { kind: "forbidden", path: pathname };

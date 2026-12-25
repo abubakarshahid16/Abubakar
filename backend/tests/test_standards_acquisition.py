@@ -46,7 +46,7 @@ def test_no_link_carries_the_identifier_or_any_query():
         assert "?" not in url and "#" not in url
 
 
-@pytest.mark.parametrize("identifier", ["SAES-L-105", "01-SAMSS-016", "KOC-MP-010"])
+@pytest.mark.parametrize("identifier", ["SAES-L-105", "01-SAMSS-016", "KOC-MP-010", "SAEP-13", "SABP-A-001"])
 def test_a_company_standard_is_never_pointed_at_a_web_site(identifier):
     where = acq.where_to_obtain(identifier)
     assert where["url"] is None and "custodian" in where["note"]

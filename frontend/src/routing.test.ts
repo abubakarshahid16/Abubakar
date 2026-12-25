@@ -5,6 +5,10 @@ import {
 import { ADMIN_NAV, NAV } from "./components/Shell";
 
 describe("application routes", () => {
+  it("opens the Dashboard on the bare address", () => {
+    expect(parseRoute("/")).toEqual({ kind: "view", view: "dashboard" });
+  });
+
   it("parses views and record deep links", () => {
     expect(parseRoute("/analysis")).toEqual({ kind: "view", view: "analysis", recordId: undefined });
     expect(parseRoute("/deliverables/WBS%201.2")).toEqual({ kind: "view", view: "deliverables", recordId: "WBS 1.2" });
