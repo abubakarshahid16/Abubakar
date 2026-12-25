@@ -260,7 +260,7 @@ class CheckedIn(BaseModel):
     sentence: str = Field(min_length=1, max_length=5000)
 
 
-class ChoiceIn(BaseModel):
+class ReplyChoiceIn(BaseModel):
     n: int = Field(ge=1, le=9)
     side: Literal["A", "B"]
     question: str = Field(min_length=1, max_length=5000)
@@ -1521,7 +1521,7 @@ def check_reply_sentence(
 def choose_reply_text(
     query_id: str,
     draft_id: str,
-    body: ChoiceIn,
+    body: ReplyChoiceIn,
     scope: access.AccessScope = Depends(access.current_scope),
 ):
     """A reviewer picks one of the two ready texts at an open place of the reply (`technical_query_choice`). Nothing is approved or sent."""
