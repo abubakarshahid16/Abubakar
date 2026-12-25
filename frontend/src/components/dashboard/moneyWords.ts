@@ -73,13 +73,15 @@ export function momentsOf(t: MoneyTerms): MoneyMoment[] {
   const all: Array<MoneyMoment & { day: string }> = [
     ...(t.start ? [{ key: "start", day: t.start.day, when: year(t.start.day), name: "Start of the work", lines: ["The contract\u2019s days are counted from here."], state: "past" as const, at: t.start.at }] : []),
     ...(today ? [{ key: "today", day: today, when: "Today", name: "", lines: [], state: "today" as const }] : []),
-    ...t.days.map((d) => ({ key: d.id, day: d.day, when: d.left < 0 ? `${year(d.day)}, passed` : year(d.day), name: dayName(d.id), lines: d === next && meansRows(d.means).length > 0 ? [] : dayWords(d.id, d.left), state: d.left < 0 ? "past" as const : d === next ? "next" as const : undefined, at: d.at })),
+    ...t.days.map((d) => ({ key: d.id, day: d.day, when: d.left < 0 ? `${year(d.day)}, passed` : year(d.day), name: dayName(d.id), lines: d === next && d.means?.happens ? [] : dayWords(d.id, d.left), state: d.left < 0 ? "past" as const : d === next ? "next" as const : undefined, at: d.at })),
   ].sort((a, b) => a.day.localeCompare(b.day) || (a.key === "today" ? -1 : b.key === "today" ? 1 : 0));
   return all.map(({ day, ...m }) => ({ ...m, gap: today && day !== today ? (day > today ? `in ${apart(today, day)}` : `${apart(day, today)} ago`) : undefined }));
 }
+/** "today", "in 36 days", "in 2 years 6 months". */
+export const gapWords = (d: { day: string; left: number }) => (d.left === 0 ? "today" : `in ${d.left <= 120 ? `${d.left} ${plural(d.left, "day", "days")}` : apart(new Date(Date.parse(d.day) - d.left * DAY).toISOString().slice(0, 10), d.day)}`);
 export function daysTitle(t: MoneyTerms): string {
   const next = nextDay(t);
-  return next ? `Next important date: ${year(next.day)}, ${next.left === 0 ? "today" : `in ${next.left <= 120 ? `${next.left} ${plural(next.left, "day", "days")}` : apart(new Date(Date.parse(next.day) - next.left * DAY).toISOString().slice(0, 10), next.day)}`}. ${dayName(next.id)}` : "Days that decide about money";
+  return next ? `Next important date: ${year(next.day)}, ${gapWords(next)}. ${dayName(next.id)}` : "Days that decide about money";
 }
 /** A term's meaning as question and answer; what the private file does not say is left out. */
 export const meansRows = (m: TermMeans | null | undefined, when?: string) => [{ name: "What happens", words: m?.happens }, { name: "What it means for KJO", words: m?.for_us }, { name: "What to do", words: m?.do }, { name: "Who", words: m?.who }, { name: "By when", words: m ? when : null }]

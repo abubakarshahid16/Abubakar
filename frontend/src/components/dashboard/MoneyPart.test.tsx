@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { readMoney, type Money } from "../../api/money";
 import { Decisions } from "../kit/KitManager";
-import { actOn, MoneyPart, useMoneyPart } from "./MoneyPart";
+import { actOn } from "./cardActs";
+import { MoneyPart, rightsOf, useMoneyPart } from "./MoneyPart";
 import { dollars, paperWord } from "./moneyWords";
 
 vi.mock("../../api/money", () => ({ readMoney: vi.fn(), startMoney: vi.fn() }));
@@ -68,7 +69,7 @@ it("shows what a delay costs, when the next money day comes, and says who acts w
   // what speaks against it is behind a fold that names it
   expect(screen.getByText("A reply may have gone out.").closest("details")!.querySelector("summary")).toHaveTextContent("What to decide, what speaks against it, and what the AI could not check");
   expect(letter).toHaveTextContent("Most at risk");
-  expect(screen.getByText(/^1 more point about money: Pipe size$/)).toBeInTheDocument();
+  expect(screen.getByText(/^More points about money: Pipe size$/)).toBeInTheDocument();
   expect(letter).toHaveTextContent("In Letter 5, page 2.");
   expect(pipe).toHaveTextContent("The app could not prove this point from a contract, a letter or a contractor\u2019s question.");
   fireEvent.click(within(pipe!).getByRole("button", { name: "Open CFC-9" }));
@@ -110,6 +111,14 @@ it("stays away from who may see neither", async () => {
   const { container } = render(<Page onOpen={vi.fn()} />);
   await vi.waitFor(() => expect(readMoney).toHaveBeenCalled());
   expect(container).toBeEmptyDOMElement();
+});
+
+it("what runs out next: the contract's next day and the days for a claim, each opening its page; without a contract nothing", () => {
+  const terms = MONEY.terms!, [day, claim] = rightsOf({ ...MONEY, terms: { ...terms, days: [{ ...terms.days[0]!, means: { for_us: "Later it pays itself.", do: "Note the day." } }] } });
+  expect(day).toMatchObject({ title: "Last day to report conflicts", when: "20 March 2026, in 10 days", stake: "Later it pays itself.", advice: "Note the day.", go: "Open the contract page" });
+  expect(claim).toMatchObject({ title: "A claim: 21 days to tell us" });
+  expect(rightsOf(MONEY)[0]!.stake).toBe("Until then the contractor can report conflicts in our design papers.");
+  expect(rightsOf({ ...MONEY, terms: null })).toEqual([]);
 });
 
 it("answers what a date and a delay mean, in the words of the private file; without them it invents none", async () => {

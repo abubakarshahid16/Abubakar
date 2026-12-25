@@ -59,9 +59,17 @@ class Fixed:
 
 #: How many new papers are named to the reader; the others are counted.
 NEW_NAMED = 30
+CARD_FORM = """Everything is judged by KJO's interest: money KJO can lose, money KJO can save or claim, what can delay the project, and a right of KJO that runs out. Give each card these more fields:
+- "side": the one of these it is about most: "lose", "save", "delay" or "right".
+- "short": one sentence of at most 16 words with what KJO loses or gains by it, never what the app counts.
+- "do": one sentence of at most 16 words with the next step and its date when there is one.
+- "save": one sentence of at most 16 words with what KJO can save or claim in the same matter (less work, a credit, a cost the contractor must carry), only when a paper or the contractor's own words say so; else empty.
+- "sum": the amount this matter is about, copied as a paper prints it with its currency; empty when no paper names it. Never an amount you worked out.
+All of them are as careful as the text and say nothing that the papers do not say; the rules for the text hold for them too. Never say that the app saved money. Look for a saving as hard as for a loss, but name none that no paper shows."""
 LOOK_FOR = """Look for what matters to KJO's business in the questions, letters and papers: extra cost, a delay, a claim, money or time KJO can save. Begin with what is new or changed since the last reading, when that decides something; say in "why" what changed. In each card the tag names who acts (a role, never a person's name).
-The first reader is a manager who has never seen the project, so every card can be explained to another person in one sentence. One card, one matter: what belongs to the same matter stands in one card, and two cards never rest on the same question. The title is the step to take, in at most six plain words, without a code. Give each card two more fields: "short", one sentence of at most 16 words with what it can cost or save us, and "do", one sentence of at most 16 words with the next step and its date when there is one. Both are as careful as the text and say nothing that the text does not say; the rules for the text hold for them too.
-There is one order: the first card is the matter that "decide" and the headline speak of, and they name no other step beside it."""
+The first reader is a manager who has never seen the project, so every card can be explained to another person in one sentence. One card, one matter: what belongs to the same matter stands in one card, and two cards never rest on the same question. The title is the step to take, in at most six plain words, without a code.
+There is one order: the first card is the matter that "decide" and the headline speak of, and they name no other step beside it.
+""" + CARD_FORM
 
 
 def since(scope: AccessScope, about: Fixed) -> dict[str, Any] | None:
@@ -196,9 +204,15 @@ def _papers(card: dict[str, Any], analysis: dict[str, Any]) -> list[dict[str, An
 def _answered(card: dict[str, Any]) -> list[str]:
     """The questions a card speaks of that KJO has answered already: said on the card, whatever its words advise."""
     if "answered" in card:  # a reading of the morning of 25 Dec 2026 kept too many: only what the card shows counts
-        seen = {*(q["ref"] for q in card["questions"]), *chat_analyst.named_in(f"{card['title']} {card.get('text') or ''} {card.get('tag') or ''} {card.get('short') or ''} {card.get('do') or ''}")}
+        seen = {*(q["ref"] for q in card["questions"]), *chat_analyst.named_in(f"{card['title']} {card.get('text') or ''} {card.get('tag') or ''} {card.get('short') or ''} {card.get('do') or ''} {card.get('save') or ''}")}
         return [s for s in card["answered"] if s.upper() in {n.upper() for n in seen}]  # `named_in` writes in capitals
     return sorted(q["ref"] for q in card["questions"] if q.get("status") in chat_analyst.ANSWERED)  # a reading made before the card kept them
+
+
+def _sum(card: dict[str, Any], analysis: dict[str, Any]) -> str | None:
+    """The amount a card names, only when the card is proven and code found every figure of the amount on the pages read."""
+    said = card.get("sum") or ""
+    return said if card["proven"] and any(c.isdigit() for c in said) and not any(n in said for n in analysis["unchecked"]) else None
 
 
 def _about(scope: AccessScope, ids: set[str]) -> dict[str, str]:
@@ -231,7 +245,7 @@ def shown(scope: AccessScope, about: Fixed = TODAY) -> dict[str, Any]:
     since = sum(now.get(i) != stamp for i, stamp in stood.items()) + sum(i not in stood for i in now)
     return out | {
         "state": "ready", "made_at": made_at, "dropped": len(analysis["cards"]) - len(cards),
-        "cards": [{k: c[k] for k in ("title", "text", "tone", "proven")} | {"questions": [q | {"about": about_words.get(q["id"]) or None} for q in c["questions"]], "tag": c.get("tag"), "short": c.get("short") or None, "do": c.get("do") or None, "papers": _papers(c, analysis), "answered": _answered(c)} for c in cards],
+        "cards": [{k: c[k] for k in ("title", "text", "tone", "proven")} | {"questions": [q | {"about": about_words.get(q["id"]) or None} for q in c["questions"]], "tag": c.get("tag"), "short": c.get("short") or None, "do": c.get("do") or None, "side": c.get("side") or None, "save": c.get("save") or None, "sum": _sum(c, analysis), "papers": _papers(c, analysis), "answered": _answered(c)} for c in cards],
         "headline": analysis["headline"] if whole else None, "decide": analysis["decide"] if whole and analysis["decide"]["what"] else None,
         "against": (analysis["against"] or None) if whole else None, "limits": (analysis["limits"] or None) if whole else None,
         "note": " ".join(p for p in (

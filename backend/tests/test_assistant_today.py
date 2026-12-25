@@ -248,6 +248,19 @@ def test_t10_the_two_short_lines_reach_the_screen_and_are_checked_like_the_text(
     assert assistant_today._answered({"title": "A", "text": None, "do": card["do"], "questions": [], "answered": ["TQ-9051"]}) == ["TQ-9051"]
 
 
+def test_t10_what_a_card_is_about_for_kjo_and_a_sum_only_when_proven(monkeypatch, client):
+    """Loss, saving, delay or a right (owner, 25 Dec 2026: KJO's benefit); a sum that code did not find on a page is not named as one."""
+    first = SAID["cards"][0] | {"side": "lose", "save": "Our reply to TQ-9051 may bring a credit.", "sum": "US$ 7,777"}
+    says(monkeypatch, SAID_TODAY | {"cards": [first, SAID_TODAY["cards"][1] | {"side": "a side nobody asked for"}]})
+    press(client)
+    got = client.get("/api/assistant/today").json()
+    assert [(c["side"], c["save"], c["sum"]) for c in got["cards"]] == [("lose", first["save"], None), (None, None, None)] and "7,777" in got["note"]
+    assert got["cards"][0]["questions"][0]["about"]  # its subject, not only its number
+    analysis = {"unchecked": ["7,777"]}
+    assert assistant_today._sum({"proven": True, "sum": "US$ 500"}, analysis) == "US$ 500"
+    assert all(assistant_today._sum(c, analysis) is None for c in ({"proven": False, "sum": "US$ 500"}, {"proven": True, "sum": "a large amount"}, {"proven": True}))
+
+
 def test_t10_the_money_question_asks_for_both_lines():
     from app import money_terms
 

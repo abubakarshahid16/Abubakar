@@ -1,7 +1,7 @@
 /* The parts of a manager's page (KitManager.tsx), in the kit's colours. Sizes follow the page's own width, never the window's: the assistant
    can stand beside it. */
-:root { --kit-soon-bg: #e6effd; --kit-soon-fg: #1f4b94; --kit-overdue-bg: #fde7e2; --kit-overdue-fg: #9c2a16; }
-:root[data-theme="dark"] { --kit-soon-bg: #1c3357; --kit-soon-fg: #b9d3ff; --kit-overdue-bg: #4a2119; --kit-overdue-fg: #ffc2b3; }
+:root { --kit-soon-bg: #e6effd; --kit-soon-fg: #1f4b94; --kit-overdue-bg: #fde7e2; --kit-overdue-fg: #9c2a16; --kit-ask-delay: #8a5200; }
+:root[data-theme="dark"] { --kit-soon-bg: #1c3357; --kit-soon-fg: #b9d3ff; --kit-overdue-bg: #4a2119; --kit-overdue-fg: #ffc2b3; --kit-ask-delay: #f0b45a; }
 
 :root[data-look="new"] main {
   & .kit-manager { container: kit-manager / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; margin-top: 18px; }
@@ -33,12 +33,26 @@
   & .kit-decision__when { padding: 5px 13px; border-radius: 20px; background: var(--color-ink-700); font-size: var(--size-note); line-height: 1.5; font-weight: var(--weight-strong); color: var(--color-slateish-200); }
   & .kit-decision__when--late { background: var(--kit-overdue-bg); color: var(--kit-overdue-fg); }
   & .kit-decision__when--soon { background: var(--kit-soon-bg); color: var(--kit-soon-fg); }
-  & .kit-decision h3 { margin: 0; font-size: var(--size-lead); line-height: 1.3; font-weight: var(--weight-head); letter-spacing: -0.01em; color: var(--color-slateish-100); }
-  & .kit-decide__cards--ranked { counter-reset: kit-decision; }
-  & .kit-decide__cards--ranked .kit-decision h3 { counter-increment: kit-decision; }
-  & .kit-decide__cards--ranked .kit-decision h3::before { content: counter(kit-decision) ". "; color: var(--kit-panel-accent); }
-  & .kit-decision__also { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: var(--size-list); line-height: 1.45; color: var(--color-slateish-300); }
-  & .kit-decision__also strong { display: block; font-weight: var(--weight-strong); color: var(--color-slateish-200); }
+  & :is(.kit-decision, .kit-decision__also) :is(h3, h4, h5) { margin: 0; font-size: var(--size-lead); line-height: 1.3; font-weight: var(--weight-head); letter-spacing: -0.01em; color: var(--color-slateish-100); }
+  & .kit-decision__also { display: grid; gap: 14px; margin: 4px 0 0; padding: 0; list-style: none; }
+  & .kit-decision__also > li { display: flex; flex-direction: column; min-width: 0; padding-top: 12px; border-top: 1px solid var(--color-ink-700); }
+  & .kit-decision__also .kit-decision__top > :first-child:empty { display: none; }
+  & .kit-decision__sum { margin: 0 0 10px; font-size: var(--size-list); color: var(--color-slateish-200); }
+  & .kit-decision__sum strong { font-weight: var(--weight-strong); }
+
+  /* the reader's own questions: each in its colour, the most important point first */
+  & .kit-asks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 16px; margin-top: 14px; }
+  & .kit-asks + * { margin-top: 14px; }
+  & .kit-asks__one { --ask: var(--kit-panel-late); min-width: 0; padding: 14px 18px 16px; border-radius: 16px; border-top: 4px solid var(--ask); background: var(--kit-card); box-shadow: var(--kit-card-edge); }
+  & .kit-asks__one--save { --ask: var(--kit-panel-accent); }
+  & .kit-asks__one--delay { --ask: var(--kit-ask-delay); }
+  & .kit-asks__one--right { --ask: var(--kit-soon-fg); }
+  & .kit-asks__one > h3 { margin: 0 0 12px; font-size: var(--size-head); line-height: 1.3; font-weight: var(--weight-head); letter-spacing: -0.012em; color: var(--ask); }
+  & .kit-asks__one > .kit-decision { padding: 0; border-radius: 0; background: none; box-shadow: none; }
+  & .kit-asks__one > .kit-decision + * { margin-top: 12px; }
+  & .kit-asks__none { margin: 0; font-size: var(--size-list); line-height: 1.45; color: var(--color-slateish-300); }
+  & .kit-asks__good { margin: 14px 0 0; font-size: var(--size-text); line-height: 1.5; color: var(--color-slateish-200); }
+  & .kit-asks__good strong { color: var(--kit-panel-accent); }
   & .kit-decision__stake { margin: 4px 0 10px; font-size: var(--size-list); line-height: 1.45; color: var(--color-slateish-300); }
   & .kit-decision__about { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; padding: 0; list-style: none; }
   & .kit-decision__about button.kit-open { padding: 3px 11px; border-radius: 14px; background: var(--kit-soon-bg); font-size: var(--size-note); line-height: 1.6; font-weight: var(--weight-strong); color: var(--kit-soon-fg); }

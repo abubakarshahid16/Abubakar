@@ -209,6 +209,12 @@ class AssistantTodayCard(BaseModel):
     #: what is at stake and the next step, one line each, where the question asked for them; the text is then the reason behind them
     short: str | None = None
     do: str | None = None
+    #: what it is about for KJO: lose | save | delay | right; None in a reading made before 25 Dec 2026, 21:00
+    side: str | None = None
+    #: what KJO can save or claim in the same matter
+    save: str | None = None
+    #: the amount it is about, as a paper prints it; None: none is proven
+    sum: str | None = None
     #: the pages its quoted words were found on
     papers: list[AssistantTodayPaper] = []
     #: the questions it speaks of that KJO has answered already

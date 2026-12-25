@@ -59,21 +59,27 @@ export function SinceLast({ brief, before, onOpen }: { brief: Brief; before: str
 
 const sign = (k: WorkKind) => <PaperSign type={k.sign} family={familyOf(k.sign)} />;
 
+type Thing = ReturnType<typeof firstThings>[number];
+/** One counted thing as a card. */
+const thingCard = (t: Thing, whoOf: (k: WorkKind) => string | undefined, people: Named | null, onName: (kind: string) => void, onOpen: Open): Decision => { const who = t.key === "record" ? undefined : whoOf(t.kind), ask = who === NOBODY && people?.may_name === true; return {
+        key: t.key, title: t.ask, stake: t.stake, detail: t.why, advice: t.advice, when: t.when, tone: t.late ? "late" as const : t.key.startsWith("soon") ? "soon" as const : undefined, sign: sign(t.kind),
+        who: ask ? "nobody yet, name a person" : who, onName: ask ? () => onName(t.kind.id) : undefined,
+        about: t.items?.map((i) => ({ key: i.id, name: i.query ? shortTag(i.query) : i.name, title: i.query && subjectOf(i.query) !== tagOf(i.query) ? subjectOf(i.query) : i.text ?? undefined, onOpen: () => onOpen(openItem(t.kind, i)) })),
+        go: t.go, onGo: () => onOpen(openKind(t.kind, t.search)),
+      }; };
+const whoFor = (work: Work, people: Named | null) => { const named = new Set(loads(work.kinds).map((r) => r.id)); return (k: WorkKind) => (people && named.has(k.id) ? people.people[k.id] ?? NOBODY : undefined); };
+/** What is late and waits for KJO's own answer: it can hold up the contractor, whatever the papers say. */
+export const lateOnUs = (work: Work, today: string, people: Named | null, onName: (kind: string) => void, onOpen: Open): Decision[] => firstThings(work, today, longDay).filter((t) => t.late).map((t) => thingCard(t, whoFor(work, people), people, onName, onOpen));
+
 /** The three things to decide, most urgent first, and what comes after them. */
 export function DecisionPart({ work, today, people, actions, lead, onName, onOpen }: { actions?: ReactNode; /** The point about money that comes before what is only counted. */ lead?: Decision; work: Work; today: string; people: Named | null; onName: (kind: string) => void; onOpen: Open }) {
   const things = firstThings(work, today, longDay);
   if (things.length === 0 && !lead) return <Decisions id="first-title" title="Nothing waits for you today, as far as the app can see" decisions={[]} aside={actions} />;
   const room = DECISIONS - (lead ? 1 : 0), first = things.slice(0, room), then = things.slice(room), shown = first.length + (lead ? 1 : 0);
-  const named = new Set(loads(work.kinds).map((r) => r.id)); // only work that still waits has somebody named for it
-  const whoOf = (k: WorkKind) => (people && named.has(k.id) ? people.people[k.id] ?? NOBODY : undefined);
+  const whoOf = whoFor(work, people); // only work that still waits has somebody named for it
   return (
-    <Decisions ranked id="first-title" title={shown === 1 ? "1 thing to decide today" : `${shown} things to decide today`} aside={actions}
-      decisions={[...(lead ? [lead] : []), ...first.map((t) => { const who = t.key === "record" ? undefined : whoOf(t.kind), ask = who === NOBODY && people?.may_name === true; return {
-        key: t.key, title: t.ask, stake: t.stake, detail: t.why, advice: t.advice, when: t.when, tone: t.late ? "late" as const : t.key.startsWith("soon") ? "soon" as const : undefined, sign: sign(t.kind),
-        who: ask ? "nobody yet, name a person" : who, onName: ask ? () => onName(t.kind.id) : undefined,
-        about: t.items?.map((i) => ({ key: i.id, name: i.query ? shortTag(i.query) : i.name, title: i.query && subjectOf(i.query) !== tagOf(i.query) ? subjectOf(i.query) : i.text ?? undefined, onOpen: () => onOpen(openItem(t.kind, i)) })),
-        go: t.go, onGo: () => onOpen(openKind(t.kind, t.search)),
-      }; })]}
+    <Decisions id="first-title" title={shown === 1 ? "1 thing to decide today" : `${shown} things to decide today`} aside={actions}
+      decisions={[...(lead ? [lead] : []), ...first.map((t) => thingCard(t, whoOf, people, onName, onOpen))]}
       then={then.map((t) => ({ key: t.key, title: t.title, detail: t.why, onOpen: () => onOpen(openKind(t.kind, t.search)) }))} />
   );
 }

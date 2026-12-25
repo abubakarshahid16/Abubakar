@@ -91,3 +91,9 @@ export function lateness(work: Work): { title: string; note: string; kinds: Work
     kinds, steps,
   };
 }
+
+/** What goes well, as far as the records prove it: how many of the contractor's questions are settled. null: none, or none came. */
+export function goodWords(work: Work): string | null {
+  const questions = work.kinds.filter((k) => isQuestion(k) && k.stages), all = sum(questions, (k) => k.total), settled = sum(questions, (k) => k.stages!.record + k.stages!.done);
+  return settled > 0 ? `${n(settled)} of ${n(all)} contractor questions have a KJO reply on record or are closed.` : null;
+}

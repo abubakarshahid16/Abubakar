@@ -22,11 +22,11 @@ import { PaperSign } from "../kit/PaperSign";
 import { dashboardInsight, type Insight as Figures } from "../../api/dashboardInsight";
 import type { Work, WorkKind } from "../../api/dashboardWork";
 import { visit } from "./lastVisit";
-import { DecisionPart, DoorsPart, ManagerBand, SinceLast } from "./ManagerPage";
-import { MoneyPart, useMoneyPart } from "./MoneyPart";
+import { DecisionPart, DoorsPart, lateOnUs, ManagerBand, SinceLast } from "./ManagerPage";
+import { MoneyPart, rightsOf, useMoneyPart } from "./MoneyPart";
 import { NewsPart } from "./NewsPart";
-import { lateness } from "./standingWords";
-import { TodayPart } from "./TodayPart";
+import { goodWords, lateness } from "./standingWords";
+import { TodayView, useDay } from "./TodayPart";
 import { openItem, shortDay } from "./workTargets";
 import { busyWeeks, quickest, weeksWords } from "./workWords";
 import { NamedMost, Trend, WhoHasIt } from "./WhoAndWhy";
@@ -84,7 +84,7 @@ export function DashboardBrief({ delivery, isAdmin, onRetry, onOpen, actions }: 
   // who has the work, once a visit; when it cannot be read its parts stay away, and the rest of the page stands
   useEffect(() => { let here = true; void dashboardInsight().then((r) => { if (here && r.ok) setPeople(r.data); }); return () => { here = false; }; }, []);
 
-  const money = useMoneyPart(brief?.today, onOpen);
+  const money = useMoneyPart(brief?.today, onOpen), day = useDay(!!brief?.work);
   const figures = { brief, reviews, missing, delivery, isAdmin };
   const work = brief?.work;
   if (brief && work) {
@@ -93,8 +93,8 @@ export function DashboardBrief({ delivery, isAdmin, onRetry, onOpen, actions }: 
       <>
         <ManagerBand work={work} today={brief.today} onOpen={onOpen} eyebrow={readAt(brief)} note={isAdmin ? undefined : OWN_FIGURES}><SinceLast brief={brief} before={before} onOpen={onOpen} /></ManagerBand>
         <div className="kit-manager">
-          <TodayPart day={brief.today} actions={actions} lead={money.lead} says={money.says} waiting={money.waiting} quick={quickest(work)} onOpen={onOpen} counted={(buttons, lead) => <DecisionPart actions={buttons} lead={lead} work={work} today={brief.today} people={people} onName={setNaming} onOpen={onOpen} />} />
-          <MoneyPart part={money} />
+          <TodayView reading={day} day={brief.today} actions={actions} lead={money.lead} beside={{ points: money.points, time: money.time, rights: rightsOf(money.money), late: lateOnUs(work, brief.today, people, setNaming, onOpen), good: goodWords(work) ?? undefined }} waiting={money.waiting} quick={quickest(work)} onOpen={onOpen} counted={(buttons, lead) => <DecisionPart actions={buttons} lead={lead} work={work} today={brief.today} people={people} onName={setNaming} onOpen={onOpen} />} />
+          <MoneyPart part={money} told={day.today !== null} />
           <PagePart id="progress-title" title="Progress, and what comes next">
             <Pair>
               <Late work={work} />

@@ -21,7 +21,7 @@ from typing import Any
 
 from .access import AccessScope
 from .agent_review_context import quote_on_page
-from .assistant_today import Fixed
+from .assistant_today import CARD_FORM, Fixed
 from .db import connect
 from .numparse import as_number
 
@@ -248,7 +248,7 @@ def _means(conn, item: dict[str, Any]) -> dict[str, Any] | None:
     if not isinstance(means, dict) or not isinstance(proof := means.get("proof"), list) or not proof:
         return None
     for p in proof:
-        if not (isinstance(p, dict) and isinstance(p.get("page"), int) and isinstance(p.get("quote"), str) and p["quote"].strip() and _on_page(p["quote"], _page(conn, item["document_id"], p["page"]))):
+        if not (isinstance(p, dict) and isinstance(p.get("page"), int) and 0 < p["page"] < 100_000 and isinstance(p.get("quote"), str) and re.search(r"\w{3}", p["quote"]) and _on_page(p["quote"], _page(conn, item["document_id"], p["page"]))):
             return None
     said = {k: " ".join(means[k].split()) for k in MEANS if isinstance(means.get(k), str) and means[k].strip()}
     return said or None
@@ -354,7 +354,7 @@ def known(scope: AccessScope) -> tuple[str, frozenset[str]]:
 
     got = terms(scope, today())
     if got is None:
-        return "", frozenset()
+        return CARD_FORM, frozenset()
     names = {"conflicts": "last day for the contractor to report conflicts in our design papers", "damages": "the last day on time for start-up tests; after it a late plant costs the contractor money", "completion": "everything must be finished",
              "claim_notice": "days for the contractor's written notice of a claim", "claim_details": "days for the details of a claim, after we receive the notice"}  # fmt: skip
     # a day is counted from the start, which stands in a paper of its own
@@ -362,7 +362,7 @@ def known(scope: AccessScope) -> tuple[str, frozenset[str]]:
     may_go = hand_over(frozenset(d for _line, _at, papers in said for d in papers))
     said = [one for one in said if one[2] <= may_go]
     lines = [f"{line} ({at['clause'] or at['name']})" for line, at, _papers in said]
-    return "\n".join(["Days and limits the app has proven in the contract:", *lines]) if lines else "", frozenset(d for one in said for d in one[2])
+    return "\n".join([CARD_FORM, *(["Days and limits the app has proven in the contract:", *lines] if lines else [])]), frozenset(d for one in said for d in one[2])
 
 
 READING = Fixed(QUESTION, "Money and risk", "money_reading", facts=known, label="Claude's reading of the records and papers. The contract person checks it before anyone acts on it.")
