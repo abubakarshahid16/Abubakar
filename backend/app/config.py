@@ -1042,6 +1042,9 @@ class Settings(SettingsExt, BaseSettings):
     #: (`merged_split`); each part is read in on its own and the merged file is kept unindexed. ON; the way
     #: back. Env: MERGED_PDF_SPLIT_ENABLED.
     merged_pdf_split_enabled: bool = True
+    #: A new contract paper, price or letter starts closed to the teams; an administrator opens it (`admin_only_papers`, owner,
+    #: 25 Dec 2026). The way back: CONTRACT_PAPERS_ADMIN_ONLY=false.
+    contract_papers_admin_only: bool = True
     extract_processes: int = 1
     #: Passages per embedder forward pass. READ by `embedder.EmbedderConfig`
     #: (it used to be declared here and ignored: the embedder hard-coded 32).

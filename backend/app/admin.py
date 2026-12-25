@@ -663,23 +663,30 @@ def list_grants() -> dict:
     # a technical-query attachment nobody has filed is kept out of the library ON PURPOSE (seen on its own query, filed from there):
     # never "visible to nobody" (F, 27 Nov 2026: all 55 such warnings on live were these attachments, hiding the real count, 0)
     unfiled = technical_queries.unfiled_attachment_ids(conn)
+    from . import admin_access
+
+    teams: dict[str, list[str]] = {}
+    for doc, name in conn.execute(
+            """SELECT dra.document_id, r.name FROM document_role_access dra
+               JOIN roles r ON r.id = dra.role_id
+               WHERE dra.permission = 'read' AND r.kind = 'discipline'
+               ORDER BY r.name"""):
+        teams.setdefault(doc, []).append(name)
+    people, kinds = admin_access.people(conn), admin_access.kinds()
     documents = []
     for row in conn.execute(
             "SELECT id, filename FROM documents ORDER BY filename, id"):
-        names = [r["name"] for r in conn.execute(
-            """SELECT r.name FROM roles r
-               JOIN document_role_access dra ON dra.role_id = r.id
-               WHERE dra.document_id = ? AND dra.permission = 'read'
-                 AND r.kind = 'discipline'
-               ORDER BY r.name""", (row["id"],))]
+        names, persons = teams.get(row["id"], []), people.get(row["id"], [])
         documents.append({
             "document_id": row["id"],
             "filename": row["filename"],
             "disciplines": names,
-            # A document nobody can see is invisible in every search and looks
-            # exactly like a broken upload. Deny-by-default is correct and this
-            # is its cost, so the cost is displayed.
-            "warning": None if names else ("query_attachment_unfiled" if row["id"] in unfiled else "no_discipline_can_see_this"),
+            "people": persons,
+            "kind": kinds.get(row["id"]),
+            # A document no team sees is invisible in every search but the
+            # administrator's. Deny-by-default is correct and this is its
+            # cost, so the cost is displayed.
+            "warning": None if names or persons else ("query_attachment_unfiled" if row["id"] in unfiled else "no_discipline_can_see_this"),
         })
     return {"documents": documents}
 

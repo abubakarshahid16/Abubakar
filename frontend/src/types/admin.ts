@@ -78,7 +78,30 @@ export interface AdminGrantDocument {
    *  the document is invisible in every search - which looks exactly like a
    *  broken upload. */
   disciplines: string[];
+  /** user ids the paper was opened for by name (absent on an older answer) */
+  people?: string[];
+  /** the kind the Documents page shows, e.g. "Contract" (absent on an older answer) */
+  kind?: string | null;
   warning: DocumentWarning | null;
+}
+
+/** Open or close papers for one team or one person: exactly one of the two is named. */
+export interface AccessChangeRequest {
+  document_ids: string[];
+  discipline?: string;
+  user_id?: string;
+  open: boolean;
+}
+
+/** `changed` can be more than `documents`: the parts of a merged file follow their file. */
+export interface AccessChangeResult {
+  documents: number;
+  changed: number;
+  open: boolean;
+  discipline: string | null;
+  user_id: string | null;
+  /** Merged files that stay open and still show pages of the papers just closed. */
+  still_shown_in?: { document_id: string; filename: string; papers: number }[];
 }
 
 export interface AdminGrantList {
@@ -183,6 +206,9 @@ export interface AdminClient {
   grants(): Promise<AdminResult<AdminGrantList>>;
   grant(body: GrantRequest): Promise<AdminResult<GrantResult>>;
   revoke(body: GrantRequest): Promise<AdminResult<GrantResult>>;
+  /** Many papers, or one person: optional so an older test double may omit them. */
+  changeAccess?(body: AccessChangeRequest): Promise<AdminResult<AccessChangeResult>>;
+  setTeams?(userId: string, disciplines: string[]): Promise<AdminResult<{ user_id: string; disciplines: string[] }>>;
   /** Three reads and no write. Optional so an injected test double may omit
    *  them, exactly as `issuePasswordReset` above already is. */
   dbTables?(): Promise<AdminResult<{ tables: DbTable[] }>>;
