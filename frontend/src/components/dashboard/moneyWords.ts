@@ -80,8 +80,8 @@ export function paperWord(name: string, page?: number | null): string {
   if (letters.length > 0) title = `Letter${letters.length > 1 ? "s" : ""} ${letters.join(" and ")}`;
   else if (part) title = `Schedule ${part[1]}`;
   else {
-    // only a contractor's file code of several parts goes; the number of a standard or a question is what the paper is known by
-    const said = title.replace(/^(?!(?:SA[A-Z]*|API|ISO|IEC|ASME|NACE|NFPA|TQ|CFC)(?![A-Za-z]))(?:[A-Z0-9-]+_\s*){2,}(?=\S*[A-Za-z]{3})/, "");
+    // only the contractor's own form code goes ("ABC_DOC-...-0001_", "ABC_GEN_"); any other code may be what the paper is known by
+    const said = title.replace(/^[A-Z]{3}_(?:GEN|DOC-[A-Z0-9-]+)_\s*(?=\S*[A-Za-z]{3})/, "");
     title = said === title || /\s/.test(said) ? said : said.replace(/[-_]+/g, " ");
     if (title.length > NAME_MOST) title = `${title.slice(0, NAME_MOST).replace(/\s+\S*$/, "")}\u2026`;
   }

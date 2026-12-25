@@ -101,6 +101,8 @@ describe("the names of papers on a card", () => {
     ["SAES-L-310.pdf, page 5", 5, "SAES-L-310, page 5"],
     ["PUMP-L-101 line list, page 1", 1, "PUMP-L-101 line list, page 1"],
     ["CFC-57_Rev A, page 1", 1, "CFC-57_Rev A, page 1"],
+    ["ASTM_A_105_Forgings, page 2", 2, "ASTM_A_105_Forgings, page 2"],
+    ["XYZ-CFC_57_Valves", null, "XYZ-CFC_57_Valves"],
     ["SAES_L_310_Invented title", null, "SAES_L_310_Invented title"],
     ["Procedure for welding, painting, page 3", 3, "Procedure for welding, painting, page 3"],
   ])("%s", (name, page, words) => { expect(paperWord(name, page)).toBe(words); });
