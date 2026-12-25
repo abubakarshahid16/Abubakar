@@ -66,9 +66,9 @@ def skip_reason(
         return OTHER_LABEL
     if "DRAFT" in message.label_ids:  # not sent yet: when it goes, Gmail puts another message in its place
         return DRAFT_MAIL
-    from . import technical_query_check_mail
+    from . import letter_check_mail, technical_query_check_mail
 
-    if technical_query_check_mail.ours(getattr(message, "thread_id", None), message.subject, message.from_address):
+    if any(m.ours(getattr(message, "thread_id", None), message.subject, message.from_address) for m in (technical_query_check_mail, letter_check_mail)):
         return CHECK_MAIL
     if (
         mailbox_address
