@@ -206,9 +206,12 @@ def _end(process: subprocess.Popen) -> None:
 
 
 def _serve(folder: Path, reader: library_reader.Reader, over: threading.Event) -> None:
-    """Answer the session's tool calls until it is over."""
+    """Answer the session's tool calls until it is over. A call that has not begun by then is dropped: a stopped question went on searching
+    behind the next one (25 Dec 2026)."""
 
     def one(path: Path) -> None:
+        if over.is_set():
+            return
         try:
             call = json.loads(path.read_text(encoding="utf-8"))
             path.unlink(missing_ok=True)

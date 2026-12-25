@@ -276,13 +276,13 @@ def scopes(document_ids, *, allowed) -> dict[str, dict]:
 def clause_texts(document_ids) -> dict[str, str]:
     """{document id: its scope clause} for a search, of papers the caller may open (the caller's own list); one without a clause is left out."""
     from . import paper_covers as covers
-    from .db import connect
+    from .db import connect, rows_at_once
 
     conn = connect()
     if not covers.enabled() or not covers._made(conn):
         return {}
     asked = set(document_ids)
-    return {r[0]: r[1] for r in conn.execute("SELECT document_id, clause FROM paper_governs WHERE clause <> ''") if r[0] in asked}
+    return {d: clause for d, clause in rows_at_once(conn, "SELECT document_id, clause FROM paper_governs WHERE clause <> ''") if d in asked}
 
 
 def procedures_for(request: str, *, allowed, limit: int = 8) -> list[dict]:

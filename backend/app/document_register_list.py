@@ -33,7 +33,7 @@ from . import (
 from . import document_register as R
 from . import document_register_search as search
 from . import document_register_shown as shown_only
-from .db import connect
+from .db import connect, dicts_at_once, rows_at_once
 
 log = logging.getLogger(__name__)
 
@@ -54,7 +54,7 @@ def _evidence(raw) -> dict:
 
 def _teams(conn, ids: set[str]) -> dict[str, list[str]]:
     out: dict[str, list[str]] = {}
-    for r in conn.execute(
+    for r in dicts_at_once(conn,
         "SELECT DISTINCT dra.document_id, r.name FROM document_role_access dra JOIN roles r ON r.id = dra.role_id"
         " WHERE dra.permission = 'read' AND r.kind = 'discipline' ORDER BY r.name"
     ):
@@ -234,11 +234,11 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
         return []
     conn = connect()
     docs = {
-        r["id"]: dict(r)
-        for r in conn.execute(f"SELECT id, filename, display_name, uploaded_at, status, {document_names.shown_sql('')} AS shown FROM documents")
+        r["id"]: r
+        for r in dicts_at_once(conn, f"SELECT id, filename, display_name, uploaded_at, status, {document_names.shown_sql('')} AS shown FROM documents")
         if r["id"] in allowed
     }
-    cls = {r["document_id"]: dict(r) for r in conn.execute("SELECT * FROM document_classification") if r["document_id"] in docs}
+    cls = {r["document_id"]: r for r in dicts_at_once(conn, "SELECT * FROM document_classification") if r["document_id"] in docs}
     pointed: dict[str, str] = {}
     for c in cls.values():
         if c.get("superseded_by"):
@@ -378,8 +378,8 @@ def _same_number(rows: list[dict], library, conn) -> None:
     apart by a printed date or revision (`document_same_number.relation`), so somebody still has to look. `same_number_why`: which."""
     from . import document_same_number as N
 
-    stamps = dict(conn.execute("SELECT id, indexed_at FROM documents").fetchall())
-    files = dict(conn.execute("SELECT id, filename FROM documents").fetchall())
+    held = rows_at_once(conn, "SELECT id, indexed_at, filename FROM documents")
+    stamps, files = {i: at for i, at, _name in held}, {i: name for i, _at, name in held}
     groups: dict[str, list[dict]] = {}
     for row in rows:
         row["same_number"], row["same_number_open"], row["same_number_why"] = [], False, None
@@ -626,11 +626,11 @@ def _kinds(conn, ids: set[str], allowed=None) -> dict[str, str]:
     """`allowed`: every id the person may open (a contract's document list among them may name a paper); default: only `ids`."""
     if not ids:
         return {}
-    cls = {r["document_id"]: r for r in conn.execute("SELECT document_id, register_kind, document_role, register_evidence, title FROM document_classification")
+    cls = {r["document_id"]: r for r in dicts_at_once(conn, "SELECT document_id, register_kind, document_role, register_evidence, title FROM document_classification")
            if r["document_id"] in ids}
-    rec = {r["document_id"]: dict(r) for r in conn.execute("SELECT document_id, kind, confirmed_by FROM document_kinds")
+    rec = {r["document_id"]: r for r in dicts_at_once(conn, "SELECT document_id, kind, confirmed_by FROM document_kinds")
            if r["document_id"] in ids}
-    names = dict(conn.execute("SELECT id, filename FROM documents").fetchall())
+    names = dict(rows_at_once(conn, "SELECT id, filename FROM documents"))
     # the role says where a paper came from (the contract package, the standards folder), not what it is: its own name and title do
     own = shown_only.for_documents(conn, {i: names[i] for i in ids if i in names and i in cls and cls[i]["document_role"] in _TYPE_ECHOES_ROLE},
                                    allowed)
@@ -685,7 +685,7 @@ def read_ahead() -> None:
     """The title pages of the contracts and standards, read once after a start, so that the first opening of Documents or of the
     Standards Library does not wait (8 seconds in the live app, 24 Dec 2026). Reads only."""
     conn = connect()
-    every = {r[0] for r in conn.execute("SELECT id FROM documents")}
+    every = {i for (i,) in rows_at_once(conn, "SELECT id FROM documents")}
     _kinds(conn, every, every)
 
 
@@ -752,9 +752,9 @@ def kind_counts(allowed_document_ids) -> dict:
     per_kind = dict.fromkeys(R.BUTTON_IDS, 0)
     for kind in found.values():
         per_kind[R.SHOWN_AS.get(kind, kind)] += 1  # one "Type unclear", as on every page
-    typed = {r["document_id"] for r in conn.execute(
+    typed = {d for (d,) in rows_at_once(conn,
         "SELECT document_id FROM document_classification WHERE register_kind IS NOT NULL OR document_role IS NOT NULL")}
-    typed |= {r["document_id"] for r in conn.execute("SELECT document_id FROM document_kinds WHERE kind IS NOT NULL AND kind != ''")}
+    typed |= {d for (d,) in rows_at_once(conn, "SELECT document_id FROM document_kinds WHERE kind IS NOT NULL AND kind != ''")}
     return {
         "documents": len(found),
         "by_kind": [{"kind": bid, "label": words, "count": per_kind[bid]} for bid, words in R.BUTTONS if bid not in R.SHOWN_AS],
@@ -813,7 +813,7 @@ def recorded_fields(allowed_document_ids) -> dict[str, dict[str, str | None]]:
     conn = connect()
     kind = _kinds(conn, ids, allowed_document_ids)
     marks = ",".join("?" for _ in ids)
-    stored = {r[0]: (r[1], r[2]) for r in conn.execute(
+    stored = {r[0]: (r[1], r[2]) for r in rows_at_once(conn,
         f"SELECT document_id, discipline, issue_status FROM document_classification WHERE document_id IN ({marks})", sorted(ids))}
     out: dict[str, dict[str, str | None]] = {}
     for doc in ids:
@@ -847,5 +847,5 @@ def names(document_ids) -> dict[str, str]:
     if not ids:
         return {}
     marks = ",".join("?" for _ in ids)
-    return {r[0]: r[1] for r in connect().execute(
-        f"SELECT id, {document_names.shown_sql('')} FROM documents WHERE id IN ({marks})", ids)}
+    return {i: name for i, name in rows_at_once(connect(),
+        f"SELECT id, {document_names.shown_sql('')} AS shown FROM documents WHERE id IN ({marks})", ids)}

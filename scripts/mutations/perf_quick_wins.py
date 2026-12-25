@@ -141,9 +141,8 @@ MUTATIONS: tuple[Mutation, ...] = (
         description="drop the scope from the per-document signatures: documents "
                     "the caller cannot read supply expansions",
         path=APP / "acronyms.py",
-        anchor='    where += " AND c.document_id IN (%s)" % ",".join("?" * len(allowed_document_ids))\n'
-               "    params.extend(sorted(allowed_document_ids))\n",
-        replacement="",
+        anchor="    return {d: (*counts[d], marks.get(d)) for d in allowed_document_ids if d in counts}\n",
+        replacement="    return {d: (*counts[d], marks.get(d)) for d in counts}\n",
         target=_T, keyword="outside_the_scope",
         tags=("access",),
     ),
@@ -152,8 +151,8 @@ MUTATIONS: tuple[Mutation, ...] = (
         description="a constant document signature: a re-chunked or excluded "
                     "chunk keeps serving its old expansions",
         path=APP / "acronyms.py",
-        anchor="    return {r[0]: (r[1], r[2], r[3], r[4]) for r in rows}",
-        replacement="    return {r[0]: () for r in rows}",
+        anchor="    return {d: (*counts[d], marks.get(d)) for d in allowed_document_ids if d in counts}\n",
+        replacement="    return {d: () for d in allowed_document_ids if d in counts}\n",
         target=_T, keyword="rechunked",
     ),
     Mutation(

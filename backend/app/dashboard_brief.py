@@ -19,7 +19,7 @@ from typing import Any
 from . import access, dashboard_work, states, technical_queries, technical_query_inbox, technical_query_records
 from . import document_register as R
 from . import document_register_list as L
-from .db import connect
+from .db import connect, rows_at_once
 
 DAYS = 14
 #: How many rows of a list the brief names; the page it links to holds them all.
@@ -243,7 +243,7 @@ def _weeks(pairs: list[tuple[dict, dict]], today) -> list[dict]:
 
 
 def _documents(scope: access.AccessScope, rows: list[dict], today) -> dict[str, Any]:
-    status = dict(connect().execute("SELECT id, status FROM documents").fetchall())
+    status = dict(rows_at_once(connect(), "SELECT id, status FROM documents"))
 
     def stage(row: dict) -> str:
         """Searchable now; finished but not searchable (a failed or stopped reading, a scan with no words, a workbook); else being read."""

@@ -25,6 +25,7 @@ import logging
 import operator
 import re
 import threading
+import time
 from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
@@ -45,12 +46,13 @@ PAGE_MAX = 100_000
 #: The longest question and draft as given whole, and the longest list: a longer one is cut the same for all, and says "..." where.
 ASKS_MAX, REPLY_MAX, LIST_MAX = 1_500, 5_000, 420_000
 HISTORY_MAX = 6_000
-#: Two sessions at a time: each reads much, and a reply being written needs the same subscription. What the Dashboard asks by itself takes one at a time
+#: Three sessions at a time (two until 25 Dec 2026, when each search read the list of all papers row by row): each reads much, and a reply being written needs the same subscription. What the Dashboard asks by itself takes one at a time
 #: (`assistant_today._turn`), so it never holds up a person: a manager's question found the one place taken and got the long way (live, 25 Dec 2026).
-#: A third question waits this long (seconds).
-SLOTS = 2
+#: One more question waits this long (seconds), and the person is told so.
+SLOTS = 3
 _SLOTS = threading.Semaphore(SLOTS)
-WAIT = 15.0
+WAIT = 60.0
+WAITING = "Other questions are being answered first. Yours waits for its turn"
 #: Ends of a session after which a second long search would not help: said at once.
 SAID_AT_ONCE = {
     claude_session.TOO_LONG: "I read for {minutes} minutes and did not finish. Ask about one subject or a few questions, and I will be faster.",
@@ -387,16 +389,31 @@ def answer(question: str, *, user_id: str | None, is_admin: bool, allowed: froze
     about the papers alone (the Analysis Hub): the list of contractor questions is neither read nor given, and with no paper to open nothing is asked."""
     if not enabled() or claude_session.program() is None:
         return None
-    if not _SLOTS.acquire(timeout=WAIT):
+    say = tell or (lambda _words: None)
+    if not _a_place(stop, say):
+        if stop is not None and stop.is_set():
+            return _chat(question, {}, claude_session.Answer(), "cancelled")
         log.warning("analyst: every place is taken, handed on")
         return _says(question, BUSY)
     try:
-        return _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, tell or (lambda _words: None), run, with_questions, seconds)
+        return _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, say, run, with_questions, seconds)
     except Exception as exc:  # noqa: BLE001 - the person's question is still answered, by the ways below; only the kind of fault is logged
         log.warning("analyst: no answer (%s)", type(exc).__name__)
         return None
     finally:
         _SLOTS.release()
+
+
+def _a_place(stop: threading.Event | None, say) -> bool:
+    """A place to answer in, waited for at most `WAIT` seconds and never past the person's Stop."""
+    if _SLOTS.acquire(blocking=False):
+        return True
+    say(WAITING)
+    end = time.monotonic() + WAIT
+    while (left := end - time.monotonic()) > 0 and not (stop is not None and stop.is_set()):
+        if _SLOTS.acquire(timeout=min(0.5, left)):
+            return True
+    return False
 
 
 def _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, say, run, with_questions=True, seconds=SECONDS) -> dict[str, Any] | None:

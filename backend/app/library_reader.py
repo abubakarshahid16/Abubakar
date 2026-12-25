@@ -19,7 +19,7 @@ import threading
 from collections.abc import Callable, Iterable
 from typing import Any
 
-from .db import connect
+from .db import connect, rows_at_once
 
 #: Pages of one `read_pages` call, and the characters of one answer: a longer one is cut with a visible word. Kept small: in the test 23 of 25
 #: sessions filled their memory and went on from their own summary.
@@ -64,6 +64,12 @@ TOOLS = (
 NAMES = tuple(t["name"] for t in TOOLS)
 
 
+#: What the reader knows of each paper, in the order it is asked for.
+COLUMNS = ("id", "filename", "display_name", "page_count", "sha256", "stored_path", "title", "document_number", "revision", "document_role", "superseded_by")
+#: Texts of pages `find_words` holds at one time.
+PAGES_A_TIME = 200
+
+
 class Refused(Exception):
     """Said to the session as the tool's answer, in plain words."""
 
@@ -101,11 +107,11 @@ class Reader:
         wanted = sorted({str(d) for d in allowed if d})
         self._documents: dict[str, dict] = {}
         with connect() as conn:
-            for row in conn.execute(
+            for row in rows_at_once(conn,
                 "SELECT d.id, d.filename, d.display_name, d.page_count, d.sha256, d.stored_path, k.title, k.document_number, k.revision, k.document_role, "
                 "k.superseded_by FROM documents d LEFT JOIN document_classification k ON k.document_id = d.id "
                 "WHERE d.status = 'ready' AND d.id IN (SELECT value FROM json_each(?))", (json.dumps(wanted),)):  # fmt: skip
-                self._documents[row["id"]] = dict(row)
+                self._documents[row[0]] = dict(zip(COLUMNS, row, strict=True))
         self.ids = frozenset(self._documents)
 
     # ------------------------------------------------------------ one document
@@ -213,16 +219,23 @@ class Reader:
         like = "%" + "%".join(re.sub(r"([%_\\])", r"\\\1", w) for w in asked.split()) + "%"
         exact = re.compile(r"\s+".join(map(re.escape, asked.split())), re.IGNORECASE)
         found, rows = 0, []
+        text, pages = "COALESCE(p.text, '') || ' ' || COALESCE(o.text, '')", (
+            "pages p LEFT JOIN page_ocr o ON o.document_id = p.document_id AND o.page_no = p.page_no AND o.error IS NULL")  # fmt: skip
         with connect() as conn:
-            for r in conn.execute(
-                    "SELECT p.document_id AS d, p.page_no AS n, COALESCE(p.text, '') || ' ' || COALESCE(o.text, '') AS t FROM pages p "
-                    "LEFT JOIN page_ocr o ON o.document_id = p.document_id AND o.page_no = p.page_no AND o.error IS NULL "
-                    "WHERE p.document_id IN (SELECT value FROM json_each(?)) AND COALESCE(p.text, '') || ' ' || COALESCE(o.text, '') LIKE ? ESCAPE '\\' "
-                    "ORDER BY p.document_id, p.page_no", (json.dumps(within), like)):  # fmt: skip
-                if at := exact.search(r["t"]):
-                    found += 1
-                    if len(rows) < most:
-                        rows.append((r["d"], r["n"], _one_line(r["t"][max(0, at.start() - 100) : at.end() + 200])))
+            # a common word stands on tens of thousands of pages: which pages first, as one row, then their texts some at a time (`rows_at_once`)
+            hits = rows_at_once(conn, f"SELECT p.rowid AS r FROM {pages} WHERE p.document_id IN (SELECT value FROM json_each(?)) AND {text} LIKE ? ESCAPE '\\' "
+                                "ORDER BY p.document_id, p.page_no", (json.dumps(within), like))  # fmt: skip
+            for i in range(0, len(hits), PAGES_A_TIME):
+                if len(rows) == most and " " not in asked:  # one word: SQL has found it exactly, and only the first pages are shown
+                    found += len(hits) - i
+                    break
+                some = json.dumps([r for (r,) in hits[i : i + PAGES_A_TIME]])
+                for d, n, words_there in rows_at_once(conn, f"SELECT p.document_id AS d, p.page_no AS n, {text} AS t FROM {pages} "
+                                                      "WHERE p.rowid IN (SELECT value FROM json_each(?)) ORDER BY p.document_id, p.page_no", (some,)):  # fmt: skip
+                    if at := exact.search(words_there):
+                        found += 1
+                        if len(rows) < most:
+                            rows.append((d, n, _one_line(words_there[max(0, at.start() - 100) : at.end() + 200])))
         given = self._may_go(d for d, _n, _t in rows)
         out = [f"{found} page(s) have these words" + (f", the first {most}:" if found > most else ":")]
         for d, n, text in rows:

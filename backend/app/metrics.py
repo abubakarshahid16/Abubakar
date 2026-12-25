@@ -32,7 +32,7 @@ from . import (
     telemetry,
 )
 from .config import settings
-from .db import connect
+from .db import connect, rows_at_once
 
 log = logging.getLogger(__name__)
 
@@ -143,7 +143,7 @@ def corpus(allowed: Allowed = None) -> dict:
         "SELECT COUNT(*) FROM chunks" + _and(chunk_where, "retrievable = 2"), chunk_args).fetchone()[0]
     # the index's own counts per document, narrowed to the same documents as every number here
     in_index = fts_index.counts_by_document(conn)
-    counted = {r[0] for r in conn.execute("SELECT id FROM documents" + doc_where, doc_args)}
+    counted = {i for (i,) in rows_at_once(conn, "SELECT id FROM documents" + doc_where, doc_args)}
     indexed = sum(n for d, n in in_index.items() if d in counted)
     by_status = {
         r["status"]: r["n"]

@@ -308,8 +308,8 @@ def test_a5_what_a_second_search_would_not_mend_is_said_at_once(monkeypatch):
     late = ask(ended=claude_session.TOO_LONG)
     assert late["answer_type"] == "guidance" and "8 minutes" in late["answer"]
     monkeypatch.setattr(chat_analyst, "WAIT", 0.01)
-    with chat_analyst._SLOTS:
-        assert ask()["answer_type"] != "guidance"  # one place taken (the Dashboard's own question): a person is still answered
+    with chat_analyst._SLOTS, chat_analyst._SLOTS:
+        assert ask()["answer_type"] != "guidance"  # two places taken (one by the Dashboard's own question): a person is still answered
         with chat_analyst._SLOTS:
             assert ask()["answer"] == chat_analyst.BUSY
 

@@ -35,7 +35,7 @@ from collections import Counter
 from functools import lru_cache
 from pathlib import Path
 
-from .db import connect, schema_once
+from .db import connect, rows_at_once, schema_once
 from .rates import Timer, rate
 from . import acronyms, states
 
@@ -589,7 +589,7 @@ def counts_by_document(conn: sqlite3.Connection) -> dict[str, int]:
     `delete_document_rows`), and all of them once at the server's start (`recount_documents`). When the numbers do not add up to the
     index's own rows, everything is counted for this answer; a read never writes."""
     try:
-        counts = {r[0]: r[1] for r in conn.execute("SELECT document_id, passages FROM keyword_index_documents")}
+        counts = dict(rows_at_once(conn, "SELECT document_id, passages FROM keyword_index_documents"))
     except sqlite3.OperationalError:  # a database this code has not opened for indexing yet: no such table
         counts = {}
     return counts if sum(counts.values()) == _index_state(conn)[0] else _count_every_row(conn)

@@ -51,7 +51,7 @@ from . import chunker, claims, classification, document_copies, evidence_authori
 from . import recommendations, rule_equipment_scope, submittal_review, table_cells
 from .config import settings
 from . import tables as tables_mod
-from .db import connect
+from .db import connect, dicts_at_once
 from .shared_helpers import scope_clause as _scope_clause
 
 #: Mandatory wording. A requirement is a sentence that OBLIGES something.
@@ -1903,9 +1903,8 @@ def list_standards(*, allowed_document_ids: frozenset[str],
     if not include_superseded:
         sql += " AND c.superseded_by IS NULL"
     sql += " ORDER BY c.document_number, c.revision, d.uploaded_at DESC"
-    rows = connect().execute(sql, params).fetchall()
-    return [{**dict(row), "superseded": row["superseded_by"] is not None}
-            for row in rows]
+    return [{**row, "superseded": row["superseded_by"] is not None}
+            for row in dicts_at_once(connect(), sql, params)]
 
 
 def selectable_standard_ids(*, allowed_document_ids: frozenset[str]) -> frozenset[str]:
