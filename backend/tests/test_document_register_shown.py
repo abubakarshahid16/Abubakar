@@ -64,6 +64,11 @@ def _rows(*ids: str) -> dict[str, dict]:
     (f"{FEED}_02_Rev 03.pdf", FEED, None),
     (f"{FEED}_02_Jan_2024.pdf", FEED, None),
     (f"{FEED}_24_Inch Line.pdf", FEED, None),
+    (f"{FEED}_02_Marine Separator Plan.pdf", FEED, "02"),
+    (f"{FEED}_02_Interface Plan Rev 03.pdf", FEED, None),
+    (f"{FEED}_01_Sheet 2.pdf", FEED, None),
+    (f"{FEED}_01_Copy.pdf", FEED, None),
+    (f"{FEED}_05_INCH LINE.pdf", FEED, None),
     # a copy mark, a date, a size or the title's own words is no revision; two statements that differ give none
     (f"{FEED}_1_.pdf", FEED, None),
     (f"{FEED}_24.01.2024.pdf", FEED, None),
@@ -402,14 +407,19 @@ def test_field_names_are_the_registers():
     ],
 )
 def test_titles_that_named_no_kind_before(title, kind):
-    assert shown.named_kind("x.pdf", title) == kind
+    assert shown.contract_kind(f"{FEED}_00.pdf", title, [(1, "")]) == (kind or "design")
+
+
+@pytest.mark.parametrize("title", ["WIDGET PRICE BOOKLET", "GUARANTEE DATA AND LIQUIDATED DAMAGES"])
+def test_a_paper_with_no_project_number_gets_no_kind_from_the_last_words(title):
+    assert shown.named_kind("x.pdf", title) is None
 
 
 def _piece(child: str, first: int, last: int) -> None:
     with connect() as c:
         c.execute(
             "INSERT INTO merged_pdf_parts (parent_id, part_no, first_page, last_page, method, title, state, child_id)"
-            " VALUES ('whole',?,?,?,'gap','x','done',?)",
+            " VALUES ('whole',?,?,?,'gap','x','written',?)",
             (first, first, last, child),
         )
 
@@ -440,6 +450,9 @@ def test_loose_sheets_of_a_merged_contract_are_the_contracts_and_miss_nothing():
         "piece"
     ] is None
     assert "revision" in rows["sent"]["needs"] and rows["sent"]["piece"] is None
+    # who may open a paper is decided as before: a loose sheet is of unknown kind there
+    plain = L._kinds(connect(), {"sheet", "known"}, sheets=False)
+    assert plain == {"sheet": "design", "known": "specification"}
     assert (rows["known"]["button"], rows["known"]["revision"]) == (
         "specification",
         "01",
@@ -450,6 +463,8 @@ def test_one_page_quoting_another_revision_does_not_hide_the_running_foot():
     foot = [(n, "Some words\nRev 01") for n in range(1, 7)]
     quoting = [*foot, (7, "Rev 00\nas the bidder wrote\nRev 01")]
     assert shown.page_revision(quoting) == ("01", 1)
+    # a cover with only the other one: the foot may be an older paper's
+    assert shown.page_revision([(0, "Rev 02"), *foot]) is None
     # two pages with the other one, a third revision, or a short paper: nothing is decided
     assert shown.page_revision([*quoting, (8, "Rev 00")]) is None
     assert shown.page_revision([*quoting, (8, "Rev 02")]) is None

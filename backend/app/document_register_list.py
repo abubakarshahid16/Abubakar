@@ -653,8 +653,9 @@ def _contract_pieces(conn, ids) -> dict[str, tuple[int, int]]:
         return {}  # no merged file was ever split here: no table
 
 
-def _kinds(conn, ids: set[str], allowed=None) -> dict[str, str]:
-    """`allowed`: every id the person may open (a contract's document list among them may name a paper); default: only `ids`."""
+def _kinds(conn, ids: set[str], allowed=None, *, sheets: bool = True) -> dict[str, str]:
+    """`sheets=False`: loose sheets of a merged contract stay of unknown kind, for the two places that decide who may open a paper.
+    `allowed`: every id the person may open (a contract's document list among them may name a paper); default: only `ids`."""
     if not ids:
         return {}
     cls = {r["document_id"]: r for r in dicts_at_once(conn, "SELECT document_id, register_kind, document_role, register_evidence, title FROM document_classification")
@@ -665,7 +666,7 @@ def _kinds(conn, ids: set[str], allowed=None) -> dict[str, str]:
     # the role says where a paper came from (the contract package, the standards folder), not what it is: its own name and title do
     own = shown_only.for_documents(conn, {i: names[i] for i in ids if i in names and i in cls and cls[i]["document_role"] in _TYPE_ECHOES_ROLE},
                                    allowed)
-    pieces = _contract_pieces(conn, ids)
+    pieces = _contract_pieces(conn, ids) if sheets else {}
     out = {}
     for doc_id in ids:
         c = cls.get(doc_id)

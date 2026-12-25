@@ -357,13 +357,17 @@ def _labels(stem: str) -> tuple[str, list[re.Match]]:
     return rest, list(_LABEL.finditer(rest))
 
 
-_ATTACHED = re.compile(r"[\s_.-]*(?:attach(?:ments?|ed)?|annex(?:es|ure)?|appendix|encl(?:osures?)?)(?![A-Za-z])", re.IGNORECASE)
+_ATTACHED = re.compile(r"(?<![A-Za-z])(?:attachments?|att|annex(?:es|ures?)?|appendix|appendices|encl(?:osures?)?)(?![A-Za-z])", re.IGNORECASE)
+#: The query or its reply itself, sent together with its attachments.
+_WITH_IT = re.compile(r"(?<![A-Za-z])(?:repl(?:y|ies)|responses?|with|incl(?:uding)?)(?![A-Za-z])", re.IGNORECASE)
 
 
 def is_attached_file(filename: str) -> bool:
     """Is this a file that came WITH a query ("<query number>-ATTACHMENT_1")? It carries the query's number and is no revision of it."""
     stem = _stem(filename)
-    return any(_ATTACHED.match(stem, m.end()) for m in CORRESPONDENCE_NUMBER.finditer(stem))
+    if not (CORRESPONDENCE_NUMBER.search(stem) or _LABEL.search(stem)) or _WITH_IT.search(stem):
+        return False
+    return bool(_ATTACHED.search(CORRESPONDENCE_NUMBER.sub(" ", stem)))
 
 
 def _lead_conflict(stem: str) -> bool:

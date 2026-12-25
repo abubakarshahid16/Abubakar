@@ -204,7 +204,7 @@ def test_a_paper_of_unknown_kind_with_a_document_number_has_no_tick(
     monkeypatch.setattr(
         document_register_list,
         "_kinds",
-        lambda _conn, ids, _allowed: dict.fromkeys(ids, "design"),
+        lambda _conn, ids, _allowed, **_k: dict.fromkeys(ids, "design"),
     )
     _paper("doc_x", name, role="CONTRACT_DOCUMENT", kind="other")
     got = _items(client, boss).get("doc_x")
@@ -421,7 +421,7 @@ def test_the_file_of_a_closed_unsure_paper_is_offered(
     monkeypatch.setattr(
         document_register_list,
         "_kinds",
-        lambda *a: {**real(*a), "doc_unsure": "design"},
+        lambda *a, **k: {**real(*a, **k), "doc_unsure": "design"},
     )
     _paper(
         "doc_unsure",
