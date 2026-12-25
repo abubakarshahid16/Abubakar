@@ -357,6 +357,15 @@ def _labels(stem: str) -> tuple[str, list[re.Match]]:
     return rest, list(_LABEL.finditer(rest))
 
 
+_ATTACHED = re.compile(r"[\s_.-]*(?:attach(?:ments?|ed)?|annex(?:es|ure)?|appendix|encl(?:osures?)?)(?![A-Za-z])", re.IGNORECASE)
+
+
+def is_attached_file(filename: str) -> bool:
+    """Is this a file that came WITH a query ("<query number>-ATTACHMENT_1")? It carries the query's number and is no revision of it."""
+    stem = _stem(filename)
+    return any(_ATTACHED.match(stem, m.end()) for m in CORRESPONDENCE_NUMBER.finditer(stem))
+
+
 def _lead_conflict(stem: str) -> bool:
     """Does a TQ / CFC / IQ label in the file name disagree with its shaped correspondence number: another kind, or another running
     number? The running numbers are compared as INTEGERS (a six-digit "TQ-000027" against "...-TQ-00028" disagrees; "TQ-000028"

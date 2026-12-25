@@ -501,3 +501,54 @@ def test_a_pid_title_beats_a_datasheet_code_found_only_in_the_body_but_a_file_na
     page = "INVENTED OIL CO\nP&ID DRAWING\nUnit 12\nDOCUMENT NO. DS-0000-DAS-E-01\n"
     assert R.read("scan.pdf", page).value("type") == "pid"
     assert R.read("DS-0000-DAS-E-01.pdf", page).value("type") == "datasheet"
+
+
+def test_a_file_that_came_with_a_query_is_no_older_revision_of_the_query():
+    number = "10850-ABC-XYZ-CFC-00099"
+    for name, attached in (
+        (f"{number}-ATTACHMENT_1.pdf", True),
+        (f"{number} Annex A.pdf", True),
+        (f"{number}_Encl 2.pdf", True),
+        (f"{number}.pdf", False),
+        (f"{number} Rev 01.pdf", False),
+        (f"{number} Attachments register of the site.pdf", True),
+        (f"{number} Attachmentless.pdf", False),
+        ("Attachment 1.pdf", False),
+    ):
+        assert R.is_attached_file(name) is attached, name
+    for doc, name, rev in (("old", f"{number} Rev 00.pdf", "00"), ("att", f"{number}-ATTACHMENT_1.pdf", "00"), ("new", f"{number} Rev 01.pdf", "01")):
+        _doc(doc, name)
+        with connect() as c:
+            c.execute(
+                "INSERT INTO document_classification (document_id, document_number, revision, register_kind, suggested_by) VALUES (?,?,?,'cfc','pattern')",
+                (doc, number, rev),
+            )
+    S.relink(connect(), number)
+    assert (_cls("old")["superseded_by"], _cls("att")["superseded_by"], _cls("new")["superseded_by"]) == ("new", None, None)
+
+
+def test_an_attachment_a_reviewer_filed_as_a_contract_paper_may_be_a_source():
+    from app import technical_queries as tq
+
+    roles = {
+        "contract": ("CONTRACT_DOCUMENT", NOW),
+        "standard": ("COMPANY_STANDARD", NOW),
+        "waiting": ("CONTRACT_DOCUMENT", None),  # a role, but nobody filed it: still only the query's own attachment
+        "sent": (SUB, NOW),
+        "bare": (None, NOW),
+    }
+    with connect() as c:
+        c.execute(
+            "CREATE TABLE IF NOT EXISTS query_attachments (id TEXT PRIMARY KEY, message_id TEXT, filename TEXT, media_type TEXT,"
+            " size_bytes INTEGER, document_id TEXT, created_at TEXT, filed_at TEXT, filed_by TEXT)"
+        )
+        c.execute("PRAGMA foreign_keys=OFF")
+    for doc, (role, filed) in roles.items():
+        _doc(doc, f"{doc}.pdf", role=role)
+        with connect() as c:
+            c.execute(
+                "INSERT INTO query_attachments (id, message_id, filename, media_type, size_bytes, document_id, created_at, filed_at)"
+                " VALUES (?, 'm', 'x.pdf', 'application/pdf', 1, ?, ?, ?)",
+                (doc, doc, NOW, filed),
+            )
+    assert tq.query_attachment_document_ids(connect()) == {"waiting", "sent", "bare"}

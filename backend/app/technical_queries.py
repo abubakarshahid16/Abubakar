@@ -1579,13 +1579,18 @@ def file_if_unfiled_attachment(document_id: str, scope, role: str | None) -> boo
 def query_attachment_document_ids(conn) -> frozenset[str]:
     """Every document that arrived as a query attachment, from any query. A
     contractor's attachment is context for its own query, never an authority for
-    anyone's answer, so none of them is searched as evidence."""
+    anyone's answer, so none of them is searched as evidence - except one a
+    reviewer filed into the library on purpose AS a contract paper or a company
+    standard (`file_into_library`): the same drawing of the contract, sent with a
+    query, is still that drawing (25 Dec 2026)."""
+    own = unfiled_attachment_ids(conn)
     return frozenset(
         row["document_id"]
         for row in conn.execute(
-            "SELECT DISTINCT document_id FROM query_attachments WHERE document_id IS NOT NULL"
+            "SELECT DISTINCT q.document_id FROM query_attachments q LEFT JOIN document_classification c ON c.document_id = q.document_id"
+            " WHERE q.document_id IS NOT NULL AND COALESCE(c.document_role, '') NOT IN ('CONTRACT_DOCUMENT', 'COMPANY_STANDARD')"
         )
-    )
+    ) | own
 
 
 NOT_SEARCHED = (
