@@ -110,7 +110,7 @@ def steps(rows: list, wanting: list[dict], past_letters: list[dict]) -> list[dic
         out[0]["why"] = f"More of these are late than anything else. {out[0]['why']}" if past[0][0] != past[1][0] else out[0]["why"]
     check = sum(1 for r in rows if r.status == inbox.AWAITING)
     if check and not out:
-        out.append({"text": f"{_n(check, 'reply waits', 'replies wait')} for an engineer to check", "ask": "Which replies must an engineer check?", "late": False, "why": "No contractor question is past its date, so among the questions this comes first."})
+        out.append({"text": f"{_n(check, 'reply waits', 'replies wait')} for an engineer to check", "ask": "Which replies must an engineer check?", "late": False, "why": "No contractor question is known to be past its date, so among the questions this comes first."})
     return out
 
 

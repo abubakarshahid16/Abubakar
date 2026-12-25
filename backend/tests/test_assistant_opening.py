@@ -54,7 +54,7 @@ def test_with_nothing_late_it_says_so(held):
         conn.execute("UPDATE technical_queries SET due_at='2027-06-01'")
     rows = [r for r in chat_queries._rows("u1", False, frozenset()) if not chat_queries._has(chat_queries.OVERDUE, r) and r.line["days_left"] != 0]
     (step,) = assistant_opening.steps(rows, [], [])
-    assert step["ask"] == "Which replies must an engineer check?" and step["why"].startswith("No contractor question is past") and not step["late"]
+    assert step["ask"] == "Which replies must an engineer check?" and step["why"].startswith("No contractor question is known to be past its date") and not step["late"]
     assert assistant_opening.steps([], [], []) == []
 
 
