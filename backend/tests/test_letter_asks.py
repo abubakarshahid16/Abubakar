@@ -129,7 +129,8 @@ def test_a_line_is_kept_only_when_its_words_stand_in_the_letter(change, asks, st
 @pytest.mark.parametrize(
     "said",
     ["Pay 120,000 dollars.", "Pay a hundred thousand dollars.", "Fourteen days of delay.", "Twenty-five vendors.", "Half the price.", "A large percentage.", "Pay \u0661\u0662.", "Millions of cost.", "Reply by the fifteenth.", "Approve one month more.",
-     "Approve one extra month.", "A couple of weeks.", "A tenth of the price.", "Reply by Monday.", "Reply before the end of December.", "Reply before May.", "A lakh of cost."],
+     "Approve one extra month.", "A couple of weeks.", "A tenth of the price.", "Reply by Monday.", "Reply before the end of December.", "Reply before May.", "A lakh of cost.",
+     "Approve a one-month extension of time.", "A one-week delay.", "A one\u2011year warranty.", "Extend by another month.", "Reply in Sept.", "Reply by mid-May."],
 )
 def test_a_figure_is_never_the_ais_own_only_the_letters_words_show_it(said):
     line = letter_asks.checked({**GOOD, "stake": said}, [_in("00016", "CLAIM", MONEY)])["stake"]

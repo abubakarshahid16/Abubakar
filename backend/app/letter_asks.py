@@ -103,7 +103,8 @@ _COUNTED = re.compile(
     r"|\w*(?:fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|teenth|tieth|hundredth|thousandth)s?|hal(?:f|ves)|quarters?|doubled?|tripled?"
     r"|twice|per\s?cent|percent(?:age)?|january|february|march|april|june|july|august|september|october|november|december"
     r"|(?:mon|tues|wednes|thurs|fri|satur|sun)days?"
-    r"|(?:one|an?)\s(?:[\w-]+\s)?(?:hour|day|week|month|year|dollar|euro|riyal|dinar|pound)s?)\b|(?<=\w\s)(?-i:May)\b",
+    r"|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec|\w+fold"
+    r"|(?:one|an?|another)[\s\-\u2010-\u2015](?:\w+[\s\-\u2010-\u2015])?(?:hour|day|week|month|year|dollar|euro|riyal|dinar|pound)s?)\b|(?<=\w[\s\-\u2010-\u2015])(?-i:May)\b",
     re.IGNORECASE,
 )
 #: Of the words around the copied ones, this many always stand with them, and at most so many, up to where a sentence ends.
