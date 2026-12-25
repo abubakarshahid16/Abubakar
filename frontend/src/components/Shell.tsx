@@ -12,6 +12,8 @@ import type { AuthStatus } from "../types/api";
 import { NEW_LOOK } from "../look";
 import { useSidebarLayout, SIDEBAR_MIN, SIDEBAR_MAX, clampWidth } from "../layout/layoutPrefs";
 import { InfoFold, NavIcon } from "./look/LookParts";
+import { LettersOpen } from "./letters/LettersOpen";
+import { asksLetters, LETTERS } from "../routing";
 
 export type ViewId =
   | "documents"
@@ -34,6 +36,8 @@ interface NavItem {
   label: string;
   hint: string;
   built: boolean;
+  /** The list of the page this entry opens, where a page has an entry for one of its lists. */
+  search?: string;
 }
 
 export const NAV: NavItem[] = [
@@ -48,6 +52,10 @@ export const NAV: NavItem[] = [
   { id: "ingestion", label: "Files being read", hint: "What the app is reading now, and what waits", built: true },
   { id: "technicalQueries", label: "Technical Queries and CFCs", hint: "Email questions and approvals", built: true },
 ];
+
+/** THE LETTERS HAVE A LINE OF THEIR OWN (owner, 25 Dec 2026: "when I opened the app I can't see letters"). They stand on the page of the
+ *  questions, where a small switch at the top was all that led to them. Not in NAV: the owner's menu items stay as they are. */
+export const LETTERS_NAV: NavItem = { id: "technicalQueries", label: "Letters", hint: "Letters from and to the contractor, and which still need a reply", built: true, search: LETTERS };
 
 /** The one role name that means "may administer". `admin` is a CAPABILITY and
  *  not a discipline: it is a row in `roles` like any other, which is why
@@ -95,7 +103,7 @@ export function hasAdminCapability(auth: AuthStatus | null | undefined): boolean
  *  contain it at all, so there is nothing to un-hide with a devtools edit. */
 export function navFor(auth: AuthStatus | null | undefined): NavItem[] {
   // Technical Queries is switched off by default on the server (`/api/auth/me` says `technical_queries`): no entry in the DOM then.
-  const base = auth?.technical_queries === true ? NAV : NAV.filter((item) => item.id !== "technicalQueries");
+  const base = auth?.technical_queries === true ? NAV.flatMap((item) => (item.id === "technicalQueries" ? [item, LETTERS_NAV] : [item])) : NAV.filter((item) => item.id !== "technicalQueries");
   return hasAdminCapability(auth) ? [...base, ADMIN_NAV] : base;
 }
 
@@ -305,6 +313,7 @@ export function ConnectionBadge({ connection }: { connection: Connection }) {
 
 export function Shell({
   view,
+  search = "",
   onNavigate,
   connection,
   identity,
@@ -315,7 +324,9 @@ export function Shell({
   children,
 }: {
   view: ViewId;
-  onNavigate: (v: ViewId) => void;
+  /** The address's own list ("?kind=LETTER"): it says which of a page's two menu entries is the one open. */
+  search?: string;
+  onNavigate: (v: ViewId, recordId?: string, panel?: string, search?: string) => void;
   connection: Connection;
   /** Who is signed in, or a quiet note that authentication is off. Optional
    *  so every existing test that renders the Shell keeps working unchanged. */
@@ -437,7 +448,7 @@ export function Shell({
             there is no gap where something was removed. */}
         <ul className="menu-list space-y-0.5 px-3 pb-4">
           {items.map((item, i) => {
-            const active = item.id === view;
+            const active = item.id === view && (item.id !== "technicalQueries" || (item.search === LETTERS) === asksLetters(search));
             const startsAdmin = item.id === "admin" && i > 0;
             // A RULE, NOT A HEADING. The first version put an "ADMINISTRATION"
             // label above an item already labelled "Administration", so the
@@ -445,13 +456,13 @@ export function Shell({
             // separator alone carries the meaning - this is a different kind
             // of destination - and the item names itself.
             return (
-              <li key={item.id} className={startsAdmin ? "menu-rule mt-3 border-t border-ink-700 pt-3" : ""}>
+              <li key={item.label} className={startsAdmin ? "menu-rule mt-3 border-t border-ink-700 pt-3" : ""}>
                 <button
                   type="button"
                   aria-current={active ? "page" : undefined}
                   aria-disabled={!item.built}
                   onClick={() => {
-                    onNavigate(item.id);
+                    if (item.search) onNavigate(item.id, undefined, undefined, item.search); else onNavigate(item.id);
                     setMenuOpen(false);
                   }}
                   title={NEW_LOOK ? item.hint : undefined}
@@ -467,7 +478,7 @@ export function Shell({
                 >
                   {NEW_LOOK ? (
                     <span className="flex min-w-0 items-center gap-3">
-                      <NavIcon id={item.id} />
+                      <NavIcon id={item.search === LETTERS ? "letters" : item.id} />
                       <span className="leading-snug">{item.label}</span>
                     </span>
                   ) : (
@@ -483,6 +494,7 @@ export function Shell({
                     </span>
                   </span>
                   )}
+                  {item.search === LETTERS && <LettersOpen />}
                   {!item.built && (
                     <span className="ms-2 shrink-0 rounded-[var(--radius-full)] border border-ink-500 px-1.5 py-0.5 text-xs uppercase tracking-wide text-slateish-300">
                       not built

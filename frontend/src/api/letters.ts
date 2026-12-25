@@ -1,5 +1,5 @@
 /** The project's letters: the list, the loading of files and of the Excel log, and what a person decides (`/api/letters`). Nothing here writes or sends a reply. */
-import { request, type ShapeCheck } from "./client";
+import { request, type Result, type ShapeCheck } from "./client";
 
 export type LetterKind = "contract" | "subcontractor" | "staff" | "vendor_list" | "access" | "admin" | "technical" | "unsure";
 export interface LetterReply { letter: string; reference: string; link: "proposed" | "confirmed"; /** What still has to happen to this reply before it answers anything. */ step: string | null; document_id: string | null }
@@ -17,14 +17,29 @@ export interface Letters {
 }
 export interface LetterFile { filename: string; state: "loaded" | "known" | "log" | "refused"; words: string; letter: string | null }
 
+/** The state of a letter that waits for our reply, as the server says it. */
+export const NO_REPLY = "No reply yet";
+const listeners = new Set<(open: number | null) => void>();
+/** Hear how many letters need a reply whenever the list is read, wherever that happens: the menu's number and the page's are one. Null: there is
+ *  no letter this person may see, so there is nothing to count. */
+export function onLettersOpen(listener: (open: number | null) => void): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+const told = async (answer: Promise<Result<Letters>>): Promise<Result<Letters>> => {
+  const r = await answer;
+  if (r.ok) { const open = r.data.rows.length > 0 ? r.data.counts[NO_REPLY] ?? 0 : null; listeners.forEach((hear) => hear(open)); }
+  return r;
+};
+
 const isLetters: ShapeCheck = (b) => !!b && typeof b === "object" && Array.isArray((b as Letters).rows) && !!(b as Letters).counts;
 const put = (path: string, body: unknown) =>
-  request<Letters>(path, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }, isLetters);
+  told(request<Letters>(path, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }, isLetters));
 
 export const lettersApi = {
-  list: () => request<Letters>("/letters", undefined, isLetters),
+  list: () => told(request<Letters>("/letters", undefined, isLetters)),
   /** Read the letter files that became ready since the last time. */
-  read: () => request<Letters>("/letters/read", { method: "POST" }, isLetters),
+  read: () => told(request<Letters>("/letters/read", { method: "POST" }, isLetters)),
   load: (file: File) => { const body = new FormData(); body.append("file", file); return request<LetterFile>("/letters/files", { method: "POST", body }); },
   /** A part left out stays as it is; an empty one goes back to what the app reads (kind) or takes the name away (person). */
   choose: (letter: string, change: { kind?: LetterKind | ""; person?: string }) => put(`/letters/${encodeURIComponent(letter)}`, change),

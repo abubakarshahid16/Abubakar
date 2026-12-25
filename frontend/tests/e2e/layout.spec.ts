@@ -1,12 +1,12 @@
 /**
  * THE PAGES AS THEY ARE DRAWN (owner, 25 Dec 2026: the dark menu stopped halfway down every page and lines stood over one another, and every
- * other test was green). No test that reads the page's words can see that, so this one measures it: on all 11 pages, at three window sizes
+ * other test was green). No test that reads the page's words can see that, so this one measures it: on all 11 pages and the letters, at three window sizes
  * and at 80 and 125 % zoom, from the top to the bottom, the menu reaches the bottom of the window, nothing is wider than the window, no
- * text is drawn over other text, and the "Ask" tab covers none. The two longest lists get invented rows, so an empty app is measured too.
+ * text is drawn over other text, and the "Ask" tab covers none. The three longest lists get invented rows, so an empty app is measured too.
  */
 import { expect, test, type Page } from "@playwright/test";
 
-const PAGES = ["dashboard", "review", "documents", "standards", "analysis", "chat", "reports", "deliverables", "ingestion", "technicalQueries", "admin"];
+const PAGES = ["dashboard", "review", "documents", "standards", "analysis", "chat", "reports", "deliverables", "ingestion", "technicalQueries", "technicalQueries?kind=LETTER", "admin"];
 const SIZES: Array<[string, number, number]> = [
   ["large", 1694, 977],
   ["laptop", 1290, 740],
@@ -89,10 +89,22 @@ const query = (i: number) => ({
   waiting_on_person: true, reply_by: null, about: null, ref_display: `DEMO-CFC-00${900 + i}`,
   inbox: { received_at: "2026-12-06T16:43:50Z", follow_up_at: null, latest_at: "2026-12-06T16:43:50Z", day: "2026-12-06", status: "In progress", deadline: "2026-12-22", deadline_state: "form", deadline_note: null, days_left: -2, next_action: "Write the reply", on_record: null, test: false },
 });
+const letter = (i: number) => ({
+  letter: `99001-ABCDE-XYZ-L-${i + 1}`, reference: `99001-ABCDE-XYZ-L-${String(i + 1).padStart(5, "0")}`, side: "in", subject: TITLES[i % 3], dated: `2026-12-${String(1 + (i % 20)).padStart(2, "0")}`, date_doubt: false, unread: false, with_question: false,
+  kind: ["contract", "technical", "admin", "staff"][i % 4], kind_by_person: false, signs: [], person: i % 5 ? null : "A. Person", state: "No reply yet", soon: false, due: i % 2 ? "2026-12-15" : null, due_from: i % 2 ? "your log" : null,
+  due_doubt: false, days_late: i % 2 ? 9 : 0, replies: [], document_id: `l${i}`, attachments: 0, in_log: true, log_status: "Open", mails: [],
+});
 const thirty = <T,>(make: (i: number) => T) => Array.from({ length: 30 }, (_, i) => make(i));
 
 /** Rows for the lists that are empty in an empty app; every other answer is the server's own. */
 async function fill(page: Page) {
+  // the feature on: the menu has its longest list, with the letters' own line and their number
+  await page.route(/\/api\/auth\/me$/, async (route) => {
+    const answer = await route.fetch();
+    return answer.ok() ? route.fulfill({ json: { ...(await answer.json()), technical_queries: true } }) : route.fulfill({ response: answer });
+  });
+  await page.route(/\/api\/letters$/, (route) => route.fulfill({ json: {
+    rows: thirty(letter), counts: { "No reply yet": 30 }, late: 15, hidden: 0, problems: {}, waiting: 0, log_loaded_at: "2026-12-20T00:00:00Z", may_change: true } }));
   await page.route(/\/api\/register(\?.*)?$/, async (route) => {
     const answer = await route.fetch();
     const got = answer.ok() ? await answer.json().catch(() => null) : null;
