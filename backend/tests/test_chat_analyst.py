@@ -276,7 +276,7 @@ def test_a3_counts_and_numbers_are_checked():
     assert [p["count"] for p in chart["parts"]] == [2, 1]
 
 
-@pytest.mark.parametrize("words, missed", (("9 questions wait for one decision.", ["9"]), ("Six open pipe questions wait.", ["Six"]), ("Two questions wait.", []), ("The limit is 7 years.", []), ("Two decisions settle nine questions.", ["nine"]), ("14 of the CFCs wait.", ["57"]), ("It is asked in six questions.", ["six"]),
+@pytest.mark.parametrize("words, missed", (("9 questions wait for one decision.", ["9"]), ("Six open pipe questions wait.", ["Six"]), ("Two questions wait.", []), ("The limit is 7 years.", []), ("Two decisions settle nine questions.", ["nine"]), ("14 of the CFCs wait.", ["14"]), ("It is asked in six questions.", ["six"]),
     ("KJO has 30 days to reply.", []), ("It takes 14 days for replies.", []), ("Clause 7 covers both questions.", []), ("A 12 inch pipe question.", []), ("Since 2024 no replies came.", []),
     ("Revision 3 changes the replies.", []), ("See page 40 of our drafts.", []), ("Three papers and two questions.", []), ("TQ-14 and CFC-7: other questions.", [])))
 def test_a3_a_number_of_questions_needs_the_questions_it_counts(words, missed):
