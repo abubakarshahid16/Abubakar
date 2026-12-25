@@ -36,5 +36,5 @@ NOT_AN_ABBREVIATION = (
 #: Nor inside "Sr. No. 1243" (26 Dec 2026): that is how a written bid answer is named. "No." alone still ends a sentence.
 NOT_INSIDE_A_REVISION = (
     r"(?!(?<=\bRev\.)[ \t]+(?:[A-Z]{0,3}\d|[B-Z]\b)|(?<=\b(?i:EL)\.)[ \t]+\(?[+\-\u2212\u00b1]?[ \t]?\d+[.,]\d"
-    r"|(?:(?<=\b(?i:SR)\.)|(?<=\bS\.))[ \t]+(?:(?i:NO)\.?[ \t]*)?\d|(?:(?<=\b(?i:SR)\. (?i:NO)\.)|(?<=\b(?i:SR) (?i:NO)\.)|(?<=\bS\. (?i:NO)\.))[ \t]+\d)"
+    r"|(?<=\b(?i:SR)\.)[ \t]+(?:(?i:NO)\.?[ \t]*)?\d|(?<=\bS\.)[ \t]+(?i:NO)\.[ \t]*\d|(?:(?<=\b(?i:SR)\. (?i:NO)\.)|(?<=\b(?i:SR) (?i:NO)\.)|(?<=\bS\. (?i:NO)\.))[ \t]+\d)"
 )

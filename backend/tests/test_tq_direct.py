@@ -910,6 +910,8 @@ def test_e1_a_label_never_stands_inside_a_revision(text):
     ("COMPANY accepts the deviation to 10 bar Min.", "3 tests are required by clause 4 [S1]."),
     ("COMPANY accepts the invented seal, see Ref.", "A valve is needed by clause 4 [S1]."),
     ("COMPANY accepts the invented sheet in its first Rev.", "A test is required [S1]."),
+    ("COMPANY accepts the invented grade S.", "3 tests are required [S1]."),
+    ("COMPANY confirms the answer is No.", "3 tests are required [S1]."),
 ])  # fmt: skip
 def test_e1_a_position_never_borrows_the_source_of_the_next_sentence(first, second):
     from app import technical_query_unsupported as U
