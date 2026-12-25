@@ -267,3 +267,170 @@ def test_the_source_is_never_written(tmp_path):
     backup(str(live), str(tmp_path))
 
     assert live.read_bytes() == before
+
+
+# ---------------------------------------------------------------- one full copy a day, clones after it (owner, 25 Dec 2026)
+
+mac = pytest.mark.skipif(sys.platform != "darwin", reason="clones are macOS files")
+
+
+@pytest.fixture()
+def live(tmp_path):
+    """A database in WAL mode whose last rows still sit in the -wal file, its connection, and an empty backup folder."""
+    path, folder = tmp_path / "live.sqlite", tmp_path / "backups"
+    folder.mkdir()
+    conn = sqlite3.connect(path)
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA wal_autocheckpoint=0")
+    conn.execute("CREATE TABLE t (x)")
+    conn.execute("INSERT INTO t VALUES (1)")
+    conn.commit()
+    yield path, conn, folder
+    conn.close()
+
+
+@pytest.fixture()
+def clones(monkeypatch):
+    """How many files were cloned; a plain copy stands in for the clone where the system has none."""
+    made = []
+    real = backup_db._clonefile if sys.platform == "darwin" else lambda a, b: pathlib.Path(b).write_bytes(pathlib.Path(a).read_bytes())
+
+    def one(source, target):
+        real(source, target)
+        made.append(pathlib.Path(target).name)
+
+    monkeypatch.setattr(backup_db, "_clonefile", one)
+    return made
+
+
+def _rows(path) -> int:
+    return verify(str(path))["tables"]["t"]
+
+
+def test_the_first_backup_of_a_day_is_a_full_copy_and_the_next_ones_are_clones(live, clones):
+    path, conn, folder = live
+    first = backup(str(path), str(folder))
+    assert clones == []
+    conn.execute("INSERT INTO t VALUES (2)")
+    conn.commit()  # only in the -wal file
+    second = backup(str(path), str(folder))
+    assert len(clones) == 2  # the database and its -wal
+    assert (_rows(first), _rows(second)) == (1, 2)
+    assert next(folder.glob("full-copy-*.txt")).read_text().strip() == pathlib.Path(first).name  # never a clone
+    assert sorted(p.name for p in folder.iterdir() if p.suffix != ".txt") == sorted(pathlib.Path(x).name for x in (first, second))
+
+
+def test_what_is_written_later_never_reaches_a_clone(live, clones):
+    path, conn, folder = live
+    backup(str(path), str(folder))
+    kept = pathlib.Path(backup(str(path), str(folder)))
+    assert clones
+    before = kept.read_bytes()
+    conn.execute("DELETE FROM t")
+    conn.execute("INSERT INTO t SELECT value FROM json_each('[5,6,7]')")
+    conn.commit()
+    conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    assert kept.read_bytes() == before and _rows(kept) == 1
+
+
+def test_the_source_and_its_wal_are_not_changed_by_a_clone(live, clones):
+    path, _conn, folder = live
+    backup(str(path), str(folder))
+    wal = path.with_name(path.name + "-wal")
+    before = path.read_bytes(), wal.read_bytes()
+    backup(str(path), str(folder))
+    assert clones and (path.read_bytes(), wal.read_bytes()) == before
+
+
+@pytest.mark.parametrize("always", [False, True])
+def test_a_write_between_the_two_clones_is_seen(live, clones, monkeypatch, always):
+    """Once: it clones again. At every try: the ordinary copy is taken. Either way every committed row is there."""
+    path, conn, folder = live
+    backup(str(path), str(folder))
+    plain, wrote = backup_db._clonefile, []
+
+    def busy(source, target):
+        plain(source, target)
+        if not str(source).endswith("-wal") and (always or not wrote):
+            wrote.append(1)
+            conn.execute("INSERT INTO t VALUES (9)")
+            conn.commit()
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")  # the main file changes, and the -wal no longer fits the clone
+
+    monkeypatch.setattr(backup_db, "_clonefile", busy)
+    out = backup(str(path), str(folder))
+    assert len(wrote) == (backup_db.CLONE_ATTEMPTS if always else 1)
+    assert _rows(out) == 1 + len(wrote)
+    assert not [p for p in folder.iterdir() if ".part" in p.name]
+
+
+def test_a_disk_that_cannot_clone_gets_the_ordinary_copy(live, monkeypatch):
+    path, _conn, folder = live
+    backup(str(path), str(folder))
+
+    def no(*_):
+        raise OSError("not supported")
+
+    monkeypatch.setattr(backup_db, "_clonefile", no)
+    assert _rows(backup(str(path), str(folder))) == 1
+    assert not [p for p in folder.iterdir() if ".part" in p.name]
+
+
+def test_an_unfinished_write_is_left_to_sqlite(live, clones):
+    path, _conn, folder = live
+    backup(str(path), str(folder))
+    path.with_name(path.name + "-journal").write_bytes(b"")
+    assert _rows(backup(str(path), str(folder))) == 1
+    assert clones == []
+
+
+def test_when_the_full_copy_is_gone_or_it_is_another_day_a_full_one_is_made_again(live, clones, monkeypatch):
+    path, _conn, folder = live
+    first = pathlib.Path(backup(str(path), str(folder)))
+    first.unlink()
+    backup(str(path), str(folder))
+    assert clones == []
+    backup(str(path), str(folder))
+    assert len(clones) == 2
+    note = next(folder.glob("full-copy-*.txt"))
+    note.rename(folder / "full-copy-20200101.txt")
+    backup(str(path), str(folder))
+    assert len(clones) == 2
+
+
+def test_a_clone_that_is_damaged_is_refused_like_any_backup(live, clones, monkeypatch):
+    path, _conn, folder = live
+    backup(str(path), str(folder))
+    monkeypatch.setattr(backup_db, "verify", lambda _p: {"ok": False, "integrity": "bad"})
+    with pytest.raises(RuntimeError, match="bad file"):
+        backup(str(path), str(folder))
+
+
+def test_a_clone_that_cannot_be_folded_into_one_file_gives_way_to_the_ordinary_copy(live, monkeypatch):
+    path, _conn, folder = live
+    backup(str(path), str(folder))
+    monkeypatch.setattr(backup_db, "_clonefile", lambda _s, target: pathlib.Path(target).write_bytes(b"no database" * 500))
+    assert _rows(backup(str(path), str(folder))) == 1
+    assert not [p for p in folder.iterdir() if ".part" in p.name]
+
+
+def test_a_throwaway_copy_is_a_clone_and_never_counts_as_the_days_full_copy(live, clones):
+    path, _conn, folder = live
+    assert _rows(backup(str(path), str(folder), throwaway=True)) == 1
+    assert len(clones) == 2 and not list(folder.glob("full-copy-*.txt"))
+    backup(str(path), str(folder))
+    assert len(clones) == 2  # the first real backup of the day is a full one
+
+
+@mac
+def test_a_clone_takes_almost_no_room_of_its_own(tmp_path):
+    path, folder = tmp_path / "live.sqlite", tmp_path / "backups"
+    folder.mkdir()
+    conn = sqlite3.connect(path)
+    conn.execute("CREATE TABLE t (x)")
+    conn.executemany("INSERT INTO t VALUES (?)", [("w" * 1000,) for _ in range(20000)])
+    conn.commit()
+    conn.close()
+    target = folder / "c"
+    backup_db._clonefile(path, target)
+    assert target.stat().st_ino != path.stat().st_ino and target.read_bytes() == path.read_bytes()
