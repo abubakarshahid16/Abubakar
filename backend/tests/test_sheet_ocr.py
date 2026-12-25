@@ -566,7 +566,7 @@ def test_a_line_that_stands_on_its_head_is_read_the_other_way_round():
 
             def recognize_txt(self, pieces):
                 self.asked += 1
-                return SimpleNamespace(txts=[turned], scores=[other])
+                return SimpleNamespace(txts=["nonsense", turned], scores=[0.2, other])
 
         return Engine()
 
@@ -581,3 +581,31 @@ def test_a_line_that_stands_on_its_head_is_read_the_other_way_round():
         one = engine(score, other, turned)
         [line] = sheet_ocr._read_part(one, page, (0, 0), (1000, 1000), (False,))
         assert (line.text, one.asked) == (text, asked)
+
+
+@REAL
+def test_words_that_read_downwards_are_no_confident_nonsense(tmp_path):
+    """Read as they stand, "95817" on its head is "L1896" at 0.86 (review of 25 Dec 2026): the turning model stays in charge of them."""
+    words = ["95817", "PSV-9801", "HOLD", "FT-1086", "V-202B"]
+    small = pymupdf.open()
+    path = _sheet(tmp_path)
+    doc = pymupdf.open(path)
+    for i, word in enumerate(words):
+        page = small.new_page(width=70, height=16)
+        page.insert_text((4, 12), word, fontsize=9)
+        doc[0].insert_image(pymupdf.Rect(1500 + 60 * i, 1500, 1516 + 60 * i, 1570), stream=page.get_pixmap(dpi=200).tobytes("png"), rotate=270)
+    held = str(tmp_path / "down.pdf")
+    doc.save(held)
+    read = {one.text for one in sheet_ocr.lines(held, 1)}
+    assert [w for w in words if w not in read] == []
+
+
+def test_a_half_that_ends_before_the_edge_is_known_as_cut():
+    """The detector's box stops 5 to 13 dots before the part's edge."""
+    import numpy as np
+
+    page = np.full((1000, 1000), 255, np.uint8)
+    for end, cut in ((999, True), (987, True), (970, False)):
+        found = SimpleNamespace(txts=["ALL LEVELS SHALL"], scores=[0.99], boxes=[[(600, 100), (end, 100), (end, 130), (600, 130)]])
+        [line] = sheet_ocr._read_part(lambda _p, found=found: found, page, (0, 0), (5000, 1000), (False,))
+        assert line.cut is cut

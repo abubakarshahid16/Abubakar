@@ -29,6 +29,8 @@ from typing import NamedTuple
 from . import errors, pdf_guard, stored_paths
 from .config import settings
 
+#: Stored with every page read here (`ocr.model_signature`). 2: weak lines are read both ways round, and a cut half may end 20 dots early.
+WAY = 2
 #: A sheet: a side of A3 or longer, in PDF points (`drawing_sheet.SHEET_SIDE`).
 SHEET_SIDE = 1150.0
 #: Letters a square inch of page. Under this a sheet's text layer misses words (15 sheets of Volume 4 looked at one by one: under 2 it
@@ -44,8 +46,8 @@ PART, SHARED = 1000, 200
 MOST_PARTS = 150
 #: A line the recogniser is less sure of than this is left out: on a drawing it is a piece of the drawing.
 SURE = 0.60
-#: An upside-down reading counts only when it is this sure, and surer than the upright one by this much: on a P&ID a line number read
-#: upright at 0.7 lost to nonsense at 0.8 when the surer of the two simply won.
+#: A weak line's second reading (`_both_ways`) counts only when it is this sure, and surer than the first by this much: on a P&ID a line
+#: number read at 0.7 lost to nonsense at 0.8 when the surer of the two simply won.
 SURER, CLEARLY = 0.90, 0.20
 #: A reading this much inside a better one says nothing new.
 INSIDE = 0.80
@@ -134,10 +136,7 @@ def _recogniser():
                 settings.ocr_model_dir / settings.ocr_sheet_rec_model
             ),
             "Det.unclip_ratio": 2.0,
-            # The small "stands on its head" model turned upright notes lines that a part's edge cut (25 Dec 2026: 5 of 32 lines of a
-            # plot plan lost their beginning so). Every line is read as it stands, and one it is not sure of the other way round too (`_overturned`).
-            "Global.use_cls": False,
-            "Global.text_score": 0.0,
+            "Global.text_score": 0.0,  # the weak lines come back too: `_read_part` reads them again, both ways round
         }
     )
 
@@ -310,8 +309,9 @@ def _once(found: list[Line], again=None) -> list[Line]:
     return kept
 
 
-def _overturned(engine, picture, points) -> tuple[str, float]:
-    """The line at `points` read upside down: text along a drawing's right side stands on its head in the turned part."""
+def _both_ways(engine, picture, points) -> tuple[str, float]:
+    """The line at `points` read as it stands and on its head, the surer one. The small model that turns lines the right way up turned
+    upright notes lines that a part's edge cut, and they were read as nonsense (25 Dec 2026: 5 of 32 lines of a plot plan)."""
     import numpy as np
 
     read = getattr(engine, "recognize_txt", None)
@@ -319,8 +319,8 @@ def _overturned(engine, picture, points) -> tuple[str, float]:
     piece = picture[max(0, int(min(ys))) : int(max(ys)) + 1, max(0, int(min(xs))) : int(max(xs)) + 1]
     if read is None or min(piece.shape[:2]) < 5:
         return "", 0.0
-    seen = read([np.ascontiguousarray(np.rot90(piece, 2))])
-    return str(seen.txts[0]), float(seen.scores[0])
+    seen = read([np.ascontiguousarray(piece), np.ascontiguousarray(np.rot90(piece, 2))])
+    return max(zip(map(str, seen.txts), map(float, seen.scores), strict=True), key=lambda one: one[1])
 
 
 def _read_part(
@@ -348,7 +348,7 @@ def _read_part(
             if across and len(text) > 2:
                 continue  # a line that stands across is read in the other turn
             if score < SURER - CLEARLY:
-                other = _overturned(engine, stands, points)
+                other = _both_ways(engine, stands, points)
                 if other[1] >= max(SURER, score + CLEARLY) and _letters(other[0]) >= BOTH_READ:
                     text, score = other
             if score < SURE or not str(text).strip():
