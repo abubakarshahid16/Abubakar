@@ -38,10 +38,11 @@ export function SendToEngineer({ send, busy, onSend, onAllow }: { send: CheckSen
 
 const NOTHING = "";
 
-/** The engineer's answer joins what a person already typed into the remark; nothing typed is ever wiped, and a second press adds nothing. */
-export function withAnswer(typed: string, words: string): string {
-  if (!typed.trim()) return words;
-  return typed.includes(words) ? typed : `${typed.trimEnd()}\n\n${words}`;
+/** The engineer's answers join what a person already typed into the remark: nothing typed is ever wiped, and an answer that stands there
+ * already, as a paragraph of its own, is not put in again. */
+export function withAnswer(typed: string, answers: readonly string[]): string {
+  const alone = (text: string) => `\n\n${text.trim()}\n\n`;
+  return answers.reduce((text, words) => !text.trim() ? words : alone(text).includes(alone(words)) ? text : `${text.trimEnd()}\n\n${words}`, typed);
 }
 
 export function WhatNow({ open, approved, canClose, mail, version, send, record, replied, onRewrite, emailHeld, refused, onUseAnswer, busy, onSend, onAllow, onApprove, onAnswered }: {
@@ -57,7 +58,7 @@ export function WhatNow({ open, approved, canClose, mail, version, send, record,
   /** An approval the server refused just now: why. */
   refused?: string | null;
   /** Puts the engineer's answer into the remark the reply is corrected with; a person reads it and presses. null: this reply cannot be corrected so. */
-  onUseAnswer?: ((words: string) => void) | null;
+  onUseAnswer?: ((answers: string[]) => void) | null;
   busy: boolean; onSend: () => void; onAllow: (mailboxId: string) => void; onApprove: () => void; onAnswered: () => void;
 }) {
   const lines = openLines(open);
@@ -92,7 +93,7 @@ export function WhatNow({ open, approved, canClose, mail, version, send, record,
     then = "The app never writes to the contractor.";
   } else if (sent?.answers.length) {
     step = `The engineer answered on ${formatWhen(sent.answers.at(-1)!.at)}. Read it first.`;
-    button = <Row><Button variant={first ? "primary" : "secondary"} onClick={() => go(PLACES.check)}>Read the answer</Button>{onUseAnswer ? <Button data-testid="now-use-answer" disabled={busy} onClick={() => onUseAnswer(sent.answers.map((a) => a.words).join("\n\n"))}>Correct the reply with this answer</Button> : null}{here}</Row>;
+    button = <Row><Button variant={first ? "primary" : "secondary"} onClick={() => go(PLACES.check)}>Read the answer</Button>{onUseAnswer ? <Button data-testid="now-use-answer" disabled={busy} onClick={() => onUseAnswer(sent.answers.map((a) => a.words))}>Correct the reply with this answer</Button> : null}{here}</Row>;
     then = "If the answer changes the reply, have it corrected; the new version waits for approval. If the engineer agrees, approve it.";
   } else if (sent) {
     step = sent.state === "sending" ? "The e-mail to the engineer is being sent now." : sent.state === "uncertain" ? "It is not known whether the e-mail to the engineer went out. Look in the mailbox." : `The engineer has this reply since ${formatWhen(sent.at)}. Wait for the answer; it appears here.`;

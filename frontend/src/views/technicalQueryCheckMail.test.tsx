@@ -114,7 +114,7 @@ describe("The check on the query's page", () => {
     const use = vi.fn();
     rerender(<WhatNow {...NOW} mail={mail({ answers: said })} onUseAnswer={use} />);
     fireEvent.click(screen.getByTestId("now-use-answer"));
-    expect(use).toHaveBeenCalledWith("Change it"); // put into the remark, for a person to read and press
+    expect(use).toHaveBeenCalledWith(["Change it"]); // put into the remark, for a person to read and press
     rerender(<WhatNow {...NOW} mail={mail({ state: "failed" })} send={{ can: false, why: "No right.", go: null, mailbox_id: null }} />);
     expect(step()).toMatch(/^The e-mail to the engineer could not be sent. Settle/);
     rerender(<WhatNow {...NOW} mail={mail({ state: "failed" })} send={OFF} />);
@@ -154,9 +154,10 @@ describe("The check on the query's page", () => {
 
 describe("the engineer's answer in the remark", () => {
   it("never wipes what a person typed and is not put in twice", () => {
-    expect(withAnswer("", "Change it")).toBe("Change it");
-    const joined = withAnswer("My own words. ", "Change it");
-    expect(joined).toBe("My own words.\n\nChange it");
-    expect(withAnswer(joined, "Change it")).toBe(joined);
+    expect(withAnswer("", ["Change it"])).toBe("Change it");
+    const joined = withAnswer("My own words. Note this.", ["No"]);
+    expect(joined).toBe("My own words. Note this.\n\nNo"); // a short answer is not taken for a part of a word
+    expect(withAnswer(joined, ["No", "Second\n\nanswer"])).toBe(`${joined}\n\nSecond\n\nanswer`);
+    expect(withAnswer(`${joined}\n\nSecond\n\nanswer`, ["No", "Second\n\nanswer"])).toBe(`${joined}\n\nSecond\n\nanswer`);
   });
 });
