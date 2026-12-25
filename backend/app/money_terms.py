@@ -151,25 +151,37 @@ def _on_page(quote: str, text: str) -> bool:
     return bool(re.search(rf"(?<!\d)(?<!\d[.,]){spaced}(?!\d|[.,]\d)", text, re.I))
 
 
-def unfilled(document_id: str, quote: str, price: float) -> bool:
-    """Is the sentence that gives the price in another copy left blank in this paper? It is known by its first words, before any figure; wherever it
-    stands, the same sentence must have the mark of a blank and nothing near it may be a sum, in digits or in words: a line to sign on is no blank price."""
-    words = re.findall(r"[a-z]+|\d", _plain(quote))
-    start = []
-    for w in words:
-        if w.isdigit() or w in ("us", "usd", "united", "hundred", "million", "thousand") or re.fullmatch(_COUNT, w):
-            break
-        start.append(w)
-    if len(start) < 4:
-        return False
+#: How a form marks a sum that is still to be written, and the currency that stands directly beside it.
+_BLANK_MARK = r"(?:_{3,}|\.{4,}|\u2026|(?:_ ){2,}|\[[\s_.\u25cf\u2022*x]*\]|\(\s*\))"
+_CURRENCY = r"(?:us ?\$|\$|\busd\b|\b(?:(?:united states|u\.?s\.?|american) )?dollars?\b)"
+_NO_SUM = re.compile(rf"{_CURRENCY}(?:[^\w.\u2026]{{0,4}}{_BLANK_MARK}|[^\w.\u2026)]{{0,3}} \))|{_BLANK_MARK}[^\w]{{0,4}}{_CURRENCY}")
+_A_SUM = re.compile(rf"{_CURRENCY}[^\w)]{{0,4}}\d|(?<!\d)(?!(?:19|20)\d\d\b)\d{{4}}|\d[ .]\d{{3}}|\b(?:hundred|thousand|million|billion)\b(?! per ?cent)")
+
+#: Only words that lead up to the price itself may stand between "contract price" and its blank: a list of the words that make it another sum (a bond, a
+#: change, a fee, a rate) never ends (two reviews, 25 Dec 2026). What is missing here leaves a blank unsaid, never a wrong one said.
+_LEADS_UP = re.compile(r"(?:[^\w.;\u2026]|\b(?:is|of|shall|will|be|being|the|a|an|this|which|sum|amount|total|fixed|firm|lump|price|contract|in|figures?|words?|numbers?|united|states|us|usd|dollars?|and|or|"
+                       r"for|to|as|say|namely|equals?|all|whole|entire|complete|works?|services|contractor|company|currency)\b)*")
+#: "Change in the", "balance of the", "effect on": what follows is a part of the price or a change to it.
+_PART_OF_IT = re.compile(r"\b(?:of|to|in|on|from|by|against|under|within|above|over|new|revised|adjusted|amended|added|additional)[^\w.;]+(?:(?:the|original|initial|current|agreed|total|fixed|firm|lump|sum)\b[^\w.;]*)*$")
+
+
+def unfilled(document_id: str, price: float) -> bool:
+    """Does this paper leave the contract price blank? Wherever it speaks of the contract price, a sum that is still to be written stands beside its
+    currency at least once with nothing between them that could make it another sum, no sum stands near it anywhere, and the price
+    itself is on no page. A line to sign on is no blank price. The first words of the sentence do not matter: a schedule and its attachment word it
+    differently (live, 25 Dec 2026)."""
     with connect() as conn:
-        rows = conn.execute("SELECT p.text, o.text AS scanned FROM pages p LEFT JOIN page_ocr o ON o.document_id=p.document_id AND o.page_no=p.page_no AND o.error IS NULL WHERE p.document_id=?", (document_id,)).fetchall()
+        rows = conn.execute("SELECT p.text, o.text AS scanned FROM pages p LEFT JOIN page_ocr o ON o.document_id=p.document_id AND o.page_no=p.page_no AND o.error IS NULL WHERE p.document_id=? ORDER BY p.page_no", (document_id,)).fetchall()
     text = _plain(" ".join((r["text"] or "").strip() or r["scanned"] or "" for r in rows))
-    after = [text[m.end() : m.end() + 200] for m in re.finditer(r"\b" + r"[^a-z\d]+".join(start) + r"\b", text)]
-    # only words that lead up to a sum may stand before the blank
-    blank = (r"(?:\b(?:is|of|shall|be|the|a|an|sum|amount|total|fixed|firm|lump|in|figures|words|united|states|us|usd|dollars?|and|for|to|as|say)\b|[^\w.\u2026\[])*"
-             r"(?:_{3,}|\.{4,}|\u2026|(?:_ ){2,}|\[[\s_.\u25cf\u2022*x]*\]|\(\s*\))")
-    return bool(after) and all(re.match(blank, a) and not re.search(r"\d{3}|\b(?:hundred|thousand|million|billion)\b", a) for a in after) and not re.search(rf"(?<!\d){price:.0f}(?!\d)", text)
+    left = False
+    for m in re.finditer(r"(?<!sub-)(?<!sub )\b(?:total |lump sum )?contract (?:price|sum|value|amount)\b", text):
+        before, after = text[max(0, m.start() - 100) : m.start()], text[m.end() : m.end() + 250]
+        if _A_SUM.search(before) or _A_SUM.search(after):
+            return False
+        blank = _NO_SUM.search(after)
+        left = left or bool(blank and _LEADS_UP.fullmatch(after[: blank.start()]) and not _PART_OF_IT.search(before))
+    whole = "|".join(re.sub(r"\\?,", "[ .,]?", f"{n:,}") for n in {int(price), round(price)})  # the price in any way of parting its thousands
+    return left and not re.search(rf"(?<!\d)(?:{whole})(?!\d)|\b{price / 1e6:g} ?million\b", text)
 
 
 def _figure(key: str, value: Any) -> bool:

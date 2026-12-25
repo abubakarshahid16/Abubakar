@@ -70,6 +70,33 @@ def write(folder, items):
     (folder / money_terms.FILE).write_text(json.dumps({"read_on": "2026-03-01", "items": items}), encoding="utf-8")
 
 
+@pytest.mark.parametrize("words, blank", (
+    ("In return COMPANY pays CONTRACTOR the total Contract Price, being US$ ________ (United States Dollars ________).", True), ("CONTRACT PRICE\nLump sum for all work: ________ US Dollars (US$          )", True),
+    ("The Contract Price is US$ 9,000,000. A later sum of US$ ______ may be added to the Contract Price.", False), ("The Contract Price is paid monthly. Signed ______ for COMPANY", False), ("A bond of US$ ______ is handed over.", False),
+    ("The Contract Price is United States Dollars ________ (US$ ). 3.2 It stands for one hundred percent of the WORK.", True),
+    ("Breakdown of the Contract Price: Item, Description, Price (US$), Remarks", False),
+    ("The bond equals ten percent (10%) of the Contract Price, namely US$ ________.", False), ("The Contract Price is increased by US$ ________.", False),
+    ("The Contract Price stands in Schedule C. The daily rate for a foreman is US$ ______ per day.", False), ('COMPANY pays US$ 9,500,000 (the "Contract Price"). Optional work: US$ ______.', False),
+    ("Revised Contract Price: see the form. Bond sum in Contract Price currency, for the guarantee: US$ ______", False),
+    ("Change in the Contract Price: US$ ______", False), ("Effect on Contract Price: US$ ______", False), ("Ten percent (10%) of the total Lump Sum Contract Price, US$ ______", False),
+    ("Balance of the Contract Price: US$ ______", False), ("Revised Contract Price: US$ ______", False), ("The Contract Price is defined in Schedule B; the mobilization fee is US$ ______", False),
+    ("The Contract Price includes a training fee of US$ ______", False), ("Contract Price Breakdown 1. Engineering US$ ______", False),
+    ("Sub-contract Price: US$ ______", False),
+    ("The Contract Price of US$ ______ was nine million.", False), ("The Contract Price stands in Schedule C.", False),
+))  # fmt: skip
+def test_a_blank_contract_price_is_known_by_its_currency_and_not_by_its_first_words(contract, words, blank):
+    _doc("form", "FORM.pdf", words, role="CONTRACT_DOCUMENT", number="INV-FORM")
+    assert money_terms.unfilled("form", 10_000_000) is blank
+
+
+@pytest.mark.parametrize("price, written", ((9_876_543.75, "US$ 9,876,543.75"), (9_876_543.0, "US$ 9 876 543"), (9_876_543.0, "US$ 9.876.543"), (10_000_000.0, "US$ 10 million"), (9_876_543.0, "US$ 9876543")))
+def test_a_price_that_stands_elsewhere_in_the_paper_is_no_blank(contract, price, written):
+    words = f"The Contract Price is US$ ________ as set out below. {'More words of the form. ' * 20} SCHEDULE. TOTAL LUMP SUM "
+    _doc("far", "FAR.pdf", words + written, role="CONTRACT_DOCUMENT", number="INV-FAR")
+    _doc("none", "NONE.pdf", words, role="CONTRACT_DOCUMENT", number="INV-NONE")
+    assert not money_terms.unfilled("far", price) and money_terms.unfilled("none", price)
+
+
 def test_a_ticked_copy_without_the_price_names_the_copy_that_gives_it(contract):
     blank = WORDS["price"][0].replace("10,000,000", "__________")
     _doc("blank", "SCHEDULE A - blank copy.pdf", blank, role="CONTRACT_DOCUMENT", number="INV-WIDGET-B")
@@ -85,9 +112,9 @@ def test_a_ticked_copy_without_the_price_names_the_copy_that_gives_it(contract):
         assert ticked(f"old{n}", readable=("widget", f"old{n}"))[0] == "Little."  # another price, or the same one written otherwise, is no blank
     for n, words in enumerate(("______ United States Dollars (US$      ).", "United States Dollars ______ (US$ ____).", "the sum of US$ [\u25cf].")):
         _doc(f"empty{n}", f"SCHEDULE A - empty {n}.pdf", f"The Contract Price is {words}", role="CONTRACT_DOCUMENT", number=f"INV-WIDGET-E{n}")
-        assert "left blank" in ticked(f"empty{n}", readable=("widget", f"empty{n}"))[0], words
+        assert "gives no sum beside the words \"contract price\"" in ticked(f"empty{n}", readable=("widget", f"empty{n}"))[0], words
     said, behind = ticked("blank", "other")
-    assert said.startswith("Little. The contract price is left blank in ") and "Rev 02.pdf\", page 1." in said and "10,000,000" not in said and "widget" in behind
+    assert said.startswith("Little. \"") and "which you ticked, gives no sum beside the words \"contract price\". " in said and "Rev 02.pdf\", page 1." in said and "10,000,000" not in said and "widget" in behind
     for ids, over in ((("widget", "blank"), {}), (("other",), {}), (("blank",), {"readable": ("blank",)}), (("blank",), {"question": "what is the flange rating"})):
         said, behind = ticked(*ids, **over)
         assert said == "Little." and ("widget" in behind) == ("widget" in ids)
