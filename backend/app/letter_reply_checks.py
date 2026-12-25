@@ -18,11 +18,14 @@ _MARK = re.compile(r"\[S(\d{1,3})\]")
 _MARKS = re.compile(r"[\[\u3010]\s*(S\s?\d{1,3}(?:\s*(?:,|;|&|and|to|-|\u2013)\s*S?\s?\d{1,3}\b)*)(?:\s*[,;]?\s*(?:pages?|pp?\.)\s*\d[\d ,\u2013-]*)?\s*[\]\u3011]", re.IGNORECASE)
 _SPAN = re.compile(r"(\d{1,3})\s*(?:-|\u2013|to)\s*S?\s?(\d{1,3})", re.IGNORECASE)
 #: A place COMPANY fills in: whatever stands in square brackets and is no source mark, closed or not; the asked words in round ones; a line to write on.
-_BLANK = re.compile(r"\[(?!S\d{1,3}\])[^\[\]]{0,400}\]?|\(\s*COMPANY (?:to|has to|must) (?:fill|insert|complete|add)\b[^()]{0,400}\)?|_{3,}", re.IGNORECASE)
+_BLANK = re.compile(r"\[(?!S\d{1,3}\])[^\[\]]{0,400}\]?|\(\s*COMPANY (?:to|has to|must) (?:fill|insert|complete|add)\b[^()]{0,400}\)?|[<{]\s*COMPANY\b[^<>{}]{0,400}|\bTB[CD]\b|_{3,}", re.IGNORECASE)
 _DECIDE = re.compile(r"^(?:\[S\d{1,3}\]|[\W\d_])*decide first\b\W*", re.IGNORECASE)
 _SENT = re.compile(r"\b(?:closed|open|issued|sent|transmitted|delivered)\b", re.IGNORECASE)
-_NOT_SENT = re.compile(r"\b(?:not|to be|yet|unsent|sign|draft\w*|review|cancel\w*|hold|pending)\b", re.IGNORECASE)
+_NOT_SENT = re.compile(r"\b(?:not|to be|yet|unsent|sign|draft\w*|review|cancel\w*|hold|pending|await\w*|approv\w*|intern\w*)\b", re.IGNORECASE)
 RIGHT, INCOMPLETE, WRONG, UNCLEAR = "right", "incomplete", "wrong", "unclear"
+_FIELDS = ("subject", "references", "letter", "decide", "notes", "sources")
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+ROUND_IT = 60  # so many characters beside the form are said ("Here is the letter:" is not)
 NO_FORM = "its answer could not be read"
 
 
@@ -32,26 +35,41 @@ def shown_as_sent(row: dict[str, Any]) -> bool:
     return bool(row["in_log"] and row["state"] != letters.WRITTEN and _SENT.search(status) and not _NOT_SENT.search(status))
 
 
-def _form(text: str) -> dict[str, Any]:
-    """The one JSON object asked for. Its fields keep the letter, what a person decides and the notes apart: none is ever guessed from headings."""
-    text = str(text or "")
-    for at in (m.start() for m in re.finditer(r"\{", text)):
+def _text(found: Any) -> str:
+    """One entry as words. An answer that parts a point into fields ({"question": ..., "for": ...}) loses none of them."""
+    if isinstance(found, dict):
+        return "; ".join(x for x in map(_text, found.values()) if x)
+    if isinstance(found, list):
+        return "; ".join(x for x in map(_text, found) if x)
+    return "" if found is None else _CONTROL.sub("", str(found)).strip()
+
+
+def _entries(found: Any) -> list[str]:
+    return [x for x in map(_text, found if isinstance(found, list) else [found]) if x.lower().strip(" .-") not in ("", "none", "n/a")]
+
+
+def _form(text: str) -> tuple[dict[str, Any], str]:
+    """(the JSON object asked for, the words round it). Its fields keep the letter, what a person decides and the notes apart: none is ever
+    guessed from headings. Of several the last whole one counts: a corrected answer stands behind the first."""
+    text, at, form, round_it = str(text or ""), 0, None, []
+    while (start := text.find("{", at)) >= 0:
         try:
-            found, _end = json.JSONDecoder(strict=False).raw_decode(text, at)
-        except ValueError:
+            found, end = json.JSONDecoder(strict=False).raw_decode(text, start)
+        except (ValueError, RecursionError):
+            round_it.append(text[at : start + 1])
+            at = start + 1
             continue
-        if isinstance(found, dict) and "letter" in found:
-            break
-    else:
+        round_it.append(text[at:start])
+        at = end
+        if isinstance(found, dict) and all(k in found for k in _FIELDS) and all(_text(found[k]) for k in ("subject", "letter")):
+            form = found
+    if form is None:
         raise D.NotWritten(NO_FORM)
-    if not all(isinstance(found.get(k), str) and found[k].strip() for k in ("subject", "letter")) or not all(isinstance(found.get(k), list) for k in ("references", "decide", "notes", "sources")):
-        raise D.NotWritten(NO_FORM)
-    return found
+    return form, " ".join(re.sub(r"```(?:json)?", " ", " ".join([*round_it, text[at:]])).split())
 
 
 def _lines(found: Any) -> list[str]:
-    said = [" ".join(_marks(str(x)).split()) for x in found or [] if isinstance(x, str)] if isinstance(found, list) else []
-    return [x for x in said if x.lower().strip(" .-") not in ("", "none", "n/a")]
+    return [" ".join(_marks(x).split()) for x in _entries(found)]
 
 
 def _marks(text: str) -> str:
@@ -68,7 +86,7 @@ def _sources(found: list) -> dict[int, dict]:
     """{n: the source}, also where a number is written "S1" or a page "12-13". One that cannot be read is left out: its marks are then named."""
     whole = []
     for s in found:
-        if isinstance(s, dict) and (n := re.search(r"\d+", str(s.get("n")))) and (page := re.search(r"\d+", str(s.get("page")))):
+        if isinstance(s, dict) and (n := re.search(r"\d{1,3}", str(s.get("n")))) and (page := re.search(r"\d{1,5}", str(s.get("page")))):
             whole.append({**s, "n": int(n[0]), "page": int(page[0])})
     return D.sources_of([json.dumps(whole)]) if whole else {}
 
@@ -82,18 +100,19 @@ def _clause(said: str) -> str:
 def made(text: str, check: bool, reader, held: str, rows: list[dict[str, Any]]) -> dict[str, Any]:
     """The AI's answer as it is stored and shown. `held`: the words it was given beside the opened pages, without an earlier text of its own.
     Raises `NotWritten` when it is not the form asked for."""
-    form = _form(text)
+    form, round_it = _form(text)
     findings = _lines(form.get("findings")) if check else []
     result = verdict = None
     if check:
-        said = str(form.get("result") or "").strip().lower()
-        why = " ".join(_MARK.sub("", _marks(str(form.get("why") or ""))).split())
+        said = _text(form.get("result")).lower().strip(" .")
+        why = " ".join(_MARK.sub("", _marks(_text(form.get("why")))).split())
         result = said if said in (INCOMPLETE, WRONG) or (said == RIGHT and not findings) else UNCLEAR  # "right" beside a fault is not right
         verdict = f"{'No clear result' if result == UNCLEAR else said.capitalize()}{f': {why}' if why else ''}"
     notes = _lines(form["notes"])
+    letter = _text(form["letter"] if not isinstance(form["letter"], list) else "\n\n".join(_entries(form["letter"]))).replace("\\n", "\n")
     sources, read = [], {d for d, _page in reader.opened}  # words that are right by chance in a paper nobody opened prove nothing
     with connect() as conn:
-        for n, s in sorted(_sources(form["sources"]).items()):
+        for n, s in sorted(_sources(form["sources"] if isinstance(form["sources"], list) else []).items()):
             if s["document_id"] not in read:
                 sources.append({"n": n, "document_id": None, "name": s["paper"] or "a paper that was not opened", "page": s["page"], "clause": s["clause"], "quote": s["quote"], "found": "no", "clause_seen": True})
                 continue
@@ -102,20 +121,22 @@ def made(text: str, check: bool, reader, held: str, rows: list[dict[str, Any]]) 
                             "quote": got["words"] or s["quote"], "found": "yes" if got["words"] else "picture" if got["seen"] else "no", "clause_seen": got["clause_seen"]})  # fmt: skip
         opened = " ".join(D._page_text(conn, d, p, p) for d, p in sorted(reader.opened))
     said = {
-        "result": result, "verdict": verdict, "findings": findings, "subject": form["subject"], "references": [str(x) for x in form["references"]], "letter": form["letter"],
+        "result": result, "verdict": verdict, "findings": findings, "subject": _text(form["subject"]), "references": _entries(form["references"]), "letter": letter, "round_it": round_it[:600] if len(round_it) > ROUND_IT else "",
         "decide": [_DECIDE.sub("", x) or x for x in [*_lines(form["decide"]), *(x for x in notes if _DECIDE.match(x))]], "notes": [x for x in notes if not _DECIDE.match(x)], "sources": sources,
-        "numbers": D.lone_numbers(re.sub(r"(?m)^\s*\d{1,2}[.)]\s", "", _marks(form["letter"])), f"{opened} {held}"),
+        "numbers": D.lone_numbers(re.sub(r"(?m)^\s*\d{1,2}[.)]\s", "", _marks(letter)), f"{opened} {held}"),
     }  # fmt: skip
     return again(said, rows)
 
 
 def again(said: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
     """The text as it stands now, its marks in one shape, with its faults and blanks (after the AI, and after each change by a person)."""
-    letter = re.sub(r"(?m)^[ \t]*[-\u2013\u2014*]{3,}[ \t]*$", "", _marks(said["letter"].replace("\r", "")))
+    plain = re.sub(r"(?m)^[ \t]*[-\u2013\u2014*]{3,}[ \t]*$", "", _CONTROL.sub("", said["letter"].replace("\r", "")))
+    known = {s["n"] for s in said["sources"]}
+    letter = re.sub(r"\(\s*S(\d{1,3})\s*\)", lambda m: f"[S{int(m[1])}]" if int(m[1]) in known else m[0], _marks(plain))
     said = {
         **said,
-        "subject": " ".join(clean(_marks(said["subject"])).replace("**", "").split()),
-        "references": [x for line in said["references"] if (x := " ".join(clean(_marks(re.sub(r"^\s*[-\u2022*]\s+", "", line))).replace("**", "").split())) and x.lower().strip(" .-") not in ("", "none", "n/a")],
+        "subject": " ".join(clean(_marks(_CONTROL.sub("", said["subject"]))).replace("**", "").split()),
+        "references": [x for line in said["references"] if (x := " ".join(clean(_marks(re.sub(r"^\s*[-\u2022*]\s+", "", _CONTROL.sub("", line)))).replace("**", "").split())) and x.lower().strip(" .-") not in ("", "none", "n/a")],
         "letter": re.sub(r"\n{3,}", "\n\n", letter).strip(),
     }  # fmt: skip
     text = f"{said['subject']}\n\n" + "\n\n".join(said["references"]) + f"\n\n{said['letter']}"
@@ -125,6 +146,8 @@ def again(said: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
     faults = []
     if said.get("result") == UNCLEAR:
         faults.append("The AI gave no clear result for this letter. Read what it says before you rely on it.")
+    if said.get("round_it"):
+        faults.append(f"The AI wrote this beside its answer: {said['round_it']}")
     if gone := sorted(n for n in used if n not in listed or listed[n]["found"] == "no"):
         faults.append(f"The words behind {_which(gone)} were not found on the page named. Read the page before you rely on the sentence.")
     if seen := sorted(n for n in used if n in listed and listed[n]["found"] == "picture"):

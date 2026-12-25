@@ -100,7 +100,7 @@ _FORM = """Your last message is one JSON object and nothing else, with exactly t
 {{{first}"subject": "one line",
  "references": ["one for each letter the text rests on, with number and date, no source marks"],
  "letter": "the text from the first sentence to the last, paragraphs parted by \\n\\n; no greeting, no signature, no table, no heading",
- "decide": ["one for each choice of COMPANY's people; [] when there is none"],
+ "decide": ["one text for each choice of COMPANY's people; [] when there is none"],
  "notes": ["one for each note; [] when there is none"],
  "sources": [{{"n": 1, "document_id": "...", "page": 12, "paper": "the title and number printed on the paper", "clause": "7.1.9", "quote": "the exact words on that page"}}]}}
 
@@ -186,7 +186,7 @@ def _around(rows: list[dict[str, Any]], row: dict[str, Any], beside: list[str], 
     """What the app knows of the letters round this one, so that the session finds them and never names one that did not go out. A letter whose
     file did not pass the gate is not there at all; one known from the log or an e-mail alone is its number and nothing else. `read`: what the app
     read in each file that did pass, for the list's own subject may come from another copy, the log or an e-mail."""
-    names = {r["letter"]: r for r in rows if not r["document_id"] or r["document_id"] in given}
+    names = {r["letter"]: r for r in rows if r["document_id"] in given or not (r["document_id"] or r["with_question"])}
 
     def line(r: dict[str, Any]) -> str:
         if not r["document_id"]:
@@ -380,6 +380,8 @@ def edit(row: dict[str, Any], version: int, subject: str, references: list[str],
 
 
 def _current(conn, row: dict[str, Any], version: int) -> dict[str, Any]:
+    if step(row["letter"]):  # its next text would stand on the older one and hide the person's
+        raise NotNow("The AI is working on this letter. Wait for its text, or press Stop first.")
     now = _newest(conn, row["letter"])
     if now is None or now["version"] != version or now["document_id"] != row["document_id"]:
         raise NotNow("A newer text of this letter was written meanwhile. Read it first.")

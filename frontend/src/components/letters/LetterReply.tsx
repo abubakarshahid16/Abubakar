@@ -36,14 +36,20 @@ function Points({ lines, sources }: { lines: string[]; sources: LetterSource[] }
   return <ul className="kit-list">{lines.map((x, i) => <li key={i}><Marked text={x} sources={sources} /></li>)}</ul>;
 }
 
+/** Words a person typed and did not save, for as long as this page is open: another letter may be looked at meanwhile. */
+interface Unsaved { base: LetterText; subject: string; refs: string; words: string }
+const unsaved = new Map<string, Unsaved>();
+
 /** `onMoved`: the list says how far each letter is, so it is read again when this one moved on. */
 export function LetterReplyPart({ letter: x, onMoved }: { letter: Letter; onMoved?: () => void }) {
   const [draft, setDraft] = useState<LetterDraft | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [editing, setEditing] = useState<LetterText | null>(null); // the text a person is changing: it stays on the page when a newer one arrives
+  const [editing, setEditing] = useState<LetterText | null>(() => unsaved.get(x.letter)?.base ?? null); // the text a person is changing: it stays on the page when a newer one arrives
   const take = (r: Result<LetterDraft>) => { if (r.ok) { setDraft(r.data); setError(null); } else setError(r.error.message); return r.ok; };
-  const press = async (call: Promise<Result<LetterDraft>>) => { setBusy(true); const good = take(await call); setBusy(false); return good; };
+  const press = async (call: Promise<Result<LetterDraft>>) => { setBusy(true); const good = take(await call); setBusy(false);
+    if (!good) void lettersApi.draft(x.letter).then((r) => { if (r.ok) setDraft(r.data); }); // refused: what stands now is shown under the reason
+    return good; };
   const step = draft?.step;
   useEffect(() => { void lettersApi.draft(x.letter).then(take); }, [x.letter, x.draft]); // also when "write all" or another person moved it
   const at = draft ? [draft.step, draft.text?.version, draft.text?.approved_at, draft.failed].join("|") : null;
@@ -76,23 +82,25 @@ export function LetterReplyPart({ letter: x, onMoved }: { letter: Letter; onMove
           <span><Button size="sm" variant="primary" disabled={busy} onClick={() => void write()}>{ours ? "Check this letter" : "Write the reply"}</Button></span>
         </Stack> : null}
         {newer ? <Notice tone="warn" title="A newer text was written meanwhile">Your words are still here, but they can no longer be saved. Copy what you need, then press Cancel to read the newer text.</Notice> : null}
-        {text ? <Written key={text.version} letter={x} text={text} busy={busy || !!step} press={press} onWrite={write} editing={!!editing} onEdit={(on) => setEditing(on ? text : null)} /> : null}
+        {text ? <Written key={text.version} letter={x} text={text} busy={busy || !!step} press={press} onWrite={write} editing={!!editing} onEdit={(on) => { unsaved.delete(x.letter); setEditing(on ? text : null); }} /> : null}
       </Stack>
     </RecordPart>
   );
 }
 
 function Written({ letter: x, text: t, busy, press, onWrite, editing, onEdit }: { letter: Letter; text: LetterText; busy: boolean; press: (c: Promise<Result<LetterDraft>>) => Promise<boolean>; onWrite: (remark?: string) => Promise<boolean>; editing: boolean; onEdit: (on: boolean) => void }) {
-  const [subject, setSubject] = useState(t.subject);
-  const [words, setWords] = useState(t.letter);
-  const [refs, setRefs] = useState(t.references.join("\n"));
+  const kept = editing ? unsaved.get(x.letter) : undefined;
+  const [subject, setSubject] = useState(kept?.subject ?? t.subject);
+  const [words, setWords] = useState(kept?.words ?? t.letter);
+  const [refs, setRefs] = useState(kept?.refs ?? t.references.join("\n"));
+  useEffect(() => { if (editing) unsaved.set(x.letter, { base: t, subject, refs, words }); }, [editing, x.letter, t, subject, refs, words]);
   const [remark, setRemark] = useState("");
   const [settled, setSettled] = useState(false);
   const ours = x.side === "out", open = t.decide.length + t.faults.length;
   const right = ours && t.result === "right";
   return (
     <Stack gap={4}>
-      {t.verdict ? <Notice tone={right ? "quiet" : "warn"} title={plain(t.verdict)}>{t.findings.length > 0 ? <Points lines={t.findings} sources={t.sources} /> : "Nothing to correct was found."}</Notice> : null}
+      {t.verdict ? <Notice tone={right ? "quiet" : "warn"} title={plain(t.verdict)}>{t.findings.length > 0 ? <Points lines={t.findings} sources={t.sources} /> : right ? "Nothing to correct was found." : "It names no single fault. Read its notes and the letter."}</Notice> : null}
       {t.decide.length > 0 ? <Notice tone="warn" title={`Decide first (${t.decide.length})`}><Points lines={t.decide} sources={t.sources} /></Notice> : null}
       {t.blanks.length > 0 ? <Notice tone="warn" title={`Fill in (${t.blanks.length})`}><Points lines={t.blanks.map((b) => b.replace(/^[[(]\s*COMPANY\s*:?\s*(?:to fill in|fill in|to|has to|must)?[: ]*|[\])]$/gi, "") || b)} sources={[]} /></Notice> : null}
       {editing ? <Stack gap={3}>

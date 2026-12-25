@@ -95,6 +95,7 @@ it("a person's own words are saved on the text they read, and a refusal keeps th
   expect(await screen.findByText(/A newer text/)).toBeTruthy();
   expect(api.edit).toHaveBeenCalledWith("99001-ABCDE-XYZ-L-15", 2, "Site access", ["Letter 9", "Letter 10"], "COMPANY agrees.");
   expect((screen.getByLabelText("The letter") as HTMLTextAreaElement).value).toBe("COMPANY agrees.");
+  fireEvent.click(button("Cancel"));
 });
 
 it("a newer text that arrives while a person types takes none of their words", async () => {
@@ -107,6 +108,21 @@ it("a newer text that arrives while a person types takes none of their words", a
   expect((screen.getByLabelText("The letter") as HTMLTextAreaElement).value).toBe("My words.");
   fireEvent.click(button("Cancel"));
   expect(screen.getByRole("article", { name: "The reply" }).textContent).toContain("A newer letter.");
+});
+
+it("words not saved are still there after another letter was looked at, and gone after Cancel", async () => {
+  api.draft.mockImplementation(() => ok(draft()));
+  const first = render(<LetterReplyPart letter={letter()} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Change the text" }));
+  fireEvent.change(screen.getByLabelText("The letter"), { target: { value: "My words." } });
+  first.unmount();
+  const other = render(<LetterReplyPart letter={letter({ letter: "b" })} />);
+  expect((await screen.findByRole("article", { name: "The reply" })).textContent).toContain("COMPANY agrees");
+  other.unmount();
+  render(<LetterReplyPart letter={letter()} />);
+  expect((await screen.findByLabelText("The letter") as HTMLTextAreaElement).value).toBe("My words.");
+  fireEvent.click(button("Cancel"));
+  expect(screen.getByRole("article", { name: "The reply" }).textContent).toContain("COMPANY agrees");
 });
 
 it("a check of our own letter says its verdict first, with the corrected letter", async () => {

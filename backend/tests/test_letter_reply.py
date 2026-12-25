@@ -342,3 +342,27 @@ def test_a_right_taken_back_while_the_letter_waits_stops_it(ai, monkeypatch):
     letter_reply.start([_row()], "u9")
     _done()
     assert ai[0] == [] and "only an administrator" in letter_reply._failed[KEY]
+
+
+def test_a_point_parted_into_fields_loses_none_of_them(ai):
+    ai[1][:] = [_said(decide=[{"question": "Who pays?", "for COMPANY": "7.1.9"}], notes="Keep a copy.", references=[{"number": "Letter 9", "date": "4 November 2031"}])]
+    text = _write()["text"]
+    assert text["decide"] == ["Who pays?; 7.1.9"] and text["notes"] == ["Keep a copy."] and text["references"] == ["Letter 9; 4 November 2031"]
+
+
+def test_of_two_answers_the_last_counts_and_words_beside_it_hold_the_approval(ai):
+    ai[1][:] = [_said("The first one. [S1]") + "\nI was wrong, so here it is again:\n" + _said("The second one (S1).", decide=["Who pays?"]) + "\nI could not verify the date in the contractor's letter, so a person has to look at it."]
+    text = _write()["text"]
+    assert text["letter"] == "The second one [S1]." and text["decide"] == ["Who pays?"] and any("could not verify the date" in f for f in text["faults"])
+
+
+def test_nothing_is_saved_or_approved_while_the_ai_writes_that_letter(ai):
+    _write()
+    ai[1][:] = [lambda _reader, stop: stop.wait(10) and claude_session.Answer(ended=claude_session.STOPPED)]
+    api.write_draft(KEY, api.RemarkIn(remark="Shorter."), ALL())
+    for call in (lambda: api.approve_draft(KEY, api.ApproveIn(version=1, settled=True), ALL()), lambda: api.edit_draft(KEY, api.TextIn(version=1, subject="A", references=[], letter="B"), ALL())):
+        with pytest.raises(HTTPException, match="working on this letter"):
+            call()
+    api.stop_draft(KEY, ALL())
+    _done()
+    assert api.approve_draft(KEY, api.ApproveIn(version=1, settled=True), ALL())["text"]["approved_at"]
