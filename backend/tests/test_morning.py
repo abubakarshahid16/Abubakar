@@ -1,0 +1,150 @@
+"""Every morning by itself (`morning`), and the project summary made of the readings it keeps (`chat_quick._summary`). Invented queries; the Claude
+session is a stand-in."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from app import (
+    assistant_today,
+    chat_quick,
+    claude_session,
+    db,
+    money_terms,
+    morning,
+    project_news,
+)
+from tests.test_assistant_today import (  # noqa: F401 - its fixtures and stand-in
+    SAID_TODAY,
+    client,
+    fresh,
+    press,
+    ready,
+    says,
+    storage,
+)
+
+SEVEN = datetime(2030, 1, 10, 2, 5, tzinfo=UTC)  # 07:05 PKT
+
+
+@pytest.fixture
+def parts(monkeypatch):
+    ended = {"news": morning.DONE, "a": morning.DONE}
+    did: list = []
+    monkeypatch.setattr(morning, "PARTS", {k: (lambda now, k=k: did.append(k) or ended[k]) for k in ended})
+    return ended, did
+
+
+def test_once_a_day_after_seven_and_after_a_night_asleep(parts):
+    _ended, did = parts
+    assert morning.run_once(SEVEN - timedelta(minutes=30)) == [] and did == []
+    assert morning.run_once(SEVEN) == ["news: done", "a: done"]
+    assert morning.run_once(SEVEN + timedelta(hours=5)) == []
+    assert morning.run_once(SEVEN + timedelta(days=1, hours=9)) == ["news: done", "a: done"]
+
+
+def test_a_failure_is_tried_three_times_an_hour_apart(parts):
+    ended, did = parts
+    ended["a"] = morning.TROUBLE
+    times = [SEVEN + timedelta(minutes=m) for m in (0, 30, 61, 125, 200, 300)]
+    for at in times:
+        morning.run_once(at)
+    assert did.count("a") == 3 and did.count("news") == 1
+
+
+def test_nobody_to_read_for_is_asked_again_and_noted_nowhere(parts):
+    ended, did = parts
+    ended["news"] = None
+    morning.run_once(SEVEN)
+    morning.run_once(SEVEN + timedelta(minutes=1))
+    assert did.count("news") == 2 and morning.last("news") is None
+
+
+@pytest.fixture
+def day(monkeypatch, ready):  # noqa: F811
+    with db.connect() as conn:
+        conn.execute("UPDATE documents SET uploaded_at='2001-01-01T00:00:00+00:00'")
+    monkeypatch.setattr(project_news, "words", lambda: [])
+    monkeypatch.setattr(money_terms.READING, "running", None)
+    monkeypatch.setattr(money_terms.READING, "failed", None)
+
+
+def test_a_reading_is_made_again_only_when_something_changed(monkeypatch, client, day):  # noqa: F811
+    says(monkeypatch)
+    now = datetime.now(UTC)
+    assert morning._reading(assistant_today.TODAY, now) == morning.DONE
+    shown = client.get("/api/assistant/today").json()
+    assert shown["state"] == "ready" and shown["looked_at"] is None and shown["trouble"] is None
+    monkeypatch.setattr(assistant_today, "start", lambda *a: 1 / 0)
+    assert morning._reading(assistant_today.TODAY, now) == morning.SAME
+    morning._note(now.date(), assistant_today.TABLE, morning.SAME, now + timedelta(minutes=5))
+    assert client.get("/api/assistant/today").json()["looked_at"]
+    morning._note(now.date(), assistant_today.TABLE, morning.TROUBLE, now + timedelta(minutes=9))
+    got = client.get("/api/assistant/today").json()
+    assert got["trouble"] == assistant_today.MORNING_FAILED and got["state"] == "ready" and got["cards"]
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET due_at='2031-01-01' WHERE id=(SELECT id FROM technical_queries LIMIT 1)")
+    with pytest.raises(ZeroDivisionError):
+        morning._reading(assistant_today.TODAY, now)
+
+
+def test_the_reader_is_told_what_to_look_for_and_what_is_new(monkeypatch, client):  # noqa: F811
+    asked: list = []
+    says(monkeypatch)
+    real = assistant_today.chat.ask
+    monkeypatch.setattr(assistant_today.chat, "ask", lambda made, question, **kw: asked.append(question) or real(made, question, **kw))
+    press(client)
+    assert asked[0].startswith(assistant_today.QUESTION) and "extra cost" in asked[0] and "The last reading" not in asked[0]
+    with db.connect() as conn:
+        conn.execute("UPDATE assistant_today SET made_at='2001-01-01T00:00:00+00:00'")
+        conn.execute("UPDATE documents SET uploaded_at='2030-01-01T00:00:00+00:00' WHERE id='spec'")
+    press(client)
+    assert "INV-SPEC-100.pdf (id spec)" in asked[1] and "The last reading was made on 2001-01-01 00:00 UTC." in asked[1]
+
+
+@pytest.mark.parametrize("question", ["how is the project", "project summary", "what are the biggest risks", "give me the project status please", "any business insight", "what r the main risks", "give me business insigts"])
+def test_a_summary_is_known_by_its_words(question):
+    assert chat_quick.asks_summary(question), question
+
+
+@pytest.mark.parametrize("question", ["what is the risk", "what is a risk", "risk of late delivery", "summary of this report", "summarise the pump datasheet", "what are the piping risks", "status of TQ-7", "how is the weather", "what is the status",
+                                      "how do we do this", "what are the risks for the contractor", "are there no risks", "what is our business", "money", "project"])
+def test_another_question_goes_to_the_reader(question):
+    assert not chat_quick.asks_summary(question), question
+
+
+def ask_summary(**who):
+    return chat_quick.answer("how is the project", **{"allowed": frozenset({"spec"}), "user_id": None, "is_admin": True} | who)
+
+
+def test_the_summary_is_the_newest_reading_with_its_time_and_the_counts(monkeypatch, client, day):  # noqa: F811
+    assert ask_summary() is None  # nothing was read yet: the reader answers
+    says(monkeypatch)
+    press(client)
+    got = ask_summary()
+    head = got["quick"]["parts"][0]
+    assert head["head"] == f"To decide: {SAID_TODAY['headline']}" and head["points"][0]["text"].startswith("Off-gas pipe: ")
+    assert any("(no quote stands behind this point)" in p["text"] for p in head["points"]) and any(p["text"].startswith("What speaks against this: ") for p in head["points"])
+    assert "was read by the AI on" in got["quick"]["how"][0] and "spec" in got["context_document_ids"]
+    assert got["quick"]["next"]["ask"] == assistant_today.QUESTION
+    assert ask_summary(is_admin=False, user_id="u9") is None
+
+
+def test_an_old_or_changed_reading_is_no_summary(monkeypatch, client, day):  # noqa: F811
+    says(monkeypatch)
+    press(client)
+    with db.connect() as conn:
+        conn.execute("UPDATE assistant_today SET made_at='2001-01-01T00:00:00+00:00'")
+    assert ask_summary() is None
+    with db.connect() as conn:
+        conn.execute("UPDATE assistant_today SET made_at=?", (datetime.now(UTC).isoformat(timespec="seconds"),))
+        assert ask_summary()
+        conn.execute("UPDATE technical_queries SET due_at='2031-01-01'")
+    assert ask_summary() is None
+
+
+def test_a_failed_run_is_noted(monkeypatch, client, day):  # noqa: F811
+    says(monkeypatch, ended=claude_session.USED_UP)
+    assert morning._reading(assistant_today.TODAY, datetime.now(UTC)) == morning.TROUBLE

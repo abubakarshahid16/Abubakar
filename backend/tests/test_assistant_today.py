@@ -139,7 +139,8 @@ def test_t5_no_answer_is_said(monkeypatch, client):
     says(monkeypatch, ended=claude_session.USED_UP)
     press(client)
     got = client.get("/api/assistant/today").json()
-    assert got["state"] == "failed" and "allowance is used up" in got["note"] and got["cards"] == []
+    # the last good reading stays with its own time, and what went wrong is said beside it
+    assert got["state"] == "ready" and got["cards"] and got["made_at"] and "allowance is used up" in got["trouble"]
 
 
 def test_t5_a_paper_taken_away_hides_it(monkeypatch, client):

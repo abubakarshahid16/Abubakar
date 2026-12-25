@@ -7,7 +7,7 @@ prints no date. Neither is given a paper, a question or a name of ours. USD 0.
 
 WHAT IS SHOWN: only pages the search itself returned, checked here by code; a date only when the page, its address or the results print it, else
 "date not given"; a summary only when every figure of it was read there. It is the public press, not our record: it is shown apart from our
-papers with Claude's name on the summary, and no answer, review or letter reads it. Without words, or switched off, nothing is searched."""
+papers and marked as the AI's summary; no answer about our papers, no review and no letter reads it. Without words, or switched off, nothing is searched."""
 
 from __future__ import annotations
 
@@ -33,8 +33,8 @@ MOST, SHOWN, OLDEST = 10, 12, 400
 PHRASES, LONGEST = 6, 40
 #: A word of a public name: letters of any script, no digit (a document number, a tag, a phone number), no address.
 _PHRASE = re.compile(r"[^\W\d_](?:[^\W\d_]|[ .'&\-\u2019]){2,}")
-FAILED = "Claude could not look for news now. What is shown is from the last time it worked."
-AWAY = "Claude is not connected to the app now, so no news was looked for."
+FAILED = "The AI could not look for news now. What is shown is from the last time it worked."
+AWAY = "The AI is not connected to the app now, so no news was looked for."
 
 _FORM = """Answer with one JSON object and nothing else:
 {"news": [at most 10, newest first: {"url": "exactly as given to you", "title": "the headline as printed", "date": "YYYY-MM-DD, or YYYY-MM when only the month is stated, or empty when none is stated; never worked out from an age", "what": "what happened, in your own plain words, at most 30 words, only what you read", "means": "what it could mean for the managers of the project, at most 20 words, or empty when you would be guessing"}]}
