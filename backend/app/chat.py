@@ -1265,7 +1265,7 @@ def ask(
     # beside an open query it was asked above
     # what a manager asks every day and code knows whole (is it searchable, what to do today, what is new) comes at once, before any model
     quick = chat_quick.answer(typed, allowed=allowed_document_ids, attachments=query_attachment_ids, user_id=conversation.get("owner_user_id"),
-                              is_admin=include_unowned_records) if asks_the_app and not routed.get("command") else None  # fmt: skip
+                              is_admin=include_unowned_records, web=web) if asks_the_app and not routed.get("command") else None  # fmt: skip
     counted = quick or of_open_query or (from_the_records() if asks_the_app and not open_query and not deciding else None)
     kept = None
     if counted is not None and counted.get("part_unread") and analyst and app_turn is not None and chat_analyst.enabled():
@@ -1289,7 +1289,11 @@ def ask(
     # "what is CFC 101 about and what should we do" on the Chat page too: the question names a contractor question, so its own record is read,
     # not a search of the library for a paper of that name (live, 25 Dec 2026: "CFC 101 is not in the library", which held its written reply)
     names_one = app_turn is not None and not picked_count and not in_scope and bool(chat_analyst.named_in(original))
-    if (counted is None and asks_the_app and (analyst or names_one) and app_turn is not None and not routed.get("small_talk") and not routed.get("command") and chat_analyst.enabled()
+    # and a question for what the contract settles or what a standard asks: the same session answers it more fully, in half the words and less
+    # time than the Chat page's own investigation (both tried on real papers, 25 Dec 2026)
+    of_papers = (app_turn is not None and not web and not picked_count and not in_scope and route_kind in (intent_mod.DOCUMENT, intent_mod.EITHER)
+                 and (intent_mod.is_spec_shaped(original) or chat_agentic.about_contract_terms(original)))  # fmt: skip
+    if (counted is None and asks_the_app and (analyst or names_one or of_papers) and app_turn is not None and not routed.get("small_talk") and not routed.get("command") and chat_analyst.enabled()
             and corpus_mod.inventory_question(original) is None):  # "how many contracts are loaded" is counted by code below
         # the side panel: what the records and the papers mean together (`chat_analyst`); None: the ways below answer as before
         from . import chat_stream
@@ -1300,6 +1304,8 @@ def ask(
             attachments=query_attachment_ids, beside=query_id, conversation_id=conversation_id, before=app_turn.transcript or "", before_papers=frozenset(app_turn.ids or ()),
             stop=live.cancel if live is not None else None,
             tell=(lambda words: live.emit("step", {"label": words, "count": None, "done": False})) if live is not None else None)
+        if counted is not None and counted.get("answer") == chat_analyst.BUSY and not (analyst or names_one):
+            counted = None  # it is reading for somebody else: the investigation below answers this one
         if counted is None:
             counted = kept or (from_the_records() if deciding and not open_query else None)
     collection_result = continuation_result if continuation_result is not None else counted
@@ -1616,7 +1622,7 @@ def ask(
     elif route_kind == intent_mod.GENERAL and routed["small_talk"]:
         result = chat_answers.small_talk(
             routed["small_talk"], model=model,
-            examples=intent_mod.example_questions(allowed_document_ids=allowed_document_ids))
+            examples=[] if analyst else intent_mod.example_questions(allowed_document_ids=allowed_document_ids))  # the side panel shows none
         result["question"] = original
     elif route_kind == intent_mod.GENERAL:
         result = chat_answers.general(

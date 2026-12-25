@@ -355,7 +355,7 @@ def run_search_documents(input: dict, *, allowed_document_ids: frozenset[str]) -
     return ToolRun("search_documents", input, "Searched your documents", True, sources + extra + tags + readings,
                    note="; ".join(n for n in notes if n),
                    context_documents=sorted({r["document_id"] for r in readings}),
-                   caveat="\n".join(c for c in (unread, part_read_note(connect(), sources)) if c))
+                   caveat=unread)
 
 
 def labelled_sources(passages: list[dict]) -> list[dict]:
@@ -779,6 +779,8 @@ def dispatch(name: str, input: dict, *, allowed_document_ids: frozenset[str],
                            parts_allowed=parts_allowed)
     if may_send is not None:
         run = through_gate(run, may_send)
+    if name == "search_documents" and run.ok:  # after the gate: a paper it held back is not named here either
+        run.caveat = "\n".join(c for c in (run.caveat, part_read_note(connect(), run.sources_added)) if c)
     if (papers_listed and not run.ok and run.note == NOT_FOUND
             and isinstance(input, dict) and str(input.get("document_id") or "") not in allowed_document_ids):
         run.note = NOT_FOUND_LISTED

@@ -62,7 +62,6 @@ CLASSES = (
 #: Why code relabelled a section (fixed words, never document text).
 WHY_QUOTE = "a quote was not found on the cited page"
 WHY_UNCITED = "a figure, code, clause or obligation with no quoted source"
-WHY_READING = "a sentence of it has no quote of its own"
 WHY_UNQUOTED = "words in quotation marks with no checked source"
 WHY_CLAUSE = "a clause number was not found in the cited source"
 WHY_NO_QUOTE = "no quoted source"
@@ -114,7 +113,9 @@ SEARCH_RULE = """
 BEFORE YOU SAY SOMETHING IS NOT THERE: people ask in everyday words and documents use their own. Think which words a contract or a standard uses
 for the thing asked, and search those too (a penalty for delay stands as liquidated damages or a reduction in contract price; a cap as a limit or
 aggregate liability; a guarantee as warranty or defects liability; who wins in a conflict as order of precedence). A question about money, time,
-duties or risk is settled by the contract's own agreement and schedules: look there first and read the whole article. A source
+duties or risk is settled by the contract's own agreement and schedules: look there first and read the whole article. Then look for the same
+subject in the other schedules (an option, a price, an exception) and in the project's own specification, which goes before a general standard;
+read the meaning the contract gives to a capitalised term the answer rests on. Ask for all the searches and pages you need in one step. A source
 marked "older revision" is not in force: open the same article in the newer copy and answer from that; when you cannot, say so in one sentence. Only after at least three searches with different words may you say it was not found, and then say which words you tried. Never tell the
 person to upload a document.
 BEFORE YOU SAY SOMETHING WAITS, IS NEW OR HAS NO ANSWER: read that letter or form whole, every page, and look for the other papers with the same
@@ -168,8 +169,6 @@ _OBLIGATION = re.compile(
 #: Words in quotation marks (two words or more) in a sentence that cites nothing.
 _QUOTED_WORDS = re.compile(r'"([^"\n]{3,400}+)"|“([^”\n]{3,400}+)”')
 SEGMENT_CAP = 2000
-#: A word with a digit in it: "90", "7.4", "S-101".
-_FIGURE = re.compile(r"(?<![\w.\-/])(?=[\w.,\-/]{0,39}\d)[\w.,\-/]{1,40}")
 SOURCE_CAP = 200_000
 
 #: What a failed citation leaves behind, tidied: a lead-in that pointed at it, empty brackets, double spaces, an emptied bold.
@@ -370,18 +369,18 @@ class Section:
     unresolved: int = 0  # a clause number not found in the cited source
     content: bool = False  # anything of it is shown
     cited: list[dict] = field(default_factory=list)
-    #: the uncited sentences counted in `unchecked`
-    loose: list[str] = field(default_factory=list)
+    #: set on a line of the section above it (`by_line`): which section it is part of
+    part_of: int | None = None
 
-    def borne_out(self) -> bool:
-        """Every figure and code of the uncited sentences stands in a source this section quotes, and a quote of it passed: the sentences are
-        the AI's reading of that source, not a claim from nowhere. Nearly every part read "unverified" although 13 of 13 points were found on
-        their pages (live, 25 Dec 2026), so the word had lost its meaning."""
-        if not self.verified or len(self.loose) != self.unchecked:
-            return False
-        text = " ".join(str(p.get("text") or "")[:SOURCE_CAP] for p in self.cited)
-        there = {t.strip(".,") for t in _FIGURE.findall(text)}
-        return all(t.strip(".,") in there for words in self.loose for t in _FIGURE.findall(words))
+    def troubled(self) -> bool:
+        return bool(self.failed or self.unresolved or self.unchecked or self.unquoted)
+
+    def take(self, other: Section) -> None:
+        """`other`'s content joins this one."""
+        for f in ("verified", "picture", "failed", "unchecked", "unquoted", "unresolved"):
+            setattr(self, f, getattr(self, f) + getattr(other, f))
+        self.seen, self.content = self.seen or other.seen, self.content or other.content
+        self.cited.extend(other.cited)
 
     def label(self) -> tuple[str | None, str | None]:
         """(the label shown, why code changed it or None)."""
@@ -392,16 +391,13 @@ class Section:
             problems.append(WHY_QUOTE)
         if self.unresolved:
             problems.append(WHY_CLAUSE)
-        reading = bool(self.unchecked) and self.borne_out()
-        if self.unchecked and not reading:
+        if self.unchecked:
             problems.append(WHY_UNCITED)
         if self.unquoted:
             problems.append(WHY_UNQUOTED)
         claimed = self.claimed
         if claimed == UNVERIFIED:
             return UNVERIFIED, None
-        if reading and not problems and claimed in (CONTRACT, STANDARD):
-            return INTERPRETATION, _why(claimed, [WHY_READING])
         if claimed == CALCULATED:
             return UNVERIFIED, _why(claimed, [WHY_CODE, *problems])
         if claimed in (CONTRACT, STANDARD) and not problems and not self.verified:
@@ -431,6 +427,25 @@ class Section:
         if self.verified or self.picture:
             return INTERPRETATION, None
         return None, None
+
+
+def by_line(sections: list[Section], lines: list[int]) -> tuple[list[Section], list[int]]:
+    """The sections as they are labelled, and which one each line is in. The checker read every line apart (`part_of`). A section with nothing
+    wrong is one, as ever. When one line of it states a figure with no quote, or its quote was not found, THAT line is a section of its own,
+    "unverified", and the lines before and after it keep what they proved: nearly every part read "unverified" although 13 of 13 points were
+    found on their pages (live, 25 Dec 2026), so the word had lost its meaning. A line is never shown as better than it checked out."""
+    home = [n if s.part_of is None else s.part_of for n, s in enumerate(sections)]
+    troubled = {h for h, s in zip(home, sections, strict=True) if s.troubled()}
+    out: list[Section] = []
+    place: list[int] = []
+    for n, s in enumerate(sections):
+        joins = n > 0 and home[n] == home[n - 1] and (home[n] not in troubled or s.troubled() == sections[n - 1].troubled())
+        if joins:
+            out[-1].take(s)
+        else:
+            out.append(s)
+        place.append(len(out) - 1)
+    return out, [place[n] for n in lines]
 
 
 def _why(claimed: str, problems: list[str]) -> str:

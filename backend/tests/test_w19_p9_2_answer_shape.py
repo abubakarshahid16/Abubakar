@@ -23,6 +23,7 @@ import types
 import pytest
 
 from app import (
+    answer_sections,
     chat_agentic,
     chat_answers,
     chat_claude_first,
@@ -70,6 +71,14 @@ MAIN = {
 TURN = {"role": "assistant", "text": "Line one [S1]\n\n\n| a | b |\n|---|---|\n| 1 | 2 |"}
 
 
+def _pinned(system: str) -> str:
+    """The prompt without the rule of 25 Dec 2026 for how to search and to put the answer first (`answer_sections.writing`), which is sent in
+    every state of the switches and stands in it exactly once: everything around it stays pinned."""
+    rule = answer_sections.writing()
+    assert system.count(rule) == 1
+    return system.replace(rule, "")
+
+
 def _system_of_claude_first(monkeypatch) -> str:  # noqa: ARG001
     """The system prompt `chat_claude_first.answer` sends (it calls `system_prompt()` once per turn)."""
     return chat_claude_first.system_prompt()
@@ -79,7 +88,7 @@ def test_p0_switch_off_every_prompt_is_main_s(shape, monkeypatch):
     shape(False)
     monkeypatch.setattr(settings, "chat_calc_check_enabled", False)  # goal 6's own way back: main's prompts had no calc block
     run = chat_agentic.ChatInvestigation("k", "q", readable=frozenset(), selected=None, provider=object())
-    assert sha(run.system_prompt()) == MAIN["agentic"] and run.PROMPT_VERSION == "chat-investigation-v2"
+    assert sha(_pinned(run.system_prompt())) == MAIN["agentic"] and run.PROMPT_VERSION == "chat-investigation-v2"
     assert sha(json.dumps(run.offered_tools(), sort_keys=True)) == MAIN["agentic_tools"]
     assert sha(chat_contracts.synthesis_prompt("q", "f", chat_contracts.ONCE_TEXT)) == MAIN["synthesis"]
     assert sha(chat_visual_blocks.visual_instructions()) == MAIN["rewrite_rules"]
@@ -91,7 +100,7 @@ def test_p0_switch_off_every_prompt_is_main_s(shape, monkeypatch):
     run._ask = lambda messages, cancel, final=False: sent.setdefault("w", messages[-1]["content"]) and None
     run.correct("t", [{"text": "a point", "why": "not found"}])
     assert sha(chat_agentic.CORRECTION_CHARTS) == MAIN["correction"] and "VISUALS" not in sent["w"]
-    assert sha(_system_of_claude_first(monkeypatch)) == MAIN["claude_first"]
+    assert sha(_pinned(_system_of_claude_first(monkeypatch))) == MAIN["claude_first"]
     host = claude_host.HostProvider(claude_host.CHAT, step="chat")
     assert not host._visuals_channel(types.SimpleNamespace(system=visual_spec.PROMPT))
 
@@ -139,7 +148,7 @@ def test_p1_switch_on_pins(shape, monkeypatch):
     one = chat_visual_blocks.visual_instructions()
     assert sha(one) == "1364da1da9872d5d14b7c354d36df7f42fc747e6dc8ff9e7295bc8b659f6838b", sha(one)
     run = chat_agentic.ChatInvestigation("k", "q", readable=frozenset(), selected=None, provider=object())
-    assert sha(run.system_prompt()) == "9225a1bdacec9e87f68dfda76d15e6719f4c17ac04b78535f7fc90552ff57345", sha(run.system_prompt())
+    assert sha(_pinned(run.system_prompt())) == "9225a1bdacec9e87f68dfda76d15e6719f4c17ac04b78535f7fc90552ff57345"
     assert sha(chat_contracts.synthesis_prompt("q", "f", chat_contracts.ONCE_TEXT)) == "a785b49d65276b3eb0db503290bfe0035028bb08d1e9bf04e2895700f283e7b8"
 
 

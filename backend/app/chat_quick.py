@@ -43,14 +43,15 @@ _NEWS = frozenset(
 NAMES = 2
 _OURS = re.compile(
     r"^(?:pump|valve|pipe|piping|vessel|tank|cable|weld|coat|paint|data ?sheet|drawing|repl|letter|review|submi|transmi|approv|reject|answer|quer|question|comment|clause|article|schedul|"
-    r"delay|penalt|payment|budget|cost|price|deadline|inspect|test|vendor|supplier|material|design|procedure|calculation|specification|revision|deliver|milestone|meeting|email|mail)"
+    r"delay|penalt|payment|invoice|warrant|guarant|leak|strike|insur|claim|budget|cost|price|deadline|accident|incident|safety|progress|inspect|test|vendor|supplier|material|design|procedure|calculation|specification|revision|deliver|milestone|meeting|email|mail)"
 )
 _NEW = frozenset("new news app system week today arrived added came received since happened happening changed latest recent update updates been library project".split())
 #: Real words a typing mistake must never be read out of: each would change what is asked.
 _NOT_THESE = frozenset(
     "who whose why how when where which not no never none dont don due late overdue old tq tqs cfc cfcs iq iqs crs ncr rfi hvac qa qc contractor contractors subcontractor contractual contracted engineer "
-    "manager manual date dates update dated field filed than then them they one two undo redo tonight yesterday tomorrow without except only before after else more less most ones open one".split()
+    "manager manual date dates update dated field filed than then them they one two undo redo tonight yesterday tomorrow without except only before after else more less most ones open one contact contacts".split()
 )
+_SHORT = {"mya": "my", "myy": "my", "yu": "you", "yr": "your", "ur": "your", "pls": "please", "plz": "please"}
 _VOWEL = re.compile(r"[aeiouy]")
 
 
@@ -63,10 +64,14 @@ _REVIEWS = frozenset(
 
 def asks_unsigned_reviews(question: str) -> bool:
     words = re.findall(r"[a-z]+|\d+", re.sub(r"['\u2019]", "", (question or "").lower()))
+    if any(w.startswith(("assign", "unassign", "resign", "design")) for w in words):
+        return False
     said = [w if w in _REVIEWS else next(iter(difflib.get_close_matches(w, _REVIEWS, n=1, cutoff=0.8)), None) if len(w) >= 4 else None for w in words]
     if not said or len(said) > 20 or None in said:
         return False
     has = set(said)
+    if re.search(r"\bneeds? no\b|\bnot need|\bno (?:signature|sign)|\b(?:do|does) (?:we|i|it) (?:need|sign)|\bhow do\b|\bi (?:sign|need)\b|\bme to\b", " ".join(said)):
+        return False  # which need none, how one signs, or one person's own: other questions
     signing = has & {"signed", "sign", "signing", "signature", "signatures"}
     waits = has & {"not", "waiting", "wait", "waits", "awaiting", "need", "needs", "needing", "pending", "without", "no", "still"}
     return bool(has & {"review", "reviews"}) and ("unsigned" in has or bool(signing and waits)) and not (has & {"by", "from"})
@@ -89,8 +94,10 @@ def _near(word: str, known: frozenset[str]) -> str | None:
         return word
     if word in _NOT_THESE or word.isdigit():
         return None
-    if len(word) <= 3:  # "teh", "em", "mya": letters swapped, or one too many
-        return next((k for k in sorted(known) if len(k) > 1 and (sorted(k) == sorted(word) or (len(word) == 3 and word[:2] == k))), None)
+    if word.startswith("un"):
+        return None  # "unorganised" asks for the opposite
+    if len(word) <= 3:  # "teh", "em": letters swapped. Not one letter more or less: ISO, IFC and MEP are no mistakes of "is", "if" and "me"
+        return _SHORT.get(word) or next((k for k in sorted(known) if len(k) > 1 and sorted(k) == sorted(word)), None)
     best = difflib.get_close_matches(word, known, n=1, cutoff=0.7 if len(word) >= 6 else 0.74)
     if not best or abs(len(best[0]) - len(word)) > 2:
         return None
@@ -109,7 +116,7 @@ def read(question: str) -> dict[str, Any] | None:
     for i, w in enumerate(words):
         got = _near(w, known)
         if got is None:
-            if len(w) == 1 or (len(w) >= 4 and not _VOWEL.search(w)):
+            if (len(w) == 1 and w.isalpha()) or (len(w) >= 4 and not _VOWEL.search(w) and len(set(w)) <= 2):
                 continue  # a letter torn off a word, or no word at all ("klkl"): it can be no condition
             names += 1
             if names <= NAMES and any(abs(i - at) <= 3 for at in asks_news) and not w.isdigit() and w not in _NOT_THESE and not _OURS.match(w):
@@ -117,6 +124,10 @@ def read(question: str) -> dict[str, Any] | None:
             return None
         said.append(got)
     has = set(said)
+    if "next" in has and "week" in has and "news" not in has:
+        return None  # "what do I have to do next week" is not today
+    if {"contracts", "standards"} & {_HOLDINGS.get(w) for w in said} and not re.search(r"\b(?:contracts?|standards?) and (?:\w+ )?(?:documents?|files?|papers?)\b", " ".join(said)):
+        said = [w for w in said if _HOLDINGS.get(w) != "documents"]  # "my contracts in the library", "contract files": the contracts are asked about
     news = "news" in has or ("public" in has and bool(has & {"update", "updates"}))
     library = [_HOLDINGS[w] for w in dict.fromkeys(said) if w in _HOLDINGS] if has & _STATE else []
     today = bool(has & {"today", "now", "tasks", "task", "first", "next"}) and bool(has & {"do", "tasks", "task", "work", "start"}) and "what" in has and _todo(said)
@@ -171,8 +182,11 @@ def _library(asked: list[str], scope) -> dict:
     if bare:
         points.append({"text": f"{_n(bare, 'file has', 'files have')} no document number on record.", "to": f"/documents?needs=number{kind}"})
     files = f"{ready:,} of {_n(len(rows), 'file', 'files')}"
-    head = f"{'Mostly yes' if points and ready else 'Yes' if ready else 'Not yet'}: {files} of your {name} can be searched." if name != "documents" else (
-        f"{'Mostly yes' if points and ready else 'Yes' if ready else 'Not yet'}: {files} in your library can be searched.")  # fmt: skip
+    where = "in your library" if name == "documents" else f"of your {name}"
+    if ready == len(rows):
+        head = f"Yes, all {_n(ready, 'file', 'files')} {where} can be searched." if ready > 1 else f"Yes, the one file {where} can be searched."
+    else:
+        head = f"{'Mostly' if ready * 2 > len(rows) else 'Not yet'}: {files} {where} can be searched."
     return {"head": head, "points": points}
 
 
@@ -204,9 +218,14 @@ def _today(queries: list) -> dict:
         head = f"Start today with the {_n(len(due), 'contractor question', 'contractor questions')} due today."
     elif points:
         head = "Nothing is late by the dates I know."
+    elif left := [r for r in rows if r.owed]:
+        head = "Nothing is late or due today by the dates I know."
+        dated = [r.line["days_left"] for r in left if r.line["days_left"] is not None]
+        soon = f" The next is due in {_n(min(dated), 'day', 'days')}." if dated else ""
+        points.append({"text": f"{_n(len(left), 'contractor question is', 'contractor questions are')} still open.{soon}", "to": "/technicalQueries"})
     else:
         head = "Nothing waits for you on the contractor questions I know."
-    return {"head": head, "points": points[:3]}
+    return {"head": head, "points": points}
 
 
 def _new(scope, queries: list, today) -> dict:
@@ -236,7 +255,7 @@ def _new(scope, queries: list, today) -> dict:
     return {"head": f"In the last 7 days {said} came in." if said else "Nothing new came into the app in the last 7 days.", "points": points}
 
 
-def answer(question: str, *, allowed: frozenset[str], attachments: frozenset[str] = frozenset(), user_id: str | None = None, is_admin: bool = False) -> dict | None:
+def answer(question: str, *, allowed: frozenset[str], attachments: frozenset[str] = frozenset(), user_id: str | None = None, is_admin: bool = False, web: bool = False) -> dict | None:
     """The answer written by code (None: a question these do not know whole). `quick`: the same for the screen: parts, each a bold sentence and
     at most three points with the page that shows them, the one next step, and how it was counted."""
     asked = read(question)
@@ -245,6 +264,8 @@ def answer(question: str, *, allowed: frozenset[str], attachments: frozenset[str
         asked = {"library": [], "today": False, "news": False, "new": False}
     if asked is None:
         return None
+    if asked["news"] and web:
+        return None  # the person switched the web search on: its own way asks what may be sent
     from . import access, technical_queries
     from . import chat_queries as Q
 
@@ -268,6 +289,8 @@ def answer(question: str, *, allowed: frozenset[str], attachments: frozenset[str
         step = {"label": "Tell me what to decide, and why", "ask": DECIDE_ASK, "note": "I read every contractor question. This takes 2 to 3 minutes."}
     if asked["new"]:
         parts.append(_new(scope, queries, today))
+        if any(r.test and r.came and today - timedelta(days=6) <= r.came <= today for r in queries):
+            how.append("A record made to try the app is not counted; the page lists it.")
         how.append(f"Counted from the day each question or paper came into this app, {Q._date(today - timedelta(days=6))} to {Q._date(today)}. Papers and questions you may not open are not counted.")
     if asked["news"]:
         parts.append({"head": NO_NEWS, "points": [{"text": NEWS_MEANS, "to": None}]})

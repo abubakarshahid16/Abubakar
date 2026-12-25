@@ -58,13 +58,20 @@ describe("evidence labels per section", () => {
     expect(container.querySelector("[data-evidence]")).toHaveAttribute("title", "<img src=x onerror=alert(1)>");
   });
 
-  it("the answer is read first: a doubt stands before its part, any other label after it, and the same one is said once", () => {
+  it("the answer is read first: every label stands after its part, the same one is said once", () => {
     const lines = ["**Yes, within 30 days.**", "", "The notice is written.", "", "Nobody knows the rest."];
     const same = "verified contract fact";
     const { container } = render(<Markdown text={lines.join("\n")} evidenceSections={[rec(lines, 0, same), rec(lines, 2, same), rec(lines, 4, "unverified, needs confirmation")]} />);
     expect([...container.querySelectorAll("p")].map((p) => p.textContent)).toEqual([
-      "Yes, within 30 days.", "The notice is written.", "From the contract, words found on the page", "Not confirmed: check before using", "Nobody knows the rest."]);
+      "Yes, within 30 days.", "The notice is written.", "From the contract, words found on the page", "Nobody knows the rest.", "Not confirmed: check before using"]);
     expect(container.querySelector(".answer-lead")).toHaveTextContent("Yes, within 30 days.");
+  });
+
+  it("an opening nobody labelled says it is the AI's summary when labelled parts follow", () => {
+    const lines = ["**Yes, within 30 days.**", "", "The notice is written."];
+    const { container } = render(<Markdown text={lines.join("\n")} evidenceSections={[rec(lines, 2, "verified contract fact")]} />);
+    expect([...container.querySelectorAll("p")].map((p) => p.textContent)).toEqual([
+      "Yes, within 30 days.", "AI summary of the points below, to be checked", "The notice is written.", "From the contract, words found on the page"]);
   });
 
   it("a long first paragraph is prose, not the answer in one sentence", () => {

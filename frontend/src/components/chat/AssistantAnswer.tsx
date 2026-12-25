@@ -32,7 +32,7 @@ import { ProgressSteps, UnverifiedPoints, UsedLine } from "./UsedLine";
 import { WebConsent, WebSources } from "./WebAnswer";
 import type { ChatStep } from "../../types/api";
 import { Button } from "../kit/Kit";
-import { UNCONFIRMED } from "./evidenceLabel";
+import { type EvidenceClass, PLAIN_BASIS } from "./evidenceLabel";
 import "./insight.css";
 
 const DOCUMENT_TYPES = new Set(["extract", "generated", "insufficient_evidence", "model_unavailable", "metadata"]);
@@ -53,12 +53,14 @@ export function ReviewOffer({ offer }: { offer: NonNullable<Message["review_offe
   );
 }
 
-/** What a reader must know before using the answer, in one plain sentence each; the details are in "How I got this". */
+/** Notices that say how the answer was made, or repeat a label it already carries: they wait in "How I got this". EVERY other notice of the
+ *  server stands in sight, so a new warning is never hidden by a list that does not know it. */
+const HOW_IT_WAS_MADE = /^(?:Investigated with |Claude's reading of the records and papers\b|Looked at \d+ page picture|What agrees and what differs is the AI's view|\d+ point\(s\) could not be confirmed on the pages they cited: shown without)/;
+
+/** What a reader must know before using the answer; the details are in "How I got this". */
 export function doubts(m: Message): string[] {
   const said: string[] = [];
-  if (providerNoteFor(viewFromMessage(m)) || (m.notices ?? []).some((n) => /without the Claude app/i.test(n))) {
-    said.push("Claude did not write this answer, so it is weaker. Ask again when Claude is connected.");
-  }
+  said.push(...(m.notices ?? []).filter((n) => !HOW_IT_WAS_MADE.test(n)));
   const left = (m.unverified_points?.length ?? 0) + (m.unverified_more ?? 0);
   if (left > 0) said.push(`${left} ${left === 1 ? "statement was" : "statements were"} left out because ${left === 1 ? "it" : "they"} could not be checked.`);
   return said;
@@ -224,24 +226,23 @@ export function AssistantAnswer({
   const answered = !withheld && type !== "guidance" && type !== null;
   const documentAnswer = type != null && DOCUMENT_TYPES.has(type);
   const talk = type === "guidance";
+  const failed = type === "model_unavailable" || type === "insufficient_evidence"; // asking again is the next step: in sight
   const code = Boolean(view.quick); // counted by code: it says itself how
   const general = !withheld && type === "general" && !draftText && m.answer_kind !== "action";
   const written = !withheld && (type === "extract" || type === "generated") && !draftText;
   const next = written ? (m.suggestions ?? []) : [];
-  const reasons = (m.verification?.evidence_labels?.sections ?? []).filter((x) => x.label === UNCONFIRMED && x.why).map((x) => x.why as string);
+  const reasons = (m.verification?.evidence_labels?.sections ?? []).filter((x) => x.why).map((x) => `${PLAIN_BASIS[x.label as EvidenceClass] ?? x.label} (${x.why})`);
   const notUsed = type === "generated" ? unused(m) : [];
   const rest = (
     <>
       {type === "generated" && <p className="mb-2">{MODEL_WORDS_LABEL()}.</p>}
       <UsedLine text={m.used_line} verification={m.verification} steps={m.steps} engine={m.engine ?? null} />
-      {reasons.length > 0 && <p className="mb-2">Not confirmed, because: {[...new Set(reasons)].join("; ")}.</p>}
+      {reasons.length > 0 && <p className="mb-2">Labels the app changed: {[...new Set(reasons)].join("; ")}.</p>}
       <UnverifiedPoints points={m.unverified_points} more={m.unverified_more ?? 0} />
       {notUsed.length > 0 && <p className="mb-2">Also read, not used: {notUsed.join(", ")}.</p>}
-      {/* the document cards show this themselves (AnswerCard); these two bodies do not use it */}
-      {(type === "general" || type === "cancelled") && <ProviderNotice note={providerNoteFor(view)} />}
-      <Notices notices={m.notices ?? []} />
+      <Notices notices={(m.notices ?? []).filter((n) => HOW_IT_WAS_MADE.test(n))} />
       {(onRetry || onExactWording) && answered && (
-        <AnswerActions label="Ask it another way" text={null} onRetry={onRetry} onExactWording={documentAnswer && type !== "extract" && type !== "metadata" ? onExactWording : undefined} disabled={busy} />
+        <AnswerActions label="Ask it another way" text={null} onRetry={failed ? undefined : onRetry} onExactWording={documentAnswer && type !== "extract" && type !== "metadata" ? onExactWording : undefined} disabled={busy} />
       )}
       {general && <RewriteChips onAsk={onAsk} disabled={busy} />}
       {next.length > 1 && <SuggestionChips suggestions={next.slice(1)} onAsk={onAsk} disabled={busy} />}
@@ -250,14 +251,17 @@ export function AssistantAnswer({
   return (
     <article aria-label="Answer" className="answer w-full">
       {body}
-      {!withheld && type === "general" && <p className="answer-basis text-slateish-400">General knowledge, not from your papers</p>}
+      {!withheld && type === "general" && /not from your documents/i.test(m.used_line ?? "") && <p className="answer-basis text-slateish-400">General knowledge, not from your papers</p>}
       {!withheld && m.contract_job && m.contract_job.state !== "done" && (
         <ContractJobCard jobId={m.contract_job.job_id} mirror={m.contract_job.state === "already"} onFinished={onJobFinished} />
       )}
-      {!withheld && !code && doubts(m).map((d) => <p key={d} className="answer-doubt">{d}</p>)}
+      {/* the document cards show this themselves (AnswerCard); these two bodies do not use it */}
+      {(type === "general" || type === "cancelled") && <ProviderNotice note={providerNoteFor(view)} />}
+      {!withheld && !talk && !code && doubts(m).map((d) => <p key={d} className="answer-doubt">{d}</p>)}
       {!withheld && m.document_comparison ? <DocumentComparison comparison={m.document_comparison} /> : null}
       {!withheld && <OriginalPages pages={m.page_pictures} />}
       {!withheld && <ReviewOffer offer={m.review_offer ?? []} />}
+      {!withheld && failed && onRetry && <button type="button" className="answer-next" disabled={busy} onClick={onRetry}>Try again</button>}
       {next.length > 0 && <button type="button" className="answer-next" disabled={busy} onClick={() => onAsk(next[0])}>{next[0]}</button>}
       {!withheld && !talk && !code && <details className="answer-how"><summary>How I got this</summary><div>{rest}</div></details>}
       {!withheld && talk && <Notices notices={m.notices ?? []} />}

@@ -43,6 +43,7 @@ def ask(question, allowed=FILES, user="u1", **kw):
 @pytest.mark.parametrize("question,parts", (
     (TYPED, {"library": ["contracts"], "today": True}),
     ("are my contracts organised and searchable, and what do I have to do today", {"library": ["contracts"], "today": True}),
+    ("are my contracts in the library searchable", {"library": ["contracts"]}), ("are my contract documents searchable", {"library": ["contracts"]}),
     ("what do i have to do today", {"today": True}), ("what are my tasks today", {"today": True}),
     ("give me latest news of our project and what i have to do today", {"today": True, "news": True}),
     ("also tell em zorvo news priejct nwews", {"news": True}), ("news about the zorvo gas project", {"news": True}),
@@ -53,7 +54,9 @@ def test_known_questions_are_read_typing_mistakes_included(question, parts):
 
 
 @pytest.mark.parametrize("question", (
-    "", "hello", "open ones", "the closed ones", "views", "are welding contracts searchable", "who has to do what today", chat_quick.DECIDE_ASK, "search my contracts for penalties", "what is due today",
+    "", "hello", "open ones", "the closed ones", "are my ISO standards searchable", "are my IFC documents searchable", "are my HVDC contracts searchable",
+    "what is new in project 4 this week", "what do i have to do today on job 5", "is my library unorganised", "are my contacts searchable",
+    "what is new in the app and what do i have to do next week", "any news on the warranty", "any news on the leak", "views", "are welding contracts searchable", "who has to do what today", chat_quick.DECIDE_ASK, "search my contracts for penalties", "what is due today",
     "what tq do i have to do today", "what must the contractor do now", "what do our contracts say about work", "what do i have to do today for CFC-101",
     "how do i search documents", "what is the latest standard", "what is a gate valve", "any news from the contractor", "any news on the delay penalties",
     "news about the valve datasheet", "news on CFC 12", "any news about ahmed and what do i have to do today for welding", "what must we do first in the gas field project",
@@ -64,12 +67,13 @@ def test_a_word_that_could_be_a_condition_leaves_the_question_to_the_others(ques
 
 def test_the_figures_are_the_registers_and_the_pages_own(files):
     library, today = ask(TYPED)["quick"]["parts"]
-    assert library["head"] == "Mostly yes: 2 of 3 files of your contracts can be searched."
+    assert library["head"] == "Mostly: 2 of 3 files of your contracts can be searched."
     said = " ".join(p["text"] for p in library["points"])
     assert "1 cannot be searched." in said and "2 files share 1 number with another file. A person must say which one is in force." in said
     assert today["head"] == "Start today with the 2 late contractor questions."
     assert [p["text"] for p in today["points"]] == [
-        "2 contractor questions are late: TQ-9053, CFC-7. The longest is 4 days late.", "1 contractor question is due today.", "3 replies are written and wait for an engineer to check."]
+        "2 contractor questions are late: TQ-9053, CFC-7. The longest is 4 days late.", "1 contractor question is due today.", "3 replies are written and wait for an engineer to check.",
+        "2 approved replies have no sending recorded: check first whether a reply already went out."]
     assert today["points"][0]["to"] == "/technicalQueries?show=overdue"
 
 
@@ -79,7 +83,7 @@ def test_new_this_week_counts_what_came(files):
 
 
 @pytest.mark.parametrize("question,mine", (
-    ("wich reviews are not singed", True), ("show me all reviews waiting for a signature", True), ("how many unsigned reviews", True), ("which reviews are signed", False),
+    ("wich reviews are not singed", True), ("show me all reviews waiting for a signature", True), ("how many unsigned reviews", True), ("which reviews are signed", False), ("which reviews are not assigned", False), ("which reviews do not need a signature", False), ("how do i sign a review", False), ("how many reviews wait for me to sign", False),
     ("which valve reviews are not signed", False), ("which letters are not signed", False), ("which reviews are not signed by the contractor", False), ("review the pump datasheet", False),
 ))  # fmt: skip
 def test_the_reviews_that_wait_for_a_signature_are_the_dashboards_own(files, monkeypatch, question, mine):
@@ -95,8 +99,21 @@ def test_the_reviews_that_wait_for_a_signature_are_the_dashboards_own(files, mon
         assert ask(question) is None
 
 
+def test_open_work_is_never_called_nothing(files):
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET due_at='2027-01-03' WHERE id='q09'")
+        conn.execute("DELETE FROM query_drafts")
+        conn.execute("UPDATE technical_queries SET status='received', due_at=NULL WHERE id NOT IN ('q09')")
+    (part,) = ask("what do i have to do today")["quick"]["parts"]
+    assert part["head"].startswith("Nothing is late or due today") and "10 contractor questions are still open. The next is due in 10 days." in part["points"][0]["text"]
+
+
+def test_news_with_the_web_search_switched_on_goes_its_own_way(files):
+    assert ask("project news", web=True) is None and ask("what do i have to do today", web=True)
+
+
 def test_what_a_person_may_not_open_or_see_is_not_counted(files):
-    assert ask("are my contracts searchable", allowed=("c1", "s1"))["quick"]["parts"][0]["head"] == "Yes: 1 of 1 file of your contracts can be searched."
+    assert ask("are my contracts searchable", allowed=("c1", "s1"))["quick"]["parts"][0]["head"] == "Yes, the one file of your contracts can be searched."
     assert ask("are my contracts searchable", allowed=())["quick"]["parts"][0] == {"head": "I find no contracts that you may open in the app.", "points": []}
     assert "9099" not in str(ask("what do i have to do today")) and "Nothing waits" in ask("what do i have to do today", user=None)["quick"]["parts"][0]["head"]
 
@@ -108,7 +125,7 @@ def test_a_question_without_a_deadline_is_said_and_news_is_never_guessed(files):
     assert news["answer"].startswith(f"**{chat_quick.NO_NEWS}**") and news["quick"]["next"]["ask"] == chat_quick.NEW_ASK and news["passages"] == []
 
 
-@pytest.mark.parametrize("question,starts", ((TYPED, "**Mostly yes"), ("hi", "Hello! What would you like to know?")))
+@pytest.mark.parametrize("question,starts", ((TYPED, "**Mostly: 2 of 3"), ("hi", "Hello! What would you like to know?")))
 def test_in_chat_no_model_is_asked_and_the_answer_reopens(files, monkeypatch, question, starts):
     def never(*a, **k):
         raise AssertionError("a model was asked")
@@ -164,6 +181,10 @@ def test_a_letter_seen_only_in_part_is_said(files):
     ("It is so [S27 Schedule Z and its Attachments].", "It is so [S27]."),
     ("It is so [S1, S2].", "It is so [S1] [S2]."),
     ('It is so [S1 "one two three", S2 "four five six"].', 'It is so [S1 "one two three"] [S2 "four five six"].'),
+    ('So [S1 "one two three" and "four five six"].', 'So [S1 "one two three"] [S1 "four five six"].'),
+    ('So [S1, S2 "one two three"].', 'So [S1] [S2 "one two three"].'),
+    ("So [S4 SS316 datasheet], [S5 CLASS3 pipe], [S1-S3].", "So [S4], [S5], [S1] [S2] [S3]."),
+    ('"type A", S2 "grade five" steel [S1]', '"type A", S2 "grade five" steel [S1]'),
     ("It is so [S17 [X] Process; [X] Piping].", "It is so [S17]."),
     ('It is so [S17 "[X] Invented box ticked"].', 'It is so [S17 "X Invented box ticked"].'),
     ("No mark here [see note].", "No mark here [see note]."),
@@ -194,12 +215,35 @@ def test_an_older_revision_stands_last_and_is_named(files, monkeypatch):
     assert "older revision" in run.label(db.connect(), "c1") and "older revision" not in run.label(db.connect(), "c2")
 
 
-@pytest.mark.parametrize("sentence,label", (
-    ("So plan for 30 days.", answer_sections.INTERPRETATION),  # its figure stands in the source the part quotes
-    ("So plan for 45 days.", answer_sections.UNVERIFIED),
+PAGE = [{"document_id": "c1", "filename": "Invented", "page_start": 1, "page_end": 1, "text": "The notice is given within 30 days of the event."}]
+PROVED = 'Notice is due within 30 days [S1 "within 30 days of the event"].'
+
+
+@pytest.mark.parametrize("sentence", (
+    "So plan for 45 days.", "The penalty is 30% per day.", "Notice is not required within 30 days.", "The Contractor shall indemnify COMPANY for all losses without limit.",
 ))  # fmt: skip
-def test_a_sentence_without_its_own_quote_is_a_reading_only_when_the_quoted_source_holds_its_figures(sentence, label):
+def test_only_the_line_without_a_source_is_unconfirmed(sentence):
+    def labels(text):
+        clean, checked, _claims, _removed = answer.verify_claims(f"[Evidence: verified contract fact]\n{text}", PAGE, evidence_labels=True)
+        return [(s["label"], clean.split("\n")[s["line"]]) for s in checked["evidence_labels"]["sections"]]
+
+    proved, doubt, again = labels(f"- {PROVED}\n- {sentence}\n- {PROVED}")
+    assert proved[0] == again[0] == answer_sections.CONTRACT and doubt == (answer_sections.UNVERIFIED, f"- {sentence}")
+    ((label, _line),) = labels(f"{PROVED} {sentence}")  # in one line with it: the whole line is in doubt
+    assert label == answer_sections.UNVERIFIED
+    assert len(labels(f"- {PROVED}\n- {PROVED}\n\n{PROVED}")) == 1  # nothing wrong: one part, one label
+
+
+def test_a_quote_that_is_not_there_still_makes_the_whole_part_unconfirmed():
     page = [{"document_id": "c1", "filename": "Invented", "page_start": 1, "page_end": 1, "text": "The notice is given within 30 days of the event."}]
-    text = f'[Evidence: verified contract fact]\nNotice is due within 30 days [S1 "within 30 days of the event"]. {sentence}'
+    text = '[Evidence: verified contract fact]\nNotice must be sent by post [S1 "within 30 days of the event" and "sent by registered post only"].'
     (section,) = answer.verify_claims(text, page, evidence_labels=True)[1]["evidence_labels"]["sections"]
-    assert section["label"] == label
+    assert section["label"] == answer_sections.UNVERIFIED
+
+
+def test_a_paper_the_gate_holds_back_is_not_named_by_the_note(files, monkeypatch):
+    seen = [{"document_id": "c1", "page_start": 2, "page_end": 2, "text": "x"}]
+    monkeypatch.setattr(chat_tools, "_dispatch", lambda *a, **k: (chat_tools.ToolRun("search_documents", {}, "Searched", True, list(seen)), None))
+    kw = {"allowed_document_ids": frozenset(FILES), "pages_used": []}
+    assert "document c1 has 3 pages" in chat_tools.dispatch("search_documents", {}, may_send=lambda ids: ids, **kw)[0].caveat
+    assert "c1" not in chat_tools.dispatch("search_documents", {}, may_send=lambda ids: set(), **kw)[0].caveat

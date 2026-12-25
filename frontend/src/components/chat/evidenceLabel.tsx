@@ -78,10 +78,13 @@ export function EvidenceLabel({ label, why }: PlacedLabel) {
   );
 }
 
+const SUMMARY = { kind: "summary" };
+
 export const UNCONFIRMED: EvidenceClass = "unverified, needs confirmation";
 
-/** The labels where they are read: a doubt stands before its part, every other label after it, and one that repeats is said once, at the
- *  end of its last part. `blocks` in the order they are drawn. */
+/** The labels where they are read: after the part they speak of, every one of them, so no label is read as the next part's; one that repeats is
+ *  said once, at the end of its last part. An opening nobody labelled, with labelled parts after it, is the AI's own summing-up and says so.
+ *  `blocks` in the order they are drawn. */
 export function quietLabels<B extends { kind: string }>(blocks: readonly B[]): B[] {
   type Evidence = B & PlacedLabel;
   const parts: { label: Evidence | null; body: B[] }[] = [{ label: null, body: [] }];
@@ -90,8 +93,7 @@ export function quietLabels<B extends { kind: string }>(blocks: readonly B[]): B
     else parts[parts.length - 1].body.push(b);
   }
   return parts.flatMap(({ label, body }, i) => {
-    if (!label) return body;
-    if (label.label === UNCONFIRMED) return [label, ...body];
+    if (!label) return parts.length > 1 && body.some((b) => b.kind !== "heading") ? [...body, SUMMARY as unknown as B] : body;
     return parts[i + 1]?.label?.label === label.label ? body : [...body, label];
   });
 }

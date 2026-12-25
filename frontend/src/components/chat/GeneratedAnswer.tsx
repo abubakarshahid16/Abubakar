@@ -23,7 +23,9 @@ export const MODEL_WORDS_LABEL = (_model?: string | null) => "Written by the AI,
 
 /** The numbers of the sources an answer names in its text or was checked against. */
 export function usedSources(text: string, cited: readonly number[] = []): ReadonlySet<number> {
-  return new Set([...cited, ...[...text.matchAll(/\[S(\d{1,3})/g)].map((m) => Number(m[1]))]);
+  // every number at the start of a mark: "[S1, S2]" names two; "S5" inside quoted words names none
+  const marks = [...text.matchAll(/\[(S\d{1,3}(?:\s*(?:,|;|&|and)\s*S\d{1,3})*)/g)].map((m) => m[1]);
+  return new Set([...cited, ...marks.flatMap((m) => [...m.matchAll(/S(\d{1,3})/g)].map((n) => Number(n[1])))]);
 }
 
 export function GeneratedAnswer({

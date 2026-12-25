@@ -255,7 +255,9 @@ def test_e2_a_verified_section_with_an_uncited_figure_is_relabelled_not_deleted(
         + "\nIt must also include 12 hold points."
     )
     assert "It must also include 12 hold points." in result[0] and result[3] == 0
-    assert labelled(result)[0][:2] == (
+    proved, doubt = labelled(result)  # the line with the figure is a section of its own (25 Dec 2026): the line above keeps what it proved
+    assert proved[:2] == (answer_sections.CONTRACT, None)
+    assert doubt[:2] == (
         UNVERIFIED,
         "the AI labelled it verified contract fact; " + answer_sections.WHY_UNCITED,
     )
@@ -317,10 +319,9 @@ def test_e3_failed_quotes_keep_their_words_never_the_quote_or_the_citation():
     assert result[3] == 1 and [d["why"] for d in result[4]] == [
         "cites a source number that does not exist"
     ]
-    assert (
-        result[1]["evidence_labels"]["unconfirmed"] == 1
-        and labelled(result)[0][0] == UNVERIFIED
-    )
+    # each line answers for itself (25 Dec 2026): the first quote stands on its page, the second does not
+    assert [s[0] for s in labelled(result)] == [answer_sections.INTERPRETATION, UNVERIFIED]
+    assert result[1]["evidence_labels"]["unconfirmed"] == 1
 
 
 def test_e3_a_removed_citation_leaves_no_dangling_words():

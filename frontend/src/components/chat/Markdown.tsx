@@ -294,6 +294,7 @@ export function Markdown({
       {blocks.map((b, i) => {
         if (b.kind === "visual") return <WideBlock key={i} label={blockTitle(b.visual, b.raw)} render={() => <VisualBlock kind={b.visual} raw={b.raw} passages={passages} checks={visualChecks} onCite={onCite} />} />;
         if (b.kind === "rule") return <hr key={i} />;
+        if ((b.kind as string) === "summary") return <p key={i} className="answer-basis text-slateish-400">AI summary of the points below, to be checked</p>;
         if (b.kind === "evidence") return <EvidenceLabel key={i} label={b.label} why={b.why} />;
         if (b.kind === "code") return <pre key={i} className="overflow-x-auto whitespace-pre-wrap rounded bg-ink-800 p-2 text-xs">{b.text}</pre>;
         if (b.kind === "heading") {
