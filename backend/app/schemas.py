@@ -1741,6 +1741,8 @@ class Me(BaseModel):
     display_name: str
     roles: list[str]
     session_expired_notice: bool = False  # a display switch, not a grant
+    #: The system owner: the only one who sees the engine and says who is an administrator (`system_owner`).
+    is_system_owner: bool = False
 
 
 class AuthStatus(BaseModel):
@@ -4448,6 +4450,7 @@ class AdminUser(BaseModel):
     email: str
     disciplines: list[str]
     is_admin: bool = Field(description="the admin capability, orthogonal to discipline")
+    is_system_owner: bool = Field(False, description="named as system owner: chooses the engine and who is an administrator")
     active: bool
     created_at: str | None = Field(None, examples=["2026-09-05T18:12:04Z"])
     last_login_at: str | None = Field(None, description="null when never signed in")
@@ -4530,6 +4533,12 @@ class AdminAccessChanged(BaseModel):
     discipline: str | None = None
     user_id: str | None = None
     still_shown_in: list[AdminStillShownIn] = []
+
+
+class AdminUserRights(BaseModel):
+    user_id: str
+    is_admin: bool
+    is_system_owner: bool
 
 
 class AdminUserTeams(BaseModel):

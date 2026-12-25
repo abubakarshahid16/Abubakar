@@ -367,6 +367,7 @@ def list_users() -> dict:
             # system does not grant.
             "is_admin": any(r["name"] == ADMIN_ROLE and r["kind"] == "capability"
                             for r in roles),
+            "is_system_owner": any(r["name"] == "system_owner" and r["kind"] == "capability" for r in roles),
             "active": bool(row["is_active"]),
             "created_at": _iso(row["created_at"]),
             "last_login_at": _iso(row["last_login_at"]),
@@ -420,6 +421,9 @@ def create_user(body: CreateUserRequest, actor: dict | None) -> dict:
 
     roles = [_resolve_discipline(name) for name in body.disciplines]
     if body.is_admin:
+        from . import system_owner
+
+        system_owner.check_may_make_admin(actor)
         # `kind = 'capability'` here too. Attaching whatever row is NAMED
         # admin let this route mint a user that `list_users` reports as
         # `"is_admin": true` while the enforcement layer treats them as an
@@ -498,6 +502,9 @@ def issue_password_reset(user_id: str, actor: dict | None) -> dict:
     ).fetchone()
     if row is None:
         raise _not_found()
+    from . import system_owner
+
+    system_owner.check_may_manage(user_id, actor)
 
     token = secrets.token_urlsafe(32)
     now = _now()
@@ -640,6 +647,10 @@ def deactivate_user(user_id: str, actor: dict | None) -> dict:
         raise _fail(409, CANNOT_DEACTIVATE_LAST_ADMIN,
                     "this is the only active administrator; grant the admin "
                     "capability to another account first")
+    from . import system_owner
+
+    system_owner.check_may_manage(user_id, actor)
+    system_owner.check_not_last(user_id)
 
     conn = connect()
     if conn.execute("SELECT 1 FROM users WHERE id = ?", (user_id,)).fetchone() is None:

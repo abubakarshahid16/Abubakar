@@ -553,11 +553,14 @@ def describe(user_id: str) -> dict | None:
             (user_id,),
         ).fetchall()
     ]
+    from . import system_owner
+
     return {
         "id": row["id"],
         "email": row["email"],
         "display_name": row["display_name"],
         "roles": roles,
+        "is_system_owner": system_owner.is_owner(user_id),
         "session_expired_notice": settings.session_expired_notice_enabled,
     }
 
