@@ -154,7 +154,9 @@ def test_a_run_cut_off_by_a_restart_has_used_a_try(monkeypatch):
             morning.run_once(SEVEN + timedelta(minutes=minutes))
         except SystemExit:
             continue
-    assert len(morning._runs(SEVEN.date(), "a")) == 3 and morning.last("a")["ended"] == morning.TROUBLE
+    assert len(morning._runs(SEVEN.date(), "a")) == 3
+    monkeypatch.setattr(morning, "CUT_OFF", timedelta(days=-99999))  # as seen an hour later
+    assert morning.last("a")["ended"] == morning.TROUBLE
 
 
 def ask_summary(**who):
