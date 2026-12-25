@@ -81,6 +81,8 @@ SCHEMA = {
 _lock = threading.Lock()
 _running: threading.Thread | None = None
 _failed: str | None = None
+#: Letters that gave no usable answer since the app started.
+_hard: set[str] = set()
 
 
 def ensure(conn) -> None:
@@ -94,40 +96,49 @@ def busy() -> bool:
 # ------------------------------------------------------------------------------------------------------------- what code holds
 
 
-#: Words that are a figure too ("one" is left out: "one valve" counts nothing anybody could get wrong).
+#: Words that are a figure, a share or a date too. "one valve" is none, "one month" is.
 _COUNTED = re.compile(
-    r"\d|\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thir(?:d|ty|teen)|four(?:ty|teen)|fort(?:y|ies|night)|fif(?:ty|teen)|six(?:ty|teen)"
-    r"|seven(?:ty|teen)|eight(?:y|een)|nine(?:ty|teen)|twent(?:y|ies)|hundreds?|thousands?|millions?|[bt]rillions?|dozens?|hal(?:f|ves)|quarters?"
-    r"|doubled?|tripled?|twice|per\s?cent|percent(?:age)?)\b|%",
+    r"\d|%|\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thir(?:ds?|ty|teen)|four(?:ty|teen)|fort(?:y|ies|nights?)|fif(?:ty|teen)|six(?:ty|teen)"
+    r"|seven(?:ty|teen)|eight(?:y|een)|nine(?:ty|teen)|twent(?:y|ies)|hundreds?|thousands?|millions?|[bt]rillions?|billions?|lakhs?|crores?|dozens?|couple|single"
+    r"|\w*(?:fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|teenth|tieth|hundredth|thousandth)s?|hal(?:f|ves)|quarters?|doubled?|tripled?"
+    r"|twice|per\s?cent|percent(?:age)?|january|february|march|april|june|july|august|september|october|november|december"
+    r"|(?:mon|tues|wednes|thurs|fri|satur|sun)days?"
+    r"|(?:one|an?)\s(?:[\w-]+\s)?(?:hour|day|week|month|year|dollar|euro|riyal|dinar|pound)s?)\b|(?<=\w\s)(?-i:May)\b",
     re.IGNORECASE,
 )
 #: Of the words around the copied ones, this many always stand with them, and at most so many, up to where a sentence ends.
-_ROUND, _ROUND_MOST = 4, 25
+_ROUND, _ROUND_MOST = 4, 40
 
 
-def _bare(word: str) -> str:
-    return unicodedata.normalize("NFKC", word).replace("\u2019", "'").strip(".,;:!?()[]{}\"'\u201c\u201d\u2018*_").lower()
+def _plain(word: str) -> str:
+    """A word only as it is compared, never as it is shown."""
+    text = unicodedata.normalize("NFKC", word).replace("\u2019", "'").strip(".,;:!?()[]{}\"'\u201c\u201d\u2018*_").lower()
+    return re.sub(r"[-\u00ad\u2010-\u2015\u2212]", "", text)
 
 
 def _in_the_letter(words: str, page: str) -> str | None:
-    """The copied words as the page prints them, with the words around them; None when they do not stand there whole and in order."""
-    said = [b for w in unicodedata.normalize("NFKC", words).split() if (b := _bare(w))]
-    if len(said) < 3:
+    """The copied words exactly as the page prints them, with the words around them; None when they do not stand there whole and in order."""
+    if len([w for w in words.split() if _plain(w)]) < 3:
         return None
-    for text in (page, re.sub(r"-\s*\n\s*", "", page), re.sub(r"-\s*\n\s*", "-", page)):
-        there = [w for w in unicodedata.normalize("NFKC", text).split() if _bare(w)]
-        plain = [_bare(w) for w in there]
-        for at in range(len(plain) - len(said) + 1):
-            if plain[at : at + len(said)] != said:
-                continue
-            first, last = at, at + len(said)
-            while first > 0 and at - first < _ROUND_MOST and (at - first < _ROUND or there[first - 1][-1] not in ".;?!"):
-                first -= 1
-            end = last
-            while last < len(there) and last - end < _ROUND_MOST and (last - end < _ROUND or there[last - 1][-1] not in ".;?!"):
-                last += 1
-            return f"{'\u2026 ' if first else ''}{' '.join(there[first:last])}{' \u2026' if last < len(there) else ''}"
-    return None
+    said, there = "".join(_plain(w) for w in words.split()), page.split()
+    starts, ends, run = {}, {}, ""
+    for n, word in enumerate(there):
+        plain = _plain(word)
+        if plain:
+            starts[len(run)] = n
+            run += plain
+            ends[len(run)] = n + 1
+    at = run.find(said)
+    while at >= 0 and not (at in starts and at + len(said) in ends):  # a piece of a longer word or number
+        at = run.find(said, at + 1)
+    if at < 0:
+        return None
+    first, last = begin, end = starts[at], ends[at + len(said)]
+    while first > 0 and begin - first < _ROUND_MOST and (begin - first < _ROUND or there[first - 1][-1] not in ".;?!"):
+        first -= 1
+    while last < len(there) and last - end < _ROUND_MOST and (last - end < _ROUND or there[last - 1][-1] not in ".;?!"):
+        last += 1
+    return f"{'\u2026 ' if first else ''}{' '.join(there[first:last])}{' \u2026' if last < len(there) else ''}"
 
 
 def _line(answer: dict[str, Any], name: str, pages: list[str]) -> dict[str, Any] | None:
@@ -219,17 +230,20 @@ def _stamp(conn, document_id: str) -> int:
 
 def _run(todo: list[tuple[str, str]], actor: str | None) -> None:
     global _failed
-    shut = missed = in_a_row = 0
+    shut = missed = silent = 0
     for letter, document_id in todo:
         try:
             _read(letter, document_id, actor)
-            in_a_row = 0
+            silent = 0
+            _hard.discard(letter)
         except (claude_spend.DocumentNotApproved, sqlite3.IntegrityError):
             shut += 1  # blocked, not ready, or deleted meanwhile: nothing is kept, so the next press asks again
         except Exception as exc:  # noqa: BLE001 - said on the page; only the kind of fault is logged
             log.warning("a letter's two lines could not be made (%s)", type(exc).__name__)
-            missed, in_a_row = missed + 1, in_a_row + 1
-            if in_a_row == 2:  # one hard letter never holds up the others; two in a row, and the AI is away
+            _hard.add(letter)  # it comes last from now on, so it never holds up the others
+            missed += 1
+            silent = silent + 1 if isinstance(exc, claude_host.HostRefused) else 0
+            if silent == 2:
                 _failed = STOPPED
                 return
     if shut or missed:
@@ -255,7 +269,7 @@ def _kept(conn) -> dict[str, dict[str, Any]]:
 def _todo(rows: list[dict[str, Any]]) -> list[tuple[str, str]]:
     """The open letters still to read: on contract, money or claims first, then the latest past their date, then the oldest."""
     left = [r for r in rows if r["side"] != letters.OUT and r["state"] == letters.OPEN and r["document_id"] and not r["unread"] and not r["asks"]]
-    left.sort(key=lambda r: (r["kind"] != "contract", -r["days_late"], r["dated"] or ""))
+    left.sort(key=lambda r: (r["letter"] in _hard, r["kind"] != "contract", -r["days_late"], r["dated"] or ""))
     return [(r["letter"], r["document_id"]) for r in left]
 
 

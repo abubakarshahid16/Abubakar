@@ -9,18 +9,21 @@ import { plural } from "./letterWords";
 const AGAIN_MS = 5000;
 const NOT_SHOWN = "The AI could not show this in the letter\u2019s own words. Read the letter.";
 
-function Line({ line, documentId }: { line: LetterLine; documentId: string | null }) {
-  const page = documentId ? <a className="kit-link kit-nowrap" href={`/api/documents/${encodeURIComponent(documentId)}/original#page=${line.page}`} data-quote={line.words.replace(/^\u2026 | \u2026$/g, "")}>Page {line.page}</a> : null;
-  return <>{line.text ? <>{line.text}<br /></> : null}<Small>The letter: &ldquo;{line.words}&rdquo; {page}</Small></>;
+/** The letter's own words under the sentence, with their page. */
+function Words({ line, documentId }: { line: LetterLine; documentId: string | null }) {
+  return <>The letter: &ldquo;{line.words}&rdquo; {documentId ? <a className="kit-link kit-nowrap" href={`/api/documents/${encodeURIComponent(documentId)}/original#page=${line.page}`} data-quote={line.words.replace(/^\u2026 | \u2026$/g, "")}>Page {line.page}</a> : null}</>;
 }
+const shown = (key: string, name: string, line: LetterLine | null, documentId: string | null, none: string) => ({
+  key, name, value: line ? line.text ?? "See the letter\u2019s words" : none, missing: !line?.text, from: line ? <Words line={line} documentId={documentId} /> : undefined,
+});
 
 export function LetterAsksPart({ asks: a, documentId }: { asks: LetterAsks; documentId: string | null }) {
   return (
     <RecordPart title="In two lines">
       <Stack gap={3}>
         <Facts rows={[
-          { key: "asks", name: "They ask", value: a.asks ? <Line line={a.asks} documentId={documentId} /> : NOT_SHOWN, missing: !a.asks },
-          { key: "stake", name: "It can cost us", value: a.stake ? <Line line={a.stake} documentId={documentId} /> : a.stake_none ? "The letter names no cost, delay or claim." : NOT_SHOWN, missing: !a.stake },
+          shown("asks", "They ask", a.asks, documentId, NOT_SHOWN),
+          shown("stake", "It can cost us", a.stake, documentId, a.stake_none ? "The letter names no cost, delay or claim." : NOT_SHOWN),
         ]} />
         <Small>The AI&rsquo;s reading, to be checked by the contract person.{a.read < a.of ? ` It read the first ${a.read} of ${a.of} pages.` : ""}</Small>
       </Stack>

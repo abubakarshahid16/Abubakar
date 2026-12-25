@@ -41,6 +41,7 @@ def lane(storage, tmp_path, monkeypatch):  # noqa: F811 - the database first
     monkeypatch.setattr(claude_host, "queue_dir", lambda data_dir=None: root)
     monkeypatch.setattr(letter_asks, "_running", None)
     monkeypatch.setattr(letter_asks, "_failed", None)
+    monkeypatch.setattr(letter_asks, "_hard", set())
     host_queue.touch_alive(root)
     yield root
     if letter_asks._running:
@@ -127,7 +128,8 @@ def test_a_line_is_kept_only_when_its_words_stand_in_the_letter(change, asks, st
 
 @pytest.mark.parametrize(
     "said",
-    ["Pay 120,000 dollars.", "Pay a hundred thousand dollars.", "Fourteen days of delay.", "Twenty-five vendors.", "Half the price.", "A large percentage.", "Pay \u0661\u0662.", "Millions of cost."],
+    ["Pay 120,000 dollars.", "Pay a hundred thousand dollars.", "Fourteen days of delay.", "Twenty-five vendors.", "Half the price.", "A large percentage.", "Pay \u0661\u0662.", "Millions of cost.", "Reply by the fifteenth.", "Approve one month more.",
+     "Approve one extra month.", "A couple of weeks.", "A tenth of the price.", "Reply by Monday.", "Reply before the end of December.", "Reply before May.", "A lakh of cost."],
 )
 def test_a_figure_is_never_the_ais_own_only_the_letters_words_show_it(said):
     line = letter_asks.checked({**GOOD, "stake": said}, [_in("00016", "CLAIM", MONEY)])["stake"]
@@ -142,14 +144,19 @@ def test_a_figure_is_never_the_ais_own_only_the_letters_words_show_it(said):
         ("The later cost is 3. 5 million dollars.", "5 million dollars", "The later cost is 3. 5 million dollars."),
         ("This cost of 500 dollars is not claimed by us.", "cost of 500 dollars", "This cost of 500 dollars is not claimed by us."),
         ("We do not in any way claim here an extra cost.", "claim here an extra cost", "We do not in any way claim here an extra cost."),
-        ("A credit of -500 dollars is given and a de-\nlay too.", "is given and a delay", "A credit of -500 dollars is given and a delay too."),
-        ("First part. " + "word " * 40 + "the cost is ours " + "more " * 40, "the cost is ours", None),
+        ("A credit of -500 dollars is given and a de-\nlay too.", "is given and a delay", "A credit of -500 dollars is given and a de- lay too."),
+        # as printed: nothing is folded or joined in what is shown
+        ("The cost is USD 1\u00bd million for it.", "cost is USD 1\u00bd million", "The cost is USD 1\u00bd million for it."),
+        ("We claim USD 500,000\u00b2 for the pump.", "USD 500,000\u00b2 for the pump", "We claim USD 500,000\u00b2 for the pump."),
+        ("A delay of 10-\n20 days, due 2031-12-\n15 at site.", "delay of 10-20 days, due 2031-12-15", "A delay of 10- 20 days, due 2031-12- 15 at site."),
+        ("It costs - 500 dollars for us now.", "500 dollars for us", "It costs - 500 dollars for us now."),
+        ("First part. " + "word " * 60 + "the cost is ours " + "more " * 60, "the cost is ours", None),
     ],
 )
 def test_the_letters_words_are_shown_as_printed_with_the_words_around_them(page, copied, shown):
     got = letter_asks._in_the_letter(copied, page)
     if shown is None:
-        assert got.startswith("\u2026 word") and got.endswith("more \u2026") and len(got.split()) == 4 + 50 + 2
+        assert got.startswith("\u2026 word") and got.endswith("more \u2026") and len(got.split()) == 4 + 80 + 2
     else:
         assert got == shown
 
@@ -226,6 +233,25 @@ def test_a_paper_that_may_not_be_read_here_is_never_handed_over(app_answers):
             conn.execute("UPDATE documents SET status='failed' WHERE id='d00016'")
         letter_asks._read(MINE + "16", "d00016", None)
     assert seen == []
+
+
+@pytest.mark.parametrize("said", ["Approve one valve.", "It may cost more time.", "Accept a changed pump and its extra cost.", "Confirm the first revision."])
+def test_an_ordinary_sentence_is_shown(said):
+    assert letter_asks.checked({**GOOD, "asks": said}, [_in("00016", "CLAIM", MONEY)])["asks"]["text"] == said
+
+
+def test_two_hard_letters_come_last_at_the_next_press(monkeypatch):
+    for n in ("00016", "00017", "00018"):
+        _letter(n, f"CLAIM FOR COST {n}", MONEY)
+
+    def away(document_id, pages):
+        if document_id != "d00016":
+            raise claude_host.HostTimeout("no answer")
+        return letter_asks.checked(GOOD, pages), "invented"
+
+    monkeypatch.setattr(letter_asks, "_ask", away)
+    assert _press()[MINE + "16"]["asks"] is None and api._list(ALL())["asks_failed"] == letter_asks.STOPPED
+    assert _press()[MINE + "16"]["asks"]["asks"]
 
 
 def test_one_hard_letter_never_holds_up_the_others_and_nothing_is_kept_of_it(monkeypatch):
