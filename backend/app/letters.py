@@ -359,6 +359,20 @@ def _step(status: str | None) -> str | None:
     return WRITTEN if "sign" in (status or "").lower() else None
 
 
+def first_order(rows: list[dict]) -> list[dict]:
+    """The one order in which open letters are named first, on every page and by the assistant: contract, money and claims, then the most days
+    past the date, then the nearest date. Whoever puts another letter first says why beside it."""
+    return sorted(
+        rows,
+        key=lambda r: (
+            r["kind"] != "contract",
+            -r["days_late"],
+            r["due"] or "9999",
+            r["reference"],
+        ),
+    )
+
+
 def _links(files: dict, log: dict, decided: dict) -> dict[str, dict[str, str]]:
     """{letter: {reply: proposed / confirmed}}; a person's word goes before the log's, the log's before the printed number."""
     out: dict[str, dict[str, str]] = defaultdict(dict)

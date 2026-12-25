@@ -32,7 +32,7 @@ it("says what needs a reply first, keeps a written reply that is not sent apart,
   expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("2 contractor letters past their date still wait for an answer");
   expect(screen.getByText("1 has no reply yet")).toBeTruthy();
   expect(screen.getByText(/1 more needs a reply; for it no known date has passed/)).toBeTruthy();
-  expect(screen.getByTestId("letters-written-line").textContent).toBe("1 more has a written reply that is not signed and sent. The contractor still has no answer, and it is past the date.");
+  expect(screen.getByTestId("letters-written-line").textContent).toBe("1 more has a written reply that is not signed and sent.");
   expect(subjects()).toEqual(["Matter 16", "Matter 15"]);
   for (const [filter, count] of [["late", 1], ["confirm", 1], ["written", 1], ["done", 1], ["ours", 1], ["all", 6]] as const) {
     fireEvent.click(screen.getByTestId(`letters-${filter}`));
@@ -118,6 +118,21 @@ it("written replies alone keep their card, and the one letter is not told as two
   expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("1 contractor letter past its date still waits for an answer");
   expect(screen.getByTestId("letters-written-line").textContent).toMatch(/^1 has a written reply/);
   expect(screen.getByRole("heading", { name: "Get 1 written reply signed and sent" })).toBeTruthy();
+});
+
+it("a reply that is there comes before the one the app could write, and a text the app does not hold is said", async () => {
+  const away = { letter: "XYZ-AB-PKG9-L-7-31", reference: "XYZ-AB-PKG9-L-0007-31", link: "confirmed" as const, step: "Reply written, not sent", document_id: null };
+  api.list.mockImplementation(() => ok({ ...DATA, rows: [letter(15), letter(20, { state: "Reply written, not sent", days_late: 9, replies: [away] })] }));
+  render(<LettersList />);
+  const card = (await screen.findByRole("heading", { name: "Get 1 written reply signed and sent" })).closest("li")!;
+  expect(card.textContent).toContain("Its text is not in the app: load the file first.");
+  fireEvent.click(within(card).getByRole("button", { name: "L-20" }));
+  expect(screen.getByTestId("letters-written").getAttribute("aria-pressed")).toBe("true"); // the record and the list are the same letter's
+  expect(subjects()).toEqual(["Matter 20"]);
+  expect(screen.getByText(/Its text is not in the app: .* Load its file at the foot of this page/)).toBeTruthy();
+  const press = await screen.findByRole("button", { name: "Write one to compare" });
+  expect(screen.getByRole("heading", { name: "Replies" }).compareDocumentPosition(press) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Write the reply" })).toBeNull();
 });
 
 it("a letter only the log knows says so and cannot be opened", async () => {

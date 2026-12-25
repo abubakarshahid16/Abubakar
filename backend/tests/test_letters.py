@@ -787,3 +787,23 @@ def test_who_may_not_open_a_letter_gets_nothing_of_it_from_the_assistant():
     assert given("u3", False, set()) == ""
     nobody = access.AccessScope("u3", frozenset())
     assert assistant_opening._waiting(nobody, TODAY) == ([], []) and A not in str(chat_quick.beside("letters", nobody))
+
+
+def test_open_letters_are_named_first_in_one_order_everywhere():
+    def row(n, kind, late, due):
+        return {"reference": n, "kind": kind, "days_late": late, "due": due}
+
+    rows = [
+        row("L-4", "access", 41, "2031-01-01"),
+        row("L-3", "contract", 0, None),
+        row("L-2", "contract", 0, "2031-03-01"),
+        row("L-1", "contract", 9, "2031-02-01"),
+        row("L-0", "contract", 9, "2031-02-01"),
+    ]
+    assert [r["reference"] for r in letters.first_order(rows)] == [
+        "L-0",
+        "L-1",
+        "L-2",
+        "L-3",
+        "L-4",
+    ]

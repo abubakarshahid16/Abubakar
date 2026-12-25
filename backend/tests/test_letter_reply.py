@@ -577,7 +577,7 @@ def test_a_persons_name_in_a_letter_stays_as_it_is():
 def test_contract_and_money_come_first_then_the_latest(ai, monkeypatch):
     got = []
     row = {"document_id": "d", "unread": False, "draft": None, "side": "in", "state": letters.OPEN, "dated": None}
-    rows = [{**row, "letter": n, "kind": k, "days_late": d} for n, k, d in (("a", "technical", 30), ("b", "contract", 0), ("c", "staff", 40), ("d", "contract", 5))]
+    rows = [{**row, "letter": n, "reference": n, "due": None, "kind": k, "days_late": d} for n, k, d in (("a", "technical", 30), ("b", "contract", 0), ("c", "staff", 40), ("d", "contract", 5))]
     monkeypatch.setattr(api, "_list", lambda _s: {"rows": rows})
     monkeypatch.setattr(letter_reply, "start", lambda todo, _u: got.extend(r["letter"] for r in todo))
     api.write_letters(api.WriteIn(which="open"), ALL())

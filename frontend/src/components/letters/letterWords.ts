@@ -72,8 +72,8 @@ export function finds(words: string, x: Letter): boolean {
   return words.toLowerCase().split(/\s+/).every((w) => hay.includes(w));
 }
 
-/** Most days past the date first, then the nearest date; the rest keeps the server's order (newest first). */
-export const byUrgency = (a: Letter, b: Letter) => b.days_late - a.days_late || (a.due ?? "9999").localeCompare(b.due ?? "9999");
+/** Most days past the date first, then the nearest date; then the number; the server's `first_order`. */
+export const byUrgency = (a: Letter, b: Letter) => b.days_late - a.days_late || (a.due ?? "9999").localeCompare(b.due ?? "9999") || a.reference.localeCompare(b.reference);
 
 export const dueDay = (x: Letter) => x.due ? formatDay(x.due) : x.soon ? "Soon, no day given" : "No date given";
 export const daysLate = (x: Letter) => `${x.days_late} day${x.days_late === 1 ? "" : "s"} late`;
