@@ -37,8 +37,8 @@ export function answersLine(models: { answer_model: string; answer_model_reachab
   const name = (models.answer_model || "").trim();
   if (!name) return "Answers: no AI is set up on this computer.";
   return models.answer_model_reachable
-    ? "Answers: Claude, through the Claude app. This computer only reads and searches."
-    : "Answers: Claude, through the Claude app. The reading and search program on this computer is not running right now.";
+    ? "Answers: the AI. This computer only reads and searches."
+    : "Answers: the AI. The reading and search program on this computer is not running right now.";
 }
 
 /** Whose documents the figures cover, said under the classic Dashboard's title and behind a fold here. */

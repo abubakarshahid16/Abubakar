@@ -37,6 +37,7 @@ from typing import Any
 
 import httpx
 
+from . import ai_words
 from . import technical_query_return as R
 from .db import connect
 
@@ -413,15 +414,20 @@ _PLAIN_WORDS = (("The app only compares words and found no match.", "The app did
 NOTES_FOR_YOU, PAPERS = "Notes for you, not for the contractor", "The papers behind the marks"
 
 
+def _ai(lines: list[str]) -> list[str]:
+    """The app's own lines name "the AI"; the question, the reply and the papers' names stay word for word."""
+    return [ai_words.written(x) for x in lines]
+
+
 def sections(item: dict[str, Any], made: dict[str, Any], points: list[str], check: list[str]) -> list[tuple[str, list[str], bool]]:
     """The mail in order: (heading, its lines, a numbered list?). One home for the text and the HTML of it."""
     from .technical_query_auto import working
 
     latest, out = item["drafts"][-1], []
     if points:
-        out.append(("Decide these points", points, True))
+        out.append(("Decide these points", _ai(points), True))
     if check:
-        out.append(("Look at these sentences first", check, True))
+        out.append(("Look at these sentences first", _ai(check), True))
     out.append(("How to answer", [
         "Answer this e-mail. " + ("Write what you decide on each point, and anything else that is wrong." if points else "Write OK if everything is right, or write what is wrong."),
         "Your answer is shown beside this reply in the app. The contractor has not received anything: the app never writes to a contractor.",
@@ -433,7 +439,7 @@ def sections(item: dict[str, Any], made: dict[str, Any], points: list[str], chec
     out.append(("The question", [x.strip() for x in question.split("\n") if x.strip()] or ["See the attached form."], False))
     out.append((f"The reply (version {latest['version']})", [t for p in made["paras"] if (t := p.text().strip())], False))
     if notes := [n for n in _notes(latest) if n not in points and n not in check]:
-        out.append((NOTES_FOR_YOU, notes, True))
+        out.append((NOTES_FOR_YOU, _ai(notes), True))
     if papers := _sources(item, [x for _heading, lines, _numbered in out for x in lines]):
         out.append((PAPERS, papers, False))
     return out
@@ -470,7 +476,7 @@ def as_html(kind: str, item: dict[str, Any], made: dict[str, Any], points: list[
     about = technical_query_about.line(item) or str(item.get("title_short") or item.get("subject") or "")
     return technical_query_check_mail_page.page(
         above=ABOVE, kind=kind, name=name, ref_type=str(item.get("ref_type") or "").upper(), about=textwrap.shorten(R._header(about, 5000), 300, placeholder=" \u2026"), due=(said.get("Answer due") or [None])[0],
-        how=[*said["How to answer"], *([REVISIONS] if REVISIONS in check else [])], points=mine, check=[x for x in [*(p for p in points if p not in mine), *check] if x != REVISIONS], question=said["The question"], paras=made["paras"], version=latest["version"],
+        how=[*said["How to answer"], *([REVISIONS] if REVISIONS in check else [])], points=_ai(mine), check=[x for x in _ai( [*(p for p in points if p not in mine), *check]) if x != REVISIONS], question=said["The question"], paras=made["paras"], version=latest["version"],
         notes=said.get(NOTES_FOR_YOU, []), papers=said.get(PAPERS, []))  # fmt: skip
 
 

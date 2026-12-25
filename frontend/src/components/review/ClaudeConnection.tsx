@@ -46,13 +46,13 @@ export function ClaudeConnection({ isAdmin, runId }: { isAdmin?: boolean; runId?
   if (!seen || !seen.enabled) return null;
   return (
     <div data-testid="claude-connection">
-      <Row gap={2} label="Claude on this computer">
-        <StatusChip word={seen.connected ? "Claude connected" : "Claude not connected"} />
+      <Row gap={2} label="The AI">
+        <StatusChip word={seen.connected ? "Connected" : "Not connected"} />
         <Small>{seen.words}</Small>
         {!controls ? null : seen.connected ? (
           <LinkButton tone="action" size="sm" disabled={busy} onClick={() => void press("disconnect")}>Disconnect</LinkButton>
         ) : (
-          <Button variant="secondary" size="sm" disabled={busy} onClick={() => void press("connect")}>Connect Claude</Button>
+          <Button variant="secondary" size="sm" disabled={busy} onClick={() => void press("connect")}>Connect the AI</Button>
         )}
       </Row>
       {typeof seen.engine_words === "string" && seen.engine_words ? (

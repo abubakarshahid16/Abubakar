@@ -893,7 +893,7 @@ def ask(
     asker_unrestricted: bool = False,
     query_id: str | None = None,
     analyst: bool = False,
-    facts: str = "",
+    facts: str | None = None,
 ) -> dict:
     """Answer a question inside a conversation and persist both turns.
 
@@ -1254,7 +1254,7 @@ def ask(
     # which are overdue, what needs me, where TQ-9001 stands) is answered by code from the TQ and CFC page's own rows, before any model.
     asks_the_app = continuation is None and explain_of is None and not document_ids and document_id is None
     # "what should I decide today" asks for judgement, not a count: the panel's analyst first, the count only when it cannot answer
-    deciding = asks_the_app and analyst and app_turn is not None and chat_analyst.enabled() and (bool(facts) or chat_analyst.DECIDES.search(original) is not None)
+    deciding = asks_the_app and analyst and app_turn is not None and chat_analyst.enabled() and (facts is not None or chat_analyst.DECIDES.search(original) is not None)
 
     def from_the_records():
         return chat_queries.answer(
@@ -1270,7 +1270,7 @@ def ask(
     # what a manager asks every day and code knows whole (is it searchable, what to do today, what is new) comes at once, before any model
     quick = chat_quick.answer(typed, allowed=allowed_document_ids, attachments=query_attachment_ids, user_id=conversation.get("owner_user_id"),
                               is_admin=include_unowned_records, web=web,
-                              alone=query_id is None and user_message["ordinal"] <= 1) if asks_the_app and not facts and of_open_query is None and not routed.get("command") else None  # fmt: skip
+                              alone=query_id is None and user_message["ordinal"] <= 1) if asks_the_app and facts is None and of_open_query is None and not routed.get("command") else None  # fmt: skip
     counted = quick or of_open_query or (from_the_records() if asks_the_app and not open_query and not deciding else None)
     kept = None
     if counted is not None and counted.get("part_unread") and analyst and app_turn is not None and chat_analyst.enabled():

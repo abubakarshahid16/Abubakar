@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ReviewRunSummary } from "../../../types/api";
-import { AI_STEP_DEFAULTS, NOT_RECORDED, clauseFacts, defaultLine, durationLabel, durationSeconds, pageFacts, pagesMeaning, uncheckedShare } from "./howData";
+import { AI_STEP_DEFAULTS, NOT_RECORDED, clauseFacts, defaultLine, durationLabel, durationSeconds, pageFacts, pagesMeaning, uncheckedShare, plainAi } from "./howData";
 
 const base = { review_run_id: "r", submittal_document_id: "d", equipment_tags: [], status: "completed",
   standards_in_scope: 0, findings_total: 0, by_status: {}, recommended_code: null, recommended_reason: null,
@@ -169,4 +169,10 @@ describe("OCR counts", () => {
     expect(pageFacts(noLedger).ocrDone.value).toBeNull();
     expect(NOT_RECORDED).toBe("not recorded");
   });
+});
+
+it("words the server already cleaned are never taken for the AI on this computer (25 Dec 2026)", () => {
+  expect(plainAi("the AI, the AI")).toBe("the AI");
+  expect(plainAi("claude-opus-4-8, claude-sonnet-4-8")).toBe("the AI");
+  expect(plainAi("the AI on this computer (invented:9b)")).toBe("the AI on this computer (earlier version)");
 });

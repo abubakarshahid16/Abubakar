@@ -217,7 +217,7 @@ export interface ReadyState {
 }
 
 /** The note of a reply the Claude app was asked for and did not write (`technical_query_app_draft.NOT_WRITTEN`), with its reason. */
-export const notWritten = (r: ReadyState | null | undefined): boolean => !!r?.draft_note?.startsWith("The Claude app did not write the reply");
+export const notWritten = (r: ReadyState | null | undefined): boolean => !!r?.draft_note?.startsWith("The AI did not write the reply");
 
 /** One plain line on where the sources and the draft stand (builder A's `ready`), or null when nothing is under way. */
 export function readyLine(r: ReadyState | null | undefined): string | null {
@@ -226,7 +226,7 @@ export function readyLine(r: ReadyState | null | undefined): string | null {
   if (r.evidence === "refreshing") return "Finding the sources for this question. The reply follows.";
   if (r.draft === "refreshing") return "Writing the reply from the sources found.";
   if (r.evidence === "failed") return "The sources could not be found. Try Find the sources again.";
-  if (r.draft === "waiting_app") return r.draft_note ?? "Waiting for the Claude app to write the reply.";
+  if (r.draft === "waiting_app") return r.draft_note ?? "Waiting for the AI to write the reply.";
   if (r.draft === "not_written") return r.draft_note ? `No reply was written: ${r.draft_note}.` : "No reply was written.";
   if (r.draft === "ready" && r.draft_old) return `A new reply was not written: ${r.draft_note ?? "see the note below"}. The reply below is an older one.`;
   if (r.draft === "ready" && notWritten(r)) return `A new reply was not written: ${r.draft_note}. The reply below stays as it was.`;

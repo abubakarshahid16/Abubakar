@@ -587,17 +587,17 @@ export function ChatView({
   }, [messages]);
 
   const explainNote = claude
-    ? "Claude writes it from these parts of pages, usually within half a minute — the quotation above is already the answer."
+    ? "The AI writes it from these parts of pages, usually within half a minute — the quotation above is already the answer."
     : undefined;
   const explainingNote = "The explanation is written below as it arrives.";
 
   // ONE LINE (owner, 7 Dec 2026): the check-the-source line; who answered and what leaves the computer sit behind the info icon
   const footerDetail = model === "claude" && claudeViaApp
-    ? "Answered by the Claude app on this computer. It can read the documents you may open."
+    ? "Answered by the AI. It can read the documents you may open."
     : model === "claude"
-      ? "Claude receives this question and only the documents you selected for this request. With no selected documents, no document content leaves this computer. Anthropic may keep requests for up to 30 days, with some exceptions."
+      ? "The AI receives this question and only the documents you selected for this request. With no selected documents, it reads no document."
       : model === "local"
-        ? "Answered by the AI on this computer (earlier version). Your question is not sent to Claude."
+        ? "Answered by the AI on this computer (earlier version). Your question stays on this computer."
         : null;
   const footer = (
     <p className="tight-targets-xs mt-0.5 text-center text-xs leading-4 text-slateish-500" data-testid="chat-footer">
@@ -677,7 +677,7 @@ export function ChatView({
   const brief = useAssistantBrief(technicalQueries && empty && !offline);
   // no engine can answer: say what still works instead of what is broken
   const offNote = technicalQueries && models && models.models.length > 0 && !models.models.some((m) => m.available)
-    ? "Counts and lists work now. Questions about what a document says need Claude, which is not connected now." : undefined;
+    ? "Counts and lists work now. Questions about what a document says need the AI, which is not connected now." : undefined;
 
   const composer = (hero: boolean) => (
     <>

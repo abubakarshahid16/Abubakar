@@ -194,7 +194,7 @@ def _papers(card: dict[str, Any], analysis: dict[str, Any]) -> list[dict[str, An
 def _answered(card: dict[str, Any]) -> list[str]:
     """The questions a card speaks of that KJO has answered already: said on the card, whatever its words advise."""
     if "answered" in card:  # a reading of the morning of 25 Dec 2026 kept too many: only what the card shows counts
-        seen = {*(q["ref"] for q in card["questions"]), *chat_analyst.named_in(f"{card['title']} {card.get('text') or ''} {card.get('tag') or ''}")}
+        seen = {*(q["ref"] for q in card["questions"]), *chat_analyst.named_in(f"{card['title']} {card.get('text') or ''} {card.get('tag') or ''} {card.get('short') or ''} {card.get('do') or ''}")}
         return [s for s in card["answered"] if s.upper() in {n.upper() for n in seen}]  # `named_in` writes in capitals
     return sorted(q["ref"] for q in card["questions"] if q.get("status") in chat_analyst.ANSWERED)  # a reading made before the card kept them
 
@@ -221,7 +221,7 @@ def shown(scope: AccessScope, about: Fixed = TODAY) -> dict[str, Any]:
     since = sum(now.get(i) != stamp for i, stamp in stood.items()) + sum(i not in stood for i in now)
     return out | {
         "state": "ready", "made_at": made_at, "dropped": len(analysis["cards"]) - len(cards),
-        "cards": [{k: c[k] for k in ("title", "text", "tone", "questions", "proven")} | {"tag": c.get("tag"), "papers": _papers(c, analysis), "answered": _answered(c)} for c in cards],
+        "cards": [{k: c[k] for k in ("title", "text", "tone", "questions", "proven")} | {"tag": c.get("tag"), "short": c.get("short") or None, "do": c.get("do") or None, "papers": _papers(c, analysis), "answered": _answered(c)} for c in cards],
         "headline": analysis["headline"] if whole else None, "decide": analysis["decide"] if whole and analysis["decide"]["what"] else None,
         "against": (analysis["against"] or None) if whole else None, "limits": (analysis["limits"] or None) if whole else None,
         "note": " ".join(p for p in (
