@@ -66,6 +66,16 @@ describe("an answer is read first", () => {
     expect(screen.getByText("How I got this").closest("details")).not.toContainElement(screen.getByText(line));
   });
 
+  it("keeps the count of unconfirmed points in sight when no part of the answer carries the doubt", () => {
+    const line = "1 point(s) could not be confirmed on the pages they cited: shown without their citations.";
+    const sections = [{ label: "unverified, needs confirmation", why: null, claimed: null, line: 0, anchor: "x" }];
+    const { unmount } = show(message({ notices: [line] }));
+    expect(screen.getByText("How I got this").closest("details")).not.toContainElement(screen.getByText(line));
+    unmount();
+    show(message({ notices: [line], verification: { verified: 0, total: 1, method: "x", evidence_labels: { sections, relabelled: 0, unconfirmed: 1, not_checked: 0 } } }));
+    expect(screen.getByText("How I got this").closest("details")).toContainElement(screen.getByText(line));
+  });
+
   it("offers to try again in sight when nothing was answered", () => {
     const onRetry = vi.fn();
     show(message({ answer_type: "model_unavailable", text: null, notices: [], suggestions: [], payload: {} }), { onRetry });

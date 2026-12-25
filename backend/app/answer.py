@@ -1436,6 +1436,12 @@ _OPENING_BOLD = re.compile(r"^(\s*(?:[-*\u2022]\s+)?\*\*[^*\n]{1,160}?\*\*:?)\s+
 _HEADING_LINE = re.compile(r"^\s*(?:#{1,6}\s+|(?:[-*\u2022]\s+)?\*\*[^*\n]{1,160}\*\*:?\s*$)")
 
 
+def _heads(line: str) -> bool:
+    """A line that is only a heading. A bold line with a source in it is the answer itself ("**Yes, within 30 days [S1 "..."].**"): content, with a
+    label of its own, so a doubt on it is never lost."""
+    return bool(_HEADING_LINE.match(line)) and (line.lstrip().startswith("#") or "[S" not in line)
+
+
 #: A reply's own structure, never a claim (owner's live CFC, 16 Dec 2026: every heading, the subject line and the proposed-position
 #: markers carried "no source given for this - to be checked"): a line that is only a heading, a marker line "[[...]]", or a line that
 #: opens with a letter-head label ("**Subject:** ...", "Re: ...", "Our reference: ..."). A heading that states a position
@@ -1972,6 +1978,7 @@ def verify_claims(text: str, passages: list[dict], *,
         return row(-1) and row(1)
 
     for line_index, line in enumerate(raw_lines):
+        heads = _heads(line) if labelled else bool(_HEADING_LINE.match(line))
         if labelled:
             # SECTIONS (W19 P9-3): a heading opens one; a label line belongs to the section it is in; inside a code fence or a
             # table neither counts. A label line is never kept in the text: the label is stored apart (`answer_sections`).
@@ -1985,12 +1992,12 @@ def verify_claims(text: str, passages: list[dict], *,
                     lines.append({"segments": [], "lost_tail": False, "blank": True, "drop": False, "heading": False,
                                   "section": len(sections) - 1})
                 continue
-            if not in_fence and not fence_line and _HEADING_LINE.match(line) and not line.lstrip().startswith("|"):
+            if not in_fence and not fence_line and heads and not line.lstrip().startswith("|"):
                 if sections[-1].seen or sections[-1].heading:
                     sections.append(answer_sections.Section(heading=True))
                 sections[-1].heading = True
             elif line.strip():
-                if sections[-1].seen and not in_fence and not fence_line and not line.lstrip().startswith("|"):
+                if sections[-1].seen and not in_fence and not fence_line and "|" not in line:  # a table's rows stay together, with or without outer bars
                     above = sections[-1]  # each line is checked apart; what belongs together is joined again below (`by_line`)
                     sections.append(answer_sections.Section(claimed=above.claimed, explicit=above.explicit, part_of=len(sections) - 1 if above.part_of is None else above.part_of))
                 sections[-1].seen = True
@@ -2187,7 +2194,7 @@ def verify_claims(text: str, passages: list[dict], *,
             note(opening.group(1), "heading whose content was removed")
             kept_segments = []
         lines.append({"segments": kept_segments, "lost_tail": lost_tail,
-                      "blank": not line.strip(), "drop": False, "heading": bool(_HEADING_LINE.match(line))})
+                      "blank": not line.strip(), "drop": False, "heading": heads})
         if labelled:
             lines[-1]["section"] = len(sections) - 1
 
@@ -2221,7 +2228,9 @@ def verify_claims(text: str, passages: list[dict], *,
                 gone = segs.pop()
                 drop_segment(gone)
                 if labelled and gone[1] == "verified":
-                    sections[entry["section"]].verified -= 1  # what proved it is not shown any more
+                    # what proved it is not shown any more
+                    counted = "picture" if gone[2] and all(passages[c["n"] - 1].get("ai_reading") for c in gone[2]) else "verified"
+                    setattr(sections[entry["section"]], counted, max(0, getattr(sections[entry["section"]], counted) - 1))
                 if not segs:
                     entry["drop"] = True
         # a heading on a line of its own whose block below was all removed (up to the next heading or the end): no bare title

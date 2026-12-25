@@ -57,6 +57,7 @@ export function blocksOf(text: string, evidenceSections?: readonly ChatEvidenceS
   const labels = placeLabels(all, evidenceSections);
   let of: PlacedLabel | null = null; // the label whose part is being read: said after the part's last line, so it is never read as the next part's
   let opened = false;
+  let shown = -1; // the last line looked at
   /** Says it; one that goes on in the very next lines is said once, at the end of the last of them. A doubt is said each time. */
   const say = () => {
     const { label, why, end } = of!;
@@ -67,9 +68,15 @@ export function blocksOf(text: string, evidenceSections?: readonly ChatEvidenceS
     flush();
     blocks.push({ kind: "evidence", label, why });
   };
+  const swallowed = (at: number) => {
+    for (const [start, one] of labels) if (start < at && start > shown && one !== of) { if (of) say(); of = one; }
+    shown = at;
+  };
   for (let at = 0; at < all.length; at++) {
     const raw = all[at];
     const line = raw.trimEnd();
+    // a label inside something drawn whole (a table) is said after it, never lost
+    swallowed(at);
     if (of && at > of.end) say();
     // an opening nobody labelled, with labelled parts after it, is the AI's own summing-up and says so, before the first heading or part
     if (labels.size > 0 && !opened && blocks.length + paragraph.length + (list ? 1 : 0) > 0 && (labels.has(at) || headingLine(line))) {
@@ -155,6 +162,7 @@ export function blocksOf(text: string, evidenceSections?: readonly ChatEvidenceS
     }
   }
   flush();
+  swallowed(all.length);
   if (of) say();
   return blocks;
 }

@@ -254,6 +254,27 @@ def test_quoted_words_that_cannot_be_read_whole_are_never_passed_over():
         assert section["label"] == answer_sections.UNVERIFIED, rest
 
 
+def test_a_bold_first_line_with_a_source_is_the_answer_and_carries_its_own_label():
+    for quote, label in (("within 30 days of the event", answer_sections.CONTRACT), ("sent by registered post", answer_sections.UNVERIFIED)):
+        text = f'[Evidence: verified contract fact]\n**Notice is due within 30 days [S1 "{quote}"].**'
+        (row,) = answer.verify_claims(text, PAGE, evidence_labels=True)[1]["evidence_labels"]["sections"]
+        assert row["label"] == label and row["line"] == row["until"] == 0
+
+
+def test_a_picture_reading_never_becomes_a_verified_fact_when_a_lead_in_goes():
+    seen = [PAGE[0] | {"ai_reading": True}]
+    lead = 'The clause states [S1 "within 30 days of the event"]:'
+    (row,) = answer.verify_claims(f"[Evidence: verified contract fact]\n{PROVED} {lead}", seen, evidence_labels=True)[1]["evidence_labels"]["sections"]
+    assert row["label"] == answer_sections.UNVERIFIED
+    (row,) = answer.verify_claims(f"[Evidence: verified contract fact]\n{PROVED} {lead}", PAGE, evidence_labels=True)[1]["evidence_labels"]["sections"]
+    assert row["label"] == answer_sections.CONTRACT
+
+
+def test_a_table_without_outer_bars_is_one_part():
+    text = "[Evidence: verified contract fact]\nItem | Value\n---|---\nCasing | 47 mm\nCover | 12 mm"
+    assert len(answer.verify_claims(text, PAGE, evidence_labels=True)[1]["evidence_labels"]["sections"]) == 1
+
+
 def test_a_part_says_where_it_ends():
     text = f"## Rule\n[Evidence: verified contract fact]\n{PROVED}\n- {PROVED}\n\n## Advice\nSend it early."
     clean, checked, _claims, _removed = answer.verify_claims(text, PAGE, evidence_labels=True)
