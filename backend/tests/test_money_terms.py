@@ -89,6 +89,14 @@ def test_a_blank_contract_price_is_known_by_its_currency_and_not_by_its_first_wo
     assert money_terms.unfilled("form", 10_000_000) is blank
 
 
+@pytest.mark.parametrize("price, written", ((9_876_543.75, "US$ 9,876,543.75"), (9_876_543.0, "US$ 9 876 543"), (9_876_543.0, "US$ 9.876.543"), (10_000_000.0, "US$ 10 million"), (9_876_543.0, "US$ 9876543")))
+def test_a_price_that_stands_elsewhere_in_the_paper_is_no_blank(contract, price, written):
+    words = f"The Contract Price is US$ ________ as set out below. {'More words of the form. ' * 20} SCHEDULE. TOTAL LUMP SUM "
+    _doc("far", "FAR.pdf", words + written, role="CONTRACT_DOCUMENT", number="INV-FAR")
+    _doc("none", "NONE.pdf", words, role="CONTRACT_DOCUMENT", number="INV-NONE")
+    assert not money_terms.unfilled("far", price) and money_terms.unfilled("none", price)
+
+
 def test_a_ticked_copy_without_the_price_names_the_copy_that_gives_it(contract):
     blank = WORDS["price"][0].replace("10,000,000", "__________")
     _doc("blank", "SCHEDULE A - blank copy.pdf", blank, role="CONTRACT_DOCUMENT", number="INV-WIDGET-B")
@@ -104,9 +112,9 @@ def test_a_ticked_copy_without_the_price_names_the_copy_that_gives_it(contract):
         assert ticked(f"old{n}", readable=("widget", f"old{n}"))[0] == "Little."  # another price, or the same one written otherwise, is no blank
     for n, words in enumerate(("______ United States Dollars (US$      ).", "United States Dollars ______ (US$ ____).", "the sum of US$ [\u25cf].")):
         _doc(f"empty{n}", f"SCHEDULE A - empty {n}.pdf", f"The Contract Price is {words}", role="CONTRACT_DOCUMENT", number=f"INV-WIDGET-E{n}")
-        assert "does not give the contract price" in ticked(f"empty{n}", readable=("widget", f"empty{n}"))[0], words
+        assert "gives no sum beside the words \"contract price\"" in ticked(f"empty{n}", readable=("widget", f"empty{n}"))[0], words
     said, behind = ticked("blank", "other")
-    assert said.startswith("Little. \"") and "which you ticked, does not give the contract price. " in said and "Rev 02.pdf\", page 1." in said and "10,000,000" not in said and "widget" in behind
+    assert said.startswith("Little. \"") and "which you ticked, gives no sum beside the words \"contract price\". " in said and "Rev 02.pdf\", page 1." in said and "10,000,000" not in said and "widget" in behind
     for ids, over in ((("widget", "blank"), {}), (("other",), {}), (("blank",), {"readable": ("blank",)}), (("blank",), {"question": "what is the flange rating"})):
         said, behind = ticked(*ids, **over)
         assert said == "Little." and ("widget" in behind) == ("widget" in ids)

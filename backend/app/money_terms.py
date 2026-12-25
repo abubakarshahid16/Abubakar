@@ -180,7 +180,8 @@ def unfilled(document_id: str, price: float) -> bool:
             return False
         blank = _NO_SUM.search(after)
         left = left or bool(blank and _LEADS_UP.fullmatch(after[: blank.start()]) and not _PART_OF_IT.search(before))
-    return left and not re.search(rf"(?<!\d){price:.0f}(?!\d)", text)
+    whole = "|".join(re.sub(r"\\?,", "[ .,]?", f"{n:,}") for n in {int(price), round(price)})  # the price in any way of parting its thousands
+    return left and not re.search(rf"(?<!\d)(?:{whole})(?!\d)|\b{price / 1e6:g} ?million\b", text)
 
 
 def _figure(key: str, value: Any) -> bool:
