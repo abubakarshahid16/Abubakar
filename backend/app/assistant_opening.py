@@ -105,12 +105,12 @@ def steps(rows: list, wanting: list[dict], past_letters: list[dict]) -> list[dic
     if due:
         out.append({"text": f"{_n(due, 'contractor question is', 'contractor questions are')} due today", "ask": "Which queries are due today?", "late": False, "why": "The last day to answer in time."})
     if (left := sum(1 for r in wanting if not r["days_late"])) > 0:
-        out.append({"text": f"{_n(left, 'letter needs', 'letters need')} our reply{'; no known date has passed' if late_letters else ''}", "ask": LETTERS_OPEN, "late": False, "why": "By what the app knows, no reply went out."})
+        out.append({"text": f"{_n(left, 'more letter needs', 'more letters need') if late_letters else _n(left, 'letter needs', 'letters need')} our reply, with no known date passed", "ask": LETTERS_OPEN, "late": False, "why": "By what the app knows, no reply went out."})
     if len(past) > 1:
         out[0]["why"] = f"More of these are late than anything else. {out[0]['why']}" if past[0][0] != past[1][0] else out[0]["why"]
     check = sum(1 for r in rows if r.status == inbox.AWAITING)
     if check and not out:
-        out.append({"text": f"{_n(check, 'reply waits', 'replies wait')} for an engineer to check", "ask": "Which replies must an engineer check?", "late": False, "why": "No question and no unanswered letter is past its date, so this comes first."})
+        out.append({"text": f"{_n(check, 'reply waits', 'replies wait')} for an engineer to check", "ask": "Which replies must an engineer check?", "late": False, "why": "No contractor question is past its date, so among the questions this comes first."})
     return out
 
 
