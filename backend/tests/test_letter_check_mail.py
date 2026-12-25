@@ -78,7 +78,7 @@ def test_a_reply_goes_once_to_the_one_address_with_the_word_file(google, ai):  #
     assert mail["Subject"].startswith("Please check: reply to letter") and letter_check_mail.CODE.search(mail["Subject"]) and not Q.CODE.search(mail["Subject"])
     said = mail.get_body(("plain",)).get_content() + mail.get_body(("html",)).get_content()
     assert "COMPANY does not send the data sheets." in said and "Keep a copy." in said and "app never writes to a contractor" in said
-    assert [p.get_filename() for p in mail.iter_attachments()] == [f"Reply to {MINE}00015.docx"]
+    assert [p.get_filename() for p in mail.iter_attachments()] == [f"Reply to {MINE}00015-not-approved.docx"]
     (kept,) = _mails()
     assert (kept["state"], kept["version"], kept["kind"], kept["answers"]) == ("sent", 1, "ready", [])
     assert api._list(ALL())["rows"][0]["state"] == letters.OPEN  # a check is no answer to the contractor
@@ -145,8 +145,9 @@ def test_a_person_sends_it_by_hand_and_again_but_a_second_click_makes_no_second_
         _press()
     assert no.value.status_code == 409 and google.sent == []
     _on()
-    assert api.get_draft(KEY, ALL())["check_send"] == {"can": True, "why": None}
-    assert _press()["check_mails"][0]["state"] == "sent" and google.mail()["To"] == ENGINEER
+    assert api.get_draft(KEY, ALL())["check_send"] == {"can": True, "why": None, "to": ENGINEER}
+    first = _press()["check_mails"][0]
+    assert first["state"] == "sent" and first["to"] == ENGINEER and google.mail()["To"] == ENGINEER
     assert Q.run_once(google.client) == 0  # what a person sent does not go again by itself
     with pytest.raises(HTTPException):
         _press()

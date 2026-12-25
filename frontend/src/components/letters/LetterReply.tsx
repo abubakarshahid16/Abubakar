@@ -104,21 +104,22 @@ export function LetterReplyPart({ letter: x, onMoved }: { letter: Letter; onMove
         </Stack> : null}
         {newer ? <Notice tone="warn" title="A newer text was written meanwhile">Your words are still here, but they can no longer be saved. Copy what you need, then press Cancel to read the newer text.</Notice> : null}
         {text ? <Written key={text.version} draft={draft} letter={x} text={text} busy={busy || !!step} press={press} onWrite={write} editing={!!editing} onEdit={(on) => { unsaved.delete(x.letter); setEditing(on ? text : null); }} /> : null}
-        {draft.check_mails.map((m) => <CheckMail key={`${m.at}${m.version}`} mail={m} now={m.version === draft.text?.version} />)}
+        {text ? null : <CheckMails draft={draft} />}
       </Stack>
     </RecordPart>
   );
 }
 
+const CheckMails = ({ draft }: { draft: LetterDraft }) => <>{draft.check_mails.map((m) => <CheckMail key={`${m.at}${m.version}`} mail={m} now={m.version === draft.text?.version} />)}</>;
 /** The reply mailed to our own reviewer, and the answer. An answer changes nothing by itself. */
 function CheckMail({ mail: m, now }: { mail: LetterCheckMail; now: boolean }) {
-  const which = now ? "this text" : `text ${m.version}`, when = formatSaudi(m.at);
+  const which = now ? "this text" : `text ${m.version}`, when = `${formatSaudi(m.at)} Saudi time`, to = m.to ? ` to ${m.to}` : "";
   return (
     <Stack gap={2}>
-      <Small>{m.state === "sent" ? `Sent by e-mail for a check on ${when}, ${which}.${m.kind === "decide" ? " It asks for a decision." : ""}${m.answers.length === 0 ? " No answer yet." : ""}`
-        : m.state === "sending" ? `Being sent for a check now, ${which}.` : m.state === "failed" ? `The e-mail for a check could not be sent (${which}). The app tries again by itself. After five refused tries it stops.`
+      <Small>{m.state === "sent" ? `Sent for a check${to} on ${when}, ${which}.${m.kind === "decide" ? " It asks for a decision." : ""}${m.answers.length === 0 ? " No answer yet." : ""}`
+        : m.state === "sending" ? `Being sent for a check${to} now, ${which}.` : m.state === "failed" ? `The e-mail for a check could not be sent (${which}). The app tries again by itself. After five refused tries it stops.`
         : `It is not known whether the e-mail of ${when} went out (${which}). Look in the mailbox.`}</Small>
-      {m.answers.map((a, i) => <Notice key={i} tone="quiet" title={`Answer by e-mail, ${formatSaudi(a.at)}`}><span className="kit-own-lines">{a.words}</span></Notice>)}
+      {m.answers.map((a, i) => <Notice key={i} tone="quiet" title={`Answer by e-mail, ${formatSaudi(a.at)} Saudi time`}><span className="kit-own-lines">{a.words}</span></Notice>)}
     </Stack>
   );
 }
@@ -147,6 +148,9 @@ function Written({ draft, letter: x, text: t, busy, press, onWrite, editing, onE
     : at === 3 ? "Next: read the letter once more, then approve the words."
     : t.blanks.length > 0 ? <>Next: {t.choices.length > 0 ? `KJO decides ${plural(t.choices.length, "point")}, then ` : ""}{places}.</>
     : `Next: settle ${plural(open, "point")}, then tick that it is done.`;
+  // the same press stands on top and under the letter: whoever has read to its end looks for it there
+  const send = mail && !editing ? <Button size="sm" variant={at === 0 ? "primary" : undefined} disabled={busy || !mail.can} onClick={() => void press(lettersApi.sendForCheck(x.letter, t.version, went))}>{went ? "Send it to me again" : "Send to me for checking"}</Button> : null;
+  const where = mail ? <Small>{mail.can ? `It goes ${mail.to ? `to ${mail.to}, ` : "to "}the one review address set in the app.` : mail.why}</Small> : null;
   const marked = (x: string) => <Marked text={x} sources={t.sources} />;
   const paper = editing ? <Stack gap={3}>
     <TextField id="draft-subject" label="Subject" disabled={busy} value={subject} maxLength={300} onChange={(e) => setSubject(e.target.value)} />
@@ -163,9 +167,12 @@ function Written({ draft, letter: x, text: t, busy, press, onWrite, editing, onE
       </Stack>
     </Paper>
     <Row>
+      {send}
       <ButtonLink size="sm" variant={t.approved_at ? "primary" : undefined} href={file(x.letter, "letter")}>Word file of the letter</ButtonLink>
       <Button size="sm" variant={at > 0 && t.blanks.length > 0 && !t.approved_at ? "primary" : undefined} disabled={busy} onClick={() => onEdit(true)}>Change the text</Button>
     </Row>
+    {send && !went ? where : null}
+    <CheckMails draft={draft} />
     <CheckField id="draft-proof" label="Show the source of each sentence" checked={proof} onChange={(e) => setProof(e.target.checked)} />
   </Stack>;
   const beside = <Stack gap={6}>
@@ -202,8 +209,7 @@ function Written({ draft, letter: x, text: t, busy, press, onWrite, editing, onE
     <Stack gap={2}>
       <Steps label="From this text to the letter" names={STEPS} at={at} left={went ? [] : [0]} />
       <span>{next}</span>
-      {mail && !editing ? <Row><Button size="sm" variant={at === 0 ? "primary" : undefined} disabled={busy || !mail.can} onClick={() => void press(lettersApi.sendForCheck(x.letter, t.version, went))}>{went ? "Send it to me again" : "Send to me for checking"}</Button>
-        <Small>{mail.can ? "It goes to the one review address set in the app." : mail.why}</Small></Row> : null}
+      {send ? <Row>{send}{where}</Row> : null}
       <Small>The app never sends a letter to the contractor.</Small>
     </Stack>
     <ReadBeside paper={paper} beside={beside} />

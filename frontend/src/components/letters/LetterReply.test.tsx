@@ -192,9 +192,9 @@ it("a wish the AI did not finish is still there after a person saved another tex
 });
 
 it("says when the reply went out for a check, for which text, and what came back", async () => {
-  api.draft.mockImplementation(() => ok(draft({ check_mails: [{ at: "2031-12-09T08:00:00Z", state: "sent", kind: "decide", version: 2, answers: [{ words: "Ask for the older sheet too.", at: "2031-12-09T09:00:00Z" }] }, { at: "2031-12-08T08:00:00Z", state: "uncertain", kind: "ready", version: 1, answers: [] }] })));
+  api.draft.mockImplementation(() => ok(draft({ check_mails: [{ at: "2031-12-09T08:00:00Z", state: "sent", kind: "decide", version: 2, to: "me@own.example", answers: [{ words: "Ask for the older sheet too.", at: "2031-12-09T09:00:00Z" }] }, { at: "2031-12-08T08:00:00Z", state: "uncertain", kind: "ready", version: 1, answers: [] }] })));
   render(<LetterReplyPart letter={letter()} />);
-  expect(await screen.findByText(/Sent by e-mail for a check on .*, this text\. It asks for a decision\.$/)).toBeTruthy();
+  expect(await screen.findByText(/Sent for a check to me@own\.example on 9 Dec 2031, 11:00 Saudi time, this text\. It asks for a decision\.$/)).toBeTruthy();
   expect(screen.getByText("Ask for the older sheet too.")).toBeTruthy();
   expect(screen.getByText(/It is not known whether .*text 1/)).toBeTruthy();
 });
@@ -212,14 +212,17 @@ it("a point for KJO is a question with a line for yes and for no; the reasons st
 });
 
 it("the steps say what comes next, and a press sends the reply to our own engineer; again only as again", async () => {
-  api.draft.mockImplementation(() => ok(draft({ check_send: { can: true, why: null } }, { blanks: ["[COMPANY to fill in: date]"], decide: ["x"], choices: [{ question: "Give it?", yes: null, no: null, more: [] }] })));
-  api.sendForCheck.mockImplementation(() => ok(draft({ check_send: { can: true, why: null }, check_mails: [{ at: "2031-12-09T08:00:00Z", state: "sent", kind: "decide", version: TEXT.version, answers: [] }] }, { blanks: ["[COMPANY to fill in: date]"], decide: ["x"], choices: [{ question: "Give it?", yes: null, no: null, more: [] }] })));
+  api.draft.mockImplementation(() => ok(draft({ check_send: { can: true, why: null, to: "me@own.example" } }, { blanks: ["[COMPANY to fill in: date]"], decide: ["x"], choices: [{ question: "Give it?", yes: null, no: null, more: [] }] })));
+  api.sendForCheck.mockImplementation(() => ok(draft({ check_send: { can: true, why: null, to: "me@own.example" }, check_mails: [{ at: "2031-12-09T08:00:00Z", state: "sent", kind: "decide", version: TEXT.version, answers: [] }] }, { blanks: ["[COMPANY to fill in: date]"], decide: ["x"], choices: [{ question: "Give it?", yes: null, no: null, more: [] }] })));
   render(<LetterReplyPart letter={letter()} />);
   const now = async () => (await screen.findByRole("list", { name: "From this text to the letter" })).querySelector("[aria-current]")!.textContent;
   expect(await now()).toBe("1. Check it by e-mail");
   expect(screen.getByText("The app never sends a letter to the contractor.")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Send to me for checking" }));
-  const again = await screen.findByRole("button", { name: "Send it to me again" });
+  expect(screen.getAllByText("It goes to me@own.example, the one review address set in the app.")).toHaveLength(2);
+  const send = screen.getAllByRole("button", { name: "Send to me for checking" });
+  expect(send).toHaveLength(2); // on top, and under the letter where the reader ends
+  fireEvent.click(send[1]);
+  const again = (await screen.findAllByRole("button", { name: "Send it to me again" }))[1];
   expect(api.sendForCheck).toHaveBeenLastCalledWith(expect.any(String), TEXT.version, false);
   expect(await now()).toBe("2. KJO decides");
   expect(screen.getByText(/Not yet: 1 place in the letter is still open/)).toBeTruthy();
@@ -230,8 +233,8 @@ it("the steps say what comes next, and a press sends the reply to our own engine
 it("a mail that cannot go says why and holds no other step", async () => {
   api.draft.mockImplementation(() => ok(draft({ check_send: { can: false, why: "The e-mail to your engineer is not set up yet." } }, { blanks: [], decide: [], choices: [], faults: [] })));
   render(<LetterReplyPart letter={letter()} />);
-  expect((await screen.findByRole("button", { name: "Send to me for checking" }) as HTMLButtonElement).disabled).toBe(true);
-  expect(screen.getByText("The e-mail to your engineer is not set up yet.")).toBeTruthy();
+  expect((await screen.findAllByRole<HTMLButtonElement>("button", { name: "Send to me for checking" })).map((b) => b.disabled)).toEqual([true, true]);
+  expect(screen.getAllByText("The e-mail to your engineer is not set up yet.")).toHaveLength(2);
   expect(screen.getByRole("list", { name: "From this text to the letter" }).querySelector("[aria-current]")!.textContent).toBe("4. Approve the words");
 });
 

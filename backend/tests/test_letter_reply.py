@@ -163,7 +163,10 @@ def test_the_letter_file_holds_no_note_and_the_notes_file_says_it_is_for_company
     ai[1][:] = [_said(decide=["Our weak point is the date."], notes=[])]
     _write()
     letter, notes = (_words(api.get_draft_file(KEY, part, ALL()).body) for part in ("letter", "notes"))
-    assert "weak point" not in letter and "[S1]" not in letter and "DRAFT" in letter
+    assert "weak point" not in letter and "[S1]" not in letter
+    # owner, 25 Dec 2026: the letter's file does not call itself a draft; its name says that nobody approved it
+    assert "DRAFT" not in letter and "to be checked" not in letter and "Best Regards," in letter
+    assert "-not-approved.docx" in api.get_draft_file(KEY, "letter", ALL()).headers["content-disposition"]
     assert "weak point" in notes and "never for the contractor" in notes
 
 
@@ -262,7 +265,7 @@ def test_no_source_mark_reaches_the_contractors_file_and_each_reference_has_its_
     assert text["subject"] == "Pump data sheets" and text["references"] == [f"{MINE}00009", f"{MINE}00015, dated 4 November 2031"]
     api.edit_draft(KEY, api.TextIn(version=1, subject="Data sheets", references=["Letter 9 [s1]", ""], letter="They come first [s1] [S 1]."), ALL())
     assert api.get_draft(KEY, ALL())["text"]["references"] == ["Letter 9"]
-    assert "[" not in _words(api.get_draft_file(KEY, "letter", ALL()).body).replace("[COMPANY to fill in]", "")
+    assert "[" not in _words(api.get_draft_file(KEY, "letter", ALL()).body).replace("[COMPANY to fill in: ", "")
 
 
 @pytest.mark.parametrize(("said", "findings", "result"), [
