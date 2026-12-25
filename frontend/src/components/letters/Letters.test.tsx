@@ -6,7 +6,7 @@ import type { Letter, Letters } from "../../api/letters";
 const api = vi.hoisted(() => ({ list: vi.fn(), read: vi.fn(), load: vi.fn(), choose: vi.fn(), reply: vi.fn(), asks: vi.fn(), draft: vi.fn(), write: vi.fn(), stopDraft: vi.fn(), edit: vi.fn(), approve: vi.fn(), writeAll: vi.fn() }));
 vi.mock("../../api/letters", async (original) => ({ ...(await original<object>()), lettersApi: api }));
 import { LettersList } from "./LettersList";
-import { calmTitle, personWords, tasks, trend, unsentReplies, weeks, type Week } from "./letterWords";
+import { calmTitle, initials, tasks, trend, unsentReplies, weeks, type Week } from "./letterWords";
 
 const letter = (n: number, more: Partial<Letter> = {}): Letter => ({
   letter: `99001-ABCDE-XYZ-L-${n}`, reference: `99001-ABCDE-XYZ-L-000${n}`, side: "in", subject: `MATTER ${n}`, dated: "2031-12-01", date_doubt: false, unread: false, with_question: false, kind: "technical",
@@ -109,10 +109,21 @@ it("a task says what answering it gains, and asks for a name where nobody has a 
   expect(screen.queryByRole("button", { name: /name a person/ })).toBeNull();
 });
 
+it("the list says once that the log holds only initials, and no row repeats them", async () => {
+  api.list.mockImplementation(() => ok({ ...DATA, rows: [letter(1, { person: "AB/CDE", person_from_log: true }), letter(2, { person: "AB/CDE", person_from_log: true }), letter(3)] }));
+  render(<LettersList />);
+  await screen.findByRole("table", { name: "Letters" });
+  expect(screen.getAllByText(/AB\/CDE/)).toHaveLength(1);
+  expect(screen.getByText(/only initials for who has these letters: AB\/CDE\. The app does not know whose they are\. Open a letter/)).toBeTruthy();
+  expect(list().textContent).toContain("No name yet");
+  choose(1);
+  expect(screen.getByText(/These are initials from your log/)).toBeTruthy();
+});
+
 it("initials that only stand in the log are called initials, a name a person set is not", () => {
-  expect(personWords(letter(1, { person: "AB/CDE", person_from_log: true }))).toBe("initials in the log: AB/CDE");
-  expect(personWords(letter(1, { person: "Ada Example", person_from_log: true }))).toBe("Ada Example");
-  expect(personWords(letter(1, { person: "AB/CDE" }))).toBe("AB/CDE");
+  expect(initials(letter(1, { person: "AB/CDE", person_from_log: true }))).toBe("AB/CDE");
+  expect(initials(letter(1, { person: "Ada Example", person_from_log: true }))).toBeNull();
+  expect(initials(letter(1, { person: "AB/CDE" }))).toBeNull();
 });
 
 it("written replies alone keep their card, and the one letter is not told as two", async () => {
@@ -201,7 +212,7 @@ it("a person confirms a found reply, and a claim is said to be a person's to dec
   render(<LettersList />);
   await screen.findByRole("table", { name: "Letters" });
   choose(16);
-  expect(screen.getByText(/It speaks of: claim. The app writes a proposal only/)).toBeTruthy();
+  expect(screen.getByText(/The letter speaks of: claim. The app writes a proposal only/)).toBeTruthy();
   expect(screen.getByText("14 Dec 2031, 6 days late")).toBeTruthy();
   fireEvent.click(screen.getByTestId("letters-confirm"));
   choose(17);
@@ -323,11 +334,12 @@ it("shows the two lines as the AI's reading, with the page they stand on, and sa
   render(<LettersList />);
   await screen.findByRole("table", { name: "Letters" });
   choose(15);
-  const page = screen.getByRole("link", { name: "Page 2" });
+  const [page, below] = screen.getAllByRole("link", { name: "Page 2", hidden: true });
   expect(page.getAttribute("href")).toBe("/api/documents/d15/original#page=2");
   expect(page.getAttribute("data-quote")).toBe("we request your approval of the vendor");
-  expect(page.closest("dd")!.textContent).toBe("Approve the vendor.The letter: \u201cwe request your approval of the vendor\u201d Page 2");
-  expect(screen.getByText("The letter names no cost, delay or claim.")).toBeTruthy();
+  expect(page.closest("dd")!.textContent).toBe("Approve the vendor.Page 2");
+  expect(below.closest("details")!.textContent).toContain("They ask: The letter: \u201cwe request your approval of the vendor\u201d Page 2");
+  expect(screen.getByText("The AI found no cost, delay or claim in it.")).toBeTruthy();
   expect(screen.getByText(/The AI.s reading, to be checked by the contract person\.$/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   choose(16);

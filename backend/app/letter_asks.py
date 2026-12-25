@@ -142,6 +142,18 @@ def _in_the_letter(words: str, page: str) -> str | None:
     return f"{'\u2026 ' if first else ''}{' '.join(there[first:last])}{' \u2026' if last < len(there) else ''}"
 
 
+def begins(words: str) -> str:
+    """The quotation without a signature line's name and e-mail address in front of it. Only the few words that stand before the copied ones are looked at,
+    and only an address with a new sentence after it ends them: no word that could change a figure or a "not" is taken away."""
+    there = words.split()
+    if there[:1] != ["\u2026"]:
+        return words
+    for n in range(_ROUND, 0, -1):
+        if len(there) > n + 1 and "@" in there[n] and there[n + 1][:1].isupper():
+            return " ".join(["\u2026", *there[n + 1 :]])
+    return words
+
+
 def _line(answer: dict[str, Any], name: str, pages: list[str]) -> dict[str, Any] | None:
     """The letter's own words with their page, and the AI's sentence above them unless it holds a figure; None: the words are not in the letter."""
     text, words = (" ".join(str(answer.get(k) or "").split()) for k in (name, f"{name}_words"))
@@ -259,12 +271,17 @@ def _run(todo: list[tuple[str, str]], actor: str | None) -> None:
 def _kept(conn) -> dict[str, dict[str, Any]]:
     if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='letter_asks'").fetchone():
         return {}
-    return {
+    out = {
         r["letter"]: {"document_id": r["document_id"], **json.loads(r["said"])}
         for r in conn.execute(
             f"SELECT a.letter, a.document_id, a.said FROM letter_asks a JOIN documents d ON d.id = a.document_id WHERE a.reader=? AND a.pages={letters._PAGES}", (READER,)
         )
     }
+    for said in out.values():
+        for name in ("asks", "stake"):
+            if said.get(name):
+                said[name] = {**said[name], "words": begins(said[name]["words"])}
+    return out
 
 
 def _todo(rows: list[dict[str, Any]]) -> list[tuple[str, str]]:

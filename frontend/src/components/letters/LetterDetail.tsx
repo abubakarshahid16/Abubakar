@@ -8,10 +8,16 @@ import { Facts, RecordHead, RecordPart } from "../kit/KitInsight";
 import { PaperSign } from "../kit/PaperSign";
 import { LetterAsksPart } from "./LetterAsks";
 import { LetterReplyPart } from "./LetterReply";
-import { calmTitle, daysLate, dueDay, KIND_ORDER, KINDS, textAway } from "./letterWords";
+import { calmTitle, daysLate, dueDay, initials, KIND_ORDER, KINDS, textAway } from "./letterWords";
 
 const itself = (id: string) => `/api/documents/${encodeURIComponent(id)}/original#page=1`; // opens in the app's own viewer (AppFileLinks)
 const record = (id: string) => `/documents?open=${encodeURIComponent(id)}`;
+
+/** Words of money or contract that code found, said so that they do not contradict what the AI read: the word may stand there without a cost. */
+function signs(x: Letter): string {
+  if (x.signs.length === 0) return "";
+  return x.asks?.stake_none ? `The letter mentions: ${x.signs.join(", ")}. The AI found no cost, delay or claim in it, but a person looks before it goes. ` : `The letter speaks of: ${x.signs.join(", ")}. `;
+}
 
 export function LetterDetail({ letter: x, mayChange, onChange, onClose }: { letter: Letter; mayChange: boolean; onChange: (r: Result<Letters>) => void; onClose: () => void }) {
   const [person, setPerson] = useState(x.person ?? "");
@@ -38,7 +44,7 @@ export function LetterDetail({ letter: x, mayChange, onChange, onClose }: { lett
         ...(theirs ? [{ key: "due", name: "Reply asked for", value: `${dueDay(x)}${x.days_late > 0 ? `, ${daysLate(x)}` : ""}`, missing: !x.due, from: x.due_from ?? undefined }] : []),
         ...(x.document_id && !x.unread ? [] : [{ key: "file", name: "The letter itself", value: x.unread ? "Its file is here, but no letter could be read in it yet" : x.with_question ? "It came by an e-mail that stands among the TQs and CFCs: open it there" : "Not in the app", missing: true }]),
       ]} />
-      {theirs && (x.kind !== "technical" || x.signs.length > 0) ? <Notice tone="quiet" title="A person decides this letter">{x.signs.length > 0 ? `It speaks of: ${x.signs.join(", ")}. ` : ""}The app writes a proposal only; nothing in it is agreed before that person says so.</Notice> : null}
+      {theirs && (x.kind !== "technical" || x.signs.length > 0) ? <Notice tone="quiet" title="A person decides this letter">{signs(x)}The app writes a proposal only; nothing in it is agreed before that person says so.</Notice> : null}
       {x.mails.length > 0 ? <RecordPart title="Came by e-mail"><Stack gap={3}>{x.mails.map((m, i) => <div key={`${m.at}-${i}`}>
         <span>{formatSaudi(m.at)}: {m.subject || "no subject"}</span>
         {m.body?.trim() ? <Fold title="What the e-mail says"><p className="kit-own-lines">{m.body.trim()}</p></Fold> : null}
@@ -49,7 +55,7 @@ export function LetterDetail({ letter: x, mayChange, onChange, onClose }: { lett
           <SelectField id="letter-kind" label="What it is about" value={x.kind} disabled={busy} onChange={(e) => void save(lettersApi.choose(x.letter, { kind: e.target.value as LetterKind }))} hint={x.kind_by_person ? "Set by a person" : "Suggested by the app"}>
             {KIND_ORDER.map((k) => <option key={k} value={k}>{KINDS[k].name}</option>)}
           </SelectField>
-          <TextField id="letter-person" label="Who has it" value={person} maxLength={80} onChange={(e) => setPerson(e.target.value)} />
+          <TextField id="letter-person" label="Who has it" value={person} maxLength={80} onChange={(e) => setPerson(e.target.value)} hint={initials(x) ? "These are initials from your log. Write the name instead and save it." : undefined} />
           <Row><Button size="sm" disabled={busy || person.trim() === (x.person ?? "")} onClick={() => void save(lettersApi.choose(x.letter, { person }))}>Save the name</Button></Row>
           <TextField id="letter-reply" label="Number of the reply" value={reply} onChange={(e) => setReply(e.target.value)} hint="Also a reply sent outside the app, if your log has it" />
           <Row><Button size="sm" disabled={busy || !reply.trim()} onClick={() => void save(lettersApi.reply(x.letter, reply.trim(), true)).then((ok) => { if (ok) setReply(""); })}>Save the reply</Button></Row>
