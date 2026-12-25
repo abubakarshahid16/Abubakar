@@ -323,9 +323,9 @@ export function ListBar({ children, views, label }: { children: ReactNode; views
 
 /** A list with the record of the chosen row beside it (under it on a narrow window). `busy`: another list was asked for; the old one
  *  stands back until it is here, with the words over it. */
-export function ListAndRecord({ list, record, label, busy }: { list: ReactNode; record: ReactNode; label: string; busy?: string }) {
+export function ListAndRecord({ list, record, label, busy, wide = false }: { list: ReactNode; record: ReactNode; label: string; busy?: string; /** The record is something to read: it stands in the list's place until it is closed. */ wide?: boolean }) {
   return (
-    <div className="kit-desk">
+    <div className={wide && record ? "kit-desk kit-desk--wide" : "kit-desk"}>
       <div className={busy ? "kit-desk__list kit-desk__list--busy" : "kit-desk__list"}>
         <p className="kit-busy" role="status">{busy ? <><i aria-hidden="true" />{busy}</> : null}</p>
         <div aria-busy={busy ? true : undefined}>{list}</div>
@@ -377,6 +377,35 @@ export function RecordHead({ number, title, sign, children, actions, titleRef }:
       {children ? <p className="kit-record-head__about">{children}</p> : null}
       {actions ? <div className="kit-row kit-gap-2">{actions}</div> : null}
     </header>
+  );
+}
+
+/** Something to read, and beside it what to do about it (under it on a narrow window). */
+export function ReadBeside({ paper, beside }: { paper: ReactNode; beside: ReactNode }) {
+  return <div className="kit-read"><div>{paper}</div><div>{beside}</div></div>;
+}
+
+/** What is done, what comes next, what is left: `at` is the step that is on, `left` the earlier steps that were not taken. */
+export function Steps({ label, names, at, left = [] }: { label: string; names: string[]; at: number; left?: number[] }) {
+  const done = (i: number) => i < at && !left.includes(i);
+  return (
+    <ol className="kit-way" aria-label={label}>
+      {names.map((name, i) => <li key={name} data-at={done(i) ? "done" : undefined} aria-current={i === at ? "step" : undefined}>{i + 1}. {name}{done(i) ? <span className="sr-only"> (done)</span> : null}</li>)}
+    </ol>
+  );
+}
+
+/** A letter as it reads on paper. */
+export function Paper({ label, children }: { label: string; children: ReactNode }) {
+  return <article className="kit-paper" aria-label={label}>{children}</article>;
+}
+
+/** Points to decide, numbered: each a question with what follows from yes and from no. */
+export function Choices({ rows }: { rows: Array<{ key: string; question: ReactNode; yes?: ReactNode; no?: ReactNode; more?: ReactNode }> }) {
+  return (
+    <ol className="kit-choices">
+      {rows.map((r) => <li key={r.key}><div><strong>{r.question}</strong>{r.yes ? <span><strong>Yes:</strong> {r.yes}</span> : null}{r.no ? <span><strong>No:</strong> {r.no}</span> : null}{r.more}</div></li>)}
+    </ol>
   );
 }
 

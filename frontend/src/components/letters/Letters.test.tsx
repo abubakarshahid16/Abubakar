@@ -364,3 +364,16 @@ it("the AI reads only after a press, says how far it is, and is offered to admin
   await screen.findByRole("table", { name: "Letters" });
   expect(screen.queryByRole("button", { name: "Read 2 letters" })).toBeNull();
 });
+
+it("a letter with a text by the app is read in the list's place, and Back brings the list again", async () => {
+  api.draft.mockImplementation(() => new Promise(() => undefined));
+  api.list.mockImplementation(() => ok({ ...DATA, rows: [letter(15, { draft: "written" }), letter(16)] }));
+  const { container } = render(<LettersList />);
+  await screen.findByRole("table", { name: "Letters" });
+  choose(16);
+  expect(container.querySelector(".kit-desk--wide")).toBeNull();
+  choose(15);
+  expect(container.querySelector(".kit-desk--wide")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Back to the list" }));
+  expect(container.querySelector(".kit-desk--wide")).toBeNull();
+});

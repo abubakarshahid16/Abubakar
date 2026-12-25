@@ -8,6 +8,8 @@ Google, its proof of who answered. Nothing here ever writes to a contractor.
   * WHEN: only while the check mail is switched on, after the queries of the same round. A letter that came since goes at once, of the older ones at most as
     many a day as the administrator set, in the order of `letters.first_order`; never past the day's most for queries and letters together.
   * ONCE: a row is written before Google is called. An outcome that is not known is never repeated by itself.
+  * BY HAND (owner, 25 Dec 2026): an administrator may press for it on the letter's page, also again. The same address, the same day's most, the same refusals;
+    only the waits and the "once" are the person's.
   * WHO SEES IT: the page of the letter, for administrators only, as the letters themselves. An answer changes nothing by itself.
 Way back: LETTER_CHECK_MAIL_ENABLED=false. No socket here, no AI step, no address or text in a log."""
 
@@ -31,6 +33,7 @@ import httpx
 from . import (
     ai_words,
     letter_asks,
+    letter_choices,
     letter_reply,
     letter_reply_docx,
     letters,
@@ -107,6 +110,15 @@ def points(row: dict[str, Any], made: dict[str, Any]) -> list[str]:
     return ([MARKED] if marked else []) + list(made["decide"]) + [f"Put right before it goes: {f}" for f in made["faults"]] + [f"Confirm or fill in this place of the letter: {b}" for b in made["blanks"]]
 
 
+def _said(choice: letter_choices.Choice) -> str:
+    """The point in at most three lines: the question, yes, no."""
+    return "\n".join([choice["question"], *(f"{name}: {choice[side]}" for name, side in (("Yes", "yes"), ("No", "no")) if choice[side])])
+
+
+def _behind(n: int, choice: letter_choices.Choice) -> str:
+    return f"Point {n}. " + " ".join(f"{label}: {words}" if label else words for label, words in choice["more"])
+
+
 def _paras(text: str) -> list[R.Para]:
     return R.reply_paragraphs({}, {"letter": {"lines": [[{"t": line}] for line in clean(text).split("\n")]}})
 
@@ -120,7 +132,8 @@ def _papers(made: dict[str, Any], lines: list[str]) -> list[str]:
 def compose(row: dict[str, Any], kept: dict[str, Any], *, to: str, code: str) -> tuple[bytes, str]:
     """The finished message and its kind."""
     made, name = kept["made"], R._header(row["reference"], 80)
-    decide = [ai_words.written(x) for x in points(row, made)]  # what holds the approval in the app is never called ready here
+    cut = letter_choices.cut_all([ai_words.written(x) for x in points(row, made)])  # what holds the approval in the app is never called ready here
+    decide, behind = [_said(c) for c in cut], [_behind(n, c) for n, c in enumerate(cut, 1) if c["more"]]
     notes = [ai_words.written(x) for x in made["notes"]]
     kind = Q.DECIDE if decide else Q.READY
     how = ["Answer this e-mail. " + ("Write what you decide on each point, and anything else that is wrong." if decide else "Write OK if everything is right, or write what is wrong."),
@@ -130,13 +143,13 @@ def compose(row: dict[str, Any], kept: dict[str, Any], *, to: str, code: str) ->
     due = datetime.fromisoformat(row["due"]).strftime("%d %B %Y") if row["due"] and not row["due_doubt"] else None
     paras, subject = _paras(made["letter"]), made["subject"]
     references = [f"Reference: {clean(x)}" for x in made["references"]]
-    papers = _papers(made, [*decide, *notes])
-    parts = [("Decide these points", decide, True), ("How to answer", how, False), ("Answer due", [due] if due else [], False),
-             ("What the contractor asked", question, False), (f"The reply (version {kept['version']})", [subject, *(p.text() for p in paras), *references], False),
+    papers = _papers(made, [*decide, *behind, *notes])
+    parts = [(f"The reply (version {kept['version']})", [subject, *(p.text() for p in paras), *references], False), ("What KJO decides", decide, True),
+             ("How to answer", how, False), ("Answer due", [due] if due else [], False), ("What the contractor asked", question, False), ("Behind the points", behind, False),
              (Q.NOTES_FOR_YOU, notes, True), (Q.PAPERS, papers, False)]  # fmt: skip
     drawn = technical_query_check_mail_page.page(
         above=Q.ABOVE, kind=kind, name=name, ref_type="LETTER", about=textwrap.shorten(R._header(row["subject"] or "", 5000), 300, placeholder=" \u2026"), due=due, how=how, points=decide, check=[],
-        question=question, paras=[*_paras(f"**{subject}**"), *paras, *_paras("\n".join(references))], version=kept["version"], notes=notes, papers=papers, attached=ATTACHED)  # fmt: skip
+        question=question, paras=[*_paras(f"**{subject}**"), *paras, *_paras("\n".join(references))], version=kept["version"], notes=notes, papers=papers, attached=ATTACHED, behind=behind)  # fmt: skip
     message = EmailMessage()
     message["To"] = to
     message["Subject"] = f"{'NEEDS YOUR DECISION' if decide else 'Please check'}: reply to letter {name} [letter check {code}]".replace("=?", " ")
@@ -163,8 +176,10 @@ def _on_register(conn, made: dict[str, Any]) -> bool:
     return any(is_register_name(n) for (n,) in conn.execute("SELECT filename FROM documents WHERE id IN (SELECT value FROM json_each(?))", (ids,)))
 
 
-def _spent(conn, kept: dict[str, Any]) -> bool:
-    """These words had their mail, or may not be tried now."""
+def _spent(conn, kept: dict[str, Any], *, by_hand: bool = False) -> bool:
+    """These words had their mail, or may not be tried now. A person who presses may send them again, only not while a mail is on its way."""
+    if by_hand:
+        return conn.execute("SELECT 1 FROM letter_check_mails WHERE letter=? AND state=?", (kept["letter"], Q.SENDING)).fetchone() is not None
     if conn.execute("SELECT 1 FROM letter_check_mails WHERE letter=? AND state<>? AND (reply_id=? OR words_sha=?)", (kept["letter"], Q.FAILED, kept["id"], _sha(kept["made"]))).fetchone():
         return True
     now = datetime.now(UTC)
@@ -270,12 +285,60 @@ def _stands(letter: str, reply_id: int) -> bool:
     return kept is not None and kept["id"] == reply_id
 
 
-def send(row: dict[str, Any], older: bool, client, box: dict[str, Any]) -> str:
-    """One mail. Returns its state, or "" when nothing was to be sent."""
+def _mailed(conn, reply_id: int) -> bool:
+    return conn.execute("SELECT 1 FROM letter_check_mails WHERE reply_id=? AND state<>?", (reply_id, Q.FAILED)).fetchone() is not None
+
+
+def by_hand(row: dict[str, Any], user_id: str | None) -> dict[str, Any]:
+    """May an administrator send the reply to the one stored address now? `why`: the one reason that it cannot go, in plain words."""
+
+    def no(why: str) -> dict[str, Any]:
+        return {"can": False, "why": why}
+
+    if not settings.letter_check_mail_enabled or not Q.allowed_here():
+        return no(Q.OFF_WORDS)
+    if row["state"] != letters.OPEN:
+        return no("This letter has a reply already, so its text is not sent for a check.")
+    if letter_reply.step(row["letter"]):
+        return no("A new text is being written. Send that one.")
+    with connect() as conn:
+        ensure(conn)
+        kept = _finished(conn, row)
+        going, full = kept is not None and _spent(conn, kept, by_hand=True), _room(conn) <= 0
+    if kept is None:
+        return no("This text is approved, or it rests on a paper that must stay on this computer. It is not sent for a check.")
+    if going:
+        return no("The e-mail is on its way.")
+    if missing := Q.not_ready(user_id):
+        return no(f"{missing[0]} This is done on the page Administration.")
+    if full:
+        return no(f"{Q.MOST_A_DAY} e-mails went out today. That is the most for one day.")
+    return {"can": True, "why": None}
+
+
+def press(row: dict[str, Any], version: int, again: bool, user_id: str | None) -> None:
+    """A person sends the text they see. `again`: they saw that it was mailed before, so a second click never makes a second mail."""
+    now = by_hand(row, user_id)
+    if not now["can"]:
+        raise letter_reply.NotNow(now["why"])
+    with connect() as conn:
+        kept = _finished(conn, row)
+        had = kept is not None and _mailed(conn, kept["id"])
+    if kept is None or kept["version"] != version:
+        raise letter_reply.NotNow("The text has changed since this page was opened. Read it again first.")
+    if had and not again:
+        raise letter_reply.NotNow("This text was sent by e-mail already.")
+    box = Q.mailbox()
+    if box is None or not send(row, False, None, box, pressed_by=user_id or "", reply_id=kept["id"], again=again):
+        raise letter_reply.NotNow(Q.NOT_SENT_YET)
+
+
+def send(row: dict[str, Any], older: bool, client, box: dict[str, Any], *, pressed_by: str | None = None, reply_id: int | None = None, again: bool = False) -> str:
+    """One mail. Returns its state, or "" when nothing was to be sent. `pressed_by`: the person who sends it by hand, `reply_id` the text they saw, `again`: they saw that it was mailed before."""
     to = Q.address_now()
     with connect() as conn:
         kept = _finished(conn, row)
-    if to is None or kept is None:
+    if to is None or kept is None or (reply_id is not None and kept["id"] != reply_id):
         return ""
     check_id, code, raw, kind, why = str(uuid.uuid4()), secrets.token_hex(5), b"", Q.READY, None
     try:
@@ -285,18 +348,20 @@ def send(row: dict[str, Any], older: bool, client, box: dict[str, Any]) -> str:
         log.warning("letter check mail: %s", why)
     with connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        if _spent(conn, kept) or _room(conn) <= 0:
+        if pressed_by is not None and not again and _mailed(conn, kept["id"]):  # asked again under the lock: the round of the minute may have sent it since
+            return ""
+        if _spent(conn, kept, by_hand=pressed_by is not None) or _room(conn) <= 0:
             return ""
         conn.execute("INSERT INTO letter_check_mails(id,letter,reply_id,version,words_sha,code,kind,older,to_address,mailbox_id,state,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                      (check_id, row["letter"], kept["id"], kept["version"], _sha(kept["made"]), code, kind, int(older), to, box["id"], Q.SENDING, Q._z(datetime.now(UTC))))  # fmt: skip
     state, thread, provider, error = Q.FAILED, None, None, why
     if why is None:
-        state, thread, provider, error = Q.deliver(box, raw, lambda: _stands(row["letter"], kept["id"]), lambda _id: client)
+        state, thread, provider, error = Q.deliver(box, raw, lambda: _stands(row["letter"], kept["id"]), (lambda _id: client) if client is not None else None)
     if state != Q.SENT:
         log.warning("letter check mail: not sent (%s)", state)
     with connect() as conn:
         conn.execute("UPDATE letter_check_mails SET state=?,thread_id=?,provider_message_id=?,error=?,finished_at=? WHERE id=?", (state, thread, provider, error, Q._z(datetime.now(UTC)), check_id))
-        letters._note(conn, row["letter"], f"text {kept['version']} mailed for a check: {state}", None)
+        letters._note(conn, row["letter"], f"text {kept['version']} mailed for a check: {state}", pressed_by or None)
     return state
 
 
