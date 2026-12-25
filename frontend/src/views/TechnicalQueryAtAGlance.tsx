@@ -38,6 +38,12 @@ export function SendToEngineer({ send, busy, onSend, onAllow }: { send: CheckSen
 
 const NOTHING = "";
 
+/** The engineer's answer joins what a person already typed into the remark; nothing typed is ever wiped, and a second press adds nothing. */
+export function withAnswer(typed: string, words: string): string {
+  if (!typed.trim()) return words;
+  return typed.includes(words) ? typed : `${typed.trimEnd()}\n\n${words}`;
+}
+
 export function WhatNow({ open, approved, canClose, mail, version, send, record, replied, onRewrite, emailHeld, refused, onUseAnswer, busy, onSend, onAllow, onApprove, onAnswered }: {
   open: OpenPoints; approved: boolean; canClose: boolean;
   /** The newest e-mail to the engineer, whatever version it held. */

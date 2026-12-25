@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { CheckMail } from "../api/technicalQueries";
 import { TechnicalQueryCheckMail } from "./TechnicalQueryCheckMail";
-import { WhatNow } from "./TechnicalQueryAtAGlance";
+import { WhatNow, withAnswer } from "./TechnicalQueryAtAGlance";
 import { CheckMailSection } from "./admin/CheckMailSection";
 
 const req = vi.hoisted(() => vi.fn());
@@ -149,5 +149,14 @@ describe("The check on the query's page", () => {
     expect(container).toBeEmptyDOMElement();
     rerender(<TechnicalQueryCheckMail {...PAGE} version={3} mails={[mail({ state: "uncertain", kind: "decide" })]} />);
     expect(screen.getByTestId("check-mail")).toHaveTextContent("It is not known whether");
+  });
+});
+
+describe("the engineer's answer in the remark", () => {
+  it("never wipes what a person typed and is not put in twice", () => {
+    expect(withAnswer("", "Change it")).toBe("Change it");
+    const joined = withAnswer("My own words. ", "Change it");
+    expect(joined).toBe("My own words.\n\nChange it");
+    expect(withAnswer(joined, "Change it")).toBe(joined);
   });
 });
