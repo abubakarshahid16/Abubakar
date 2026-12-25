@@ -220,10 +220,9 @@ def read_files() -> int:
                     doc["pictures"],
                 ),
             )
-        if sure:
-            from . import admin_only_papers
+    from . import admin_only_papers
 
-            admin_only_papers.on_indexed(doc["id"])  # a new letter starts closed to the teams, whatever the register took it for
+    admin_only_papers.close_new_letters()  # in every round: one that could not be closed the last time is asked again
     return len(todo)
 
 
