@@ -41,6 +41,8 @@ _HEAD_NUMBER = re.compile(r"\b(?:document|deliverable|drawing|dwg|doc)\.? ?(?:re
 _HEAD_DISCIPLINE = re.compile(r"^(?:package |project )?discipline$", re.I)
 #: A list has a discipline on every row, but for a row or two whose words were read out of order.
 _ON_EVERY_ROW, _STRAY = 0.9, 0.005
+#: A discipline in an index row, and the firm that did the work behind it ("Process (Example Firm)").
+_INDEX_GROUP = re.compile(r"([A-Za-z][A-Za-z &/-]{2,40}?)(?: ?\([^()]{1,40}\))?")
 _INDEX_HEAD = re.compile(r"^(?:drawing )?index(?: sheet)?$", re.I)
 _INDEX_REVISION = re.compile(r"^(?:\d{2}|[A-Z]\d?)$")
 
@@ -106,12 +108,12 @@ def index_rows(text: str) -> list[tuple[str, str, str | None, str | None]]:
     for i, ln in enumerate(lines):
         if not _PAPER_NUMBER.match(ln):
             continue
-        led = lines[i - 1] if grouped and (i == at + 5 or _INDEX_REVISION.match(lines[i - 2])) and re.fullmatch(r"[A-Za-z][A-Za-z &/-]{2,40}", lines[i - 1]) else None
+        led = _INDEX_GROUP.fullmatch(lines[i - 1]) if grouped and (i == at + 5 or _INDEX_REVISION.match(lines[i - 2])) else None
         for n in range(1, 4):
             if i + n + 1 < len(lines) and _INDEX_REVISION.match(lines[i + n + 1]):
                 words = lines[i + 1 : i + n + 1]
                 if not any(_PAPER_NUMBER.match(w) or _INDEX_REVISION.match(w) for w in words) and re.search(r"[A-Za-z]{3}", " ".join(words)):
-                    out.append((ln.upper(), " ".join(words), led, lines[i + n + 1].upper()))
+                    out.append((ln.upper(), " ".join(words), led and led[1], lines[i + n + 1].upper()))
                 break
     last = [int(r[3]) for r in out if r[3] and r[3].isdigit()]
     # 10, 11, 12: the number of the row. The revisions of a sheet's papers are a few values, most of them the same
@@ -162,6 +164,8 @@ def _disciplines(rows: list[tuple[str, int, str, list[str]]]) -> list[tuple[str,
 
     known = {w.split("(")[0].strip(" -") for w in _labels([(n, held) for _d, _p, n, held in rows])}
     out = [(key(n), page, first(held)) for _d, page, n, held in rows if first(held).casefold() in known]
+    if not rows or first(rows[0][3]).casefold() not in known:  # its first row's word starts no other: printed once for a group
+        return []
     twice = sum(len(held) > 2 and held[1].split("(")[0].strip(" -").casefold() in known for _d, _p, _n, held in rows)
     return out if twice <= _STRAY * len(rows) and len(out) >= _ON_EVERY_ROW * len(rows) else []
 
@@ -218,11 +222,15 @@ def merge(pages: list[tuple[str, int, str]]) -> dict[str, Listed]:
 
 
 def lookup(found: dict[str, Listed], number: str | None) -> Listed | None:
-    """The listed title of a number; a drawing's sheet ("...-0001-001") is found under the drawing's own number too."""
+    """The listed title of a number; a drawing's sheet ("...-0001-001") is found under the drawing's own number too, and a drawing under its
+    sheet 001 when the lists name no second one."""
     n = str(number or "")
     if got := found.get(key(n)):
         return got
-    whole = found.get(key(n[:-4])) if re.search(r"-\d{4}-\d{3}$", n) else None
+    if re.search(r"-\d{4}-\d{3}$", n):
+        whole = found.get(key(n[:-4]))
+    else:
+        whole = found.get(key(n) + "001") if re.search(r"-\d{4}-\d{4}$", n) and key(n) + "002" not in found else None
     return (*whole[:4], None) if whole else None  # the revision of the drawing is not the revision of its sheet
 
 

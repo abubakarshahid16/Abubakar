@@ -34,6 +34,8 @@ _STANDARD_SHAPE = (r"(?:SAES|SABP)-[A-Z]{1,2}-\d{3}[A-Z]?|(?:SAEP|SAER)-\d{1,5}|
 #: A FEED paper: `<6 digits><letter>-<4 digits>-<2 to 4 letters>-<4 digits>[-<4 digits>][-<3 or 4 digits>]`, the last part never a
 #: year from 1900 to 2039. The end must be a real end: a longer number, or one with a part this shape does not know, is never cut short.
 _FEED = re.compile(rf"^(?P<n>{_FEED_SHAPE})(?<!-19\d\d)(?<!-20[0-3]\d){_END}", re.I)
+#: "...-1700-2001_02": a number and its revision, or a year and a month. A number only when the contract's own list names it (`listed`).
+_LIKE_A_YEAR = re.compile(rf"^(?P<n>{_FEED_SHAPE})_(?P<r>\d\d)$", re.I)
 #: An underscore typed for the dash inside a FEED number ("...-1960_0851-001"): only where a three-digit sheet follows, so it is no revision.
 _SLIP = re.compile(r"^(\d{6}[A-Z]-\d{4}-[A-Z]{2,4}-\d{4})_(?=\d{4}-\d{3}(?![0-9A-Za-z]))", re.I)
 #: A company standard ("SAES-Z-999", "SAEP-9999", "99-SAMSS-001", "SAF-99"). Dashes only: "SEC 12" may be a section.
@@ -89,6 +91,11 @@ def name_number(filename: str) -> str | None:
     """The paper's own number, when its file name STARTS with one of a known shape."""
     m = _name_match(filename)
     return m["n"].upper() if m else None
+
+
+def like_a_year(filename: str) -> re.Match | None:
+    """The number and the revision of a name whose number ends like a year; the contract's list must name that number before it counts."""
+    return None if name_number(filename) else _LIKE_A_YEAR.match(R._stem(filename).strip())
 
 
 def _about_another(filename: str) -> bool:
@@ -524,6 +531,8 @@ def read(filename: str, pages: list[tuple[int, str]], listed: tuple | None = Non
     document list (`listed`: `document_index.Listed`), then the file name. Pure."""
     out: dict[str, tuple[str, str]] = {}
     number, revision = name_number(filename), name_revision(filename)
+    if listed and (named := like_a_year(filename)):
+        number, revision = named["n"].upper(), named["r"]
     if number:
         out["number"] = (number, WHERE_NAME)
         readers = [(page_title, WHERE_PAGE)] + ([(head_title, WHERE_HEAD)] if not _FEED.match(number) else [])
@@ -572,7 +581,7 @@ def for_documents(conn, wanted: dict[str, str], allowed=None, *, issuer: bool = 
     if not ids:
         return {}
     index = document_index.titles(conn, set(allowed) if allowed is not None else set(ids))
-    listed = {d: document_index.lookup(index, name_number(wanted[d])) for d in ids}
+    listed = {d: document_index.lookup(index, name_number(wanted[d]) or ((m := like_a_year(wanted[d])) and m["n"])) for d in ids}
     stamp: dict[str, str | None] = dict(rows_at_once(conn, "SELECT id, indexed_at FROM documents WHERE id IN (SELECT value FROM json_each(?))", (json.dumps(ids),)))
     # the answer is built here and never read back from `_READ`: another person's request may write there meanwhile (rule 5)
     out: dict[str, dict[str, tuple[str, str]]] = {}
