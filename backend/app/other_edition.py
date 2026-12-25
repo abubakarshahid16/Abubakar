@@ -147,7 +147,9 @@ def _paper(path: str, document_id: str, _stamp: str | None) -> Words:
     from .db import connect
 
     return words_of(_own_lines(connect().execute(
-        "SELECT page_no, text FROM pages WHERE document_id = ? ORDER BY page_no", (document_id,)).fetchall()))  # fmt: skip
+        "SELECT p.page_no, CASE WHEN p.needs_ocr AND trim(coalesce(o.text, '')) <> '' THEN o.text ELSE p.text END FROM pages p"
+        " LEFT JOIN page_ocr o ON o.document_id = p.document_id AND o.page_no = p.page_no WHERE p.document_id = ? ORDER BY p.page_no",
+        (document_id,)).fetchall()))  # fmt: skip  # a scanned page keeps its words in page_ocr
 
 
 def _places(q: Words, words: Words) -> list[tuple[int, int]]:
@@ -271,6 +273,27 @@ def add_to(points: list[dict], readable: frozenset[str]) -> None:
                 p["other_edition"] = note(p["_editions"]) or None
     except Exception as exc:  # noqa: BLE001 - a side note never fails the review page or its sheet
         errors.fell_back("other_edition: a look at the other editions failed, logged; the points say nothing about it", exc, None)
+
+
+def beside_sources(rows: list[dict], cited: set[str], readable: frozenset[str]) -> None:
+    """The same sentence, `other_edition`, on every source row a reply cites (a TQ or CFC) whose standard is held in two editions; a
+    row without it says nothing. A look that fails leaves the rows as they are, and is logged."""
+    from .db import connect
+
+    quoted = [r for r in rows if r.get("id") in cited and r.get("exact_quote") and not r.get("evidence_kind")]  # an AI's reading of a picture is no quote
+    if not quoted:
+        return
+    try:
+        conn = connect()
+        of = others(conn, {str(r["document_id"]) for r in quoted}, readable)
+        for r in quoted:
+            if doc := of.get(str(r["document_id"])):
+                number = re.match(r"\d+(?:\.\d+)+", r.get("locator") or "")
+                said = note(beside(conn, str(r["document_id"]), r["exact_quote"], doc, number and number.group()))
+                if said:
+                    r["other_edition"] = said
+    except Exception as exc:  # noqa: BLE001 - a side note never fails the query page
+        errors.fell_back("other_edition: a look at the other editions failed, logged; the sources say nothing about it", exc, None)
 
 
 def _sentence(e: dict) -> str:

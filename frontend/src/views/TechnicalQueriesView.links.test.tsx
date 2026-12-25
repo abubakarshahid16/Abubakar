@@ -55,6 +55,12 @@ describe("the opened query: references, preview, editor", () => {
     api.returnedDocumentView.mockResolvedValue({ ok: true, data: { pages: ["data:image/png;base64,AA", "data:image/png;base64,AA"], total_pages: 2, html: null, note: null, reply_page: 2 } });
   });
 
+  it("says beside a cited source what the other edition of its standard says", async () => {
+    await open({ evidence: [query.evidence[0], { ...query.evidence[1], other_edition: "Quoted from the edition of 2019; invented note." }] });
+    expect(screen.getAllByTestId("source-other-edition").map((n) => n.textContent)).toEqual(["Quoted from the edition of 2019; invented note."]);
+    expect(within(screen.getAllByTestId("reply-source")[1]).getByTestId("source-other-edition")).toBeInTheDocument();
+  });
+
   it("says that the question is on its way until it is on the page, and stops when it cannot be opened", async () => {
     let answer: (value: unknown) => void = () => {};
     api.list.mockResolvedValue({ ok: true, data: { items: [query] } });
