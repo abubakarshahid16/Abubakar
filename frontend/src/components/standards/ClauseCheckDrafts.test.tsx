@@ -38,8 +38,9 @@ describe("ClauseCheckDrafts", () => {
     render(<ClauseCheckDrafts />);
     const row = await screen.findByTestId("clause-check-d1");
     expect(row).toHaveTextContent("Suggested check: cold differential test pressure <= 12 barg");
-    expect(row).toHaveTextContent("Clause 5.1, page 3: The cold differential test pressure");
-    expect(row).toHaveTextContent("Based on these words:");
+    expect(row).toHaveTextContent("Clause 5.1, page 3"); // the sentence itself stands folded
+    expect(row).toHaveTextContent("The cold differential test pressure");
+    expect(row.textContent?.match(/The cold differential test pressure/g)).toHaveLength(1); // once, not two or three times
   });
 
   it("offers no decision to a reader who is not an administrator", async () => {

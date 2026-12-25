@@ -118,7 +118,7 @@ FIXED_TYPES: dict[str, str] = {
     STANDARD: "Standard",
     PID: "P&ID",
     TQ: "Technical query (TQ)",
-    CFC: "Conflict question (CFC)",
+    CFC: "Conflict finding clarification (CFC)",
     IQ: "Information query (IQ)",
     LETTER: "Letter",
     "company_procedure": "Company procedure or regulation",

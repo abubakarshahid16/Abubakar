@@ -4,12 +4,12 @@ import { useCallback, useSyncExternalStore } from "react";
 
 const page = () => document.getElementById("main");
 
-/** True where nothing can be measured (a test's window has no widths). */
-export function roomAtLeast(px: number): boolean {
+/** `rem`, as the stylesheet counts, so both change together with a reader's larger letters. True where nothing can be measured (a test's window has no widths). */
+export function roomAtLeast(rem: number): boolean {
   const main = page();
   if (!main?.clientWidth) return true;
   const { paddingLeft, paddingRight } = getComputedStyle(main);
-  return main.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight) >= px;
+  return main.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight) >= rem * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16);
 }
 
 function onRoom(changed: () => void): () => void {
@@ -20,6 +20,6 @@ function onRoom(changed: () => void): () => void {
   return () => watch.disconnect();
 }
 
-export function useRoomAtLeast(px: number): boolean {
-  return useSyncExternalStore(onRoom, useCallback(() => roomAtLeast(px), [px]));
+export function useRoomAtLeast(rem: number): boolean {
+  return useSyncExternalStore(onRoom, useCallback(() => roomAtLeast(rem), [rem]));
 }

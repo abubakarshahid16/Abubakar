@@ -303,6 +303,9 @@ export function WorkspaceLanding({
                     <Fold key={g.id} testId="landing-library" title={`Papers in the library that nobody asked to review (the newest ${count})`}>{groupBody(g.id, g.rows)}</Fold>
                   );
                   if ((g.id === "reviewed" || unsigned) && g.rows.length === 0) return null;
+                  if (g.id === "reviewed" && !unsigned) return ( // contract papers and trials are not what a contractor sent: folded, nothing removed
+                    <Fold key={g.id} testId="landing-reviewed" title={`Reviews of other papers, not sent by a contractor for review (${count})`}>{groupBody(g.id, g.rows)}</Fold>
+                  );
                   return (
                     <section key={g.id} aria-labelledby={`landing-${g.id}`} className="space-y-3" data-testid={`landing-${g.id}`}>
                       <h3 id={`landing-${g.id}`} className="font-semibold text-slateish-100">{g.id === "submittals" ? "Submittals from contractors" : "Other papers with a review"} ({count})</h3>

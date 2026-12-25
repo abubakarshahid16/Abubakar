@@ -52,7 +52,7 @@ export function searchOf(v: View): string {
 }
 
 /** With less room (50rem, the same width as in kitInsight.css) the record stands above the list, so nothing is chosen until a person chooses. */
-const BESIDE = 800;
+const BESIDE = 50;
 
 export interface RegisterDeskProps {
   /** The address's own query ("?needs=role"), read when the page opens. */

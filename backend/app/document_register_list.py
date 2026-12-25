@@ -40,6 +40,8 @@ log = logging.getLogger(__name__)
 SORTS = ("number", "title", "revision", "type", "discipline", "originator", "status", "date", "state", "name", "uploaded_at", "best")
 BEST = "best"  # best match first: only with words in the find box; without them, by number
 FILTERS = ("number", "title", "revision", "type", "discipline", "originator", "status", "date", "state", "name")
+# the words a kind is found by: letters are also found by the word the page used before 25 Dec 2026
+SEARCH_WORDS = {**dict(R.BUTTONS), "correspondence": f"{dict(R.BUTTONS)['correspondence']}, correspondence"}
 MAX_LIMIT = 200
 NOT_YET = "not recorded"  # of the value, not the paper: the reader has not come to it, or it stores nothing for a contract or a standard
 
@@ -497,15 +499,20 @@ def listing(
     """The register page: the buttons with their counts and the page of rows, from ONE set of rows (see the module docstring)."""
     rows = all_rows(scope)
     wanted = {k: str(v).strip().casefold() for k, v in (filters or {}).items() if k in FILTERS and str(v or "").strip()}
+    if "type" in wanted:
+        # an address kept from before 25 Dec 2026 says "Correspondence: letter"
+        wanted["type"] = wanted["type"].removeprefix("correspondence: ")
+    # a type named in full is that type alone: "Letter" is not "Letters and messages", which a paper with no recorded type shows
+    whole = any(_shown(row, "type").casefold() == wanted.get("type") for row in rows)
 
     def passes(row: dict) -> bool:
-        return all(v in _shown(row, k).casefold() for k, v in wanted.items())
+        return all(_shown(row, k).casefold() == v if k == "type" and whole else v in _shown(row, k).casefold() for k, v in wanted.items())
 
     on_teams = [t for t in (teams or []) if t]
     found = [r for r in rows if passes(r)]
     matches, partial, read_as, missing = None, False, (), {}
     if str(q or "").strip():
-        matches, partial, read_as, missing = search.rank(connect(), found, str(q), dict(R.BUTTONS), known=rows)
+        matches, partial, read_as, missing = search.rank(connect(), found, str(q), SEARCH_WORDS, known=rows)
         found = [r for r in found if r["document_id"] in matches]
     base = [r for r in found if not needs or in_need(r, needs)]
     with_team = [r for r in base if not on_teams or set(r["teams"]) & set(on_teams)]

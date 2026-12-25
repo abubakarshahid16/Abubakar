@@ -165,7 +165,7 @@ export function PageViewer({ docId, title, pages, selected, onSelect, findingsOn
   const up = useCallback(() => { startX.current = null; window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); }, [move]);
   useEffect(() => up, [up]);
   const current = pages.find((p) => p.page === selected) ?? null;
-  const narrow = !useRoomAtLeast(512); // where the two columns stand under one another (`sm:`)
+  const narrow = !useRoomAtLeast(32); // where the two columns stand under one another (`sm:`)
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:gap-0" data-testid="live-viewer">
       <div style={{ width: narrow ? "100%" : rail }} className="shrink-0" data-testid="live-rail">
