@@ -39,7 +39,7 @@ it("shows what a delay costs, when the next money day comes, and says who acts w
   expect(screen.getByText("If the contractor wants more money or time (a claim):").closest("li")).toHaveTextContent(/^If the contractor wants more money or time \(a claim\): it must tell us in writing within 21 days A 5, page 7$/);
   expect(screen.getByText(/^Ask the contract person before you refuse a late claim/)).toBeVisible();
   expect(days.map((d) => d.textContent!.replace(/\s+/g, " ").trim().slice(0, 40))).toEqual([expect.stringMatching(/^5 months ago3 October 2025 Start/), expect.stringMatching(/^Today$/), expect.stringMatching(/^in 10 days20 March 2026 Last day/)]);
-  expect(screen.queryAllByText(/US\$ 100,000/).filter((x) => x.tagName !== "title")).toHaveLength(1); // the largest sum stands once
+  expect(screen.queryAllByText(/US\$ 100,000/).filter((x) => x.tagName !== "title").map((x) => x.tagName.toLowerCase())).toEqual(["h2", "text"]); // in the title and at the end of the curve, nowhere else
   const [letter, pipe] = screen.getAllByRole("listitem").filter((li) => li.className.includes("kit-decision"));
   expect(letter).toHaveTextContent("Who: Contracts team");
   // among the counted decisions it says itself that the AI read it, when, and who checks
