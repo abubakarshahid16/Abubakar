@@ -16,6 +16,7 @@ import type { ViewId } from "../Shell";
 import type { AssistantQuery } from "../../types/api";
 import { AssistantFindingsList, useAssistantFindings } from "./AssistantFindingsList";
 import { LearnedList } from "./Learned";
+import { Listen, Microphone } from "./Voice";
 import { AssistantPapers, type FoundPapers, findPapers } from "./AssistantPapers";
 import { AssistantQueryCard, useOpenQuery } from "./AssistantQueryCard";
 import { AssistantMark, AssistantToday, useAssistantBrief } from "./AssistantToday";
@@ -89,6 +90,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
   const [waiting, setWaiting] = useState<Next[]>([]);
   /** the last question got no answer, or was stopped: the waiting ones are asked only when the person says so */
   const [held, setHeld] = useState(false);
+  const [voiceNote, setVoiceNote] = useState<string | null>(null);
   const typed = useRef("");
   /** a question given back after a failure, with what it was about: asked again unchanged, it is still about that */
   const givenBack = useRef<Next | null>(null);
@@ -158,7 +160,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
     if (!answered) { if (typed.current.trim()) setWaiting((all) => [{ asked, paper, inside, about }, ...all]); else { setText(asked); givenBack.current = { asked, paper, inside, about }; } }
     else if (asksToOpen(asked) && rows?.length === 1 && here.current === from) onOpen(`/technicalQueries/${encodeURIComponent(rows[0].id)}`);
   };
-  const sendTyped = () => { const asked = text; setText(""); typed.current = ""; const back = givenBack.current; givenBack.current = null; void send(asked, back?.asked === asked.trim() ? back : undefined); };
+  const sendTyped = () => { const asked = text; setText(""); setVoiceNote(null); typed.current = ""; const back = givenBack.current; givenBack.current = null; void send(asked, back?.asked === asked.trim() ? back : undefined); };
   const ask = useRef(send);
   ask.current = send;
   const askNext = (itself: boolean) => { const [next, ...rest] = waiting; setWaiting(rest); setHeld(false); void ask.current(next.asked, next, itself); };
@@ -220,7 +222,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
                 const r = await api.chatFeedback(thread.id!, m.id, helpful);
                 if (r.ok) thread.setMessages((all) => all.map((x) => (x.id === m.id ? { ...x, feedback: helpful } : x)));
                 return r.ok;
-              } : undefined} />{asidesAfter(i + 1)}</Fragment>
+              } : undefined} /><Listen message={m} />{asidesAfter(i + 1)}</Fragment>
           );
         })}
         {writing && <>
@@ -260,8 +262,10 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
             onChange={(e) => { setText(e.target.value); if (!e.target.value.trim()) givenBack.current = null; }}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); sendTyped(); } }}
           />
+          <Microphone open={open} onSay={setVoiceNote} onWords={(words) => { setText((now) => `${now.trim()} ${words}`.trim().slice(0, LONGEST)); box.current?.focus(); }} />
           <button type="submit" disabled={!text.trim()}>{busy ? "Ask next" : "Ask"}</button>
         </form>
+        {voiceNote && <p className="assistant-note" role="status">{voiceNote}</p>}
         {fresh && <p className="assistant-note">It opens pages and prepares answers. Approving and sending stay with you.</p>}
       </footer>
     </aside>

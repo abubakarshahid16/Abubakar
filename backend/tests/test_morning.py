@@ -15,8 +15,8 @@ from app import (
     chat_quick,
     claude_session,
     db,
-    money_terms,
     learned,
+    money_terms,
     morning,
     project_news,
 )
