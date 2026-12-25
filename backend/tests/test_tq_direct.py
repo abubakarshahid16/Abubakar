@@ -863,7 +863,8 @@ def test_d9_the_list_says_old_reply_for_such_a_letter(library):
 
 
 @pytest.mark.parametrize("text", ["COMPANY confirms that the invented sheet Rev. 00 governs the tank.", "COMPANY confirms the invented drawing Rev. B for the tank.",
-                                  "COMPANY confirms the invented drawing Rev. C01 for the tank."])  # fmt: skip
+                                  "COMPANY confirms the invented drawing Rev. C01 for the tank.",
+                                  "COMPANY confirms the invented paving height El. +104.050 for the tank."])  # fmt: skip
 def test_e1_a_label_never_stands_inside_a_revision(text):
     from app import technical_query_unsupported as U
 
