@@ -82,7 +82,7 @@ export function TodayPart({ day, actions, counted, onOpen }: { day: string; acti
   return (
     <div>
       <Decisions id="today-title" title="What to decide today" aside={actions}
-        decisions={t.cards.slice(0, 3).map((c, i) => ({ key: `${i}-${c.title}`, title: c.title, stake: c.text ?? undefined, advice: answeredWords(c), tone: c.tone === "risk" ? "late" as const : undefined, note: c.proven === false ? `${by}. No contract, standard or contractor text is quoted for this point` : by,
+        decisions={t.cards.slice(0, 3).map((c, i) => ({ key: `${i}-${c.title}`, title: c.title, stake: c.text ?? undefined, known: answeredWords(c), tone: c.tone === "risk" ? "late" as const : undefined, note: c.proven === false ? `${by}. No contract, standard or contractor text is quoted for this point` : by,
           about: c.questions.map((q) => ({ key: q.id, name: q.ref, onOpen: () => onOpen({ view: "technicalQueries", id: q.id }) })) }))}>
         <Said t={t} />
       </Decisions>

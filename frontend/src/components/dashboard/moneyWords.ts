@@ -75,6 +75,10 @@ export function paperWord(name: string, page?: number | null): string {
   const last = /^(.+?), (?:clause (\d[\w.()-]*)|([a-z]\)?|\d+(?:\.\d+)*\)?))$/i.exec(title);
   if (last) { title = last[1]; clause = last[2] ?? (/\d/.test(last[3]) ? last[3] : ""); }
   title = title.replace(/\.(?:pdf|docx?|xlsx?)$/i, "");
+  // the whole name and nothing else: a contractor's letter filed as a question, and the answered form of one question
+  const letter = /^(?:TQ|CFC|IQ) \d{5}-[A-Z]{2,6}-[A-Z]{2,4}-(L-\d{5})$/.exec(title), answer = /^(?:TQ|CFC) (?:(?:TQ|CFC)-\d+ - )?\d{5}-[A-Z]{2,6}-[A-Z]{2,4}-(TQ|CFC)-0*(\d+), RESPONSE$/.exec(title);
+  if (letter) title = `Letter ${letter[1]}`;
+  else if (answer) title = `${answer[1]}-${answer[2]}, the response`;
   const letters = /^letters?\b/i.test(title) ? [...new Set([...title.matchAll(/(?<![A-Za-z0-9])L-\d{3,}(?:-\d{2})?(?!\d)/g)].map((m) => m[0]))] : [];
   const part = /\b(?:Schedule|SCHEDULE)[ -]([A-Z])\b/.exec(title);
   if (letters.length > 0) title = `Letter${letters.length > 1 ? "s" : ""} ${letters.join(" and ")}`;

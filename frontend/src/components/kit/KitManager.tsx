@@ -30,7 +30,7 @@ export function OpenBar({ id, title, shares }: { id: string; title: string; shar
 export interface Decision {
   key: string; title: string; stake?: string; /** Who says so and when, under the card. */ note?: string; /** The longer reason, said when pointed at. */ detail?: string; sign?: ReactNode;
   /** By when, in two or three words. */ when?: string; tone?: "late" | "soon";
-  /** What we recommend, in a line. */ advice?: string;
+  /** What we recommend, in a line. */ advice?: string; /** A fact to know before acting, found by code; it is no advice. */ known?: string;
   /** Who has it; undefined while it is not known whether anybody is named. `onName`: nobody is, and this reader may name somebody. */ who?: string; onName?: () => void;
   go?: string; onGo?: () => void;
   /** The first few it is about, each opening its own page. */ about?: Array<{ key: string; name: string; title?: string; onOpen: () => void }>;
@@ -51,6 +51,7 @@ export function Decisions({ id, title, lead, decisions, then, aside, children }:
             <h3>{d.title}</h3>
             {d.stake ? <p className="kit-decision__stake" title={d.detail}>{d.stake}</p> : null}
             {d.about?.length ? <ul className="kit-decision__about">{d.about.map((a) => <li key={a.key}><button type="button" className="kit-open" title={a.title} onClick={a.onOpen}>{a.name}</button></li>)}</ul> : null}
+            {d.known ? <p className="kit-decision__advice"><strong>Known already:</strong> {d.known}</p> : null}
             {d.advice ? <p className="kit-decision__advice"><strong>Our advice:</strong> {d.advice}</p> : null}
             {d.who ? <p className="kit-decision__who"><strong>Who:</strong> {d.onName ? <button type="button" className="kit-link kit-link--action" onClick={d.onName}>{d.who}</button> : d.who}</p> : null}
             {d.note ? <p className="kit-decision__who">{d.note}</p> : null}
