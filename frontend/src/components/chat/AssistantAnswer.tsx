@@ -201,10 +201,7 @@ export function AssistantAnswer({
   } else if (type === "cancelled") {
     body = (
       <>
-        {/* a checked answer was on the screen: it stays with its sources and labels, as a finished one */}
-        {m.text && (m.sources?.length ?? 0) > 0 ? (
-          <AnswerCard view={{ ...view, answer_type: "generated" }} plain presentationSources={m.sources} activeSource={activeSource} onSelectSource={onSelectSource} question={question} />
-        ) : m.text ? <Markdown text={m.text} visualChecks={m.visual_checks} /> : null}
+        {m.text ? <Markdown text={m.text} visualChecks={m.visual_checks} /> : null}
         <p className="mt-2 text-xs text-slateish-500">
           You stopped this answer. {m.text ? "The part above is what had been shown." : "Nothing had been shown yet."}
         </p>

@@ -844,10 +844,6 @@ class SettingsExt(BaseModel):
     #: Only documents the person may read (the picked ones when they picked), never the Claude API. The way-back switch: off, chat
     #: is exactly as before. Env: CHAT_AGENTIC_ENABLED.
     chat_agentic_enabled: bool = True
-    #: Owner, 24 and 25 Dec 2026 (faster chat answers): an investigated answer is searched ahead by code, shown while it is still being
-    #: checked (every quote found by code first), and says what the check changed (`chat_first_answer`). Way back: false, one answer at
-    #: the end as before. Env: CHAT_FIRST_ANSWER_ENABLED.
-    chat_first_answer_enabled: bool = True
     #: GOALS FIRST (owner, 6 Dec 2026: rules label a result, never block it): a chat question whose closest passages are a weak fit
     #: is no longer refused before any model reads them; on the generated tier the passages go to the model and the answer is
     #: labelled "AI reading, to be checked" with what was not found in the held documents (`answer.WEAK_MATCH_NOTICE`). The

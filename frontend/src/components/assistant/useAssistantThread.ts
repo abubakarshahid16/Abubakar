@@ -60,7 +60,7 @@ export function useAssistantThread(on: boolean) {
         onEvent: (e) => {
           if (e.event === "turn") change((w) => ({ ...w, turnId: e.data.turn_id }));
           else if (e.event === "step") change((w) => ({ ...w, steps: withStep(w.steps, e.data) }));
-          else if (e.event === "delta") change((w) => ({ ...w, text: e.data.replace ? e.data.text : w.text + e.data.text }));
+          else if (e.event === "delta") change((w) => ({ ...w, text: w.text + e.data.text }));
           else if (e.event === "verification") change((w) => ({ ...w, verification: e.data }));
         },
       });

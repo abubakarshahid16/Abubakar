@@ -393,7 +393,7 @@ export function ChatView({
                 ...p,
                 steps: [...p.steps.map((s) => ({ ...s, done: true })), e.data],
               }));
-            else if (e.event === "delta") update((p) => ({ ...p, text: e.data.replace ? e.data.text : p.text + e.data.text }));
+            else if (e.event === "delta") update((p) => ({ ...p, text: p.text + e.data.text }));
             else if (e.event === "verification") update((p) => ({ ...p, verification: e.data }));
           },
         });

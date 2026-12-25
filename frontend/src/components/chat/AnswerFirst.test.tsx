@@ -44,14 +44,6 @@ describe("an answer is read first", () => {
     expect(how).not.toContainElement(screen.getByText(/this answer is weaker; ask again/));
   });
 
-  it("keeps the sources of a checked answer that was stopped", () => {
-    show(message({ answer_type: "cancelled", notices: ["You stopped before the second check."] }));
-    fireEvent.click(screen.getByRole("button", { name: /^Source 1:/ }));
-    expect(screen.getAllByText(/Invented 1|Invented A/).length).toBeGreaterThan(0);
-    expect(screen.getByText(/You stopped this answer/)).toBeInTheDocument();
-    expect(screen.getAllByText("You stopped before the second check.")).toHaveLength(1);
-  });
-
   it("shows every warning of the server it does not know, once, and hides none in the closed line", () => {
     const warnings = ["This answer is partial: it stopped early.", "2 document(s) were not read: blocked.", "An invented new warning."];
     show(message({ notices: ["Investigated with the Claude app: 1 question(s)", ...warnings] }));
