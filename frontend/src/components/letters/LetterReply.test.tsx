@@ -234,3 +234,16 @@ it("a mail that cannot go says why and holds no other step", async () => {
   expect(screen.getByText("The e-mail to your engineer is not set up yet.")).toBeTruthy();
   expect(screen.getByRole("list", { name: "From this text to the letter" }).querySelector("[aria-current]")!.textContent).toBe("4. Approve the words");
 });
+
+it("a check by e-mail that never went is not called done, and a text beside a reply on record is only to compare", async () => {
+  api.draft.mockImplementation(() => ok(draft({}, { blanks: [], decide: [], choices: [], faults: [] })));
+  const first = render(<LetterReplyPart letter={letter()} />);
+  const steps = await screen.findByRole("list", { name: "From this text to the letter" });
+  expect(within(steps).getByText(/Check it by e-mail/).textContent).toBe("1. Check it by e-mail");
+  expect(within(steps).getByText(/KJO decides/).textContent).toBe("2. KJO decides (done)");
+  first.unmount();
+  api.draft.mockImplementation(() => ok(draft({}, { approved_at: "2031-12-09T08:00:00Z", blanks: [] })));
+  render(<LetterReplyPart letter={letter({ replies: [{ letter: "XYZ-ABCDE-99001-L-0031", link: "confirmed" }] as unknown as Letter["replies"] })} />);
+  expect(await screen.findByText(/Do not send this text as well/)).toBeTruthy();
+  expect(screen.queryByText(/sign it and send it yourself/)).toBeNull();
+});

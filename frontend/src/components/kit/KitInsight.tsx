@@ -385,11 +385,12 @@ export function ReadBeside({ paper, beside }: { paper: ReactNode; beside: ReactN
   return <div className="kit-read"><div>{paper}</div><div>{beside}</div></div>;
 }
 
-/** What is done, what comes next, what is left: `at` is the step that is on. */
-export function Steps({ label, names, at }: { label: string; names: string[]; at: number }) {
+/** What is done, what comes next, what is left: `at` is the step that is on, `left` the earlier steps that were not taken. */
+export function Steps({ label, names, at, left = [] }: { label: string; names: string[]; at: number; left?: number[] }) {
+  const done = (i: number) => i < at && !left.includes(i);
   return (
     <ol className="kit-way" aria-label={label}>
-      {names.map((name, i) => <li key={name} data-at={i < at ? "done" : undefined} aria-current={i === at ? "step" : undefined}>{i + 1}. {name}{i < at ? <span className="sr-only"> (done)</span> : null}</li>)}
+      {names.map((name, i) => <li key={name} data-at={done(i) ? "done" : undefined} aria-current={i === at ? "step" : undefined}>{i + 1}. {name}{done(i) ? <span className="sr-only"> (done)</span> : null}</li>)}
     </ol>
   );
 }

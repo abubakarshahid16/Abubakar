@@ -148,6 +148,18 @@ def test_a_person_sends_it_by_hand_and_again_but_a_second_click_makes_no_second_
     assert "most for one day" in full.value.detail and len(google.sent) == 2
 
 
+def test_the_round_that_sent_it_between_two_looks_makes_the_press_send_nothing(google, ai, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(S, "_gmail", google.client)
+    _write()
+    _on()
+    monkeypatch.setattr(letter_check_mail, "_mailed", lambda conn, i, first=iter((False,)), look=letter_check_mail._mailed: next(first, None) is not False and look(conn, i))
+    row = api.letter_asks.add({"rows": [api._one(api._rows(ALL()), KEY)]}, ALL())["rows"][0]
+    assert Q.run_once(google.client) == 1
+    with pytest.raises(letter_check_mail.letter_reply.NotNow):
+        letter_check_mail.press(row, 1, False, "u1")
+    assert len(google.sent) == 1
+
+
 def test_by_hand_the_same_refusals_hold(google, ai, monkeypatch):  # noqa: F811
     monkeypatch.setattr(S, "_gmail", google.client)
     _write()

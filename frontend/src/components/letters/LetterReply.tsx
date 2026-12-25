@@ -140,7 +140,7 @@ function Written({ draft, letter: x, text: t, busy, press, onWrite, editing, onE
   const toDo = t.approved_at ? 4 : t.blanks.length > 0 ? (t.choices.length > 0 ? 1 : 2) : open > 0 && !settled ? 1 : 3;
   const at = toDo < 3 && mail?.can && !went ? 0 : toDo; // the check by e-mail stops nobody: without it the other steps go on
   const fill = () => { onEdit(true); requestAnimationFrame(() => { const box = document.getElementById("draft-text") as HTMLTextAreaElement | null, from = t.letter.indexOf(t.blanks[0] ?? "["); box?.focus(); if (box && from >= 0) box.setSelectionRange(from, from + (t.blanks[0]?.length ?? 1)); }); };
-  const places = <LinkButton tone="action" onClick={fill}>fill in {plural(t.blanks.length, "place")}</LinkButton>;
+  const places = <LinkButton tone="action" disabled={busy} onClick={fill}>fill in {plural(t.blanks.length, "place")}</LinkButton>;
   const next = editing ? "Next: change the words, then press Save the text."
     : at === 0 ? "Next: send the reply to yourself for checking. It arrives with the points to decide."
     : at === 4 ? <>Next: download the Word file, sign it and send it yourself. Then <LinkButton tone="action" onClick={() => document.getElementById("letter-reply")?.focus()}>write the number of the reply</LinkButton> here, so that the letter counts as answered.</>
@@ -194,9 +194,13 @@ function Written({ draft, letter: x, text: t, busy, press, onWrite, editing, onE
       </Stack>
     </Fold>
   </Stack>;
+  if (x.replies.length > 0) return <Stack gap={4}>
+    <Notice tone="warn" title="Only to compare">{x.replies.some((r) => r.link === "confirmed") ? "This letter has a reply on record already" : "A letter that may be the reply was found"}. Do not send this text as well.</Notice>
+    <ReadBeside paper={paper} beside={beside} />
+  </Stack>;
   return ours ? <ReadBeside paper={paper} beside={beside} /> : <Stack gap={4}>
     <Stack gap={2}>
-      <Steps label="From this text to the letter" names={STEPS} at={at} />
+      <Steps label="From this text to the letter" names={STEPS} at={at} left={went ? [] : [0]} />
       <span>{next}</span>
       {mail && !editing ? <Row><Button size="sm" variant={at === 0 ? "primary" : undefined} disabled={busy || !mail.can} onClick={() => void press(lettersApi.sendForCheck(x.letter, t.version, went))}>{went ? "Send it to me again" : "Send to me for checking"}</Button>
         <Small>{mail.can ? "It goes to the one review address set in the app." : mail.why}</Small></Row> : null}

@@ -285,6 +285,10 @@ def _stands(letter: str, reply_id: int) -> bool:
     return kept is not None and kept["id"] == reply_id
 
 
+def _mailed(conn, reply_id: int) -> bool:
+    return conn.execute("SELECT 1 FROM letter_check_mails WHERE reply_id=? AND state<>?", (reply_id, Q.FAILED)).fetchone() is not None
+
+
 def by_hand(row: dict[str, Any], user_id: str | None) -> dict[str, Any]:
     """May an administrator send the reply to the one stored address now? `why`: the one reason that it cannot go, in plain words."""
 
@@ -319,18 +323,18 @@ def press(row: dict[str, Any], version: int, again: bool, user_id: str | None) -
         raise letter_reply.NotNow(now["why"])
     with connect() as conn:
         kept = _finished(conn, row)
-        had = kept and conn.execute("SELECT 1 FROM letter_check_mails WHERE reply_id=? AND state<>?", (kept["id"], Q.FAILED)).fetchone()
+        had = kept is not None and _mailed(conn, kept["id"])
     if kept is None or kept["version"] != version:
         raise letter_reply.NotNow("The text has changed since this page was opened. Read it again first.")
     if had and not again:
         raise letter_reply.NotNow("This text was sent by e-mail already.")
     box = Q.mailbox()
-    if box is None or not send(row, False, None, box, pressed_by=user_id or "", reply_id=kept["id"]):
+    if box is None or not send(row, False, None, box, pressed_by=user_id or "", reply_id=kept["id"], again=again):
         raise letter_reply.NotNow(Q.NOT_SENT_YET)
 
 
-def send(row: dict[str, Any], older: bool, client, box: dict[str, Any], *, pressed_by: str | None = None, reply_id: int | None = None) -> str:
-    """One mail. Returns its state, or "" when nothing was to be sent. `pressed_by`: the person who sends it by hand, `reply_id` the text they saw."""
+def send(row: dict[str, Any], older: bool, client, box: dict[str, Any], *, pressed_by: str | None = None, reply_id: int | None = None, again: bool = False) -> str:
+    """One mail. Returns its state, or "" when nothing was to be sent. `pressed_by`: the person who sends it by hand, `reply_id` the text they saw, `again`: they saw that it was mailed before."""
     to = Q.address_now()
     with connect() as conn:
         kept = _finished(conn, row)
@@ -344,6 +348,8 @@ def send(row: dict[str, Any], older: bool, client, box: dict[str, Any], *, press
         log.warning("letter check mail: %s", why)
     with connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
+        if pressed_by is not None and not again and _mailed(conn, kept["id"]):  # asked again under the lock: the round of the minute may have sent it since
+            return ""
         if _spent(conn, kept, by_hand=pressed_by is not None) or _room(conn) <= 0:
             return ""
         conn.execute("INSERT INTO letter_check_mails(id,letter,reply_id,version,words_sha,code,kind,older,to_address,mailbox_id,state,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
