@@ -34,12 +34,17 @@ _PERSON = re.compile(
     r"|\b[A-Z][A-Za-z\u00e9-]+, Claude(?=$|[,;.)\n])|\b[Ss]igned by Claude\b|\bClaude (?!API\b|MCP\b|USD\b)[A-Z]{3,}\b"
     r"|\bClaude (?!Opus|Sonnet|Haiku|Fable|Code|Batch|Only|Could|Did|Is|Was)[A-Z][a-zé]+(?!\w)"
 )
-_AFTER_ARTICLE = re.compile(r"(?:\b(?:the|a|an|no|any|each|every|old|paid|whole|this|that|stored|connected|connect|own)|/)\s*$", re.IGNORECASE)
+_AFTER_ARTICLE = re.compile(
+    r"(?:\b(?:the|a|an|no|any|each|every|old|paid|whole|this|that|stored|connected|connect|own)|/)\s*$",
+    re.IGNORECASE,
+)
 _NOUN = re.compile(
     r" (?:account|access|key|connection|lane|calls?|draft|start|steps?|models?|reader|batch|spend\w*|spending|run|chat|address|path|route|setting"
     r"|program|subscription|approval|answers?|reviews?|reply|web|reasoning|service|USD|sign-in|helper|app)\b"
 )
-_THIS_COMPUTER = r"(?: (?:connected to|on|through) this computer)?(?: \((?:MCP|through MCP)\))?"
+_THIS_COMPUTER = (
+    r"(?: (?:connected to|on|through) this computer)?(?: \((?:MCP|through MCP)\))?"
+)
 
 #: In order: the long ways of naming it first.
 _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
@@ -47,15 +52,27 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
     for a, b in (
         (r"\bAI reviewer on Claude\b", "AI reviewer"),
         (r"^claude_\w+: ", ""),
-        (rf"\bClaude \((?:{_ID}|[^()]*(?:not recorded|not reported)[^()]*|{_MODEL})\)(?:,? through the Claude (?:app|API))?", "Claude"),
+        (
+            rf"\bClaude \((?:{_ID}|[^()]*(?:not recorded|not reported)[^()]*|{_MODEL})\)(?:,? through the Claude (?:app|API))?",
+            "Claude",
+        ),
         (rf"\bClaude {_MODEL}", "Claude"),
-        (r"\bClaude,? through the (?:connected )?Claude app\b" + _THIS_COMPUTER, "Claude"),
+        (
+            r"\bClaude,? through the (?:connected )?Claude app\b" + _THIS_COMPUTER,
+            "Claude",
+        ),
         (rf"\s*\((?:{_ID}|Anthropic)\)", ""),
         (r"\bOpen the Claude app on this computer\b", "Connect the AI"),
         (r"\bopen the Claude app on this computer\b", "connect the AI"),
-        (r"\bOpen Terminal, run claude, and sign in\b", "Sign in to it again on the app's computer"),
+        (
+            r"\bOpen Terminal, run claude, and sign in\b",
+            "Sign in to it again on the app's computer",
+        ),
         (r'\brun "claude auth login" there\b', "sign in there"),
-        (r"\b([Oo])pen (?:the Claude app|it) to use Claude\b", r"connect it to use Claude"),
+        (
+            r"\b([Oo])pen (?:the Claude app|it) to use Claude\b",
+            r"connect it to use Claude",
+        ),
         (r"\s*\(the Claude app connected to this computer\)", ""),
         (r"\s*\(Claude app(?:, subscription)?\)", ""),
         (r"\b([Tt])he (?:connected )?Claude app\b" + _THIS_COMPUTER, r"\1he AI"),
@@ -74,8 +91,12 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
     )
 )
 #: A quotation inside the app's own sentence: 'the paper says "Approved by Claude"'.
-_QUOTATION = re.compile(r'(?<=(?:says|hows|eads|ates|ires) )(?:"[^"\n]*"|\u201c[^\u201d\n]*\u201d)|(?<=(?:says|hows|eads|ates|ires): )(?:"[^"\n]*"|\u201c[^\u201d\n]*\u201d)')
-_WHO = re.compile(rf"Claude(?: \([^()]*\)| {_MODEL})(?: through the Claude (?:app|API))?")
+_QUOTATION = re.compile(
+    r'(?<=(?:says|hows|eads|ates|ires) )(?:"[^"\n]*"|\u201c[^\u201d\n]*\u201d)|(?<=(?:says|hows|eads|ates|ires): )(?:"[^"\n]*"|\u201c[^\u201d\n]*\u201d)'
+)
+_WHO = re.compile(
+    rf"Claude(?: \([^()]*\)| {_MODEL})(?: through the Claude (?:app|API))?"
+)
 _SENTENCE_START = re.compile(r"(?:^|[.!?:]\s+|\n\s*|[\u201c\"(]|[·|]\s*)$")
 
 
@@ -87,7 +108,9 @@ def _the_ai(text: str) -> str:
         at = found.end()
         first = bool(_SENTENCE_START.search(before))
         if _AFTER_ARTICLE.search(before):
-            word = "the AI" if re.search(r"\bconnect\s*$", before, re.IGNORECASE) else "AI"
+            word = (
+                "the AI" if re.search(r"\bconnect\s*$", before, re.IGNORECASE) else "AI"
+            )
         elif _NOUN.match(after) or (first and re.match(r"\s*(?:$|[:·|)])", after)):
             word = "AI"
         else:
@@ -100,7 +123,9 @@ def plain(text: str) -> str:
     """`text` with "the AI" where it names Claude; anything else, a bare code and a person's name are returned as they are."""
     if not _NAME.search(text) or _CODE.fullmatch(text):
         return text
-    if _WHO.fullmatch(text):  # a name in a list, joined into a sentence by the reader ("Written by" ...)
+    if _WHO.fullmatch(
+        text
+    ):  # a name in a list, joined into a sentence by the reader ("Written by" ...)
         return "the AI"
     people: list[str] = []
 
@@ -128,7 +153,9 @@ _QUOTED = frozenset(
     }
 )  # fmt: skip
 #: Lists of sources: their "text" and "words" are a document's; what the app says about them is not.
-_SOURCES = frozenset({"evidence", "sources", "passages", "passage", "citations", "cited"})
+_SOURCES = frozenset(
+    {"evidence", "sources", "passages", "passage", "citations", "cited"}
+)
 #: A name something is found by, or a person's own words. "model" holds codes the screens compare; no screen prints it as it is.
 DOCUMENT_WORDS = _QUOTED | {
     "filename", "file_name", "file", "name", "title", "document_title", "doc_title", "document_name", "sheet", "subject", "question",
@@ -140,12 +167,20 @@ DOCUMENT_WORDS = _QUOTED | {
 _REPLY_WORDS = frozenset({"answer", "sentence", "edited_question", "edited_answer"})
 
 
-def clean(value: Any, key: str = "", also: frozenset[str] = frozenset(), source: bool = False) -> Any:
+def clean(
+    value: Any, key: str = "", also: frozenset[str] = frozenset(), source: bool = False
+) -> Any:
     """`value` with every sentence of the app cleaned and every document's word as it is. `also`: more keys to leave alone."""
     if key in _QUOTED:
         return value
     if isinstance(value, str):
-        return value if key in DOCUMENT_WORDS or key in also or (source and key in ("text", "words")) else plain(value)
+        return (
+            value
+            if key in DOCUMENT_WORDS
+            or key in also
+            or (source and key in ("text", "words"))
+            else plain(value)
+        )
     source = source or key in _SOURCES
     if isinstance(value, list):
         return [clean(v, key, also, source) for v in value]
@@ -176,7 +211,9 @@ def written(text: str) -> str:
 #: The engine setting itself keeps the exact name; it is for an administrator only (`api/review_model.py`).
 EXACT_NAME_PATHS = ("/api/admin/review-model",)
 #: A paper's own pages, pieces and clauses, word for word.
-_PAPER_TEXT_PATHS = re.compile(r"/api/(?:documents|standards)/[^/]+/(?:pages|chunks?|clauses)(?:/.*)?")
+_PAPER_TEXT_PATHS = re.compile(
+    r"/api/(?:documents|standards)/[^/]+/(?:pages|chunks?|clauses)(?:/.*)?"
+)
 
 
 def _as_it_is(path: str) -> bool:
@@ -198,7 +235,10 @@ def _json(body: bytes, also: frozenset[str] = frozenset()) -> bytes:
 
 def _events(chunk: bytes) -> bytes:
     lines = chunk.split(b"\n")
-    return b"\n".join(b"data: " + _json(line[5:].strip()) if line.startswith(b"data:") else line for line in lines)
+    return b"\n".join(
+        b"data: " + _json(line[5:].strip()) if line.startswith(b"data:") else line
+        for line in lines
+    )
 
 
 class PlainAiNames:
@@ -208,7 +248,11 @@ class PlainAiNames:
         self.app = app
 
     async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
-        if scope["type"] != "http" or not settings.plain_names_enabled or _as_it_is(scope["path"]):
+        if (
+            scope["type"] != "http"
+            or not settings.plain_names_enabled
+            or _as_it_is(scope["path"])
+        ):
             await self.app(scope, receive, send)
             return
         start: dict | None = None
@@ -220,8 +264,17 @@ class PlainAiNames:
             if message["type"] == "http.response.start":
                 headers = {k.lower(): v for k, v in message["headers"]}
                 of = headers.get(b"content-type", b"").split(b";")[0]
-                kind = "" if b"content-encoding" in headers else {b"application/json": "json", b"text/event-stream": "events"}.get(of, "")
-                if kind == "json":  # its length may change: the start waits for the whole body
+                kind = (
+                    ""
+                    if b"content-encoding" in headers
+                    else {
+                        b"application/json": "json",
+                        b"text/event-stream": "events",
+                    }.get(of, "")
+                )
+                if (
+                    kind == "json"
+                ):  # its length may change: the start waits for the whole body
                     start = message
                     return
             elif message["type"] == "http.response.body":
@@ -231,14 +284,29 @@ class PlainAiNames:
                     held.append(message.get("body", b""))
                     if message.get("more_body"):
                         return
-                    body = _json(b"".join(held), _REPLY_WORDS if _REPLY_PATHS.match(scope["path"]) else frozenset())
+                    body = _json(
+                        b"".join(held),
+                        _REPLY_WORDS
+                        if _REPLY_PATHS.match(scope["path"])
+                        else frozenset(),
+                    )
                     assert start is not None
                     if scope["method"] != "HEAD":
                         start["headers"] = [
-                            (k, str(len(body)).encode() if k.lower() == b"content-length" else v) for k, v in start["headers"]
+                            (
+                                k,
+                                str(len(body)).encode()
+                                if k.lower() == b"content-length"
+                                else v,
+                            )
+                            for k, v in start["headers"]
                         ]
                     await send(start)
-                    message = {"type": "http.response.body", "body": body, "more_body": False}
+                    message = {
+                        "type": "http.response.body",
+                        "body": body,
+                        "more_body": False,
+                    }
             await send(message)
 
         await self.app(scope, receive, out)

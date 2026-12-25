@@ -425,7 +425,9 @@ def checked(conn, run: dict, view: dict) -> tuple[bytes, dict]:
         since
     ):  # only when the counts changed: a file and an answer that agree keep their bytes
         view["since_run_end"] = since
-    view = ai_words.shown(view)  # what a person reads, before the file is written AND compared
+    view = ai_words.shown(
+        view
+    )  # what a person reads, before the file is written AND compared
     data = aim_review_sheet.build(view)
     wb = load_workbook(BytesIO(data))
     points_rows = _table(wb, aim_review_sheet.ALL_POINTS)
