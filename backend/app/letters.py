@@ -626,6 +626,7 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
                 "kind_by_person": bool(choice and choice["kind"]),
                 "signs": facts.get("signs", []),
                 "person": (choice["person"] if choice else None) or line.get("by_whom"),
+                "person_from_log": bool(line.get("by_whom")) and not (choice and choice["person"]),
                 "state": state,
                 "soon": bool(facts.get("soon")),
                 "due": due,

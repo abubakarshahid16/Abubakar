@@ -89,16 +89,12 @@ export function tasks(rows: Letter[]): Task[] {
   return KIND_ORDER.map((kind) => {
     const letters = rows.filter((x) => x.kind === kind && shows("open", x)).sort(byUrgency);
     return { kind, letters, late: letters.filter((x) => x.days_late > 0).length, oldest: letters[0],
-      people: [...new Set(letters.flatMap((x) => x.person ?? []))], nameless: letters.filter((x) => !x.person) };
+      people: [...new Set(letters.flatMap((x) => personWords(x) ?? []))], nameless: letters.filter((x) => !x.person) };
   }).filter((t) => t.letters.length > 0).sort((a, b) => first(b) - first(a) || b.late - a.late || b.letters.length - a.letters.length);
 }
 
-/** Who has the letters of a task: everybody named, and how many nobody is named for. */
-export function whoHas(t: Task): string {
-  if (t.nameless.length === 0) return t.people.join(", ");
-  if (t.people.length === 0) return "nobody yet";
-  return `${t.people.join(", ")}; nobody yet for ${t.nameless.length} of ${t.letters.length}`;
-}
+/** Who has a letter. Initials copied from the log are called that: the app does not know whose they are. */
+export const personWords = (x: Letter) => (x.person && x.person_from_log && /^[A-Z]{2,4}(\s*[/,&]\s*[A-Z]{2,4})*$/.test(x.person) ? `initials in the log: ${x.person}` : x.person);
 
 export interface Week { key: string; name: string; came: number; went: number; /** Of ours: written, but not signed and sent. */ unsent: number }
 /** A letter whose own date cannot be right (read two ways, or still to come by this computer's day) stands in no week. */

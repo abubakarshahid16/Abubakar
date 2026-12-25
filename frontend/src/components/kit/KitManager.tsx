@@ -33,6 +33,7 @@ export interface Decision {
   /** By when, in two or three words. */ when?: string; tone?: "late" | "soon";
   /** What we recommend, in a line. */ advice?: string; /** A fact to know before acting, found by code; it is no advice. */ known?: string;
   /** Who has it; undefined while it is not known whether anybody is named. `onName`: nobody is, and this reader may name somebody. */ who?: string; onName?: () => void;
+  /** What nobody has yet, on a line of its own; pressed, this reader names somebody. */ missing?: string; onMissing?: () => void;
   go?: string; onGo?: () => void;
   /** The first few it is about, each opening its own page. */ about?: Array<{ key: string; name: string; title?: string; onOpen: () => void }>;
 }
@@ -55,6 +56,7 @@ export function Decisions({ id, title, lead, decisions, then, aside, children }:
             {d.known ? <p className="kit-decision__advice"><strong>Known already:</strong> {d.known}</p> : null}
             {d.advice ? <p className="kit-decision__advice"><strong>Our advice:</strong> {d.advice}</p> : null}
             {d.who ? <p className="kit-decision__who"><strong>Who:</strong> {d.onName ? <button type="button" className="kit-link kit-link--action" aria-label={`${d.who}: ${d.title}`} onClick={d.onName}>{d.who}</button> : d.who}</p> : null}
+            {d.missing ? <p className="kit-decision__who">{d.onMissing ? <button type="button" className="kit-link kit-link--action" aria-label={`${d.missing}: ${d.title}`} onClick={d.onMissing}>{d.missing}</button> : d.missing}</p> : null}
             {d.note ? <p className="kit-decision__who">{d.note}</p> : null}
             {d.go ? <button type="button" className="kit-btn kit-btn--primary kit-decision__go" onClick={d.onGo}>{d.go}</button> : null}
             {d.why ? <div className="kit-decision__why"><Fold title="Why">{d.why}</Fold></div> : null}
