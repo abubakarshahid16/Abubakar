@@ -41,6 +41,9 @@ export interface WorkKind {
   late_with_text?: number;
   /** Of those with a reply on record: the app does not hold it. */
   record_not_held?: number;
+  /** Letters, as their own page counts them: how many still need a reply, and how many open ones are late. Absent or null: not counted there. */
+  answer_wanted?: number | null;
+  answer_late?: number;
   /** Of those that wait for an engineer: the same paper already waits as a submittal or a review. */
   twice?: number;
   stopped: number;

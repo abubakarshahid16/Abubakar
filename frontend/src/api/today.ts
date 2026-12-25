@@ -3,7 +3,7 @@
 import { request, type ShapeCheck } from "./client";
 
 export interface TodayCard { title: string; text: string | null; tone: string; questions: Array<{ id: string; ref: string }>;
-  /** False: no contract, standard or contractor text is quoted for it. */ proven?: boolean; /** A date or a mark; for the money question, who acts. */ tag?: string | null; /** The pages its quoted words stand on. */ papers?: Array<{ document_id: string; name: string; page: number | null }> }
+  /** False: no contract, standard or contractor text is quoted for it. */ proven?: boolean; /** A date or a mark; for the money question, who acts. */ tag?: string | null; /** The pages its quoted words stand on. */ papers?: Array<{ document_id: string; name: string; page: number | null; quote?: string | null }> }
 export interface Today {
   /** Only who may open every question may see or start it. */ allowed: boolean;
   state: "none" | "running" | "ready" | "failed";

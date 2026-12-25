@@ -83,7 +83,7 @@ export function DecisionPart({ work, today, people, actions, onName, onOpen }: {
 export function DoorsPart({ brief, work, onOpen }: { brief: Brief; work: Work; onOpen: Open }) {
   const kinds = inOrder(work.kinds), rules = brief.documents.kinds.find((k) => k.id === "standard");
   const doors: Door[] = [
-    ...trackOrder(work.kinds).map((k) => ({ key: k.id, name: k.label, value: k.total, sign: sign(k), words: doorWords(k), late: k.late > 0, onOpen: k.total > 0 ? () => onOpen(openKind(k)) : undefined })),
+    ...trackOrder(work.kinds).map((k) => ({ key: k.id, name: k.label, value: k.total, sign: sign(k), words: doorWords(k), late: k.late > 0 || (k.answer_late ?? 0) > 0, onOpen: k.total > 0 ? () => onOpen(openKind(k)) : undefined })),
     ...(rules ? [{ key: "standard", name: "Standards", value: rules.total, sign: <PaperSign type="standard" family={familyOf("standard")} />, words: rules.ready === rules.total ? "all can be searched" : `${rules.ready.toLocaleString("en-US")} can be searched`, onOpen: () => onOpen({ view: "documents" as const, search: "?kind=standard" }) }] : []),
     { key: "papers", name: "All documents", value: brief.documents.total, sign: <PaperSign type="list" family={familyOf("list")} />, words: "find any paper", onOpen: () => onOpen({ view: "documents" as const }) },
   ];

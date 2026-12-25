@@ -20,7 +20,7 @@ import threading
 import time
 from typing import Any
 
-from . import claude_host, claude_session, library_reader, numparse, technical_query_clause_exists, technical_query_remark
+from . import claude_host, claude_session, library_reader, numparse, technical_query_clause_exists, technical_query_records, technical_query_remark
 from .db import connect
 
 log = logging.getLogger(__name__)
@@ -46,6 +46,9 @@ Before you decide:
 - A standard held in more than one edition: the contract says which edition applies. Open that clause, read the edition it gives, and name the edition in the letter. The date rule for the standards the FEED papers name can differ from the rule for the others: say in the notes which of the two applied. Where a company standard is held in both editions and its deciding clause differs between them, the letter applies the edition the date rule gives, and the notes give both wordings in a "Decide first:" line for COMPANY to confirm the edition. Deal with every exemption in the standard's scope that could fit the item.
 - Look for a later contract paper that deletes, adds or changes the item or unit in question, and leave deleted parts out.
 - The letter gives one decision for each question and says it once. It never says yes in one line and "not waived", "not yet decided" or "only after COMPANY's written resolution" in another: this reply is COMPANY's resolution. Where two standards or papers give different answers to this question, its first lines say so and which one governs here. What COMPANY itself still has to settle or approve (an internal approval, a doubt, a second reading of a clause) goes to the notes, in a line that begins with "Decide first:"; the letter then takes the plain reading of the paper.
+- Before the letter departs from a value of the design papers, search COMPANY's written bid answers for that same item; the letter names one that points the other way. An extra order that the query did not ask for goes to the notes, not into the instruction; a hazard, a value above the design, a wrong clause and two papers that give different values stay in the letter, as said above.
+- A safety directive or a rule of the authorities that may ask more than the value the letter gives stands in the letter as a condition on that value, also where COMPANY still has to confirm that it applies. This is the one open point that the letter itself carries; the notes say what to confirm.
+- The letter never invites a proposal of the contractor's own by which it would keep a share of a saving. It says yes or no to the idea; whether COMPANY orders the change itself or asks for a proposal is a choice for the notes, in a line that begins with "Decide first:".
 - A waiver belongs only where the contractor wants less than the contract asks. The approval of an equal or better material or method is no waiver.
 - A clause number is copied from the page. Where the text of the page shows no number, look at its picture; when it cannot be read there either, name the paper and the page only.
 - Each duty stays with the side the contract or the project's procedure gives it to. COMPANY promises to obtain, confirm, issue or pay nothing that the contractor has to do; say what COMPANY only assists with.
@@ -389,9 +392,11 @@ def written(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
     from . import technical_query_material as M
 
     scope = A.Investigation(query_id, question, allowed=allowed, attachment_documents=attachment_documents, user_id=user_id, item=item, provider=None)
+    # COMPANY's reply is on record: any own paper may be that reply, as words or as a picture, so none is given or opened; the question is
+    answered = (technical_query_records.for_email(item) or {}).get("state") == technical_query_records.REPLIED
     with connect() as conn:
-        material, own = M.material(conn, query_id, allowed)
-    may_open = frozenset(d for d in own if not M.form_begun(d))  # COMPANY has begun to write in it: its words are given without COMPANY's, never its pages
+        material, own = M.material(conn, query_id, allowed, answered=answered)
+    may_open = frozenset(d for d in own if not answered and not M.form_begun(d))  # COMPANY has begun to write in it: its words are given without COMPANY's, never its pages
     gate = _Gate(query_id, user_id, own)
     if own and gate(own) != own:
         raise NotWritten("an attachment of this query may not be handed over")
@@ -553,19 +558,26 @@ def _heading(conn, document_id: str, said: str) -> str | None:
     return said if any(sum(top[at : at + n], []) == wanted for at in range(len(top)) for n in (1, 2, 3)) else None
 
 
+def _stored_name(conn, document_id: str) -> str:
+    """The title or number the register holds for a paper that is no book of the library (a contractor's paper, an attachment); else ""."""
+    row = conn.execute("SELECT title, document_number FROM document_classification WHERE document_id = ?", (document_id,)).fetchone()
+    return " ".join(str((row and (row[0] or row[1])) or "").split())
+
+
 def _name(conn, source: dict) -> str:
     """"<title or file name> (<number>), clause 7.1.9, page 12", written by code from the register, never by the session."""
     from .merged_names import is_fallback
     from .technical_query_contracts import source_of
 
-    kind, name = source_of(conn, source["document_id"])
+    _kind, name = source_of(conn, source["document_id"])
     if is_fallback(f"{name.removesuffix('.pdf')}.pdf"):  # the app's own name of a part tells an outside reader nothing: its printed title, when it is the heading of its first page
         name = _heading(conn, source["document_id"], source["paper"]) or name
+    name = name or _heading(conn, source["document_id"], source["paper"]) or _stored_name(conn, source["document_id"]) or "a paper held without a title"
     clause = source["clause"]
     if re.match(r"\d", clause):
         clause = f"clause {clause}"
     pages = f"pages {source['page']}-{source['page_end']}" if source.get("page_end") else f"page {source['page']}"
-    return ", ".join(p for p in (name or kind, clause, pages) if p)
+    return ", ".join(p for p in (name, clause, pages) if p)
 
 
 def drafted(query_id: str, item: dict[str, Any], question: str, *, allowed, attachment_documents, user_id: str | None, evidence_of, run=claude_session.run) -> dict[str, Any]:

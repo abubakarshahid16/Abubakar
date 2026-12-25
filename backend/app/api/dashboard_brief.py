@@ -187,6 +187,9 @@ class WorkKindOut(BaseModel):
     #: The day the longest waiting one came or was reviewed; `not_timed`: open ones whose day the app does not know.
     since: str | None = None
     not_timed: int = 0
+    #: Letters, as their own page counts them (null: it holds none yet): how many still need a reply, and how many of the open ones are late.
+    answer_wanted: int | None = None
+    answer_late: int = 0
     page: str
     search: str | None = None
     items: list[WorkItemOut]

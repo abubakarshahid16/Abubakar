@@ -75,10 +75,12 @@ export function managerLead(work: Work): { late: string; rest: string } {
       ...others.filter((k) => !isReview(k)).map((k) => say(waits(k) - (k.twice ?? 0), `${k.one} waits`, `${k.many} wait`, "for an engineer"))].filter(Boolean).join(" "),
   };
 }
+/** How the letters stand, where their own page counts them. */
+const answers = (k: WorkKind) => (typeof k.answer_wanted !== "number" ? undefined : `${k.answer_wanted === 0 ? "none needs a reply" : `${n(k.answer_wanted)} ${one(k.answer_wanted, "needs", "need")} a reply`}${k.answer_late ? `, ${n(k.answer_late)} late` : ""}`);
 /** The one thing worth knowing about a kind before its list is opened. */
 export function doorWords(k: WorkKind): string {
   if (k.total === 0) return "none here yet";
-  if (k.stages === null) return "in the app, answers not recorded";
+  if (k.stages === null) return answers(k) ?? "in the app, answers not recorded";
   if (k.late > 0) return k.late === k.late_to_send ? `${n(k.late)} past deadline` : `${n(k.late)} late`;
   const s = k.stages;
   if (s.engineer > 0) return isReview(k) || !isQuestion(k) ? `${n(s.engineer)} to sign` : `${n(s.engineer)} for an engineer to check`;
@@ -89,7 +91,7 @@ export function doorWords(k: WorkKind): string {
 /** What stands in place of a bar. */
 export function wordsOf(k: WorkKind): string | undefined {
   if (k.total === 0) return "none in the app yet";
-  if (k.stages === null) return `${n(k.total)} kept, answers not recorded`;
+  if (k.stages === null) return `${n(k.total)} kept, ${answers(k) ?? "answers not recorded"}`;
   return undefined;
 }
 export function waitOf(k: WorkKind, today: string): string | undefined {

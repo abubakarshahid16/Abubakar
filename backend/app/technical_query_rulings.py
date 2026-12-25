@@ -194,10 +194,28 @@ def same_query_split(rows: dict[str, dict[str, Any]], item: dict[str, Any]) -> t
 
 
 def same_query_reply_ids(conn, item: dict[str, Any]) -> frozenset[str]:
-    """The library documents holding a written COMPANY reply that is, or may be, to THIS query's own number. Such a reply is this
-    query's own history, never support for its reply (circular: 22 Dec 2026 walk); said beside the draft (`marks`), never a source."""
-    certain, possible = same_query_split(reply_rows(conn), item)
-    return certain | possible
+    """The library documents that are, or may be, THIS query's own number, whatever the recogniser read on them: a signed reply that is a
+    scan without words reads as unanswered, and the lock then let it through (25 Dec 2026). Such a paper is this query's own history, never
+    support for its reply (circular: 22 Dec 2026 walk); a reply read as one is said beside the draft (`marks`). The query's
+    number in a file name counts too, however it is written ("TQ_00007", "TQ 7") and whatever stands before it. A contract paper or a company
+    standard stays usable unless it is linked to the query or a written reply was read on it."""
+    try:
+        rows = conn.execute(
+            "SELECT i.document_id, i.reference, i.query_id, i.state, d.filename, c.document_role FROM correspondence_items i"
+            " JOIN documents d ON d.id = i.document_id LEFT JOIN document_classification c ON c.document_id = i.document_id").fetchall()  # fmt: skip
+    except sqlite3.OperationalError:  # no correspondence table yet
+        return frozenset()
+    kind, number = str(item.get("ref_type") or ""), str(item.get("ref_number") or "")
+    named = re.compile(rf"(?<![A-Za-z]){re.escape(kind)}[\s_-]{{0,3}}0{{0,20}}{int(number)}(?!\d)", re.IGNORECASE) if kind and number.isdigit() else None
+    own: set[str] = set()
+    for doc, reference, query_id, state, filename, role in rows:
+        if query_id and query_id == item.get("id"):
+            own.add(str(doc))
+        elif role in ("CONTRACT_DOCUMENT", "COMPANY_STANDARD") and state not in REPLY_STATES:
+            continue
+        elif any(same_query_split({"d": {"reference": reference}}, item)) or (named and named.search(filename or "")):
+            own.add(str(doc))
+    return frozenset(own)
 
 
 def numbered_reply_ids(readable: frozenset[str], conn) -> frozenset[str]:

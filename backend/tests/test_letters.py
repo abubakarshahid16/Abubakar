@@ -688,3 +688,52 @@ def test_a_reply_the_log_names_is_never_said_to_be_shut_to_who_may_open_it(monke
     letters.load_log(letter_log.read(_log(line))[0], "u1")
     row = _row(A + "15")
     assert (row["state"], row["replies"][0]["reference"]) == ("Answered", B + "14-31")
+
+
+def test_the_dashboard_counts_the_letters_as_their_own_page_does():
+    from app import dashboard_brief
+
+    def tiles() -> list[dict]:
+        kinds = dashboard_brief.brief(ALL())["work"]["kinds"]
+        return [k for k in kinds if k["id"] == "letter"]
+
+    assert tiles() == []
+    letters.load_log(
+        letter_log.read(
+            _log(
+                (A + "00005", date(2020, 1, 1), "", "Widget", "Yes", date(2020, 1, 9)),
+                (A + "00006", date(2020, 1, 1), "", "Gadget", "No", None),
+            )
+        )[0],
+        "someone",
+    )
+    page = letters.overview(ALL(), TODAY)
+    [got] = tiles()
+    assert (got["total"], got["answer_wanted"], got["answer_late"], got["stages"]) == (
+        len(page["rows"]),
+        page["counts"][letters.OPEN],
+        page["late"],
+        None,
+    )
+    assert got["total"] == 2 and got["answer_wanted"] == 1 and got["answer_late"] == 1
+
+
+def test_a_found_reply_that_waits_for_a_yes_is_not_said_to_need_one_or_to_be_late(
+    monkeypatch,
+):
+    from app import dashboard_brief
+
+    held = {
+        "rows": [
+            {"state": letters.CONFIRM, "days_late": 36},
+            {"state": letters.OPEN, "days_late": 0},
+        ],
+        "counts": {letters.CONFIRM: 1, letters.OPEN: 1},
+        "late": 1,
+    }
+    monkeypatch.setattr(letters, "overview", lambda scope, today: held)
+    assert dashboard_brief._letters(ALL(), TODAY) == {
+        "total": 2,
+        "answer_wanted": 1,
+        "answer_late": 0,
+    }

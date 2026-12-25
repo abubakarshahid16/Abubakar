@@ -547,3 +547,13 @@ def test_a_faulty_sentence_never_has_a_decided_reply_decided_again_it_is_labelle
     assert len(asked) == written
     draft = got["drafts"][-1]
     assert technical_query_auto.QUOTE_LABEL in str(draft) and technical_query_auto.approval_reasons(draft)
+
+
+def test_once_a_reply_is_on_record_no_attachment_is_given_and_the_mail_stays(monkeypatch):
+    item, _scope = draft_ready(monkeypatch, docs=("d1",))
+    _attach(item["id"], "a1", "signed reply.pdf")
+    with db.connect() as conn:
+        given, carried = technical_query_material.material(conn, item["id"], frozenset({"d1", "a1"}), answered=True)
+        before, all_of_it = technical_query_material.material(conn, item["id"], frozenset({"d1", "a1"}))
+    assert "E-mail 1:" in given and PAGE not in given and "they may hold that answer" in given and carried == frozenset()
+    assert PAGE in before and all_of_it == frozenset({"a1"})  # a query that waits: nothing changes
