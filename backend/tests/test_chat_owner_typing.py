@@ -53,6 +53,7 @@ def test_a_word_put_right_is_said():
     ("how many tq did we receive and which are late", "**7 TQs** in all", "**2 TQs** overdue"),
     ("how many tqs came this week and how many are late", "**3 TQs** received since 20 Dec 2026", "**2 TQs** overdue, whenever they came"),
     ("how many late tqs and how many cfcs came this week", "**2 TQs** overdue", "**1 CFC** received since 20 Dec 2026"),
+    ("how many tqs came today and how many cfcs came yesterday", "**2 TQs** received on 24 Dec 2026.", "**0 CFCs** received on 23 Dec 2026."),
     ("how many tqs are late and how many are open", "**2 TQs** overdue", "**5 TQs** still open"),
     ("how many tqs came in november and how many of them are open", "**2 TQs**", "Of those, **0 TQs** still open"),
     ("which tqs are late and which cfcs are due today", "**2 TQs** overdue", "**0 CFCs** due on 24 Dec 2026"),
@@ -75,7 +76,8 @@ def test_two_questions_in_one_line_both_get_their_number(question, first, second
     "how many tqs from sample steel and how many are late", "how many tqs came this week and how many approved",
     "how many tqs are late and why", "how many tqs are open and what do they ask", "how many tqs did the engineer reject", "which tq is most urgent for piping",
     "how many tqs and how many cfcs are late", "how many tqs and how many cfcs came this week", "how many tqs were not checked by contractor", "tqs waiting for engine",
-    "how many tqs from sample steel and how many cfcs", "how many tq came today and how many cfc", "how many tqs are late and how many cfcs", "how many tqs are late and how many from sample steel",
+    "how many tqs from sample steel are open and how many cfcs are open", "how many tqs from sample steel and how many cfcs are late", "how many civil tqs and how many cfcs are open",
+    "how many tqs assigned to me and how many cfcs are late", "how many late tqs and how many cfcs from sample steel", "how many tqs from sample steel and how many cfcs", "how many tq came today and how many cfc", "how many tqs are late and how many cfcs", "how many tqs are late and how many from sample steel",
     "how many tqs are open and how many for piping", "how many tqs came this week and how many from sample steel",
     "how many tqs replied by engineer", "which engineer checks tqs",
 ))  # fmt: skip

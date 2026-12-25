@@ -97,7 +97,7 @@ def asks_letters(question: str) -> bool:
     if len(said) > 16 or len(rest) == len(set(said)) or rest - _LETTERS:
         return False
     text = " ".join("letters" if w in _LETTER and w[-1] == "s" else "letter" if w in _LETTER else w for w in said)
-    if re.search(r"\bletters? number\b|\b(?:the|a|this|my|what) letter\b|\b(?:which|what) contractors?\b", text):
+    if re.search(r"\bletters? number\b|\b(?:the|a|this|my|what) letter\b|\bin the letters\b|\bour letters\b|\b(?:which|what) contractors?\b", text):
         return False  # one letter is meant, or a contractor
     if rest & {"contractor", "contractors"} and rest & {"reply", "replies", "waiting", "wait", "waits", "need", "needs", "needing", "pending", "open"}:
         return False  # who owes whom?

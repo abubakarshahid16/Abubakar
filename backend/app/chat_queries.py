@@ -1023,6 +1023,8 @@ def _narrow(got: Asked) -> bool:
 def _apart(first: Asked, second: Asked, own: bool) -> bool:
     """Whether the two halves can only be read as two counts on their own. "How many TQs are late and how many CFCs" may mean the late CFCs, and
     "... and how many from Sample Steel" the late ones of that firm: such a line is never split here. `own`: the second names its own kind."""
+    if own and (first.contractor, first.discipline, first.mine, first.by) != (second.contractor, second.discipline, second.mine, second.by):
+        return False  # "how many TQs from Sample Steel and how many CFCs are late": that firm's CFCs, or everybody's?
     if own:
         return _narrow(first) == _narrow(second) and not (first.received and not first.period and _narrow(second))
     if not _narrow(first):
@@ -1053,7 +1055,7 @@ def _both(question: str, text: str, rows: list[_Row], user_id: str | None, is_ad
     else:
         if not _apart(first, second, own):
             return None
-        second.whenever = bool(first.period)  # every late one, not only those that came in that time: it says so
+        second.whenever = bool(first.period) and not own  # every late one, not only those that came in that time: it says so
         a, b = (_counted(question, g, rows, user_id, is_admin, today) for g in (first, second))
     if not a["query_records"]["rows"] or not b["query_records"]["rows"]:
         holds = b if b["query_records"]["rows"] else a

@@ -338,7 +338,7 @@ def still_open(payload: dict[str, Any], *, user_id: str | None, is_admin: bool, 
 
 
 #: Words that make the contractor's questions, our replies or the letters part of a question about the papers.
-_NEEDS_THE_LIST = re.compile(r"(?i)\b(?:tqs?|cfcs?|iqs?|quer(?:y|ies)|questions?|letters?|repl(?:y|ies|ied)|drafts?|answer(?:s|ed)?|asked|raised|risks?|today|this week|late|overdue|this|that|it|we|our|why|urgent|problems?|issues?|delayed|claimed|happen(?:ed|ing)?|status|now)\b")
+_NEEDS_THE_LIST = re.compile(r"(?i)\b(?:tqs?|cfcs?|iqs?|quer(?:y|ies)|questions?|letters?|repl(?:y|ies|ied)|drafts?|answer(?:s|ed)?|asked|raised|risks?|today|this week|late|overdue|this|that|it|we|our|why|urgent|problems?|issues?|delayed|claimed|happen(?:ed|ing)?|status|now|asks?|asking|requests?|requested|clarif\w+|conflicts?|claims?|respon(?:d|ds|ded|se|ses)|tells?|told|says? to us|pending|open|submit\w*|sent|send|e-?mails?|correspondence|comments?|proposed|offered|complain\w*|did|has|have|had|was|were)\b")
 
 
 def of_the_papers_alone(question: str) -> bool:
@@ -346,7 +346,7 @@ def of_the_papers_alone(question: str) -> bool:
     contractor's questions: that list was most of what Claude had to read before every step, and more than half of the wait (25 Dec 2026)."""
     from . import chat_agentic
 
-    return chat_agentic.asks_the_papers(question) and not _NEEDS_THE_LIST.search(question or "") and not DECIDES.search(question or "")
+    return chat_agentic.asks_the_papers(question) and not named_in(question or "") and not _NEEDS_THE_LIST.search(question or "") and not DECIDES.search(question or "")
 
 
 def _papers(payload: dict[str, Any]) -> frozenset[str]:

@@ -669,6 +669,8 @@ def test_words_given_as_a_quote_wait_for_the_check():
 @pytest.mark.parametrize("question,alone", (
     ("what are the delay penalties", True), ("if two contract papers disagree which one wins", True), ("what are the long lead items in the contract", True),
     ("what does the contract say about TQs", False), ("why are the delay penalties a risk for us", False), ("what is a gate valve", False),
+    ("what does the contract say about TQ9054", False), ("what did the contractor ask about the warranty", False), ("any clarifications on liquidated damages", False), ("what claims has the contractor made", False),
+    ("does the contract support CFC7", False), ("what insurance must the contractor hold", True), ("what warranty period does the contractor give", True),
     ("which contract clause causes most of our questions", False), ("what should I decide about the contract warranty", False),
 ))  # fmt: skip
 def test_a_plain_contract_question_is_read_without_the_list_of_questions(question, alone):
