@@ -36,29 +36,85 @@ def _point(quote: str, doc: str = "doc_old", clause: str = "3.2") -> dict:
     return {"clause_quote": quote, "clause": clause, "books": [{"id": doc, "name": "ZQES-Q-104"}]}
 
 
+def _compare(quote: str, there: str, own: str | None = None, clause: str | None = None) -> str:
+    return O.compare(quote, O.words_of([(2, there)]), O.words_of([(2, own or quote)]), clause)["is"]
+
+
 @pytest.mark.parametrize(("quote", "said"), [
     ("The vessel shall be coated inside with two coats of the epoxy named in the sheet.", O.SAME),
-    ("3.1 The vessel shall be coated inside with two coats of the epoxy named in the sheet.", O.SAME),
-    ("Total dry film thickness shall be at least 75 micrometers for one coat.", O.OTHER_VALUES),
-    ("The contractor shall keep the records of the site for five years after the handover.", O.OTHER_WORDS),
-    ("The contractor should keep the records of the site for five years after the handover.", O.OTHER_VALUES),
+    ("The vessel shall be coated inside\nwith two coats of the epoxy named in the sheet", O.SAME),
+    ("Total dry film thickness shall be at least 75 micrometers for one coat.", O.DIFFERS),
+    ("The contractor shall keep the records of the site for five years after the handover.", O.DIFFERS),
     ("Welders are tested by an independent laboratory before the first joint is made.", O.NOT_FOUND),
 ])  # fmt: skip
 def test_a_quoted_clause_beside_the_other_edition(quote, said):
-    words = tuple(O._words(NEW))
-    assert O.compare(quote, words, (2,) * len(words))["is"] == said
+    assert _compare(quote, NEW, OLD) == said
+
+
+def test_only_the_point_s_own_clause_number_is_left_out():
+    quote = "3.1 The vessel shall be coated inside with two coats of the epoxy named in the sheet."
+    assert _compare(quote, NEW, OLD, "3.1") == O.SAME
+    assert _compare(quote, NEW, OLD) == O.DIFFERS
+    assert _compare("1.6 Carbon steel pipe for the cooling water header", "3.2 Carbon steel pipe for the cooling water header", clause="7.4") == O.DIFFERS
+
+
+@pytest.mark.parametrize(("quote", "there"), [
+    # more is said beside the words
+    ("Welding shall be performed by a qualified welder only", "No welding shall be performed by a qualified welder only"),
+    ("Welding shall be performed by a qualified welder only", "Welding shall be performed by a qualified welder only except where the sheet says so"),
+    ("Welding of this material in the shop or at site is permitted.", "Welding of this material in the shop or at site is not permitted."),
+    ("The wall thickness of the shell shall be 75", "The wall thickness of the shell shall be minimum 75"),
+    # the same words answer another clause, and this one has another value
+    ("The wall thickness shall be at least 75 mm for this service.", "Vessels: the wall thickness shall be at least 105 mm for this service.\nTanks: the wall thickness shall be at least 75 mm for this service."),
+    # a number, a reference, a date
+    ("Install the software of version 10.2.1 in every panel of the plant.", "Install the software of version 12.4.0 in every panel of the plant."),
+    ("The rule holds for orders placed after 12.05.19 by the company.", "The rule holds for orders placed after 12.05.24 by the company."),
+    ("The test shall be made as written in paragraph 6.3.2 of this standard.", "The test shall be made as written in paragraph 6.4.1 of this standard."),
+    ("The design pressure shall be at least\n1.5 MPa for the whole system.", "The design pressure shall be at least\n2.5 MPa for the whole system."),
+    ("The number of anchors shall be\n10. The vessel stands on them.", "The number of anchors shall be\n24. The vessel stands on them."),
+    # signs, units, marks
+    ("The lowest temperature of the metal is - 29 degrees", "The lowest temperature of the metal is 29 degrees"),
+    ("The loss of the line shall be at most 5% of it", "The loss of the line shall be at most 5 of it"),
+    ("The gap between the two plates shall be 5 \u03bcm wide", "The gap between the two plates shall be 5 mm wide"),
+    ("The gap between the two plates shall be 2-5 mm", "The gap between the two plates shall be 2.5 mm"),
+    ("The slope of the line to the drain shall be 1/50", "The slope of the line to the drain shall be 1.50"),
+    ("The weight of one lifted part shall be 1,250 kg", "The weight of one lifted part shall be 1.250 kg"),
+    ("The hardness of the weld and its zone \u2a7d 200", "The hardness of the weld and its zone \u2a7e 200"),
+    ("The hardness of the weld and its zone \u2264 200", "The hardness of the weld and its zone \u2265 200"),
+    ("The hardness of the weld and its zone = 200", "The hardness of the weld and its zone \u2260 200"),
+    ("The nozzle on top of the vessel is 6\" wide", "The nozzle on top of the vessel is 6' wide"),
+    ("The leak rate of the seal is below 1x10-6 units", "The leak rate of the seal is below 1x10 6 units"),
+    ("The cell of the table is 10\u207b\u2076 for this gas", "The cell of the table is 10\u207b\u2079 for this gas"),
+])  # fmt: skip
+def test_a_real_difference_is_never_called_the_same(quote, there):
+    assert _compare(quote, there) != O.SAME
+
+
+def test_words_around_the_passage_are_no_difference_when_both_papers_say_them():
+    said = "In a wet service the vessel shall be coated inside with two coats of epoxy before it leaves the shop."
+    quote = "the vessel shall be coated inside with two coats of epoxy"
+    assert _compare(quote, said, said) == O.SAME
+    assert _compare(quote, said.replace("In a wet service", "In a dry service only"), said) == O.DIFFERS
+
+
+def test_a_word_alone_on_a_line_is_never_taken_for_a_page_head():
+    pages = [(n, "ZQES-Q-104 VESSELS AND TANKS\nThe valve shall\nnot\nbe closed by the operator of the unit.") for n in range(1, 7)]
+    kept = O._own_lines(pages)
+    assert all("not" in text.splitlines() for _, text in kept)
+    assert not any("ZQES" in text for _, text in kept)
 
 
 def test_a_few_words_say_nothing_and_an_empty_paper_holds_nothing():
-    assert O.compare("two coats of epoxy", ("two", "coats", "of", "epoxy")) is None
-    assert O.compare("The vessel shall be coated inside with two coats.", ())["is"] == O.NOT_FOUND
+    assert O.compare("two coats of epoxy", O.words_of([(1, "two coats of epoxy")])) is None
+    assert O.compare("The vessel shall be coated inside with two coats.", O.Words())["is"] == O.NOT_FOUND
 
 
 def test_the_note_names_both_dates_and_leaves_the_choice_to_an_engineer(pair):
     p = _point("Total dry film thickness shall be at least 75 micrometers for one coat.")
     O.add_to([p], frozenset(pair))
     assert "Quoted from the edition of 2019-05-23" in p["other_edition"] and "edition of 2024-10-21" in p["other_edition"]
-    assert "an engineer decides" in p["other_edition"] and "page 2" in p["other_edition"]
+    assert "an engineer compares" in p["other_edition"] and "page 2" in p["other_edition"]
+    assert "\u201c75\u201d, there \u201c105\u201d" in p["other_edition"]
     same = _point("The vessel shall be coated inside with two coats of the epoxy named in the sheet.", clause="3.1")
     O.add_to([same], frozenset(pair))
     assert "says the same there" in same["other_edition"] and "engineer" not in same["other_edition"]
