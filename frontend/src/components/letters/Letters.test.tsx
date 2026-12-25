@@ -34,7 +34,7 @@ it("says what needs a reply first, keeps a written reply that is not sent apart,
   expect(screen.getByText(/1 more needs a reply; for it no known date has passed/)).toBeTruthy();
   expect(screen.getByTestId("letters-written-line").textContent).toBe("1 more has a written reply that is not signed and sent.");
   expect(subjects()).toEqual(["Matter 16", "Matter 15"]);
-  for (const [filter, count] of [["late", 1], ["confirm", 1], ["written", 1], ["done", 1], ["ours", 1], ["all", 6]] as const) {
+  for (const [filter, count] of [["late", 2], ["confirm", 1], ["written", 1], ["done", 1], ["ours", 1], ["all", 6]] as const) {
     fireEvent.click(screen.getByTestId(`letters-${filter}`));
     expect(screen.getByTestId(`letters-${filter}`).textContent).toMatch(new RegExp(` ${count}$`));
     expect(subjects()).toHaveLength(count);
@@ -44,10 +44,13 @@ it("says what needs a reply first, keeps a written reply that is not sent apart,
 });
 
 it("opens with the late ones when the Dashboard's late letters were pressed", async () => {
+  const seen = vi.fn();
+  Element.prototype.scrollIntoView = seen;
   render(<LettersList start="late" />);
   await screen.findByRole("table", { name: "Letters" });
   expect(screen.getByTestId("letters-late").getAttribute("aria-pressed")).toBe("true");
-  expect(subjects()).toHaveLength(1);
+  expect(subjects()).toHaveLength(2);
+  expect(seen).toHaveBeenCalledTimes(1);
 });
 
 it("loaded letters the app has still to read are said, not listed", async () => {

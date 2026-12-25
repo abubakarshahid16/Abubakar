@@ -32,6 +32,9 @@ export function LettersList({ start = "open" }: { start?: LetterFilter } = {}) {
 
   const take = useCallback((r: Result<Letters>) => { if (r.ok) { setData(r.data); setError(null); } else setError(r.error.message); }, []);
   useEffect(() => { void lettersApi.list().then(take); }, [take]);
+  const held = data !== null;
+  // who pressed "47 letters" on the Dashboard wants to see those, not the top of the page
+  useEffect(() => { if (held && start === "late") listRef.current?.scrollIntoView?.({ block: "start" }); }, [held, start]);
 
   if (!data) return error ? <Notice tone="problem" title="The letters could not be read">{error}</Notice> : <p role="status">Reading the letters.</p>;
   const none = data.rows.length === 0;
@@ -54,7 +57,7 @@ export function LettersList({ start = "open" }: { start?: LetterFilter } = {}) {
   const count = (f: LetterFilter) => data.rows.filter((x) => shows(f, x)).length;
   const chips = (names: LetterFilter[]) => FILTERS.filter(([f]) => names.includes(f) && (count(f) > 0 || f === filter)).map(([f, name]) =>
     <CountChip key={f} name={name} count={String(count(f))} pressed={filter === f} onPress={() => go(f)} testId={`letters-${f}`} />);
-  const ours = filter === "open" || filter === "late"; // every row of these lists has the same status: who has it says more
+  const ours = filter === "open"; // every row of this list has the same status: who has it says more
   const problems = (Object.keys(PROBLEM_WORDS) as Array<keyof typeof PROBLEM_WORDS>).filter((k) => data.problems[k]?.length);
   return (
     <>

@@ -1,5 +1,6 @@
 /** WHERE THE WORK STANDS, in the few figures a manager reads first (owner, 25 Dec 2026). Pure: the server's counts put into words. A question is a
- *  TQ, a CFC or another one of the questions' page; a letter counts only where its own page says it still needs our reply. No change against an
+ *  TQ, a CFC or another one of the questions' page; a letter counts while its own page says that the contractor waits: no reply
+ *  yet, or one that is written and not sent (the same count as the Letters page's headline). No change against an
  *  earlier day is worked out that the records cannot show: what passed its date in the last seven days can be, what an engineer checked cannot. */
 import type { Work, WorkKind } from "../../api/dashboardWork";
 import { daysBetween, nameOf } from "./workWords";
@@ -11,7 +12,7 @@ const isLetter = (k: WorkKind) => typeof k.answer_wanted === "number";
 /** What the contractor waits for an answer to. */
 export const asked = (work: Work) => work.kinds.filter((k) => isQuestion(k) || isLetter(k));
 const sum = (of: readonly WorkKind[], what: (k: WorkKind) => number) => of.reduce((a, k) => a + what(k), 0);
-const lateOf = (k: WorkKind) => (isLetter(k) ? k.answer_late ?? 0 : k.late);
+const lateOf = (k: WorkKind) => (isLetter(k) ? (k.answer_late ?? 0) + (k.answer_written_late ?? 0) : k.late);
 const inDays = (k: WorkKind, from: number, to: number) => (k.days ?? []).filter((d) => d >= from && d <= to).length;
 const soonOf = (k: WorkKind) => (k.days ? inDays(k, 0, WEEK) : k.soon ? k.soon.app + k.soon.engineer + k.soon.send : 0);
 const split = (of: readonly WorkKind[], what: (k: WorkKind) => number) => {
@@ -19,10 +20,10 @@ const split = (of: readonly WorkKind[], what: (k: WorkKind) => number) => {
   return parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
 };
 
-export interface Standing { key: "late" | "soon" | "engineer" | "send"; value: number; name: string; parts: Array<{ kind: WorkKind; words: string; /** The filter of the questions' page that holds exactly these; the letters' page has one for the late ones (with those whose found reply still needs a yes), and lists the rest by their date. */ show: string }>; none: string; change?: string }
+export interface Standing { key: "late" | "soon" | "engineer" | "send"; value: number; name: string; parts: Array<{ kind: WorkKind; words: string; /** The filter of the questions' page that holds exactly these; the letters' page has one for the late ones, and lists the rest by their date. */ show: string }>; none: string; change?: string }
 
 /** All open questions and letters: what each figure is a part of. */
-export const openAll = (work: Work) => sum(asked(work), (k) => (isLetter(k) ? k.answer_wanted ?? 0 : k.stages ? k.stages.app + k.stages.engineer + k.stages.send : 0));
+export const openAll = (work: Work) => sum(asked(work), (k) => (isLetter(k) ? (k.answer_wanted ?? 0) + (k.answer_written ?? 0) : k.stages ? k.stages.app + k.stages.engineer + k.stages.send : 0));
 
 export function standing(work: Work, today: string): Standing[] {
   const all = asked(work), questions = all.filter(isQuestion);

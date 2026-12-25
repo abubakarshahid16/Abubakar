@@ -20,7 +20,7 @@ import { plural, shortTag, subjectOf, tagOf, type Target } from "./needsYou";
 import { loads } from "./insightWords";
 import { longDay, openItem, openKind } from "./workTargets";
 import { inWork, openAll, otherWork, standing, standingTitle } from "./standingWords";
-import { doorWords, firstThings, inOrder, outsideNote, trackOrder, waitNote, waitOf, wordsOf, workHeadline } from "./workWords";
+import { doorWords, firstThings, inOrder, lettersPast, outsideNote, trackOrder, waitNote, waitOf, wordsOf, workHeadline } from "./workWords";
 
 type Open = (to: Target) => void;
 const STAGES: Record<WorkStage, string> = { app: "In work", engineer: "Waits for an engineer", send: "Approved, not recorded as sent", record: "Reply on record, to close", done: "Done" };
@@ -82,7 +82,7 @@ export function DecisionPart({ work, today, people, actions, lead, onName, onOpe
 export function DoorsPart({ brief, work, onOpen, children }: { brief: Brief; work: Work; onOpen: Open; children?: ReactNode }) {
   const kinds = inOrder(work.kinds), rules = brief.documents.kinds.find((k) => k.id === "standard");
   const doors: Door[] = [
-    ...trackOrder(work.kinds).map((k) => ({ key: k.id, name: k.label, value: k.total, sign: sign(k), words: doorWords(k), late: k.late > 0 || (k.answer_late ?? 0) > 0, onOpen: k.total > 0 ? () => onOpen(openKind(k)) : undefined })),
+    ...trackOrder(work.kinds).map((k) => ({ key: k.id, name: k.label, value: k.total, sign: sign(k), words: doorWords(k), late: k.late > 0 || lettersPast(k) > 0, onOpen: k.total > 0 ? () => onOpen(openKind(k)) : undefined })),
     ...(rules ? [{ key: "standard", name: "Standards", value: rules.total, sign: <PaperSign type="standard" family={familyOf("standard")} />, words: rules.ready === rules.total ? "all can be searched" : `${rules.ready.toLocaleString("en-US")} can be searched`, onOpen: () => onOpen({ view: "documents" as const, search: "?kind=standard" }) }] : []),
     { key: "papers", name: "All documents", value: brief.documents.total, sign: <PaperSign type="list" family={familyOf("list")} />, words: "find any paper", onOpen: () => onOpen({ view: "documents" as const }) },
   ];

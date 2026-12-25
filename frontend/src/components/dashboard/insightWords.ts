@@ -11,7 +11,7 @@ export interface Load { id: string; label: string; open: number }
 
 /** The kinds with work left, the most first. A reply on record only has to be closed; a kind whose steps are not recorded has no figure to show. */
 export const loads = (kinds: readonly WorkKind[]): Load[] => kinds
-  .map((k) => ({ id: k.id, label: k.label, open: k.stages ? k.stages.app + k.stages.engineer + k.stages.send : k.answer_wanted ?? 0 }))
+  .map((k) => ({ id: k.id, label: k.label, open: k.stages ? k.stages.app + k.stages.engineer + k.stages.send : (k.answer_wanted ?? 0) + (k.answer_written ?? 0) }))
   .filter((x) => x.open > 0).sort((a, b) => b.open - a.open);
 
 export function peopleTitle(rows: readonly Load[], people: Insight["people"]): string {
