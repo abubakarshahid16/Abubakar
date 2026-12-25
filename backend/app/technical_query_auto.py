@@ -1220,6 +1220,21 @@ def reopen(item: dict[str, Any]) -> bool:
     return True
 
 
+#: a reply a person corrected is replaced only after a person sent it back; an approved one only after its approval was taken back
+CORRECTED_REPLY_STAYS = ('A person corrected this reply, so the AI does not write over it. Press "Send back with a note" first, then "Write the reply again". '
+                         "The corrected reply stays in the history.")
+APPROVED_REPLY_STAYS = ('This reply is approved, so the AI does not write over it. Press "Take back the approval to correct the reply" first. '
+                        "The approved reply stays in the history.")
+
+
+def keeps_its_reply(item: dict[str, Any]) -> str | None:
+    """Why a newly written reply could not be stored on this query, in words that say what to press; None when it could. Asked before the
+    writing starts (25 Dec 2026: the AI wrote for eight minutes and only then heard that the reply was not taken)."""
+    if item["status"] == "approved":
+        return APPROVED_REPLY_STAYS
+    return CORRECTED_REPLY_STAYS if item["status"] == "awaiting_review" and item.get("drafts") else None
+
+
 def reopen_for_new_draft(query_id: str, user_id, is_admin: bool, unrestricted: bool) -> bool:
     """A reply a person asked for has just been written: a query that meanwhile awaits review on a MODEL's draft, with no engineer's
     decision on it, goes back to drafting so the newer reply replaces it (the old draft stays in the history). Never an engineer's own

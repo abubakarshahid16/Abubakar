@@ -1665,6 +1665,8 @@ def _generated(query_id: str, scope: access.AccessScope, body: GenerateDraftIn |
     was = current["status"]
     if technical_query_auto.reopen(current):  # a new draft replaces a model-written one that is awaiting review
         reopened.append((was, current["drafts"][-1]["id"]))
+    elif held := technical_query_auto.keeps_its_reply(current):  # said before the papers are read, never after minutes of writing
+        raise _refuse(409, held)
     with connect() as conn:
         attachment_documents = technical_queries.query_attachment_document_ids(conn)
     # the wording the system works from: confirmed, else the engineer's own, else the proposal (confirming is never needed first)
