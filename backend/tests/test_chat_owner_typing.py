@@ -133,7 +133,7 @@ def test_answered_counts_a_reply_on_record_too(monkeypatch):
 
     monkeypatch.setattr(chat_queries.inbox, "describe", described)
     out = by_code("how many tq answerd")
-    assert out.startswith("**2 TQs** answered so far.\nSent by the app: 1. With a reply on record that went out another way: 1.") and out.count("INV-ABC-XYZ-TQ-") == 2
+    assert out.startswith("**2 TQs** answered so far.\nSent by the app: 1. With a reply on record that went out another way: 1.") and out.count("INV-ABC-XYZ-TQ-") == 2 and out.count("have a reply on record") == 0 and out.count("has a reply on record") == 0
     assert by_code("how many tqs were sent").startswith("**1 TQ** with our reply sent")  # sent by the app is another question
 
 

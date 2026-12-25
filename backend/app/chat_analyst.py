@@ -437,6 +437,24 @@ def _a_place(stop: threading.Event | None, say) -> bool:
     return False
 
 
+def _proven_days(readable: frozenset[str]) -> tuple[str, frozenset[str]]:
+    """(the contract's start and the days counted from it, each found on its page by code (`money_terms`), the papers they stand in): most answers
+    about time said that the start was not known, while a letter in the library gives it (trial on real papers, 25 Dec 2026)."""
+    from . import money_terms
+    from .access import AccessScope
+
+    scope = AccessScope(user_id=None, allowed_document_ids=readable, unrestricted=False)
+    try:
+        said, papers = money_terms.known(scope)
+        got = money_terms.terms(scope, inbox.today()) if said else None
+    except Exception as exc:  # noqa: BLE001 - a help for the answer, never its condition
+        log.warning("analyst: the contract's days were not read (%s)", type(exc).__name__)
+        return "", frozenset()
+    if got and got["start"] and got["start"]["at"]["document_id"] in papers:
+        said += f"\n- {got['start']['day']}: the contract began; every day above is counted from it ({got['start']['at']['name']}, page {got['start']['at']['page']})"
+    return said, papers
+
+
 def _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, say, run, with_questions=True, seconds=SECONDS, first=None) -> dict[str, Any] | None:
     from . import chat_agentic, technical_query_direct
     from .config import settings
@@ -454,7 +472,8 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
     reader = library_reader.Reader(readable, hand_over=hand_over, more=((READ_QUESTION, lambda number: _read_question(records, number)),))
     with connect() as conn:
         in_force = technical_query_direct.in_force(conn, readable, reader, reader._may_go)  # the papers it names count as handed over
-    behind = records.papers | earlier_papers | before_papers
+    days, days_from = _proven_days(readable)
+    behind = records.papers | earlier_papers | before_papers | days_from
     reader.given |= behind
     today = inbox.today()
     open_one = next((s for s, r in records.rows.items() if beside and r.row["id"] == beside), None)
@@ -463,6 +482,7 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
         f"TODAY: {today:%A} {today.isoformat()} (Saudi time)",
         f"THE CONTRACTOR'S QUESTIONS ({len(records.rows)}; TQ and CFC; test records left out; a text that ends with ... is cut: read_question gives it whole):\n{records.text}" if records.rows else "No contractor question is open to this person." if with_questions else NOT_READ_HERE if alone else PAPERS_ONLY,
         f"Contract papers held in more than one revision; the ones in force are:\n{in_force}\nNever rely on an older one." if in_force else "",
+        days,
         f"THE CONVERSATION SO FAR:\n{so_far}" if so_far else "",
         f"THE QUESTION OPEN BESIDE THE MANAGER (\"this\" and \"it\" can mean it): {open_one}" if open_one else "",
         f"THE MANAGER ASKS:\n{question}") if p)  # fmt: skip

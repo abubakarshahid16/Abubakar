@@ -687,5 +687,29 @@ def test_a_plain_contract_question_is_read_without_the_list_of_questions(questio
         seen.clear()
         out = chat_analyst.answer(question, user_id="u1", is_admin=True, allowed=frozenset({"spec"}), beside=beside, run=run)
         left_out = alone and beside is None
-        assert ("THE CONTRACTOR'S QUESTIONS (" not in seen["task"]) is left_out and ("effort" in seen) is left_out
+        assert ("test records left out" not in seen["task"]) is left_out and ("effort" in seen) is left_out
         assert bool(out["analysis"]["given"]) is not left_out and (chat_analyst.NOT_READ_HERE in seen["task"]) is left_out
+
+
+def test_the_contracts_start_is_given_with_its_page_when_code_found_it(monkeypatch):
+    from app import money_terms
+
+    asked: list = []
+    at = {"document_id": "spec", "name": "Invented letter.pdf", "page": 1, "clause": "", "quote": "q"}
+    monkeypatch.setattr(money_terms, "known", lambda scope: asked.append(scope) or ("Days and limits the app has proven in the contract:\n- 2030-01-05: everything must be finished", frozenset({"spec"})))
+    monkeypatch.setattr(money_terms, "terms", lambda scope, today: {"start": {"day": "2027-01-04", "at": at}})
+    seen: dict = {}
+
+    def run(system, task, reader, **kw):
+        seen["task"] = task
+        return claude_session.Answer(text='{"headline": "So."}', ended=claude_session.FINISHED)
+
+    out = chat_analyst.answer("what are the delay penalties", user_id="u1", is_admin=True, allowed=frozenset({"spec"}), run=run)
+    assert "- 2027-01-04: the contract began; every day above is counted from it (Invented letter.pdf, page 1)" in seen["task"]
+    assert "spec" in out["context_document_ids"] and asked[0].allowed_document_ids <= {"spec"} and not asked[0].is_admin
+
+    def broken(scope):
+        raise RuntimeError
+
+    monkeypatch.setattr(money_terms, "known", broken)
+    assert chat_analyst.answer("what are the delay penalties", user_id="u1", is_admin=True, allowed=frozenset({"spec"}), run=run)["analysis"] and "began" not in seen["task"]

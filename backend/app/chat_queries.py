@@ -1348,7 +1348,9 @@ def _soonest(r: _Row) -> tuple:
 
 def _first(r: _Row) -> tuple:
     """The same for a list that holds finished ones too: they come after every open one."""
-    return (not r.owed, *_soonest(r))
+    left = r.line["days_left"]
+    # among those with no date, a reply that only waits for an engineer's check comes before one that must still be written
+    return (not r.owed, left is None, left or 0, left is None and r.status != inbox.AWAITING, *_soonest(r))
 
 
 #: How many a "what first" answer names before the rest (owner, 24 Dec 2026: the long approval list told nobody where to begin).
@@ -1502,6 +1504,7 @@ def _counted(question: str, got: Asked, every: list[_Row], user_id: str | None, 
         if got.answered and got.ever and event == inbox.SENT and (elsewhere := [r for r in scoped if r.status == inbox.ON_RECORD and r not in rows]):
             split = f"Sent by the app: {len(rows)}. With a reply on record that went out another way: {len(elsewhere)}."
             rows, where = [*rows, *elsewhere], [*where[:-1], "answered so far"]
+            scoped = [r for r in scoped if r not in elsewhere]  # said above, not a second time below
         if not got.ever:
             notes.append("Counted by the day it was done, not the day the query came.")
         if event == inbox.APPROVED and (again := sum(1 for r in rows if r.owed and r.status != inbox.APPROVED)):
