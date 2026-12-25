@@ -14,12 +14,15 @@ A person may also say how they like their answers. That is theirs alone, and it 
 from __future__ import annotations
 
 import json
+import logging
 import re
 from datetime import UTC, datetime
 from typing import Any
 
 from .config import settings
 from .db import connect
+
+log = logging.getLogger(__name__)
 
 IN_USE, WAITS, TAKEN_BACK = "in use", "waits", "taken back"
 LONGEST = 600
@@ -29,7 +32,7 @@ GIVEN = 12
 #: what may wait from one person at a time
 WAITING_MOST = 20
 
-_SMALL = frozenset("the a an of in on to is are was were be what which who when where why how do does did we our us you your it this that and or for with from by at as not no can may must should have has had any all about there".split())
+_SMALL = frozenset(["the", "a", "an", "of", "in", "on", "to", "is", "are", "was", "were", "be", "what", "which", "who", "when", "where", "why", "how", "do", "does", "did", "we", "our", "us", "you", "your", "it", "this", "that", "and", "or", "for", "with", "from", "by", "at", "as", "not", "no", "can", "may", "must", "should", "have", "has", "had", "any", "all", "about", "there"])
 
 
 class Refused(ValueError):
@@ -53,7 +56,7 @@ def _now() -> str:
 
 
 def _clean(text: str, most: int) -> str:
-    said = " ".join((text or "").split())
+    said = " ".join((text or "").encode("utf-8", "ignore").decode().split())
     if len(said) > most:
         raise Refused(f"Please keep it under {most} characters.")
     return said
@@ -81,9 +84,8 @@ def correct(conversation_id: str, message_id: str, said: str, *, user_id: str | 
         asked = conn.execute("SELECT text FROM messages WHERE conversation_id=? AND role='user' AND ordinal<? ORDER BY ordinal DESC LIMIT 1", (conversation_id, row["ordinal"])).fetchone()
         rests = json.dumps({"context_document_ids": sorted(chat_analyst._papers(payload)), "analysis": {"given": payload["analysis"].get("given") or []}})
         me, now, state = user_id or "", _now(), IN_USE if is_admin else WAITS
-        old = conn.execute("SELECT id FROM assistant_lessons WHERE message_id=? AND made_by=? AND state<>?", (message_id, me, TAKEN_BACK)).fetchall()
-        for one in old:  # said again about the same answer: the newer words stand
-            conn.execute("UPDATE assistant_lessons SET state=?, changed_by=?, changed_at=? WHERE id=?", (TAKEN_BACK, me, now, one["id"]))
+        # said again about the same answer: the newer words stand; approved ones stay in use until the newer ones are approved
+        conn.execute("UPDATE assistant_lessons SET state=?, changed_by=?, changed_at=? WHERE message_id=? AND made_by=? AND state IN (?,?)", (TAKEN_BACK, me, now, message_id, me, WAITS, state))
         if state == WAITS and conn.execute("SELECT COUNT(*) n FROM assistant_lessons WHERE made_by=? AND state=?", (me, WAITS)).fetchone()["n"] >= WAITING_MOST:
             raise Refused("Many of your corrections still wait for an administrator. Please ask them to look first.")
         new = conn.execute("INSERT INTO assistant_lessons(message_id, question, said, rests_on, state, made_by, made_at) VALUES (?,?,?,?,?,?,?)",
@@ -97,9 +99,11 @@ def change(lesson_id: int, state: str, *, user_id: str | None, is_admin: bool) -
         return False
     with connect() as conn:
         _tables(conn)
-        row = conn.execute("SELECT made_by FROM assistant_lessons WHERE id=?", (lesson_id,)).fetchone()
+        row = conn.execute("SELECT made_by, message_id FROM assistant_lessons WHERE id=?", (lesson_id,)).fetchone()
         if row is None or not (is_admin or row["made_by"] == (user_id or "")):
             return False
+        if state == IN_USE:  # one word of a person about one answer
+            conn.execute("UPDATE assistant_lessons SET state=?, changed_by=?, changed_at=? WHERE message_id=? AND made_by=? AND state=? AND id<>?", (TAKEN_BACK, user_id or "", _now(), row["message_id"], row["made_by"], IN_USE, lesson_id))
         conn.execute("UPDATE assistant_lessons SET state=?, changed_by=?, changed_at=? WHERE id=?", (state, user_id or "", _now(), lesson_id))
     return True
 
@@ -164,6 +168,15 @@ def for_question(question: str, *, user_id: str | None, is_admin: bool, readable
         if len(out) == GIVEN:
             break
     return out, frozenset(papers), frozenset(given)
+
+
+def beside(question: str, *, user_id: str | None, **rights) -> tuple[list[dict[str, Any]], frozenset[str], frozenset[str], str]:
+    """`for_question` and this person's own way. A help for the answer, never its condition: a fault here leaves the answer without them."""
+    try:
+        return (*for_question(question, user_id=user_id, **rights), way(user_id) if enabled() else "")
+    except Exception as exc:  # noqa: BLE001
+        log.warning("learned: not given (%s)", type(exc).__name__)
+        return [], frozenset(), frozenset(), ""
 
 
 def as_told(lessons: list[dict[str, Any]]) -> str:

@@ -499,10 +499,10 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
     days, days_from = _proven_days(readable)
     behind = records.papers | earlier_papers | before_papers | days_from
     reader.given |= behind
-    lessons, their_papers, their_questions = learned.for_question(question, user_id=user_id, is_admin=is_admin, readable=may_read, files=records.papers)
+    # a reading for everybody (`facts`) stands for days and is written in nobody's own way: it is made from the papers alone
+    lessons, their_papers, their_questions, way = learned.beside(question, user_id=user_id, is_admin=is_admin, readable=may_read, files=records.papers) if not facts else ([], frozenset(), frozenset(), "")
     behind |= their_papers
     reader.given |= their_papers
-    way = "" if facts or not learned.enabled() else learned.way(user_id)  # a reading for everybody is written in nobody's own way
     today = inbox.today()
     open_one = next((s for s, r in records.rows.items() if beside and r.row["id"] == beside), None)
     so_far = "\n\n".join(p for p in (before.strip()[-HISTORY_MAX:], earlier[-HISTORY_MAX:]) if p)
@@ -546,7 +546,8 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
         words = SAID_AT_ONCE.get(got.ended)
         return _says(question, words.format(minutes=round(seconds / 60))) if words else None
     say("Checking every quote and number")
-    analysis = checked(got.text, records, reader, task, each=each)
+    # a number nobody could prove in an earlier answer is not proven by standing there
+    analysis = checked(got.text, records, reader, task.replace(so_far, _without(so_far, _doubted(conversation_id))) if so_far else task, each=each)
     if analysis is None:
         if first is not None:
             first("")
@@ -571,6 +572,21 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
     out["opened"] = sorted({d for d, _p in reader.opened})
     out["context_document_ids"] = sorted(behind | reader.handed | {d for d, _p in reader.opened})
     return out
+
+
+def _doubted(conversation_id: str | None) -> set[str]:
+    """The numbers that earlier answers of this conversation gave with "check before using"."""
+    if not conversation_id:
+        return set()
+    with connect() as conn:
+        rows = conn.execute("SELECT payload FROM messages WHERE conversation_id=? AND role='assistant'", (conversation_id,)).fetchall()
+    return {str(n) for r in rows for n in ((json.loads(r["payload"] or "{}").get("analysis") or {}).get("unchecked") or ())}
+
+
+def _without(text: str, numbers: set[str]) -> str:
+    for n in sorted(numbers, key=len, reverse=True):
+        text = re.sub(rf"(?<![\d.,]){re.escape(n)}(?![\d]|[.,]\d)", " ", text)
+    return text
 
 
 def names_papers(question: str, readable: frozenset[str]) -> bool:

@@ -84,6 +84,37 @@ def test_l3_a_figure_only_a_person_gave_is_not_found(answered):
     assert "47" in out["analysis"]["unchecked"]
 
 
+def test_l3_it_is_still_not_found_in_the_next_answer(answered):
+    learned.correct(answered, "m2", RIGHT, user_id="u1", is_admin=True)
+    out = ask({"headline": "The header is 47 metres long and 12 inch."})
+    with db.connect() as conn:
+        for n, (role, text, payload) in enumerate((("user", "How long?", None), ("assistant", out["answer"], out)), 3):
+            conn.execute("INSERT INTO messages(id,conversation_id,ordinal,role,text,payload,created_at) VALUES (?,?,?,?,?,?,'x')", (f"m{n}", answered, n, role, text, payload and json.dumps(payload)))
+    seen: list = []
+    again = ask({"headline": "As said, 47 metres of 12 inch."}, conversation_id=answered, seen=seen)
+    assert "The header is 47 metres long" in seen[0] and again["analysis"]["unchecked"] == ["47"]
+
+
+def test_l5_the_daily_reading_is_made_without_corrections(answered):
+    learned.correct(answered, "m2", RIGHT, user_id="u1", is_admin=True)
+    assert RIGHT not in given(facts="the app's own")[0]
+
+
+def test_a_fault_here_never_ends_the_question(answered, monkeypatch):
+    learned.correct(answered, "m2", RIGHT, user_id="u1", is_admin=True)
+    monkeypatch.setattr(learned, "for_question", lambda *a, **k: 1 / 0)
+    assert given()[1]["analysis"]["headline"]
+
+
+def test_l4_new_words_wait_while_the_approved_ones_stay_in_use(answered):
+    first = learned.correct(answered, "m2", RIGHT, user_id="u1", is_admin=False)["id"]
+    learned.change(first, learned.IN_USE, user_id="boss", is_admin=True)
+    second = learned.correct(answered, "m2", "It is copper, not steel.", user_id="u1", is_admin=False)["id"]
+    assert RIGHT in given()[0] and "copper" not in given()[0]
+    learned.change(second, learned.IN_USE, user_id="boss", is_admin=True)
+    assert RIGHT not in given()[0] and "copper" in given()[0]
+
+
 def test_l1_many_corrections_the_nearest_are_given(answered):
     with db.connect() as conn:
         rests = json.dumps({"context_document_ids": [], "analysis": {"given": []}})
@@ -139,6 +170,7 @@ def test_l4_the_page(answered):
         assert client.get("/api/assistant/lessons").json()["may_approve"] and put(number, "in use") == 200
         as_("u1")
         assert client.get("/api/assistant/lessons").json()["lessons"][0]["state"] == "in use" and put(number, "taken back") == 200
+        assert put(10**30, "taken back") == 422
         assert client.put("/api/assistant/way", json={"said": "Short"}).json()["way"] == "Short"
     finally:
         app.dependency_overrides.pop(access.current_scope)

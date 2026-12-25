@@ -8,9 +8,9 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Path, Request
 from pydantic import BaseModel, Field
 
 from .. import access, chat, learned, schemas
@@ -69,7 +69,7 @@ def correct(body: LessonIn, request: Request, scope: access.AccessScope = Depend
     _require_identity_to_write(scope)
     reject_unknown_params(request, set())
     _on()
-    conversation = learned.conversation_of(body.message_id)
+    conversation = learned.conversation_of(body.message_id.encode("utf-8", "ignore").decode())
     try:
         theirs = conversation is not None and scope.owns_conversation(chat.get_conversation(conversation).get("owner_user_id"))
     except chat.ConversationNotFound:
@@ -83,8 +83,8 @@ def correct(body: LessonIn, request: Request, scope: access.AccessScope = Depend
     return learned.shown(scope)
 
 
-@router.put("/api/assistant/lessons/{lesson_id}", response_model=LessonsOut, responses={**schemas.ERRORS_401, **schemas.ERRORS_404})
-def change(lesson_id: int, body: LessonState, request: Request, scope: access.AccessScope = Depends(access.current_scope)):
+@router.put("/api/assistant/lessons/{lesson_id}", response_model=LessonsOut, responses={**schemas.ERRORS_401, **schemas.ERRORS_404, **schemas.ERRORS_422})
+def change(lesson_id: Annotated[int, Path(ge=1, le=2**31)], body: LessonState, request: Request, scope: access.AccessScope = Depends(access.current_scope)):
     _require_identity_to_write(scope)
     reject_unknown_params(request, set())
     if not learned.change(lesson_id, body.state, user_id=scope.user_id, is_admin=scope.is_admin):
