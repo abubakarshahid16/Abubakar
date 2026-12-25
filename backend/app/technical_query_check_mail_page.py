@@ -212,7 +212,7 @@ def page(*, above: str, kind: str, name: str, ref_type: str, about: str, due: st
     if behind is None:
         body += whole
     if check:
-        body += _part(_title("Check these in the reply") + _numbered(check, _NAVY, _QUIET, papers))
+        body += _part(_title("Check these in the reply") + _numbered(check, _NAVY, _QUIET, papers, answers=behind is not None))
     body += _part(_title("What the contractor asked") + "".join(f'<p style="margin:0 0 8px">{_e(x)}</p>' for x in _short_question(question)))
     left = {m[0] for x in (*notes, *(behind or []), *(p.text() for p in paras)) for m in _MARK.finditer(x)}  # a paper named under its point is not named again at the end
     papers = [x for x in papers if not x.startswith("[S") or x[1:].split("]")[0] in left]

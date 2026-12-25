@@ -7,7 +7,7 @@ from __future__ import annotations
 import re
 from typing import TypedDict
 
-_LABEL = re.compile(r"(?:(?<=[.;?!\"'\u201d\u2019\]])|^)\s*(If yes|If no|(?:Text|Words) (?:for|if) (?:yes|no)|For|Against|Read first|Other (?:words|way|wording)|Words)\s*:\s*", re.IGNORECASE)
+_LABEL = re.compile(r"(?:(?<=[.;?!\"'\u201d\u2019\]])|^)\s*(If yes|If no|(?:Text|Words) (?:for|if) (?:yes|no)|For|Against|Read first|Letter stands|Other (?:words|way|wording)|Words)\s*:\s*", re.IGNORECASE)
 #: Longer than this, a question or a line for yes or no is cut with a mark, and stands whole behind the point.
 _ASK, _LINE = 45, 34
 
@@ -19,6 +19,11 @@ class Choice(TypedDict):
     no: str | None
     #: The rest in the AI's own order, each with its label ("" for words without one).
     more: list[list[str]]
+    #: The AI says that the letter is right as it stands and a person only has to agree: shown lower down. Never for money, time, a claim or an open place.
+    agree: bool
+
+
+_NEVER_LOWER = re.compile(r"\b(?:claims?|cost\w*|pric\w+|pay\w*|paid|money|notices?|waive\w*|amend\w*|variations?|change orders?|delay\w*|extensions?|liab\w+|approv\w+)\b|\[\s*COMPANY\b", re.IGNORECASE)
 
 
 def _quoted(text: str, at: int) -> bool:
@@ -38,6 +43,8 @@ def cut(text: str) -> Choice:
     head = text[: marks[0].start()].strip() if marks else text
     parts = [[m[1].capitalize(), text[m.end() : (marks[i + 1].start() if i + 1 < len(marks) else len(text))].strip()] for i, m in enumerate(marks)]
     question, long = _short(head or text, _ASK)  # whole: yes may answer its last question, and a condition may stand behind it
+    stands = [p for p in parts if p[0] == "Letter stands"]
+    agree = bool(stands) and all(p[0] != "Read first" for p in parts) and all(re.match(r"yes\b", p[1], re.IGNORECASE) for p in stands) and not _NEVER_LOWER.search(text)
     more = [["", head]] if long and head else []
     lines: dict[str, str | None] = {"yes": None, "no": None}
     for side in lines:
@@ -46,7 +53,7 @@ def cut(text: str) -> Choice:
             lines[side], long = _short(own[1], _LINE)
             if not long:
                 parts.remove(own)
-    return {"question": question, "yes": lines["yes"], "no": lines["no"], "more": more + parts}
+    return {"question": question, "yes": lines["yes"], "no": lines["no"], "more": more + parts, "agree": agree}
 
 
 def cut_all(decide: list[str]) -> list[Choice]:

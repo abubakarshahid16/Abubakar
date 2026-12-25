@@ -136,8 +136,11 @@ function Written({ draft, letter: x, text: t, busy, press, onWrite, editing, onE
   const [proof, setProof] = useState(false);
   const ours = x.side === "out", open = t.decide.length + t.faults.length;
   const right = ours && t.result === "right";
+  const top = t.choices.filter((c) => !c.agree), agreed = t.choices.filter((c) => c.agree);
   const mail = draft.check_send, went = draft.check_mails.some((m) => m.version === t.version && m.state !== "failed");
-  const toDo = t.approved_at ? 4 : t.blanks.length > 0 ? (t.choices.length > 0 ? 1 : 2) : open > 0 && !settled ? 1 : 3;
+  const toDo = t.approved_at ? 4 : t.blanks.length > 0 ? (top.length > 0 ? 1 : 2) : open > 0 && !settled ? 1 : 3;
+  const choices = (some: LetterText["choices"]) => <Choices rows={some.map((c, i) => ({ key: String(i), question: marked(c.question), yes: c.yes ? marked(c.yes) : null, no: c.no ? marked(c.no) : null,
+      more: c.more.length > 0 ? <Fold title="Reasons and exact words"><Stack gap={2}>{c.more.map(([label, said], k) => <span key={k}>{label ? <strong>{label}: </strong> : null}{marked(said)}</span>)}</Stack></Fold> : undefined }))} />;
   const at = toDo < 3 && mail?.can && !went ? 0 : toDo; // the check by e-mail stops nobody: without it the other steps go on
   const fill = () => { onEdit(true); requestAnimationFrame(() => { const box = document.getElementById("draft-text") as HTMLTextAreaElement | null, from = t.letter.indexOf(t.blanks[0] ?? "["); box?.focus(); if (box && from >= 0) box.setSelectionRange(from, from + (t.blanks[0]?.length ?? 1)); }); };
   const places = <LinkButton tone="action" disabled={busy} onClick={fill}>fill in {plural(t.blanks.length, "place")}</LinkButton>;
@@ -145,7 +148,7 @@ function Written({ draft, letter: x, text: t, busy, press, onWrite, editing, onE
     : at === 0 ? "Next: send the reply to yourself for checking. It arrives with the points to decide."
     : at === 4 ? <>Next: download the Word file, sign it and send it yourself. Then <LinkButton tone="action" onClick={() => document.getElementById("letter-reply")?.focus()}>write the number of the reply</LinkButton> here, so that the letter counts as answered.</>
     : at === 3 ? "Next: read the letter once more, then approve the words."
-    : t.blanks.length > 0 ? <>Next: {t.choices.length > 0 ? `KJO decides ${plural(t.choices.length, "point")}, then ` : ""}{places}.</>
+    : t.blanks.length > 0 ? <>Next: {top.length > 0 ? `KJO decides ${plural(top.length, "point")}, then ` : ""}{places}.</>
     : `Next: settle ${plural(open, "point")}, then tick that it is done.`;
   const marked = (x: string) => <Marked text={x} sources={t.sources} />;
   const paper = editing ? <Stack gap={3}>
@@ -170,8 +173,8 @@ function Written({ draft, letter: x, text: t, busy, press, onWrite, editing, onE
   </Stack>;
   const beside = <Stack gap={6}>
     {t.verdict ? <Notice tone={right ? "quiet" : "warn"} title={plain(t.verdict)}>{t.findings.length > 0 ? <Points lines={t.findings} sources={t.sources} /> : right ? "Nothing to correct was found." : "It names no single fault. Read its notes and the letter."}</Notice> : null}
-    {t.choices.length > 0 ? <RecordPart title={`What KJO decides (${t.choices.length})`}><Choices rows={t.choices.map((c, i) => ({ key: String(i), question: marked(c.question), yes: c.yes ? marked(c.yes) : null, no: c.no ? marked(c.no) : null,
-      more: c.more.length > 0 ? <Fold title="Reasons and exact words"><Stack gap={2}>{c.more.map(([label, said], k) => <span key={k}>{label ? <strong>{label}: </strong> : null}{marked(said)}</span>)}</Stack></Fold> : undefined }))} /></RecordPart> : null}
+    {top.length > 0 ? <RecordPart title={`What KJO decides (${top.length})`}>{choices(top)}</RecordPart> : null}
+    {agreed.length > 0 ? <Fold title={`The letter already answers ${agreed.length === 1 ? "this point" : `these ${agreed.length} points`}: look if you agree`}>{choices(agreed)}</Fold> : null}
     {t.blanks.length > 0 ? <Notice tone="warn" title={`Fill in (${t.blanks.length})`}><Points lines={t.blanks.map((b) => b.replace(/^[[(]\s*COMPANY\s*:?\s*(?:to fill in|fill in|to|has to|must)?[: ]*|[\])]$/gi, "") || b)} sources={[]} />
       {editing || t.approved_at || !t.blanks.some((b) => PROPOSED.test(b)) ? null : <Row>{t.blanks.flatMap((b) => { const value = PROPOSED.exec(b)?.[1]; return value ? [<Button key={b} size="sm" disabled={busy} onClick={() => void press(lettersApi.edit(x.letter, t.version, taken(t.subject, b, value), t.references.map((r) => taken(r, b, value)), taken(t.letter, b, value)))}>{`Use ${value}`}</Button>] : []; })}</Row>}
     </Notice> : null}

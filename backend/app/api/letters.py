@@ -140,6 +140,8 @@ class LetterChoiceOut(BaseModel):
     no: str | None = None
     #: [label, words]: the reasons, the papers to read, the exact words.
     more: list[list[str]]
+    #: The letter already gives this answer: a person only has to agree.
+    agree: bool = False
 
 
 class LetterTextOut(BaseModel):

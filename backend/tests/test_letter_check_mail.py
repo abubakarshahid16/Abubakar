@@ -96,14 +96,28 @@ def test_the_reply_first_then_what_is_decided_with_yes_and_no_and_the_reasons_be
     drawn = mail.get_body(("html",)).get_content()
     for said in (text, drawn):
         assert [said.index(x) for x in ("COMPANY sends them by", "Does CONTRACTOR pay?", "the letter stays as it is.", "Point 1. For: 7.1.9 says so.")] == sorted(said.index(x) for x in ("COMPANY sends them by", "Does CONTRACTOR pay?", "the letter stays as it is.", "Point 1. For: 7.1.9 says so."))
-    assert "Confirm or fill in this place of the letter: [COMPANY to fill in: date]" in text
+    assert "Fill in or confirm this place of the letter: [COMPANY to fill in: date]" in text
     assert "[S1] Invented Schedule, clause 7.1.9, page 1" in text
 
 
 def test_a_letter_on_money_always_says_who_decides_it():
-    made = {"decide": [], "blanks": [], "faults": []}
-    assert letter_check_mail.points({"kind": "contract", "signs": []}, made) == letter_check_mail.points({"kind": "access", "signs": ["claim"]}, made) == [letter_check_mail.MARKED]
-    assert letter_check_mail.points({"kind": "access", "signs": []}, made) == []
+    made = {"faults": []}
+    assert letter_check_mail.marked({"kind": "contract", "signs": []}, made) and letter_check_mail.marked({"kind": "access", "signs": ["claim"]}, made)
+    assert not letter_check_mail.marked({"kind": "access", "signs": []}, made)
+
+
+def test_only_real_decisions_stand_on_top_and_the_open_places_are_one_line_below(google, ai):  # noqa: F811
+    ai[1][:] = [_said("COMPANY sends them by [COMPANY to fill in: date] to [COMPANY to fill in: place]. [S1]", decide=["Does CONTRACTOR get them now? If yes: they go. If no: they wait.", "Does the list stay as it is? If yes: nothing changes. Against: it is long. Letter stands: yes."])]
+    _write()
+    _on()
+    Q.run_once(google.client)
+    text = google.mail().get_body(("plain",)).get_content()
+    decided, below = text.split("CHECK THESE IN THE REPLY")
+    assert "Does CONTRACTOR get them now?" in decided and "Does the list stay" not in decided
+    assert "1. The letter already gives this answer. Say so if you do not agree: Does the list stay as it is?" in below
+    assert "these 2 places of the letter: [COMPANY to fill in: date]; [COMPANY to fill in: place]" in below and "Check 1. Against: it is long." in below
+    drawn = google.mail().get_body(("html",)).get_content()
+    assert "1 point needs your decision, 2 more to check" in drawn or "1 point needs your decision, 3 more to check" in drawn
 
 
 def test_our_own_letter_an_approved_text_and_an_answered_letter_do_not_go(google, ai):  # noqa: F811

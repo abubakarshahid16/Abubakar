@@ -41,3 +41,9 @@ def test_the_whole_question_stays_with_its_condition_and_a_label_in_quotes_is_a_
 def test_a_long_line_is_cut_with_a_mark_and_stands_whole_behind():
     got = letter_choices.cut("Is it agreed? If yes: " + "word " * 60 + "end. If no: no.")
     assert got["yes"].endswith("\u2026") and got["more"][0][0] == "If yes" and got["more"][0][1].endswith("end.")
+
+
+def test_only_a_point_that_the_letter_answers_and_that_is_not_on_money_or_open_stands_lower():
+    assert letter_choices.cut("Does the list stay? Letter stands: yes.")["agree"]
+    for text in ("Does the list stay?", "Does the list stay? Letter stands: no.", "Does COMPANY refuse the cost? Letter stands: yes.", "Is the person approved? Letter stands: yes.", "Does the list stay? Read first: letter 9. Letter stands: yes.", "Is it [COMPANY to fill in: date]? Letter stands: yes."):
+        assert not letter_choices.cut(text)["agree"]
