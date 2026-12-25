@@ -37,6 +37,8 @@ class ClaudeConnectionOut(BaseModel):
     waiting_words: str | None = None
     #: The place in the app's line of the review asked about (`run_id`) or of the caller's own waiting question; None: not waiting
     place_words: str | None = None
+    #: The one who asks is the system owner: the engine is named, and it can be connected and disconnected here
+    manages: bool = False
 
 
 def _owner(scope: access.AccessScope) -> bool:
@@ -46,8 +48,8 @@ def _owner(scope: access.AccessScope) -> bool:
 def _for_reader(state: dict, scope: access.AccessScope) -> dict:
     """What the page shows: the engine's name and how to repair it are the system owner's; everybody else reads whether the AI works."""
     if _owner(scope):
-        return state
-    said = {k: _NAME.sub("AI", v) if isinstance(v, str) and k.endswith("words") else v for k, v in state.items()}
+        return {**state, "manages": True}
+    said = {k: _NAME.sub("AI", v) if isinstance(v, str) and k.endswith("words") else v for k, v in state.items() if k != "engine_words"}
     if state["state"] in _PLAIN or not state["connected"]:
         said["words"] = _PLAIN.get(state["state"], "The AI is not available now. The system owner can start it again.")
     return said

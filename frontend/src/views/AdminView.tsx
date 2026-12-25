@@ -23,12 +23,13 @@ import { InfoFold } from "../components/look/LookParts";
 import { formatWhen } from "../format/when";
 import { NEW_LOOK } from "../look";
 import { filterGrantDocuments, grantPage } from "./grantList";
-import { kindsOf, ManyPapers, TeamsEditor } from "./AccessControl";
+import { kindsOf, ManyPapers, RightsEditor, TeamsEditor } from "./AccessControl";
 import { useEffect, useState } from "react";
 
 import { DisconnectedState, EmptyState, Spinner } from "../components/states";
 import type {
   AccessChangeRequest,
+  UserRights,
   AdminDiscipline,
   AdminGrantDocument,
   AdminUser,
@@ -225,11 +226,14 @@ function CreateUserForm({
   onCreate,
   busy,
   error,
+  mayMakeAdmin,
 }: {
   disciplines: AdminDiscipline[] | null;
   onCreate: (body: CreateUserRequest) => void;
   busy: boolean;
   error: string | null;
+  /** only the system owner makes an administrator */
+  mayMakeAdmin: boolean;
 }) {
   const [email, setEmail] = useState("");
   const [discipline, setDiscipline] = useState("");
@@ -286,14 +290,16 @@ function CreateUserForm({
             ))}
           </select>
         </label>
-        <label className="flex items-center gap-2 pb-1 text-xs text-slateish-300">
-          <input
-            type="checkbox"
-            checked={isAdmin}
-            onChange={(e) => setIsAdmin(e.target.checked)}
-          />
-          Also an administrator
-        </label>
+        {mayMakeAdmin && (
+          <label className="flex items-center gap-2 pb-1 text-xs text-slateish-300">
+            <input
+              type="checkbox"
+              checked={isAdmin}
+              onChange={(e) => setIsAdmin(e.target.checked)}
+            />
+            Also an administrator
+          </label>
+        )}
         <Button variant="secondary" size="sm"
           type="submit"
           disabled={busy}
@@ -339,6 +345,9 @@ export interface AdminViewProps {
   accessDone?: string | null;
   accessStill?: { document_ids: string[]; words: string; name: string; close: () => void } | null;
   onSetTeams?: (userId: string, teams: string[]) => void;
+  /** The one who looks is the system owner: only they make an administrator and see the engine and the raw database. */
+  systemOwner?: boolean;
+  onSetRights?: (userId: string, rights: UserRights) => void;
   onRetry: () => void;
   /** A row-level action in flight, so the row it belongs to can say so. */
   busyKey: string | null;
@@ -384,6 +393,8 @@ export function AdminView(props: AdminViewProps) {
     accessDone = null,
     accessStill = null,
     onSetTeams,
+    systemOwner = false,
+    onSetRights,
     onRetry,
     busyKey,
   } = props;
@@ -508,6 +519,7 @@ export function AdminView(props: AdminViewProps) {
           onCreate={onCreateUser}
           busy={createBusy}
           error={createError}
+          mayMakeAdmin={systemOwner}
         />
 
         {usersFailure && <SectionFailure failure={usersFailure} onRetry={onRetry} />}
@@ -562,7 +574,7 @@ export function AdminView(props: AdminViewProps) {
                     </td>
                     <td className="px-3 py-2 text-slateish-300">
                       {/* A false flag is not a fact worth a word. */}
-                      {u.is_admin ? "Admin" : null}
+                      {u.is_system_owner ? "System owner" : u.is_admin ? "Admin" : null}
                     </td>
                     <td className="px-3 py-2 text-slateish-400" data-label="Created">{formatWhen(u.created_at)}</td>
                     <td className="px-3 py-2 text-slateish-400" data-label="Last sign-in">
@@ -577,6 +589,8 @@ export function AdminView(props: AdminViewProps) {
                           {onSetTeams && disciplineNames.length > 0 && (
                             <TeamsEditor user={u} teams={disciplineNames} busy={busyKey === `teams:${u.user_id}`} onSave={(teams) => onSetTeams(u.user_id, teams)} />
                           )}
+                          {onSetRights && <RightsEditor user={u} busy={busyKey === `rights:${u.user_id}`} onSave={(rights) => onSetRights(u.user_id, rights)} />}
+                          {(systemOwner || !u.is_admin) && (<>
                           <Button variant="secondary" size="sm"
                             disabled={busyKey === `reset:${u.user_id}`}
                             onClick={() => onResetPassword(u.user_id)}>
@@ -589,6 +603,7 @@ export function AdminView(props: AdminViewProps) {
                             busy={busyKey === `user:${u.user_id}`}
                             onConfirm={() => onDeactivateUser(u.user_id)}
                           />
+                          </>)}
                         </div>
                       )}
                     </td>
@@ -791,7 +806,7 @@ export function AdminView(props: AdminViewProps) {
 
       {props.appHealthSection}
 
-      {NEW_LOOK ? <InfoFold title="Database (technical)">{props.databaseSection}</InfoFold> : props.databaseSection}
+      {NEW_LOOK && props.databaseSection ? <InfoFold title="Database (technical)">{props.databaseSection}</InfoFold> : props.databaseSection}
 
       <p className="text-xs text-slateish-400">
         Reset codes are shown once and expire after 24 hours. The user enters the code on the sign-in screen.

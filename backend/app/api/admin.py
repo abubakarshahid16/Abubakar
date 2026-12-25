@@ -115,7 +115,8 @@ def admin_list_users(
     so there is no plaintext here to return.
     """
     reject_unknown_params(request, {"limit", "offset"})
-    return page_body("users", admin_mod.list_users()["users"], limit, offset)
+    page = page_body("users", admin_mod.list_users()["users"], limit, offset)
+    return {**page, "you_are_system_owner": actor is None or system_owner.is_owner(actor["id"])}
 
 
 @router.post("/api/admin/users", response_model=schemas.AdminUserCreated,

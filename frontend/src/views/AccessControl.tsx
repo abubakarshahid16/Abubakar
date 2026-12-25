@@ -7,7 +7,7 @@
 import { useState } from "react";
 
 import { Button, Card, SelectField } from "../components/kit/Kit";
-import type { AccessChangeRequest, AdminGrantDocument, AdminUser } from "../types/admin";
+import type { AccessChangeRequest, AdminGrantDocument, AdminUser, UserRights } from "../types/admin";
 import { DangerAction } from "./AdminView";
 
 /** The kinds in the list with their numbers, most papers first. */
@@ -102,6 +102,34 @@ export function TeamsEditor({ user, teams, busy, onSave }: { user: AdminUser; te
       ))}
       <span className="flex gap-2">
         <Button size="sm" disabled={busy} onClick={() => { onSave(draft); setDraft(null); }}>Save</Button>
+        <Button variant="secondary" size="sm" onClick={() => setDraft(null)}>Cancel</Button>
+      </span>
+    </fieldset>
+  );
+}
+
+const LEVELS: { id: string; word: string; may: string; rights: UserRights }[] = [
+  { id: "team", word: "Team member", may: "opens the papers of the team, and papers opened by name", rights: { is_admin: false, is_system_owner: false } },
+  { id: "admin", word: "Administrator", may: "opens every paper, contracts and prices too, and decides who opens what", rights: { is_admin: true, is_system_owner: false } },
+  { id: "owner", word: "System owner", may: "an administrator who also sees which AI is used and says who is an administrator", rights: { is_admin: true, is_system_owner: true } },
+];
+
+/** What a person may do in the app: chosen by the system owner, saved after a look at what each level means. */
+export function RightsEditor({ user, busy, onSave }: { user: AdminUser; busy: boolean; onSave: (rights: UserRights) => void }) {
+  const now = user.is_system_owner ? "owner" : user.is_admin ? "admin" : "team";
+  const [draft, setDraft] = useState<string | null>(null);
+  if (draft === null) return <Button variant="secondary" size="sm" disabled={busy} onClick={() => setDraft(now)}>Change rights</Button>;
+  return (
+    <fieldset className="space-y-2 text-left text-sm text-slateish-200">
+      <legend className="text-xs text-slateish-400">Rights of {user.email}</legend>
+      {LEVELS.map((l) => (
+        <label key={l.id} className="flex items-start gap-2">
+          <input type="radio" name={`rights-${user.user_id}`} checked={draft === l.id} onChange={() => setDraft(l.id)} />
+          <span>{l.word}<span className="block text-xs text-slateish-400">{l.may}</span></span>
+        </label>
+      ))}
+      <span className="flex gap-2">
+        <Button size="sm" disabled={busy || draft === now} onClick={() => { onSave(LEVELS.find((l) => l.id === draft)!.rights); setDraft(null); }}>Save</Button>
         <Button variant="secondary" size="sm" onClick={() => setDraft(null)}>Cancel</Button>
       </span>
     </fieldset>

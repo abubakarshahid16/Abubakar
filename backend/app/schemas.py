@@ -4463,6 +4463,7 @@ class AdminUserList(ListPage):
     so the token cannot be returned by this route even by accident."""
 
     users: list[AdminUser]
+    you_are_system_owner: bool = Field(False, description="the one who asks may see the engine and say who is an administrator")
 
 
 class AdminUserCreated(BaseModel):
