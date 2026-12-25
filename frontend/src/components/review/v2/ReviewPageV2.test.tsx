@@ -435,7 +435,7 @@ describe("9 an opened point", () => {
     expect(screen.getByTestId("viewer")).toHaveTextContent("viewer at page 4");
   });
   it("says what the quoted clause says in the other edition, and nothing when there is none", async () => {
-    const said = "Quoted from the edition of 2019-05-23; the edition of 2024-10-21 is in the library too, and it says the same there.";
+    const said = "Quoted from the edition of 2019-05-23; the edition of 2024-10-21 is in the library too, and the same words stand there (page 2), and the 25 words on each side are the same too.";
     const l = listing(); l.points[0] = { ...l.points[0], other_edition: said };
     api.list.mockResolvedValue(ok(l));
     mount(); await loaded();
