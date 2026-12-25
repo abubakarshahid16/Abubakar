@@ -465,9 +465,9 @@ def test_a_paper_titled_with_a_bare_word_is_named_by_its_file():
 
 @pytest.mark.parametrize("question, goes, web", (
     ("What are the delay penalties and is there a maximum?", True, False), ("How long is the warranty period?", True, False), ("Which valves must be fire safe tested, and to which standard?", True, False),
-    ("If two contract papers say different things, which one wins?", True, False), ("What are the long lead items?", True, False), ("Draw a chart of the contract milestones", False, False), ("Compare the two contract schedules", True, False), ("What is the distance on the plot plan between the pump and the tank?", True, False), ("Give me a table of the contract milestones", False, False), ("What is the design pressure of the raw gas compressor", True, False), ("who checked the drawing of the control room, see its title block", True, False), ("How do I size a pump", False, False), ("what value stands in table 3 of the data sheet", True, False), ("what is the boiling point of water", False, False),
-    ("how many days do we hav to replay a contractor document sent for review", True, False), ("What must the contractor deliver before handover?", True, False), ("how many days in a leap year", False, False), ("How do I handle a tight deadline", False, False),
-    ("list the documents about spare parts", False, False), ("how many days of annual leave does a company give", False, False),
+    ("If two contract papers say different things, which one wins?", True, False), ("What are the long lead items?", True, False), ("Draw a chart of the contract milestones", False, False), ("Compare the two contract schedules", True, False), ("What is the distance on the plot plan between the pump and the tank?", True, False), ("Give me a table of the contract milestones", False, False), ("What is the design pressure of the raw gas compressor", True, False), ("who checked the drawing of the control room, see its title block", True, False), ("How do I size a pump", False, False), ("what value stands in table 3 of the data sheet", True, False), ("what is the boiling point of water", True, False),
+    ("how many days do we hav to replay a contractor document sent for review", True, False), ("What must the contractor deliver before handover?", True, False), ("how many days in a leap year", True, False), ("How do I handle a tight deadline", False, False),
+    ("list the documents about spare parts", False, False), ("how many days of annual leave does a company give", True, False),
     ("What are the delay penalties and is there a maximum?", False, True), ("Which colour does the painting document name?", True, False),
 ))  # fmt: skip
 def test_a7_the_chat_page_hands_what_the_contract_or_a_standard_settles_to_the_same_reader(monkeypatch, question, goes, web):
@@ -481,12 +481,12 @@ def test_a7_the_chat_page_hands_what_the_contract_or_a_standard_settles_to_the_s
     assert bool(asked) is goes
 
 
-@pytest.mark.parametrize("question, goes", (("what is a gate valve", False), ("Define a flare drum", False), ("the flow diagram of the flare: which drum comes first", True), ("draw the piping of the pump", False),
-                                            ("show me a diagram of the flare", False), ("is there a table of the pump loads", True), ("timeline of the contract milestones", False), ("graph the pump pressures", False), ("sketch the layout of the plant", False), ("give the pump loads in table format", False), ("What pumps are best for slurry?", False), ("Which datasheets are held?", False), ("which pump is bigger, compare the two data sheets", True), ("summarise the pump data sheet", False)))  # fmt: skip
+@pytest.mark.parametrize("question, goes", (("what is a gate valve", True), ("plot plan distance pump p-101 to tank", True), ("title block date of cable layout dwg", True), ("How do I size a pump", False), ("how do we get paid under the contract", True), ("the flow diagram of the flare: which drum comes first", True), ("draw the piping of the pump", False),
+                                            ("show me a diagram of the flare", False), ("is there a table of the pump loads", True), ("timeline of the contract milestones", False), ("graph the pump pressures", False), ("sketch the layout of the plant", False), ("give the pump loads in table format", False), ("What pumps are best for slurry?", True), ("Which datasheets are held?", False), ("which pump is bigger, compare the two data sheets", True), ("summarise the pump data sheet", False)))  # fmt: skip
 def test_a7_a_word_that_only_names_a_drawing_keeps_the_question_with_the_reader(question, goes):
     from app import chat_agentic
 
-    assert chat_agentic.for_the_reader(question, of_documents=False) is goes
+    assert chat_agentic.for_the_reader(question) is goes
 
 
 @pytest.mark.parametrize("facts", (True, False))
@@ -500,6 +500,12 @@ def test_a7_a_question_the_reader_could_not_take_says_so(monkeypatch, facts):
     with stack:
         out = chat.ask(chat.create_conversation(owner_user_id="u1")["id"], "Which colour does the painting document name?", tier="generated", model="claude", allowed_document_ids=frozenset({"spec"}))["assistant_message"]
     assert asked == [True] and chat_analyst.MISSED in out["notices"]
+
+
+@pytest.mark.parametrize("calls, said", ((0, True), (2, False)))
+def test_a7_general_knowledge_is_called_so(calls, said):
+    out = chat_analyst.answer("what is a gate valve", user_id="u1", is_admin=True, allowed=frozenset({"spec"}), papers=True, run=lambda *a, **k: claude_session.Answer(text='{"headline": "A valve with a gate."}', ended=claude_session.FINISHED, calls=calls))
+    assert (out["analysis"]["check_first"] == chat_analyst.GENERAL) is said and (chat_analyst.GENERAL in out["answer"]) is said
 
 
 def chat_agentic_turn(question):

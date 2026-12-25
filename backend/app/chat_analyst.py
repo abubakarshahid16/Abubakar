@@ -69,7 +69,11 @@ NOT_READ_HERE = ("THE CONTRACTOR'S QUESTIONS (TQ, CFC) and our replies were not 
                  "When the manager asks what the contractor said, wants, thinks or disputes, the headline says first that the contractor's questions were not read for this answer.")
 PLAIN = """THIS IS A PLAIN QUESTION TO THE PAPERS. Answer what was asked and nothing else: no neighbouring facts, no advice nobody asked for.
 - One value, date, name or place asked for: the headline gives it with its unit, and names the paper and its revision; cards stay empty, or one card for a condition without which the value misleads. "decide" and "why" stay empty.
+- General knowledge that no project paper is needed for (what a thing is, how something works anywhere): answer at once from what you know, without any tool, in the headline, at most 45 words. A limit, a value, a name, a date or a duty that could stand in a paper of this project is never general knowledge: search for it, and say when it was not found.
+- Not found: say so in the headline in one sentence, and in "limits" where you looked. No neighbouring facts instead.
 - Several values, or a comparison: one short card for each, with the figure and its paper."""
+GENERAL = "General knowledge of the AI, not taken from the project's papers."
+UNREAD = "Answered without opening a paper: from this conversation or the general knowledge of the AI."
 #: Said beside an answer that came another way because this reader could not take the question.
 MISSED = "The AI could not take this question in its usual way, so another search gave this answer. Check it on the page it names."
 BUSY = "I am still working on another question. Ask this one again in a few minutes."
@@ -709,6 +713,8 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
             first("")
         log.warning("analyst: its answer was not in the form asked for")
         return None
+    if alone and not got.calls and not reader.opened and not analysis["evidence"]:
+        analysis["check_first"] = UNREAD if so_far else GENERAL
     analysis["decide"]["by"] = _still_to_come(analysis["decide"]["by"], today)
     analysis["decide"]["why"] = _longest_named(analysis["decide"], analysis["headline"], letters_.waiting)
     if ticked and (each or _PRICE.search(question)):

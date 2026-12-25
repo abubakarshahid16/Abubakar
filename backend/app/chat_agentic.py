@@ -413,23 +413,18 @@ def asks_the_papers(question: str) -> bool:
     return (library_question(q) or about_contract_terms(q) or intent_mod.is_spec_shaped(q)) and not _OTHER_FORM.search(q)
 
 
-#: A thing of THIS plant or its papers, spoken of as known ("the plot plan", "the raw gas compressor"); "what is a pump" speaks of none.
-_OF_THE_PLANT = re.compile(
-    r"\b(?:the|our|this|these|both|each)\s+(?:[\w&/\-]+\s+){0,4}?(?:plot\s+plans?|layouts?|title\s+blocks?|drawings?|documents?|data\s*sheets?|p&?ids?|revisions?|specifications?|pumps?|vessels?|tanks?|drums?|compressors?"
-    r"|exchangers?|valves?|pipelines?|pipes?|flares?|heaters?|coolers?|separators?|columns?|towers?|filters?|generators?|transformers?|motors?|skids?|buildings?|substations?|control\s+rooms?)\b",
-    re.IGNORECASE,
-)
-_IN_GENERAL = re.compile(r"(?i)^\W*(?:(?:what|who)(?:\s+(?:is|are|does)|'s)\s+an?|define|how\s+(?:do|can|should)\s+(?:i|you)|what\s+does\s+(?:the\s+)?(?:word|term))\b")
+#: Help with a task of one's own is longer than one sentence: the general answer gives it.
+_HOW_TO = re.compile(r"(?i)^\W*(?:how\s+(?:do|can|should|would)\s+(?:i|you|one)|explain|teach)\b")
 
 
-def for_the_reader(question: str, *, of_documents: bool) -> bool:
-    """Does this question go to the reader that opens whole pages and looks at drawings (`chat_analyst`)? Everything the investigation below would
-    take (`for_turn`), except what is made in another form: ten new questions, 25 Dec 2026: the reader 4 of 4 right, the investigation 3 of 6.
-    `of_documents`: the router took it for a question about the papers."""
+def for_the_reader(question: str) -> bool:
+    """Does this question go to the reader that opens whole pages and looks at drawings (`chat_analyst`)? Every one the router gave to the papers or
+    was not sure of, except what is made in another form. 17 questions of 25 Dec 2026: the reader 6 of 6 right, the investigation 6 of 11; each time a
+    rule asked for certain words, people who type fast had left them out. General knowledge the reader answers at once, without a search."""
     from . import intent as intent_mod
 
     q = question or ""
-    return (of_documents or library_question(q) or about_contract_terms(q) or intent_mod.is_spec_shaped(q) or wants(q, 0) or _OF_THE_PLANT.search(q) is not None and not _IN_GENERAL.search(q)) and not _OTHER_FORM.search(q)
+    return not _OTHER_FORM.search(q) and (not _HOW_TO.search(q) or library_question(q) or about_contract_terms(q) or intent_mod.is_spec_shaped(q) or wants(q, 0))
 
 
 #: What a contract settles, in the words people use for it: money, time, duties and risk. Such a question names no document, and one search with

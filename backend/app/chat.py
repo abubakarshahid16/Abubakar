@@ -1299,7 +1299,7 @@ def ask(
     from . import chat_contracts  # every contract at once is a background job of its own (below)
 
     of_papers = (app_turn is not None and not web and not picked_count and not in_scope and route_kind in (intent_mod.DOCUMENT, intent_mod.EITHER)
-                 and chat_agentic.for_the_reader(original, of_documents=route_kind == intent_mod.DOCUMENT) and not chat_contracts.asks(original) and not chat_original_pages.asks(original)
+                 and chat_agentic.for_the_reader(original) and not chat_contracts.asks(original) and not chat_original_pages.asks(original)
                  # two standards named by their numbers keep the comparison whose sides code finds and checks
                  and not (chat_comparison.is_comparison_question(original) and chat_agentic._names_standards(original, allowed_document_ids)))
     whole_pages_missed = None
