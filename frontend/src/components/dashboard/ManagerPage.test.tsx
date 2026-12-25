@@ -14,7 +14,7 @@ const show = (k: WorkKind, who: Insight | null, onName = vi.fn(), onOpen = vi.fn
 
 it("a decision names who has it; only one who may name a person can press to do it", () => {
   const { onName, onOpen } = show(kind(), people(true));
-  fireEvent.click(screen.getByRole("button", { name: "nobody yet, name a person" }));
+  fireEvent.click(screen.getByRole("button", { name: /^nobody yet, name a person/ }));
   expect(onName).toHaveBeenCalledWith("CFC");
   fireEvent.click(screen.getByRole("button", { name: "Read the 3 replies" }));
   expect(onOpen).toHaveBeenCalledWith({ view: "technicalQueries", search: "?kind=CFC&show=waiting" });
@@ -23,7 +23,7 @@ it("a decision names who has it; only one who may name a person can press to do 
 it("for others the missing name is only said, a known name is shown, and an unread answer claims nothing", () => {
   show(kind(), people(false));
   expect(screen.getByText("nobody named yet")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "nobody yet, name a person" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^nobody yet, name a person/ })).toBeNull();
   show(kind(), people(true, { CFC: "A. Example" }));
   expect(screen.getByText("A. Example")).toBeInTheDocument();
   show(kind(), null);
@@ -78,6 +78,16 @@ it("the band says each figure once and never two things that disagree; every par
   // letters wait, none late, no question open: nothing says that nothing waits
   rerender(band({ ...letter, answer_late: 0, days: [3] }));
   expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Open questions and letters of the contractor wait for an answer");
+  // only approved replies are open: the headline is about them, the late deliverable and the reviews are named beside it
+  const sent = kind({ total: 7, stages: { app: 0, engineer: 0, send: 7, record: 0, done: 0 }, days: [2] }), review = kind({ id: "review", one: "review", many: "reviews", page: "review", stages: { app: 0, engineer: 5, send: 0, record: 0, done: 0 } });
+  const paper = kind({ id: "deliverable", one: "deliverable", many: "deliverables", page: "deliverables", late: 1, dated: 3, stages: { app: 4, engineer: 0, send: 0, record: 0, done: 0 }, soon: { app: 2, engineer: 0, send: 0, first: "2026-03-11" } });
+  rerender(band(sent, review, paper));
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Approved replies have no sending recorded");
+  expect(screen.getByText("5 reviews wait for a signature. 1 deliverable is late. 2 deliverables are due within a week.")).toBeInTheDocument();
+  // no question open: what is due soon is still said
+  rerender(band(paper));
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("1 deliverable is late");
+  expect(screen.getByText("2 deliverables are due within a week.")).toBeInTheDocument();
   // only a review waits: said once
   rerender(band(kind({ id: "review", one: "review", many: "reviews", page: "review" })));
   expect(screen.getByRole("region").textContent!.match(/3 /g)).toHaveLength(1);

@@ -41,26 +41,28 @@ export function standing(work: Work, today: string): Standing[] {
   ];
 }
 
-/** The page's conclusion in one line, without a number: each stands once, in its figure below. */
+/** The conclusion about the questions and letters in one line, without a number: each stands once, in its figure below. null: none is open. */
 export function standingTitle(work: Work): string | null {
   const all = asked(work), late = sum(all, lateOf), sent = sum(all, (k) => k.late_to_send), engineer = sum(all, (k) => k.stages?.engineer ?? 0);
   const check = "written replies wait for an engineer\u2019s check";
   if (late > sent) return engineer > 0 ? `Some answers to the contractor are past their date, and ${check}` : "Some answers to the contractor are past their date";
   if (late > 0) return engineer > 0 ? `Find out whether the late approved replies went out; other ${check}` : "Find out whether the late approved replies went out";
   if (engineer > 0) return `${check.charAt(0).toUpperCase()}${check.slice(1)}`;
-  // approved replies alone wait for nobody's answer: the headline of the counts says what they need
-  return openAll(work) > sum(all, (k) => k.stages?.send ?? 0) ? "Open questions and letters of the contractor wait for an answer" : null;
+  if (openAll(work) === 0) return null;
+  // approved replies alone wait for nobody's answer
+  return openAll(work) > sum(all, (k) => k.stages?.send ?? 0) ? "Open questions and letters of the contractor wait for an answer" : "Approved replies have no sending recorded";
 }
 
 /** Of the open ones, those the app or a person still works on: no figure of its own. */
 export const inWork = (work: Work) => sum(asked(work), (k) => k.stages?.app ?? 0);
 
 /** What waits beside the questions and letters: reviews to sign, deliverables late or due soon. */
-export function otherWork(work: Work): string {
+export function otherWork(work: Work, /** Only what is due soon: the headline says the rest itself. */ soonOnly = false): string {
   const rest = work.kinds.filter((k) => !isQuestion(k) && !isLetter(k)), signs = sum(rest.filter((k) => k.page === "review"), (k) => k.stages?.engineer ?? 0);
+  const soon = rest.map((k) => { const c = soonOf(k); return c > 0 ? `${n(c)} ${nameOf(k, c)} ${c === 1 ? "is" : "are"} due within a week.` : ""; });
+  if (soonOnly) return soon.filter(Boolean).join(" ");
   return [signs > 0 ? `${n(signs)} ${signs === 1 ? "review waits" : "reviews wait"} for a signature.` : "",
-    ...rest.map((k) => (k.late > 0 ? `${n(k.late)} ${nameOf(k, k.late)} ${k.late === 1 ? "is" : "are"} late.` : "")),
-    ...rest.map((k) => { const c = soonOf(k); return c > 0 ? `${n(c)} ${nameOf(k, c)} ${c === 1 ? "is" : "are"} due within a week.` : ""; }),
+    ...rest.map((k) => (k.late > 0 ? `${n(k.late)} ${nameOf(k, k.late)} ${k.late === 1 ? "is" : "are"} late.` : "")), ...soon,
     ...rest.filter((k) => k.page !== "review").map((k) => { const c = (k.stages?.engineer ?? 0) - (k.twice ?? 0); return c > 0 ? `${n(c)} ${nameOf(k, c)} ${c === 1 ? "waits" : "wait"} for an engineer.` : ""; })].filter(Boolean).join(" ");
 }
 

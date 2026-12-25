@@ -45,7 +45,7 @@ it("the line at the top draws the conclusion, repeats no figure and never calls 
   expect(standingTitle(work({ ...TQ, dated: 1 }))).toBe("Written replies wait for an engineer\u2019s check");
   expect(standingTitle(work({ ...LETTER, answer_late: 0, days: [9, 30] }))).toBe("Open questions and letters of the contractor wait for an answer");
   expect(standingTitle(work(kind("TQ")))).toBeNull();
-  expect(standingTitle(work(kind("TQ", { stages: stages(0, 0, 2) })))).toBeNull(); // an approved reply is not called unanswered
+  expect(standingTitle(work(kind("TQ", { stages: stages(0, 0, 2) })))).toBe("Approved replies have no sending recorded"); // not called unanswered
 });
 
 it("the chart holds every open one with a date once, and says how many have none", () => {

@@ -92,7 +92,7 @@ it("a task says what answering it gains, and asks for a name where nobody has a 
   expect((await card("Answer 1 letter on technical matters")).textContent).toContain("Who: CD");
   const contract = await card("Answer 2 letters on contract, money or claims");
   expect(contract.textContent).toContain("Once answered, the late letters drop from 2 to 1.");
-  fireEvent.click(within(contract).getByRole("button", { name: "AB; nobody yet for 1 of 2, name a person" }));
+  fireEvent.click(within(contract).getByRole("button", { name: /^AB; nobody yet for 1 of 2, name a person: / }));
   expect(screen.getByRole("heading", { name: "Matter 2" })).toBeTruthy();
   expect(screen.getByLabelText("Who has it")).toBeTruthy();
   unmount();

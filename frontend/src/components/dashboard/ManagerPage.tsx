@@ -30,7 +30,7 @@ const NOBODY = "nobody named yet";
 
 /** Where we stand: the conclusion in a line, then four figures, each once on the page and each part opening its own list. */
 export function ManagerBand({ work, today, eyebrow, note, onOpen, children }: { work: Work; today: string; eyebrow: string; note?: string; onOpen: Open; children?: ReactNode }) {
-  const all = openAll(work), title = standingTitle(work), lead = title ? otherWork(work) : "", busy = inWork(work); // without open questions the headline is about the other work itself
+  const all = openAll(work), title = standingTitle(work), lead = otherWork(work, title === null), busy = inWork(work); // without open questions the headline is about the other work itself
   return (
     <section className="kit-band" aria-labelledby="dashboard-title">
       <div className="kit-band__text">

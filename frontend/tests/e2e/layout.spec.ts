@@ -184,7 +184,7 @@ test("the measure sees the fault it was written for", async ({ page }) => {
   await page.goto("/dashboard");
   await expect(page.getByText("Connected", { exact: true })).toBeAttached({ timeout: 20_000 });
   await page.waitForTimeout(2_000);
-  await page.addStyleTag({ content: "main { max-height: 340px } main > * { min-height: 2000px } main p, main h3 { margin-top: -26px !important }" });
+  await page.addStyleTag({ content: "main { max-height: 340px } main > * { min-height: 2000px } main p, main h3 { margin-top: -16px !important }" });
   const got = (await faults(page)).join("\n");
   expect(got).toContain("the menu stands from");
   expect(got).toContain("is drawn over");
