@@ -13,7 +13,6 @@ ACCESS (rule 5). Only the questions the caller may open are counted, and a quest
 
 from __future__ import annotations
 
-import json
 from collections import Counter
 from typing import Any
 
@@ -100,12 +99,7 @@ def _named(row: dict) -> dict[str, str] | None:
     mark = hash((row["ref_key"], row["attachment_context"]))
     if kept and kept[0] == mark:
         return kept[1]
-    try:
-        pages = json.loads(row["attachment_context"] or "[]")
-    except ValueError:
-        pages = []
-    pages = technical_query_company_words.context([p for p in pages if isinstance(p, dict)], row["ref_key"])
-    pages = technical_query_company_words.for_the_app(pages, row["ref_key"])[0]  # whose words are not certain: only what stands before COMPANY's box
+    pages = technical_query_company_words.contractors(row)
     found: dict[str, str] | None = {} if any(str(p.get("text") or "").replace(f"({technical_query_company_words.NOT_GIVEN}.)", "").strip() for p in pages) else None
     for page in pages:
         for written in standard_ids.cited_standards(str(page.get("text") or "")):

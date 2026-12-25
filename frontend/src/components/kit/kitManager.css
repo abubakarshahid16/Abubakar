@@ -23,6 +23,7 @@
 
   /* the decisions */
   & .kit-decide__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; }
+  & .kit-decide__lead { margin: 4px 0 0; font-size: var(--size-lead); line-height: 1.45; color: var(--color-slateish-200); }
   & .kit-decide__aside { display: flex; flex-wrap: wrap; gap: 10px; }
   & .kit-decide__cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 16px; margin: 12px 0 0; padding: 0; list-style: none; }
   & .kit-decision { display: flex; flex-direction: column; min-width: 0; padding: 14px 18px 16px; border-radius: 16px; background: var(--kit-card); box-shadow: var(--kit-card-edge); }
@@ -84,6 +85,14 @@
   & .kit-on-card .kit-horizon__stack { background: var(--color-ink-700); min-height: 230px; }
   & .kit-on-card .kit-horizon__day--slim .kit-horizon__stack { background: color-mix(in oklab, var(--color-ink-700) 45%, transparent); }
   & .kit-on-card .kit-band-part__panel { padding-inline: 0; }
+
+  /* money and risk: the decisions, then what protects us */
+  & .kit-money { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  @container kit-manager (width >= 860px) { & .kit-money .kit-two { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  & .kit-money .kit-rank { grid-template-columns: fit-content(13.5em) minmax(60px, 1fr) fit-content(45%); }
+  & .kit-money .kit-rank__name .kit-small { display: block; font-weight: 400; }
+  & .kit-money .kit-rank strong { color: var(--color-slateish-100); }
+  @container kit-manager (width < 540px) { & .kit-money .kit-rank { grid-template-columns: minmax(0, 1fr) minmax(48px, 0.6fr) fit-content(40%); } }
   & .kit-board-card { container: kit-work-band / inline-size; padding: 4px 6px; }
   & .kit-own-lines { white-space: pre-line; overflow-wrap: anywhere; }
   & .kit-facts .kit-chip { white-space: normal; }

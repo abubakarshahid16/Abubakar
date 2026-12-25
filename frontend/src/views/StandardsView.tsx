@@ -52,8 +52,10 @@ const TABS: ReadonlyArray<{ id: Tab; label: string }> = [
   { id: "processing", label: "Details" },
 ];
 
-/** Rows drawn per family before "Show all". */
+/** Rows more per family with each press of "Show more". */
 const GROUP_PREVIEW = 25;
+/** What stands of each family at first: all families in sight of each other (walk of 25 Dec 2026: 27 screens with 25 each). */
+const GROUP_FIRST = 6;
 
 export function StandardsView({ isAdmin = false, missingFirst = false }: { isAdmin?: boolean;
   /** `/standards?show=missing`: the standards we do not hold stand first, open. */
@@ -112,7 +114,7 @@ export function StandardsView({ isAdmin = false, missingFirst = false }: { isAdm
   const detail = current ? (
     <StandardDetail key={current.id} standard={current} isAdmin={isAdmin} onClose={() => setSelected(null)} onChanged={() => void refresh()} />
   ) : null;
-  const limitOf = (group: { family: string; rows: readonly StandardSummary[] }) => (query.trim() !== "" ? group.rows.length : (shownOf.get(group.family) ?? GROUP_PREVIEW));
+  const limitOf = (group: { family: string; rows: readonly StandardSummary[] }) => (query.trim() !== "" ? group.rows.length : (shownOf.get(group.family) ?? GROUP_FIRST));
   const inSight = current !== null && groups.some((group) => group.rows.slice(0, limitOf(group)).some((s) => s.id === current.id));
 
   return (

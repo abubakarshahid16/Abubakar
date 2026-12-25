@@ -115,6 +115,8 @@ class Words:
     #: the app's own line of it: number, title, standing, days
     record: str
     asks: str = ""
+    #: where the contractor's form speaks of money, time or scope (`technical_query_money`)
+    form: str = ""
     draft: str = ""
     ours: str = "OUR DRAFT"
 
@@ -156,7 +158,7 @@ def _refused(ids: frozenset[str], *, attachments: bool = False) -> bool:
         return claude_approved.refusal() is not None
 
 
-def _hand_over(ids: frozenset[str]) -> frozenset[str]:
+def hand_over(ids: frozenset[str]) -> frozenset[str]:
     return ids if not _refused(ids) else frozenset(d for d in ids if not _refused(frozenset([d])))
 
 
@@ -224,7 +226,7 @@ def _kept(conn, r: Any) -> tuple[str, str]:
 
 
 def _as_given(w: Words, asks: int, draft: int) -> str:
-    return "\n".join(p for p in (w.record, w.asks and f"ASKS: {_cut(w.asks, asks)}", w.draft and f"{w.ours}: {_cut(w.draft, draft)}") if p)
+    return "\n".join(p for p in (w.record, w.asks and f"ASKS: {_cut(w.asks, asks)}", w.form and f"ITS FORM ALSO SAYS: {w.form}", w.draft and f"{w.ours}: {_cut(w.draft, draft)}") if p)
 
 
 #: What the list had to cut can be opened whole.
@@ -241,7 +243,7 @@ def listed(user_id: str | None, is_admin: bool, readable: frozenset[str]) -> Lis
     """Every contractor question the person may see, test records left out. A question with a file they may not open, or one the gate holds
     back, gives its number and standing only; a draft resting on something they may not see is left out."""
     from . import chat_queries as Q
-    from . import technical_query_auto, technical_query_letter
+    from . import technical_query_auto, technical_query_letter, technical_query_money
 
     out = Listed()
     every = Q._rows(user_id, is_admin, readable)
@@ -260,10 +262,13 @@ def listed(user_id: str | None, is_admin: bool, readable: frozenset[str]) -> Lis
     apart = {q: frozenset(docs - held.get(q, set())) for q, docs in rests.items()}  # its own attachments were asked for above
     hidden = closed | unclear | {q for q in drafts if not apart.get(q, frozenset()) <= readable or not earlier.get(q, set()) <= seen}
     wanted = frozenset(d for q in drafts if q not in hidden for d in apart.get(q, ()))
-    held_back = wanted - _hand_over(wanted)
+    held_back = wanted - hand_over(wanted)
     hidden |= {q for q in drafts if apart.get(q, frozenset()) & held_back}
     out.closed, out.drafts_out = len(closed), len((set(drafts) & hidden) - closed)
     out.papers = frozenset(d for q, docs in held.items() if q not in closed for d in docs) | frozenset(d for q in drafts if q not in hidden for d in apart.get(q, ()))
+    with connect() as conn:
+        forms, begun = technical_query_money.spoken([dict(r) for r in conn.execute("SELECT id, ref_key, attachment_context FROM technical_queries WHERE id IN (SELECT value FROM json_each(?))",
+                                                                            (json.dumps([r.row["id"] for r in rows if r.row["id"] not in closed]),))])  # fmt: skip
     titles = Q._titles([r for r in rows if r.row["id"] not in closed])
 
     def letter(q: str) -> str:
@@ -290,9 +295,11 @@ def listed(user_id: str | None, is_admin: bool, readable: frozenset[str]) -> Lis
             said.append(f"discipline {r.discipline}")
         if out.stands[short] in (inbox.ON_RECORD, KJO_REPLIED):
             said.append("A KJO REPLY IS ON RECORD: our draft no longer counts")
+        if q in begun:
+            said.append("COMPANY has written in its own box on this form (its words are not given here): an answer may exist, look for it")
         if q in drafts and q in hidden and open_:
             said.append("our draft may not be used here")
-        out.words[short] = Words(" | ".join(str(p) for p in said if p), ours=ours)
+        out.words[short] = Words(" | ".join(str(p) for p in said if p), ours=ours, form=forms.get(q, ""))
         whole[short] = (technical_query_auto.working(r.row)[0] or "", letter(q) if q not in hidden else "") if open_ else ("", "")
     asks_most, draft_most = ASKS_MAX, REPLY_MAX
     while sum(min(len(a), asks_most) + min(len(d), draft_most) for a, d in whole.values()) > LIST_MAX and draft_most > 200:
@@ -387,7 +394,7 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
     earlier, earlier_papers = _earlier(conversation_id, before, records, user_id=user_id, is_admin=is_admin, readable=allowed | attachments)
     with connect() as conn:
         readable, _not, _left = chat_agentic.scope(conn, allowed, None, app=True)
-    reader = library_reader.Reader(readable, hand_over=_hand_over, more=((READ_QUESTION, lambda number: _read_question(records, number)),))
+    reader = library_reader.Reader(readable, hand_over=hand_over, more=((READ_QUESTION, lambda number: _read_question(records, number)),))
     with connect() as conn:
         in_force = technical_query_direct.in_force(conn, readable, reader, reader._may_go)  # the papers it names count as handed over
     behind = records.papers | earlier_papers | before_papers
@@ -503,7 +510,7 @@ def _in_its_words(v: dict[str, Any], known: dict[str, str], records: Listed) -> 
         return False
     if parts == [_plain(records.stands[known[_short(v.get("q"))]])]:
         return True  # a group of those that stand alike
-    return sum(len(p.split()) for p in parts) > 2 and any(all(p in _plain(t) for p in parts) for t in (held.asks, held.draft, held.record.split(" | ")[1]))
+    return sum(len(p.split()) for p in parts) > 2 and any(all(p in _plain(t) for p in parts) for t in (held.asks, held.form, held.draft, held.record.split(" | ")[1]))
 
 
 def _plain(text: Any) -> str:
@@ -599,9 +606,9 @@ def checked(text: str, records: Listed, reader, task: str) -> dict[str, Any] | N
                 continue
             if named := _questions([e.get("question")], records):
                 held = records.words[named[0]]
-                where, words = next(((w, x) for w in ("asks", "draft", "record") if (x := D.on_page(quote, getattr(held, w)))), ("", None))
+                where, words = next(((w, x) for w in ("asks", "form", "draft", "record") if (x := D.on_page(quote, getattr(held, w)))), ("", None))
                 evidence.append({"n": n, "question": _link(named[0], records), "name": named[0], "quote": words or quote, "found": words is not None, "where": where})
-                if where != "asks":  # our own draft and a line of the app say what they say; they prove nothing about the project
+                if where not in ("asks", "form"):  # our own draft and a line of the app say what they say; they prove nothing about the project
                     continue
             elif str(e.get("document_id") or "") in reader.ids:
                 source = {"document_id": str(e["document_id"]), "page": min(max(_whole(e.get("page")) or 0, 0), PAGE_MAX), "clause": _said(e.get("clause"), 40), "quote": quote, "picture": False}
@@ -624,8 +631,8 @@ def checked(text: str, records: Listed, reader, task: str) -> dict[str, Any] | N
             continue
         sources = [n for n in c.get("sources") or [] if _whole(n) is not None] if isinstance(c.get("sources"), list) else []
         behind = [e["name"] for e in evidence if e.get("question") and e["n"] in sources]
-        cards.append({"names": _questions([*_spoken_of(c, records), *behind], records), "title": title, "text": _said(c.get("text"), 260), "tag": _said(c.get("tag"), 48), "tone": c.get("tone") if c.get("tone") in ("risk", "info", "quiet") else "info",
-                      "questions": [_link(s, records) for s in named], "proven": bool(proven & set(sources)),
+        cards.append({"names": _questions([*_spoken_of(c, records), *behind], records), "title": title, "text": _said(c.get("text"), 360), "tag": _said(c.get("tag"), 48), "tone": c.get("tone") if c.get("tone") in ("risk", "info", "quiet") else "info",
+                      "questions": [_link(s, records) for s in named], "proven": bool(proven & set(sources)), "sources": sources,
                       "on_record": sum(records.rows[s].status == inbox.ON_RECORD or records.stands[s] == KJO_REPLIED for s in named)})  # fmt: skip
 
     chart, named_all = None, {q["ref"] for c in cards for q in c["questions"]}

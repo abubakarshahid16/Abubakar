@@ -3,7 +3,7 @@
 import { request, type ShapeCheck } from "./client";
 
 export interface TodayCard { title: string; text: string | null; tone: string; questions: Array<{ id: string; ref: string }>;
-  /** False: no contract, standard or contractor text is quoted for it. */ proven?: boolean }
+  /** False: no contract, standard or contractor text is quoted for it. */ proven?: boolean; /** A date or a mark; for the money question, who acts. */ tag?: string | null; /** The pages its quoted words stand on. */ papers?: Array<{ document_id: string; name: string; page: number | null }> }
 export interface Today {
   /** Only who may open every question may see or start it. */ allowed: boolean;
   state: "none" | "running" | "ready" | "failed";
@@ -13,7 +13,7 @@ export interface Today {
 }
 
 const STATES = ["none", "running", "ready", "failed"];
-const isToday: ShapeCheck = (b) => { const t = b as Today | null; return !!t && typeof t === "object" && typeof t.allowed === "boolean" && (!t.allowed || (STATES.includes(t.state) && (t.state !== "ready" || (Array.isArray(t.cards) && t.cards.every((c) => !!c && typeof c.title === "string" && Array.isArray(c.questions) && c.questions.every((q) => !!q && !!q.id && !!q.ref)))))); };
+export const isToday: ShapeCheck = (b) => { const t = b as Today | null; return !!t && typeof t === "object" && typeof t.allowed === "boolean" && (!t.allowed || (STATES.includes(t.state) && (t.state !== "ready" || (Array.isArray(t.cards) && t.cards.every((c) => !!c && typeof c.title === "string" && Array.isArray(c.questions) && c.questions.every((q) => !!q && !!q.id && !!q.ref)))))); };
 
 export const readToday = () => request<Today>("/assistant/today", undefined, isToday);
 export const startToday = () => request<Today>("/assistant/today", { method: "POST" }, isToday);

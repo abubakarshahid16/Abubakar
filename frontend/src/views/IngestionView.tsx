@@ -17,6 +17,7 @@
  * Every rate obeys the same rule as the dashboard: a stage that has not been
  * timed measurably says so rather than showing a zero.
  */
+import { plainWarning } from "../components/dashboard/MetricWarning";
 import { SectionFold } from "../components/look/LookParts";
 import { NEW_LOOK } from "../look";
 import { useCallback, useState } from "react";
@@ -376,7 +377,7 @@ function WatchRow({ event }: { event: WatchEvent }) {
         </span>
       )}
       {event.outcome === "failed" && event.detail && (
-        <span className="w-full text-slateish-300">{event.detail}</span>
+        <span className="w-full text-slateish-300">{plainWarning(event.detail).replace(/^no text was found/, "No text was found").replace(/^its text was left/, "Its text was left")}</span>
       )}
     </li>
   );
