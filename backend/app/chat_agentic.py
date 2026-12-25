@@ -386,12 +386,15 @@ def library_question(question: str) -> bool:
     return bool(_GENERIC.search(q) and _SECOND.search(q))
 
 
-#: Another form than an answer in cards: a drawing, a table, a list, a summary, papers side by side. The investigation gives those.
-_OTHER_FORM = re.compile(r"(?i)\b(?:charts?|gantt|timelines?|graphs?|draw|diagrams?|sketch|pictures?|plot|tabulat\w+|(?:a|as|in)\s+tables?|compar\w+|summar\w+|overview|(?:a|as|in)\s+lists?)\b|^\W*(?:please\s+)?list\b")
+#: A drawing, a chart, a table or a list MADE for the person. A word of these that only names something in the papers ("the plot plan", "in table 3",
+#: "the flow diagram") is no such wish: it sent a question for a distance away from the reader that can look at the drawing (exam of 25 Dec 2026).
+_MADE = (r"\b(?:charts?|gantt|tabulat\w+|(?:as|in)\s+a\s+table|as\s+tables?|(?:as|in)\s+(?:a\s+)?lists?|draw(?!-)|plot(?!\s*(?:plans?|areas?|limits?|boundar\w+|space|no\b|numbers?|\d))"
+         r"|(?:make|create|show|give|build|prepare|generate|want|need)\b[^?.]{0,40}\b(?:a|an)\s+(?:\w+\s+)?(?:timeline|graph|diagram|sketch|picture|list|table))\b|^\W*(?:please\s+)?list\b")
+_OTHER_FORM = re.compile(rf"(?i){_MADE}|\b(?:summar\w+|overview)\b")
 
 
 #: The same without the words of a summary: what one session cannot give as a sentence and cards.
-_DRAWN = re.compile(r"(?i)\b(?:charts?|gantt|timelines?|graphs?|draw|diagrams?|sketch|pictures?|plot|tabulat\w+|(?:a|as|in)\s+tables?|compar\w+|(?:a|as|in)\s+lists?|in\s+detail|detailed)\b|^\W*(?:please\s+)?list\b")
+_DRAWN = re.compile(rf"(?i){_MADE}|\b(?:in\s+detail|detailed)\b")
 #: Something to be written for the person ("pls write reply", "i need a letter"); a question about a letter ("who must prepare the letter?") is none.
 _WRITTEN = re.compile(r"(?i)\b(?:draft|write|rewrite|translat\w+|(?:prepare|compose|make|create|need|want|give|send)\b[^?.]{0,30}\b(?:letter|e-?mail|reply|memo|draft))\b")
 _ASKS = re.compile(r"(?i)^\W*(?:who|what|which|when|where|why|how|is|are|was|were|does|do|did|has|have|must|should)\b")
@@ -408,6 +411,25 @@ def asks_the_papers(question: str) -> bool:
 
     q = question or ""
     return (library_question(q) or about_contract_terms(q) or intent_mod.is_spec_shaped(q)) and not _OTHER_FORM.search(q)
+
+
+#: A thing of THIS plant or its papers, spoken of as known ("the plot plan", "the raw gas compressor"); "what is a pump" speaks of none.
+_OF_THE_PLANT = re.compile(
+    r"\b(?:the|our|this|these|both|each|which|what)\s+(?:[\w&/\-]+\s+){0,4}?(?:plot\s+plans?|layouts?|title\s+blocks?|drawings?|documents?|data\s*sheets?|p&?ids?|revisions?|specifications?|pumps?|vessels?|tanks?|drums?|compressors?"
+    r"|exchangers?|valves?|pipelines?|pipes?|flares?|heaters?|coolers?|separators?|columns?|towers?|filters?|generators?|transformers?|motors?|skids?|buildings?|substations?|control\s+rooms?)\b",
+    re.IGNORECASE,
+)
+_IN_GENERAL = re.compile(r"(?i)^\W*(?:(?:what|who)(?:\s+(?:is|are|does)|'s)\s+an?|define|how\s+(?:do|can|should)\s+(?:i|you)|what\s+does\s+(?:the\s+)?(?:word|term))\b")
+
+
+def for_the_reader(question: str, *, of_documents: bool) -> bool:
+    """Does this question go to the reader that opens whole pages and looks at drawings (`chat_analyst`)? Everything the investigation below would
+    take (`for_turn`), except what is made in another form: ten new questions, 25 Dec 2026: the reader 4 of 4 right, the investigation 3 of 6.
+    `of_documents`: the router took it for a question about the papers."""
+    from . import intent as intent_mod
+
+    q = question or ""
+    return (of_documents or library_question(q) or about_contract_terms(q) or intent_mod.is_spec_shaped(q) or wants(q, 0) or _OF_THE_PLANT.search(q) is not None and not _IN_GENERAL.search(q)) and not _OTHER_FORM.search(q)
 
 
 #: What a contract settles, in the words people use for it: money, time, duties and risk. Such a question names no document, and one search with

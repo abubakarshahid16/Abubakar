@@ -1299,7 +1299,10 @@ def ask(
     from . import chat_contracts  # every contract at once is a background job of its own (below)
 
     of_papers = (app_turn is not None and not web and not picked_count and not in_scope and route_kind in (intent_mod.DOCUMENT, intent_mod.EITHER)
-                 and chat_agentic.asks_the_papers(original) and not chat_contracts.asks(original))
+                 and chat_agentic.for_the_reader(original, of_documents=route_kind == intent_mod.DOCUMENT) and not chat_contracts.asks(original) and not chat_original_pages.asks(original)
+                 # two standards named by their numbers keep the comparison whose sides code finds and checks
+                 and not (chat_comparison.is_comparison_question(original) and chat_agentic._names_standards(original, allowed_document_ids)))
+    whole_pages_missed = None
     # THE PAPERS A PERSON TICKED, and ten papers named in one line (live, 25 Dec 2026: ten ticked papers fell to the small model, "0 of 10 read",
     # and ten named ones took three minutes in the long form): the same session reads them, a card for each. A drawing, a table and a
     # comparison keep their own ways below.
@@ -1333,7 +1336,7 @@ def ask(
         live = chat_stream.current()
         counted = chat_analyst.answer(
             typed, user_id=conversation.get("owner_user_id"), is_admin=include_unowned_records, allowed=allowed_document_ids & app_turn.readable,
-            attachments=query_attachment_ids, beside=query_id, facts=facts, conversation_id=conversation_id, before=app_turn.transcript or "", before_papers=frozenset(app_turn.ids or ()),
+            attachments=query_attachment_ids, beside=query_id, facts=facts, papers=of_papers and not analyst, conversation_id=conversation_id, before=app_turn.transcript or "", before_papers=frozenset(app_turn.ids or ()),
             stop=live.cancel if live is not None else None,
             first=(lambda words: live.emit("first", {"text": words})) if live is not None else None,
             tell=(lambda words: live.emit("step", {"label": words, "count": None, "done": False})) if live is not None else None)
@@ -1341,6 +1344,8 @@ def ask(
             counted = None  # busy, away or out of time: the investigation below answers this one
         if counted is None:
             counted = kept or (from_the_records() if deciding and not open_query else None)
+        if counted is None:
+            whole_pages_missed = chat_analyst.MISSED
     collection_result = continuation_result if continuation_result is not None else counted
     # the investigation's turn (decided below for a document question; for a whole-library summary here): its notices go with the answer
     agentic = chat_agentic.Turn()
@@ -1809,6 +1814,8 @@ def ask(
         told_facts = chat_project_facts.notices(facts_turn, result.get("answer") if isinstance(result.get("answer"), str) else "")
         if result.get("query_records") or result.get("quick"):
             told_facts = []  # code answered from the queries' own records: no AI was given, or refused, a fact
+        if whole_pages_missed and result.get("answer_type") == "generated":
+            result["notices"] = [*(result.get("notices") or []), whole_pages_missed]
         if told_facts:
             result["notices"] = [*(result.get("notices") or []), *told_facts]
         result["project_facts"] = chat_project_facts.record(facts_turn)

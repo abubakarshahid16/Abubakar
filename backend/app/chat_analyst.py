@@ -67,12 +67,19 @@ PAPERS_ONLY = "THE CONTRACTOR'S QUESTIONS are not part of this page: answer from
 #: The same for a plain contract question in Chat or the panel, where the list was left out to answer sooner: a question for it is never answered as if it were read.
 NOT_READ_HERE = ("THE CONTRACTOR'S QUESTIONS (TQ, CFC) and our replies were not given to you for this question: answer from the papers alone. "
                  "When the manager asks what the contractor said, wants, thinks or disputes, the headline says first that the contractor's questions were not read for this answer.")
+PLAIN = """THIS IS A PLAIN QUESTION TO THE PAPERS. Answer what was asked and nothing else: no neighbouring facts, no advice nobody asked for.
+- One value, date, name or place asked for: the headline gives it with its unit, and names the paper and its revision; cards stay empty, or one card for a condition without which the value misleads. "decide" and "why" stay empty.
+- Several values, or a comparison: one short card for each, with the figure and its paper."""
+#: Said beside an answer that came another way because this reader could not take the question.
+MISSED = "The AI could not open whole pages for this question just now, so this answer rests on a search for passages. Check it on the page."
 BUSY = "I am still working on another question. Ask this one again in a few minutes."
 
 BRIEF = """You are the analyst of COMPANY (KJO) on a large gas project. A busy manager asks you one question. You get the list of the contractor's questions (TQ: technical query, CFC: conflict finding clarification) with our latest draft reply to each, and tools to open the contract, design papers and standards. Think across all of it: what several records mean together is worth more than any single one.
 
 How to work:
 - Decide what the manager really needs to know. A question about the contract, a design or a standard is answered from the papers: go to them at once. Otherwise read the whole list first; then open only the few papers that decide the answer, and check the exact words before you rely on them.
+- A question about a drawing, a plot plan, a P&ID, a title block, a distance or a figure is answered from the PICTURE of the page (look_at_page): first the whole page, then the part enlarged, title block and scale too. The text of a drawing page is often thin or out of order. Never say that a drawing does not show something before you have looked at it enlarged. A distance you worked out from a scale or from coordinates is told as such, with the numbers.
+- A value of a piece of equipment stands on its own data sheet: search for the equipment's tag and for its name with "data sheet", open that sheet and read its pages, looking at the picture where a table is out of order. For a comparison open the sheet of every side. Say "blank" or "not given" only of a sheet you opened, and say which one; when you did not find the sheet, say that.
 - Look for causes, not counts: one cause or one clause behind several questions, one decision that settles several, our own drafts that contradict each other or the contract, papers that disagree, what holds up a discipline.
 - Where the list says a KJO reply is on record, our draft no longer counts: say that the signed letter must be compared first, and never build a conclusion on that draft alone. Such a question is answered and does not wait: never advise to answer it, never give its days of waiting, and never call it late. When KJO's reply leaves something open, say what to read in that reply; whether to write again is for the engineer.
 - Try to refute your own answer before you give it. What speaks against it goes in "against". When that doubt could change the decision, the headline itself says so ("may", "if the contractor's figure is right"): a reader who sees only the headline must not be surer than you are.
@@ -361,12 +368,18 @@ def still_open(payload: dict[str, Any], *, user_id: str | None, is_admin: bool, 
 _NEEDS_THE_LIST = re.compile(r"(?i)\b(?:tqs?|cfcs?|iqs?|quer(?:y|ies)|questions?|letters?|repl(?:y|ies|ied)|drafts?|answer(?:s|ed)?|asked|raised|risks?|today|this week|late|overdue|this|that|it|we|our|why|urgent|problems?|issues?|delayed|claimed|happen(?:ed|ing)?|status|now|asks?|asking|requests?|requested|clarif\w+|conflicts?|claims?|respon(?:d|ds|ded|se|ses)|tells?|told|says? to us|pending|open|submit\w*|sent|send|e-?mails?|correspondence|comments?|proposed|offered|complain\w*|did|has|have|had|was|were)\b")
 
 
-def of_the_papers_alone(question: str) -> bool:
+#: Words of the contractor's questions, our replies and the letters themselves: a question the router gave to the papers needs the list only for these.
+_OF_THE_RECORDS = re.compile(r"(?i)\b(?:tqs?|cfcs?|iqs?|quer(?:y|ies)|letters?|repl(?:y|ies|ied)|drafts?|correspondence|e-?mails?|asked|raised|disputes?|disputed|claimed|we|our|us|today|this week|overdue|urgent|risks?|status)\b")
+
+
+def of_the_papers_alone(question: str, *, papers: bool = False) -> bool:
     """A plain question for what the contract or a standard says ("what are the delay penalties"). It is answered without the list of the
     contractor's questions: that list was most of what Claude had to read before every step, and more than half of the wait (25 Dec 2026)."""
     from . import chat_agentic
 
     q = question or ""
+    if papers and not named_in(q) and not _OF_THE_RECORDS.search(q) and not DECIDES.search(q) and not re.search(r"(?i)\bcontractors?\b", q):
+        return True
     if re.search(r"(?i)\bcontractors?\b", q) and not re.search(r"(?i)\b(?:must|shall|obliged|liable|responsible|gives?|provides?|pays?|holds?|bears?|carr(?:y|ies)|entitled|needs? to)\b", q):
         return False  # what the contractor says, wants or disputes stands in its questions; what it must do, in the contract
     return chat_agentic.asks_the_papers(question) and not named_in(q) and not re.search(r"\d{4,}", q) and not _NEEDS_THE_LIST.search(question or "") and not DECIDES.search(question or "")
@@ -417,12 +430,12 @@ def _earlier(conversation_id: str | None, before: str, records: Listed, *, user_
 
 def answer(question: str, *, user_id: str | None, is_admin: bool, allowed: frozenset[str], attachments: frozenset[str] = frozenset(), beside: str | None = None,
            conversation_id: str | None = None, before: str = "", before_papers: frozenset[str] = frozenset(), stop: threading.Event | None = None, tell=None, first=None,
-           with_questions: bool = True, picked: tuple[str, ...] = (), each: bool = False, facts: str | None = None, seconds: float = SECONDS, run=claude_session.run) -> dict[str, Any] | None:  # fmt: skip
+           with_questions: bool = True, papers: bool = False, picked: tuple[str, ...] = (), each: bool = False, facts: str | None = None, seconds: float = SECONDS, run=claude_session.run) -> dict[str, Any] | None:  # fmt: skip
     """The answer in chat's own form with `analysis` for the screen; None: it could not be given and the usual ways answer.
     `allowed`: the library papers the person may open; `attachments`: files of questions they may open. `beside`: the question open beside the
     panel. `before`: this conversation so far, already held to what the person may read and the app may have. `with_questions=False`: a page
     about the papers alone (the Analysis Hub): the list of contractor questions is neither read nor given, and with no paper to open nothing is asked.
-    `picked`: the papers the person ticked, in their order; nothing else is opened. `each`: a summary of several papers, one card for each. `facts`: what the app itself
+    `papers`: the router knows it for a question about the papers: the list is left out unless its words need it. `picked`: the papers the person ticked, in their order; nothing else is opened. `each`: a summary of several papers, one card for each. `facts`: what the app itself
     knows for a fixed question of its own."""
     if not enabled() or claude_session.program() is None:
         return None
@@ -434,7 +447,7 @@ def answer(question: str, *, user_id: str | None, is_admin: bool, allowed: froze
         log.warning("analyst: every place is taken, handed on")
         return _says(question, BUSY)
     try:
-        return _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, say, run, with_questions, seconds, first, picked, each, facts)
+        return _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, say, run, with_questions, seconds, first, picked, each, facts, papers)
     except Exception as exc:  # noqa: BLE001 - the person's question is still answered, by the ways below; only the kind of fault is logged
         log.warning("analyst: no answer (%s)", type(exc).__name__)
         if first is not None:
@@ -476,7 +489,7 @@ def _proven_days(readable: frozenset[str]) -> tuple[str, frozenset[str]]:
 
 #: From how many ticked papers on the person is told how long it takes.
 SEVERAL = 5
-_PRICE = re.compile(r"(?i)\b(?:price|cost|costs|amount|sum|money|value|pay|paid|payments?)\b")
+_PRICE = re.compile(r"(?i)\b(?:price|costs?|sum|money|pay|paid|payments?)\b")
 #: How many letters the reader gets, the newest first.
 LETTERS_MOST = 150
 
@@ -544,25 +557,25 @@ def _longest_named(decide: dict[str, str], headline: str, waiting: tuple[tuple[s
     """The reason of a step about one letter on money, with the one that waits longest beside it when the step is about another: the Letters page
     puts that one first, and a manager who sees two "first" letters trusts neither (live, 25 Dec 2026)."""
     named = {ref for ref, _late, _open in waiting if any(_names(decide["what"], n) for n in _spoken(ref))}
-    if not named or not waiting[0][1] or waiting[0][0] in named or any(_names(f"{headline} {decide['why']}", n) for n in _spoken(waiting[0][0])):
+    if not named or not (waiting[0][1] and waiting[0][2]) or waiting[0][0] in named or any(_names(f"{headline} {decide['why']}", n) for n in _spoken(waiting[0][0])):
         return decide["why"]
     return f"{decide['why']} The letter on contract or money that waits longest is {_short_letter(waiting[0][0])}.".strip()
 
 
 _MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"]
-_MONTH = "(?P<m>" + "|".join(f"{m}|{m[:3]}" for m in _MONTHS) + ")"
-_DAY = re.compile(rf"(?i)\b(?:(?P<d>\d\d?)(?:st|nd|rd|th)?\s(?:of\s)?{_MONTH}\.?,?\s(?P<y>\d{{4}})|(?P<iso>\d{{4}}-\d\d-\d\d))\b")
+_MONTH = "(?P<m>" + "|".join(f"{m}|{m[:3]}" for m in _MONTHS) + "|sept)"
+_DAYS = [re.compile(p, re.I) for p in (rf"\b(?P<d>\d\d?)(?:st|nd|rd|th)?[\s\-](?:of\s)?{_MONTH}\.?,?[\s\-](?P<y>\d{{4}})\b", rf"\b{_MONTH}\.?\s(?P<d>\d\d?)(?:st|nd|rd|th)?,?\s(?P<y>\d{{4}})\b", r"\b(?P<iso>\d{4}-\d\d-\d\d)\b")]
 
 
 def _still_to_come(by: str, today: date) -> str:
     """The day a step is needed by; one that has passed is told as passed: nobody can act by it. Days counted from a date are left as they are."""
     if by.strip(" .").lower() == "today":
         return f"today, {_told(today)}"  # a kept answer is read on a later day too
-    if re.search(r"(?i)\b(?:after|from|within|since|following|days?|weeks?|months?|if|or|and)\b", by) or len(found := list(_DAY.finditer(by))) != 1:
+    if re.search(r"(?i)\b(?:after|from|within|since|following|days?|weeks?|months?|if|or|and)\b", by) or len(found := [m for form in _DAYS for m in form.finditer(by)]) != 1:
         return by
-    m = found[0]
+    m = found[0].groupdict()
     try:
-        day = date.fromisoformat(m["iso"]) if m["iso"] else date(int(m["y"]), [x[:3] for x in _MONTHS].index(m["m"][:3].lower()) + 1, int(m["d"]))
+        day = date.fromisoformat(m["iso"]) if m.get("iso") else date(int(m["y"]), [x[:3] for x in _MONTHS].index(m["m"][:3].lower()) + 1, int(m["d"]))
     except ValueError:
         return by
     return by if day >= today else f"today, {_told(today)}: the day asked for, {_told(day)}, has passed"
@@ -589,7 +602,7 @@ def _filled_elsewhere(ticked: list[str], may_read: frozenset[str], reader) -> tu
         return "", frozenset()
     if not blank:
         return "", frozenset()
-    return f"The app found no contract price in \"{_name(reader, blank[0])}\", which you ticked. Another copy in the library gives it: \"{at['name']}\", page {at['page']}.", frozenset([at["document_id"]])
+    return f"The contract price is left blank in \"{_name(reader, blank[0])}\", which you ticked. Another copy in the library has it filled in: \"{at['name']}\", page {at['page']}.", frozenset([at["document_id"]])
 
 
 def _of_a_letter(raw: str, parts: list[str], own: dict[str, frozenset]) -> bool:
@@ -603,12 +616,12 @@ def _names(text: str, letter: str) -> bool:
     return bool(re.search(rf"(?<![A-Za-z0-9]){re.escape(letter)}(?![A-Za-z0-9])", text.lower()))
 
 
-def _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, say, run, with_questions=True, seconds=SECONDS, first=None, picked=(), each=False, facts=None) -> dict[str, Any] | None:
+def _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, say, run, with_questions=True, seconds=SECONDS, first=None, picked=(), each=False, facts=None, papers=False) -> dict[str, Any] | None:
     from . import chat_agentic, learned, technical_query_direct
     from .config import settings
 
     personal = facts is None and with_questions
-    alone = with_questions and (bool(picked) or each or (beside is None and of_the_papers_alone(question)))
+    alone = with_questions and (bool(picked) or each or (beside is None and of_the_papers_alone(question, papers=papers)))
     picked = tuple(dict.fromkeys(picked))
     may_read = allowed | attachments
     if picked:
@@ -646,7 +659,7 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
         f"Contract papers held in more than one revision; the ones in force are:\n{in_force}\nNever rely on an older one." if in_force else "",
         days,
         f"THE MANAGER TICKED {len(ticked)} PAPER{'' if len(ticked) == 1 else 'S'}: \"it\", \"this\" and \"these\" mean them, and only they can be opened.\n" + "\n".join(reader.line(d) for d in ticked) if ticked else "",
-        EACH if each else "",
+        EACH if each else PLAIN if alone else "",
         f"WHAT THE APP GIVES YOU FOR THIS QUESTION:\n{facts}" if facts else "",
         f"THE CONVERSATION SO FAR:\n{so_far}" if so_far else "",
         f"THE QUESTION OPEN BESIDE THE MANAGER (\"this\" and \"it\" can mean it): {open_one}" if open_one else "",
