@@ -58,7 +58,9 @@ def shape(monkeypatch):
 #: 16 Dec 2026 (goal 8): agentic re-pinned for its one library_counts line (the tool itself is offered only on the connected app).
 MAIN = {
     "claude_first": "0993504f0eec7f6fdcbfbc8f9bf5ca65995368bd7edd118174e4eff252d47dad",
-    "agentic": "b2c3ec1d51a87874edd48dfffb5a28431ca00652d04a25854914b7b110506744",
+    #: 25 Dec 2026: re-pinned for two sentences: "The question needs more than one document" is gone (one can settle it now), and a limit or a
+    #: requirement is never given from general knowledge.
+    "agentic": "e943bf28bc4ce866bf12facfde4c1e2399c8c1167bb79008852e9d55d6e47b51",
     "agentic_tools": "17b509acb5698eb33922256e87eb4caad2ad7ef8006557a7689e8f848d6d8ea0",
     "correction": "dedce8bbdf3e96a609c5c8f1b545dd1f8e3717dfc115465a69edefe17ede48bf",
     "synthesis": "de23021cc4ffeead11594eb5f2af67854320a9c9d6454a8b6678f163cb348f81",
@@ -148,7 +150,7 @@ def test_p1_switch_on_pins(shape, monkeypatch):
     one = chat_visual_blocks.visual_instructions()
     assert sha(one) == "1364da1da9872d5d14b7c354d36df7f42fc747e6dc8ff9e7295bc8b659f6838b", sha(one)
     run = chat_agentic.ChatInvestigation("k", "q", readable=frozenset(), selected=None, provider=object())
-    assert sha(_pinned(run.system_prompt())) == "9225a1bdacec9e87f68dfda76d15e6719f4c17ac04b78535f7fc90552ff57345"
+    assert sha(_pinned(run.system_prompt())) == "4d0271d43edd28eabaa01ab1b0eec8010599ed10cd7795acf2c65a496d125f13"
     assert sha(chat_contracts.synthesis_prompt("q", "f", chat_contracts.ONCE_TEXT)) == "a785b49d65276b3eb0db503290bfe0035028bb08d1e9bf04e2895700f283e7b8"
 
 
