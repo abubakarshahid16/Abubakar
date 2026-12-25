@@ -501,9 +501,10 @@ def listing(
     wanted = {k: str(v).strip().casefold() for k, v in (filters or {}).items() if k in FILTERS and str(v or "").strip()}
     if "type" in wanted:
         # an address kept from before 25 Dec 2026 says "Correspondence: letter"
-        wanted["type"] = wanted["type"].removeprefix("correspondence: ")
+        old = {"correspondence": str(dict(R.BUTTONS)["correspondence"]).casefold()}
+        wanted["type"] = old.get(wanted["type"], wanted["type"].removeprefix("correspondence: "))
     # a type named in full is that type alone: "Letter" is not "Letters and messages", which a paper with no recorded type shows
-    whole = any(_shown(row, "type").casefold() == wanted.get("type") for row in rows)
+    whole = wanted.get("type") in {str(t["label"]).casefold() for t in R.types()} | {_shown(row, "type").casefold() for row in rows}
 
     def passes(row: dict) -> bool:
         return all(_shown(row, k).casefold() == v if k == "type" and whole else v in _shown(row, k).casefold() for k, v in wanted.items())

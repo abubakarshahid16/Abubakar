@@ -154,6 +154,7 @@ def test_a_letter_with_no_recorded_type_is_other_mail_and_not_in_the_list_of_let
         assert [r["document_id"] for r in rows] == [doc]
     # an address kept from before still opens the letters, and the old word still finds them
     assert client.get("/api/register", params={"type": "Correspondence: letter"}).json()["total"] == 1
+    assert client.get("/api/register", params={"type": "Correspondence"}).json()["total"] == 1
     assert client.get("/api/register", params={"q": "correspondence"}).json()["total"] == 2
 
 
