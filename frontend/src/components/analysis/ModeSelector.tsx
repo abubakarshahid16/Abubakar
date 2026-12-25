@@ -29,12 +29,12 @@ const MODES: { value: AnalysisMode; label: string; description: string }[] = [
   {
     value: "focused",
     label: "Short answer",
-    description: "Claude opens the papers that decide it and writes the answer. A few minutes at most.",
+    description: "The AI opens the papers that decide it and writes the answer. A few minutes at most.",
   },
   {
     value: "comprehensive",
     label: "Wide answer",
-    description: "Claude writes a longer answer from 24 parts of pages. Several minutes.",
+    description: "The AI writes a longer answer from 24 parts of pages. Several minutes.",
   },
 ];
 

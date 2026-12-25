@@ -39,7 +39,7 @@ const STAGES: { id: Progress["stage"]; label: string; blurb: string }[] = [
   {
     id: "generating",
     label: "Writing",
-    blurb: "Claude writes an answer from those sources, and names them.",
+    blurb: "The AI writes an answer from those sources, and names them.",
   },
 ];
 

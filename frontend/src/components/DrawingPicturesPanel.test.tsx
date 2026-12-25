@@ -50,10 +50,10 @@ describe("DrawingPicturesPanel", () => {
     expect(screen.queryByText(/Drawing pages found/)).toBeNull();
   });
 
-  it("tells the person when the Claude app is not connected", async () => {
+  it("tells the person when the AI is not connected", async () => {
     vi.spyOn(drawing, "drawingPicturesStatus").mockResolvedValue(ok(status({ app_connected: false })));
     render(<DrawingPicturesPanel doc={doc} isAdmin />);
-    expect(await screen.findByText(/The Claude app is not connected/)).toBeTruthy();
+    expect(await screen.findByText(/The AI is not connected/)).toBeTruthy();
   });
 
   it("shows a plain sentence when the server refuses to start", async () => {
@@ -72,13 +72,13 @@ describe("DrawingPicturesPanel refresh", () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  it("says it is waiting for the Claude app, not reading, while the app is not connected", async () => {
+  it("says it is waiting for the AI, not reading, while the app is not connected", async () => {
     vi.spyOn(drawing, "drawingPicturesStatus").mockResolvedValue(ok(status({ running: true, app_connected: false })));
     render(<DrawingPicturesPanel doc={doc} isAdmin />);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
-    expect(screen.getByText(/Waiting for the Claude app/)).toBeTruthy();
+    expect(screen.getByText(/Waiting for the AI/)).toBeTruthy();
     expect(screen.queryByText(/Reading now/)).toBeNull();
     expect((screen.getByRole("button", { name: "Read drawings as pictures" }) as HTMLButtonElement).disabled).toBe(true);
   });

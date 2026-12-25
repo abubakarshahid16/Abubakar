@@ -34,6 +34,7 @@ from typing import Any
 
 import httpx
 
+from . import ai_words
 from . import technical_query_return as R
 from .db import connect
 
@@ -457,8 +458,8 @@ def compose(item: dict[str, Any], made: dict[str, Any], *, to: str, code: str) -
     message["To"] = to
     message["Subject"] = f"{'NEEDS YOUR DECISION' if points else 'Please check'}: reply to {name} [check {code}]".replace("=?", " ")
     message["Date"] = formatdate(localtime=True)
-    message.set_content(as_text(kind, name, parts))
-    message.add_alternative(as_html(kind, name, parts), subtype="html")
+    message.set_content(ai_words.written(as_text(kind, name, parts)))
+    message.add_alternative(ai_words.written(as_html(kind, name, parts)), subtype="html")
     message.add_attachment(Path(made["path"]).read_bytes(), maintype="application", subtype="pdf" if made["kind"] == "pdf" else R.WORD_MEDIA.split("/", 1)[1],
                            filename=R._header(made["filename"], 120))  # fmt: skip
     return message.as_bytes(policy=policy.EmailPolicy(max_line_length=998)), kind

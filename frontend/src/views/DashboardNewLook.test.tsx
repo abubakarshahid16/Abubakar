@@ -56,7 +56,7 @@ describe("the new look on the Dashboard (owner's notes)", () => {
     for (const b of buttons) expect(b.querySelector("svg")).not.toBeNull();
     expect(buttons[0]).toHaveAttribute("title", "Overview of your work");
     expect(within(nav).queryByText("Overview of your work")).toBeNull(); // not a second grey line
-    const privacy = within(nav).getByText("Private by design.").closest("details")!;
+    const privacy = within(nav).getByText("About this app").closest("details")!;
     expect(privacy).not.toBeNull();
   });
 

@@ -47,11 +47,11 @@ export function Said({ t, by, whole = t.headline !== null }: { t: Today; by?: st
   return (
     <div className="kit-reading">
       {by ? <p>{by}</p> : null}
-      {t.cards.length === 0 && (withheld || !by) ? <p>{withheld ? `No point of Claude\u2019s reading at ${time(t.made_at!)} can be shown now. Ask again for a new one.` : `Claude\u2019s reading at ${time(t.made_at!)}; an engineer checks it.`}</p> : null}
+      {t.cards.length === 0 && (withheld || !by) ? <p>{withheld ? `No point of the AI\u2019s reading at ${time(t.made_at!)} can be shown now. Ask again for a new one.` : `The AI\u2019s reading at ${time(t.made_at!)}; an engineer checks it.`}</p> : null}
       {t.headline ? <p><strong>{t.headline}</strong></p> : null}
       {t.decide?.what ? <p><strong>To decide:</strong> {t.decide.what}{t.decide.who ? ` (${t.decide.who})` : ""}</p> : null}
-      <p><strong>What speaks against this:</strong> {t.against || (withheld ? "Not shown, because a question has changed since. Read the questions before you decide, or ask again." : "Claude named nothing. Read the questions before you decide.")}</p>
-      {t.limits ? <p><strong>What Claude could not check:</strong> {t.limits}</p> : null}
+      <p><strong>What speaks against this:</strong> {t.against || (withheld ? "Not shown, because a question has changed since. Read the questions before you decide, or ask again." : "The AI named nothing. Read the questions before you decide.")}</p>
+      {t.limits ? <p><strong>What the AI could not check:</strong> {t.limits}</p> : null}
       {t.dropped > 0 ? <p>{left(t.dropped)}</p> : null}
       {t.note ? <p>{t.note}</p> : null}
     </div>
@@ -67,7 +67,7 @@ export function ReadingAsk({ reading: { today: t, lost, start }, again, question
   const go = async () => { setPressed(true); await start(); setPressed(false); };
   const ask = (words: string) => <div className="kit-ask"><Button onClick={() => void go()} disabled={pressed}>{words}</Button><Small>{what}</Small></div>;
   return t?.state === "running" && !lost ? <p className="kit-ask" role="status">{busy} You can go on working.</p>
-    : lost || t?.state === "failed" ? <><Notice tone="problem" title="Claude&#8217;s reading did not work">{lost ? "No answer came. If Claude is already reading, asking again starts nothing twice." : t?.note ?? "Nothing has changed. You can ask again."}</Notice>{ask("Ask again")}</>
+    : lost || t?.state === "failed" ? <><Notice tone="problem" title="The AI&#8217;s reading did not work">{lost ? "No answer came. If the AI is already reading, asking again starts nothing twice." : t?.note ?? "Nothing has changed. You can ask again."}</Notice>{ask("Ask again")}</>
     : ask(again ? "Ask again" : question);
 }
 
@@ -76,9 +76,9 @@ export function TodayPart({ day, actions, counted, onOpen }: { day: string; acti
   const reading = useReading(readToday, startToday), t = reading.today;
   if (!t) return <>{counted(actions)}</>;
   const made = t.state === "ready" && !!t.made_at && saudiDay(t.made_at) === day, fresh = made && t.cards.length > 0;
-  const state = <ReadingAsk reading={reading} again={fresh} question="What should I decide today, and why?" busy="Claude is reading the open questions. This takes about 2 minutes." what="Claude reads the open questions and answers in about 2 minutes. An engineer checks what it says." />;
+  const state = <ReadingAsk reading={reading} again={fresh} question="What should I decide today, and why?" busy="The AI is reading the open questions. This takes about 2 minutes." what="The AI reads the open questions and answers in about 2 minutes. An engineer checks what it says." />;
   if (!fresh) return <div>{counted(actions)}{made ? <Said t={t} /> : null}{state}</div>;
-  const by = `Claude\u2019s reading at ${time(t.made_at!)}, an engineer checks`;
+  const by = `The AI\u2019s reading at ${time(t.made_at!)}, an engineer checks`;
   return (
     <div>
       <Decisions id="today-title" title="What to decide today" aside={actions}
@@ -91,4 +91,4 @@ export function TodayPart({ day, actions, counted, onOpen }: { day: string; acti
     </div>
   );
 }
-const left = (n: number) => (n === 1 ? "1 point of Claude\u2019s reading is left out: its question has changed since." : `${n} points of Claude\u2019s reading are left out: their questions have changed since.`);
+const left = (n: number) => (n === 1 ? "1 point of the AI\u2019s reading is left out: its question has changed since." : `${n} points of the AI\u2019s reading are left out: their questions have changed since.`);

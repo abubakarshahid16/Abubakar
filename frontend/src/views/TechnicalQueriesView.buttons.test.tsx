@@ -95,34 +95,34 @@ describe("the query page's lower half", () => {
     expect(screen.getByTestId("decision-no-role").textContent).toMatch(/query reviewer role/);
   });
 
-  it("who writes the reply is never a choice: Claude only, and the AI on this computer is not offered even when the app is away", async () => {
-    await open({ draft_engines: { claude: { available: false, why: "the Claude app is not connected", via: "mcp", connected: false } } });
+  it("who writes the reply is never a choice: The AI only, and the AI on this computer is not offered even when the app is away", async () => {
+    await open({ draft_engines: { claude: { available: false, why: "the AI is not connected", via: "mcp", connected: false } } });
     expect(screen.queryByRole("radio")).toBeNull();
     expect(screen.queryByLabelText(/AI on this computer/)).toBeNull();
     expect(screen.queryByRole("button", { name: /AI on this computer/ })).toBeNull();
-    expect(screen.getByTestId("claude-only").textContent).toContain("Waiting for the Claude app. Open the Claude app on this computer and try again.");
+    expect(screen.getByTestId("claude-only").textContent).toContain("Waiting for the AI. Connect the AI and try again.");
   });
 
-  it("the Claude panel offers exactly the server's own list, names the standards that go with it and counts the waiting ones", async () => {
+  it("the AI panel offers exactly the server's own list, names the standards that go with it and counts the waiting ones", async () => {
     // live walk, 1 Dec 2026: a kept source whose revision was not confirmed was offered, ticked, and then refused by the server
     await open({
       claude_documents: { contracts: [{ document_id: "doc-c", name: "Invented current contract" }], standards: [{ document_id: "doc-s", name: "Invented standard" }], waiting_revision: 1 },
       draft_engines: { claude: { available: true, why: null, via: "mcp", note: "invented" } },
     });
-    const panel = screen.getByRole("group", { name: "Documents Claude may read for this query" });
+    const panel = screen.getByRole("group", { name: "Documents the AI may read for this query" });
     expect(within(panel).getAllByRole("checkbox").map((c) => c.closest("label")?.textContent)).toEqual(["Invented current contract"]);
     expect(screen.getByTestId("claude-standards").textContent).toBe("Kept standards that go with it: Invented standard.");
     expect(screen.getByTestId("claude-docs-waiting").textContent).toBe("1 kept document waits for an administrator to confirm the latest revision (Confirm source document, under the source).");
     expect(screen.getByTestId("claude-sends").textContent).toMatch(/may read the query's e-mail and its attached files you may open, only to understand it\./);
   });
 
-  it("while the Claude app looks through the documents, its progress shows and it can be stopped; the link only while it runs", async () => {
+  it("while the AI looks through the documents, its progress shows and it can be stopped; the link only while it runs", async () => {
     await open({ claude_documents: { contracts: [], standards: [], waiting_revision: 0 },
       draft_engines: { claude: { available: true, why: null, via: "mcp", note: "invented", look_minutes: 15 } } });
     api.generateDraft.mockReturnValue(new Promise(() => {})); // the reply is still being written
     api.investigation.mockResolvedValue({ ok: true, data: { running: true, requests: 3, sources: 7, seconds: 42 } });
     api.stopInvestigation.mockResolvedValue({ ok: true, data: { stopped: false } });
-    expect(screen.getByTestId("look-first").textContent).toBe("With nothing ticked, the Claude app first looks through the documents (up to 15 minutes), then writes the reply.");
+    expect(screen.getByTestId("look-first").textContent).toBe("With nothing ticked, the AI first looks through the documents (up to 15 minutes), then writes the reply.");
     expect(screen.queryByTestId("look-through")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Write the reply again" }));
     const look = await screen.findByTestId("look-through");

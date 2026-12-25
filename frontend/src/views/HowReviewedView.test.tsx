@@ -180,7 +180,7 @@ describe("HowReviewedView on a full run", () => {
     // 4. AI steps: model, counts by key, and the rule-1 default line
     const reader = screen.getByTestId("ai-step-reader");
     expect(reader).toHaveTextContent("which AI: the AI on this computer"); // no model file name on the screen (owner, 27 Nov 2026)
-    expect(reader.querySelector("[title='qwen2.5vl:7b']")).toBeTruthy(); // the file name stays as a hover note
+    expect(reader.innerHTML).not.toContain("qwen2.5vl"); // nor behind it (owner, 25 Dec 2026): it stays in the run's record
     expect(reader).toHaveTextContent("2 pages (timed_out)");
     expect(reader).toHaveTextContent("40 values (agreed)");
     expect(reader).toHaveTextContent(/On by default; rule 1/);

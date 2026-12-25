@@ -25,6 +25,7 @@ from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 
 from . import (
+    ai_words,
     aim_review_editor_pass,
     aim_review_gate,
     aim_review_to_confirm,
@@ -792,5 +793,6 @@ def build(model: dict) -> bytes:
     _how(ws, model)
     aim_round2_sheet.add(wb, model)  # CRS Round 2 only; nothing for any other run
     out = BytesIO()
+    ai_words.workbook(wb)
     wb.save(out)
     return out.getvalue()

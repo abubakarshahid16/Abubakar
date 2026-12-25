@@ -33,6 +33,7 @@ from pathlib import Path
 from openpyxl import Workbook
 
 from . import agent_review_ai_answer as ai_answer
+from . import ai_words
 from . import agent_review_not_applicable as not_applicable
 from . import (
     crs_ai_header,
@@ -965,6 +966,7 @@ def build_team(
         (46, 110),
     )
     buf = BytesIO()
+    ai_words.workbook(wb)
     wb.save(buf)
     return buf.getvalue()
 
@@ -1114,6 +1116,7 @@ def build_contractor(
     header_row = _put_block(ws, pairs, lines)
     _table(ws, header_row, CONTRACTOR_COLUMNS, cells, CONTRACTOR_WIDTHS)
     buf = BytesIO()
+    ai_words.workbook(wb)
     wb.save(buf)
     return buf.getvalue()
 

@@ -34,6 +34,8 @@ QUESTION = (
     "whose line \"ITS FORM ALSO SAYS\" speaks of a cost, a time or a scope, and judge from its words whether it is such a request; a value of a machine or a process is none. "
     "Search the library for the letters between the contractor and us and open them, and read the clauses on changes, claims, notices and conflicts whole. "
     "A design note or an answer to a bidder may already have settled who pays: look for it, and say what it says.\n"
+    "A manager reads only the first lines, so give each card two more fields: \"short\", one sentence of at most 16 words with what it can cost or save us, and \"do\", one sentence "
+    "of at most 16 words with the next step and its date when there is one. Both are as careful as the text (\"may\", \"if\") and say nothing that the text does not say; the rules for the text hold for them too.\n"
     "Here a card's text may have 45 words: what the contractor wants, what our papers say about it, what we do now and by when, and whether an answer of ours is on record. "
     "One card, one matter. Its title is the advice in at most seven plain words. Its text begins with what the contractor wants and what it can cost us, in words a manager without technical "
     "knowledge understands at once; explain a technical word or leave it out, and name at most one clause. "
@@ -47,7 +49,7 @@ QUESTION = (
     "Call the contractor \"the contractor\" or \"they\". "
     "When a draft of ours says something else than your card, say so. "
     "A draft of ours proves no saving, and a draft that says there is no cost is no saving. A saving is ours to claim only when a paper says so; otherwise say what the contract person should check. "
-    "Give a sum only when a paper states it. In each card's tag give the role that acts, and rest each card on the letter, question or clause it comes from. Give no chart."
+    "Give a sum only when a paper states it. In each card's tag give only the role that acts, in at most three words, and rest each card on the letter, question or clause it comes from. Give no chart."
 )
 
 #: Papers a cost control needs -> a file or title that would be one. A blank form or a part of the contract that only describes it is none.

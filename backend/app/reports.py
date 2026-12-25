@@ -54,7 +54,7 @@ from pathlib import Path
 
 import pymupdf
 
-from . import access, chat, stored_paths
+from . import access, ai_words, chat, stored_paths
 from .config import config_version, settings
 from .db import connect
 from .pdf_guard import guarded, open_pdf
@@ -480,7 +480,7 @@ def render(snapshot: dict) -> bytes:
     def rectfn(rect_num, filled):
         return MEDIABOX, BODY, None
 
-    html = to_html(snapshot)
+    html = ai_words.written(to_html(snapshot))
     if snapshot.get("recreated_from"):
         html = (
             '<p class="approval">RECREATED COPY FROM SAVED EVIDENCE. '
@@ -734,7 +734,7 @@ def view(report_id: str, scope: access.AccessScope) -> dict:
     if _sha(row["snapshot_json"].encode("utf-8")) != row["snapshot_sha256"]:
         raise SnapshotChanged(report_id)
     snapshot = json.loads(row["snapshot_json"])
-    html = to_html(snapshot)
+    html = ai_words.written(to_html(snapshot))
     recreated = not _file_present(row)
     if recreated:
         html = (

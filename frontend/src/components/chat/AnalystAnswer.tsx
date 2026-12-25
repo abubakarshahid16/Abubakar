@@ -64,15 +64,15 @@ export function AnalystAnswer({ analysis: a }: { analysis: Analysis }) {
     <section aria-label="Answer from the records and papers" className="insight" data-wide="">
       <h2 className="insight__head">{a.headline}</h2>
       {a.cards.length > 0 && <ul className="insight__cards">{a.cards.map((c, n) => <Card key={n} card={c} />)}</ul>}
-      {a.chart && <><InsightBar title={a.chart.title} parts={a.chart.parts} /><p className="insight__small">Claude sorted the questions into these groups; the app counted them.</p></>}
+      {a.chart && <><InsightBar title={a.chart.title} parts={a.chart.parts} /><p className="insight__small">The AI sorted the questions into these groups; the app counted them.</p></>}
       {a.why && <p className="insight__call" data-tone="care"><strong>Why it matters: </strong>{a.why}</p>}
       {a.decide.what && <p className="insight__call"><strong>Decide: </strong>{a.decide.what}{a.decide.who && <> <span className="insight__small">({a.decide.who})</span></>}</p>}
-      {(a.sums ?? []).length > 0 && <p className="insight__small">Worked out by Claude. The app did the sum again with the numbers as printed: {a.sums!.map((s) => `${s.sum} = ${s.gives}`).join("; ")}. Check the unit.</p>}
-      {a.unchecked.length > 0 && <p className="insight__call" data-tone="risk">Check before using: <strong>{a.unchecked.join(", ")}</strong>. {a.unchecked.length === 1 ? "This number was" : "These numbers were"} worked out by Claude, or not found on a page it opened.</p>}
-      {(a.against || a.cards.length > 0 || a.decide.what) && <p className="insight__call" data-tone="quiet"><strong>What speaks against this: </strong>{a.against || "Claude named nothing. Ask for it before you rely on this answer."}</p>}
+      {(a.sums ?? []).length > 0 && <p className="insight__small">Worked out by the AI. The app did the sum again with the numbers as printed: {a.sums!.map((s) => `${s.sum} = ${s.gives}`).join("; ")}. Check the unit.</p>}
+      {a.unchecked.length > 0 && <p className="insight__call" data-tone="risk">Check before using: <strong>{a.unchecked.join(", ")}</strong>. {a.unchecked.length === 1 ? "This number was" : "These numbers were"} worked out by the AI, or not found on a page it opened.</p>}
+      {(a.against || a.cards.length > 0 || a.decide.what) && <p className="insight__call" data-tone="quiet"><strong>What speaks against this: </strong>{a.against || "The AI named nothing. Ask for it before you rely on this answer."}</p>}
       {settled.length > 0 && <p className="insight__call" data-tone="care"><strong>Not open any more:</strong> {settled.map((s) => s.split("/")[0]).join(", ")} (approved, sent, closed, or a KJO reply is on record).</p>}
       {a.check_first && <p className="insight__call" data-tone="care">{a.check_first}</p>}
-      {(a.uncounted ?? []).length > 0 && <p className="insight__call" data-tone="risk">Claude&rsquo;s own count, not the app&rsquo;s, so check before using: <strong>{a.uncounted!.join(", ")}</strong>.</p>}
+      {(a.uncounted ?? []).length > 0 && <p className="insight__call" data-tone="risk">The AI&rsquo;s own count, not the app&rsquo;s, so check before using: <strong>{a.uncounted!.join(", ")}</strong>.</p>}
       {a.evidence.length > 0 && (
         <details><summary>Sources: the exact words{missing > 0 ? ` (${missing} not found)` : ""}</summary><ul className="insight__list">{a.evidence.map((e) => <Evidence key={e.n} of={e} />)}</ul></details>
       )}

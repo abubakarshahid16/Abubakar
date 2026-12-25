@@ -118,7 +118,7 @@ export function LibraryHealthSection({ api = libraryHealthApi }: { api?: typeof 
       <h2 id="admin-library-health-heading" className="text-sm font-semibold text-slateish-200">Library health</h2>
       <InfoFold title={title}>
         <p className="text-sm text-slateish-300">
-          Counts of every file held, with the attached files of contractor questions, so they are higher than the papers in Documents. Values written by the Claude app are suggestions until an engineer confirms them.
+          Counts of every file held, with the attached files of contractor questions, so they are higher than the papers in Documents. Values written by the AI are suggestions until an engineer confirms them.
         </p>
         {failure && <p role="alert" className="mt-2 text-xs text-warn-500">The library health could not be loaded: {failure}</p>}
         {health?.count_error && (

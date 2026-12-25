@@ -1,0 +1,220 @@
+"""ONE NAME FOR THE AI (owner, 25 Dec 2026: "wherever there is Claude written, use the word AI"; the exact name is for the system owner
+only). The app's insides keep naming the engine: the run records, the spend ledger, the approvals and the audit say exactly which engine
+was used and whether text left the computer. What a PERSON gets says "the AI". So the name is changed at the places where words leave
+the server, never in the records:
+
+  every JSON answer and every event of the chat stream   `PlainAiNames` (added last in main.py, so it runs outermost)
+  a comment sheet, a report, a check e-mail              `workbook` / `plain`, called where the file is written
+
+A document's own words are never changed: a quotation, a page's text, a file name or a title keeps every letter (`DOCUMENT_WORDS`), and a
+person called Claude keeps that name. Keys and codes ("claude", "claude-opus-5-6" standing alone) are not words and stay, as the screens
+read them; the screens never print them (frontend/src/aiName.test.ts).
+
+It never says that text stays on this computer when it does not: "sent to Claude" becomes "read by the AI".
+Way back: PLAIN_NAMES_ENABLED=false.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Any
+
+from .config import settings
+
+_NAME = re.compile(r"claude|anthropic", re.IGNORECASE)
+_ID = r"claude-[a-z0-9][\w.-]*\w"
+#: A code or a key standing alone ("claude", "claude_mcp", "claude-opus-5-6"): what the screens compare, never shown.
+_CODE = re.compile(r"(?:claude|anthropic)[\w.:/-]*")
+_MODEL = r"(?:Opus|Sonnet|Haiku|Fable)(?: \d+(?:\.\d+)?)?"
+#: Someone's own name: "Jean-Claude", "Mr. Claude", "Claude Dupont".
+_PERSON = re.compile(
+    r"\b[A-Z][a-zé]+-Claude\b|\b(?:Mr|Mrs|Ms|Dr|Eng|Engr|M|Mme)\.? Claude\b"
+    r"|\bClaude (?!Opus|Sonnet|Haiku|Fable|Code|Batch|Only|Could|Did|Is|Was)[A-Z][a-zé]+(?!\w)"
+)
+_AFTER_ARTICLE = re.compile(r"(?:\b(?:the|a|an|no|any|each|every|old|paid|whole|this|that|stored|connected|connect|own)|/)\s*$", re.IGNORECASE)
+_NOUN = re.compile(
+    r" (?:account|access|key|connection|lane|calls?|draft|start|steps?|models?|reader|batch|spend\w*|spending|run|chat|address|path|route|setting"
+    r"|program|subscription|approval|answers?|reviews?|reply|web|reasoning|service|USD|sign-in|helper|app)\b"
+)
+_THIS_COMPUTER = r"(?: (?:connected to|on|through) this computer)?(?: \((?:MCP|through MCP)\))?"
+
+#: In order: the long ways of naming it first.
+_RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
+    (re.compile(a), b)
+    for a, b in (
+        (rf"\bClaude \((?:{_ID}|[^()]*(?:not recorded|not reported)[^()]*|{_MODEL})\)(?:,? through the Claude (?:app|API))?", "Claude"),
+        (rf"\bClaude {_MODEL}", "Claude"),
+        (r"\bClaude,? through the (?:connected )?Claude app\b" + _THIS_COMPUTER, "Claude"),
+        (rf"\s*\((?:{_ID}|Anthropic)\)", ""),
+        (r"\bOpen the Claude app on this computer\b", "Connect the AI"),
+        (r"\bopen the Claude app on this computer\b", "connect the AI"),
+        (r"\bOpen Terminal, run claude, and sign in\b", "Sign in to it again on the app's computer"),
+        (r'\brun "claude auth login" there\b', "sign in there"),
+        (r"\b([Oo])pen (?:the Claude app|it) to use Claude\b", r"connect it to use Claude"),
+        (r"\s*\(the Claude app connected to this computer\)", ""),
+        (r"\s*\(Claude app(?:, subscription)?\)", ""),
+        (r"\b([Tt])he (?:connected )?Claude app\b" + _THIS_COMPUTER, r"\1he AI"),
+        (r"\bClaude app\b" + _THIS_COMPUTER, "AI"),
+        (r"\b([Tt])he (?:paid )?Claude API", r"\1he paid AI service"),
+        (r"\bClaude API\b", "paid AI service"),
+        (r"\bClaude through MCP\b", "Claude"),
+        (r"\bsent to (?:the )?Claude\b(?: \(Anthropic\))?(?!')", "read by the AI"),
+        (r"\bsend (it|them|this contract) to Claude\b", r"let the AI read \1"),
+        (r"\bleaves this computer for Claude\b", "is read by the AI"),
+        (r"\bleave this computer for Claude\b", "are read by the AI"),
+        (r"\bthe Anthropic console\b", "the AI account"),
+        (r"\bAnthropic\b", "The AI service"),
+        (r"\bClaude-(only|lane)\b", r"AI-\1"),
+        (rf"\b{_ID}", "the AI"),
+    )
+)
+_WHO = re.compile(rf"Claude(?: \([^()]*\)| {_MODEL})(?: through the Claude (?:app|API))?")
+_SENTENCE_START = re.compile(r"(?:^|[.!?:]\s+|\n\s*|[\u201c\"(]|[·|]\s*)$")
+
+
+def _the_ai(text: str) -> str:
+    out, at = [], 0
+    for found in re.finditer(r"\bClaude\b", text):
+        before, after = text[: found.start()], text[found.end() :]
+        out.append(text[at : found.start()])
+        at = found.end()
+        first = bool(_SENTENCE_START.search(before))
+        if _AFTER_ARTICLE.search(before):
+            word = "the AI" if re.search(r"\bconnect\s*$", before, re.IGNORECASE) else "AI"
+        elif _NOUN.match(after) or (first and re.match(r"\s*(?:$|[:·|)])", after)):
+            word = "AI"
+        else:
+            word = "The AI" if first else "the AI"
+        out.append(word)
+    return "".join(out) + text[at:]
+
+
+def plain(text: str) -> str:
+    """`text` with "the AI" where it names Claude; anything else, a bare code and a person's name are returned as they are."""
+    if not _NAME.search(text) or _CODE.fullmatch(text):
+        return text
+    if _WHO.fullmatch(text):  # a name in a list, joined into a sentence by the reader ("Written by" ...)
+        return "the AI"
+    people: list[str] = []
+
+    def keep(found: re.Match[str]) -> str:
+        people.append(found.group())
+        return f"\x00{len(people) - 1}\x00"
+
+    said = _PERSON.sub(keep, text)
+    for rule, to in _RULES:
+        said = rule.sub(to, said)
+    said = _the_ai(said)
+    said = re.sub(r"\b([Aa]) (AI\b)", r"\1n \2", said)
+    said = re.sub(r"\b([Tt]he) the AI\b", r"\1 AI", said)
+    if text[:1].isupper() and said.startswith("the AI"):
+        said = "T" + said[1:]
+    return re.sub(r"\x00(\d+)\x00", lambda m: people[int(m.group(1))], said)
+
+
+#: Keys whose value is a document's or a person's own words, or a name something is found by: never changed.
+DOCUMENT_WORDS = frozenset(
+    {
+        "quote", "quotes", "quoted", "quotation", "excerpt", "excerpts", "passage", "passages", "page_text", "original", "original_text",
+        "source_text", "clause_text", "raw", "raw_text", "filename", "file_name", "file", "name", "title", "document_title", "doc_title",
+        "sheet", "subject", "question", "question_text", "body", "body_text", "content_text", "sender", "from_name", "to_name", "author",
+        "username", "display_name", "email", "owner", "tag", "document", "text_on_page", "snippet", "words_on_page", "paper_text", "path",
+    }
+)
+
+
+def clean(value: Any, key: str = "") -> Any:
+    if isinstance(value, str):
+        return value if key in DOCUMENT_WORDS else plain(value)
+    if isinstance(value, list):
+        return [clean(v, key) for v in value]
+    if isinstance(value, dict):
+        return {k: clean(v, str(k)) for k, v in value.items()}
+    return value
+
+
+def workbook(wb: Any) -> None:
+    """Every cell and sheet name of a workbook the app wrote, just before it is saved."""
+    if not settings.plain_names_enabled:
+        return
+    for sheet in wb.worksheets:
+        for row in sheet.iter_rows():
+            for cell in row:
+                if isinstance(cell.value, str) and _NAME.search(cell.value):
+                    said = plain(cell.value)
+                    if said != cell.value:
+                        cell.value = said
+
+
+def written(text: str) -> str:
+    """The words of a report or an e-mail the app wrote."""
+    return plain(text) if settings.plain_names_enabled else text
+
+
+#: The engine setting itself keeps the exact name; it is for an administrator only (`api/review_model.py`).
+EXACT_NAME_PATHS = ("/api/admin/review-model",)
+#: A paper's own pages, pieces and clauses, word for word.
+_PAPER_TEXT_PATHS = re.compile(r"/api/(?:documents|standards)/[^/]+/(?:pages|chunks?|clauses)(?:/.*)?")
+
+
+def _as_it_is(path: str) -> bool:
+    return path.startswith(EXACT_NAME_PATHS) or bool(_PAPER_TEXT_PATHS.fullmatch(path))
+
+
+def _json(body: bytes) -> bytes:
+    if not _NAME.search(body.decode("utf-8", "ignore")):
+        return body
+    try:
+        said = clean(json.loads(body))
+    except ValueError:
+        return body
+    return json.dumps(said, ensure_ascii=False, separators=(",", ":")).encode()
+
+
+def _events(chunk: bytes) -> bytes:
+    lines = chunk.split(b"\n")
+    return b"\n".join(b"data: " + _json(line[5:].strip()) if line.startswith(b"data:") else line for line in lines)
+
+
+class PlainAiNames:
+    """The words of every JSON answer and chat event, changed as they leave. Files pass untouched: an original paper is never changed."""
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
+        if scope["type"] != "http" or not settings.plain_names_enabled or _as_it_is(scope["path"]):
+            await self.app(scope, receive, send)
+            return
+        start: dict | None = None
+        kind = ""
+        held: list[bytes] = []
+
+        async def out(message: dict) -> None:
+            nonlocal start, kind
+            if message["type"] == "http.response.start":
+                headers = {k.lower(): v for k, v in message["headers"]}
+                of = headers.get(b"content-type", b"").split(b";")[0]
+                kind = "" if b"content-encoding" in headers else {b"application/json": "json", b"text/event-stream": "events"}.get(of, "")
+                if kind == "json":  # its length may change: the start waits for the whole body
+                    start = message
+                    return
+            elif message["type"] == "http.response.body":
+                if kind == "events":
+                    message = {**message, "body": _events(message.get("body", b""))}
+                elif kind == "json":
+                    held.append(message.get("body", b""))
+                    if message.get("more_body"):
+                        return
+                    body = _json(b"".join(held))
+                    assert start is not None
+                    if scope["method"] != "HEAD":
+                        start["headers"] = [
+                            (k, str(len(body)).encode() if k.lower() == b"content-length" else v) for k, v in start["headers"]
+                        ]
+                    await send(start)
+                    message = {"type": "http.response.body", "body": body, "more_body": False}
+            await send(message)
+
+        await self.app(scope, receive, out)

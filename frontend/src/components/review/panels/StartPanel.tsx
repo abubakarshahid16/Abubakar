@@ -14,7 +14,7 @@ import { Button } from "../../kit/Kit";
 
 const CHOICES: { value: Engine; label: string }[] = [
   { value: "automatic", label: "Automatic" },
-  { value: "claude", label: "Claude" },
+  { value: "claude", label: "AI" },
 ];
 
 /** "21 documents will be sent, 28 will not": the counts the lists below spell out, said before the buttons are reached. */
@@ -92,7 +92,7 @@ export function StartPanel({ submittalId, starting, onStart, onCancel }: {
           )}
           {sendsContract && (
             <p role="note" className="font-medium text-slateish-100" data-testid="contract-line">
-              This sends the contract's text to Claude (Anthropic). You chose Claude for this review.
+              The AI will read the contract's text. You chose this for this review.
             </p>
           )}
         </>
@@ -120,12 +120,12 @@ export function StartPanel({ submittalId, starting, onStart, onCancel }: {
               pages of the paper that will go as images are listed here (shown before anything leaves) */}
           {(plan.notes ?? []).map((n) => <p key={n} data-testid="start-plan-note" className="text-slateish-300">{n}</p>)}
           <p className="text-slateish-300">
-            {cost?.at_most_usd != null ? (cost.basis ?? `At most USD ${cost.at_most_usd}`) : "No cost: nothing is sent to Claude."}
+            {cost?.at_most_usd != null ? (cost.basis ?? `At most USD ${cost.at_most_usd}`) : "No cost: the AI on this computer reads it."}
           </p>
           {plan.refused && <p role="alert" className="text-danger-500">{plan.refused}</p>}
           {listUnreadable && (
             <p role="alert" className="text-danger-500">
-              {plan.documents.summary ?? "The documents that would leave could not be worked out, so no Claude start is offered."}
+              {plan.documents.summary ?? "The documents the AI would read could not be worked out, so the AI cannot start."}
             </p>
           )}
           {draftNote && <p role="note" className="text-slateish-300">{draftNote} Internal copy only.</p>}

@@ -24,6 +24,7 @@ from io import BytesIO
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Font
 
+from . import ai_words
 from . import aim_review_decisions as D
 from . import aim_review_to_confirm as TC
 from . import aim_review_view
@@ -553,6 +554,7 @@ def build(
         sheet.auto_filter.ref = f"A{HEADER_ROW}:{chr(64 + len(HEADERS))}{HEADER_ROW + max(len(rows[part]), 1)}"
         sheet.freeze_panes = sheet.cell(row=HEADER_ROW + 1, column=1)
     out = BytesIO()
+    ai_words.workbook(wb)
     wb.save(out)
     data = out.getvalue()
     read_back(data, counts, len(view["points"]), internal(view))

@@ -160,7 +160,7 @@ describe("RoleBadge", () => {
     expect(roleWords("document_controller")).toBe("Document controller");
     const me: Me = { id: "u2", email: "b@example.test", display_name: "Invented Person", roles: ["IT", "admin", "technical_query_reviewer"] };
     const { container } = render(<RoleBadge me={me} onLogout={vi.fn()} />);
-    expect([...container.querySelectorAll(".kit-tag")].map((t) => t.textContent)).toEqual(["IT", "Administrator", "Query reviewer"]);
+    expect(container.textContent).toContain("IT, Administrator, Query reviewer");
     expect(container.textContent).not.toMatch(/_|TECHNICAL|ADMIN/);
   });
 });

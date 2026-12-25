@@ -26,6 +26,7 @@ from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
 from . import (
+    ai_words,
     compliance_list,
     crs_ai_review_view,
     crs_by_contractor,
@@ -684,5 +685,6 @@ def build_crs(findings: list[dict], meta: dict) -> bytes:
 
     _later_sheets(wb, view, meta, internal)
     buffer = BytesIO()
+    ai_words.workbook(wb)
     wb.save(buffer)
     return buffer.getvalue()

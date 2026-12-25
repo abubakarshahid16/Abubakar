@@ -88,7 +88,7 @@ const ERROR_TITLES: Record<string, string> = {
   extract_failed: "This document could not be read",
   chunk_failed: "This document could not be prepared",
   embed_failed: "This document could not be indexed",
-  model_unavailable: "Claude did not answer",
+  model_unavailable: "The AI did not answer",
   disk_full: "There is not enough disk space",
   no_searchable_content: "Nothing in this document is searchable",
   upload_changed: "The file arrived changed",

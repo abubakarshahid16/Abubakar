@@ -667,8 +667,8 @@ def checked(text: str, records: Listed, reader, task: str) -> dict[str, Any] | N
         sources = [n for n in c.get("sources") or [] if _whole(n) is not None] if isinstance(c.get("sources"), list) else []
         behind = [e["name"] for e in evidence if e.get("question") and e["n"] in sources]
         # what the reader sees on the card, never `names`: a date or a letter's number is no question ("6 November", "L-0002-26")
-        seen = {*named, *_questions(named_in(f"{title} {_said(c.get('text'), 360)} {_said(c.get('tag'), 48)}"), records)}
-        cards.append({"names": _questions([*_spoken_of(c, records), *behind], records), "answered": sorted(s for s in seen if records.stands[s] in ANSWERED), "title": title, "text": _said(c.get("text"), 360), "tag": _said(c.get("tag"), 48), "tone": c.get("tone") if c.get("tone") in ("risk", "info", "quiet") else "info",
+        seen = {*named, *_questions(named_in(f"{title} {_said(c.get('text'), 360)} {_said(c.get('tag'), 48)} {_said(c.get('short'), 160)} {_said(c.get('do'), 160)}"), records)}
+        cards.append({"names": _questions([*_spoken_of(c, records), *behind], records), "answered": sorted(s for s in seen if records.stands[s] in ANSWERED), "title": title, "text": _said(c.get("text"), 360), "short": _said(c.get("short"), 160), "do": _said(c.get("do"), 160), "tag": _said(c.get("tag"), 48), "tone": c.get("tone") if c.get("tone") in ("risk", "info", "quiet") else "info",
                       "questions": [_link(s, records) for s in named], "proven": bool(proven & set(sources)), "sources": sources,
                       "on_record": sum(records.rows[s].status == inbox.ON_RECORD or records.stands[s] == KJO_REPLIED for s in named)})  # fmt: skip
 
@@ -691,7 +691,7 @@ def checked(text: str, records: Listed, reader, task: str) -> dict[str, Any] | N
     decide = raw.get("decide") if isinstance(raw.get("decide"), dict) else {}
     out = {"headline": _said(raw["headline"], 320), "cards": cards, "why": _said(raw.get("why")), "decide": {"what": _said(decide.get("what")), "who": _said(decide.get("who"), 160)},
            "against": _said(raw.get("against")), "limits": _said(raw.get("limits")), "chart": chart, "evidence": evidence}  # fmt: skip
-    told = " ".join([out["headline"], out["why"], out["decide"]["what"], out["against"], *(f"{c['title']} {c['text']} {c['tag']}" for c in cards)])
+    told = " ".join([out["headline"], out["why"], out["decide"]["what"], out["against"], *(f"{c['title']} {c['text']} {c['tag']} {c['short']} {c['do']}" for c in cards)])
     held = " ".join([task, *texts, " ".join(map(str, counts))])
     unproven = [n for n in D.lone_numbers(told, held) if not _rounded(n, told, held)]
     out["sums"] = sums = _worked_out(raw.get("sums"), [n for n in unproven if not _not_in_full(n, told)], " ".join(texts))

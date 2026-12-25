@@ -53,6 +53,7 @@ from openpyxl.styles import Alignment, Font
 from openpyxl.worksheet.page import PageMargins
 from openpyxl.worksheet.properties import PageSetupProperties
 
+from . import ai_words
 from . import aim_review_card as K
 from . import aim_review_contractor as C
 from . import aim_review_to_confirm as TC
@@ -365,6 +366,7 @@ def build(view: dict, meta: dict) -> tuple[bytes, dict]:
             horizontal="center", vertical="top"
         )
     out = BytesIO()
+    ai_words.workbook(wb)
     wb.save(out)
     data = out.getvalue()
     read_back(data, view, rows, counts)
@@ -615,6 +617,7 @@ def build_v2(view: dict, meta: dict) -> tuple[bytes, dict]:
     ws.oddFooter.center.size = 8
     ws.print_options.horizontalCentered = True
     out = BytesIO()
+    ai_words.workbook(wb)
     wb.save(out)
     data = out.getvalue()
     read_back_v2(data, view, rows, counts)
