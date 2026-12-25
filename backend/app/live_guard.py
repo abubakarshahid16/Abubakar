@@ -234,7 +234,9 @@ def diagnostic_copy(db_path: str | os.PathLike) -> Path:
     opens it freely and nothing can reach the live file through it.
     """
     scratch = Path(tempfile.mkdtemp(prefix="diagnostic-copy-"))
-    path = _backup_tool().backup(str(Path(db_path).resolve()), str(scratch), throwaway=True)
+    path = _backup_tool().backup(
+        str(Path(db_path).resolve()), str(scratch), throwaway=True
+    )
     return Path(path)
 
 
