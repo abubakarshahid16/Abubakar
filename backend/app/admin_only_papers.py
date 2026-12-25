@@ -33,7 +33,7 @@ _LETTERS = frozenset({"letter", "iq"})
 
 def _wants_admin(conn, document_id: str) -> str | None:
     """Why this paper is an administrator's alone ("contract", "letter"), or None."""
-    from . import access, document_register_list
+    from . import access, document_register_list, letters
     from .document_register_shown import is_schedule
 
     # asked of the paper itself, a second copy of one that is held too: a copy can be read as well
@@ -54,6 +54,16 @@ def _wants_admin(conn, document_id: str) -> str | None:
         (document_id,),
     ).fetchone()
     if row is not None and row["kind"] in _LETTERS:
+        return "letter"
+    # its pages read as a letter (`letters.read_files`); one that is filed as a query or a CFC stays with the teams
+    if (
+        kind != "correspondence"
+        and letters._tables(conn)
+        and conn.execute(
+            "SELECT 1 FROM letter_files WHERE document_id = ? AND is_letter = 1",
+            (document_id,),
+        ).fetchone()
+    ):
         return "letter"
     held = conn.execute(
         "SELECT DISTINCT duplicate_of FROM merged_pdf_parts WHERE parent_id = ? AND state = 'duplicate' AND duplicate_of IS NOT NULL",

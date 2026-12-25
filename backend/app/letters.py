@@ -220,6 +220,10 @@ def read_files() -> int:
                     doc["pictures"],
                 ),
             )
+        if sure:
+            from . import admin_only_papers
+
+            admin_only_papers.on_indexed(doc["id"])  # a new letter starts closed to the teams, whatever the register took it for
     return len(todo)
 
 

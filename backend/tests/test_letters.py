@@ -71,6 +71,15 @@ def _row(letter: str, scope=None) -> dict:
     )
 
 
+def test_a_new_letter_is_closed_to_the_teams_as_soon_as_it_is_read(monkeypatch):
+    asked = []
+    monkeypatch.setattr("app.admin_only_papers.on_indexed", asked.append)
+    _paper("d1", f"7_{MINE}00015.pdf", _in(by="14th December 2031"))
+    _paper("d2", f"7_{MINE}00016.pdf", "a drawing list, no letter")
+    letters.read_files()
+    assert asked == ["d1"]
+
+
 def test_a_letter_and_a_printed_reply_are_linked_but_only_a_person_makes_it_answered():
     _paper("d1", f"7_{MINE}00015.pdf", _in(by="14th December 2031"))
     _paper("d2", "8_XYZ-AB-PKG9-L-0014-31.pdf", _out())

@@ -323,8 +323,23 @@ def test_a_second_copy_and_a_schedule_known_by_its_name_start_closed(
     price = "Schedule C - Contract Price - Rev 07.pdf"
     first = _paper("doc_price1", price, role="CONTRACT_DOCUMENT")
     copy = _paper("doc_price2", price, role="CONTRACT_DOCUMENT")
-    named = _paper("doc_named", "SCHEDULE G Att II Rev 00.pdf", kind="list")
+    named = _paper("doc_named", "SCHEDULE Z - Att II - Example.pdf", kind="list")
     monkeypatch.setattr(document_copies, "aside", lambda _conn: {copy: first})
     for doc in (copy, named):
         admin_only_papers.on_indexed(doc)
         assert not _open(world["plain"], doc)
+
+
+@pytest.mark.parametrize(("kind", "closed"), [("procedure", True), ("tq", False)])
+def test_a_paper_that_reads_as_a_letter_starts_closed(world, kind, closed):  # noqa: F811
+    from app import letters
+
+    doc = _paper("doc_reads", "Example paper 0009.pdf", kind=kind)
+    with db.connect() as conn:
+        letters.ensure(conn)
+        conn.execute(
+            "INSERT INTO letter_files (document_id, is_letter, reader, read_at) VALUES (?, 1, 1, ?)",
+            (doc, NEW),
+        )
+    admin_only_papers.on_indexed(doc)
+    assert _open(world["plain"], doc) is not closed
