@@ -325,3 +325,27 @@ def test_closing_a_part_names_the_merged_file_that_still_shows_it(
     ask([one], True)  # one part alone, then the file is closed: the part closes with it
     assert ask([whole], False)["changed"] == 1
     assert _reads(world["plain"]) == {"doc_1"}
+
+
+def test_a_merged_file_that_repeats_a_closed_paper_is_named_only_while_it_is_open(
+    client, world, papers
+):  # noqa: F811
+    from tests.test_admin_only_papers import put_together
+
+    boss, (whole, held, _) = auth_headers(world["admin"]), papers
+    put_together(whole, held, state="duplicate")
+    ask = lambda ids, team, opens: call(
+        client,
+        "PUT",
+        PUT,
+        {"document_ids": ids, "discipline": team, "open": opens},
+        boss,
+    ).json()  # noqa: E731
+    ask([whole, held], "Mechanical", True)
+    ask([held], "Civil Engineering", True)
+    assert (
+        ask([held], "Civil Engineering", False)["still_shown_in"] == []
+    )  # the file is not open to that team
+    assert [
+        f["document_id"] for f in ask([held], "Mechanical", False)["still_shown_in"]
+    ] == [whole]

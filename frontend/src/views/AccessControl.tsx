@@ -78,7 +78,7 @@ export function ManyPapers({ matches, chosen, teams, users, busy, done, still = 
       )}
       {chosen && staysOpen && <p className="text-sm text-slateish-200" data-testid="admin-stays-open">{staysOpen}</p>}
       <p className="text-xs text-slateish-400" role="status">
-        {done ?? (chosen ? "An administrator always opens every paper. When a merged file closes, its parts close with it." : "Choose a kind or search first. The change then applies to every paper found.")}
+        {done ?? (chosen ? "An administrator always opens every paper. When a merged file closes, its parts close with it." : "Choose a type of paper or search first. The change then applies to every paper found.")}
       </p>
       </div>
     </Card>

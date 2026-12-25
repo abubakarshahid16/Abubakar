@@ -66,7 +66,7 @@ describe("many papers at once", () => {
     show({ chosen: false });
     await userEvent.selectOptions(screen.getByLabelText("Open or close these papers for"), "team:IT");
     expect(screen.queryByRole("button")).toBeNull();
-    expect(screen.getByRole("status")).toHaveTextContent("Choose a kind or search first");
+    expect(screen.getByRole("status")).toHaveTextContent("Choose a type of paper or search first");
   });
 
   it("counts the kinds, most papers first", () => {

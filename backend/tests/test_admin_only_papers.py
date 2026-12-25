@@ -4,7 +4,15 @@ from __future__ import annotations
 
 import pytest
 
-from app import access, admin, admin_access, admin_only_papers, classification, db
+from app import (
+    access,
+    admin,
+    admin_access,
+    admin_only_papers,
+    classification,
+    db,
+    document_register_store,
+)
 from app.config import settings
 from tests.test_admin import grant_row, make_document, make_user, temp_storage, world  # noqa: F401
 
@@ -180,6 +188,54 @@ def test_a_role_set_after_the_reading_closes_the_paper(world):  # noqa: F811
     assert _open(world["plain"], doc)
     assert classification.set_role(doc, "CONTRACT_DOCUMENT", only_if_unset=False)
     assert not _open(world["plain"], doc)
+
+
+def test_a_file_split_earlier_closes_when_the_paper_it_repeats_becomes_a_contract_paper(
+    world,
+):  # noqa: F811
+    whole = _paper("doc_whole", "merged.pdf")
+    held = _paper("doc_held", "Volume 3 part 2.pdf", came=OLD)
+    put_together(whole, held, state="duplicate")
+    admin_only_papers.on_indexed(whole)
+    assert _open(world["plain"], whole)
+    classification.set_role(held, "CONTRACT_DOCUMENT", only_if_unset=False)
+    assert not _open(world["plain"], whole)
+
+
+def test_the_classification_form_closes_the_paper_too(world):  # noqa: F811
+    doc = _paper("doc_new", "Volume 3 part 3.pdf")
+    before = {"document_role": None}
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE document_classification SET document_role = 'CONTRACT_DOCUMENT' WHERE document_id = ?",
+            (doc,),
+        )
+    document_register_store.after_person_change(doc, before)
+    assert not _open(world["plain"], doc)
+
+
+def test_the_end_of_a_split_asks_about_the_file(world, monkeypatch):  # noqa: F811
+    """The split file itself is never read: its split's end stands for the reading."""
+    from app import merged_split, states
+
+    whole = _paper("doc_whole", "merged.pdf")
+    held = _paper("doc_letter", "Example Letter 0004.pdf", kind="letter", came=OLD)
+    put_together(whole, held, state="duplicate")
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE documents SET indexed_at = NULL, status = ? WHERE id = ?",
+            (states.QUEUED, whole),
+        )
+        conn.execute(
+            "INSERT INTO merged_pdf_plans (document_id, outcome, facts_json, checked_at) VALUES (?, 'merged', '{\"pages\": 1}', ?)",
+            (whole, NEW),
+        )
+    monkeypatch.setattr(merged_split, "_still_running", lambda *_: True)
+    monkeypatch.setattr(states, "check_transition", lambda *_: None)
+    admin_only_papers.on_indexed(whole)
+    assert _open(world["plain"], whole)  # the split is still running
+    assert merged_split._finish(db.connect(), whole)
+    assert not _open(world["plain"], whole)
 
 
 def test_a_paper_that_is_not_read_yet_waits(world):  # noqa: F811

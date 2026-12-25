@@ -78,9 +78,12 @@ _PARTS = (
 def _still_shown_in(conn, role: str, ids: list[str]) -> list[dict[str, Any]]:
     """The merged files that are still open to this team or person and show the pages of papers just closed."""
     rows = conn.execute(
-        "WITH RECURSIVE up(paper, file) AS (SELECT p.child_id, p.parent_id FROM merged_pdf_parts p "
-        "WHERE p.state = 'written' AND p.child_id IN (SELECT value FROM json_each(?)) "
-        "UNION SELECT u.paper, p.parent_id FROM up u JOIN merged_pdf_parts p ON p.child_id = u.file AND p.state = 'written') "
+        # a file shows a paper as a part of its own, or as a repeat of one that is held (`duplicate_of`)
+        "WITH RECURSIVE inside(paper, file) AS (SELECT child_id, parent_id FROM merged_pdf_parts WHERE state = 'written' "
+        "AND child_id IS NOT NULL UNION SELECT duplicate_of, parent_id FROM merged_pdf_parts WHERE state = 'duplicate' "
+        "AND duplicate_of IS NOT NULL), "
+        "up(paper, file) AS (SELECT i.paper, i.file FROM inside i WHERE i.paper IN (SELECT value FROM json_each(?)) "
+        "UNION SELECT u.paper, i.file FROM up u JOIN inside i ON i.paper = u.file) "
         "SELECT d.id AS document_id, d.filename, COUNT(DISTINCT u.paper) AS papers FROM up u JOIN documents d ON d.id = u.file "
         "JOIN document_role_access a ON a.document_id = d.id AND a.role_id = ? AND a.permission = 'read' "
         "GROUP BY d.id ORDER BY papers DESC, d.filename",

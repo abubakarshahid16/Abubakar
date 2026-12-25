@@ -85,6 +85,15 @@ def on_indexed(document_id: str) -> None:
         return
     try:
         close_if_new(document_id)
+        for (file,) in (
+            connect()
+            .execute(  # a merged file that repeats this paper shows it too
+                "SELECT DISTINCT parent_id FROM merged_pdf_parts WHERE state = 'duplicate' AND duplicate_of = ?",
+                (document_id,),
+            )
+            .fetchall()
+        ):
+            close_if_new(file)
     except Exception:
         log.exception("a new paper could not be closed to the teams: %s", document_id)
 
