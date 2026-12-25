@@ -611,9 +611,10 @@ def test_a3_a_sum_never_clears_a_number_it_does_not_give():
     assert chat_analyst._worked_out("no list", ["400"], page) == [] == chat_analyst._worked_out([{"sum": "1400000/7"}], ["400"], page)
     for said in ("USD 2.4 million a day", "USD2.4 to 2.6 million", "2.4 USD million", "2.4 a day"):
         assert chat_analyst._not_in_full("2.4", said), said  # a small number may stand for any scale
-    for said in ("USD2,400 million", "2,400 to 2,600 thousand", "**2,400**k", "2,400 (million)", "2,400-2,600 mln", "2,400 USD million", "2,400 %"):
+    for said in ("USD2,400 million", "2,400 to 2,600 thousand", "**2,400**k", "2,400 (million)", "2,400-2,600 mln", "2,400 USD million", "2,400 %", "USD 2,400 to USD 2,600 thousand", "between $2,400 and $2,600 thousand",
+                 "USD million 2,400", "KUSD 2,400", "2,400 kUSD", "2,400 (in thousands)", "2,400, 2,600 and 2,800 thousand", "2,400 / 2,600 K", "2,400 AED thousand"):
         assert chat_analyst._not_in_full("2,400", said), said
-    for said in ("USD 2,400 a day", "USD2,400 to 2,600 a day.", "2,400 months", "12,400 million and 2,400 a day", "2,400, or 0.2 % of the price"):
+    for said in ("USD 2,400 a day", "USD2,400 to 2,600 a day.", "2,400 months", "The price is 1.2 million. That is 2,400 a day.", "2,400, or 0.2 % of the price"):
         assert not chat_analyst._not_in_full("2,400", said), said
     got = ask({"headline": "It costs 450 a day.", "sums": [{"result": "450", "sum": "90 * 5"}]})["analysis"]
     assert got["unchecked"] == ["450"] and got["sums"] == []

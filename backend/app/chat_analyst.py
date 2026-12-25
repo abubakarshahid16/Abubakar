@@ -706,16 +706,21 @@ _TURNS = frozenset({7.0, 12.0, 24.0, 100.0, 365.0, 1000.0, 1000000.0})
 _DOES = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv}
 
 
-_SCALES = r"(?:%|(?:per\s*cent|percent\w*|pct|hundreds?|thousands?|millions?|billions?|trillions?|lakhs?|crores?|dozens?|[kmb]|mn|mm|mil|mln|mio|bn|tn|m(?:usd|sar|eur))\b)"
+#: A scale anywhere in a sentence: the word, its short forms after a number, and the ones joined to a currency ("KUSD", "kUSD", "MUSD").
+_SCALE_SAID = re.compile(r"(?i)(?:\b(?:hundreds?|thousands?|millions?|billions?|trillions?|lakhs?|crores?|dozens?|mln|mio|mn|bn|tn|mm|mil)\b|\d(?:thousand|million|billion|mln|mio|mn|bn|tn|mm|mil|[kmb])\b|\d[\s*_`()\-]{1,6}[kmb]\b"
+                         r"|\b[kmb](?:usd|sar|eur|kwd|aed|gbp)\b|\b(?:usd|sar|eur|kwd|aed|gbp|[$\u20ac\u00a3])\s?[kmb]\b|\b000s?\b(?<![\d.,]000)|'000)")
+_PERCENT_AFTER = r"[\s*_`()\-]{0,6}(?:%|per\s*cent|percent|pct)"
 
 
 def _not_in_full(raw: str, told: str) -> bool:
-    """Only an amount written out in full (1,000 or more, no scale after it) can be proven by a sum: a sum that gives 2.4 says nothing of
-    "2.4 million", "USD2.4 to 2.6 million" or "2.4 (million)", and no list of such ways of writing is ever whole."""
+    """Only an amount written out in full can be proven by a sum: 1,000 or more, with no scale anywhere in a sentence that states it. A sum
+    that gives 2.4 or 2,400 says nothing of "2.4 million" or "USD 2,400 to USD 2,600 thousand"; the ways to write that have no end, so the
+    whole sentence is looked at and a needless "check before using" is accepted."""
     n = numparse.as_number(raw)
-    gap = r"[\s*_`()\-\u2010-\u2013]{0,6}"
-    after = rf"{gap}(?:(?:to|and|or){gap})?(?:[\d.,]{{1,15}}{gap})?(?:(?:usd|sar|eur|kwd){gap})?{_SCALES}"
-    return n is None or abs(n) < 1000 or bool(re.search(rf"(?i)(?<![\d.,]){re.escape(raw)}{after}", told))
+    if n is None or abs(n) < 1000:
+        return True
+    here = re.compile(rf"(?<![\d.,]){re.escape(raw)}(?!\d|[.,]\d)")
+    return any(here.search(one) and (_SCALE_SAID.search(one) or re.search(here.pattern + _PERCENT_AFTER, one, re.IGNORECASE)) for one in re.split(r"(?<=[.!?;])\s+", told))
 
 
 def _worked_out(said: Any, unproven: list[str], held: str) -> list[dict[str, Any]]:
