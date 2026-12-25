@@ -8,6 +8,7 @@ from datetime import date
 from typing import Any
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from . import ai_words
 from . import letter_reply_checks as K
 from . import technical_query_docx as D
 
@@ -53,12 +54,12 @@ def _letter_body(row: dict[str, Any], kept: dict[str, Any], today: date) -> list
 
 
 def _points(title: str, lines: list[str]) -> list[str]:
-    return [D._heading(title, 2), *(D._p(f"\u2022 {x}", style="ListBullet", md=True) for x in lines)] if lines else []
+    return [D._heading(title, 2), *(D._p(f"\u2022 {ai_words.written(x)}", style="ListBullet", md=True) for x in lines)] if lines else []
 
 
 def _notes_body(kept: dict[str, Any]) -> list[str]:
     made = kept["made"]
-    out = [D._p(f"Result: {made['verdict']}", bold=True)] if made["verdict"] else []
+    out = [D._p(f"Result: {ai_words.written(made['verdict'])}", bold=True)] if made["verdict"] else []
     out += _points("What is not right in the letter", made["findings"])
     out += _points("Decide first", made["decide"]) + _points("To fill in", made["blanks"]) + _points("Check", made["faults"]) + _points("Notes", made["notes"])
     if made["sources"]:
@@ -79,7 +80,7 @@ def notes(row: dict[str, Any], kept: dict[str, Any], _today: date) -> bytes:
 
 def checks(found: list[tuple[dict[str, Any], dict[str, Any]]], unchecked: int, today: date) -> bytes:
     """Every check of COMPANY's own letters: one table first, then each letter with what is wrong and its corrected text."""
-    table = [["Our letter", "Subject", "Result"]] + [[r["reference"], r["subject"] or "", k["made"]["verdict"] or ""] for r, k in found]
+    table = [["Our letter", "Subject", "Result"]] + [[r["reference"], r["subject"] or "", ai_words.written(k["made"]["verdict"] or "")] for r, k in found]
     body = [D._para(D._run("Our letters to the contractor, checked"), "Title"), D._para(D._run(TEAM), "Banner"),
             D._p(f"{len(found)} letters, checked by the app against the contract, the standards and the letters of both sides. {f'{unchecked} more of our letters with a file are not checked yet. ' if unchecked else ''}State of {_day(today)}."),
             D._table(table, [2700, 3300, 3360], header=True)]  # fmt: skip

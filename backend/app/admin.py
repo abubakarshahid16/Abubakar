@@ -367,6 +367,7 @@ def list_users() -> dict:
             # system does not grant.
             "is_admin": any(r["name"] == ADMIN_ROLE and r["kind"] == "capability"
                             for r in roles),
+            "is_system_owner": any(r["name"] == "system_owner" and r["kind"] == "capability" for r in roles),
             "active": bool(row["is_active"]),
             "created_at": _iso(row["created_at"]),
             "last_login_at": _iso(row["last_login_at"]),
@@ -420,6 +421,9 @@ def create_user(body: CreateUserRequest, actor: dict | None) -> dict:
 
     roles = [_resolve_discipline(name) for name in body.disciplines]
     if body.is_admin:
+        from . import system_owner
+
+        system_owner.check_may_make_admin(actor)
         # `kind = 'capability'` here too. Attaching whatever row is NAMED
         # admin let this route mint a user that `list_users` reports as
         # `"is_admin": true` while the enforcement layer treats them as an
@@ -498,12 +502,16 @@ def issue_password_reset(user_id: str, actor: dict | None) -> dict:
     ).fetchone()
     if row is None:
         raise _not_found()
+    from . import system_owner
 
     token = secrets.token_urlsafe(32)
     now = _now()
     expires = (datetime.now(timezone.utc)
                + timedelta(seconds=SETUP_TOKEN_TTL_SECONDS))
     with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        # inside the write: a code asked for while the person is being made an administrator is not given
+        system_owner.check_may_manage(user_id, actor)
         conn.execute(
             """INSERT INTO user_setup_tokens
                    (user_id, token_sha256, created_at, expires_at, redeemed_at)
@@ -636,15 +644,21 @@ def deactivate_user(user_id: str, actor: dict | None) -> dict:
     #
     # Asking "would an active admin remain?" cannot be skipped by having no
     # identity, because it does not mention the caller.
-    if _is_last_active_admin(user_id):
-        raise _fail(409, CANNOT_DEACTIVATE_LAST_ADMIN,
-                    "this is the only active administrator; grant the admin "
-                    "capability to another account first")
+    #
+    # ASKED INSIDE THE WRITE: two administrators who close each other's account at the same moment were both told "another one remains".
+    from . import system_owner
 
     conn = connect()
-    if conn.execute("SELECT 1 FROM users WHERE id = ?", (user_id,)).fetchone() is None:
-        raise _not_found()
     with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if _is_last_active_admin(user_id):
+            raise _fail(409, CANNOT_DEACTIVATE_LAST_ADMIN,
+                        "this is the only active administrator; grant the admin "
+                        "capability to another account first")
+        system_owner.check_may_manage(user_id, actor)
+        system_owner.check_not_last(user_id)
+        if conn.execute("SELECT 1 FROM users WHERE id = ?", (user_id,)).fetchone() is None:
+            raise _not_found()
         conn.execute("UPDATE users SET is_active = 0 WHERE id = ?", (user_id,))
         # A9/#923: in the SAME transaction as the deactivation.
         _audit("admin_user_deactivated", actor, "user", user_id, conn=conn)

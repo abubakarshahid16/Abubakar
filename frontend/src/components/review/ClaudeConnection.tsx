@@ -4,6 +4,9 @@
  *  Nothing is drawn while the first answer is not in, when the answer cannot be read (never an error wall), or when Claude through
  *  this computer is switched off (the review then uses Claude the usual way). Being connected sends nothing.
  *
+ *  DISCONNECT IS THE SYSTEM OWNER'S (`manages`, said by the server; owner, 25 Dec 2026); others may start it again when it stopped by
+ *  itself (`may_connect`), never after the owner switched it off.
+ *
  *  `isAdmin` false (15 Dec 2026, review A of #2259): the status is shown, the Connect / Disconnect buttons are not (the server refuses
  *  Disconnect to anyone but an administrator; chat shows the status to everyone). Undefined: shown, as the review screens decide. */
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -49,7 +52,7 @@ export function ClaudeConnection({ isAdmin, runId }: { isAdmin?: boolean; runId?
       <Row gap={2} label="The AI">
         <StatusChip word={seen.connected ? "Connected" : "Not connected"} />
         <Small>{seen.words}</Small>
-        {!controls ? null : seen.connected ? (
+        {!controls || !(seen.connected ? seen.manages : seen.may_connect) ? null : seen.connected ? (
           <LinkButton tone="action" size="sm" disabled={busy} onClick={() => void press("disconnect")}>Disconnect</LinkButton>
         ) : (
           <Button variant="secondary" size="sm" disabled={busy} onClick={() => void press("connect")}>Connect the AI</Button>

@@ -12,6 +12,7 @@ import pytest
 from app import (
     assistant_today,
     chat_analyst,
+    chat_model,
     chat_quick,
     claude_session,
     db,
@@ -220,3 +221,41 @@ def test_an_old_or_changed_reading_is_no_summary(monkeypatch, client, day):  # n
 def test_a_failed_run_is_noted(monkeypatch, client, day):  # noqa: F811
     says(monkeypatch, ended=claude_session.USED_UP)
     assert morning._reading(assistant_today.TODAY, datetime.now(UTC)) == morning.TROUBLE
+
+
+def test_after_a_restart_it_waits_for_the_ai_and_uses_no_try(monkeypatch, client, day):  # noqa: F811
+    """Live, 25 Dec 2026: tried in the minute after an install, both readings showed "not connected" until somebody pressed."""
+    says(monkeypatch)
+    away = [chat_model.APP_AWAY_WORDS]
+    monkeypatch.setattr(chat_model, "unavailable_words", lambda: away[0])
+    monkeypatch.setattr(morning, "_away_since", None)
+    monkeypatch.setattr(morning, "PARTS", {assistant_today.TABLE: lambda now: morning._reading(assistant_today.TODAY, now)})
+    state = lambda: client.get("/api/assistant/today").json()  # noqa: E731
+    for minutes in range(5):
+        assert morning.run_once(SEVEN + timedelta(minutes=minutes)) == []
+    assert state()["state"] != "failed" and morning.last(assistant_today.TABLE) is None
+    morning.run_once(SEVEN + timedelta(minutes=40))
+    assert state()["note"] == assistant_today.AWAY  # away for long: said, and still looked at every minute
+    away[0] = None
+    assert morning.run_once(SEVEN + timedelta(hours=6)) == [f"{assistant_today.TABLE}: done"]
+    assert state()["state"] == "ready"
+
+
+def test_not_connected_goes_away_by_itself_when_the_ai_is_back(monkeypatch, client, day):  # noqa: F811
+    says(monkeypatch)
+    away = [chat_model.APP_AWAY_WORDS]
+    monkeypatch.setattr(chat_model, "unavailable_words", lambda: away[0])
+    monkeypatch.setattr(morning, "_away_since", None)
+    press(client)
+    morning.mend(SEVEN)
+    assert assistant_today.TODAY.failed == assistant_today.AWAY
+    away[0] = None
+    morning.mend(SEVEN)  # there is no reading yet: it is made
+    assert client.get("/api/assistant/today").json()["state"] == "ready"
+    made = db.connect().execute("SELECT COUNT(*) FROM assistant_today").fetchone()[0]
+    assistant_today.TODAY.failed = assistant_today.AWAY
+    morning.mend(datetime.now(UTC))  # nothing changed since: only the words go
+    assert assistant_today.TODAY.failed is None and db.connect().execute("SELECT COUNT(*) FROM assistant_today").fetchone()[0] == made
+    assistant_today.TODAY.failed = assistant_today.NOT_GIVEN
+    morning.mend(datetime.now(UTC))
+    assert assistant_today.TODAY.failed == assistant_today.NOT_GIVEN  # another fault is not hidden

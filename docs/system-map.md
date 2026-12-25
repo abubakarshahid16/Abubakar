@@ -32,6 +32,7 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `admin_test_accounts` | Which accounts are test accounts (a reserved test e-mail domain or a name that is a test marker); moved out of `admin.py`. |
 | `admin_access` | The administrator opens or closes papers for a team or one person, many at once, and sets a person's teams. |
 | `admin_only_papers` | A new contract paper, price or letter starts closed to the teams; only an administrator opens it. |
+| `system_owner` | The level above the administrator: who sees the AI engine, the raw database and says who is an administrator. |
 | `admin_explorer` | Read-only database explorer for the Administration page. Phase 8 |
 | `ai_applicability` | Choose the standards that apply to a submittal |
 | `clause_scope` | Choose the standards that apply to a submittal |
@@ -273,7 +274,7 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `gmail_auth` | Gmail OAuth start and completion and short-lived access tokens; fixed Google hosts, no redirects, no ambient proxy |
 | `gmail_client` | The minimal Gmail API client: list, fetch, history, send; injectable so tests use a fake, never logs tokens or message bodies |
 | `gmail_credentials` | Gmail refresh tokens in the Mac Keychain, never in the application database |
-| `gmail_sync` | Background polling of connected Gmail technical-query mailboxes |
+| `gmail_sync` | Background polling of connected Gmail technical-query mailboxes; new letters are read and put in the line of `letter_reply` |
 | `gmail_worker` | Retry-safe Gmail work: label activation, history processing, idempotent import, and the approved send with one reservation per query and manual reconciliation of an uncertain result |
 | `api.deliverables` | Routes: the deliverables register, expected deliverables, history, stakeholders, workspace and alerts; management reminders, summary and schedule, escalation rules and the report (moved out of main.py, order 79a) |
 | `api.standards` | Routes: the standards library - list, inventory, missing and cited standards, provenance, OKF concepts, clauses, requirements and their extraction, tables, conflicts, the verification queue, clause checks, revisions and supersede (moved out of main.py, order 79a) |
@@ -504,7 +505,7 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `correspondence` | Pure reading: the kind (TQ, CFC, IQ, letter), the number (the identity a mailed query gets) and the form's reply state (approved, reply not signed, unanswered, unread scan, no form) of a document |
 | `correspondence_store` | Every upload is checked for correspondence: by name at upload and by its pages when ready; the held-out list (`search_holdout`) and the three retrieval policies (`SEARCH_HOLDOUT_POLICY`: normal keeps everything searchable, operational takes out only the tested query's own answer, strict takes every held-out number out of every scope) |
 | `letter_asks` | Two lines per open contractor letter: what it asks, what it can cost us. Each letter is read once by the AI through the connected app only, on an administrator's press, and stored; the AI's sentence may hold no figure or date (code drops it), the letter's own words are found on their page and shown exactly as printed; administrators only; writes no reply and sends nothing |
-| `letter_reply` | The app writes the reply to a contractor letter and checks a letter of ours, as for TQ and CFC: one session of the AI opens the contract, standards and letters itself (`library_reader`), one letter at a time and after TQs and CFCs; every version kept, a person changes and approves the words; papers through the send gate with a consent record; administrators only; sends nothing (25 Dec 2026) |
+| `letter_reply` | The app writes the reply to a contractor letter and checks a letter of ours, as for TQ and CFC: one session of the AI opens the contract, standards and letters itself (`library_reader`), one letter at a time and after TQs and CFCs; every version kept, a person changes and approves the words; papers through the send gate with a consent record; administrators only; sends nothing (25 Dec 2026). It has the app's own newest texts for letters on the same matter in view, so that two letters say one thing; the reply to a new letter from the mailbox is begun by itself (`gmail_sync`) |
 | `letter_reply_checks` | Code only: takes the AI's letter apart and checks it: each quote on its page of an opened paper, clause numbers, figures, letters of ours not shown as sent; blanks COMPANY has to fill in hold the approval |
 | `letter_reply_docx` | The Word files of `letter_reply`: the clean letter, the notes with their sources (COMPANY only), and all checks of our own letters in one file |
 | `letter_reader` | Pure reading of a project letter: its own number, date, the letters it answers, reply date and a suggested kind; only a letter with a technical subject and no sign of contract, money or law is technical, every other goes to a person; what cannot be read is None |

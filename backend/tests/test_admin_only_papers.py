@@ -228,6 +228,17 @@ def test_a_type_a_person_sets_counts(world, said, closed):  # noqa: F811
     assert _open(world["plain"], doc) is not closed
 
 
+def test_a_guess_about_the_type_does_not_keep_a_letter_open(world):  # noqa: F811
+    doc = _paper("doc_new", "Example Letter 0009.pdf", kind="letter")
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO document_kinds (document_id, kind, state, routed_at) VALUES (?, 'drawing', 'suggested', ?)",
+            (doc, NEW),
+        )
+    admin_only_papers.on_indexed(doc)
+    assert not _open(world["plain"], doc)
+
+
 def test_the_end_of_a_split_asks_about_the_file(world, monkeypatch):  # noqa: F811
     """The split file itself is never read: its split's end stands for the reading."""
     from app import merged_split, states
