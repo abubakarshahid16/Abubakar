@@ -39,7 +39,7 @@ describe("familyOf", () => {
     const of = (document_number: string) => familyOf(row({ document_number }));
     expect(["32-SAMSS-900", "SAEP-900", "00-SAIP-90", "SAF-90", "SEC-90", "ASTM A900"].map(of)).toEqual(["SAMSS", "SAEP", "SAIP", "HCIS", "HCIS", "ASTM"]);
     expect(["01-15_Marine Instructions.pdf", "Executive Regulation for Invented Things.pdf"].map((filename) => familyOf(row({ filename })))).toEqual(["Marine instructions", "Environmental regulations"]);
-    expect([familyAbout("SAEP"), familyAbout("API")]).toEqual(["engineering procedures", ""]);
+    expect([familyAbout("SAEP"), familyAbout("API")]).toEqual(["engineering procedures", "oil and gas equipment"]);
     expect(familyOf(row({ filename: "Section 9 safety.pdf" }))).toBe("Other"); // a word that only begins like a code
   });
   it("is Other when nothing says, and does not match a word that only contains a family name", () => {

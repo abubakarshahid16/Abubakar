@@ -44,14 +44,18 @@ _COVER = frozenset(
 )
 #: The words of a greeting and of a signature. A name in them must be the sender's own, or stand behind a title: no other word is taken for one.
 _MANNERS = frozenset(
-    ["best", "contract", "control", "controller", "coordinator", "director", "eng", "engineer", "faithfully", "gentlemen", "head", "kind", "ltd", "manager",
+    ["best", "control", "controller", "coordinator", "director", "eng", "engineer", "faithfully", "gentlemen", "head", "kind", "ltd", "manager",
      "many", "project", "regards", "sincerely", "thank", "thanks", "truly", "warm", "yours"]
 )  # fmt: skip
 _TITLED = re.compile(r"\b(?:mr|mrs|dr)\b\.?[ ]?[^\W\d_]{2,20}\b", re.IGNORECASE)
+#: "contract" and "contracts" are covering words only in somebody's title.
+_CONTRACTS_PERSON = re.compile(r"\bcontracts?[ ]+(?:administrator|control(?:ler)?|coordinator|director|engineer|head|manager)\b", re.IGNORECASE)
+#: Words that ask for something: never taken from the sender's name or address ("approvals@...").
+_ASKING = re.compile(r"repl(?:y|ies)|respon\w*|review\w*|approv\w*|invoic\w*|pay\w*|claims?|confirm\w*|advis\w*|urgent\w*|action\w*|comment\w*|submi\w*|provid\w*|need\w*")
 _PHONE = re.compile(r"\b(?:tel|phone|mobile|mob|fax)\b[ .:]{0,3}\+?[\d ()-]{6,20}", re.IGNORECASE)
 #: The lawyers' sentence under a company's e-mails: one sentence, never what follows it.
 _DISCLAIMER = re.compile(
-    r"^(?=[^.\n]*\bconfidential)(?=[^.\n]*\brecipient)\s*(?:this|the)\s+(?:e-?mail|message|communication)\b[^.\n?]*(?:\.|$)",
+    r"^(?=[^.\n]*\bconfidential)(?=[^.\n]*\brecipient)\s*(?:this|the)\s+(?:e-?mail|message|communication)\b[^.\n?!:;]*(?:[.!:;]|$)",
     re.IGNORECASE | re.MULTILINE,
 )
 
@@ -74,8 +78,8 @@ def _covers(text: str | None, sender: str | None = None) -> bool:
     said = _DISCLAIMER.sub("", said)
     for number in _numbers(said):
         said = re.sub(re.escape(number), " ", said, flags=re.IGNORECASE)
-    said = _PHONE.sub(" ", _TITLED.sub(" ", said))
-    known = _COVER | _MANNERS | set(re.findall(r"\w+", (sender or "").lower()))
+    said = _PHONE.sub(" ", _TITLED.sub(" ", _CONTRACTS_PERSON.sub(" ", said)))
+    known = _COVER | _MANNERS | {w for w in re.findall(r"\w+", (sender or "").lower()) if not _ASKING.fullmatch(w)}
     return all(w in known for w in re.findall(r"\w+", said.lower()))
 
 

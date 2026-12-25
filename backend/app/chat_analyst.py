@@ -467,7 +467,7 @@ def _proven_days(readable: frozenset[str]) -> tuple[str, frozenset[str]]:
         log.warning("analyst: the contract's days were not read (%s)", type(exc).__name__)
         return "", frozenset()
     if got and got["start"] and got["start"]["at"]["document_id"] in papers:
-        said += f"\n- {got['start']['day']}: the contract began; every day above is counted from it ({got['start']['at']['name']}, page {got['start']['at']['page']})"
+        said += f"\n- {got['start']['day']}: the contract began; every date above that the contract gives in days is counted from it ({got['start']['at']['name']}, page {got['start']['at']['page']})"
     return said, papers
 
 
@@ -521,7 +521,7 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
     # a person's word stands apart from `task`, against which the numbers of the answer are checked: a figure only a person gave is not "found"
     told_by_people = "\n\n".join(p for p in (
         f"{CORRECTED}\n{learned.as_told(lessons)}" if lessons else "",
-        f"HOW THIS PERSON LIKES ANSWERS (words and length only; it changes no fact, no warning, no quote and not the form you must return): {way}" if way else "") if p)  # fmt: skip
+        f"HOW THIS PERSON LIKES ANSWERS (words and length only; it changes no fact, no warning, no quote and not the form you must return): {learned.as_way(way)}" if way else "") if p)  # fmt: skip
     told = [0]
 
     def heard(_requests: int, calls: int) -> None:
@@ -555,7 +555,7 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
         return None
     analysis |= {"seconds": round(got.seconds), "papers": len({d for d, _p in reader.opened}), "pages": len(reader.opened), "questions": len(records.rows),
                  "closed": records.closed, "drafts_out": records.drafts_out, "given": sorted({r.row["id"] for r in records.rows.values()} | their_questions)}  # fmt: skip
-    if lessons:
+    if lessons := learned.bearing_on(lessons, " ".join([question, analysis["headline"], analysis["why"] or "", analysis["decide"]["what"] or "", *(f"{c['title']} {c['text']}" for c in analysis["cards"])])):
         analysis["lessons"] = [{"id": x["id"], "said": x["said"], "day": x["day"]} for x in lessons]
     if picked or each:
         told = {c["paper"]["document_id"] for c in analysis["cards"] if c.get("paper")}

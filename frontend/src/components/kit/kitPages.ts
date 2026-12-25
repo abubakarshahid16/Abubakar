@@ -22,5 +22,6 @@ export const KIT_PAGES: readonly string[] = [
   "components/letters/LettersList.tsx",
   "components/letters/LettersTop.tsx",
   "components/letters/LetterDetail.tsx",
+  "components/letters/LetterReply.tsx",
   "views/QuestionsAndLetters.tsx",
 ];

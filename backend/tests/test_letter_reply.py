@@ -1,0 +1,574 @@
+"""The app writes the reply to a letter and checks a letter of ours (25 Dec 2026). The AI is played by a function; everything is invented."""
+
+from __future__ import annotations
+
+import io
+import json
+import threading
+import time
+import zipfile
+from datetime import date
+
+import pytest
+from fastapi import HTTPException
+
+from app import access, claude_session, db, letter_reply, letters
+from app.api import letters as api
+from app.config import settings
+from tests.test_letter_reader import MINE, _in, _out
+from tests.test_letters import _log, _paper
+from tests.test_tq_g_feature_off import storage  # noqa: F401 - the database fixture
+
+ALL = access.unrestricted_scope
+CLAUSE = "7.1.9 The CONTRACTOR shall send the pump data sheets before the order is placed. COMPANY reviews them within 11 working days."
+KEY = f"{MINE}15"
+OURS = "XYZ-AB-PKG9-L-14-31"
+
+
+def _source(n=1, doc="contract", page=1, quote="shall send the pump data sheets before the order is placed", clause="7.1.9"):
+    return {"n": n, "document_id": doc, "page": page, "paper": "Invented Schedule", "clause": clause, "quote": quote}
+
+
+def _said(letter="COMPANY does not send the data sheets.\n\n1. CONTRACTOR sends them first (7.1.9). [S1]", **more):
+    form = {"subject": "Pump data sheets", "references": [f"{MINE}00015, dated 4 November 2031"], "letter": letter, "decide": [], "notes": ["Keep a copy."], "sources": [_source()]}
+    return json.dumps({**form, **more})
+
+
+@pytest.fixture(autouse=True)
+def ready(storage, tmp_path, monkeypatch):  # noqa: F811 - the database first
+    monkeypatch.setattr(settings, "aim_mcp_host_enabled", True)
+    monkeypatch.setattr(settings, "technical_query_mcp_enabled", True)
+    monkeypatch.setattr(settings, "technical_queries_enabled", True)
+    for name, new in (("_failed", {}), ("_now", None), ("_worker", None)):
+        monkeypatch.setattr(letter_reply, name, new)
+    letter_reply._queue.clear()
+    _paper("contract", "Invented Schedule B.pdf", CLAUSE)
+    _paper("d15", f"{MINE}00015.pdf", _in())
+    letters.read_files()
+    yield
+    _done()
+
+
+def _done():
+    worker = letter_reply._worker
+    if worker:
+        worker.join(20)
+
+
+@pytest.fixture
+def ai(monkeypatch):
+    """The session: opens the contract's page, then answers with the next text (the last one again after that)."""
+    seen, answers = [], [_said()]
+
+    def run(system, task, reader, *, stop, heard, **_more):
+        seen.append((system, task))
+        text = answers[min(len(seen), len(answers)) - 1]
+        if callable(text):
+            text = text(reader, stop)
+        reader.call("read_pages", {"document_id": "contract", "first_page": 1})
+        heard(1, 1)
+        if isinstance(text, claude_session.Answer):
+            return text
+        return claude_session.Answer(text=text, ended=claude_session.FINISHED, model="invented-model", seconds=3)
+
+    monkeypatch.setattr(claude_session, "run", run)
+    return seen, answers
+
+
+def _write(letter=KEY, remark=None):
+    api.write_draft(letter, api.RemarkIn(remark=remark), ALL())
+    _done()
+    return api.get_draft(letter, ALL())
+
+
+def _row(letter=KEY):
+    return next(r for r in api.get_letters_rows(ALL()) if r["letter"] == letter) if hasattr(api, "get_letters_rows") else next(r for r in api._list(ALL())["rows"] if r["letter"] == letter)
+
+
+def _words(data: bytes) -> str:
+    return zipfile.ZipFile(io.BytesIO(data)).read("word/document.xml").decode()
+
+
+def test_a_reply_is_written_with_its_sources_and_nothing_else_changes(ai):
+    before = _row()
+    got = _write()
+    text = got["text"]
+    assert (got["kind"], got["step"], got["failed"]) == ("reply", None, None)
+    assert text["subject"] == "Pump data sheets" and text["letter"].endswith("[S1]") and text["verdict"] is None
+    assert text["sources"][0]["found"] == "yes" and text["sources"][0]["document_id"] == "contract"
+    assert text["faults"] == [] and text["blanks"] == [] and text["notes"] == ["Keep a copy."]
+    after = _row()
+    assert after.pop("draft") == "written" and before.pop("draft") is None and after == before  # still a letter without a reply
+    seen, _ = ai
+    assert "Please send the pump data sheets." in seen[0][1] and "nothing is sent by you" in seen[0][0]
+    with db.connect() as conn:
+        assert {r[0] for r in conn.execute("SELECT document_id FROM letter_reply_papers")} >= {"d15", "contract"}
+
+
+def test_a_quote_that_is_not_on_its_page_and_a_number_nobody_read_are_said(ai):
+    ai[1][:] = [_said("COMPANY pays 4,711 dollars. [S1] It confirms this. [S7]", sources=[_source(quote="COMPANY pays every cost of the pump")])]
+    faults = " ".join(_write()["text"]["faults"])
+    assert "sources S1 and S7 were not found" in faults and "4,711" in faults
+
+
+def test_points_to_decide_hold_approval_until_settled_and_a_blank_always(ai):
+    ai[1][:] = [_said("COMPANY sends them by [COMPANY to fill in: date]. [S1]", decide=["Who pays? For COMPANY: 7.1.9."], notes=["A plain note."])]
+    text = _write()["text"]
+    assert text["decide"] == ["Who pays? For COMPANY: 7.1.9."] and text["notes"] == ["A plain note."]
+    with pytest.raises(HTTPException, match="fill in"):
+        api.approve_draft(KEY, api.ApproveIn(version=1, settled=True), ALL())
+    text = api.edit_draft(KEY, api.TextIn(version=1, subject=text["subject"], references=text["references"], letter="COMPANY sends them by 9 December 2031. [S1]"), ALL())["text"]
+    assert text["blanks"] == [] and text["by_person"] and text["version"] == 2
+    with pytest.raises(HTTPException, match="Settle"):
+        api.approve_draft(KEY, api.ApproveIn(version=2), ALL())
+    with pytest.raises(HTTPException, match="newer"):
+        api.approve_draft(KEY, api.ApproveIn(version=1, settled=True), ALL())
+    assert api.approve_draft(KEY, api.ApproveIn(version=2, settled=True), ALL())["text"]["approved_at"]
+    assert _row()["draft"] == "approved" and _row()["state"] == letters.OPEN  # approved words answer nothing before they go out
+
+
+def test_a_remark_writes_it_again_from_the_text_that_stands(ai):
+    _write()
+    ai[1][:] = [_said("COMPANY says no. [S1]")]
+    text = _write(remark="Say no first.")["text"]
+    assert text["version"] == 2 and "Say no first." in ai[0][1][1] and "COMPANY does not send the data sheets." in ai[0][1][1]
+
+
+def test_our_own_letter_is_checked_not_answered(ai):
+    _paper("o14", "XYZ-AB-PKG9-L-0014-31.pdf", _out())
+    letters.read_files()
+    ai[1][:] = [_said(result="wrong", why="It turns the duty round.", findings=["It says that COMPANY sends them; CONTRACTOR does. [S1]"])]
+    got = _write(OURS)
+    assert got["kind"] == "check" and got["text"]["verdict"].startswith("Wrong") and len(got["text"]["findings"]) == 1
+    assert "check a letter COMPANY itself wrote" in ai[0][0][0] and "THE LETTERS THIS ONE ANSWERS" in ai[0][0][1]
+    assert _row(OURS)["draft"] == "wrong"
+    words = _words(api.get_checks_file(ALL()).body)
+    assert "It turns the duty round" in words and "The letter, corrected" in words and "[S1]" not in words.split("The letter, corrected")[1]
+
+
+def test_a_letter_of_ours_that_did_not_go_out_is_never_named_unsaid(ai):
+    _paper("o14", "XYZ-AB-PKG9-L-0014-31.pdf", _out())
+    letters.read_files()
+    ai[1][:] = [_said("As COMPANY wrote in XYZ-AB-PKG9-L-0014-31, no. [S1]")]
+    got = _write()
+    assert "NOT SHOWN AS SENT" in ai[0][0][1] and any("nobody has shown as sent" in f for f in got["text"]["faults"])
+    from app import letter_log
+
+    rows, _left = letter_log.read(_log(("XYZ-AB-PKG9-L-0014-31", None, None, "Response", None, None, None, None, None, "Closed"), sheet="OUT"))
+    letters.load_log(rows, None)  # the log says that it went out
+    assert not any("nobody has shown as sent" in f for f in _write()["text"]["faults"])
+
+
+def test_the_letter_file_holds_no_note_and_the_notes_file_says_it_is_for_company_only(ai):
+    ai[1][:] = [_said(decide=["Our weak point is the date."], notes=[])]
+    _write()
+    letter, notes = (_words(api.get_draft_file(KEY, part, ALL()).body) for part in ("letter", "notes"))
+    assert "weak point" not in letter and "[S1]" not in letter and "DRAFT" in letter
+    assert "weak point" in notes and "never for the contractor" in notes
+
+
+@pytest.mark.parametrize(("answer", "words"), [
+    ("Here is my view.", "could not be read"),
+    (json.dumps({"subject": "A", "letter": "B"}), "could not be read"),
+    (_said()[:-40], "could not be read"),
+    (claude_session.Answer(ended=claude_session.USED_UP), "allowance is used up"),
+])
+def test_an_answer_that_is_no_letter_is_said_and_nothing_is_kept(ai, answer, words):
+    ai[1][:] = [answer]
+    got = _write()
+    assert got["text"] is None and words in got["failed"]
+
+
+def test_all_open_letters_go_into_one_line_and_a_query_goes_first(ai, monkeypatch):
+    _paper("d16", f"{MINE}00016.pdf", _in("00016", "REQUEST FOR VALVE DATA"))
+    letters.read_files()
+    busy = threading.Event()
+    busy.set()
+    monkeypatch.setattr(letter_reply, "_query_is_written", busy.is_set)
+    monkeypatch.setattr(letter_reply, "WAIT", 0.01)
+    api.write_letters(api.WriteIn(which="open"), ALL())
+    time.sleep(0.1)
+    assert ai[0] == [] and {_row()["draft"], _row(f"{MINE}16")["draft"]} == {"waiting"}
+    api.stop_draft(f"{MINE}16", ALL())
+    busy.clear()
+    _done()
+    assert _row()["draft"] == "written" and _row(f"{MINE}16")["draft"] is None and len(ai[0]) == 1
+
+
+def test_stop_ends_the_letter_being_written_and_keeps_nothing(ai):
+    def slow(_reader, stop):
+        assert stop.wait(10)
+        return claude_session.Answer(ended=claude_session.STOPPED)
+
+    ai[1][:] = [slow]
+    api.write_draft(KEY, api.RemarkIn(), ALL())
+    time.sleep(0.1)
+    api.stop_draft(KEY, ALL())
+    _done()
+    got = api.get_draft(KEY, ALL())
+    assert (got["text"], got["failed"], got["step"]) == (None, None, None)
+
+
+def test_only_an_administrator_and_only_with_the_letters_file(ai):
+    other = access.AccessScope(user_id="u9", allowed_document_ids=frozenset({"d15"}), unrestricted=False)
+    for call in (lambda: api.get_draft(KEY, other), lambda: api.write_draft(KEY, api.RemarkIn(), other), lambda: api.get_checks_file(other)):
+        with pytest.raises(HTTPException) as no:
+            call()
+        assert no.value.status_code == 403
+    assert all(r["draft"] is None for r in api._list(other)["rows"])
+    with pytest.raises(HTTPException) as gone:
+        api.get_draft(f"{MINE}999", ALL())
+    assert gone.value.status_code == 404
+
+
+def test_a_blocked_paper_is_never_handed_over(ai, monkeypatch):
+    from app import claude_approved
+
+    real = claude_approved.refusal
+    monkeypatch.setattr(claude_approved, "refusal", lambda: ("BLOCKED", "no") if "contract" in (claude_approved.carried() or ()) else real())
+    text = _write()["text"]
+    assert text["sources"][0]["found"] == "no" and any("not found" in f for f in text["faults"])
+    with db.connect() as conn:
+        assert "contract" not in {r[0] for r in conn.execute("SELECT document_id FROM letter_reply_papers")}
+
+
+@pytest.mark.parametrize("place", ["[COMPANY to fill in: date, see S1]", "[COMPANY to fill in: date [S1]]", "[COMPANY to fill in: name [and title]]", "[COMPANY: fill in the date; S1]",
+                                   "[To be filled in by COMPANY]", "[TBC]", "[date, S1]", "[COMPANY to fill in: steel grade S355]", "dated ____", "[COMPANY to fill in: the date", "(COMPANY to fill in: date)", "by ____"])  # fmt: skip
+def test_an_empty_place_in_any_shape_holds_the_approval(ai, place):
+    ai[1][:] = [_said(f"CONTRACTOR sends them first. [S1]\n\n2. COMPANY answers {place}")]
+    text = _write()["text"]
+    assert text["blanks"]
+    with pytest.raises(HTTPException, match="fill in"):
+        api.approve_draft(KEY, api.ApproveIn(version=1, settled=True), ALL())
+
+
+def test_a_choice_written_among_the_notes_still_holds_the_approval_and_words_round_the_form_do_no_harm(ai):
+    ai[1][:] = ["Here it is:\n```json\n" + _said(notes=["**Decide first:** Who pays?", "Procurement must decide first who orders."]) + "\n```"]
+    text = _write()["text"]
+    assert text["decide"] == ["Who pays?"] and text["notes"] == ["Procurement must decide first who orders."]
+    with pytest.raises(HTTPException, match="Settle"):
+        api.approve_draft(KEY, api.ApproveIn(version=1), ALL())
+
+
+def test_heading_words_in_the_letters_own_text_cut_nothing(ai):
+    letter = "COMPANY answers. [S1]\n\nFindings:\n1. The list is short.\n\nNotes:\n2. The date is open."
+    ai[1][:] = [_said(letter)]
+    assert _write()["text"]["letter"] == letter
+
+
+def test_no_source_mark_reaches_the_contractors_file_and_each_reference_has_its_line(ai):
+    ai[1][:] = [_said("CONTRACTOR sends them first ([S1, S1]).", subject="Pump data sheets [S1]", references=[f"{MINE}00009 [S1, p. 2]", f"{MINE}00015, dated 4 November 2031"])]
+    text = _write()["text"]
+    assert text["subject"] == "Pump data sheets" and text["references"] == [f"{MINE}00009", f"{MINE}00015, dated 4 November 2031"]
+    api.edit_draft(KEY, api.TextIn(version=1, subject="Data sheets", references=["Letter 9 [s1]", ""], letter="They come first [s1] [S 1]."), ALL())
+    assert api.get_draft(KEY, ALL())["text"]["references"] == ["Letter 9"]
+    assert "[" not in _words(api.get_draft_file(KEY, "letter", ALL()).body).replace("[COMPANY to fill in]", "")
+
+
+@pytest.mark.parametrize(("said", "findings", "result"), [
+    ("Wrong", ["A date. [S1]"], "wrong"), ("incomplete", ["A date. [S1]"], "incomplete"), ("right", [], "right"),
+    ("right", ["A date. [S1]"], "unclear"), ("partly right", [], "unclear"), (None, [], "unclear"),
+])  # fmt: skip
+def test_a_result_is_never_guessed_as_right(ai, said, findings, result):
+    _paper("o14", "XYZ-AB-PKG9-L-0014-31.pdf", _out())
+    letters.read_files()
+    ai[1][:] = [_said(result=said, why="One date.", findings=findings)]
+    text = _write(OURS)["text"]
+    assert text["result"] == result and _row(OURS)["draft"] == result
+    assert any("no clear result" in f for f in text["faults"]) == (result == "unclear")
+
+
+def test_a_number_of_an_earlier_text_proves_nothing_the_second_time(ai):
+    ai[1][:] = [_said("COMPANY pays 4,711 dollars. [S1]")]
+    _write()
+    text = _write(remark="Shorter.")["text"]
+    assert "4,711" in ai[0][1][1] and any("4,711" in f for f in text["faults"])
+
+
+def test_a_blocked_letter_and_a_text_resting_on_a_blocked_paper_stay_here(ai, monkeypatch):
+    from app import claude_approved, letter_log
+
+    _paper("d16", f"{MINE}00016.pdf", _in("00016", "A SECRET VALVE MATTER"))
+    letters.read_files()
+    rows, _left = letter_log.read(_log((f"{MINE}00077", None, None, "ONLY IN THE LOG", None, None, None, None, None, "Open"), sheet="IN"))
+    letters.load_log(rows, None)
+    _write()
+    blocked = {"d16"}
+    real = claude_approved.refusal
+    monkeypatch.setattr(claude_approved, "refusal", lambda: ("BLOCKED", "no") if blocked & set(claude_approved.carried() or ()) else real())
+    _write(remark="Shorter.")
+    assert "SECRET" not in ai[0][1][1] and "00016" not in ai[0][1][1] and "ONLY IN THE LOG" not in ai[0][1][1]
+    blocked.add("contract")
+    _write(remark="Shorter still.")
+    assert "Shorter still." in ai[0][2][1] and "COMPANY does not send the data sheets." not in ai[0][2][1]
+
+
+def test_of_two_copies_only_the_words_of_the_one_that_may_go_out_are_named(ai, monkeypatch):
+    from app import claude_approved
+
+    _paper("a16", f"{MINE}00016 old.pdf", _in("00016", "A SECRET VALVE MATTER"))
+    _paper("b16", f"{MINE}00016.pdf", _in("00016", "VALVE DATA"))
+    letters.read_files()
+    real = claude_approved.refusal
+    monkeypatch.setattr(claude_approved, "refusal", lambda: ("BLOCKED", "no") if "a16" in (claude_approved.carried() or ()) else real())
+    _write()
+    assert "SECRET" not in ai[0][0][1]
+
+
+def test_an_attachment_already_sent_is_named(ai):
+    _paper("a15", f"{MINE}00015 attachment.pdf", "Invented list of pumps.")
+    letters.read_files()
+    _write()
+    assert "ITS ATTACHMENTS HELD (document ids): a15" in ai[0][0][1]
+
+
+def test_when_the_allowance_is_used_up_the_line_ends_and_each_letter_says_so(ai):
+    _paper("d16", f"{MINE}00016.pdf", _in("00016", "REQUEST FOR VALVE DATA"))
+    letters.read_files()
+    ai[1][:] = [claude_session.Answer(ended=claude_session.USED_UP)]
+    api.write_letters(api.WriteIn(which="open"), ALL())
+    _done()
+    assert len(ai[0]) == 1 and {_row()["draft"], _row(f"{MINE}16")["draft"]} == {"failed"}
+    said = api.get_draft(f"{MINE}16", ALL())["failed"]
+    assert "the AI's allowance is used up" in said and "Claude" not in said
+
+
+def test_every_reason_is_said_in_the_apps_own_words():
+    reasons = [v for k, v in vars(claude_session).items() if k.isupper() and isinstance(v, str) and " " in v and k not in ("KEPT_BACK",)]
+    assert [w for w in reasons if "claude" in letter_reply._WHY.get(w, w).lower() and w in (*letter_reply._WHY, *letter_reply._ENDS_ALL)] == []
+
+
+def test_a_right_taken_back_while_the_letter_waits_stops_it(ai, monkeypatch):
+    monkeypatch.setattr(access, "scope_for_user", lambda uid: access.AccessScope(user_id=uid, allowed_document_ids=frozenset({"d15", "contract"}), unrestricted=False))
+    letter_reply.start([_row()], "u9")
+    _done()
+    assert ai[0] == [] and "only an administrator" in letter_reply._failed[KEY]
+
+
+def test_a_point_parted_into_fields_loses_none_of_them(ai):
+    ai[1][:] = [_said(decide=[{"question": "Who pays?", "for COMPANY": "7.1.9"}], notes="Keep a copy.", references=[{"n": 1, "number": "Letter 9", "document_id": "d9", "date": "4 November 2031"}])]
+    text = _write()["text"]
+    assert text["decide"] == ["question: Who pays?; for COMPANY: 7.1.9"] and text["notes"] == ["Keep a copy."] and text["references"] == ["Letter 9; 4 November 2031"]
+
+
+def test_of_two_answers_the_last_counts_and_words_beside_it_hold_the_approval(ai):
+    ai[1][:] = [_said("The first one. [S1]") + "\nI was wrong, so here it is again:\n" + _said("The second one (S1).", decide=["Who pays?"]) + "\nI could not verify the date in the contractor's letter, so a person has to look at it."]
+    text = _write()["text"]
+    assert text["letter"] == "The second one [S1]." and text["decide"] == ["Who pays?"] and any("could not verify the date" in f for f in text["faults"])
+
+
+def test_nothing_is_saved_or_approved_while_the_ai_writes_that_letter(ai):
+    _write()
+    ai[1][:] = [lambda _reader, stop: stop.wait(10) and claude_session.Answer(ended=claude_session.STOPPED)]
+    api.write_draft(KEY, api.RemarkIn(remark="Shorter."), ALL())
+    for call in (lambda: api.approve_draft(KEY, api.ApproveIn(version=1, settled=True), ALL()), lambda: api.edit_draft(KEY, api.TextIn(version=1, subject="A", references=[], letter="B"), ALL())):
+        with pytest.raises(HTTPException, match="working on this letter"):
+            call()
+    api.stop_draft(KEY, ALL())
+    _done()
+    assert api.approve_draft(KEY, api.ApproveIn(version=1, settled=True), ALL())["text"]["approved_at"]
+
+
+@pytest.mark.parametrize("after", ["Clause 7.1.9 could not be verified.", json.dumps({"subject": "A", "letter": "The corrected one."})])
+def test_a_short_remark_or_half_a_correction_beside_the_answer_is_said(ai, after):
+    ai[1][:] = [f"Here is the letter:\n{_said()}\n{after}"]
+    faults = _write()["text"]["faults"]
+    assert len(faults) == 1 and "beside its answer" in faults[0] and "Here is" not in faults[0].split(":")[0]
+
+
+def test_marks_in_round_brackets_are_read_and_what_stays_is_said(ai):
+    ai[1][:] = [_said("They come first (S1; S1). See the sheet (S7, page 2).")]
+    text = _write()["text"]
+    assert text["letter"].startswith("They come first [S1].") and any("(S7, page 2)" in f for f in text["faults"])
+
+
+@pytest.mark.parametrize("beside", ["The duty could not be verified.", "This letter must not go out.", "The answer is only half of it:"])
+def test_a_remark_that_begins_like_a_heading_is_still_said(ai, beside):
+    ai[1][:] = [f"{beside}\n{_said()}"]
+    assert any(beside in f for f in _write()["text"]["faults"])
+
+
+@pytest.mark.parametrize("beside", ["Here is the corrected letter:", "Below is the JSON object:", ""])
+def test_plain_words_of_handing_over_hold_nothing(ai, beside):
+    ai[1][:] = [f"{beside}\n{_said()}"]
+    assert _write()["text"]["faults"] == []
+
+
+def test_a_grade_of_steel_is_no_source_mark(ai):
+    ai[1][:] = [_said("CONTRACTOR uses plate (S355) and sends the sheets first (S1).")]
+    assert _write()["text"]["letter"] == "CONTRACTOR uses plate (S355) and sends the sheets first [S1]."
+
+
+def test_a_reference_given_in_fields_shows_no_field_name(ai):
+    ai[1][:] = [_said(references=[{"number": f"{MINE}00015", "date": "4 November 2031"}])]
+    assert _write()["text"]["references"] == [f"{MINE}00015; 4 November 2031"]
+
+
+def test_letters_on_one_matter_are_written_with_the_others_text_in_view(ai, monkeypatch):
+    _paper("o14", "XYZ-AB-PKG9-L-0014-31.pdf", _out())
+    letters.read_files()
+    ai[1][:] = [_said("COMPANY answers by [COMPANY to confirm: 9 December 2031]. [S1]", decide=["Which date?"])]
+    assert "[COMPANY to confirm: 9 December 2031]" in _write()["text"]["blanks"]
+    ours = next(r for r in api._list(ALL())["rows"] if r["side"] == "out")["letter"]
+    _write(ours)
+    task = ai[0][-1][1]
+    assert "ON THE SAME MATTER" in task and "9 December 2031" in task and "Which date?" in task and "ON THE SAME MATTER" not in ai[0][0][1]
+    refused = letter_reply.Gate._refused
+    monkeypatch.setattr(letter_reply.Gate, "_refused", staticmethod(lambda ids: "contract" in ids or refused(ids)))
+    _write(ours, "Shorter.")
+    assert "ON THE SAME MATTER" not in ai[0][-1][1]  # a paper it rests on may no longer go out
+
+
+def test_a_number_in_another_text_of_the_app_proves_nothing(ai):
+    _paper("o14", "XYZ-AB-PKG9-L-0014-31.pdf", _out())
+    letters.read_files()
+    ai[1][:] = [_said("It costs 4,711 dollars. [S1]")]
+    _write()
+    ours = next(r for r in api._list(ALL())["rows"] if r["side"] == "out")["letter"]
+    assert any("4,711" in f for f in _write(ours)["text"]["faults"])
+
+
+@pytest.fixture
+def mailbox(monkeypatch):
+    """The owner of the mailbox is an administrator; a letter of ours is held, so that the app knows the two sides."""
+    from app import technical_queries
+
+    technical_queries.ensure_schema()
+    _paper("o14", "XYZ-AB-PKG9-L-0014-31.pdf", _out(reference=f"Contractor Letter {MINE}00099, dated 4th November 2031"))
+    letters.read_files()
+    with db.connect() as conn:
+        conn.execute("INSERT INTO users(id,email,display_name,password_hash,created_at) VALUES ('u','a@b.invalid','U','x','t')")
+        conn.execute("INSERT INTO gmail_mailboxes(id,owner_user_id,email,last_history_id,connection_state,connected_at,updated_at) VALUES ('m','u','a@b.invalid','1','active','t','t')")
+    monkeypatch.setattr(letter_reply.access, "scope_for_user", lambda _u: ALL())
+    monkeypatch.setattr(letter_reply.technical_query_inbox, "today", lambda: date(2031, 11, 6))
+
+
+def _mail(at="2031-11-05T08:00:00+00:00", n="p1"):
+    with db.connect() as conn:
+        letters.ensure(conn)
+        conn.execute("INSERT OR REPLACE INTO letter_mail(letter,reference,mailbox_id,provider_message_id,received_at,subject,body,left_out,raw_hash,raw_ref,kept_at) VALUES (?,?,?,?,?,?,?,'[]','h','r','t')",
+                     (KEY, f"{MINE}00015", "m", n, at, "Letter", "Please find attached."))
+
+
+def test_a_new_letter_from_the_mail_is_answered_by_itself_once(ai, mailbox):
+    assert letter_reply.for_new_letters() == 0  # loaded by hand: a person presses
+    _mail()
+    assert letter_reply.for_new_letters() == 1
+    _done()
+    with db.connect() as conn:
+        assert tuple(conn.execute("SELECT version, made_by FROM letter_replies").fetchone()) == (1, "u")
+        conn.execute("UPDATE letter_replies SET document_id='contract'")  # its file was replaced: a text is still there
+    assert letter_reply.for_new_letters() == 0
+
+
+def test_an_old_letter_that_is_mailed_again_starts_nothing(ai, mailbox, monkeypatch):
+    _mail("2020-01-01T08:00:00+00:00")
+    _mail(n="p2")
+    assert letter_reply.for_new_letters() == 0
+    with db.connect() as conn:
+        conn.execute("DELETE FROM letter_mail WHERE provider_message_id='p1'")
+    monkeypatch.setattr(letter_reply, "FRESH_DAYS", 1)  # the letter itself is two days old
+    assert letter_reply.for_new_letters() == 0
+
+
+def test_a_new_letter_waits_for_its_attachment(ai, mailbox):
+    _mail()
+    _paper("a15", f"{MINE}00015 Attachment 1.pdf", "The list.")
+    with db.connect() as conn:
+        conn.execute("UPDATE documents SET status='processing' WHERE id='a15'")
+    assert letter_reply.for_new_letters() == 0
+    with db.connect() as conn:
+        conn.execute("UPDATE documents SET status='ready' WHERE id='a15'")
+    letters.read_files()
+    assert letter_reply.for_new_letters() == 1
+    _done()
+    assert "ITS ATTACHMENTS HELD (document ids): a15" in ai[0][0][1]
+
+
+@pytest.mark.parametrize("why", ["no right", "switched off", "stopped", "failed"])
+def test_a_new_letter_is_not_begun(ai, mailbox, monkeypatch, why):
+    _mail()
+    if why == "no right":
+        monkeypatch.setattr(letter_reply.access, "scope_for_user", lambda _u: access.AccessScope(user_id="u", allowed_document_ids=frozenset()))
+    elif why == "switched off":
+        with db.connect() as conn:
+            conn.execute("UPDATE users SET is_active=0")
+    elif why == "stopped":
+        letter_reply.stop(KEY)
+    else:
+        letter_reply._fail(letter_reply.Job(KEY, "reply", "d15", None, "u"), "no letter")
+        monkeypatch.setattr(letter_reply, "_failed", {})  # as after a restart
+    assert letter_reply.for_new_letters() == 0 and ai[0] == []
+
+
+def test_an_account_switched_off_while_the_letter_waits_ends_it(ai, mailbox, monkeypatch):
+    with db.connect() as conn:
+        conn.execute("UPDATE users SET is_active=0")
+    with pytest.raises(letter_reply.technical_query_direct.NotWritten, match="administrator"):
+        letter_reply._write(letter_reply.Job(KEY, "reply", "d15", None, "u"))
+
+
+def test_a_letter_of_ours_that_was_sent_goes_before_the_apps_correction_of_it(ai):
+    _paper("o14", "XYZ-AB-PKG9-L-0014-31.pdf", _out())
+    letters.read_files()
+    ours = next(r for r in api._list(ALL())["rows"] if r["side"] == "out")["letter"]
+    ai[1][:] = [_said("COMPANY agrees to pay. [S7]", result="wrong", why="It pays.", findings=["It pays. [S1]"])]
+    _write(ours)
+    assert "TO CHECK, NOT SHOWN AS SENT" in ai[0][-1][1]
+    _write()
+    assert "The text of COMPANY letter XYZ-AB-PKG9-L-0014-31, a draft, not sent:" in ai[0][-1][1] and "Not proven in it:\n- The words behind source S7" in ai[0][-1][1]
+    from app import letter_log
+
+    rows, _left = letter_log.read(_log(("XYZ-AB-PKG9-L-0014-31", None, None, "Response", None, None, None, None, None, "Closed"), sheet="OUT"))
+    letters.load_log(rows, None)
+    _write()
+    assert "XYZ-AB-PKG9-L-0014-31 WAS SENT" in ai[0][-1][1] and "(Wrong: It pays.)" in ai[0][-1][1]
+    _write(ours)
+    assert "TO CHECK, SHOWN AS SENT" in ai[0][-1][1]
+
+
+def test_a_field_nobody_asked_for_is_said_and_a_place_in_round_brackets_holds(ai):
+    ai[1][:] = [_said("Send it by (COMPANY to confirm: 9 December 2031). [S1]", summary="It must not go out.")]
+    text = _write()["text"]
+    assert any("It must not go out." in f for f in text["faults"]) and text["blanks"] == ["(COMPANY to confirm: 9 December 2031)"]
+    ai[1][:] = [_said("CONTRACTOR writes again (COMPANY to confirm receipt in 3 days). [S1]")]
+    assert _write()["text"]["blanks"] == []
+
+
+@pytest.mark.parametrize(("letter", "notes", "result", "said"), [
+    ("COMPANY sends the data sheet.", [], "right", ""),
+    ("Totally different words, COMPANY pays within seven days.", [], "right", "other words"),
+    ("COMPANY sends the data sheet.", ["Since then: CONTRACTOR withdrew it."], "unclear", "no clear result"),
+])
+def test_right_holds_only_for_companys_own_words_that_nothing_overtook(ai, letter, notes, result, said):
+    _paper("o14", "XYZ-AB-PKG9-L-0014-31.pdf", _out())
+    letters.read_files()
+    ours = next(r for r in api._list(ALL())["rows"] if r["side"] == "out")["letter"]
+    ai[1][:] = [_said(letter, result="right", why="It holds.", findings=[], notes=notes)]
+    text = _write(ours)["text"]
+    assert text["result"] == result and (said in " ".join(text["faults"]) if said else text["faults"] == [])
+
+
+def test_points_a_person_settled_are_not_open_again_for_the_next_letter(ai):
+    _paper("o14", "XYZ-AB-PKG9-L-0014-31.pdf", _out())
+    letters.read_files()
+    ai[1][:] = [_said(decide=["Who pays?"])]
+    _write()
+    api.approve_draft(KEY, api.ApproveIn(version=1, settled=True), ALL())
+    _write(next(r for r in api._list(ALL())["rows"] if r["side"] == "out")["letter"])
+    assert "approved by a person" in ai[0][-1][1] and "Who pays?" not in ai[0][-1][1]
+
+
+def test_a_fault_of_the_database_while_a_failure_is_noted_does_not_end_the_line(ai, monkeypatch):
+    monkeypatch.setattr(letter_reply, "_leave", lambda _x: 1 / 0)
+    ai[1][:] = ["no letter", _said()]
+    assert _write()["failed"] and letter_reply._worker is None
+    assert _write()["text"]["version"] == 1
+
+
+def test_a_persons_name_in_a_letter_stays_as_it_is():
+    from app import ai_words
+
+    body = json.dumps({"text": {"letter": "Claude signs it.", "faults": ["Claude stopped"]}}).encode()
+    got = json.loads(ai_words._json(body, ai_words._own_words("/api/letters/x/draft")))
+    assert got["text"]["letter"] == "Claude signs it." and "Claude" not in got["text"]["faults"][0]

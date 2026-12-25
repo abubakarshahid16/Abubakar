@@ -4,7 +4,7 @@ import { Small } from "../kit/Kit";
 import { Band, Insight, PairBars, ProgressRows } from "../kit/KitInsight";
 import { Decisions, OpenBar, Pair } from "../kit/KitManager";
 import { PaperSign } from "../kit/PaperSign";
-import { calmTitle, dateDoubtful, KIND_ORDER, KINDS, letterWord, plural, shortNumber, shows, tasks, trend, weeks, whoHas, type LetterFilter, type Task } from "./letterWords";
+import { calmTitle, dateDoubtful, KIND_ORDER, KINDS, letterWord, plural, shortNumber, shows, tasks, trend, unsentReplies, weeks, whoHas, type LetterFilter, type Task } from "./letterWords";
 
 const of = (rows: Letter[], f: LetterFilter) => rows.filter((x) => shows(f, x)).length;
 
@@ -12,6 +12,8 @@ const of = (rows: Letter[], f: LetterFilter) => rows.filter((x) => shows(f, x)).
 function writtenWords(rows: Letter[]): string {
   const late = rows.filter((x) => x.days_late > 0).length;
   const past = late === 0 ? "" : late === rows.length ? (late === 1 ? ", and it is past the date" : ", and all of them are past the date") : `, and ${late} of them ${late === 1 ? "is" : "are"} past the date`;
+  const replies = unsentReplies(rows);
+  if (replies !== null && replies < rows.length) return `${rows.length} more wait only for ${replies === 1 ? "one reply of ours, which is" : `${replies} replies of ours, which are`} written but not signed and sent. The contractor still has no answer${past}.`;
   return `${rows.length === 1 ? "1 more has a written reply" : `${rows.length} more have a written reply`} that is not signed and sent. The contractor still has no answer${past}.`;
 }
 
@@ -38,8 +40,8 @@ function gain(t: Task, late: number, writtenLate: boolean): string {
 }
 
 export function LettersFirst({ rows, mayName, onKind, onFilter, onOpen }: { rows: Letter[]; mayName: boolean; onKind: (kind: LetterKind) => void; onFilter: (f: LetterFilter) => void; onOpen: (letter: string) => void }) {
-  const all = tasks(rows), confirm = rows.filter((x) => shows("confirm", x)), written = of(rows, "written"), late = of(rows, "late");
-  const then = [...(written > 0 ? [{ key: "written", title: `Get ${plural(written, "written reply", "written replies")} signed and sent`, onOpen: () => onFilter("written") }] : []),
+  const all = tasks(rows), confirm = rows.filter((x) => shows("confirm", x)), writtenRows = rows.filter((x) => shows("written", x)), written = writtenRows.length, replies = unsentReplies(writtenRows) ?? written, late = of(rows, "late");
+  const then = [...(written > 0 ? [{ key: "written", title: `Get ${plural(replies, "written reply", "written replies")} signed and sent${replies < written ? `: that answers ${written} letters` : ""}`, onOpen: () => onFilter("written") }] : []),
     ...all.slice(3).map((t) => ({ key: t.kind, title: `${plural(t.letters.length, "letter")} ${KINDS[t.kind].about}`, onOpen: () => onKind(t.kind) })),
     ...(confirm.length > 0 ? [{ key: "confirm", title: confirm.length === 1 ? "1 found reply to confirm" : `${confirm.length} found replies to confirm`, onOpen: () => onFilter("confirm") }] : [])];
   if (all.length + then.length === 0) return null;

@@ -1,0 +1,188 @@
+/** The reply the app writes to a letter, and its check of ours (owner, 25 Dec 2026). Invented letters; the server is mocked. */
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { Letter, LetterDraft, Letters, LetterText } from "../../api/letters";
+
+const api = vi.hoisted(() => ({ list: vi.fn(), draft: vi.fn(), write: vi.fn(), stopDraft: vi.fn(), edit: vi.fn(), approve: vi.fn(), writeAll: vi.fn() }));
+vi.mock("../../api/letters", async (original) => ({ ...(await original<object>()), lettersApi: api }));
+import { LetterReplyPart, WriteTheLetters } from "./LetterReply";
+
+const letter = (more: Partial<Letter> = {}) => ({ letter: "99001-ABCDE-XYZ-L-15", side: "in", state: "No reply yet", document_id: "d15", unread: false, draft: null, ...more }) as Letter;
+const TEXT: LetterText = {
+  version: 2, subject: "Site access", references: ["Letter 9"], letter: "COMPANY agrees to the visit [S1].\n\n1. The list is missing [S2].", result: null, verdict: null, findings: [], decide: [], notes: ["Ask the gate [S1]."],
+  sources: [{ n: 1, document_id: "c1", name: "Invented Terms", page: 12, clause: "7.1", quote: "visits need a list", found: "yes", clause_seen: true }, { n: 2, document_id: null, name: "", page: 3, clause: "", quote: "x", found: "no", clause_seen: false }],
+  faults: [], blanks: [], by_person: false, made_at: "2031-12-20T08:00:00Z", made_by: null, seconds: 120, pages: 14, papers: 3, approved_at: null, approved_by: null,
+};
+const draft = (more: Partial<LetterDraft> = {}, text: Partial<LetterText> | null = {}): LetterDraft => ({ letter: "99001-ABCDE-XYZ-L-15", kind: "reply", step: null, pages_read: null, failed: null, text: text ? { ...TEXT, ...text } : null, ...more });
+const ok = (data: unknown) => Promise.resolve({ ok: true, data });
+const button = (name: string | RegExp) => screen.getByRole("button", { name }) as HTMLButtonElement;
+
+beforeEach(() => Object.values(api).forEach((f) => f.mockReset()));
+afterEach(() => { vi.useRealTimers(); });
+
+it("one press writes the reply, says how far it is, and can be stopped", async () => {
+  api.draft.mockImplementation(() => ok(draft({}, null)));
+  api.write.mockImplementation(() => ok(draft({ step: "writing", pages_read: 9 }, null)));
+  api.stopDraft.mockImplementation(() => ok(draft({}, null)));
+  render(<LetterReplyPart letter={letter()} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Write the reply" }));
+  expect(await screen.findByText(/9 pages read/)).toBeTruthy();
+  fireEvent.click(button("Stop"));
+  expect(await screen.findByRole("button", { name: "Write the reply" })).toBeTruthy();
+  expect(api.write).toHaveBeenCalledWith("99001-ABCDE-XYZ-L-15", undefined);
+});
+
+it("asks again while the AI writes, and shows the text when it is there", async () => {
+  vi.useFakeTimers();
+  api.draft.mockImplementationOnce(() => ok(draft({ step: "waiting" }, null))).mockImplementation(() => ok(draft()));
+  render(<LetterReplyPart letter={letter()} />);
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  expect(screen.getByText(/replies to TQs and CFCs go first/)).toBeTruthy();
+  await act(async () => { await vi.advanceTimersByTimeAsync(4100); });
+  expect(screen.getByRole("article", { name: "The reply" }).textContent).toContain("COMPANY agrees to the visit");
+  const calls = api.draft.mock.calls.length;
+  await act(async () => { await vi.advanceTimersByTimeAsync(20000); });
+  expect(api.draft.mock.calls.length).toBe(calls);
+});
+
+it("the list is read again when the letter moved on, and the letter when the list did, without going round", async () => {
+  const onMoved = vi.fn();
+  api.draft.mockImplementationOnce(() => ok(draft({}, null))).mockImplementation(() => ok(draft()));
+  const { rerender } = render(<LetterReplyPart letter={letter()} onMoved={onMoved} />);
+  await screen.findByRole("button", { name: "Write the reply" });
+  expect(onMoved).not.toHaveBeenCalled();
+  rerender(<LetterReplyPart letter={letter({ draft: "written" })} onMoved={onMoved} />);
+  expect((await screen.findByRole("article", { name: "The reply" })).textContent).toContain("Reference: Letter 9");
+  await waitFor(() => expect(onMoved).toHaveBeenCalledTimes(1));
+  expect(api.draft).toHaveBeenCalledTimes(2);
+});
+
+it("a source opens its page; one that was not found is said, never a link", async () => {
+  api.draft.mockImplementation(() => ok(draft()));
+  render(<LetterReplyPart letter={letter()} />);
+  const text = await screen.findByRole("article", { name: "The reply" });
+  expect(within(text).getByRole("link").getAttribute("href")).toBe("/api/documents/c1/original#page=12");
+  expect(text.textContent).toContain("(source 2 not found)");
+});
+
+it("open points hold the approval until a person says they are settled; a blank holds it for good", async () => {
+  api.draft.mockImplementation(() => ok(draft({}, { decide: ["Accept the date?"], faults: ["Source 2 was not found."] })));
+  api.approve.mockImplementation(() => ok(draft({}, { approved_at: "2031-12-20T09:00:00Z", approved_by: "AB" })));
+  const { unmount } = render(<LetterReplyPart letter={letter()} />);
+  expect((await screen.findByRole("button", { name: "Approve the words" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByLabelText("I have settled the 2 points above"));
+  fireEvent.click(button("Approve the words"));
+  expect(await screen.findByText(/Words approved by AB/)).toBeTruthy();
+  expect(api.approve).toHaveBeenCalledWith("99001-ABCDE-XYZ-L-15", 2, true);
+  unmount();
+  api.draft.mockImplementation(() => ok(draft({}, { decide: ["Accept the date?"], blanks: ["[COMPANY to fill in: the name]"] })));
+  render(<LetterReplyPart letter={letter()} />);
+  expect(await screen.findByText("Fill in (1)")).toBeTruthy();
+  expect(screen.getByText("the name")).toBeTruthy();
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(button("Approve the words").disabled).toBe(true);
+});
+
+it("a person's own words are saved on the text they read, and a refusal keeps them", async () => {
+  api.draft.mockImplementation(() => ok(draft()));
+  api.edit.mockImplementation(() => Promise.resolve({ ok: false, error: { message: "A newer text of this letter was written meanwhile." } }));
+  render(<LetterReplyPart letter={letter()} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Change the text" }));
+  fireEvent.change(screen.getByLabelText("The letter"), { target: { value: "COMPANY agrees." } });
+  fireEvent.change(screen.getByLabelText("Reference, one line each"), { target: { value: "Letter 9\n\nLetter 10 " } });
+  expect(screen.queryByText("Ask the AI to change it")).toBeNull();
+  fireEvent.click(button("Save the text"));
+  expect(await screen.findByText(/A newer text/)).toBeTruthy();
+  expect(api.edit).toHaveBeenCalledWith("99001-ABCDE-XYZ-L-15", 2, "Site access", ["Letter 9", "Letter 10"], "COMPANY agrees.");
+  expect((screen.getByLabelText("The letter") as HTMLTextAreaElement).value).toBe("COMPANY agrees.");
+  fireEvent.click(button("Cancel"));
+});
+
+it("a newer text that arrives while a person types takes none of their words", async () => {
+  api.draft.mockImplementationOnce(() => ok(draft())).mockImplementation(() => ok(draft({}, { version: 3, letter: "A newer letter." })));
+  const { rerender } = render(<LetterReplyPart letter={letter()} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Change the text" }));
+  fireEvent.change(screen.getByLabelText("The letter"), { target: { value: "My words." } });
+  rerender(<LetterReplyPart letter={letter({ draft: "written" })} />);
+  expect(await screen.findByText("A newer text was written meanwhile")).toBeTruthy();
+  expect((screen.getByLabelText("The letter") as HTMLTextAreaElement).value).toBe("My words.");
+  fireEvent.click(button("Cancel"));
+  expect(screen.getByRole("article", { name: "The reply" }).textContent).toContain("A newer letter.");
+});
+
+it("words not saved are still there after another letter was looked at, and gone after Cancel", async () => {
+  api.draft.mockImplementation(() => ok(draft()));
+  const first = render(<LetterReplyPart letter={letter()} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Change the text" }));
+  fireEvent.change(screen.getByLabelText("The letter"), { target: { value: "My words." } });
+  first.unmount();
+  const other = render(<LetterReplyPart letter={letter({ letter: "b" })} />);
+  expect((await screen.findByRole("article", { name: "The reply" })).textContent).toContain("COMPANY agrees");
+  other.unmount();
+  render(<LetterReplyPart letter={letter()} />);
+  expect((await screen.findByLabelText("The letter") as HTMLTextAreaElement).value).toBe("My words.");
+  fireEvent.click(button("Cancel"));
+  expect(screen.getByRole("article", { name: "The reply" }).textContent).toContain("COMPANY agrees");
+});
+
+it("a wish to the AI stays until a newer text has come", async () => {
+  api.draft.mockImplementation(() => ok(draft()));
+  api.write.mockImplementation(() => ok(draft({ step: "writing" })));
+  const first = render(<LetterReplyPart letter={letter()} />);
+  fireEvent.change(await screen.findByLabelText("What should be different?"), { target: { value: "Shorter." } });
+  fireEvent.click(button("Write it again"));
+  await screen.findByText("The AI is writing the reply");
+  first.unmount();
+  api.draft.mockImplementation(() => ok(draft({ step: "writing" })));
+  const second = render(<LetterReplyPart letter={letter()} />);
+  expect((await screen.findByLabelText("What should be different?") as HTMLTextAreaElement).value).toBe("Shorter.");
+  second.unmount();
+  api.draft.mockImplementation(() => ok(draft({}, { version: 3 })));
+  render(<LetterReplyPart letter={letter()} />);
+  expect((await screen.findByLabelText("What should be different?") as HTMLTextAreaElement).value).toBe("");
+});
+
+it("a check of our own letter says its verdict first, with the corrected letter", async () => {
+  api.draft.mockImplementation(() => ok(draft({ kind: "check" }, { result: "wrong", verdict: "Wrong: it turns the duty round.", findings: ["COMPANY provides the list [S1]."] })));
+  render(<LetterReplyPart letter={letter({ side: "out", state: null })} />);
+  expect(await screen.findByText("Wrong: it turns the duty round.")).toBeTruthy();
+  expect(screen.getByRole("article", { name: "The letter, corrected" })).toBeTruthy();
+});
+
+it("writes to every open letter that has none, and counts only those with a readable file", async () => {
+  const rows = [letter(), letter({ letter: "b", document_id: null }), letter({ letter: "c", draft: "written" }), letter({ letter: "d", side: "out", state: null })];
+  const onRead = vi.fn();
+  api.writeAll.mockImplementation(() => ok({ rows }));
+  const { rerender } = render(<WriteTheLetters letters={{ rows } as unknown as Letters} ours={false} onRead={onRead} />);
+  fireEvent.click(button("Write 1 reply"));
+  await waitFor(() => expect(onRead).toHaveBeenCalled());
+  expect(api.writeAll).toHaveBeenCalledWith("open");
+  rerender(<WriteTheLetters letters={{ rows: [letter({ draft: "writing" })] } as unknown as Letters} ours={false} onRead={onRead} />);
+  expect(screen.getByText("The AI is working on 1 letter")).toBeTruthy();
+  rerender(<WriteTheLetters letters={{ rows: [letter({ side: "out", draft: "wrong" })] } as unknown as Letters} ours onRead={onRead} />);
+  expect(screen.getByRole("link", { name: "All checks in one Word file" })).toBeTruthy();
+});
+
+it("a date the AI proposes stands open and is taken with one press", async () => {
+  api.draft.mockImplementation(() => ok(draft({}, { references: ["Letter 9 of [COMPANY to confirm: 9 December 2031]"], letter: "Send it by [COMPANY to confirm: 9\nDecember 2031]. [S1] Ask [COMPANY to fill in: name].", blanks: ["[COMPANY to confirm: 9 December 2031]", "[COMPANY to confirm: whether the papers were approved]"] })));
+  api.edit.mockImplementation(() => ok(draft({}, { version: 3 })));
+  render(<LetterReplyPart letter={letter()} />);
+  expect(await screen.findByText("Fill in (2)")).toBeTruthy();
+  expect(screen.getAllByRole("button", { name: /^Use / })).toHaveLength(1);
+  fireEvent.click(button("Use 9 December 2031"));
+  await waitFor(() => expect(api.edit).toHaveBeenCalledWith("99001-ABCDE-XYZ-L-15", 2, "Site access", ["Letter 9 of 9 December 2031"], "Send it by 9 December 2031. [S1] Ask [COMPANY to fill in: name]."));
+});
+
+it("a wish the AI did not finish is still there after a person saved another text", async () => {
+  const other = "99001-ABCDE-XYZ-L-77";
+  api.draft.mockImplementation(() => ok(draft()));
+  api.write.mockImplementation(() => ok(draft({ failed: "The AI did not finish this letter." })));
+  const { unmount } = render(<LetterReplyPart letter={letter({ letter: other })} />);
+  fireEvent.change(await screen.findByLabelText("What should be different?"), { target: { value: "Shorter, please" } });
+  fireEvent.click(button("Write it again"));
+  await screen.findByText("The AI did not finish this letter.");
+  unmount();
+  api.draft.mockImplementation(() => ok(draft({}, { version: 3, by_person: true })));
+  render(<LetterReplyPart letter={letter({ letter: other })} />);
+  expect((await screen.findByLabelText("What should be different?") as HTMLTextAreaElement).value).toBe("Shorter, please");
+});

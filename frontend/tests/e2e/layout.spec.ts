@@ -160,11 +160,11 @@ test("the Dashboard's bars show every figure at any width, beside the assistant 
   await page.setViewportSize({ width: 1290, height: 740 });
   await page.goto("/dashboard");
   await page.getByText("Show every step of every kind of work").click();
-  await expect(page.locator(".kit-open-bar .kit-portion")).toHaveCount(3);
+  await expect(page.locator(".kit-figure__value")).toHaveCount(4);
   await expect(page.locator(".kit-work__bar .kit-portion")).toHaveCount(7, { timeout: 20_000 });
-  const cut = () => page.locator(".kit-work__bar, .kit-open-bar").evaluateAll((bars) => bars.flatMap((bar) => {
+  const cut = () => page.locator(".kit-work__bar, .kit-figure").evaluateAll((bars) => bars.flatMap((bar) => {
     const end = bar.getBoundingClientRect().right;
-    return [...bar.querySelectorAll<HTMLElement>(".kit-portion")].filter((e) => e.scrollWidth > e.clientWidth || e.getBoundingClientRect().right > end + 1).map((e) => e.textContent);
+    return [...bar.querySelectorAll<HTMLElement>(".kit-portion, .kit-figure > span:not(.kit-figure__share), .kit-figure > strong")].filter((e) => e.scrollWidth > e.clientWidth || e.getBoundingClientRect().right > end + 1).map((e) => e.textContent);
   }));
   const at = async (width: number, panel: string | null) => {
     await page.setViewportSize({ width, height: 740 });
@@ -184,7 +184,7 @@ test("the measure sees the fault it was written for", async ({ page }) => {
   await page.goto("/dashboard");
   await expect(page.getByText("Connected", { exact: true })).toBeAttached({ timeout: 20_000 });
   await page.waitForTimeout(2_000);
-  await page.addStyleTag({ content: "main { max-height: 340px } main > * { min-height: 2000px } main p { margin-top: -16px !important }" });
+  await page.addStyleTag({ content: "main { max-height: 340px } main > * { min-height: 2000px } main p, main h3 { margin-top: -16px !important }" });
   const got = (await faults(page)).join("\n");
   expect(got).toContain("the menu stands from");
   expect(got).toContain("is drawn over");

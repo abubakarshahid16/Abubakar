@@ -8,12 +8,12 @@ import { dashboardInsight, type Insight } from "../../api/dashboardInsight";
 import type { WorkKind } from "../../api/dashboardWork";
 import { loads, peopleTitle, standardsTitle, trendTitle } from "./insightWords";
 import type { Target } from "./needsYou";
-import { WhoAndWhy } from "./WhoAndWhy";
+import { NamedMost, WhoHasIt } from "./WhoAndWhy";
 
 const kind = (id: string, label: string, app: number, engineer = 0, record = 0) => ({ id, label, stages: { app, engineer, send: 0, record, done: 9 } }) as unknown as WorkKind;
 const KINDS = [kind("TQ", "Technical queries", 1, 1), kind("CFC", "CFCs", 4), kind("submittal", "Submittals", 0, 0, 3), { id: "letter", label: "Letters", stages: null } as unknown as WorkKind];
 const FIGURES: Insight = {
-  people: { TQ: "A. Example" }, may_name: true,
+  people: { TQ: "A. Example" }, may_name: true, accounts: ["B. Example", "C. Example"],
   standards: { naming: 3, of: 7, unread: 0, closed: 0, rows: [{ standard: "API 610", held: false, queries: [{ id: "q1", ref: "INV-TQ-0001", kind: "TQ" }, { id: "q2", ref: "INV-TQ-0002", kind: "TQ" }] }] },
 };
 const week = (from: string, received: number, answered?: number) => ({ from, received, approved: 0, answered });
@@ -28,13 +28,14 @@ const serve = (answer: (url: string) => { status: number; body: unknown }) => vi
 function Page({ brief: b, onOpen, naming }: { brief: DashboardBrief; onOpen: (to: Target) => void; naming?: string }) {
   const [figures, setFigures] = useState<Insight | null>(null);
   useEffect(() => { void dashboardInsight().then((r) => { if (r.ok) setFigures(r.data); }); }, []);
-  return <WhoAndWhy brief={b} figures={figures} onFigures={setFigures} naming={naming} onOpen={onOpen} />;
+  return <><WhoHasIt brief={b} figures={figures} onFigures={setFigures} naming={naming} /><NamedMost figures={figures} onOpen={onOpen} /></>;
 }
 afterEach(() => { vi.unstubAllGlobals(); calls.length = 0; });
 
 it("says for which open work nobody is named, and in plain words when all have a person", () => {
   const rows = loads(KINDS);
   expect(rows.map((r) => [r.id, r.open])).toEqual([["CFC", 4], ["TQ", 2]]); // nothing left, or steps nobody records: no row
+  expect(loads([{ id: "letter", label: "Letters", stages: null, answer_wanted: 3 } as unknown as WorkKind])).toEqual([{ id: "letter", label: "Letters", open: 3 }]); // letters that need a reply
   expect(peopleTitle(rows, FIGURES.people)).toBe("Nobody is named as responsible for CFCs");
   expect(peopleTitle([...rows, { id: "x", label: "X", open: 1 }], FIGURES.people)).toBe("Nobody is named for 2 of 3 kinds of open work");
   expect(peopleTitle(rows, {})).toBe("Nobody is named as responsible for the open work yet");
@@ -42,9 +43,9 @@ it("says for which open work nobody is named, and in plain words when all have a
 });
 
 it("says what came in and what was answered, each figure with its own word", () => {
-  expect(trendTitle([week("a", 3, 5)])).toBe("3 questions came in and 5 were answered so far this week");
-  expect(trendTitle([week("a", 1, 1)])).toBe("1 question came in and 1 was answered so far this week");
-  expect(trendTitle([week("a", 9, 9), week("b", 0, 0)])).toBe("No question came in and none was answered so far this week");
+  expect(trendTitle([week("a", 3, 5)])).toBe("3 questions came in and 5 replies were approved or recorded so far this week");
+  expect(trendTitle([week("a", 1, 1)])).toBe("1 question came in and 1 reply was approved or recorded so far this week");
+  expect(trendTitle([week("a", 9, 9), week("b", 0, 0)])).toBe("No question came in and no reply was approved so far this week");
   expect(standardsTitle({ rows: [], naming: 0, of: 7, unread: 0, closed: 0 })).toBe("No standard is named in more than one open question");
 });
 
@@ -53,6 +54,8 @@ it("an administrator names a person, and the page says it gives no access", asyn
   render(<Page brief={brief()} onOpen={() => undefined} />);
   fireEvent.click(await screen.findByRole("button", { name: "name a person for CFCs" }));
   expect(screen.getByText(/It gives nobody more access/)).toBeInTheDocument();
+  // the people with an account are offered; none is made up
+  expect([...document.querySelectorAll("#person-names option")].map((o) => o.getAttribute("value"))).toEqual(["B. Example", "C. Example"]);
   fireEvent.change(screen.getByLabelText("Who is responsible for CFCs?"), { target: { value: "B. Example" } });
   fireEvent.click(screen.getByRole("button", { name: "Save the name" }));
   expect(await screen.findByText("Every kind of work listed here has a responsible person")).toBeInTheDocument();
