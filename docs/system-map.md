@@ -467,6 +467,7 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `crs_by_contractor` | Owner order 11 Nov, owner answer (#805): on the contractor (issue) copy only, the rows held because a value is marked deferred (hold reason `deferred_marker`) are one query row naming every field with its tag, page and number; `crs_mapping.build_crs_rows` marks the rows, `crs_export.build_crs_view` folds them; the internal copy keeps one row per field; behind CRS_BY_CONTRACTOR_ONE_ROW_ENABLED |
 | `impossible_sign` | A value that should not be negative, printed negative, never gives a Pass; it becomes a Query (#1607) |
 | `dashboard_pool` | The dashboard's heavy reads on their own few threads, single-flight (order 84-1) |
+| `contract_duties` | Which papers a contract asks the contractor to hand over, read from its sentences by code: the name, the kind, the words that say by when |
 | `deliverables` | Revision-aware EPC deliverable and WBS records |
 | `disciplines` | Raw discipline spellings, and the canonical value they collapse to |
 | `doc_router` | The document-type router (W5b-02, #526) |
