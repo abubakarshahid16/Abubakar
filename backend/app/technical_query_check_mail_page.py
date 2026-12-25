@@ -17,14 +17,17 @@ from .sentence_guard import NOT_AN_ABBREVIATION
 _INK, _SOFT, _LINE, _NAVY, _QUIET = "#17242f", "#51606d", "#dfe5ea", "#12324a", "#f3f6f8"
 #: The titles over the parts of the reply, for the letter's own headings.
 DECISION, NEXT, INFO, BASIS = "What we decide and why", "What the contractor does next", "What the contractor must send", "What it rests on"
+COST = "Cost or time is named here"
 #: Per kind: the colour, its light ground, the words on top.
 _TONE = {"decide": ("#a14300", "#fff5ea"), "ready": ("#0f6b4f", "#ebf7f2")}
 _FONT = "font-family:'Segoe UI',Arial,Helvetica,sans-serif"
 #: Every table says its own text style: older mail programs do not pass it on to a table inside a table.
-_TEXT = f"{_FONT};font-size:15px;line-height:1.55;color:{_INK}"
+_TEXT = f"{_FONT};font-size:15px;line-height:1.55;color:{_INK};overflow-wrap:anywhere;word-break:break-word"
+#: A name that ends with a point inside a sentence: such an opening is not drawn strong, it may stop before its condition.
+_CUT_SHORT = re.compile(r"\b(?:incl|excl|min|max|approx|co|ltd|dr|mr|ms|eng|[a-z])\.$", re.IGNORECASE)
 _SENTENCE = re.compile(r"(?<=[.!?])" + NOT_AN_ABBREVIATION + r"[ \t]+(?=[A-Z\u201c\"(])")
 #: "Decide first:" goes, a value's own minus sign stays ("Decide first -5 or -10").
-_DECIDE_FIRST = re.compile(r"^\s*decide(?: this)?,? first(?:\s*[:.]\s*|\s*[,\u2013-]\s+)(?=\S)", re.IGNORECASE)
+_DECIDE_FIRST = re.compile(r"^\s*decide(?: this)?,? first(?:\s*[:.](?!\d)\s*|\s*[,\u2013-]\s+)(?=\S)", re.IGNORECASE)
 #: A question that lost its opening starts with a capital again; never a unit or a symbol ("mm", "pH").
 _OPENS = re.compile(r"(?:does|do|is|are|has|have|shall|should|may|can|will|must|which|what|who|whether|how|when|where|if|the|a|an)\b")
 _KIND = {"TQ": "TECHNICAL QUERY", "CFC": "CONFLICT FINDING CLARIFICATION"}
@@ -37,8 +40,8 @@ def _e(text: str) -> str:
 def _lead(text: str) -> str:
     """The first sentence strong, the rest as it is: a point opens with what is to be decided."""
     first, *rest = _SENTENCE.split(text, maxsplit=1)
-    if not rest and len(first) > 220:
-        return _e(first)
+    if len(first) > 220 or (rest and _CUT_SHORT.search(first)):
+        return _e(text)
     return f'<span style="font-weight:600">{_e(first)}</span>{" " + _e(rest[0]) if rest else ""}'
 
 
@@ -53,6 +56,10 @@ def _title(text: str) -> str:
 
 def _label(text: str) -> str:
     return f'<p style="margin:0 0 4px;font-size:12px;font-weight:600;color:{_SOFT}">{_e(text)}</p>'
+
+
+def _heading(text: str) -> str:
+    return f'<p style="margin:0 0 6px;font-size:15px;font-weight:700;color:{_NAVY}">{_e(text)}</p>'
 
 
 def _part(inner: str, top: int = 28) -> str:
@@ -75,21 +82,19 @@ def _small(lines: list[str], numbered: bool) -> str:
     return "".join(f'<p style="{style}">{_e(x)}</p>' for x in lines)
 
 
-def _is_cost(para: Any) -> bool:
-    """A paragraph of its own that opens with the position on cost or time. A numbered action that names a cost stays an action."""
+def _cost_part(para: Any) -> tuple[str, str]:
+    """(the sentences on cost or time that open the paragraph, the rest of it). A numbered action that names a cost stays an action."""
     from .technical_query_cost import is_open, states
 
-    text = para.text().strip()
-    first = _SENTENCE.split(text, maxsplit=1)[0]
-    return not para.prefix.strip() and (is_open(first) or states(first))
+    if para.prefix.strip() or any(r[1] for r in para.runs):
+        return "", para.text().strip()
+    said = _SENTENCE.split(para.text().strip())
+    n = next((k for k, x in enumerate(said) if not (is_open(x) or states(x))), len(said))
+    return " ".join(said[:n]), " ".join(said[n:])
 
 
-def _words(para: Any, lead: bool) -> str:
-    """The paragraph with its own bold words. `lead`: the decision a letter opens with is larger."""
-    if lead and not para.prefix.strip():
-        first, *rest = _SENTENCE.split(para.text().strip(), maxsplit=1)
-        if len(first) <= 260:
-            return f'<span style="display:block;margin:2px 0 8px;font-size:18px;line-height:1.4;font-weight:600;color:{_NAVY}">{_e(first)}</span>{" " + _e(rest[0]) if rest else ""}'
+def _words(para: Any) -> str:
+    """The paragraph with the letter's own bold words. No sentence is made larger: a condition or a refusal after it would look weaker."""
     return _e(para.prefix) + "".join(f"<b>{_e(r[0])}</b>" if r[1] and r[0].strip() else _e(r[0]) for r in para.runs)
 
 
@@ -100,12 +105,12 @@ def _blocks(paras: list[Any]) -> list[tuple[str, list[Any]]]:
     def plain(text: str) -> str:
         return " ".join(text.replace("*", "").split()).rstrip(":").lower()
 
-    titles = {plain(h[n]): title for h in HEADINGS.values() for n, title in enumerate((DECISION, NEXT, BASIS))}
-    info, out = plain(info_heading("")), [("", [])]
+    titles = {plain(h): title for h, title in zip(HEADINGS["contractor"], (DECISION, NEXT, BASIS), strict=True)} | {plain(info_heading("the contractor")): INFO}
+    own, out = {plain(h) for h in HEADINGS["interface"]}, [("", [])]
     for para in paras:
         text = para.text()
         said = plain(text) if len(text) <= 120 and not para.prefix and all(r[1] for r in para.runs if r[0].strip()) else ""
-        if title := titles.get(said) or (INFO if said.startswith(info) else ""):
+        if title := titles.get(said) or (text.strip().rstrip(":") if said in own or said.startswith(plain(info_heading(""))) else ""):  # a heading with words of its own keeps them
             out.append((title, []))
         elif text.strip():
             out[-1][1].append(para)
@@ -114,19 +119,18 @@ def _blocks(paras: list[Any]) -> list[tuple[str, list[Any]]]:
 
 def _letter(paras: list[Any]) -> str:
     """The reply as the contractor will read it: no word of it changed, left out or moved; its headings are said in a manager's words."""
-    rows, led = "", False
+    rows = ""
     for title, body in _blocks(paras):
         inner = ""
         for para in body:
-            if title != BASIS and _is_cost(para):
+            cost, rest = _cost_part(para) if title == NEXT else ("", "")
+            if cost:
                 inner += (f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="{_TEXT};margin:4px 0 12px"><tr><td bgcolor="{_QUIET}" style="background:{_QUIET};'
-                          f'border-radius:8px;padding:12px 14px">{_label("Cost and time")}{_words(para, False)}</td></tr></table>')  # fmt: skip
-                continue
-            lead = not led and title in ("", DECISION)
-            led = led or lead
+                          f'border-radius:8px;padding:12px 14px">{_label(COST)}{_e(cost)}</td></tr></table>')  # fmt: skip
             small = f"margin:0 0 6px;font-size:13px;line-height:1.5;color:{_SOFT}" if title == BASIS else "margin:0 0 10px"
-            inner += f'<p style="{small}">{_words(para, lead)}</p>'
-        rows += f'<tr><td style="padding:18px 20px 10px;{f"border-top:1px solid {_LINE}" if rows else ""}">{_label(title) if title else ""}{inner}</td></tr>'
+            if rest or not cost:
+                inner += f'<p style="{small}">{_e(rest) if cost else _words(para)}</p>'
+        rows += f'<tr><td style="padding:18px 20px 10px;{f"border-top:1px solid {_LINE}" if rows else ""}">{_heading(title) if title else ""}{inner}</td></tr>'
     return f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="{_TEXT};border:1px solid {_LINE};border-radius:8px">{rows}</table>'
 
 
@@ -148,6 +152,8 @@ def page(*, above: str, kind: str, name: str, ref_type: str, about: str, due: st
     if check:
         body += _part(_title("Look at these sentences first") + _numbered(check, _NAVY, _QUIET))
     body += _part(_title(f"The reply (version {version})") + _letter(paras))
+    if notes or papers:  # in the replies of 25 Dec 2026 these were more than half of the mail: said to be background, and still all there
+        body += _part(f'<div style="background:{_QUIET};border-radius:8px;padding:12px 16px;font-size:14px"><b>End of the reply.</b> The notes and papers below are for you, when you want to check a point.</div>')
     if notes:
         body += _part(_title("Notes for you, not for the contractor") + _small(notes, True))
     if papers:
