@@ -143,6 +143,7 @@ it("a reply that is there comes before the one the app could write, and a text t
   render(<LettersList />);
   const card = (await screen.findByRole("heading", { name: "Get 1 written reply signed and sent" })).closest("li")!;
   expect(card.textContent).toContain("Its text can't be read in the app: load the file first.");
+  expect(card.textContent).toContain('Our advice: Load the missing file first, at the end of this page under "Load letters or a newer log". Then check');
   fireEvent.click(within(card).getByRole("button", { name: "L-20" }));
   expect(screen.getByTestId("letters-written").getAttribute("aria-pressed")).toBe("true"); // the record and the list are the same letter's
   expect(subjects()).toEqual(["Matter 20"]);

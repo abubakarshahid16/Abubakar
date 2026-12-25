@@ -551,7 +551,7 @@ def shown(row: dict[str, Any]) -> dict[str, Any]:
     if now and now["document_id"] == row["document_id"]:
         out["text"] = {
             **{k: now["made"][k] for k in ("subject", "references", "letter", "result", "verdict", "findings", "decide", "notes", "sources", "faults", "blanks")},
-            "choices": letter_choices.cut_all(now["made"]["decide"]), "version": now["version"], "by_person": bool(now["by_person"]), "made_at": now["made_at"], "made_by": names.get(now["made_by"] or ""),
+            "choices": letter_choices.cut_all(now["made"]["decide"], by_person=bool(now["by_person"])), "version": now["version"], "by_person": bool(now["by_person"]), "made_at": now["made_at"], "made_by": names.get(now["made_by"] or ""),
             "seconds": now["seconds"], "pages": now["made"].get("pages", 0), "papers": now["made"].get("papers", 0),
             "approved_at": now["approved_at"], "approved_by": names.get(now["approved_by"] or "") or ("a person" if now["approved_at"] else None),
         }  # fmt: skip

@@ -138,7 +138,7 @@ def _papers(made: dict[str, Any], lines: list[str]) -> list[str]:
 def compose(row: dict[str, Any], kept: dict[str, Any], *, to: str, code: str) -> tuple[bytes, str]:
     """The finished message and its kind."""
     made, name = kept["made"], R._header(row["reference"], 80)
-    cut = letter_choices.cut_all([ai_words.written(x) for x in made["decide"]])
+    cut = letter_choices.cut_all([ai_words.written(x) for x in made["decide"]], by_person=bool(kept["by_person"]))
     decide, behind = [_said(c) for c in cut], [_behind(n, c) for n, c in enumerate(cut, 1) if c["more"]]
     check = [ai_words.written(x) for x in _checks(made)]
     notes = [ai_words.written(x) for x in made["notes"]]

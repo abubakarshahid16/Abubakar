@@ -54,6 +54,7 @@ def cut(text: str) -> Choice:
     return {"question": question, "yes": lines["yes"], "no": lines["no"], "more": more + parts, "agree": agree}
 
 
-def cut_all(decide: list[str]) -> list[Choice]:
-    """What is still open first, then what the letter already says."""
-    return sorted((cut(x) for x in decide), key=lambda c: c["agree"])
+def cut_all(decide: list[str], *, by_person: bool) -> list[Choice]:
+    """What is still open first, then what the letter already says. In words that a person changed, nobody knows whether it still says so."""
+    cuts = [cut(x) for x in decide]
+    return [{**c, "agree": False} for c in cuts] if by_person else sorted(cuts, key=lambda c: c["agree"])
