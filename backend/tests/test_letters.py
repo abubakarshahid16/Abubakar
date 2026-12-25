@@ -773,7 +773,7 @@ def test_who_may_not_open_a_letter_gets_nothing_of_it_from_the_assistant():
     """What the AI is given and what the panel opens with follow the person's own rights, on the real tables and with every file free to go to the AI."""
     from types import SimpleNamespace
 
-    from app import chat_analyst, chat_quick
+    from app import assistant_opening, chat_analyst, chat_quick
 
     _paper("d1", f"{MINE}00015.pdf", _in())
     letters.read_files()
@@ -786,4 +786,4 @@ def test_who_may_not_open_a_letter_gets_nothing_of_it_from_the_assistant():
     assert A + "00015" in given("u2", False, {"d1"}) and "00017" not in given("u2", False, {"d1"}) and "SECRET" not in given("u2", False, {"d1"})
     assert given("u3", False, set()) == ""
     nobody = access.AccessScope("u3", frozenset())
-    assert chat_quick.letters_wait(nobody) is None and A not in str(chat_quick.beside("letters", nobody))
+    assert assistant_opening._waiting(nobody, TODAY) == ([], []) and A not in str(chat_quick.beside("letters", nobody))
