@@ -44,6 +44,9 @@ export interface WorkKind {
   /** Letters, as their own page counts them: how many still need a reply, and how many open ones are late. Absent or null: not counted there. */
   answer_wanted?: number | null;
   answer_late?: number;
+  /** Letters whose reply is written and not sent (the contractor still waits), and how many of them are past their date. */
+  answer_written?: number;
+  answer_written_late?: number;
   /** Of those that wait for an engineer: the same paper already waits as a submittal or a review. */
   twice?: number;
   stopped: number;

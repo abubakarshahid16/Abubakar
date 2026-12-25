@@ -190,6 +190,9 @@ class WorkKindOut(BaseModel):
     #: Letters, as their own page counts them (null: it holds none yet): how many still need a reply, and how many of the open ones are late.
     answer_wanted: int | None = None
     answer_late: int = 0
+    #: Letters whose reply is written and not sent (the contractor still waits), and how many of them are past their date.
+    answer_written: int = 0
+    answer_written_late: int = 0
     #: Days left of every open one with a date, the longest late first (below 0: that many days late).
     days: list[int] = []
     page: str
