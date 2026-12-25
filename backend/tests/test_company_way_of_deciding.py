@@ -42,7 +42,7 @@ def test_the_nearest_matter_comes_first_and_a_stranger_stays_away(held):
     assert len(W.nearest("invented pump", None, most=1)) == 1
 
 
-@pytest.mark.parametrize("own", ["CFC-503", "cfc 00503", "CFC-90503", "CFC-503 Rev 1", "CFC No. 503", "CFC_503", "CFC No503", "CFC Ref. 503", "CFC-1225-503", "CFC\u2013503"])
+@pytest.mark.parametrize("own", ["CFC-503", "cfc 00503", "CFC-90503", "CFC-503 Rev 1", "CFC No. 503", "CFC_503", "CFC No503", "CFC Ref. 503", "CFC-1225-503", "CFC-1225 - 503", "CFC-1225_503", "CFC-1225\u2013503", "CFC\u2013503"])
 def test_no_query_ever_gets_the_answer_to_itself(held, own):
     held(ONE, SAME, not_for={"CFC-90503": ["CFC-00503"], "CFC-090503": ["CFC-777"]})
     text, given = W.examples(SAME["asks"], own, admin=True)

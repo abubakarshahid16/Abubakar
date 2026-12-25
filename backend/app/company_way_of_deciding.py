@@ -54,7 +54,7 @@ _read: tuple[tuple[str, int, int] | None, tuple[dict[str, dict[str, str]], dict[
 
 
 #: "CFC-501", "CFC No. 0501 Rev 1", "CFC_501", "TQs 500 and 501": every number of a query, however it is written.
-_NUMBERS = re.compile(r"(?<![^\W\d_])(TQ|CFC|IQ)s?[\W_]{0,3}(?:(?:no|nr|num|number|ref|reference|n\u00ba|n\u00b0)s?[\W_]{0,3})?(\d+(?:(?:-|\s?(?:,|and|&|/|to|or)\s?(?:and\s)?)\d+)*)", re.IGNORECASE)
+_NUMBERS = re.compile(r"(?<![^\W\d_])(TQ|CFC|IQ)s?[\W_]{0,3}(?:(?:no|nr|num|number|ref|reference|n\u00ba|n\u00b0)s?[\W_]{0,3})?(\d+(?:(?:\s?[-_.\u2010-\u2015]\s?|\s?(?:,|and|&|/|to|or)\s?(?:and\s)?)\d+)*)", re.IGNORECASE)
 
 
 def numbers_in(text: str) -> frozenset[str]:
