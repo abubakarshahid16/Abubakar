@@ -40,18 +40,18 @@ _QUESTION = re.compile(
 )
 #: The only words a covering text is made of. One word more, and somebody may be asking something: the e-mail stays with the questions.
 _COVER = frozenset(
-    ["a", "above", "acknowledge", "all", "an", "and", "attached", "attachment", "attachments", "company", "contractor", "copy", "dated", "dear", "document", "documents", "enclosed", "find", "file", "files", "following", "for", "forward", "forwarded", "from", "fw", "fwd", "good", "hello", "herewith", "hi", "hereby", "in", "is", "afternoon", "day", "evening", "kindly", "letter", "letters", "madam", "mentioned", "morning", "new", "no", "number", "of", "on", "our", "official", "pdf", "please", "re", "receipt", "received", "record", "records", "ref", "reference", "regarding", "see", "signed", "sir", "sirs", "subject", "submitted", "team", "the", "their", "this", "to", "transmittal", "transmitted", "us", "we", "with", "you", "your"]
+    ["a", "above", "acknowledge", "all", "an", "and", "attached", "attachment", "attachments", "company", "contractor", "copy", "dated", "dear", "document", "documents", "enclosed", "find", "file", "files", "following", "for", "forwarded", "from", "fw", "fwd", "good", "hello", "herewith", "hi", "hereby", "in", "afternoon", "day", "evening", "kindly", "letter", "letters", "madam", "mentioned", "morning", "new", "no", "number", "of", "on", "our", "official", "pdf", "please", "re", "receipt", "record", "records", "ref", "reference", "regarding", "see", "signed", "sir", "sirs", "subject", "submitted", "team", "the", "their", "this", "to", "transmittal", "transmitted", "we", "with", "you", "your"]
 )
 #: The words of a greeting and of a signature. A name in them must be the sender's own, or stand behind a title: no other word is taken for one.
 _MANNERS = frozenset(
     ["best", "contract", "control", "controller", "coordinator", "director", "eng", "engineer", "faithfully", "gentlemen", "head", "kind", "ltd", "manager",
      "many", "project", "regards", "sincerely", "thank", "thanks", "truly", "warm", "yours"]
 )  # fmt: skip
-_TITLED = re.compile(r"\b(?:mr|mrs|ms|dr|eng|engr)\b\.?[ ]?[^\W\d_]{2,20}\b", re.IGNORECASE)
+_TITLED = re.compile(r"\b(?:mr|mrs|dr)\b\.?[ ]?[^\W\d_]{2,20}\b", re.IGNORECASE)
 _PHONE = re.compile(r"\b(?:tel|phone|mobile|mob|fax)\b[ .:]{0,3}\+?[\d ()-]{6,20}", re.IGNORECASE)
-#: The lawyers' lines under a company's e-mails.
+#: The lawyers' sentence under a company's e-mails: one sentence, never what follows it.
 _DISCLAIMER = re.compile(
-    r"^(?=[^\n]*\bconfidential)(?=[^\n]*\brecipient)\s*(?:this|the)\s+(?:e-?mail|message|communication)\b[^\n?]*$",
+    r"^(?=[^.\n]*\bconfidential)(?=[^.\n]*\brecipient)\s*(?:this|the)\s+(?:e-?mail|message|communication)\b[^.\n?]*(?:\.|$)",
     re.IGNORECASE | re.MULTILINE,
 )
 

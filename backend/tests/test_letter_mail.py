@@ -150,6 +150,12 @@ def test_a_mail_that_may_hold_a_question_stays_with_the_questions(files, subject
         "Letter attached.\nRegards,\nPipe wall thickness missing for line 5",
         "Please submit the information mentioned in the attached document",
         "Please see the pump attached",
+        "Please find attached our letter. Kindly forward us the documents mentioned in the letter.",
+        "No attachments received with the attached letter.",
+        "This e-mail is confidential and for the recipient only. Please advise the wall thickness.",
+        "Is MS pipe in our contract",
+        "Is this in our contract",
+        "Dear Eng. Confirm",
         " \n ",
     ],
 )
