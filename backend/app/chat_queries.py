@@ -981,10 +981,10 @@ def _others_know(question: str, text: str) -> bool:
 
 def library_count(question: str, **who) -> dict | None:
     """`chat_counts.answer`, with the spelling put right where the typed words are no count ("how many contarct we have")."""
-    from . import chat_counts
+    from . import chat_counts, corpus
 
-    if (out := chat_counts.answer(question, **who)) is not None:
-        return out
+    if (out := chat_counts.answer(question, **who)) is not None or corpus.inventory_question(question) is not None:
+        return out  # the library's own list reads this spelling itself and says how many there are of each kind
     guessed: list[tuple[str, str]] = []
     text = _spelled(_norm(question), guessed)
     out = chat_counts.answer(text, **who) if text != _norm(question) else None
