@@ -40,7 +40,7 @@ _TITLE_ALONE = re.compile(r"^(?:\w+ ){0,2}(?:title|description)$", re.I)
 _HEAD_NUMBER = re.compile(r"\b(?:document|deliverable|drawing|dwg|doc)\.? ?(?:reference|ref\b|no\b|number)", re.I)
 _HEAD_DISCIPLINE = re.compile(r"^(?:package |project )?discipline$", re.I)
 #: A list has a discipline on every row, but for a row or two whose words were read out of order.
-_ON_EVERY_ROW = 0.9
+_ON_EVERY_ROW, _STRAY = 0.9, 0.005
 _INDEX_HEAD = re.compile(r"^(?:drawing )?index(?: sheet)?$", re.I)
 _INDEX_REVISION = re.compile(r"^(?:\d{2}|[A-Z]\d?)$")
 
@@ -154,15 +154,16 @@ def _has_disciplines(text: str) -> bool:
 
 def _disciplines(rows: list[tuple[str, int, str, list[str]]]) -> list[tuple[str, int, str]]:
     """[(number key, page, discipline)] of ONE list whose heading has that column: the label each row starts with, "Process (Example Firm)"
-    as "Process". A list whose rows do not all start with a label of its own gives none: its first lines may be words of titles. So does a list with a
-    row that starts with two of them: it prints the discipline once for a group, and the common word of its titles is no discipline."""
+    as "Process". A list whose rows do not all start with a label of its own gives none: its first lines may be words of titles. So does a list where
+    more than a stray row starts with two of them ("HVAC", then "HVAC PLANT ROOM"): it prints the discipline once for a group, and the
+    common first line of its titles is no discipline."""
     def first(held: list[str]) -> str:
         return held[0].split("(")[0].strip(" -") if len(held) > 1 else ""
 
     known = {w.split("(")[0].strip(" -") for w in _labels([(n, held) for _d, _p, n, held in rows])}
     out = [(key(n), page, first(held)) for _d, page, n, held in rows if first(held).casefold() in known]
-    once = any(len(held) > 2 and held[1].split("(")[0].strip(" -").casefold() in known for _d, _p, _n, held in rows)
-    return out if not once and len(out) >= _ON_EVERY_ROW * len(rows) else []
+    twice = sum(len(held) > 2 and held[1].split("(")[0].strip(" -").casefold() in known for _d, _p, _n, held in rows)
+    return out if twice <= _STRAY * len(rows) and len(out) >= _ON_EVERY_ROW * len(rows) else []
 
 
 def _alike(a: str, b: str) -> bool:

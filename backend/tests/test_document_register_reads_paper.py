@@ -425,8 +425,15 @@ def test_an_index_in_another_order_gives_no_discipline(page):
     assert _all([("a", 1, page)], "DW") == {None}
 
 
+def test_one_title_that_starts_with_a_discipline_does_not_spoil_a_long_list():
+    rows = "Discipline\nTitle\nDocument Reference\n" + "".join(f"{'HVAC' if i % 2 else 'Safety'}\nWIDGET {i}\n{_n('SP', i)}\n" for i in range(1, 300))
+    rows = rows.replace("HVAC\nWIDGET 7\n", "HVAC\nHVAC\nWIDGET 7\n")
+    got = X.merge([("a", 1, rows)])
+    assert (X.lookup(got, _n("SP", 7))[3], X.lookup(got, _n("SP", 8))[3]) == (("HVAC", 1), ("Safety", 1))
+
+
 def test_a_remark_beside_an_index_row_is_no_discipline():
-    page = INDEX.replace("PART 3\n00\n", "PART 3\n00\nOn hold\n").replace("On hold\nCivil\n", "On hold\n")
+    page = INDEX.replace("PART 3\n00\n", "PART 3\n00\nOn hold\n")
     assert X.lookup(X.merge([("a", 1, page)]), _n("DW", 4, "-001"))[3] is None
 
 

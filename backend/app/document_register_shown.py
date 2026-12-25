@@ -412,13 +412,14 @@ def contract_kind(filename: str, title: str | None, pages: list[tuple[int, str]]
         return "contract"  # the scope of work is an attachment of the contract
     if code:
         title = title or _block_words(pages)
-        kind = _title_kind(title) if title else None
+        own_number = R._stem(filename).strip().split("_")[0].split(" ")[0]
+        kind = _title_kind(title) if title else _cover_kind(own_number, pages)
         if code in _DRAWING_CODES:
             return kind if kind == "pid" else "drawing"
         if kind:
             return kind
         if not title:
-            return _cover_kind(R._stem(filename).strip().split("_")[0].split(" ")[0], pages) or _CODE_KIND.get(code, "design")
+            return _CODE_KIND.get(code, "design")
         return "design"
     if _CONTRACT_WORDS.search(filename.replace("_", " ")):
         return "contract"  # named as a schedule or an agreement, even when its first page is a design paper's title page
