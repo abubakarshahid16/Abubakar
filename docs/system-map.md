@@ -276,6 +276,7 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `gmail_client` | The minimal Gmail API client: list, fetch, history, send; injectable so tests use a fake, never logs tokens or message bodies |
 | `gmail_credentials` | Gmail refresh tokens in the Mac Keychain, never in the application database |
 | `gmail_sync` | Background polling of connected Gmail technical-query mailboxes; new letters are read and put in the line of `letter_reply` |
+| `gmail_inbox_look` | The new inbox mails without the chosen label: one that names a TQ, a CFC or a letter (subject, file name, name inside a .zip) or goes on in a held thread is taken in by the same door; any other from a person is said on the page until somebody decides |
 | `gmail_worker` | Retry-safe Gmail work: label activation, history processing, idempotent import, and the approved send with one reservation per query and manual reconciliation of an uncertain result |
 | `api.deliverables` | Routes: the deliverables register, expected deliverables, history, stakeholders, workspace and alerts; management reminders, summary and schedule, escalation rules and the report (moved out of main.py, order 79a) |
 | `api.standards` | Routes: the standards library - list, inventory, missing and cited standards, provenance, OKF concepts, clauses, requirements and their extraction, tables, conflicts, the verification queue, clause checks, revisions and supersede (moved out of main.py, order 79a) |

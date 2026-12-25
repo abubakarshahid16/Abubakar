@@ -963,6 +963,10 @@ def _claims(text: str) -> list[tuple[str, int]]:
     return found
 
 
+#: What a card of the Dashboard is about for COMPANY: money it can lose, money it can save or claim, what can delay the project, a right that runs out.
+SIDES = ("lose", "save", "delay", "right")
+
+
 def checked(text: str, records: Listed, reader, task: str, each: bool = False, letters: dict[str, frozenset] | None = None) -> dict[str, Any] | None:
     from . import technical_query_direct as D
 
@@ -1006,8 +1010,8 @@ def checked(text: str, records: Listed, reader, task: str, each: bool = False, l
         sources = [n for n in c.get("sources") or [] if _whole(n) is not None] if isinstance(c.get("sources"), list) else []
         behind = [e["name"] for e in evidence if e.get("question") and e["n"] in sources]
         # what the reader sees on the card, never `names`: a date or a letter's number is no question ("6 November", "L-0002-26")
-        seen = {*named, *_questions(named_in(f"{title} {_said(c.get('text'), 360)} {_said(c.get('tag'), 48)} {_said(c.get('short'), 160)} {_said(c.get('do'), 160)}"), records)}
-        cards.append({"names": _questions([*_spoken_of(c, records), *behind], records), "answered": sorted(s for s in seen if records.stands[s] in ANSWERED), "title": title, "text": _said(c.get("text"), 360), "short": _said(c.get("short"), 160), "do": _said(c.get("do"), 160), "tag": _said(c.get("tag"), 48), "tone": c.get("tone") if c.get("tone") in ("risk", "info", "quiet") else "info",
+        seen = {*named, *_questions(named_in(f"{title} {_said(c.get('text'), 360)} {_said(c.get('tag'), 48)} {_said(c.get('short'), 160)} {_said(c.get('do'), 160)} {_said(c.get('save'), 160)}"), records)}
+        cards.append({"names": _questions([*_spoken_of(c, records), *behind], records), "answered": sorted(s for s in seen if records.stands[s] in ANSWERED), "title": title, "text": _said(c.get("text"), 360), "short": _said(c.get("short"), 160), "do": _said(c.get("do"), 160), "side": c.get("side") if c.get("side") in SIDES else "", "save": _said(c.get("save"), 160), "sum": _said(c.get("sum"), 60), "tag": _said(c.get("tag"), 48), "tone": c.get("tone") if c.get("tone") in ("risk", "info", "quiet") else "info",
                       "questions": [_link(s, records) for s in named], "proven": bool(proven & (set(sources) if not each else {e["n"] for e in evidence if e["n"] in sources and e.get("document_id") == paper})), "sources": sources,
                       **({"paper": {"document_id": paper, "name": _name(reader, paper)}} if each else {}),
                       "on_record": sum(records.rows[s].status == inbox.ON_RECORD or records.stands[s] == KJO_REPLIED for s in named)})  # fmt: skip
@@ -1037,7 +1041,7 @@ def checked(text: str, records: Listed, reader, task: str, each: bool = False, l
     decide = raw.get("decide") if isinstance(raw.get("decide"), dict) else {}
     out = {"headline": _said(raw["headline"], 320), "cards": cards, "why": _said(raw.get("why")), "decide": {"what": _said(decide.get("what")), "who": _said(decide.get("who"), 160), "by": _said(decide.get("by"), 80), "why": _said(decide.get("why"), 240), "then": _said(decide.get("then"), 320)},
            "against": _said(raw.get("against")), "limits": _said(raw.get("limits")), "chart": chart, "evidence": evidence, **({"watch": watch} if each else {})}  # fmt: skip
-    parts_told = [out["headline"], out["why"], " ".join(out["decide"][k] for k in ("what", "why", "by", "then")), out["against"], *(f"{c['title']} {c['text']} {c['tag']} {c['short']} {c['do']}" for c in cards), *(w["text"] for w in watch)]
+    parts_told = [out["headline"], out["why"], " ".join(out["decide"][k] for k in ("what", "why", "by", "then")), out["against"], *(f"{c['title']} {c['text']} {c['tag']} {c['short']} {c['do']} {c['save']} {c['sum']}" for c in cards), *(w["text"] for w in watch)]
     told = " ".join(parts_told)
     held = " ".join([task, *texts, " ".join(map(str, counts))])
     letters = letters or {}

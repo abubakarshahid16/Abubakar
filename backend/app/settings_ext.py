@@ -767,6 +767,10 @@ class SettingsExt(BaseModel):
     #: replies (owner, 1 Dec 2026, WORK PACKAGE 007 AUTHORIZATION, purpose 2; `technical_query_pictures`). Needs the query lane
     #: above. The way-back switch of this one use. Env: TECHNICAL_QUERY_PICTURES_ENABLED.
     technical_query_pictures_enabled: bool = True
+    #: The poll also looks at the new mails of the inbox that lack the chosen label: one that names a TQ, a CFC or a letter is taken in, any other
+    #: from a person is said on the page (owner, 25 Dec 2026: "fix this problem"; `gmail_inbox_look`). The way-back switch.
+    #: Env: GMAIL_INBOX_LOOK_ENABLED.
+    gmail_inbox_look_enabled: bool = True
     #: How replies to technical queries and CFCs are approved (owner, 22 Dec 2026): an administrator picks Individual (today),
     #: Bulk (several waiting replies approved in one action, one audit row each) or Optional (the reply file may be produced
     #: before approval, marked "DRAFT: not approved by COMPANY"). `technical_query_approval`. Off: Individual only, the new

@@ -1,9 +1,9 @@
 /** Claude's reading of the day (coordinator, 25 Dec 2026). Invented questions and words. */
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
-import type { Today } from "../../api/today";
-import { TodayPart } from "./TodayPart";
+import type { Today, TodayCard } from "../../api/today";
+import { dayOf, kjoQuestions, TodayPart, type Point } from "./TodayPart";
 
 const READY: Today = { allowed: true, state: "ready", made_at: "2026-03-10T06:30:00Z", headline: "One reply leaves out the limit.", against: "The form may be older.", decide: { what: "Who reads it again?", who: "Piping" }, limits: null, dropped: 0, note: null,
   cards: [{ title: "The limit is missing", text: "The reply names no limit.", tone: "risk", questions: [{ id: "q1", ref: "TQ-0001" }] }] };
@@ -28,9 +28,9 @@ it("a server without it, or a reader who may not see every question, gets the co
 it("today's reading stands first, with its time, who checks it and what speaks against it; the counted things stay below", async () => {
   serve({}); const onOpen = show();
   expect(await screen.findByRole("heading", { name: "The limit is missing" })).toBeInTheDocument();
-  expect(screen.getByText("The AI\u2019s reading at 09:30, an engineer checks")).toBeInTheDocument();
-  expect(screen.getByText("The form may be older.")).toBeVisible();
-  expect(screen.getByRole("button", { name: "Ask again" })).toBeInTheDocument();
+  expect(screen.getByText("The AI read the open questions today at 09:30. An engineer or the contract person checks each point before anyone acts.")).toBeInTheDocument();
+  expect(screen.getByText("The form may be older.").closest("details")!.querySelector("summary")).toHaveTextContent("what speaks against them"); // behind a fold that names it
+  expect(screen.getByText("Read the questions again").closest("details")!.querySelector("summary")).toHaveTextContent("how to ask again");
   expect(screen.getAllByText("buttons")).toHaveLength(1);
   expect(screen.getByTestId("counted-fold")).toHaveTextContent("counted");
   fireEvent.click(screen.getByRole("button", { name: "TQ-0001" }));
@@ -39,7 +39,7 @@ it("today's reading stands first, with its time, who checks it and what speaks a
 
 it("a card that speaks of questions KJO has answered says so, whatever its words advise", async () => {
   const card = READY.cards[0]!;
-  serve({ cards: [{ ...card, answered: ["TQ-0001"] }, { ...card, title: "Two", answered: ["CFC-0002", "TQ-0001"] }, { ...card, title: "Open", answered: [] }] }); show();
+  serve({ cards: [{ ...card, answered: ["TQ-0001"] }, { ...card, title: "Two", questions: [{ id: "q2", ref: "CFC-0002" }], answered: ["CFC-0002", "TQ-0001"] }, { ...card, title: "Open", questions: [], answered: [] }] }); show();
   expect(await screen.findByText("KJO has already answered TQ-0001. Read that reply before anything new is written.")).toBeVisible();
   expect(screen.getByText("KJO has already answered CFC-0002 and TQ-0001. Read those replies before anything new is written.")).toBeVisible();
   expect(screen.getAllByText(/KJO has already answered/)).toHaveLength(2);
@@ -56,7 +56,7 @@ it("a reading of an earlier day, or one whose every point has changed, does not 
 
 it("a reading looked at again today stands with both times, and one before a failed run with its own date and what went wrong", async () => {
   serve({ made_at: "2026-03-09T06:30:00Z", looked_at: "2026-03-10T04:05:00Z", cards: [{ ...READY.cards[0]!, tag: "Piping lead" }] }); show();
-  expect(await screen.findByText(/reading of Monday 9 March at 09:30, looked at again today at 07:05: nothing new, an engineer checks/)).toBeInTheDocument();
+  expect(await screen.findByText(/read the open questions on Monday 9 March at 09:30, looked at again today at 07:05: nothing new\. An engineer/)).toBeInTheDocument();
   expect(screen.getByText("Piping lead", { exact: false })).toHaveTextContent("Who: Piping lead");
   serve({ made_at: "2026-03-08T06:30:00Z", trouble: "It did not work this morning.", cards: [{ ...READY.cards[0]!, title: "Older", tag: "12 March" }] }); show();
   expect(await screen.findByText("Older")).toBeInTheDocument();
@@ -111,27 +111,53 @@ it("what was taken back because a question changed is never called 'the AI named
   expect(await screen.findByText(/Not shown, because a question has changed since/)).toBeVisible();
   expect(screen.getByText("A question changed since this was written.")).toBeVisible();
   expect(screen.queryByText(/The AI named nothing/)).toBeNull();
-  expect(screen.getByText(/an engineer checks\. No contract, standard or contractor text is quoted for this point/)).toBeVisible();
+  expect(screen.getByText(/^No contract, standard or contractor text is quoted for this point/)).toBeVisible();
 });
 
 it("a reading that names nothing against it says that", async () => {
   serve({ against: null }); show();
-  expect(await screen.findByText(/The AI named nothing/)).toBeVisible();
+  expect(await screen.findByText(/The AI named nothing/)).toBeInTheDocument();
   serve({ cards: [], against: null }); show();
   expect(await screen.findByText("The AI\u2019s reading at 09:30; an engineer checks it.")).toBeVisible(); // no card, but a decision may stand below
   serve({ cards: [], headline: null, against: null, decide: null }); show();
   expect(await screen.findByText(/No point of the AI\u2019s reading at 09:30 can be shown now/)).toBeVisible();
 });
 
-it("beside the AI's own points the one about money stands first, three at most, and the fourth stays in a fold", async () => {
-  const card = READY.cards[0]!;
-  serve({ cards: ["One", "Two", "Three"].map((title) => ({ ...card, title })) });
-  const { container } = render(<TodayPart day="2026-03-10" lead={{ key: "m", title: "Widget letter", note: "said by the AI" }} counted={(_, lead) => <div>counted {lead?.title}</div>} onOpen={vi.fn()} />);
-  await screen.findByRole("heading", { name: "Widget letter" });
-  expect([...container.querySelectorAll("section.kit-decide")][0]!.querySelectorAll("h3")).toHaveLength(3);
-  expect([...container.querySelectorAll(".kit-decision h3")].map((h) => h.textContent)).toEqual(["Widget letter", "One", "Two", "Three"]);
-  expect(screen.getByTestId("today-more")).toHaveTextContent("Three");
-  expect(screen.getByTestId("counted-fold")).not.toHaveTextContent("Widget letter"); // once on the page
+const card = READY.cards[0]!, q = (n: number, about?: string) => ({ id: `q${n}`, ref: `TQ-${n}`, about });
+const point = (over: Partial<TodayCard>): Point => { const c: TodayCard = { ...card, questions: [], ...over }; return { ids: c.questions.map((x) => x.id), card: c, shown: { key: c.title, title: c.title, stake: c.short ?? undefined, proven: c.proven } }; };
+
+it("each point stands under the question it answers; one that names a saving too stands there as well, with its own sentence", () => {
+  const money = [point({ title: "Not proven", side: "lose", proven: false }), point({ title: "Fence", side: "lose", short: "It costs.", save: "Ask for a credit.", proven: true }), point({ title: "Older money point" })];
+  const { questions, rest } = kjoQuestions([point({ title: "Yard", side: "delay", tone: "info" }), point({ title: "Older point" })], { points: money, rights: [{ key: "r", title: "Last day" }], late: [{ key: "l", title: "Late reply" }] }, true);
+  expect(questions.map((x) => x.points.map((p) => p.title))).toEqual([["Fence", "Older money point", "Not proven"], ["Ask for a credit"], ["Yard", "Late reply"], ["Last day"]]);
+  expect(questions[1]!.points[0]).toMatchObject({ stake: "Goes with: Fence.", when: undefined });
+  expect(questions[0]!.points[0]!.when).toBe("Decide first");
+  expect(rest.map((p) => p.title)).toEqual(["Older point"]); // what it is about was not asked yet: nobody guesses
+});
+
+it("a question without a point says so, and never that there is nothing", () => {
+  const none = (read: boolean) => kjoQuestions([], { points: [] }, read).questions.map((x) => x.none);
+  expect(none(true)[1]).toMatch(/^The AI found no point about this in the papers it read\./);
+  expect(none(false)[0]).toBe("Not known now: the AI\u2019s reading for this is missing, old or not complete. Ask again below.");
+  expect(none(true)[3]).toBe("No contract day that the app can prove is shown now.");
+});
+
+it("says \"none found\" only after both readings are whole and sorted, and lets neither an unproven point nor an old reading lead", () => {
+  const card = { title: "A", text: "T.", tone: "risk", proven: true, questions: [], papers: [], side: "delay" } as unknown as TodayCard;
+  const t = { allowed: true, state: "ready", made_at: "2026-03-10T05:00:00+00:00", cards: [card], dropped: 0, headline: "H" } as unknown as Today;
+  const sure = (day: Partial<Today>, money: boolean | undefined) => dayOf({ ...t, ...day }, "2026-03-10", { points: [], sure: money }, vi.fn()).sure;
+  expect(sure({}, true)).toBe(true);
+  expect([sure({}, false), sure({}, undefined), sure({ dropped: 1 }, true), sure({ trouble: "x" }, true), sure({ cards: [{ ...card, side: undefined }] }, true), sure({ made_at: "2026-03-01T05:00:00+00:00" }, true)]).toEqual(Array(6).fill(false));
+  const point = (title: string, proven: boolean, tone = "risk") => ({ ids: [title], by: `by ${title}`, card: { ...card, title, proven, tone } as TodayCard, shown: { key: title, title } });
+  const first = (day: Point[], money: Point[], old = false) => { const got = kjoQuestions(day, { points: money, old }, true); return [got.first?.title, got.by]; };
+  expect(first([point("day", true)], [point("money", true)])).toEqual(["money", "by money"]);
+  expect(first([point("day", true)], [point("money", true)], true)).toEqual(["day", "by day"]);
+  expect(first([], [point("money", true)], true)).toEqual([undefined, undefined]);
+  expect(first([point("day", true, "calm")], [point("money", false)])).toEqual(["day", "by day"]);
+  expect(first([], [point("money", false)])).toEqual([undefined, undefined]);
+  const unsorted = (tone: string) => { const p = point("old", true, tone), got = kjoQuestions([], { points: [{ ...p, card: { ...p.card, side: undefined } }] }, false); return [got.questions[0]!.points.length, got.rest.length]; };
+  expect([unsorted("risk"), unsorted("calm")]).toEqual([[1, 0], [0, 1]]); // a saving of an older money reading is no risk
+  expect(kjoQuestions([], { points: [point("money", false)] }, true).questions.flatMap((q) => q.points.map((p) => p.first))).toEqual([undefined]);
 });
 
 it("nothing is drawn that would change under the reader's hand: neither the counted cards nor the AI's before both readings are known", async () => {
@@ -154,4 +180,24 @@ it("a server that does not answer keeps nobody waiting: the counted things stand
   expect(screen.queryByText("counted")).toBeNull();
   await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
   expect(screen.getByText("counted")).toBeVisible();
+});
+
+it("a point on a question of an earlier one of the same kind is a part of it, whole; nothing of a card is lost, and a sum is named only when proven", async () => {
+  serve({ note: "5 contractor questions have changed or come in since. Not proven, check before using: 4,000.", decide: { what: "Settle it.", who: "Lead", by: "28 December" }, cards: [
+    { ...card, title: "The fence moves", text: "Its whole reason.", short: "It may cost KJO.", side: "lose", questions: [q(5), q(7)], answered: ["TQ-5"] },
+    { ...card, title: "The tank", side: "delay", sum: "US$ 900", do: "Answer it.", questions: [q(6, "which tank rule applies")] }] });
+  const onOpen = vi.fn(), letter = point({ title: "Fence letter", side: "lose", questions: [q(5)] });
+  render(<TodayPart day="2026-03-10" beside={{ points: [letter], time: "today at 09:18" }} counted={() => <div>counted</div>} onOpen={onOpen} />);
+  const lose = within((await screen.findByRole("heading", { name: "Where can KJO lose money?" })).closest("section")!);
+  expect(lose.getByRole("heading", { name: "Fence letter" })).toBeVisible();
+  expect(lose.getByText("Also part of this: The fence moves")).toBeVisible();
+  for (const kept of ["Its whole reason.", "It may cost KJO.", "no sum known"]) expect(lose.getByText(kept, { exact: false })).toBeInTheDocument();
+  expect(lose.getAllByText("KJO has already answered TQ-5. Read that reply before anything new is written.")[0]).toBeVisible(); // beside the first point, not only behind the fold
+  fireEvent.click(lose.getByText("TQ-7"));
+  expect(onOpen).toHaveBeenLastCalledWith({ view: "technicalQueries", id: "q7" });
+  expect(screen.getByText(/today at 09:30, and the letters and the contract today at 09:18\. An engineer/)).toBeVisible();
+  expect(screen.getByText(/^5 contractor questions have changed or come in since\. Not proven/)).toBeVisible();
+  expect(screen.getByText(/US\$ 900, as the AI read it in the paper\./)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Open TQ-6" }));
+  expect(onOpen).toHaveBeenLastCalledWith({ view: "technicalQueries", id: "q6" });
 });

@@ -50,7 +50,7 @@ it("opens with the late ones when the Dashboard's late letters were pressed", as
   await screen.findByRole("table", { name: "Letters" });
   expect(screen.getByTestId("letters-late").getAttribute("aria-pressed")).toBe("true");
   expect(subjects()).toHaveLength(2);
-  expect(seen).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(seen).toHaveBeenCalledTimes(1)); // the page scrolls after the table is drawn: on a busy machine a moment later
 });
 
 it("loaded letters the app has still to read are said, not listed", async () => {

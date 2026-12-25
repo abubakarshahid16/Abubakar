@@ -155,6 +155,19 @@ def test_m2_a_term_that_is_not_proven_is_left_out_and_counted(contract, tmp_path
     assert "bond" not in [h["id"] for h in got["held"]] and got["unproven"] == (0 if over.get("document_id", 1) is None else 1)
 
 
+def test_m2_what_a_term_means_is_shown_only_while_every_passage_it_rests_on_stands(contract, tmp_path):
+    means = {"happens": " The contractor  reports. ", "for_us": "Later it pays itself.", "do": "", "price": "no such field", "proof": [{"page": 1, "quote": WORDS["conflict_days"][0]}]}
+
+    def said(m):
+        write(tmp_path, [item("price"), item("start"), item("conflict_days", means=m)])
+        return shown()["days"][0]["means"]
+
+    assert said(means) == {"happens": "The contractor reports.", "for_us": "Later it pays itself."}
+    for bad in ([], None, [{"page": 1, "quote": "words that stand on no page"}], [*means["proof"], {"page": 9, "quote": WORDS["conflict_days"][0]}], [{"page": 1, "quote": " "}], [{"page": 1, "quote": "."}], [{"page": 10**30, "quote": WORDS["conflict_days"][0]}], ["x"]):
+        assert said(means | {"proof": bad}) is None
+    assert said("text") is None and shown()["days"]  # the day itself stands all the same
+
+
 def test_m2_no_price_no_sums(contract, tmp_path):
     write(tmp_path, [i | {"value": 100_000_000} if i["key"] == "price" else i for i in contract])
     assert shown() is None
@@ -302,9 +315,9 @@ def test_m4_the_proven_days_go_with_the_question(contract, monkeypatch):
     said, papers = money_terms.known(AccessScope(user_id="u1", allowed_document_ids=ALL))
     assert papers == ALL
     assert "2025-12-02: last day for the contractor to report conflicts" in said and "21 days for the contractor's written notice" in said
-    assert money_terms.known(AccessScope(user_id="u1", allowed_document_ids=frozenset())) == ("", frozenset())
+    assert money_terms.known(AccessScope(user_id="u1", allowed_document_ids=frozenset())) == (assistant_today.CARD_FORM, frozenset())
     monkeypatch.setattr(chat_analyst, "hand_over", lambda ids: frozenset())  # the send gate holds the contract back
-    assert money_terms.known(AccessScope(user_id="u1", allowed_document_ids=ALL)) == ("", frozenset())
+    assert money_terms.known(AccessScope(user_id="u1", allowed_document_ids=ALL)) == (assistant_today.CARD_FORM, frozenset())  # what to look for needs no contract
 
 
 def test_m4_not_for_who_sees_a_part(monkeypatch, client, fresh):  # noqa: F811

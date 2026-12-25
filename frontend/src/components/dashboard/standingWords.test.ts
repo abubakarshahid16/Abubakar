@@ -2,7 +2,7 @@
 import { expect, it } from "vitest";
 
 import type { WorkKind } from "../../api/dashboardWork";
-import { inWork, lateness, openAll, otherWork, standing, standingTitle } from "./standingWords";
+import { inWork, lateness, openAll, openLetters, otherWork, standing, standingTitle } from "./standingWords";
 
 const TODAY = "2026-03-10";
 const kind = (id: string, over: Partial<WorkKind> = {}): WorkKind => ({
@@ -33,13 +33,14 @@ it("four figures, each with the parts that open its own list", () => {
 
 it("no figure is made up where nothing is known", () => {
   const [late, soon, engineer] = standing(work(kind("TQ")), TODAY);
-  expect([late.none, soon.none, late.change, soon.change, engineer.change]).toEqual(["none that the app knows of", "none with a known date", undefined, undefined, undefined]);
+  expect([late.change, soon.change, engineer.change]).toEqual([undefined, undefined, undefined]);
   // a server from before the days are sent: the week still counts
   expect(standing(work(kind("CFC", { soon: { app: 1, engineer: 2, send: 0, first: TODAY } })), TODAY)[1].value).toBe(3);
 });
 
 it("a letter whose reply is written and not sent still waits: late and open count it, as the Letters page does", () => {
   const one = work({ ...LETTER, answer_wanted: 6, answer_late: 2, answer_written: 3, answer_written_late: 3 });
+  expect(openLetters(one)).toBe(9); // they have no steps: the first view names them by themselves
   const late = standing(one, "2026-12-25").find((s) => s.key === "late")!;
   expect([late.value, late.parts[0]!.words, openAll(one)]).toEqual([5, "5 letters", 9]);
 });

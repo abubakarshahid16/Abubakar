@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from app import db, document_refs, fts_index
+from app import admin_only_papers, db, document_refs, fts_index, letter_reader
 from app.config import settings
 from app.db import connect
 
@@ -399,3 +399,188 @@ def test_a_library_that_is_not_ready_to_take_papers_is_refused(both, fault, monk
     assert _run(both, "--write") == 2
     assert {"links": "does not check that rows point", "index": "keyword index is not up to date"}[fault] in capsys.readouterr().out
     assert connect().execute("SELECT COUNT(*) FROM documents").fetchone()[0] == 1
+
+
+def _open_to(doc: str) -> set[str]:
+    return {r[0] for r in connect().execute("SELECT r.name FROM document_role_access a JOIN roles r ON r.id = a.role_id WHERE a.document_id = ?", (doc,))}
+
+
+def _paper_in_copy(both, words: str) -> str:
+    both["use"](both["copy"])
+    doc = _paper(both["copy"], words)
+    both["use"](both["live"])
+    return doc
+
+
+def _teams(both, *docs: str, admin: bool = True) -> None:
+    """In the copy, a team may open these papers."""
+    for folder in ("copy", "live"):
+        both["use"](both[folder])
+        with connect() as c:
+            c.execute("INSERT INTO roles (id, name, description, kind, created_at) VALUES ('role_c', 'Civil', 'x', 'discipline', 'now')")
+            for doc in docs if folder == "copy" else ():
+                c.execute("INSERT INTO document_role_access (document_id, role_id, permission, granted_at) VALUES (?, 'role_c', 'read', '2026')", (doc,))
+                if not admin:
+                    c.execute("DELETE FROM document_role_access WHERE document_id = ? AND role_id = 'role_a'", (doc,))
+
+
+def _is_contract(both, doc: str, name: str) -> None:
+    both["use"](both["copy"])
+    with connect() as c:
+        c.execute("UPDATE documents SET filename = ? WHERE id = ?", (name, doc))
+        c.execute("UPDATE document_classification SET document_role = 'CONTRACT_DOCUMENT', register_kind = 'contract' WHERE document_id = ?", (doc,))
+    both["use"](both["live"])
+
+
+def test_a_contract_paper_from_the_copy_is_never_open_to_a_team(both, monkeypatch, capsys):
+    paper, standard = both["new"]
+    _teams(both, paper, standard)
+    _is_contract(both, paper, "Schedule C - Contract Price - Rev 07.pdf")
+    seen = []  # what another reader of the library sees while the papers come in
+    close = admin_only_papers.close_moved_in
+
+    def spy(conn, ids):
+        got = close(conn, ids)
+        other = sqlite3.connect(f"file:{both['live'] / 'rag_intelligence.sqlite'}?mode=ro", uri=True)
+        seen.append(other.execute("SELECT COUNT(*) FROM documents WHERE id = ?", (paper,)).fetchone()[0])
+        other.close()
+        return got
+
+    monkeypatch.setattr(admin_only_papers, "close_moved_in", spy)
+    assert _run(both, "--write") == 0
+    assert seen == [0]  # closed before anyone could see it
+    assert _open_to(paper) == {"admin"} and _open_to(standard) == {"admin", "Civil"}
+    assert '"closed, for the administrator only": 1' in capsys.readouterr().out
+    line = connect().execute("SELECT detail FROM audit_events WHERE action = 'paper_starts_closed' AND resource_id = ?", (paper,)).fetchall()
+    assert [r[0] for r in line] == ["contract"]
+
+
+def test_a_merged_file_with_a_contract_part_comes_in_closed_with_all_its_parts(both):
+    part, other = both["new"]
+    whole = _paper_in_copy(both, "a bundle of the harbour")
+    _teams(both, whole, part, other)
+    _is_contract(both, part, "Schedule C - Contract Price - Rev 07.pdf")
+    both["use"](both["copy"])
+    with connect() as c:
+        for n, child in enumerate((part, other)):
+            c.execute("INSERT INTO merged_pdf_parts (parent_id, part_no, first_page, last_page, method, title, state, child_id) VALUES (?, ?, 1, 1, 'm', 't', 'written', ?)", (whole, n, child))
+    both["use"](both["live"])
+    assert _run(both, "--write") == 0
+    assert [_open_to(d) for d in (whole, part, other)] == [{"admin"}] * 3
+    said = dict(tuple(r) for r in connect().execute("SELECT resource_id, detail FROM audit_events WHERE action = 'paper_starts_closed'"))
+    assert said == {whole: "contract", part: "contract", other: "part of a closed file"}
+
+
+def test_a_contract_paper_without_the_administrators_row_is_refused(both, capsys):
+    paper = both["new"][0]
+    _teams(both, paper, admin=False)
+    _is_contract(both, paper, "Schedule C - Contract Price - Rev 07.pdf")
+    before = _everything(both["live"])
+    assert _run(both, "--write") == 2
+    assert "open to no administrator" in capsys.readouterr().out
+    after = _everything(both["live"])
+    assert {k: v for k, v in after.items() if k != "files"} == {k: v for k, v in before.items() if k != "files"}
+
+
+def test_with_the_rule_switched_off_the_rights_come_over_as_they_were(both, monkeypatch):
+    paper = both["new"][0]
+    _teams(both, paper)
+    _is_contract(both, paper, "Schedule C - Contract Price - Rev 07.pdf")
+    monkeypatch.setattr(settings, "contract_papers_admin_only", False)
+    assert _run(both, "--write") == 0
+    assert _open_to(paper) == {"admin", "Civil"}
+
+
+LETTER = (
+    "P.O Box 1, Invented Town\nDate:   November 04th, 2031\nOur Ref. No.:      99001-ABCDE-XYZ-L-00015\nYour Ref. No.:     N/A\n"
+    "Attention to:      Invented Person\nSubject:           REQUEST FOR PUMP DATA SHEETS\nDear Sir,\nPlease send the sheets.\nYours faithfully,\n"
+)
+
+
+def _reads(both, doc: str, name: str, kind: str, words: str | None = None, role: str | None = None) -> None:
+    """In the copy, this paper has this name, kind and page."""
+    both["use"](both["copy"])
+    with connect() as c:
+        c.execute("UPDATE documents SET filename = ? WHERE id = ?", (name, doc))
+        c.execute("UPDATE document_classification SET document_role = ?, register_kind = ?, register_evidence = '{}' WHERE document_id = ?", (role, kind, doc))
+        if words:
+            c.execute("UPDATE pages SET text = ? WHERE document_id = ?", (words, doc))
+    both["use"](both["live"])
+
+
+def test_a_letter_known_only_by_its_pages_comes_in_closed_and_a_query_stays_open(both):
+    letter, query = both["new"]
+    _teams(both, letter, query)
+    _reads(both, letter, "99001-ABCDE-XYZ-L-00015.pdf", "procedure", LETTER)
+    _reads(both, query, "99001-ABCDE-XYZ-L-00015 query.pdf", "tq", LETTER)
+    assert _run(both, "--write") == 0
+    assert _open_to(letter) == {"admin"} and _open_to(query) == {"admin", "Civil"}
+
+
+def test_a_file_that_repeats_a_letter_or_a_held_contract_paper_comes_in_closed(both):
+    letter, file = both["new"]
+    other = _paper_in_copy(both, "another bundle")
+    _teams(both, letter, file, other)
+    _reads(both, letter, "99001-ABCDE-XYZ-L-00015.pdf", "procedure", LETTER)
+    for folder in ("copy", "live"):  # the paper the library holds already
+        both["use"](both[folder])
+        with connect() as c:
+            c.execute("UPDATE documents SET filename = 'Schedule C - Contract Price - Rev 07.pdf' WHERE id = ?", (both["first"],))
+            c.execute("UPDATE document_classification SET document_role = 'CONTRACT_DOCUMENT', register_kind = 'contract' WHERE document_id = ?", (both["first"],))
+            if folder == "copy":
+                for whole, held in ((file, letter), (other, both["first"])):
+                    c.execute("INSERT INTO merged_pdf_parts (parent_id, part_no, first_page, last_page, method, title, state, duplicate_of)"
+                              " VALUES (?, 0, 1, 1, 'm', 't', 'duplicate', ?)", (whole, held))  # fmt: skip
+            else:
+                c.execute("INSERT INTO document_role_access (document_id, role_id, permission, granted_at) VALUES (?, 'role_c', 'read', '2026')", (both["first"],))
+    for doc in (file, other):
+        _reads(both, doc, "bundle.pdf", "other")
+    assert _run(both, "--write") == 0
+    assert [_open_to(d) for d in (letter, file, other)] == [{"admin"}] * 3
+    assert _open_to(both["first"]) == {"admin", "Civil"}  # what was here before is the administrator's own decision
+
+
+def test_one_persons_opening_in_the_copy_does_not_come_over_for_a_contract_paper(both):
+    paper, standard = both["new"]
+    _teams(both, standard)
+    _is_contract(both, paper, "Schedule C - Contract Price - Rev 07.pdf")
+    for folder in ("copy", "live"):
+        both["use"](both[folder])
+        with connect() as c:
+            c.execute("INSERT INTO roles (id, name, description, kind, created_at) VALUES ('role_p', 'one person', 'x', 'person', 'now')")
+            for doc in both["new"] if folder == "copy" else ():
+                c.execute("INSERT INTO document_role_access (document_id, role_id, permission, granted_at) VALUES (?, 'role_p', 'read', '2026')", (doc,))
+    assert _run(both, "--write") == 0
+    assert _open_to(paper) == {"admin"} and _open_to(standard) == {"admin", "Civil", "one person"}
+
+
+def test_loose_sheets_of_a_merged_file_keep_their_teams_as_after_an_upload(both):
+    sheet, whole = both["new"]
+    _teams(both, sheet, whole)
+    _reads(both, sheet, "Widget sheet.pdf", None, "3 widgets, 40 mm", role="CONTRACT_DOCUMENT")
+    _reads(both, whole, "all of it.pdf", None)
+    both["use"](both["copy"])
+    with connect() as c:
+        c.execute("INSERT INTO merged_pdf_parts (parent_id, part_no, first_page, last_page, method, title, state, child_id) VALUES (?, 0, 1, 1, 'm', 't', 'written', ?)", (whole, sheet))
+    both["use"](both["live"])
+    assert _run(both, "--write") == 0
+    assert _open_to(sheet) == _open_to(whole) == {"admin", "Civil"}
+
+
+def test_an_attachment_with_a_letters_number_that_is_no_letter_stays_open(both):
+    paper = both["new"][0]
+    _teams(both, paper)
+    _reads(both, paper, "99001-ABCDE-XYZ-L-00015 pump curve.pdf", "datasheet", "Flow 40 m3/h, head 12 m")
+    assert _run(both, "--write") == 0
+    assert _open_to(paper) == {"admin", "Civil"}
+
+
+def test_a_page_that_cannot_be_read_names_its_paper_and_nothing_moves(both, monkeypatch, capsys):
+    paper = both["new"][0]
+    _teams(both, paper)
+    _reads(both, paper, "99001-ABCDE-XYZ-L-00015.pdf", "procedure", LETTER)
+    monkeypatch.setattr(letter_reader, "read", lambda *_: (_ for _ in ()).throw(ValueError("the page's own words")))
+    assert _run(both, "--write") == 2
+    said = capsys.readouterr().out
+    assert f"whether {paper} is a contract paper or a letter could not be read (ValueError)" in said and "own words" not in said
+    assert connect().execute("SELECT 1 FROM documents WHERE id = ?", (paper,)).fetchone() is None

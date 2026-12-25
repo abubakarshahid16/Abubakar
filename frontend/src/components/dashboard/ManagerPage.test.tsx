@@ -94,3 +94,22 @@ it("the band says each figure once and never two things that disagree; every par
   rerender(band(kind({ id: "review", one: "review", many: "reviews", page: "review" })));
   expect(screen.getByRole("region").textContent!.match(/3 /g)).toHaveLength(1);
 });
+
+it("the first view: what to decide first with its button, how many points cost or save, one whole counted once, and the contract's next day", () => {
+  const onOpen = vi.fn(), go = vi.fn(), to = vi.fn(), page = vi.fn();
+  const work = { kinds: [kind({ total: 10, late: 1, days: [-1, 0, 4], stages: { app: 2, engineer: 3, send: 0, record: 2, done: 3 } })], weeks: [] };
+  const row = (key: "lose" | "save", value: number) => ({ key, value, words: "money risks", names: ["A", "B", "C"].slice(0, value), none: "No saving found by the AI", more: value > 0 ? "2 more, not proven by a paper" : undefined, onOpen: to });
+  const band = (next: { left: number; of?: number }) => <ManagerBand work={work} today="2026-03-10" eyebrow="" onOpen={onOpen} stand={{ by: "Read by the AI. A person checks it.", first: { key: "f", title: "Answer the letter", stake: "It may cost.", sum: "no sum known", known: "KJO has answered.", who: "Contract person", go: "Open letter", onGo: go }, tally: [row("lose", 3), row("save", 0)], next: { ...next, name: "Last day", when: "20 March 2026", onGo: page } }} />;
+  const { container, rerender } = render(band({ left: 10, of: 90 }));
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Decide first Answer the letter");
+  for (const words of ["It may cost. Sum: no sum known.", "KJO has answered.", "A; B; and 1 more", "No saving found by the AI", "5 contractor questions and letters are still open, 5 questions answered or closed", "Read by the AI. A person checks it.", "2 more, not proven by a paper"]) expect(screen.getByText(words)).toBeVisible();
+  // five settled, one late, two due within a week, and the other two: ten, each once
+  expect(screen.getByRole("img", { name: /^Contractor questions/ })).toHaveAccessibleName("Contractor questions and letters: 5 TQs and CFCs with a KJO reply on record, or closed, 1 past their date, 2 due within a week, 2 later, or without a date");
+  expect(screen.getByText(/^Still in work: 2 questions\. The bar counts each open one once, by its date\. TQ:/)).toBeVisible();
+  expect(screen.getByRole("img", { name: "80 of 90 days are used" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Open letter" })); fireEvent.click(screen.getByRole("button", { name: /money risks/ })); fireEvent.click(screen.getByRole("button", { name: "Open the contract page" }));
+  expect([go, to, page].map((f) => f.mock.calls.length)).toEqual([1, 1, 1]);
+  rerender(band({ left: 0 })); // the start is not known: no bar is drawn
+  expect(container.querySelector(".kit-days-left")).toHaveTextContent(/^Today/);
+  expect(container.querySelector(".kit-days-left__bar")).toBeNull();
+});
