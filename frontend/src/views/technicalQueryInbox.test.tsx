@@ -9,7 +9,7 @@ import { TechnicalQueriesView } from "./TechnicalQueriesView";
 import { CHIPS, countLine, recordWords, dayHeading, dayPlus, daysWords, quickMatch, type QuickView } from "./technicalQueryInbox";
 
 const api = vi.hoisted(() => ({
-  list: vi.fn(), get: vi.fn(), metrics: vi.fn(), mailboxes: vi.fn(), givenUpSeen: vi.fn(), assignees: vi.fn(), routingRules: vi.fn(), reopenOffers: vi.fn(), setDeadline: vi.fn(), investigation: vi.fn(),
+  list: vi.fn(), get: vi.fn(), metrics: vi.fn(), mailboxes: vi.fn(), givenUpSeen: vi.fn(), notTaken: vi.fn(), assignees: vi.fn(), routingRules: vi.fn(), reopenOffers: vi.fn(), setDeadline: vi.fn(), investigation: vi.fn(),
 }));
 vi.mock("../api/client", () => ({ technicalQueriesApi: api, classification: { ofDocument: vi.fn(), confirm: vi.fn() } }));
 
@@ -153,6 +153,19 @@ describe("the inbox on the page", () => {
     fireEvent.click(screen.getByRole("button", { name: "I have looked at it in the mailbox" }));
     expect(api.givenUpSeen).toHaveBeenCalledWith("mb", "2026-03-09T21:15:00Z");
     await waitFor(() => expect(screen.queryByText("1 e-mail could not be read in")).toBeNull());
+  });
+
+  it("says a new e-mail that was not taken in, and a person decides what it is", async () => {
+    const box = { id: "mb", email: "a@invented.test", connection_state: "active", import_job: null, not_taken: [{ id: "m1", subject: "An invented paper", received_at: "2026-03-09T21:15:00Z" }, { id: "m2", subject: null, received_at: null }] };
+    api.mailboxes.mockResolvedValue({ ok: true, data: { items: [box] } });
+    api.notTaken.mockResolvedValue({ ok: true, data: { items: [{ ...box, not_taken: [box.not_taken[1]] }] } });
+    render(<TechnicalQueriesView />);
+    expect(await screen.findByText("2 new e-mails not taken in: is it a question?")).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: "Read it in" })[0]!);
+    expect(api.notTaken).toHaveBeenCalledWith("mb", "m1", true);
+    expect(await screen.findByText("1 new e-mail not taken in: is it a question?")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "No question" }));
+    expect(api.notTaken).toHaveBeenLastCalledWith("mb", "m2", false);
   });
 
   it("TQ or CFC goes together with a chip, and the numbers follow it", async () => {

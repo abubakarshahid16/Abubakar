@@ -243,6 +243,8 @@ export interface TechnicalQueryMailbox {
   status_note?: string | null;
   /** When the app gave up on an e-mail it could not read in, the newest first: each may be a query that is in no list. */
   given_up?: string[];
+  /** New e-mails of the inbox that the app did not take in, because nothing in them names a query or a letter: a person decides. */
+  not_taken?: Array<{ id: string; subject: string | null; received_at: string | null }>;
   import_job?: MailboxImportJob | null;
 }
 
@@ -367,6 +369,9 @@ export const technicalQueriesApi = {
     request(`/technical-queries/reopen/${encodeURIComponent(documentId)}`, { method: "POST" }),
   /** A person has looked in the mailbox at the e-mails the app could not read in. */
   givenUpSeen: (mailboxId: string, upTo: string): Promise<Result<{ items: TechnicalQueryMailbox[] }>> => request(`/technical-queries/providers/gmail/mailboxes/${encodeURIComponent(mailboxId)}/given-up-seen?up_to=${encodeURIComponent(upTo)}`, { method: "POST" }),
+  /** A person says what such an e-mail is: a question to read in now, or none. */
+  notTaken: (mailboxId: string, messageId: string, readItIn: boolean): Promise<Result<{ items: TechnicalQueryMailbox[] }>> =>
+    request(`/technical-queries/providers/gmail/mailboxes/${encodeURIComponent(mailboxId)}/not-taken/${encodeURIComponent(messageId)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ read_it_in: readItIn }) }),
   importAgain: (mailboxId: string): Promise<Result<{ import_job: string }>> =>
     request(`/technical-queries/providers/gmail/mailboxes/${encodeURIComponent(mailboxId)}/import-again`, { method: "POST" }),
   checkNow: (mailboxId: string): Promise<Result<{ import_job: string }>> =>

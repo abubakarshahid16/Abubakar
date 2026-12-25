@@ -340,6 +340,12 @@ def _note_failure(mailbox_id: str, message_id: str, exc: Exception, gone: bool =
     return tries
 
 
+def give_up(mailbox_id: str, message_id: str, exc: Exception) -> None:
+    """A mail that cannot even be looked at is said on the page at once."""
+    while _note_failure(mailbox_id, message_id, exc) < MAX_TRIES:
+        pass
+
+
 def forget_failure(mailbox_id: str, message_id: str | None = None, up_to: str | None = None) -> None:
     """A failed message was read after all; with no message: a person has looked at every one that was given up (until `up_to`, the newest the page showed)."""
     with connect() as conn:
@@ -445,7 +451,7 @@ def poll_mailbox(
     """Advance the cursor only after every changed message is persisted."""
     with connect() as conn:
         mailbox = conn.execute(
-            "SELECT owner_user_id,email,last_history_id,label_id,connection_state FROM gmail_mailboxes WHERE id=?",
+            "SELECT id,owner_user_id,email,last_history_id,label_id,connection_state FROM gmail_mailboxes WHERE id=?",
             (mailbox_id,),
         ).fetchone()
     if (
@@ -456,6 +462,7 @@ def poll_mailbox(
     ):
         raise PermissionError("mailbox is not active for this user")
     old_cursor = mailbox["last_history_id"]
+    cursor_lost = False
     try:
         message_ids, next_cursor = client.history_delta(old_cursor, mailbox["label_id"])
     except httpx.HTTPStatusError as exc:
@@ -467,6 +474,7 @@ def poll_mailbox(
         if not next_cursor:
             raise RuntimeError("Gmail did not return a recovery cursor") from exc
         message_ids = client.list_message_ids(mailbox["label_id"])
+        cursor_lost = True
     results = process_history(
         client,
         old_cursor,
@@ -476,6 +484,12 @@ def poll_mailbox(
         label_id=mailbox["label_id"],
         mailbox_address=mailbox["email"],
     )
+    from . import gmail_inbox_look
+
+    # after the labelled mails, so that nothing here holds one of them back; the cursor waits for both
+    if others := gmail_inbox_look.new_mails(client, mailbox, old_cursor, message_ids, cursor_lost):
+        results += process_history(client, old_cursor, actor_user_id, mailbox_id=mailbox_id, message_ids=others, mailbox_address=mailbox["email"])
+        gmail_inbox_look.taken(mailbox_id, others)
     with connect() as conn:
         updated = conn.execute(
             "UPDATE gmail_mailboxes SET last_history_id=?,updated_at=? WHERE id=? AND last_history_id=? AND connection_state='active'",
