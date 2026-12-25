@@ -276,6 +276,9 @@ describe("the assistant beside every page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Ask" }));
     await waitFor(() => expect(askStream).toHaveBeenCalledTimes(3));
     expect(askStream.mock.calls[2][1]).toMatchObject({ query_id: "q7" });
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" })); // the stopped answer's own, about its own record
+    await waitFor(() => expect(askStream).toHaveBeenCalledTimes(4));
+    expect(askStream.mock.calls[3][1]).toMatchObject({ question: "asked", query_id: "q7" });
   });
 
   it("a closed panel asks nothing by itself", async () => {

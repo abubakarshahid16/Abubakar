@@ -246,6 +246,21 @@ def test_a_line_that_proves_nothing_never_stands_under_its_neighbours_verified(t
         assert starts[max(n for n in starts if n <= lines.index(line))] == answer_sections.UNVERIFIED
 
 
+def test_quoted_words_that_cannot_be_read_whole_are_never_passed_over():
+    good = '"within 30 days of the event"'
+    for rest in (", 'the owner's right to cancel at will'", " and \u2018sent by registered post only\u2019", ', "sent by registered post only', " ('sent by registered post only')", "/'sent by registered post only'"):
+        text = f"[Evidence: verified contract fact]\nNotice is due within 30 days and must be sent by post [S1 {good}{rest}]."
+        (section,) = answer.verify_claims(text, PAGE, evidence_labels=True)[1]["evidence_labels"]["sections"]
+        assert section["label"] == answer_sections.UNVERIFIED, rest
+
+
+def test_a_part_says_where_it_ends():
+    text = f"## Rule\n[Evidence: verified contract fact]\n{PROVED}\n- {PROVED}\n\n## Advice\nSend it early."
+    clean, checked, _claims, _removed = answer.verify_claims(text, PAGE, evidence_labels=True)
+    (row, *_rest) = checked["evidence_labels"]["sections"]
+    assert clean.split("\n")[row["until"]].startswith("- Notice") and row["until"] > row["line"]
+
+
 @pytest.mark.parametrize("mark", ('[S1 "within 30 days of the event", S2]', '[S1 "within 30 days of the event" and S99]'))
 def test_a_source_named_beside_a_good_quote_is_still_checked(mark):
     assert ("[S2]" in answer.clean_marks(mark)) != ("[S99]" in answer.clean_marks(mark))

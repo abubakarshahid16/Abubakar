@@ -461,9 +461,10 @@ def summary(
     sections: list[Section],
     labels: list[tuple[str | None, str | None]],
     anchors: dict[int, tuple[int, str]],
+    ends: dict[int, int] | None = None,
 ) -> dict:
     """What is stored with the answer's verification, the ONLY place the screen draws a label from: per labelled section its
-    label, what the AI claimed, why code changed it, the line it is drawn above and that line's SHA-256 (fixed words, numbers and a
+    label, what the AI claimed, why code changed it, the line it is drawn above and that line's SHA-256, and its last line `until` (fixed words, numbers and a
     hash only)."""
     rows = []
     for at, (s, (label, why)) in enumerate(zip(sections, labels, strict=True)):
@@ -477,6 +478,7 @@ def summary(
                 "why": why,
                 "line": line,
                 "anchor": digest,
+                "until": max((ends or {}).get(at, line), line),
             }
         )
     return {

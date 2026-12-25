@@ -13,11 +13,11 @@ const rec = (lines: string[], line: number, label: string, why: string | null = 
 });
 
 describe("evidence labels per section", () => {
-  it("draws each of the eight classes from the server's record, above the line it names", () => {
+  it("draws each of the eight classes from the server's record, under the part it names", () => {
     const lines = ["Pumps of this size run near two thousand rpm.", "", "The casing is welded."];
     for (const label of EVIDENCE_CLASSES) expect(placeLabels(lines, [rec(lines, 0, label)]).get(0)?.label).toBe(label);
     const sections = [rec(lines, 0, "general engineering knowledge"), rec(lines, 2, "unverified, needs confirmation", "a quote was not found on the cited page")];
-    expect(blocksOf(lines.join("\n"), sections).map((b) => b.kind)).toEqual(["evidence", "paragraph", "evidence", "paragraph"]);
+    expect(blocksOf(lines.join("\n"), sections).map((b) => b.kind)).toEqual(["paragraph", "evidence", "paragraph", "evidence"]);
     const { container } = render(<Markdown text={lines.join("\n")} evidenceSections={sections} />);
     expect(screen.getByText("General engineering knowledge, not from your papers")).toBeInTheDocument();
     expect(screen.getByText("Not confirmed: check before using")).toHaveAttribute("title", "a quote was not found on the cited page");
@@ -29,7 +29,7 @@ describe("evidence labels per section", () => {
     const moved = { ...rec(lines, 1, "source-supported AI interpretation"), line: 0 };
     expect([...placeLabels(lines, [moved]).keys()]).toEqual([1]);
     const kinds = blocksOf(lines.join("\n"), [rec(lines, 1, "verified contract fact")]).map((b) => b.kind);
-    expect(kinds).toEqual(["paragraph", "evidence", "visual"]);
+    expect(kinds).toEqual(["paragraph", "summary", "visual", "evidence"]);
   });
 
   it("never draws a label from the answer's text: AI, long, odd-space, web and local answers", () => {
@@ -81,6 +81,23 @@ describe("evidence labels per section", () => {
     const seen = [...container.querySelectorAll("h1,h2,h3,h4,h5,h6,p")].map((p) => p.textContent);
     expect(seen).toEqual(["Rule", "The notice is written.", "From the contract, words found on the page", "Advice", "Send it early.",
       "Cost", "It costs 5.", "Not confirmed: check before using", "Time", "It takes 6.", "Not confirmed: check before using"]);
+  });
+
+  it("a rule, a bold heading and a deep heading never take a label to the wrong part", () => {
+    const doubt = "unverified, needs confirmation", sure = "verified contract fact";
+    const seen = (lines: string[], sections: ChatEvidenceSection[]) => {
+      const { container, unmount } = render(<Markdown text={lines.join("\n")} evidenceSections={sections} />);
+      const words = [...container.querySelectorAll("h1,h2,h3,h4,h5,h6,p")].map((p) => p.textContent);
+      unmount();
+      return words;
+    };
+    const NOT = "Not confirmed: check before using", IS = "From the contract, words found on the page";
+    const ruled = ["A costs 5.", "", "---", "", "B costs 6.", "", "C is written."];
+    expect(seen(ruled, [{ ...rec(ruled, 0, doubt), until: 4 }, { ...rec(ruled, 6, sure), until: 6 }])).toEqual(["A costs 5.", "B costs 6.", NOT, "C is written.", IS]);
+    const bold = ["**Cost**", "It costs 55.", "", "**Notice**", "It is written."];
+    expect(seen(bold, [rec(bold, 1, doubt), rec(bold, 4, sure)]).join("|")).toMatch(/It costs 55\.\|Not confirmed: check before using\|.*Notice.*It is written\.\|From the contract/);
+    const opening = ["**Yes, that is allowed.**", "", "## Details", "It is written."];
+    expect(seen(opening, [{ ...rec(opening, 3, sure), until: 3 }])).toEqual(["Yes, that is allowed.", "AI summary of the points below, to be checked", "Details", "It is written.", IS]);
   });
 
   it("a long first paragraph is prose, not the answer in one sentence", () => {

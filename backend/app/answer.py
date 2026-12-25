@@ -1266,10 +1266,12 @@ def _clean_mark(m: re.Match) -> str:
                 said.append(int(part.group(2)))
         else:
             quotes.append((at, part.group(1) or part.group(3)))
-    if not any(len(re.findall(r"\w+", q)) >= 3 for _n, q in quotes):
+    if not any(len(re.findall(r"\w+", q or "")) >= 3 for _n, q in quotes):
         quotes = []  # a title such as Schedule "H" names the source, it quotes nothing
+    if re.search(r"[\"\u201c\u201d\u2018]|(?<!\w)'", _MARK_PART.sub(" ", mark)):
+        quotes.append((at, None))  # quoted words that could not be read whole are never passed over: the source stands again, with nothing proved
     out = [f"[S{n}]" for n in dict.fromkeys(said) if all(n != q[0] for q in quotes)]
-    return " ".join(out + [f'[S{n} "{q}"]' for n, q in quotes])
+    return " ".join(out + [f'[S{n} "{q}"]' if q else f"[S{n}]" for n, q in quotes])
 
 
 def clean_marks(text: str) -> str:
@@ -2216,7 +2218,10 @@ def verify_claims(text: str, passages: list[dict], *,
             content_gone = entry["lost_tail"] or nxt is None or not nxt["segments"] or nxt["drop"]
             if content_gone:
                 note(segs[-1][0], "lead-in whose content was removed")
-                drop_segment(segs.pop())
+                gone = segs.pop()
+                drop_segment(gone)
+                if labelled and gone[1] == "verified":
+                    sections[entry["section"]].verified -= 1  # what proved it is not shown any more
                 if not segs:
                     entry["drop"] = True
         # a heading on a line of its own whose block below was all removed (up to the next heading or the end): no bare title
@@ -2247,7 +2252,8 @@ def verify_claims(text: str, passages: list[dict], *,
         labels = [s.label() for s in sections]
         marker = f"\x00evidence-{uuid.uuid4().hex}-"
     placed: set[int] = set()
-    for entry in lines:
+    last_of = {entry["section"]: n for n, entry in enumerate(lines) if labelled and entry["segments"] and not (entry["heading"] or entry["drop"] or entry["blank"])}
+    for n, entry in enumerate(lines):
         if entry["drop"] or (not entry["segments"] and not entry["blank"]):
             continue
         if labelled and entry["segments"] and not entry["heading"]:
@@ -2259,12 +2265,18 @@ def verify_claims(text: str, passages: list[dict], *,
         for seg in entry["segments"]:
             claims.extend(seg[2])
         kept_lines.append(" ".join(seg[0] for seg in entry["segments"]))
+        if labelled and last_of.get(entry["section"]) == n and labels[entry["section"]][0]:
+            kept_lines.append(f"{marker}end-{entry['section']}")
     clean = chat_visual_blocks.restore(re.sub(r"\n{3,}", "\n\n", "\n".join(kept_lines)).strip(), stashed)
     anchors: dict[int, tuple[int, str]] = {}
+    ends: dict[int, int] = {}
     if labelled:
         out_lines: list[str] = []
         pending: list[int] = []
         for line in clean.split("\n"):
+            if line.startswith(f"{marker}end-"):  # the section's last line of content: the screen says the label there, before the next heading
+                ends[int(line[len(marker) + 4:])] = len(out_lines) - 1
+                continue
             if line.startswith(marker):
                 pending.append(int(line[len(marker):]))
                 continue
@@ -2281,7 +2293,7 @@ def verify_claims(text: str, passages: list[dict], *,
     if front:
         verification["front_matter"] = front
     if labelled:
-        verification["evidence_labels"] = answer_sections.summary(sections, labels, anchors)
+        verification["evidence_labels"] = answer_sections.summary(sections, labels, anchors, ends)
     return clean, verification, claims, total - verified - front - kept_failed
 
 

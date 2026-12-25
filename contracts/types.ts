@@ -1387,6 +1387,8 @@ export interface ChatEvidenceSection {
   line: number;
   /** SHA-256 of that line, normalised as the screen reads it */
   anchor: string;
+  /** the part's last line; not kept by answers written before 25 Dec 2026 */
+  until?: number | null;
 }
 
 export interface ChatEvidenceLabels {
