@@ -5,12 +5,12 @@ is an engineer's decision; code never makes it. What code can say, and says here
 
 `others` gives the other editions of a paper: company standards with the same number whose printed issue date is another one. A copy set
 aside, a paper marked as replaced and a best practice are no edition, and neither is a file without a date (nothing is guessed).
-`compare` puts one passage beside the other paper's words:
-  same       the whole passage stands there once, word for word and sign for sign, as a whole statement: nothing more is said in front of it
-             or after it than in the paper it was quoted from, and no second place says nearly the same with other words
-  differs    it stands there, but not surely the same: `changes` names the first words that differ, or it is said why it is in doubt
+`compare` puts one passage beside the other paper's words. It says only what code can prove, about words and never about meaning:
+  same       the passage stands there once, word for word and sign for sign, the words around it are the same too, and no second place says
+             nearly the same with other words
+  differs    the same words stand there, but not that surely (`words`), or it is worded in another way (`changes`: the first words)
   not found  no place holds most of its words
-ANY DOUBT IS "DIFFERS": a wrong "it says the same" would keep an engineer from looking. `note` is the sentence a person reads.
+ANY DOUBT IS "DIFFERS": a wrong "the same" would keep an engineer from looking. `note` is the sentence a person reads.
 
 An engineer's note, never a verdict: no result, number or count changes with it. A paper the reader may not open is never named or
 hinted at (rule 5): `allowed` is the reader's own set. Reads only; nothing is stored, and no document text leaves the machine.
@@ -44,13 +44,14 @@ _HEAD_PAGES, _HEAD_LINES, _HEAD_WORDS = 3, 4, 4
 #: One way of writing for what a reader takes as one sign. Nothing else is folded: every other sign, unit and mark counts.
 _SIGNS = str.maketrans({**dict.fromkeys("\u2010\u2011\u2012\u2013\u2014\u2212", "-"), "\u2019": "'", "\u2018": "'", "\u201c": '"', "\u201d": '"',
                         "\u00b5": "\u03bc", "\u00ad": None, "\u2264": "\u2a7d", "\u2265": "\u2a7e"})  # fmt: skip
-#: A number with its decimals and its fraction, a word, or one sign.
-_TOKEN = re.compile(r"\d+(?:[.,/:]\d+)*|[^\W\d_]+|[^\w\s]|_")
-_STOP = frozenset(".;:,()[]\u2022\u25aa\u25cf\uf0b7")
-#: What ends a statement: the next word begins another one.
-_END = frozenset(".;:\u2022\u25aa\u25cf\uf0b7")
-#: The number of a clause or of a list entry at the head of a line: what follows begins a statement.
+#: A number with its decimals and its fraction, a word, or one sign. Nothing is left out: ".5" is not "5".
+_TOKEN = re.compile(r"\.?\d+(?:[.,/:]\d+)*|[^\W\d_]+|[^\w\s]|_")
+#: What may stand at the two ends of a passage and says nothing: the end of the sentence, the mark of a list.
+_ENDS = frozenset(".;:,\u2022\u25aa\u25cf\uf0b7")
+#: The number of a clause or of a list entry at the head of a line: another count is no difference in the words around a passage.
 _CLAUSE = re.compile(r"^\s*(?:\d{1,2}(?:\.\d{1,2}){1,5}\.?|\(?[a-z0-9]{1,2}[.)])\s+", re.IGNORECASE)
+#: So many words on each side of a passage are looked at.
+_AROUND = 25
 
 
 @lru_cache(maxsize=20000)
@@ -91,33 +92,37 @@ def others(conn, document_ids, allowed) -> dict[str, list[dict]]:
 
 
 class Words(tuple):
-    """The words and signs of a paper or a passage in order. `at`: the page of each; `first`: the places where a statement begins."""
+    """The words and signs of a paper or a passage in order. `at`: the page of each; `count`: the places of the clause numbers."""
 
     at: tuple[int, ...] = ()
-    first: frozenset[int] = frozenset()
+    count: frozenset[int] = frozenset()
 
 
 def words_of(pages: list[tuple[int, str]]) -> Words:
-    words, at, first, begins = [], [], set(), True
+    words, at, count = [], [], set()
     for page_no, text in pages:
         for raw in text.splitlines():
-            line = raw.translate(_SIGNS).casefold()
+            line = raw.translate(_SIGNS)
             number = _CLAUSE.match(line)
-            head = len(_TOKEN.findall(number.group())) if number else 0
-            for k, token in enumerate(_TOKEN.findall(line)):
-                if number and k in (0, head):
-                    begins = True  # both the number and the text after it begin something
-                if token in _STOP:
-                    begins = begins or token in _END
-                    continue
-                if begins:
-                    first.add(len(words))
-                words.append(token)
+            count.update(range(len(words), len(words) + (len(_TOKEN.findall(number.group())) if number else 0)))
+            for token in _TOKEN.findall(line):
+                # "MW" is not "mW": the letters after a value keep their case
+                unit = bool(words) and len(words) - 1 not in count and words[-1][-1].isdigit() and len(token) <= 4
+                words.append(token if unit else token.casefold())
                 at.append(page_no)
-                begins = False
     out = Words(words)
-    out.at, out.first = tuple(at), frozenset(first)
+    out.at, out.count = tuple(at), frozenset(count)
     return out
+
+
+def _passage(quote: str) -> Words:
+    q = words_of([(0, quote)])
+    first, last = 0, len(q)
+    while first < last and q[first] in _ENDS:
+        first += 1
+    while last > first and q[last - 1] in _ENDS:
+        last -= 1
+    return Words(q[first:last])
 
 
 def _own_lines(pages: list[tuple[int, str]]) -> list[tuple[int, str]]:
@@ -170,14 +175,10 @@ def _exact(q: Words, words: Words) -> list[int]:
     return [i for i, w in enumerate(words) if w == q[0] and words[i : i + len(q)] == tuple(q)] if q else []
 
 
-def _whole(q: Words, there: Words, at: int, own: Words) -> bool:
-    """Nothing is said beside the passage there that is not said beside it in its own paper: on each side a statement begins or ends
-    there, or the next words are the same in both papers."""
-    end, size = at + len(q), 4
-    mine = _exact(q, own)
-    before = at in there.first or any(there[max(0, at - size) : at] == own[max(0, m - size) : m] for m in mine)
-    after = end == len(there) or end in there.first or any(there[end : end + size] == own[m + len(q) : m + len(q) + size] for m in mine)
-    return before and after
+def _around(words: Words, at: int, size: int) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    before = [words[i] for i in range(max(0, at - 2 * _AROUND), at) if i not in words.count]
+    after = [words[i] for i in range(at + size, min(len(words), at + size + 2 * _AROUND)) if i not in words.count]
+    return tuple(before[-_AROUND:]), tuple(after[:_AROUND])
 
 
 def compare(quote: str, there: Words, own: Words = Words(), clause: str | None = None) -> dict | None:
@@ -187,7 +188,7 @@ def compare(quote: str, there: Words, own: Words = Words(), clause: str | None =
     number = _CLAUSE.match(quote or "")
     if number and clause and number.group().strip(" .\t") == str(clause).strip(" ."):
         quote = quote[number.end() :]
-    q = words_of([(0, quote or "")])
+    q = _passage(quote or "")
     if len(q) < _FEWEST:
         return None
     places = _places(q, there)
@@ -196,7 +197,8 @@ def compare(quote: str, there: Words, own: Words = Words(), clause: str | None =
     exact = _exact(q, there)
     best = exact[0] if exact else places[0][1]
     page = there.at[best] if best < len(there.at) else None
-    if len(exact) == 1 and _whole(q, there, best, own) and sum(n >= _NEARLY * len(q) for n, _ in places) == 1:
+    mine = {_around(own, i, len(q)) for i in _exact(q, own)}
+    if len(exact) == 1 and _around(there, best, len(q)) in mine and sum(n >= _NEARLY * len(q) for n, _ in places) == 1:
         return {"is": SAME, "page": page, "changes": []}
     return {"is": DIFFERS, "page": page, "words": bool(exact), "changes": [] if exact else _changes(q, there, best)}
 
@@ -208,7 +210,8 @@ def _changes(q: Words, there: Words, at: int) -> list[tuple[str, str]]:
     steps = SequenceMatcher(None, q, near, autojunk=False).get_opcodes()
     runs = [k for k, s in enumerate(steps) if s[0] == "equal" and s[2] - s[1] > 1] or [0]
     out = [(" ".join(q[a:b]), " ".join(near[c:d])) for k, (what, a, b, c, d) in enumerate(steps)
-           if what != "equal" and runs[0] < k < runs[-1] and b - a <= _SHORT and d - c <= _SHORT]  # fmt: skip
+           if what != "equal" and runs[0] < k < runs[-1] and b - a <= _SHORT and d - c <= _SHORT
+           and any(w[-1].isalnum() for w in (*q[a:b], *near[c:d]))]  # fmt: skip
     return out[:_SHOWN]
 
 
@@ -259,12 +262,12 @@ def add_to(points: list[dict], readable: frozenset[str]) -> None:
 def _sentence(e: dict) -> str:
     page = f" (page {e['page']})" if e.get("page") else ""
     if e["is"] == SAME:
-        return f"it says the same there{page}"
-    decides = ": an engineer compares the two and decides which edition governs"
+        return f"the same words stand there{page}, and the words around them are the same too"
+    decides = ": compare the two, an engineer decides which edition governs"
     if e["is"] == NOT_FOUND:
         return "the app did not find this passage there, it may stand there in other words" + decides
     if e.get("words"):
-        return f"the same words stand there{page}, but what is said around them, or in a second place, is not the same" + decides
+        return f"the same words stand there{page}; what is said around them is not all the same, so look at the place"
     said = "; ".join(f"here \u201c{a or 'nothing'}\u201d, there \u201c{b or 'nothing'}\u201d" for a, b in e["changes"])
     return f"it is not worded the same there{page}" + (f", for example {said}" if said else "") + decides
 
@@ -285,12 +288,12 @@ def of_book(document_id: str, points: list[dict]) -> str:
             continue
         for e in p.get("_editions") or []:
             held = by_date.setdefault(e["date"], {"same": 0, "not": []})
-            if e["is"] == SAME:
+            if e["is"] == SAME or e.get("words"):
                 held["same"] += 1
             else:
                 held["not"].append(str(p.get("clause") or "no clause number"))
     return "; ".join(
-        f"edition of {date}: {h['same']} quoted clause(s) the same"
-        + (f", {len(h['not'])} not the same, to compare by an engineer: {', '.join(dict.fromkeys(h['not']))}" if h["not"] else "")
+        f"edition of {date}: {h['same']} quoted clause(s) with the same words there"
+        + (f", {len(h['not'])} in other words or not found, to compare by an engineer: {', '.join(dict.fromkeys(h['not']))}" if h["not"] else "")
         for date, h in sorted(by_date.items(), reverse=True)
     )

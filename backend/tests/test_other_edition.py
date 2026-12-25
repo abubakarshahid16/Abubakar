@@ -40,21 +40,22 @@ def _compare(quote: str, there: str, own: str | None = None, clause: str | None 
     return O.compare(quote, O.words_of([(2, there)]), O.words_of([(2, own or quote)]), clause)["is"]
 
 
-@pytest.mark.parametrize(("quote", "said"), [
-    ("The vessel shall be coated inside with two coats of the epoxy named in the sheet.", O.SAME),
-    ("The vessel shall be coated inside\nwith two coats of the epoxy named in the sheet", O.SAME),
-    ("Total dry film thickness shall be at least 75 micrometers for one coat.", O.DIFFERS),
-    ("The contractor shall keep the records of the site for five years after the handover.", O.DIFFERS),
-    ("Welders are tested by an independent laboratory before the first joint is made.", O.NOT_FOUND),
+@pytest.mark.parametrize(("quote", "there", "said"), [
+    ("The vessel shall be coated inside with two coats of the epoxy named in the sheet.", OLD.replace("3.", "4."), O.SAME),
+    ("The vessel shall be coated inside\nwith two coats of the epoxy named in the sheet", OLD.replace("3.", "4."), O.SAME),
+    ("The vessel shall be coated inside with two coats of the epoxy named in the sheet.", NEW, O.DIFFERS),  # the next clause has another value
+    ("Total dry film thickness shall be at least 75 micrometers for one coat.", NEW, O.DIFFERS),
+    ("The contractor shall keep the records of the site for five years after the handover.", NEW, O.DIFFERS),
+    ("Welders are tested by an independent laboratory before the first joint is made.", NEW, O.NOT_FOUND),
 ])  # fmt: skip
-def test_a_quoted_clause_beside_the_other_edition(quote, said):
-    assert _compare(quote, NEW, OLD) == said
+def test_a_quoted_clause_beside_the_other_edition(quote, there, said):
+    assert _compare(quote, there, OLD) == said
 
 
 def test_only_the_point_s_own_clause_number_is_left_out():
     quote = "3.1 The vessel shall be coated inside with two coats of the epoxy named in the sheet."
-    assert _compare(quote, NEW, OLD, "3.1") == O.SAME
-    assert _compare(quote, NEW, OLD) == O.DIFFERS
+    assert _compare(quote, OLD.replace("3.", "4."), OLD, "3.1") == O.SAME
+    assert _compare(quote, OLD.replace("3.", "4."), OLD) == O.DIFFERS
     assert _compare("1.6 Carbon steel pipe for the cooling water header", "3.2 Carbon steel pipe for the cooling water header", clause="7.4") == O.DIFFERS
 
 
@@ -84,17 +85,33 @@ def test_only_the_point_s_own_clause_number_is_left_out():
     ("The hardness of the weld and its zone = 200", "The hardness of the weld and its zone \u2260 200"),
     ("The nozzle on top of the vessel is 6\" wide", "The nozzle on top of the vessel is 6' wide"),
     ("The leak rate of the seal is below 1x10-6 units", "The leak rate of the seal is below 1x10 6 units"),
+    ("The gap between the two plates shall be .5 mm", "The gap between the two plates shall be 5 mm"),
+    ("The power of the motor for the pump is 5 MW", "The power of the motor for the pump is 5 mW"),
+    ("The load on the beam is 2 (3 + 4) in all", "The load on the beam is 2 3 + 4 in all"),
     ("The cell of the table is 10\u207b\u2076 for this gas", "The cell of the table is 10\u207b\u2079 for this gas"),
 ])  # fmt: skip
 def test_a_real_difference_is_never_called_the_same(quote, there):
     assert _compare(quote, there) != O.SAME
 
 
-def test_words_around_the_passage_are_no_difference_when_both_papers_say_them():
-    said = "In a wet service the vessel shall be coated inside with two coats of epoxy before it leaves the shop."
-    quote = "the vessel shall be coated inside with two coats of epoxy"
-    assert _compare(quote, said, said) == O.SAME
-    assert _compare(quote, said.replace("In a wet service", "In a dry service only"), said) == O.DIFFERS
+COATS = "the vessel shall be coated inside with two coats of epoxy"
+
+
+@pytest.mark.parametrize(("own", "there"), [
+    ("The following are permitted: a) {}.", "The following are prohibited: a) {}."),
+    ("Permitted for this plant: {}.", "Not permitted for this plant: {}."),
+    ("Allowed work, e.g. {}.", "Forbidden work, e.g. {}."),
+    ("{}.", "{}; except in dry service."),
+    ("{}.", "{}: not required for water tanks."),
+    ("{}. Records shall be kept.", "{}. This does not apply to water tanks. Records shall be kept."),
+    ("Thickness in mm: {}", "Thickness in inch: {}"),
+    ("If the service is wet in that part of the plant, {}.", "If the service is not wet in that part of the plant, {}."),
+    ("{} before it leaves the shop.", "{} before it leaves the shop unless the buyer waives it."),
+])  # fmt: skip
+def test_other_words_around_the_passage_are_said(own, there):
+    got = O.compare(COATS, O.words_of([(2, there.format(COATS))]), O.words_of([(2, own.format(COATS))]))
+    assert got["is"] == O.DIFFERS and got["words"]
+    assert _compare(COATS, own.format(COATS), own.format(COATS)) == O.SAME
 
 
 def test_a_word_alone_on_a_line_is_never_taken_for_a_page_head():
@@ -113,12 +130,12 @@ def test_the_note_names_both_dates_and_leaves_the_choice_to_an_engineer(pair):
     p = _point("Total dry film thickness shall be at least 75 micrometers for one coat.")
     O.add_to([p], frozenset(pair))
     assert "Quoted from the edition of 2019-05-23" in p["other_edition"] and "edition of 2024-10-21" in p["other_edition"]
-    assert "an engineer compares" in p["other_edition"] and "page 2" in p["other_edition"]
+    assert "an engineer decides" in p["other_edition"] and "page 2" in p["other_edition"]
     assert "\u201c75\u201d, there \u201c105\u201d" in p["other_edition"]
     same = _point("The vessel shall be coated inside with two coats of the epoxy named in the sheet.", clause="3.1")
     O.add_to([same], frozenset(pair))
-    assert "says the same there" in same["other_edition"] and "engineer" not in same["other_edition"]
-    assert O.of_book("doc_old", [p, same]) == "edition of 2024-10-21: 1 quoted clause(s) the same, 1 not the same, to compare by an engineer: 3.2"
+    assert "the same words stand there (page 2)" in same["other_edition"] and "engineer" not in same["other_edition"]
+    assert O.of_book("doc_old", [p, same]) == "edition of 2024-10-21: 1 quoted clause(s) with the same words there, 1 in other words or not found, to compare by an engineer: 3.2"
 
 
 def test_a_paper_the_reader_may_not_open_is_not_hinted_at(pair):
