@@ -56,7 +56,7 @@ export function standingTitle(work: Work): string | null {
 
 /** Of the open ones, those the app or a person still works on: no figure of its own. */
 export const inWork = (work: Work) => sum(asked(work), (k) => k.stages?.app ?? 0);
-/** The open letters: they have no steps, so no row of the first view names them. */
+/** The open letters: they have no steps, so among the steps of the first view they are named by themselves. In the bar they stand by their date. */
 export const openLetters = (work: Work) => sum(asked(work).filter(isLetter), (k) => (k.answer_wanted ?? 0) + (k.answer_written ?? 0));
 
 /** What waits beside the questions and letters: reviews to sign, deliverables late or due soon. */

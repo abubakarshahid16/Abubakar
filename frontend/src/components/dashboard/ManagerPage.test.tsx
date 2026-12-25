@@ -105,6 +105,7 @@ it("the first view: what to decide first with its button, how many points cost o
   for (const words of ["It may cost. Sum: no sum known.", "KJO has answered.", "A; B; and 1 more", "No saving found by the AI", "5 contractor questions and letters are still open, 5 questions answered or closed", "Read by the AI. A person checks it.", "2 more, not proven by a paper"]) expect(screen.getByText(words)).toBeVisible();
   // five settled, one late, two due within a week, and the other two: ten, each once
   expect(screen.getByRole("img", { name: /^Contractor questions/ })).toHaveAccessibleName("Contractor questions and letters: 5 TQs and CFCs with a KJO reply on record, or closed, 1 past their date, 2 due within a week, 2 later, or without a date");
+  expect(screen.getByText(/^By step, the rest are 2 questions still in work\. In the bar, each stands once by its date\./)).toBeVisible();
   expect(screen.getByRole("img", { name: "80 of 90 days are used" })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Open letter" })); fireEvent.click(screen.getByRole("button", { name: /money risks/ })); fireEvent.click(screen.getByRole("button", { name: "Open the contract page" }));
   expect([go, to, page].map((f) => f.mock.calls.length)).toEqual([1, 1, 1]);
