@@ -4,15 +4,15 @@
  */
 import { lazy, Suspense } from "react";
 import { PageSwitch } from "../components/kit/KitManager";
+import { asksLetters, LETTERS } from "../routing";
 import { TechnicalQueriesView } from "./TechnicalQueriesView";
 
 const LettersList = lazy(() => import("../components/letters/LettersList").then((m) => ({ default: m.LettersList })));
-export const LETTERS = "?kind=LETTER";
 
 export function QuestionsAndLetters({ queryId, search, isAdmin, onShow, onSearch }: {
   queryId?: string; search: string; isAdmin: boolean; onShow: (id: string | undefined) => void; onSearch: (search: string) => void;
 }) {
-  const letters = !queryId && new URLSearchParams(search).get("kind")?.toUpperCase() === "LETTER";
+  const letters = !queryId && asksLetters(search);
   return (
     <>
       {queryId && queryId !== "gmail-return" ? null : <PageSwitch label="Questions or letters" choices={[
