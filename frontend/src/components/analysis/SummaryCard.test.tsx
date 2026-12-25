@@ -261,6 +261,11 @@ describe("a sentence stands once", () => {
     expect(screen.getByText(/The bolts are coated/)).toBeInTheDocument();
   });
 
+  it("a sentence read from a picture keeps its mark", () => {
+    render(<SummaryCard result={makeResult({ summary: "The valve is fire safe [S1].", documented_findings: [{ ...finding("The valve is fire safe [S1]."), text_source: "recognised" }] })} onCite={() => {}} />);
+    expect(screen.getByText(/from a page read as a picture/)).toBeInTheDocument();
+  });
+
   it("no heading stands over nothing when the answer says them all", () => {
     render(<SummaryCard result={makeResult({ summary: "The valve is fire safe [S1].", documented_findings: [finding("The valve is fire safe [S1].")] })} onCite={() => {}} />);
     expect(screen.queryByText("Also found in the papers")).toBeNull();

@@ -718,26 +718,30 @@ def _text_source(sources: Sequence[Mapping[str, object]]) -> TextSource:
     return "mixed"
 
 
+#: Words that make a name of the number behind them, whatever paper is meant. No "class", "schedule", "grade" or "phase": those name a
+#: rating or a stage, and a file called "Class 300 Valves" must not vouch for "Class 300" over a page that says 150.
+_NAMING_WORD = r"(?:attachment|annexure|exhibit|enclosure|volume|addendum|bulletin|amendment|appendix|annex)"
+#: A file name that itself says it is a paper, so that all of its words in a row are the name and nothing else.
+_PAPER_WORD = re.compile(rf"(?i)^(?:{_NAMING_WORD}|list|report|specifications?|datasheets?|procedure|register|contract|scope|minutes|letter|index|manual)$")
+#: What makes a number in front of it a figure, and a second number that goes with it.
+_NOT_A_NAME = r"(?!\s*(?:%|\u00b0))(?!\s*(?:-|\u2013|\u2014|,|to|and|&)\s*\d)(?!\w|[.,]\d)"
+_BETWEEN = r"[\s_.,\-\u2013\u2014]{1,4}"
+
+
 def _without_file_names(sentence: str, cited: Sequence[Mapping[str, object]]) -> str:
     """The sentence without the numbers that only name a cited paper: "Attachment 14" of "Attachment 14 - Spare Parts.pdf" is its name,
-    not a figure (live, 25 Dec 2026: a good sentence was cut for it). The sentence must repeat the name: the number with a word of the
-    name in front of it, or with two after it; a number with a unit or a word of time behind it stays a figure."""
+    not a figure (live, 25 Dec 2026: a good sentence was cut for it). Only the whole name of a file that calls itself a paper, or a
+    naming word with its number, and only as the cited file has it; every other number stays a figure the page must hold."""
     for source in cited:
         words = re.findall(r"[^\W_]+", re.sub(r"\.\w{1,5}$", "", str(source.get("filename") or "")))
-        for i, word in enumerate(words):
-            if not word.isdigit():
-                continue
-            gap = r"[\s_.,\-\u2013\u2014]{1,4}"
-            before = [re.escape(words[i - 1])] if i and len(words[i - 1]) > 2 and words[i - 1].isalpha() else []
-            after = [re.escape(w) for w in words[i + 1 : i + 3]] if all(w.isalpha() for w in words[i + 1 : i + 3]) else []
-            for run in ([*before, word] if before else [], [word, *after] if len(after) == 2 else []):
-                if run:
-                    sentence = re.sub(rf"(?i)(?<!\w){gap.join(run)}(?!\w|[.,]\d)(?!{_A_FIGURE})", " ", sentence)
+        if not any(w.isdigit() for w in words):
+            continue
+        if len(words) > 2 and (_PAPER_WORD.match(words[0]) or _PAPER_WORD.match(words[-1])):
+            sentence = re.sub(rf"(?i)(?<!\w){_BETWEEN.join(map(re.escape, words))}{_NOT_A_NAME}", " ", sentence)
+        for name, number in zip(words, words[1:], strict=False):
+            if number.isdigit() and re.fullmatch(_NAMING_WORD, name, re.IGNORECASE):
+                sentence = re.sub(rf"(?i)(?<!\w){name}{_BETWEEN}{number}{_NOT_A_NAME}", " ", sentence)
     return sentence
-
-
-#: What makes a number in front of it a figure, whatever a file is called.
-_A_FIGURE = r"\s*(?:%|\u00b0|(?:mm|cm|km|m|in|inch(?:es)?|ft|kg|g|t|bar|barg|psi|psig|kpa|mpa|ppm|kv|v|kw|mw|hz|um|\u00b5m|days?|weeks?|months?|years?|hours?|minutes?|working|calendar|percent)\b)"
 
 
 def _cite(

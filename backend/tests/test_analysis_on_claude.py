@@ -192,7 +192,42 @@ def test_the_short_answer_is_read_from_the_papers_themselves(asked, reader):
 
 def test_a_paper_outside_the_ticked_kinds_is_not_opened(asked, reader):
     TestClient(app).post("/api/analysis/summary", json={**QUESTION, "limit": 8, "scope": {"kinds": ["contract"]}})
-    assert len(reader) == 1 and not reader[0][1]
+    assert not reader  # nothing to open: nobody is asked
+
+
+@pytest.mark.parametrize("way", ["disconnected", "nobody signed in"])
+def test_nobody_is_asked_when_the_app_is_away_or_no_paper_may_be_read(asked, reader, monkeypatch, way):
+    if way == "disconnected":
+        (claude_host.queue_dir() / "disconnect").touch()
+    else:
+        monkeypatch.setattr(settings, "auth_mode", "demo_required")
+    _post("summary")
+    assert not reader
+
+
+def test_a_disconnect_stops_the_program_before_it_starts(monkeypatch):
+    monkeypatch.setattr(claude_session, "program", lambda: "claude")
+    monkeypatch.setattr(claude_session.subprocess, "Popen", lambda *_a, **_k: 1 / 0)
+    claude_host.queue_dir().mkdir(parents=True, exist_ok=True)
+    (claude_host.queue_dir() / "disconnect").touch()
+    got = claude_session.run("s", "t", None, step="x", feature=claude_host.CHAT, seconds=5)
+    assert got.ended == claude_session.DISCONNECTED and not got.text
+
+
+def test_a_named_paper_that_was_held_back_or_not_opened_is_said(asked, reader):
+    question = {"question": "what do inspection.pdf and spec.pdf say of the dry film thickness", "limit": 8}
+    got = TestClient(app).post("/api/analysis/summary", json=question).json()
+    assert got["analysis"] and got["named_documents_not_read"] == ["inspection.pdf"] and got["papers_not_given"] == []
+    _block("inspection.pdf")
+    got = TestClient(app).post("/api/analysis/summary", json=question).json()
+    assert got["analysis"] and got["papers_not_given"] == ["inspection.pdf"] and got["named_documents_not_read"] == []
+
+
+def test_an_answer_without_a_proven_quote_is_not_shown_as_read_from_the_papers(asked, reader, monkeypatch):
+    whole = chat_analyst.answer
+    monkeypatch.setattr(chat_analyst, "answer", lambda *a, **k: (lambda s: s["analysis"].update(evidence=[]) or s)(whole(*a, **k)))
+    got = _post("summary").json()
+    assert reader and got["analysis"] is None and got["summary"]
 
 
 def test_the_wide_answer_keeps_its_own_way(asked, reader):
@@ -213,6 +248,14 @@ def test_when_the_reader_gives_no_answer_the_passages_do(asked, reader, monkeypa
     "name, sentence, kept",
     [
         ("Attachment 14 - Spare Parts.pdf", "Attachment 14 lists the spare parts for 2 years [S1].", True),
+        ("01-SAMSS-035 Line Pipe.pdf", "01-SAMSS-035 asks for parts for 2 years [S1].", True),
+        ("Technical Specification Part 2.pdf", "Part 2 and 3 name parts for 2 years [S1].", True),
+        ("Attachment 14 - Spare Parts.pdf", "Attachment 14 and 15 list parts [S1].", False),
+        ("Class 300 Ball Valves.pdf", "The valves are Class 300 [S1].", False),
+        ("Class 300 Ball Valves.pdf", "The Class 300 ball valves last 2 years [S1].", False),
+        ("Schedule 40 Pipe.pdf", "The pipe is schedule 40 [S1].", False),
+        ("Letter 14 March 2027.pdf", "Handover is due in March 2027 [S1].", False),
+        ("Datasheet for 3 Booster Pumps.pdf", "The contractor supplies 3 booster pumps [S1].", False),
         ("14 - Spare Parts List.pdf", "The 14 Spare Parts List covers 2 years [S1].", True),
         ("Attachment 14 - Spare Parts.pdf", "The parts are delivered within 14 days [S1].", False),
         ("Attachment 14 - Spare Parts.pdf", "Fourteen lists hold 14 pumps for 2 years [S1].", False),

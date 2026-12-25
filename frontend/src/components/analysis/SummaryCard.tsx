@@ -173,10 +173,10 @@ export function SummaryCard({
   const n = ids.length;
   const boundary = summaryBoundary(result);
   // The findings are the sentences of the answer itself. They are listed only when there is no answer above them, or for
-  // one the answer does not hold: the page printed every sentence twice (live, 25 Dec 2026).
+  // one the answer does not hold, or one read from a picture (its mark stands only there): the page printed every sentence twice (live, 25 Dec 2026).
   const plain = (text: string) => text.replace(/\[S\d+\]/g, "").replace(/[\s.]+/g, " ").trim().toLowerCase();
   const said = result.summary === null ? "" : plain(result.summary);
-  const findings = result.documented_findings.filter((f) => said === "" || !said.includes(plain(f.claim)));
+  const findings = result.documented_findings.filter((f) => said === "" || f.text_source === "recognised" || !said.includes(plain(f.claim)));
   const hasFindings = findings.length > 0;
 
   // Nothing at all to say: no prose and no findings. Renders as NOTHING - the

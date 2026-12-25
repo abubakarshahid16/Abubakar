@@ -393,8 +393,11 @@ _CONTRACT_TERMS = re.compile(
     r"|payments?|invoic\w+|retention|bonds?|terminat\w+|suspen(?:d|ded|sion)|force\s+majeure|variations?|change\s+orders?|claims?|disputes?|arbitration|governing\s+law|order\s+of\s+precedence"
     r"|milestones?|completion|defects?|responsib(?:le|ility|ilities)|obligations?|entitled|who\s+(?:pays|bears|provides|supplies)|extension\s+of\s+time|contract\s+price"
     # what the contractor owes, and how long somebody has: people ask it without the word "contract"
-    r"|(?:must|shall|should|does|has|need)\s+(?:the\s+)?contractor|contractor\s+(?:must|shall|should|has\s+to|needs?\s+to)|spare\s+parts"
-    r"|how\s+(?:many|much)\s+(?:(?:working|calendar|business)\s+)?(?:days?|weeks?|months?|years?|time)|(?:review|notice|response|reply|approval)\s+(?:periods?|times?)|time\s+limits?|deadlines?)\b",
+    r"|(?:must|shall|should|has|need)\s+(?:the\s+)?contractor|does\s+the\s+contractor|contractor\s+(?:must|shall|should|has\s+to|needs?\s+to)|spare\s+parts"
+    r"|(?:review|notice)\s+periods?"
+    # a number of days only of something the contract knows: "how many days in a leap year" is nobody's duty
+    r"|how\s+(?:many\s+(?:(?:working|calendar|business)\s+)?(?:days?|weeks?|months?|years?)|long)\b(?=[^.?!]*\b(?:contractor|company|submittals?|submit(?:ted)?|documents?|notice|spare|handover|warrant\w*|approv\w+)\b)"
+    r")\b",
     re.IGNORECASE,
 )
 

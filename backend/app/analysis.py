@@ -1397,23 +1397,34 @@ def summary(question: str, scope: access.AccessScope, *, limit: int = 8,
     }
 
 
+#: The longest the reader may take here (seconds): 12 questions on real papers took 61 at most. After it the passages answer.
+READER_SECONDS = 180.0
+
+
 def _read_by_claude(question: str, scope: access.AccessScope, limit: int, generate) -> dict | None:
     """The short answer by the reader the Chat page and the assistant use: Claude searches and opens the papers itself, revisions in
     force first, and code checks each quote. None: that reader is off, busy or gave none, and the passages below answer.
 
     One search of eight passages left the deciding page out (live, 25 Dec 2026: spare parts, answered from an older revision)."""
-    from . import chat_analyst, claude_only
+    from . import chat_analyst, claude_host, claude_only
 
-    if generate is not None or not claude_only.on() or is_comprehensive(limit) or not chat_analyst.enabled():
+    if generate is not None or not claude_only.on() or is_comprehensive(limit) or not chat_analyst.enabled() or not scope.allowed_document_ids:
         return None
-    said = chat_analyst.answer(question, user_id=scope.user_id, is_admin=False, allowed=scope.allowed_document_ids, with_questions=False)
-    if said is None or not said.get("analysis"):
+    if claude_host.state(claude_host.CHAT) in ("switched_off", "not_connected"):  # as in Chat: nobody is asked while the app is away
         return None
+    said = chat_analyst.answer(question, user_id=scope.user_id, is_admin=False, allowed=scope.allowed_document_ids, with_questions=False, seconds=READER_SECONDS)
+    if said is None or not (read := said.get("analysis")) or not any(e["found"] for e in read["evidence"]):
+        return None  # this page answers from the papers: an answer with no proven quote is none
+    named = _as_shown(scope, named_documents(question, _corpus_filenames(scope)))
+    opened, held = frozenset(said["opened"]), frozenset(said["held_back"])
+    asked_for = {name: named_document_ids(scope, [name]) for name in named}
+    held_back = sorted(name for name, ids in asked_for.items() if ids and frozenset(ids) <= held)
     return {
         "question": question,
-        "analysis": said["analysis"],
+        "analysis": read,
         "evidence_ledger": [],
-        "named_documents_not_read": unresolved_names(scope, _as_shown(scope, named_documents(question, _corpus_filenames(scope)))),
+        "papers_not_given": held_back,
+        "named_documents_not_read": [n for n, ids in asked_for.items() if n not in held_back and not opened & frozenset(ids or ())],
         **synthesis.summary_to_api(synthesis.Summary(None, False, (), (), ())),
         "not_implemented_sections": not_implemented_sections(),
     }
