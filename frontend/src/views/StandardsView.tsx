@@ -23,7 +23,11 @@
  * unbuilt one.
  */
 import { NEW_LOOK } from "../look";
-import { Button, PageHeader, ShowMore, StatusChip, Tag } from "../components/kit/Kit";
+import { Button, Fold, LinkButton, ShowMore, Small, Stack, StatusChip, Tag } from "../components/kit/Kit";
+import { Band, BandSearch, ListBar } from "../components/kit/KitInsight";
+import { Doors } from "../components/kit/KitManager";
+import { PaperSign } from "../components/kit/PaperSign";
+import { familyOf as signFamily } from "../components/register/typeFamily";
 import { formatWhen } from "../format/when";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -33,7 +37,7 @@ import { ClauseCheckDrafts } from "../components/standards/ClauseCheckDrafts";
 import { MissingStandards } from "../components/standards/MissingStandards";
 import { StructuredReading } from "../components/standards/StructuredReading";
 import { EmptyState, ErrorState, Spinner } from "../components/states";
-import { displayName, familyAbout, foundStandards, groupByFamily, kindsLine, setsLine } from "./standardsLibrary";
+import { displayName, familyAbout, foundStandards, groupByFamily, kindsLine, setsLine, type Family } from "./standardsLibrary";
 import type {
   ApiError, DocumentRecord, StandardRequirement, StandardSearch, StandardSummary,
 } from "../types/api";
@@ -56,6 +60,8 @@ const TABS: ReadonlyArray<{ id: Tab; label: string }> = [
 const GROUP_PREVIEW = 25;
 /** What stands of each family at first: all families in sight of each other (walk of 25 Dec 2026: 27 screens with 25 each). */
 const GROUP_FIRST = 6;
+/** With more families than this the page opens with one door a family, and lists only the one that is asked for. */
+const FEW = 3;
 
 export function StandardsView({ isAdmin = false, missingFirst = false }: { isAdmin?: boolean;
   /** `/standards?show=missing`: the standards we do not hold stand first, open. */
@@ -66,6 +72,16 @@ export function StandardsView({ isAdmin = false, missingFirst = false }: { isAdm
   const [query, setQuery] = useState("");
   // Rows shown per family; the rest wait behind "Show all" so 280 books are not drawn at once.
   // H's audit 27: a family of 272 drew all 272 at once after "Show all"; it now opens 25 more at a time
+  const place = useRef<HTMLDivElement>(null);
+  // the button that was pressed is gone after the press: the reader goes on at the heading of what came in its place
+  const [moved, setMoved] = useState(0);
+  useEffect(() => {
+    if (moved === 0) return;
+    const at = place.current?.querySelector<HTMLElement>("[data-family-title]") ?? place.current?.querySelector<HTMLElement>("#families-title");
+    if (!at) return;
+    at.tabIndex = -1; at.focus({ preventScroll: true }); at.scrollIntoView?.({ block: "nearest" });
+  }, [moved]);
+  const [family, setFamily] = useState<Family | null>(null); // the door that was opened; a search looks through all of them
   const [shownOf, setShownOf] = useState<ReadonlyMap<string, number>>(new Map());
 
   const refresh = useCallback(async () => {
@@ -106,72 +122,29 @@ export function StandardsView({ isAdmin = false, missingFirst = false }: { isAdm
   const byServer = answer !== null && matches.length > 0 && matches[0].id === answer.ids.find((id) => load.standards.some((s) => s.id === id));
   const waiting = load.standards.filter((s) => s.held_for_confirmation).length;
   const waitingSets = load.standards.filter((s) => s.held_for_confirmation && s.set_kind).length;
-  const groups = groupByFamily(matches, answer !== null);
-  const familyTotals = new Map(groupByFamily(load.standards).map((g) => [g.family, g.rows.length]));
+  const all = groupByFamily(load.standards), asked = query.trim() !== "", doors = NEW_LOOK && all.length > FEW && !asked;
+  const chosen = doors ? all.filter((g) => g.family === family) : [];
+  const found = groupByFamily(matches, answer !== null), groups = doors ? chosen : found;
+  const seen = new Set<string>(), twins = new Set<string>();
+  for (const x of load.standards) { const w = sameWords(x); if (seen.has(w)) twins.add(w); seen.add(w); }
+  const familyTotals = new Map(all.map((g) => [g.family, g.rows.length]));
 
   // it opens under the row that was pressed (walk of 24 Dec 2026: it opened below the whole library, so a press seemed to do nothing);
   // a row that a search has taken away leaves its standard open above the list
   const detail = current ? (
     <StandardDetail key={current.id} standard={current} isAdmin={isAdmin} onClose={() => setSelected(null)} onChanged={() => void refresh()} />
   ) : null;
-  const limitOf = (group: { family: string; rows: readonly StandardSummary[] }) => (query.trim() !== "" ? group.rows.length : (shownOf.get(group.family) ?? GROUP_FIRST));
+  const limitOf = (group: { family: string; rows: readonly StandardSummary[] }) => (asked ? group.rows.length : (shownOf.get(group.family) ?? (doors ? GROUP_PREVIEW : GROUP_FIRST)));
   const inSight = current !== null && groups.some((group) => group.rows.slice(0, limitOf(group)).some((s) => s.id === current.id));
 
-  return (
-    <div className="flex flex-col gap-4">
-      {NEW_LOOK ? (
-        <PageHeader title="Standards Library" lead={<span data-testid="standards-summary">The standards that reviews check documents against. Search for one, then open it to see its requirements.</span>} />
-      ) : (
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-lg font-medium">Standards Library</h1>
-        <label className="flex items-center gap-2 text-xs">
-          <input
-            type="checkbox"
-            checked={includeSuperseded}
-            onChange={(e) => setIncludeSuperseded(e.target.checked)}
-          />
-          Show superseded
-        </label>
-      </header>
-      )}
-
-      {missingFirst ? <MissingStandards open /> : null}
-
-      {load.standards.length === 0 ? (
-        <EmptyState
-          title="No standards yet"
-          hint="Documents marked Company standard by an administrator appear here."
-        />
-      ) : (
-        <>
-          <div className="flex flex-wrap items-center gap-3">
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Any words: subject, title or number"
-              aria-label="Search the standards library"
-              // the kit's input (H's audit 22: no visible border in the new look)
-              className={NEW_LOOK ? "kit-input w-full max-w-md" : "w-full max-w-md rounded border border-white/10 bg-white/[0.02] px-3 py-1.5 text-sm"}
-            />
-            {NEW_LOOK && <p className="text-xs text-slateish-400" data-testid="standards-in-force">Superseded: replaced by a newer one. Two rows with one number can be two editions; the app does not say which one governs.</p>}
-            {NEW_LOOK && <p className="text-xs text-slateish-400" data-testid="standards-to-confirm-note">To confirm: not yet confirmed by an engineer.</p>}
-            {/* the kit's toggle (H's audit 24) sits with the search it narrows, not at the top of the page where it read as the page's
-                main action (C's walk, 27 Nov 2026); pressed while superseded standards are listed */}
-            {NEW_LOOK && <Button size="sm" aria-pressed={includeSuperseded} onClick={() => setIncludeSuperseded((v) => !v)}>Show superseded</Button>}
-            <p className="text-xs opacity-70" data-testid="standards-shown">
-              {matches.length === load.standards.length
-                ? `${load.standards.length.toLocaleString()} in your library${setsLine(load.standards) ? `: ${setsLine(load.standards)}` : ""}`
-                : `${matches.length.toLocaleString()} of ${load.standards.length.toLocaleString()} in your library match`}
-            </p>
-            {NEW_LOOK && kindsLine(load.standards) && <p className="text-xs text-slateish-400" data-testid="standards-kinds">{kindsLine(load.standards)}</p>}
-          </div>
-          {NEW_LOOK && waiting > 0 && (
-            <p className="text-sm text-slateish-300" data-testid="standards-waiting">
-              {waiting.toLocaleString("en-US")} of these {waiting === 1 ? "waits" : "wait"} for an administrator{waitingSets > 0 ? `, ${waitingSets === waiting ? "all" : waitingSets.toLocaleString("en-US")} of them drawings and forms` : ""}. Everyone can read and search them; a review uses one only after it is confirmed.{" "}
-              {isAdmin ? <a className="kit-link kit-link--action" href="/admin">Open Administration to look at them</a> : null}
-            </p>
-          )}
+  const shownWords = matches.length === load.standards.length
+    ? `${load.standards.length.toLocaleString()} in your library${setsLine(load.standards) ? `: ${setsLine(load.standards)}` : ""}`
+    : `${matches.length.toLocaleString()} of ${load.standards.length.toLocaleString()} in your library match`;
+  const toggle = <Button size="sm" aria-pressed={includeSuperseded} onClick={() => setIncludeSuperseded((v) => !v)}>Show superseded</Button>;
+  const waitingWords = `${waiting.toLocaleString("en-US")} of these ${waiting === 1 ? "waits" : "wait"} for an administrator${waitingSets > 0 ? `, ${waitingSets === waiting ? "all" : waitingSets.toLocaleString("en-US")} of them drawings and forms` : ""}. Everyone can read and search them; a review uses one only after it is confirmed.`;
+  const kinds = kindsLine(load.standards);
+  const list = (
+    <>
           {byServer && answer.read_as.length > 0 && (
             <p className="text-sm text-slateish-300">{answer.read_as.map((w) => `"${w.typed}" was read as "${w.read}".`).join(" ")}</p>
           )}
@@ -189,7 +162,7 @@ export function StandardsView({ isAdmin = false, missingFirst = false }: { isAdm
             const shown = group.rows.slice(0, limitOf(group));
             return (
               <section key={group.family} aria-label={`${group.family} standards`} className="flex flex-col gap-2">
-                <h3 className="text-sm font-medium opacity-80">
+                <h3 data-family-title className="text-sm font-medium opacity-80">
                   {group.family}{familyAbout(group.family) ? `, ${familyAbout(group.family)}` : ""}{" "}
                   <span className="font-normal opacity-70">
                     ({query.trim() !== ""
@@ -200,7 +173,7 @@ export function StandardsView({ isAdmin = false, missingFirst = false }: { isAdm
                 <ul className="flex flex-col gap-2">
                   {shown.map((standard) => (
                     <li key={standard.id}>
-                      <StandardRow standard={standard} open={current?.id === standard.id} onOpen={() => setSelected(current?.id === standard.id ? null : standard)} />
+                      <StandardRow standard={standard} twin={twins.has(sameWords(standard))} open={current?.id === standard.id} onOpen={() => setSelected(current?.id === standard.id ? null : standard)} />
                       {current?.id === standard.id ? detail : null}
                     </li>
                   ))}
@@ -211,21 +184,88 @@ export function StandardsView({ isAdmin = false, missingFirst = false }: { isAdm
               </section>
             );
           })}
+    </>
+  );
+  const none = <EmptyState title="No standards yet" hint="Documents marked Company standard by an administrator appear here." />;
+
+  if (NEW_LOOK) {
+    return (
+      <>
+        <Band titleId="standards-title" title="Standards Library" lead={<span data-testid="standards-summary">Find a standard by its number or subject, then open it to read what it asks for.</span>}>
+          {load.standards.length > 0 ? <BandSearch id="standards-find" label="Search the standards library" value={query} placeholder="For example: fire pumps, coating, or a number" onChange={setQuery} /> : null}
+        </Band>
+        <div className="kit-manager">
+          <div ref={place} className="flex flex-col gap-4">
+            {missingFirst ? <MissingStandards open /> : null}
+            {load.standards.length === 0 ? none : (
+              <>
+                <ListBar label="What the list holds" views={toggle}>
+                  <span data-testid="standards-shown">{shownWords}{includeSuperseded ? "" : ". Superseded ones are left out"}</span>
+                  {chosen.length > 0 ? <>{" "}<LinkButton tone="action" onClick={() => { setFamily(null); setSelected(null); setMoved((n) => n + 1); }}>All families</LinkButton></> : null}
+                </ListBar>
+                {doors && chosen.length === 0 ? (
+                  <Doors id="families-title" title="Which standards do you look for?" doors={all.map((g) => ({ key: g.family, name: g.family === "Other" ? "Others" : g.family, value: g.rows.length,
+                    sign: <PaperSign type="standard" family={signFamily("standard")} />, words: familyAbout(g.family) || undefined, onOpen: () => { setFamily(g.family); setSelected(null); setMoved((n) => n + 1); } }))} />
+                ) : null}
+                {list}
+                {/* what is worth knowing once, not every time: under the list (walk of 25 Dec 2026: the top was full of notes for an administrator) */}
+                <Fold title="What the marks in this list mean" testId="standards-notes">
+                  <Stack gap={2}>
+                    <Small><span data-testid="standards-in-force">Superseded: replaced by a newer one. Two rows with one number can be two editions; the app does not say which one governs.</span></Small>
+                    <Small><span data-testid="standards-to-confirm-note">To confirm: not yet confirmed by an engineer.</span></Small>
+                    {waiting > 0 ? <Small>Reviews do not use it yet: an administrator has not confirmed it as a standard. Everyone can read and search it.</Small> : null}
+                    {kinds ? <Small><span data-testid="standards-kinds">{kinds}</span></Small> : null}
+                    {waiting > 0 && !isAdmin ? <Small><span data-testid="standards-waiting">{waitingWords}</span></Small> : null}
+                  </Stack>
+                </Fold>
+                {waiting > 0 && isAdmin ? (
+                  <Fold title={`For the administrator: ${waiting.toLocaleString("en-US")} to confirm`} testId="standards-admin">
+                    <Small><span data-testid="standards-waiting">{waitingWords}</span> <a className="kit-link kit-link--action" href="/admin">Open Administration to look at them</a></Small>
+                  </Fold>
+                ) : null}
+              </>
+            )}
+            {missingFirst ? null : <MissingStandards />}
+            <ClauseCheckDrafts isAdmin={isAdmin} />
+          </div>
+        </div>
+      </>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-4">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-lg font-medium">Standards Library</h1>
+        <label className="flex items-center gap-2 text-xs">
+          <input type="checkbox" checked={includeSuperseded} onChange={(e) => setIncludeSuperseded(e.target.checked)} />
+          Show superseded
+        </label>
+      </header>
+      {missingFirst ? <MissingStandards open /> : null}
+      {load.standards.length === 0 ? none : (
+        <>
+          <div className="flex flex-wrap items-center gap-3">
+            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Any words: subject, title or number" aria-label="Search the standards library"
+              className="w-full max-w-md rounded border border-white/10 bg-white/[0.02] px-3 py-1.5 text-sm" />
+            <p className="text-xs opacity-70" data-testid="standards-shown">{shownWords}</p>
+          </div>
+          {list}
         </>
       )}
-
       {missingFirst ? null : <MissingStandards />}
-
       <ClauseCheckDrafts isAdmin={isAdmin} />
-
     </div>
   );
 }
 
+/** What a row says of a standard, to find two that read the same. */
+const sameWords = (s: StandardSummary) => [displayName(s), s.title || s.shown_title, s.revision, s.effective_date].join("|");
+
 /** One row of the library. */
 function StandardRow({
-  standard, open, onOpen,
-}: { standard: StandardSummary; open: boolean; onOpen: () => void }) {
+  standard, twin = false, open, onOpen,
+}: { standard: StandardSummary; /** Another row reads the same: only the file name tells them apart. */ twin?: boolean; open: boolean; onOpen: () => void }) {
+  const said = standard.title || standard.shown_title, title = said && said !== displayName(standard) ? said : null;
   return (
     <button
       type="button"
@@ -238,12 +278,13 @@ function StandardRow({
         {/* The number is how an engineer names a standard. Falls back to the
             filename rather than rendering an empty heading. */}
         <span className="font-medium">{displayName(standard)}</span>
+        {NEW_LOOK && title ? <span className="text-sm text-slateish-200">{title}</span> : null}
         {standard.revision && (
           NEW_LOOK ? <Tag>Rev {standard.revision}</Tag> : <span className="rounded bg-white/10 px-2 py-0.5 text-xs">Rev {standard.revision}</span>
         )}
         {/* SAID ONCE, NOT ON EVERY ROW (owner, 27 Nov 2026 10:25): "Active" was on all 272 rows; the list says once that a book is in
             force unless marked, and only a superseded book carries a chip */}
-        {NEW_LOOK && standard.held_for_confirmation ? <Tag>Not confirmed yet</Tag> : null}
+        {NEW_LOOK && standard.held_for_confirmation ? <Tag>Reviews do not use it yet</Tag> : null}
         {NEW_LOOK ? (standard.superseded ? <StatusChip word="Superseded" /> : null) : standard.superseded ? (
           <span className="rounded bg-warn-500/20 px-2 py-0.5 text-xs text-warn-500">
             Superseded
@@ -274,11 +315,9 @@ function StandardRow({
           </span>
         )}
       </div>
-      {(standard.title || standard.shown_title) && displayName(standard) !== (standard.title || standard.shown_title) && (
-        <p className="mt-1 text-sm text-slateish-300">{standard.title || standard.shown_title}</p>
-      )}
-      {/* the file's name only when it says more than the title above (C's walk: "File: x.pdf" under the title "x" on every row) */}
-      {standard.filename.replace(/\.(pdf|docx?|xlsx?)$/i, "") !== displayName(standard) && (
+      {!NEW_LOOK && title && <p className="mt-1 text-sm text-slateish-300">{title}</p>}
+      {/* the file's name only when nothing else names the paper; it always stands under "Details". Before: only when it says more than the title above (C's walk: "File: x.pdf" under the title "x" on every row) */}
+      {standard.filename.replace(/\.(pdf|docx?|xlsx?)$/i, "") !== displayName(standard) && (!NEW_LOOK || twin || !title) && (
         <p className="mt-1 text-sm text-slateish-300">File: {standard.filename}</p>
       )}
       <p className="mt-1 text-sm text-slateish-300">
@@ -624,6 +663,7 @@ function ProcessingTab({ standard }: { standard: StandardSummary }) {
   return (
     <dl className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-3">
       <Field label="Status" value={STATUS_WORDS[standard.status] ?? "Not known"} />
+      <Field label="File" value={standard.filename} />
       <Field label="Pages" value={standard.page_count} />
       <Field label="Clauses found" value={clauses} />
       <Field label="Requirements read" value={standard.requirement_count} />

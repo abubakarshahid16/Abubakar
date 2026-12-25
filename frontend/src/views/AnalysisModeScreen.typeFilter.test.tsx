@@ -298,6 +298,7 @@ describe("AnalysisModeScreen: the rendered scope count is the server's, never a 
     await user.click(screen.getByRole("button", { name: "Get the answer" }));
 
     expect(await screen.findByText(/7 papers of these types/)).toBeInTheDocument();
+    expect(screen.getByTestId("analysis-choices").querySelector("summary")).toHaveTextContent("1 type of paper (7 papers of this type)");
   });
 
   it("shows the pending notice, not a stale count, once the ticks change after a run", async () => {
@@ -334,6 +335,22 @@ describe("AnalysisModeScreen: the rendered scope count is the server's, never a 
     expect(
       screen.getByText(/The next answer looks only in: Drawing, Specification\./),
     ).toBeInTheDocument();
+  });
+
+  it("a count that comes back after the ticks were changed is not shown beside the new ones", async () => {
+    const user = userEvent.setup();
+    let answer: (r: Response) => void = () => undefined;
+    mockFetch({ "/analysis/summary": () => new Promise<Response>((r) => { answer = r; }) });
+    render(<AnalysisModeScreen />);
+    await waitForVocabulary();
+    await user.click(screen.getByRole("checkbox", { name: /^Drawing/ }));
+    await user.type(screen.getByLabelText("Question"), "what is the pressure floor");
+    await user.click(screen.getByRole("button", { name: "Get the answer" }));
+    await user.click(screen.getByRole("checkbox", { name: /^Drawing/ }));
+    answer(json(summaryBody({ applied_scope: { applied: true, types: ["Drawing"], disciplines: [], subject_ids: [], documents_in_scope: 7 } })));
+    expect(await screen.findByRole("button", { name: "Get the answer" })).toBeInTheDocument();
+    expect(screen.getByTestId("analysis-choices").querySelector("summary")!.textContent).toMatch(/all papers$/);
+    expect(screen.queryByText(/7 papers of/)).toBeNull();
   });
 });
 
