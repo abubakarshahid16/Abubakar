@@ -923,3 +923,29 @@ def test_the_brief_never_has_the_letter_show_the_contractor_the_way_to_a_claim()
     assert "cost and time are two questions" in brief and "a further paper, other than those two" in brief and "the notes always have a \"decide first:\" line on cost and time" in brief
     for open_line in ("This reply does not decide cost or time.", "This reply does not decide time.", "This reply does not decide cost."):
         assert open_line in D.BRIEF and not technical_query_cost.states(open_line)  # the app's own check reads it as open, not as a position
+
+
+def test_a_right_reply_is_not_doubted_and_a_short_time_line_is_not_missed():
+    """Trial of 25 Dec 2026: three right replies carried false alarms, and their short "Time:" lines were not held for a person."""
+    from app import technical_query_auto as A
+    from app import technical_query_cost as K
+    from app.technical_query_reply_format import NOTES_HEADING
+
+    # a list dash before a paper's number is no minus sign; a minus sign still is one
+    assert D.on_page("99-PAINT-005 (Painting of Water Pumps)", "Papers: -99-PAINT-005 (Painting of Water Pumps)")
+    assert D.on_page("99 C is the lowest invented temperature", "at -99 C is the lowest invented temperature") is None
+    assert D.on_page("99-PAINT is the lowest invented value", "at -99-PAINT is the lowest invented value") is None
+    # a short word in quotation marks is paired before it is left out: what stands between two quotes is no quote
+    line = 'Tick "No" for both. If so, write "the invented pump is red" [S1].'
+    assert A.unsupported_quotes(line, {1: "the invented pump is red"}) == 0 and A.unsupported_quotes(line, {1: "it is blue"}) == 1
+    # the app's own sentence, suggested in a note, is nobody's quotation; in the letter it still is checked
+    own = 'write "This reply does not decide cost or time."'
+    reply = f"**Company evaluation**\nIt is red. {{}}\n\n{NOTES_HEADING}\n- Decide first: is it red? If not, {{}}"
+    result = {"passages": [], "page_texts": {1: "x"}}
+    assert A.label_reply_quotes(reply.format("", own), result, "")[1]["not_found"] == 0
+    assert A.label_reply_quotes(reply.format(own, "say so."), result, "")[1]["not_found"] == 1
+    assert A.label_reply_quotes(reply.format("", 'write "an invented sentence."'), result, "")[1]["not_found"] == 1
+    for said in ("Cost: nothing extra is due under Annex Q, 9.9 [S1].", "Time: no added time, because it was in scope from the start [S2].", "There is no extension of the invented date.", "Time: none."):
+        assert K.states(said)
+    for plain in ("Time: This reply does not decide time.", "This reply does not decide cost or time.", "**Cost and time**", "No extension piece is needed on the nozzle.", "Schedule B: the invented valve is red."):
+        assert not K.states(plain)

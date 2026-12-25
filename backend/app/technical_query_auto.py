@@ -339,7 +339,16 @@ def citations_of(
 
 
 #: A phrase the draft puts in quotation marks (straight or curly double quotes), at least this many characters.
-_QUOTED = re.compile(r'["\u201c]([^"\u201c\u201d\n]{4,}?)["\u201d]')
+_QUOTED = re.compile(r'["\u201c]([^"\u201c\u201d\n]*)["\u201d]')
+
+
+def _quoted(line: str) -> list[re.Match]:
+    """The quoted phrases of a line of four characters or more. A shorter one ("No") is paired first and then left out, so that its closing mark never opens the next."""
+    return [m for m in _QUOTED.finditer(line) if len(m.group(1)) > 3 and m.group(1).strip()]
+
+
+#: The app's own fixed sentences, which a note may suggest for the letter: nobody's quotation.
+_OWN_SENTENCES = "This reply does not decide cost or time. This reply does not decide cost. This reply does not decide time."
 _LABEL = re.compile(r"\[S(\d+)")
 FALSE_QUOTE = (
     "the draft put quotation marks round words that its cited source does not contain, so it is not shown: "
@@ -462,7 +471,7 @@ def _quote_checks(line: str, sources: dict[int, str], question: str = "") -> lis
     credited by the [Sn] of its OWN sentence (the sentences it spans), checked against exactly those passages; a sentence that cites
     none may quote only the contractor's own question or a cited passage (scorer, 16 Dec 2026: a citation of ANOTHER sentence on the
     same line held a quote of the contractor's words, and the label went to the line's last sentence, often a correct one)."""
-    found = [m for m in _QUOTED.finditer(line) if m.group(1).strip()]
+    found = _quoted(line)
     if not found:
         return []
     spans = _sentence_spans(line)
@@ -538,7 +547,8 @@ def label_reply_quotes(reply: str, result: dict[str, Any], question: str) -> tup
     if first == end:
         return label_false_quotes(reply, kept, question)
     wide = {n: f"{text}\n{pages.get(n, '')}" for n, text in kept.items()}
-    done = [label_false_quotes("\n".join(part), sources, question) for part, sources in ((lines[:first], kept), (lines[first:end], wide), (lines[end:], kept)) if part]
+    noted = f"{question}\n{_OWN_SENTENCES}"
+    done = [label_false_quotes("\n".join(part), sources, asked) for part, sources, asked in ((lines[:first], kept, question), (lines[first:end], wide, noted), (lines[end:], kept, question)) if part]
     text = "\n".join(t for t, _c in done)
     return text, {"points": len(RC._points(text)), **{k: sum(c[k] for _t, c in done) for k in ("quotes", "found", "not_found")}}
 
@@ -566,7 +576,7 @@ def false_quote_kinds(answer: str, sources: dict[int, str], question: str = "") 
     for line in (answer or "").splitlines():
         labels = [int(n) for n in _LABEL.findall(line)]
         cited = [sources.get(n, "") for n in labels] if labels else [t for t in sources.values() if t]
-        for quote in (q.strip() for q in _QUOTED.findall(line) if q.strip()):
+        for quote in (m.group(1).strip() for m in _quoted(line)):
             if any(_found_in(quote, t) for t in cited) or (not labels and question and _found_in(quote, question, exact=False)):
                 continue
             words = re.findall(r"\w+", quote.casefold())
@@ -848,7 +858,9 @@ def checked_reply(
     # position on cost and schedule must be in the reply text, not only beside it); it is found here only to be said beside the reply,
     # and the letter view highlights it (`technical_query_letter`); code never moves, writes or decides it
     reply = RC.drop_cost_standin(reply)
-    cost = RC.split_unsourced_cost(reply)[1]
+    from .technical_query_reply_format import letter_part
+
+    cost = RC.split_unsourced_cost(letter_part(reply))[1]  # the letter's own words; the notes weigh cost and time for the engineer and never leave
     cited = RC.cited_in(reply + "\n" + (proposed or ""), result.get("cited") or [])
     # a sentence left holding only a citation mark goes; its source stays among the reply's sources (scorer, 8 Dec 2026)
     reply = RC.drop_hollow_citations(reply)
@@ -1310,7 +1322,7 @@ def stored_reply_marks(draft: dict[str, Any] | None) -> list[str]:
     from .technical_query_rulings import MARK_START as RULING_MARK_START
     from .technical_query_unsupported import MARK_START as KEPT_OUT_MARK_START
 
-    starts = (*_OLD_MARK_STARTS, *_UNKNOWN_SOURCE_STARTS, BARE_MARK, RC.ADVICE_MARK, RC.COST_MARK, RC.COST_KEPT_MARK, CLAUSE_MARK_START,
+    starts = (*_OLD_MARK_STARTS, *_UNKNOWN_SOURCE_STARTS, BARE_MARK, RC.ADVICE_MARK, RC.COST_MARK, RC.COST_KEPT_MARK, RC.OLD_COST_KEPT_MARK, CLAUSE_MARK_START,
               DESIGN_MARK_START, RC.REMOVED_MARK, RC.UNCONFIRMED_MARK, RECOMMENDATION_MARK, RC.UNSOURCED_MARK, RC.CONCLUSION_MARK, RC.CUT_OFF_MARK,
               RC.MID_SENTENCE_MARK, fit_start, NOT_RUN, OLDER_NOT_CHECKED, *MARK_STARTS, RULING_MARK_START,
               REVISION_MARK_START, KEPT_OUT_MARK_START, CHECKED, EDITED)  # fmt: skip

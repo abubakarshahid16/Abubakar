@@ -47,7 +47,7 @@ Before you decide:
 - A standard held in more than one edition: the contract says which edition applies. Open that clause, read the edition it gives, and name the edition in the letter. The date rule for the standards the FEED papers name can differ from the rule for the others: say in the notes which of the two applied. Where a company standard is held in both editions and its deciding clause differs between them, the letter applies the edition the date rule gives, and the notes give both wordings in a "Decide first:" line for COMPANY to confirm the edition. Deal with every exemption in the standard's scope that could fit the item.
 - Look for a later contract paper that deletes, adds or changes the item or unit in question, and leave deleted parts out.
 - The letter gives one decision for each question and says it once. It never says yes in one line and "not waived", "not yet decided" or "only after COMPANY's written resolution" in another: this reply is COMPANY's resolution. Where two standards or papers give different answers to this question, its first lines say so and which one governs here. What COMPANY itself still has to settle or approve (an internal approval, a doubt, a second reading of a clause) goes to the notes, in a line that begins with "Decide first:"; the letter then takes the plain reading of the paper.
-- A "Decide first:" line is one choice of COMPANY, said once. It opens with the question to decide, in one short sentence, then what speaks for each side, then what changes in the letter, or what COMPANY has to do, if it decides the other way. Its reasons and its second half stay in the same line; two different choices are never joined in one line. These always keep such a line, also where the letter stays the same: an approval COMPANY still has to give, a doubt or a second reading of a clause, cost or time, a notice, the edition of a standard, a safety directive or a rule of the authorities still to be confirmed, a saving, and a page that says otherwise than the engineer's remark. Two papers that contradict keep their own first note, "Papers contradict:", and are not repeated in a "Decide first:" line. A point is an ordinary note only when it leaves COMPANY nothing to decide, approve or confirm before the letter goes; when in doubt, it is a "Decide first:" line. A point that the engineer's remark settles or puts off is an ordinary note, also on cost or time, unless a page you opened says otherwise.
+- A "Decide first:" line is one choice of COMPANY, said once. It opens with the question to decide, in one short sentence, then what speaks for each side, then what changes in the letter (words you suggest for it stand without quotation marks), or what COMPANY has to do, if it decides the other way. Its reasons and its second half stay in the same line; two different choices are never joined in one line. These always keep such a line, also where the letter stays the same: an approval COMPANY still has to give, a doubt or a second reading of a clause, cost or time, a notice, the edition of a standard, a safety directive or a rule of the authorities still to be confirmed, a saving, and a page that says otherwise than the engineer's remark. Two papers that contradict keep their own first note, "Papers contradict:", and are not repeated in a "Decide first:" line. A point is an ordinary note only when it leaves COMPANY nothing to decide, approve or confirm before the letter goes; when in doubt, it is a "Decide first:" line. A point that the engineer's remark settles or puts off is an ordinary note, also on cost or time, unless a page you opened says otherwise.
 - The project letters of both sides are papers too. Before the reply or a note says that a notice, claim, answer or project letter was not found, or refuses cost or time because a notice is missing or late, search the project letters for the subject and the item, look at the dates of those found, and open the one or two that come closest. Not every project letter is held: when none fits, only the notes say so, as "not found among the project letters held", and the reply never says or implies on that ground alone that no notice was given or that it came late. A project letter of the contractor that gives notice or reserves rights on this subject is named in the notes only, with its number, date and page. Whether it is the notice the clause asks for is a "Decide first:" line; the reply neither accepts nor denies it and treats cost and time as a point in real doubt, as said above. What a letter or note inside COMPANY's side says, and any project letter that is not signed or not shown as sent to the contractor, is never named, quoted or hinted at in the reply; it goes to the notes only.
 - Before the letter departs from a value of the design papers, search COMPANY's written bid answers for that same item; the letter names one that points the other way. An extra order that the query did not ask for goes to the notes, not into the instruction; a hazard, a value above the design, a wrong clause and two papers that give different values stay in the letter, as said above.
 - A safety directive or a rule of the authorities that may ask more than the value the letter gives stands in the letter as a condition on that value, also where COMPANY still has to confirm that it applies. Besides cost and time, this is the only open point that the letter itself carries; the notes say what to confirm.
@@ -105,6 +105,7 @@ LOOSE_NOTES = "The letter has a line \"Notes\" of its own: check that nothing un
 KEPT_BACK_NOTE = "{n} answer(s) of the library were too long and reached Claude only in part: a page it asked for may not have been read. Ask for the reply again."
 CONTEXT_NOTE = "Named in the letter but no authority for COMPANY's position (a letter, a note, the contractor's own paper): {names}."
 CLAUSE_NOTE = "The clause number was not seen on the page of its source: {names}. Check it."
+LOST_QUOTE_NOTE = "The AI named words that the app did not find on their page. Read the page before you use the sentence that rests on them: {quotes}."
 WORK_NOTE = ("Claude opened the documents itself for this reply: {pages} page(s) of {papers} document(s), {seconds} s, no cost. The app checked that each "
              "quote stands on its page, not that it proves the sentence: read the sources.")
 OUTSIDE_NOTE = "Claude also wrote, outside the letter: {words}"
@@ -245,7 +246,9 @@ def _whole_words(text: str, start: int, end: int) -> bool:
     before, after = text[max(0, start - 4) : start], text[end : end + 2]
     if (text[start].isalnum() and before[-1:].isalnum()) or (text[end - 1].isalnum() and after[:1].isalnum()):
         return False
-    if text[start].isdigit() and (re.search(r"[.,]$|\d/$", before) or re.search(r"(?:^|\s)[-+]$", before)):
+    if text[start].isdigit() and (re.search(r"[.,]$|\d/$", before) or re.search(r"(?:^|\s)[-+]$", before)) and not (
+        re.search(r"(?:^|\s)-$", before) and re.match(r"\d+-[a-z]+-\d", text[start:])
+    ):  # the dash of a list before a paper's number ("-99-PAINT-005") is no minus sign
         return False
     if text[start] == "-" and text[start + 1].isdigit() and before[-1:].isalnum():  # the dash of a range is no minus sign
         return False
@@ -475,7 +478,7 @@ def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[d
     letter_lines = [*parts["evaluation"], *parts["resolution"]]
     used = list(dict.fromkeys(int(n) for line in [*letter_lines, *parts["notes"]] for n in _MARK.findall(line)))
     numbers: dict[int, int] = {}  # the session's source number -> the reply's
-    rows, basis, pictures, context, unseen_clauses = [], [], [], [], []
+    rows, basis, pictures, context, unseen_clauses, lost = [], [], [], [], [], []
     papers: set[str] = set()
     with connect() as conn:
         for n in used:
@@ -498,6 +501,8 @@ def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[d
                     numbers[n] = 0
                     basis.append((n, f"- {name}"))
                     context.append(name)
+                elif not s["words"] and s["document_id"] in reader.ids:
+                    lost.append(f"\u201c{' '.join(s['quote'].split())[:300]}\u201d ({name})")
                 continue
             row = conn.execute("SELECT * FROM query_evidence WHERE id = ?", (stored["evidence_id"],)).fetchone()
             if row["id"] not in [r["id"] for r in rows]:
@@ -543,6 +548,8 @@ def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[d
         beside.append(CONTEXT_NOTE.format(names="; ".join(dict.fromkeys(context))))
     if unseen_clauses:
         beside.append(CLAUSE_NOTE.format(names="; ".join(dict.fromkeys(unseen_clauses))))
+    if lost:
+        beside.append(LOST_QUOTE_NOTE.format(quotes="; ".join(dict.fromkeys(lost))))
     if lone := lone_numbers("\n".join(letter_lines), f"{texts} {task} " + " ".join(f"{s['page']} {s['clause']}" for n, s in named.items() if n in numbers)):
         beside.append(NUMBERS_NOTE.format(numbers=", ".join(lone[:20])))
     result = {"answer_type": "generated", "answer": "\n".join(out).strip(), "cited": sorted({n for n in numbers.values() if n}), "passages": passages,
