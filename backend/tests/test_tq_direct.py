@@ -921,5 +921,5 @@ def test_the_brief_never_has_the_letter_show_the_contractor_the_way_to_a_claim()
     brief = D.BRIEF.lower()
     assert "never invites, suggests or explains a claim" in brief and "the contractor may ask for it" not in brief and "points the contractor to a change" not in brief
     assert "cost and time are two questions" in brief and "a further paper, other than those two" in brief and "the notes always have a \"decide first:\" line on cost and time" in brief
-    open_line = "This reply does not decide cost or time."
-    assert open_line in D.BRIEF and not technical_query_cost.states(open_line)  # the app's own check reads it as open, not as a position
+    for open_line in ("This reply does not decide cost or time.", "This reply does not decide time.", "This reply does not decide cost."):
+        assert open_line in D.BRIEF and not technical_query_cost.states(open_line)  # the app's own check reads it as open, not as a position
