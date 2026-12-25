@@ -953,3 +953,10 @@ def test_a_right_reply_is_not_doubted_and_a_short_time_line_is_not_missed():
     for plain in ("Time: This reply does not decide time.", "This reply does not decide cost or time.", "**Cost and time**", "No extension piece is needed on the nozzle.", "Schedule B: the invented valve is red.", "Time: 10 s closing time.", "Time: 30 minutes at test pressure.", "Price: see Schedule C.",
                   "The valve does not need more time to close than 10 s.", "No extension of the stem is required.", "Give no more time for curing."):  # fmt: skip
         assert not K.states(plain)
+
+
+def test_the_brief_never_leaves_the_contractor_waiting():
+    """25 Dec 2026: sixteen of seventeen approved replies left a point open without a date or a basis to work on."""
+    brief = " ".join(D.BRIEF.split())
+    assert "An open point never leaves the contractor waiting." in brief and "the letter still gives the basis to work to now" in brief
+    assert "That no paper was found is never COMPANY's answer" in brief and "in the contract documents held.\"" in brief  # the one sentence the code reads word for word
