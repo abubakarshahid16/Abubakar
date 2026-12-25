@@ -25,7 +25,7 @@ _LATER = re.compile(r"^\W*since then\b", re.IGNORECASE)
 #: so may a notice with its period or clause. A plain refusal does not.
 _MONEY = re.compile(
     r"\b(?:claims?|change (?:order|request)s?|(?:requests?|asks?) (?:for )?(?:a )?changes?|variation (?:order|request)s?|priced?|prices|costs?|compensation|reimburse\w*"
-    r"|extensions? of|(?:additional|extra|more) (?:time|payments?)|(?:project|completion|delivery|the|or|and|contract) schedule(?!\W+[a-z0-9]\b|\W+\d)|adjustments? (?:of|to|in) (?:the )?(?:contract|price|cost|time|completion))\b", re.IGNORECASE)  # fmt: skip
+    r"|extensions? of|(?:additional|extra|more) (?:time|payments?)|(?:project|completion|delivery|or|and|on|contract) schedule(?!\W+[a-z0-9]\b|\W+\d)|schedule (?:impact|effect|relief)|adjustments? (?:of|to|in) (?:the )?(?:contract|price|cost|time|completion))\b", re.IGNORECASE)  # fmt: skip
 _WAY = re.compile(
     r"\b(?:submit\w*|sends?|presents?|raises?|requests?|proposes?|notif\w+|notices?|entitle\w*|free to|may|can|pursue\w*|substantiat\w*|until|later|after|in due course|remains? open"
     r"|will (?:review|consider|assess|evaluate|state|look|decide))\b", re.IGNORECASE)  # fmt: skip

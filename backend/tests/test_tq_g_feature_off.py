@@ -818,21 +818,19 @@ def test_a_message_that_keeps_failing_is_tried_three_times_then_marked_and_stepp
     class Gone:
         def message(self, message_id):
             asked.append(message_id)
-            if message_id == "draft":
+            if message_id.startswith("draft"):
                 raise missing
 
     monkeypatch.setattr(gmail_worker, "_process_message", lambda *a, **k: (_ for _ in ()).throw(missing))
-    for _ in range(2):  # a new mail that Google lists before it can be read is asked for again
-        with pytest.raises(httpx.HTTPStatusError):
-            gmail_worker.process_history(Gone(), "h", "u1", mailbox_id="mb", message_ids=["draft"])
-    assert gmail_worker.process_history(Gone(), "h", "u1", mailbox_id="mb", message_ids=["draft"]) == []
+    assert gmail_worker.process_history(Gone(), "h", "u1", mailbox_id="mb", message_ids=["draft", "draft2"]) == []  # several of them hold no mail behind them
     for _ in range(2):
         with pytest.raises(httpx.HTTPStatusError):
             gmail_worker.process_history(Gone(), "h", "u1", mailbox_id="mb", message_ids=["held"])
     assert gmail_worker.process_history(Gone(), "h", "u1", mailbox_id="mb", message_ids=["held"]) == []
-    assert asked == ["draft", "held"]
+    assert asked == ["draft", "draft2", "held", "held", "held"]
     with db.connect() as conn:
-        assert [r[0] for r in conn.execute("SELECT provider_message_id FROM gmail_failed_messages ORDER BY 1")] == ["bad", "held"]
+        assert [r[0] for r in conn.execute("SELECT provider_message_id FROM gmail_failed_messages WHERE state='failed' ORDER BY 1")] == ["bad", "held"]
+        assert conn.execute("DELETE FROM gmail_failed_messages WHERE state='gone'").rowcount == 2  # a trace of each, never said as unread
         conn.execute("DELETE FROM gmail_failed_messages WHERE provider_message_id='held'")
     # it is said on the page until it is read after all, or a person has looked at it
     with db.connect() as conn:

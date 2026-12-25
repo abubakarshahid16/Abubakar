@@ -313,7 +313,7 @@ def is_gone(client, message_id: str, exc: BaseException) -> bool:
     return False
 
 
-def _note_failure(mailbox_id: str, message_id: str, exc: Exception) -> int:
+def _note_failure(mailbox_id: str, message_id: str, exc: Exception, gone: bool = False) -> int:
     """Count one failed import of this message and say why in plain words (the exception type only, never its text). Returns the tries."""
     with connect() as conn:
         conn.execute(
@@ -325,7 +325,7 @@ def _note_failure(mailbox_id: str, message_id: str, exc: Exception) -> int:
             (mailbox_id, message_id),
         ).fetchone()
         tries = (row["tries"] if row else 0) + 1
-        state = "failed" if tries >= MAX_TRIES else "retrying"
+        state = "gone" if gone else "failed" if tries >= MAX_TRIES else "retrying"
         conn.execute(
             "INSERT OR REPLACE INTO gmail_failed_messages(mailbox_id,provider_message_id,tries,reason,state,updated_at) VALUES (?,?,?,?,?,?)",
             (
@@ -392,14 +392,15 @@ def process_history(
                 mailbox_address=mailbox_address,
             )
         except Exception as exc:  # noqa: BLE001 - one bad message is counted, marked and, after MAX_TRIES, stepped over; never logged by text
+            if is_gone(client, message_id, exc):  # a draft that went out, a deleted mail: nothing to read. Kept as a trace, and the poll goes on
+                log.info("gmail import: a message is not in the mailbox any more")
+                _note_failure(mailbox_id, message_id, exc, gone=True)
+                continue
             log.warning("gmail import: a message failed (%s)", type(exc).__name__)
             if is_transient(exc):
                 raise  # an outage, a refusal to answer now (429) or a Google fault (5xx): the message is fine, so it is not counted as bad
             if _note_failure(mailbox_id, message_id, exc) < MAX_TRIES:
                 raise  # the cursor stays: it is tried again at the next poll
-            if is_gone(client, message_id, exc):  # after three polls: a draft that went out, a deleted mail. Nothing to read, nothing to report
-                log.info("gmail import: a message is not in the mailbox any more")
-                forget_failure(mailbox_id, message_id)
             continue
         if result is not None:
             results.append(result)
