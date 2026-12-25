@@ -110,20 +110,26 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
   here.current = open ? `${view}/${recordId ?? ""}` : "";
 
   useEffect(() => { if (open) box.current?.focus(); }, [open]);
+  /** this question was asked by itself after another answer: the person is still reading that one, so nothing moves */
+  const byItself = useRef(false);
+  const [below, setBelow] = useState(false);
+  const outOfSight = () => { const el = body.current; return Boolean(el && el.scrollHeight - el.scrollTop - el.clientHeight > 160); };
   // an answer is read from its question down, whoever gave it; one being written, from the foot
-  useEffect(() => { if (messages.length + asides.length > 0) turn.current?.scrollIntoView?.({ block: "start" }); }, [messages.length, asides]);
+  useEffect(() => { if (byItself.current) { setBelow(outOfSight()); return; } if (messages.length + asides.length > 0) turn.current?.scrollIntoView?.({ block: "start" }); }, [messages.length, asides]);
   useEffect(() => { if (failure) roll(fresh ? "top" : "foot"); }, [failure, fresh]);
-  useEffect(() => { if (writing) roll("foot"); }, [Boolean(writing)]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (writing && !byItself.current) roll("foot"); }, [Boolean(writing)]); // eslint-disable-line react-hooks/exhaustive-deps
   // a new step keeps Stop in sight, but never pulls down a person who went up to read
   const step = writing?.steps[writing.steps.length - 1];
   useEffect(() => { const el = body.current; if (writing && el && el.scrollHeight - el.scrollTop - el.clientHeight < 160) roll("foot"); }, [writing?.steps.length, step]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const send = async (raw: string, { paper = reading, inside = false, about = queryId }: Partial<Next> = {}) => {
+  const send = async (raw: string, { paper = reading, inside = false, about = queryId }: Partial<Next> = {}, itself = false) => {
     const asked = raw.trim();
     if (!asked) return;
     const page = pageMeant(asked); // opens at once, whatever is being answered
     if (page) { if (page === "chat" && thread.id && !busy) onOpenChat(thread.id); else onOpen(`/${page}`); return; }
     if (busy) { setWaiting((all) => [...all, { asked, paper, inside, about }]); return; }
+    byItself.current = itself;
+    setBelow(false);
     if (inside) insideFor.current = asked; // given back after a failure and asked again, it still goes inside
     const beside = (answer: { query: AssistantQuery } | { found: FoundPapers }) => {
       thread.forgetFailure(); // an earlier question's, not this one's
@@ -152,11 +158,11 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
   const sendTyped = () => { const asked = text; setText(""); typed.current = ""; const back = givenBack.current; givenBack.current = null; void send(asked, back?.asked === asked.trim() ? back : undefined); };
   const ask = useRef(send);
   ask.current = send;
-  const askNext = () => { const [next, ...rest] = waiting; setWaiting(rest); setHeld(false); void ask.current(next.asked, next); };
+  const askNext = (itself: boolean) => { const [next, ...rest] = waiting; setWaiting(rest); setHeld(false); void ask.current(next.asked, next, itself); };
   const goOn = useRef(askNext);
   goOn.current = askNext;
   // only in the person's sight: a closed panel asks nothing by itself
-  useEffect(() => { if (open && !busy && !held && waiting.length > 0) goOn.current(); }, [open, busy, held, waiting]);
+  useEffect(() => { if (open && !busy && !held && waiting.length > 0) goOn.current(true); }, [open, busy, held, waiting]);
   // a link to a page of the app opens it beside the panel instead of loading the app again
   const follow = (e: MouseEvent) => {
     const link = (e.target as HTMLElement).closest("a");
@@ -193,7 +199,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
         <button type="button" aria-label="Close the assistant" onClick={onClose}>✕</button>
       </header>
 
-      <div ref={body} className="assistant-dock__body">
+      <div ref={body} className="assistant-dock__body" onScroll={() => { if (below && !outOfSight()) setBelow(false); }}>
         {fresh && failed}
         {fresh && query && <AssistantQueryCard query={query} />}
         {fresh && !queryId && brief && <AssistantToday brief={brief} limits onAsk={(q) => void send(q)} />}
@@ -220,7 +226,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
         {waiting.map((q, n) => (
           <div key={`${n}-${q.asked}`} className="assistant-waiting">
             <p><strong>{held && !busy ? "Waiting:" : "Next:"}</strong> {q.asked}</p>
-            {n === 0 && held && !busy && <button type="button" aria-label={`Ask now: ${q.asked}`} onClick={askNext}>Ask now</button>}
+            {n === 0 && held && !busy && <button type="button" aria-label={`Ask now: ${q.asked}`} onClick={() => askNext(false)}>Ask now</button>}
             <button type="button" aria-label={`Do not ask: ${q.asked}`} onClick={() => setWaiting((all) => all.filter((_, i) => i !== n))}>Remove</button>
           </div>
         ))}
@@ -229,6 +235,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
       <p className="assistant-dock__said" role="status">{busy ? "The assistant is answering." : messages.length + asides.length > 0 ? "The answer is ready." : ""}</p>
 
       <footer className="assistant-dock__foot">
+        {below && <button type="button" className="assistant-below" onClick={() => { byItself.current = false; setBelow(false); turn.current?.scrollIntoView?.({ block: "start" }); }}>Your next answer is ready below ↓</button>}
         {fresh && (
           <div className="assistant-ready__list" role="group" aria-label="Ready questions">
             {documentId && documentName && !reading && (

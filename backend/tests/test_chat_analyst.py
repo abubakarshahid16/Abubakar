@@ -300,8 +300,10 @@ def test_a5_what_a_second_search_would_not_mend_is_said_at_once(monkeypatch):
     late = ask(ended=claude_session.TOO_LONG)
     assert late["answer_type"] == "guidance" and "8 minutes" in late["answer"]
     monkeypatch.setattr(chat_analyst, "WAIT", 0.01)
-    with chat_analyst._ONE:
-        assert ask()["answer"] == chat_analyst.BUSY
+    with chat_analyst._SLOTS:
+        assert ask()["answer_type"] != "guidance"  # one place taken (the Dashboard's own question): a person is still answered
+        with chat_analyst._SLOTS:
+            assert ask()["answer"] == chat_analyst.BUSY
 
 
 def test_a5_switch_program_and_stop(monkeypatch):
@@ -443,6 +445,7 @@ def test_a_paper_titled_with_a_bare_word_is_named_by_its_file():
 
 @pytest.mark.parametrize("question, goes, web", (
     ("What are the delay penalties and is there a maximum?", True, False), ("How long is the warranty period?", True, False), ("Which valves must be fire safe tested, and to which standard?", True, False),
+    ("If two contract papers say different things, which one wins?", True, False), ("What are the long lead items?", True, False), ("Draw a chart of the contract milestones", False, False), ("Compare the two contract schedules", False, False),
     ("What are the delay penalties and is there a maximum?", False, True), ("Which colour does the painting document name?", False, False),
 ))  # fmt: skip
 def test_a7_the_chat_page_hands_what_the_contract_or_a_standard_settles_to_the_same_reader(monkeypatch, question, goes, web):
@@ -568,3 +571,32 @@ def test_a4_a_group_by_standing_and_words_with_a_gap_hold():
         conn.execute("UPDATE technical_queries SET proposed_question='The invented case is not covered by the invented standard.' WHERE id='q02'")
     for words in ("Awaiting approval", "invented case ... invented standard"):
         assert ask({"cards": [{"title": "A", "questions": [{"q": "TQ-9052", "words": words}]}]})["analysis"]["cards"][0]["questions"]
+
+
+@pytest.mark.parametrize(
+    "way, right",
+    [
+        ("0.2 / 100 * 1,400,000 / 7", True),
+        ("(1400000 × 0.2%) ÷ 7", True),
+        ("0.3 / 100 * 1400000 / 7", False),  # 0.3 stands on no page
+        ("1400000 / 7 * 0.2", False),  # another result
+        ("400", False),  # no sum at all
+        ("1400000 ** 99999999", False),
+        ("__import__('os').getpid()", False),
+        ("1400000 / (7 - 7)", False),
+        ("(" * 79, False),
+    ],
+)
+def test_a3_a_number_worked_out_is_calculated_again_by_code(way, right):
+    # right sums stood in a red "check before using" band (live, 25 Dec 2026)
+    page = "The price is 1,400,000 and the rate is 0.2 % for each week."
+    got = chat_analyst._worked_out([{"result": "400", "sum": way}], ["400"], page)
+    assert [s["result"] for s in got] == (["400"] if right else [])
+
+
+def test_a3_a_sum_never_clears_a_number_it_does_not_give():
+    page = "The price is 1,400,000 and the rate is 0.2 % for each week."
+    assert chat_analyst._worked_out([{"result": "450", "sum": "0.2/100*1400000/7"}], ["450", "400"], page) == []
+    assert chat_analyst._worked_out("no list", ["400"], page) == [] == chat_analyst._worked_out([{"sum": "1400000/7"}], ["400"], page)
+    got = ask({"headline": "It costs 450 a day.", "sums": [{"result": "450", "sum": "90 * 5"}]})["analysis"]
+    assert got["unchecked"] == ["450"] and got["sums"] == []

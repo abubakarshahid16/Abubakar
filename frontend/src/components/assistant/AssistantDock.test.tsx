@@ -281,6 +281,31 @@ describe("the assistant beside every page", () => {
     expect(askStream.mock.calls[3][1]).toMatchObject({ question: "asked", query_id: "q7" });
   });
 
+  it("stays on the answer being read while the next question is asked by itself, and says when that one is ready", async () => {
+    let finish: (v: unknown) => void = () => undefined;
+    const seen = vi.fn();
+    Element.prototype.scrollIntoView = seen;
+    askStream.mockReturnValueOnce(new Promise((r) => { finish = r; }));
+    const { container } = render(dock());
+    openIt();
+    type("Which invented clause is first?");
+    await waitFor(() => expect(askStream).toHaveBeenCalledTimes(1));
+    fireEvent.change(screen.getByLabelText("Your question"), { target: { value: "Which one is second?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ask next" }));
+    const body = container.querySelector(".assistant-dock__body")!;
+    Object.defineProperty(body, "scrollHeight", { configurable: true, value: 2400 });
+    body.scrollTop = 300;
+    seen.mockClear();
+    finish(answer([]));
+    const next = await screen.findByRole("button", { name: /Your next answer is ready below/ });
+    expect(askStream).toHaveBeenCalledTimes(2);
+    expect(body.scrollTop).toBe(300);
+    expect(seen).toHaveBeenCalledTimes(1); // to the first answer's own beginning, not to the second
+    fireEvent.click(next);
+    expect(seen).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("button", { name: /Your next answer/ })).toBeNull();
+  });
+
   it("a closed panel asks nothing by itself", async () => {
     let finish: (v: unknown) => void = () => undefined;
     askStream.mockReturnValueOnce(new Promise((r) => { finish = r; }));

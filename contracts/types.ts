@@ -3392,6 +3392,8 @@ export interface Analysis {
   evidence: AnalysisEvidence[];
   /** numbers in the answer that code found nowhere */
   unchecked: string[];
+  /** Sums the app did again, only with numbers from the opened pages. */
+  sums?: { result: string; sum: string }[];
   /** stated numbers of questions that match no list of questions the answer names */
   uncounted?: string[];
   /** the app's own rule, shown when the answer speaks of approving or sending */

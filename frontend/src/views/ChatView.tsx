@@ -16,6 +16,7 @@
  *  - A response belongs to the request that asked for it: a late answer is
  *    never painted under a conversation the reader has moved to.
  */
+import { withStep } from "../components/assistant/useAssistantThread";
 import { useFollowScroll } from "../layout/useFollowScroll";
 import { Button } from "../components/kit/Kit";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -391,7 +392,7 @@ export function ChatView({
             else if (e.event === "step")
               update((p) => ({
                 ...p,
-                steps: [...p.steps.map((s) => ({ ...s, done: true })), e.data],
+                steps: withStep(p.steps, e.data),
               }));
             else if (e.event === "delta") update((p) => ({ ...p, text: p.text + e.data.text }));
             else if (e.event === "verification") update((p) => ({ ...p, verification: e.data }));

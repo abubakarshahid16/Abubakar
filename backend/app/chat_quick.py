@@ -52,6 +52,8 @@ _NOT_THESE = frozenset(
     "manager manual date dates update dated field filed than then them they one two undo redo tonight yesterday tomorrow without except only before after else more less most ones open one contact contacts".split()
 )
 _SHORT = {"mya": "my", "myy": "my", "yu": "you", "yr": "your", "ur": "your", "pls": "please", "plz": "please"}
+#: How many reviews are named in an answer; the page lists them all.
+NAMED = 3
 _VOWEL = re.compile(r"[aeiouy]")
 
 
@@ -79,12 +81,17 @@ def asks_unsigned_reviews(question: str) -> bool:
 
 def _reviews(scope) -> dict:
     """The papers whose newest review waits for a signature: the Dashboard's own count (`main.review_dashboard_figures`), never a second one."""
-    from . import main
+    from . import chat_presentation, main
 
-    waiting = len(main.review_dashboard_figures(scope)["awaiting_document_ids"])
+    papers = main.review_dashboard_figures(scope)["awaiting_document_ids"]
+    waiting = len(papers)
     if not waiting:
         return {"head": "No review waits for a signature.", "points": []}
-    points = [{"text": f"{'It is' if waiting == 1 else 'They are'} listed on AI Submittal Review. Open one, read its comments and sign it there.", "to": "/review?show=unsigned"}]
+    known = chat_presentation._roles(papers[:NAMED])
+    names = [chat_presentation.display_name(known[p]) for p in papers[:NAMED] if p in known]
+    more = waiting - len(names)
+    points = [{"text": f"{'It is' if waiting == 1 else 'The newest are' if more else 'They are'}: {'; '.join(names)}{f', and {more} more' if more else ''}.", "to": "/review?show=unsigned"}] if names else []
+    points += [{"text": f"{'It is' if waiting == 1 else 'They are'} listed on AI Submittal Review. Open one, read its comments and sign it there.", "to": "/review?show=unsigned"}]
     return {"head": f"{_n(waiting, 'review waits', 'reviews wait')} for a signature.", "points": points}
 
 

@@ -1292,7 +1292,7 @@ def ask(
     # and a question for what the contract settles or what a standard asks: the same session answers it more fully, in half the words and less
     # time than the Chat page's own investigation (both tried on real papers, 25 Dec 2026)
     of_papers = (app_turn is not None and not web and not picked_count and not in_scope and route_kind in (intent_mod.DOCUMENT, intent_mod.EITHER)
-                 and (intent_mod.is_spec_shaped(original) or chat_agentic.about_contract_terms(original)))  # fmt: skip
+                 and chat_agentic.asks_the_papers(original))
     if (counted is None and asks_the_app and (analyst or names_one or of_papers) and app_turn is not None and not routed.get("small_talk") and not routed.get("command") and chat_analyst.enabled()
             and corpus_mod.inventory_question(original) is None):  # "how many contracts are loaded" is counted by code below
         # the side panel: what the records and the papers mean together (`chat_analyst`); None: the ways below answer as before

@@ -287,7 +287,7 @@ def unquote(segment: str) -> str:
 _GRAMMAR_WORDS = frozenset(
     "and or nor of the a an to by with from between versus vs as is are was were be been being named names name include includes "
     "including called lists list listing reads read says say states state shows show gives give such both either neither namely "
-    "into for on at than".split()
+    "into for on at than comes come came titled entitled headed then after before means mean equals follows precedes prevails".split()
 )
 _GRAMMAR_MARKS = ",;:(\u2013\u2014"
 #: A lead-in that points at a citation as its source ("as stated in", "see", "per"): the citation is the sentence's evidence, not
@@ -316,6 +316,17 @@ def _in_grammar(before: str) -> bool:
         return True
     word = _LAST_WORD.search(tail[-30:])
     return bool(word) and tail[-1].isalpha() and word.group(1).lower() in _GRAMMAR_WORDS
+
+
+_CITED_ITEMS = re.compile(r"(?:\[S\d{1,3}(?!\w)[^\[\]\n]{0,1200}\][ \t]{0,3}[,;]?[ \t]{0,3}(?:(?:and|or)[ \t]{1,3})?){1,40}$")
+
+
+def needs_words(before: str) -> bool:
+    """The sentence goes on in the quote itself ("after the Letter of Intent comes [S1 "Schedule H"], then"): without its words a paper or a
+    title is gone from the sentence, although the rest of it reads well (live, 25 Dec 2026)."""
+    tail = _CITED_ITEMS.sub("", before[-4000:]).rstrip(" \t*")
+    word = _LAST_WORD.search(tail[-30:])
+    return bool(word) and tail[-1].isalpha() and word.group(1).lower() in _GRAMMAR_WORDS and not _LEAD_IN_TAIL.search(tail[-80:])
 
 
 def without_citations(segment: str, citation: re.Pattern, found=None) -> str:

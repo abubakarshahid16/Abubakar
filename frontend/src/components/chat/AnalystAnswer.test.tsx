@@ -52,6 +52,12 @@ describe("the thinking answer", () => {
     expect(screen.getByText(/1 question has a file that may not be used/)).toBeInTheDocument();
   });
 
+  it("shows a sum the app did again, quietly, apart from what is not proven", () => {
+    show({ payload: { analysis: { ...analysis, sums: [{ result: "400", sum: "0.2 ÷ 100 × 1,400,000 ÷ 7" }] } } } as unknown as Partial<Message>);
+    expect(screen.getByText(/Calculated again by the app/)).toHaveTextContent("400 = 0.2 ÷ 100 × 1,400,000 ÷ 7.");
+    expect(screen.getByText("450").closest("p")).toHaveTextContent("Check before using: 450");
+  });
+
   it("shows where the questions stand, so an approved one is never taken for open", () => {
     const questions = ["Approved", "Approved", "Awaiting approval"].map((status, n) => ({ id: `s${n}`, ref: `TQ-${n + 20}`, status }));
     show({ payload: { analysis: { ...analysis, cards: [{ ...analysis.cards[0], title: "One", questions }, { ...analysis.cards[0], title: "One", questions: questions.slice(0, 1) }] } } } as unknown as Partial<Message>);

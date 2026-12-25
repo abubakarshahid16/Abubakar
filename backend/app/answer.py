@@ -2115,10 +2115,15 @@ def verify_claims(text: str, passages: list[dict], *,
             image_cites = {m.start() for m in from_image}
             if told and names_a_source(segment, basis_lines):  # a quote a sentence says in its own words: its number alone here too
                 image_cites |= {m.start() for m in cites if _quote_key(m) in told}
-            shown = _QUOTED_CITATION.sub(
-                lambda m, seg=segment, img=image_cites: f"[S{m.group(1)}]" if m.start() in img else _shown_citation(m, seg, query_labels),
-                segment,
-            )
+            inside = {m.start() for m in cites if labelled and m.group(2) and answer_sections.needs_words(segment[:m.start()])}  # never cut out of the sentence
+
+            def cite_shown(m: re.Match, seg: str = segment, img: set = image_cites, inside: set = inside) -> str:
+                if m.start() in inside:  # a picture's words are the AI's reading, so without quotation marks
+                    words = " ".join(m.group(2).split())
+                    return f"{words} [S{m.group(1)}]" if m.start() in img else f"\u201c{words}\u201d [S{m.group(1)}]"
+                return f"[S{m.group(1)}]" if m.start() in img else _shown_citation(m, seg, query_labels)
+
+            shown = _QUOTED_CITATION.sub(cite_shown, segment)
             if query_labels and _hollow_markers(segment) and shown.rstrip("* ")[-1:] not in (".", "!", "?"):
                 shown = shown.rstrip() + "."  # a query reply's quote standing alone is a sentence, never a loose fragment
             def failed(why: str, segment: str = segment, kept_segments: list = kept_segments) -> bool:
