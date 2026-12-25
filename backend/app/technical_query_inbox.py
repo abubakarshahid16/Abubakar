@@ -141,7 +141,7 @@ def next_action(query_row: dict[str, Any], status: str, deadline_state: str) -> 
     if status == AWAITING:
         return "Read the reply and check it"
     if stored == "awaiting_review":
-        return "Write this reply again with Claude"
+        return "Have this reply written again"
     if stored == "changes_requested":
         return "Correct the reply"
     if query_row.get("waiting_on_person"):
@@ -150,6 +150,9 @@ def next_action(query_row: dict[str, Any], status: str, deadline_state: str) -> 
         return "Confirm the deadline"
     return "Wait for the new reply" if status == DRAFT else "Wait for the draft"
 
+
+#: An approved reply beside COMPANY's own text in the form (owner, 25 Dec 2026: eleven of seventeen "ready" replies had one, ten differed on cost or time).
+COMPARE_FIRST = "Compare it with COMPANY's text in the form"
 
 #: What a person does with a reply that is recorded outside the app.
 _RECORD_ACTION = {
@@ -567,6 +570,9 @@ def describe(conn, rows: list[dict[str, Any]], readable: frozenset[str] | None =
     if read:
         _read_later(sorted(unread))
     now = today()
+    looked = defaultdict(list)
+    for e in conn.execute(f"SELECT query_id, event, detail FROM query_events WHERE event=? AND query_id IN {among}", (technical_query_records.LOOKED_EVENT, ids)):
+        looked[e["query_id"]].append(dict(e))
     out = {}
     for row in rows:
         key = row["id"]
@@ -579,6 +585,9 @@ def describe(conn, rows: list[dict[str, Any]], readable: frozenset[str] | None =
         known = technical_query_records.of(row, saudi_day(last[1]) if last and any(m["provider"] != "library" for m in mails[key]) else None) if status not in DONE else None
         if known and known["state"] == technical_query_records.REPLIED:
             status = ON_RECORD
+        # approved, but COMPANY's own text stands in the form and nobody has said yet which of the two goes out: not ready to send
+        compare = bool(known) and known["state"] == technical_query_records.COMPANY_TEXT and status == APPROVED
+        compare = compare and technical_query_records.email_hold({**row, "drafts": [drafts.get(key) or {}], "events": looked[key]}) is not None
         deadline = _deadline(row, files[key], confirmed.get(key), waiting=key in waiting, hidden=key in hidden)
         # only a date nobody doubts is counted, and only while an answer is owed
         counts = deadline["date"] and deadline["state"] in ("confirmed", "form") and status not in (*DONE, ON_RECORD)
@@ -593,8 +602,9 @@ def describe(conn, rows: list[dict[str, Any]], readable: frozenset[str] | None =
             "deadline_state": deadline["state"],
             "deadline_note": deadline["note"],
             "days_left": left,
-            "next_action": _RECORD_ACTION[known["state"]] if known and status != AWAITING else next_action(row, status, deadline["state"]),
+            "next_action": COMPARE_FIRST if compare else _RECORD_ACTION[known["state"]] if known and status != AWAITING else next_action(row, status, deadline["state"]),
             "on_record": known,
+            "compare_first": compare,
             "test": technical_query_records.is_test(row),
         }
     return out

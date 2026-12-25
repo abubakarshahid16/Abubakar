@@ -861,7 +861,7 @@ def test_d9_a_reply_of_the_small_ai_is_never_ready_for_approval_while_claude_wri
         assert (technical_query_auto.SMALL_AI_REASON in technical_query_auto.approval_reasons(local)) is lane
         status = technical_query_inbox.delivery_status(row, local, [])
         assert status == (technical_query_inbox.DRAFT if lane else technical_query_inbox.AWAITING)
-        assert (technical_query_inbox.next_action(row, status, "none") == "Write this reply again with Claude") is lane
+        assert (technical_query_inbox.next_action(row, status, "none") == "Have this reply written again") is lane
         for other in (claude, word, typed):
             assert not technical_query_approval.small_ai(other)
             assert technical_query_inbox.delivery_status(row, other, []) == technical_query_inbox.AWAITING

@@ -53,6 +53,7 @@ OWN_MAIL = "sent from this mailbox (your own replies)"
 #: The app's own test copy (`technical_query_send`) read back: it answered nobody, so it is never kept as a reply "sent by us".
 TEST_COPY = "a test copy the app sent to this mailbox"
 OTHER_LABEL = "not under the chosen label"
+DRAFT_MAIL = "a draft that was not sent"
 #: A reply the app sent to COMPANY's own engineer for a check, or that engineer's answer (`technical_query_check_mail`): no query.
 CHECK_MAIL = "a check by COMPANY's own engineer"
 
@@ -63,6 +64,8 @@ def skip_reason(
     """`OTHER_LABEL`, `CHECK_MAIL`, `OWN_MAIL`, `TEST_COPY`, or None for a message to import (the one rule `_process_message` and the import job's count share)."""
     if label_id and label_id not in message.label_ids:
         return OTHER_LABEL
+    if "DRAFT" in message.label_ids:  # not sent yet: when it goes, Gmail puts another message in its place
+        return DRAFT_MAIL
     from . import technical_query_check_mail
 
     if technical_query_check_mail.ours(getattr(message, "thread_id", None), message.subject, message.from_address):
@@ -297,6 +300,19 @@ def is_transient(exc: BaseException) -> bool:
     )
 
 
+def is_gone(client, message_id: str, exc: BaseException) -> bool:
+    """Google says twice that this very message does not exist any more. A missing attachment of a mail that is there is a failure, and said."""
+    if not isinstance(exc, httpx.HTTPStatusError) or exc.response.status_code != 404:
+        return False
+    try:
+        client.message(message_id)
+    except httpx.HTTPStatusError as again:
+        return again.response.status_code == 404
+    except Exception:  # noqa: BLE001 - not known: it is counted as a failure
+        return False
+    return False
+
+
 def _note_failure(mailbox_id: str, message_id: str, exc: Exception) -> int:
     """Count one failed import of this message and say why in plain words (the exception type only, never its text). Returns the tries."""
     with connect() as conn:
@@ -322,6 +338,26 @@ def _note_failure(mailbox_id: str, message_id: str, exc: Exception) -> int:
             ),
         )
     return tries
+
+
+def forget_failure(mailbox_id: str, message_id: str | None = None) -> None:
+    """A failed message was read after all; with no message: a person has looked at every one that was given up."""
+    with connect() as conn:
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='gmail_failed_messages'").fetchone() is None:
+            return
+        if message_id is not None:
+            conn.execute("DELETE FROM gmail_failed_messages WHERE mailbox_id=? AND provider_message_id=?", (mailbox_id, message_id))
+        else:
+            conn.execute("UPDATE gmail_failed_messages SET state='seen' WHERE mailbox_id=? AND state='failed'", (mailbox_id,))
+
+
+def given_up(conn, mailbox_id: str) -> list[str]:
+    """When the poll gave up on a message (the newest first): each may be a new query that is in no list. Said on the page until it is read or a person has looked."""
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='gmail_failed_messages'").fetchone() is None:
+        return []
+    return [r["updated_at"] for r in conn.execute(
+        "SELECT f.updated_at FROM gmail_failed_messages f WHERE f.mailbox_id=? AND f.state='failed' AND NOT EXISTS (SELECT 1 FROM query_messages m WHERE m.mailbox_id=f.mailbox_id AND m.provider_message_id=f.provider_message_id) "
+        "ORDER BY f.updated_at DESC", (mailbox_id,))]  # fmt: skip
 
 
 def process_history(
@@ -356,6 +392,8 @@ def process_history(
                 mailbox_address=mailbox_address,
             )
         except Exception as exc:  # noqa: BLE001 - one bad message is counted, marked and, after MAX_TRIES, stepped over; never logged by text
+            if is_gone(client, message_id, exc):
+                continue  # it is not in the mailbox any more (a draft that went out, a deleted mail): nothing to read, nothing to report
             log.warning("gmail import: a message failed (%s)", type(exc).__name__)
             if is_transient(exc):
                 raise  # an outage, a refusal to answer now (429) or a Google fault (5xx): the message is fine, so it is not counted as bad

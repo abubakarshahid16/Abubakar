@@ -811,6 +811,41 @@ def test_a_message_that_keeps_failing_is_tried_three_times_then_marked_and_stepp
         and "ValueError" in row["reason"]
         and "size mismatch" not in row["reason"]
     )
+    # a mail that is not in the mailbox any more (a draft that went out) is no failure; a missing attachment of one that is there is
+    missing = httpx.HTTPStatusError("gone", request=httpx.Request("GET", "https://g.test"), response=httpx.Response(404))
+    asked = []
+
+    class Gone:
+        def message(self, message_id):
+            asked.append(message_id)
+            if message_id == "draft":
+                raise missing
+
+    monkeypatch.setattr(gmail_worker, "_process_message", lambda *a, **k: (_ for _ in ()).throw(missing))
+    assert gmail_worker.process_history(Gone(), "h", "u1", mailbox_id="mb", message_ids=["draft"]) == []
+    with pytest.raises(httpx.HTTPStatusError):
+        gmail_worker.process_history(Gone(), "h", "u1", mailbox_id="mb", message_ids=["held"])
+    assert asked == ["draft", "held"]
+    with db.connect() as conn:
+        assert [r[0] for r in conn.execute("SELECT provider_message_id FROM gmail_failed_messages ORDER BY 1")] == ["bad", "held"]
+        conn.execute("DELETE FROM gmail_failed_messages WHERE provider_message_id='held'")
+    # it is said on the page until it is read after all, or a person has looked at it
+    with db.connect() as conn:
+        assert len(gmail_worker.given_up(conn, "mb")) == 1 and gmail_worker.given_up(conn, "other") == []
+    from app import gmail_import_jobs
+
+    monkeypatch.setattr(gmail_import_jobs, "_read_one", lambda *a, **k: False)
+    gmail_import_jobs._import_one("job", None, {"id": "mb"}, "label", None, "bad", lambda: None)
+    with db.connect() as conn:
+        assert len(gmail_worker.given_up(conn, "mb")) == 1  # it failed again
+    monkeypatch.setattr(gmail_import_jobs, "_read_one", lambda *a, **k: True)
+    gmail_import_jobs._import_one("job", None, {"id": "mb"}, "label", None, "bad", lambda: None)
+    with db.connect() as conn:
+        assert gmail_worker.given_up(conn, "mb") == []
+        conn.execute("INSERT INTO gmail_failed_messages VALUES ('mb','bad2',3,'r','failed','2026-12-01T00:00:00Z')")
+    gmail_worker.forget_failure("mb")
+    with db.connect() as conn:
+        assert gmail_worker.given_up(conn, "mb") == [] and conn.execute("SELECT state FROM gmail_failed_messages").fetchone()[0] == "seen"
 
 
 def test_a_draft_that_cites_no_verified_current_evidence_cannot_be_approved(

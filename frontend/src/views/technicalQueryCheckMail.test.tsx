@@ -93,7 +93,10 @@ describe("The check on the query's page", () => {
     const step = () => screen.getByTestId("now-step").textContent;
     const { rerender } = render(<WhatNow {...NOW} />);
     expect(step()).toMatch(/^Send the reply to your engineer for a check/);
-    expect(screen.getByTestId("now-open")).toHaveTextContent("3 open points");
+    expect(screen.getByTestId("now-open")).toHaveTextContent("Look at these first: 1 point"); // the app's own two smaller checks stand below, not in the figure
+    expect(screen.queryByTestId("now-unread")).toBeNull();
+    rerender(<WhatNow {...NOW} unread={["invented.xlsx"]} />);
+    expect(screen.getByTestId("now-unread")).toHaveTextContent("has not read one attached file: invented.xlsx");
     expect(screen.queryByRole("button", { name: "Approve the reply" })).toBeNull(); // points are open: it leads to them
     rerender(<WhatNow {...NOW} send={OFF} />);
     expect(step()).toContain("cannot go yet. Google has not yet allowed");

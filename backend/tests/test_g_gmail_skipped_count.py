@@ -56,6 +56,10 @@ def test_the_skip_rule_names_own_mail_and_another_label():
     )
 
 
+def test_a_draft_is_none_to_import():
+    assert gmail_worker.skip_reason(_msg("a@vendor.example", ("L1", "DRAFT")), "L1", "box@example.test") == gmail_worker.DRAFT_MAIL
+
+
 def test_the_job_counts_our_replies_apart_and_says_imported_only_of_the_rest(
     monkeypatch,
 ):

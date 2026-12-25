@@ -78,7 +78,13 @@ def test_a_reply_recorded_outside_the_app_is_to_be_closed_and_is_neither_waiting
     assert (q["open"], q["late"]["count"], q["waiting"]["count"], q["recorded"]) == (1, 1, 0, {"count": 1, "not_held": 1})
     lines = {r["id"]: r["inbox"] for r in TestClient(app).get("/api/technical-queries").json()["items"]}
     assert lines[answered]["status"] == "Reply on record" and lines[answered]["days_left"] is None and lines[answered]["next_action"].endswith("mark it as answered")
-    assert lines[unsigned]["status"] == "Approved" and lines[unsigned]["next_action"] == "Say whether the reply in the form went out"
+    assert lines[unsigned]["status"] == "Approved" and lines[unsigned]["next_action"] == "Compare it with COMPANY's text in the form"
+    assert [lines[i]["compare_first"] for i in (answered, unsigned, closed)] == [False, True, False]  # approved, yet not ready to send
+    with db.connect() as conn:  # a person looked at COMPANY's text beside this reply: the comparison is done
+        row = {"id": unsigned, "ref_type": "CFC", "ref_number": "902", "drafts": [{}]}
+        conn.execute("INSERT INTO query_events(query_id,event,detail,created_at) VALUES (?,?,?,'2026-03-05T07:00:00Z')", (unsigned, technical_query_records.LOOKED_EVENT, technical_query_records.mark(technical_query_records.for_email(row), row)))
+    looked = next(r["inbox"] for r in TestClient(app).get("/api/technical-queries").json()["items"] if r["id"] == unsigned)
+    assert not looked["compare_first"] and looked["next_action"] == "Say whether the reply in the form went out"
     assert lines[closed]["status"] == "Closed" and lines[closed]["on_record"] is None
     # a reply written again after its form was filled in: it is read first, whatever the form holds (live list, 25 Dec 2026)
     with db.connect() as conn:

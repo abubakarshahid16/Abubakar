@@ -14,7 +14,7 @@ import { TechnicalQueryPosition, withPositionLine } from "./TechnicalQueryPositi
 import { TechnicalQueriesList } from "./TechnicalQueriesList";
 import { DeadlineLine } from "./TechnicalQueryDeadline";
 import { QUICK_VIEWS, inboxOf, quickMatch, recordWords, statusWords, type QuickView } from "./technicalQueryInbox";
-import { Button, ButtonLink, Fold, LinkButton, Notice, StatusChip } from "../components/kit/Kit";
+import { Button, ButtonLink, Fold, LinkButton, Notice, Row, StatusChip } from "../components/kit/Kit";
 import { OnItsWay } from "../components/kit/KitInsight";
 import { TechnicalQueryRemark } from "./TechnicalQueryRemark";
 import { TechnicalQueryReopenNotice } from "./TechnicalQueryReopenNotice";
@@ -781,6 +781,11 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
         </div>)}
             </>,
             messages: <>
+        {mailboxes.filter((mailbox) => mailbox.given_up?.length).map((mailbox) => <Notice key={mailbox.id} tone="warn" title={`${mailbox.given_up!.length} e-mail${mailbox.given_up!.length === 1 ? "" : "s"} could not be read in`}>
+          <p>The app tried three times and stopped: {mailbox.given_up!.slice(0, 5).map(formatWhen).join("; ")}{mailbox.given_up!.length > 5 ? "; and earlier ones" : ""}. It may be a new question that is not in this list. Try again, or look in the mailbox around that time.</p>
+          <Row><Button size="sm" variant="primary" disabled={busy || importing} onClick={() => { setError(null); void technicalQueriesApi.importAgain(mailbox.id).then((result) => { if (!result.ok) { setError(result.error.message); return; } void technicalQueriesApi.mailboxes().then((listed) => { if (listed.ok) setMailboxes(listed.data.items); }); }); }}>Try to read it again</Button>
+            <Button size="sm" disabled={busy} onClick={() => { setError(null); void technicalQueriesApi.givenUpSeen(mailbox.id).then((result) => { if (result.ok) setMailboxes(result.data.items); else setError(result.error.message); }); }}>I have looked at it in the mailbox</Button></Row>
+        </Notice>)}
         {gmailReturn === "admin_must_allow" && <p role="alert" className="mt-4 text-sm text-warn-500">Your company's Google admin must allow this app.</p>}
         {gmailReturn === "working" && <p role="status" className="mt-4 text-sm text-slateish-300">Finishing the Gmail connection.</p>}
         {gmailReturn === "connected" && mailboxes.some((mailbox) => mailbox.connection_state === "active") && <p role="status" className="mt-4 text-sm text-slateish-300">Google's permission is saved. Open your query again to go on. A new mailbox still needs its label, below.</p>}
@@ -879,7 +884,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
           <DeadlineLine key={selected.id} query={selected} onSaved={keepChanged} />
           {statusNote(selected) && <p data-testid="status-note" className="mt-1 text-sm text-warn-500">{statusNote(selected)}</p>}
           {nowBox && current ? <WhatNow approved={!toDecide} canClose={canClose} busy={busy} record={recordNote} onSend={sendCheck} onAllow={allowSending} onApprove={approveOnce}
-            onAnswered={() => act(() => technicalQueriesApi.confirmResolution(selected.id))} send={selected.check_send ?? null} mail={mailOf(selected.check_mails, !toDecide)} gone={(selected.check_mails ?? []).filter((m) => m.passed_on && m.state !== "failed")} version={current.version} replied={recorded?.state === "replied"} emailHeld={emailHeld} refused={approveRefused?.queryId === selected.id && approveRefused.draftId === current.id ? approveRefused.message : null}
+            onAnswered={() => act(() => technicalQueriesApi.confirmResolution(selected.id))} send={selected.check_send ?? null} unread={(attachmentsRead(selected.messages)?.notRead ?? []).filter((f) => !/^(picture|holds several)/.test(f.why)).map((f) => f.filename)} mail={mailOf(selected.check_mails, !toDecide)} gone={(selected.check_mails ?? []).filter((m) => m.passed_on && m.state !== "failed")} version={current.version} replied={recorded?.state === "replied"} emailHeld={emailHeld} refused={approveRefused?.queryId === selected.id && approveRefused.draftId === current.id ? approveRefused.message : null}
             onUseAnswer={mayRemark ? (words) => { setRemarks((now) => ({ ...now, [current.id]: withAnswer(now[current.id] ?? "", words) })); setUsingAnswer((now) => ({ draftId: current.id, n: (now?.n ?? 0) + 1 })); setTimeout(() => document.getElementById(PLACES.remark)?.scrollIntoView?.({ block: "center" }), 0); } : null}
             onRewrite={writtenLocally(current) || replyChip(selected) ? () => writeWithClaude() : null}
             open={{ hold: approvalHold(selected.ready), ask: citedSplit(selected.evidence, selected.drafts?.at(-1)?.citations_json).ask.length, decide: (current.letter?.notes ?? []).filter(decideFirst).length, held: heldPoints.length, revisions: unconfirmedNames.length, points: pointGroups(decisionMarks, heldPoints.map((p) => p.sentence)).total }} /> : null}
