@@ -21,6 +21,7 @@ import type { SessionExpired } from "../hooks/useSessionExpiry";
 import type { LoginRequest, Me } from "../types/api";
 import { Button, Fold, LinkButton } from "../components/kit/Kit";
 import { NEW_LOOK } from "../look";
+import "../components/kit/kitInsight.css"; // the band's colours
 import "./login.css";
 
 export type LoginOutcome =
@@ -124,7 +125,7 @@ export function LoginView({
       <div className="sign-in__band">
         <div className="sign-in__words">
           <h1>RAG Intelligence System</h1>
-          <p>Find any project document, answer contractor questions and check submittals. Every answer names its document and page.</p>
+          <p>Find project documents, answer contractor questions and check submittals. Every answer names its document and page.</p>
         </div>
         <Picture />
       </div>
@@ -235,7 +236,8 @@ export function LoginView({
             >
               <label className="block text-xs font-medium text-slateish-300">
                 One-time reset code
-                <input required value={resetToken} onChange={(e) => setResetToken(e.target.value)}
+                {/* the button that opens this form stands under it: the first field takes the focus */}
+                <input autoFocus required value={resetToken} onChange={(e) => setResetToken(e.target.value)}
                   autoComplete="one-time-code"
                   className={NEW_LOOK ? "kit-input mt-1 w-full" : "mt-1 w-full rounded-[var(--radius-xs)] border border-ink-600 bg-ink-900 px-3 py-2 text-sm text-slateish-200"} />
               </label>
