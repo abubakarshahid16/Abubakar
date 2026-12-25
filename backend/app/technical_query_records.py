@@ -36,11 +36,17 @@ _TEST = re.compile(
 )
 _readable = True
 _damaged: set[str] = set()
+#: "tests" of the same file: numbers someone made to try the app with a question already answered (the exam of 25 Dec 2026).
+_tests: set[str] = set()
 _read: tuple[tuple[str, int, int] | None, dict[str, dict]] = (None, {})
 
 
 def is_test(row: dict[str, Any]) -> bool:
-    """A record someone made to try the app: nobody waits for it, so no figure counts it. Only a subject that says nothing but "test"."""
+    """A record someone made to try the app: nobody waits for it, so no figure counts it: a subject that says nothing but
+    "test", or a number the list on this computer names as a test."""
+    records()  # the list as it stands now
+    if key_of(f"{row.get('ref_type')}-{row.get('ref_number')}") in _tests:
+        return True
     return str(row.get("discipline_code") or "").upper() == "TEST" or bool(_TEST.search(str(row.get("title_short") or row.get("subject") or "")))
 
 
@@ -72,12 +78,15 @@ def records() -> dict[str, dict]:
         s = path.stat()
         stamp = (str(path), s.st_mtime_ns, s.st_size)
         if _read[0] != stamp:
-            listed = json.loads(path.read_text("utf-8"))["records"]
+            whole = json.loads(path.read_text("utf-8"))
+            listed = whole["records"]
             if not isinstance(listed, list):
                 raise ValueError("no list of records")
             found = [x for one in listed if (x := _line(one))]
             _damaged.clear()  # a line that cannot be trusted is not shown as a reply, but it holds the e-mail of its query
             _damaged.update(key for one in listed if isinstance(one, dict) and not _line(one) and (key := key_of(one.get("number"))))
+            _tests.clear()
+            _tests.update(key for x in whole.get("tests") or () if (key := key_of(x)))
             _read = (stamp, dict(found))
         _readable = True
         return _read[1]
@@ -85,6 +94,7 @@ def records() -> dict[str, dict]:
         _readable = True  # no list: nothing is known, the documented way back
         _read = (None, {})
         _damaged.clear()
+        _tests.clear()
         return {}
     except (OSError, ValueError, KeyError, TypeError):
         _readable = False

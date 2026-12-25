@@ -20,13 +20,23 @@ import threading
 import time
 from typing import Any
 
-from . import claude_host, claude_session, library_reader, numparse, technical_query_clause_exists, technical_query_records, technical_query_remark
+from . import (
+    access,
+    claude_host,
+    claude_session,
+    company_way_of_deciding,
+    library_reader,
+    numparse,
+    technical_query_clause_exists,
+    technical_query_records,
+    technical_query_remark,
+)
 from .db import connect
 
 log = logging.getLogger(__name__)
 
 STEP = "tq-direct"
-PROMPT_VERSION = "tq-direct-v4"
+PROMPT_VERSION = "tq-direct-v7"
 #: The longest one reply may take (seconds). The test's replies took 2 to 7 minutes.
 SECONDS = 20 * 60.0
 
@@ -416,13 +426,17 @@ def written(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
     facts = writer_facts()
     task = "\n\n".join(p for p in (FORM, OPEN.format(ids=", ".join(sorted(opened))) if opened else "", IN_FORCE.format(names=names) if names else "", FACTS.format(facts="\n".join(f"- {x}" for x in facts)) if facts else "",
                                    f"THE REQUEST AS THE APP READ IT (the form's own words win where they differ):\n{question}", material, technical_query_clause_exists.prompt_text(clauses)) if p)  # fmt: skip
+    # beside the task, never in it: what stands only in an example proves no number and no clause of the letter
+    asked = f"{item.get('subject') or ''}\n{question}"
+    earlier, examples = company_way_of_deciding.examples(asked, f"{item.get('ref_type')}-{item.get('ref_number')}", admin=access.is_admin(user_id))
+    whole = "\n\n".join(p for p in (company_way_of_deciding.WAY, earlier, task, remark) if p)
     stop = threading.Event()
     shown, heard = _progress(query_id, stop, time.monotonic())
     with shown():
-        answer = run(BRIEF, f"{task}\n\n{remark}" if remark else task, reader, step=STEP, feature=claude_host.TECHNICAL_QUERY, seconds=SECONDS, stop=stop, heard=heard)
+        answer = run(BRIEF, whole, reader, step=STEP, feature=claude_host.TECHNICAL_QUERY, seconds=SECONDS, stop=stop, heard=heard)
     if answer.ended != claude_session.FINISHED:
         raise NotWritten(answer.ended)
-    made = _made(scope, reader, answer, task, own, clauses)  # the task without the old reply: a number that stood only there is still said beside the new one
+    made = _made(scope, reader, answer, task, own, clauses, examples)  # the task without the old reply: a number that stood only there is still said beside the new one
     return {**made, "clauses": clauses, "named": made["named"] | behind, "behind_replies": behind_replies}
 
 
@@ -467,7 +481,7 @@ def _unsaid(clauses: list[dict[str, Any]], letter: str) -> list[str]:
                 rf"(?:^|[.;:!?)-] )(?:the )?(?:cited )?(?:clause|section|article) {re.escape(r['clause'])}(?: (?:of|in) (?:the )?{re.escape(str(r['part']).casefold())})? (?:was|is) not found in the (?:held )?contract documents\b", said)]  # fmt: skip
 
 
-def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[dict[str, Any]] = ()) -> dict[str, Any]:
+def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[dict[str, Any]] = (), examples: frozenset[str] = frozenset()) -> dict[str, Any]:
     """The letter with its sources found on their pages, in the stored form of every reply."""
     from .answer import QUERY_QUOTE_LABEL
     from .technical_query_reply_format import HEADINGS, NOTES_HEADING
@@ -535,7 +549,8 @@ def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[d
     if notes := [marked(line.strip()) for line in parts["notes"] if line.strip()]:
         notes = [x if x.startswith("- ") else f"- {x}" for x in notes]
         notes = [_held_first(x) for x in notes]
-    if notes := [*_unsaid(clauses, "\n".join(letter_lines)), *notes]:
+    named_example = company_way_of_deciding.named_in("\n".join([*letter_lines, *parts["notes"]]), examples, task)
+    if notes := [*([f"- {named_example}"] if named_example else []), *_unsaid(clauses, "\n".join(letter_lines)), *notes]:
         out += [NOTES_HEADING, *notes]
     loose_notes = any(_LATE_NOTES.match(line) for line in letter_lines)
     beside = [WORK_NOTE.format(pages=len(reader.opened), papers=len({d for d, _p in reader.opened}), seconds=round(answer.seconds))]
