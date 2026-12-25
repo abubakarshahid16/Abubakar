@@ -42,6 +42,7 @@ Before you decide:
 - Answer every clause number, item and party the query names. A cited clause that is not found in the paper it is cited from, or that is about something else, is always corrected in the letter itself in one short sentence, with the clause that does govern. For one that is not found write exactly "Clause X of Schedule Y was not found in the contract documents held.", never that it does not exist. Where a licensor, vendor or another project holds the facts or the design duty, give them their part in settling it.
 - Before you say that a paper is not held, ask find_documents for its number alone. Not finding a page is no proof that nothing decides the point.
 - Decide cost and time from the contract's own clauses on them: open those clauses for every query, the ones on design responsibility, conflicting papers, changes and notice among them.
+- The letter's line on cost and time names its reason and the clause in words, never "no added cost or time" alone. A clause that gives the contractor nothing extra holds only for the case it is written for: check here which of the two papers is the stricter one, whose duty the work is and whether the contractor's notice came in time. A time limit that runs from a date of the contract: find the letter or paper that gives this date (search for the name of the date) and work it out; say it is unknown only after that search. Where the clause gives the contractor a change in cost or time for this case, the letter does not deny it: it says under which clause and procedure the contractor may ask for it and that nothing is accepted by this reply, and the notes begin that point with "Decide first:".
 - A standard held in more than one edition: the contract says which edition applies. Open that clause, read the edition it gives, and name the edition in the letter. The date rule for the standards the FEED papers name can differ from the rule for the others: say in the notes which of the two applied. Where a company standard is held in both editions and its deciding clause differs between them, the letter applies the edition the date rule gives, and the notes give both wordings in a "Decide first:" line for COMPANY to confirm the edition. Deal with every exemption in the standard's scope that could fit the item.
 - Look for a later contract paper that deletes, adds or changes the item or unit in question, and leave deleted parts out.
 - The letter gives one decision for each question and says it once. It never says yes in one line and "not waived", "not yet decided" or "only after COMPANY's written resolution" in another: this reply is COMPANY's resolution. Where two standards or papers give different answers to this question, its first lines say so and which one governs here. What COMPANY itself still has to settle or approve (an internal approval, a doubt, a second reading of a clause) goes to the notes, in a line that begins with "Decide first:"; the letter then takes the plain reading of the paper.
@@ -65,11 +66,12 @@ Notes for the engineer
 Sources
 (a JSON list: [{"n": 1, "document_id": "...", "page": 12, "paper": "the title and number printed on the paper", "clause": "7.1.9", "quote": "the exact words on that page"}])
 
-Put [S1], [S2] after each sentence that rests on a source, letter and notes alike, and after every sentence that states COMPANY's position. Each source is a page you opened. Its quote is copied word for word from that page, one unbroken passage of 6 to 60 words that proves the sentence; for something seen only in a picture add "picture": true and say in the quote what the picture shows. Never put a document id in the letter: name a paper by the title or number printed on it, never by a file name such as "Part 3 - merged pages 10-20". Where the same schedule or paper stands in a file of its own and inside a larger file, use and cite the file of its own."""
+Put [S1], [S2] after each sentence that rests on a source, letter and notes alike, and after every sentence that states COMPANY's position, also when the next sentence rests on the same source. Each source is a page you opened. Its quote is copied word for word from that page, one unbroken passage of 6 to 60 words that proves the sentence; for something seen only in a picture add "picture": true and say in the quote what the picture shows. Never put a document id in the letter: name a paper by the title or number printed on it, never by a file name such as "Part 3 - merged pages 10-20". Where the same schedule or paper stands in a file of its own and inside a larger file, use and cite the file of its own."""
 
 FORM = "The query is below: its e-mails and attachments, with what was read from their pictures."
 OPEN = "These attachments are also documents you may open with the tools, to see their pages as pictures: {ids}."
 IN_FORCE = "Contract papers held in more than one revision; the ones in force are:\n{names}\nOlder ones are left out of the library you see."
+FACTS = "Noted for this project, not confirmed by COMPANY. Open the paper a line names, check it there, and never give a line as COMPANY's word:\n{facts}"
 
 _HEADS = {"evaluation": r"company evaluation", "resolution": r"resolution\s*/?\s*(?:and\s+)?instructions?", "notes": r"(?:internal|engineer['\u2019]?s) notes?|notes? (?:for|to) [\w '\u2019]{0,40}engineer(?: \(not sent\))?|notes? \(not sent\)", "sources": r"sources"}
 _HEAD = re.compile(r"^[ \t#*_]{0,8}(?:" + "|".join(f"(?P<{k}>{v})" for k, v in _HEADS.items()) + r")[ \t*_:]{0,8}$", re.IGNORECASE)
@@ -208,12 +210,15 @@ def on_page(quote: str, page: str) -> str | None:
     """The page's own words for `quote`: spacing, letter case and the shape of quotation marks and dashes may differ, nothing else. It must
     stand there as whole words and whole numbers: "acceptable" is not found in "unacceptable", nor "10 bar" in "110 bar" or "1.10 bar"."""
     raw = " ".join(page.split())
-    whole = " ".join(quote.translate(_SAME).lower().split())
+    # a number or a word the page breaks after its hyphen ("INV-X-" and "004" on the next line) reads as one, in the quote as on the page
+    whole = re.sub(r"(?<=[^\W_]-) (?=[^\W_])", "", " ".join(quote.translate(_SAME).lower().split()))
     wanted = whole.strip(" .\"'")  # a full stop or quotation marks round the quote are the writer's, unless the page has them too
-    if len(wanted) < 8 or len(wanted.split()) < QUOTE_WORDS:
+    if len(wanted) < 8 or len(quote.split()) < QUOTE_WORDS:
         return None
     plain, places = [], []
     for at, char in enumerate(raw):
+        if char == " " and len(plain) > 1 and plain[-1] == "-" and plain[-2].isalnum() and raw[at + 1 : at + 2].isalnum():
+            continue
         for c in char.translate(_SAME).lower():  # one character may become two in lower case
             plain.append(c)
             places.append(at)
@@ -235,6 +240,8 @@ def _whole_words(text: str, start: int, end: int) -> bool:
     if (text[start].isalnum() and before[-1:].isalnum()) or (text[end - 1].isalnum() and after[:1].isalnum()):
         return False
     if text[start].isdigit() and (re.search(r"[.,]$|\d/$", before) or re.search(r"(?:^|\s)[-+]$", before)):
+        return False
+    if text[start] == "-" and text[start + 1].isdigit() and before[-1:].isalnum():  # the dash of a range is no minus sign
         return False
     if re.search(r"\bnon-$", before):
         return False
@@ -342,6 +349,13 @@ def in_force(conn, readable: frozenset[str], reader, gate) -> str:
 # ---------------------------------------------------------------- one reply
 
 
+def writer_facts() -> tuple[str, ...]:
+    """Lines about this project for every session ("writer_facts" of the local file beside the database, never in the code): where a date or a rule stands."""
+    from .document_register_shown import _local
+
+    return tuple(" ".join(x.split())[:500] for x in _local("writer_facts")[:12])
+
+
 def _progress(query_id: str, stop: threading.Event, began: float):
     """The query page's own "being written" line and its Stop button (`technical_query_agent.progress`, `.stop`)."""
     from .technical_query_agent import Investigation as I
@@ -387,7 +401,8 @@ def written(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
     opened = may_open & reader.ids
     remark, behind, behind_replies = technical_query_remark.task(item, lambda ids: gate(ids) if ids <= scope.readable | may_open else frozenset(), user_id)
     clauses = _cited(item, question, material, scope.readable, gate)
-    task = "\n\n".join(p for p in (FORM, OPEN.format(ids=", ".join(sorted(opened))) if opened else "", IN_FORCE.format(names=names) if names else "",
+    facts = writer_facts()
+    task = "\n\n".join(p for p in (FORM, OPEN.format(ids=", ".join(sorted(opened))) if opened else "", IN_FORCE.format(names=names) if names else "", FACTS.format(facts="\n".join(f"- {x}" for x in facts)) if facts else "",
                                    f"THE REQUEST AS THE APP READ IT (the form's own words win where they differ):\n{question}", material, technical_query_clause_exists.prompt_text(clauses)) if p)  # fmt: skip
     stop = threading.Event()
     shown, heard = _progress(query_id, stop, time.monotonic())
