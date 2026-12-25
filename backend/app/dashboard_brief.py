@@ -13,7 +13,7 @@ Days are the inbox's Saudi days. Read only: no model, no network, no write.
 from __future__ import annotations
 
 from collections import Counter
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 from . import access, dashboard_work, states, technical_queries, technical_query_inbox, technical_query_records
@@ -74,7 +74,7 @@ def brief(scope: access.AccessScope) -> dict[str, Any]:
     }
 
 
-def _letters(scope: access.AccessScope, today) -> dict[str, int] | None:
+def _letters(scope: access.AccessScope, today) -> dict[str, Any] | None:
     """The letters as their own page counts them (None: that page holds none yet)."""
     from . import letters
 
@@ -90,6 +90,11 @@ def _letters(scope: access.AccessScope, today) -> dict[str, int] | None:
             for r in held["rows"]
             if r["days_late"] and r["state"] == letters.OPEN
         ),
+        "days": [
+            (date.fromisoformat(r["due"]) - today).days
+            for r in held["rows"]
+            if r["due"] and not r["due_doubt"] and r["state"] == letters.OPEN
+        ],
     }
 
 

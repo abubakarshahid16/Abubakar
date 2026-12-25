@@ -93,8 +93,8 @@ export function ContractPapersSection({ onChanged }: { onChanged: () => void }) 
                   <legend className="text-sm font-medium text-slateish-200">{g.word}: {on.toLocaleString()} of {rows.length.toLocaleString()} ticked</legend>
                   {g.hint && <p className="text-xs text-slateish-400">{g.hint}</p>}
                   <div className="flex gap-3">
-                    <Button variant="ghost" size="sm" onClick={() => tick(rows.map((p) => p.document_id), true)}>Tick all</Button>
-                    <Button variant="ghost" size="sm" onClick={() => tick(rows.map((p) => p.document_id), false)}>No tick</Button>
+                    <Button variant="secondary" size="sm" onClick={() => tick(rows.map((p) => p.document_id), true)}>Tick all</Button>
+                    <Button variant="secondary" size="sm" onClick={() => tick(rows.map((p) => p.document_id), false)}>No tick</Button>
                   </div>
                   <ul className="max-h-72 overflow-y-auto">
                     {rows.map((p) => (

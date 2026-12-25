@@ -11,7 +11,7 @@ export interface Load { id: string; label: string; open: number }
 
 /** The kinds with work left, the most first. A reply on record only has to be closed; a kind whose steps are not recorded has no figure to show. */
 export const loads = (kinds: readonly WorkKind[]): Load[] => kinds
-  .map((k) => ({ id: k.id, label: k.label, open: k.stages ? k.stages.app + k.stages.engineer + k.stages.send : 0 }))
+  .map((k) => ({ id: k.id, label: k.label, open: k.stages ? k.stages.app + k.stages.engineer + k.stages.send : k.answer_wanted ?? 0 }))
   .filter((x) => x.open > 0).sort((a, b) => b.open - a.open);
 
 export function peopleTitle(rows: readonly Load[], people: Insight["people"]): string {
@@ -24,8 +24,8 @@ export function peopleTitle(rows: readonly Load[], people: Insight["people"]): s
 type Weeks = NonNullable<NonNullable<DashboardBrief["queries"]>["weeks"]>;
 export function trendTitle(w: Weeks): string {
   const now = w.at(-1), came = now?.received ?? 0, went = now?.answered ?? 0;
-  if (came === 0 && went === 0) return "No question came in and none was answered so far this week";
-  return `${n(came)} ${plural(came, "question", "questions")} came in and ${n(went)} ${plural(went, "was", "were")} answered so far this week`;
+  if (came === 0 && went === 0) return "No question came in and no reply was approved so far this week";
+  return `${n(came)} ${plural(came, "question", "questions")} came in and ${n(went)} ${plural(went, "reply was", "replies were")} approved or recorded so far this week`;
 }
 export const TREND_NOTE = "Questions by the day they came by e-mail, replies by the day they were approved here or are on record. Questions opened from papers loaded into the app are in neither.";
 

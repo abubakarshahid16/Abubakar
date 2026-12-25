@@ -5,7 +5,7 @@
 const CLOSING = /^(?:(?:best|kind|warm|many|with|thanks and|thanks &)\s+){0,3}regards|^yours (?:sincerely|faithfully|truly)|^sincerely/i;
 const ENDS = /(?:regards|sincerely|faithfully|truly)\s*[,.!]?$/i;
 const CONTACT = /https?:\/\/|www\.|\S@\S+\.|\+?\d[\d ()-]{7,}/;
-const SAYS_SOMETHING = /[?!]|[.;:]\s*$|^\s*(?:[-*•]|\(?\d{1,2}[.)]|ps\b|p\.\s?s)|\b(?:yes|no|not|ok|okay|agree[ds]?|point|clause|approved?|reject|change|remove|delete|add|use|keep|take|write|correct|wrong|right|please|must|should|shall|is|are|was|only|instead|mm|bar|kpa)\b/i;
+const SAYS_SOMETHING = /[?!]|[.;:]\s*$|^\s*(?:[-•]|\*(?!\S[^*]*\*)|\(?\d{1,2}[.)]|ps\b|p\.\s?s)|\b(?:yes|no|not|ok|okay|agree[ds]?|point|clause|approved?|reject|change|remove|delete|add|use|keep|take|write|correct|wrong|right|please|must|should|shall|is|are|was|only|instead|mm|bar|kpa)\b/i;
 
 export function answerParts(words: string): { own: string; signature: string } {
   const lines = words.split("\n");

@@ -13,8 +13,8 @@ const FAMILY_LIST = [
   { family: "KJO", about: "" }, { family: "TMD", about: "" }, { family: "CBD", about: "" }, { family: "Marine instructions", about: "", words: "marine[ _-]+instructions?" },
   { family: "HCIS", about: "safety and security directives", words: "hcis|saf[ _-]*\\d{2}|sec[-_]\\d{2}" },
   { family: "Environmental regulations", about: "", words: "executive[ _-]+regulations?|kepa|ncec" },
-  { family: "API", about: "" }, { family: "ASME", about: "" }, { family: "ASTM", about: "" }, { family: "ISO", about: "" }, { family: "NACE", about: "" },
-  { family: "AWS", about: "" }, { family: "IEC", about: "" }, { family: "IEEE", about: "" }, { family: "NFPA", about: "" },
+  { family: "API", about: "oil and gas equipment" }, { family: "ASME", about: "pressure vessels and piping" }, { family: "ASTM", about: "materials and their tests" }, { family: "ISO", about: "international standards" }, { family: "NACE", about: "corrosion" },
+  { family: "AWS", about: "welding" }, { family: "IEC", about: "electrical equipment" }, { family: "IEEE", about: "electrical systems" }, { family: "NFPA", about: "fire safety" },
 ] as const;
 /** Papers that come with the standards in their thousands and are no text to read: they stand after every standard. */
 const SET_LIST = [

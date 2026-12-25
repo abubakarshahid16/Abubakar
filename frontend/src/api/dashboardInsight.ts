@@ -12,6 +12,8 @@ export interface Insight {
   /** null: technical queries are switched off on this computer. */
   standards: NamedStandards | null;
   may_name: boolean;
+  /** For who may name somebody: the people with an account, to choose from. */
+  accounts?: string[];
 }
 
 const isInsight: ShapeCheck = (b) => !!b && typeof b === "object" && !!(b as Insight).people && !Array.isArray((b as Insight).people);

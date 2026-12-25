@@ -8,7 +8,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { readToday, startToday, type Today, type TodayCard } from "../../api/today";
 import { formatSaudi, saudiDay } from "../../format/when";
 import { Button, Fold, Notice, Small } from "../kit/Kit";
-import { Decisions } from "../kit/KitManager";
+import { Decisions, type Decision } from "../kit/KitManager";
 import type { Target } from "./needsYou";
 import { longDay } from "./workTargets";
 
@@ -18,11 +18,11 @@ const time = (iso: string) => formatSaudi(iso).split(", ")[1] ?? "";
 
 type Read = () => ReturnType<typeof readToday>;
 /** A reading the server holds; null when it offers nothing to this reader. */
-export function useReading(readToday: Read, startToday: Read) {
+export function useReading(readToday: Read, startToday: Read, /** Wait with the first look. */ on = true) {
   const [today, setToday] = useState<Today | null>(null);
   const [lost, setLost] = useState(false);
   const [asked, setAsked] = useState(0);
-  useEffect(() => { let here = true; void readToday().then((r) => { if (here && r.ok) setToday(r.data); }); return () => { here = false; }; }, [readToday]);
+  useEffect(() => { if (!on) return undefined; let here = true; void readToday().then((r) => { if (here && r.ok) setToday(r.data); }); return () => { here = false; }; }, [readToday, on]);
   const running = today?.state === "running" && asked < TRIES;
   useEffect(() => {
     if (!running) return undefined;
@@ -73,23 +73,26 @@ export function ReadingAsk({ reading: { today: t, lost, start }, again, question
 }
 
 /** `counted` draws the things to do from the counts; the page's own buttons stand in the heading that is shown. */
-export function TodayPart({ day, actions, counted, onOpen }: { day: string; actions?: ReactNode; counted: (actions?: ReactNode) => ReactNode; onOpen: (to: Target) => void }) {
+export function TodayPart({ day, actions, lead, counted, onOpen }: { day: string; /** The point about money: it stands first, whatever else is decided today. */ lead?: Decision; actions?: ReactNode; counted: (actions?: ReactNode, lead?: Decision) => ReactNode; onOpen: (to: Target) => void }) {
   const reading = useReading(readToday, startToday), t = reading.today;
-  if (!t) return <>{counted(actions)}</>;
+  if (!t) return <>{counted(actions, lead)}</>;
   // read today, or looked at again today with nothing new; after a reading that failed, the last good one stands with its date
   const of = t.made_at ? saudiDay(t.made_at) ?? "" : "", again = !!t.looked_at && saudiDay(t.looked_at) === day;
   const made = t.state === "ready" && !!t.made_at && (of === day || again || (!!t.trouble && of >= daysBefore(day, 3))), fresh = made && t.cards.length > 0;
   const state = <ReadingAsk reading={reading} again={fresh} question="What should I decide today, and why?" busy="The AI is reading the open questions. This takes about 2 minutes." what="The AI reads the open questions and answers in about 2 minutes. An engineer checks what it says." />;
-  if (!fresh) return <div>{counted(actions)}{made ? <Said t={t} /> : null}{state}</div>;
+  if (!fresh) return <div>{counted(actions, lead)}{made ? <Said t={t} /> : null}{state}</div>;
   const by = `The AI\u2019s reading ${of === day ? "" : `of ${longDay(of)} `}at ${time(t.made_at!)}${again && of !== day ? `, looked at again today at ${time(t.looked_at!)}: nothing new` : ""}, an engineer checks`;
+  const cards = t.cards.slice(0, 3).map((c, i): Decision => ({ key: `${i}-${c.title}`, title: c.title, stake: c.text ?? undefined, known: answeredWords(c), who: actor(c.tag), tone: c.tone === "risk" ? "late" as const : undefined,
+    note: c.proven === false ? `${by}. No contract, standard or contractor text is quoted for this point` : by,
+    about: c.questions.map((q) => ({ key: q.id, name: q.ref, onOpen: () => onOpen({ view: "technicalQueries", id: q.id }) })) }));
+  const all = lead ? [lead, ...cards] : cards, more = all.slice(3);
   return (
     <div>
-      <Decisions id="today-title" title="What to decide today" aside={actions}
-        decisions={t.cards.slice(0, 3).map((c, i) => ({ key: `${i}-${c.title}`, title: c.title, stake: c.text ?? undefined, known: answeredWords(c), who: actor(c.tag), tone: c.tone === "risk" ? "late" as const : undefined, note: c.proven === false ? `${by}. No contract, standard or contractor text is quoted for this point` : by,
-          about: c.questions.map((q) => ({ key: q.id, name: q.ref, onOpen: () => onOpen({ view: "technicalQueries", id: q.id }) })) }))}>
+      <Decisions id="today-title" title="What to decide today" aside={actions} decisions={all.slice(0, 3)}>
         <Said t={t} />
       </Decisions>
       {state}
+      {more.length > 0 ? <Fold title={`Also from the AI\u2019s reading: ${more[0]!.title}`} testId="today-more"><Decisions id="today-more-title" title="One more point" decisions={more} /></Fold> : null}
       <Fold title="Things to do, from the counts" testId="counted-fold">{counted()}</Fold>
     </div>
   );

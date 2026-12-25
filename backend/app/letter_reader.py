@@ -68,6 +68,15 @@ _DATE_LINE = re.compile(
 )
 _ADDRESSED = re.compile(r"^[ \t]*(?:attention\b|attn\b|dear\b)", re.IGNORECASE | re.MULTILINE)
 _SUBJECT = re.compile(r"^[ \t]*subject[ \t]*:[ \t]*", re.IGNORECASE | re.MULTILINE)
+# "Subject", and the colon alone on the next line
+_LONE_COLON = re.compile(
+    r"^(?P<label>[ \t]*(?:subject|references?|date|attention(?:[ \t]+to)?|(?:our|your)[ \t]+ref[^:\n]{0,12}))[ \t]*\n[ \t]*:",
+    re.IGNORECASE | re.MULTILINE,
+)
+_STACKED = re.compile(
+    r"^(?P<subject>[ \t]*subject[ \t]*:)[ \t]*\n(?P<reference>[ \t]*references?[ \t]*:)[ \t]*\n(?P<words>(?:(?!with\s|dear\b)[ \t]*\S[^\n]{0,400}\n){2,6})",
+    re.IGNORECASE | re.MULTILINE,
+)
 _REFERENCE = re.compile(
     r"^[ \t]*(?:your\s+ref[^:\n]*|references?)[ \t]*:", re.IGNORECASE | re.MULTILINE
 )
@@ -234,12 +243,24 @@ def is_letter(found: Letter) -> bool:
 
 
 def _joined(text: str) -> str:
-    """A number broken over two lines ("...-L-\\n00045") is one number again."""
-    return re.sub(
+    """The text with what a page's layout tore apart put together again: a number broken over two lines ("...-L-\\n00045"), a label
+    whose colon stands on the line below it, and the labels "Subject:" and "Reference:" printed above each other before their words."""
+    whole = re.sub(
         r"(?<=[A-Za-z0-9])-[ \t]*\n[ \t]*(?=[A-Z0-9]+(?:-|\b))",
         "-",
         text.replace("\r", "").replace("\u2011", "-"),
     )
+    whole = _LONE_COLON.sub(r"\g<label>:", whole)
+    return _STACKED.sub(_unstacked, whole)
+
+
+def _unstacked(found: re.Match[str]) -> str:
+    """The reference begins at the first line that names a letter; what stands before it is the subject. Without one: left as printed."""
+    lines = found["words"].splitlines(keepends=True)
+    at = next((i for i, line in enumerate(lines) if _LETTER_NO.search(line)), 0)
+    if not at:
+        return found[0]
+    return f"{found['subject']} {''.join(lines[:at])}{found['reference']} {''.join(lines[at:])}"
 
 
 def _reference(found: re.Match[str]) -> str:

@@ -280,7 +280,8 @@ export function clearTypes() {
  *  build that predates it - leaves the count exactly where RULE 3 wants an
  *  unknown count: absent. Read via `unknown` rather than widening the
  *  response interfaces (`contracts/types.ts` is not this screen's file). */
-function applyServerScope(d: unknown): void {
+function applyServerScope(d: unknown, /** The types this answer was asked with; other ones chosen meanwhile are not what it counted. */ sent: readonly string[]): void {
+  if (state.selectedTypes.join("|") !== sent.join("|")) return;
   if (d === null || typeof d !== "object" || !("applied_scope" in d)) return;
   const scope = (d as { applied_scope?: AppliedScope | null }).applied_scope;
   if (scope) patch({ appliedScope: scope });
@@ -315,8 +316,8 @@ export async function runAnalysis(overrideBaseline?: string | null): Promise<voi
   // different slices of the corpus is the defect the backend's shared
   // narrowing function exists to prevent, and building three different bodies
   // here would undo that from the frontend.
-  const scope: ClassificationScope | null =
-    state.selectedTypes.length > 0 ? { kinds: state.selectedTypes } : null;
+  const sentTypes = state.selectedTypes;
+  const scope: ClassificationScope | null = sentTypes.length > 0 ? { kinds: sentTypes } : null;
   const body = scope
     ? { question: asked, limit, baseline_document_id: baseline, scope }
     : { question: asked, limit, baseline_document_id: baseline };
@@ -345,7 +346,7 @@ export async function runAnalysis(overrideBaseline?: string | null): Promise<voi
   if (engines.summary) {
     summaryJob = analysisApi.summary(body).then((r) => {
         if (!mineStill()) return;
-        if (r.ok) applyServerScope(r.data);
+        if (r.ok) applyServerScope(r.data, sentTypes);
         patch({
           summarySlot: slotFrom(r, (d) => {
             const located = locate(d.evidence_ledger);
@@ -382,7 +383,7 @@ export async function runAnalysis(overrideBaseline?: string | null): Promise<voi
     jobs.push(
       analysisApi.gaps(body).then((r) => {
         if (!mineStill()) return;
-        if (r.ok) applyServerScope(r.data);
+        if (r.ok) applyServerScope(r.data, sentTypes);
         patch({
           gapsSlot: slotFrom(r, (d: AnalysisGapsResult) => {
             const located = locate(d.evidence_ledger);
@@ -407,7 +408,7 @@ export async function runAnalysis(overrideBaseline?: string | null): Promise<voi
     jobs.push(
       summaryJob.then(() => analysisApi.recommendations(body)).then((r) => {
         if (!mineStill()) return;
-        if (r.ok) applyServerScope(r.data);
+        if (r.ok) applyServerScope(r.data, sentTypes);
         patch({
           recSlot: slotFrom(r, (d) => {
             const located = locate(d.evidence_ledger);

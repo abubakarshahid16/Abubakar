@@ -716,6 +716,7 @@ def test_the_dashboard_counts_the_letters_as_their_own_page_does():
         None,
     )
     assert got["total"] == 2 and got["answer_wanted"] == 1 and got["answer_late"] == 1
+    assert len(got["days"]) == 1 and got["days"][0] < 0
 
 
 def test_a_found_reply_that_waits_for_a_yes_is_not_said_to_need_one_or_to_be_late(
@@ -725,15 +726,19 @@ def test_a_found_reply_that_waits_for_a_yes_is_not_said_to_need_one_or_to_be_lat
 
     held = {
         "rows": [
-            {"state": letters.CONFIRM, "days_late": 36},
-            {"state": letters.OPEN, "days_late": 0},
+            {"state": letters.CONFIRM, "days_late": 36, "due": "2020-01-01", "due_doubt": False},
+            {"state": letters.OPEN, "days_late": 0, "due": None, "due_doubt": False},
+            {"state": letters.OPEN, "days_late": 0, "due": (TODAY + timedelta(days=4)).isoformat(), "due_doubt": False},
+            {"state": letters.OPEN, "days_late": 0, "due": "2020-01-01", "due_doubt": True},
         ],
-        "counts": {letters.CONFIRM: 1, letters.OPEN: 1},
+        "counts": {letters.CONFIRM: 1, letters.OPEN: 3},
         "late": 1,
     }
     monkeypatch.setattr(letters, "overview", lambda scope, today: held)
     assert dashboard_brief._letters(ALL(), TODAY) == {
-        "total": 2,
-        "answer_wanted": 1,
+        "total": 4,
+        "answer_wanted": 3,
         "answer_late": 0,
+        # only an open letter with a sure date has a place on the chart
+        "days": [4],
     }

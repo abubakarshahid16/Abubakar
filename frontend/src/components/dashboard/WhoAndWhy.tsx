@@ -16,24 +16,27 @@ export function Trend({ brief }: { brief: Brief }) {
   const weeks = from < 0 ? [] : all.slice(from);
   return weeks.length === 0 ? null : (
     <Insight testId="trend" title={trendTitle(weeks)} note={TREND_NOTE}>
-      <PairBars label="Questions that came in and questions answered, by week" names={["Came in", "Answered"]}
+      <PairBars label="Questions that came in and replies approved or on record, by week" names={["Came in", "Approved or on record"]}
         weeks={weeks.map((w, i) => { const p = dayParts(w.from);
-          return { key: w.from, name: i === weeks.length - 1 ? "Now" : `${p.date} ${p.month.slice(0, 3)}`, about: `Week from ${p.date} ${p.month}: ${w.received} came in, ${w.answered} answered`, values: [w.received, w.answered ?? 0] }; })} />
+          return { key: w.from, name: i === weeks.length - 1 ? "Now" : `${p.date} ${p.month.slice(0, 3)}`, about: `Week from ${p.date} ${p.month}: ${w.received} came in, ${w.answered} approved or on record`, values: [w.received, w.answered ?? 0] }; })} />
     </Insight>
   );
 }
 
 /** `naming`: the kind of work somebody asked to name a person for, elsewhere on the page. */
-export function WhoAndWhy({ brief, figures, onFigures, naming = null, onNamed, onOpen }: {
-  brief: Brief; figures: Figures | null; onFigures: (f: Figures) => void; naming?: string | null; onNamed?: () => void; onOpen: (to: Target) => void;
+export function WhoHasIt({ brief, figures, onFigures, naming = null, onNamed }: {
+  brief: Brief; figures: Figures | null; onFigures: (f: Figures) => void; naming?: string | null; onNamed?: () => void;
 }) {
   const open = loads(brief.work?.kinds ?? []);
   return (
     <>
       {figures && open.length > 0 ? <People key={naming ?? "none"} rows={open} figures={figures} onSaved={onFigures} asked={open.find((r) => r.id === naming) ?? null} onDone={onNamed} /> : null}
-      {figures?.standards && figures.standards.rows.length > 0 ? <Standards standards={figures.standards} onOpen={onOpen} /> : null}
     </>
   );
+}
+/** The standards the open questions name most. */
+export function NamedMost({ figures, onOpen }: { figures: Figures | null; onOpen: (to: Target) => void }) {
+  return figures?.standards && figures.standards.rows.length > 0 ? <Standards standards={figures.standards} onOpen={onOpen} /> : null;
 }
 
 function People({ rows, figures, onSaved, asked, onDone }: { rows: Load[]; figures: Figures; onSaved: (f: Figures) => void; asked: Load | null; onDone?: () => void }) {
@@ -52,14 +55,15 @@ function People({ rows, figures, onSaved, asked, onDone }: { rows: Load[]; figur
   };
   const begin = (r: Load) => { setNaming(r); setName(has(r) ?? ""); setFailed(false); };
   return (
-    <Insight testId="people" title={peopleTitle(rows, figures.people)} note="Work that still waits for a reply, a review or a signature. Letters have their own page. Other mail is not listed: the app does not know which of it still waits.">
+    <Insight testId="people" title={peopleTitle(rows, figures.people)} note="Work that still waits for a reply, a review or a signature. Other mail is not listed: the app does not know which of it still waits.">
       <Stack gap={4}>
         <RankBars rows={rows.map((r) => ({ key: r.id, name: r.label, value: r.open, words: <>{r.open.toLocaleString("en-US")} open, {figures.may_name
           ? <LinkButton weight="semibold" tone="action" onClick={() => begin(r)}>{has(r) ?? "name a person"}{" "}<span className="sr-only">for {r.label}</span></LinkButton> : has(r) ?? "nobody yet"}</> }))} />
         {naming ? (
           <form onSubmit={(e) => { e.preventDefault(); void save(); }}>
             <Stack gap={3}>
-              <TextField id="person-name" label={`Who is responsible for ${naming.label}?`} hint="A name for everybody to see. It gives nobody more access. Leave it empty to take the name away." value={name} maxLength={80} autoFocus onChange={(e) => setName(e.target.value)} />
+              <TextField id="person-name" label={`Who is responsible for ${naming.label}?`} hint="Choose a person with an account, or write another name. Everybody sees it. It gives nobody more access. Leave it empty to take the name away." value={name} maxLength={80} autoFocus list="person-names" autoComplete="off" onChange={(e) => setName(e.target.value)} />
+              <datalist id="person-names">{figures.accounts?.map((a) => <option key={a} value={a} />)}</datalist>
               {failed ? <Notice tone="problem" title="The name was not saved">Nothing has changed. Try again.</Notice> : null}
               <Row gap={2}><Button type="submit" variant="primary" disabled={saving || name.trim() === (has(naming) ?? "")}>Save the name</Button><Button onClick={close}>Cancel</Button></Row>
             </Stack>

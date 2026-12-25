@@ -142,6 +142,18 @@ def test_l1_many_corrections_the_nearest_are_given(answered):
     assert [x["said"] for x in got] == ["The flare hurts most"]
 
 
+def test_every_correction_in_use_is_counted(answered, monkeypatch):
+    learned.correct(answered, "m2", RIGHT, user_id="u1", is_admin=True)
+    with db.connect() as conn:
+        for n in range(14):
+            conn.execute("INSERT INTO assistant_lessons(message_id, question, said, rests_on, state, made_by, made_at) SELECT ?, 'Who paints?', 'A painter', rests_on, state, made_by, made_at FROM assistant_lessons WHERE message_id='m2'", (f"x{n}",))
+    may = {"user_id": "u1", "is_admin": False, "files": frozenset()}
+    readable = frozenset({"spec"})
+    assert learned.in_use(**may, readable=readable) == 15 and learned.in_use(**may, readable=frozenset()) == 0
+    monkeypatch.setattr(learned, "connect", None)
+    assert learned.in_use(**may, readable=readable) == 0
+
+
 def test_l5_a_persons_way_goes_with_their_own_questions_only():
     learned.set_way("Short, with the cost first", "u1")
     assert "Short, with the cost first" in given()[0]
@@ -149,6 +161,19 @@ def test_l5_a_persons_way_goes_with_their_own_questions_only():
     assert "Short, with the cost first" not in given(facts="the app's own")[0]
     learned.set_way("", "u1")
     assert "LIKES ANSWERS" not in given()[0]
+
+
+@pytest.mark.parametrize("answered,shown", (
+    ("Which insurance must the contractor hold? Four policies, all before work starts.", []), ("The header is stainless steel.", ["steel"]), ("Plan for 47 metres.", ["steel"]),
+    ("As corrected on 3 May, ask first.", ["steel", "forklift", "short"]), ("Who lifts the forklifts of KJO?", ["forklift"]), ("The contract says that the contractor signs.", []), ("In 2026 the correction factor is one.", []), ("Who pays the crane? KJO pays it.", ["short"])))
+def test_only_a_correction_that_bears_on_the_answer_stands_under_it(answered, shown):
+    lessons = [{"id": "steel", "question": "What is the header made of?", "said": RIGHT}, {"id": "forklift", "question": "What must KJO bring?", "said": "KJO lifts with forklifts since 2026, the contract says."}, {"id": "short", "question": "Who pays?", "said": "No, KJO pays."}]
+    assert [x["id"] for x in learned.bearing_on(lessons, answered)] == shown
+
+
+@pytest.mark.parametrize("way,short", (("short, with the cost first", True), ("Keep it brief", True), ("not too short please", False), ("not short", False), ("with a table", False), ("in fewer words", True), ("don't be short", False), ("avoid short answers", False), ("no short answers please", False), ("list material shortages first", False), ("explain cost shortfalls", False)))
+def test_short_is_told_with_its_measure(way, short):
+    assert learned.as_way(way).startswith(way) and ("in the headline;" in learned.as_way(way)) is ("first" in way) and ("at most 20 words" in learned.as_way(way)) is short
 
 
 def test_switched_off_nothing_is_given(answered, monkeypatch):

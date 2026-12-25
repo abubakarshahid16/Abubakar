@@ -69,7 +69,7 @@ describe("the opened query in the owner's order", () => {
   it("the top of the page never says that nothing is open while the approval is held", async () => {
     await open({ ready: { ...base.ready, marks: [] } });
     const top = screen.getByTestId("what-now");
-    expect(top).toHaveTextContent(HOLD);
+    expect(top).toHaveTextContent("All that still shuts the approval, beside the Approve button");
     expect(top).not.toHaveTextContent("Read the reply, then approve it");
   });
 
