@@ -25,7 +25,7 @@ export type EvidenceClass = (typeof EVIDENCE_CLASSES)[number];
 export type PlacedLabel = { label: EvidenceClass; why: string | null; end: number };
 
 /** A line that is only a heading, as the server reads it (`answer._HEADING_LINE`), or a rule. */
-export const headingLine = (line: string) => /^\s*(?:#{1,6}\s+\S|(?:[-*\u2022]\s+)?\*\*[^*\n]{1,160}\*\*:?\s*$|-{3,}\s*$)/.test(line);
+export const headingLine = (line: string) => (/^\s*#/.test(line) || !line.includes("[S")) && /^\s*(?:#{1,6}\s+\S|(?:[-*\u2022]\s+)?\*\*[^*\n]{1,160}\*\*:?\s*$|-{3,}\s*$)/.test(line);
 
 /** Which line each recorded label belongs to, and where its part ends: the recorded line when its hash matches, else the next line (in order) whose
  *  hash does, else the recorded line. A record naming no known class, or out of range, is not drawn. */

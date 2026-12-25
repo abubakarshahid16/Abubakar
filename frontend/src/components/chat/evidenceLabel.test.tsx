@@ -100,6 +100,12 @@ describe("evidence labels per section", () => {
     expect(seen(opening, [{ ...rec(opening, 3, sure), until: 3 }])).toEqual(["Yes, that is allowed.", "AI summary of the points below, to be checked", "Details", "It is written.", IS]);
   });
 
+  it("a label that falls inside a table is said after the table", () => {
+    const lines = ["| A | B |", "|---|---|", "| x | 1 |", "| y | 2 |"];
+    const kinds = blocksOf(lines.join("\n"), [{ ...rec(lines, 0, "verified contract fact"), until: 2 }, { ...rec(lines, 3, "unverified, needs confirmation"), until: 3 }]);
+    expect(kinds.map((b) => (b.kind === "evidence" ? b.label : b.kind))).toEqual(["visual", "verified contract fact", "unverified, needs confirmation"]);
+  });
+
   it("a long first paragraph is prose, not the answer in one sentence", () => {
     const { container } = render(<Markdown text={"word ".repeat(80)} />);
     expect(container.querySelector(".answer-lead")).toBeNull();
