@@ -624,10 +624,10 @@ function TimeAndCost({ review }: { review: GeneralReview }) {
                   key: s.step,
                   cells: [
                     s.name, s.calls,
-                    <span title={s.models.join(", ")}>{[...new Set(s.models.map((m) => plainAi(m) ?? m))].join(", ")}</span>,
+                    [...new Set(s.models.map((m) => plainAi(m) ?? m))].join(", "),
                     Math.round(s.seconds),
                     `${totalSeconds > 0 ? Math.round((s.seconds / totalSeconds) * 100) : 0}%`,
-                    s.app ? (review.app_cost_words ?? "USD 0 (Claude app)") : s.usd != null ? s.usd.toFixed(3) : "",
+                    s.app ? (review.app_cost_words ?? "USD 0") : s.usd != null ? s.usd.toFixed(3) : "",
                   ],
                 }))} />
             </>

@@ -61,10 +61,10 @@ describe("where the sources and the draft stand (builder A's ready)", () => {
     expect(readyLine(base)).toBeNull();
     expect(readyLine(null)).toBeNull();
   });
-  it("says who wrote the draft and whether it used paid credit, naming the model the run recorded", () => {
+  it("says who wrote the draft and whether it used paid credit, never by the engine's name", () => {
     expect(draftAuthor({ system: true, model: "invented-small:9b" })).toBe("Written by the AI on this computer (earlier version, invented-small:9b).");
     expect(draftAuthor({ system: true, model: null })).toBe("Written by an AI (model not recorded).");
-    expect(draftAuthor({ system: true, model: "claude-invented" })).toBe("Written by Claude (claude-invented) through the Claude API.");
+    expect(draftAuthor({ system: true, model: "claude-invented" })).toBe("Written by the AI.");
     expect(draftAuthor({ system: false, model: null })).toBe("Written by an engineer.");
     expect(draftAuthor({ model: "x" })).toBeNull(); // an older draft with no origin recorded: nothing claimed
   });
@@ -245,15 +245,15 @@ describe("the reply step and who wrote the reply (owner's second reviewer, 1 Dec
     expect(fresh).toEqual({ label: "Reply written", state: "done" });
   });
 
-  it("says plainly whether Claude (through the app or the API), the local model or an engineer wrote it, with the model the run recorded", () => {
+  it("says plainly whether the AI (through the app or the API), the local model or an engineer wrote it, and never the engine's name", () => {
     // owner, 16 Dec 2026: every answer shows WHICH MODEL generated it, from the run record (the draft's stored model), never a setting
-    expect(draftEngine({ system: true, model: "claude (through MCP) invented-model" })).toBe("Written by Claude (invented-model) through the Claude app.");
-    expect(draftEngine({ system: true, model: "claude (through MCP)" })).toBe("Written by Claude (model not recorded) through the Claude app.");
-    expect(draftEngine({ system: true, model: "claude-invented-5" })).toBe("Written by Claude (claude-invented-5) through the Claude API.");
+    expect(draftEngine({ system: true, model: "claude (through MCP) invented-model" })).toBe("Written by the AI.");
+    expect(draftEngine({ system: true, model: "claude (through MCP)" })).toBe("Written by the AI.");
+    expect(draftEngine({ system: true, model: "claude-invented-5" })).toBe("Written by the AI.");
     expect(draftEngine({ system: true, model: "invented-small:9b" })).toBe("Written by the AI on this computer (earlier version, invented-small:9b).");
     expect(draftEngine({ system: false, model: null })).toBe("Written by an engineer.");
     expect(draftEngine({ system: true, model: null })).toBe("Written by an AI (model not recorded).");  // never a guess from the settings
-    expect(draftAuthor({ system: true, model: "claude (through MCP) invented-model" })).toMatch(/through the Claude app\.$/);
+    expect(draftAuthor({ system: true, model: "claude (through MCP) invented-model" })).toBe("Written by the AI.");
   });
 });
 

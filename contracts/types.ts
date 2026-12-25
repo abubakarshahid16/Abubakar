@@ -3398,6 +3398,8 @@ export interface Analysis {
   read?: { document_id: string; name: string; pages: number; of: number | null; told?: boolean }[];
   /** ticked papers that may not be read for this answer (never named) */
   left_out?: number;
+  /** corrections people gave to earlier answers, that the AI had for this one */
+  lessons?: { id: number; said: string; day: string }[];
   /** numbers in the answer that code found nowhere */
   unchecked: string[];
   /** Sums the app did again, only with numbers from the opened pages. */

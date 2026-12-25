@@ -10,7 +10,7 @@ import { TechnicalQueriesView } from "./TechnicalQueriesView";
 import { APP_AWAY, sourceWhy, writtenLocally } from "./technicalQueryEngine";
 
 const APP = { claude: { available: true, why: null, via: "mcp", note: "invented note", look_minutes: null } };
-const AWAY = { claude: { available: false, why: "the Claude app is not connected to this computer (Settings, Connect Claude)" } };
+const AWAY = { claude: { available: false, why: "the AI is not connected to this computer (Settings, Connect the AI)" } };
 const quote = (n: number) => `Invented clause ${n}: the free height of the invented room shall be at least ${3000 + n} mm.`;
 const cites = (count: number) => Array.from({ length: count }, (_, i) => ({ label: `S${i + 1}`, document_id: `doc-${i + 1}`, page: i + 1, exact_quote: quote(i + 1), evidence_id: `e${i + 1}` }));
 const evidence = (count: number) => Array.from({ length: count }, (_, i) => ({ id: `e${i + 1}`, document_id: `doc-${i + 1}`, page_start: i + 1, exact_quote: quote(i + 1),
@@ -62,7 +62,7 @@ describe("the reply a company engineer would sign", () => {
     expect(writtenLocally({ system: false, model: null })).toBe(false);
   });
 
-  it("the first 'Write the reply' asks the Claude app when it is connected", async () => {
+  it("the first 'Write the reply' asks the AI when it is connected", async () => {
     await open();
     const first = screen.getByTestId("first-reply");
     fireEvent.click(within(first).getByRole("button", { name: "Write the reply" }));
@@ -70,7 +70,7 @@ describe("the reply a company engineer would sign", () => {
     expect(screen.queryByTestId("claude-away")).toBeNull();
   });
 
-  it("when the app is away it says so plainly, offers a Retry for the Claude app and never the local model", async () => {
+  it("when the app is away it says so plainly, offers a Retry for the AI and never the local model", async () => {
     await open({ draft_engines: AWAY });
     const first = screen.getByTestId("first-reply");
     expect(first.textContent).toContain(APP_AWAY);
@@ -80,22 +80,22 @@ describe("the reply a company engineer would sign", () => {
     expect(api.generateDraft).not.toHaveBeenCalledWith("q1", "local", expect.anything());
   });
 
-  it("a reply the AI on this computer wrote names it and offers Claude's reply while the app is connected", async () => {
+  it("a reply the AI on this computer wrote names it and offers the AI's reply while the app is connected", async () => {
     await open({ drafts: [appDraft, localDraft] });
     expect(screen.getByTestId("draft-engine").textContent).toBe("Written by the AI on this computer (earlier version, invented-small:9b).");
     const offer = screen.getByTestId("claude-offer");
-    fireEvent.click(within(offer).getByRole("button", { name: "Write this reply with Claude" }));
+    fireEvent.click(within(offer).getByRole("button", { name: "Let the AI write this reply" }));
     await waitFor(() => expect(api.generateDraft).toHaveBeenCalledWith("q1", "claude", []));
     // the earlier reply names the model ITS run recorded, not the current engine
     const earlier = screen.getByTestId("earlier-replies");
     expect(within(earlier).getByTestId("earlier-engine").textContent).toBe(
-      "Written by Claude (invented-app-model) through the Claude app.");
+      "Written by the AI.");
   });
 
   it("the label follows the run record, not the configured engine: a local reply under a connected app still says local", async () => {
     await open({ drafts: [{ ...localDraft, model: "invented-local:4b" }], draft_engines: APP });
     expect(screen.getByTestId("draft-engine").textContent).toContain("invented-local:4b");
-    expect(screen.getByTestId("draft-engine").textContent).not.toMatch(/Claude/);
+    expect(screen.getByTestId("draft-engine").textContent).toMatch(/on this computer/);
   });
 
   it("the contractor's complete question first, which can be made short (owner, 23 Dec 2026); the reply's sources are the top five with why, the rest folded", async () => {

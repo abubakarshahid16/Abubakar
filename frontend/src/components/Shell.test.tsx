@@ -130,7 +130,7 @@ describe("connection state", () => {
     // /api/health is unauthenticated and the exact name and version is
     // fingerprinting material. The name is on the Dashboard, from the scoped
     // metrics route.
-    expect(await screen.findByText(/^AI: Claude app$/)).toBeInTheDocument();
+    expect(await screen.findByText(/^AI: on$/)).toBeInTheDocument();
     expect(screen.queryByText("qwen3.5:4b")).toBeNull();
 
     online = false;
@@ -184,7 +184,7 @@ describe("connection stability", () => {
       return polls === failOn ? Promise.reject(new TypeError("blip")) : json(healthOnline);
     });
     render(<App />);
-    expect(await screen.findByText(/^AI: Claude app$/)).toBeInTheDocument();
+    expect(await screen.findByText(/^AI: on$/)).toBeInTheDocument();
 
     failOn = polls + 1;
     // Wait until the poll AFTER the failed one has been sent: with a single
@@ -208,7 +208,7 @@ describe("connection stability", () => {
         : json(healthOnline);
     });
     render(<App />);
-    expect(await screen.findByText(/^AI: Claude app$/)).toBeInTheDocument();
+    expect(await screen.findByText(/^AI: on$/)).toBeInTheDocument();
 
     failing = true;
     const from = polls;
@@ -219,24 +219,24 @@ describe("connection stability", () => {
 });
 
 describe("answer model badge (#656)", () => {
-  it("does not blame the local model when it is not configured (Claude-only)", async () => {
+  it("does not blame the local model when it is not configured (AI-only)", async () => {
     mockFetch(() => json({ ...healthOnline, answer_model_configured: false }));
     render(<App />);
     // under Claude-only the local model's setting does not decide what the menu says (walk W2, 17 Dec 2026)
-    expect(await screen.findByText(/^AI: Claude app$/)).toBeInTheDocument();
+    expect(await screen.findByText(/^AI: on$/)).toBeInTheDocument();
   });
 });
 
 describe("the AI's name is for administrators (owner, 7 Dec 2026)", () => {
-  it("shows the Claude app's own connection status in the menu (walk W2)", async () => {
+  it("shows the AI's own connection status in the menu (walk W2)", async () => {
     mockFetch((url) => (/claude-connection/.test(url) ? json({ enabled: true, connected: true, state: "running", words: "ok" }) : json(healthOnline)));
     render(<App />);
-    expect(await screen.findByText("AI: Claude app (connected)")).toBeInTheDocument();
+    expect(await screen.findByText("AI: connected")).toBeInTheDocument();
   });
-  it("a person who is not an administrator sees 'AI: Claude app' with no model name behind it", async () => {
+  it("a person who is not an administrator sees 'AI: on' with no model name behind it", async () => {
     mockFetch((url) => (/\/metrics\b/.test(url) ? json({ models: { answer_model: "invented-model:9b" } }) : json(healthOnline)));
     render(<App />);
-    const badge = await screen.findByText(/^AI: Claude app$/);
+    const badge = await screen.findByText(/^AI: on$/);
     expect(badge).not.toHaveAttribute("title");
     expect(badge.textContent).not.toMatch(/invented-model/);
   });

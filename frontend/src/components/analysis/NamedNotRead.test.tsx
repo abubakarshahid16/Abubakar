@@ -23,13 +23,13 @@ describe("NamedNotRead", () => {
   });
 });
 
-describe("papers Claude may not read", () => {
+describe("papers the AI may not read", () => {
   it("are named, and nothing is said without one", () => {
     const { rerender } = render(<NotGiven names={[]} />);
     expect(screen.queryByTestId("papers-not-given")).toBeNull();
     rerender(<NotGiven names={["held.pdf", "held.pdf"]} />);
     expect(screen.getByTestId("papers-not-given").textContent).toBe(
-      "Claude may not read this paper, so nothing from it was used: held.pdf",
+      "The AI may not read this paper, so nothing from it was used: held.pdf",
     );
   });
 });

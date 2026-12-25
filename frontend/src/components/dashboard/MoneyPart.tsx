@@ -7,9 +7,9 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { readMoney, startMoney, type Money, type TermPage } from "../../api/money";
-import type { TodayCard } from "../../api/today";
+import type { Today, TodayCard } from "../../api/today";
 import { formatSaudi, saudiDay } from "../../format/when";
-import { Fold, LinkButton, Small, Table } from "../kit/Kit";
+import { Fold, LinkButton, Small, Stack, Table } from "../kit/Kit";
 import { Facts, Insight, RankBars } from "../kit/KitInsight";
 import { Decisions, Pair } from "../kit/KitManager";
 import { dayName, dayWhen, dayWords, dollars, heldName, heldNote, heldUse, lateNote, lateTitle, NO_LATE, limitTitle, limitWords, missingWords, moneyLead, moneyTitle, paperWord, stepNote, startWords, stepRows, where } from "./moneyWords";
@@ -24,11 +24,38 @@ const QUESTION = "Where can we lose money, and what should we do?";
 
 const Page = ({ at }: { at: TermPage }) => <LinkButton title={at.name} onClick={() => openPage({ documentId: at.document_id, page: at.page, name: at.name, quote: at.quote })}>{where(at)}</LinkButton>;
 
+/** The first sentence of a longer text: what a reading of before the short lines says at once. */
+export const firstSentence = (text: string) => /^.+?[.!?](?=\s+[A-Z]|$)/.exec(text)?.[0] ?? text;
+const openWords = (name: string) => { const w = paperWord(name); return /^Letter L-\S+$/.test(w) ? `Open letter ${w.slice(7)}` : /^Letters /.test(w) ? "Open the letters" : "Open the paper"; };
+
 /** One button for the paper or question it is about first; the others as links. */
 function actOn(c: TodayCard, onOpen: Open) {
   const all = [...c.questions.map((q) => ({ key: q.id, name: q.ref, title: undefined as string | undefined, go: `Open ${q.ref}`, onOpen: () => onOpen({ view: "technicalQueries", id: q.id }) })),
-    ...(c.papers ?? []).map((p) => ({ key: `${p.document_id}-${p.page}`, name: paperWord(p.name, p.page), title: p.name, go: p.page ? `Open the paper (see page ${p.page})` : "Open the paper", onOpen: () => openPage({ documentId: p.document_id, page: p.page, name: p.name, quote: p.quote }) }))];
-  return { about: all.slice(1), go: all[0]?.go, onGo: all[0]?.onOpen };
+    ...(c.papers ?? []).map((p) => ({ key: `${p.document_id}-${p.page}`, name: paperWord(p.name, p.page), title: p.name, go: openWords(p.name), onOpen: () => openPage({ documentId: p.document_id, page: p.page, name: p.name, quote: p.quote }) }))];
+  return { rest: all.slice(1), go: all[0]?.go, onGo: all[0]?.onOpen };
+}
+
+/** The reason, the papers and who read it, for who wants to know more than the two lines. */
+function Why({ c, by, rest }: { c: TodayCard; by: string; rest: ReturnType<typeof actOn>["rest"] }) {
+  return (
+    <Stack gap={2}>
+      {c.text ? <Small>{c.text}</Small> : null}
+      {rest.length > 0 ? <Small>It rests on: {rest.map((r, i) => <span key={r.key}>{i ? "; " : ""}<LinkButton title={r.title} onClick={r.onOpen}>{r.name}</LinkButton></span>)}</Small> : null}
+      <Small>{c.questions.length === 0 && c.papers?.[0] ? `In ${paperWord(c.papers[0].name, c.papers[0].page)}. ` : ""}{by}.</Small>
+    </Stack>
+  );
+}
+
+/** Under the cards: one line that says whose words these are, and the longer reading behind a fold. Its title names what is in it, so what
+ *  speaks against the cards is never hidden without a word; when a point was taken back, or none is left, all of it stands open. */
+function Reading({ t, by }: { t: Today; by: string }) {
+  const said = <Said t={t} by={t.cards.length === 0 ? `${by}.` : undefined} />;
+  return (
+    <div className="kit-money__reading">
+      <Small>{by}. The contract person checks it before anyone acts. Letters that came later are not in it.{t.note?.includes("Not proven") ? " Some of its figures are not proven: they are named below." : ""}</Small>
+      {t.cards.length === 0 || t.dropped > 0 ? said : <Fold title="What to decide, what speaks against it, and what the AI could not check" testId="money-reading">{said}</Fold>}
+    </div>
+  );
 }
 
 export function MoneyPart({ today, onOpen }: { today: string; onOpen: Open }) {
@@ -41,14 +68,15 @@ export function MoneyPart({ today, onOpen }: { today: string; onOpen: Open }) {
   const terms = money.terms, gone = missingWords(money);
   const made = t?.state === "ready" && t.made_at ? t.made_at : null;
   const day = made ? saudiDay(made) ?? today : today, on = day === today ? "today" : longDay(day);
-  const by = made ? `Claude\u2019s reading, ${on} at ${formatSaudi(made).split(", ")[1] ?? ""}` : "";
+  const by = made ? `The AI\u2019s reading, ${on} at ${formatSaudi(made).split(", ")[1] ?? ""}` : "";
   return (
     <div className="kit-money">
-      <Decisions id="money-title" title={TITLE} lead={terms ? moneyLead(terms) : undefined} decisions={(made ? t!.cards : []).map((c, i) => ({ key: `${i}-${c.title}`, title: c.title, stake: c.text ?? undefined, known: answeredWords(c), tone: c.tone === "risk" ? "late" as const : undefined, when: c.tone === "risk" ? "Risk" : undefined,
-        note: `${c.questions.length === 0 && c.papers?.[0] ? `In ${paperWord(c.papers[0].name)}. ` : ""}${by}. The contract person checks it before anyone acts.${c.proven === false ? " The app could not prove this point from a contract, a letter or a contractor\u2019s question." : ""}`,
-        who: c.tag || "nobody named yet", ...actOn(c, onOpen) }))}>
-        {made ? <Said t={t!} by={`${t!.cards.length === 0 ? `${by}. ` : ""}New letters since then are not included.`} /> : null}
-        {t ? <ReadingAsk reading={reading} again={!!made} question={QUESTION} busy="Claude is reading the questions, the letters and the contract. This takes a few minutes." what="Claude reads the questions, the letters and the contract, and answers in a few minutes. The contract person checks it before anyone acts." /> : null}
+      <Decisions id="money-title" title={TITLE} lead={terms ? moneyLead(terms) : undefined} decisions={(made ? t!.cards : []).map((c, i) => { const { rest, ...act } = actOn(c, onOpen); return {
+        key: `${i}-${c.title}`, title: c.title, stake: c.short ?? (c.text ? firstSentence(c.text) : undefined), advice: c.do ?? undefined, known: answeredWords(c), tone: c.tone === "risk" ? "late" as const : undefined, when: c.tone === "risk" ? "Risk" : "To check",
+        note: c.proven === false ? "The app could not prove this point from a contract, a letter or a contractor\u2019s question." : undefined,
+        who: c.tag || "nobody named yet", why: <Why c={c} by={by} rest={rest} />, ...act }; })}>
+        {made ? <Reading t={t!} by={by} /> : null}
+        {t ? <ReadingAsk reading={reading} again={!!made} question={QUESTION} busy="The AI is reading the questions, the letters and the contract. This takes a few minutes." what={made ? "The AI reads everything again. This takes a few minutes." : "The AI reads the questions, the letters and the contract, and answers in a few minutes. The contract person checks it before anyone acts."} /> : null}
       </Decisions>
       {terms ? (
         <>

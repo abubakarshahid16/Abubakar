@@ -80,7 +80,7 @@ def test_only_papers_the_person_may_read_and_the_ai_may_have_are_read(monkeypatc
     seen: dict = {}
     out = ask(picked=("p1", "p2", "p3"), allowed=frozenset({"p1", "p2"}), run=session({"cards": [card("p1", 1)], "evidence": [proof("p1", 1)]}, seen=seen))
     assert seen["ids"] == {"p1", "p2"} and "cable" not in seen["task"] and out["analysis"]["left_out"] == 1
-    assert "1 of the papers you ticked may not be read" in out["answer"] and "cable" not in out["answer"]
+    assert "1 of the papers you ticked could not be read" in out["answer"] and "cable" not in out["answer"]
     monkeypatch.setattr(chat_analyst, "hand_over", lambda ids: ids - {"p2"})
     out = ask(run=session({"cards": [card("p1", 1)], "evidence": [proof("p1", 1)]}, opens=("p1",), seen=seen))
     assert "valve" not in seen["task"] and out["analysis"]["left_out"] == 1

@@ -1018,7 +1018,7 @@ describe("ReviewWorkspace: the AI review first (U2)", () => {
     const bar = screen.getByRole("region", { name: "What you need to do" });
     expect(panel.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(screen.getByTestId("ws-rule-check-start")).getByText("Rule check (runs here, free)")).toBeInTheDocument();
-    expect(within(screen.getByTestId("ws-ai-review-start")).getByText("AI review (Claude, costs money)")).toBeInTheDocument();
+    expect(within(screen.getByTestId("ws-ai-review-start")).getByText("AI review (paid service, costs money)")).toBeInTheDocument();
   });
   it("the headline follows the AI review when it has open points, and the old help line is not shown", () => {
     agentStatus = { enabled: true, claude_lane_open: true };
@@ -1063,7 +1063,7 @@ describe("ReviewWorkspace: unknown AI review holds Sign, the flag follows the ti
     render(<Harness initial={{}} />);
     expect(screen.getByRole("button", { name: "Sign and export" })).toBeDisabled();
   });
-  it("names Claude on the start button only when the Claude lane is open", () => {
+  it("names the AI on the start button only when the AI lane is open", () => {
     agentStatus = { enabled: true, claude_lane_open: false };
     render(<Harness initial={{}} />);
     expect(screen.getByText("AI review (costs money)")).toBeInTheDocument();

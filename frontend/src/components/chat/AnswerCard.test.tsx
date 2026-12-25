@@ -186,8 +186,8 @@ describe("the model being down never looks like the model refusing", () => {
     renderCard(unavailable, () => {});
 
     const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent(/Waiting for the Claude app/i);
-    expect(alert).toHaveTextContent("Open the Claude app on this computer and try again"); // no server command on a screen (owner, 27 Nov 2026)
+    expect(alert).toHaveTextContent(/Waiting for the AI/i);
+    expect(alert).toHaveTextContent("Connect the AI and try again"); // no server command on a screen (owner, 27 Nov 2026)
     expect(alert).toHaveTextContent(/The problem is the connection, not your question/i);
   });
 
@@ -207,15 +207,15 @@ describe("a failed answer names the engine that failed", () => {
   const claudeDown = refusal({
     answer_type: "model_unavailable",
     provider: "claude",
-    reason: "the Claude call failed partway through this answer: HTTPStatusError: 400",
+    reason: "the AI call failed partway through this answer: HTTPStatusError: 400",
     considered: [],
   });
 
-  it("a Claude failure is not blamed on the local model and offers no ollama command", () => {
+  it("an AI failure is not blamed on the local model and offers no ollama command", () => {
     renderCard(claudeDown, () => {});
 
     const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent(/Claude did not answer/i);
+    expect(alert).toHaveTextContent(/The AI did not answer/i);
     expect(alert).toHaveTextContent(/HTTPStatusError: 400/);
     expect(alert).not.toHaveTextContent(/local answer model/i);
     expect(alert).not.toHaveTextContent(/ollama/i);
@@ -234,17 +234,17 @@ describe("a failed answer names the engine that failed", () => {
     );
 
     const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent(/Waiting for the Claude app/i);
-    expect(alert).toHaveTextContent("Open the Claude app on this computer and try again"); // no server command on a screen (owner, 27 Nov 2026)
-    expect(alert).not.toHaveTextContent(/Claude did not answer/i);
+    expect(alert).toHaveTextContent(/Waiting for the AI/i);
+    expect(alert).toHaveTextContent("Connect the AI and try again"); // no server command on a screen (owner, 27 Nov 2026)
+    expect(alert).not.toHaveTextContent(/The AI did not answer/i);
   });
 });
 
 // Audit 101: the reader chose Claude, the local model answered. A calm note
 // says so; nothing changes for an answer that never had the keys.
-describe("a Claude request answered by the local model says so", () => {
+describe("an AI request answered by the local model says so", () => {
   const NOTE =
-    "Claude was not available (no Claude key is set); this answer was written by the local model.";
+    "The AI was not available (no AI key is set); this answer was written by the local model.";
 
   function renderView(over: Partial<AnswerView>) {
     return render(
@@ -259,7 +259,7 @@ describe("a Claude request answered by the local model says so", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("shows nothing when Claude answered", () => {
+  it("shows nothing when the AI answered", () => {
     renderView({ requested_provider: null, provider: "claude", provider_note: null });
 
     expect(screen.queryByRole("note", { name: /which AI answered/i })).toBeNull();
@@ -276,7 +276,7 @@ describe("a Claude request answered by the local model says so", () => {
     const before = container.innerHTML;
 
     expect(screen.queryByRole("note", { name: /which AI answered/i })).toBeNull();
-    expect(before).not.toMatch(/Claude was not/i);
+    expect(before).not.toMatch(/The AI was not/i);
   });
 
   it("does not invent a reason when the note is missing", () => {
@@ -303,7 +303,7 @@ describe("an absent reason renders as nothing, never as a placeholder", () => {
 
     const text = screen.getByRole("alert").textContent ?? "";
     expect(text).not.toMatch(/null|undefined/i);
-    expect(text).toMatch(/Waiting for the Claude app\./);
+    expect(text).toMatch(/Waiting for the AI\./);
   });
 
   it("does not run two sentences together without a full stop", () => {
@@ -562,8 +562,8 @@ describe("a failed answer does not point at a quoted answer that is not there", 
 describe("a generated answer says which AI wrote it, from the answer's own record", () => {
   const generated = (over: Partial<AnswerView>): AnswerView => ({ ...extractView(), answer_type: "generated", answer: "Invented text [S1].", passage: null, passages: [P1], cited: [1], ...over });
   it("shows the server's engine words, not the raw model string", () => {
-    render(<AnswerCard view={generated({ model: "claude (through MCP) inv-app-1", engine: { words: "Claude (inv-app-1) through the Claude app" } })} onSelectSource={() => {}} activeSource={null} />);
-    expect(screen.getByText(/Written by Claude \(inv-app-1\) through the Claude app/)).toBeInTheDocument();
+    render(<AnswerCard view={generated({ model: "claude (through MCP) inv-app-1", engine: { words: "the AI" } })} onSelectSource={() => {}} activeSource={null} />);
+    expect(screen.getByText(/Written by the AI — not/)).toBeInTheDocument();
   });
   it("an older answer with no engine record keeps the plain label", () => {
     render(<AnswerCard view={generated({ model: null, engine: null })} onSelectSource={() => {}} activeSource={null} />);
@@ -573,14 +573,14 @@ describe("a generated answer says which AI wrote it, from the answer's own recor
 
 // CLAUDE ONLY (owner, 16 Dec 2026): with the Claude app away, no card offers the AI on this computer in its place; it says it is
 // waiting for the Claude app and what to do.
-describe("with the Claude app away, no card offers the AI on this computer", () => {
+describe("with the AI away, no card offers the AI on this computer", () => {
   it.each([
-    ["claude", "the Claude app is not connected"],
+    ["claude", "the AI is not connected"],
     ["ollama", "the local answer model could not be reached (ConnectError)"],
-  ])("a failed plain-language version (provider %s) says waiting for the Claude app and offers no local choice", (provider, reason) => {
+  ])("a failed plain-language version (provider %s) says waiting for the AI and offers no local choice", (provider, reason) => {
     renderCard(refusal({ answer_type: "model_unavailable", reason, considered: [], provider } as Partial<UpgradeFailure>), () => {});
     const alert = screen.getByRole("alert");
-    expect(alert.textContent).toMatch(/Claude app/);
+    expect(alert.textContent).toMatch(/AI/);
     expect(alert.textContent).not.toMatch(/choose the AI on this computer|with the AI on this computer|start the AI/i);
     expect(screen.queryByRole("button", { name: /AI on this computer/i })).toBeNull();
   });

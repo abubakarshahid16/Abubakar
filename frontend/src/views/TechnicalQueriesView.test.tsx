@@ -56,7 +56,7 @@ describe("Technical Queries screen", () => {
     window.confirm = () => { throw new Error("the browser's own confirm box must never be used"); };
     api.assignees.mockResolvedValue({ ok: false, error: { message: "no" } });
     api.routingRules.mockResolvedValue({ ok: false, error: { message: "no" } });
-    api.generateDraft.mockResolvedValue({ ok: false, error: { message: "Claude for the draft is not enabled on this server." } });
+    api.generateDraft.mockResolvedValue({ ok: false, error: { message: "The AI for the draft is not enabled on this server." } });
   });
 
   it("states how many contracts the evidence search covered", async () => {
@@ -182,7 +182,7 @@ describe("Technical Queries screen", () => {
     ]);
   });
 
-  it("has no send button, and Claude gets only the documents the engineer ticks", async () => {
+  it("has no send button, and the AI gets only the documents the engineer ticks", async () => {
     api.get.mockResolvedValue({ ok: true, data: { ...query, status: "approved", confirmed_question: "What applies?", evidence: [{ id: "e1", document_id: "contract-1", page_start: 1, exact_quote: "x", evidence_state: "verified", supersession_state: "current" }],
       claude_documents: { contracts: [{ document_id: "contract-1", name: "contract-1" }], standards: [], waiting_revision: 0 } } });
     api.generateDraft.mockResolvedValue({ ok: true, data: query });
@@ -195,7 +195,7 @@ describe("Technical Queries screen", () => {
     await waitFor(() => expect(api.generateDraft).toHaveBeenCalledWith("q1", "claude", ["contract-1"]));
   });
 
-  it("shows the server's refusal when Claude is chosen for the draft", async () => {
+  it("shows the server's refusal when the AI is chosen for the draft", async () => {
     api.get.mockResolvedValue({ ok: true, data: { ...query, confirmed_question: "What applies?" } });
     render(<TechnicalQueriesView queryId="q1" />);
     await screen.findByText("Coating question", { selector: "h2" });
@@ -466,7 +466,7 @@ describe("Technical Queries screen", () => {
     expect(pick.value).toBe("3");
     await screen.findByTestId("redraft-waiting");
     fireEvent.change(pick, { target: { value: "10" } });
-    fireEvent.click(screen.getByRole("button", { name: "Write them with Claude" }));
+    fireEvent.click(screen.getByRole("button", { name: "Let the AI write them" }));
     await waitFor(() => expect((fetchMock.mock.calls as unknown as [string, RequestInit?][]).some(([, init]) => init?.method === "POST")).toBe(true));
     const post = (fetchMock.mock.calls as unknown as [string, RequestInit?][]).find(([, init]) => init?.method === "POST") as [string, RequestInit];
     expect(JSON.parse(String(post[1].body))).toEqual({ cap: 10 });

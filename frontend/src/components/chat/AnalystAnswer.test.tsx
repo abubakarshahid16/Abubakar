@@ -22,7 +22,7 @@ const analysis: Analysis = {
 };
 const show = (over: Partial<Message> = {}) => render(
   <AssistantAnswer question="Where do our papers disagree?" activeSource={null} onSelectSource={() => undefined} onAsk={() => undefined}
-    message={{ id: "m", role: "assistant", text: "plain", answer_type: "generated", used_line: "Read 12 contractor questions you may see", notices: ["Claude's reading."], payload: { analysis }, ...over } as unknown as Message} />);
+    message={{ id: "m", role: "assistant", text: "plain", answer_type: "generated", used_line: "Read 12 contractor questions you may see", notices: ["The AI's reading."], payload: { analysis }, ...over } as unknown as Message} />);
 
 describe("the thinking answer", () => {
   it("says the answer first, links each question, and marks a reply on record", () => {
@@ -33,7 +33,7 @@ describe("the thinking answer", () => {
     expect(pipe).toHaveTextContent("1 of 2 have a KJO reply on record: compare first");
     expect(within(old).getByRole("link", { name: "CFC-9" })).toHaveAttribute("href", "/technicalQueries/q9");
     expect(screen.getByRole("list", { name: "By subject" })).toHaveTextContent("4 Pipe2 Civil");
-    expect(screen.getByText("Claude's reading.")).toBeInTheDocument();
+    expect(screen.getByText("The AI's reading.")).toBeInTheDocument();
   });
 
   it("opens a quote on its page and says which words were not found", () => {
@@ -67,7 +67,7 @@ describe("the thinking answer", () => {
 
   it("says so when no doubt was named, and puts the app's rule beside advice to approve", () => {
     show({ payload: { analysis: { ...analysis, against: "", check_first: "Check first.", settled: ["TQ-1"], named: 3, chart: { title: "Open", parts: [{ label: "Pipe", count: 2, stand: "1 approved, 1 awaiting approval" }] } } } } as unknown as Partial<Message>);
-    expect(screen.getByText(/Claude named nothing/)).toBeInTheDocument();
+    expect(screen.getByText(/The AI named nothing/)).toBeInTheDocument();
     expect(screen.getByText("Check first.").closest("details")).toBeNull();
     expect(screen.getByText("Not open any more:").parentElement).toHaveTextContent("TQ-1 (approved, sent, closed, or a KJO reply is on record).");
     expect(screen.getByText(/2 Pipe/)).toHaveTextContent("2 Pipe (1 approved, 1 awaiting approval)");

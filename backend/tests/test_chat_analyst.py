@@ -617,6 +617,14 @@ def test_a3_a_number_worked_out_is_calculated_again_by_code(way, right):
     assert [s["result"] for s in got] == (["400"] if right else [])
 
 
+def test_a3_a_sum_done_again_may_be_said_rounded():
+    _doc("price", "INV-PRICE-1.pdf", "The price is 1,642,135,000 and the limit is 5 %.", role="CONTRACT_DOCUMENT", number="INV-PRICE-1")
+    said = {"headline": "At most 82.1 million.", "cards": [], "decide": {"what": "", "who": ""}, "why": "That is 82,106,750 in all.", "counts": [], "sums": [{"result": "82,106,750", "sum": "1642135000 * 5 / 100"}]}
+    opens = (("read_pages", {"document_id": "price", "first_page": 1}),)
+    assert ask(said, opens=opens, allowed=frozenset({"price"}))["analysis"]["unchecked"] == []
+    assert ask(said | {"headline": "At most 82.4 million."}, opens=opens, allowed=frozenset({"price"}))["analysis"]["unchecked"] == ["82.4"]
+
+
 def test_a3_a_sum_never_clears_a_number_it_does_not_give():
     page = "The price is 1,400,000 and the rate is 0.2 % for each week."
     assert chat_analyst._worked_out([{"result": "450", "sum": "0.2/100*1400000/7"}], ["450", "400"], page) == []

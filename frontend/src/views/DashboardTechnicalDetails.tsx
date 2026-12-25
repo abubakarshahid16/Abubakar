@@ -262,7 +262,7 @@ export function DashboardTechnicalDetails({ metrics, corpus, throughput, retriev
           />
           <Stat
             label="Answer model"
-            value={models.answer_model}
+            value={/claude/i.test(models.answer_model) ? "the AI" : models.answer_model}
             tone={models.answer_model_reachable ? "good" : "warn"}
             hint={
               models.answer_model_reachable
@@ -319,7 +319,7 @@ export function DashboardTechnicalDetails({ metrics, corpus, throughput, retriev
           leak. An engineer sees no Machine card; the warnings below still
           reach them, figure-free. */}
       {system && (
-      <Section title="Machine" hint="The library and its search are on this computer. Text goes to Claude for reviews, replies and chat, only as each page says.">
+      <Section title="Machine" hint="The library and its search are on this computer. The AI reads what a review, a reply or a chat answer needs.">
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           <div className="surface-card rounded-[var(--radius-md)] border border-ink-700 bg-ink-850 px-3 py-2.5">
             <p className="text-xs uppercase tracking-wide text-slateish-500">CPU</p>

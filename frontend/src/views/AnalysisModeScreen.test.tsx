@@ -194,13 +194,13 @@ describe("AnalysisModeScreen: four states, four renderings", () => {
     routes({
       "/analysis/summary": () =>
         Promise.resolve(
-          json({ detail: { code: "model_unavailable", message: "The Claude app is not connected to this computer" } }, 503),
+          json({ detail: { code: "model_unavailable", message: "The AI is not connected to this computer" } }, 503),
         ),
     });
     render(<AnalysisModeScreen />);
     await ask(user);
-    expect(await screen.findByText("Claude did not answer")).toBeInTheDocument();
-    expect(screen.getByText(/The Claude app is not connected to this computer/)).toBeInTheDocument();
+    expect(await screen.findByText("The AI did not answer")).toBeInTheDocument();
+    expect(screen.getByText(/The AI is not connected to this computer/)).toBeInTheDocument();
     // The other half of the same distinction.
     expect(screen.queryByText("The app is not answering at the moment")).toBeNull();
   });
