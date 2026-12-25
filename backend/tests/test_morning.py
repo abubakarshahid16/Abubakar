@@ -12,6 +12,7 @@ import pytest
 from app import (
     assistant_today,
     chat_analyst,
+    chat_model,
     chat_quick,
     claude_session,
     db,
@@ -220,3 +221,21 @@ def test_an_old_or_changed_reading_is_no_summary(monkeypatch, client, day):  # n
 def test_a_failed_run_is_noted(monkeypatch, client, day):  # noqa: F811
     says(monkeypatch, ended=claude_session.USED_UP)
     assert morning._reading(assistant_today.TODAY, datetime.now(UTC)) == morning.TROUBLE
+
+
+def test_after_a_restart_it_waits_for_the_ai_and_uses_no_try(monkeypatch, client, day):  # noqa: F811
+    """Live, 25 Dec 2026: tried in the minute after an install, both readings showed "not connected" until somebody pressed."""
+    says(monkeypatch)
+    away = [chat_model.APP_AWAY_WORDS]
+    monkeypatch.setattr(chat_model, "unavailable_words", lambda: away[0])
+    monkeypatch.setattr(morning, "_away_since", None)
+    monkeypatch.setattr(morning, "PARTS", {assistant_today.TABLE: lambda now: morning._reading(assistant_today.TODAY, now)})
+    state = lambda: client.get("/api/assistant/today").json()  # noqa: E731
+    for minutes in range(5):
+        assert morning.run_once(SEVEN + timedelta(minutes=minutes)) == []
+    assert state()["state"] != "failed" and morning.last(assistant_today.TABLE) is None
+    morning.run_once(SEVEN + timedelta(minutes=40))
+    assert state()["note"] == assistant_today.AWAY  # away for long: said, and still looked at every minute
+    away[0] = None
+    assert morning.run_once(SEVEN + timedelta(hours=6)) == [f"{assistant_today.TABLE}: done"]
+    assert state()["state"] == "ready"
