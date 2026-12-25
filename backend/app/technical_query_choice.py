@@ -23,15 +23,14 @@ _DECIDES = r"(?:deci[ds]|choos|chose|choice|select)"
 #: bracket that speaks of COMPANY (its bare name and the name of its papers aside), of a numbered choice or of something to be confirmed;
 #: "COMPANY decides 1" as a sentence's end; the app's own place with its bracket taken off.
 _IN = r"[^\[\]{}\u3010\u3011]"
-_OPEN = re.compile(rf"[\[{{\u3010](?!\s*COMPANY\s*[\]}}])(?!{_IN}{{0,40}}?\bCOMPANY(?:['\u2019]s)?\s+(?:standard|specification|procedure|drawing|document|letter)s?\b)"
+_OPEN = re.compile(rf"[\[{{\u3010](?!\s*COMPANY\s*[\]}}])(?!{_IN}{{0,40}}?\bCOMPANY(?:['\u2019]s)?\s+(?:(?:engineering|general)\s+)?(?:standard|specification|procedure|drawing|document|letter)s?\b)"
                    rf"{_IN}{{0,160}}?(?:\bCOMPANY\b|\b(?:choice|decision)\s*\d|\bTB[DCA]\b|\bto\s+be\s+(?:confirmed|decided|advised|determined)\b)"
                    r"|\bCOMPANY[\]}]?\s*(?:to\s+)?(?:decides?|chooses?)\s*[(\[]?\d[)\]]?\s*(?:$|[.;,:])|\btext\s+A\s+or\s+(?:text\s+)?B\s+of\s+choice\b", re.IGNORECASE | re.MULTILINE)  # fmt: skip
 #: A round bracket or a bare name with such words may be an open point or an earlier decision ("(COMPANY's decision in its letter 4)"); no pattern can
 #: tell. So it is asked ONCE, when the AI's reply is stored: a note names the words, and an engineer settles them or takes the note out.
 _WAITS = rf"(?:{_DECIDES}|to\s+(?:be\s+)?(?:confirm|determin|advise))"
 _MAYBE = re.compile(rf"\([^()\n]{{0,80}}?(?:\bCOMPANY\b[^()\n]{{0,80}}?\b{_WAITS}|\b{_WAITS}[^()\n]{{0,80}}?\bCOMPANY\b)[^()\n]{{0,80}}\)?|\[COMPANY\]\s*(?:to\s+)?{_DECIDES}\w*", re.IGNORECASE)
-_ASKS = "is this still open, or an earlier decision? "
-MAYBE = f"- Decide first: {_ASKS}{{words}} Settle it in the letter, or take this note out."
+MAYBE = "- Decide first: is this still open, or an earlier decision? {words} Settle it in the letter, or take this note out."
 _SOURCE_MARK = re.compile(r"\[S\d{1,3}\b[^\[\]\n]{0,900}\]", re.IGNORECASE)
 _PLACE = re.compile(rf"\[\s*(?:COMPANY\b[^\[\]\n]{{0,40}}?\b{_DECIDES}[^\[\]\n]{{0,60}}?|(?:choice|decision)[ \t]*)(\d)\s*\]", re.IGNORECASE)
 _LINE = r"^[ \t]{0,8}(?:[-*\u2022][ \t]+)?[*_# \t]{0,10}"
@@ -264,8 +263,6 @@ def with_pick(answer: str, choice: dict[str, Any], side: str) -> str:
         filled.add(line.lstrip().startswith("- "))
         mixed = mixed or bool(re.search(r"\w", around))
         kept += [*words, *([around.strip()] if re.search(r"\w", around) else [])]
-    letter = re.sub(r'[*_`"\u201c\u201d]', "", _SOURCE_MARK.sub("", "\n".join(line for line in kept if not line.startswith("- Decide "))))
-    kept = [line for line in kept if _ASKS not in line or line.split(_ASKS, 1)[1].split(" Settle it in", 1)[0] in letter]  # words of the text not taken
     words = SETTLED.format(n=n, side=side.upper(), question=choice["question"])
     if False not in filled or (True not in filled and (choice["a"]["instruction"] or choice["b"]["instruction"])):  # a person took one of the two places out and wrote there
         kept.insert(kept.index(words) + 1, HALF.format(n=n))

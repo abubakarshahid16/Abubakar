@@ -275,14 +275,6 @@ def test_hostile_text_is_read_quickly():
     assert time.monotonic() - began < 5
 
 
-def test_a_question_about_words_of_the_text_not_taken_goes_with_it(library):  # noqa: F811
-    item = stored(library, reply(choice=CHOICE.replace("another plan [S1].", "another plan (COMPANY's decision pending) [S1].")))
-    assert A.approval_reasons(press(item, "B")["drafts"][-1]) == []
-    assert A.SETTLE_REASON in A.approval_reasons(press(stored_again(item), "A")["drafts"][-1])
-
-
-def stored_again(item):
-    """The first version once more, as the newest one."""
-    first = item["drafts"][-1]
-    now = TQ.get(item["id"], *OWNER)
-    return TQ.add_draft(item["id"], first["answer"], [], [], "u1", *OWNER, model="claude-app", checked_from=now["drafts"][-1]["id"])
+def test_a_question_about_free_wording_stays_until_a_person_takes_it_out(library):  # noqa: F811
+    item = stored(library, reply(choice=CHOICE.replace("another plan [S1].", "another plan (COMPANY to confirm [S1][S2]).")))
+    assert A.SETTLE_REASON in A.approval_reasons(press(item, "A")["drafts"][-1])
