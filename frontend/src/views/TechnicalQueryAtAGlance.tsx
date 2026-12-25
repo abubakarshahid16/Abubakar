@@ -54,12 +54,16 @@ export function withAnswer(typed: string, answers: readonly string[]): string {
   return answers.reduce((text, words) => !text.trim() ? words : alone(text).includes(alone(words)) ? text : `${text.trimEnd()}\n\n${words}`, typed);
 }
 
-export function WhatNow({ open, approved, canClose, mail, gone = [], version, send, record, replied, onRewrite, emailHeld, refused, onUseAnswer, busy, onSend, onAllow, onApprove, onAnswered }: {
+export function WhatNow({ open, approved, canClose, claimWays = [], unread = [], mail, gone = [], version, send, record, replied, onRewrite, emailHeld, refused, onUseAnswer, busy, onSend, onAllow, onApprove, onAnswered }: {
   open: OpenPoints; approved: boolean; canClose: boolean;
   /** The newest e-mail to the engineer of the kind that counts now (`mailOf`). */
   mail: CheckMail | null;
   /** The approved replies that went to the engineer's address, or may have. */
-  gone?: readonly CheckMail[]; version: number | null; send: CheckSend | null; record?: ReactNode;
+  gone?: readonly CheckMail[];
+  /** Sentences of the letter that may show the contractor a way to a claim. */
+  claimWays?: readonly string[];
+  /** Attached files the app has not read: the reply cannot rest on them. */
+  unread?: readonly string[]; version: number | null; send: CheckSend | null; record?: ReactNode;
   /** A reply is on record outside the app: the first thing to look at. */
   replied?: boolean;
   /** An old reply is written again before anybody approves it. */
@@ -73,6 +77,9 @@ export function WhatNow({ open, approved, canClose, mail, gone = [], version, se
   busy: boolean; onSend: () => void; onAllow: (mailboxId: string) => void; onApprove: () => void; onAnswered: () => void;
 }) {
   const lines = openLines(open);
+  // what a person decides or checks is counted; the app's own smaller checks (18 of 23 on a common reply) stand below it, never in the figure
+  const small = lines.filter((l) => l.id === PLACES.revisions || l.id === PLACES.points || (l.id === PLACES.decision && l.count === 0));
+  const main = lines.filter((l) => !small.includes(l));
   const first = lines[0];
   const here = first
     ? <Button data-testid="now-check-here" onClick={() => go(first.id)}>Check it here: go to the first open point</Button>
@@ -143,8 +150,13 @@ export function WhatNow({ open, approved, canClose, mail, gone = [], version, se
         {refused ? <p role="alert" className="mt-1 text-danger-500">{refused}</p> : null}
         {button ? <div className="mt-3">{button}</div> : null}
         <p className="mt-2 text-sm">{then}</p>
-        {!approved && lines.length > 0 ? <Fold title={`Look at these first: ${n(lines.reduce((sum, l) => sum + l.count, 0), "open point", "open points")}`} testId="now-open">
-          <ul className="list-disc space-y-1 pl-5">{lines.map((l) => <li key={l.id}><LinkButton tone="action" onClick={() => go(l.id)}>{l.words}</LinkButton></li>)}</ul>
+        {claimWays.length > 0 ? <div className="mt-2 text-sm" data-testid="now-claim-ways"><p className="font-semibold">Read {claimWays.length === 1 ? "this sentence" : "these sentences"} before the reply goes out: the contractor may take {claimWays.length === 1 ? "it" : "them"} as a way to a claim.</p>
+          <ul className="list-disc pl-5">{claimWays.map((words) => <li key={words}>{words}</li>)}</ul></div> : null}
+        {unread.length > 0 ? <p className="mt-2 text-sm font-semibold" data-testid="now-unread">The app has not read {unread.length === 1 ? "one attached file" : `${unread.length} attached files`}: {unread.slice(0, 4).join(", ")}{unread.length > 4 ? " and more" : ""}. Open {unread.length === 1 ? "it" : "them"} before the reply goes out.</p> : null}
+        {!approved && lines.length > 0 ? <Fold title={main.length ? `Look at these first: ${n(main.reduce((sum, l) => sum + l.count, 0), "point", "points")}` : "The app's own smaller checks"} testId="now-open">
+          <ul className="list-disc space-y-1 pl-5">{main.map((l) => <li key={l.id}><LinkButton tone="action" onClick={() => go(l.id)}>{l.words}</LinkButton></li>)}</ul>
+          {main.length > 0 && small.length > 0 ? <p className="mt-2">The app's own smaller checks:</p> : null}
+          <ul className="list-disc space-y-1 pl-5">{small.map((l) => <li key={l.id}><LinkButton tone="action" onClick={() => go(l.id)}>{l.words}</LinkButton></li>)}</ul>
         </Fold> : null}
         {record}
       </Notice>

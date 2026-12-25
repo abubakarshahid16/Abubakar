@@ -69,7 +69,7 @@ WORDS = {
     STANDARD: "engineering standard",
     COMPANY_APPROVED: "approved COMPANY position (signed and dated reply)",
     CONTRACTOR: "contractor's document, not a COMPANY requirement",
-    CORRESPONDENCE: "correspondence, not a signed reply",
+    CORRESPONDENCE: "a letter or message, not a signed reply",
     AI: "AI reading, to be checked",
     GUIDANCE: "best practice: guidance, not a requirement",
     UNKNOWN: "source type not recorded",
@@ -79,12 +79,12 @@ WEAK = frozenset({CONTRACTOR, CORRESPONDENCE, AI, GUIDANCE})
 #: What a sentence resting only on such sources is (the mark's own words).
 RESTS_ON = {
     CONTRACTOR: "This rests only on the contractor's own document; it is not a COMPANY requirement until approved.",
-    CORRESPONDENCE: "This rests only on correspondence that is not a signed reply; it is not a COMPANY requirement until approved.",
+    CORRESPONDENCE: "This rests only on a letter or message that is not a signed reply; it is not a COMPANY requirement until approved.",
     AI: "This rests only on an AI reading; it is not a COMPANY requirement until an engineer checks it and COMPANY approves it.",
     GUIDANCE: "This rests only on a best practice, which is guidance; it is a requirement only where the contract makes it one.",
 }
 RESTS_ON_MIXED = (
-    "This rests only on the contractor's documents, correspondence that is not a signed reply, an AI reading or a best practice; it is not a COMPANY "
+    "This rests only on the contractor's documents, a letter or message that is not a signed reply, an AI reading or a best practice; it is not a COMPANY "
     "requirement until approved."
 )
 #: Every authority mark starts with one of these (read back by `technical_query_auto.stored_reply_marks`).

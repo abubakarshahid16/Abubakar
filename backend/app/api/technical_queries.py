@@ -28,6 +28,7 @@ from .. import (
     errors,
     gmail_auth,
     gmail_import_jobs,
+    gmail_worker,
     gmail_sync,
     technical_queries,
     technical_query_about,
@@ -43,6 +44,7 @@ from .. import (
     technical_query_files,
     technical_query_inbox,
     technical_query_jobs,
+    technical_query_position,
     technical_query_records,
     technical_query_hold,
     technical_query_remark,
@@ -92,6 +94,8 @@ class InboxOut(BaseModel):
     deadline_note: str | None = None
     days_left: int | None = None  # below 0: overdue; None: no certain date, or nothing is owed any more
     next_action: str
+    compare_first: bool = False  # approved, but COMPANY's own text in the form waits for a comparison
+    on_hold: bool = False  # approved, but its e-mail is held for another reason
     on_record: OnRecordOut | None = None  # a reply recorded outside the app
     test: bool = False  # made to try the app: no figure counts it
 
@@ -565,6 +569,8 @@ def _safe_item(item: dict, scope: access.AccessScope) -> dict:
         # the button beside the reply: on, or why it is off and what to do about it
         hidden = shown.get("source_access_revoked") or shown.get("attachment_text_hidden")
         shown["check_send"] = _check_send(shown, scope) if not hidden and _may_review_mail(shown, scope) else None
+        # sentences of the letter that may show the contractor a way to a claim (25 Dec 2026: eight of seventeen approved replies did)
+        shown["claim_ways"] = technical_query_position.claim_ways(latest) if latest and not hidden else []
     return shown
 
 
@@ -747,7 +753,7 @@ def gmail_mailboxes(scope: access.AccessScope = Depends(access.current_scope)):
             f"SELECT id,email,label_id,connection_state,{checked} FROM gmail_mailboxes WHERE owner_user_id=? ORDER BY email",
             (scope.user_id,),
         ).fetchall()
-        items = [{**dict(row), "import_job": gmail_import_jobs.latest(conn, row["id"])} for row in rows]
+        items = [{**dict(row), "import_job": gmail_import_jobs.latest(conn, row["id"]), "given_up": gmail_worker.given_up(conn, row["id"])} for row in rows]
     return {"items": items}
 
 
@@ -850,6 +856,19 @@ def import_gmail_label_again(
             mailbox_id, "import", mailbox["label_id"], run_now=True
         )
     }
+
+
+@router.post("/api/technical-queries/providers/gmail/mailboxes/{mailbox_id}/given-up-seen", response_model=RowsOut)
+def gmail_given_up_seen(mailbox_id: str, up_to: str | None = Query(default=None, max_length=40), scope: access.AccessScope = Depends(access.current_scope)):
+    """A person has looked in the mailbox at the e-mails the app could not read in: they are not said on the page any more. The mailboxes, as now."""
+    _require_identity_to_write(scope)
+    if not scope.is_admin or not scope.user_id:
+        raise HTTPException(status_code=403, detail="an administrator is required")
+    with connect() as conn:
+        if conn.execute("SELECT 1 FROM gmail_mailboxes WHERE id=? AND owner_user_id=?", (mailbox_id, scope.user_id)).fetchone() is None:
+            raise HTTPException(status_code=404, detail="mailbox not found")
+    gmail_worker.forget_failure(mailbox_id, up_to=up_to)  # one given up after the page was loaded is still said
+    return gmail_mailboxes(scope)
 
 
 class OauthCompleteIn(BaseModel):
@@ -1430,7 +1449,6 @@ async def new_query_by_hand(
     for upload, row in zip(files, rows, strict=False):
         _ingest_query_attachment(item["id"], row, upload, scope)
         uploaded += 1
-    from .. import gmail_worker
 
     # a query typed in by hand opens READY too: its evidence and local draft are prepared in the background, as for an imported mail
     # (the job waits for its papers to be read); a fault here never stops the query from being saved

@@ -2,7 +2,7 @@
  * THE PAGES AS THEY ARE DRAWN (owner, 25 Dec 2026: the dark menu stopped halfway down every page and lines stood over one another, and every
  * other test was green). No test that reads the page's words can see that, so this one measures it: on all 11 pages and the letters, at three window sizes
  * and at 80 and 125 % zoom, from the top to the bottom, the menu reaches the bottom of the window, nothing is wider than the window, no
- * text is drawn over other text, and the "Ask" tab covers none. The three longest lists get invented rows, so an empty app is measured too.
+ * text is drawn over other text or cut off without a mark, and the "Ask" tab covers none; the same with the assistant's panel open beside the page. The three longest lists get invented rows, so an empty app is measured too.
  */
 import { expect, test, type Page } from "@playwright/test";
 
@@ -35,6 +35,15 @@ async function faults(page: Page): Promise<string[]> {
       }
       return b.right - b.left > 2 && b.bottom - b.top > 2 && b.bottom > 0 && b.top < innerHeight ? b : null;
     };
+    // words cut by their own box with nothing that says so (no "…", no scroll bar)
+    const cut = () => {
+      for (const e of document.querySelectorAll<HTMLElement>("main *, nav *")) {
+        if (e.scrollWidth <= e.clientWidth + 2 || e.clientWidth < 8 || !e.textContent?.trim()) continue;
+        const s = getComputedStyle(e);
+        if (!["hidden", "clip"].includes(s.overflowX) || s.textOverflow === "ellipsis" || s.webkitLineClamp !== "none" || s.clipPath !== "none" || s.clip !== "auto" || s.visibility === "hidden") continue;
+        found.add(`"${e.textContent.trim().slice(0, 40)}" is cut at the side`);
+      }
+    };
     const lines = (): Box[] => {
       const out: Box[] = [];
       const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -54,6 +63,7 @@ async function faults(page: Page): Promise<string[]> {
     // the menu shows all its lines and its foot at once; only Chat's saved chats may be longer than the window
     const more = menu && location.pathname !== "/chat" ? menu.scrollHeight - menu.clientHeight : 0;
     if (more > 1) found.add(`the menu is ${more} px longer than the window`);
+    cut();
     const wide = document.documentElement.scrollWidth - innerWidth;
     if (wide > 0) found.add(`${wide} px wider than the window`);
     const end = document.documentElement.scrollHeight - innerHeight;
@@ -77,20 +87,22 @@ async function faults(page: Page): Promise<string[]> {
   });
 }
 
-const TITLES = ["Pump datasheet", "Hazard and operability study procedure for the gas compression train and its utilities", "Line list"];
+const TITLES = ["DEMO-ABCDE-XYZ-L-00040", "Pump datasheet", "Hazard and operability study procedure for the gas compression train and its utilities", "Line list"];
+// the longest names a type can have, and a long single word: it once ran into the date beside it
+const TYPES: Array<[string, string]> = [["correspondence", "Letters and messages"], ["specification", "Specification"], ["company", "Company procedures and regulations"], ["requisition", "Requisition"], ["correspondence", "Correspondence"], ["study", "Studies and reports"], ["correspondence", "Technical query (TQ)"]];
 const paper = (i: number) => ({
-  document_id: `d${i}`, name: `DEMO-10-DS-${i}.pdf`, uploaded_at: "2026-12-14T05:51:35Z", role: null, number: `DEMO-10-DS-${1000 + i}`, title: TITLES[i % 3], revision: i % 2 ? "2" : null,
-  type: "datasheet", type_words: "Datasheet", discipline: null, originator: null, status: null, date: null, state: null, state_words: null, superseded_by: null, duplicate_of: [], same_number: [],
-  needs: ["role"], role_suggestion: null, teams: [], button: "datasheet", where: {}, flags: { revision: { state: "not_found", words: "", why: "", seen: null }, date: { state: "not_yet", words: "", why: "", seen: null } },
+  document_id: `d${i}`, name: `DEMO-10-DS-${i}.pdf`, uploaded_at: "2026-12-14T05:51:35Z", role: null, number: `DEMO-10-DS-${1000 + i}`, title: i % 5 === 4 ? null : TITLES[i % 4], revision: i % 2 ? "2" : null,
+  type: "datasheet", type_words: TYPES[i % 7][1], discipline: null, originator: null, status: null, date: "2026-11-30", state: null, state_words: null, superseded_by: null, duplicate_of: [], same_number: [],
+  needs: ["role"], role_suggestion: null, teams: [], button: TYPES[i % 7][0], where: {}, flags: { revision: { state: "not_found", words: "", why: "", seen: null }, date: { state: "not_yet", words: "", why: "", seen: null } },
 });
 const query = (i: number) => ({
   id: `q${i}`, subject: `CFC-${900 + i}`, status: "drafting", can_review: null, priority: "normal", contractor_name: null, department: null, assignee_user_id: null, received_at: "2026-12-06T16:43:50Z",
-  due_at: null, routing_source: null, confirmed_question_at: null, ref_type: "CFC", ref_number: String(900 + i), discipline_code: null, title_short: TITLES[i % 3], needs_person: 0, contractor_code: null,
+  due_at: null, routing_source: null, confirmed_question_at: null, ref_type: "CFC", ref_number: String(900 + i), discipline_code: null, title_short: TITLES[i % 4], needs_person: 0, contractor_code: null,
   waiting_on_person: true, reply_by: null, about: null, ref_display: `DEMO-CFC-00${900 + i}`,
   inbox: { received_at: "2026-12-06T16:43:50Z", follow_up_at: null, latest_at: "2026-12-06T16:43:50Z", day: "2026-12-06", status: "In progress", deadline: "2026-12-22", deadline_state: "form", deadline_note: null, days_left: -2, next_action: "Write the reply", on_record: null, test: false },
 });
 const letter = (i: number) => ({
-  letter: `99001-ABCDE-XYZ-L-${i + 1}`, reference: `99001-ABCDE-XYZ-L-${String(i + 1).padStart(5, "0")}`, side: "in", subject: TITLES[i % 3], dated: `2026-12-${String(1 + (i % 20)).padStart(2, "0")}`, date_doubt: false, unread: false, with_question: false,
+  letter: `99001-ABCDE-XYZ-L-${i + 1}`, reference: `99001-ABCDE-XYZ-L-${String(i + 1).padStart(5, "0")}`, side: "in", subject: TITLES[i % 4], dated: `2026-12-${String(1 + (i % 20)).padStart(2, "0")}`, date_doubt: false, unread: false, with_question: false,
   kind: ["contract", "technical", "admin", "staff"][i % 4], kind_by_person: false, signs: [], person: i % 5 ? null : "A. Person", state: i === 7 ? "Reply found, to confirm" : i % 4 === 2 ? "Reply written, not sent" : i % 4 === 3 ? "Answered" : "No reply yet", soon: false, due: i % 2 ? "2026-12-15" : null, due_from: i % 2 ? "your log" : null,
   due_doubt: false, days_late: i % 2 ? 9 : 0, replies: [], document_id: `l${i}`, attachments: 0, in_log: true, log_status: "Open", mails: [], asks: null,
 });
@@ -109,7 +121,7 @@ async function fill(page: Page) {
     const answer = await route.fetch();
     const got = answer.ok() ? await answer.json().catch(() => null) : null;
     if (!got?.rows) return route.fulfill({ response: answer });
-    return route.fulfill({ json: got.rows.length ? got : { ...got, total: 30, rows: thirty(paper) } });
+    return route.fulfill({ json: { ...got, total: 30, rows: thirty(paper) } });
   });
   await page.route(/\/api\/technical-queries(\?.*)?$/, async (route) => {
     const answer = await route.fetch();
@@ -117,6 +129,13 @@ async function fill(page: Page) {
     if (!got?.items) return route.fulfill({ response: answer });
     return route.fulfill({ json: got.items.length ? got : { ...got, items: thirty(query) } });
   });
+}
+
+/** The page's own figures and lists are here, and the bars have grown. */
+async function settled(page: Page) {
+  await page.waitForTimeout(1_000);
+  await expect(page.locator("main").getByText(/^(Loading|Reading) (your papers|the register)/)).toHaveCount(0, { timeout: 20_000 });
+  await page.waitForTimeout(1_000);
 }
 
 for (const [name, width, height] of SIZES) {
@@ -127,26 +146,34 @@ for (const [name, width, height] of SIZES) {
     for (const at of PAGES) {
       await page.goto(`/${at}`);
       await expect(page.getByText("Connected", { exact: true })).toBeAttached({ timeout: 20_000 });
-      await page.waitForTimeout(2_000); // the page's own figures, and the bars that grow
+      await settled(page);
       expect.soft(await faults(page), `${at}, ${name}`).toEqual([]);
     }
   });
 }
 
-test("the pages stay whole beside the open assistant", async ({ page }) => {
-  test.setTimeout(120_000);
-  await page.setViewportSize({ width: 1286, height: 740 });
-  await fill(page);
-  for (const at of PAGES.filter((p) => p !== "chat")) {
-    await page.goto(`/${at}`);
-    await page.getByRole("button", { name: "Ask the assistant" }).click({ timeout: 20_000 });
-    await page.waitForTimeout(1_500);
-    expect.soft(await faults(page), `${at}, assistant open`).toEqual([]);
-    // the names under a bar's parts keep a space between them (owner, 25 Dec 2026: "Reply to confirm" ran into "Reply written")
-    expect.soft(await page.locator(".kit-open-bar__share > span").evaluateAll((all) => all.map((e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect(); })
-      .flatMap((a, i, b) => (b[i + 1] && b[i + 1].top < a.bottom && b[i + 1].left - a.right < 10 ? [`${Math.round(b[i + 1].left - a.right)} px`] : []))), `${at}, names of the bar`).toEqual([]);
-  }
-});
+// single sizes missed it: a word ran into the next column at 1100 to 1340 and again at 1580 to 1700, not between (25 Dec 2026)
+const WIDTHS = Array.from({ length: 16 }, (_, i) => 1020 + 60 * i);
+for (const part of [0, 1, 2, 3]) {
+  test(`the pages stay whole beside the open assistant at every width, part ${part + 1}`, async ({ page }) => {
+    test.setTimeout(240_000);
+    await fill(page);
+    for (const at of PAGES.filter((p, i) => p !== "chat" && i % 4 === part)) {
+      await page.setViewportSize({ width: 1286, height: 900 });
+      await page.goto(`/${at}`);
+      await page.getByRole("button", { name: "Ask the assistant" }).click({ timeout: 20_000 });
+      await settled(page);
+      for (const width of [...WIDTHS, 800]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.waitForTimeout(250);
+        expect.soft(await faults(page), `${at}, assistant open, ${width}`).toEqual([]);
+        // the names under a bar's parts keep a space between them (owner, 25 Dec 2026: "Reply to confirm" ran into "Reply written")
+        expect.soft(await page.locator(".kit-open-bar__share > span").evaluateAll((all) => all.map((e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect(); })
+          .flatMap((a, i, b) => (b[i + 1] && b[i + 1].top < a.bottom && b[i + 1].left - a.right < 10 ? [`${Math.round(b[i + 1].left - a.right)} px`] : []))), `${at}, names of the bar, ${width}`).toEqual([]);
+      }
+    }
+  });
+}
 
 const work = (id: string, label: string, parts: number[], search: string | null) => ({
   id, label, one: label, many: label, sign: "contract", total: parts.reduce((a, b) => a + b, 0), page: "technicalQueries", search, late: 7, late_to_send: 7, dated: 15, stopped: 0, soon: null, since: "2026-11-17", not_timed: 7, items: [],
