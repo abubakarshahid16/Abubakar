@@ -141,6 +141,11 @@ def test_a_summary_read_on_the_page_is_not_taken_back_by_the_search_and_a_mark_s
 
     project_news.look(run=page_says_nothing)
     assert project_news.shown()["items"][0]["what"] == "A builder won the contract."
+    def page_gives_no_meaning(system, task, reader, *, sites=(), **kw):
+        return claude_session.Answer(text=json.dumps({"news": [item(A, what="A builder won the contract.", means="" if sites else "A guess of the search.")]}), ended=claude_session.FINISHED, web=list(SEARCH))
+
+    project_news.look(run=page_gives_no_meaning)
+    assert project_news.shown()["items"][0]["means"] == "Work can begin."
     project_news.look(run=session([item(A, what="Not confirmed by its publisher: a builder won.")]))
     project_news.look(run=session([item(A, what="A builder won the contract.")]))
     assert project_news.shown()["items"][0]["what"].startswith("Not confirmed")

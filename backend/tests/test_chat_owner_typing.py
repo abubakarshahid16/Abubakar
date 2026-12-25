@@ -134,7 +134,8 @@ def test_the_letters_about_money_are_listed_at_once(monkeypatch):
     assert chat_quick.answer("letters about money", allowed=frozenset(), user_id="u1")["quick"]["parts"][0]["head"].startswith("No letter on contract, money or claims waits")
 
 
-@pytest.mark.parametrize("question", ("how much do the letters cost", "what do the letters claim", "how much money do letters need", "which letters are not about money", "what do letters say about cost", "letters about cost of the pump"))
+@pytest.mark.parametrize("question", ("how much do the letters cost", "what do the letters claim", "how much money do letters need", "which letters are not about money", "what do letters say about cost", "letters about cost of the pump",
+    "how much do the claim letters cost us", "what can the claim letters cost", "what is the total cost of all the claim letters", "how much money do the claims letters need"))
 def test_what_letters_cost_is_for_the_papers(question):
     assert not chat_quick.asks_letters(question)
 

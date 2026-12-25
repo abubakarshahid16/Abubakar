@@ -41,7 +41,7 @@ BUILD_S, HEAR_S, CHECK_S = 180, 45, 20
 #: What the tool makes of "SAES" (tried on the Mac with three voices, 25 Dec 2026: "CCL 150", "C's L 150", "sees D100", "these W 017"). Put right only
 #: when the letter and the number after it are a standard the person may open: "these" alone stays "these". A list of names given to the tool changed nothing.
 _SAES = re.compile(r"\b(?:(?i:SAES|SAS|SES|CC|CZ|CS|C[\u2019']s|CES|sees|these|says))[\s-]*([A-Z])[\s-]*(\d{3})\b")
-_ALWAYS = ((re.compile(r"(?i)\bhydro[\s-]test"), "hydrotest"), (re.compile(r"\bT\.?G\.?[\s-]?(\d{1,3})\b"), r"TQ \1"), (re.compile(r"\bP and ID"), "P&ID"), (re.compile(r"(?i)\bhazock\b"), "HAZOP"))
+_ALWAYS = ((re.compile(r"(?i)\bhydro[\s-]test"), "hydrotest"), (re.compile(r"\bT\.?G\.?[\s-]?(\d{1,2})\b"), r"TQ \1"), (re.compile(r"\bP and ID"), "P&ID"), (re.compile(r"(?i)\bhazock\b"), "HAZOP"))
 
 _BUILD = threading.Lock()
 _EAR = threading.Lock()  # one reading at a time
@@ -54,7 +54,7 @@ def put_right(text: str, *, standards: frozenset[str] = frozenset(), names: str 
         text = wrong.sub(right, text)
     text = _SAES.sub(lambda m: said if (said := f"SAES-{m[1]}-{m[2]}") in standards else m[0], text)
     own = {w for w in re.findall(r"[^\W\d_]{4,}", names) if w[0].isupper()}
-    return re.sub(r"\b[A-Z][a-z]{3,}\b", lambda m: next(iter(difflib.get_close_matches(m[0], own, n=1, cutoff=0.85)), m[0]), text)
+    return re.sub(r"\b[A-Z][a-z]{3,}\b", lambda m: next(iter(difflib.get_close_matches(m[0], [w for w in own if len(w) >= len(m[0])], n=1, cutoff=0.85)), m[0]), text)
 
 
 def standards_of(scope) -> frozenset[str]:
@@ -106,6 +106,7 @@ def _find_out() -> None:
                         found[language] = got.returncode == 0 and json.loads(got.stdout or "{}").get("ready") is True
         except (OSError, subprocess.SubprocessError, ValueError) as exc:
             log.warning("voice: not ready (%s)", type(exc).__name__)
+            return  # looked at again when the panel is opened next
         _state.update(found or dict.fromkeys(LANGUAGES, False))
 
 

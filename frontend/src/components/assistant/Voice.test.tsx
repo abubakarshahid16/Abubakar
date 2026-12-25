@@ -85,6 +85,7 @@ const message = { id: "a", role: "assistant", answer_type: "generated", text: "x
 
 it("reads the doubt aloud too", () => {
   expect(spoken(message).split("\n")).toEqual(["Two questions wait.", "Pipe. Alloy steel.", "To decide: Fix it.", "What speaks against this: May change.", "Not everything in this answer is proven. The marks on the screen show what to check."]);
+  expect(spoken({ ...message, analysis: { ...analysis, limits: "One paper was shut.", check_first: "Check first." } } as unknown as Message)).toContain("What I could not check: One paper was shut.\nCheck first.");
   expect(spoken({ ...message, answer_type: "model_unavailable", analysis: undefined } as unknown as Message)).toBe("");
 });
 
@@ -94,15 +95,19 @@ it("uses a voice of this computer only", () => {
   const synth = { voices: [voice(false)], getVoices: () => synth.voices, cancel: vi.fn(), speak: (u: (typeof said)[number]) => said.push(u), addEventListener: vi.fn(), removeEventListener: vi.fn() };
   vi.stubGlobal("speechSynthesis", synth);
   vi.stubGlobal("SpeechSynthesisUtterance", class { voice: unknown; text: string; constructor(text: string) { this.text = text; } });
-  const { unmount } = render(<Listen message={message} />);
+  const { unmount } = render(<Listen message={message} open />);
   expect(screen.queryByRole("button")).toBeNull();
   unmount();
   synth.voices = [voice(false), voice(true)];
-  render(<Listen message={message} />);
+  const { rerender } = render(<Listen message={message} open />);
   fireEvent.click(screen.getByRole("button", { name: "Listen" }));
   expect(said).toHaveLength(5);
   expect(said.every((u) => (u.voice as { localService: boolean }).localService)).toBe(true);
   synth.cancel.mockClear();
   fireEvent.click(screen.getByRole("button", { name: "Stop reading" }));
   expect(synth.cancel).toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Listen" }));
+  synth.cancel.mockClear();
+  rerender(<Listen message={message} open={false} />);
+  expect(synth.cancel).toHaveBeenCalled(); // a closed panel is silent
 });

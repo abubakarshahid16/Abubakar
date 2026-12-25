@@ -86,7 +86,7 @@ def asks_unsigned_reviews(question: str) -> bool:
 #: "how many letters", "which letters are late", "letters that need our reply": only what `_letters` answers whole. A day, a subject, an answered
 #: letter or what the contractor owes us is no word of this list, so such a question goes on to the ways that read it.
 _LETTERS = frozenset(
-    "which what where all list show me us our the are is a any an of in on to for from do does did we i have has had how many much count total number please you can tell app "
+    "or which what where all list show me us our the are is a any an of in on to for from do does did we i have has had how many much count total number please you can tell app "
     "late overdue pending waiting wait waits need needs needing reply replies open still contractor contractors came received there and that".split()
 )
 #: What a letter is about, as far as the Letters page knows it: the kind it gives a letter on contract, money or claims.
@@ -102,7 +102,9 @@ def asks_letters(question: str) -> bool:
     rest = {w for w in said if w not in _LETTER}
     money = bool(rest & _MONEY)
     if money:  # what the letters are about, never what they cost or claim
-        if not re.search(rf"\b(?:about|on)(?: the)? (?:{'|'.join(_MONEY)})\b|\b(?:{'|'.join(_MONEY)}) (?:{'|'.join(_LETTER)})\b", " ".join(said)):
+        kinds, one = "|".join(_MONEY), "|".join(_LETTER)
+        beside = re.sub(rf"\b(?:about|on)(?: the)? (?:{kinds})(?: (?:and|or) (?:{kinds}))*\b|\b(?:{kinds}) (?:{one})\b", " ", text := " ".join(said))
+        if beside == text or "much" in rest or _MONEY & set(beside.split()):
             return False
         rest -= _MONEY | {"about"}
     if len(said) > 16 or not set(said) & _LETTER or rest - _LETTERS:
@@ -334,7 +336,7 @@ def _summary(question: str, *, allowed: frozenset[str], attachments: frozenset[s
                   for c in sorted(cards, key=lambda c: c["tone"] != "risk")]  # fmt: skip
         if left:
             closed = sorted({q for c in left for q in c["answered"]})
-            points.append({"text": f"{_n(len(left), 'point' if stands else 'other point', 'points' if stands else 'other points')} behind this on the Dashboard.{' KJO has answered already: ' + ', '.join(closed) + '.' if closed else ''}", "to": "/dashboard"})
+            points.append({"text": f"{_n(len(left), 'point' if stands else 'other point', 'points' if stands else 'other points')} behind this on the Dashboard{f', {bare} without a quote' if (bare := sum(not c['proven'] for c in left)) else ''}.{' KJO has answered already: ' + ', '.join(closed) + '.' if closed else ''}", "to": "/dashboard"})
         # what code could not prove or count, and what changed since, stands with the sentence it is about, as on the Dashboard
         if doubt := " ".join(p for p in ((shown["note"] or "").replace(about.label, "").strip(), shown["trouble"]) if p):
             points.insert(0, {"text": f"Read this first: {doubt}", "to": None})
@@ -355,9 +357,9 @@ def _summary(question: str, *, allowed: frozenset[str], attachments: frozenset[s
         parts.insert(0, now)
     else:
         parts.append(now)
-    fixed = learned.for_question(question, user_id=user_id, is_admin=is_admin, readable=allowed | attachments, files=attachments)[0]
+    fixed = learned.in_use(user_id=user_id, is_admin=is_admin, readable=allowed | attachments, files=attachments)
     if fixed:  # the daily readings are for everybody and take no corrections
-        parts.append({"head": f"{_n(len(fixed), 'correction', 'corrections')} by people {'is' if len(fixed) == 1 else 'are'} in use and not in these readings.", "points": [{"text": "\u201cRead everything again now\u201d uses " + ("it." if len(fixed) == 1 else "them."), "to": None}]})
+        parts.append({"head": f"{_n(fixed, 'correction', 'corrections')} by people {'is' if fixed == 1 else 'are'} in use and not in these readings.", "points": [{"text": "\u201cRead everything again now\u201d uses " + ("it." if fixed == 1 else "them."), "to": None}]})
     how.append(Q._boundary(is_admin))
     if not risks:
         how.append("The counts are the app's own.")

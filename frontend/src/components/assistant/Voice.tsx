@@ -77,7 +77,7 @@ export function spoken(m: Message): string {
   if (q) return q.parts.flatMap((p) => [p.head, ...p.points.map((x) => x.text)]).join("\n");
   if (a) {
     const doubt = (a.unchecked?.length ?? 0) > 0 || a.cards.some((c) => !c.proven) || a.evidence.some((e) => !e.found);
-    return [a.headline, ...a.cards.map((c) => `${c.title}. ${c.text ?? ""}`), a.decide.what ? `To decide: ${a.decide.what}` : "", a.against ? `What speaks against this: ${a.against}` : "",
+    return [a.headline, ...a.cards.map((c) => `${c.title}. ${c.text ?? ""}`), a.decide.what ? `To decide: ${a.decide.what}` : "", a.against ? `What speaks against this: ${a.against}` : "", a.limits ? `What I could not check: ${a.limits}` : "", a.check_first ?? "",
       doubt ? "Not everything in this answer is proven. The marks on the screen show what to check." : ""].filter(Boolean).join("\n");
   }
   return ["generated", "general"].includes(m.answer_type ?? "") ? plainText(m.text ?? "").replace(/[#*_`>|]/g, "").trim() : "";
@@ -86,12 +86,14 @@ export function spoken(m: Message): string {
 /** Only a voice that is on this computer: an internet voice would send the answer out. */
 const localVoice = () => (typeof window === "undefined" ? [] : window.speechSynthesis?.getVoices?.() ?? []).filter((v) => v.localService && v.lang.toLowerCase().startsWith("en")).sort((a, b) => Number(b.default) - Number(a.default))[0] ?? null;
 
-export function Listen({ message }: { message: Message }) {
+/** `open`: the panel is in sight; a closed one falls silent. */
+export function Listen({ message, open }: { message: Message; open: boolean }) {
   const [voice, setVoice] = useState<SpeechSynthesisVoice | null>(localVoice);
   const [speaking, setSpeaking] = useState(false);
   const mine = useRef(false);
   useEffect(() => { const s = window.speechSynthesis; if (!s?.addEventListener) return; const look = () => setVoice(localVoice()); s.addEventListener("voiceschanged", look); return () => s.removeEventListener("voiceschanged", look); }, []);
   useEffect(() => () => { if (mine.current) window.speechSynthesis?.cancel(); }, []);
+  useEffect(() => { if (!open && mine.current) { window.speechSynthesis?.cancel(); mine.current = false; setSpeaking(false); } }, [open]);
   const text = spoken(message);
   if (!voice || !text) return null;
   const end = () => { mine.current = false; setSpeaking(false); };

@@ -222,7 +222,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
                 const r = await api.chatFeedback(thread.id!, m.id, helpful);
                 if (r.ok) thread.setMessages((all) => all.map((x) => (x.id === m.id ? { ...x, feedback: helpful } : x)));
                 return r.ok;
-              } : undefined} /><Listen message={m} />{asidesAfter(i + 1)}</Fragment>
+              } : undefined} /><Listen message={m} open={open} />{asidesAfter(i + 1)}</Fragment>
           );
         })}
         {writing && <>

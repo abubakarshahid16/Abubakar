@@ -179,7 +179,7 @@ def test_the_summary_is_the_newest_reading_with_its_time_and_the_counts(monkeypa
     got = ask_summary()
     now, head = got["quick"]["parts"]  # where we stand comes first, then what the AI read in it
     assert not now["head"].startswith("To decide")
-    assert head["head"] == f"To decide: {SAID_TODAY['headline']}" and head["points"][0] == {"text": "2 points behind this on the Dashboard.", "to": "/dashboard"}
+    assert head["head"] == f"To decide: {SAID_TODAY['headline']}" and head["points"][0] == {"text": "2 points behind this on the Dashboard, 1 without a quote.", "to": "/dashboard"}
     assert any(p["text"].startswith("What speaks against this: ") for p in head["points"])
     whole = chat_quick.answer("give me project summary", allowed=frozenset({"spec"}), user_id=None, is_admin=True)["quick"]["parts"][0]["points"]
     assert whole[0]["text"].startswith("Off-gas pipe: ") and any("(no quote stands behind this point)" in p["text"] for p in whole)
@@ -200,7 +200,7 @@ def test_three_questions_about_the_project_are_three_answers(monkeypatch, client
 def test_corrections_in_use_are_named_beside_a_reading_that_has_none(monkeypatch, client, day):  # noqa: F811
     says(monkeypatch)
     press(client)
-    monkeypatch.setattr(learned, "for_question", lambda *a, **k: ([{"id": 1}, {"id": 2}], frozenset(), frozenset()))
+    monkeypatch.setattr(learned, "in_use", lambda **k: 2)
     assert ask_summary()["quick"]["parts"][-1]["head"] == "2 corrections by people are in use and not in these readings."
 
 

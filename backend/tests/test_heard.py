@@ -108,7 +108,7 @@ def test_the_first_look_does_not_keep_the_screen_waiting(mac, monkeypatch):
 @pytest.mark.parametrize("said,right", (
     ("Show me the hydro test pressure for CCL 150.", "Show me the hydrotest pressure for SAES-L-150."), ("for C's L 150", "for SAES-L-150"), ("CZL 150", "SAES-L-150"), ("sees D100 now", "SAES-D-100 now"),
     ("SAES L 150", "SAES-L-150"), ("these L 150 metres", "SAES-L-150 metres"), ("CCL 151", "CCL 151"), ("these pumps and these 150 valves", "these pumps and these 150 valves"), ("What does TG 37 ask?", "What does TQ 37 ask?"),
-    ("How is the Zorva project?", "How is the Zorrva project?"), ("Close the fields", "Close the fields"), ("a hazard in the P and ID", "a hazard in the P&ID")))
+    ("How is the Zorva project?", "How is the Zorrva project?"), ("tag TG 101 leaks", "tag TG 101 leaks"), ("the Zorrvan side", "the Zorrvan side"), ("Close the fields", "Close the fields"), ("a hazard in the P and ID", "a hazard in the P&ID")))
 def test_words_of_this_work_are_put_right_only_where_they_fit(said, right):
     assert heard.put_right(said, standards=frozenset({"SAES-L-150", "SAES-D-100"}), names="Zorrva gas field") == right
 
