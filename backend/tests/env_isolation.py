@@ -85,6 +85,7 @@ TEST_ALLOWED_HOSTS = "testserver"
 TEST_PINS: dict[str, object] = {
     "technical_query_decide_first_enabled": False,  # see EGRESS_SAFE below
     "technical_query_check_mail_enabled": False,
+    "letter_check_mail_enabled": False,
     "assistant_analyst_enabled": False,
     "assistant_morning_enabled": False,
     "project_news_enabled": False,
@@ -251,6 +252,7 @@ EGRESS_SAFE: dict[str, object] = {
     "tq_eml_export_enabled": True,  # the reply email file (22 Dec 2026; on in the app): builds a file, sends nothing
     "technical_query_test_send_enabled": False,  # the test copy to the own mailbox: off by default; its tests turn it on with a fake Gmail
     "technical_query_check_mail_enabled": False,  # replies to COMPANY's own engineer for a check (25 Dec 2026): its tests turn it on with a fake Gmail
+    "letter_check_mail_enabled": False,  # the same for the replies to letters
     "library_pictures_enabled": True,
     "library_pictures_auto_enabled": False,  # the automatic lines: off by default (owner, 2 Dec 2026)  # needs the MCP host switch (off here); its own tests turn it on with a thread playing the app  # needs the query lane, so the host switch above, off here
     # the investigation (ON in code) needs the query lane, so the host switch above; off here too, so a test that plays the app

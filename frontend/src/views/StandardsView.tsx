@@ -137,7 +137,9 @@ export function StandardsView({ isAdmin = false, missingFirst = false }: { isAdm
   const limitOf = (group: { family: string; rows: readonly StandardSummary[] }) => (asked ? group.rows.length : (shownOf.get(group.family) ?? (doors ? GROUP_PREVIEW : GROUP_FIRST)));
   const inSight = current !== null && groups.some((group) => group.rows.slice(0, limitOf(group)).some((s) => s.id === current.id));
 
-  const shownWords = matches.length === load.standards.length
+  // the list's own words answer at once, the whole answer follows: a part of it is never counted as if it were all
+  const searching = asked && !done;
+  const shownWords = searching ? "Searching" : matches.length === load.standards.length
     ? `${load.standards.length.toLocaleString()} in your library${setsLine(load.standards) ? `: ${setsLine(load.standards)}` : ""}`
     : `${matches.length.toLocaleString()} of ${load.standards.length.toLocaleString()} in your library match`;
   const toggle = <Button size="sm" aria-pressed={includeSuperseded} onClick={() => setIncludeSuperseded((v) => !v)}>Show superseded</Button>;
@@ -155,20 +157,19 @@ export function StandardsView({ isAdmin = false, missingFirst = false }: { isAdm
             <p className="text-sm text-slateish-300">Only numbers, titles and file names were searched. What each standard covers could not be searched now.</p>
           )}
           {!inSight && detail}
-          {matches.length === 0 && (
-            <p className="text-sm text-slateish-300">{query.trim() !== "" && !done ? "Searching." : "No standard matches your search."}</p>
-          )}
+          {searching ? <p className="text-sm text-slateish-300">{matches.length === 0 ? "Searching." : "Still searching. More can follow, and the order can change."}</p>
+            : matches.length === 0 ? <p className="text-sm text-slateish-300">No standard matches your search.</p> : null}
           {groups.map((group) => {
             const shown = group.rows.slice(0, limitOf(group));
             return (
               <section key={group.family} aria-label={`${group.family} standards`} className="flex flex-col gap-2">
                 <h3 data-family-title className="text-sm font-medium opacity-80">
                   {group.family}{familyAbout(group.family) ? `, ${familyAbout(group.family)}` : ""}{" "}
-                  <span className="font-normal opacity-70">
+                  {searching ? null : <span className="font-normal opacity-70">
                     ({query.trim() !== ""
                       ? `${group.rows.length.toLocaleString()} of ${(familyTotals.get(group.family) ?? group.rows.length).toLocaleString()} match`
                       : group.rows.length.toLocaleString()})
-                  </span>
+                  </span>}
                 </h3>
                 <ul className="flex flex-col gap-2">
                   {shown.map((standard) => (

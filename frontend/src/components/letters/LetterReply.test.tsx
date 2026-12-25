@@ -13,7 +13,7 @@ const TEXT: LetterText = {
   sources: [{ n: 1, document_id: "c1", name: "Invented Terms", page: 12, clause: "7.1", quote: "visits need a list", found: "yes", clause_seen: true }, { n: 2, document_id: null, name: "", page: 3, clause: "", quote: "x", found: "no", clause_seen: false }],
   faults: [], blanks: [], by_person: false, made_at: "2031-12-20T08:00:00Z", made_by: null, seconds: 120, pages: 14, papers: 3, approved_at: null, approved_by: null,
 };
-const draft = (more: Partial<LetterDraft> = {}, text: Partial<LetterText> | null = {}): LetterDraft => ({ letter: "99001-ABCDE-XYZ-L-15", kind: "reply", step: null, pages_read: null, failed: null, text: text ? { ...TEXT, ...text } : null, ...more });
+const draft = (more: Partial<LetterDraft> = {}, text: Partial<LetterText> | null = {}): LetterDraft => ({ letter: "99001-ABCDE-XYZ-L-15", kind: "reply", step: null, pages_read: null, failed: null, check_mails: [], text: text ? { ...TEXT, ...text } : null, ...more });
 const ok = (data: unknown) => Promise.resolve({ ok: true, data });
 const button = (name: string | RegExp) => screen.getByRole("button", { name }) as HTMLButtonElement;
 
@@ -185,4 +185,12 @@ it("a wish the AI did not finish is still there after a person saved another tex
   api.draft.mockImplementation(() => ok(draft({}, { version: 3, by_person: true })));
   render(<LetterReplyPart letter={letter({ letter: other })} />);
   expect((await screen.findByLabelText("What should be different?") as HTMLTextAreaElement).value).toBe("Shorter, please");
+});
+
+it("says when the reply went out for a check, for which text, and what came back", async () => {
+  api.draft.mockImplementation(() => ok(draft({ check_mails: [{ at: "2031-12-09T08:00:00Z", state: "sent", kind: "decide", version: 2, answers: [{ words: "Ask for the older sheet too.", at: "2031-12-09T09:00:00Z" }] }, { at: "2031-12-08T08:00:00Z", state: "uncertain", kind: "ready", version: 1, answers: [] }] })));
+  render(<LetterReplyPart letter={letter()} />);
+  expect(await screen.findByText(/Sent by e-mail for a check on .*, this text\. It asks for a decision\.$/)).toBeTruthy();
+  expect(screen.getByText("Ask for the older sheet too.")).toBeTruthy();
+  expect(screen.getByText(/It is not known whether .*text 1/)).toBeTruthy();
 });

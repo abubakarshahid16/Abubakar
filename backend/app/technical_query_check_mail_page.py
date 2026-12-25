@@ -41,7 +41,8 @@ _LABELS = ((re.compile(r"\(COMPANY position with no source: an engineer confirms
            (re.compile(r"\(quote not in the source - to be checked\)", re.IGNORECASE), "(these words were not found in the source)"),
            (re.compile(r"\u201c[-\u2022*][ ]+(?!\d)"), "\u201c"))
 _PAGE_LINE = re.compile(r"\W*page\s+\d+\s+of\s+\d+\W*", re.IGNORECASE)
-_KIND = {"TQ": "TECHNICAL QUERY", "CFC": "CONFLICT FINDING CLARIFICATION"}
+_KIND = {"TQ": "TECHNICAL QUERY", "CFC": "CONFLICT FINDING CLARIFICATION", "LETTER": "LETTER FROM THE CONTRACTOR"}
+FORM = "The filled form is attached. This reply is an AI draft, to be checked by an engineer."
 
 
 def _e(text: str) -> str:
@@ -99,7 +100,7 @@ def _short_question(lines: list[str], most: int = 220) -> list[str]:
         for n, sentence in enumerate(_SENTENCE.split(line)):
             words += len(sentence.split())
             if words > most and out:
-                return [*out, "\u2026 It goes on. The whole question stands in the contractor's own query."]
+                return [*out, "\u2026 It goes on. The whole question stands in the contractor's own paper."]
             if n:
                 out[-1] += " " + sentence
             else:
@@ -185,7 +186,8 @@ def _opening(paras: list[Any], most: int = 60) -> str:
 
 
 def page(*, above: str, kind: str, name: str, ref_type: str, about: str, due: str | None, how: list[str], points: list[str], check: list[str], question: list[str],
-         paras: list[Any], version: int, notes: list[str], papers: list[str], choices: list[tuple[str, list[tuple[str, list[str]]]]] = ()) -> str:  # fmt: skip
+         paras: list[Any], version: int, notes: list[str], papers: list[str], choices: list[tuple[str, list[tuple[str, list[str]]]]] = (),
+         attached: str = FORM) -> str:  # fmt: skip
     colour, ground = _TONE[kind]
     n = len(points)
     head = f"{n} point{'s' if n != 1 else ''} need{'s' if n == 1 else ''} your decision" if n else "Ready for your check" if kind == "ready" else "Check this before it goes"
@@ -218,7 +220,7 @@ def page(*, above: str, kind: str, name: str, ref_type: str, about: str, due: st
         body += _part(_title("Notes for you, not for the contractor") + _small(notes, True))
     if papers:
         body += _part(_title("The papers behind the marks") + _small(papers, False))
-    body += _part(f'<div style="border-top:1px solid {_LINE};padding:16px 0 26px">{_small(["The filled form is attached. This reply is an AI draft, to be checked by an engineer.", *how[1:]], False)}</div>', 24)
+    body += _part(f'<div style="border-top:1px solid {_LINE};padding:16px 0 26px">{_small([attached, *how[1:]], False)}</div>', 24)
     top = f'<p style="{_FONT};color:{_SOFT};font-size:12px;margin:14px 16px">--- {above} ---</p>'
     return ('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"></head>'
             f'<body style="margin:0;padding:0;background:#eef2f5">{top}<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:0 10px 28px">'

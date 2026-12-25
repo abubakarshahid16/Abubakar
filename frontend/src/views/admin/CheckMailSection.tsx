@@ -37,7 +37,7 @@ export function CheckMailSection() {
   return (
     <div id="check-mail" className="scroll-mt-4"><Card title="Send finished replies to your engineer">
       <Stack gap={3}>
-        <p>Every finished TQ or CFC reply goes by e-mail to one address, with the filled form. Your engineer answers that e-mail, and the answer is shown beside the reply. The app never writes to a contractor.</p>
+        <p>Every finished reply to a TQ, a CFC or a contractor's letter goes by e-mail to one address. The filled form or the letter is attached. Your engineer answers that e-mail, and the answer is shown beside the reply. The app never writes to a contractor.</p>
         <p data-testid="check-mail-now">Now: <strong>{now.on ? "switched on" : "switched off"}</strong>. Sent today: {now.sent_today}.{now.last_at ? ` Last: ${formatWhen(now.last_at)}.` : ""}</p>
         {now.on && now.problem && <Notice tone="warn" title="Nothing goes out now">{now.problem}</Notice>}
         {now.gave_up > 0 && <Notice tone="warn">{now.gave_up} {now.gave_up === 1 ? "reply" : "replies"} could not be sent after five tries.</Notice>}
@@ -46,7 +46,7 @@ export function CheckMailSection() {
           <Stack gap={3}>
             <TextField id="check-mail-address" type="email" label="Your engineer's address" autoComplete="off" value={address} onChange={(e) => { setAddress(e.target.value); setOwn(false); }} />
             <label className="flex items-center gap-2"><input type="checkbox" data-testid="check-mail-own" checked={own} onChange={(e) => setOwn(e.target.checked)} /> This is my own engineer's address, not a contractor's</label>
-            <TextField id="check-mail-per-day" type="number" min={0} max={40} label="Older replies a day" hint="Replies to new questions go at once. Older ones go in small groups, the nearest date first." value={perDay} onChange={(e) => setPerDay(e.target.value)} />
+            <TextField id="check-mail-per-day" type="number" min={0} max={40} label="Older replies a day" hint="New ones go at once. Older ones go in small groups: this many queries and this many letters a day." value={perDay} onChange={(e) => setPerDay(e.target.value)} />
           </Stack>
         </div>
         <Row>
