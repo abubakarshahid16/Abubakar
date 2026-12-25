@@ -1,0 +1,170 @@
+"""What the assistant learned from people (owner, 25 Dec 2026: "it does not learn from your corrections yet").
+
+A person who presses "No" on an answer of the analyst (`chat_analyst`) may write what is right. An administrator's correction is in use at once; anyone
+else's waits until an administrator approves it. Later questions get the corrections in use as a person's word, apart from the papers: a figure that
+stands only there is not "found", and a paper that says otherwise is named beside it. The answer shows which corrections it was given. Each is on one
+list, with who wrote it and when, and can be taken back; nothing is deleted.
+
+RIGHTS: a correction can repeat what its answer said, so it is given only where the person may see everything that answer rested on, and only where the
+app may have those papers now. COUNTS never learn: they come from the records, and the record is what must be put right.
+
+A person may also say how they like their answers. That is theirs alone, and it changes the words, never a fact, a warning or the form.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from datetime import UTC, datetime
+from typing import Any
+
+from .config import settings
+from .db import connect
+
+IN_USE, WAITS, TAKEN_BACK = "in use", "waits", "taken back"
+LONGEST = 600
+WAY_LONGEST = 300
+#: given with one question: all while there are few, else the nearest by their words
+GIVEN = 12
+#: what may wait from one person at a time
+WAITING_MOST = 20
+
+_SMALL = frozenset("the a an of in on to is are was were be what which who when where why how do does did we our us you your it this that and or for with from by at as not no can may must should have has had any all about there".split())
+
+
+class Refused(ValueError):
+    """Plain words for the person."""
+
+
+def enabled() -> bool:
+    from . import chat_analyst
+
+    return bool(settings.assistant_learning_enabled) and chat_analyst.enabled()
+
+
+def _tables(conn) -> None:
+    conn.execute("CREATE TABLE IF NOT EXISTS assistant_lessons (id INTEGER PRIMARY KEY, message_id TEXT NOT NULL, question TEXT NOT NULL, said TEXT NOT NULL, rests_on TEXT NOT NULL, "
+                 "state TEXT NOT NULL, made_by TEXT NOT NULL, made_at TEXT NOT NULL, changed_by TEXT, changed_at TEXT)")  # fmt: skip
+    conn.execute("CREATE TABLE IF NOT EXISTS assistant_ways (user_key TEXT PRIMARY KEY, said TEXT NOT NULL, set_at TEXT NOT NULL)")
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _clean(text: str, most: int) -> str:
+    said = " ".join((text or "").split())
+    if len(said) > most:
+        raise Refused(f"Please keep it under {most} characters.")
+    return said
+
+
+def conversation_of(message_id: str) -> str | None:
+    with connect() as conn:
+        row = conn.execute("SELECT conversation_id FROM messages WHERE id=?", (message_id,)).fetchone()
+    return row["conversation_id"] if row else None
+
+
+def correct(conversation_id: str, message_id: str, said: str, *, user_id: str | None, is_admin: bool) -> dict[str, Any]:
+    """Keep what a person says is right about one answer. The caller has checked that the conversation is theirs."""
+    from . import chat_analyst
+
+    text = _clean(said, LONGEST)
+    if len(text) < 5:
+        raise Refused("Write in a few words what is right.")
+    with connect() as conn:
+        _tables(conn)
+        row = conn.execute("SELECT ordinal, payload FROM messages WHERE id=? AND conversation_id=? AND role='assistant'", (message_id, conversation_id)).fetchone()
+        payload = json.loads(row["payload"] or "{}") if row else {}
+        if not payload.get("analysis"):
+            raise Refused("Only an answer the AI wrote can be corrected here. A count comes from the app's records: correct the record itself.")
+        asked = conn.execute("SELECT text FROM messages WHERE conversation_id=? AND role='user' AND ordinal<? ORDER BY ordinal DESC LIMIT 1", (conversation_id, row["ordinal"])).fetchone()
+        rests = json.dumps({"context_document_ids": sorted(chat_analyst._papers(payload)), "analysis": {"given": payload["analysis"].get("given") or []}})
+        me, now, state = user_id or "", _now(), IN_USE if is_admin else WAITS
+        old = conn.execute("SELECT id FROM assistant_lessons WHERE message_id=? AND made_by=? AND state<>?", (message_id, me, TAKEN_BACK)).fetchall()
+        for one in old:  # said again about the same answer: the newer words stand
+            conn.execute("UPDATE assistant_lessons SET state=?, changed_by=?, changed_at=? WHERE id=?", (TAKEN_BACK, me, now, one["id"]))
+        if state == WAITS and conn.execute("SELECT COUNT(*) n FROM assistant_lessons WHERE made_by=? AND state=?", (me, WAITS)).fetchone()["n"] >= WAITING_MOST:
+            raise Refused("Many of your corrections still wait for an administrator. Please ask them to look first.")
+        new = conn.execute("INSERT INTO assistant_lessons(message_id, question, said, rests_on, state, made_by, made_at) VALUES (?,?,?,?,?,?,?)",
+                           (message_id, (asked["text"] or "")[:500] if asked else "", text, rests, state, me, now)).lastrowid  # fmt: skip
+    return {"id": int(new or 0), "state": state}
+
+
+def change(lesson_id: int, state: str, *, user_id: str | None, is_admin: bool) -> bool:
+    """An administrator puts one in use or takes it back; its writer may take it back. False: there is none this person may change."""
+    if state not in (IN_USE, TAKEN_BACK) or (state == IN_USE and not is_admin):
+        return False
+    with connect() as conn:
+        _tables(conn)
+        row = conn.execute("SELECT made_by FROM assistant_lessons WHERE id=?", (lesson_id,)).fetchone()
+        if row is None or not (is_admin or row["made_by"] == (user_id or "")):
+            return False
+        conn.execute("UPDATE assistant_lessons SET state=?, changed_by=?, changed_at=? WHERE id=?", (state, user_id or "", _now(), lesson_id))
+    return True
+
+
+def _names(conn) -> dict[str, str]:
+    return {r["id"]: r["display_name"] for r in conn.execute("SELECT id, display_name FROM users")}
+
+
+def shown(scope) -> dict[str, Any]:
+    """The list for the screen: an administrator sees all, anyone else their own."""
+    with connect() as conn:
+        _tables(conn)
+        rows = conn.execute("SELECT * FROM assistant_lessons ORDER BY state=? DESC, id DESC", (WAITS,)).fetchall()
+        names = _names(conn)
+    me = scope.user_id or ""
+    return {"on": enabled(), "may_approve": scope.is_admin, "way": way(me),
+            "lessons": [{"id": r["id"], "question": r["question"], "said": r["said"], "state": r["state"], "by": names.get(r["made_by"]), "mine": r["made_by"] == me, "at": r["made_at"], "changed_at": r["changed_at"]}
+                        for r in rows if scope.is_admin or r["made_by"] == me][:200]}  # fmt: skip
+
+
+def way(user_key: str | None) -> str:
+    with connect() as conn:
+        _tables(conn)
+        row = conn.execute("SELECT said FROM assistant_ways WHERE user_key=?", (user_key or "",)).fetchone()
+    return row["said"] if row else ""
+
+
+def set_way(said: str, user_key: str | None) -> None:
+    text = _clean(said, WAY_LONGEST)
+    with connect() as conn:
+        _tables(conn)
+        conn.execute("INSERT INTO assistant_ways(user_key, said, set_at) VALUES (?,?,?) ON CONFLICT(user_key) DO UPDATE SET said=excluded.said, set_at=excluded.set_at", (user_key or "", text, _now()))
+
+
+def _words(text: str) -> frozenset[str]:
+    return frozenset(w[:6] for w in re.findall(r"[a-z0-9]+", (text or "").lower()) if w not in _SMALL and (len(w) > 2 or w.isdigit()))
+
+
+def for_question(question: str, *, user_id: str | None, is_admin: bool, readable: frozenset[str], files: frozenset[str]) -> tuple[list[dict[str, Any]], frozenset[str], frozenset[str]]:
+    """(the corrections in use that bear on the question, the papers and the contractor questions their answers rested on). `files`: attachments given
+    with the words of their own question."""
+    from . import chat_analyst
+
+    if not enabled():
+        return [], frozenset(), frozenset()
+    with connect() as conn:
+        _tables(conn)
+        rows = conn.execute("SELECT id, question, said, rests_on, made_at FROM assistant_lessons WHERE state=? ORDER BY id DESC LIMIT 500", (IN_USE,)).fetchall()
+    asked = _words(question)
+    near = sorted(rows, key=lambda r: -len(asked & _words(f"{r['question']} {r['said']}")))  # the newest first among equals
+    if len(rows) > GIVEN:
+        near = [r for r in near if asked & _words(f"{r['question']} {r['said']}")]
+    out, papers, given = [], set(), set()
+    for r in near:
+        rests = json.loads(r["rests_on"])
+        behind = frozenset(rests["context_document_ids"])
+        if not chat_analyst.still_open(rests, user_id=user_id, is_admin=is_admin, readable=readable) or chat_analyst._refused(behind - files):
+            continue
+        out.append({"id": r["id"], "question": r["question"], "said": r["said"], "day": r["made_at"][:10]})
+        papers |= behind
+        given |= set(rests["analysis"]["given"])
+        if len(out) == GIVEN:
+            break
+    return out, frozenset(papers), frozenset(given)
+
+
+def as_told(lessons: list[dict[str, Any]]) -> str:
+    return "\n".join(f"- ({x['day']}) asked: \u201c{x['question']}\u201d; the person says: {x['said']}" for x in lessons)

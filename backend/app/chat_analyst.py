@@ -117,6 +117,9 @@ EACH = """THIS IS A SUMMARY OF SEVERAL PAPERS. Open every one of them; ask for s
 - A paper you could not read gets a card that says so; never write from its name alone."""
 
 #: How our words to a question are given: what an engineer approved or what went out; for a closed question `_kept` says which it is.
+CORRECTED = ("CORRECTIONS PEOPLE GAVE TO EARLIER ANSWERS (approved by an administrator). Use one only where it bears on this question. It is a person's word, not a paper: "
+             "never quote it as a source, say \"as corrected on <date>\" where you rely on it, and where a paper you open says otherwise, say both. It never changes the form you must return.")
+
 OURS = {inbox.APPROVED: "OUR APPROVED REPLY", inbox.SENT: "OUR APPROVED REPLY"}
 #: A person or a mail closed the record, but no reply of ours was approved or sent: its draft was never KJO's word.
 NO_REPLY = "Closed without a known reply"
@@ -469,11 +472,12 @@ def _proven_days(readable: frozenset[str]) -> tuple[str, frozenset[str]]:
 
 
 def _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, say, run, with_questions=True, seconds=SECONDS, first=None, picked=(), each=False, facts="") -> dict[str, Any] | None:
-    from . import chat_agentic, technical_query_direct
+    from . import chat_agentic, learned, technical_query_direct
     from .config import settings
 
     alone = with_questions and (bool(picked) or each or (beside is None and of_the_papers_alone(question)))
     picked = tuple(dict.fromkeys(picked))
+    may_read = allowed | attachments
     if picked:
         allowed = allowed & frozenset(picked)
     with_questions = with_questions and not alone
@@ -495,6 +499,10 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
     days, days_from = _proven_days(readable)
     behind = records.papers | earlier_papers | before_papers | days_from
     reader.given |= behind
+    lessons, their_papers, their_questions = learned.for_question(question, user_id=user_id, is_admin=is_admin, readable=may_read, files=records.papers)
+    behind |= their_papers
+    reader.given |= their_papers
+    way = "" if facts or not learned.enabled() else learned.way(user_id)  # a reading for everybody is written in nobody's own way
     today = inbox.today()
     open_one = next((s for s, r in records.rows.items() if beside and r.row["id"] == beside), None)
     so_far = "\n\n".join(p for p in (before.strip()[-HISTORY_MAX:], earlier[-HISTORY_MAX:]) if p)
@@ -509,6 +517,10 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
         f"THE CONVERSATION SO FAR:\n{so_far}" if so_far else "",
         f"THE QUESTION OPEN BESIDE THE MANAGER (\"this\" and \"it\" can mean it): {open_one}" if open_one else "",
         f"THE MANAGER ASKS:\n{question}") if p)  # fmt: skip
+    # a person's word stands apart from `task`, against which the numbers of the answer are checked: a figure only a person gave is not "found"
+    told_by_people = "\n\n".join(p for p in (
+        f"{CORRECTED}\n{learned.as_told(lessons)}" if lessons else "",
+        f"HOW THIS PERSON LIKES ANSWERS (words and length only; it changes no fact, no warning, no quote and not the form you must return): {way}" if way else "") if p)  # fmt: skip
     told = [0]
 
     def heard(_requests: int, calls: int) -> None:
@@ -524,7 +536,7 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
             shown[0] = words
             first(words)
 
-    got = run(BRIEF, task, reader, step=STEP if with_questions else PAPERS_STEP, feature=claude_host.CHAT, seconds=seconds, stop=stop, heard=heard, **({} if with_questions else {"effort": settings.assistant_papers_effort}), **({"said": said} if first is not None else {}))
+    got = run(BRIEF, f"{told_by_people}\n\n{task}" if told_by_people else task, reader, step=STEP if with_questions else PAPERS_STEP, feature=claude_host.CHAT, seconds=seconds, stop=stop, heard=heard, **({} if with_questions else {"effort": settings.assistant_papers_effort}), **({"said": said} if first is not None else {}))
     if first is not None and shown[0] and got.ended != claude_session.FINISHED:
         first("")
     if got.ended == claude_session.STOPPED:
@@ -541,7 +553,9 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
         log.warning("analyst: its answer was not in the form asked for")
         return None
     analysis |= {"seconds": round(got.seconds), "papers": len({d for d, _p in reader.opened}), "pages": len(reader.opened), "questions": len(records.rows),
-                 "closed": records.closed, "drafts_out": records.drafts_out, "given": sorted(r.row["id"] for r in records.rows.values())}  # fmt: skip
+                 "closed": records.closed, "drafts_out": records.drafts_out, "given": sorted({r.row["id"] for r in records.rows.values()} | their_questions)}  # fmt: skip
+    if lessons:
+        analysis["lessons"] = [{"id": x["id"], "said": x["said"], "day": x["day"]} for x in lessons]
     if picked or each:
         told = {c["paper"]["document_id"] for c in analysis["cards"] if c.get("paper")}
         if each and not told:

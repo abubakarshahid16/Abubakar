@@ -15,6 +15,7 @@ import { ErrorState } from "../states";
 import type { ViewId } from "../Shell";
 import type { AssistantQuery } from "../../types/api";
 import { AssistantFindingsList, useAssistantFindings } from "./AssistantFindingsList";
+import { LearnedList } from "./Learned";
 import { AssistantPapers, type FoundPapers, findPapers } from "./AssistantPapers";
 import { AssistantQueryCard, useOpenQuery } from "./AssistantQueryCard";
 import { AssistantMark, AssistantToday, useAssistantBrief } from "./AssistantToday";
@@ -206,6 +207,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
         {fresh && query && <AssistantQueryCard query={query} />}
         {fresh && !queryId && brief && <AssistantToday brief={brief} limits onAsk={(q) => void send(q)} />}
         {fresh && !queryId && found && <AssistantFindingsList found={found} onAsk={(q) => void send(q)} />}
+        {fresh && !queryId && <LearnedList />}
         {asidesAfter(0)}
         {messages.map((m, i) => {
           if (m.role === "user") return <div key={m.id} ref={i === messages.length - 2 && last?.after !== messages.length ? turn : undefined}><UserMessage message={m} /></div>;

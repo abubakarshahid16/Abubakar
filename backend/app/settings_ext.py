@@ -836,6 +836,8 @@ class SettingsExt(BaseModel):
     #: EVERY MORNING BY ITSELF (owner, 25 Dec 2026, asked how the insight is updated daily; `morning`): once a day after 07:00 PKT the public news is
     #: looked up and the Dashboard's readings are made again when something changed. The way-back switch. Env: ASSISTANT_MORNING_ENABLED.
     assistant_morning_enabled: bool = True
+    #: WHAT THE ASSISTANT LEARNED (owner, 25 Dec 2026; `learned`): corrections in use go with later questions. The way back: off, none is given or taken.
+    assistant_learning_enabled: bool = True
     #: PUBLIC NEWS OF THE PROJECT (owner, 25 Dec 2026; `project_news`): words an administrator typed are searched on the public web by the Claude
     #: program on the subscription (USD 0), with no paper given. Without words nothing is searched. Way-back switch. Env: PROJECT_NEWS_ENABLED.
     project_news_enabled: bool = True

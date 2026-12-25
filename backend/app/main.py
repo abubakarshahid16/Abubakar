@@ -438,9 +438,11 @@ from .api import assistant as api_assistant  # noqa: E402
 
 app.include_router(api_assistant.router)
 from .api import money as api_money  # noqa: E402
+from .api import learned as api_learned  # noqa: E402
 from .api import news as api_news  # noqa: E402
 
 app.include_router(api_money.router)
+app.include_router(api_learned.router)
 app.include_router(api_news.router)
 
 

@@ -29,6 +29,7 @@ import { ProviderNotice, providerNoteFor } from "./ProviderNotice";
 import { ContractJobCard } from "./ContractJobCard";
 import { OriginalPages } from "./OriginalPages";
 import { ProgressSteps, UnverifiedPoints, UsedLine } from "./UsedLine";
+import { CorrectionBox } from "../assistant/Learned";
 import { WebConsent, WebSources } from "./WebAnswer";
 import type { ChatStep } from "../../types/api";
 import { SCROLL_START } from "../../layout/useFollowScroll";
@@ -286,6 +287,7 @@ export function AssistantAnswer({
           onFeedback={onFeedback}
         />
       )}
+      {answered && !withheld && onFeedback && m.feedback === false && m.analysis && <CorrectionBox messageId={m.id} />}
       {!withheld && talk && !beside && (
         // Fix 1 (2026-09-27): up to 3 document-derived examples plus one
         // general one, clickable. `suggestions` (not `examples`, which is

@@ -92,6 +92,9 @@ export function AnalystAnswer({ analysis: a }: { analysis: Analysis }) {
       {a.evidence.length > 0 && (
         <details><summary>Sources: the exact words{missing > 0 ? ` (${missing} not found)` : ""}</summary><ul className="insight__list">{a.evidence.map((e) => <Evidence key={e.n} of={e} />)}</ul></details>
       )}
+      {(a.lessons ?? []).length > 0 && (
+        <details><summary>Corrections the AI had for this answer</summary><ul className="insight__list">{a.lessons!.map((l) => <li key={l.id}>{l.said} <span className="insight__small">(a person&rsquo;s word, {l.day})</span></li>)}</ul></details>
+      )}
       {(a.limits || a.closed > 0 || (a.drafts_out ?? 0) > 0) && (
         <details><summary>What I could not check</summary>
           {a.limits && <p className="insight__text">{a.limits}</p>}
