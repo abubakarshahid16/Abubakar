@@ -17,6 +17,8 @@ import json
 import re
 from typing import Any
 
+from . import document_copies
+
 MAX_SOURCES = 40
 #: A longer sentence, or one with more numbers, is a table or a list: nothing is linked from it.
 MAX_SENTENCE, MAX_NUMBERS = 2000, 40
@@ -76,17 +78,27 @@ class _Papers:
 
         with connect() as conn:
             names = {r["id"]: str(r["filename"] or "") for r in conn.execute("SELECT id, filename FROM documents WHERE status='ready'") if may_read(r["id"])}
-        ids = frozenset(names)
+            ids = document_copies.without_copies(conn, names)  # a new source comes from the file in use
         self.contracts, self.standards = TC.contract_ids(ids), TC.standard_entries(ids)
         self.families = frozenset(f for e in self.standards if (f := standard_ids.company_family(L.identifier_of(e))))
         self._pages: dict[str, list[tuple[int, str]]] = {}
         self._part: dict[Any, tuple[str, ...]] = {}
         self._in_use: list[str] | None = None
+        self._copies: dict[str, str] | None = None
         self._named = {d: names[d].upper() for d in self.contracts}
         scopes = tuple(d for d in self.contracts if _SCOPE.search(names[d]) or re.search(r"(?<![A-Z])SOW(?![A-Z])", names[d]))
         numbers = {m.group(0) for m in _LIKE_A_NUMBER.finditer(letter) if re.search(r"\d", m.group(0))}
         told = tuple(d for d in scopes if any(d in self._numbered(n) for n in numbers))  # the letter gives its number too
         self._scopes = told or scopes
+
+    def same_paper(self, document: str) -> frozenset[str]:
+        """The copies set aside for this paper: what a person set aside in one of them stays aside."""
+        from .db import connect
+
+        if self._copies is None:
+            with connect() as conn:
+                self._copies = document_copies.aside(conn)
+        return frozenset(c for c, kept in self._copies.items() if kept == document)
 
     def pages(self, document: str) -> list[tuple[int, str]]:
         from . import technical_query_cited as TQC
@@ -270,8 +282,10 @@ def sources_for(item: dict[str, Any], answer: str, *, user_id: str | None, visib
     def add(document: str, page: int, quote: str, locator: str | None) -> bool:
         said = tq._squash(quote)
         here = [r for r in item["evidence"] if r["document_id"] == document and (r["page_start"] or 0) <= page <= (r["page_end"] or 0)]
-        held = next((r["id"] for r in here if r["evidence_state"] in usable and r["supersession_state"] != "superseded" and said[:120] in tq._squash(r["exact_quote"])), None)
-        aside = [tq._squash(r["exact_quote"]) for r in here if r["evidence_state"] not in usable]
+        same = papers.same_paper(document)
+        twin = [r for r in item["evidence"] if r["document_id"] in same and (r["page_start"] or 0) - 1 <= page <= (r["page_end"] or 0) + 1]
+        held = next((r["id"] for r in [*here, *(t for t in twin if may_read(t["document_id"]))] if r["evidence_state"] in usable and r["supersession_state"] != "superseded" and said[:120] in tq._squash(r["exact_quote"])), None)
+        aside = [tq._squash(r["exact_quote"]) for r in [*here, *twin] if r["evidence_state"] not in usable]
         if held is None and any(said[:120] in a or a in said or _runs(a) & _runs(said) for a in aside if a):  # a person set this passage, or a part of it, aside: it stays so
             return False
         if held is None:

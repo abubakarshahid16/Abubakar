@@ -1819,14 +1819,14 @@ describe("visual stability", () => {
     vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
       down ? Promise.reject(new TypeError("Failed to fetch")) : base(input, init));
     // A real outage: the poll fails AND its confirming re-check fails.
-    expect(await screen.findByText(/The backend is not running/i, undefined, { timeout: 9000 })).toBeInTheDocument();
+    expect(await screen.findByText(/app is not answering/i, undefined, { timeout: 9000 })).toBeInTheDocument();
     // Hidden, not shown beside the banner: one connection error at a time.
     expect(screen.getAllByRole("alert")).toHaveLength(1);
     for (const el of screen.getAllByText(/280 um/)) expect(el).not.toBeVisible();
 
     down = false;
-    await userEvent.click(screen.getByRole("button", { name: /Retry connection/i }));
-    await waitFor(() => expect(screen.queryByText(/The backend is not running/i)).toBeNull());
+    await userEvent.click(screen.getByRole("button", { name: /Try now/i }));
+    await waitFor(() => expect(screen.queryByText(/app is not answering/i)).toBeNull());
     // Unmounting the chat for the outage threw the transcript away; the
     // conversation had to be found and reopened by hand.
     expect(screen.getAllByText(/280 um/).length).toBeGreaterThan(0);

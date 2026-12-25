@@ -655,6 +655,9 @@ class StandardSummary(BaseModel):
     kind: str | None = Field(
         None, description="what the paper itself is, in the Documents page's own words: a paper used as a standard can be a company "
                           "procedure. null on a list that does not say")
+    set_kind: str | None = Field(
+        None, description="a drawing, or a form for one kind of equipment, of a set of standards; null for a standard to read, and on a list "
+                          "that does not say")
     shown_title: str | None = Field(
         None, description="the title read from its own cover or file name when none is stored (shown only, never stored). null when "
                           "neither states one, or on a list that does not say")
@@ -1855,6 +1858,8 @@ class AnalysisSummary(BaseModel):
     #: #633: documents the question NAMED that could not be read (misspelt,
     #: absent, not granted). The answer did not examine them.
     named_documents_not_read: list[str] = []
+    #: Papers among the evidence that Claude was not given (a blocked file, an attachment not filed yet), by name.
+    papers_not_given: list[str] = []
     summary: str | None = Field(
         None, description="null when synthesis did not run or was refused. "
         "Null renders as nothing - never an empty prose block")
@@ -1959,6 +1964,8 @@ class RecommendationOut(BaseModel):
 class AnalysisRecommendation(BaseModel):
     question: str
     evidence_ledger: list[EvidenceItem]
+    #: As on the summary: papers Claude was not given, by name.
+    papers_not_given: list[str] = []
     recommendation: RecommendationOut | None = Field(
         None, description="null is not an empty recommendation")
     recommendation_refusal: str | None = Field(
@@ -4182,6 +4189,8 @@ class CorpusMetrics(BaseModel):
     #: WP008: merged PDFs split into their documents, kept as the original and never read in themselves; not in
     #: `documents` nor in `pages_declared` (their parts are).
     merged_files_kept: int = 0
+    #: A paper held twice counts once: its copies, kept and set aside (`document_copies`); not in any number here.
+    copies_set_aside: int = 0
     by_status: dict[str, int]
     pages_declared: int = Field(description="from the PDF manifest")
     pages_extracted: int = Field(description="actually extracted; differs while processing")

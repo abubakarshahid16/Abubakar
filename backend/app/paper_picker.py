@@ -40,7 +40,7 @@ def picker(scope, exclude_roles: tuple[str, ...] = ()) -> dict:
     # THE ONE BOUNDARY (17 Dec 2026): the Documents page counts the library less the merged files kept as the original (their parts are
     # the documents); the picker counted them too and said 2 more. The same set now, and the sentence says what it leaves out.
     counted = document_register_list.library_ids(allowed)
-    kept = len(allowed) - len(counted)
+    kept, copies = document_register_list.counted_apart(allowed)
     buckets: dict[str, list[dict]] = {g: [] for g in GROUPS}
     for r in rows:
         if r["id"] not in counted:
@@ -58,7 +58,8 @@ def picker(scope, exclude_roles: tuple[str, ...] = ()) -> dict:
         "total": total,
         "boundary": f"{total:,} document{'s' if total != 1 else ''} you may open"
         + (", not counting the CRS template" if skip else "")
-        + (f"; {kept} merged file{'' if kept == 1 else 's'} kept as the original {'is' if kept == 1 else 'are'} left out (the parts are listed)" if kept else ""),
+        + (f"; {kept} merged file{'' if kept == 1 else 's'} kept as the original {'is' if kept == 1 else 'are'} left out (the parts are listed)" if kept else "")
+        + (f"; {document_register_list.copy_words(copies)}" if copies else ""),
     }
 
 
@@ -66,7 +67,7 @@ def found(scope, q: str) -> dict:
     """{ids, partial}: the papers the find box of the Documents page finds for the same words (any order, its own titles and tags), best
     first, so the two boxes never disagree (walk of 24 Dec 2026: none here, six there). Only papers `scope` may read."""
     rows = document_register_list.all_rows(scope)
-    matches, partial, _ = document_register_search.rank(connect(), rows, q, dict(document_register.BUTTONS))
+    matches, partial, *_ = document_register_search.rank(connect(), rows, q, dict(document_register.BUTTONS))
     return {"ids": sorted(matches, key=lambda i: (-matches[i], i)), "partial": partial and bool(matches)}
 
 

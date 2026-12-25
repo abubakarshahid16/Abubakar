@@ -192,9 +192,11 @@ describe("the library list", () => {
   });
 
   it.runIf(NEW_LOOK)("says how many standards wait for an administrator, and sends an administrator there; nothing is said when none waits", async () => {
-    mockApi({ standards: [{ ...base, held_for_confirmation: true }, { ...base, id: "doc_b", held_for_confirmation: true }, { ...base, id: "doc_c", held_for_confirmation: false }] });
+    mockApi({ standards: [{ ...base, held_for_confirmation: true }, { ...base, id: "doc_b", held_for_confirmation: true, set_kind: "Standard drawing" }, { ...base, id: "doc_c", held_for_confirmation: false }] });
     const { unmount } = render(<StandardsView isAdmin />);
-    expect(await screen.findByText("2 standards wait for an administrator")).toBeTruthy();
+    expect(await screen.findByTestId("standards-waiting")).toHaveTextContent("2 of these wait for an administrator, 1 of them drawings and forms. Everyone can read and search them; a review uses one only after it is confirmed.");
+    expect(screen.getByRole("heading", { name: /^Standard drawings, how a detail is built/ })).toBeInTheDocument();
+    expect(screen.getByTestId("standards-shown")).toHaveTextContent("3 in your library: 2 standards, 1 drawings and forms");
     expect(screen.getByRole("link", { name: /Open Administration/ })).toHaveAttribute("href", "/admin");
     expect(screen.getAllByText("Not confirmed yet")).toHaveLength(2);
     unmount();

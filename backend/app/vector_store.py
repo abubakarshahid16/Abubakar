@@ -76,7 +76,7 @@ import numpy as np
 
 from . import states, vector_table, vectorcache
 from .config import settings
-from .db import connect
+from .db import WAL_KEPT_BYTES, connect
 from .embedder import EMBEDDING_DIM, embedding_tag, searchable_tags
 
 log = logging.getLogger("uvicorn.error")
@@ -187,6 +187,7 @@ def _index_conn() -> sqlite3.Connection:
     conn = sqlite3.connect(path, timeout=30.0)
     _load_extension(conn)
     conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute(f"PRAGMA journal_size_limit = {WAL_KEPT_BYTES}")
     conn.execute("PRAGMA busy_timeout = 30000")
     # read through the machine's file cache, not page by page through SQLite's own 2 MB: a third of the time (25 Dec 2026)
     conn.execute(f"PRAGMA mmap_size = {MAPPED}")
@@ -422,9 +423,10 @@ def search(embed_query: Callable[[], np.ndarray], *, limit: int,
     global _last_error
     # a document that stopped without being answerable is not searched
     # (states.NOT_SEARCHABLE_STATES) - narrowing only, like the access scope
-    scope = states.searchable_scope(frozenset(allowed_document_ids))
+    scope = frozenset(allowed_document_ids)
     if document_id is not None:
-        scope = scope & {document_id}   # a filter only ever NARROWS (rule 5)
+        scope = scope & {document_id}   # a filter only ever NARROWS (rule 5); first, so a copy asked for by itself is searched
+    scope = states.searchable_scope(scope)
     if not scope or limit <= 0:
         return []
     memo: list[np.ndarray] = []

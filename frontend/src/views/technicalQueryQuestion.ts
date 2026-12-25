@@ -318,7 +318,7 @@ export function queryHeadline(q: { contractor_name?: string | null; title_short?
   const who = (q.contractor_name ?? "").trim() || "The contractor";
   const n = readableLines(askText, []).filter((l) => l.kind === "item").length;
   // a subject that is only a number or a file name says nothing: the request itself does
-  if (q.about && askText.trim()) return n > 1 ? `${who} asks for ${n} items. First: ${q.about}` : `${who} asks: ${q.about}`;
+  if (q.about && askText.trim()) return `${who} asks ${n > 1 ? `for ${n} items` : "one question"}. Subject: ${q.about}`;
   const topic = topicOf(q);
   // no question found: never "asks one question" (a header must not claim more than the page holds)
   if (n === 0 && !askText.trim()) return `No question has been found in this query yet${topic ? `, which is about ${topic}` : ""}.`;
@@ -476,10 +476,10 @@ export function numberWidth(items: Array<Parameters<typeof queryTag>[0]>): numbe
 export function evenTag(tag: string | null, width: number): string | null {
   return tag ? tag.replace(/\d+$/, (n) => n.padStart(width, "0")) : null;
 }
-/** A reply the older AI on this computer wrote, not one to approve as it stands. (That there is no reply yet is the status itself.) */
+/** A reply the older AI on this computer wrote, or one with working notes in its letter: not one to approve as it stands. (That there is no reply yet is the status itself.) */
 export function replyChip(q: { status: string; reply_by?: string | null }): string | null {
   if (["approved", "send_pending", "sent", "awaiting_confirmation", "resolved", "duplicate", "cancelled"].includes(q.status)) return null;
-  return q.reply_by === "local" ? "Old reply" : null;
+  return q.reply_by === "local" || q.reply_by === "old" ? "Old reply" : null;
 }
 
 const FILE_NAME_SUBJECT = /\.(pdf|docx?|xlsx?|pptx?|txt|msg|eml|png|jpe?g|tiff?|zip)\s*$/i;
@@ -526,15 +526,21 @@ export function withoutOwnNumber(subject: string, tag: string | null): string {
  *  "No subject" with no number. Stored text is not changed. */
 export function listSubject(q: { subject: string; title_short?: string | null; ref_type?: string | null; ref_number?: string | null; ref_display?: string | null; about?: string | null }): string {
   if (q.about) return q.about;
-  const raw = (q.title_short ?? q.subject ?? "").trim();
+  const titles = [q.title_short, q.subject].map((t) => (t ?? "").trim().replace(MAIL_PREFIX, ""));
+  // a short title that is only a query number ("CFC-00007)") gives way to a subject that says more
+  const raw = titles.find((t) => /[A-Za-z]{2,}/.test(t.replace(SHORT_NUMBER, ""))) ?? (titles[0] || titles[1]!);
   let words = FILE_NAME_SUBJECT.test(raw)
     ? raw.replace(FILE_NAME_SUBJECT, "").replace(LEADING_NUMBER, "").replace(/[_]+/g, " ").replace(/\s+/g, " ").trim()
     : raw;
-  words = withoutOwnNumber(words, queryTag(q));
+  if (!NUMBER_RANGE.test(words)) words = withoutOwnNumber(words, queryTag(q));
   words = slugWords(words);
   if (!words || !/[A-Za-z]{2,}/.test(words)) return queryTag(q) ? "" : "No subject";
   return words;
 }
+
+/** "CFC-00001 to CFC-00007": the row's own number is part of the sentence, so it stays. */
+const NUMBER_RANGE = /\d\s+(?:to|and|&)\s+(?:TQ|CFC|IQ)\b/i;
+const MAIL_PREFIX = /^(?:(?:fwd?|re)\s*:\s*)+/i;
 
 /** A TQ, CFC or IQ number in a subject, in any form ("CFC-00007", "TQ 12", "IQ-A-3"). */
 const SHORT_NUMBER = /\b(?:TQ|CFC|IQ(?:-[A-Za-z])?)\s*[-\u2013]?\s*\d+/i;

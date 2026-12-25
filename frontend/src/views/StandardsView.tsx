@@ -23,7 +23,7 @@
  * unbuilt one.
  */
 import { NEW_LOOK } from "../look";
-import { Button, Notice, PageHeader, ShowMore, StatusChip, Tag } from "../components/kit/Kit";
+import { Button, PageHeader, ShowMore, StatusChip, Tag } from "../components/kit/Kit";
 import { formatWhen } from "../format/when";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -33,7 +33,7 @@ import { ClauseCheckDrafts } from "../components/standards/ClauseCheckDrafts";
 import { MissingStandards } from "../components/standards/MissingStandards";
 import { StructuredReading } from "../components/standards/StructuredReading";
 import { EmptyState, ErrorState, Spinner } from "../components/states";
-import { displayName, familyAbout, foundStandards, groupByFamily, kindsLine } from "./standardsLibrary";
+import { displayName, familyAbout, foundStandards, groupByFamily, kindsLine, setsLine } from "./standardsLibrary";
 import type {
   ApiError, DocumentRecord, StandardRequirement, StandardSearch, StandardSummary,
 } from "../types/api";
@@ -103,6 +103,7 @@ export function StandardsView({ isAdmin = false, missingFirst = false }: { isAdm
   const matches = foundStandards(load.standards, query, answer);
   const byServer = answer !== null && matches.length > 0 && matches[0].id === answer.ids.find((id) => load.standards.some((s) => s.id === id));
   const waiting = load.standards.filter((s) => s.held_for_confirmation).length;
+  const waitingSets = load.standards.filter((s) => s.held_for_confirmation && s.set_kind).length;
   const groups = groupByFamily(matches, answer !== null);
   const familyTotals = new Map(groupByFamily(load.standards).map((g) => [g.family, g.rows.length]));
 
@@ -132,12 +133,6 @@ export function StandardsView({ isAdmin = false, missingFirst = false }: { isAdm
       </header>
       )}
 
-      {NEW_LOOK && waiting > 0 && (
-        <Notice title={`${waiting.toLocaleString("en-US")} ${waiting === 1 ? "standard waits" : "standards wait"} for an administrator`}>
-          <span data-testid="standards-waiting">{waiting === 1 ? "It was" : "They were"} added by someone who is not an administrator, and nobody has confirmed {waiting === 1 ? "it" : "them"} yet. {isAdmin ? <a className="kit-link kit-link--action" href="/admin">Open Administration to look at them</a> : "Everyone can still read and search them."}</span>
-        </Notice>
-      )}
-
       {missingFirst ? <MissingStandards open /> : null}
 
       {load.standards.length === 0 ? (
@@ -164,11 +159,17 @@ export function StandardsView({ isAdmin = false, missingFirst = false }: { isAdm
             {NEW_LOOK && <Button size="sm" aria-pressed={includeSuperseded} onClick={() => setIncludeSuperseded((v) => !v)}>Show superseded</Button>}
             <p className="text-xs opacity-70" data-testid="standards-shown">
               {matches.length === load.standards.length
-                ? `${load.standards.length.toLocaleString()} in your library`
+                ? `${load.standards.length.toLocaleString()} in your library${setsLine(load.standards) ? `: ${setsLine(load.standards)}` : ""}`
                 : `${matches.length.toLocaleString()} of ${load.standards.length.toLocaleString()} in your library match`}
             </p>
             {NEW_LOOK && kindsLine(load.standards) && <p className="text-xs text-slateish-400" data-testid="standards-kinds">{kindsLine(load.standards)}</p>}
           </div>
+          {NEW_LOOK && waiting > 0 && (
+            <p className="text-sm text-slateish-300" data-testid="standards-waiting">
+              {waiting.toLocaleString("en-US")} of these {waiting === 1 ? "waits" : "wait"} for an administrator{waitingSets > 0 ? `, ${waitingSets === waiting ? "all" : waitingSets.toLocaleString("en-US")} of them drawings and forms` : ""}. Everyone can read and search them; a review uses one only after it is confirmed.{" "}
+              {isAdmin ? <a className="kit-link kit-link--action" href="/admin">Open Administration to look at them</a> : null}
+            </p>
+          )}
           {byServer && answer.read_as.length > 0 && (
             <p className="text-sm text-slateish-300">{answer.read_as.map((w) => `"${w.typed}" was read as "${w.read}".`).join(" ")}</p>
           )}

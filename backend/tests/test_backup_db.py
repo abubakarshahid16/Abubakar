@@ -3,6 +3,8 @@ import datetime
 import pathlib
 import sqlite3
 import sys
+import threading
+import time
 import types
 
 import pytest
@@ -52,6 +54,36 @@ def test_backup_while_a_writer_holds_the_db(tmp_path):
     out = backup(live, str(tmp_path))  # writer connection still open
     assert verify(out)["ok"]
     writer.close()
+
+
+def test_a_backup_ends_while_the_app_goes_on_writing(tmp_path):
+    """A copy in small steps starts over at every write and never ended beside the working app (25 Dec 2026)."""
+    live = str(tmp_path / "live.sqlite")
+    with sqlite3.connect(live) as c:
+        c.execute("PRAGMA journal_mode=WAL")
+        c.execute("CREATE TABLE t (x)")
+        c.executemany("INSERT INTO t VALUES (?)", ((b"x" * 4000,) for _ in range(20_000)))
+    c.close()
+    stop, made = threading.Event(), []
+
+    def write():
+        w = sqlite3.connect(live, timeout=30)
+        while not stop.is_set():
+            w.execute("INSERT INTO t VALUES (1)")
+            w.commit()
+            time.sleep(0.002)
+        w.close()
+
+    writer = threading.Thread(target=write)
+    copier = threading.Thread(target=lambda: made.append(backup(live, str(tmp_path))))
+    writer.start()
+    copier.start()
+    copier.join(20)
+    ended = not copier.is_alive()
+    stop.set()
+    writer.join()
+    copier.join()
+    assert ended and verify(made[0])["tables"]["t"] >= 20_000
 
 
 def test_verify_reports_counts_with_names(tmp_path):

@@ -618,6 +618,17 @@ CREATE TABLE IF NOT EXISTS company_standard_confirmations (
     confirmed_by_name TEXT,
     confirmed_at      TEXT NOT NULL
 );
+
+-- The same paper held twice: `document_id` is set aside as the copy of `kept_id` (`document_copies`). Nothing is deleted.
+CREATE TABLE IF NOT EXISTS document_copies (
+    document_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+    kept_id     TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    difference  TEXT NOT NULL DEFAULT '',
+    set_by_name TEXT NOT NULL,
+    set_at      TEXT NOT NULL,
+    CHECK (document_id <> kept_id)
+);
+CREATE INDEX IF NOT EXISTS idx_document_copies_kept ON document_copies(kept_id);
 CREATE INDEX IF NOT EXISTS idx_user_roles_user ON user_roles(user_id);
 
 -- Append-only record of who did what. `actor_user_id` is nullable and
@@ -1111,6 +1122,7 @@ def connect() -> sqlite3.Connection:
         # can roll back the last few transactions committed before it.
         # `SQLITE_SYNCHRONOUS=FULL` in backend/.env restores the old behaviour.
         conn.execute(f"PRAGMA synchronous = {sqlite_synchronous()}")
+        conn.execute(f"PRAGMA journal_size_limit = {WAL_KEPT_BYTES}")
         _local.conn = conn
     return conn
 
@@ -1139,6 +1151,11 @@ def _enable_wal(conn: sqlite3.Connection) -> None:
                 raise
             time.sleep(0.02)
 
+
+#: A write-ahead file that grew while a long read held it (a copy of a big database) is cut back to this when it starts over. Without a
+#: limit SQLite keeps the largest size it ever had: 5.8 GB on the live app after a night of unfinished copies (25 Dec 2026). Nothing is
+#: lost: SQLite cuts it only after everything in it stands in the database.
+WAL_KEPT_BYTES = 256 * 1024 * 1024
 
 #: The two values `settings.sqlite_synchronous` may take. Anything else would
 #: be interpolated into a PRAGMA, so it is refused rather than passed through.

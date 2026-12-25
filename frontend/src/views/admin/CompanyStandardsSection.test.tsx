@@ -35,6 +35,35 @@ describe("CompanyStandardsSection (#620)", () => {
     expect(row).toHaveTextContent("uploaded 19 Oct 2026, ");
   });
 
+  it("a long list shows ten names, more on a press, and any of them by its name", async () => {
+    const user = userEvent.setup();
+    const held = vi.fn().mockResolvedValue(page(Array.from({ length: 25 }, (_, i) => ({ id: `std-${i}`, filename: `WIDGET-${100 + i}.pdf`, uploaded_at: null }))));
+    render(<CompanyStandardsSection client={client({ heldCompanyStandards: held })} />);
+    expect(await screen.findByTestId("admin-held-count")).toHaveTextContent("25 Company standards are waiting for confirmation (showing 10).");
+    expect(screen.getAllByRole("listitem")).toHaveLength(10);
+    await user.click(screen.getByRole("button", { name: "Show 10 more" }));
+    await user.click(screen.getByRole("button", { name: "Show 5 more" }));
+    expect(screen.getAllByRole("listitem")).toHaveLength(25);
+    expect(screen.queryByRole("button", { name: /more$/ })).toBeNull();
+    await user.type(screen.getByRole("searchbox", { name: "Search the waiting standards" }), "widget-124");
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.getByTestId("admin-held-count")).toHaveTextContent("25 Company standards are waiting for confirmation. 1 of them matches your search.");
+  });
+
+  it("the search stays while its words hide rows, also when the list grows short", async () => {
+    const user = userEvent.setup();
+    const all = Array.from({ length: 11 }, (_, i) => ({ id: `std-${i}`, filename: `WIDGET-${100 + i}.pdf`, uploaded_at: null }));
+    const held = vi.fn().mockResolvedValueOnce(page(all)).mockResolvedValue(page(all.slice(1)));
+    const confirmRoute = vi.fn().mockResolvedValue({ ok: true, data: { document_id: "std-0", confirmed: true } });
+    render(<CompanyStandardsSection client={client({ heldCompanyStandards: held, confirmCompanyStandard: confirmRoute })} />);
+    await user.type(await screen.findByRole("searchbox"), "widget-100");
+    await user.click(screen.getByRole("button", { name: "Confirm for reviews" }));
+    await user.click(screen.getByRole("button", { name: "Yes, use it in reviews" }));
+    expect(await screen.findByTestId("admin-held-count")).toHaveTextContent("10 Company standards are waiting for confirmation. 0 of them match your search.");
+    await user.clear(screen.getByRole("searchbox"));
+    expect(screen.getAllByRole("listitem")).toHaveLength(10);
+  });
+
   it("an empty list says nothing is waiting, and still says which standards it does not cover", async () => {
     const held = vi.fn().mockResolvedValue(page([]));
     render(<CompanyStandardsSection client={client({ heldCompanyStandards: held })} />);

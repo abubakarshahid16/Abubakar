@@ -17,8 +17,12 @@
 import { formatWhen } from "../../format/when";
 import { useCallback, useEffect, useState } from "react";
 
+import { LinkButton } from "../../components/kit/Kit";
 import type { AdminClient, HeldCompanyStandard, LoadFailure } from "../../types/admin";
 
+
+/** How many names stand on the page at first, and how many more a press brings (25 Dec 2026: 3,651 names made the page 230 screens long). */
+const PAGE = 10;
 
 export function CompanyStandardsSection({ client }: { client: AdminClient }) {
   const [rows, setRows] = useState<HeldCompanyStandard[] | null>(null);
@@ -26,6 +30,8 @@ export function CompanyStandardsSection({ client }: { client: AdminClient }) {
   const [confirmFrom, setConfirmFrom] = useState<string | null>(null);
   const [failure, setFailure] = useState<LoadFailure | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [limit, setLimit] = useState(PAGE);
   const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null);
 
   const load = useCallback(async () => {
@@ -74,6 +80,9 @@ export function CompanyStandardsSection({ client }: { client: AdminClient }) {
 
   if (!client.heldCompanyStandards) return null;
 
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const found = (rows ?? []).filter((r) => words.every((w) => (r.filename ?? r.id).toLowerCase().includes(w)));
+  const shown = found.slice(0, limit);
   // A boundary is a calendar day, not a moment: say the day only.
   const cutoff = formatWhen(confirmFrom?.slice(0, 10));
   return (
@@ -104,11 +113,15 @@ export function CompanyStandardsSection({ client }: { client: AdminClient }) {
             {total === 0
               ? "No Company standard is waiting for confirmation."
               : `${total.toLocaleString()} Company ${total === 1 ? "standard is" : "standards are"} waiting for confirmation`
-                + (rows.length < total ? ` (showing ${rows.length.toLocaleString()}).` : ".")}
+                + (words.length > 0 ? `. ${found.length.toLocaleString()} of them ${found.length === 1 ? "matches" : "match"} your search.` : shown.length < total ? ` (showing ${shown.length.toLocaleString()}).` : ".")}
           </p>
-          {rows.length > 0 && (
+          {(rows.length > PAGE || query !== "") && (
+            <input type="search" value={query} onChange={(e) => { setQuery(e.target.value); setLimit(PAGE); }} placeholder="Search by file name" aria-label="Search the waiting standards"
+              className="kit-input max-w-md" />
+          )}
+          {shown.length > 0 && (
             <ul className="divide-y divide-ink-700 rounded-[var(--radius-md)] border border-ink-600">
-              {rows.map((row) => (
+              {shown.map((row) => (
                 <li key={row.id} className="flex flex-wrap items-center gap-3 px-3 py-2 text-sm" data-testid={`admin-held-${row.id}`}>
                   <span className="font-medium text-slateish-100">{row.filename ?? row.id}</span>
                   {row.uploaded_at && <span className="text-xs text-slateish-400">uploaded {formatWhen(row.uploaded_at)}</span>}
@@ -135,6 +148,7 @@ export function CompanyStandardsSection({ client }: { client: AdminClient }) {
               ))}
             </ul>
           )}
+          {found.length > shown.length && <LinkButton onClick={() => setLimit(limit + PAGE)}>Show {Math.min(PAGE, found.length - shown.length)} more</LinkButton>}
         </>
       )}
       {message && (

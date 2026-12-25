@@ -15,6 +15,7 @@ from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import Any
 
+from . import document_copies
 from . import technical_query_direction as _direction
 from .db import connect
 from .number_pictures import without
@@ -937,7 +938,7 @@ def list_queries(
         number=number,
         needs_person=needs_person,
     )
-    from . import technical_query_jobs
+    from . import technical_query_approval, technical_query_jobs
 
     with connect() as conn:
         rows = [
@@ -949,8 +950,8 @@ def list_queries(
         ]
         waiting = technical_query_jobs.waiting_on_person(conn, rows)
         by = {
-            r[0]: "person" if not (r[1] or "").strip() else "claude" if "claude" in r[1].lower() else "local"
-            for r in conn.execute("SELECT query_id, model FROM query_drafts d WHERE version=(SELECT MAX(version) FROM query_drafts WHERE query_id=d.query_id)")
+            r["query_id"]: "person" if not (r["model"] or "").strip() else "old" if technical_query_approval.working_notes(dict(r)) else "claude" if "claude" in r["model"].lower() else "local"
+            for r in conn.execute("SELECT query_id, model, prompt_version, earlier_rulings_json, CASE WHEN instr(answer, '" + technical_query_approval.WORKING_NOTE + "') THEN answer END AS answer FROM query_drafts d WHERE version=(SELECT MAX(version) FROM query_drafts WHERE query_id=d.query_id)")
         }
     # "drafting" with nothing queued or running and the system's part done: the screens say it waits for a person (stored status kept)
     return [{**row, "waiting_on_person": row["id"] in waiting, "reply_by": by.get(row["id"])} for row in rows]
@@ -1984,7 +1985,7 @@ def prepare_evidence(
                 # A contractor's attachment is context, not an authority for any answer.
                 continue
             stored = store_found(conn, query_id, passage, terms=terms, found_for=found_for)
-            if stored is None:
+            if stored is None or stored.get("turned_down"):
                 continue
             listed += 1
             scores.append(stored["score"])
@@ -2094,19 +2095,24 @@ def _store_row(conn, query_id: str, passage: dict[str, Any], quote: str, quote_h
         "AND page_end IS ?",
         (query_id, passage["document_id"], quote_hash, passage.get("page_start"), passage.get("page_end")),
     ).fetchone()
+    other = None if known else document_copies.kept_from_a_copy(conn, query_id, passage["document_id"], quote_hash)
+    if other and other["evidence_state"] == "rejected":  # a person turned these words down in the paper's other file
+        return {"evidence_id": other["id"], "score": sc, "quote": quote, "other_file": True, "turned_down": True}
+    known = known or other  # the same words of the same paper, kept from its other file: one source, never two
+    where = {"other_file": True} if other else {}
     if known and not refresh:
-        return {"evidence_id": known["id"], "score": sc, "quote": quote}
+        return {"evidence_id": known["id"], "score": sc, "quote": quote, **where}
     if known:
         # Preparing again must not stack up copies of the same passage, but the source's standing may have changed since the row was
         # made: a newly superseded source is always recorded; "unknown" becomes "current" once an engineer has confirmed the document.
-        standing = _source_supersession(conn, passage["document_id"])
+        standing = _source_supersession(conn, other["document_id"] if other else passage["document_id"])
         if standing == "superseded" or (known["supersession_state"] == "unknown" and standing == "current"):
             conn.execute("UPDATE query_evidence SET supersession_state=? WHERE id=?", (standing, known["id"]))
         conn.execute(  # the match for THIS question and a locator when there was none; never an overwrite of a locator
             "UPDATE query_evidence SET match_count=?,match_terms=?,match_ok=?,rank_score=?,locator=COALESCE(locator,?),found_for=?,item_no=? WHERE id=?",
             (sc["count"], sc["terms"], int(sc["matches"]), passage.get("rerank_score"), locator, found_for, passage.get("item"), known["id"]),
         )
-        return {"evidence_id": known["id"], "score": sc, "quote": quote}
+        return {"evidence_id": known["id"], "score": sc, "quote": quote, **where}
     evidence_id = str(uuid.uuid4())
     inserted = conn.execute(  # one statement that inserts only when no row of this passage exists yet (never a second copy)
         "INSERT INTO query_evidence(id,query_id,document_id,page_start,page_end,locator,exact_quote,quote_hash,evidence_state,supersession_state,created_at,match_count,match_terms,match_ok,rank_score,found_for,item_no,evidence_kind) "

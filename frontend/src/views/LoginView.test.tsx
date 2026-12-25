@@ -53,7 +53,7 @@ describe("LoginView: offline", () => {
   it("connected: false never calls onLogin and shows the offline message", async () => {
     const { onLogin, text } = await attempt({ ok: true }, false);
     expect(onLogin).not.toHaveBeenCalled();
-    expect(text).toMatch(/backend is not running/i);
+    expect(text).toMatch(/app is not answering/i);
     expect(text).toMatch(/not a password problem/i);
   });
 });

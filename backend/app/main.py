@@ -13,6 +13,7 @@ from . import aim_review_dashboard as aim_review_dashboard_mod
 from . import aim_review_store as aim_review_store_mod
 from . import readable_refs as readable_refs_mod
 from . import sealed_access as sealed_access_mod, source_page
+from . import document_copies
 from . import document_names as document_names_mod
 from . import review_model_setting as review_model_setting_mod
 from . import chat as chat_mod
@@ -1004,7 +1005,7 @@ def _analysis_or_503(fn, *args, **kwargs):
             status_code=503,
             detail=errors.safe_error(
                 errors.MODEL_UNAVAILABLE,
-                f"the local answer model could not be reached ({exc})"),
+                exc.words or f"the answer model could not be reached ({exc})"),
         ) from exc
 
 
@@ -1760,10 +1761,11 @@ def review_dashboard_figures(scope: access.AccessScope) -> dict:
             " ON c.document_id = d.id" + where +
             " AND c.document_role = 'CONTRACTOR_SUBMITTAL'", args)
     ]
+    once, once_args = _document_scope(document_copies.without_copies(connect(), allowed))  # a paper held twice counts once
     standards_available = connect().execute(
         "SELECT COUNT(*) AS n FROM documents d JOIN document_classification c"
-        " ON c.document_id = d.id" + where +
-        " AND c.document_role = 'COMPANY_STANDARD'", args).fetchone()["n"]
+        " ON c.document_id = d.id" + once +
+        " AND c.document_role = 'COMPANY_STANDARD'", once_args).fetchone()["n"]
 
     runs = submittal_review_mod.list_review_runs(allowed_document_ids=allowed)
     reviewed = {run["submittal_document_id"] for run in runs

@@ -23,6 +23,9 @@ describe("familyOf", () => {
   it("reads the family from the number, then the file name, then the title", () => {
     expect(familyOf(row({ document_number: "SAES-A-105" }))).toBe("SAES");
     expect(familyOf(row({ filename: "API_610_2021.pdf" }))).toBe("API");
+    expect(familyOf(row({ document_number: "SAES-A-105", set_kind: "Standard drawing" }))).toBe("Standard drawings");
+    expect(familyOf(row({ filename: "IR123456.pdf", set_kind: "Inspection requirement form" }))).toBe("Inspection and submittal forms");
+    expect(groupByFamily([row({ id: "d", set_kind: "Library drawing" }), row({ id: "s", document_number: "SAES-B-1" })], true).map((g) => g.family)).toEqual(["SAES", "Standard drawings"]); // a drawing never hides the standard
     expect(familyOf(row({ filename: "x.pdf", title: "ASME B31.3 piping" }))).toBe("ASME");
     expect(familyOf(row({ filename: "BPVC Sec VIII Div 1.pdf", title: "Invented (ASME)" }))).toBe("ASME"); // "Sec" alone is a section, not a directive
     expect(familyOf(row({ filename: "SEC-01 Invented.pdf" }))).toBe("HCIS");

@@ -364,6 +364,8 @@ export interface StandardSummary {
   held_for_confirmation?: boolean | null;
   /** What the paper itself is, in the Documents page's own words: a paper used as a standard can be a company procedure. */
   kind?: string | null;
+  /** A drawing, or a form for one kind of equipment, of a set of standards; empty for a standard to read. */
+  set_kind?: string | null;
 }
 
 export interface StandardExtraction {
@@ -2618,6 +2620,8 @@ export interface CorpusMetrics {
   documents: number;
   /** WP008: merged PDFs split into their documents, kept as the original; not in `documents` nor `pages_declared` */
   merged_files_kept?: number;
+  /** a paper held twice counts once: its copies, kept and set aside; not in any number here */
+  copies_set_aside?: number;
   by_status: Partial<Record<DocStatus, number>>;
   /** from the PDF manifest */
   pages_declared: number;
