@@ -130,14 +130,18 @@ def _why(conn) -> dict[str, tuple[str, bool]]:
     out: dict[str, tuple[str, bool]] = {}
     for doc, r in about.items():
         kind, name = kinds.get(doc), r["filename"]
-        if kind == "contract" or (kind and is_schedule(name)):
+        if admin_only_papers.is_contract(kind, name):
             out[doc] = CONTRACT, True
         elif r["kind"] in admin_only_papers._LETTERS:
             out[doc] = LETTER, True
         elif (
             doc in read_as_letter
         ):  # a letter that is filed as a query or a CFC: the engineers may need it, so a person says
-            out[doc] = LETTER, kind != "correspondence"
+            out[doc] = LETTER, not admin_only_papers.asked_as_query(r["kind"])
+        elif kind and is_schedule(
+            name
+        ):  # "Cable Schedule B", a query about a schedule: a person says
+            out[doc] = CONTRACT, False
         elif kind in ("other", "design") and r["document_role"] == "CONTRACT_DOCUMENT":
             out[doc] = UNKNOWN, not _NUMBERED.search(name)
     return out
@@ -162,9 +166,8 @@ def proposal() -> dict[str, Any]:
         inside.setdefault(r["parent_id"], set()).add(r["paper"])
     found = _why(conn)
     why = {d: w for d, (w, _on) in found.items()}
-    held = {
-        d: 1 for d, (_w, on) in found.items() if on
-    }  # the papers a file shows, through files inside files
+    # the papers a file shows, through files inside files; one the app is not sure about counts once nobody can open it by itself
+    held = {d: 1 for d, (_w, on) in found.items() if on or d not in readers}
     again = True
     while again:
         again = False
@@ -233,7 +236,7 @@ def close(body: CloseIn, actor: dict | None) -> dict[str, Any]:
                 detail=json.dumps({"closing": closing, "rows": was, "after": first}),
                 conn=conn,
             )
-        last, still = _last(conn), _still_shown_in(conn, set(taken))
+        last, still = _last(conn), _still_shown_in(conn, asked)
     return {"documents": len(taken), "last": last, "still_shown_in": still}
 
 

@@ -614,10 +614,50 @@ def test_a_choice_left_open_at_a_sent_letter_found_right_reaches_the_next_one(ai
     ("The data sheets are in the scope under Clause 7.1.9, so no additional cost is due.", False),
     ("The pressure adjustment of the valve is done in accordance with the data sheet.", False),
     ("CONTRACTOR submits the variation in wall thickness.", False),
+    ("Clause 7.1.9 of Schedule C requires CONTRACTOR to submit the drawings.", False),
+    ("The time from 3 to 9 May is CONTRACTOR's own cost under Clause 8.2.", False),
+    ("The request for additional cost is rejected.", False),
+    ("No additional cost is accepted without a change request under Article 9.", True),
+    ("COMPANY has no objection to CONTRACTOR submitting a change request.", True),
+    ("The request is rejected and CONTRACTOR may submit a change request.", True),
+    ("The claim is rejected and CONTRACTOR may submit it again with proof.", True),
+    ("COMPANY will consider the effect on the schedule later.", True),
+    ("CONTRACTOR sends the drawings without delay.", False),
+    ("COMPANY has no objection to the vendor and accepts no request for additional cost.", False),
+    ("No additional cost is due, because Clause 7.1.9 requires CONTRACTOR to submit the drawings.", False),
 ])
 def test_a_sentence_that_may_open_a_way_to_a_claim_is_shown(ai, sentence, said):
     ai[1][:] = [_said(f"{sentence} [S1]")]
     assert any("way to a claim" in f and sentence in f for f in _write()["text"]["faults"]) is said
+
+
+@pytest.mark.parametrize(("sentence", "said"), [
+    ("COMPANY will give its answer after its review of the papers.", True),
+    ("After its review of the CV, COMPANY confirms its position.", True),
+    ("COMPANY will answer in due course.", True),
+    ("COMPANY will answer after its review, by [COMPANY to confirm: 9 December 2031].", False),
+    ("COMPANY replies within 10 working days after its review.", False),
+    ("CONTRACTOR sends the drawing after its own review.", False),
+    ("COMPANY has no objection to the area.", False),
+    ("COMPANY will answer after its review of the letter of 3 May 2031.", True),
+    ("COMPANY will answer later.", True),
+    ("COMPANY will review the CVs and give its answer.", True),
+    ("COMPANY will answer within ten working days after its review.", False),
+    ("COMPANY confirms that work starts only after review of the method statement by CONTRACTOR.", False),
+    ("COMPANY issues the comments when CONTRACTOR submits the document for review.", False),
+])
+def test_an_answer_promised_without_a_date_is_shown(ai, sentence, said):
+    ai[1][:] = [_said(f"{sentence} [S1]")]
+    assert any("without a date" in f for f in _write()["text"]["faults"]) is said
+
+
+def test_a_decision_only_company_can_take_is_a_place_to_fill_in(ai):
+    ai[1][:] = [_said("[COMPANY to decide: approved or not approved] [S1]")]
+    assert _write()["text"]["blanks"] == ["[COMPANY to decide: approved or not approved]"]
+    for brief in letter_reply.BRIEF.values():
+        assert "no yes, no no and no" in brief and "after a review" in brief and "COMPANY itself provide" in brief
+    keep = "never replaced by a place to decide"
+    assert keep in letter_reply.BRIEF[letter_reply.CHECK] and keep not in letter_reply.BRIEF[letter_reply.REPLY]
 
 
 def test_the_brief_forbids_a_way_to_a_claim():

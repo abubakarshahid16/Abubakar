@@ -29,22 +29,69 @@ log = logging.getLogger(__name__)
 RULE_FROM = "2026-12-25T12:00:00"
 #: The register's kinds that are letters: a letter, and an inquiry that is answered by one.
 _LETTERS = frozenset({"letter", "iq"})
+#: The reading of these ended without an index: nothing will ask about them again, but their file can be opened.
+_NEVER_READ = ("failed", "stopped")
+#: The buttons whose papers may have "schedule" in their name without being a schedule of the contract.
+_OWN_SCHEDULES = frozenset(
+    {
+        "standard",
+        "correspondence",
+        "drawing",
+        "pid",
+        "datasheet",
+        "list",
+        "calculation",
+    }
+)
+
+
+def asked_as_query(kind: str | None) -> bool:
+    """A technical query or a CFC, by its confirmed or register kind: it stays with the teams, also when its pages read as a letter."""
+    return kind in ("tq", "cfc")
+
+
+def is_contract(button: str | None, filename: str) -> bool:
+    """A contract paper by the one decision every page uses, or by a schedule's name. The name says nothing about a paper of a kind that
+    has schedules of its own (a door schedule, a cable schedule) or about a letter or query that speaks of a schedule."""
+    from .document_register_shown import is_schedule
+
+    return button == "contract" or bool(
+        button and button not in _OWN_SCHEDULES and is_schedule(filename)
+    )
 
 
 def _wants_admin(conn, document_id: str) -> str | None:
     """Why this paper is an administrator's alone ("contract", "letter"), or None."""
-    from . import document_register_list
+    from . import access, document_register_list, letters
 
-    one = {document_id}
-    if document_register_list.kinds_among(one, one).get(document_id) == "contract":
-        return "contract"
     # what a person confirmed comes before what the register read
     row = conn.execute(
-        "SELECT COALESCE((SELECT kind FROM document_kinds WHERE document_id = d.id AND state = 'confirmed'), "
-        "(SELECT register_kind FROM document_classification WHERE document_id = d.id)) AS kind FROM documents d WHERE d.id = ?",
+        "SELECT d.filename, d.status, c.document_role, c.register_evidence, COALESCE((SELECT kind FROM document_kinds WHERE document_id = d.id "
+        "AND state = 'confirmed'), c.register_kind) AS kind FROM documents d LEFT JOIN document_classification c "
+        "ON c.document_id = d.id WHERE d.id = ?",
         (document_id,),
     ).fetchone()
-    if row is not None and row["kind"] in _LETTERS:
+    if row is None or row["document_role"] == "COMPANY_STANDARD":
+        return None  # a standard stays with the teams, whatever its name or its pages look like
+    # asked of the paper itself, a second copy of one that is held too: a copy can be read as well
+    button = document_register_list._kinds(
+        conn, {document_id}, access.unrestricted_scope().allowed_document_ids
+    ).get(document_id)
+    if is_contract(button, row["filename"]):
+        return "contract"
+    if row["kind"] in _LETTERS:
+        return "letter"
+    # Its pages read as a letter (`letters.read_files`). The letter reader can come before the register: until the register has said
+    # what the paper is, it may be a query, and the end of the reading asks again.
+    if (
+        (row["register_evidence"] is not None or row["status"] in _NEVER_READ)
+        and not asked_as_query(row["kind"])
+        and letters._tables(conn)
+        and conn.execute(
+            "SELECT 1 FROM letter_files WHERE document_id = ? AND is_letter = 1",
+            (document_id,),
+        ).fetchone()
+    ):
         return "letter"
     held = conn.execute(
         "SELECT DISTINCT duplicate_of FROM merged_pdf_parts WHERE parent_id = ? AND state = 'duplicate' AND duplicate_of IS NOT NULL",
@@ -100,6 +147,22 @@ def on_indexed(document_id: str) -> None:
         log.exception("a new paper could not be closed to the teams: %s", document_id)
 
 
+def close_new_letters() -> None:
+    """Ask about every new paper that reads as a letter and that a team can still open (`letters.read_files`, after each round)."""
+    rows = (
+        connect()
+        .execute(
+            "SELECT f.document_id FROM letter_files f JOIN documents d ON d.id = f.document_id WHERE f.is_letter = 1 AND d.uploaded_at >= ? "
+            "AND EXISTS (SELECT 1 FROM document_role_access a JOIN roles r ON r.id = a.role_id WHERE a.document_id = d.id "
+            "AND a.permission = 'read' AND r.kind = 'discipline') ORDER BY f.document_id",
+            (RULE_FROM,),
+        )
+        .fetchall()
+    )
+    for (doc,) in rows:
+        on_indexed(doc)
+
+
 def close_if_new(document_id: str) -> int:
     """How many papers were closed to a team or more."""
     from . import admin
@@ -115,11 +178,11 @@ def close_if_new(document_id: str) -> int:
     ):
         return 0
     own = conn.execute(
-        "SELECT indexed_at, (SELECT m.finished_at FROM merged_pdf_plans m WHERE m.document_id = documents.id) AS split_at "
+        "SELECT status, indexed_at, (SELECT m.finished_at FROM merged_pdf_plans m WHERE m.document_id = documents.id) AS split_at "
         "FROM documents WHERE id = ?",
         (document_id,),
     ).fetchone()
-    if not (own["indexed_at"] or own["split_at"]):
+    if not (own["indexed_at"] or own["split_at"] or own["status"] in _NEVER_READ):
         return 0  # not read yet: its pages may still say what it is, and the end of the reading asks again
     why = _wants_admin(conn, document_id)
     if why is None:

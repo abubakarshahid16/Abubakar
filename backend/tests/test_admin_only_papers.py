@@ -313,3 +313,118 @@ def test_the_switch_turns_it_off_and_a_failure_never_stops_the_reading(
     monkeypatch.setattr(admin_only_papers, "_wants_admin", lambda *_: 1 / 0)
     admin_only_papers.on_indexed(doc)
     assert "could not be closed" in caplog.text
+
+
+def test_a_second_copy_and_a_schedule_known_by_its_name_start_closed(
+    world, monkeypatch
+):  # noqa: F811
+    from app import document_copies
+
+    price = "Schedule C - Contract Price - Rev 07.pdf"
+    first = _paper("doc_price1", price, role="CONTRACT_DOCUMENT")
+    copy = _paper("doc_price2", price, role="CONTRACT_DOCUMENT")
+    named = _paper("doc_named", "SCHEDULE Z - Att II - Example.pdf", kind="procedure")
+    monkeypatch.setattr(document_copies, "aside", lambda _conn: {copy: first})
+    for doc in (copy, named):
+        admin_only_papers.on_indexed(doc)
+        assert not _open(world["plain"], doc)
+
+
+@pytest.mark.parametrize(
+    ("name", "kind"),
+    [
+        ("TQ-00070 - Schedule B clarification.pdf", "tq"),
+        ("CFC-00090 Schedule C payment item.pdf", "cfc"),
+        ("Door Schedule A.pdf", "drawing"),
+        ("P and ID Schedule A.pdf", "pid"),
+        ("Cable Schedule B.pdf", "datasheet"),
+        ("Valve Schedule C.pdf", "list"),
+        ("Pipe wall thickness schedule D.pdf", "calculation"),
+    ],
+)
+def test_a_paper_with_a_schedule_of_its_own_stays_open(world, name, kind):  # noqa: F811
+    doc = _paper("doc_own", name, kind=kind)
+    admin_only_papers.on_indexed(doc)
+    assert _open(world["plain"], doc)
+
+
+def _reads_as_a_letter(doc: str) -> None:
+    from app import letters
+
+    with db.connect() as conn:
+        letters.ensure(conn)
+        conn.execute(
+            "INSERT INTO letter_files (document_id, is_letter, reader, read_at) VALUES (?, 1, 1, ?)",
+            (doc, NEW),
+        )
+
+
+def _register_has_read(doc: str, kind: str | None) -> None:
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE document_classification SET register_evidence = '{}', register_kind = ? WHERE document_id = ?",
+            (kind, doc),
+        )
+
+
+@pytest.mark.parametrize(
+    ("kind", "guess", "closed"),
+    [
+        ("procedure", None, True),
+        (None, "letter", True),
+        ("transmittal", None, True),
+        ("tq", None, False),
+        ("cfc", "letter", False),
+    ],
+)
+def test_a_paper_that_reads_as_a_letter_starts_closed(world, kind, guess, closed):  # noqa: F811
+    doc = _paper("doc_reads", "Example paper 0009.pdf")
+    if guess:
+        with db.connect() as conn:
+            conn.execute(
+                "INSERT INTO document_kinds (document_id, kind, state, routed_at) VALUES (?, ?, 'suggested', ?)",
+                (doc, guess, NEW),
+            )
+    _reads_as_a_letter(doc)
+    admin_only_papers.on_indexed(doc)
+    assert _open(world["plain"], doc)  # the register has not said yet what it is
+    _register_has_read(doc, kind)
+    admin_only_papers.on_indexed(doc)
+    assert _open(world["plain"], doc) is not closed
+
+
+@pytest.mark.parametrize("name", ["SCHEDULE C - Example.pdf", "Example paper 0009.pdf"])
+def test_a_company_standard_stays_open(world, name):  # noqa: F811
+    doc = _paper("doc_s", name, role="COMPANY_STANDARD")
+    _reads_as_a_letter(doc)
+    _register_has_read(doc, "company_procedure")
+    admin_only_papers.close_new_letters()
+    admin_only_papers.on_indexed(doc)
+    assert _open(world["plain"], doc)
+
+
+def test_a_letter_that_could_not_be_closed_is_asked_again(world, monkeypatch):  # noqa: F811
+    doc = _paper("doc_again", "Example paper 0009.pdf")
+    old = _paper("doc_old", "Example paper 0001.pdf", came="2026-12-25T11:59:59")
+    for d in (doc, old):
+        _reads_as_a_letter(d)
+        _register_has_read(d, "procedure")
+    real = admin_only_papers.close_if_new
+    monkeypatch.setattr(admin_only_papers, "close_if_new", lambda _doc: 1 / 0)
+    admin_only_papers.close_new_letters()
+    assert _open(world["plain"], doc)
+    monkeypatch.setattr(admin_only_papers, "close_if_new", real)
+    admin_only_papers.close_new_letters()
+    assert not _open(world["plain"], doc) and _open(world["plain"], old)
+
+
+def test_a_letter_whose_reading_failed_starts_closed(world):  # noqa: F811
+    doc = _paper("doc_failed", "Example paper 0009.pdf")
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE documents SET status = 'failed', indexed_at = NULL WHERE id = ?",
+            (doc,),
+        )
+    _reads_as_a_letter(doc)
+    admin_only_papers.close_new_letters()
+    assert not _open(world["plain"], doc)

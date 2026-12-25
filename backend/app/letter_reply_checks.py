@@ -18,21 +18,26 @@ _MARK = re.compile(r"\[S(\d{1,3})\]")
 _MARKS = re.compile(r"[\[\u3010]\s*(S\s?\d{1,3}(?:\s*(?:,|;|&|and|to|-|\u2013)\s*S?\s?\d{1,3}\b)*)(?:\s*[,;]?\s*(?:pages?|pp?\.)\s*\d[\d ,\u2013-]*)?\s*[\]\u3011]", re.IGNORECASE)
 _SPAN = re.compile(r"(\d{1,3})\s*(?:-|\u2013|to)\s*S?\s?(\d{1,3})", re.IGNORECASE)
 #: A place COMPANY fills in: whatever stands in square brackets and is no source mark, closed or not; the asked words in round ones; a line to write on.
-_BLANK = re.compile(r"\[(?!S\d{1,3}\])[^\[\]]{0,400}\]?|\(\s*COMPANY (?:to|has to|must) (?:(?:fill|insert|complete|add)\b|confirm\b(?!\s+(?:receipt|that|whether|if)\b))[^()]{0,400}\)?|[<{]\s*COMPANY\b[^<>{}]{0,400}|\bTB[CD]\b|_{3,}", re.IGNORECASE)
+_BLANK = re.compile(r"\[(?!S\d{1,3}\])[^\[\]]{0,400}\]?|\(\s*COMPANY (?:to|has to|must) (?:(?:fill|insert|complete|add)\b|decide\b|confirm\b(?!\s+(?:receipt|that|whether|if)\b))[^()]{0,400}\)?|[<{]\s*COMPANY\b[^<>{}]{0,400}|\bTB[CD]\b|_{3,}", re.IGNORECASE)
 _DECIDE = re.compile(r"^(?:\[S\d{1,3}\]|[\W\d_])*decide first\b\W*", re.IGNORECASE)
 _LATER = re.compile(r"^\W*since then\b", re.IGNORECASE)
 #: A sentence on cost, time or a claim that also speaks of asking, notifying, a right or a later look may show the contractor a way to a claim;
 #: so may a notice with its period or clause. A plain refusal does not.
 _MONEY = re.compile(
     r"\b(?:claims?|change (?:order|request)s?|(?:requests?|asks?) (?:for )?(?:a )?changes?|variation (?:order|request)s?|priced?|prices|costs?|compensation|reimburse\w*"
-    r"|extensions? of|(?:additional|extra|more) (?:time|payments?)|(?:project|completion|delivery|or|and|on|contract) schedule(?!\W+[a-z0-9]\b|\W+\d)|schedule (?:impact|effect|relief)|adjustments? (?:of|to|in) (?:the )?(?:contract|price|cost|time|completion))\b", re.IGNORECASE)  # fmt: skip
+    r"|extensions? of|(?:additional|extra|more) (?:time|payments?)|(?:project|completion|delivery|or|and|on|contract|the) schedule(?! of\b|\W+[a-z0-9]\b|\W+\d)|schedule (?:impact|effect|relief)|adjustments? (?:of|to|in) (?:the )?(?:contract|price|cost|time|completion))\b", re.IGNORECASE)  # fmt: skip
 _WAY = re.compile(
-    r"\b(?:submit\w*|sends?|presents?|raises?|requests?|proposes?|notif\w+|notices?|entitle\w*|free to|may|can|pursue\w*|substantiat\w*|until|later|after|in due course|remains? open"
+    r"\b(?:submit\w*|sends?|presents?|raises?|requests?|proposes?|notif\w+|notices?|entitle\w*|free to|(?-i:may)|can|pursue\w*|substantiat\w*|until|later|after|in due course|remains? open"
     r"|will (?:review|consider|assess|evaluate|state|look|decide))\b", re.IGNORECASE)  # fmt: skip
 _NOTICE = re.compile(r"\brights under\b|\bnotices?\b.{0,80}\b(?:within|under|days)\b|\bnotif\w+\b.{0,80}\bdays\b", re.IGNORECASE)
-_REFUSED = re.compile(r"\b(?:no|not|nor|neither|never|refuses?|rejects?)\b", re.IGNORECASE)
-_STILL_OPEN = re.compile(r"\b(?:unless|until|except|later|if|but|however)\b", re.IGNORECASE)
+_REFUSED = re.compile(r"\b(?:no|not|nor|neither|never|refuse[sd]?|reject(?:s|ed)?)\b", re.IGNORECASE)
+_STILL_OPEN = re.compile(r"\b(?:unless|until|except|later|if|but|however|without|prevents?|objection to CONTRACTOR|CONTRACTOR (?:may|can)|again|will (?:review|consider|assess))\b", re.IGNORECASE)
 CLAIM_WAY = "Read whether this shows the contractor a way to a claim, or leaves cost or time open: "
+#: "COMPANY will answer after its review": a wait for which the contractor can blame COMPANY, unless a date or a number of days stands beside it.
+_AFTER_REVIEW = re.compile(r"\b(?:after|once|upon|following|on completion of|when|until)\b[^.;]{0,60}\b(?:review|evaluation|assessment|verification)|\b(?:in due course|at a later (?:date|stage|time)|later|shortly|separately)\b|\breviews?\b[^.;]{0,60}\band (?:then )?(?:gives?|answers?|decides?|repl(?:y|ies))\b", re.IGNORECASE)
+_WILL_ANSWER = re.compile(r"\bCOMPANY\b[^.;]{0,60}\b(?:(?:will|shall|is to)\b[^.;]{0,60}\b(?:answer|reply|respond|decide|decision|approval|position|advise|inform|confirm|state)|answers|replies|responds|decides|(?:gives|issues|confirms) (?:its|the|an?) (?:final )?(?:answer|decision|position|approval|reply)|answer follows)\b")
+_WHEN = re.compile(r"\b(?:by|before|on|no later than|not later than) (?:the )?\d{1,2} \w+ \d{4}\b|\b(?:\d+|two|three|five|seven|ten|fourteen|fifteen|twenty|thirty) (?:\w+ )?days?\b|\[[^\[\]]{0,200}COMPANY", re.IGNORECASE)
+NO_DATE = "The letter promises an answer later without a date: "
 _SENT = re.compile(r"\b(?:closed|open|issued|sent|transmitted|delivered)\b", re.IGNORECASE)
 _NOT_SENT = re.compile(r"\b(?:not|to be|yet|unsent|sign|draft\w*|review|cancel\w*|hold|pending|await\w*|approv\w*|intern\w*)\b", re.IGNORECASE)
 RIGHT, INCOMPLETE, WRONG, UNCLEAR = "right", "incomplete", "wrong", "unclear"
@@ -191,8 +196,11 @@ def again(said: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
         faults.append("The AI calls the letter right, but gave back other words than COMPANY's own. Use COMPANY's own letter.")
     if said.get("round_it"):
         faults.append(f"The AI wrote this beside its answer: {said['round_it']}")
-    if ways := ways_to_a_claim(clean(said["letter"])):
+    sentences = re.split(r"(?<=[.!?;])\s+|\n+", clean(said["letter"]))
+    if ways := ways_to_a_claim("\n".join(sentences)):
         faults.append(f"{CLAIM_WAY}{' / '.join(ways)}")
+    if said.get("result") != RIGHT and (waits := [x for x in sentences if _WILL_ANSWER.search(x) and _AFTER_REVIEW.search(x) and not _WHEN.search(x)]):
+        faults.append(f"{NO_DATE}{' / '.join(waits)}")
     if left := re.findall(r"\(\s*S\d{1,3}\b[^()]{0,40}\)", letter):
         faults.append(f"The letter holds {', '.join(dict.fromkeys(left))}. If this is a source mark, take it out.")
     if gone := sorted(n for n in used if n not in listed or listed[n]["found"] == "no"):

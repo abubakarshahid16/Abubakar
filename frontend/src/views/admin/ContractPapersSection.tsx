@@ -18,7 +18,7 @@ type Answer = { items: Paper[]; last: Last | null };
 type Done = { documents: number; still_shown_in?: string[]; last: Last | null };
 
 const GROUPS: { why: Paper["why"]; word: string; hint?: string }[] = [
-  { why: "contract", word: "Contract papers and prices" },
+  { why: "contract", word: "Contract papers and prices", hint: "A drawing, list or query that only has \"Schedule A\" or the like in its name has no tick." },
   { why: "letter", word: "Letters", hint: "A letter that is filed as a query or a CFC has no tick, because the teams may work with it." },
   { why: "unknown", word: "Came with the contract, kind not known", hint: "The app could not tell what these are, and some may be technical papers. Those with a document number probably are, so they have no tick." },
   { why: "file", word: "Merged files that show such papers", hint: "The file itself closes. The papers inside that have no tick stay open." },
