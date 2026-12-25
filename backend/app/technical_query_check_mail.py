@@ -283,7 +283,10 @@ def _said(point: dict[str, Any]) -> str:
 
 def _mark(mark: str) -> str:
     """A mark of the page in the mail: without the step that is done on the page."""
-    return re.sub(r", then approve(?=[.:])", "", _plain(mark))
+    said = re.sub(r", then approve(?=[.:])", "", _plain(mark))
+    for words, plain in _PLAIN_WORDS:
+        said = said.replace(words, plain)
+    return said
 
 
 _SOURCE_MARK = re.compile(r"\bS(\d{1,3})(?=[^\[\]\n]{0,200}\])")
@@ -299,7 +302,8 @@ def _sources(item: dict[str, Any], lines: list[str]) -> list[str]:
             continue
         paper = named.get(c.get("evidence_id")) or {}
         name, place, page = str(paper.get("source_name") or ""), str(paper.get("locator") or ""), str(c.get("pages") or (f"page {c['page']}" if c.get("page") else ""))
-        where = [x for x in (name, f"clause {place}" if place[:1].isdigit() else place, "" if "unknown" in page else page) if x]
+        number = re.match(r"\d+(?:\.\d+)*[a-z]?(?![\w])", place)  # the clause's number, never its first words cut in the middle of a sentence
+        where = [x for x in (name, f"clause {number[0]}" if number else textwrap.shorten(place, 60, placeholder=" \u2026"), "" if "unknown" in page else page) if x]
         if name:
             out[mark] = f"[{mark}] {_plain(', '.join(where))}"
     return [out[m] for m in sorted(out, key=lambda m: int(m[1:]))]
@@ -389,7 +393,7 @@ def open_points(item: dict[str, Any]) -> tuple[list[str], list[str]]:
     if not states & {"current", "unknown"}:
         decide.append("A source of this reply is replaced by a newer revision." if states else "The reply names no source that stands in the library.")
     elif states - {"current"}:
-        check.append("Look whether the papers this reply names are the revisions in use.")
+        check.append(REVISIONS)
     return list(dict.fromkeys(decide)), list(dict.fromkeys(check))
 
 
@@ -397,6 +401,12 @@ def _name(item: dict[str, Any]) -> str:
     return R._header(item.get("ref_display") or item.get("ref_key") or "Technical query", 80)
 
 
+#: True of nearly every reply: in the drawn mail it stands once at the end, not among the sentences to check.
+REVISIONS = "Look whether the papers this reply names are the revisions in use."
+#: The app's own words, said for a person who does not know how it works.
+_PLAIN_WORDS = (("The app only compares words and found no match.", "The app did not find the answer in the letter by itself."),
+                ("code could not tell which contract parts these documents are; an engineer decides.", "The app cannot say which of the two papers ranks higher. An engineer decides."),
+                ("code could not read an order of precedence in the contract documents you may read; that is no proof that there is none.", "The app found no order of precedence in the contract papers; there may still be one."))  # fmt: skip
 NOTES_FOR_YOU, PAPERS = "Notes for you, not for the contractor", "The papers behind the marks"
 
 
@@ -445,7 +455,7 @@ def as_html(kind: str, item: dict[str, Any], made: dict[str, Any], points: list[
     about = technical_query_about.line(item) or str(item.get("title_short") or item.get("subject") or "")
     return technical_query_check_mail_page.page(
         above=ABOVE, kind=kind, name=name, ref_type=str(item.get("ref_type") or "").upper(), about=textwrap.shorten(R._header(about, 5000), 300, placeholder=" \u2026"), due=(said.get("Answer due") or [None])[0],
-        how=said["How to answer"], points=points, check=check, question=said["The question"], paras=made["paras"], version=latest["version"],
+        how=[*said["How to answer"], *([REVISIONS] if REVISIONS in check else [])], points=points, check=[x for x in check if x != REVISIONS], question=said["The question"], paras=made["paras"], version=latest["version"],
         notes=said.get(NOTES_FOR_YOU, []), papers=said.get(PAPERS, []))  # fmt: skip
 
 

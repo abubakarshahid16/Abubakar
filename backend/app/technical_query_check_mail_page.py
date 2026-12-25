@@ -1,8 +1,9 @@
 """THE LOOK OF THE CHECK E-MAIL (owner, 25 Dec 2026: "it can be far improved"): a manager sees at once what is asked of them, what the reply
 decides and why, what the contractor does next, and what is said on cost and time.
 
-Drawn from the same parts as the plain text of the mail (`technical_query_check_mail.sections`): no word of the letter is changed, left out or
-moved; only its own headings are said in a manager's words. Tables and inline styles only, because mail programs drop everything else; no picture is loaded and
+Drawn from the same parts as the plain text of the mail (`technical_query_check_mail.sections`): no word of the letter is changed or left
+out; its own headings are said in a manager's words and its basis stands last. A long question is shortened, and that is said: the engineer
+has two minutes (seven real replies looked at on 25 Dec 2026: the decision stood on the second to the fifth screen). Tables and inline styles only, because mail programs drop everything else; no picture is loaded and
 no link is given. Every word is escaped.
 """
 
@@ -25,10 +26,15 @@ _FONT = "font-family:'Segoe UI',Arial,Helvetica,sans-serif"
 _TEXT = f"{_FONT};font-size:15px;line-height:1.55;color:{_INK};overflow-wrap:anywhere;word-break:break-word"
 #: A name that ends with a point inside a sentence: such an opening is not drawn strong, it may stop before its condition.
 _CUT_SHORT = re.compile(r"\b(?:incl|excl|min|max|approx|co|ltd|dr|mr|ms|eng|[a-z])\.$", re.IGNORECASE)
+#: A source mark that stands alone in its brackets; one with words of its own beside it is left as it is.
+_MARKS = re.compile(r"[ \t]*\[(S\d{1,3}(?:[ ]?[,;][ ]?S\d{1,3})*)\]")
+_LEADS_IN = re.compile(r"(?:\b(?:see|in|by|to|under|and|or|per|from|with|of|on|both|than|against|at)|,)$", re.IGNORECASE)
+#: How a listed line opens when it is a position on cost or time and no action that names a cost.
+_COST_LINE = re.compile(r"(?:no|there (?:is|are) no|(?:the |any |this )?(?:added |extra |additional )?(?:costs?|time|schedule|contract price|change order))\b", re.IGNORECASE)
 _LIMITS = re.compile(r"(?:however|but|only|unless|except|provided|this (?:applies|holds)|if|where)\b", re.IGNORECASE)
 _SENTENCE = re.compile(r"(?<=[.!?])" + NOT_AN_ABBREVIATION + r"[ \t]+(?=[A-Z\u201c\"(])")
 #: "Decide first:" goes, a value's own minus sign stays ("Decide first -5 or -10").
-_DECIDE_FIRST = re.compile(r"^\s*decide(?: this)?,? first(?:\s*[:.](?!\d)\s*|\s*[,\u2013-]\s+)(?=\S)", re.IGNORECASE)
+_DECIDE_FIRST = re.compile(r"^\s*decide(?: this)?,? first(?:,? before the (?:letter|reply) (?:is approved|is sent|goes))?(?:\s*[:.](?!\d)\s*|\s*[,\u2013-]\s+)(?=\S)", re.IGNORECASE)
 #: A question that lost its opening starts with a capital again; never a unit or a symbol ("mm", "pH").
 _OPENS = re.compile(r"(?:does|do|is|are|has|have|shall|should|may|can|will|must|which|what|who|whether|how|when|where|if|the|a|an)\b")
 _KIND = {"TQ": "TECHNICAL QUERY", "CFC": "CONFLICT FINDING CLARIFICATION"}
@@ -67,10 +73,46 @@ def _part(inner: str, top: int = 28) -> str:
     return f'<tr><td style="padding:{top}px 24px 0">{inner}</td></tr>'
 
 
-def _numbered(lines: list[str], colour: str, ground: str) -> str:
+def _sourced(text: str, papers: list[str]) -> str:
+    """A point without its bare marks ("[S13]"), the papers they mean named under it: nobody knows a mark that is explained a page later."""
+    named = {x[1 : x.index("]")]: x[x.index("]") + 1 :].strip() for x in papers if x.startswith("[S") and "]" in x}
+    used: list[str] = []
+
+    def out(m: re.Match[str]) -> str:
+        marks = re.findall(r"S\d+", m[1])
+        if any(k not in named for k in marks):
+            return m[0]
+        if _LEADS_IN.search(text[: m.start()]):  # "see [S2]": the paper is part of the sentence
+            return " " + " and ".join(dict.fromkeys(named[k] for k in marks))
+        used.extend(marks)
+        return ""
+
+    words = _lead(_MARKS.sub(out, text))
+    said = list(dict.fromkeys(named[k] for k in used))
+    return words + "".join(f'<div style="margin-top:4px;font-size:13px;line-height:1.45;color:{_SOFT}">{_e(x)}</div>' for x in said)
+
+
+def _short_question(lines: list[str], most: int = 90) -> list[str]:
+    """The question without what a form's page adds to it, and no longer than a look: a cut is said, and the whole stands in the form."""
+    from .technical_query_about import _E_SIGN, _PAGE_HEAD
+
+    out, words = [], 0
+    for line in lines:
+        bare = " ".join(_PAGE_HEAD.sub(" ", _E_SIGN.sub(" ", line)).split())
+        if not re.search(r"\w", bare):
+            continue
+        said = bare.split()
+        if words + len(said) > most:
+            return [*out, *([" ".join(said[: most - words]) + " \u2026"] if most - words >= 12 or not out else ["\u2026"]), "Shortened here. The whole question stands in the contractor's form."]
+        out.append(bare)
+        words += len(said)
+    return out or lines
+
+
+def _numbered(lines: list[str], colour: str, ground: str, papers: list[str]) -> str:
     rows = "".join(
         f'<tr><td width="28" valign="top" style="padding:14px 0 14px 16px;font-size:16px;font-weight:700;color:{colour}">{n}</td>'
-        f'<td valign="top" style="padding:14px 16px 14px 8px">{_lead(text)}</td></tr>'
+        f'<td valign="top" style="padding:14px 16px 14px 8px">{_sourced(text, papers)}</td></tr>'
         + ("" if n == len(lines) else f'<tr><td colspan="2" style="padding:0 16px"><div style="border-top:1px solid {_LINE}"></div></td></tr>')
         for n, text in enumerate(map(_point, lines), 1))  # fmt: skip
     return f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="{_TEXT};background:{ground};border-radius:8px">{rows}</table>'
@@ -84,12 +126,12 @@ def _small(lines: list[str], numbered: bool) -> str:
 
 
 def _cost_part(para: Any) -> tuple[str, str]:
-    """(the sentences on cost or time that open the paragraph, the rest of it). A numbered action that names a cost stays an action."""
+    """(the sentences on cost or time that open the paragraph, the rest of it). A listed action that names a cost stays an action."""
     from .technical_query_cost import is_open, states
 
-    if para.prefix.strip() or any(r[1] for r in para.runs):
+    if any(r[1] for r in para.runs) or (para.prefix.strip() and not _COST_LINE.match("".join(r[0] for r in para.runs).strip())):
         return "", para.text().strip()
-    said = _SENTENCE.split(para.text().strip())
+    said = _SENTENCE.split("".join(r[0] for r in para.runs).strip())
     n = next((k for k, x in enumerate(said) if not (is_open(x) or states(x))), len(said))
     if n and n < len(said) and (_CUT_SHORT.search(said[n - 1]) or _LIMITS.match(said[n])):
         n = 0  # cut inside a name, or before the condition of the same position: the paragraph stays whole
@@ -117,11 +159,11 @@ def _blocks(paras: list[Any]) -> list[tuple[str, list[Any]]]:
             out.append((title, []))
         elif text.strip():
             out[-1][1].append(para)
-    return [(title, body) for title, body in out if body]
+    return sorted(((title, body) for title, body in out if body), key=lambda x: x[0] == BASIS)  # what it rests on comes last, wherever the letter has it
 
 
 def _letter(paras: list[Any]) -> str:
-    """The reply as the contractor will read it: no word of it changed, left out or moved; its headings are said in a manager's words."""
+    """The reply as the contractor will read it: no word of it changed or left out; its headings are said in a manager's words, its basis stands last."""
     rows = ""
     for title, body in _blocks(paras):
         inner = ""
@@ -129,7 +171,7 @@ def _letter(paras: list[Any]) -> str:
             cost, rest = _cost_part(para) if title == NEXT else ("", "")
             if cost:
                 inner += (f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="{_TEXT};margin:4px 0 12px"><tr><td bgcolor="{_QUIET}" style="background:{_QUIET};'
-                          f'border-radius:8px;padding:12px 14px">{_label(COST)}{_e(cost)}</td></tr></table>')  # fmt: skip
+                          f'border-radius:8px;padding:12px 14px">{_label(COST)}{_e(para.prefix if re.search(r"[0-9]", para.prefix) else "")}{_e(cost)}</td></tr></table>')  # fmt: skip
             small = f"margin:0 0 6px;font-size:13px;line-height:1.5;color:{_SOFT}" if title == BASIS else "margin:0 0 10px"
             if rest or not cost:
                 inner += f'<p style="{small}">{_e(rest) if cost else _words(para)}</p>'
@@ -145,18 +187,20 @@ def page(*, above: str, kind: str, name: str, ref_type: str, about: str, due: st
     when = f'<p style="margin:12px 0 0;font-size:14px;color:#c3d3df">Answer due <span style="font-weight:600;color:#ffffff">{_e(due)}</span></p>' if due else ""
     body = (f'<tr><td style="padding:0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="{_NAVY}" style="{_TEXT};background:{_NAVY};border-radius:10px 10px 0 0"><tr>'
             f'<td style="padding:26px 24px 24px;color:#ffffff"><p style="margin:0;font-size:13px;color:#c3d3df">{_KIND.get(ref_type, "QUERY").capitalize()}</p>'
-            f'<p style="margin:2px 0 0;font-size:26px;line-height:1.25;font-weight:700;word-break:break-word">{_e(name)}</p>'
+            f'<p style="margin:2px 0 0;font-size:22px;line-height:1.25;font-weight:700;word-break:break-word">{_e(name)}</p>'
             f'{f"""<p style="margin:4px 0 0;font-size:16px;line-height:1.4;color:#e6eef4;word-break:break-word">{_e(about)}</p>""" if about else ""}{when}</td></tr></table></td></tr>'
             f'<tr><td bgcolor="{ground}" style="background:{ground};padding:18px 24px"><p style="margin:0 0 4px;font-size:18px;font-weight:700;color:{colour}">{head}</p>'
             f'<p style="margin:0">{_e(how[0])}</p></td></tr>')  # fmt: skip
-    body += _part(_title("The question") + "".join(f'<p style="margin:0 0 8px">{_e(x)}</p>' for x in question))
     if points:
-        body += _part(_title("Decide these points") + _numbered(points, colour, ground))
-    if check:
-        body += _part(_title("Look at these sentences first") + _numbered(check, _NAVY, _QUIET))
+        body += _part(_title("Decide these points") + _numbered(points, colour, ground, papers))
     body += _part(_title(f"The reply (version {version})") + _letter(paras))
+    if check:
+        body += _part(_title("Check these in the reply") + _numbered(check, _NAVY, _QUIET, papers))
+    body += _part(_title("What the contractor asked") + "".join(f'<p style="margin:0 0 8px">{_e(x)}</p>' for x in _short_question(question)))
+    left = " ".join([*notes, *(p.text() for p in paras)])  # a mark that is explained above, or stands nowhere in the mail, needs no line at its end
+    papers = [x for x in papers if re.search(rf"\b{re.escape(x[1 : x.index(']')])}\b", left)] if all(x.startswith("[S") and "]" in x for x in papers) else papers
     if notes or papers:  # in the replies of 25 Dec 2026 these were more than half of the mail: said to be background, and still all there
-        body += _part(f'<div style="background:{_QUIET};border-radius:8px;padding:12px 16px;font-size:14px"><b>End of the reply.</b> The notes and papers below are for you, when you want to check a point.</div>')
+        body += _part(f'<div style="background:{_QUIET};border-radius:8px;padding:12px 16px;font-size:14px"><b>Background.</b> The notes and papers below are for you, when you want to check a point.</div>')
     if notes:
         body += _part(_title("Notes for you, not for the contractor") + _small(notes, True))
     if papers:

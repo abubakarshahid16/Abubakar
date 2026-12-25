@@ -152,7 +152,7 @@ def test_an_open_point_is_said_on_top_and_never_looks_finished(google, monkeypat
     mail = email.message_from_bytes(raw, policy=policy.default)
     page = mail.get_body(("html",)).get_content()
     assert kind == M.READY and mail["Subject"].startswith("Please check") and "Ready for your check" in page and "Write OK" in page
-    assert "Look at these sentences first" in page and "cost or time" in page and "Keep" not in page
+    assert "Check these in the reply" in page and "cost or time" in page and "Keep" not in page
 
 
 def test_older_replies_go_in_small_groups_the_nearest_date_first_and_new_ones_at_once(google, tmp_path, monkeypatch):
@@ -604,9 +604,9 @@ def test_the_look_of_the_mail_keeps_every_word_of_the_letter_in_its_order_and_es
               _para("No added cost or time, because clause 1.2 already asks for this seal."), _para("Next step: send it for review."),
               _para("Information required from the contractor", bold=True), _para("The seal drawing.", "1. "), _para("Basis", bold=True), _para("Schedule X, clause 1.2.", "- ")]  # fmt: skip
     page, text = _drawn(letter, points=["Decide first: which revision stands."])
-    said = ["1 point needs your decision", "1. Is it accepted?", "Which revision stands.", "What we decide and why", "COMPANY accepts plan 53B for pump <b>P-1</b>.", "Plan 11 gives no barrier liquid, see clause 4.2.",
+    said = ["1 point needs your decision", "Which revision stands.", "What we decide and why", "COMPANY accepts plan 53B for pump <b>P-1</b>.", "Plan 11 gives no barrier liquid, see clause 4.2.",
             "The second pump stays as it is.", "What the contractor does next 1. Correct the data sheet.", "2. Fit it at no cost to COMPANY and stop work until then.", "Cost or time is named here No added cost or time, because clause 1.2",
-            "Next step: send it for review.", "What the contractor must send 1. The seal drawing.", "What it rests on - Schedule X, clause 1.2.", "A note.", "[S1] A paper"]  # fmt: skip
+            "Next step: send it for review.", "What the contractor must send 1. The seal drawing.", "What it rests on - Schedule X, clause 1.2.", "1. Is it accepted?", "A note."]  # fmt: skip
     places = [text.index(x) for x in said]
     assert places == sorted(places) and "<b>P-1</b>" not in page and page.count("Cost or time is named here") == 1
     assert "http" not in page and "<img" not in page and "underline" not in page
@@ -650,3 +650,17 @@ def test_a_bold_line_of_the_letter_with_nothing_under_it_is_drawn_and_a_conditio
     page, text = _drawn([_para("Company evaluation", bold=True), _para("The lining is accepted."), _para(line, bold=True), _para("Resolution / instruction", bold=True),
                          _para("No additional cost applies to COMPANY. However, this holds only when the change was notified in time.")])  # fmt: skip
     assert line in text and "Cost or time is named here" not in page and "applies to COMPANY. However, this holds" in text
+
+
+def test_a_point_names_its_paper_in_words_and_a_long_question_is_shortened_with_a_mark():
+    page, text = _drawn([_para("Yes.")], points=["Decide first, before the letter is approved: which height stands [S2]? See [S2, S3]."], notes=["The yard is old [S3]."],
+                        papers=["[S2] Invented plan, page 4", "[S3] Invented list, page 9"], question=["Docusign Envelope ID: AB12CD34-1234-ABCD-9999-ABCDEF123456", "1. " + "word " * 200])  # fmt: skip
+    assert "Which height stands? See Invented plan, page 4 and Invented list, page 9. Invented plan, page 4 " in text and "[S2]" not in text and "[S3] Invented list, page 9" in text
+    assert "Envelope" not in text and text.count("word") == 89 and "\u2026" in text and "The whole question stands in the contractor's form" in text
+
+
+def test_a_listed_cost_line_has_the_cost_title_and_the_basis_stands_last():
+    page, text = _drawn([_para("Company evaluation", bold=True), _para("Yes."), _para("Basis", bold=True), _para("Schedule X.", "- "), _para("Resolution / instruction", bold=True),
+                         _para("The contractor shall fit it at no additional cost to COMPANY.", "- "), _para("No added cost or time applies.", "- ")])  # fmt: skip
+    assert page.count("Cost or time is named here") == 1 and "Cost or time is named here No added cost or time applies." in text
+    assert text.index("shall fit it") < text.index("No added cost") < text.index("What it rests on")
