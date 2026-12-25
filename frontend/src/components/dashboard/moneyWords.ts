@@ -39,9 +39,9 @@ export const LATE_CLAIM = "Ask the contract person before KJO refuses a claim as
 export const moneyTitle = (t: MoneyTerms) => `What protects KJO in this contract of ${dollars(t.price_usd)}`;
 type Late = NonNullable<MoneyTerms["late"]>;
 export const lateTitle = (t: Late) => `If the contractor finishes late, KJO can cut the price by up to ${dollars(t.cap_usd)}`;
-export const lateNote = (t: Late) => `Late means: not ready for start-up tests${t.from_day ? ` on ${year(t.from_day)}` : " on time"}. Each late week adds to the cut, until week ${t.cap_week}. An estimate in whole weeks, on the original price.`;
+export const lateNote = (t: Late) => `Late means: not ready for start-up tests${t.from_day ? ` on ${year(t.from_day)}` : " on time"}. The cut grows each late week and stops growing after week ${t.cap_week}. An estimate in whole weeks, on the original price.`;
 /** What the picture is not: it was read as KJO\u2019s own cost (owner, 25 Dec 2026). */
-export const NOT_OURS = "This is the contractor\u2019s loss, not what a late finish costs KJO: the app does not know KJO\u2019s own loss. If KJO causes a delay, the contractor may ask for more time or money, and no sum is known for that.";
+export const NOT_OURS = "This is what the contractor loses. The app does not know what a late finish costs KJO. If KJO causes a delay, the contractor may ask for more time or money, and no sum is known for that.";
 /** The line's points: where the server named a sum, and where a weekly rate changes; the last one is the limit. */
 export function curveOf(t: Late): Array<{ at: number; value: number; words: string; named: boolean }> {
   const at = new Map<number, { value: number; named: boolean }>(t.steps.map((s) => [s.to_week, { value: s.sum_usd, named: false }]));

@@ -7,7 +7,6 @@ import type { ReactNode } from "react";
 import "./kitStanding.css";
 import "./kitWork.css"; // the colours of the shares
 
-const n = (value: number) => value.toLocaleString("en-US");
 
 export interface Figure { key: string; value: number; name: string; /** What it is made of, each part opening its own list. */ parts: Array<{ key: string; words: string; onOpen: () => void }>; /** Said when it is made of nothing. */ none?: string; /** What moved lately. */ change?: string; tone: "late" | "soon" | "engineer" | "send" }
 

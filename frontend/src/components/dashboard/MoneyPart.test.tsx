@@ -131,7 +131,7 @@ it("answers what a date and a delay mean, in the words of the private file; with
   expect(screen.getByText("We get no more than this.")).toBeVisible();
   expect(screen.getByText(/within 21 days\. Told later, it is lost\./)).toBeVisible();
   expect(screen.getByRole("heading", { name: "If the contractor finishes late, KJO can cut the price by up to US$ 100,000" })).toBeVisible();
-  expect(screen.getByText(/^This is the contractor\u2019s loss, not what a late finish costs KJO/)).toBeVisible();
+  expect(screen.getByText(/^This is what the contractor loses\. The app does not know what a late finish costs KJO\./)).toBeVisible();
   unmount(); answer(MONEY); show();
   await screen.findByText(/^Next important date/);
   expect(screen.queryByText("What it means for KJO")).toBeNull();

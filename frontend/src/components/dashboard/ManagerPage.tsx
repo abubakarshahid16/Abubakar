@@ -45,7 +45,7 @@ export function ManagerBand({ work, today, eyebrow, note, actions, stand = {}, o
           <Whole label="Contractor questions and letters" parts={whole} rows={standing(work, today).map((f) => ({ key: f.key, tone: f.key, value: f.value, name: f.name, change: f.change, parts: f.parts.map((p) => ({ key: p.kind.id, words: p.words, onOpen: () => onOpen(openKind(p.kind, `${p.kind.search ?? "?"}${p.kind.search ? "&" : ""}show=${p.show}`)) })) }))} />
           <p>{busy > 0 ? `Another ${n(busy)} of the open ones ${busy === 1 ? "is" : "are"} still in work. ` : ""}TQ: a technical question. CFC: a conflict the contractor found in the papers.</p>
         </TopTile> : null}
-        {next ? <TopTile title="Next contract deadline"><DaysLeft {...next} go="Open the contract page" /></TopTile> : null}
+        {next ? <TopTile title={"The contractor\u2019s next deadline"}><DaysLeft {...next} go="Open the contract page" /></TopTile> : null}
       </TopTiles> : null}
       {lead ? <p className="kit-band__lead">{lead}</p> : null}
       {children}
