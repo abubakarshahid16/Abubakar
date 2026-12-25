@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from .. import admin as admin_mod
 from .. import admin_access
 from .. import admin_explorer as explorer_mod
+from .. import contract_papers_close
 from .. import doc_router as doc_router_mod
 from .. import errors, live_guard, schemas
 from .. import model_memory as model_memory_mod
@@ -202,6 +203,28 @@ def admin_change_access(body: admin_access.AccessChange,
                         actor: dict | None = Depends(admin_mod.current_admin)):
     """Open or close one paper or many for one team or one person, all in one step. Counts on the next request."""
     return admin_access.change(body, actor)
+
+
+@router.get("/api/admin/contract-papers", response_model=schemas.AdminContractPapers)
+def admin_contract_papers(actor: dict | None = Depends(admin_mod.current_admin)):
+    """The contract papers, prices and letters that a team or a person can open, and the last closing. Reads only."""
+    return contract_papers_close.proposal()
+
+
+@router.post("/api/admin/contract-papers/close", response_model=schemas.AdminContractPapersDone,
+             responses={**schemas.ERRORS_404, **schemas.ERRORS_409, **schemas.ERRORS_422})
+def admin_close_contract_papers(body: contract_papers_close.CloseIn,
+                                actor: dict | None = Depends(admin_mod.current_admin)):
+    """Close exactly these papers to every team and person, in one step."""
+    return contract_papers_close.close(body, actor)
+
+
+@router.post("/api/admin/contract-papers/reopen", response_model=schemas.AdminContractPapersDone,
+             responses={**schemas.ERRORS_409, **schemas.ERRORS_422})
+def admin_reopen_contract_papers(body: contract_papers_close.TakeBackIn,
+                                 actor: dict | None = Depends(admin_mod.current_admin)):
+    """Take the last closing back."""
+    return contract_papers_close.take_back(body, actor)
 
 
 @router.put("/api/admin/users/{user_id}/disciplines", response_model=schemas.AdminUserTeams,

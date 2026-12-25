@@ -76,7 +76,9 @@ UNKNOWN_DOCUMENT = "unknown_document"
 
 ADMIN_ERROR_CODES = frozenset(
     {EMAIL_IN_USE, UNKNOWN_DISCIPLINE, INVALID_EMAIL,
-     CANNOT_DEACTIVATE_SELF, CANNOT_DEACTIVATE_LAST_ADMIN, UNKNOWN_DOCUMENT}
+     CANNOT_DEACTIVATE_SELF, CANNOT_DEACTIVATE_LAST_ADMIN, UNKNOWN_DOCUMENT,
+     "not_one_target", "admin_opens_everything", "unknown_user", "last_system_owner", "owner_role_taken",
+     "nothing_to_take_back", "access_did_not_settle"}
 )
 errors.CLIENT_ERROR_CODES = errors.CLIENT_ERROR_CODES | ADMIN_ERROR_CODES
 errors.ALL_CODES = errors.ALL_CODES | ADMIN_ERROR_CODES

@@ -89,7 +89,17 @@ def _still_shown_in(conn, role: str, ids: list[str]) -> list[dict[str, Any]]:
         "GROUP BY d.id ORDER BY papers DESC, d.filename",
         (json.dumps(ids), role),
     )
-    return [dict(r) for r in rows]
+    out = [dict(r) for r in rows]
+    listed = set(ids)
+    for file in out:
+        inside = conn.execute(
+            f"SELECT document_id FROM document_role_access WHERE role_id = ? AND permission = 'read' AND document_id IN ({_PARTS})",
+            (role, json.dumps([file["document_id"]])),
+        )
+        file["others"] = sum(
+            r[0] != file["document_id"] and r[0] not in listed for r in inside
+        )
+    return out
 
 
 def change(body: AccessChange, actor: dict | None) -> dict[str, Any]:

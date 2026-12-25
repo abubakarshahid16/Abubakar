@@ -318,8 +318,10 @@ def test_closing_a_part_names_the_merged_file_that_still_shows_it(
     ask([whole], True)
     said = ask([one, two], False)
     assert said["still_shown_in"] == [
-        {"document_id": whole, "filename": "paper two.pdf", "papers": 2}
+        {"document_id": whole, "filename": "paper two.pdf", "papers": 2, "others": 0}
     ]
+    ask([two], True)  # the other paper inside is open: closing the file would close it too, and that is said
+    assert [f["others"] for f in ask([one], False)["still_shown_in"]] == [1]
     assert ask([whole], False)["still_shown_in"] == []
     assert _reads(world["plain"]) == {"doc_1"}
     ask([one], True)  # one part alone, then the file is closed: the part closes with it
