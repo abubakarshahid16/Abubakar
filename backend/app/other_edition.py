@@ -147,7 +147,9 @@ def _paper(path: str, document_id: str, _stamp: str | None) -> Words:
     from .db import connect
 
     return words_of(_own_lines(connect().execute(
-        "SELECT page_no, text FROM pages WHERE document_id = ? ORDER BY page_no", (document_id,)).fetchall()))  # fmt: skip
+        "SELECT p.page_no, CASE WHEN p.needs_ocr AND o.text IS NOT NULL THEN o.text ELSE p.text END FROM pages p"
+        " LEFT JOIN page_ocr o ON o.document_id = p.document_id AND o.page_no = p.page_no WHERE p.document_id = ? ORDER BY p.page_no",
+        (document_id,)).fetchall()))  # fmt: skip  # a scanned page keeps its words in page_ocr
 
 
 def _places(q: Words, words: Words) -> list[tuple[int, int]]:
@@ -278,7 +280,7 @@ def beside_sources(rows: list[dict], cited: set[str], readable: frozenset[str]) 
     row without it says nothing. A look that fails leaves the rows as they are, and is logged."""
     from .db import connect
 
-    quoted = [r for r in rows if r.get("id") in cited and r.get("exact_quote")]
+    quoted = [r for r in rows if r.get("id") in cited and r.get("exact_quote") and not r.get("evidence_kind")]  # an AI's reading of a picture is no quote
     if not quoted:
         return
     try:

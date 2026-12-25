@@ -200,3 +200,15 @@ def test_a_source_a_reply_cites_says_what_the_other_edition_says(pair, monkeypat
     monkeypatch.setattr(O, "others", lambda *_a: 1 / 0)
     O.beside_sources(hidden, {"e1"}, frozenset(pair))  # a look that fails never fails the page
     assert "other_edition" not in hidden[0]
+
+
+def test_a_scanned_edition_is_read_from_its_ocr_words(pair):
+    with db.connect() as conn:
+        words = conn.execute("SELECT text FROM pages WHERE document_id = 'doc_old' AND page_no = 2").fetchone()[0]
+        conn.execute("UPDATE pages SET text = '', needs_ocr = 1 WHERE document_id = 'doc_new' AND page_no = 2")
+        conn.execute("INSERT INTO page_ocr (document_id, page_no, text, char_count, engine, model, dpi, box_count, seconds, recognised_at, batch_no)"
+                     " VALUES ('doc_new', 2, ?, 1, 'x', 'x', 1, 1, 1, 'x', 1)", (words,))  # fmt: skip
+    row = {"id": "e1", "document_id": "doc_old", "exact_quote": "3.2 Total dry film thickness shall be at least 75 micrometers for one coat."}
+    reading = {**row, "evidence_kind": "ai_reading"}
+    O.beside_sources([row, reading], {"e1"}, frozenset(pair))
+    assert "the same words stand there (page 2)" in row["other_edition"] and "other_edition" not in reading
