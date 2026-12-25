@@ -689,7 +689,7 @@ CONFLICT_REASON = ("Two design papers contradict each other and an engineer has 
                    "needed, then take the note out.")
 SMALL_AI_REASON = "This reply was written by the earlier, smaller AI and may answer another question: have Claude write it again, or write it yourself."
 WORKING_NOTES_REASON = "This is an old reply with working notes inside the letter: have Claude write it again, or write it yourself."
-CHOICE_REASON = "The letter holds an open place that is COMPANY's to decide: choose text A or text B under the reply, or write the decision there yourself."
+CHOICE_REASON = "The letter holds an open place that is COMPANY's to decide: choose one of the two texts where they stand under the reply, or write the decision there yourself."
 SETTLE_REASON = "COMPANY has a point of its own to settle before this letter goes: see the notes for the engineer, then take the note out."
 #: A check that did not finish is no check passed (independent audit, 23 Dec 2026: this note alone held nothing).
 RULE_NOT_RUN_REASON = ("The check that each contract rule fits this case did not finish, so nothing is shown yet: press Write the reply again, or look at "

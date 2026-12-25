@@ -18,12 +18,17 @@ from .technical_query_reply_format import HEADINGS, NOTES_HEADING, notes_span
 #: What the session writes, and what the reader of the stored letter sees.
 ASKED = "[COMPANY decides {n}]"
 PLACE = "[COMPANY chooses text A or text B of choice {n}]"
-_DECIDES = r"(?:decid|choos|choice|select)"
-#: Any wording of an open place holds approval, asked of the letter without its bold marks: every bracket in which COMPANY decides or a numbered choice
-#: stands, the same words with a number and no bracket, and the app's own place with its bracket taken off.
-_OPEN = re.compile(rf"[\[({{<\u3010][^\])}}>\u3011\n]{{0,80}}?(?:\bCOMPANY\b[^\])}}>\u3011\n]{{0,80}}?\b{_DECIDES}|\bchoice[ \t]*\d)"
-                   rf"|\bCOMPANY(?:'s|\u2019s)?[ \t]+(?:to[ \t]+|will[ \t]+|shall[ \t]+|must[ \t]+|has[ \t]+to[ \t]+)?{_DECIDES}\w*[ \t]*\d\b|\btext[ \t]+A[ \t]+or[ \t]+(?:text[ \t]+)?B\b", re.IGNORECASE)  # fmt: skip
-_PLACE = re.compile(rf"\[\s*(?:COMPANY\b[^\[\]\n]{{0,40}}?\b{_DECIDES}[^\[\]\n]{{0,60}}?|choice[ \t]*)(\d)\s*\]", re.IGNORECASE)
+_DECIDES = r"(?:deci[ds]|choos|choice|select)"
+_MODAL = r"(?:(?:to|will|shall|must|has[ \t]+to)[ \t]+)?"
+#: Any wording of an open place holds approval, asked of the letter without its bold and source marks: a square or curly bracket that names COMPANY or a
+#: numbered choice or decision; a round one that says only that COMPANY decides; the same words with a number and no bracket; the app's own place
+#: with its bracket taken off. What COMPANY decided before ("(as COMPANY decided in its letter 4)") is a sentence like any other.
+_OPEN = re.compile(r"[\[{\u3010][^\[\]{}\u3010\u3011]{0,80}?(?:\bCOMPANY\b|\b(?:choice|decision)\s*\d)"
+                   rf"|\(\s*COMPANY(?:['\u2019]s)?\s+{_MODAL}(?:decides?|chooses?|choice|decision)\b[^()]{{0,30}}\)|\(\s*(?:choice|decision)\s*\d\s*\)"
+                   rf"|\bCOMPANY(?:['\u2019]s)?\s+{_MODAL}(?:decides?|chooses?|choice|decision)\s*[(\[]?\d[)\]]?\s*(?:$|[.;,:])"
+                   r"|\btext\s+A\s+or\s+(?:text\s+)?B\s+of\s+choice\b", re.IGNORECASE | re.MULTILINE)  # fmt: skip
+_SOURCE_MARK = re.compile(r"\[S\d{1,3}\b[^\[\]\n]{0,900}\]", re.IGNORECASE)
+_PLACE = re.compile(rf"\[\s*(?:COMPANY\b[^\[\]\n]{{0,40}}?\b{_DECIDES}[^\[\]\n]{{0,60}}?|(?:choice|decision)[ \t]*)(\d)\s*\]", re.IGNORECASE)
 _LINE = r"^[ \t]{0,8}(?:[-*\u2022][ \t]+)?[*_# \t]{0,10}"
 _TITLE = re.compile(_LINE + r"choice\s*(\d)\b[ \t*_]{0,6}(?:$|[:.\u2013\u2014-])", re.IGNORECASE)
 _FIELD = re.compile(_LINE + r"(?:text[ \t]+)?(question|for[ \t]+(?:text[ \t]+)?[ab]|[ab][ \t]*[:,\u2013-]?[ \t]*(?:evaluation|instruction)|(?:evaluation|instruction)[ \t]+[ab])"
@@ -36,6 +41,7 @@ SETTLED = "- Choice {n} was settled by COMPANY's engineer, text {side}: {questio
 #: A choice the session did not finish: it holds as every point COMPANY settles does, with the words that came.
 UNFINISHED = "- Decide first: choice {n} was not written out in full. {words}"
 BESIDE = "- Decide first: other words stand beside the open place of choice {n}. Read the sentence round it once a text is chosen, then take this note out."
+HALF = "- Decide this first, before the letter is approved: only one of the two boxes still had the open place of choice {n}. Read both boxes together, then take this note out."
 NO_ACTION = "- Decide this first, before the letter is approved: the reply gives the contractor no instruction with text {side}. Add one, or take this note out."
 
 
@@ -192,8 +198,8 @@ def _letter_lines(answer: str) -> tuple[list[str], int, int]:
 
 def open_in(letter: str) -> bool:
     """An open place, or a stored line of a choice that a person's edit let into the letter."""
-    bare = re.sub(r"[*_`]", "", letter or "")
-    return bool(_OPEN.search(bare)) or any(_IN_NOTES.match(x) or _IN_LETTER.match(x) for x in (f"- {line.strip(' -\u2022')}" for line in bare.split("\n")))
+    bare = re.sub(r"[*_`]", "", _SOURCE_MARK.sub("", letter or ""))
+    return bool(_OPEN.search(bare)) or any(_IN_NOTES.match(x) or _IN_LETTER.match(x) for x in ("- " + re.sub(r"^[\s\u2022-]*(?:\(?\w{1,2}[.)]\s+)?", "", line) for line in bare.split("\n")))
 
 
 def is_line(note: str) -> bool:
@@ -235,6 +241,7 @@ def with_pick(answer: str, choice: dict[str, Any], side: str) -> str:
     n, text = choice["n"], choice[side.lower()]
     lines, first, end = _letter_lines(answer)
     kept: list[str] = []
+    filled: set[bool] = set()
     for i, line in enumerate(lines):
         if first <= i < end:
             m = _IN_NOTES.match(line)
@@ -248,7 +255,11 @@ def with_pick(answer: str, choice: dict[str, Any], side: str) -> str:
             continue
         words = [f"- {x}" for x in text["instruction"]] if line.lstrip().startswith("- ") else [text["evaluation"]]
         around = _PLACE.sub(lambda m: "" if int(m.group(1)) == n else m.group(0), line)
+        filled.add(line.lstrip().startswith("- "))
         kept += [*words, *([around.strip()] if re.search(r"\w", around) else [])]
+    words = SETTLED.format(n=n, side=side.upper(), question=choice["question"])
+    if ((choice["b"]["instruction"] or choice["a"]["instruction"]) and len(filled) < 2) or not filled:  # a person took one of the two places out and wrote there
+        kept.insert(kept.index(words) + 1, HALF.format(n=n))
     lines, first, end = _letter_lines("\n".join(kept))
     basis = next((i for i, line in enumerate(lines[:first]) if line.strip() == HEADINGS["contractor"][2]), first)
     other = choice["b" if side.lower() == "a" else "a"]
@@ -267,7 +278,7 @@ def with_pick(answer: str, choice: dict[str, Any], side: str) -> str:
         if papers and i == last:
             out += papers
     box = next((i for i, line in enumerate(out) if line.strip() == HEADINGS["contractor"][1]), None)
-    if box is not None and next((x for x in out[box + 1 :] if x.strip()), "**").startswith("**"):  # nothing is left for the contractor to do
+    if box is not None and next((x for x in out[box + 1 :] if x.strip()), "**").strip() in ("**", HEADINGS["contractor"][2], NOTES_HEADING):  # nothing is left for the contractor to do
         del out[box]
         settled = next(i for i, x in enumerate(out) if x == SETTLED.format(n=n, side=side.upper(), question=choice["question"]))
         out.insert(settled + 1, NO_ACTION.format(side=side.upper()))
@@ -280,6 +291,7 @@ def _marks(latest: dict[str, Any], text: str) -> list[str]:
     from . import technical_query_auto as A
     from . import technical_query_checked as K
     from . import technical_query_reply_checks as RC
+    from . import technical_query_unsupported as US
     from .technical_query_reply_format import letter_part
 
     letter, before = letter_part(text), str(latest.get("answer") or "")
@@ -290,6 +302,8 @@ def _marks(latest: dict[str, Any], text: str) -> list[str]:
         kept = [m for m in kept if not m.startswith((RC.COST_KEPT_MARK, RC.OLD_COST_KEPT_MARK))]
     if not RC.unsourced_positions(letter):
         kept = [m for m in kept if not m.startswith(RC.UNSOURCED_MARK)]
+    if not US.holds(letter):
+        kept = [m for m in kept if not m.startswith(US.MARK_START)]
     if not latest.get("model"):
         was = {K._key(h["bare"]) for h in K._found(letter_part(before), set(), True)}
         kept += [K.AI_COST + h["bare"] for h in K._found(letter, K.checked_sentences(latest), True) if "cost" in h["kinds"] and K._key(h["bare"]) not in was]

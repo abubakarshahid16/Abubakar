@@ -60,7 +60,7 @@ def test_the_letter_holds_the_place_and_the_notes_both_texts(library):  # noqa: 
     assert A.approval_reasons(latest) == [A.CHOICE_REASON]
     with db.connect() as conn:
         conn.execute("UPDATE query_evidence SET evidence_state='verified', supersession_state='current'")
-    with pytest.raises(ValueError, match="choose text A or text B"):
+    with pytest.raises(ValueError, match="choose one of the two texts"):
         TQ.decide(item["id"], "approve", "u1", None, latest["id"], *OWNER, reviewer=True)
 
 
@@ -118,10 +118,22 @@ def test_a_choice_without_a_place_gets_one_and_a_place_without_a_choice_holds(li
     assert "does not accept another plan" in made["answer"]  # the words are not lost
 
 
-@pytest.mark.parametrize("place", ["[COMPANY decides 1]", "[ company chooses 1 ]", "(COMPANY decides later)", "[COMPANY to decide 1]", "COMPANY decides 1", "[COMPANY's choice 1]", "[**COMPANY** shall decide 1]", "{COMPANY decides 1}", "[Choice 1]", "COMPANY chooses text A or text B of choice 1", "- Choice 1, evaluation A: COMPANY accepts it.", "[COMPANY decides", "[COMPANY chooses text A or text B of choice 1]"])
+@pytest.mark.parametrize("place", ["[COMPANY decides 1]", "[ company chooses 1 ]", "(COMPANY decides later)", "[COMPANY to decide 1]", "COMPANY decides 1", "[COMPANY's choice 1]", "[**COMPANY** shall decide 1]", "{COMPANY decides 1}", "[Choice 1]", "[COMPANY decision 1]", "[COMPANY's decision 1]", "[Decision 1]", "COMPANY decides (1)", "COMPANY decides [1].", "[COMPANY\ndecides 1]", "1. Choice 1, evaluation A: Yes.", "COMPANY chooses text A or text B of choice 1", "- Choice 1, evaluation A: COMPANY accepts it.", "[COMPANY decides", "[COMPANY chooses text A or text B of choice 1]"])
 def test_an_open_place_holds_however_it_is_written(place):
     assert A.CHOICE_REASON in A.approval_reasons({"answer": f"**Company evaluation**\n{place}"})
-    assert A.CHOICE_REASON not in A.approval_reasons({"answer": "**Company evaluation**\nCOMPANY decides this against the change."})
+
+
+@pytest.mark.parametrize("words", ["COMPANY decides this against the change.", "Plan 5 is required (COMPANY's materials selection report agrees).", "COMPANY selected 2 pumps for this service.",
+                                   "(COMPANY selected Plan 5)", "The gap stays (as COMPANY decided in TQ-12).", 'It stays [S1 "no change unless COMPANY decides otherwise"].', "COMPANY decides 2 points here."])  # fmt: skip
+def test_an_ordinary_sentence_is_no_open_place(words):
+    assert A.CHOICE_REASON not in A.approval_reasons({"answer": f"**Company evaluation**\n{words}"})
+
+
+def test_a_place_a_person_wrote_over_is_said_when_the_other_one_is_filled(library):  # noqa: F811
+    item = stored(library, reply())
+    text = item["drafts"][-1]["answer"].replace(C.PLACE.format(n=1), "COMPANY accepts another plan [S1].", 1)
+    edited = TQ.add_draft(item["id"], text, [], [], "u1", *OWNER)
+    assert A.SETTLE_REASON in A.approval_reasons(press(edited, "A")["drafts"][-1])
 
 
 def test_two_choices_are_settled_one_by_one(library):  # noqa: F811
