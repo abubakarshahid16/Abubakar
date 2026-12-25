@@ -30,6 +30,7 @@ from . import (
     claude_approved,
     claude_host,
     claude_session,
+    letter_choices,
     letter_reader,
     letter_reply_checks,
     letters,
@@ -104,7 +105,7 @@ How the letter reads
 A busy manager reads it once: short sentences, everyday words, COMPANY and CONTRACTOR as names, never "I" or "we". First one sentence with what COMPANY decides, or with the place where a person puts that decision, then numbered points in the order of the contractor's letter, each with its clause, then what CONTRACTOR does next and by when. A date that no clause sets is COMPANY's to choose: write it as [COMPANY to confirm: 9 December 2031], with its reason in the notes, and set as few such dates as you can. At most 250 words; 350 for five or more points: count them, and take out side detail that the contractor did not ask about. No blame, no polite filler, nothing said twice. Reasons, calculations and what you checked go to the notes.
 
 The choices
-Each choice that belongs to COMPANY's people is one entry of "decide": the question in one short sentence, then what speaks for each side, then the exact words the letter gets if they decide the other way. Always for: cost, time, claims, a waiver, an amendment, an approval of a person or a company, a doubt about a clause, a fact to fill in.
+Each choice that belongs to COMPANY's people is one entry of "decide", for a manager who has one minute. In this order, with exactly these labels: the question in one short sentence of at most 20 words that yes or no answers, ending with "?"; "If yes:" and in at most 15 words what the letter then says or what happens; "If no:" and the same; "For:" and "Against:" with what speaks for each side; "Read first:" when papers have to be read before; then "Text for yes:" and "Text for no:" with the exact words the letter gets, for the way it is not written yet or for both when the place is open. Source marks stand only after "For:", "Against:" and "Read first:". Always for: cost, time, claims, a waiver, an amendment, an approval of a person or a company, a doubt about a clause, a fact to fill in.
 
 The notes
 What COMPANY must know or do inside before the letter goes. At most ten lines with the choices together, the most important first.
@@ -550,7 +551,7 @@ def shown(row: dict[str, Any]) -> dict[str, Any]:
     if now and now["document_id"] == row["document_id"]:
         out["text"] = {
             **{k: now["made"][k] for k in ("subject", "references", "letter", "result", "verdict", "findings", "decide", "notes", "sources", "faults", "blanks")},
-            "version": now["version"], "by_person": bool(now["by_person"]), "made_at": now["made_at"], "made_by": names.get(now["made_by"] or ""),
+            "choices": letter_choices.cut_all(now["made"]["decide"]), "version": now["version"], "by_person": bool(now["by_person"]), "made_at": now["made_at"], "made_by": names.get(now["made_by"] or ""),
             "seconds": now["seconds"], "pages": now["made"].get("pages", 0), "papers": now["made"].get("papers", 0),
             "approved_at": now["approved_at"], "approved_by": names.get(now["approved_by"] or "") or ("a person" if now["approved_at"] else None),
         }  # fmt: skip

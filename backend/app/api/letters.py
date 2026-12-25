@@ -131,6 +131,16 @@ class LetterSourceOut(BaseModel):
     clause_seen: bool
 
 
+class LetterChoiceOut(BaseModel):
+    """One point of `decide`, cut for a quick reader (`letter_choices`): every word of it is in one of these."""
+
+    question: str
+    yes: str | None = None
+    no: str | None = None
+    #: [label, words]: the reasons, the papers to read, the exact words.
+    more: list[list[str]]
+
+
 class LetterTextOut(BaseModel):
     """The AI's letter, to be checked: `letter` with its source marks, and what a person settles before it goes."""
 
@@ -143,6 +153,7 @@ class LetterTextOut(BaseModel):
     verdict: str | None = None
     findings: list[str]
     decide: list[str]
+    choices: list[LetterChoiceOut]
     notes: list[str]
     sources: list[LetterSourceOut]
     faults: list[str]

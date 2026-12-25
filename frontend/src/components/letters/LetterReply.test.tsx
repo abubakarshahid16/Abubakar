@@ -9,7 +9,7 @@ import { LetterReplyPart, WriteTheLetters } from "./LetterReply";
 
 const letter = (more: Partial<Letter> = {}) => ({ letter: "99001-ABCDE-XYZ-L-15", side: "in", state: "No reply yet", document_id: "d15", unread: false, draft: null, replies: [], ...more }) as Letter;
 const TEXT: LetterText = {
-  version: 2, subject: "Site access", references: ["Letter 9"], letter: "COMPANY agrees to the visit [S1].\n\n1. The list is missing [S2].", result: null, verdict: null, findings: [], decide: [], notes: ["Ask the gate [S1]."],
+  version: 2, subject: "Site access", references: ["Letter 9"], letter: "COMPANY agrees to the visit [S1].\n\n1. The list is missing [S2].", result: null, verdict: null, findings: [], decide: [], choices: [], notes: ["Ask the gate [S1]."],
   sources: [{ n: 1, document_id: "c1", name: "Invented Terms", page: 12, clause: "7.1", quote: "visits need a list", found: "yes", clause_seen: true }, { n: 2, document_id: null, name: "", page: 3, clause: "", quote: "x", found: "no", clause_seen: false }],
   faults: [], blanks: [], by_person: false, made_at: "2031-12-20T08:00:00Z", made_by: null, seconds: 120, pages: 14, papers: 3, approved_at: null, approved_by: null,
 };
@@ -61,6 +61,10 @@ it("a source opens its page; one that was not found is said, never a link", asyn
   api.draft.mockImplementation(() => ok(draft()));
   render(<LetterReplyPart letter={letter()} />);
   const text = await screen.findByRole("article", { name: "The reply" });
+  expect(within(text).queryByRole("link")).toBeNull(); // first the letter as the contractor reads it
+  expect(text.textContent).toContain("COMPANY agrees to the visit.");
+  expect(text.textContent).toContain("(source 2 not found)");
+  fireEvent.click(screen.getByLabelText("Show the source of each sentence"));
   expect(within(text).getByRole("link").getAttribute("href")).toBe("/api/documents/c1/original#page=12");
   expect(text.textContent).toContain("(source 2 not found)");
 });
@@ -79,7 +83,7 @@ it("open points hold the approval until a person says they are settled; a blank 
   render(<LetterReplyPart letter={letter()} />);
   expect(await screen.findByText("Fill in (1)")).toBeTruthy();
   expect(screen.getByText("the name")).toBeTruthy();
-  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(screen.queryByRole("checkbox", { name: /I have settled/ })).toBeNull();
   expect(button("Approve the words").disabled).toBe(true);
 });
 
@@ -193,4 +197,16 @@ it("says when the reply went out for a check, for which text, and what came back
   expect(await screen.findByText(/Sent by e-mail for a check on .*, this text\. It asks for a decision\.$/)).toBeTruthy();
   expect(screen.getByText("Ask for the older sheet too.")).toBeTruthy();
   expect(screen.getByText(/It is not known whether .*text 1/)).toBeTruthy();
+});
+
+it("a point for KJO is a question with a line for yes and for no; the reasons stand behind a press", async () => {
+  api.draft.mockImplementation(() => ok(draft({}, { decide: ["x"], choices: [{ question: "Give the training?", yes: "the letter names a day.", no: null, more: [["For", "it was asked twice [S1]."]] }] })));
+  render(<LetterReplyPart letter={letter()} />);
+  const part = (await screen.findByRole("heading", { name: "What KJO decides (1)" })).closest("section")!;
+  const point = within(part).getByRole("listitem");
+  expect(point.textContent).toContain("Give the training?Yes: the letter names a day.");
+  expect(point.textContent).not.toContain("No:");
+  const behind = within(part).getByText("Reasons and exact words").closest("details")!;
+  expect(behind.open).toBe(false);
+  expect(behind.textContent).toContain("For: it was asked twice 1.");
 });

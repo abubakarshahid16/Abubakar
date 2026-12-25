@@ -13,7 +13,7 @@ import { PaperSign } from "../kit/PaperSign";
 import { ReadTheLetters } from "./LetterAsks";
 import { LetterDetail } from "./LetterDetail";
 import { LetterFiles } from "./LetterFiles";
-import { draftWords, WriteTheLetters } from "./LetterReply";
+import { draftWords, hasText, WriteTheLetters } from "./LetterReply";
 import { LettersBand, LettersFirst, LettersPictures } from "./LettersTop";
 import { byUrgency, calmTitle, daysLate, dueDay, FILTERS, finds, initials, KINDS, plural, PROBLEM_WORDS, shows, type LetterFilter } from "./letterWords";
 
@@ -79,8 +79,8 @@ export function LettersList({ start = "open" }: { start?: LetterFilter } = {}) {
               <strong data-testid="letters-count">{plural(rows.length, "letter")}</strong>
               {kind ? <span>{KINDS[kind].name}. <LinkButton tone="action" onClick={() => setKind(null)}>Show every subject</LinkButton></span> : null}
             </ListBar>
-            <ListAndRecord label="The chosen letter"
-              record={picked ? <LetterDetail key={picked.letter} letter={picked} mayChange={data.may_change} onChange={take} onClose={() => close(picked.letter)} /> : null}
+            <ListAndRecord label="The chosen letter" wide={!!picked && hasText(picked)}
+              record={picked ? <LetterDetail key={picked.letter} letter={picked} mayChange={data.may_change} onChange={take} onClose={() => close(picked.letter)} wide={hasText(picked)} /> : null}
               list={rows.length > 0 ? <Stack gap={3}>
                 {ours && marks.length > 0 ? <Small>Your log gives only initials for who has {rows.every(initials) ? "these letters" : "some letters"}{marks.length === 1 ? `: ${marks[0]}` : ""}. The app does not know whose they are.{data.may_change ? " Open a letter to write the name." : ""}</Small> : null}
                 <RecordTable caption="Letters" columns={[{ key: "letter", label: "Letter" }, { key: "due", label: filter === "ours" ? "" : "Reply asked for" }, { key: "status", label: ours ? "Who has it" : "Status" }]}

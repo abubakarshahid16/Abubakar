@@ -84,15 +84,18 @@ def test_a_reply_goes_once_to_the_one_address_with_the_word_file(google, ai):  #
     assert Q.setting("u1")["sent_today"] == 1
 
 
-def test_what_company_decides_stands_on_top(google, ai):  # noqa: F811
-    ai[1][:] = [_said("COMPANY sends them by [COMPANY to fill in: date]. [S1]", decide=["Who pays? For COMPANY: 7.1.9. [S1]"])]
+def test_the_reply_first_then_what_is_decided_with_yes_and_no_and_the_reasons_behind(google, ai):  # noqa: F811
+    ai[1][:] = [_said("COMPANY sends them by [COMPANY to fill in: date]. [S1]", decide=["Does CONTRACTOR pay? If yes: the letter stays as it is. If no: COMPANY pays. For: 7.1.9 says so. [S1]"])]
     _write()
     _on()
     Q.run_once(google.client)
     mail = google.mail()
     text = mail.get_body(("plain",)).get_content()
     assert mail["Subject"].startswith("NEEDS YOUR DECISION")
-    assert text.index("Who pays?") < text.index("COMPANY sends them by") and "Confirm or fill in this place of the letter: [COMPANY to fill in: date]" in text
+    drawn = mail.get_body(("html",)).get_content()
+    for said in (text, drawn):
+        assert [said.index(x) for x in ("COMPANY sends them by", "Does CONTRACTOR pay?", "the letter stays as it is.", "Point 1. For: 7.1.9 says so.")] == sorted(said.index(x) for x in ("COMPANY sends them by", "Does CONTRACTOR pay?", "the letter stays as it is.", "Point 1. For: 7.1.9 says so."))
+    assert "Confirm or fill in this place of the letter: [COMPANY to fill in: date]" in text
     assert "[S1] Invented Schedule, clause 7.1.9, page 1" in text
 
 

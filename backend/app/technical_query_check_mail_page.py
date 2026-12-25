@@ -87,7 +87,9 @@ def _sourced(text: str, papers: list[str]) -> str:
     its paper."""
     used = {m[0] for m in _MARK.finditer(text)}
     said = [x for x in papers if x.startswith("[") and x[1:].split("]")[0] in used]
-    return _lead(text) + "".join(f' <div style="margin-top:4px;font-size:13px;line-height:1.45;color:{_SOFT}">{_e(x)}</div>' for x in said)
+    first, *lines = re.split(r"\n(?=(?:Yes|No): )", text)  # a letter's point: its lines for yes and no
+    text = _lead(first) + "".join(f'<div style="margin-top:6px"><b>{_e(x.partition(":")[0])}:</b>{_e(x.partition(":")[2])}</div>' for x in lines)
+    return text + "".join(f' <div style="margin-top:4px;font-size:13px;line-height:1.45;color:{_SOFT}">{_e(x)}</div>' for x in said)
 
 
 def _short_question(lines: list[str], most: int = 220) -> list[str]:
@@ -186,7 +188,8 @@ def _opening(paras: list[Any], most: int = 60) -> str:
 
 
 def page(*, above: str, kind: str, name: str, ref_type: str, about: str, due: str | None, how: list[str], points: list[str], check: list[str], question: list[str],
-         paras: list[Any], version: int, notes: list[str], papers: list[str], attached: str = FORM) -> str:  # fmt: skip
+         paras: list[Any], version: int, notes: list[str], papers: list[str], attached: str = FORM, behind: list[str] | None = None) -> str:  # fmt: skip
+    """`behind`: a letter. The reply stands first, each point is a question with its lines for yes and no, and the reasons (`behind`) stand in the background."""
     colour, ground = _TONE[kind]
     n = len(points)
     head = f"{n} point{'s' if n != 1 else ''} need{'s' if n == 1 else ''} your decision" if n else "Ready for your check" if kind == "ready" else "Check this before it goes"
@@ -199,18 +202,24 @@ def page(*, above: str, kind: str, name: str, ref_type: str, about: str, due: st
             f'{f"""<p style="margin:4px 0 0;font-size:16px;line-height:1.4;color:#e6eef4;word-break:break-word">{_e(about)}</p>""" if about else ""}{when}</td></tr></table></td></tr>'
             f'<tr><td bgcolor="{ground}" style="background:{ground};padding:18px 24px"><p style="margin:0 0 4px;font-size:18px;font-weight:700;color:{colour}">{head}</p>'
             f'<p style="margin:0">{_e(how[0])}</p></td></tr>')  # fmt: skip
-    if points:
+    whole = _part(_title(f"The reply (version {version})") + _letter(paras))
+    if behind is not None:
+        body += whole + (_part(_title("What KJO decides") + _numbered(points, colour, ground, papers)) if points else "")
+    elif points:
         if opening := _opening(paras):
             body += _part(_title("How our reply opens") + f'<p style="margin:0;padding-left:14px;border-left:3px solid {_LINE}">{_e(opening)}</p><p style="margin:6px 0 0;font-size:13px;color:{_SOFT}">The whole reply stands below.</p>')
         body += _part(_title("Decide these points") + _numbered(points, colour, ground, papers))
-    body += _part(_title(f"The reply (version {version})") + _letter(paras))
+    if behind is None:
+        body += whole
     if check:
         body += _part(_title("Check these in the reply") + _numbered(check, _NAVY, _QUIET, papers))
     body += _part(_title("What the contractor asked") + "".join(f'<p style="margin:0 0 8px">{_e(x)}</p>' for x in _short_question(question)))
-    left = {m[0] for x in (*notes, *(p.text() for p in paras)) for m in _MARK.finditer(x)}  # a paper named under its point is not named again at the end
+    left = {m[0] for x in (*notes, *(behind or []), *(p.text() for p in paras)) for m in _MARK.finditer(x)}  # a paper named under its point is not named again at the end
     papers = [x for x in papers if not x.startswith("[S") or x[1:].split("]")[0] in left]
-    if notes or papers:  # in the replies of 25 Dec 2026 these were more than half of the mail: said to be background, and still all there
+    if notes or papers or behind:  # in the replies of 25 Dec 2026 these were more than half of the mail: said to be background, and still all there
         body += _part(f'<div style="background:{_QUIET};border-radius:8px;padding:12px 16px;font-size:14px"><b>Background.</b> The notes and papers below are for you, when you want to check a point.</div>')
+    if behind:
+        body += _part(_title("Behind the points") + _small(behind, False))
     if notes:
         body += _part(_title("Notes for you, not for the contractor") + _small(notes, True))
     if papers:

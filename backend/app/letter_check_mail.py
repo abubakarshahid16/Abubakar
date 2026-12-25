@@ -31,6 +31,7 @@ import httpx
 from . import (
     ai_words,
     letter_asks,
+    letter_choices,
     letter_reply,
     letter_reply_docx,
     letters,
@@ -107,6 +108,15 @@ def points(row: dict[str, Any], made: dict[str, Any]) -> list[str]:
     return ([MARKED] if marked else []) + list(made["decide"]) + [f"Put right before it goes: {f}" for f in made["faults"]] + [f"Confirm or fill in this place of the letter: {b}" for b in made["blanks"]]
 
 
+def _said(choice: letter_choices.Choice) -> str:
+    """The point in at most three lines: the question, yes, no."""
+    return "\n".join([choice["question"], *(f"{name}: {choice[side]}" for name, side in (("Yes", "yes"), ("No", "no")) if choice[side])])
+
+
+def _behind(n: int, choice: letter_choices.Choice) -> str:
+    return f"Point {n}. " + " ".join(f"{label}: {words}" if label else words for label, words in choice["more"])
+
+
 def _paras(text: str) -> list[R.Para]:
     return R.reply_paragraphs({}, {"letter": {"lines": [[{"t": line}] for line in clean(text).split("\n")]}})
 
@@ -120,7 +130,8 @@ def _papers(made: dict[str, Any], lines: list[str]) -> list[str]:
 def compose(row: dict[str, Any], kept: dict[str, Any], *, to: str, code: str) -> tuple[bytes, str]:
     """The finished message and its kind."""
     made, name = kept["made"], R._header(row["reference"], 80)
-    decide = [ai_words.written(x) for x in points(row, made)]  # what holds the approval in the app is never called ready here
+    cut = letter_choices.cut_all([ai_words.written(x) for x in points(row, made)])  # what holds the approval in the app is never called ready here
+    decide, behind = [_said(c) for c in cut], [_behind(n, c) for n, c in enumerate(cut, 1) if c["more"]]
     notes = [ai_words.written(x) for x in made["notes"]]
     kind = Q.DECIDE if decide else Q.READY
     how = ["Answer this e-mail. " + ("Write what you decide on each point, and anything else that is wrong." if decide else "Write OK if everything is right, or write what is wrong."),
@@ -130,13 +141,13 @@ def compose(row: dict[str, Any], kept: dict[str, Any], *, to: str, code: str) ->
     due = datetime.fromisoformat(row["due"]).strftime("%d %B %Y") if row["due"] and not row["due_doubt"] else None
     paras, subject = _paras(made["letter"]), made["subject"]
     references = [f"Reference: {clean(x)}" for x in made["references"]]
-    papers = _papers(made, [*decide, *notes])
-    parts = [("Decide these points", decide, True), ("How to answer", how, False), ("Answer due", [due] if due else [], False),
-             ("What the contractor asked", question, False), (f"The reply (version {kept['version']})", [subject, *(p.text() for p in paras), *references], False),
+    papers = _papers(made, [*decide, *behind, *notes])
+    parts = [(f"The reply (version {kept['version']})", [subject, *(p.text() for p in paras), *references], False), ("What KJO decides", decide, True),
+             ("How to answer", how, False), ("Answer due", [due] if due else [], False), ("What the contractor asked", question, False), ("Behind the points", behind, False),
              (Q.NOTES_FOR_YOU, notes, True), (Q.PAPERS, papers, False)]  # fmt: skip
     drawn = technical_query_check_mail_page.page(
         above=Q.ABOVE, kind=kind, name=name, ref_type="LETTER", about=textwrap.shorten(R._header(row["subject"] or "", 5000), 300, placeholder=" \u2026"), due=due, how=how, points=decide, check=[],
-        question=question, paras=[*_paras(f"**{subject}**"), *paras, *_paras("\n".join(references))], version=kept["version"], notes=notes, papers=papers, attached=ATTACHED)  # fmt: skip
+        question=question, paras=[*_paras(f"**{subject}**"), *paras, *_paras("\n".join(references))], version=kept["version"], notes=notes, papers=papers, attached=ATTACHED, behind=behind)  # fmt: skip
     message = EmailMessage()
     message["To"] = to
     message["Subject"] = f"{'NEEDS YOUR DECISION' if decide else 'Please check'}: reply to letter {name} [letter check {code}]".replace("=?", " ")
