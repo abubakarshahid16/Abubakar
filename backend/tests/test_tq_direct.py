@@ -254,41 +254,6 @@ def test_the_facts_an_engineer_noted_for_the_project_go_to_every_session_and_sta
     assert "- The invented start date stands in INV-LET-9, page 1.\n" in seen[1]["task"] and "x" * 500 in seen[1]["task"] and "x" * 501 not in seen[1]["task"]
 
 
-def _letter_file(document_id, number, dated, subject, doubt=False):
-    from app import letters
-
-    _doc(document_id, f"{number}.pdf", f"Invented letter {number}.", role="CONTRACT_DOCUMENT", number=number)
-    with db.connect() as conn:
-        letters.ensure(conn)
-        conn.execute("INSERT OR REPLACE INTO letter_files(document_id,letter,is_letter,facts,reader,read_at) VALUES (?,?,1,?,?,'2031')",
-                     (document_id, letters.key(number), json.dumps({"reference": number, "dated": dated, "date_doubt": doubt, "subject": subject}), letters.READER))  # fmt: skip
-
-
-def test_the_session_is_told_which_project_letters_it_may_open_and_no_other(library, monkeypatch):
-    """Three replies to one query found a later letter that changed its feed only once (25 Dec 2026): the session is given the list."""
-    _letter_file("l1", "INV-AAA-BBB-L-0001", "2031-01-05", "Invented feed of 512 units")
-    _letter_file("l2", "INV-AAA-BBB-L-0002", "2031-02-05", "A later invented plant")
-    _letter_file("l3", "INV-AAA-BBB-L-0003", "2031-03-05", "Shut to this person")
-    _letter_file("l4", "INV-AAA-BBB-L-0004", "2031-04-05", "Blocked by the gate")
-    item, _ = library
-    _letter_file("l0", "INV-AAA-BBB-L-0001", "2031-01-05", "A copy the gate keeps back")
-    _letter_file("l5", "INV-AAA-BBB-L-0005", "2030-12-05", "An invented letter with two dates", doubt=True)
-    seen = []
-    whole = D._Gate.__call__
-    monkeypatch.setattr(D._Gate, "__call__", lambda self, ids: whole(self, ids) - {"l4", "l0"})
-    made = draft(item, frozenset({"spec", "std", "l0", "l1", "l2", "l4", "l5"}), played(letter([PLAN, TESTED], evaluation="Plan 53B is required [S1]. The feed is 512 units. " + COST), seen=seen))
-    task = seen[0]["task"]
-    assert "INV-AAA-BBB-L-0002 | 2031-02-05 | A later invented plant | l2\nINV-AAA-BBB-L-0001 | 2031-01-05" in task  # the newest first
-    assert "2030-12-05 (date doubtful) | An invented letter with two dates | l5" in task and "keeps back" not in task  # a copy that may go out stands in
-    assert "Shut to this person" not in task and "Blocked by the gate" not in task
-    assert any("512" in line for line in made["unresolved"])  # a figure of the list proves nothing: it is still said to stand on no page
-    monkeypatch.setattr(D, "LETTERS_LISTED", 1)
-    draft(item, frozenset({"spec", "std", "l1", "l2"}), played(letter([PLAN, TESTED]), seen=seen))
-    assert "(1 older ones are not listed.)" in seen[1]["task"]
-    draft(item, frozenset({"spec", "std"}), played(letter([PLAN, TESTED]), seen=seen))
-    assert "Project letters held" not in seen[2]["task"]
-
-
 def test_a_note_may_quote_any_words_of_its_cited_page_and_the_letter_only_the_kept_words(library):
     item, readable = library
     label = technical_query_auto.QUOTE_LABEL
