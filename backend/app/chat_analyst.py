@@ -414,7 +414,7 @@ def _earlier(conversation_id: str | None, before: str, records: Listed, *, user_
 
 def answer(question: str, *, user_id: str | None, is_admin: bool, allowed: frozenset[str], attachments: frozenset[str] = frozenset(), beside: str | None = None,
            conversation_id: str | None = None, before: str = "", before_papers: frozenset[str] = frozenset(), stop: threading.Event | None = None, tell=None, first=None,
-           with_questions: bool = True, picked: tuple[str, ...] = (), each: bool = False, facts: str = "", seconds: float = SECONDS, run=claude_session.run) -> dict[str, Any] | None:  # fmt: skip
+           with_questions: bool = True, picked: tuple[str, ...] = (), each: bool = False, facts: str | None = None, seconds: float = SECONDS, run=claude_session.run) -> dict[str, Any] | None:  # fmt: skip
     """The answer in chat's own form with `analysis` for the screen; None: it could not be given and the usual ways answer.
     `allowed`: the library papers the person may open; `attachments`: files of questions they may open. `beside`: the question open beside the
     panel. `before`: this conversation so far, already held to what the person may read and the app may have. `with_questions=False`: a page
@@ -471,10 +471,11 @@ def _proven_days(readable: frozenset[str]) -> tuple[str, frozenset[str]]:
     return said, papers
 
 
-def _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, say, run, with_questions=True, seconds=SECONDS, first=None, picked=(), each=False, facts="") -> dict[str, Any] | None:
+def _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, say, run, with_questions=True, seconds=SECONDS, first=None, picked=(), each=False, facts=None) -> dict[str, Any] | None:
     from . import chat_agentic, learned, technical_query_direct
     from .config import settings
 
+    personal = facts is None and with_questions
     alone = with_questions and (bool(picked) or each or (beside is None and of_the_papers_alone(question)))
     picked = tuple(dict.fromkeys(picked))
     may_read = allowed | attachments
@@ -499,8 +500,8 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
     days, days_from = _proven_days(readable)
     behind = records.papers | earlier_papers | before_papers | days_from
     reader.given |= behind
-    # a reading for everybody (`facts`) stands for days and is written in nobody's own way: it is made from the papers alone
-    lessons, their_papers, their_questions, way = learned.beside(question, user_id=user_id, is_admin=is_admin, readable=may_read, files=records.papers) if not facts else ([], frozenset(), frozenset(), "")
+    # a reading for everybody (`facts`, the Analysis Hub) stands for days and is written in nobody's own way: it is made from the papers alone
+    lessons, their_papers, their_questions, way = learned.beside(question, user_id=user_id, is_admin=is_admin, readable=may_read, files=records.papers) if personal else ([], frozenset(), frozenset(), "")
     behind |= their_papers
     reader.given |= their_papers
     today = inbox.today()
@@ -546,8 +547,7 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
         words = SAID_AT_ONCE.get(got.ended)
         return _says(question, words.format(minutes=round(seconds / 60))) if words else None
     say("Checking every quote and number")
-    # a number nobody could prove in an earlier answer is not proven by standing there
-    analysis = checked(got.text, records, reader, task.replace(so_far, _without(so_far, _doubted(conversation_id))) if so_far else task, each=each)
+    analysis = checked(got.text, records, reader, task.replace(so_far, _said_before(conversation_id)) if so_far else task, each=each)
     if analysis is None:
         if first is not None:
             first("")
@@ -574,19 +574,20 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
     return out
 
 
-def _doubted(conversation_id: str | None) -> set[str]:
-    """The numbers that earlier answers of this conversation gave with "check before using"."""
+def _said_before(conversation_id: str | None) -> str:
+    """Of the conversation so far, what can carry a number into the next answer: the person's own words, and quotes code found on their page. An
+    earlier answer proves nothing by itself: its limits, its guesses and what a correction told it stand there too."""
     if not conversation_id:
-        return set()
+        return ""
     with connect() as conn:
-        rows = conn.execute("SELECT payload FROM messages WHERE conversation_id=? AND role='assistant'", (conversation_id,)).fetchall()
-    return {str(n) for r in rows for n in ((json.loads(r["payload"] or "{}").get("analysis") or {}).get("unchecked") or ())}
-
-
-def _without(text: str, numbers: set[str]) -> str:
-    for n in sorted(numbers, key=len, reverse=True):
-        text = re.sub(rf"(?<![\d.,]){re.escape(n)}(?![\d]|[.,]\d)", " ", text)
-    return text
+        rows = conn.execute("SELECT role, text, payload FROM messages WHERE conversation_id=? ORDER BY ordinal", (conversation_id,)).fetchall()
+    said = []
+    for r in rows:
+        if r["role"] == "user":
+            said.append(r["text"] or "")
+        else:
+            said += [str(e.get("quote")) for e in (json.loads(r["payload"] or "{}").get("analysis") or {}).get("evidence") or () if e.get("found")]
+    return " ".join(said)
 
 
 def names_papers(question: str, readable: frozenset[str]) -> bool:

@@ -95,9 +95,25 @@ def test_l3_it_is_still_not_found_in_the_next_answer(answered):
     assert "The header is 47 metres long" in seen[0] and again["analysis"]["unchecked"] == ["47"]
 
 
+@pytest.mark.parametrize("said", [{"limits": "The 47 metres comes from a correction; no paper has it."}, {"decide": {"what": "Fix it.", "who": "The lead of the 47 metres"}},
+                                  {"evidence": [{"n": 1, "document_id": "spec", "page": 1, "clause": "", "quote": "The header is 47 metres long."}]}])  # fmt: skip
+def test_l3_no_part_of_an_earlier_answer_proves_a_number(answered, said):
+    out = ask(said)
+    with db.connect() as conn:
+        for n, (role, text, payload) in enumerate((("user", "How long?", None), ("assistant", out["answer"], out)), 3):
+            conn.execute("INSERT INTO messages(id,conversation_id,ordinal,role,text,payload,created_at) VALUES (?,?,?,?,?,?,'x')", (f"m{n}", answered, n, role, text, payload and json.dumps(payload)))
+    assert "47" in ask({"headline": "The header is 47 metres long."}, conversation_id=answered)["analysis"]["unchecked"]
+
+
+def test_l3_the_persons_own_number_and_a_found_quote_are_no_doubt(answered):
+    with db.connect() as conn:
+        conn.execute("INSERT INTO messages(id,conversation_id,ordinal,role,text,created_at) VALUES ('m3',?,3,'user','And over 47 metres?','x')", (answered,))
+    assert ask({"headline": "Over 47 metres the same."}, conversation_id=answered)["analysis"]["unchecked"] == []
+
+
 def test_l5_the_daily_reading_is_made_without_corrections(answered):
     learned.correct(answered, "m2", RIGHT, user_id="u1", is_admin=True)
-    assert RIGHT not in given(facts="the app's own")[0]
+    assert RIGHT not in given(facts="the app's own")[0] and RIGHT not in given(facts="")[0]
 
 
 def test_a_fault_here_never_ends_the_question(answered, monkeypatch):
