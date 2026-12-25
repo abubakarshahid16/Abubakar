@@ -621,7 +621,7 @@
  },
  "views/DeliverablesView.tsx": {
   "table": 0,
-  "card": 7,
+  "card": 5,
   "notice": 4
  },
  "views/DocumentsView.tsx": {

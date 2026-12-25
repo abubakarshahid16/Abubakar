@@ -259,45 +259,59 @@ def list_items(*, allowed_document_ids: frozenset[str] | None = None) -> list[di
 
 def expected_missing(*, wbs_code: str | None = None,
                      allowed_document_ids: frozenset[str] | None = None) -> list[dict]:
-    """Return configured expected deliverables and their registered status."""
+    """What should be on the deliverables list, and whether it is: the rows a person set up, then what the contract papers this caller
+    may read ask the contractor for (`contract_duties`).
+
+    The second part is worked out at each reading and written nowhere: rows an earlier version stored in `deliverable_expectations`
+    (inferred = 1: any passage of any paper with the word "submit") stay there and are not shown any more."""
     ensure_schema()
-    # r2 S3: an expectation inferred from a document the caller may not read is
-    # not theirs to see, and neither is the status of a deliverable registered
-    # against such a document (the join would otherwise report it).
-    args: list[str] = []
-    join_scope = ""
-    where: list[str] = []
-    if allowed_document_ids is not None:
-        if not allowed_document_ids:
-            return []
-        marks = ",".join("?" for _ in allowed_document_ids)
-        join_scope = f" AND (d.org_wide = 1 OR d.document_id IN ({marks}))"
-        args.extend(sorted(allowed_document_ids))
-        where.append(f"(e.source_document_id IS NULL OR e.source_document_id IN ({marks}))")
-    sql = "SELECT e.*, d.id AS deliverable_id, d.status, s.filename AS source_name, c.title AS source_title FROM deliverable_expectations e " \
-          "LEFT JOIN deliverables d ON d.wbs_code=e.wbs_code AND d.deliverable_type=e.deliverable_type" + join_scope + \
-          " LEFT JOIN documents s ON s.id = e.source_document_id LEFT JOIN document_classification c ON c.document_id = s.id"
-    if allowed_document_ids is not None:
-        args.extend(sorted(allowed_document_ids))
-    if wbs_code:
-        where.append("e.wbs_code = ?"); args.append(wbs_code)
-    if where:
-        sql += " WHERE " + " AND ".join(where)
-    rows = connect().execute(sql, args).fetchall()
-    return [dict(row) | {"state": "registered" if row["deliverable_id"] else "missing", "origin": "inferred" if row["inferred"] else "manual", "asks": _words_of(row)}
-            for row in rows]
+    if allowed_document_ids is not None and not allowed_document_ids:
+        return []
+    # r2 S3: the status of a deliverable registered against a document the caller may not read is not theirs to see
+    listed = list_items(allowed_document_ids=allowed_document_ids)
+    rows = [dict(row) for row in connect().execute(
+        "SELECT id, wbs_code, deliverable_type, title, required FROM deliverable_expectations WHERE inferred = 0"
+        + (" AND wbs_code = ?" if wbs_code else ""), (wbs_code,) if wbs_code else ()).fetchall()]
+    result = []
+    for row in rows:
+        same = next((d for d in listed if (d["wbs_code"], d["deliverable_type"]) == (row["wbs_code"], row["deliverable_type"])), None)
+        result.append(row | _standing(same) | {"origin": "manual"})
+    held = {(d["wbs_code"], d["title"].casefold()): d for d in reversed(listed)}
+    for duty in _duties(allowed_document_ids):
+        if wbs_code and duty["wbs_code"] != wbs_code:
+            continue
+        result.append(duty | _standing(held.get((duty["wbs_code"], duty["title"].casefold()))))
+    return result
 
 
-def _words_of(row) -> str | None:
-    """The sentence a suggestion was read from: a list of 239 "engineering submittal requirement" told nobody what to deliver (walk of
-    24 Dec 2026). None when the paper's text has not been read since the start; never made up."""
-    from .config import settings
+def _standing(item: dict | None) -> dict:
+    return {"deliverable_id": item["id"] if item else None, "status": item["status"] if item else None, "state": "registered" if item else "missing"}
 
-    if not row["inferred"]:
-        return None
-    asked = _asked.get((str(settings.db_path), row["source_document_id"]), (None, []))[1]
-    same = [a for a in asked if a[0] == row["wbs_code"] and a[1] == row["deliverable_type"]]
-    return next((a[3] for a in reversed(same) if a[2] == row["source_page"]), None)
+
+def _duties(allowed_document_ids: frozenset[str] | None) -> list[dict]:
+    """The contract papers' own demands, one row each: the same sentence in two papers (a merged file, a later revision) is one demand,
+    shown once from the first of them."""
+    asked = {document_id: found for document_id, found in _asked_now(allowed_document_ids).items() if found}
+    names = {}
+    for at in range(0, len(asked), 400):
+        batch = list(asked)[at : at + 400]
+        names |= {r[0]: (r[1], r[2]) for r in connect().execute(
+            "SELECT d.id, d.filename, c.title FROM documents d LEFT JOIN document_classification c ON c.document_id = d.id"
+            f" WHERE d.id IN ({','.join('?' for _ in batch)})", batch)}
+    rows, seen = [], set()
+    for document_id, found in asked.items():
+        filename, title = names.get(document_id, (None, None))
+        for code, page, thing, kind, when, sentence in found:
+            words = " ".join(sentence.casefold().split())
+            if words in seen:
+                continue
+            seen.add(words)
+            rows.append({
+                "id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"{document_id}|{page}|{words}")), "wbs_code": code, "deliverable_type": kind,
+                "title": thing, "required": True, "origin": "inferred", "source_document_id": document_id, "source_name": filename,
+                "source_title": title, "source_page": page, "asks": sentence, "by_when": when,
+            })
+    return rows
 
 
 def configure_expectation(payload: dict) -> dict:
@@ -311,22 +325,23 @@ def configure_expectation(payload: dict) -> dict:
     return item
 
 
-#: WBS code, kind of deliverable, page, and the sentence that asks for it.
-Asked = tuple[str, str, int | None, str]
+#: number of the section (or "page 7" where the passage has none), page, the paper asked for, its kind, the words that say by when, the sentence
+Asked = tuple[str, int | None, str, str, str | None, str]
 
-#: (database, paper) -> (its text's mark, what its passages ask for): read again only when the paper's text changed. Reading the whole
+#: (database, paper) -> (its text's mark, what it asks the contractor for): read again only when the paper's text changed. Reading the whole
 #: library's text at every opening of the page took seconds, and more with every paper (24 Dec 2026).
 _asked: dict[tuple[str, str], tuple[tuple, list[Asked]]] = {}
 
 
 def read_ahead() -> None:
-    """What every paper asks for, read once after a start, so the first opening of the page does not wait (6 to 9 seconds in the live
-    app, 24 Dec 2026). Reads only: the expectations themselves are written when the page is opened, from the papers its reader may open."""
+    """What every contract paper asks for, read once after a start, so the first opening of the page does not wait (6 to 9 seconds in the live
+    app, 24 Dec 2026). Reads only."""
     _asked_now(None)
 
 
 def _asked_now(allowed_document_ids: frozenset[str] | None) -> dict[str, list[Asked]]:
-    """paper -> what its passages ask for, in the order of the papers; only a paper whose text changed is read again."""
+    """contract paper -> what it asks the contractor for, in the order of the papers; only a paper whose text changed is read again. A
+    paper that a later one replaced asks for nothing any more."""
     from . import helper_process
     from .config import settings
 
@@ -337,7 +352,9 @@ def _asked_now(allowed_document_ids: frozenset[str] | None) -> dict[str, list[As
             # a paper's passages are always written anew all together, so the last one's row says whether they were (counting all of
             # them read 1,343,450 index entries at each opening, 24 Dec 2026: about a second)
             "SELECT d.id, d.chunk_signature, (SELECT c.rowid FROM chunks c WHERE c.document_id = d.id ORDER BY c.ordinal DESC LIMIT 1) AS last_row"
-            " FROM documents d WHERE d.status IN ('ready','partially_searchable') ORDER BY d.id"
+            " FROM documents d JOIN document_classification k ON k.document_id = d.id"
+            " WHERE d.status IN ('ready','partially_searchable') AND k.document_role = 'CONTRACT_DOCUMENT' AND k.superseded_by IS NULL"
+            " ORDER BY d.id"
         )
         if allowed_document_ids is None or r[0] in allowed_document_ids
     }
@@ -350,73 +367,25 @@ def _asked_now(allowed_document_ids: frozenset[str] | None) -> dict[str, list[As
     return {document_id: _asked[(base, document_id)][1] for document_id in papers}
 
 
-def infer_expectations(*, allowed_document_ids: frozenset[str] | None = None) -> list[dict]:
-    """Infer expected deliverables from requirement passages using claim text."""
-    ensure_schema()
-    conn = connect()
-    wanted: dict[tuple[str, str], tuple[str, int | None]] = {}  # the last passage that asks for it is its source, as before
-    for document_id, asked in _asked_now(allowed_document_ids).items():
-        for wbs_code, deliverable_type, page, _ in asked:
-            wanted[(wbs_code, deliverable_type)] = (document_id, page)
-    held = {
-        (r[0], r[1]): (r[2], r[3], r[4])
-        for r in conn.execute("SELECT wbs_code, deliverable_type, inferred, source_document_id, source_page FROM deliverable_expectations")
-    }
-    items = [
-        {"wbs_code": code, "deliverable_type": kind, "title": f"Inferred {kind} requirement", "required": 1, "inferred": 1,
-         "source_document_id": document_id, "source_page": page, "id": str(uuid.uuid4()), "created_at": _now()}
-        for (code, kind), (document_id, page) in wanted.items()
-    ]  # fmt: skip
-    new = [i for i in items if held.get((i["wbs_code"], i["deliverable_type"])) != (1, i["source_document_id"], i["source_page"])]
-    if new:
-        with conn:
-            conn.executemany(
-                "INSERT INTO deliverable_expectations(id,wbs_code,deliverable_type,title,required,inferred,source_document_id,source_page,created_at)"
-                " VALUES (:id,:wbs_code,:deliverable_type,:title,:required,:inferred,:source_document_id,:source_page,:created_at)"
-                " ON CONFLICT(wbs_code,deliverable_type) DO UPDATE SET inferred=1, source_document_id=excluded.source_document_id,"
-                " source_page=excluded.source_page",
-                new,
-            )
-    return items
-
-
 #: papers read in one go: few enough that a page which needs the look-up process meanwhile gets its turn
 READ_AT_ONCE = 50
 
 
-#: A longer sentence is cut with a mark; the paper and page stand beside it.
-_SENTENCE = 240
-
-
-def _asking(text: str) -> str:
-    """The sentence of a passage that asks for something to be submitted: the one that also names the section, else the first."""
-    import re
-
-    flat = " ".join(text.split())
-    said = [s for s in re.split(r"(?<=[.;:])\s+(?=[A-Z(\d])", flat) if re.search(r"submit|submission|deliverable", s, re.I)]
-    best = next((s for s in said if re.search(r"\b(?:WBS|package|section)\s*\d", s, re.I)), said[0] if said else flat)
-    return best if len(best) <= _SENTENCE else best[:_SENTENCE].rsplit(" ", 1)[0] + " …"
-
-
 def read_asked(document_ids: list[str]) -> dict[str, list[Asked]]:
-    """paper -> (WBS code, kind of deliverable, page, the asking sentence) of each passage that asks for one, in reading order (in the look-up process
-    when the server asks)."""
+    """paper -> what it asks the contractor for, in reading order (in the look-up process when the server asks)."""
     import re
+
+    from . import contract_duties
 
     marks = ",".join("?" for _ in document_ids)
     rows = connect().execute(
-        f"SELECT document_id, page_start, text FROM chunks WHERE document_id IN ({marks})"
-        " AND (lower(text) LIKE '%submit%' OR lower(text) LIKE '%deliverable%') ORDER BY document_id, ordinal",
-        document_ids,
+        f"SELECT document_id, page_start, section, text FROM chunks WHERE document_id IN ({marks}) ORDER BY document_id, ordinal", document_ids
     ).fetchall()
     found: dict[str, list[Asked]] = {}
     for row in rows:
-        wbs = re.search(r"\b(?:WBS|package|section)\s*([0-9]+(?:\.[0-9]+)+)", row["text"], re.I)
-        if not wbs:
-            continue
-        lowered = row["text"].lower()
-        kind = "drawing" if "drawing" in lowered else "report" if "report" in lowered else "engineering submittal"
-        found.setdefault(row["document_id"], []).append((wbs.group(1), kind, row["page_start"], _asking(row["text"])))
+        number = re.search(r"\d+(?:\.\d+)*", row["section"] or "")
+        code = number[0] if number else f"page {row['page_start']}"
+        found.setdefault(row["document_id"], []).extend((code, row["page_start"], *duty) for duty in contract_duties.read(row["text"]))
     return found
 
 

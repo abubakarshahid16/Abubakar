@@ -1150,7 +1150,9 @@ export interface ReviewBaselineRule { id: string; submittal_doc_type: string | n
 export interface BaselineSelection { document_id: string; rule_id: string | null; automatic: boolean; }
 export interface ExpectedDeliverable { id: string; wbs_code: string; deliverable_type: string; title: string; required: boolean; deliverable_id: string | null; status: DeliverableStatus | null; state: "registered" | "missing"; origin: "manual" | "inferred"; source_document_id?: string | null; source_name?: string | null; source_page?: number | null; source_title?: string | null;
   /** The sentence of the paper that asks for it; null when it is not known. */
-  asks?: string | null; }
+  asks?: string | null;
+  /** The paper's own words that say by when; null when the sentence gives none. */
+  by_when?: string | null; }
 export type RiskType = "schedule" | "review" | "dependency" | "compliance";
 export interface Risk { id: string; risk_type: RiskType; title: string; description: string; severity: string; status: string; deliverable_id: string | null; document_id: string | null; owner_user_id: string | null; due_date: string | null; source_finding_id: string | null; created_at: string; updated_at: string; finding_count?: number; }
 // One page of the register and the total it is a page of (order 88a).

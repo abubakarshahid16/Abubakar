@@ -49,7 +49,7 @@ describe("the Deliverables panels are independent", () => {
     expectedList.mockImplementation(never);
     render(<DeliverablesView />);
     expect(await screen.findByText("Pump datasheet")).toBeInTheDocument();
-    expect(screen.getByText("Loading expected deliverables…")).toBeInTheDocument();
+    expect(screen.getByText("Reading the contract papers…")).toBeInTheDocument();
   });
 
   it("shows a failed risk register as its own error and still shows the register", async () => {

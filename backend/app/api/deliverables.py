@@ -49,7 +49,6 @@ def expected_deliverables(
     offset: int = offset_param(),
     scope: access.AccessScope = Depends(access.current_scope),
 ):
-    deliverables_mod.infer_expectations(allowed_document_ids=scope.allowed_document_ids)
     return page_body(
         "deliverables",
         deliverables_mod.expected_missing(

@@ -2307,6 +2307,8 @@ class ExpectedDeliverable(BaseModel):
     source_title: str | None = None
     #: the sentence of the paper that asks for it; null when it is not known
     asks: str | None = None
+    #: the paper's own words that say by when ("within ten days after the award"); null when the sentence gives none
+    by_when: str | None = None
 
 
 class ExpectedDeliverableList(ListPage):

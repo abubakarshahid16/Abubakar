@@ -4,7 +4,7 @@
  * yet." once showed together, which states both "it failed" and "there are
  * none".
  */
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { NEW_LOOK } from "../look";
@@ -12,18 +12,22 @@ import { DeliverablesView } from "./DeliverablesView";
 
 const list = vi.fn();
 const expected = vi.fn();
+const create = vi.fn();
+const update = vi.fn();
 const ok = (data: unknown) => Promise.resolve({ ok: true, data });
 vi.mock("../api/client", () => ({
   deliverables: {
     list: () => list(),
     alerts: () => ok({ alerts: [] }),
     expected: () => expected(),
+    create: (body: unknown) => create(body),
+    update: (id: string, body: unknown) => update(id, body),
   },
   management: { escalationRules: () => ok({ rules: [] }) },
   risks: { list: () => ok({ risks: [] }) },
 }));
 
-beforeEach(() => { list.mockReset(); expected.mockReset(); expected.mockResolvedValue({ ok: true, data: { deliverables: [] } }); });
+beforeEach(() => { list.mockReset(); create.mockReset(); update.mockReset(); expected.mockReset(); expected.mockResolvedValue({ ok: true, data: { deliverables: [] } }); });
 
 describe("the WBS register", () => {
   it("says the register could not be loaded, and never that nothing is registered", async () => {
@@ -55,32 +59,44 @@ describe("the WBS register", () => {
 });
 
 
-describe("V2: an inferred expectation is named by its source", () => {
+describe("what the contract asks for", () => {
   const row = (over: object) => ({
-    id: "e1", wbs_code: "1.2", deliverable_type: "report", title: "Inferred report requirement", required: true,
-    deliverable_id: null, status: null, state: "missing", origin: "inferred", ...over,
+    id: "e1", wbs_code: "1.2", deliverable_type: "report", title: "Weld report", required: true, deliverable_id: null, status: null, state: "missing",
+    origin: "inferred", source_document_id: "d-1", source_name: "scan-7.pdf", source_title: "Fence contract", source_page: 7,
+    asks: "Contractor shall submit the weld report monthly.", by_when: "monthly", ...over,
   });
-  it("shows the source file and page, and says when the page was not recorded; never the word null", async () => {
+  it("names the paper owed, by when, the sentence, and the page it stands on; never the word null", async () => {
     list.mockResolvedValue({ ok: true, data: { deliverables: [] } });
-    expected.mockResolvedValue({ ok: true, data: { deliverables: [
-      row({ source_name: "spec-a.pdf", source_page: 7 }),
-      row({ id: "e2", wbs_code: "1.3", source_name: "spec-b.pdf", source_page: null }),
-    ] } });
+    expected.mockResolvedValue({ ok: true, data: { deliverables: [row({}), row({ id: "e2", title: "Paint log", source_title: null, source_page: null, by_when: null })] } });
     render(<DeliverablesView />);
-    const part = await screen.findByRole("region", { name: "Expected deliverables" });
-    await waitFor(() => expect(part).toHaveTextContent(/from spec-a\.pdf, page 7/));
-    expect(part).toHaveTextContent(/from spec-b\.pdf, page not recorded/);
+    const part = await screen.findByRole("region", { name: "What the contract asks for" });
+    expect(await within(part).findByText("Contractor shall submit the weld report monthly.", { selector: "[data-testid=asked-row]:first-child p" })).toBeInTheDocument();
+    expect(within(part).getByRole("button", { name: "Fence contract, page 7" })).toBeInTheDocument();
+    expect(within(part).getByRole("button", { name: "scan-7.pdf" })).toBeInTheDocument();
     expect(part).not.toHaveTextContent(/\bnull\b/);
   });
-  it("says what is asked for in the paper's own sentence, and links to the paper by its title", async () => {
+  it("one press puts it on the list with its contract paper, and it is no longer asked for", async () => {
     list.mockResolvedValue({ ok: true, data: { deliverables: [] } });
-    expected.mockResolvedValue({ ok: true, data: { deliverables: [
-      row({ source_document_id: "d-1", source_name: "scan-7.pdf", source_title: "Inspection rules", source_page: 7, asks: "Section 1.2 weld reports shall be submitted monthly." }),
-    ] } });
+    expected.mockResolvedValue({ ok: true, data: { deliverables: [row({})] } });
+    create.mockResolvedValue({ ok: true, data: { id: "n1", wbs_code: "1.2", title: "Weld report", deliverable_type: "report", revision: "0", status: "planned", due_date: null, document_id: "d-1" } });
     render(<DeliverablesView />);
-    expect(await screen.findByText("Section 1.2 weld reports shall be submitted monthly.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Inspection rules" })).toHaveAttribute("href", "/documents?open=d-1");
-    expect(screen.queryByText("Report requirement")).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "Add Weld report to my list" }));
+    expect(await screen.findByTestId("deliverable-row")).toHaveTextContent("Weld report");
+    expect(create).toHaveBeenCalledWith({ wbs_code: "1.2", title: "Weld report", deliverable_type: "report", document_id: "d-1" });
+    expect(screen.queryByTestId("asked-row")).toBeNull();
+    expect(screen.getByTestId("asked-count")).toHaveTextContent("The one we found is on your list.");
+  });
+  it("a due date is saved when it is given on the item itself", async () => {
+    list.mockResolvedValue({ ok: true, data: { deliverables: [{ id: "n1", wbs_code: "1.2", title: "Weld report", deliverable_type: "report", revision: "0", status: "planned", due_date: null }] } });
+    update.mockResolvedValue({ ok: true, data: { id: "n1", wbs_code: "1.2", title: "Weld report", deliverable_type: "report", revision: "0", status: "planned", due_date: "2031-03-04" } });
+    render(<DeliverablesView />);
+    const due = await screen.findByLabelText("Due date for Weld report");
+    fireEvent.blur(due);
+    expect(update).not.toHaveBeenCalled();
+    fireEvent.change(due, { target: { value: "2031-03-04" } });
+    fireEvent.blur(due);
+    await waitFor(() => expect(screen.getByLabelText("Due date for Weld report")).toHaveValue("2031-03-04"));
+    expect(update).toHaveBeenCalledWith("n1", { due_date: "2031-03-04" });
   });
 });
 
@@ -88,16 +104,11 @@ describe("everyday words and the late count (lead-4, 26 Nov 2026)", () => {
   const item = (status: string, due_date: string | null) => ({ status, due_date }) as never;
   it("late is past the due date, over the open items with a due date; with none it is not counted", async () => {
     const { deliverablesSummary } = await import("./DeliverablesView");
-    expect(deliverablesSummary([], [])).toBe("No deliverable is listed yet: add the first one below.");
+    expect(deliverablesSummary([], [])).toBe("No deliverable is listed yet. Below stands what the contract asks for.");
     expect(deliverablesSummary([item("submitted", null)], [])).toBe("1 deliverable listed; late: not counted, none open has a due date.");
     // due today (days_overdue 0) is not late; an approved item is not in the boundary
     expect(deliverablesSummary([item("submitted", "2026-11-20"), item("planned", "2026-11-26"), item("approved", "2026-01-01")],
       [{ days_overdue: 6 }, { days_overdue: 0 }])).toBe("3 deliverables listed; 1 late, of 2 open with a due date.");
-  });
-  it("an AI-suggested title loses the word 'Inferred' on screen", async () => {
-    const { expectedTitle } = await import("./DeliverablesView");
-    expect(expectedTitle("Inferred drawing requirement")).toBe("Drawing requirement");
-    expect(expectedTitle("Pump datasheet")).toBe("Pump datasheet");
   });
   it("a replaced deliverable reads in everyday words; the stored value is unchanged", async () => {
     const { statusWords } = await import("./DeliverablesView");

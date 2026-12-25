@@ -54,14 +54,16 @@ def test_a_caller_with_a_grant_and_the_admin_can_still_use_it(world):
 def test_an_expectation_inferred_from_a_hidden_document_is_not_returned(world):
     deliverables.configure_expectation({"wbs_code": "2.1", "deliverable_type": "report",
                                         "title": "Manual", "required": 1})
-    deliverables.configure_expectation({"wbs_code": "9.9", "deliverable_type": "drawing",
-                                        "title": "Inferred from the standard", "required": 1,
-                                        "inferred": 1, "source_document_id": "doc_std"})
+    with connect() as conn:
+        conn.execute("INSERT INTO document_classification (document_id, document_role, suggested_by) VALUES ('doc_std', 'CONTRACT_DOCUMENT', 'user')"
+                     " ON CONFLICT(document_id) DO UPDATE SET document_role = excluded.document_role")
+        conn.execute("INSERT INTO chunks (id, document_id, filename, ordinal, page_start, page_end, section, text, token_count, content_hash,"
+                     " retrievable) VALUES ('asks', 'doc_std', 'f', 99, 3, 3, '9.9', 'Contractor shall submit a fence drawing.', 5, 'h', 1)")
     titles = lambda user: {d["title"] for d in world.get(  # noqa: E731
         "/api/deliverables/expected", headers=h(user)).json()["deliverables"]}
     assert titles("u_sub") == {"Manual"}
-    assert titles("u_full") == {"Manual", "Inferred from the standard"}
-    assert titles("u_admin") == {"Manual", "Inferred from the standard"}
+    assert titles("u_full") == {"Manual", "Fence drawing"}
+    assert titles("u_admin") == {"Manual", "Fence drawing"}
 
 
 def test_the_expectation_status_does_not_reveal_a_hidden_deliverable(world):

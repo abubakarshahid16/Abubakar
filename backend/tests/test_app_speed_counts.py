@@ -248,13 +248,19 @@ def _text(conn, doc: str, ordinal: int, text: str) -> None:
         )
 
 
+def _contract(conn, *docs: str) -> None:
+    with conn:
+        conn.executemany("INSERT INTO document_classification (document_id, document_role, suggested_by) VALUES (?, 'CONTRACT_DOCUMENT', 'user')", [(d,) for d in docs])
+
+
 def test_expected_deliverables_are_read_from_a_paper_once(conn, monkeypatch):
     from app import deliverables
 
     _write(conn, "a", 0)
     _write(conn, "b", 0)
-    _text(conn, "a", 7, "WBS 1.2 shall submit a drawing.")
-    _text(conn, "b", 8, "Section 3.4: submit a report. ")
+    _contract(conn, "a", "b")
+    _text(conn, "a", 7, "Contractor shall submit a fence drawing.")
+    _text(conn, "b", 8, "Contractor shall submit a paint report. ")
     read, real = [], deliverables.read_asked
 
     def read_asked(document_ids):
@@ -264,27 +270,21 @@ def test_expected_deliverables_are_read_from_a_paper_once(conn, monkeypatch):
     monkeypatch.setattr(deliverables, "read_asked", read_asked)
 
     def rows(scope):
-        deliverables.infer_expectations(allowed_document_ids=frozenset(scope))
-        return sorted(
-            (
-                r["wbs_code"],
-                r["deliverable_type"],
-                r["source_document_id"],
-                r["source_page"],
-            )
+        return [
+            (r["title"], r["source_document_id"], r["source_page"])
             for r in deliverables.expected_missing(
                 allowed_document_ids=frozenset(scope)
             )
-        )
+        ]
 
-    both = [("1.2", "drawing", "a", 7), ("3.4", "report", "b", 8)]
+    both = [("Fence drawing", "a", 7), ("Paint report", "b", 8)]
     assert rows({"a", "b"}) == both and read == ["a", "b"]
-    writes = conn.total_changes
+    writes = conn.total_changes  # after the tables stand
     assert rows({"a", "b"}) == both and read == ["a", "b"]
-    assert conn.total_changes == writes, "nothing changed, nothing is written"
+    assert conn.total_changes == writes, "nothing is written"
     assert rows({"a"}) == both[:1] and rows(set()) == []
-    _text(conn, "b", 9, "WBS 5.6 deliverable: a drawing")
-    assert rows({"a", "b"}) == [*both, ("5.6", "drawing", "b", 9)] and read[2:] == ["b"]
+    _text(conn, "b", 9, "Contractor shall submit a gate drawing.")
+    assert rows({"a", "b"}) == [*both, ("Gate drawing", "b", 9)] and read[2:] == ["b"]
 
 
 def test_what_papers_ask_for_is_read_ahead_after_a_start_and_nothing_is_written(
@@ -296,8 +296,9 @@ def test_what_papers_ask_for_is_read_ahead_after_a_start_and_nothing_is_written(
     monkeypatch.setattr(settings, "startup_warmup", True)
     _write(conn, "a", 0)
     _write(conn, "b", 0)
-    _text(conn, "a", 7, "WBS 1.2 shall submit a drawing.")
-    _text(conn, "b", 8, "Section 3.4: submit a report. ")
+    _contract(conn, "a", "b")
+    _text(conn, "a", 7, "Contractor shall submit a fence drawing.")
+    _text(conn, "b", 8, "Contractor shall submit a paint report. ")
     monkeypatch.setattr(deliverables, "READ_AT_ONCE", 1)
     before = list(conn.iterdump())
     names = [name for name, _step in warmup.STEPS]
@@ -310,8 +311,8 @@ def test_what_papers_ask_for_is_read_ahead_after_a_start_and_nothing_is_written(
         raise AssertionError("read again at the first opening")
 
     monkeypatch.setattr(deliverables, "read_asked", not_again)
-    found = deliverables.infer_expectations(allowed_document_ids=frozenset({"b"}))
-    assert [(i["wbs_code"], i["source_document_id"]) for i in found] == [("3.4", "b")]
+    found = deliverables.expected_missing(allowed_document_ids=frozenset({"b"}))
+    assert [(i["title"], i["source_document_id"]) for i in found] == [("Paint report", "b")]
 
 
 def test_a_paper_taken_out_of_the_index_takes_its_number_with_it(conn):
@@ -396,14 +397,15 @@ def test_a_paper_whose_passages_were_written_anew_is_read_again(conn, monkeypatc
     from app import deliverables
 
     _write(conn, "a", 0)
-    _text(conn, "a", 7, "WBS 1.2 shall submit a drawing.")
+    _contract(conn, "a")
+    _text(conn, "a", 7, "Contractor shall submit a fence drawing.")
     scope = frozenset({"a"})
-    assert [i["wbs_code"] for i in deliverables.infer_expectations(allowed_document_ids=scope)] == ["1.2"]
+    assert [i["title"] for i in deliverables.expected_missing(allowed_document_ids=scope)] == ["Fence drawing"]
     with conn:
         conn.execute("DELETE FROM chunks WHERE document_id = 'a'")
     _write(conn, "a", 1)
-    _text(conn, "a", 7, "WBS 3.4 shall submit a drawing.")
-    assert [i["wbs_code"] for i in deliverables.infer_expectations(allowed_document_ids=scope)] == ["3.4"]
+    _text(conn, "a", 7, "Contractor shall submit a gate drawing.")
+    assert [i["title"] for i in deliverables.expected_missing(allowed_document_ids=scope)] == ["Gate drawing"]
 
 
 def test_the_dashboards_totals_come_from_each_papers_own_numbers(conn):

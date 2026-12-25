@@ -1,15 +1,17 @@
 /** H's audit of the Deliverables page (27 Nov 2026): #28 a one-off green eyebrow over the title; #44 two chips on every expected row;
  *  #45 41 expected rows made a 7,330 px page. Invented values. */
-import { render, screen, within } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { DeliverablesView, EXPECTED_SHOWN } from "./DeliverablesView";
+import { DeliverablesView } from "./DeliverablesView";
+import { ASKED_SHOWN } from "../components/deliverables/AskedByContract";
 import { NEW_LOOK } from "../look";
 
 const ok = (data: unknown) => Promise.resolve({ ok: true, data });
 const expectedItem = (i: number) => ({
-  id: `e${i}`, wbs_code: `9.${i}`, title: `Inferred invented requirement ${i}`, deliverable_type: "Engineering submittal",
-  origin: "inferred", source_name: "Invented standard", source_page: 3, state: "missing",
+  id: `e${i}`, wbs_code: `9.${i}`, title: `Invented plan ${i}`, deliverable_type: "plan", required: true, deliverable_id: null, status: null,
+  origin: "inferred", source_document_id: i % 2 ? "p-1" : "p-2", source_name: "x.pdf", source_title: i % 2 ? "Fence contract" : "Paint contract", source_page: 3, state: "missing",
+  asks: `Contractor shall submit the invented plan ${i}.`, by_when: i === 15 ? "within ten days" : null,
 });
 const rows = vi.hoisted(() => ({ list: null as unknown[] | null }));
 vi.mock("../api/client", () => ({
@@ -30,30 +32,24 @@ describe("the Deliverables page in one kit", () => {
     expect(screen.queryByText("Project documents to deliver")).toBeNull();
   });
 
-  it("gives each expected row one chip, and folds the rows after the first ones with their count (#44, #45)", async () => {
+  it("shows first what has a date, then folds the rest a paper at a time with its number, and drops none", async () => {
     render(<DeliverablesView />);
-    const fold = await screen.findByTestId("expected-more");
-    expect(within(fold).getByText(`Show the other ${20 - EXPECTED_SHOWN} expected deliverables`)).toBeInTheDocument();
-    expect(fold.tagName).toBe("DETAILS");
-    expect(within(fold).getByText(/requirement 19/)).toBeInTheDocument(); // folded, never dropped
-    expect(screen.queryByText("AI suggested · review before accepting")).toBeNull();
-    // every row has the same state and origin: said ONCE above the list, not on each row (H's gate of #1971)
-    expect(screen.getByTestId("expected-said-once").textContent).toBe(
-      "None of these 20 is on your deliverables list yet. Suggested from the contract and standards, not yet checked. Look at each before you accept it.",
-    );
-    expect(screen.queryByText("not in the list yet")).toBeNull();
-    expect(screen.queryByText(/suggested by the AI, check it before accepting/)).toBeNull();
+    const shown = await screen.findAllByTestId("asked-row");
+    expect(shown).toHaveLength(20);
+    expect(shown[0]).toHaveTextContent("Invented plan 15within ten days");
+    const folds = screen.getAllByTestId("asked-more");
+    expect(folds.map((f) => f.querySelector("summary")?.textContent).sort()).toEqual(["Fence contract: 6 more", "Paint contract: 6 more"]);
+    expect(folds.every((f) => f.tagName === "DETAILS" && !f.hasAttribute("open"))).toBe(true);
+    expect(shown.filter((r) => !r.closest("details"))).toHaveLength(ASKED_SHOWN);
+    expect(screen.getByTestId("asked-count")).toHaveTextContent("20 are not on your list yet. Found by the app in the contract papers you may open");
   });
 
-  it("keeps a state or an origin on its row when the rows differ", async () => {
-    rows.list = [expectedItem(1), { ...expectedItem(2), state: "matched", origin: "manual" }];
+  it("says how many of them are on the list already, and shows only the others", async () => {
+    rows.list = [expectedItem(1), { ...expectedItem(2), state: "registered" }];
     try {
       render(<DeliverablesView />);
-      expect(await screen.findByText("not in the list yet")).toBeTruthy();
-      expect(screen.getByText("matched")).toBeTruthy();
-      expect(screen.getByText(/suggested by the AI, check it before accepting/)).toBeTruthy();
-      expect(screen.getByText(/added by hand/)).toBeTruthy();
-      expect(screen.queryByTestId("expected-said-once")).toBeNull();
+      expect(await screen.findAllByTestId("asked-row")).toHaveLength(1);
+      expect(screen.getByTestId("asked-count")).toHaveTextContent("1 is not on your list yet, 1 is.");
     } finally {
       rows.list = null;
     }
