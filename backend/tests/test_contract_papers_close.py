@@ -371,3 +371,37 @@ def test_a_paper_or_a_team_that_is_gone_is_left_out(client, world, library, boss
     assert _open(world["plain"], "doc_price") == [True] and _open(
         guest, "doc_price"
     ) == [False]
+
+
+def test_two_closings_come_back_one_after_the_other(client, world, library, boss):  # noqa: F811
+    before = _rows()
+    call(
+        client,
+        "POST",
+        f"{URL}/close",
+        {"document_ids": ["doc_price", "doc_letter"]},
+        boss,
+    )
+    call(client, "POST", f"{URL}/close", {"document_ids": ["doc_mail"]}, boss)
+    assert [_back(client, boss).json()["documents"] for _ in range(2)] == [1, 2]
+    assert _rows() == before
+
+
+def test_a_word_between_two_closings_still_stands(client, world, library, boss):  # noqa: F811
+    call(
+        client,
+        "POST",
+        f"{URL}/close",
+        {"document_ids": ["doc_price", "doc_letter"]},
+        boss,
+    )
+    call(
+        client,
+        "PUT",
+        "/api/admin/access",
+        {"document_ids": ["doc_price"], "discipline": "Mechanical", "open": False},
+        boss,
+    )
+    call(client, "POST", f"{URL}/close", {"document_ids": ["doc_mail"]}, boss)
+    assert [_back(client, boss).json()["documents"] for _ in range(2)] == [1, 1]
+    assert _open(world["plain"], "doc_price", "doc_letter") == [False, True]

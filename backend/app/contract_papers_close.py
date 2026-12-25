@@ -214,7 +214,7 @@ def close(body: CloseIn, actor: dict | None) -> dict[str, Any]:
         for (doc, role), (at, by) in before.items():
             if doc in asked:
                 taken.setdefault(doc, []).append([role, at, by])
-        closing = uuid.uuid4().hex
+        closing, first = uuid.uuid4().hex, _newest_line(conn)
         for doc, was in sorted(taken.items()):
             for role, _at, _by in was:
                 admin._audit(
@@ -230,7 +230,7 @@ def close(body: CloseIn, actor: dict | None) -> dict[str, Any]:
                 actor,
                 "document",
                 doc,
-                detail=json.dumps({"closing": closing, "rows": was}),
+                detail=json.dumps({"closing": closing, "rows": was, "after": first}),
                 conn=conn,
             )
         last, still = _last(conn), _still_shown_in(conn, set(taken))
@@ -249,6 +249,21 @@ def _still_shown_in(conn, closed: set[str]) -> list[str]:
             "AND EXISTS (SELECT 1 FROM document_role_access a JOIN roles r ON r.id = a.role_id WHERE a.document_id = d.id "
             "AND a.permission = 'read' AND r.kind != 'capability') ORDER BY d.filename",
             (listed, listed),
+        )
+    ]
+
+
+def _newest_line(conn) -> int:
+    return conn.execute("SELECT COALESCE(MAX(id), 0) FROM audit_events").fetchone()[0]
+
+
+def _own_lines(conn, after: int) -> list[tuple[int, int]]:
+    """(from, to): the audit lines a closing or a take-back wrote itself in its one transaction. They are nobody's newer word."""
+    return [
+        (json.loads(r["detail"])["after"], r["id"])
+        for r in conn.execute(
+            "SELECT id, detail FROM audit_events WHERE id > ? AND action IN (?, ?)",
+            (after, CLOSED, REOPENED),
         )
     ]
 
@@ -300,12 +315,14 @@ def take_back(body: TakeBackIn, actor: dict | None) -> dict[str, Any]:
         roles, wanted = _roles(conn), _open_rows(conn)
         known = {r["id"] for r in conn.execute("SELECT id FROM documents")}
         newest = max(p["event"] for p in papers)
+        own, first = _own_lines(conn, newest), _newest_line(conn)
         since = {
             (r["resource_id"], r["detail"])
             for r in conn.execute(
-                "SELECT resource_id, detail FROM audit_events WHERE id > ? AND action IN ('admin_grant', 'admin_revoke')",
+                "SELECT id, resource_id, detail FROM audit_events WHERE id > ? AND action IN ('admin_grant', 'admin_revoke')",
                 (newest,),
             )
+            if not any(a < r["id"] < b for a, b in own)
         }
         file_of = {
             r["child_id"]: r["parent_id"]
@@ -346,6 +363,13 @@ def take_back(body: TakeBackIn, actor: dict | None) -> dict[str, Any]:
                         conn=conn,
                     )
         _bring_to(conn, wanted)
-        admin._audit(REOPENED, actor, "access", papers[0]["closing"], conn=conn)
+        admin._audit(
+            REOPENED,
+            actor,
+            "access",
+            papers[0]["closing"],
+            detail=json.dumps({"after": first}),
+            conn=conn,
+        )
         last = _last(conn)
     return {"documents": len(back), "last": last}
