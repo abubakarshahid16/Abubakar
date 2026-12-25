@@ -71,6 +71,13 @@ def _row(letter: str, scope=None) -> dict:
     )
 
 
+def test_every_round_asks_whether_a_new_letter_is_closed(monkeypatch):
+    rounds = []
+    monkeypatch.setattr("app.admin_only_papers.close_new_letters", lambda: rounds.append(1))
+    _paper("d1", f"7_{MINE}00015.pdf", _in(by="14th December 2031"))
+    assert (letters.read_files(), letters.read_files(), len(rounds)) == (1, 0, 2)
+
+
 def test_a_letter_and_a_printed_reply_are_linked_but_only_a_person_makes_it_answered():
     _paper("d1", f"7_{MINE}00015.pdf", _in(by="14th December 2031"))
     _paper("d2", "8_XYZ-AB-PKG9-L-0014-31.pdf", _out())
