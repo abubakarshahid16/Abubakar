@@ -24,12 +24,12 @@ _LATER = re.compile(r"^\W*since then\b", re.IGNORECASE)
 #: A sentence on cost, time or a claim that also speaks of asking, notifying, a right or a later look may show the contractor a way to a claim;
 #: so may a notice with its period or clause. A plain refusal does not.
 _MONEY = re.compile(
-    r"\b(?:claims?|change (?:order|request)s?|requests? for (?:a )?change|variation (?:order|request)s?|priced?|prices|costs?|compensation|reimburse\w*"
-    r"|extensions? of|(?:additional|extra|more) (?:time|payments?)|schedule|adjustments? (?:of|to|in) (?:the )?(?:contract|price|cost|time|completion))\b", re.IGNORECASE)  # fmt: skip
+    r"\b(?:claims?|change (?:order|request)s?|(?:requests?|asks?) (?:for )?(?:a )?changes?|variation (?:order|request)s?|priced?|prices|costs?|compensation|reimburse\w*"
+    r"|extensions? of|(?:additional|extra|more) (?:time|payments?)|(?:project|completion|delivery|or|and|on|contract) schedule(?!\W+[a-z0-9]\b|\W+\d)|schedule (?:impact|effect|relief)|adjustments? (?:of|to|in) (?:the )?(?:contract|price|cost|time|completion))\b", re.IGNORECASE)  # fmt: skip
 _WAY = re.compile(
     r"\b(?:submit\w*|sends?|presents?|raises?|requests?|proposes?|notif\w+|notices?|entitle\w*|free to|may|can|pursue\w*|substantiat\w*|until|later|after|in due course|remains? open"
     r"|will (?:review|consider|assess|evaluate|state|look|decide))\b", re.IGNORECASE)  # fmt: skip
-_NOTICE = re.compile(r"\bnotices?\b.{0,80}\b(?:within|under|days)\b|\bnotif\w+\b.{0,80}\bdays\b", re.IGNORECASE)
+_NOTICE = re.compile(r"\brights under\b|\bnotices?\b.{0,80}\b(?:within|under|days)\b|\bnotif\w+\b.{0,80}\bdays\b", re.IGNORECASE)
 _REFUSED = re.compile(r"\b(?:no|not|nor|neither|never|refuses?|rejects?)\b", re.IGNORECASE)
 _STILL_OPEN = re.compile(r"\b(?:unless|until|except|later|if|but|however)\b", re.IGNORECASE)
 CLAIM_WAY = "Read whether this shows the contractor a way to a claim, or leaves cost or time open: "
@@ -165,6 +165,11 @@ def _way_to_a_claim(sentence: str) -> bool:
     return bool((_MONEY.search(sentence) and _WAY.search(sentence)) or _NOTICE.search(sentence))
 
 
+def ways_to_a_claim(text: str) -> list[str]:
+    """The sentences a person reads for that: a hint, never proof (the letters and the replies to queries share it)."""
+    return [x for x in re.split(r"(?<=[.!?;])\s+|\n+", text) if _way_to_a_claim(x)]
+
+
 def again(said: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
     """The text as it stands now, its marks in one shape, with its faults and blanks (after the AI, and after each change by a person)."""
     plain = re.sub(r"(?m)^[ \t]*[-\u2013\u2014*]{3,}[ \t]*$", "", _CONTROL.sub("", said["letter"].replace("\r", "")))
@@ -186,7 +191,7 @@ def again(said: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
         faults.append("The AI calls the letter right, but gave back other words than COMPANY's own. Use COMPANY's own letter.")
     if said.get("round_it"):
         faults.append(f"The AI wrote this beside its answer: {said['round_it']}")
-    if ways := [x for x in re.split(r"(?<=[.!?;])\s+|\n+", clean(said["letter"])) if _way_to_a_claim(x)]:
+    if ways := ways_to_a_claim(clean(said["letter"])):
         faults.append(f"{CLAIM_WAY}{' / '.join(ways)}")
     if left := re.findall(r"\(\s*S\d{1,3}\b[^()]{0,40}\)", letter):
         faults.append(f"The letter holds {', '.join(dict.fromkeys(left))}. If this is a source mark, take it out.")
