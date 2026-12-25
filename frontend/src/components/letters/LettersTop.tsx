@@ -4,7 +4,7 @@ import { Small } from "../kit/Kit";
 import { Band, Insight, PairBars, ProgressRows } from "../kit/KitInsight";
 import { Decisions, OpenBar, Pair } from "../kit/KitManager";
 import { PaperSign } from "../kit/PaperSign";
-import { byUrgency, calmTitle, dateDoubtful, KIND_ORDER, KINDS, letterWord, plural, shortNumber, shows, tasks, trend, unsentReplies, weeks, type LetterFilter, type Task } from "./letterWords";
+import { byUrgency, calmTitle, dateDoubtful, KIND_ORDER, KINDS, letterWord, plural, shortNumber, shows, tasks, textAway, trend, unsentReplies, weeks, type LetterFilter, type Task } from "./letterWords";
 
 const of = (rows: Letter[], f: LetterFilter) => rows.filter((x) => shows(f, x)).length;
 
@@ -12,10 +12,11 @@ const of = (rows: Letter[], f: LetterFilter) => rows.filter((x) => shows(f, x)).
 function writtenWords(rows: Letter[], first: boolean): string {
   const more = first ? "" : " more";
   const late = rows.filter((x) => x.days_late > 0).length;
-  const past = late === 0 ? "" : late === rows.length ? (late === 1 ? ", and it is past the date" : ", and all of them are past the date") : `, and ${late} of them ${late === 1 ? "is" : "are"} past the date`;
+  // all of them past their date: the headline has counted them and said that they wait
+  const past = late === rows.length ? "" : ` The contractor still has no answer${late === 0 ? "" : `, and ${late} of them ${late === 1 ? "is" : "are"} past the date`}.`;
   const replies = unsentReplies(rows);
-  if (replies !== null && replies < rows.length) return `${rows.length}${more} ${rows.length === 1 ? "waits" : "wait"} only for ${replies === 1 ? "one reply of ours, which is" : `${replies} replies of ours, which are`} written but not signed and sent. The contractor still has no answer${past}.`;
-  return `${rows.length === 1 ? `1${more} has a written reply` : `${rows.length}${more} have a written reply`} that is not signed and sent. The contractor still has no answer${past}.`;
+  if (replies !== null && replies < rows.length) return `${rows.length}${more} ${rows.length === 1 ? "waits" : "wait"} only for ${replies === 1 ? "one reply of ours, which is" : `${replies} replies of ours, which are`} written but not signed and sent.${past}`;
+  return `${rows.length === 1 ? `1${more} has a written reply` : `${rows.length}${more} have a written reply`} that is not signed and sent.${past}`;
 }
 
 export function LettersBand({ rows, eyebrow }: { rows: Letter[]; eyebrow: string }) {
@@ -38,15 +39,16 @@ export function LettersBand({ rows, eyebrow }: { rows: Letter[]; eyebrow: string
 }
 
 /** What answering them gains, where the rows can count it. */
-function gain(t: Task, late: number, writtenLate: boolean): string {
+function gain(t: Task, late: number, replyThere: boolean): string {
   if (t.late === 0) return "";
-  return late === t.late ? ` Once answered, no letter ${writtenLate ? "without a written reply " : ""}is late.` : ` Once answered, the late letters ${writtenLate ? "without a written reply " : ""}drop from ${late} to ${late - t.late}.`;
+  return late === t.late ? ` Once answered, no letter ${replyThere ? "without a written reply " : ""}is late.` : ` Once answered, the late letters ${replyThere ? "without a written reply " : ""}drop from ${late} to ${late - t.late}.`;
 }
 
 export function LettersFirst({ rows, mayName, onKind, onFilter, onOpen }: { rows: Letter[]; mayName: boolean; onKind: (kind: LetterKind) => void; onFilter: (f: LetterFilter) => void; onOpen: (letter: string) => void }) {
   const all = tasks(rows), confirm = rows.filter((x) => shows("confirm", x)), writtenRows = rows.filter((x) => shows("written", x)), written = writtenRows.length, replies = unsentReplies(writtenRows) ?? written, writtenLate = writtenRows.filter((x) => x.days_late > 0).length, late = of(rows, "late") - writtenLate;
+  const texts = new Map(writtenRows.flatMap((x) => x.replies.filter((r) => r.step).map((r) => [r.letter, textAway(r)]))), away = [...texts.values()].filter(Boolean).length;
   const send = written === 0 ? [] : [{ key: "written", title: `Get ${plural(replies, "written reply", "written replies")} signed and sent`, sign: <PaperSign type="correspondence" family="contract" />,
-    when: writtenLate > 0 ? `${writtenLate} late` : writtenRows.some((x) => x.due) ? "None late" : "No date known", tone: writtenLate > 0 ? "late" as const : undefined, stake: `The quickest gain: the text is there, and ${written === 1 ? "1 letter gets its" : `${written} letters get their`} answer.`,
+    when: writtenLate > 0 ? `${writtenLate} late` : writtenRows.some((x) => x.due) ? "None late" : "No date known", tone: writtenLate > 0 ? "late" as const : undefined, stake: `The quickest gain: the writing is done, and ${written === 1 ? "1 letter gets its" : `${written} letters get their`} answer.${away > 0 ? ` ${replies === 1 ? "Its text" : away === replies ? "Their texts" : `The text${away === 1 ? "" : "s"} of ${away} of the ${replies}`} can't be read in the app: load the file${away === 1 ? "" : "s"} first.` : ""}`,
     advice: "Check each text once more, then have it signed and sent.", go: written === 1 ? "Show this letter" : `Show these ${written} letters`, onGo: () => onFilter("written"),
     about: [...writtenRows].sort(byUrgency).slice(0, 4).map((x) => ({ key: x.letter, name: shortNumber(x.reference), title: calmTitle(x.subject), onOpen: () => onOpen(x.letter) })) }];
   const now = all.slice(0, 3 - send.length), cards = send.length + now.length;
@@ -57,7 +59,7 @@ export function LettersFirst({ rows, mayName, onKind, onFilter, onOpen }: { rows
     <Decisions id="letters-first" aside={<Small>Late means past the reply date in the log or the letter, not late by the contract.</Small>} title={cards <= 1 ? "What to do first" : `The ${cards === 2 ? "two" : "three"} things to do first`} then={then} decisions={[...send, ...now.map((t) => ({
       key: t.kind, title: `Answer ${plural(t.letters.length, "letter")} ${KINDS[t.kind].about}`, sign: <PaperSign type={KINDS[t.kind].type} family={KINDS[t.kind].family} />,
       when: t.late > 0 ? `${t.late} late` : t.letters.some((x) => x.due) ? "None late" : "No date known", tone: t.late > 0 ? "late" as const : undefined,
-      stake: `${t.late > 0 ? "Waits longest" : "First"}: ${calmTitle(t.oldest.subject)}.${gain(t, late, writtenLate > 0)}`, advice: KINDS[t.kind].advice,
+      stake: `${t.late > 0 ? "Waits longest" : "First"}: ${calmTitle(t.oldest.subject)}.${gain(t, late, writtenLate > 0 || confirm.some((x) => x.days_late > 0))}`, advice: KINDS[t.kind].advice,
       who: t.people.length > 0 ? t.people.join(", ") : undefined, missing: t.nameless.length === 0 ? undefined : `Nobody has ${t.people.length === 0 ? t.letters.length === 1 ? "it" : "them" : `${t.nameless.length} of the ${t.letters.length}`} yet${mayName ? ": name a person" : ""}`, onMissing: mayName ? () => onOpen(t.nameless[0].letter) : undefined,
       about: t.letters.slice(0, 4).map((x) => ({ key: x.letter, name: shortNumber(x.reference), title: calmTitle(x.subject), onOpen: () => onOpen(x.letter) })),
       go: t.letters.length === 1 ? "Show this letter" : `Show these ${t.letters.length} letters`, onGo: () => onKind(t.kind),

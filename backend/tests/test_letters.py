@@ -793,3 +793,44 @@ def test_who_may_not_open_a_letter_gets_nothing_of_it_from_the_assistant():
     assert given("u3", False, set()) == ""
     nobody = access.AccessScope("u3", frozenset())
     assert assistant_opening._waiting(nobody, TODAY) == ([], []) and A not in str(chat_quick.beside("letters", nobody))
+
+
+def test_open_letters_are_named_first_in_one_order_everywhere():
+    def row(n, kind, late, due):
+        return {"reference": n, "kind": kind, "days_late": late, "due": due}
+
+    rows = [
+        row("L-4", "access", 41, "2031-01-01"),
+        row("L-3", "contract", 0, None),
+        row("L-2", "contract", 0, "2031-03-01"),
+        row("L-1", "contract", 9, "2031-02-01"),
+        row("L-0", "contract", 9, "2031-02-01"),
+    ]
+    assert [r["reference"] for r in letters.first_order(rows)] == [
+        "L-0",
+        "L-1",
+        "L-2",
+        "L-3",
+        "L-4",
+    ]
+
+
+def test_a_reply_held_only_as_the_file_of_a_question_is_said_to_be_held():
+    _paper("d1", f"7_{MINE}00015.pdf", _in(by="14th December 2031"))
+    _paper("d2", "8_XYZ-AB-PKG9-L-0014-31.pdf", _out())
+    letters.read_files()
+    scope = access.AccessScope("u1", frozenset({"d1"}), unrestricted=True, query_attachment_ids=frozenset({"d2"}))  # fmt: skip
+    (reply,) = _row(A + "15", scope)["replies"]
+    assert (reply["document_id"], reply["with_question"]) == (None, True)
+    (reply,) = _row(A + "15")["replies"]
+    assert (reply["document_id"], reply["with_question"]) == ("d2", False)
+
+
+def test_an_attachment_with_the_replys_number_is_not_its_text():
+    _paper("d1", f"7_{MINE}00015.pdf", _in(by="14th December 2031"))
+    _paper("d2", "8_XYZ-AB-PKG9-L-0014-31 Attachment 1.pdf", "INVENTED DATA SHEET")
+    letters.read_files()
+    letters.link(A + "15", B + "14-31", True, "u1")
+    scope = access.AccessScope("u1", frozenset({"d1"}), unrestricted=True, query_attachment_ids=frozenset({"d2"}))  # fmt: skip
+    (reply,) = _row(A + "15", scope)["replies"]
+    assert (reply["unread"], reply["with_question"]) == (True, False)

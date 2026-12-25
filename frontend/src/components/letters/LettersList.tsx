@@ -43,7 +43,10 @@ export function LettersList({ start = "open" }: { start?: LetterFilter } = {}) {
 
   const go = (to: LetterFilter, of: LetterKind | null = null) => { setFilter(to); setKind(of); setWords(""); setShown(STEP); setOpen(null); };
   const goToList = (to: LetterFilter, of: LetterKind | null = null) => { go(to, of); listRef.current?.scrollIntoView?.({ block: "start", behavior: "smooth" }); };
-  const openOne = (letter: string) => { goToList("open"); setOpen(letter); };
+  const openOne = (letter: string) => { // its own list, long enough to show it
+    const x = data.rows.find((r) => r.letter === letter), to = x ? (["open", "confirm", "written", "done", "ours"] as const).find((f) => shows(f, x)) ?? "all" : "open";
+    goToList(to); setShown(Math.max(STEP, data.rows.filter((r) => shows(to, r)).sort(byUrgency).findIndex((r) => r.letter === letter) + 1)); setOpen(letter);
+  };
   const close = (letter: string) => { // the keyboard goes back to the row it came from
     setOpen(null);
     listRef.current?.querySelector<HTMLElement>(`[data-letter="${CSS.escape(letter)}"]`)?.closest("button")?.focus();

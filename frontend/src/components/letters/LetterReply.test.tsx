@@ -7,7 +7,7 @@ const api = vi.hoisted(() => ({ list: vi.fn(), draft: vi.fn(), write: vi.fn(), s
 vi.mock("../../api/letters", async (original) => ({ ...(await original<object>()), lettersApi: api }));
 import { LetterReplyPart, WriteTheLetters } from "./LetterReply";
 
-const letter = (more: Partial<Letter> = {}) => ({ letter: "99001-ABCDE-XYZ-L-15", side: "in", state: "No reply yet", document_id: "d15", unread: false, draft: null, ...more }) as Letter;
+const letter = (more: Partial<Letter> = {}) => ({ letter: "99001-ABCDE-XYZ-L-15", side: "in", state: "No reply yet", document_id: "d15", unread: false, draft: null, replies: [], ...more }) as Letter;
 const TEXT: LetterText = {
   version: 2, subject: "Site access", references: ["Letter 9"], letter: "COMPANY agrees to the visit [S1].\n\n1. The list is missing [S2].", result: null, verdict: null, findings: [], decide: [], notes: ["Ask the gate [S1]."],
   sources: [{ n: 1, document_id: "c1", name: "Invented Terms", page: 12, clause: "7.1", quote: "visits need a list", found: "yes", clause_seen: true }, { n: 2, document_id: null, name: "", page: 3, clause: "", quote: "x", found: "no", clause_seen: false }],

@@ -74,7 +74,7 @@ export function LetterReplyPart({ letter: x, onMoved }: { letter: Letter; onMove
     const t = setInterval(() => void lettersApi.draft(x.letter).then(take), AGAIN_MS);
     return () => clearInterval(t);
   }, [step, x.letter]);
-  const ours = x.side === "out", title = ours ? "Is this letter right?" : "Our reply";
+  const ours = x.side === "out", there = !ours && x.replies.length > 0, title = ours ? "Is this letter right?" : there ? "A reply by the app" : "Our reply";
   if (!draft) return error ? <RecordPart title={title}><Notice tone="problem">{error}</Notice></RecordPart> : null;
   const { failed } = draft, text = editing ?? draft.text;
   const newer = editing && draft.text && draft.text.version !== editing.version;
@@ -91,8 +91,8 @@ export function LetterReplyPart({ letter: x, onMoved }: { letter: Letter; onMove
           </Stack>
         </Notice> : null}
         {!text && !step ? <Stack gap={3}>
-          <span>{ours ? "The app can check this letter against the contract, the standards and the letters of both sides, and correct it." : "The app can write the reply from the contract, the standards and the letters of both sides, each point with its page."}</span>
-          <span><Button size="sm" variant="primary" disabled={busy} onClick={() => void write()}>{ours ? "Check this letter" : "Write the reply"}</Button></span>
+          <span>{ours ? "The app can check this letter against the contract, the standards and the letters of both sides, and correct it." : there ? `${x.replies.some((r) => r.link === "confirmed") ? "A reply is on record already" : "A letter that may be the reply was found"}, see above. The app can write its own, so that you can compare the two.` : "The app can write the reply from the contract, the standards and the letters of both sides, each point with its page."}</span>
+          <span><Button size="sm" variant={there ? undefined : "primary"} disabled={busy} onClick={() => void write()}>{ours ? "Check this letter" : there ? "Write one to compare" : "Write the reply"}</Button></span>
         </Stack> : null}
         {newer ? <Notice tone="warn" title="A newer text was written meanwhile">Your words are still here, but they can no longer be saved. Copy what you need, then press Cancel to read the newer text.</Notice> : null}
         {text ? <Written key={text.version} letter={x} text={text} busy={busy || !!step} press={press} onWrite={write} editing={!!editing} onEdit={(on) => { unsaved.delete(x.letter); setEditing(on ? text : null); }} /> : null}

@@ -32,7 +32,7 @@ it("says what needs a reply first, keeps a written reply that is not sent apart,
   expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("2 contractor letters past their date still wait for an answer");
   expect(screen.getByText("1 has no reply yet")).toBeTruthy();
   expect(screen.getByText(/1 more needs a reply; for it no known date has passed/)).toBeTruthy();
-  expect(screen.getByTestId("letters-written-line").textContent).toBe("1 more has a written reply that is not signed and sent. The contractor still has no answer, and it is past the date.");
+  expect(screen.getByTestId("letters-written-line").textContent).toBe("1 more has a written reply that is not signed and sent.");
   expect(subjects()).toEqual(["Matter 16", "Matter 15"]);
   for (const [filter, count] of [["late", 2], ["confirm", 1], ["written", 1], ["done", 1], ["ours", 1], ["all", 6]] as const) {
     fireEvent.click(screen.getByTestId(`letters-${filter}`));
@@ -121,6 +121,49 @@ it("written replies alone keep their card, and the one letter is not told as two
   expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("1 contractor letter past its date still waits for an answer");
   expect(screen.getByTestId("letters-written-line").textContent).toMatch(/^1 has a written reply/);
   expect(screen.getByRole("heading", { name: "Get 1 written reply signed and sent" })).toBeTruthy();
+});
+
+it("a reply that is there comes before the one the app could write, and a text the app does not hold is said", async () => {
+  const away = { letter: "XYZ-AB-PKG9-L-7-31", reference: "XYZ-AB-PKG9-L-0007-31", link: "confirmed" as const, step: "Reply written, not sent", document_id: null };
+  api.list.mockImplementation(() => ok({ ...DATA, rows: [letter(15), letter(20, { state: "Reply written, not sent", days_late: 9, replies: [away] })] }));
+  render(<LettersList />);
+  const card = (await screen.findByRole("heading", { name: "Get 1 written reply signed and sent" })).closest("li")!;
+  expect(card.textContent).toContain("Its text can't be read in the app: load the file first.");
+  fireEvent.click(within(card).getByRole("button", { name: "L-20" }));
+  expect(screen.getByTestId("letters-written").getAttribute("aria-pressed")).toBe("true"); // the record and the list are the same letter's
+  expect(subjects()).toEqual(["Matter 20"]);
+  expect(screen.getByText(/Its text is not in the app: .* Load its file at the foot of this page/)).toBeTruthy();
+  const press = await screen.findByRole("button", { name: "Write one to compare" });
+  expect(screen.getByRole("heading", { name: "Replies" }).compareDocumentPosition(press) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Write the reply" })).toBeNull();
+});
+
+it("a reply that is there but may not be opened, or came with an e-mail, is never called missing", async () => {
+  const shut = { letter: "hidden-0", reference: "A reply you may not open", link: "confirmed" as const, step: "Reply written, not sent", document_id: null };
+  const mail = { letter: "XYZ-AB-PKG9-L-9-31", reference: "XYZ-AB-PKG9-L-0009-31", link: "confirmed" as const, step: "Reply written, not sent", document_id: null, with_question: true };
+  api.list.mockImplementation(() => ok({ ...DATA, rows: [letter(20, { state: "Reply written, not sent", replies: [shut] }), letter(21, { state: "Reply written, not sent", replies: [mail] })] }));
+  render(<LettersList />);
+  fireEvent.click(await screen.findByRole("button", { name: "L-21" }));
+  expect(screen.getByText("Its file came with a TQ or CFC e-mail and is kept there.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "L-20" }));
+  expect(document.body.textContent).not.toMatch(/texts? (is not|can't be read) in the app/);
+});
+
+it("a file with the reply's number in which no letter was read is not taken for its text", async () => {
+  const scan = { letter: "XYZ-AB-PKG9-L-9-31", reference: "XYZ-AB-PKG9-L-0009-31", link: "confirmed" as const, step: "Reply written, not sent", document_id: null, with_question: false, unread: true };
+  api.list.mockImplementation(() => ok({ ...DATA, rows: [letter(21, { state: "Reply written, not sent", replies: [scan] })] }));
+  render(<LettersList />);
+  const card = (await screen.findByRole("heading", { name: "Get 1 written reply signed and sent" })).closest("li")!;
+  expect(card.textContent).toContain("Its text can't be read in the app: load the file first.");
+  fireEvent.click(within(card).getByRole("button", { name: "L-21" }));
+  expect(screen.getByText(/A file with this number is in the app, but no letter could be read in it yet\./)).toBeTruthy();
+  expect(document.body.textContent).not.toMatch(/came with a TQ or CFC e-mail and is kept/);
+});
+
+it("a late letter with a found reply still waits after the others are answered, and the card does not deny it", async () => {
+  api.list.mockImplementation(() => ok({ ...DATA, rows: [letter(20, { days_late: 3 }), letter(21, { days_late: 2, state: "Reply found, to confirm", replies: [FOUND] })] }));
+  render(<LettersList />);
+  expect(await screen.findByText(/Once answered, no letter without a written reply is late\./)).toBeTruthy();
 });
 
 it("a letter only the log knows says so and cannot be opened", async () => {
