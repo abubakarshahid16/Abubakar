@@ -2,29 +2,32 @@
 import { useEffect, useState } from "react";
 import type { Result } from "../../api/client";
 import { lettersApi, type LetterAsks, type LetterLine, type Letters } from "../../api/letters";
-import { Button, Notice, Small, Stack } from "../kit/Kit";
+import { Button, Fold, Notice, Small, Stack } from "../kit/Kit";
 import { Facts, RecordPart } from "../kit/KitInsight";
 import { plural } from "./letterWords";
 
 const AGAIN_MS = 5000;
 const NOT_SHOWN = "The AI could not show this in the letter\u2019s own words. Read the letter.";
+const NO_COST = "The AI found no cost, delay or claim in it.";
 
-/** The letter's own words under the sentence, with their page. */
-function Words({ line, documentId }: { line: LetterLine; documentId: string | null }) {
-  return <>The letter: &ldquo;{line.words}&rdquo; {documentId ? <a className="kit-link kit-nowrap" href={`/api/documents/${encodeURIComponent(documentId)}/original#page=${line.page}`} data-quote={line.words.replace(/^\u2026 | \u2026$/g, "")}>Page {line.page}</a> : null}</>;
+/** Where the letter says it. Its own words stand here only when there is no sentence above them; else they are one press away under both lines. */
+function Words({ line, documentId, full = false }: { line: LetterLine; documentId: string | null; full?: boolean }) {
+  return <>{full ? <>The letter: &ldquo;{line.words}&rdquo; </> : null}{documentId ? <a className="kit-link kit-nowrap" href={`/api/documents/${encodeURIComponent(documentId)}/original#page=${line.page}`} data-quote={line.words.replace(/^\u2026 | \u2026$/g, "")}>Page {line.page}</a> : null}</>;
 }
 const shown = (key: string, name: string, line: LetterLine | null, documentId: string | null, none: string) => ({
-  key, name, value: line ? line.text ?? "See the letter\u2019s words" : none, missing: !line?.text, from: line ? <Words line={line} documentId={documentId} /> : undefined,
+  key, name, value: line ? line.text ?? "See the letter\u2019s words" : none, missing: !line?.text, from: line && (documentId || !line.text) ? <Words line={line} documentId={documentId} full={!line.text} /> : undefined,
 });
 
 export function LetterAsksPart({ asks: a, documentId }: { asks: LetterAsks; documentId: string | null }) {
+  const folded = [["They ask", a.asks], ["It can cost us", a.stake]].filter((x): x is [string, LetterLine] => !!(x[1] as LetterLine | null)?.text);
   return (
     <RecordPart title="In two lines">
       <Stack gap={3}>
         <Facts rows={[
           shown("asks", "They ask", a.asks, documentId, NOT_SHOWN),
-          shown("stake", "It can cost us", a.stake, documentId, a.stake_none ? "The letter names no cost, delay or claim." : NOT_SHOWN),
+          shown("stake", "It can cost us", a.stake, documentId, a.stake_none ? NO_COST : NOT_SHOWN),
         ]} />
+        {folded.length > 0 ? <Fold title="The letter&rsquo;s own words"><Stack gap={3}>{folded.map(([name, line]) => <span key={name}>{name}: <Words line={line} documentId={documentId} full /></span>)}</Stack></Fold> : null}
         <Small>The AI&rsquo;s reading, to be checked by the contract person.{a.read < a.of ? ` It read the first ${a.read} of ${a.of} pages.` : ""}</Small>
       </Stack>
     </RecordPart>

@@ -269,3 +269,20 @@ def test_one_hard_letter_never_holds_up_the_others_and_nothing_is_kept_of_it(mon
     assert [bool(rows[MINE + n]["asks"]) for n in ("16", "17", "18")] == [False, True, False]
     got = api._list(ALL())
     assert got["asks_failed"] == "2 letters could not be read now: the AI gave no usable answer. Nothing was kept of them." and got["asks_left"] == 2
+
+
+@pytest.mark.parametrize(
+    ("stored", "shown"),
+    [
+        ("\u2026 Ann Example - ann@contractor.test CONTRACTOR also asks for access. \u2026", "\u2026 CONTRACTOR also asks for access. \u2026"),
+        ("\u2026 do not write to ann@contractor.test about the claim.", "\u2026 do not write to ann@contractor.test about the claim."),
+        ("\u2026 of the pump. We do not claim 500 dollars.", "\u2026 of the pump. We do not claim 500 dollars."),
+        ("\u2026 Extra: 40 valves @ USD 500 each as extra cost.", "\u2026 Extra: 40 valves @ USD 500 each as extra cost."),
+        ("\u2026 Do not email ann@contractor.test CONTRACTOR shall proceed.", "\u2026 Do not email ann@contractor.test CONTRACTOR shall proceed."),
+        ("\u2026 is Not Ann ann@contractor.test CONTRACTOR shall proceed.", "\u2026 is Not Ann ann@contractor.test CONTRACTOR shall proceed."),
+        ("Send it to ann@contractor.test Today.", "Send it to ann@contractor.test Today."),
+        ("\u2026 one two three four five ann@contractor.test CONTRACTOR asks.", "\u2026 one two three four five ann@contractor.test CONTRACTOR asks."),
+    ],
+)
+def test_a_quotation_does_not_begin_with_a_signature_and_its_address(stored, shown):
+    assert letter_asks.begins(stored) == shown
