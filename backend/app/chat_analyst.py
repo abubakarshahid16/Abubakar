@@ -66,7 +66,7 @@ BRIEF = """You are the analyst of COMPANY (KJO) on a large gas project. A busy m
 How to work:
 - Decide what the manager really needs to know. A question about the contract, a design or a standard is answered from the papers: go to them at once. Otherwise read the whole list first; then open only the few papers that decide the answer, and check the exact words before you rely on them.
 - Look for causes, not counts: one cause or one clause behind several questions, one decision that settles several, our own drafts that contradict each other or the contract, papers that disagree, what holds up a discipline.
-- Where the list says a KJO reply is on record, our draft no longer counts: say that the signed letter must be compared first, and never build a conclusion on that draft alone.
+- Where the list says a KJO reply is on record, our draft no longer counts: say that the signed letter must be compared first, and never build a conclusion on that draft alone. Such a question is answered and does not wait: never advise to answer it, never give its days of waiting, and never call it late. When KJO's reply leaves something open, say what to read in that reply; whether to write again is for the engineer.
 - Try to refute your own answer before you give it. What speaks against it goes in "against". When that doubt could change the decision, the headline itself says so ("may", "if the contractor's figure is right"): a reader who sees only the headline must not be surer than you are.
 - Name a question under a finding only when its own words, or our reply to it, say that very thing. Read each one again before you name it, and copy the words that prove it: a question that says something near it, or the opposite, stays out. A short true group is better than a long one.
 - When a second decision is nearly as good as the first, name both in "decide" ("..., or ...") and say in "against" that the choice is a judgement: a manager who asks again must not be surprised by other advice.
@@ -110,6 +110,8 @@ NEVER_SENT = "OUR OWN DRAFT (no approval or sending of it is known: it is no rep
 _ADVISES = re.compile(r"(?i)\b(?:repl(?:y|ies)|drafts?|letters?|approv\w+|sign(?:ed|ing|-off)?|send(?:ing)?)\b")
 #: Standings in which a question is not open any more: code names those beside every answer, whatever words the answer uses for them.
 SETTLED = (inbox.APPROVED, inbox.SENT, inbox.CLOSED, inbox.ON_RECORD)
+#: Standings in which KJO's word has gone out: nobody waits for an answer.
+ANSWERED = (inbox.SENT, inbox.ON_RECORD, KJO_REPLIED)
 #: A question named in a sentence; several after a plural.
 _NAMED = re.compile(r"(?i)\b(TQ|CFC|IQ)(?:[\s\-\u2010-\u2013]*(?:no\.?\s*)?(\d+(?:/[0-9a-f]{4}\b)?(?:/\d+\b)*)|s\s+(\d+(?:\s*(?:,|/|-|and|or|&)+\s*\d+)*))")
 CHECK_FIRST = f"An engineer reads a reply and its sources before approving it. {management_words.CHECK_FIRST}"
@@ -297,13 +299,13 @@ def listed(user_id: str | None, is_admin: bool, readable: frozenset[str]) -> Lis
         open_ = q not in closed
         out.stands[short], ours = kept.get(q, (r.status, OURS.get(r.status, "OUR DRAFT")))
         said = [short, titles.get(q) if open_ else "(it has a file that may not be used here: its words are not given)", f"status: {out.stands[short]}"]
-        said.append("arrival date not known (loaded from the library)" if r.loaded or r.came is None else f"came {r.came.isoformat()} (days ago: {(inbox.today() - r.came).days})")
+        said.append("arrival date not known (loaded from the library)" if r.loaded or r.came is None else f"came {r.came.isoformat()}" + ("" if out.stands[short] in ANSWERED else f" (days ago: {(inbox.today() - r.came).days})"))
         if when := Q._when(r):
             said.append(when)
         if r.discipline and open_:
             said.append(f"discipline {r.discipline}")
         if out.stands[short] in (inbox.ON_RECORD, KJO_REPLIED):
-            said.append("A KJO REPLY IS ON RECORD: our draft no longer counts")
+            said.append("A KJO REPLY IS ON RECORD: our draft no longer counts, and nobody waits for an answer")
         if q in begun:
             said.append("COMPANY has written in its own box on this form (its words are not given here): an answer may exist, look for it")
         if q in drafts and q in hidden and open_:
@@ -647,7 +649,8 @@ def checked(text: str, records: Listed, reader, task: str) -> dict[str, Any] | N
             continue
         sources = [n for n in c.get("sources") or [] if _whole(n) is not None] if isinstance(c.get("sources"), list) else []
         behind = [e["name"] for e in evidence if e.get("question") and e["n"] in sources]
-        cards.append({"names": _questions([*_spoken_of(c, records), *behind], records), "title": title, "text": _said(c.get("text"), 360), "tag": _said(c.get("tag"), 48), "tone": c.get("tone") if c.get("tone") in ("risk", "info", "quiet") else "info",
+        spoken = _questions([*_spoken_of(c, records), *behind], records)
+        cards.append({"names": spoken, "answered": sorted(s for s in {*spoken, *named} if records.stands[s] in ANSWERED), "title": title, "text": _said(c.get("text"), 360), "tag": _said(c.get("tag"), 48), "tone": c.get("tone") if c.get("tone") in ("risk", "info", "quiet") else "info",
                       "questions": [_link(s, records) for s in named], "proven": bool(proven & set(sources)), "sources": sources,
                       "on_record": sum(records.rows[s].status == inbox.ON_RECORD or records.stands[s] == KJO_REPLIED for s in named)})  # fmt: skip
 

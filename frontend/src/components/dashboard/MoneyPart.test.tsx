@@ -19,7 +19,7 @@ const MONEY: Money = {
   },
   reading: { allowed: true, state: "ready", made_at: "2026-03-10T06:00:00Z", headline: "One letter can cost money.", against: "A reply may have gone out.", decide: null, limits: null, dropped: 0, note: null,
     cards: [{ title: "Widget letter", text: "The contractor wants us to pay.", tone: "risk", questions: [], proven: true, tag: "Contracts team", papers: [{ document_id: "l5", name: "Letter 5", page: 2, quote: "COMPANY shall pay" }] },
-      { title: "Pipe size", text: "A claim is announced.", tone: "risk", questions: [{ id: "q9", ref: "CFC-9" }], proven: false, tag: null, papers: [] }] },
+      { title: "Pipe size", text: "A claim is announced.", tone: "risk", questions: [{ id: "q9", ref: "CFC-9" }], answered: ["CFC-9"], proven: false, tag: null, papers: [] }] },
 };
 const answer = (data: Money) => vi.mocked(readMoney).mockResolvedValue({ ok: true, data } as never);
 const show = () => { const onOpen = vi.fn(); render(<MoneyPart today="2026-03-10" onOpen={onOpen} />); return onOpen; };
@@ -41,6 +41,8 @@ it("opens with the sum and the next date, and says who acts with one button a ca
   expect(document.querySelector("a[hidden]")).toBeNull();
   expect(onOpen).not.toHaveBeenCalled();
   expect(pipe).toHaveTextContent("nobody named yet");
+  expect(pipe).toHaveTextContent("KJO has already answered CFC-9. Read that reply before anything new is written.");
+  expect(letter).not.toHaveTextContent("already answered");
   for (const card of [letter, pipe]) expect(card).toHaveTextContent("Claude\u2019s reading, today at 09:00. The contract person checks it before anyone acts.");
   expect(letter).toHaveTextContent("Risk");
   expect(letter).toHaveTextContent("In Letter 5.");

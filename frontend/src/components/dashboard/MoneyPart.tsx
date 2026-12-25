@@ -15,7 +15,7 @@ import { Decisions, Pair } from "../kit/KitManager";
 import { dayName, dayWhen, dayWords, dollars, heldName, heldNote, heldUse, lateNote, lateTitle, NO_LATE, limitTitle, limitWords, missingWords, moneyLead, moneyTitle, paperWord, stepNote, startWords, stepRows, where } from "./moneyWords";
 import { openPage } from "../openPage";
 import type { Target } from "./needsYou";
-import { ReadingAsk, Said, useReading } from "./TodayPart";
+import { answeredWords, ReadingAsk, Said, useReading } from "./TodayPart";
 import { longDay } from "./workTargets";
 
 type Open = (to: Target) => void;
@@ -44,7 +44,7 @@ export function MoneyPart({ today, onOpen }: { today: string; onOpen: Open }) {
   const by = made ? `Claude\u2019s reading, ${on} at ${formatSaudi(made).split(", ")[1] ?? ""}` : "";
   return (
     <div className="kit-money">
-      <Decisions id="money-title" title={TITLE} lead={terms ? moneyLead(terms) : undefined} decisions={(made ? t!.cards : []).map((c, i) => ({ key: `${i}-${c.title}`, title: c.title, stake: c.text ?? undefined, tone: c.tone === "risk" ? "late" as const : undefined, when: c.tone === "risk" ? "Risk" : undefined,
+      <Decisions id="money-title" title={TITLE} lead={terms ? moneyLead(terms) : undefined} decisions={(made ? t!.cards : []).map((c, i) => ({ key: `${i}-${c.title}`, title: c.title, stake: c.text ?? undefined, advice: answeredWords(c), tone: c.tone === "risk" ? "late" as const : undefined, when: c.tone === "risk" ? "Risk" : undefined,
         note: `${c.questions.length === 0 && c.papers?.[0] ? `In ${paperWord(c.papers[0].name)}. ` : ""}${by}. The contract person checks it before anyone acts.${c.proven === false ? " The app could not prove this point from a contract, a letter or a contractor\u2019s question." : ""}`,
         who: c.tag || "nobody named yet", ...actOn(c, onOpen) }))}>
         {made ? <Said t={t!} by={`${t!.cards.length === 0 ? `${by}. ` : ""}New letters since then are not included.`} /> : null}

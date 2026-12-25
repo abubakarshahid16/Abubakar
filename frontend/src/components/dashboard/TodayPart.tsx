@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 
-import { readToday, startToday, type Today } from "../../api/today";
+import { readToday, startToday, type Today, type TodayCard } from "../../api/today";
 import { formatSaudi, saudiDay } from "../../format/when";
 import { Button, Fold, Notice, Small } from "../kit/Kit";
 import { Decisions } from "../kit/KitManager";
@@ -58,6 +58,9 @@ export function Said({ t, by, whole = t.headline !== null }: { t: Today; by?: st
   );
 }
 
+/** Said on a card, whatever it advises: a question KJO has answered waits for nobody. */
+export const answeredWords = (c: TodayCard) => (c.answered?.length ? `KJO has already answered ${c.answered.join(", ").replace(/, ([^,]+)$/, " and $1")}. Read ${c.answered.length === 1 ? "that reply" : "those replies"} before anything new is written.` : undefined);
+
 /** The one press that starts a reading, and how it goes. */
 export function ReadingAsk({ reading: { today: t, lost, start }, again, question, busy, what }: { reading: ReturnType<typeof useReading>; again: boolean; question: string; /** Said while it reads. */ busy: string; /** What the press does and who checks. */ what: string }) {
   const [pressed, setPressed] = useState(false);
@@ -79,7 +82,7 @@ export function TodayPart({ day, actions, counted, onOpen }: { day: string; acti
   return (
     <div>
       <Decisions id="today-title" title="What to decide today" aside={actions}
-        decisions={t.cards.slice(0, 3).map((c, i) => ({ key: `${i}-${c.title}`, title: c.title, stake: c.text ?? undefined, tone: c.tone === "risk" ? "late" as const : undefined, note: c.proven === false ? `${by}. No contract, standard or contractor text is quoted for this point` : by,
+        decisions={t.cards.slice(0, 3).map((c, i) => ({ key: `${i}-${c.title}`, title: c.title, stake: c.text ?? undefined, advice: answeredWords(c), tone: c.tone === "risk" ? "late" as const : undefined, note: c.proven === false ? `${by}. No contract, standard or contractor text is quoted for this point` : by,
           about: c.questions.map((q) => ({ key: q.id, name: q.ref, onOpen: () => onOpen({ view: "technicalQueries", id: q.id }) })) }))}>
         <Said t={t} />
       </Decisions>

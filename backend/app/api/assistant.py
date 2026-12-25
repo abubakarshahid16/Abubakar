@@ -154,6 +154,8 @@ class AssistantTodayCard(BaseModel):
     tag: str | None = None
     #: the pages its quoted words were found on
     papers: list[AssistantTodayPaper] = []
+    #: the questions it speaks of that KJO has answered already
+    answered: list[str] = []
 
 
 class AssistantTodayDecision(BaseModel):

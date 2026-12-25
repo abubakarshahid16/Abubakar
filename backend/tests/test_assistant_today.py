@@ -204,3 +204,26 @@ def test_t4_a_question_the_answer_does_not_name_leaves_it_standing(monkeypatch, 
         conn.execute("UPDATE technical_queries SET status='approved' WHERE id='q03'")
     got = client.get("/api/assistant/today").json()
     assert got["headline"] and len(got["cards"]) == 2 and "1 contractor question has changed or come in since." in got["note"]
+
+
+@pytest.mark.parametrize("stored", ("with the card's own list", "an older reading"))
+def test_t9_a_card_says_which_question_kjo_has_answered(monkeypatch, client, stored):
+    """25 Dec 2026: a card told the owner to answer a question whose signed reply was on record."""
+    from app import technical_query_records as R
+
+    monkeypatch.setattr(chat_analyst, "_kept", lambda conn, r: (chat_analyst.KJO_REPLIED, "OUR DRAFT (KJO's own reply counts, not this)"))
+    with db.connect() as conn:
+        conn.execute("DELETE FROM query_decisions WHERE query_id='q06'")
+        conn.execute("UPDATE technical_queries SET resolution_reason=? WHERE id='q06'", (R.HELD,))
+    says(monkeypatch, SAID_TODAY | {"cards": [SAID["cards"][0] | {"text": "Answer it this week.", "questions": [{"q": "TQ-9056", "words": chat_analyst.KJO_REPLIED}]}, SAID_TODAY["cards"][1]]})
+    if stored == "an older reading":
+        real = chat_analyst.answer
+        def older(*a, **k):
+            got = real(*a, **k)
+            for c in got["analysis"]["cards"]:
+                del c["answered"]
+            return got
+        monkeypatch.setattr(chat_analyst, "answer", older)
+    press(client)
+    cards = client.get("/api/assistant/today").json()["cards"]
+    assert [c["answered"] for c in cards] == [["TQ-9056"], []]

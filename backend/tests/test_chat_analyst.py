@@ -153,6 +153,14 @@ def test_a1_a_question_closed_by_a_reply_of_kjo_says_so(monkeypatch, how):
     assert stands == chat_analyst.KJO_REPLIED and "A KJO REPLY IS ON RECORD" in given and "OUR DRAFT (KJO's own reply counts" in given
     got = ask({"cards": [SAID["cards"][0] | {"questions": [{"q": "TQ-9056", "words": chat_analyst.KJO_REPLIED}]}]})["analysis"]
     assert got["cards"][0]["on_record"] == 1
+    assert got["cards"][0]["answered"] == ["TQ-9056"] and "days ago" not in given
+
+
+def test_a1_a_question_that_waits_is_never_called_answered():
+    """Approved, not sent: KJO's word is not out yet, so the card does not say that it is."""
+    card = ask({"cards": [SAID["cards"][0] | {"questions": [], "text": "Answer TQ-9054 this week."}]})["analysis"]["cards"][0]
+    assert "TQ-9054" in card["names"] and card["answered"] == []
+    assert "never advise to answer it" in chat_analyst.BRIEF
 
 
 def test_a2_a_quote_is_found_only_where_it_stands():
