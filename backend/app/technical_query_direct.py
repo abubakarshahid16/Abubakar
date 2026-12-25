@@ -510,9 +510,9 @@ def _second_read(brief: str, whole: str, matter: str, answer, reader, other, *, 
     if stop.is_set():
         raise NotWritten(claude_session.STOPPED)
     before, (decisions, letter) = decisions, R.split(new.text)
-    if new.ended != claude_session.FINISHED or not _written_whole(letter) or R.eased(before, decisions):
+    if new.ended != claude_session.FINISHED or not _written_whole(letter) or (eased := R.eased(before, decisions)):
         return answer, [*R.notes(lines), *beside]  # the first letter stands, with every point open
-    still = [f for f in R.faults(decisions) if f not in found]
+    still = [*(f for f in R.faults(decisions) if f not in found), *([R.NOT_COMPARED] if eased is None else [])]
     return replace(new, text=letter, seconds=answer.seconds + new.seconds, kept_back=answer.kept_back + new.kept_back), [*R.notes(still), *R.notes(lines, again=True), *beside]
 
 

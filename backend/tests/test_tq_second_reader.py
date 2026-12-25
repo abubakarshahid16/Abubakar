@@ -27,7 +27,7 @@ QUOTE = "The flush plan shall be Plan 53B for hazardous service."
 
 
 def choice(used=1, **more):
-    return {"question": "Which flush plan?", "governs": "INV-SPEC-100, page 1", "used": used, "why": "clause 7.2",
+    return {"id": "D1", "question": "Which flush plan?", "governs": "INV-SPEC-100, page 1", "used": used, "why": "clause 7.2",
             "readings": [{"says": "Plan 53B for all pumps", "asks": "more"}, {"says": "Plan 11 for small pumps", "asks": "less"}], **more}  # fmt: skip
 
 
@@ -174,10 +174,20 @@ def test_s9_a_second_letter_with_an_easier_reading_is_not_used(library, on):
     assert "written again" not in notes_of(made)[0] and held(made)
 
 
-def test_s9_the_same_or_a_stricter_reading_in_other_words_is_no_easing():
-    other = {"question": "Is a vent needed?", "used": 1, "why": "x", "readings": [{"says": "a vent of 50 mm", "asks": "same"}]}
-    assert not R.eased([choice()], [other, choice(readings=[{"says": "all pumps get Plan 53B", "asks": "more"}])])
-    assert not R.eased([choice(used=2)], [choice(used=1)]) and not R.eased(None, [choice()]) and not R.eased([choice()], None)
+def test_s9_the_readings_are_compared_by_the_questions_id():
+    other = {"id": "D2", "question": "Which flush plan is needed?", "used": 1, "why": "x", "readings": [{"says": "Plan 11 for small pumps", "asks": "more"}]}
+    same = choice(question="In other words", readings=[{"says": "Plan 53B for all of the pumps", "asks": "more"}])
+    assert R.eased([choice()], [other, same]) is False  # another question's words say nothing about this one (second trial, 26 Dec 2026)
+    assert R.eased([choice(used=2)], [choice(used=1)]) is False
+    assert R.eased([choice()], [other]) is None and R.eased([choice()], [choice(id=None)]) is None
+    assert R.eased([choice()], [choice(readings=[{"says": "something quite different", "asks": "more"}])]) is None
+    assert R.eased(None, [choice()]) is None and R.eased([choice()], None) is None
+
+
+def test_s9_a_second_letter_that_cannot_be_compared_is_used_and_says_so(library, on):
+    run = sessions(full(choice()), json.dumps([point()]), full(choice(id="D7"), notes="- Corrected note."))
+    lines = notes_of(draft(*library, run))
+    assert "could not compare" in lines[0] and "Corrected note." in lines[-1]
 
 
 def test_s1_an_equal_reading_beside_a_stricter_one_is_no_fault():

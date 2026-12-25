@@ -32,7 +32,7 @@ MOST, CHARS = 6, 400
 ASKED = """BEFORE THE LETTER, AND AS THE FIRST PART OF YOUR LAST MESSAGE, write your decisions, in exactly this form, above "Company evaluation":
 
 Decisions
-(a JSON list, one entry for each question the letter decides: [{"question": "...", "governs": "the paper and page that governs, and why it stands above the others", "readings": [{"says": "what this reading requires, with its value and what it is measured from", "asks": "more"}, {"says": "...", "asks": "less"}], "used": 1, "why": "the ground on a page for the reading used"}])
+(a JSON list, one entry for each question the letter decides: [{"id": "D1", "question": "...", "governs": "the paper and page that governs, and why it stands above the others", "readings": [{"says": "what this reading requires, with its value and what it is measured from", "asks": "more"}, {"says": "...", "asks": "less"}], "used": 1, "why": "the ground on a page for the reading used"}])
 
 Make this list before you write the letter, and write the letter from it. Under "readings" stands every value, level, limit, scope or meaning that an opened paper or its definition allows, also one you do not follow and one you name only in a note; "asks" is "more", "less" or "same", seen from what the contractor has to meet. "used" is the number of the reading the letter uses, counted from 1. For a level or a distance, first open the paper's own definition of what it is measured from. The letter and the notes never use or name another reading than this list."""
 
@@ -52,7 +52,7 @@ Your last message is only a JSON list, nothing before or after it; [] when the d
 [{"question": "...", "letter": "what the letter decides", "better": "what COMPANY should decide", "why": "the ground, in one or two short sentences", "effect": "unsafe", "asks": "more", "document_id": "...", "page": 12, "quote": "the exact words on that page, one unbroken passage of 6 to 60 words"}]
 "effect" is one of: "unsafe", "gives away" (cost, time or a requirement), "asks too much", "wrong", "incomplete". "asks" is what your better decision asks of the contractor compared with the letter: "more", "same" or "less". Only what changes a decision, the most serious first."""
 
-BACK = """YOUR REPLY WAS READ BY A SECOND ENGINEER. The points below are open. Open the page each one names and decide that point again. Where the point is right, correct it in the letter, the list of decisions and the notes; where it is not, keep your decision and give the page that settles it in a note. Change nothing else: every other decision, reading, sentence, source and note stays word for word as it is, and nothing new is asked of the contractor. Never go from a reading that asks more to one that asks less. Then write the whole reply again in the form asked for.
+BACK = """YOUR REPLY WAS READ BY A SECOND ENGINEER. The points below are open. Open the page each one names and decide that point again. Where the point is right, correct it in the letter, the list of decisions and the notes; where it is not, keep your decision and give the page that settles it in a note. In the list of decisions each question keeps its id and its readings; a new question gets a new id. Change nothing else: every other decision, reading, sentence, source and note stays word for word as it is, and nothing new is asked of the contractor. Never go from a reading that asks more to one that asks less. Then write the whole reply again in the form asked for.
 
 THE POINTS:
 {points}
@@ -63,6 +63,10 @@ YOUR REPLY:
 NO_LIST = "the AI did not write down the readings it chose between, so the app could not compare its choice. Read the deciding page before you approve."
 NOT_READ = "the second reading of the decisions did not finish ({why}). Compare the decision with its page before you approve, or ask for the reply again."
 WRITTEN_AGAIN = " The letter was written again after this point was raised: see whether it now settles it."
+NOT_COMPARED = ("the letter was written a second time, and the app could not compare its readings with the first ones. See that it still uses the reading "
+                "that asks more.")
+#: Two readings are taken for the same one from this share of common words and figures on.
+CLEAR = 0.3
 _EFFECT = {"unsafe": "may be unsafe", "gives away": "may give something away", "asks too much": "may ask too much", "wrong": "may be wrong", "incomplete": "may be incomplete"}
 _ASKS = {"less": 0, "same": 1, "more": 2}
 _LIST_HEAD = re.compile(r"^[ \t#*_]{0,8}decisions[ \t*_:]{0,8}$", re.IGNORECASE | re.MULTILINE)
@@ -155,18 +159,25 @@ def _alike(a: Any, b: Any) -> float:
     return len(one & two) / len(one | two) if one | two else 0.0
 
 
-def eased(before: list | None, after: list | None) -> bool:
-    """The second list uses, for a question of the first, the reading the first one named as asking less than its own."""
+def eased(before: list | None, after: list | None) -> bool | None:
+    """The second list uses, for a question of the first (the same id), the reading the first one named as asking less than its own. None: a
+    question that had an easier reading cannot be compared (its id is gone, or its reading is written in quite other words)."""
     if faults(before) == [NO_LIST] or faults(after) == [NO_LIST]:
-        return False
-    used = [(d.get("question"), d["readings"][d["used"] - 1]["says"]) for d in after]
+        return None
+    used = {str(d.get("id") or ""): d["readings"][d["used"] - 1]["says"] for d in after}
+    unknown = False
     for d in before:
         mine = d["readings"][d["used"] - 1]
         easier = [r["says"] for r in d["readings"] if _ASKS[r["asks"]] < _ASKS[mine["asks"]]]
-        now = max(used, key=lambda u: _alike(u[0], d.get("question")))[1]
-        if any(_alike(now, says) > _alike(now, mine["says"]) for says in easier):
+        if not easier:
+            continue
+        now = used.get(str(d.get("id") or "no id"))
+        kept, less = _alike(now, mine["says"]), max(_alike(now, says) for says in easier)
+        if now is None or max(kept, less) < CLEAR:
+            unknown = True
+        elif less > kept:
             return True
-    return False
+    return None if unknown else False
 
 
 def notes(lines: list[str], again: bool = False) -> list[str]:
