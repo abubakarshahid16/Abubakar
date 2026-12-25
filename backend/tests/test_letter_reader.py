@@ -163,3 +163,29 @@ def test_an_interface_query_is_no_letter(name):
 )
 def test_the_number_of_a_standard_is_no_letter(name):
     assert lr.numbers(name.replace("_", " ")) == ()
+
+
+def test_a_colon_on_the_line_below_its_label_still_reads_the_letter():
+    torn = _in().replace("Subject:           ", "Subject \n: \n").replace("Attention to:      ", "Attention to : \n")
+    got = lr.read(torn)
+    assert lr.is_letter(got) and (got.reference, got.subject) == (MINE + "00015", "REQUEST FOR PUMP DATA SHEETS")
+
+
+def test_labels_printed_above_each_other_keep_their_own_words():
+    stacked = _out().replace("Subject:  Response to pump data\nReference:  Contractor", "Subject: \nReference: \nResponse to pump data \nand motors \nContractor")
+    got = lr.read(stacked)
+    assert lr.is_letter(got) and got.subject == "Response to pump data and motors"
+    assert got.answers == (MINE + "00015",)
+
+
+def test_labels_above_each_other_without_a_letter_number_stay_as_printed():
+    got = lr.read(_out(reference="").replace("Subject:  Response to pump data\nReference:  ", "Subject: \nReference: \nResponse to pump data"))
+    assert got.answers == ()
+
+
+def test_a_very_long_line_is_read_quickly():
+    import time
+
+    began = time.monotonic()
+    lr.read("Subject:\nReference:\n" + "a " * 100_000)
+    assert time.monotonic() - began < 2

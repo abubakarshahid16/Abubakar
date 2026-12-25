@@ -21,12 +21,15 @@ const mailbox = { id: "mb1", email: "queries@example.com", connection_state: "ac
   import_job: { id: "j1", kind: "import", state: "done", total: 77, done: 77, imported: 33, failed: 0, failures: [], error: null } };
 
 const api = vi.hoisted(() => ({
-  saveQuestion: vi.fn(), classifyEvidence: vi.fn(), decide: vi.fn(), list: vi.fn(), get: vi.fn(), metrics: vi.fn(), mailboxes: vi.fn(),
+  saveQuestion: vi.fn(), classifyEvidence: vi.fn(), keepAndReject: vi.fn(), decide: vi.fn(), list: vi.fn(), get: vi.fn(), metrics: vi.fn(), mailboxes: vi.fn(),
   assignees: vi.fn(), routingRules: vi.fn(), generateDraft: vi.fn(), createByHand: vi.fn(), completeGmail: vi.fn(), fileIntoLibrary: vi.fn(),
   gmailLabels: vi.fn(), activateGmailLabel: vi.fn(), checkNow: vi.fn(), importAgain: vi.fn(), prepareAllPlan: vi.fn(), reopenOffers: vi.fn(), prepareAllStart: vi.fn(),
 }));
 const cls = vi.hoisted(() => ({ ofDocument: vi.fn(), confirm: vi.fn() }));
 vi.mock("../api/client", () => ({ technicalQueriesApi: api, classification: cls }));
+
+/** The sentence of every status with its number stands behind "Filters" (owner, 25 Dec 2026: the rows of counters were confusing). */
+const statusLine = async () => { const shown = screen.queryByTestId("count-line"); if (shown) return shown; fireEvent.click(await screen.findByRole("button", { name: "Filters" })); return screen.findByTestId("count-line"); };
 
 describe("the query list page", () => {
   beforeEach(() => {
@@ -57,7 +60,7 @@ describe("the query list page", () => {
 
   it("has a count line that is also a filter, with only the states that exist now", async () => {
     render(<TechnicalQueriesView />);
-    const line = await screen.findByTestId("count-line");
+    const line = await statusLine();
     // the status parts add up to the total; the one needing a person is said "of them", never added (owner's live walk, 27 Nov 2026)
     // owner's words, 27 Nov 2026; the count line names every state with its number (7 Dec 2026: no "(no label)" words)
     expect(line.textContent).toBe("3 queries: 2 in progress, 1 for an engineer to check. 1 of them needs a query number");
@@ -65,7 +68,7 @@ describe("the query list page", () => {
     const list = screen.getByLabelText("Technical query list");
     expect(within(list).getAllByRole("button").length).toBe(1);
     expect(within(list).getByText("Invented coating question")).toBeTruthy();
-    fireEvent.click(within(screen.getByTestId("count-line")).getByRole("button", { name: "show all" }));
+    fireEvent.click(screen.getByRole("button", { name: "show all" }));
     expect(within(list).getAllByRole("button").length).toBe(3);
   });
 
@@ -121,14 +124,14 @@ describe("the query list page", () => {
     // (owner's written order, 27 Nov 2026 10:59); the opened query still says both in full (see "says a row's problems in full")
     expect(within(third).queryAllByTestId("problem-chip")).toEqual([]);
     expect(screen.getByTestId("no-contractor-note").textContent).toContain("Rules for who it goes to");
-    expect(screen.getByTestId("count-line").textContent).toContain("1 of them needs a query number");
+    expect((await statusLine()).textContent).toContain("1 of them needs a query number");
     for (const row of [first, second, third]) expect(row.textContent).not.toMatch(/_|awaiting_review|drafting/);
   });
 
   it("clicking 'approved' lists only rows chipped Approved", async () => {
     api.list.mockResolvedValue({ ok: true, data: { items: [{ ...rows[0], status: "approved" }, { ...rows[1], status: "sent" }] } });
     render(<TechnicalQueriesView />);
-    const line = await screen.findByTestId("count-line");
+    const line = await statusLine();
     expect(line.textContent).toBe("2 queries: 1 approved, 1 sent");
     fireEvent.click(within(line).getByRole("button", { name: "1 approved" }));
     expect(within(screen.getByLabelText("Technical query list")).getAllByTestId("status-chip").map((c) => c.textContent)).toEqual(["Approved"]);
@@ -161,9 +164,9 @@ describe("the query list page", () => {
     render(<TechnicalQueriesView />);
     const list = screen.getByLabelText("Technical query list");
     await waitFor(() => expect(within(list).getAllByRole("button").length).toBe(1)); // read back: only the one needing a person
-    fireEvent.click(within(await screen.findByTestId("count-line")).getByRole("button", { name: "show all" }));
+    fireEvent.click(await screen.findByRole("button", { name: "show all" }));
     expect(window.location.search).toBe("");
-    fireEvent.click(within(screen.getByTestId("count-line")).getByRole("button", { name: "1 for an engineer to check" }));
+    fireEvent.click(within(await statusLine()).getByRole("button", { name: "1 for an engineer to check" }));
     expect(window.location.search).toBe("?show=waiting");
     window.history.replaceState(null, "", "/");
   });
@@ -197,7 +200,7 @@ describe("the query list page", () => {
     api.get.mockImplementation((id: string) => Promise.resolve({ ok: true, data: rows.find((r) => r.id === id) }));
     render(<TechnicalQueriesView queryId="q1" />);
     expect(await screen.findByText("CFC-00007: Invented coating question", { selector: "h2" })).toBeTruthy(); // the query of the address
-    fireEvent.click(within(await screen.findByTestId("count-line")).getByRole("button", { name: "1 of them needs a query number" }));
+    fireEvent.click(within(await statusLine()).getByRole("button", { name: "1 of them needs a query number" }));
     await waitFor(() => expect(api.get).toHaveBeenLastCalledWith("q3"));
     expect(await screen.findByText("Please advise", { selector: "h2" })).toBeTruthy();
   });
@@ -289,7 +292,7 @@ describe("easy to read (owner, 27 Nov 2026 12:32: 'hard to read, too much text')
   it("every row shows its state (owner, 23 Dec 2026: the list was not organised), and the count sentence names each one", async () => {
     api.list.mockResolvedValue({ ok: true, data: { items: rows } }); // 1 awaiting approval, 2 in progress
     render(<TechnicalQueriesView />);
-    expect((await screen.findByTestId("count-line")).textContent).toContain("2 in progress");
+    expect((await statusLine()).textContent).toContain("2 in progress");
     expect(screen.getAllByTestId("status-chip").map((c) => c.textContent).sort()).toEqual(["Engineer to check", "In progress", "In progress"]);
   });
 

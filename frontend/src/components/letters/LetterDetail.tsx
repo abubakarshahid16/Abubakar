@@ -7,9 +7,11 @@ import { Button, ButtonLink, Fold, Notice, Row, SelectField, Small, Stack, Statu
 import { Facts, RecordHead, RecordPart } from "../kit/KitInsight";
 import { PaperSign } from "../kit/PaperSign";
 import { LetterAsksPart } from "./LetterAsks";
+import { LetterReplyPart } from "./LetterReply";
 import { calmTitle, daysLate, dueDay, KIND_ORDER, KINDS } from "./letterWords";
 
-const paper = (id: string) => `/documents?open=${encodeURIComponent(id)}`;
+const itself = (id: string) => `/api/documents/${encodeURIComponent(id)}/original#page=1`; // opens in the app's own viewer (AppFileLinks)
+const record = (id: string) => `/documents?open=${encodeURIComponent(id)}`;
 
 export function LetterDetail({ letter: x, mayChange, onChange, onClose }: { letter: Letter; mayChange: boolean; onChange: (r: Result<Letters>) => void; onClose: () => void }) {
   const [person, setPerson] = useState(x.person ?? "");
@@ -23,9 +25,10 @@ export function LetterDetail({ letter: x, mayChange, onChange, onClose }: { lett
   return (
     <>
       <RecordHead number={x.reference} title={calmTitle(x.subject)} titleRef={title} sign={<PaperSign type={theirs ? type : "correspondence"} family={theirs ? family : "unclear"} size="large" />}
-        actions={<>{x.document_id ? <ButtonLink size="sm" variant="primary" href={paper(x.document_id)}>{x.unread ? "Open the file" : "Open the letter"}</ButtonLink> : null}<Button size="sm" onClick={onClose}>Close</Button></>} />
+        actions={<>{x.document_id ? <ButtonLink size="sm" variant="primary" href={itself(x.document_id)}>{x.unread ? "Open the file" : "Open the letter"}</ButtonLink> : null}{x.document_id ? <ButtonLink size="sm" href={record(x.document_id)}>In Documents</ButtonLink> : null}<Button size="sm" onClick={onClose}>Close</Button></>} />
       {error ? <Notice tone="problem">{error}</Notice> : null}
       {theirs && x.asks ? <LetterAsksPart asks={x.asks} documentId={x.document_id} /> : null}
+      {mayChange && x.document_id && !x.unread ? <LetterReplyPart letter={x} onMoved={() => void lettersApi.list().then(onChange)} /> : null}
       {x.due_doubt ? <Notice tone="warn" title="Check the dates">The reply is asked for before the letter&rsquo;s own date. One of the two is wrong, so it is not counted as late. If it is the log, correct it there and load the log again.</Notice> : null}
       <Facts rows={[
         ...(x.state && theirs ? [{ key: "state", name: "Status", value: <StatusChip word={x.state} /> }] : []),
@@ -33,7 +36,7 @@ export function LetterDetail({ letter: x, mayChange, onChange, onClose }: { lett
         ...(theirs ? [{ key: "due", name: "Reply asked for", value: `${dueDay(x)}${x.days_late > 0 ? `, ${daysLate(x)}` : ""}`, missing: !x.due, from: x.due_from ?? undefined }] : []),
         ...(x.document_id && !x.unread ? [] : [{ key: "file", name: "The letter itself", value: x.unread ? "Its file is here, but no letter could be read in it yet" : x.with_question ? "It came by an e-mail that stands among the TQs and CFCs: open it there" : "Not in the app", missing: true }]),
       ]} />
-      {theirs && (x.kind !== "technical" || x.signs.length > 0) ? <Notice tone="quiet" title="A person decides this letter">{x.signs.length > 0 ? `It speaks of: ${x.signs.join(", ")}. ` : ""}The app writes no reply to it.</Notice> : null}
+      {theirs && (x.kind !== "technical" || x.signs.length > 0) ? <Notice tone="quiet" title="A person decides this letter">{x.signs.length > 0 ? `It speaks of: ${x.signs.join(", ")}. ` : ""}The app writes a proposal only; nothing in it is agreed before that person says so.</Notice> : null}
       {x.replies.length > 0 ? <RecordPart title="Replies"><Stack gap={3}>{x.replies.map((r) => <Reply key={r.letter} r={r} busy={busy} mayChange={mayChange} onSay={(yes) => void save(lettersApi.reply(x.letter, r.letter, yes))} />)}</Stack></RecordPart> : null}
       {x.mails.length > 0 ? <RecordPart title="Came by e-mail"><Stack gap={3}>{x.mails.map((m, i) => <div key={`${m.at}-${i}`}>
         <span>{formatSaudi(m.at)}: {m.subject || "no subject"}</span>
@@ -58,7 +61,7 @@ export function LetterDetail({ letter: x, mayChange, onChange, onClose }: { lett
 function Reply({ r, busy, mayChange, onSay }: { r: LetterReply; busy: boolean; mayChange: boolean; onSay: (yes: boolean) => void }) {
   return (
     <Stack gap={2}>
-      <span>{r.document_id ? <a className="kit-link" href={paper(r.document_id)}>{r.reference}</a> : r.reference}</span>
+      <span>{r.document_id ? <a className="kit-link" href={itself(r.document_id)}>{r.reference}</a> : r.reference}</span>
       <Small>{r.link === "proposed" ? "It names this letter. Does it answer it?" : r.step ?? "Confirmed"}</Small>
       {mayChange && !r.letter.startsWith("hidden-") ? <Row>
         {r.link === "proposed" ? <Button size="sm" variant="primary" disabled={busy} onClick={() => onSay(true)}>Yes, it answers it</Button> : null}

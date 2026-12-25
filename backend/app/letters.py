@@ -73,7 +73,7 @@ CREATE TABLE IF NOT EXISTS letter_mail (
 );
 """
 #: Raised when the reader changes what it reads: every file is then read again.
-READER = 3
+READER = 4
 #: What a file's name must hold to be looked at; the reader then decides.
 _NAMED = " OR ".join(f"n LIKE '%-{word}-%'" for word in ("L", "LTR", "LET"))
 
