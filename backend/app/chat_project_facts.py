@@ -325,7 +325,7 @@ def notices(turn: TurnFacts, answer_text: str | None) -> list[str]:
         listed = "; ".join(f"{project_facts.KIND_WORDS[f.kind]} {f.value} ({f.label_for(turn.access)})" for f in used)
         out.append(f"This answer uses project facts entered by people, not the contract: {listed}.")
     else:
-        out.append(f"{len(turn.facts)} project fact(s) entered by people were given to the AI; the answer does not use them.")
+        out.append("The project dates and facts people entered in the app were read too; this answer does not use them.")
     if turn.computed:  # code's own results, said whether or not the answer repeats them
         out.append("Dates calculated by code: " + "; ".join(f"{c['date']} = {c['how']}" for c in turn.computed) + ".")
     for r in turn.refused:

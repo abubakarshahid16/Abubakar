@@ -191,7 +191,7 @@ def test_e0_switch_off_prompts_and_correction_are_mains(labels):
     labels(False)
     assert answer_sections.prompt() == ""
     assert chat_claude_first.system_prompt() + answer_sections.PROMPT == on_first
-    assert chat_agentic._labelled_system(chat_agentic.SYSTEM) == chat_agentic.SYSTEM
+    assert chat_agentic._labelled_system(chat_agentic.SYSTEM) == chat_agentic.SYSTEM + answer_sections.writing()
     assert (
         chat_agentic._labelled_correction(chat_agentic.CORRECTION)
         == chat_agentic.CORRECTION
@@ -255,7 +255,9 @@ def test_e2_a_verified_section_with_an_uncited_figure_is_relabelled_not_deleted(
         + "\nIt must also include 12 hold points."
     )
     assert "It must also include 12 hold points." in result[0] and result[3] == 0
-    assert labelled(result)[0][:2] == (
+    proved, doubt = labelled(result)  # the line with the figure is a section of its own (25 Dec 2026): the line above keeps what it proved
+    assert proved[:2] == (answer_sections.CONTRACT, None)
+    assert doubt[:2] == (
         UNVERIFIED,
         "the AI labelled it verified contract fact; " + answer_sections.WHY_UNCITED,
     )
@@ -317,10 +319,9 @@ def test_e3_failed_quotes_keep_their_words_never_the_quote_or_the_citation():
     assert result[3] == 1 and [d["why"] for d in result[4]] == [
         "cites a source number that does not exist"
     ]
-    assert (
-        result[1]["evidence_labels"]["unconfirmed"] == 1
-        and labelled(result)[0][0] == UNVERIFIED
-    )
+    # each line answers for itself (25 Dec 2026): the first quote stands on its page, the second does not
+    assert [s[0] for s in labelled(result)] == [answer_sections.INTERPRETATION, UNVERIFIED]
+    assert result[1]["evidence_labels"]["unconfirmed"] == 1
 
 
 def test_e3_a_removed_citation_leaves_no_dangling_words():
@@ -427,7 +428,7 @@ def test_e6_the_stored_summary_holds_labels_hashes_and_counts_only():
     assert set(summary) == {"sections", "relabelled", "unconfirmed", "not_checked"}
     allowed = set(answer_sections.CLASSES) | {None}
     for row in summary["sections"]:
-        assert set(row) == {"label", "claimed", "why", "line", "anchor"}
+        assert set(row) == {"label", "claimed", "why", "line", "anchor", "until"}
         assert (
             row["label"] in allowed
             and row["claimed"] in allowed
@@ -560,4 +561,44 @@ def test_e8_linear_on_long_runs_of_spaces(line):
     answer_sections.without_citations(line, answer._QUOTED_CITATION)
     answer_sections.obligation_or_quote(line)
     answer._ONLY_CITATIONS_PUNCT.match(line)
+    assert time.perf_counter() - started < 0.1
+
+
+# ------------------------------------------------------------------------------------------------------------ E9
+
+NOTICE = '[S1 "submit the inspection plan within 30 days"]'
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"[Evidence: verified contract fact]\nThe plan is due within 30 days {NOTICE}.\n\n**Plan timing {NOTICE}**\nSending it late has no effect on the claim.",
+        f"[Evidence: verified contract fact]\nThe penalty is 55%.\nSending it late has no effect on the claim.\nItem | Value\n---|---\nTime | 30 days {NOTICE}",
+        f"[Evidence: verified contract fact]\nThe penalty is 55%.\n\n| Item | Value |\n|---|---|\n| Time | 30 days {NOTICE} |\n| Sending it late | has no effect |",
+        f"[Evidence: verified contract fact]\nThe penalty is 55%.\n\n| Item | Value |\n|---|---|\n| Time | 30 days {NOTICE} |\n| Sending it late | has no effect [Schedule B] |",
+        f"[Evidence: verified contract fact]\nThe penalty is 55%.\nThe plan is due within 30 days {NOTICE}.\n```\nSending it late has no effect\n```",
+        f"[Evidence: verified contract fact]\nThe penalty is 55%.\nThe plan is due within 30 days {NOTICE}. Sending it late has no effect on the claim.",
+        f"[Evidence: verified contract fact]\nThe penalty is 55%.\nSending it late | early has no effect.\n| Item | Value |\n|---|---|\n| Time | 30 days {NOTICE} |",
+        f"[Evidence: verified contract fact]\nThe penalty is 55%.\nSending it late has no effect on the claim.\n| Item | Value |\n|---|---|\n| Time | 30 days {NOTICE} |",
+    ],
+)
+def test_e9_a_proof_never_reaches_the_words_beside_it(text):
+    # a bold line with a source begins its own part, and the words above a table are not of the table (review of 25 Dec 2026)
+    clean, verification, _claims, _removed = answer.verify_claims(text, P, evidence_labels=True)
+    lines = clean.splitlines()
+    at = next(i for i, line in enumerate(lines) if "Sending it late" in line)
+    over = [s for s in verification["evidence_labels"]["sections"] if s["line"] <= at <= s["until"]]
+    assert over and not over[-1]["label"].startswith("verified"), over
+
+
+def test_e9_a_proved_line_and_a_fully_cited_table_keep_their_proof():
+    text = f"[Evidence: verified contract fact]\nThe penalty is 55%.\n**Yes.** The plan is due within 30 days {NOTICE}.\n\n| Item | Value |\n|---|---|\n| Time | 30 days {NOTICE} |"
+    _clean, verification, _claims, _removed = answer.verify_claims(text, P, evidence_labels=True)
+    assert [s["label"] for s in verification["evidence_labels"]["sections"]] == ["unverified, needs confirmation", "verified contract fact"]
+
+
+def test_e9_a_table_rule_is_read_at_once_whatever_its_length():
+    started = time.perf_counter()
+    answer_sections.table_rows(["| a |", "|" + "   |" * 30 + " x"])
+    answer_sections.table_rows(["| a |", "| -- " + "|   " * 60 + " x"])
     assert time.perf_counter() - started < 0.1

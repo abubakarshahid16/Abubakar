@@ -196,6 +196,108 @@ describe("the assistant beside every page", () => {
     expect(askStream.mock.calls[3][1]).not.toHaveProperty("document_ids");
   });
 
+  it("takes the next question while one is answered, and asks it by itself afterwards", async () => {
+    let finish: (v: unknown) => void = () => undefined;
+    askStream.mockReturnValueOnce(new Promise((r) => { finish = r; }));
+    render(dock());
+    openIt();
+    type("Which invented clause is first?");
+    await waitFor(() => expect(askStream).toHaveBeenCalledTimes(1));
+    for (const q of ["Which one is second?", "Not this one"]) {
+      fireEvent.change(screen.getByLabelText("Your question"), { target: { value: q } });
+      fireEvent.click(screen.getByRole("button", { name: "Ask next" }));
+    }
+    expect(screen.getByText("Which one is second?")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Do not ask: Not this one" }));
+    expect(askStream).toHaveBeenCalledTimes(1);
+    finish(answer([]));
+    await waitFor(() => expect(askStream).toHaveBeenCalledTimes(2));
+    expect(askStream.mock.calls[1][1]).toMatchObject({ question: "Which one is second?" });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Ask" })).toBeInTheDocument());
+    expect(askStream).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks a waiting question about the record that was open when it was typed, and opens a page at once meanwhile", async () => {
+    let finish: (v: unknown) => void = () => undefined;
+    askStream.mockReturnValueOnce(new Promise((r) => { finish = r; }));
+    const { rerender } = render(dock({ view: "technicalQueries", recordId: "q7" }));
+    openIt();
+    type("Which invented clause is first?");
+    await waitFor(() => expect(askStream).toHaveBeenCalledTimes(1));
+    const next = (q: string) => { fireEvent.change(screen.getByLabelText("Your question"), { target: { value: q } }); fireEvent.click(screen.getByRole("button", { name: "Ask next" })); };
+    next("Which invented standard applies to this?");
+    next("open the documents page");
+    expect(onOpen).toHaveBeenLastCalledWith("/documents");
+    rerender(dock({ view: "documents" }));
+    finish(answer([]));
+    await waitFor(() => expect(askStream).toHaveBeenCalledTimes(2));
+    expect(askStream.mock.calls[1][1]).toMatchObject({ question: "Which invented standard applies to this?", query_id: "q7" });
+  });
+
+  it("after a failure the waiting questions wait for the person, and nothing typed or asked is lost", async () => {
+    let finish: (v: unknown) => void = () => undefined;
+    askStream.mockReturnValueOnce(new Promise((r) => { finish = r; }));
+    render(dock());
+    openIt();
+    type("Which invented clause is first?");
+    await waitFor(() => expect(askStream).toHaveBeenCalledTimes(1));
+    fireEvent.change(screen.getByLabelText("Your question"), { target: { value: "Which one is second?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ask next" }));
+    fireEvent.change(screen.getByLabelText("Your question"), { target: { value: "half a thou" } });
+    finish({ kind: "failed", disconnected: true, error: { code: "internal", message: "Network request failed." } });
+    const again = await screen.findByRole("button", { name: "Ask now: Which invented clause is first?" });
+    expect(screen.getByLabelText("Your question")).toHaveValue("half a thou");
+    expect(screen.getByText("Which one is second?")).toBeInTheDocument();
+    expect(askStream).toHaveBeenCalledTimes(1);
+    fireEvent.click(again);
+    await waitFor(() => expect(askStream).toHaveBeenCalledTimes(3)); // it worked, so the next follows by itself
+    expect(askStream.mock.calls.slice(1).map((c) => c[1].question)).toEqual(["Which invented clause is first?", "Which one is second?"]);
+    expect(screen.getByLabelText("Your question")).toHaveValue("half a thou");
+  });
+
+  it("after Stop the waiting question waits; a failed one asked again is still about its own record", async () => {
+    let finish: (v: unknown) => void = () => undefined;
+    askStream.mockReturnValueOnce(new Promise((r) => { finish = r; }));
+    const { rerender } = render(dock({ view: "technicalQueries", recordId: "q7" }));
+    openIt();
+    type("Which invented clause is first?");
+    await waitFor(() => expect(askStream).toHaveBeenCalledTimes(1));
+    fireEvent.change(screen.getByLabelText("Your question"), { target: { value: "Which one is second?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ask next" }));
+    const stopped = answer([]);
+    Object.assign(stopped.result.assistant_message, { answer_type: "cancelled", query_records: undefined });
+    finish(stopped);
+    askStream.mockResolvedValueOnce({ kind: "failed", disconnected: true, error: { code: "internal", message: "Network request failed." } });
+    const now = await screen.findByRole("button", { name: "Ask now: Which one is second?" });
+    expect(askStream).toHaveBeenCalledTimes(1);
+    rerender(dock({ view: "technicalQueries", recordId: "q8" }));
+    fireEvent.click(now);
+    await waitFor(() => expect(screen.getByLabelText("Your question")).toHaveValue("Which one is second?"));
+    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+    await waitFor(() => expect(askStream).toHaveBeenCalledTimes(3));
+    expect(askStream.mock.calls[2][1]).toMatchObject({ query_id: "q7" });
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" })); // the stopped answer's own, about its own record
+    await waitFor(() => expect(askStream).toHaveBeenCalledTimes(4));
+    expect(askStream.mock.calls[3][1]).toMatchObject({ question: "asked", query_id: "q7" });
+  });
+
+  it("a closed panel asks nothing by itself", async () => {
+    let finish: (v: unknown) => void = () => undefined;
+    askStream.mockReturnValueOnce(new Promise((r) => { finish = r; }));
+    render(dock());
+    openIt();
+    type("Which invented clause is first?");
+    await waitFor(() => expect(askStream).toHaveBeenCalledTimes(1));
+    fireEvent.change(screen.getByLabelText("Your question"), { target: { value: "Which one is second?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ask next" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close the assistant" }));
+    finish(answer([]));
+    await waitFor(() => expect(screen.getByText("The answer is ready.")).toBeInTheDocument());
+    expect(askStream).toHaveBeenCalledTimes(1);
+    openIt();
+    await waitFor(() => expect(askStream).toHaveBeenCalledTimes(2));
+  });
+
   it("goes on writing while the person is on Chat, and opens nothing for a person who has moved on", async () => {
     let finish: (v: unknown) => void = () => undefined;
     askStream.mockReturnValue(new Promise((done) => { finish = done; }));

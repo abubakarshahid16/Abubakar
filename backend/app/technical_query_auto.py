@@ -527,6 +527,22 @@ def label_false_quotes(answer: str, sources: dict[int, str], question: str = "")
     return labelled, {"points": len(RC._points(labelled)), "quotes": found + not_found, "found": found, "not_found": not_found}
 
 
+def label_reply_quotes(reply: str, result: dict[str, Any], question: str) -> tuple[str, dict[str, int]]:
+    """`label_false_quotes` of a whole stored reply. The letter's quotes must stand in the words kept for their source, as the approval counts
+    them again. A note for the engineer is never sent: its quotes may stand anywhere on the cited page (`page_texts`, given by the direct way)."""
+    from .technical_query_reply_format import notes_span
+
+    kept, pages = seen_sources(result), result.get("page_texts") or {}
+    lines = reply.split("\n")
+    first, end = notes_span(lines) if pages else (0, 0)
+    if first == end:
+        return label_false_quotes(reply, kept, question)
+    wide = {n: f"{text}\n{pages.get(n, '')}" for n, text in kept.items()}
+    done = [label_false_quotes("\n".join(part), sources, question) for part, sources in ((lines[:first], kept), (lines[first:end], wide), (lines[end:], kept)) if part]
+    text = "\n".join(t for t, _c in done)
+    return text, {"points": len(RC._points(text)), **{k: sum(c[k] for _t, c in done) for k in ("quotes", "found", "not_found")}}
+
+
 def _n(count: int, word: str) -> str:
     return f"{count} {word}" + ("" if count == 1 else "s")
 
@@ -851,14 +867,14 @@ def checked_reply(
     citations = citations_of(result, passages)
     if citations is None:
         return result, None, advice, None
-    if unsupported_quotes(reply, seen_sources(result), question):
+    if (unsupported_quotes(reply, seen_sources(result), question) and not (label_quotes and label_reply_quotes(reply, result, question)[1]["not_found"] == 0)):
         # its quotes' masked shapes and near-miss kinds are logged, no text (7 Dec 2026)
         log.warning("draft with a false quote (%s): %s", "labelled" if label_quotes else "written again",
                     false_quote_kinds(reply, seen_sources(result), question))  # fmt: skip
         if not label_quotes:  # the caller writes it again once (FALSE_QUOTE_RETRIES)
             return result, citations, advice, FALSE_QUOTE
         # kept, labelled point by point (owner, 6 Dec 2026, goals first; scorer, 8 Dec 2026: a whole draft was refused for it)
-        reply, counts = label_false_quotes(reply, seen_sources(result), question)
+        reply, counts = label_reply_quotes(reply, result, question)
         result = {**result, "answer": reply, "quote_check": counts}
     labels: list[str] = []
     if RC.first_person(reply):

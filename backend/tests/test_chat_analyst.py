@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import re
 
 import pytest
 
@@ -417,6 +418,14 @@ def test_a3_advice_to_approve_or_send_never_stands_alone(what, stands):
     assert bool(ask({"decide": {"what": what, "who": ""}})["analysis"]["check_first"]) is stands
 
 
+@pytest.mark.parametrize("said, held, ok", (
+    ("It costs USD 12.67 million.", "12,672,322", True), ("It costs USD 12.68 million.", "12,672,322", False), ("It is 12.67 bar.", "12,672,322", False),
+    ("It costs 12.67 million and holds 12.67 bar.", "12,672,322", False), ("It costs 450 thousand.", "450,000", True), ("It costs 45 million.", "450,000", False),
+))  # fmt: skip
+def test_a3_a_pages_own_number_rounded_is_no_doubt_and_any_other_is(said, held, ok):
+    assert chat_analyst._rounded(re.search(r"\d[\d.]*", said).group(0), said, held) is ok
+
+
 def test_a3_a_part_of_a_count_is_held_to_the_questions_too():
     assert "5" in ask({"headline": "5 of 10 questions are late."})["analysis"]["uncounted"]
     assert "Thirteen" in ask({"headline": "Thirteen questions wait."})["analysis"]["uncounted"]
@@ -430,6 +439,21 @@ def test_a_page_that_was_not_given_is_not_page_0():
 def test_a_paper_titled_with_a_bare_word_is_named_by_its_file():
     assert chat_analyst._paper_name("CFC, page 1", "INV-CFC-9.pdf") == "INV-CFC-9.pdf, page 1"
     assert chat_analyst._paper_name("INV-SPEC-100, clause 7, page 1", "x.pdf") == "INV-SPEC-100, clause 7, page 1"
+
+
+@pytest.mark.parametrize("question, goes, web", (
+    ("What are the delay penalties and is there a maximum?", True, False), ("How long is the warranty period?", True, False), ("Which valves must be fire safe tested, and to which standard?", True, False),
+    ("What are the delay penalties and is there a maximum?", False, True), ("Which colour does the painting document name?", False, False),
+))  # fmt: skip
+def test_a7_the_chat_page_hands_what_the_contract_or_a_standard_settles_to_the_same_reader(monkeypatch, question, goes, web):
+    asked, stack = [], contextlib.ExitStack()
+    monkeypatch.setattr(chat_continuation, "current_app_turn", lambda: chat_continuation.AppTurn(frozenset({"spec"}), 0, stack))
+    monkeypatch.setattr(chat_analyst, "answer", lambda typed, **kw: asked.append(typed) or chat_analyst._says(typed, chat_analyst.BUSY if question.startswith("Which") else "not signed in"))
+    monkeypatch.setattr("app.chat_agentic.for_turn", lambda *a, **k: 1 / 0)  # the next way reached: this test ends there
+    made = chat.create_conversation(owner_user_id="u1")["id"]
+    with stack, pytest.raises(ZeroDivisionError):  # busy, or away: it goes on to the investigation, never ends there
+        chat.ask(made, question, tier="generated", model="claude", allowed_document_ids=frozenset({"spec"}), web=web)
+    assert bool(asked) is goes
 
 
 @pytest.mark.parametrize("question", ("How many contracts are loaded?", "List the company standards"))
@@ -461,7 +485,7 @@ def test_a4_an_approved_question_is_never_left_under_open():
     parts = [{"label": "Pipe", "questions": ["TQ-9052", "TQ-9054"]}, {"label": "Civil", "questions": ["CFC-7"]}]
     out = ask({"headline": "Two open questions wait.", "chart": {"title": "Open questions by subject", "parts": parts}, "counts": [{"number": 2, "questions": ["TQ-9052", "TQ-9054"]}]})["analysis"]
     assert out["settled"] == ["TQ-9054"] and out["chart"]["parts"][0]["stand"] == "1 for an engineer to check, 1 approved"
-    assert "1 of the 3 questions named or counted here is not open any more: TQ-9054" in chat_analyst.as_text(out) and "2 Pipe (1 for an engineer to check, 1 approved)" in chat_analyst.as_text(out)
+    assert "Not open any more: TQ-9054 (approved" in chat_analyst.as_text(out) and "2 Pipe (1 for an engineer to check, 1 approved)" in chat_analyst.as_text(out)
 
 
 @pytest.mark.parametrize("said", ({"headline": "TQ-9054 is unresolved and holds up the pipe."}, {"headline": "Two replies still await approval.", "counts": [{"number": 2, "questions": ["TQ-9052", "TQ-9054"]}]},

@@ -117,6 +117,8 @@ test("a question streams in, shows how many points were found, and opens its sou
   await page.getByLabel("Your question").fill("does the datasheet meet the hydrotest requirement");
   await page.keyboard.press("Enter");
 
+  // how the answer was made is one press away; the answer itself comes first (owner, 25 Dec 2026)
+  await page.getByText("How I got this", { exact: true }).click();
   await expect(page.getByTestId("used-line")).toHaveText("Checked your submittal · Claude · 6 s");
   await expect(page.getByText("1 of 1 point found on the page")).toBeVisible();
   await expect(page.getByText("Written by the AI, not the document's own words")).toBeVisible();
@@ -160,6 +162,8 @@ test("general knowledge is labelled, cites nothing, and can be rewritten", async
   await openChat(page);
   await page.getByLabel("Your question").fill("what is sulfidation");
   await page.keyboard.press("Enter");
+  await expect(page.getByText("General knowledge, not from your papers")).toBeVisible(); // in sight before anything is opened
+  await page.getByText("How I got this", { exact: true }).click();
   await expect(page.getByTestId("used-line")).toContainText("General knowledge, not from your documents");
   await expect(page.getByRole("button", { name: /^Source \d/ })).toHaveCount(0);
   await page.getByRole("button", { name: "Points", exact: true }).click();

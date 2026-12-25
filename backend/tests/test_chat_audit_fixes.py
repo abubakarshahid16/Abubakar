@@ -376,7 +376,7 @@ def test_the_done_answer_keeps_text_written_before_a_tool_call(monkeypatch, tmp_
     to the reader, so the finished answer must hold it too."""
     _on(monkeypatch, tmp_path)
     first = {"model": "claude-sonnet-5", "stop_reason": "tool_use", "usage": {"input_tokens": 9},
-             "content": [{"type": "text", "text": "Let me check the documents first."},
+             "content": [{"type": "text", "text": "The coating procedure settles this."},
                          {"type": "tool_use", "id": "toolu_1", "name": "search_documents",
                           "input": {"query": "dry film thickness"}}]}
     _scripted(monkeypatch, [first, _text("Here is what I found.")])
@@ -384,6 +384,6 @@ def test_the_done_answer_keeps_text_written_before_a_tool_call(monkeypatch, tmp_
     upload(client)
     convo = client.post("/api/conversations").json()["id"]
     body = _ask(client, convo, "tell me about coating system 4")
-    assert "Let me check the documents first." in body["answer"]
+    assert "The coating procedure settles this." in body["answer"]
     assert "Here is what I found." in body["answer"]
-    assert body["answer"].index("Let me check") < body["answer"].index("Here is what")
+    assert body["answer"].index("The coating") < body["answer"].index("Here is what")

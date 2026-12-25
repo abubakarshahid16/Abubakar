@@ -3,8 +3,8 @@
  * with superscript source numbers, the sources as chips, one preview open at
  * a time, and "View page" for the rendered page.
  *
- * EVERY WARNING THE CARD CARRIED IS STILL HERE, word for word: the answer is
- * the model's words and not the document's; it stopped at its length limit;
+ * EVERY WARNING THE CARD CARRIED IS STILL HERE, word for word (that the words
+ * are the AI's stands in "How I got this", AssistantAnswer): it stopped at its length limit;
  * a source did not fit the context window; a source number the model invented
  * was removed; a comparison was answered from one document. The layout moved,
  * the honesty did not.
@@ -20,6 +20,13 @@ import { useSideBySide } from "../review/sides";
 
 // no model file name on the screen (owner, 27 Nov 2026): the parameter stays for callers; the name stays in the answer's technical record
 export const MODEL_WORDS_LABEL = (_model?: string | null) => "Written by the AI, not the document's own words";
+
+/** The numbers of the sources an answer names in its text or was checked against. */
+export function usedSources(text: string, cited: readonly number[] = []): ReadonlySet<number> {
+  // every number at the start of a mark: "[S1, S2]" names two; "S5" inside quoted words names none
+  const marks = [...text.matchAll(/\[(S\d{1,3}(?:\s*(?:,|;|&|and)\s*S\d{1,3})*)/g)].map((m) => m[1]);
+  return new Set([...cited, ...marks.flatMap((m) => [...m.matchAll(/S(\d{1,3})/g)].map((n) => Number(n[1])))]);
+}
 
 export function GeneratedAnswer({
   view,
@@ -40,12 +47,13 @@ export function GeneratedAnswer({
   const [open, setOpen] = useState<number | null>(null);
   const answeredFrom = documentsAnsweredFrom(view);
   const comparisonFromOneDocument = asksForComparison(question) && answeredFrom.length === 1;
+  // only what the answer stands on: 38 buttons for papers it did not use hid the few that count (live, 25 Dec 2026)
+  const used = usedSources(view.answer ?? "", view.cited);
   const current = open != null ? sources[open] : undefined;
   const sides = useSideBySide(); // R21: a source's page, its words boxed, in the side-by-side view
 
   return (
     <div>
-      <p className="mb-1.5 text-xs text-info-500">{MODEL_WORDS_LABEL(view.model)}</p>
       {explainsEarlier && (
         <p className="mb-1.5 text-xs text-slateish-500">
           An explanation of the quoted answer above. The quotation remains the
@@ -101,7 +109,7 @@ export function GeneratedAnswer({
         </p>
       )}
 
-      <SourceChips sources={sources} open={open} onOpen={setOpen} />
+      <SourceChips sources={sources} used={used} open={open} onOpen={setOpen} />
       {current && (
         <SourcePreview
           source={current}

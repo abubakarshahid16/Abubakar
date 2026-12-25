@@ -1,5 +1,5 @@
 /* THE ASSISTANT BESIDE EVERY PAGE. Colours are the kit's tones, letter sizes the --size scale of look.css. */
-:root { --assistant-width: 400px; }
+:root { --assistant-width: 480px; }
 /* On a wide window: a slim tab in the page's own right margin (24px or more), so it never lies over text (owner, 25 Dec 2026). */
 button.assistant-icon {
   position: fixed; right: 0; top: 50%; z-index: 30; translate: 0 -50%; display: flex; flex-direction: column; align-items: center; gap: 8px; width: 24px; padding: 10px 0; cursor: pointer;
@@ -24,6 +24,12 @@ button.assistant-icon {
 .assistant-dock__head button { flex: none; cursor: pointer; min-height: 36px; padding: 4px 10px; border: 1px solid var(--color-ink-600); border-radius: 10px; background: transparent; font-size: var(--size-note, 14px); color: var(--color-slateish-100); }
 .assistant-dock__body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: var(--kit-space-4); padding: var(--kit-space-4); }
 .assistant-dock__body > * { flex: none; max-width: 100%; }
+.assistant-waiting { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--kit-space-3); padding: var(--kit-space-3); border: 1px dashed var(--color-ink-600); border-radius: 12px; font-size: var(--size-list, 15px); color: var(--color-slateish-200); overflow-wrap: anywhere; }
+.assistant-waiting p { margin: 0; min-width: 0; }
+.assistant-waiting button { flex: none; padding: 0; border: 0; background: none; cursor: pointer; font-size: var(--size-note, 14px); font-weight: 600; color: var(--color-signal-300); }
+/* text that goes on below fades out: it never looks cut */
+.assistant-dock__foot { position: relative; }
+.assistant-dock__foot::before { content: ""; position: absolute; inset: -25px 12px 100% 0; background: linear-gradient(to bottom, transparent, var(--color-ink-850)); pointer-events: none; }
 .assistant-dock__foot { padding: var(--kit-space-3) var(--kit-space-4); border-top: 1px solid var(--color-ink-700); }
 .assistant-dock__foot form { display: flex; align-items: flex-end; gap: var(--kit-space-2); margin-top: var(--kit-space-3); }
 .assistant-dock__foot textarea { flex: 1; min-width: 0; resize: none; padding: 10px 12px; border: 1px solid var(--color-ink-600); border-radius: 12px; background: var(--color-ink-800); color: var(--color-slateish-100); font-size: var(--size-list, 15px); line-height: 1.45; }
@@ -64,7 +70,7 @@ button.assistant-icon {
 
 @media (min-width: 1100px) { :root[data-assistant="open"] main#main { margin-inline-end: var(--assistant-width); } :root[data-assistant="open"] [data-testid="finished-review-notice"][data-placement="right"] { right: calc(var(--assistant-width) + 16px); bottom: 16px; } }
 /* the page keeps more room on a smaller screen, and its last row can be scrolled clear of the icon */
-@media (min-width: 561px) and (max-width: 1300px) { :root { --assistant-width: 360px; } }
+@media (min-width: 561px) and (max-width: 1300px) { :root { --assistant-width: 400px; } }
 /* a phone or a narrow window has no margin to stand in: a round button, and the page's last row can be scrolled clear of it */
 @media (max-width: 767px) {
   button.assistant-icon { top: auto; right: 14px; bottom: 14px; translate: none; width: auto; padding: 5px; border-right: 1px solid var(--kit-primary-bg); border-radius: 999px; }

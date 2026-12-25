@@ -491,10 +491,11 @@ describe("a document answer", () => {
     mockApi({ stream: () => eventStream(sse([["done", done("does it meet", assistant())]])) });
     await openChat();
     await ask("does it meet");
-    const how = await screen.findByRole("button", { name: /How I got this/ });
-    expect(screen.queryByText("Searched your documents")).toBeNull();
+    const how = await screen.findByText("How I got this");
+    expect(how.closest("details")).not.toHaveAttribute("open");
+    expect(how.closest("details")).toContainElement(screen.getByText("Searched your documents"));
     await userEvent.click(how);
-    expect(screen.getByText("Searched your documents")).toBeInTheDocument();
+    expect(how.closest("details")).toHaveAttribute("open");
     expect(screen.getByText(/looked up on the page it cites/)).toBeInTheDocument();
   });
 

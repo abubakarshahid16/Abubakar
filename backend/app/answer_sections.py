@@ -94,6 +94,39 @@ Your own reasoning, engineering knowledge and advice are wanted: give them in th
 them out. Never invent a quote, a clause number or a reference: code checks them and relabels a section that does not pass. Never
 label anything "calculated by code": only code does that."""
 
+#: How a chat answer is written (owner, 25 Dec 2026: "not easy to read", "too slow"; a contract question came back as 2,500 words, the same
+#: list twice, with the direct answer last). Told to every route of chat that writes from the documents.
+WRITE = """
+
+HOW TO WRITE: a busy manager reads this in ten seconds.
+- The FIRST line answers the question directly in one short bold sentence with the figure, the date or yes / no in it, and its citation. Put
+  there only what a source you quote says; a point you could not confirm is never the first line.
+- Then at most three short points (one line each) with what changes the decision: the exception, the condition, what to check. Then stop.
+- Longer only when the question asks for a list, a comparison, a summary or details. Then give the list ONCE: never a list and a table of the same.
+- Plain words. No introduction, no "let me check", no account of how you searched, no closing summary, no repeated point.
+- A real doubt is one short sentence beside the point it concerns.
+- A source is written only as [S3 "exact words"]: never its title or name inside the brackets."""
+
+#: Where to look, and when "not found" may be said (live, 25 Dec 2026: "delay penalties" was refused although the contract answers it).
+SEARCH_RULE = """
+
+BEFORE YOU SAY SOMETHING IS NOT THERE: people ask in everyday words and documents use their own. Think which words a contract or a standard uses
+for the thing asked, and search those too (a penalty for delay stands as liquidated damages or a reduction in contract price; a cap as a limit or
+aggregate liability; a guarantee as warranty or defects liability; who wins in a conflict as order of precedence). A question about money, time,
+duties or risk is settled by the contract's own agreement and schedules: look there first and read the whole article. Then look for the same
+subject in the other schedules (an option, a price, an exception) and in the project's own specification, which goes before a general standard;
+read the meaning the contract gives to a capitalised term the answer rests on. Ask for all the searches and pages you need in one step. A source
+marked "older revision" is not in force: open the same article in the newer copy and answer from that; when you cannot, say so in one sentence. Only after at least three searches with different words may you say it was not found, and then say which words you tried. Never tell the
+person to upload a document.
+BEFORE YOU SAY SOMETHING WAITS, IS NEW OR HAS NO ANSWER: read that letter or form whole, every page, and look for the other papers with the same
+number and the later ones on the same subject; the answer often stands on its other page or in the next letter. Give the date of what you report;
+when that date has passed, say so. Stop searching as soon as the deciding text is read whole."""
+
+
+def writing() -> str:
+    return SEARCH_RULE + WRITE
+
+
 _NEWLINES = re.compile("\r\n|[\r\u2028\u2029\u0085]")
 _SPACES = re.compile("[\t\v\f\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\ufeff\u200b-\u200d\u2060]")
 #: A label line: "[Evidence: general engineering knowledge]" (bold or bulleted too), and the bracket form of an older build. It is
@@ -336,6 +369,26 @@ class Section:
     unresolved: int = 0  # a clause number not found in the cited source
     content: bool = False  # anything of it is shown
     cited: list[dict] = field(default_factory=list)
+    #: set on a line of the section above it (`by_line`): which section it is part of
+    part_of: int | None = None
+    #: a sentence or a table's row without any source stands in it
+    bare: bool = False
+
+    def troubled(self) -> bool:
+        return bool(self.failed or self.unresolved or self.unchecked or self.unquoted)
+
+    def standing(self) -> tuple[bool, bool]:
+        """(something is wrong with it, something of it is proved): only lines alike in both are one part, so a line that proves nothing never
+        stands under its neighbour's "verified"."""
+        return self.troubled(), bool(self.verified or self.picture)
+
+    def take(self, other: Section) -> None:
+        """`other`'s content joins this one."""
+        for f in ("verified", "picture", "failed", "unchecked", "unquoted", "unresolved"):
+            setattr(self, f, getattr(self, f) + getattr(other, f))
+        self.seen, self.content = self.seen or other.seen, self.content or other.content
+        self.cited.extend(other.cited)
+        self.bare = self.bare or other.bare
 
     def label(self) -> tuple[str | None, str | None]:
         """(the label shown, why code changed it or None)."""
@@ -384,6 +437,54 @@ class Section:
         return None, None
 
 
+#: The line under a table's heading row, with or without outer bars.
+TABLE_RULE = re.compile(r"^\s{0,3}(?:\|\s{0,3})?:?-{1,40}:?\s{0,3}(?:\|\s{0,3}(?::?-{1,40}:?\s{0,3})?){1,40}$")
+
+#: Words that say nothing of their own: "Yes.", "**No.**", a lead-in that ends in a colon. What they mean stands in the sentence beside them.
+_SAYS_NOTHING = re.compile(r"^\W*(?:(?:yes|no|partly|not? yet)\W*|[^\n]{0,200}:\W*|\W*)$", re.IGNORECASE)
+
+
+def states_something(segment: str) -> bool:
+    """A sentence or a row that says something of its own, so without a source it is not proved by its neighbours."""
+    return not _SAYS_NOTHING.match(segment.strip()[:400]) and re.search(r"[^\W\d_]{2}", segment) is not None
+
+
+def table_rows(lines: list[str]) -> set[int]:
+    """The lines of the real tables of the answer: a row of headings, the rule under it, the rows after it. A sentence that only holds a "|" is no table."""
+    out: set[int] = set()
+    for n in range(1, len(lines)):
+        if n in out or "|" not in lines[n - 1] or len(lines[n]) > 2000 or not TABLE_RULE.match(lines[n]):
+            continue
+        out |= {n - 1, n}
+        k = n + 1
+        while k < len(lines) and "|" in lines[k]:
+            out.add(k)
+            k += 1
+    return out
+
+
+def by_line(sections: list[Section], lines: list[int]) -> tuple[list[Section], list[int]]:
+    """The sections as they are labelled, and which one each line is in. The checker read every line apart (`part_of`). A section with nothing
+    wrong is one, as ever. When one line of it states a figure with no quote, or its quote was not found, THAT line is a section of its own,
+    "unverified", and the lines before and after it keep what they proved: nearly every part read "unverified" although 13 of 13 points were
+    found on their pages (live, 25 Dec 2026), so the word had lost its meaning. A line is never shown as better than it checked out."""
+    home = [n if s.part_of is None else s.part_of for n, s in enumerate(sections)]
+    troubled = {h for h, s in zip(home, sections, strict=True) if s.troubled()}
+    out: list[Section] = []
+    place: list[int] = []
+    for h, s in zip(home, sections, strict=True):
+        if s.bare and h in troubled and (s.verified or s.picture):  # words without a source are not proved by the sentence or the row beside them
+            s.unchecked += 1
+    for n, s in enumerate(sections):
+        joins = n > 0 and home[n] == home[n - 1] and (home[n] not in troubled or s.standing() == sections[n - 1].standing())
+        if joins:
+            out[-1].take(s)
+        else:
+            out.append(s)
+        place.append(len(out) - 1)
+    return out, [place[n] for n in lines]
+
+
 def _why(claimed: str, problems: list[str]) -> str:
     return f"the AI labelled it {claimed}; " + "; ".join(problems)
 
@@ -392,9 +493,10 @@ def summary(
     sections: list[Section],
     labels: list[tuple[str | None, str | None]],
     anchors: dict[int, tuple[int, str]],
+    ends: dict[int, int] | None = None,
 ) -> dict:
     """What is stored with the answer's verification, the ONLY place the screen draws a label from: per labelled section its
-    label, what the AI claimed, why code changed it, the line it is drawn above and that line's SHA-256 (fixed words, numbers and a
+    label, what the AI claimed, why code changed it, the line it is drawn above and that line's SHA-256, and its last line `until` (fixed words, numbers and a
     hash only)."""
     rows = []
     for at, (s, (label, why)) in enumerate(zip(sections, labels, strict=True)):
@@ -408,6 +510,7 @@ def summary(
                 "why": why,
                 "line": line,
                 "anchor": digest,
+                "until": max((ends or {}).get(at, line), line),
             }
         )
     return {
