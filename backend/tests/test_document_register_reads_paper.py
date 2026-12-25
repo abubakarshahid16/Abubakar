@@ -407,8 +407,10 @@ def _all(pages, code="SP", upto=9):
 def test_words_of_a_title_and_remarks_are_never_a_discipline():
     titles = "".join(f"PIPING AND INSTRUMENT DIAGRAM\nWIDGET UNIT {i}\n{_n('SP', i)}\n" for i in range(1, 9))
     assert _all([("a", 1, "Title\nDocument Reference\n" + titles)]) == {None}  # the list has no such column
-    once = "Discipline\nTitle\nDocument Reference\nProcess\n" + "".join(f"PLOT PLAN\nWIDGET UNIT {i}\n{_n('SP', i)}\n" for i in range(1, 9))
-    assert _all([("a", 1, once.replace("PLOT PLAN\nWIDGET UNIT 5", "GADGET\nWIDGET UNIT 5"))]) == {None}  # printed once for a whole group
+    once = "Discipline\nTitle\nDocument Reference\nProcess\n" + "".join(f"PLOT PLAN\nWIDGET UNIT {i}\n{_n('SP', i)}\n" for i in range(1, 21))
+    assert _all([("a", 1, once)], upto=21) == {None}  # printed once for a whole group
+    unit = "Unit\nDiscipline\nTitle\nDocument Reference\n" + "".join(f"Unit A\nCivil\nWIDGET {i}\n{_n('SP', i)}\n" for i in range(1, 21))
+    assert _all([("a", 1, unit)]) == {None}  # the first column is another one
     safety = "Title\nDocument Reference\n" + "".join(f"SAFETY\nWIDGET UNIT {i}\n{_n('SP', i)}\n" for i in range(1, 9))
     other = "Discipline\nTitle\nDocument Reference\n" + "".join(f"Safety\nWIDGET {i}\n{_n('CN', i)}\n" for i in range(1, 9))
     both = [("a", 1, other), ("b", 1, safety)]
@@ -421,6 +423,11 @@ def test_words_of_a_title_and_remarks_are_never_a_discipline():
 ])
 def test_an_index_in_another_order_gives_no_discipline(page):
     assert _all([("a", 1, page)], "DW") == {None}
+
+
+def test_a_remark_beside_an_index_row_is_no_discipline():
+    page = INDEX.replace("PART 3\n00\n", "PART 3\n00\nOn hold\n").replace("On hold\nCivil\n", "On hold\n")
+    assert X.lookup(X.merge([("a", 1, page)]), _n("DW", 4, "-001"))[3] is None
 
 
 def test_the_page_that_names_the_discipline_is_the_one_told_and_a_doubtful_row_gives_no_revision():
@@ -446,6 +453,9 @@ def test_a_discipline_is_a_label_and_a_person_can_clear_it():
 
 def test_the_number_of_a_row_is_never_a_revision():
     rows = "".join(f"{_n('CN', i)}\nWIDGET CALCULATION {i}\n{i + 9}\n" for i in range(1, 9))
+    for step in (-1, 2):
+        many = "".join(f"{_n('CN', i)}\nWIDGET CALCULATION {i}\n{40 + step * i}\n" for i in range(1, 9))
+        assert X.lookup(X.merge([("a", 1, "INDEX\nDocument No.\nTitle\nRevision\n" + many)]), _n("CN", 3))[4] is None
     for head in ("INDEX\n", "INDEX\nDocument No.\nTitle\nPage\n", "INDEX\nDocument No.\nTitle\nRev\n"):
         got = X.merge([("a", 1, head + rows)])
         assert X.lookup(got, _n("CN", 3))[0] == "WIDGET CALCULATION 3" and X.lookup(got, _n("CN", 3))[4] is None

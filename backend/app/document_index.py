@@ -106,7 +106,7 @@ def index_rows(text: str) -> list[tuple[str, str, str | None, str | None]]:
     for i, ln in enumerate(lines):
         if not _PAPER_NUMBER.match(ln):
             continue
-        led = lines[i - 1] if grouped and re.fullmatch(r"[A-Za-z][A-Za-z &/-]{2,40}", lines[i - 1]) else None
+        led = lines[i - 1] if grouped and (i == at + 5 or _INDEX_REVISION.match(lines[i - 2])) and re.fullmatch(r"[A-Za-z][A-Za-z &/-]{2,40}", lines[i - 1]) else None
         for n in range(1, 4):
             if i + n + 1 < len(lines) and _INDEX_REVISION.match(lines[i + n + 1]):
                 words = lines[i + 1 : i + n + 1]
@@ -114,7 +114,8 @@ def index_rows(text: str) -> list[tuple[str, str, str | None, str | None]]:
                     out.append((ln.upper(), " ".join(words), led, lines[i + n + 1].upper()))
                 break
     last = [int(r[3]) for r in out if r[3] and r[3].isdigit()]
-    if not revised or sum(b == a + 1 for a, b in zip(last, last[1:])) * 2 > len(last):  # 10, 11, 12: the number of the row
+    # 10, 11, 12: the number of the row. The revisions of a sheet's papers are a few values, most of them the same
+    if not revised or sum(b == a + 1 for a, b in zip(last, last[1:])) * 2 > len(last) or len(set(last)) > max(4, len(last) // 2):
         out = [(*r[:3], None) for r in out]
     return out if len(out) >= MIN_ROWS else []
 
@@ -141,22 +142,27 @@ def _title_of(held: list[str], labels: set[str]) -> str | None:
 
 
 def _has_disciplines(text: str) -> bool:
-    """Does the heading above a page's first number have a column "Discipline" before the title's?"""
+    """Does the heading above a page's first number have a column "Discipline", the first one, before the title's? Before it stands the end of
+    the page's head or a number column only: another word there would be a column whose values lead the rows."""
     lines = [" ".join(ln.split()) for ln in (text or "").splitlines() if ln.strip()]
     first = next((i for i, ln in enumerate(lines) if _PAPER_NUMBER.match(ln)), 0)
     at = next((i for i, ln in enumerate(lines[:first]) if _HEAD_DISCIPLINE.match(ln)), None)
-    return at is not None and any(_HEAD_TITLE.search(ln) for ln in lines[at + 1 : at + 3])
+    if at is None or (at and not re.search(r"\d|^(?:s\.? ?no\.?|no\.?|item|#)$", lines[at - 1], re.I)):
+        return False
+    return any(_HEAD_TITLE.search(ln) for ln in lines[at + 1 : at + 3])
 
 
 def _disciplines(rows: list[tuple[str, int, str, list[str]]]) -> list[tuple[str, int, str]]:
     """[(number key, page, discipline)] of ONE list whose heading has that column: the label each row starts with, "Process (Example Firm)"
-    as "Process". A list whose rows do not all start with a label of its own gives none: its first lines may be words of titles."""
+    as "Process". A list whose rows do not all start with a label of its own gives none: its first lines may be words of titles. So does a list with a
+    row that starts with two of them: it prints the discipline once for a group, and the common word of its titles is no discipline."""
     def first(held: list[str]) -> str:
         return held[0].split("(")[0].strip(" -") if len(held) > 1 else ""
 
     known = {w.split("(")[0].strip(" -") for w in _labels([(n, held) for _d, _p, n, held in rows])}
     out = [(key(n), page, first(held)) for _d, page, n, held in rows if first(held).casefold() in known]
-    return out if len(out) >= _ON_EVERY_ROW * len(rows) else []
+    once = any(len(held) > 2 and held[1].split("(")[0].strip(" -").casefold() in known for _d, _p, _n, held in rows)
+    return out if not once and len(out) >= _ON_EVERY_ROW * len(rows) else []
 
 
 def _alike(a: str, b: str) -> bool:
