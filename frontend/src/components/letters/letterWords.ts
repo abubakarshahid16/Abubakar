@@ -76,7 +76,7 @@ export function finds(words: string, x: Letter): boolean {
 export const byUrgency = (a: Letter, b: Letter) => b.days_late - a.days_late || (a.due ?? "9999").localeCompare(b.due ?? "9999") || a.reference.localeCompare(b.reference);
 
 /** True: its text can't be read in the app. A reply this person may not open is there, only not for them. */
-export const textAway = (r: LetterReply) => !r.document_id && !r.with_question && !r.letter.startsWith("hidden-");
+export const textAway = (r: LetterReply) => !r.letter.startsWith("hidden-") && (!!r.unread || (!r.document_id && !r.with_question));
 
 export const dueDay = (x: Letter) => x.due ? formatDay(x.due) : x.soon ? "Soon, no day given" : "No date given";
 export const daysLate = (x: Letter) => `${x.days_late} day${x.days_late === 1 ? "" : "s"} late`;

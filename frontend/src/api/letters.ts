@@ -2,7 +2,7 @@
 import { request, type Result, type ShapeCheck } from "./client";
 
 export type LetterKind = "contract" | "subcontractor" | "staff" | "vendor_list" | "access" | "admin" | "technical" | "unsure";
-export interface LetterReply { letter: string; reference: string; link: "proposed" | "confirmed"; /** What still has to happen to this reply before it answers anything. */ step: string | null; document_id: string | null; /** Its file came with a TQ or CFC e-mail: held, but not opened from here. */ with_question?: boolean }
+export interface LetterReply { letter: string; reference: string; link: "proposed" | "confirmed"; /** What still has to happen to this reply before it answers anything. */ step: string | null; document_id: string | null; /** Its file came with a TQ or CFC e-mail: held, but not opened from here. */ with_question?: boolean; /** A file with its number is held, but no letter was read in it (yet). */ unread?: boolean }
 export interface LetterMail { at: string | null; subject: string | null; /** What the e-mail itself says. */ body: string | null; left_out: string[] }
 /** One line of the AI's reading (never a figure; null: the letter's words stand alone), and the letter's own words as printed on that page. */
 export interface LetterLine { text: string | null; words: string; page: number }

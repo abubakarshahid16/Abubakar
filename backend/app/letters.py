@@ -604,8 +604,11 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
                 "document_id": _open(papers.get(r))
                 if r in seen
                 else None,
-                # held, but only as the file of a TQ or CFC e-mail: nothing opens it from here
+                # a file with its number is held, but no letter was read in it: a scan not read yet, or only its attachment
+                "unread": r in seen and r in named and r not in files,
+                # read, but only as the file of a TQ or CFC e-mail: nothing opens it from here
                 "with_question": r in seen
+                and r in files
                 and bool(papers.get(r))
                 and not _open(papers.get(r)),
             }

@@ -125,7 +125,7 @@ it("a reply that is there comes before the one the app could write, and a text t
   api.list.mockImplementation(() => ok({ ...DATA, rows: [letter(15), letter(20, { state: "Reply written, not sent", days_late: 9, replies: [away] })] }));
   render(<LettersList />);
   const card = (await screen.findByRole("heading", { name: "Get 1 written reply signed and sent" })).closest("li")!;
-  expect(card.textContent).toContain("Its text is not in the app: load the file first.");
+  expect(card.textContent).toContain("Its text can't be read in the app: load the file first.");
   fireEvent.click(within(card).getByRole("button", { name: "L-20" }));
   expect(screen.getByTestId("letters-written").getAttribute("aria-pressed")).toBe("true"); // the record and the list are the same letter's
   expect(subjects()).toEqual(["Matter 20"]);
@@ -143,7 +143,18 @@ it("a reply that is there but may not be opened, or came with an e-mail, is neve
   fireEvent.click(await screen.findByRole("button", { name: "L-21" }));
   expect(screen.getByText("Its file came with a TQ or CFC e-mail and is kept there.")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "L-20" }));
-  expect(document.body.textContent).not.toMatch(/texts? (is|are) not in the app/);
+  expect(document.body.textContent).not.toMatch(/texts? (is not|can't be read) in the app/);
+});
+
+it("a file with the reply's number in which no letter was read is not taken for its text", async () => {
+  const scan = { letter: "XYZ-AB-PKG9-L-9-31", reference: "XYZ-AB-PKG9-L-0009-31", link: "confirmed" as const, step: "Reply written, not sent", document_id: null, with_question: false, unread: true };
+  api.list.mockImplementation(() => ok({ ...DATA, rows: [letter(21, { state: "Reply written, not sent", replies: [scan] })] }));
+  render(<LettersList />);
+  const card = (await screen.findByRole("heading", { name: "Get 1 written reply signed and sent" })).closest("li")!;
+  expect(card.textContent).toContain("Its text can't be read in the app: load the file first.");
+  fireEvent.click(within(card).getByRole("button", { name: "L-21" }));
+  expect(screen.getByText(/A file with this number is in the app, but no letter could be read in it yet\./)).toBeTruthy();
+  expect(document.body.textContent).not.toMatch(/came with a TQ or CFC e-mail and is kept/);
 });
 
 it("a letter only the log knows says so and cannot be opened", async () => {
