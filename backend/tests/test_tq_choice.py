@@ -124,7 +124,8 @@ def test_an_open_place_holds_however_it_is_written(place):
 
 
 @pytest.mark.parametrize("words", ["COMPANY decides this against the change.", "Plan 5 is required (COMPANY's materials selection report agrees).", "COMPANY selected 2 pumps for this service.",
-                                   "(COMPANY selected Plan 5)", "The gap stays (as COMPANY decided in TQ-12).", 'It stays [S1 "no change unless COMPANY decides otherwise"].', "COMPANY decides 2 points here."])  # fmt: skip
+                                   "(COMPANY selected Plan 5)", "The gap stays (as COMPANY decided in TQ-12).", 'It stays [S1 "no change unless COMPANY decides otherwise"].', "COMPANY decides 2 points here.",
+                                   "The plan stays (COMPANY's decision in TQ-12).", "It follows (COMPANY's decision of 3 May 2025).", "Submit it to [COMPANY] for approval."])  # fmt: skip
 def test_an_ordinary_sentence_is_no_open_place(words):
     assert A.CHOICE_REASON not in A.approval_reasons({"answer": f"**Company evaluation**\n{words}"})
 
@@ -133,6 +134,14 @@ def test_a_place_a_person_wrote_over_is_said_when_the_other_one_is_filled(librar
     item = stored(library, reply())
     text = item["drafts"][-1]["answer"].replace(C.PLACE.format(n=1), "COMPANY accepts another plan [S1].", 1)
     edited = TQ.add_draft(item["id"], text, [], [], "u1", *OWNER)
+    assert A.SETTLE_REASON in A.approval_reasons(press(edited, "A")["drafts"][-1])
+
+
+@pytest.mark.parametrize("typed", ["- {place}", "COMPANY accepts another plan [S1]. {place}"])
+def test_a_place_a_person_moved_or_wrote_beside_is_said_after_the_pick(library, typed):  # noqa: F811
+    place = C.PLACE.format(n=1)
+    item = stored(library, reply(choice=CHOICE.replace("\nA instruction: Supply Plan 53B [S1].", ""), resolution="- Submit the test record [S2]."))
+    edited = TQ.add_draft(item["id"], item["drafts"][-1]["answer"].replace(place, typed.format(place=place), 1), [], [], "u1", *OWNER)
     assert A.SETTLE_REASON in A.approval_reasons(press(edited, "A")["drafts"][-1])
 
 

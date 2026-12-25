@@ -23,8 +23,8 @@ _MODAL = r"(?:(?:to|will|shall|must|has[ \t]+to)[ \t]+)?"
 #: Any wording of an open place holds approval, asked of the letter without its bold and source marks: a square or curly bracket that names COMPANY or a
 #: numbered choice or decision; a round one that says only that COMPANY decides; the same words with a number and no bracket; the app's own place
 #: with its bracket taken off. What COMPANY decided before ("(as COMPANY decided in its letter 4)") is a sentence like any other.
-_OPEN = re.compile(r"[\[{\u3010][^\[\]{}\u3010\u3011]{0,80}?(?:\bCOMPANY\b|\b(?:choice|decision)\s*\d)"
-                   rf"|\(\s*COMPANY(?:['\u2019]s)?\s+{_MODAL}(?:decides?|chooses?|choice|decision)\b[^()]{{0,30}}\)|\(\s*(?:choice|decision)\s*\d\s*\)"
+_OPEN = re.compile(r"[\[{\u3010][^\[\]{}\u3010\u3011]{0,80}?(?:\bCOMPANY\b(?!\s*[\]}])|\b(?:choice|decision)\s*\d)"
+                   rf"|\(\s*COMPANY(?:['\u2019]s)?\s+{_MODAL}(?:(?:decides?|chooses?)\b[^()]{{0,30}}|(?:choice|decision)\s*\d?\s*)\)|\(\s*(?:choice|decision)\s*\d\s*\)"
                    rf"|\bCOMPANY(?:['\u2019]s)?\s+{_MODAL}(?:decides?|chooses?|choice|decision)\s*[(\[]?\d[)\]]?\s*(?:$|[.;,:])"
                    r"|\btext\s+A\s+or\s+(?:text\s+)?B\s+of\s+choice\b", re.IGNORECASE | re.MULTILINE)  # fmt: skip
 _SOURCE_MARK = re.compile(r"\[S\d{1,3}\b[^\[\]\n]{0,900}\]", re.IGNORECASE)
@@ -40,7 +40,7 @@ _NOTHING = re.compile(r"\W*(?:(?:none|nothing|n/a|no (?:further |added |other |n
 SETTLED = "- Choice {n} was settled by COMPANY's engineer, text {side}: {question}"
 #: A choice the session did not finish: it holds as every point COMPANY settles does, with the words that came.
 UNFINISHED = "- Decide first: choice {n} was not written out in full. {words}"
-BESIDE = "- Decide first: other words stand beside the open place of choice {n}. Read the sentence round it once a text is chosen, then take this note out."
+BESIDE = "- Decide first: other words stood beside the open place of choice {n}. Read them together with the text you chose, then take this note out."
 HALF = "- Decide this first, before the letter is approved: only one of the two boxes still had the open place of choice {n}. Read both boxes together, then take this note out."
 NO_ACTION = "- Decide this first, before the letter is approved: the reply gives the contractor no instruction with text {side}. Add one, or take this note out."
 
@@ -242,6 +242,7 @@ def with_pick(answer: str, choice: dict[str, Any], side: str) -> str:
     lines, first, end = _letter_lines(answer)
     kept: list[str] = []
     filled: set[bool] = set()
+    mixed = False  # a person wrote beside the place
     for i, line in enumerate(lines):
         if first <= i < end:
             m = _IN_NOTES.match(line)
@@ -256,10 +257,13 @@ def with_pick(answer: str, choice: dict[str, Any], side: str) -> str:
         words = [f"- {x}" for x in text["instruction"]] if line.lstrip().startswith("- ") else [text["evaluation"]]
         around = _PLACE.sub(lambda m: "" if int(m.group(1)) == n else m.group(0), line)
         filled.add(line.lstrip().startswith("- "))
+        mixed = mixed or bool(re.search(r"\w", around))
         kept += [*words, *([around.strip()] if re.search(r"\w", around) else [])]
     words = SETTLED.format(n=n, side=side.upper(), question=choice["question"])
-    if ((choice["b"]["instruction"] or choice["a"]["instruction"]) and len(filled) < 2) or not filled:  # a person took one of the two places out and wrote there
+    if False not in filled or (True not in filled and (choice["a"]["instruction"] or choice["b"]["instruction"])):  # a person took one of the two places out and wrote there
         kept.insert(kept.index(words) + 1, HALF.format(n=n))
+    if mixed:
+        kept.insert(kept.index(words) + 1, "- Decide this first, before the letter is approved: " + BESIDE.format(n=n).split(": ", 1)[1])
     lines, first, end = _letter_lines("\n".join(kept))
     basis = next((i for i, line in enumerate(lines[:first]) if line.strip() == HEADINGS["contractor"][2]), first)
     other = choice["b" if side.lower() == "a" else "a"]
