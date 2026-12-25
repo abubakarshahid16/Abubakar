@@ -2386,20 +2386,22 @@ def split_oversized(
     tok = get_tokenizer()
     ids = tok.encode(text, add_special_tokens=False).ids
     out: list[Block] = []
-    step = max(1, settings.chunk_max_tokens - settings.chunk_overlap_tokens)
-    for start in range(0, len(ids), step):
-        window = ids[start:start + settings.chunk_max_tokens]
-        if not window:
-            break
-        piece = tok.decode(window).strip()
+    limit, start = settings.chunk_max_tokens, 0
+    while start < len(ids):
+        end = min(len(ids), start + limit)
+        piece = tok.decode(ids[start:end]).strip()
+        # decode -> encode is NOT the identity (notably on maths text), so the window length is not the real token count: the
+        # text is measured, and the window made shorter until its text fits. A Word query form of the live library had a piece of
+        # 481 tokens here, and the whole paper was refused for it (25 Dec 2026): nothing after this measures a Word file again.
+        while (tokens := count_tokens(piece)) > limit and end - start > 1:
+            end = max(start + 1, end - (tokens - limit))
+            piece = tok.decode(ids[start:end]).strip()
         if piece:
-            # decode -> encode is NOT the identity (notably on maths text), so
-            # the window length is not the real token count. Measure the text.
-            out.append(
-                Block(kind, piece, page_start, page_end, section, count_tokens(piece))
-            )
-        if start + settings.chunk_max_tokens >= len(ids):
+            out.append(Block(kind, piece, page_start, page_end, section, tokens))
+        if end >= len(ids):
             break
+        # from where this window really ended, so that nothing falls between two pieces
+        start = max(start + 1, end - settings.chunk_overlap_tokens)
     return out
 
 
@@ -2786,7 +2788,9 @@ def _enforce_ceiling(chunks: list[Block]) -> list[Block]:
                 Block(c.kind, piece, c.page_start, c.page_end, c.section,
                       count_tokens(piece))
             )
-    return out
+    # a run with no space in it (a drawn line, a long code) has nowhere to be cut above: by tokens then
+    return [part for c in out for part in (
+        [c] if c.tokens <= ceiling else split_oversized(c.text, c.page_start, c.page_end, c.section, c.kind))]
 
 
 def _merge_runts(chunks: list[Block], dropped: list[Block] | None = None) -> list[Block]:
