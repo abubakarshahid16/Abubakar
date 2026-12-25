@@ -751,7 +751,7 @@ def test_of_two_copies_the_row_says_which_one_its_words_come_from():
     row = _row(A + "15")
     with db.connect() as conn:
         held = {
-            r["document_id"]: letters.json.loads(r["facts"])["due"]
+            r["document_id"]: letters._due(letters.json.loads(r["facts"]), {})[0]
             for r in conn.execute("SELECT document_id, facts FROM letter_files")
         }
     assert row["read_from"] in ("d1", "d2") and row["due"] == held[row["read_from"]]
