@@ -21,6 +21,9 @@ _SPAN = re.compile(r"(\d{1,3})\s*(?:-|\u2013|to)\s*S?\s?(\d{1,3})", re.IGNORECAS
 _BLANK = re.compile(r"\[(?!S\d{1,3}\])[^\[\]]{0,400}\]?|\(\s*COMPANY (?:to|has to|must) (?:(?:fill|insert|complete|add)\b|confirm\b(?!\s+(?:receipt|that|whether|if)\b))[^()]{0,400}\)?|[<{]\s*COMPANY\b[^<>{}]{0,400}|\bTB[CD]\b|_{3,}", re.IGNORECASE)
 _DECIDE = re.compile(r"^(?:\[S\d{1,3}\]|[\W\d_])*decide first\b\W*", re.IGNORECASE)
 _LATER = re.compile(r"^\W*since then\b", re.IGNORECASE)
+#: A sentence on cost, time or a claim that also speaks of asking, notifying, a right or a later look: it may show the contractor a way to a claim.
+_MONEY = re.compile(r"\b(?:claims?|change (?:order|request)s?|requests? for (?:a )?change|variations?|(?:priced|commercial|cost) proposals?|adjustments?|extensions? of time|(?:additional|extra|more) (?:cost|time|payment)|compensation)\b", re.IGNORECASE)
+_WAY = re.compile(r"\b(?:submit\w*|notif\w+|notices?|entitle\w*|may (?:ask|request|apply|claim|raise|seek)|pursue\w*|substantiat\w*|in accordance with|under (?:sub-?)?(?:article|clause|paragraph)|until|later|in due course|will (?:review|consider|assess|evaluate|state))\b", re.IGNORECASE)
 _SENT = re.compile(r"\b(?:closed|open|issued|sent|transmitted|delivered)\b", re.IGNORECASE)
 _NOT_SENT = re.compile(r"\b(?:not|to be|yet|unsent|sign|draft\w*|review|cancel\w*|hold|pending|await\w*|approv\w*|intern\w*)\b", re.IGNORECASE)
 RIGHT, INCOMPLETE, WRONG, UNCLEAR = "right", "incomplete", "wrong", "unclear"
@@ -168,6 +171,8 @@ def again(said: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
         faults.append("The AI calls the letter right, but gave back other words than COMPANY's own. Use COMPANY's own letter.")
     if said.get("round_it"):
         faults.append(f"The AI wrote this beside its answer: {said['round_it']}")
+    if ways := [x for x in re.split(r"(?<=[.!?;])\s+|\n+", clean(said["letter"])) if _MONEY.search(x) and _WAY.search(x)]:
+        faults.append(f"Read whether this shows the contractor a way to a claim, or leaves cost or time open: {' / '.join(ways)}")
     if left := re.findall(r"\(\s*S\d{1,3}\b[^()]{0,40}\)", letter):
         faults.append(f"The letter holds {', '.join(dict.fromkeys(left))}. If this is a source mark, take it out.")
     if gone := sorted(n for n in used if n not in listed or listed[n]["found"] == "no"):

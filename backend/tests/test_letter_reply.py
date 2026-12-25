@@ -594,4 +594,22 @@ def test_a_choice_left_open_at_a_sent_letter_found_right_reaches_the_next_one(ai
     ai[1][:] = [_said("COMPANY sends the data sheet.", result="right", why="It holds.", findings=[], decide=["Send a new letter?"])]
     _write(next(r for r in api._list(ALL())["rows"] if r["side"] == "out")["letter"])
     _write()
-    assert "WAS SENT" in ai[0][-1][1] and "Send a new letter?" in ai[0][-1][1]
+    assert "found it right: open it.\nStill to decide:\n- Send a new letter?" in ai[0][-1][1] and "does not hold" not in ai[0][-1][1]
+
+
+@pytest.mark.parametrize(("sentence", "said"), [
+    ("CONTRACTOR may submit a change request under Article 9.", True),
+    ("If CONTRACTOR considers that more time is due, it notifies COMPANY within 30 days.", True),
+    ("Any adjustment of the price is reviewed later.", True),
+    ("COMPANY does not accept the claim.", False),
+    ("The work is in the scope, so no additional cost is due.", False),
+    ("CONTRACTOR submits the drawings under Clause 7.1.9.", False),
+])
+def test_a_sentence_that_may_open_a_way_to_a_claim_is_shown(ai, sentence, said):
+    ai[1][:] = [_said(f"{sentence} [S1]")]
+    assert any("way to a claim" in f and sentence in f for f in _write()["text"]["faults"]) is said
+
+
+def test_the_brief_forbids_a_way_to_a_claim():
+    for brief in letter_reply.BRIEF.values():
+        assert "never shows the contractor a way to a claim" in brief and "softer" in brief
