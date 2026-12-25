@@ -607,7 +607,8 @@ def test_the_look_of_the_mail_keeps_every_word_of_the_letter_in_its_order_and_es
     said = ["1 point needs your decision", "Which revision stands.", "What we decide and why", "COMPANY accepts plan 53B for pump <b>P-1</b>.", "Plan 11 gives no barrier liquid, see clause 4.2.",
             "The second pump stays as it is.", "What the contractor does next 1. Correct the data sheet.", "2. Fit it at no cost to COMPANY and stop work until then.", "Cost or time is named here No added cost or time, because clause 1.2",
             "Next step: send it for review.", "What the contractor must send 1. The seal drawing.", "What it rests on - Schedule X, clause 1.2.", "1. Is it accepted?", "A note."]  # fmt: skip
-    places = [text.index(x) for x in said]
+    whole = text.index("The reply (version 2)")
+    places = [text.index(x, 0 if n < 2 else whole) for n, x in enumerate(said)]
     assert places == sorted(places) and "<b>P-1</b>" not in page and page.count("Cost or time is named here") == 1
     assert "http" not in page and "<img" not in page and "underline" not in page
 
@@ -652,11 +653,24 @@ def test_a_bold_line_of_the_letter_with_nothing_under_it_is_drawn_and_a_conditio
     assert line in text and "Cost or time is named here" not in page and "applies to COMPANY. However, this holds" in text
 
 
-def test_a_point_names_its_paper_in_words_and_a_long_question_is_shortened_with_a_mark():
-    page, text = _drawn([_para("Yes.")], points=["Decide first, before the letter is approved: which height stands [S2]? See [S2, S3]."], notes=["The yard is old [S3]."],
-                        papers=["[S2] Invented plan, page 4", "[S3] Invented list, page 9"], question=["Docusign Envelope ID: AB12CD34-1234-ABCD-9999-ABCDEF123456", "1. " + "word " * 200])  # fmt: skip
-    assert "Which height stands? See Invented plan, page 4 and Invented list, page 9. Invented plan, page 4 " in text and "[S2]" not in text and "[S3] Invented list, page 9" in text
-    assert "Envelope" not in text and text.count("word") == 89 and "\u2026" in text and "The whole question stands in the contractor's form" in text
+def test_a_point_names_its_papers_under_it_and_a_long_question_ends_after_a_sentence_with_a_mark():
+    page, text = _drawn([_para("Yes.")], points=["Contract conflict ([S1] and [S2]): which height stands?", "confirm the yard [S2]: \u201c- Two yards (quote not in the source - to be checked)\u201d"], notes=["The yard is old [S3]."],
+                        papers=["[S1] Plan, page 1", "[S2] Invented plan, page 4", "[S3] Invented list, page 9"], question=["Page 2 of 3", "Page 2 of 3 is missing. " + "One two three. " * 100])  # fmt: skip
+    assert "Contract conflict ([S1] and [S2]): which height stands? [S1] Plan, page 1 [S2] Invented plan, page 4" in text
+    assert "Confirm the yard [S2]: \u201cTwo yards (these words were not found in the source)\u201d [S2] Invented plan" in text and text.count("[S1] Plan") == 1
+    assert "Page 2 of 3 is missing. One two three." in text and text.count("Page 2 of 3") == 1 and "One two three. \u2026 It goes on." in text
+    assert "How our reply opens Yes. The whole reply stands below." in text
+
+
+def test_the_points_of_the_apps_own_checks_stand_apart_from_the_decisions(monkeypatch):
+    seen = {}
+    monkeypatch.setattr("app.technical_query_check_mail_page.page", lambda **said: seen.update(said) or "")
+    monkeypatch.setattr(M, "sections", lambda *_a: [("How to answer", ["x"], False), ("The question", ["x"], False)])
+    item = {"drafts": [{"version": 1}], "ref_type": "TQ", "subject": "An invented seal"}
+    M.as_html(M.DECIDE, item, {"paras": []}, ["Decide first: which one.", "A sentence has no source."], ["Look at it.", M.REVISIONS])
+    assert (seen["points"], seen["check"], seen["how"][-1]) == (["Decide first: which one."], ["A sentence has no source.", "Look at it."], M.REVISIONS)
+    M.as_html(M.DECIDE, item, {"paras": []}, ["A sentence has no source."], [])
+    assert (seen["points"], seen["check"]) == (["A sentence has no source."], [])
 
 
 def test_a_listed_cost_line_has_the_cost_title_and_the_basis_stands_last():
@@ -664,3 +678,10 @@ def test_a_listed_cost_line_has_the_cost_title_and_the_basis_stands_last():
                          _para("The contractor shall fit it at no additional cost to COMPANY.", "- "), _para("No added cost or time applies.", "- ")])  # fmt: skip
     assert page.count("Cost or time is named here") == 1 and "Cost or time is named here No added cost or time applies." in text
     assert text.index("shall fit it") < text.index("No added cost") < text.index("What it rests on")
+
+
+@pytest.mark.parametrize(("locator", "said"), [("7.1.9 If the party tells the other of such a", "clause 7.1.9, page 3"), ("7.1", "clause 7.1, page 3"), ("9000-SPEC-004, 7.1 Invented heading", "9000-SPEC-004, 7.1 Invented heading, page 3"),
+                                                ("7.1.9(b)", "clause 7.1.9(b), page 3"), ("12 January 2024 letter", "12 January 2024 letter, page 3"), ("Annex B", "Annex B, page 3")])  # fmt: skip
+def test_a_papers_clause_is_its_own_number_never_a_part_of_another(locator, said):
+    item = {"drafts": [{"citations_json": '[{"label": "S1", "evidence_id": "e", "page": 3}]'}], "evidence": [{"id": "e", "source_name": "Plan", "locator": locator}]}
+    assert M._sources(item, ["See [S1]."]) == [f"[S1] Plan, {said}"]

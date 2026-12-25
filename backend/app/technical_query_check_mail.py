@@ -302,8 +302,9 @@ def _sources(item: dict[str, Any], lines: list[str]) -> list[str]:
             continue
         paper = named.get(c.get("evidence_id")) or {}
         name, place, page = str(paper.get("source_name") or ""), str(paper.get("locator") or ""), str(c.get("pages") or (f"page {c['page']}" if c.get("page") else ""))
-        number = re.match(r"\d+(?:\.\d+)*[a-z]?(?![\w])", place)  # the clause's number, never its first words cut in the middle of a sentence
-        where = [x for x in (name, f"clause {number[0]}" if number else textwrap.shorten(place, 60, placeholder=" \u2026"), "" if "unknown" in page else page) if x]
+        number = None if ">" in place else re.match(r"\d+(?:\.\d+)+(?=\s+[A-Z]|$)|\d+$", place)  # the clause's number alone, never its first words cut in the middle of a sentence
+        short = textwrap.shorten(place, 60, placeholder=" \u2026")
+        where = [x for x in (name, f"clause {number[0]}" if number else (f"clause {short}" if re.match(r"\d+(?:\.\d+)+", short) else short), "" if "unknown" in page else page) if x]
         if name:
             out[mark] = f"[{mark}] {_plain(', '.join(where))}"
     return [out[m] for m in sorted(out, key=lambda m: int(m[1:]))]
@@ -405,7 +406,7 @@ def _name(item: dict[str, Any]) -> str:
 REVISIONS = "Look whether the papers this reply names are the revisions in use."
 #: The app's own words, said for a person who does not know how it works.
 _PLAIN_WORDS = (("The app only compares words and found no match.", "The app did not find the answer in the letter by itself."),
-                ("code could not tell which contract parts these documents are; an engineer decides.", "The app cannot say which of the two papers ranks higher. An engineer decides."),
+                ("code could not tell which contract parts these documents are; an engineer decides.", "The app cannot say which of these papers ranks higher. An engineer decides."),
                 ("code could not read an order of precedence in the contract documents you may read; that is no proof that there is none.", "The app found no order of precedence in the contract papers; there may still be one."))  # fmt: skip
 NOTES_FOR_YOU, PAPERS = "Notes for you, not for the contractor", "The papers behind the marks"
 
@@ -450,12 +451,13 @@ def as_html(kind: str, item: dict[str, Any], made: dict[str, Any], points: list[
     """The same parts drawn (`technical_query_check_mail_page`)."""
     from . import technical_query_about, technical_query_check_mail_page
 
+    mine = [x for x in points if _DECIDE.search(x) or x.startswith("Contract conflict")] or points  # what COMPANY decides, apart from what the app's own checks ask to look at
     said = {heading: lines for heading, lines, _numbered in sections(item, made, points, check)}
     latest, name = item["drafts"][-1], _name(item)
     about = technical_query_about.line(item) or str(item.get("title_short") or item.get("subject") or "")
     return technical_query_check_mail_page.page(
         above=ABOVE, kind=kind, name=name, ref_type=str(item.get("ref_type") or "").upper(), about=textwrap.shorten(R._header(about, 5000), 300, placeholder=" \u2026"), due=(said.get("Answer due") or [None])[0],
-        how=[*said["How to answer"], *([REVISIONS] if REVISIONS in check else [])], points=points, check=[x for x in check if x != REVISIONS], question=said["The question"], paras=made["paras"], version=latest["version"],
+        how=[*said["How to answer"], *([REVISIONS] if REVISIONS in check else [])], points=mine, check=[x for x in [*(p for p in points if p not in mine), *check] if x != REVISIONS], question=said["The question"], paras=made["paras"], version=latest["version"],
         notes=said.get(NOTES_FOR_YOU, []), papers=said.get(PAPERS, []))  # fmt: skip
 
 
