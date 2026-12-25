@@ -50,7 +50,9 @@ def main(argv: list[str]) -> int:
         print(f"These columns are missing: {', '.join(sorted(gone))}")
         return 1
     found = records([dict(zip(names, line, strict=False)) for line in lines if line and line[0]])
-    Path(argv[1]).write_text(json.dumps({"records": found}, indent=1, ensure_ascii=False), "utf-8")
+    out = Path(argv[1])
+    more = {k: v for k, v in json.loads(out.read_text("utf-8")).items() if k != "records"} if out.exists() else {}  # the list of tests stays
+    out.write_text(json.dumps({**more, "records": found}, indent=1, ensure_ascii=False), "utf-8")
     print(f"{len(found)} written: {dict(Counter(x['state'] for x in found))}, {sum(1 for x in found if not x['held'])} replies not held")
     return 0
 

@@ -86,7 +86,7 @@ def records() -> dict[str, dict]:
             _damaged.clear()  # a line that cannot be trusted is not shown as a reply, but it holds the e-mail of its query
             _damaged.update(key for one in listed if isinstance(one, dict) and not _line(one) and (key := key_of(one.get("number"))))
             _tests.clear()
-            _tests.update(key for x in whole.get("tests") or () if (key := key_of(x)))
+            _tests.update(key for x in (whole.get("tests") if isinstance(whole.get("tests"), list) else ()) if (key := key_of(x)))
             _read = (stamp, dict(found))
         _readable = True
         return _read[1]
@@ -96,7 +96,7 @@ def records() -> dict[str, dict]:
         _damaged.clear()
         _tests.clear()
         return {}
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
         _readable = False
         log.warning("%s could not be read: no outside reply is shown", FILE_NAME)
         return {}

@@ -42,16 +42,17 @@ def test_the_nearest_matter_comes_first_and_a_stranger_stays_away(held):
     assert len(W.nearest("invented pump", None, most=1)) == 1
 
 
-@pytest.mark.parametrize("own", ["CFC-503", "cfc 00503", "CFC-90503"])
+@pytest.mark.parametrize("own", ["CFC-503", "cfc 00503", "CFC-90503", "CFC-503 Rev 1", "CFC No. 503", "CFC_503", "CFC\u2013503"])
 def test_no_query_ever_gets_the_answer_to_itself(held, own):
-    held(ONE, SAME, not_for={"CFC-90503": ["CFC-00503"]})
+    held(ONE, SAME, not_for={"CFC-90503": ["CFC-00503"], "CFC-090503": ["CFC-777"]})
     text, given = W.examples(SAME["asks"], own, admin=True)
     assert given == {"CFC-501"} and "The answer to the question itself" not in text
+    assert W.examples(SAME["asks"], "None-None", admin=True) == ("", frozenset())  # its number cannot be read
     assert W.nearest(SAME["asks"], None, leave_out=frozenset({"CFC-503"}))[0][0] == "CFC-501"
 
 
 @pytest.mark.parametrize("broken", ["{", "[]", json.dumps({"decisions": [ONE], "not_for": {"CFC-900": ["a word"]}}), json.dumps({"decisions": [ONE], "not_for": {"x": ["CFC-501"]}}),
-                                    json.dumps({"decisions": [ONE], "not_for": {"CFC-900": "CFC-501"}}), json.dumps({"decisions": [ONE], "not_for": [1]})])  # fmt: skip
+                                    json.dumps({"decisions": [ONE], "not_for": {"CFC-900": "CFC-501"}}), json.dumps({"decisions": [ONE], "not_for": [1]}), "[" * 100_000])  # fmt: skip
 def test_a_file_that_cannot_be_trusted_gives_nothing(held, broken):
     held(ONE)
     assert W.nearest(ONE["asks"], None)
@@ -73,7 +74,7 @@ def test_a_long_part_is_cut_with_a_visible_mark(held):
 
 @pytest.mark.parametrize("admin", [True, False])
 def test_the_writer_gets_the_way_and_the_examples_and_they_prove_nothing(library, held, monkeypatch, admin):  # noqa: F811
-    item, readable = library
+    item, readable = {**library[0], "ref_type": "CFC", "ref_number": "42"}, library[1]
     monkeypatch.setattr(access, "is_admin", lambda user: admin)
     held({**ONE, "asks": f"{item['subject']} seal plan", "resolution": "Use an invented seal of 7391 mm."})
     seen: list = []
@@ -85,13 +86,16 @@ def test_the_writer_gets_the_way_and_the_examples_and_they_prove_nothing(library
 def test_an_example_named_in_the_reply_holds_approval(library, held, monkeypatch):  # noqa: F811
     from app import technical_query_auto
 
-    item, readable = library
+    item, readable = {**library[0], "ref_type": "CFC", "ref_number": "42"}, library[1]
     monkeypatch.setattr(access, "is_admin", lambda user: True)
     held({**ONE, "asks": f"{item['subject']} seal plan"})
     made = draft(item, readable, played(letter([PLAN, TESTED], notes="- As in CFC-00501.")))
     assert W.NAMED.format(names="CFC-501") in made["result"]["answer"]
     assert technical_query_auto.approval_reasons({"answer": made["result"]["answer"]})
     assert W.named_in("See CFC-501.", frozenset({"CFC-501"}), "the contractor names CFC-501") is None
+    for said in ("CFC No. 501", "CFC\u2013501", "CFCs 500 and 501"):
+        assert W.named_in(said, frozenset({"CFC-501"}), "")
+    assert W.USED.format(n=1) in made["unresolved"]
 
 
 def test_a_number_on_the_list_of_tests_is_counted_nowhere(tmp_path, monkeypatch):
@@ -121,5 +125,5 @@ def test_the_brief_and_the_way_say_the_same():
     assert "Refusing without a ground on a page is not COMPANY's way" in way
     # of two readings the one that keeps the requirement; a point of another query is not settled; the contractor's design stays the contractor's
     assert "the plain reading of the paper" not in brief and "the reading that keeps the paper's requirement" in brief
-    assert "settles nothing of it" in brief and "it does not fix the value itself" in brief and "is a starting point, never final" in way
+    assert "a hazard or a safety condition is still stated" in brief and "it does not fix the value itself" in brief and "is a starting point, never final" in way
     assert D.PROMPT_VERSION == "tq-direct-v7"
