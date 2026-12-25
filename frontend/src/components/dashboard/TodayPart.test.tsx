@@ -155,6 +155,8 @@ it("says \"none found\" only after both readings are whole and sorted, and lets 
   expect(first([], [point("money", true)], true)).toEqual([undefined, undefined]);
   expect(first([point("day", true, "calm")], [point("money", false)])).toEqual(["day", "by day"]);
   expect(first([], [point("money", false)])).toEqual([undefined, undefined]);
+  const unsorted = (tone: string) => { const p = point("old", true, tone), got = kjoQuestions([], { points: [{ ...p, card: { ...p.card, side: undefined } }] }, false); return [got.questions[0]!.points.length, got.rest.length]; };
+  expect([unsorted("risk"), unsorted("calm")]).toEqual([[1, 0], [0, 1]]); // a saving of an older money reading is no risk
   expect(kjoQuestions([], { points: [point("money", false)] }, true).questions.flatMap((q) => q.points.map((p) => p.first))).toEqual([undefined]);
 });
 

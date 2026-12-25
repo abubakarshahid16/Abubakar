@@ -100,10 +100,10 @@ export function oneOrder(points: Point[]): Decision[] {
 /** What the page knows beside the reading of the day: the points about money, what the contract gives us and until when, and what is late with us. */
 export interface Beside { points: Point[]; /** When the money was read, in words. */ time?: string; /** The letters and the contract were read, whole, and every point of it stands here. */ sure?: boolean; /** That reading is more than three days old: it no longer leads the page. */ old?: boolean; /** Which of its figures code could not prove. */ unproven?: string; rights?: Decision[]; late?: Decision[] }
 /** THE FOUR QUESTIONS OF A MANAGER (owner, 25 Dec 2026: "we have to talk about our interest, what benefit"). Each point stands under the question it
- *  answers; one that names a saving too stands under that question as well, with its own sentence. An older reading of the day does not say what its
- *  points are about: they stand last, sorted by nobody. */
+ *  answers; one that names a saving too stands under that question as well, with its own sentence. An older reading does not say what its
+ *  points are about: they stand last, sorted by nobody; only a risk of the money reading, which was asked where KJO can lose, is one of losing. */
 export function kjoQuestions(day: Point[], { points: money, rights = [], late = [], old = false }: Beside, /** Everything was read, and no point is missing or unsorted: only then "found none" is true. */ sure: boolean): { /** The matter to decide first, and whose words it is; none when nothing proves it. */ first?: Decision; by?: string; questions: Question[]; rest: Decision[] } {
-  const paid = money.map((p) => ({ ...p, side: p.card.side ?? "lose" })), asked = day.map((p) => ({ ...p, side: p.card.side ?? null })), all = [...paid, ...asked], lead = old ? asked : all;
+  const paid = money.map((p) => ({ ...p, side: p.card.side ?? (p.card.tone === "risk" ? "lose" : null) })), asked = day.map((p) => ({ ...p, side: p.card.side ?? null })), all = [...paid, ...asked], lead = old ? asked : all;
   const first = lead.find((p) => p.card.tone === "risk" && p.card.proven !== false) ?? lead.find((p) => p.card.proven !== false);
   const marked = all.map((p) => (p === first ? { ...p, shown: { ...p.shown, when: ["Decide first", p.shown.when?.startsWith("By ") ? p.shown.when.replace(/^By/, "by") : ""].filter(Boolean).join(", "), first: true } } : p));
   const of = (side: string) => oneOrder([...marked].filter((p) => p.side === side).sort((a, b) => rank(a, first) - rank(b, first)));
