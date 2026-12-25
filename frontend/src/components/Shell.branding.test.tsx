@@ -56,7 +56,8 @@ describe("sidebar wording", () => {
 
   it("names the product", () => {
     const sidebar = renderShell();
-    expect(sidebar.getByText("RAG Intelligence System")).toBeInTheDocument();
+    expect(sidebar.getByText("Sanad")).toBeInTheDocument();
+    expect(sidebar.getByText("Highly Intelligent System")).toBeInTheDocument();
   });
 
   it("still admits the market figures are a sample and reports are frozen", () => {

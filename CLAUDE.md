@@ -1,4 +1,4 @@
-# CLAUDE.md: RAG Intelligence System
+# CLAUDE.md: Sanad, Highly Intelligent System
 
 Read this first, every session. The current order is `~/project/mirror/proof/order14/STANDING-ORDER.md` (on the owner's Mac).
 Where this file and the standing order disagree, the standing order wins, EXCEPT the binding privacy and safety rules below:
@@ -72,8 +72,8 @@ SAFETY AND OWNER APPROVAL
 
 ## The goal
 The app reviews any contractor document against the standards we hold and writes a comment sheet a senior engineer of the
-client would sign. The owner is not a coder: write to the owner in plain everyday words. Product name everywhere: RAG
-Intelligence System.
+client would sign. The owner is not a coder: write to the owner in plain everyday words. Product name everywhere: Sanad,
+with the line "Highly Intelligent System" (owner, 26 Dec 2026).
 
 ## How a review works (the only design)
 1. Read every page. A page counts as read only if text or a picture reading came back.

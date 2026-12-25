@@ -14,6 +14,7 @@
  *
  * Data flow is by props; this component calls no api.* function itself.
  */
+import { APP_LINE, APP_NAME } from "../brand";
 import { useId, useState, type FormEvent } from "react";
 
 import { SIGN_IN_ENDED_LINE, clearSignInEnded, useSignInEndedOnStart } from "../components/review/workspace/startFailures";
@@ -124,7 +125,8 @@ export function LoginView({
     <main className="sign-in">
       <div className="sign-in__band">
         <div className="sign-in__words">
-          <h1>RAG Intelligence System</h1>
+          <h1>{APP_NAME}</h1>
+          <p className="sign-in__line">{APP_LINE}</p>
           <p>Find project documents, answer contractor questions and check submittals. Every answer names its document and page.</p>
         </div>
         <Picture />

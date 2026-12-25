@@ -1,3 +1,4 @@
+import { APP_NAME } from "./brand";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 
 import { auth, onSignedOut, setCookieSession, setToken } from "./api/client";
@@ -240,7 +241,7 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
     };
   }, []);
   useEffect(() => {
-    document.title = route.kind === "forbidden" ? "Access denied · RAG Intelligence System" : titleForView(route.view, route.recordId ? "" : search);
+    document.title = route.kind === "forbidden" ? `Access denied · ${APP_NAME}` : titleForView(route.view, route.recordId ? "" : search);
   }, [route, search]);
   const { connection, recheck } = useConnection();
   const readUnsaved = useCallback(() => workspaceUnsaved.current, []);

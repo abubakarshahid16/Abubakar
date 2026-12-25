@@ -3,6 +3,7 @@ main.sign-in { display: grid; grid-template-columns: minmax(0, 1fr); grid-templa
 .sign-in__band { padding: 28px 24px 30px; background: radial-gradient(120% 110% at 92% -10%, #274673 0%, transparent 58%), radial-gradient(90% 80% at 0% 110%, #12474f 0%, transparent 60%), var(--kit-band-bg); color: var(--kit-band-fg); }
 main.sign-in .sign-in__band h1 { margin: 0; font-size: var(--size-page); line-height: 1.12; font-weight: var(--weight-head); letter-spacing: -0.024em; text-wrap: balance; color: var(--kit-band-fg); }
 main.sign-in .sign-in__band p { margin: 10px 0 0; max-width: 46ch; font-size: var(--size-lead); line-height: 1.5; color: var(--kit-band-soft); }
+main.sign-in .sign-in__band p.sign-in__line { margin-top: 6px; font-size: var(--size-head); line-height: 1.3; font-weight: var(--weight-strong); color: var(--kit-band-accent, #5fd4c8); }
 .sign-in__picture { display: none; }
 .sign-in__side { display: grid; align-items: start; justify-items: center; padding: 32px 24px 40px; }
 .sign-in__form { width: 100%; max-width: 400px; }
@@ -13,7 +14,8 @@ main.sign-in .sign-in__form :is(input.kit-input, button.kit-btn--primary) { widt
 @media (min-width: 900px) {
   main.sign-in { grid-template-columns: minmax(0, 1.15fr) minmax(440px, 1fr); grid-template-rows: 1fr; }
   .sign-in__band { display: flex; flex-direction: column; justify-content: center; gap: clamp(28px, 6vh, 64px); padding: 48px clamp(40px, 6vw, 104px); }
-  main.sign-in .sign-in__band h1 { font-size: clamp(38px, 4vw, 56px); }
+  main.sign-in .sign-in__band h1 { font-size: clamp(52px, 6vw, 84px); }
+  main.sign-in .sign-in__band p.sign-in__line { font-size: clamp(20px, 2vw, 26px); }
   .sign-in__side { align-items: center; padding: 48px 40px; }
 }
 @media (min-width: 900px) and (min-height: 620px) { .sign-in__picture { display: block; width: 100%; max-width: 540px; } }
