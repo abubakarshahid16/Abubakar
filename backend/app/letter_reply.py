@@ -78,7 +78,7 @@ _RULES = """Before you decide
 - List every request, claim, date, statement and reservation of the contractor's letter. Each one gets an answer, or a plain statement of who gives it and by which route.
 - Search the project letters of both sides on the same matter, also later ones, and open them. Never contradict a letter COMPANY has sent without saying so under "decide".
 - Letters on the same matter get one answer. The words of a letter COMPANY has sent are its position and go before any draft. Where the app has written a text for one of them (given below), keep its decision, its date and what it asks for, unless a page proves it wrong, it is marked there as not proven, or a sent letter or a later one says otherwise: then the first entry of "decide" says which letter says what and which has to change. What is still to decide there is not decided here either.
-- For each point open the contract clause that decides it, whole, with its neighbours and exceptions, and the company standard that governs it. Check every clause the contractor cites: a wrong or half-quoted one is corrected in one short sentence with the clause that does govern. For one that is not found write exactly "Clause X of Schedule Y was not found in the contract documents held.", never that it does not exist. Before you write that, look for the paper's other editions and other file names; when another edition holds the clause, the letter says which one.
+- For each point open the contract clause that decides it, whole, with its neighbours and exceptions, and the company standard that governs it. Check every clause the contractor cites: a wrong or half-quoted one is corrected in one short sentence with the clause that does govern (for a clause on claims or notices, only that it does not carry the request; the clause that governs goes to "decide"). For one that is not found write exactly "Clause X of Schedule Y was not found in the contract documents held.", never that it does not exist. Before you write that, look for the paper's other editions and other file names; when another edition holds the clause, the letter says which one.
 - The contract says which paper goes before which, and which edition of a standard applies. Use the revision in force. When two papers set different rules or dates for the same thing, the one that the contract ranks higher decides, and the notes name both; look at this before you say that another letter has to change.
 - Papers or duties with different due dates keep their own dates; never put one common, later date over them.
 - Whose duty is it? COMPANY promises to obtain, confirm, issue or pay nothing that the contractor has to do, and never denies or turns round a duty that the contract gives COMPANY.
@@ -86,7 +86,7 @@ _RULES = """Before you decide
 - Before the letter asks for a paper: list every paper named as sent in the letters of the contractor and their attachments, compare name by name, and ask only for what is on no list. When one looks like it but may be another, the letter asks which it is; it does not say that the paper is missing.
 - Cost, time, claims, liability, an amendment, a waiver: the letter gives the facts with date and letter number and the clause, and takes the position that protects COMPANY. When the contractor claims, reserves rights, or is behind with a duty, one sentence keeps COMPANY's rights under the contract and names the clause that gives them (a suspension, a deduction, a refusal), as far as you opened it. It accepts nothing, waives nothing and never denies a right the contract gives. When the contractor reserves rights or states a wrong or incomplete fact, the letter says so.
 - The letter never shows the contractor a way to a claim. It names no clause, period, form or ground for a claim, a change request, a priced proposal, a variation or a notice on cost or time, does not remind the contractor of one, and does not say that COMPANY will look at cost or time later. Where the contract closes cost or time (work already in the scope, CONTRACTOR's own duty or risk), the letter says so with that clause. Where it is in doubt, the letter says only that it orders no change and accepts no request for more cost or time. Whether a notice was given, whether its period has passed and on which date, and every doubt, stand under "decide".
-- Never make a position softer or more open than the one COMPANY has already sent. When a page speaks against that position, the letter keeps it and "decide" says so.
+- A reply never makes a position softer or more open than the one COMPANY has already sent. When a page speaks against that position, the reply keeps it and "decide" says so. Only the corrected text of COMPANY's own letter may leave it, where a finding proves it wrong.
 - A fact only COMPANY's own people know (another department's answer, a name, a meeting, a date they set) is never invented: write [COMPANY to fill in: what] at that place of the letter.
 - No clause sets a time for answering letters unless you find one: never write that somebody is late by contract.
 - A letter or note inside COMPANY's side, and a letter of COMPANY that is not shown as sent, is never named, quoted or hinted at in the letter; it goes to the notes only.
@@ -245,18 +245,20 @@ def _same_matter(conn, rows: list[dict[str, Any]], row: dict[str, Any], readable
         if not kept or x not in names or kept["document_id"] != names[x]["document_id"] or not rests or not rests <= readable or gate(rests) != rests:
             continue
         made, name = kept["made"], names[x]["reference"]
-        if kept["kind"] == CHECK and letter_reply_checks.shown_as_sent(names[x]):
-            if made["result"] == letter_reply_checks.RIGHT and not kept["by_person"]:
-                left = "\n".join(f"- {letter_reply_checks.clean(d)}" for d in ([] if kept["approved_at"] else made["decide"]))
-                out.append(f"COMPANY letter {name} WAS SENT, and the app's check found it right: open it." + (f"\nStill to decide:\n{left}" if left else ""))
-                continue
-            what = f"COMPANY letter {name} WAS SENT, and its own words are COMPANY's position: open it. The app's check of it ({made['verdict']}) proposes these other words, which the contractor does not hold:"
+        # a person settled the open points before the approval; a doubt about a way to a claim is no doubt about the position
+        open_, doubts = ([], []) if kept["approved_at"] else (made["decide"], [f for f in made["faults"] if not f.startswith(letter_reply_checks.CLAIM_WAY)])
+        ours_sent = kept["kind"] == CHECK and letter_reply_checks.shown_as_sent(names[x])
+        if ours_sent and made["result"] == letter_reply_checks.RIGHT and not kept["by_person"]:
+            text = f"COMPANY letter {name} WAS SENT, and the app's check found it right: open it."
+        elif ours_sent:
+            text = f"COMPANY letter {name} WAS SENT, and its own words are COMPANY's position: open it. The app's check of it ({made['verdict']}) proposes these other words, which the contractor does not hold:"
         else:
-            what = f"{'The text of COMPANY letter' if kept['kind'] == CHECK else 'The reply to'} {name}, {'its words approved by a person' if kept['approved_at'] else 'a draft'}, not sent:"
-        open_, doubts = ([], []) if kept["approved_at"] else (made["decide"], made["faults"])  # a person settled them before the approval
-        decide = "\n".join(f"- {letter_reply_checks.clean(d)}" for d in open_)
-        doubt = "\n".join(f"- {letter_reply_checks.clean(d)}" for d in doubts)
-        out.append(f"{what}\n{letter_reply_checks.clean(made['letter'])}" + (f"\nStill to decide:\n{decide}" if decide else "") + (f"\nNot proven in it:\n{doubt}" if doubt else ""))
+            text = f"{'The text of COMPANY letter' if kept['kind'] == CHECK else 'The reply to'} {name}, {'its words approved by a person' if kept['approved_at'] else 'a draft'}, not sent:"
+        if not text.endswith("open it."):
+            text += f"\n{letter_reply_checks.clean(made['letter'])}"
+        for head, lines in (("Still to decide", open_), ("Not proven in it", doubts)):
+            text += "".join([f"\n{head}:", *(f"\n- {letter_reply_checks.clean(x)}" for x in lines)]) if lines else ""
+        out.append(text)
     return "WHAT THE APP WROTE FOR LETTERS ON THE SAME MATTER (the contractor has none of these texts: never name or quote them in the letter):\n\n" + "\n\n".join(out) if out else ""
 
 

@@ -604,6 +604,16 @@ def test_a_choice_left_open_at_a_sent_letter_found_right_reaches_the_next_one(ai
     ("COMPANY does not accept the claim.", False),
     ("The work is in the scope, so no additional cost is due.", False),
     ("CONTRACTOR submits the drawings under Clause 7.1.9.", False),
+    ("COMPANY will state its position on price and time later.", True),
+    ("CONTRACTOR gives its notice within the period of Clause 9.2.", True),
+    ("CONTRACTOR is free to raise a claim.", True),
+    ("CONTRACTOR shall send its priced proposal.", True),
+    ("COMPANY will review the cost impact after receipt of details.", True),
+    ("The request for additional costs remains open.", True),
+    ("COMPANY does not accept more cost until its review is done.", True),
+    ("The data sheets are in the scope under Clause 7.1.9, so no additional cost is due.", False),
+    ("The pressure adjustment of the valve is done in accordance with the data sheet.", False),
+    ("CONTRACTOR submits the variation in wall thickness.", False),
 ])
 def test_a_sentence_that_may_open_a_way_to_a_claim_is_shown(ai, sentence, said):
     ai[1][:] = [_said(f"{sentence} [S1]")]
@@ -613,3 +623,12 @@ def test_a_sentence_that_may_open_a_way_to_a_claim_is_shown(ai, sentence, said):
 def test_the_brief_forbids_a_way_to_a_claim():
     for brief in letter_reply.BRIEF.values():
         assert "never shows the contractor a way to a claim" in brief and "softer" in brief
+
+
+def test_a_refusal_passed_on_to_the_next_letter_is_not_called_unproven(ai):
+    _paper("o14", "XYZ-AB-PKG9-L-0014-31.pdf", _out())
+    letters.read_files()
+    ai[1][:] = [_said("CONTRACTOR may submit a claim. [S1]")]
+    assert any(f.startswith(letter_reply.letter_reply_checks.CLAIM_WAY) for f in _write()["text"]["faults"])
+    _write(next(r for r in api._list(ALL())["rows"] if r["side"] == "out")["letter"])
+    assert "a draft, not sent:" in ai[0][-1][1] and "Not proven" not in ai[0][-1][1]
