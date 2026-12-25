@@ -1102,13 +1102,13 @@ def missing_references(library: list[dict], referenced: list[str]) -> list[str]:
     """
     missing: list[str] = []
     seen: set[str] = set()
-    for name in referenced:
+    # a best practice is no rule book, held or not: the review does not ask for one (the general review names it with its reason)
+    for name in (n for n in referenced if not evidence_authority.is_guidance({"document_number": n})):
         key = standard_ids.key(name)
         if not key or key in seen:
             continue
         seen.add(key)
-        # a best practice is no rule book, held or not: the review does not ask for one (the general review names it with its reason)
-        if find_standard(library, name) is None and not evidence_authority.is_guidance({"document_number": name}):
+        if find_standard(library, name) is None:
             missing.append(name.strip())
     return missing
 
