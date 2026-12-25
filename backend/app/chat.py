@@ -1295,7 +1295,32 @@ def ask(
 
     of_papers = (app_turn is not None and not web and not picked_count and not in_scope and route_kind in (intent_mod.DOCUMENT, intent_mod.EITHER)
                  and chat_agentic.asks_the_papers(original) and not chat_contracts.asks(original))
-    if (counted is None and asks_the_app and (analyst or names_one or of_papers) and app_turn is not None and not routed.get("small_talk") and not routed.get("command") and chat_analyst.enabled()
+    # THE PAPERS A PERSON TICKED, and ten papers named in one line (live, 25 Dec 2026: ten ticked papers fell to the small model, "0 of 10 read",
+    # and ten named ones took three minutes in the long form): the same session reads them, a card for each. A drawing, a table and a
+    # comparison keep their own ways below.
+    ticked = tuple(document_ids or ()) or ((selected_document,) if selected_document else ())
+    several = intent_mod.is_collection_summary(original, selected_document_count=len(ticked)) and len(ticked) != 1
+    reads_ticked = (counted is None and model == chat_model.CLAUDE and 0 < len(ticked) <= chat_analyst.PAPERS_MOST and continuation is None and explain_of is None and not web
+                    and not routed.get("small_talk") and not routed.get("command") and (several or route_kind in (intent_mod.DOCUMENT, intent_mod.EITHER))
+                    and not chat_agentic.wants_a_form(original) and not chat_documents_compare.asks(original, len(ticked)))
+    names_several = (counted is None and asks_the_app and app_turn is not None and several and not web and not chat_agentic.wants_a_form(original)
+                     and not chat_contracts.asks(original) and chat_analyst.names_papers(original, allowed_document_ids & app_turn.readable))
+    if (reads_ticked or names_several) and chat_analyst.enabled() and chat_continuation.app_lane(model):
+        from . import chat_stream
+
+        live = chat_stream.current()
+        counted = chat_analyst.answer(
+            typed, user_id=conversation.get("owner_user_id"), is_admin=include_unowned_records, allowed=allowed_document_ids if ticked else allowed_document_ids & app_turn.readable,
+            conversation_id=None if ticked else conversation_id, picked=ticked, each=several,
+            before=(app_turn.transcript or "") if app_turn is not None else chat_model.transcript(chat_model.history(conversation_id, allowed_document_ids=history_allowed, max_turns=chat_continuation.TURNS)),
+            before_papers=frozenset(app_turn.ids or ()) if app_turn is not None else frozenset(ticked) & history_allowed,
+            stop=live.cancel if live is not None else None,
+            first=(lambda words: live.emit("first", {"text": words})) if live is not None else None,
+            tell=(lambda words: live.emit("step", {"label": words, "count": None, "done": False})) if live is not None else None)
+        named_were_asked = counted is None and names_several
+    else:
+        named_were_asked = False
+    if (counted is None and not named_were_asked and asks_the_app and (analyst or names_one or of_papers) and app_turn is not None and not routed.get("small_talk") and not routed.get("command") and chat_analyst.enabled()
             and corpus_mod.inventory_question(original) is None):  # "how many contracts are loaded" is counted by code below
         # the side panel: what the records and the papers mean together (`chat_analyst`); None: the ways below answer as before
         from . import chat_stream
