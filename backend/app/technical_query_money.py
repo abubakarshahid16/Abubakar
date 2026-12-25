@@ -43,12 +43,8 @@ def _form(row: dict) -> list[str]:
         texts = files[f][2]
         keys = [[key for key, _said in technical_query_bundle.own_numbers(t)] for t in texts]
         mine = [any(technical_query_files.same_number(k, own) for k in of) for of in keys]
-        if not any(mine):
-            if not technical_query_files.named_bare(files[f][0]):
-                continue
-            mine[0] = not keys[0]  # a scan whose number cannot be read, named with the number alone
         boxes = [not keys[n] and any(W.names_box(line) for line in t.splitlines()) for n, t in enumerate(texts)]
-        out += [line for n, t in enumerate(texts) if mine[n] or boxes[n] for line in t.splitlines()]
+        out += [line for n, t in enumerate(texts if any(mine) else []) if mine[n] or boxes[n] for line in t.splitlines()]
     return out
 
 

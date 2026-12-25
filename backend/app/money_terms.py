@@ -72,8 +72,8 @@ _WEEK = r"(?:[a-z\-]+\s)?\(?(\d+)\)?"
 _SPANS = (
     (rf"(?<!after the )(?<!beyond the )(?<!until the )(?<!following the )(?<!following )(?<!completion of )(?<!of the )(?<!after )(?<!beyond )\bfirst {_WEEK} weeks?\b", lambda m: (1, int(m[1]))),
     (rf"\bweeks? {_WEEK} (?:till|until|to|through|-) (?:week )?{_WEEK}(?!\w)", lambda m: (int(m[1]), int(m[2]))),
-    # an end named further on ("after week 4 up to week 12") makes it another step
-    (rf"\bweeks? after (?:the )?(?:said )?(?:first )?(?:week )?{_WEEK}(?: weeks?\b|(?=[ .,:;]|$))(?!.*\b(?:until|till|to|through|before|not beyond)\b.*\bweek)", lambda m: (int(m[1]) + 1, None)),
+    # open to the end only in these very words with nothing after them: an end, or a number of weeks, can be said in too many ways to list
+    (rf"(?:^|\b(?:for|in)\s)(?:(?:each|every|all|the)\s)?weeks? after (?:the )?(?:said )?(?:first )?(?:week )?{_WEEK}(?: weeks?)?(?: of delay)?[.:;,]?$", lambda m: (int(m[1]) + 1, None)),
 )
 
 
@@ -82,8 +82,13 @@ _DATES = (
     rf"(?<![\w.,/\-])(?<!\d\s)(?P<d>\d\d?)(?:st|nd|rd|th)?[\s\-](?:of\s)?{_MONTH},?[\s\-](?P<y>\d{{4}})(?!\w|[.,/\-]\d)",
     rf"\b{_MONTH}\s(?P<d>\d\d?)(?:st|nd|rd|th)?,?\s(?P<y>\d{{4}})(?!\w|[.,/\-]\d)",
 )
-#: "5 to 10%", "14 or 21 days", "2 months and 21 days": the last figure alone is not the term.
-_RANGE = r"(?:\d\)?\s?%?|\b(?:months?|weeks?|years?|percent))\s?(?:to|or|and|\u2013)\s(?:[a-z\-]+\s)?\(?\d+(?:\.\d+)?\)?\s?(?:%|per\s?cent\b|days?\b)"
+_DAY_TRACE = rf"\b(?:{'|'.join(m[:3] for m in _MONTHS if m != 'may')})[a-z]{{0,6}}\b(?=\.?[\s\-,]*\d)|\d(?:st|nd|rd|th)?\s?(?:day )?(?:of )?[\s\-]?(?:{'|'.join(m[:3] for m in _MONTHS)})|\bmay \d|\b(?:19|20)\d\d\b|\d[/.\-]\d+[/.\-]\d|\d(?:st|nd|rd|th)? (?:or|and|to|\u2013) $"
+#: "5 to 10%", "five to ten percent (10%)", "2 months plus 21 days": the last figure alone is not the term.
+_COUNT = r"(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|sixty|ninety)"
+_RANGE = {
+    _PERCENT: rf"(?:\d\)?\s?%?\s?[\-\u2013]\s?|(?:\d\)?\s?%?|percent|{_COUNT})\s(?:to|or)\s)(?:[a-z\-]+\s)?\(?\d+(?:\.\d+)?\)?\s?(?:%|per\s?cent\b)|\b{_COUNT} (?:to|or) {_COUNT}\b",
+    _DAYS: rf"(?:\d\)?\s?[\-\u2013]\s?|(?:\d\)?|days|{_COUNT})\s(?:to|or)\s)(?:[a-z\-]+\s)?\(?\d+\)?\sdays?\b|\b{_COUNT} (?:to|or) {_COUNT}\b|\b(?:\d+\)?|{_COUNT}) (?:months?|weeks?|years?)\b",
+}
 
 
 def _plain(text: str) -> str:
@@ -96,10 +101,12 @@ def says(quote: str, value: Any, unit: str) -> bool:
     text = _plain(quote)
     if unit == _DAY:
         day = date.fromisoformat(value)
-        days = {(int(m["d"]), _MONTHS.index(next(n for n in _MONTHS if n.startswith(m["m"]))) + 1, int(m["y"])) for form in _DATES for m in re.finditer(form, text)}
-        days |= {(int(m[3]), int(m[2]), int(m[1])) for m in re.finditer(r"(?<![\w.,/\-])(\d{4})-(\d\d)-(\d\d)(?![\w/\-])", text)}
-        return days == {(day.day, day.month, day.year)}  # two days in the words: which one is meant is not certain
-    if re.search(_RANGE, text):
+        found = [m for form in _DATES for m in re.finditer(form, text)]
+        if len(found) != 1 or (int(found[0]["d"]), found[0]["m"][:3], int(found[0]["y"])) != (day.day, _MONTHS[day.month - 1][:3], day.year):
+            return False
+        # any other trace of a day in the words: which one is meant is not certain
+        return not re.search(_DAY_TRACE, text[: found[0].start()]) and not re.search(_DAY_TRACE, text[found[0].end() :])
+    if unit in _RANGE and re.search(_RANGE[unit], text):
         return False
     found = [(float(m[1]), re.search(r"\w", text[: m.start()])) for form in _TOGETHER[unit] for m in re.finditer(form, text)]
     # two figures of one unit: which one is meant is not certain; a figure the words begin with may be the end of a longer one
@@ -109,10 +116,11 @@ def says(quote: str, value: Any, unit: str) -> bool:
 def _span(quote: str) -> tuple[int, int | None] | None:
     """The weeks of delay these words speak of: (from, to), to None for all later ones. None when they name none, or two that differ."""
     text = _plain(quote)
-    if re.search(r"\b(?:next|further|additional|another|for a period|excluding)\b|\d\)? weeks? after\b", text):
-        return None  # the step ends, but not at a week these words name
     found = {of(m) for form, of in _SPANS for m in re.finditer(form, text)}
-    return found.pop() if len(found) == 1 else None
+    if len(found) != 1:
+        return None
+    span = found.pop()
+    return None if span[1] and re.search(r"\bafter\b", text) else span
 
 
 def _on_page(quote: str, text: str) -> bool:

@@ -43,8 +43,6 @@ def test_what_was_sent_along_is_not_the_contractors_word(name, text):
 def test_an_enclosure_named_with_the_number_is_no_form():
     pages = [{"filename": "form.pdf", "page": 1, "text": "TO No. A8C-T0-OOO1\nPlease confirm the header?"}, {"filename": "ABC-TQ-0001 Attachment 1.pdf", "page": 1, "text": "From: COMPANY\nCOMPANY accepts the additional cost of it."}]
     assert technical_query_money.spoken([{"id": "q1", "ref_key": "ABC-TQ-1", "attachment_context": json.dumps(pages)}]) == ({}, set())
-    pages = [{"filename": "ABC-TQ-0001.pdf", "page": 1, "text": "Please confirm the header, it is an extra cost."}, {"filename": "ABC-TQ-0001.pdf", "page": 2, "text": "COMPANY pays the additional cost of it."}]
-    assert technical_query_money.spoken([{"id": "q1", "ref_key": "ABC-TQ-1", "attachment_context": json.dumps(pages)}])[0] == {"q1": "Please confirm the header, it is an extra cost."}
 
 
 def test_at_most_three_places_and_a_broken_record_is_no_fault():
