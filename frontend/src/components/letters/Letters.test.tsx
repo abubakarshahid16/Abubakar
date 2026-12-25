@@ -6,11 +6,11 @@ import type { Letter, Letters } from "../../api/letters";
 const api = vi.hoisted(() => ({ list: vi.fn(), read: vi.fn(), load: vi.fn(), choose: vi.fn(), reply: vi.fn(), asks: vi.fn(), draft: vi.fn(), write: vi.fn(), stopDraft: vi.fn(), edit: vi.fn(), approve: vi.fn(), writeAll: vi.fn() }));
 vi.mock("../../api/letters", async (original) => ({ ...(await original<object>()), lettersApi: api }));
 import { LettersList } from "./LettersList";
-import { calmTitle, tasks, trend, unsentReplies, weeks, type Week } from "./letterWords";
+import { calmTitle, personWords, tasks, trend, unsentReplies, weeks, type Week } from "./letterWords";
 
 const letter = (n: number, more: Partial<Letter> = {}): Letter => ({
   letter: `99001-ABCDE-XYZ-L-${n}`, reference: `99001-ABCDE-XYZ-L-000${n}`, side: "in", subject: `MATTER ${n}`, dated: "2031-12-01", date_doubt: false, unread: false, with_question: false, kind: "technical",
-  kind_by_person: false, signs: [], person: null, state: "No reply yet", soon: false, due: null, due_from: null, due_doubt: false, days_late: 0, replies: [], document_id: `d${n}`, attachments: 0,
+  kind_by_person: false, signs: [], person: null, person_from_log: false, state: "No reply yet", soon: false, due: null, due_from: null, due_doubt: false, days_late: 0, replies: [], document_id: `d${n}`, attachments: 0,
   in_log: true, log_status: "Open", mails: [], asks: null, draft: null, ...more,
 });
 const FOUND = { letter: "XYZ-AB-PKG9-L-14-31", reference: "XYZ-AB-PKG9-L-0014-31", link: "proposed" as const, step: null, document_id: "r14" };
@@ -29,7 +29,9 @@ beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: new Date("2032-01-0
 
 it("says what needs a reply first, keeps a written reply that is not sent apart, and every count equals its list", async () => {
   render(<LettersList />);
-  expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("2 contractor letters still need a reply");
+  expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("2 contractor letters past their date still wait for an answer");
+  expect(screen.getByText("1 has no reply yet")).toBeTruthy();
+  expect(screen.getByText(/1 more needs a reply; for it no known date has passed/)).toBeTruthy();
   expect(screen.getByTestId("letters-written-line").textContent).toBe("1 more has a written reply that is not signed and sent. The contractor still has no answer, and it is past the date.");
   expect(subjects()).toEqual(["Matter 16", "Matter 15"]);
   for (const [filter, count] of [["late", 1], ["confirm", 1], ["written", 1], ["done", 1], ["ours", 1], ["all", 6]] as const) {
@@ -62,7 +64,9 @@ it("a thing to do first opens exactly the letters it counts", async () => {
   const task = (await screen.findByRole("heading", { name: "Answer 1 letter on contract, money or claims" })).closest("li")!;
   fireEvent.click(within(task).getByRole("button", { name: "Show this letter" }));
   expect(subjects()).toEqual(["Matter 16"]);
-  fireEvent.click(screen.getByRole("button", { name: "Get 1 written reply signed and sent" }));
+  const send = screen.getByRole("heading", { name: "Get 1 written reply signed and sent" }).closest("li")!;
+  expect(screen.getAllByRole("listitem").indexOf(send)).toBeLessThan(screen.getAllByRole("listitem").indexOf(task));
+  fireEvent.click(within(send).getByRole("button", { name: "Show this letter" }));
   expect(subjects()).toEqual(["Matter 20"]);
 });
 
@@ -92,14 +96,28 @@ it("a task says what answering it gains, and asks for a name where nobody has a 
   expect((await card("Answer 1 letter on technical matters")).textContent).toContain("Who: CD");
   const contract = await card("Answer 2 letters on contract, money or claims");
   expect(contract.textContent).toContain("Once answered, the late letters drop from 2 to 1.");
-  fireEvent.click(within(contract).getByRole("button", { name: /^AB; nobody yet for 1 of 2, name a person: / }));
+  fireEvent.click(within(contract).getByRole("button", { name: /^Nobody has 1 of the 2 yet: name a person: / }));
   expect(screen.getByRole("heading", { name: "Matter 2" })).toBeTruthy();
   expect(screen.getByLabelText("Who has it")).toBeTruthy();
   unmount();
   api.list.mockImplementation(() => ok({ ...DATA, rows, may_change: false }));
   render(<LettersList />);
-  expect((await card("Answer 2 letters on contract, money or claims")).textContent).toContain("Who: AB; nobody yet for 1 of 2");
+  expect((await card("Answer 2 letters on contract, money or claims")).textContent).toContain("Who: ABNobody has 1 of the 2 yet");
   expect(screen.queryByRole("button", { name: /name a person/ })).toBeNull();
+});
+
+it("initials that only stand in the log are called initials, a name a person set is not", () => {
+  expect(personWords(letter(1, { person: "AB/CDE", person_from_log: true }))).toBe("initials in the log: AB/CDE");
+  expect(personWords(letter(1, { person: "Ada Example", person_from_log: true }))).toBe("Ada Example");
+  expect(personWords(letter(1, { person: "AB/CDE" }))).toBe("AB/CDE");
+});
+
+it("written replies alone keep their card, and the one letter is not told as two", async () => {
+  api.list.mockImplementation(() => ok({ ...DATA, rows: [letter(20, { state: "Reply written, not sent", days_late: 9, due: "2031-12-11" }), letter(18, { state: "Answered" })] }));
+  render(<LettersList />);
+  expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("1 contractor letter past its date still waits for an answer");
+  expect(screen.getByTestId("letters-written-line").textContent).toMatch(/^1 has a written reply/);
+  expect(screen.getByRole("heading", { name: "Get 1 written reply signed and sent" })).toBeTruthy();
 });
 
 it("a letter only the log knows says so and cannot be opened", async () => {
@@ -204,7 +222,7 @@ it("says how many replies of ours the letters with a written reply wait for", as
   api.list.mockImplementation(() => ok({ ...DATA, rows: [letter(15), waits(20, "R-1"), waits(21, "R-1", "R-2"), waits(22, "R-2")] }));
   render(<LettersList />);
   expect((await screen.findByTestId("letters-written-line")).textContent).toBe("3 more wait only for 2 replies of ours, which are written but not signed and sent. The contractor still has no answer.");
-  expect(screen.getByRole("button", { name: "Get 2 written replies signed and sent: that answers 3 letters" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Get 2 written replies signed and sent" }).closest("li")!.textContent).toContain("3 letters get their answer");
   expect(unsentReplies([waits(20, "R-1"), letter(23, { state: "Reply written, not sent" })])).toBeNull();
 });
 

@@ -79,6 +79,8 @@ class LetterOut(BaseModel):
     kind_by_person: bool
     signs: list[str]
     person: str | None = None
+    #: The name stands in the person's log; nobody set it here.
+    person_from_log: bool = False
     #: null for the company's own letter that is on its way or needs nothing.
     state: str | None = None
     soon: bool
