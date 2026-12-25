@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { CheckMail } from "../api/technicalQueries";
 import { TechnicalQueryCheckMail } from "./TechnicalQueryCheckMail";
-import { WhatNow, withAnswer } from "./TechnicalQueryAtAGlance";
+import { ENGINEER_ANSWERED, WhatNow, withAnswer } from "./TechnicalQueryAtAGlance";
 import { CheckMailSection } from "./admin/CheckMailSection";
 
 const req = vi.hoisted(() => vi.fn());
@@ -114,7 +114,7 @@ describe("The check on the query's page", () => {
     const use = vi.fn();
     rerender(<WhatNow {...NOW} mail={mail({ answers: said })} onUseAnswer={use} />);
     fireEvent.click(screen.getByTestId("now-use-answer"));
-    expect(use).toHaveBeenCalledWith(["Change it"]); // put into the remark, for a person to read and press
+    expect(use).toHaveBeenCalledWith([ENGINEER_ANSWERED, "Change it"]); // put into the remark, for a person to read and press
     rerender(<WhatNow {...NOW} mail={mail({ state: "failed" })} send={{ can: false, why: "No right.", go: null, mailbox_id: null }} />);
     expect(step()).toMatch(/^The e-mail to the engineer could not be sent. Settle/);
     rerender(<WhatNow {...NOW} mail={mail({ state: "failed" })} send={OFF} />);

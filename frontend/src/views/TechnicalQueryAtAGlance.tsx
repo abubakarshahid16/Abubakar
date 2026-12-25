@@ -38,6 +38,9 @@ export function SendToEngineer({ send, busy, onSend, onAllow }: { send: CheckSen
 
 const NOTHING = "";
 
+/** What the AI is told before the engineer's words (tried on two real papers: ten points left open became one, seven became three). */
+export const ENGINEER_ANSWERED = 'The engineer answered the points of the last version, in the words below. Write the letter so that it follows each decision; everything else stays as it is. A point the engineer settled or put off is a plain note without "Decide first:", also where two papers contradict each other.';
+
 /** The engineer's answers join what a person already typed into the remark: nothing typed is ever wiped, and an answer that stands there
  * already, as a paragraph of its own, is not put in again. */
 export function withAnswer(typed: string, answers: readonly string[]): string {
@@ -93,7 +96,7 @@ export function WhatNow({ open, approved, canClose, mail, version, send, record,
     then = "The app never writes to the contractor.";
   } else if (sent?.answers.length) {
     step = `The engineer answered on ${formatWhen(sent.answers.at(-1)!.at)}. Read it first.`;
-    button = <Row><Button variant={first ? "primary" : "secondary"} onClick={() => go(PLACES.check)}>Read the answer</Button>{onUseAnswer ? <Button data-testid="now-use-answer" disabled={busy} onClick={() => onUseAnswer(sent.answers.map((a) => a.words))}>Correct the reply with this answer</Button> : null}{here}</Row>;
+    button = <Row><Button variant={first ? "primary" : "secondary"} onClick={() => go(PLACES.check)}>Read the answer</Button>{onUseAnswer ? <Button data-testid="now-use-answer" disabled={busy} onClick={() => onUseAnswer([ENGINEER_ANSWERED, ...sent.answers.map((a) => a.words)])}>Correct the reply with this answer</Button> : null}{here}</Row>;
     then = "If the answer changes the reply, have it corrected; the new version waits for approval. If the engineer agrees, approve it.";
   } else if (sent) {
     step = sent.state === "sending" ? "The e-mail to the engineer is being sent now." : sent.state === "uncertain" ? "It is not known whether the e-mail to the engineer went out. Look in the mailbox." : `The engineer has this reply since ${formatWhen(sent.at)}. Wait for the answer; it appears here.`;
