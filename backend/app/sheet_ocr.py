@@ -44,6 +44,8 @@ PART, SHARED = 1000, 200
 MOST_PARTS = 150
 #: A line the recogniser is less sure of than this is left out: on a drawing it is a piece of the drawing.
 SURE = 0.60
+#: Under this a line is read upside down as well, and the surer of the two readings is taken.
+SURER = 0.90
 #: A reading this much inside a better one says nothing new.
 INSIDE = 0.80
 #: Letters two halves of a cut line must both have read, and how many beside them the edge may have spoiled.
@@ -63,7 +65,8 @@ BESIDE = 0.70
 WATERMARK = 2.5
 #: A wide sheet is told field by field, this many dots wide.
 FIELD = 2000
-_EDGE = 4
+#: A line that ends this near (dots) to a part's edge may be cut there: the detector's box stops 5 to 13 dots before the edge itself.
+_EDGE = 20
 
 
 class Line(NamedTuple):
@@ -130,6 +133,10 @@ def _recogniser():
                 settings.ocr_model_dir / settings.ocr_sheet_rec_model
             ),
             "Det.unclip_ratio": 2.0,
+            # The small "stands on its head" model turned upright notes lines that a part's edge cut (25 Dec 2026: 5 of 32 lines of a
+            # plot plan lost their beginning so). Every line is read as it stands, and one it is not sure of the other way round too (`_overturned`).
+            "Global.use_cls": False,
+            "Global.text_score": 0.0,
         }
     )
 
@@ -302,6 +309,19 @@ def _once(found: list[Line], again=None) -> list[Line]:
     return kept
 
 
+def _overturned(engine, picture, points) -> tuple[str, float]:
+    """The line at `points` read upside down: text along a drawing's right side stands on its head in the turned part."""
+    import numpy as np
+
+    read = getattr(engine, "recognize_txt", None)
+    xs, ys = [p[0] for p in points], [p[1] for p in points]
+    piece = picture[max(0, int(min(ys))) : int(max(ys)) + 1, max(0, int(min(xs))) : int(max(xs)) + 1]
+    if read is None or min(piece.shape[:2]) < 5:
+        return "", 0.0
+    seen = read([np.ascontiguousarray(np.rot90(piece, 2))])
+    return str(seen.txts[0]), float(seen.scores[0])
+
+
 def _read_part(
     engine,
     picture,
@@ -316,17 +336,20 @@ def _read_part(
     picture = np.repeat(picture[:, :, None], 3, axis=2)
     out = []
     for turned in turns:
-        seen = engine(
-            np.ascontiguousarray(np.rot90(picture, -1)) if turned else picture
-        )
+        stands = np.ascontiguousarray(np.rot90(picture, -1)) if turned else picture
+        seen = engine(stands)
         if seen is None or not seen.txts:
             continue
         for points, text, score in zip(seen.boxes, seen.txts, seen.scores, strict=True):
             across = max(p[1] for p in points) - min(p[1] for p in points) > 1.5 * (
                 max(p[0] for p in points) - min(p[0] for p in points)
             )
-            if score < SURE or not str(text).strip() or (across and len(text) > 2):
+            if across and len(text) > 2:
                 continue  # a line that stands across is read in the other turn
+            if score < SURER:
+                text, score = max((text, score), _overturned(engine, stands, points), key=lambda read: read[1])
+            if score < SURE or not str(text).strip():
+                continue
             x0, y0, x1, y1 = _box(points, turned, high)
             cut = (
                 (x0 < _EDGE and left > 0)

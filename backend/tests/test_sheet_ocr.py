@@ -519,3 +519,59 @@ def test_a_page_keeps_its_tables_when_its_own_text_stays_first(monkeypatch, read
     conn.execute("INSERT INTO page_ocr VALUES ('d', 1, ?, 0.9, 0, '')", (read,))
     monkeypatch.setattr(chunker.document_parts, "folded", lambda _c, _d, pages: pages)
     assert (1 in chunker._load_pages(conn, "d")[1]) is kept
+
+
+REAL = pytest.mark.skipif(
+    not (settings.ocr_model_dir / settings.ocr_sheet_rec_model).exists(),
+    reason="the recogniser's files are not here",
+)
+
+
+@REAL
+def test_a_column_of_notes_keeps_the_beginning_of_every_line(tmp_path):
+    """A plot plan's notes stood across the edge of two parts: the "stands on its head" model turned the first halves (5 of 32 lines lost
+    their beginning), and a half that ended 13 dots before the edge was not known as one (4 lines in two pieces)."""
+    notes = [
+        f"{n}. ALL {what} SHALL BE CHECKED AT SITE BY THE CONTRACTOR BEFORE ANY WORK BEGINS IN AREA {n + 40}."
+        for n, what in enumerate(
+            ("LEVELS", "DIMENSIONS", "FOUNDATION BOLTS", "PIPE SLEEPERS", "ROAD WIDTHS", "FENCE LINES", "GATES", "CABLE TRENCHES",
+             "DRAIN PITS", "ELEVATIONS", "COORDINATES", "TIE-IN POINTS"), 1)  # fmt: skip
+    ]
+    path = _sheet(tmp_path)
+    doc = pymupdf.open(path)
+    small = pymupdf.open()
+    page = small.new_page(width=620, height=16 * len(notes) + 10)
+    for i, note in enumerate(notes):
+        page.insert_text((4, 14 + 16 * i), note, fontsize=9)
+    place = pymupdf.Rect(2000, 1500, 2620, 1500 + page.rect.height)
+    doc[0].insert_image(place, stream=page.get_pixmap(dpi=200).tobytes("png"))
+    held = str(tmp_path / "notes.pdf")
+    doc.save(held)
+    read = {"".join(one.text.split()) for one in sheet_ocr.lines(held, 1)}
+    assert [n for n in notes if "".join(n.split()) not in read] == []
+
+
+def test_a_line_that_stands_on_its_head_is_read_the_other_way_round():
+    """Only where the first reading is not sure, and the surer of the two is kept."""
+    import numpy as np
+
+    def engine(score):
+        found = SimpleNamespace(txts=["8LL0 l"], scores=[score], boxes=[[(100, 100), (300, 100), (300, 130), (100, 130)]])
+
+        class Engine:
+            asked = 0
+
+            def __call__(self, _picture):
+                return found
+
+            def recognize_txt(self, pieces):
+                self.asked += 1
+                return SimpleNamespace(txts=["P-1178"], scores=[0.97])
+
+        return Engine()
+
+    page = np.full((1000, 1000), 255, np.uint8)
+    for score, text, asked in ((0.3, "P-1178", 1), (0.7, "P-1178", 1), (0.95, "8LL0 l", 0)):
+        one = engine(score)
+        [line] = sheet_ocr._read_part(one, page, (0, 0), (1000, 1000), (False,))
+        assert (line.text, one.asked) == (text, asked)
