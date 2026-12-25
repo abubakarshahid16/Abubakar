@@ -40,7 +40,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
-from . import page_pictures, picture_sources
+from . import page_pictures, picture_sources, search_only_in
 from .db import connect
 from .technical_query_tables import most_shown
 
@@ -532,6 +532,10 @@ class Loop:
         else:
             within = self.readable
         query = str(inp.get("query") or "")
+        chosen = search_only_in.ids(within, inp.get("only_in"), self.readable)
+        if not chosen and within:
+            return "none of the papers you may read here is of the sort asked for: search without only_in"
+        within = chosen
         refs = [
             r
             for h in self._search(query, within)
