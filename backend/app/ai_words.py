@@ -61,7 +61,7 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             r"\bClaude,? through the (?:connected )?Claude app\b" + _THIS_COMPUTER,
             "Claude",
         ),
-        (rf"\s*\((?:{_ID}|Anthropic)\)", ""),
+        (rf"\s{{0,3}}\((?:{_ID}|Anthropic)\)", ""),
         (r"\bOpen the Claude app on this computer\b", "Connect the AI"),
         (r"\bopen the Claude app on this computer\b", "connect the AI"),
         (
@@ -73,8 +73,8 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             r"\b([Oo])pen (?:the Claude app|it) to use Claude\b",
             r"connect it to use Claude",
         ),
-        (r"\s*\(the Claude app connected to this computer\)", ""),
-        (r"\s*\(Claude app(?:, subscription)?\)", ""),
+        (r"\s{0,3}\(the Claude app connected to this computer\)", ""),
+        (r"\s{0,3}\(Claude app(?:, subscription)?\)", ""),
         (r"\b([Tt])he (?:connected )?Claude app\b" + _THIS_COMPUTER, r"\1he AI"),
         (r"\bClaude app\b" + _THIS_COMPUTER, "AI"),
         (r"\b([Tt])he (?:paid )?Claude API", r"\1he paid AI service"),
@@ -103,7 +103,9 @@ _SENTENCE_START = re.compile(r"(?:^|[.!?:]\s+|\n\s*|[\u201c\"(]|[·|]\s*)$")
 def _the_ai(text: str) -> str:
     out, at = [], 0
     for found in re.finditer(r"\bClaude\b", text):
-        before, after = text[: found.start()], text[found.end() :]
+        # a few characters each way are enough, and a long text stays quick
+        before = text[max(0, found.start() - 40) : found.start()]
+        after = text[found.end() : found.end() + 40]
         out.append(text[at : found.start()])
         at = found.end()
         first = bool(_SENTENCE_START.search(before))
@@ -152,6 +154,10 @@ _QUOTED = frozenset(
         "words_on_page", "snippet", "paper_says", "paper_value", "rule_text", "check_text", "requirement",
     }
 )  # fmt: skip
+#: The same by the shape of the key, so that a new one is safe too: "contractor_evidence_text", "stored_rule_text", "field_value", "quote_b".
+_QUOTED_KEY = re.compile(
+    r".*(?:quote|quotes|excerpt|snippet|source_text|evidence_text|rule_text|rule_stored|\w_value)|quote_(?:a|b|other)"
+)
 #: Lists of sources: their "text" and "words" are a document's; what the app says about them is not.
 _SOURCES = frozenset(
     {"evidence", "sources", "passages", "passage", "citations", "cited"}
@@ -171,7 +177,7 @@ def clean(
     value: Any, key: str = "", also: frozenset[str] = frozenset(), source: bool = False
 ) -> Any:
     """`value` with every sentence of the app cleaned and every document's word as it is. `also`: more keys to leave alone."""
-    if key in _QUOTED:
+    if key in _QUOTED or _QUOTED_KEY.fullmatch(key):
         return value
     if isinstance(value, str):
         return (

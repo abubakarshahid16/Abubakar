@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -58,6 +59,7 @@ def _on(monkeypatch):
             "the AI",
         ),  # a name in a list
         ("Claude", "AI"),
+        ("Second reader (claude-opus-5-6) said yes", "Second reader said yes"),
         (
             "AI reviewer on Claude and the local model",
             "AI reviewer and the local model",
@@ -189,6 +191,10 @@ def test_a_documents_words_stay_at_any_depth_and_a_reply_comes_back_as_stored():
         "model": "claude-a, claude-b",
         "paper_says": "Inspector: Claude, on site",
         "rule_text": "Claude shall pay",
+        "contractor_evidence_text": "Inspector: Claude, on site",
+        "requirement_source_text": "Claude shall pay",
+        "_rule_stored": "Claude shall pay",
+        "field_value": "Claude",
     }
     assert ai_words.clean(given) == given | {
         "evidence": [{"text": "Claude shall pay", "why": "The AI found it"}]
@@ -241,3 +247,15 @@ def test_a_comment_sheet_is_compared_with_the_same_words_it_was_written_from():
 def test_the_engine_of_a_report():
     assert ai_words.engine("claude (through MCP) claude-opus-4-8") == "the AI"
     assert ai_words.engine("invented:9b") == "invented:9b"
+
+
+def test_a_long_text_is_quick():
+    """The cleaning runs inside the server: one long answer must not hold up everybody else."""
+    for text in (
+        "Claude (" * 12_000,
+        "Claude" + " " * 100_000 + "x",
+        "Ask Claude about the pump. " * 4_000,
+    ):
+        start = time.perf_counter()
+        ai_words.plain(text)
+        assert time.perf_counter() - start < 2
