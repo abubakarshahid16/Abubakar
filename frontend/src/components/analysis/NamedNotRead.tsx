@@ -1,3 +1,5 @@
+import { Notice } from "../kit/Kit";
+
 /**
  * #633 item 1: documents the question NAMED that could not be read - misspelt,
  * absent from the library, or not granted to the caller. The answer did not
@@ -22,10 +24,9 @@ export function NotGiven({ names }: { names: readonly string[] }) {
   const seen = [...new Set(names.map((n) => n.trim()).filter(Boolean))];
   if (seen.length === 0) return null;
   return (
-    <p role="status" data-testid="papers-not-given"
-      className="rounded-[var(--radius-sm)] border border-warn-500/40 bg-warn-500/10 px-3 py-2 text-sm text-warn-500">
+    <Notice tone="warn"><span data-testid="papers-not-given">
       Claude may not read {seen.length === 1 ? "this paper" : "these papers"}, so nothing from {seen.length === 1 ? "it" : "them"} was
       used: <span className="font-semibold">{seen.join(", ")}</span>
-    </p>
+    </span></Notice>
   );
 }

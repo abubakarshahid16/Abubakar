@@ -194,13 +194,13 @@ describe("AnalysisModeScreen: four states, four renderings", () => {
     routes({
       "/analysis/summary": () =>
         Promise.resolve(
-          json({ detail: { code: "model_unavailable", message: "the local answer model could not be reached" } }, 500),
+          json({ detail: { code: "model_unavailable", message: "The Claude app is not connected to this computer" } }, 503),
         ),
     });
     render(<AnalysisModeScreen />);
     await ask(user);
-    expect(await screen.findByText("Waiting for the Claude app")).toBeInTheDocument();
-    expect(screen.getByText(/the local answer model could not be reached/)).toBeInTheDocument();
+    expect(await screen.findByText("Claude did not answer")).toBeInTheDocument();
+    expect(screen.getByText(/The Claude app is not connected to this computer/)).toBeInTheDocument();
     // The other half of the same distinction.
     expect(screen.queryByText("The backend is not running")).toBeNull();
   });
