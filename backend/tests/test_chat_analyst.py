@@ -713,7 +713,7 @@ def test_the_contracts_start_is_given_with_its_page_when_code_found_it(monkeypat
         return claude_session.Answer(text='{"headline": "So."}', ended=claude_session.FINISHED)
 
     out = chat_analyst.answer("what are the delay penalties", user_id="u1", is_admin=True, allowed=frozenset({"spec"}), run=run)
-    assert "- 2027-01-04: the contract began; every day above is counted from it (Invented letter.pdf, page 1)" in seen["task"]
+    assert "- 2027-01-04: the contract began; every date above that the contract gives in days is counted from it (Invented letter.pdf, page 1)" in seen["task"]
     assert "spec" in out["context_document_ids"] and asked[0].allowed_document_ids <= {"spec"} and not asked[0].is_admin
 
     def broken(scope):
