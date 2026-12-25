@@ -329,7 +329,10 @@ def run_job(job_id: str, *, client=None) -> None:
             _import(job_id, client, box, job["label_id"] or box["label_id"], admin_role)
             from . import gmail_worker
 
-            gmail_worker.set_aside_gone(client, box["id"])
+            try:
+                gmail_worker.set_aside_gone(client, box["id"])
+            except Exception as exc:  # noqa: BLE001 - the import itself is done; the line stays on the page
+                log.warning("gmail import: given-up messages were not looked at (%s)", type(exc).__name__)
     except Interrupted:  # the server is stopping: the job stays queued, nothing is lost, no try is counted
         _set(job_id, state="queued")
         return

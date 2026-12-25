@@ -980,9 +980,10 @@ def test_a_reply_that_may_not_be_written_over_is_said_before_the_ai_starts(libra
     monkeypatch.setattr(claude_host, "busy_with_review", lambda: False)
     monkeypatch.setattr(claude_host, "lane_on", lambda feature: True)
     monkeypatch.setattr(api, "_direct_draft", lambda *a, **k: pytest.fail("the AI was started"))
-    with pytest.raises(HTTPException) as refused:
-        api._generated(item["id"], AccessScope("u1", readable, capabilities=REVIEWER), api.GenerateDraftIn(engine="claude"), [])
-    assert refused.value.status_code == 409 and getattr(technical_query_auto, words) in str(refused.value.detail)
+    for in_line in (False, True):  # the page's own press asks for the line
+        with pytest.raises(HTTPException) as refused:
+            api._generated(item["id"], AccessScope("u1", readable, capabilities=REVIEWER), api.GenerateDraftIn(engine="claude", in_line=in_line), [])
+        assert refused.value.status_code == 409 and getattr(technical_query_auto, words) in str(refused.value.detail)
 
 
 @pytest.mark.parametrize("item", [

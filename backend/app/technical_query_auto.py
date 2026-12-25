@@ -1203,15 +1203,19 @@ def refresh(
     return True
 
 
+def _reopenable(item: dict[str, Any]) -> bool:
+    from .technical_query_word_import import is_import
+
+    drafts = item.get("drafts") or []
+    return item.get("status") == "awaiting_review" and bool(drafts) and bool(drafts[-1].get("model")) and not is_import(drafts[-1])
+
+
 def reopen(item: dict[str, Any]) -> bool:
     """A query awaiting review on a MODEL-written draft goes back to drafting, so a new draft (or new evidence) can replace it; one on an
     engineer's own typed draft, or decided, is left as it is. True when it was reopened."""
     from . import technical_queries as tq
 
-    drafts = item.get("drafts") or []
-    from .technical_query_word_import import is_import
-
-    if item["status"] != "awaiting_review" or not drafts or not drafts[-1].get("model") or is_import(drafts[-1]):
+    if not _reopenable(item):
         return False  # a corrected Word reply is changed by a person only: by hand, or by loading a newer file
     with connect() as conn:
         conn.execute("UPDATE technical_queries SET status='drafting',updated_at=? WHERE id=? AND status='awaiting_review'",
@@ -1230,9 +1234,9 @@ APPROVED_REPLY_STAYS = ('This reply is approved, so the AI does not write over i
 def keeps_its_reply(item: dict[str, Any]) -> str | None:
     """Why a newly written reply could not be stored on this query, in words that say what to press; None when it could. Asked before the
     writing starts (25 Dec 2026: the AI wrote for eight minutes and only then heard that the reply was not taken)."""
-    if item["status"] == "approved":
+    if item.get("status") == "approved":
         return APPROVED_REPLY_STAYS
-    return CORRECTED_REPLY_STAYS if item["status"] == "awaiting_review" and item.get("drafts") else None
+    return CORRECTED_REPLY_STAYS if item.get("status") == "awaiting_review" and item.get("drafts") and not _reopenable(item) else None
 
 
 def reopen_for_new_draft(query_id: str, user_id, is_admin: bool, unrestricted: bool) -> bool:

@@ -371,13 +371,12 @@ def set_aside_gone(client: GmailApiClient, mailbox_id: str) -> int:
     for message_id in ids:
         try:
             client.message(message_id)
-        except httpx.HTTPStatusError as exc:
-            if is_gone(client, message_id, exc):
-                with connect() as conn:
-                    aside += conn.execute("UPDATE gmail_failed_messages SET state='gone' WHERE mailbox_id=? AND provider_message_id=? AND state='failed'",
-                                          (mailbox_id, message_id)).rowcount  # fmt: skip
-        except Exception as exc:  # noqa: BLE001 - not known now: the page goes on saying it
-            log.info("gmail import: a given-up message could not be asked for (%s)", type(exc).__name__)
+        except Exception as exc:  # noqa: BLE001 - anything but a double 404 is not known now: the page goes on saying it
+            if not is_gone(client, message_id, exc):
+                continue
+            with connect() as conn:
+                aside += conn.execute("UPDATE gmail_failed_messages SET state='gone' WHERE mailbox_id=? AND provider_message_id=? AND state='failed'",
+                                      (mailbox_id, message_id)).rowcount  # fmt: skip
     return aside
 
 
