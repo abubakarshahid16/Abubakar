@@ -28,7 +28,7 @@ import time
 import uuid
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
@@ -45,6 +45,8 @@ RELAY = Path(__file__).resolve().parents[2] / "scripts" / "mcp_library_server.py
 #: The only names of this process's environment the program is given: never a key, a token or a cloud setting.
 ENVIRONMENT = ("HOME", "USER", "LOGNAME", "PATH", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "SHELL")
 POLL = 0.05
+#: Characters of search results one web session may bring.
+WEB_MAX = 2_000_000
 AT_ONCE = 6
 GRACE = 5.0
 
@@ -68,6 +70,7 @@ class Answer:
     calls: int = 0
     seconds: float = 0.0
     kept_back: int = 0  # tool answers the program did not hand on whole
+    web: list[str] = field(default_factory=list)  # the raw lines of a web session's search results
 
 
 def program() -> str | None:
@@ -161,10 +164,27 @@ def _write(path: Path, body) -> None:
     tmp.replace(path)
 
 
-class _Talk:
-    """What the program says, line by line: counts, the model, the final answer. No line is kept or logged."""
+def web_command(claude: str, system: str, model: str, sites: Iterable[str] = ()) -> list[str]:
+    """The same program with the public web search as its only tool: no paper, no file, no command. With `sites`: it opens pages of those
+    sites instead, and of no other."""
+    tool, may = ("WebFetch", [f"WebFetch(domain:{s})" for s in sites]) if sites else ("WebSearch", ["WebSearch"])
+    return [claude, "-p", "--system-prompt", system, "--strict-mcp-config", "--setting-sources", "", "--tools", tool, "--disable-slash-commands", "--no-session-persistence",
+            "--allowedTools", *may, "--model", model, "--effort", "medium", "--output-format", "stream-json", "--verbose"]  # fmt: skip
 
-    def __init__(self) -> None:
+
+class _NoPapers:
+    """In place of a reader: a session that is given no paper of ours and can ask for none."""
+
+    calls = 0
+    tools: tuple = ()
+    opened = given = handed = frozenset()
+
+
+class _Talk:
+    """What the program says, line by line: counts, the model, the final answer. No line is kept or logged. `web`: the public search results too."""
+
+    def __init__(self, web: bool = False) -> None:
+        self.web: list[str] | None = [] if web else None
         self.requests: set[str] = set()
         self.model = self.text = ""
         self.paid = self.failed = self.used_up = self.signed_out = False
@@ -184,8 +204,10 @@ class _Talk:
             message = said.get("message") or {}
             self.requests.add(str(message.get("id")))
             self.model = str(message.get("model") or self.model)
-        elif said.get("type") == "user" and KEPT_BACK in line:
-            self.kept_back += 1
+        elif said.get("type") == "user":
+            self.kept_back += KEPT_BACK in line
+            if self.web is not None and sum(map(len, self.web)) < WEB_MAX:
+                self.web.append(line)
         elif said.get("type") == "result":
             self.done = True
             self.failed = bool(said.get("is_error"))
@@ -230,10 +252,12 @@ def _serve(folder: Path, reader: library_reader.Reader, over: threading.Event) -
                     pool.submit(one, path)
 
 
-def run(system: str, task: str, reader: library_reader.Reader, *, step: str, feature: str, seconds: float, stop: threading.Event | None = None,
-        model: str = MODEL, heard: Callable[[int, int], None] | None = None) -> Answer:  # fmt: skip
+def run(system: str, task: str, reader: library_reader.Reader | None, *, step: str, feature: str, seconds: float, stop: threading.Event | None = None,
+        model: str = MODEL, sites: Iterable[str] = (), heard: Callable[[int, int], None] | None = None) -> Answer:  # fmt: skip
     """The session's answer to `task`. Never raises for the program's own failure: `ended` says how it went. `heard(requests, calls)` is told
-    the counts while it works. The caller has asked the send gate for what `task` holds; `reader` asks it for every paper."""
+    the counts while it works. The caller has asked the send gate for what `task` holds; `reader` asks it for every paper. No reader:
+    a public web search and nothing of ours (`project_news`); then `task` holds public words only."""
+    web, reader = reader is None, reader or _NoPapers()
     began, answer, stop = time.monotonic(), Answer(), stop or threading.Event()
     claude = program()
     if claude is None:
@@ -247,14 +271,14 @@ def run(system: str, task: str, reader: library_reader.Reader, *, step: str, fea
     for part in ("calls", "answers", "work"):
         (folder / part).mkdir(parents=True, mode=0o700)
     folder.chmod(0o700)
-    talk, over = _Talk(), threading.Event()
+    talk, over = _Talk(web), threading.Event()
     process = None
     try:
         _write(folder / "tools.json", reader.tools)
         _write(folder / "owner.json", {"pid": os.getpid()})  # the relay ends the session when this app is gone
         config = folder / "config.json"
         _write(config, {"mcpServers": {SERVER: {"command": sys.executable, "args": [str(RELAY), "--dir", str(folder)]}}})
-        process = subprocess.Popen(command(claude, system, config, model, [t["name"] for t in reader.tools]), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        process = subprocess.Popen(web_command(claude, system, model, sites) if web else command(claude, system, config, model, [t["name"] for t in reader.tools]), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                    text=True, encoding="utf-8", cwd=folder / "work", env=_environment(claude), start_new_session=True)  # fmt: skip
 
         def listen() -> None:
@@ -284,6 +308,7 @@ def run(system: str, task: str, reader: library_reader.Reader, *, step: str, fea
         if process is not None:
             _end(process)
         shutil.rmtree(folder, ignore_errors=True)
+    answer.web = talk.web or []
     answer.model, answer.requests, answer.calls, answer.kept_back = talk.model, len(talk.requests), reader.calls, talk.kept_back
     answer.seconds = round(time.monotonic() - began, 1)
     claude_host._usage({"at": round(time.time(), 3), "feature": feature, "step": step, "ok": answer.ended == FINISHED, "seconds": answer.seconds,
