@@ -35,7 +35,8 @@ const rows = [
 const list = () => screen.getByLabelText("Technical query list");
 const rowsShown = () => [...list().querySelectorAll<HTMLElement>(".kit-grouped__row")];
 const names = () => rowsShown().map((r) => /Invented subject ([a-z]+)/.exec(r.textContent!)![1]);
-const filters = () => screen.getByRole("group", { name: "Inbox filters" });
+const chips = () => screen.getAllByRole("group", { name: /^(Inbox|More) filters$/ }).flatMap((g) => within(g).getAllByRole("button"));
+const openFilters = () => fireEvent.click(screen.getByRole("button", { name: "Filters" }));
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -105,7 +106,8 @@ describe("the inbox on the page", () => {
     render(<TechnicalQueriesView />);
     await waitFor(() => expect(rowsShown()).toHaveLength(5));
     expect(names()).toEqual(["later", "late", "open", "done", "far"]);
-    const offered = within(filters()).getAllByRole("button").map((b) => b.textContent);
+    openFilters();
+    const offered = chips().map((b) => b.textContent);
     expect(offered).toContain("Received Today 2");
     expect(offered.filter((w) => / 0$/.test(w!))).toEqual([]);
   });
@@ -113,15 +115,17 @@ describe("the inbox on the page", () => {
   it("each chip has its number, filters on a press, is kept in the address, and a second press shows all", async () => {
     render(<TechnicalQueriesView />);
     await waitFor(() => expect(rowsShown()).toHaveLength(5));
-    expect(within(filters()).getAllByRole("button").map((b) => b.textContent)).toEqual([
-      "Received Today 2", "Yesterday 1", "Last 7 Days 4", "Due Today 1", "Overdue 1", "Awaiting Review 1", "Approved and Ready to Send 1", "Sent 1", "Deadline to confirm 1"]);
+    // the work that waits stays in sight, every other figure is behind "Filters" (owner, 25 Dec 2026)
+    expect(chips().map((b) => b.textContent)).toEqual(["Due Today 1", "Overdue 1", "Awaiting Review 1", "Approved and Ready to Send 1"]);
+    openFilters();
+    expect(chips().slice(4).map((b) => b.textContent)).toEqual(["Received Today 2", "Yesterday 1", "Last 7 Days 4", "Sent 1", "Due within a week 1", "Deadline to confirm 1"]);
     for (const { view, words } of CHIPS) {
-      const chip = within(filters()).getByRole("button", { name: new RegExp(`^${words} \\d`) });
-      fireEvent.click(chip);
+      const chip = () => screen.getAllByRole("button", { name: new RegExp(`^${words} \\d`) })[0];
+      fireEvent.click(chip());
       expect(names().sort()).toEqual(rows.filter((q) => quickMatch(view, q, TODAY)).map((q) => q.id).sort());
-      expect(chip).toHaveAttribute("aria-pressed", "true");
+      expect(chip()).toHaveAttribute("aria-pressed", "true");
       expect(window.location.search).toBe(`?show=${view}`);
-      fireEvent.click(chip);
+      fireEvent.click(chip());
       expect(rowsShown()).toHaveLength(5);
     }
   });
@@ -130,6 +134,7 @@ describe("the inbox on the page", () => {
     render(<TechnicalQueriesView />);
     await waitFor(() => expect(rowsShown()).toHaveLength(5));
     fireEvent.click(screen.getByRole("button", { name: "TQ 2" }));
+    openFilters();
     fireEvent.click(screen.getByRole("button", { name: "Last 7 Days 1" }));
     expect(names()).toEqual(["week"]);
   });

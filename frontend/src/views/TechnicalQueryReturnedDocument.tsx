@@ -295,9 +295,14 @@ export function TechnicalQueryReturnedDocument({ queryId, status, draftId, onKin
     </section>}
     {/* never while the form is still being made: its "Download Word" gave the plain letter to a person who pressed early (24 Dec 2026) */}
     {load.state !== "loading" && letter}
-    {ready && <InternalReviewEmail queryId={queryId} doc={ready} onChanged={() => setAddressChanges((n) => n + 1)} />}
+    {ready && !ready.approved && <InternalReviewEmail queryId={queryId} doc={ready} onChanged={() => setAddressChanges((n) => n + 1)} />}
     {approval}
-    <div data-testid="prepare-email" className="mt-6 text-base text-slateish-100">
+    {/* ONE E-MAIL AT A TIME (owner, 25 Dec 2026): until the reply is approved, the contractor's e-mail is one closed line */}
+    {ready && !ready.approved ? <details data-testid="contractor-later" className="mt-6 text-base text-slateish-100">
+      <summary className="cursor-pointer text-sm font-semibold">After the approval: the e-mail to the contractor</summary>
+      <p className="mt-2">You send it yourself, from your own mail program. The app never writes to the contractor.</p>
+      <ContractorEmailPreview doc={ready} />
+    </details> : <div id="query-email" data-testid="prepare-email" className="mt-6 scroll-mt-4 text-base text-slateish-100">
       <h4 className="text-base font-semibold">E-mail to the contractor</h4>
       {ready && <ContractorEmailPreview doc={ready} />}
       {ready ? (() => {
@@ -328,6 +333,6 @@ export function TechnicalQueryReturnedDocument({ queryId, status, draftId, onKin
         </>;
       })() : emailOff}
       {after}
-    </div>
+    </div>}
   </>);
 }

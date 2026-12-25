@@ -525,8 +525,8 @@ describe("Technical Queries screen", () => {
     expect(within(screen.getByLabelText("Technical query list")).getByText("Coating question")).toBeTruthy();
     // "No query number" is said once, in the count line, not as a chip on the row (owner's written order, 27 Nov 2026 10:59)
     expect(screen.queryAllByTestId("problem-chip")).toEqual([]);
-    expect(screen.getByTestId("count-line").textContent).toContain("1 of them needs a query number");
     fireEvent.click(screen.getByRole("button", { name: "Filters" }));
+    expect(screen.getByTestId("count-line").textContent).toContain("1 of them needs a query number");
     fireEvent.change(screen.getByLabelText("Type"), { target: { value: "CFC" } });
     fireEvent.change(screen.getByLabelText("Discipline code"), { target: { value: "civil" } });
     fireEvent.change(screen.getByLabelText("Running number"), { target: { value: "7" } });
@@ -723,7 +723,7 @@ describe("Technical Queries screen", () => {
     render(<TechnicalQueriesView queryId="q1" />);
     const box = await screen.findByTestId("approve-once");
     expect((within(box).getByRole("button", { name: "Approve the reply" }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByTestId("approve-held").textContent).toBe("First check the clause below: press Keep or Do not use.");
+    expect(screen.getByTestId("approve-held").textContent).toBe("Approve opens when you have pressed Keep or Do not use for the clause above.");
     fireEvent.click(within(screen.getByTestId("suggested-clauses")).getByRole("button", { name: "Keep" }));
     await waitFor(() => expect(api.classifyEvidence).toHaveBeenCalledWith("q1", "e1", "verified", "current"));
     expect(api.decide).not.toHaveBeenCalled();

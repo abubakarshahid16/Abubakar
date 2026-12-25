@@ -32,13 +32,13 @@ it("loads the files one by one and says what became of each; a refused file neve
   expect(onOpen).toHaveBeenCalledWith("q-a.docx");
 });
 
-it("shows the whole internal review e-mail with Send locked, and records a sending only after a second yes", async () => {
+it("shows the whole internal review e-mail for the own mail program, and records a sending only after a second yes", async () => {
   api.reviewSent.mockResolvedValue({ ok: true, data: {} });
   const onChanged = vi.fn();
   render(<InternalReviewEmail queryId="q1" doc={DOC} onChanged={onChanged} />);
   const mail = within(screen.getByTestId("internal-review-mail"));
   for (const words of ["No address is set.", "Re: CFC-00901", "form-DRAFT.docx", "Joins the original e-mail", "Draft for internal engineering review."]) expect(mail.getByText(words)).toBeTruthy();
-  expect((screen.getByText("Send for internal review") as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.queryByText("Send for internal review")).toBeNull(); // the app sends the check itself (TechnicalQueryCheckMail)
   expect(screen.getByTestId("internal-review-file").getAttribute("href")).toBe("/api/technical-queries/q1/review-email.eml?attachment_id=a1");
   fireEvent.click(screen.getByTestId("internal-review-sent"));
   expect(api.reviewSent).not.toHaveBeenCalled();

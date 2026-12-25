@@ -554,6 +554,8 @@ def _safe_item(item: dict, scope: access.AccessScope) -> dict:
             shown["inbox"] = technical_query_inbox.describe(conn, [shown], _may_open(scope)).get(shown["id"])
             # what COMPANY's engineer answered speaks of the reply and may quote it: only for a person who may read the reply
             shown["check_mails"] = [] if shown.get("source_access_revoked") else technical_query_check_mail.shown(conn, shown["id"])
+        # the button beside the reply: on, or why it is off and what to do about it
+        shown["check_send"] = technical_query_check_mail.by_hand(shown, scope.user_id) if not shown.get("source_access_revoked") and _may_review_mail(shown, scope) else None
     return shown
 
 
@@ -2643,6 +2645,41 @@ def query_review_sent(query_id: str, body: ReviewSentIn, scope: access.AccessSco
             raise _refuse(409, "this reply is recorded as sent for internal review already")
     except technical_query_word_import.Refused as exc:
         raise _refuse(409, str(exc)) from exc
+    return _safe_item(technical_queries.get(query_id, *_visible(scope)), scope)
+
+
+class CheckMailPreviewOut(BaseModel):
+    """The e-mail for COMPANY's own engineer, as it goes out (`technical_query_check_mail`)."""
+
+    subject: str
+    html: str
+    attachment: str
+
+
+@router.get("/api/technical-queries/{query_id}/check-mail-preview", response_model=CheckMailPreviewOut)
+def query_check_mail_preview(query_id: str, scope: access.AccessScope = Depends(access.current_scope)):
+    """The check e-mail to look at before it goes, made from what this person may open. Nothing is sent or written down."""
+    _require_identity_to_write(scope)
+    item, made = technical_query_check_mail.made_for(query_id, scope)
+    if not _may_review_mail(item, scope):
+        raise _refuse(403, NOT_REVIEW_PERMITTED)
+    return technical_query_check_mail.preview(item, made)
+
+
+@router.post("/api/technical-queries/{query_id}/check-mail-send", response_model=QueryOut)
+def query_check_mail_send(query_id: str, body: ReviewSentIn, scope: access.AccessScope = Depends(access.current_scope)):
+    """A person sends the reply they see to the ONE stored address of COMPANY's own engineer (owner, 25 Dec 2026). No address is taken from the request."""
+    _require_identity_to_write(scope)
+    item = _reply_item(query_id, scope)
+    if not _may_review_mail(item, scope):
+        raise _refuse(403, NOT_REVIEW_PERMITTED)
+    if not item.get("drafts") or item["drafts"][-1]["id"] != body.draft_id:
+        raise _refuse(409, "The reply has changed since this page was opened. Load the page again.")
+    now = technical_query_check_mail.by_hand(item, scope.user_id)
+    if not now["can"]:
+        raise _refuse(409, now["why"])
+    if not technical_query_check_mail.send(query_id, pressed_by=scope.user_id, draft_id=body.draft_id):
+        raise _refuse(409, technical_query_check_mail.NOT_SENT_YET)
     return _safe_item(technical_queries.get(query_id, *_visible(scope)), scope)
 
 

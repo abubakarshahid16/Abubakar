@@ -220,7 +220,7 @@ describe("the opened query: references, preview, editor", () => {
     for (const one of seen) expect(one.closest("details")).toBeNull();
     for (const why of screen.getAllByTestId("source-why")) expect(why.closest('[data-testid="query-more"]')).not.toBeNull();
     expect(within(screen.getAllByTestId("reply-source")[0]).getByText("Show the whole quote")).toBeInTheDocument();
-    for (const name of ["Approve the reply", "Send back with a note", "Open form", "Prepare email", "I checked this", "Write the reply again", "Save who handles it", "Edit the response"]) {
+    for (const name of ["Approve the reply", "Send back with a note", "Open form", "I checked this", "Write the reply again", "Save who handles it", "Edit the response"]) {
       expect(screen.getByRole("button", { name, hidden: true })).toBeInTheDocument();
     }
   });

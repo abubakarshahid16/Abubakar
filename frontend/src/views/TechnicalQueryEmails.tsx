@@ -1,7 +1,8 @@
 /**
- * THE TWO E-MAILS OF A REPLY, read before anything leaves (owner, 23 Dec 2026: "Display the recipient, email body, attachment and
+ * THE E-MAILS A PERSON SENDS FROM THEIR OWN MAIL PROGRAM, read before anything leaves (owner, 23 Dec 2026: "Display the recipient, email body, attachment and
  * engineering response before approval"; "Distinguish between sending a draft for internal engineering review and issuing a final approved
- * response to the contractor"). The app sends neither: both Send buttons stay off, with the reason.
+ * response to the contractor"). The app
+ * sends neither of these files. (The check by COMPANY's engineer that the app does send stands in `TechnicalQueryCheckMail`.)
  */
 import { useState } from "react";
 import { returnedFileHref, technicalQueriesApi, type ReturnedDocument } from "../api/technicalQueries";
@@ -39,13 +40,13 @@ export function InternalReviewEmail({ queryId, doc, onChanged }: { queryId: stri
     else setProblem(r.error.message);
   };
   return (
-    <section data-testid="internal-review" aria-labelledby="internal-review-title" className="mt-6 text-base text-slateish-100">
-      <div className="flex flex-wrap items-center gap-2"><h4 id="internal-review-title" className="text-base font-semibold">E-mail for internal engineering review</h4>
+    <details data-testid="internal-review" className="mt-4 text-base text-slateish-100">
+      <summary className="cursor-pointer text-sm font-semibold">Send the draft for a check from your own mail program instead</summary>
+      <div className="mt-3 flex flex-wrap items-center gap-2"><h4 id="internal-review-title" className="text-base font-semibold">E-mail for internal engineering review</h4>
         <StatusChip word={mail.status} testId="internal-review-status" />{mail.sent_at && <span className="text-sm">{formatWhen(mail.sent_at)}</span>}</div>
       <p className="mt-1">The draft for COMPANY&rsquo;s own engineer. It is not an approval, and it does not go to the contractor.</p>
       <Letter testId="internal-review-mail" to={mail.to_words} subject={mail.subject} attachment={mail.attachment} body={mail.body} inThread={mail.in_thread} />
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <Button disabled aria-describedby="internal-review-locked">Send for internal review</Button>
         {mail.permitted && <ButtonLink href={returnedFileHref(queryId, doc.attachment_id, "review")} download data-testid="internal-review-file">Download the e-mail</ButtonLink>}
         {mail.permitted && !mail.sent_at && !asking && <Button data-testid="internal-review-sent" disabled={busy} onClick={() => setAsking(true)}>I have sent it</Button>}
       </div>
@@ -55,7 +56,7 @@ export function InternalReviewEmail({ queryId, doc, onChanged }: { queryId: stri
       <p id="internal-review-locked" className="mt-2">{mail.locked}</p>
       {mail.sent_at && <p className="mt-1">This version was sent for review already. Do not send it twice.</p>}
       {problem && <p role="alert" className="mt-1 text-danger-500">{problem}</p>}
-    </section>
+    </details>
   );
 }
 

@@ -16,6 +16,10 @@ export interface ReplyLetter { header: string | null; text: string; lines: Lette
 /** One sentence of the reply a check could not confirm; `can_check` false: wrong as it stands, it is corrected. */
 export interface CheckMail { at: string; state: "sending" | "sent" | "failed" | "uncertain"; kind: "ready" | "decide"; version: number | null; answers: { words: string; at: string }[] }
 
+/** The button that sends a reply to COMPANY's own engineer: on, or the one reason that it is off and what to do about it. */
+export interface CheckSend { can: boolean; why: string | null; go: "google" | "setting" | null; /** This person may ask Google for the permission right here. */ mailbox_id: string | null }
+export interface CheckMailPreview { subject: string; html: string; attachment: string }
+
 export interface CheckMailSetting {
   address: string | null; on: boolean; own_engineer: boolean; per_day: number;
   /** why nothing goes out now, in plain words */
@@ -133,6 +137,8 @@ export interface TechnicalQuery {
   /** The sentences of the latest reply that hold its approval (`technical_query_checked`). */
   /** The checks by COMPANY's own engineer by e-mail, newest first (`technical_query_check_mail`). */
   check_mails?: CheckMail[];
+  /** null: this person may not send it. */
+  check_send?: CheckSend | null;
   reply_holds?: { draft_id: string; points: HeldSentence[] } | null;
   decisions?: Array<{ decision: string; comment: string | null; created_at: string }>;
   source_access_revoked?: boolean;
@@ -410,6 +416,9 @@ export const technicalQueriesApi = {
   decide: (id: string, decision: string, draftId?: string, comment?: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/decisions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(comment ? { decision, draft_id: draftId, comment } : { decision, draft_id: draftId }) }),
   /** A corrected Word form: the server finds its query by the number printed in it and stores it as the newest reply. */
   loadWordReply: (file: File): Promise<Result<WordReplyResult>> => { const body = new FormData(); body.append("file", file); return request("/technical-query-word-replies", { method: "POST", body }); },
+  checkMailPreview: (id: string): Promise<Result<CheckMailPreview>> => request(`/technical-queries/${encodeURIComponent(id)}/check-mail-preview`),
+  /** Sends the reply on the page to the one stored address of COMPANY's own engineer. The server knows the address; none is given here. */
+  sendCheckMail: (id: string, draftId: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/check-mail-send`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ draft_id: draftId }) }),
   /** The person sent the internal review e-mail from their own mail program: recorded once per version. */
   reviewSent: (id: string, draftId: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/review-sent`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ draft_id: draftId }) }),
   confirmResolution: (id: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/confirm-resolution`, { method: "POST" }),

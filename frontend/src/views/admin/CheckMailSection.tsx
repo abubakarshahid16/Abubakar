@@ -17,6 +17,8 @@ export function CheckMailSection() {
   const [failure, setFailure] = useState<string | null>(null);
 
   const take = (s: CheckMailSetting) => { setNow(s); setAddress(s.address ?? ""); setOwn(s.own_engineer); setPerDay(String(s.per_day)); };
+  // opened from a reply that waits for this setting: the page stands at it
+  useEffect(() => { if (now && window.location.hash === "#check-mail") document.getElementById("check-mail")?.scrollIntoView?.({ block: "start" }); }, [now !== null]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { void technicalQueriesApi.checkMail().then((r) => { if (r.ok && r.data) take(r.data); }); }, []);
   if (!now) return null;
 
@@ -33,7 +35,7 @@ export function CheckMailSection() {
     if (r.ok) window.location.assign(r.data.authorization_url); else setFailure(r.error.message);
   };
   return (
-    <Card title="Send finished replies to your engineer">
+    <div id="check-mail" className="scroll-mt-4"><Card title="Send finished replies to your engineer">
       <Stack gap={3}>
         <p>Every finished TQ or CFC reply goes by e-mail to one address, with the filled form. Your engineer answers that e-mail, and the answer is shown beside the reply. The app never writes to a contractor.</p>
         <p data-testid="check-mail-now">Now: <strong>{now.on ? "switched on" : "switched off"}</strong>. Sent today: {now.sent_today}.{now.last_at ? ` Last: ${formatWhen(now.last_at)}.` : ""}</p>
@@ -55,6 +57,6 @@ export function CheckMailSection() {
         {now.needs_permission && <Small>{now.can_grant ? "Google asks you once whether the app may send from the connected mailbox." : "The person who connected the mailbox must allow it to send."}</Small>}
         {failure && <Notice tone="problem">{failure}</Notice>}
       </Stack>
-    </Card>
+    </Card></div>
   );
 }
