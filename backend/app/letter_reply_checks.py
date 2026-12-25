@@ -165,6 +165,11 @@ def _way_to_a_claim(sentence: str) -> bool:
     return bool((_MONEY.search(sentence) and _WAY.search(sentence)) or _NOTICE.search(sentence))
 
 
+def ways_to_a_claim(text: str) -> list[str]:
+    """The sentences a person reads for that: a hint, never proof (the letters and the replies to queries share it)."""
+    return [x for x in re.split(r"(?<=[.!?;])\s+|\n+", text) if _way_to_a_claim(x)]
+
+
 def again(said: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
     """The text as it stands now, its marks in one shape, with its faults and blanks (after the AI, and after each change by a person)."""
     plain = re.sub(r"(?m)^[ \t]*[-\u2013\u2014*]{3,}[ \t]*$", "", _CONTROL.sub("", said["letter"].replace("\r", "")))
@@ -186,7 +191,7 @@ def again(said: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
         faults.append("The AI calls the letter right, but gave back other words than COMPANY's own. Use COMPANY's own letter.")
     if said.get("round_it"):
         faults.append(f"The AI wrote this beside its answer: {said['round_it']}")
-    if ways := [x for x in re.split(r"(?<=[.!?;])\s+|\n+", clean(said["letter"])) if _way_to_a_claim(x)]:
+    if ways := ways_to_a_claim(clean(said["letter"])):
         faults.append(f"{CLAIM_WAY}{' / '.join(ways)}")
     if left := re.findall(r"\(\s*S\d{1,3}\b[^()]{0,40}\)", letter):
         faults.append(f"The letter holds {', '.join(dict.fromkeys(left))}. If this is a source mark, take it out.")

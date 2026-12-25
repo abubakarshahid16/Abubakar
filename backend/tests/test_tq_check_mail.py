@@ -939,3 +939,10 @@ def test_the_page_opens_although_a_stored_row_cannot_be_read_and_only_an_adminis
     with db.connect() as conn:
         conn.execute("UPDATE query_drafts SET citations_json='{broken'")
     assert api._check_send(item, ADMIN)["can"] is False
+
+
+def test_a_letter_that_may_show_the_contractor_a_way_to_a_claim_is_said_on_the_page(google):
+    assert api.get_technical_query("q1", ADMIN)["claim_ways"] == []
+    with db.connect() as conn:
+        conn.execute("UPDATE query_drafts SET answer=replace(answer, 'COMPANY accepts', 'The contractor shall submit its claim within 30 days [S1]. This reply does not decide cost or time. COMPANY accepts')")
+    assert api.get_technical_query("q1", ADMIN)["claim_ways"] == ["The contractor shall submit its claim within 30 days."]

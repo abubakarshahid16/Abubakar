@@ -95,6 +95,9 @@ describe("The check on the query's page", () => {
     expect(step()).toMatch(/^Send the reply to your engineer for a check/);
     expect(screen.getByTestId("now-open")).toHaveTextContent("Look at these first: 1 point"); // the app's own two smaller checks stand below, not in the figure
     expect(screen.queryByTestId("now-unread")).toBeNull();
+    expect(screen.queryByTestId("now-claim-ways")).toBeNull();
+    rerender(<WhatNow {...NOW} claimWays={["CONTRACTOR shall submit its claim within 30 days."]} />);
+    expect(screen.getByTestId("now-claim-ways")).toHaveTextContent("may take it as a way to a claim.CONTRACTOR shall submit");
     rerender(<WhatNow {...NOW} unread={["invented.xlsx"]} />);
     expect(screen.getByTestId("now-unread")).toHaveTextContent("has not read one attached file: invented.xlsx");
     expect(screen.queryByRole("button", { name: "Approve the reply" })).toBeNull(); // points are open: it leads to them

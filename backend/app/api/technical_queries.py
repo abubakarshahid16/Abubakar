@@ -44,6 +44,7 @@ from .. import (
     technical_query_files,
     technical_query_inbox,
     technical_query_jobs,
+    technical_query_position,
     technical_query_records,
     technical_query_hold,
     technical_query_remark,
@@ -567,6 +568,8 @@ def _safe_item(item: dict, scope: access.AccessScope) -> dict:
         # the button beside the reply: on, or why it is off and what to do about it
         hidden = shown.get("source_access_revoked") or shown.get("attachment_text_hidden")
         shown["check_send"] = _check_send(shown, scope) if not hidden and _may_review_mail(shown, scope) else None
+        # sentences of the letter that may show the contractor a way to a claim (25 Dec 2026: eight of seventeen approved replies did)
+        shown["claim_ways"] = technical_query_position.claim_ways(latest) if latest and not hidden else []
     return shown
 
 

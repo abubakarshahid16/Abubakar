@@ -139,6 +139,8 @@ export interface TechnicalQuery {
   check_mails?: CheckMail[];
   /** null: this person may not send it. */
   check_send?: CheckSend | null;
+  /** Sentences of the letter that may show the contractor a way to a claim: a hint for a person, never proof. */
+  claim_ways?: string[];
   reply_holds?: { draft_id: string; points: HeldSentence[] } | null;
   decisions?: Array<{ decision: string; comment: string | null; created_at: string }>;
   source_access_revoked?: boolean;

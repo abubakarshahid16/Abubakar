@@ -150,3 +150,12 @@ def offer(question: str, reply: str | None = None, proposed: str | None = None) 
     if proposed and not held:  # only when there is one to offer: the offer's shape is otherwise as before
         out |= {"proposed": proposed, "proposed_label": PROPOSED_LABEL}
     return out
+
+
+def claim_ways(draft: dict) -> list[str]:
+    """The sentences of a reply's letter (at most five) that may show the contractor a way to a claim: a hint for the person who reads it, never proof."""
+    from .letter_reply_checks import ways_to_a_claim
+    from .technical_query_reply_format import letter_part
+
+    plain = re.sub(r"[ \t]?\[S\d{1,3}\]|[*_`]", "", letter_part(draft.get("answer") or ""))
+    return [" ".join(x.split())[:400] for x in ways_to_a_claim(plain)][:5]
