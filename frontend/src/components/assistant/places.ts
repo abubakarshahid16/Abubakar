@@ -56,7 +56,7 @@ function far(typed: string, known: string): number | null {
 
 const isOne = (word: string, known: readonly string[]) => known.some((k) => far(word, k) !== null);
 /** A small word is left out; a slip is forgiven in the long ones only ("pager" is no "page"). */
-const isSmall = (word: string) => SMALL.includes(word) || isOne(word, SMALL.filter((k) => k.length > 6));
+const isSmall = (word: string) => SMALL.includes(word) || isOne(word, SMALL.filter((k) => k.length > 5 || [...k].sort().join() === [...word].sort().join()));
 
 /** What the person wants opened, in lower case and without "open"; null: they ask for no opening. */
 function wanted(text: string): string | null {
