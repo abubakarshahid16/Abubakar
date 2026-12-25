@@ -170,8 +170,8 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
     () => (workspaceSaver.current ? workspaceSaver.current() : Promise.resolve(false)), []);
   const leaveGuard = useLeaveGuard(() => workspaceUnsaved.current, saveWorkspace);
   const { guard } = leaveGuard;
-  const guardedNavigate = useCallback((next: ViewId, recordId?: string, panel?: string) => {
-    guard("navigate", () => onNavigate(next, recordId, panel));
+  const guardedNavigate = useCallback((next: ViewId, recordId?: string, panel?: string, nextSearch?: string) => {
+    guard("navigate", () => onNavigate(next, recordId, panel, nextSearch));
   }, [guard, onNavigate]);
   // An address of the app opened from the assistant's panel: a page, one record, or a list with its filter (`?show=overdue`).
   const [visit, setVisit] = useState(0);
@@ -233,8 +233,8 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
     };
   }, []);
   useEffect(() => {
-    document.title = route.kind === "forbidden" ? "Access denied · RAG Intelligence System" : titleForView(route.view);
-  }, [route]);
+    document.title = route.kind === "forbidden" ? "Access denied · RAG Intelligence System" : titleForView(route.view, route.recordId ? "" : search);
+  }, [route, search]);
   const { connection, recheck } = useConnection();
   const readUnsaved = useCallback(() => workspaceUnsaved.current, []);
   const expiry = useSessionExpiry(readUnsaved);
@@ -474,6 +474,7 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
     <NavigationContext.Provider value={guardedNavigate}>
     <Shell
       view={view}
+      search={route.kind === "view" && !route.recordId ? search : ""}
       onNavigate={guardedNavigate}
       connection={connection}
       auth={authStatus}
