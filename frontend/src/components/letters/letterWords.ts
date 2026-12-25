@@ -94,7 +94,7 @@ export function tasks(rows: Letter[]): Task[] {
 }
 
 /** Who has a letter. Initials copied from the log are called that: the app does not know whose they are. */
-export const personWords = (x: Letter) => (x.person && x.person_from_log && /^[A-Z]{2,4}(\s*[/,&]\s*[A-Z]{2,4})*$/.test(x.person) ? `initials in the log: ${x.person}` : x.person);
+export const personWords = (x: Letter) => (x.person && x.person_from_log && !/^(?:ALL|TBD|TBC|NA|NIL|KJO)$/.test(x.person) && /^[A-Z]{2,4}(\s*[/,&]\s*[A-Z]{2,4})*$/.test(x.person) ? `initials in the log: ${x.person}` : x.person);
 
 export interface Week { key: string; name: string; came: number; went: number; /** Of ours: written, but not signed and sent. */ unsent: number }
 /** A letter whose own date cannot be right (read two ways, or still to come by this computer's day) stands in no week. */

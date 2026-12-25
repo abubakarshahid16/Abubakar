@@ -31,7 +31,7 @@ it("says what needs a reply first, keeps a written reply that is not sent apart,
   render(<LettersList />);
   expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("2 contractor letters past their date still wait for an answer");
   expect(screen.getByText("1 has no reply yet")).toBeTruthy();
-  expect(screen.getByText(/1 more needs a reply and is not late/)).toBeTruthy();
+  expect(screen.getByText(/1 more needs a reply; for it no known date has passed/)).toBeTruthy();
   expect(screen.getByTestId("letters-written-line").textContent).toBe("1 more has a written reply that is not signed and sent. The contractor still has no answer, and it is past the date.");
   expect(subjects()).toEqual(["Matter 16", "Matter 15"]);
   for (const [filter, count] of [["late", 1], ["confirm", 1], ["written", 1], ["done", 1], ["ours", 1], ["all", 6]] as const) {
@@ -110,6 +110,14 @@ it("initials that only stand in the log are called initials, a name a person set
   expect(personWords(letter(1, { person: "AB/CDE", person_from_log: true }))).toBe("initials in the log: AB/CDE");
   expect(personWords(letter(1, { person: "Ada Example", person_from_log: true }))).toBe("Ada Example");
   expect(personWords(letter(1, { person: "AB/CDE" }))).toBe("AB/CDE");
+});
+
+it("written replies alone keep their card, and the one letter is not told as two", async () => {
+  api.list.mockImplementation(() => ok({ ...DATA, rows: [letter(20, { state: "Reply written, not sent", days_late: 9, due: "2031-12-11" }), letter(18, { state: "Answered" })] }));
+  render(<LettersList />);
+  expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("1 contractor letter past its date still waits for an answer");
+  expect(screen.getByTestId("letters-written-line").textContent).toMatch(/^1 has a written reply/);
+  expect(screen.getByRole("heading", { name: "Get 1 written reply signed and sent" })).toBeTruthy();
 });
 
 it("a letter only the log knows says so and cannot be opened", async () => {
