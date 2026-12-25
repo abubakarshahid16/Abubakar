@@ -36,6 +36,9 @@ button.assistant-icon {
 .assistant-dock__foot textarea { flex: 1; min-width: 0; resize: none; padding: 10px 12px; border: 1px solid var(--color-ink-600); border-radius: 12px; background: var(--color-ink-800); color: var(--color-slateish-100); font-size: var(--size-list, 15px); line-height: 1.45; }
 .assistant-dock__foot form button { min-height: 44px; padding: 0 18px; border: 0; border-radius: 12px; cursor: pointer; background: var(--kit-primary-bg); color: var(--kit-primary-fg); font-size: var(--size-list, 15px); font-weight: 600; }
 .assistant-dock__foot form button:disabled { opacity: .5; cursor: default; }
+.assistant-dock__foot form .assistant-mic { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; padding: 0 11px; white-space: nowrap; border: 1px solid var(--color-ink-600); background: var(--color-ink-800); color: var(--color-slateish-100); font-variant-numeric: tabular-nums; }
+.assistant-dock__foot form .assistant-mic[data-on] { border-color: var(--color-signal-300); color: var(--color-signal-300); }
+.assistant-listen { align-self: flex-start; min-height: 32px; margin-top: var(--kit-space-2); padding: 0; border: 0; background: none; cursor: pointer; font-size: var(--size-note, 14px); font-weight: 600; color: var(--color-signal-300); }
 .assistant-dock__said { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
 .assistant-reading { margin: var(--kit-space-2) 0 0; font-size: var(--size-note, 14px); color: var(--color-slateish-200); overflow-wrap: anywhere; }
 .assistant-reading button { padding: 0; border: 0; background: none; cursor: pointer; font-size: inherit; font-weight: 600; color: var(--color-signal-300); text-decoration: underline; text-underline-offset: 2px; }

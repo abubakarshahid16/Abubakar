@@ -65,11 +65,12 @@ def _full_schema() -> None:
 
     paper_covers.ensure(connect())  # what each paper covers and names (lazily made in idle time)
     standards_inventory.ensure_citations_schema()  # the standards each paper names (made at the first missing-standards list)
-    from app import letter_asks, letters
+    from app import letter_asks, letter_reply, letters
 
     with connect() as conn:  # the project's letters (lazily made at the first letters list)
         letters.ensure(conn)
         letter_asks.ensure(conn)
+        letter_reply.ensure(conn)
     _older_text_tables()
 
 
