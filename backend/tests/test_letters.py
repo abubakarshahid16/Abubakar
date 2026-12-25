@@ -758,3 +758,23 @@ def test_of_two_copies_the_row_says_which_one_its_words_come_from():
     for only in ("d1", "d2"):
         got = letters.overview(access.AccessScope("u2", frozenset({only})), TODAY)
         assert [r["read_from"] for r in got["rows"] if r["letter"] == A + "15"] == [only]
+
+
+def test_who_may_not_open_a_letter_gets_nothing_of_it_from_the_assistant():
+    """What the AI is given and what the panel opens with follow the person's own rights, on the real tables and with every file free to go to the AI."""
+    from types import SimpleNamespace
+
+    from app import chat_analyst, chat_quick
+
+    _paper("d1", f"{MINE}00015.pdf", _in())
+    letters.read_files()
+    letters.load_log(letter_log.read(_log((MINE + "00017", None, None, "SECRET MATTER", "Yes", None, None, None, None, "Open")))[0], "u1")
+    reader = SimpleNamespace(_may_go=lambda ids: ids)
+
+    def given(user, admin, allowed):
+        return chat_analyst._letters(user, admin, frozenset(allowed), frozenset(), reader).text
+
+    assert A + "15" in given("u2", False, {"d1"}) and "17" not in given("u2", False, {"d1"}) and "SECRET" not in given("u2", False, {"d1"})
+    assert given("u3", False, set()) == ""
+    nobody = access.AccessScope("u3", frozenset())
+    assert chat_quick.letters_wait(nobody) is None and A not in str(chat_quick.beside("letters", nobody))
