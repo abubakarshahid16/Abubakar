@@ -454,3 +454,20 @@ def test_one_page_quoting_another_revision_does_not_hide_the_running_foot():
     assert shown.page_revision([*quoting, (8, "Rev 00")]) is None
     assert shown.page_revision([*quoting, (8, "Rev 02")]) is None
     assert shown.page_revision([*foot[:3], (4, "Rev 00")]) is None
+
+
+def test_a_revision_beside_the_page_count_is_the_running_foot():
+    assert shown.page_revision([(n, f"Some words\nPage {n} of 3 / Rev 07") for n in (1, 2, 3)]) == ("07", 1)
+    assert shown.page_revision([(1, "Page 1 of 1 / see drawing 5 Rev 07")]) is None
+
+
+def test_loose_sheets_that_name_a_schedule_are_not_that_schedule():
+    _doc("whole", "all.pdf", "x")
+    _doc("comments", "Remarks 3.pdf", "Item\nComment\nWidgets, see Schedule Z Attachment II\nNoted", role=CON)
+    _doc("real", "SCHEDULE Z - Attachment II.pdf", "SCHEDULE Z\nAttachment II\nInvented widgets", role=CON)
+    before = _rows("real")["real"]
+    _piece("comments", 5, 6)
+    _piece("real", 7, 9)
+    rows = _rows("comments", "real")
+    assert rows["comments"]["button"] == "contract" and rows["comments"]["part"] is None
+    assert rows["real"]["part"] == before["part"] is not None and not rows["real"]["also_held"]

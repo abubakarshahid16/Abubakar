@@ -105,7 +105,7 @@ export function legendWords(rows: RegisterRow[]): string | null {
   const parts: string[] = [];
   if (used.has("not_applicable")) parts.push("– not on this kind of paper (a query or a letter has no revision or status)");
   if (used.has("by_date")) parts.push("= a standard known by its issue date, it has no revision");
-  if (used.has("piece")) parts.push("+ pages cut from one merged contract file, with no revision of their own");
+  if (used.has("piece")) parts.push("+ pages cut from one merged contract file, no revision was read on them");
   if (used.has("not_read")) parts.push("? on the paper but could not be read");
   if (used.has("not_found")) parts.push("× not found on the paper");
   if (used.has("not_yet") || used.has("waiting")) parts.push(!used.has("waiting") ? "… not checked" : used.has("not_yet") ? "… not checked, or not read yet" : "… not read yet");
