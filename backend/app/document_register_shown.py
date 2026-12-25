@@ -291,6 +291,9 @@ _TITLE_KIND = tuple((kind, re.compile(words, re.I)) for kind, words in (
 #: The type code in a FEED number, used only when no title could be read (a drawing often has none), and only a code whose papers are
 #: all of one kind. The codes used for several kinds (SP, CN, JSS, JSD, NM, RT, PP) are left out: their papers wait for a title.
 _CODE_KIND = {"PDS": "datasheet", "PID": "pid", "PFD": "drawing", "MSD": "drawing", "EL": "list"}
+#: The codes of the contract's drawings (its own index calls every paper with one a drawing). The number decides: "FLOOR PLAN" is no
+#: procedure and "FOUNDATION SCHEDULE" no list when the paper is a drawing.
+_DRAWING_CODES = frozenset({"DW", "PFD", "MSD", "STD"})
 _COVER_LINE = 70
 _NOT_A_TITLE = re.compile(r"schedule$|revision", re.I)
 _FEED_CODE = re.compile(rf"(?=(?:{_FEED_SHAPE}){_END})\d{{6}}[A-Z]-\d{{4}}-(?P<code>[A-Z]{{2,4}})-", re.I)
@@ -400,8 +403,8 @@ def role_suggestion(filename: str, kind: str | None) -> dict | None:
 
 
 def contract_kind(filename: str, title: str | None, pages: list[tuple[int, str]]) -> str | None:
-    """What a paper of the contract package is. A FEED paper: its title's words, else its cover page, else its
-    number's type code, else "design" (nothing decided it: never a guess). Any other: the contract itself when its name, title or the
+    """What a paper of the contract package is. A FEED paper: a drawing when its number says so, else its title's words, else its
+    cover page, else its number's type code, else "design" (nothing decided it: never a guess). Any other: the contract itself when its name, title or the
     first line of its first pages says so; "design" when they were read and do not; None when not read yet."""
     own = _FEED_CODE.match(R._stem(filename).strip())
     code = own["code"].upper() if own else None
@@ -409,7 +412,10 @@ def contract_kind(filename: str, title: str | None, pages: list[tuple[int, str]]
         return "contract"  # the scope of work is an attachment of the contract
     if code:
         title = title or _block_words(pages)
-        if title and (kind := _title_kind(title)):
+        kind = _title_kind(title) if title else None
+        if code in _DRAWING_CODES:
+            return kind if kind == "pid" else "drawing"
+        if kind:
             return kind
         if not title:
             return _cover_kind(R._stem(filename).strip().split("_")[0].split(" ")[0], pages) or _CODE_KIND.get(code, "design")

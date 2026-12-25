@@ -449,3 +449,17 @@ def test_the_number_of_a_row_is_never_a_revision():
     for head in ("INDEX\n", "INDEX\nDocument No.\nTitle\nPage\n", "INDEX\nDocument No.\nTitle\nRev\n"):
         got = X.merge([("a", 1, head + rows)])
         assert X.lookup(got, _n("CN", 3))[0] == "WIDGET CALCULATION 3" and X.lookup(got, _n("CN", 3))[4] is None
+
+
+@pytest.mark.parametrize(("code", "title", "kind"), [
+    ("DW", "FLOOR PLAN WIDGET WORKSHOP", "drawing"),
+    ("DW", "FOUNDATION SCHEDULE WIDGETS", "drawing"),
+    ("DW", "STEEL WIDGET RACK DETAIL", "drawing"),
+    ("STD", "TYPICAL WIDGET FOUNDATION", "drawing"),
+    ("DW", None, "drawing"),
+    ("PP", "WIDGET EXECUTION PLAN", "procedure"),
+    ("NM", "WIDGET SCHEDULE", "list"),
+    ("JSS", "WIDGET BOOKLET", "design"),
+])
+def test_the_number_of_a_drawing_says_that_it_is_one(code, title, kind):
+    assert shown.contract_kind(f"{_n(code, 2)}_00.pdf", title, [(1, "")]) == kind
