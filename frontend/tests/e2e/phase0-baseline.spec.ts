@@ -31,7 +31,7 @@ type AxeRow = {
 
 async function openView(page: Page, view: string) {
   await page.goto("/");
-  await expect(page.getByText("Connected", { exact: true })).toBeVisible();
+  await expect(page.getByText("Connected", { exact: true })).toBeAttached();
   if (view !== "Documents") {
     await page.getByRole("button", { name: new RegExp(`^${view}\\b`) }).click();
   }

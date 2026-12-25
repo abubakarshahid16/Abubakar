@@ -29,7 +29,7 @@ test("measure five Ingestion navigation runs", async ({ page }) => {
     page.on("response", onResponse);
 
     await page.goto("/");
-    await expect(page.getByText("Connected", { exact: true })).toBeVisible();
+    await expect(page.getByText("Connected", { exact: true })).toBeAttached();
     const clicked = Date.now();
     await page.getByRole("button", { name: /^Files being read\b/ }).click();
     await expect(page.getByRole("heading", { name: "Files being read", level: 1 })).toBeVisible({

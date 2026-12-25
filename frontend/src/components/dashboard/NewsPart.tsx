@@ -8,12 +8,12 @@ import { useCallback, useEffect, useState } from "react";
 import { lookForNews, readNews, setNewsWords, type News } from "../../api/news";
 import { formatSaudi } from "../../format/when";
 import { Button, Fold, Notice, Small, TextField } from "../kit/Kit";
-import { Feed, Insight } from "../kit/KitInsight";
+import { Insight, PressList } from "../kit/KitInsight";
 import { dayParts } from "./needsYou";
 
 const ASK_AGAIN = 5_000;
 const TRIES = 150; // a search and the opening of its pages take a few minutes
-const SHOWN = 4;
+const SHOWN = 3;
 
 const dated = (day: string | null) => {
   if (!day) return "Date not given";
@@ -23,13 +23,9 @@ const dated = (day: string | null) => {
 
 function Reports({ items }: { items: News["items"] }) {
   return (
-    <Feed rows={items.map((i) => ({ key: i.url, when: dated(i.day), text: (
-      <>
-        <a className="kit-link" href={i.url} target="_blank" rel="noopener noreferrer">{i.title}</a> <Small>{i.site}</Small>
-        {i.what ? <p>{i.what}</p> : null}
-        {i.means ? <p><strong>What it could mean for us:</strong> {i.means}</p> : null}
-      </>
-    ) }))} />
+    <PressList rows={items.map((i) => ({ key: i.url, lead: i.means, leadName: "What it could mean for us", words: i.what, source: (
+      <><span>{i.site}</span>, <span>{dated(i.day)}</span></>
+    ), title: <a className="kit-link" href={i.url} target="_blank" rel="noopener noreferrer">{i.title}</a> }))} />
   );
 }
 
@@ -55,9 +51,9 @@ export function NewsPart() {
   const words = typed ?? news.words.join(", "), first = news.items.slice(0, SHOWN), rest = news.items.slice(SHOWN);
   const looked = news.looked_at ? `Last looked for on ${formatSaudi(news.looked_at)} Saudi time${news.fresh === null ? "" : news.fresh === 0 ? ", nothing new" : `, ${news.fresh} new`}.` : "";
   return (
-    <Insight testId="news" title="The project in the public news" note={`From public web pages, not project records. The AI wrote the summaries: open the page before you rely on one. ${looked}`.trim()}>
+    <Insight testId="news" title="The project in the public news" note={`From public web pages, not project records. The AI wrote the words, so open the page before you rely on it. ${looked}`.trim()}>
       {news.items.length === 0 ? <Small>{news.words.length === 0 ? "Nothing is searched yet. Type the public names of the project below." : news.running ? "Looking for news now. This takes a few minutes." : news.looked_at ? "No report was found." : "News was not looked for yet."}</Small> : <Reports items={first} />}
-      {rest.length > 0 ? <Fold title={`${rest.length} older ${rest.length === 1 ? "report" : "reports"}`} testId="news-more"><Reports items={rest} /></Fold> : null}
+      {rest.length > 0 ? <Fold title={`${rest.length} more ${rest.length === 1 ? "report" : "reports"}`} testId="news-more"><Reports items={rest} /></Fold> : null}
       {news.trouble ? <Notice tone="problem" title="The last search did not work">{news.trouble}</Notice> : null}
       {news.running && news.items.length > 0 ? <div role="status"><Small>Looking for news now. You can go on working.</Small></div> : null}
       {news.may_set ? (

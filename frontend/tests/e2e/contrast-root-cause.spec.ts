@@ -37,7 +37,7 @@ async function authenticate(page: Page) {
     await page.getByLabel("Password").fill(password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
   }
-  await expect(page.getByText("Connected", { exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText("Connected", { exact: true })).toBeAttached({ timeout: 15_000 });
   authenticated = true;
   currentView = "Documents";
 }

@@ -34,8 +34,10 @@ beforeEach(() => answer(MONEY));
 it("shows what a delay costs, when the next money day comes, and says who acts with one button a card", async () => {
   const onOpen = show();
   expect(await screen.findByRole("img", { name: "Price cut for a late plant: 4 weeks late, US$ 40,000; 7 weeks late, US$ 100,000" })).toBeInTheDocument();
-  expect(screen.getByText("The next day that decides about money comes in 10 days")).toBeInTheDocument();
+  expect(screen.getByText("Next important date: 20 March 2026, in 10 days")).toBeInTheDocument();
   const days = within(screen.getByRole("list", { name: "Days that decide about money" })).getAllByRole("listitem");
+  expect(screen.getByText("Claim:").closest("li")).toHaveTextContent(/^Claim: the contractor must tell us in writing within 21 days A 5, page 7$/);
+  expect(screen.getByText(/^Ask the contract person before you refuse a late claim/)).toBeVisible();
   expect(days.map((d) => d.textContent!.replace(/\s+/g, " ").trim().slice(0, 40))).toEqual([expect.stringMatching(/^3 October 2025 Start of the work/), expect.stringMatching(/^5 months laterToday/), expect.stringMatching(/^10 days later20 March 2026 Conflicts/)]);
   expect(screen.queryAllByText(/US\$ 100,000/).filter((x) => x.tagName !== "title")).toHaveLength(1); // the largest sum stands once
   const [letter, pipe] = screen.getAllByRole("listitem").filter((li) => li.className.includes("kit-decision"));

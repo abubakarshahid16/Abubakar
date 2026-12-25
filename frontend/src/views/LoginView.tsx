@@ -359,7 +359,7 @@ export function roleWords(role: string): string {
   return plain.charAt(0).toUpperCase() + plain.slice(1);
 }
 
-export function RoleBadge({ me, onLogout }: { me: Me | null; onLogout: () => void }) {
+export function RoleBadge({ me, onLogout, named = true }: { me: Me | null; onLogout: () => void; /** False where the name stands just above. */ named?: boolean }) {
   if (me === null) {
     // Not role="status". A live region announces CHANGES, and this text never
     // changes - it is a standing label about the deployment. As a status it
@@ -376,7 +376,7 @@ export function RoleBadge({ me, onLogout }: { me: Me | null; onLogout: () => voi
   return (
     <div className="flex items-center justify-between gap-2 text-xs">
       <div className="min-w-0">
-        <span className="block truncate font-medium text-slateish-200">{me.display_name}</span>
+        {named ? <span className="block truncate font-medium text-slateish-200">{me.display_name}</span> : <span className="block font-medium text-slateish-200">What you may do</span>}
         <span className="block text-slateish-500">{me.roles.length === 0 ? "no roles" : me.roles.map((r, i) => <span key={r}>{i ? ", " : ""}<span>{roleWords(r)}</span></span>)}</span>
       </div>
       <button

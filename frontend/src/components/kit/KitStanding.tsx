@@ -75,6 +75,16 @@ export function TimeLine({ label, moments }: { label: string; moments: Moment[] 
   );
 }
 
+/** A day's words: one short sentence a line, the page it stands on small under them. */
+export function TimeWords({ lines, source }: { lines: string[]; source?: ReactNode }) {
+  return <>{lines.map((l) => <span key={l} className="kit-time__line">{l}{" "}</span>)}{source ? <span className="kit-time__source">{source}</span> : null}</>;
+}
+
+/** How many days somebody has, one line each, and what to do about them. */
+export function TimeLimits({ rows, note }: { rows: Array<{ key: string; name: string; words: string; source: ReactNode }>; note?: string }) {
+  return <div className="kit-limits"><ul>{rows.map((r) => <li key={r.key}><strong>{r.name}:</strong> {r.words} <span className="kit-time__source">{r.source}</span></li>)}</ul>{note ? <p>{note}</p> : null}</div>;
+}
+
 /** One sum with what it is, for sums that are not to be compared or added up. */
 export function Sums({ rows }: { rows: Array<{ key: string; sum: string; name: string; words: ReactNode }> }) {
   return <ul className="kit-sums">{rows.map((r) => <li key={r.key}><strong>{r.sum}</strong>{" "}<span className="kit-sums__name">{r.name}</span>{" "}<span className="kit-sums__words">{r.words}</span></li>)}</ul>;
