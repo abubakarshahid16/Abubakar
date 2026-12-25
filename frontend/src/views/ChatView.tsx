@@ -306,7 +306,10 @@ export function ChatView({
   // The last answer was counted by code from the queries' records: it is read from its first line, and no AI is named under it.
   const lastMessage = messages.at(-1);
   const countedByCode = Boolean(lastMessage && (lastMessage.query_records ?? lastMessage.payload?.query_records));
-  const follow = useFollowScroll(`${messages.length}|${pending?.text ?? ""}|${pending?.steps?.length ?? 0}`, waitingHere, current, countedByCode);
+  // So is an answer whose words came all at once: its first sentence is the answer. One that was read while it was written stays where the reader is.
+  const streamed = useRef(false);
+  if (pending) streamed.current = Boolean(pending.text);
+  const follow = useFollowScroll(`${messages.length}|${pending?.text ?? ""}|${pending?.steps?.length ?? 0}`, waitingHere, current, countedByCode || (lastMessage?.role === "assistant" && !streamed.current));
 
   // --------------------------------------------------------------- asking
   const send = useCallback(

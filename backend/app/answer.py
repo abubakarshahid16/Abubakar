@@ -1997,7 +1997,9 @@ def verify_claims(text: str, passages: list[dict], *,
                     sections.append(answer_sections.Section(heading=True))
                 sections[-1].heading = True
             elif line.strip():
-                if sections[-1].seen and not in_fence and not fence_line and "|" not in line:  # a table's rows stay together, with or without outer bars
+                if sections[-1].seen and not in_fence and not fence_line and _HEADING_LINE.match(line):  # a bold line with a source begins its own part
+                    sections.append(answer_sections.Section())
+                elif sections[-1].seen and not in_fence and not fence_line and ("|" not in line or "|" not in raw_lines[line_index - 1]):  # a table's rows stay together, with or without outer bars; the words above it are not of it
                     above = sections[-1]  # each line is checked apart; what belongs together is joined again below (`by_line`)
                     sections.append(answer_sections.Section(claimed=above.claimed, explicit=above.explicit, part_of=len(sections) - 1 if above.part_of is None else above.part_of))
                 sections[-1].seen = True

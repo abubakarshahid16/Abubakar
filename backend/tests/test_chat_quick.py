@@ -144,9 +144,10 @@ def test_in_chat_no_model_is_asked_and_the_answer_reopens(files, monkeypatch, qu
 
 
 def test_a_contract_question_is_known_by_its_words():
-    for question in ("what are the delay penalties and is there a maximum", "who pays for the insurance", "what is the order of precedence", "is there a retention"):
+    for question in ("what are the delay penalties and is there a maximum", "who pays for the insurance", "what is the order of precedence", "is there a retention",
+                     "can we extend the warrenty", "what is the penelty", "when is paymant due", "liabilty of the contractor"):  # one slip of the fingers
         assert chat_agentic.about_contract_terms(question), question
-    for question in ("what is a gate valve", "maximum pressure of the pump", ""):
+    for question in ("what is a gate valve", "maximum pressure of the pump", "validation of the compilation", "detention time of the separator", "insulation thickness", "assurance", ""):
         assert not chat_agentic.about_contract_terms(question), question
 
 

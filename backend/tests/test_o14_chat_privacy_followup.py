@@ -410,7 +410,7 @@ def test_no_notice_when_claude_answered(monkeypatch, tmp_path):
     doc = upload(client)
     _scripted(monkeypatch, [_text("Hi there! Ask me anything about your documents.")])
     convo = client.post("/api/conversations").json()["id"]
-    body = _ask(client, convo, "hi", document_ids=[doc], model="claude")
+    body = _ask(client, convo, "What is a gate valve?", document_ids=[doc], model="claude")
     assert body.get("provider") == "claude", body  # the premise: Claude wrote it
     assert "Claude was not used" not in _said(
         body

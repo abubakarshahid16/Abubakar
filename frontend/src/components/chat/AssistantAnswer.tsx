@@ -31,6 +31,7 @@ import { OriginalPages } from "./OriginalPages";
 import { ProgressSteps, UnverifiedPoints, UsedLine } from "./UsedLine";
 import { WebConsent, WebSources } from "./WebAnswer";
 import type { ChatStep } from "../../types/api";
+import { SCROLL_START } from "../../layout/useFollowScroll";
 import { Button } from "../kit/Kit";
 import { type EvidenceClass, PLAIN_BASIS, UNCONFIRMED } from "./evidenceLabel";
 import "./insight.css";
@@ -55,7 +56,7 @@ export function ReviewOffer({ offer }: { offer: NonNullable<Message["review_offe
 
 /** Notices that say how the answer was made, or repeat a label it already carries: they wait in "How I got this". EVERY other notice of the
  *  server stands in sight, so a new warning is never hidden by a list that does not know it. */
-const HOW_IT_WAS_MADE = /^(?:Investigated with |Claude's reading of the records and papers\b|Looked at \d+ page picture|What agrees and what differs is the AI's view|\d+ point\(s\) could not be confirmed on the pages they cited: shown without)/;
+const HOW_IT_WAS_MADE = /^(?:Investigated with |Claude's reading of the records and papers\b|Looked at \d+ page picture|What agrees and what differs is the AI's view|The project dates and facts people entered in the app were read too|\d+ point\(s\) could not be confirmed on the pages they cited: shown without)/;
 
 /** ... unless it stopped early, or speaks of a doubt that no label in the answer shows. */
 const quietIn = (m: Message) => {
@@ -255,7 +256,7 @@ export function AssistantAnswer({
     </>
   );
   return (
-    <article aria-label="Answer" className="answer w-full">
+    <article aria-label="Answer" {...{ [SCROLL_START]: "" }} className="answer w-full">
       {body}
       {!withheld && type === "general" && /not from your documents/i.test(m.used_line ?? "") && <p className="answer-basis text-slateish-400">General knowledge, not from your papers</p>}
       {!withheld && m.contract_job && m.contract_job.state !== "done" && (

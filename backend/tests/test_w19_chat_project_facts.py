@@ -455,7 +455,7 @@ def test_given_to_the_ai_is_never_said_when_no_prompt_carried_the_facts(library)
     assert not chat_project_facts.holds_fact(stored) and "2031" not in json.dumps(stored)
     turn.sent = True
     told = " ".join(chat_project_facts.notices(turn, "no date here"))
-    assert "were given to the AI" in told and chat_project_facts.holds_fact(chat_project_facts.record(turn))
+    assert "this answer does not use them" in told and chat_project_facts.holds_fact(chat_project_facts.record(turn))
 
 
 def _revoked(convo):
