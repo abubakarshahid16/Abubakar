@@ -104,7 +104,7 @@ describe("the library list: search and families", () => {
     fireEvent.change(screen.getByLabelText("Search the standards library"), { target: { value: "610" } });
     expect(screen.queryByRole("region", { name: "SAES standards" })).toBeNull();
     expect(screen.getByTestId("standards-shown").textContent).toBe("1 of 4 in your library match");
-    expect(screen.getByRole("region", { name: "API standards" })).toHaveTextContent("API (1 of 1 match)");
+    expect(screen.getByRole("region", { name: "API standards" })).toHaveTextContent("API, oil and gas equipment (1 of 1 match)");
   });
 
   it("finds a subject with the server's word search, best match first, and says what it read", async () => {
@@ -147,6 +147,25 @@ describe("the library list: search and families", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show 4 more" }));
     expect(screen.getAllByRole("button", { name: /SAES-Z-/ })).toHaveLength(60);
     expect(screen.queryByText(/Showing \d+ of 60/)).toBeNull();
+  });
+
+  it("with many families it opens with one door each; a door lists its own and a search looks through all of them", async () => {
+    const one = (id: string) => ({ ...base, id, filename: `${id}.pdf`, document_number: id, title: null });
+    mockApi({ standards: [...many(8), one("API 610"), one("ISO 9001"), one("NFPA 20"), one("IEC 60079")] });
+    render(<StandardsView isAdmin />);
+    const door = await screen.findByRole("button", { name: /^SAES\s*8\s*engineering standards/ });
+    expect(screen.queryByRole("button", { name: /SAES-Z-/ })).toBeNull(); // no list nobody asked for
+    expect(screen.queryByRole("button", { name: "Show superseded" })).toBeNull();
+    fireEvent.click(door);
+    expect(screen.getAllByRole("button", { name: /SAES-Z-/ })).toHaveLength(8);
+    expect(screen.queryByRole("button", { name: /^API/ })).toBeNull();
+    fireEvent.change(screen.getByLabelText("Search the standards library"), { target: { value: "20" } });
+    expect(screen.getByRole("button", { name: /^NFPA 20/ })).toBeTruthy(); // not only in the opened family
+    fireEvent.change(screen.getByLabelText("Search the standards library"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "All families" }));
+    expect(screen.getByRole("button", { name: /^API\s*1/ })).toBeTruthy();
+    // notes stand folded under the list, never above it
+    expect(screen.getByTestId("standards-notes").closest("details")?.open ?? false).toBe(false);
   });
 
   it("names a book by its title when it has no number, and by the file name when it has neither", async () => {
