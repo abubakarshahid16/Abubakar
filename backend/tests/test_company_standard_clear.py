@@ -7,7 +7,14 @@ import pytest
 
 from app import company_standard_clear as C
 from app import company_standard_confirm as csc
-from app import db, document_copies, document_register_shown, standards_lane
+from app import (
+    applicability,
+    db,
+    document_copies,
+    document_register_shown,
+    standards_lane,
+)
+from app.aim_review import kept_out_books
 from app.config import settings
 from tests.test_620_company_standard_confirm import (  # noqa: F401 - the same small library
     _selectable,
@@ -264,3 +271,32 @@ def test_a_number_with_a_grade_is_still_read():
 
     assert standard_ids.parse("ASTM A193B7M") is not None
     assert standard_ids.parse("DIN 2632C22N") is not None
+
+
+def test_a_best_practice_is_guidance_nobody_confirms_and_no_review_judges_by():
+    _held("practice", number="SABP-X-901")
+    _held("other number", number="X-902")
+    _held("rule", number="SAEX-X-901")
+    _standard("by admin", uploader="u-admin", role="admin")
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE documents SET filename='SABP-X-902.pdf' WHERE id='other number'"
+        )
+        conn.execute(
+            "UPDATE document_classification SET document_number='SABP-X-903' WHERE document_id='by admin'"
+        )
+    assert C.confirm_clear() == 1
+    everything = frozenset({"practice", "other number", "rule", "by admin"})
+    assert (
+        csc.list_held() == csc.held_readable(everything) == []
+    )  # nobody is asked, no review says it left one out
+    csc.confirm("practice", actor_user_id="u-admin", actor_username="admin")
+    assert _selectable(*everything) == {
+        "rule"
+    }  # not by an administrator's upload, and not by a confirmation
+    out = kept_out_books.kept_out(db.connect())
+    assert out == dict.fromkeys(everything - {"rule"}, kept_out_books.GUIDANCE)
+    assert applicability.rule_names(["SABP-X-901", "SAEX-X-950"]) == ["SAEX-X-950"]  # what the counts are made of
+    assert applicability.missing_references([], ["SABP-X-901", "SAEX-X-950"]) == [
+        "SAEX-X-950"
+    ]
