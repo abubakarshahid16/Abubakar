@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Letter, Letters } from "../../api/letters";
 
-const api = vi.hoisted(() => ({ list: vi.fn(), read: vi.fn(), load: vi.fn(), choose: vi.fn(), reply: vi.fn() }));
+const api = vi.hoisted(() => ({ list: vi.fn(), read: vi.fn(), load: vi.fn(), choose: vi.fn(), reply: vi.fn(), asks: vi.fn() }));
 vi.mock("../../api/letters", async (original) => ({ ...(await original<object>()), lettersApi: api }));
 import { LettersList } from "./LettersList";
 import { calmTitle, tasks, trend, weeks, type Week } from "./letterWords";
@@ -11,13 +11,13 @@ import { calmTitle, tasks, trend, weeks, type Week } from "./letterWords";
 const letter = (n: number, more: Partial<Letter> = {}): Letter => ({
   letter: `99001-ABCDE-XYZ-L-${n}`, reference: `99001-ABCDE-XYZ-L-000${n}`, side: "in", subject: `MATTER ${n}`, dated: "2031-12-01", date_doubt: false, unread: false, with_question: false, kind: "technical",
   kind_by_person: false, signs: [], person: null, state: "No reply yet", soon: false, due: null, due_from: null, due_doubt: false, days_late: 0, replies: [], document_id: `d${n}`, attachments: 0,
-  in_log: true, log_status: "Open", mails: [], ...more,
+  in_log: true, log_status: "Open", mails: [], asks: null, ...more,
 });
 const FOUND = { letter: "XYZ-AB-PKG9-L-14-31", reference: "XYZ-AB-PKG9-L-0014-31", link: "proposed" as const, step: null, document_id: "r14" };
 const DATA: Letters = {
   rows: [letter(15), letter(16, { days_late: 6, due: "2031-12-14", due_from: "your log", kind: "contract", signs: ["claim"], person: "AB" }),
     letter(17, { state: "Reply found, to confirm", replies: [FOUND] }), letter(18, { state: "Answered" }), letter(20, { state: "Reply written, not sent", days_late: 9, due: "2031-12-11" }), letter(19, { side: "out", state: null })],
-  counts: {}, late: 1, hidden: 2, problems: { no_file: ["99001-ABCDE-XYZ-L-15"], used_twice: [] }, waiting: 0, log_loaded_at: "2031-12-20T00:00:00Z", may_change: true,
+  counts: {}, late: 1, hidden: 2, problems: { no_file: ["99001-ABCDE-XYZ-L-15"], used_twice: [] }, waiting: 0, log_loaded_at: "2031-12-20T00:00:00Z", may_change: true, asks_left: 0, asks_busy: false, asks_failed: null,
 };
 const ok = (data: unknown) => Promise.resolve({ ok: true, data });
 const list = () => screen.getByRole("table", { name: "Letters" });
@@ -234,4 +234,37 @@ it("a letter whose e-mail stands among the questions says where its file is", as
   expect(list().textContent).toContain("Its file is with a TQ or CFC e-mail");
   choose(15);
   expect(await screen.findByText(/stands among the TQs and CFCs: open it there/)).toBeTruthy();
+});
+
+const LINES = { asks: { text: "Approve the vendor.", words: "we request your approval of the vendor", page: 2 }, stake: null, stake_none: true, read: 3, of: 3 };
+
+it("shows the two lines as the AI's reading, with the page they stand on, and says plainly what is not proven or not named", async () => {
+  api.list.mockImplementation(() => ok({ ...DATA, rows: [letter(15, { asks: LINES }), letter(16, { asks: { ...LINES, asks: null, stake_none: false, read: 20, of: 31 } })] }));
+  render(<LettersList />);
+  await screen.findByRole("table", { name: "Letters" });
+  choose(15);
+  const page = screen.getByRole("link", { name: "Page 2" });
+  expect(page.getAttribute("href")).toBe("/api/documents/d15/original#page=2");
+  expect(page.getAttribute("data-quote")).toBe("we request your approval of the vendor");
+  expect(screen.getByText("The letter names no cost, delay or claim.")).toBeTruthy();
+  expect(screen.getByText(/The AI.s reading, to be checked by the contract person\.$/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  choose(16);
+  expect(screen.getAllByText(/could not show this in the letter.s own words/)).toHaveLength(2);
+  expect(screen.getByText(/It read the first 20 of 31 pages/)).toBeTruthy();
+});
+
+it("the AI reads only after a press, says how far it is, and is offered to administrators only", async () => {
+  api.list.mockImplementation(() => ok({ ...DATA, asks_left: 2 }));
+  api.asks.mockImplementation(() => ok({ ...DATA, asks_left: 2, asks_busy: true }));
+  const { unmount } = render(<LettersList />);
+  const press = await screen.findByRole("button", { name: "Read 2 letters" });
+  expect(api.asks).not.toHaveBeenCalled();
+  fireEvent.click(press);
+  expect(await screen.findByText("The AI is reading the open letters")).toBeTruthy();
+  unmount();
+  api.list.mockImplementation(() => ok({ ...DATA, asks_left: 2, may_change: false }));
+  render(<LettersList />);
+  await screen.findByRole("table", { name: "Letters" });
+  expect(screen.queryByRole("button", { name: "Read 2 letters" })).toBeNull();
 });

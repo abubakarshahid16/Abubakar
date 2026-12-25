@@ -4,16 +4,24 @@ import { request, type Result, type ShapeCheck } from "./client";
 export type LetterKind = "contract" | "subcontractor" | "staff" | "vendor_list" | "access" | "admin" | "technical" | "unsure";
 export interface LetterReply { letter: string; reference: string; link: "proposed" | "confirmed"; /** What still has to happen to this reply before it answers anything. */ step: string | null; document_id: string | null }
 export interface LetterMail { at: string | null; subject: string | null; /** What the e-mail itself says. */ body: string | null; left_out: string[] }
+/** One line of the AI's reading, with the letter's own words it rests on (code found them on that page). */
+export interface LetterLine { text: string; words: string; page: number }
+/** What the letter asks and what it can cost. A null line: the AI could not show it in the letter's words. `stake_none`: the letter names no cost. */
+export interface LetterAsks { asks: LetterLine | null; stake: LetterLine | null; stake_none: boolean; read: number; of: number }
 export interface Letter {
   letter: string; reference: string; /** in: to the company; out: from it; null: the numbers do not say. */ side: "in" | "out" | null;
   subject: string | null; dated: string | null; date_doubt: boolean; /** A file with this number is held, but no letter could be read in it (yet). */ unread: boolean; /** Its file came with a question and is no paper of the library yet. */ with_question: boolean; kind: LetterKind; kind_by_person: boolean; /** What in the letter speaks of contract, money or law: then a person reads it, whatever its kind. */ signs: string[]; person: string | null;
   state: string | null; soon: boolean; due: string | null; due_from: string | null; /** Before the letter's own date: one of the two is wrong, and it is never counted as late. */ due_doubt: boolean; days_late: number; replies: LetterReply[];
   document_id: string | null; attachments: number; in_log: boolean; log_status: string | null;
   /** The e-mails kept with it, the newest first; `left_out`: their files that are not in the app. */ mails: LetterMail[];
+  /** For administrators; null: not read by the AI yet. */
+  asks: LetterAsks | null;
 }
 export interface Letters {
   rows: Letter[]; counts: Record<string, number>; late: number; /** Letters this person may not open: counted, never named. */ hidden: number;
   problems: Partial<Record<"number_missing" | "no_file" | "not_in_log" | "used_twice" | "not_read" | "unsure" | "due_before_dated", string[]>>; /** Loaded letters the app has still to read: not in the list yet. */ waiting: number; log_loaded_at: string | null; may_change: boolean;
+  /** Open letters the AI has still to read, whether it is reading now, and why it stopped. */
+  asks_left: number; asks_busy: boolean; asks_failed: string | null;
 }
 export interface LetterFile { filename: string; state: "loaded" | "known" | "log" | "refused"; words: string; letter: string | null }
 
@@ -40,6 +48,8 @@ export const lettersApi = {
   list: () => told(request<Letters>("/letters", undefined, isLetters)),
   /** Read the letter files that became ready since the last time. */
   read: () => told(request<Letters>("/letters/read", { method: "POST" }, isLetters)),
+  /** The AI reads each open letter once, in the background: what it asks and what it can cost. */
+  asks: () => told(request<Letters>("/letters/asks", { method: "POST" }, isLetters)),
   load: (file: File) => { const body = new FormData(); body.append("file", file); return request<LetterFile>("/letters/files", { method: "POST", body }); },
   /** A part left out stays as it is; an empty one goes back to what the app reads (kind) or takes the name away (person). */
   choose: (letter: string, change: { kind?: LetterKind | ""; person?: string }) => put(`/letters/${encodeURIComponent(letter)}`, change),

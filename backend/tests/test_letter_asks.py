@@ -1,0 +1,182 @@
+"""Two lines on each open letter (25 Dec 2026): read once by the AI after a press, proven in the letter's own words. Everything is invented."""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+
+import pytest
+from fastapi import HTTPException
+
+from app import access, claude_host, claude_spend, db, letter_asks, letters
+from app.aim_review import host_queue
+from app.api import letters as api
+from app.config import settings
+from tests.test_letter_reader import MINE, _in
+from tests.test_letters import _paper
+from tests.test_tq_g_feature_off import storage  # noqa: F401 - the database fixture
+
+ALL = access.unrestricted_scope
+MONEY = "We request payment of the extra cost of 120,000 dollars for the changed pump."
+GOOD = {
+    "asks": "Pay the extra cost of 120,000 dollars for the changed pump.",
+    "asks_words": "We request payment of the extra cost of 120,000 dollars",
+    "asks_page": 1,
+    "stake": "120,000 dollars of extra cost.",
+    "stake_words": "the extra cost of 120,000 dollars for the changed pump",
+    "stake_page": 1,
+}
+
+
+@pytest.fixture(autouse=True)
+def lane(storage, tmp_path, monkeypatch):  # noqa: F811 - the database first
+    root = tmp_path / "mcp_lane"
+    monkeypatch.setattr(settings, "aim_mcp_host_enabled", True)
+    monkeypatch.setattr(settings, "library_pictures_enabled", True)
+    monkeypatch.setattr(settings, "technical_queries_enabled", True)
+    monkeypatch.setattr(claude_host, "queue_dir", lambda data_dir=None: root)
+    monkeypatch.setattr(letter_asks, "_running", None)
+    monkeypatch.setattr(letter_asks, "_failed", None)
+    host_queue.touch_alive(root)
+    yield root
+    if letter_asks._running:
+        letter_asks._running.join(20)
+
+
+@pytest.fixture
+def app_answers(lane):
+    """The connected app, played by a thread: each request is kept and answered with the next answer (the last one again after that)."""
+    stop, seen, answers = threading.Event(), [], [GOOD]
+
+    def loop():
+        while not stop.is_set():
+            req = host_queue.next_request(lane)
+            if req is None:
+                time.sleep(0.01)
+                continue
+            seen.append(json.dumps(req))
+            host_queue.submit_answer(lane, req["id"], json.dumps(answers[min(len(seen), len(answers)) - 1]), "invented-model")
+
+    worker = threading.Thread(target=loop, daemon=True)
+    worker.start()
+    yield seen, answers
+    stop.set()
+    worker.join(5)
+
+
+def _letter(n: str, subject: str, body: str) -> None:
+    _paper(f"d{n}", f"{MINE}{n}.pdf", _in(n, subject, body))
+    letters.read_files()
+
+
+def _press() -> dict[str, dict]:
+    api.read_asks(ALL())
+    letter_asks._running.join(20)
+    return _rows()
+
+
+def _rows(scope=None) -> dict[str, dict]:
+    return {r["letter"]: r for r in api._list(scope or ALL())["rows"]}
+
+
+def test_nothing_is_read_before_the_press_then_money_first_and_each_letter_once(app_answers):
+    seen, _ = app_answers
+    _letter("00015", "REQUEST FOR PUMP DATA SHEETS", "Please send the pump data sheets.")
+    _letter("00016", "CLAIM FOR EXTRA COST", MONEY)
+    got = api._list(ALL())
+    assert (got["asks_left"], got["asks_busy"], seen) == (2, False, [])
+    rows = _press()
+    assert MINE + "00016" in seen[0] and rows[MINE + "16"]["asks"]["asks"] == {"text": GOOD["asks"], "words": GOOD["asks_words"], "page": 1}
+    asked = len(seen)
+    # the pump letter was given the money answer: those words are not in it, so neither line is shown, after one more try
+    assert asked == 3 and rows[MINE + "15"]["asks"] == {"asks": None, "stake": None, "stake_none": False, "read": 1, "of": 1}
+    api.read_asks(ALL())
+    assert len(seen) == asked and api._list(ALL())["asks_left"] == 0
+    with db.connect() as conn:
+        assert {r[0] for r in conn.execute("SELECT document_id FROM picture_reading_consent WHERE why=?", (letter_asks.WHY,))} == {"d00015", "d00016"}
+
+
+def test_the_reading_changes_nothing_else_of_the_letter(app_answers):
+    _letter("00016", "CLAIM FOR EXTRA COST", MONEY)
+    before = letters.overview(ALL(), letters.date(2031, 12, 20))
+    _press()
+    assert letters.overview(ALL(), letters.date(2031, 12, 20)) == before
+
+
+@pytest.mark.parametrize(
+    ("change", "asks", "stake", "none"),
+    [
+        ({}, True, True, False),
+        ({"asks_page": 7}, True, True, False),  # a miscounted page: the words decide
+        ({"stake": "", "stake_words": ""}, True, False, True),
+        ({"stake": "130,000 dollars of extra cost."}, True, False, False),  # a figure the words do not hold
+        ({"asks_words": "We request payment of a bonus for the pump"}, False, True, False),  # words not in the letter
+        ({"asks_words": "We request"}, False, True, False),  # too little to prove anything
+        ({"asks": ""}, False, True, False),
+    ],
+)
+def test_a_line_is_kept_only_when_the_letters_own_words_carry_it(change, asks, stake, none):
+    got = letter_asks.checked({**GOOD, **change}, [_in("00016", "CLAIM", MONEY)])
+    assert (bool(got["asks"]), bool(got["stake"]), got["stake_none"]) == (asks, stake, none)
+    assert letter_asks.checked({"asks": "x"}, ["x"]) is None and letter_asks.checked([], ["x"]) is None
+
+
+def test_more_pages_read_since_or_another_file_and_the_letter_is_to_be_read_again(app_answers):
+    _letter("00016", "CLAIM FOR EXTRA COST", MONEY)
+    assert _press()[MINE + "16"]["asks"]
+    with db.connect() as conn:
+        conn.execute("INSERT INTO pages(document_id,page_no,text,char_count,batch_no) VALUES ('d00016',2,'More.',5,0)")
+    assert _rows()[MINE + "16"]["asks"] is None and api._list(ALL())["asks_left"] == 1
+
+
+def test_when_the_ai_is_away_nothing_is_kept_and_the_page_says_so(lane, monkeypatch):
+    _letter("00016", "CLAIM FOR EXTRA COST", MONEY)
+    monkeypatch.setattr(claude_host, "ready", lambda feature, root=None: (False, "away"))
+    got = api.read_asks(ALL())
+    assert got["asks_failed"] == letter_asks.AWAY and got["asks_left"] == 1 and not got["asks_busy"]
+    monkeypatch.setattr(claude_host, "ready", lambda feature, root=None: (True, None))
+
+    def silent(self, packet, cancel=None):
+        raise claude_host.HostTimeout("no answer")
+
+    monkeypatch.setattr(claude_host.HostProvider, "reason", silent)
+    _press()
+    got = api._list(ALL())
+    assert got["asks_failed"] == letter_asks.STOPPED and got["asks_left"] == 1
+
+
+def test_a_file_the_gate_refuses_is_said_and_not_asked_again_and_the_others_go_on(monkeypatch):
+    _letter("00016", "CLAIM FOR EXTRA COST", MONEY)
+    _letter("00017", "CLAIM FOR MORE COST", MONEY)
+
+    def gate(document_id, pages):
+        if document_id == "d00016":
+            raise claude_spend.DocumentNotApproved("not_approved", "blocked")
+        return letter_asks.checked(GOOD, pages), "invented"
+
+    monkeypatch.setattr(letter_asks, "_ask", gate)
+    rows = _press()
+    assert rows[MINE + "16"]["asks"]["read"] == 0 and rows[MINE + "17"]["asks"]["asks"]
+    assert api._list(ALL())["asks_left"] == 0
+
+
+def test_only_an_administrator_starts_or_sees_it(app_answers):
+    _letter("00016", "CLAIM FOR EXTRA COST", MONEY)
+    _press()
+    other = access.AccessScope("u2", frozenset({"d00016"}))
+    assert _rows(other)[MINE + "16"]["asks"] is None
+    assert api._list(other)["asks_left"] == 0
+    with pytest.raises(HTTPException) as refused:
+        api.read_asks(other)
+    assert refused.value.status_code == 403
+
+
+def test_a_paper_that_may_not_be_read_here_is_never_handed_over(app_answers):
+    seen, _ = app_answers
+    _letter("00016", "CLAIM FOR EXTRA COST", MONEY)
+    with pytest.raises(claude_spend.DocumentNotApproved):
+        with db.connect() as conn:
+            conn.execute("UPDATE documents SET status='failed' WHERE id='d00016'")
+        letter_asks._read(MINE + "16", "d00016", None)
+    assert seen == []

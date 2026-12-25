@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from .. import (
     access,
+    letter_asks,
     letter_log,
     letter_mail,
     letter_reader,
@@ -38,6 +39,25 @@ class LetterMailOut(BaseModel):
     body: str | None = None
     #: Files of the e-mail that are not in the app.
     left_out: list[str]
+
+
+class LetterLineOut(BaseModel):
+    text: str
+    #: The letter's own words it rests on, and their page.
+    words: str
+    page: int
+
+
+class LetterAsksOut(BaseModel):
+    """The AI's reading, to be checked by a person. A line that code could not find in the letter is null."""
+
+    asks: LetterLineOut | None = None
+    stake: LetterLineOut | None = None
+    #: The letter names no cost, delay or claimed right.
+    stake_none: bool
+    #: Pages read, of how many.
+    read: int
+    of: int
 
 
 class LetterOut(BaseModel):
@@ -69,6 +89,8 @@ class LetterOut(BaseModel):
     log_status: str | None = None
     #: The e-mails kept with it, the newest first.
     mails: list[LetterMailOut]
+    #: What it asks and what it can cost, for administrators; null: not read by the AI yet.
+    asks: LetterAsksOut | None = None
 
 
 class LettersOut(BaseModel):
@@ -82,6 +104,10 @@ class LettersOut(BaseModel):
     waiting: int
     log_loaded_at: str | None = None
     may_change: bool
+    #: Open letters the AI has still to read, whether it is reading now, and why it stopped.
+    asks_left: int
+    asks_busy: bool
+    asks_failed: str | None = None
 
 
 class LetterFileOut(BaseModel):
@@ -122,7 +148,7 @@ def _on() -> None:
 
 def _list(scope: access.AccessScope) -> dict:
     return {
-        **letters.overview(scope, technical_query_inbox.today()),
+        **letter_asks.add(letters.overview(scope, technical_query_inbox.today()), scope),
         "may_change": bool(scope.is_admin),
     }
 
@@ -144,6 +170,16 @@ def read_letters(scope: access.AccessScope = Depends(access.current_scope)) -> d
     """Read the letter files that became ready since the last time, then the list."""
     _administrator(scope)
     letters.read_files()
+    return _list(scope)
+
+
+@router.post(
+    "/api/letters/asks", response_model=LettersOut, responses=schemas.ERRORS_422
+)
+def read_asks(scope: access.AccessScope = Depends(access.current_scope)) -> dict:
+    """The AI reads each open letter once: what it asks and what it can cost. It goes on in the background."""
+    _administrator(scope)
+    letter_asks.start(_list(scope)["rows"], scope)
     return _list(scope)
 
 

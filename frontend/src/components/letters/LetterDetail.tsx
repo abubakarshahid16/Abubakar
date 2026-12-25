@@ -6,6 +6,7 @@ import { formatDay, formatSaudi } from "../../format/when";
 import { Button, ButtonLink, Fold, Notice, Row, SelectField, Small, Stack, StatusChip, TextField } from "../kit/Kit";
 import { Facts, RecordHead, RecordPart } from "../kit/KitInsight";
 import { PaperSign } from "../kit/PaperSign";
+import { LetterAsksPart } from "./LetterAsks";
 import { calmTitle, daysLate, dueDay, KIND_ORDER, KINDS } from "./letterWords";
 
 const paper = (id: string) => `/documents?open=${encodeURIComponent(id)}`;
@@ -24,6 +25,7 @@ export function LetterDetail({ letter: x, mayChange, onChange, onClose }: { lett
       <RecordHead number={x.reference} title={calmTitle(x.subject)} titleRef={title} sign={<PaperSign type={theirs ? type : "correspondence"} family={theirs ? family : "unclear"} size="large" />}
         actions={<>{x.document_id ? <ButtonLink size="sm" variant="primary" href={paper(x.document_id)}>{x.unread ? "Open the file" : "Open the letter"}</ButtonLink> : null}<Button size="sm" onClick={onClose}>Close</Button></>} />
       {error ? <Notice tone="problem">{error}</Notice> : null}
+      {theirs && x.asks ? <LetterAsksPart asks={x.asks} documentId={x.document_id} /> : null}
       {x.due_doubt ? <Notice tone="warn" title="Check the dates">The reply is asked for before the letter&rsquo;s own date. One of the two is wrong, so it is not counted as late. If it is the log, correct it there and load the log again.</Notice> : null}
       <Facts rows={[
         ...(x.state && theirs ? [{ key: "state", name: "Status", value: <StatusChip word={x.state} /> }] : []),
