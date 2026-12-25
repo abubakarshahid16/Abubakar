@@ -61,6 +61,9 @@ SAID_AT_ONCE = {
     claude_session.PAID: "Claude was not on the subscription, so I stopped it. Counts and lists still work.",
 }
 PAPERS_ONLY = "THE CONTRACTOR'S QUESTIONS are not part of this page: answer from the papers alone, and do not mention the missing list."
+#: The same for a plain contract question in Chat or the panel, where the list was left out to answer sooner: a question for it is never answered as if it were read.
+NOT_READ_HERE = ("THE CONTRACTOR'S QUESTIONS (TQ, CFC) and our replies were not given to you for this question: answer from the papers alone. "
+                 "When the manager asks what the contractor said, wants, thinks or disputes, the headline says first that the contractor's questions were not read for this answer.")
 BUSY = "I am still working on another question. Ask this one again in a few minutes."
 
 BRIEF = """You are the analyst of COMPANY (KJO) on a large gas project. A busy manager asks you one question. You get the list of the contractor's questions (TQ: technical query, CFC: conflict finding clarification) with our latest draft reply to each, and tools to open the contract, design papers and standards. Think across all of it: what several records mean together is worth more than any single one.
@@ -337,6 +340,21 @@ def still_open(payload: dict[str, Any], *, user_id: str | None, is_admin: bool, 
     return not given or given <= {r["id"] for r in technical_queries.list_queries(user_id, is_admin, False)}
 
 
+#: Words that make the contractor's questions, our replies or the letters part of a question about the papers.
+_NEEDS_THE_LIST = re.compile(r"(?i)\b(?:tqs?|cfcs?|iqs?|quer(?:y|ies)|questions?|letters?|repl(?:y|ies|ied)|drafts?|answer(?:s|ed)?|asked|raised|risks?|today|this week|late|overdue|this|that|it|we|our|why|urgent|problems?|issues?|delayed|claimed|happen(?:ed|ing)?|status|now|asks?|asking|requests?|requested|clarif\w+|conflicts?|claims?|respon(?:d|ds|ded|se|ses)|tells?|told|says? to us|pending|open|submit\w*|sent|send|e-?mails?|correspondence|comments?|proposed|offered|complain\w*|did|has|have|had|was|were)\b")
+
+
+def of_the_papers_alone(question: str) -> bool:
+    """A plain question for what the contract or a standard says ("what are the delay penalties"). It is answered without the list of the
+    contractor's questions: that list was most of what Claude had to read before every step, and more than half of the wait (25 Dec 2026)."""
+    from . import chat_agentic
+
+    q = question or ""
+    if re.search(r"(?i)\bcontractors?\b", q) and not re.search(r"(?i)\b(?:must|shall|obliged|liable|responsible|gives?|provides?|pays?|holds?|bears?|carr(?:y|ies)|entitled|needs? to)\b", q):
+        return False  # what the contractor says, wants or disputes stands in its questions; what it must do, in the contract
+    return chat_agentic.asks_the_papers(question) and not named_in(q) and not re.search(r"\d{4,}", q) and not _NEEDS_THE_LIST.search(question or "") and not DECIDES.search(question or "")
+
+
 def _papers(payload: dict[str, Any]) -> frozenset[str]:
     """Every paper a stored answer rests on or quotes."""
     from . import chat
@@ -381,7 +399,7 @@ def _earlier(conversation_id: str | None, before: str, records: Listed, *, user_
 
 
 def answer(question: str, *, user_id: str | None, is_admin: bool, allowed: frozenset[str], attachments: frozenset[str] = frozenset(), beside: str | None = None,
-           conversation_id: str | None = None, before: str = "", before_papers: frozenset[str] = frozenset(), stop: threading.Event | None = None, tell=None,
+           conversation_id: str | None = None, before: str = "", before_papers: frozenset[str] = frozenset(), stop: threading.Event | None = None, tell=None, first=None,
            with_questions: bool = True, seconds: float = SECONDS, run=claude_session.run) -> dict[str, Any] | None:  # fmt: skip
     """The answer in chat's own form with `analysis` for the screen; None: it could not be given and the usual ways answer.
     `allowed`: the library papers the person may open; `attachments`: files of questions they may open. `beside`: the question open beside the
@@ -389,6 +407,7 @@ def answer(question: str, *, user_id: str | None, is_admin: bool, allowed: froze
     about the papers alone (the Analysis Hub): the list of contractor questions is neither read nor given, and with no paper to open nothing is asked."""
     if not enabled() or claude_session.program() is None:
         return None
+    # `first`: takes the answer's first sentence while the rest is still being written; "" takes it back
     say = tell or (lambda _words: None)
     if not _a_place(stop, say):
         if stop is not None and stop.is_set():
@@ -396,9 +415,11 @@ def answer(question: str, *, user_id: str | None, is_admin: bool, allowed: froze
         log.warning("analyst: every place is taken, handed on")
         return _says(question, BUSY)
     try:
-        return _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, say, run, with_questions, seconds)
+        return _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, say, run, with_questions, seconds, first)
     except Exception as exc:  # noqa: BLE001 - the person's question is still answered, by the ways below; only the kind of fault is logged
         log.warning("analyst: no answer (%s)", type(exc).__name__)
+        if first is not None:
+            first("")
         return None
     finally:
         _SLOTS.release()
@@ -416,9 +437,30 @@ def _a_place(stop: threading.Event | None, say) -> bool:
     return False
 
 
-def _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, say, run, with_questions=True, seconds=SECONDS) -> dict[str, Any] | None:
-    from . import chat_agentic, technical_query_direct
+def _proven_days(readable: frozenset[str]) -> tuple[str, frozenset[str]]:
+    """(the contract's start and the days counted from it, each found on its page by code (`money_terms`), the papers they stand in): most answers
+    about time said that the start was not known, while a letter in the library gives it (trial on real papers, 25 Dec 2026)."""
+    from . import money_terms
+    from .access import AccessScope
 
+    scope = AccessScope(user_id=None, allowed_document_ids=readable, unrestricted=False)
+    try:
+        said, papers = money_terms.known(scope)
+        got = money_terms.terms(scope, inbox.today()) if said else None
+    except Exception as exc:  # noqa: BLE001 - a help for the answer, never its condition
+        log.warning("analyst: the contract's days were not read (%s)", type(exc).__name__)
+        return "", frozenset()
+    if got and got["start"] and got["start"]["at"]["document_id"] in papers:
+        said += f"\n- {got['start']['day']}: the contract began; every day above is counted from it ({got['start']['at']['name']}, page {got['start']['at']['page']})"
+    return said, papers
+
+
+def _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, say, run, with_questions=True, seconds=SECONDS, first=None) -> dict[str, Any] | None:
+    from . import chat_agentic, technical_query_direct
+    from .config import settings
+
+    alone = with_questions and beside is None and of_the_papers_alone(question)
+    with_questions = with_questions and not alone
     if with_questions:
         say("Reading all contractor questions you may see")
     records = listed(user_id, is_admin, allowed | attachments) if with_questions else Listed()
@@ -430,15 +472,17 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
     reader = library_reader.Reader(readable, hand_over=hand_over, more=((READ_QUESTION, lambda number: _read_question(records, number)),))
     with connect() as conn:
         in_force = technical_query_direct.in_force(conn, readable, reader, reader._may_go)  # the papers it names count as handed over
-    behind = records.papers | earlier_papers | before_papers
+    days, days_from = _proven_days(readable)
+    behind = records.papers | earlier_papers | before_papers | days_from
     reader.given |= behind
     today = inbox.today()
     open_one = next((s for s, r in records.rows.items() if beside and r.row["id"] == beside), None)
     so_far = "\n\n".join(p for p in (before.strip()[-HISTORY_MAX:], earlier[-HISTORY_MAX:]) if p)
     task = "\n\n".join(p for p in (
         f"TODAY: {today:%A} {today.isoformat()} (Saudi time)",
-        f"THE CONTRACTOR'S QUESTIONS ({len(records.rows)}; TQ and CFC; test records left out; a text that ends with ... is cut: read_question gives it whole):\n{records.text}" if records.rows else "No contractor question is open to this person." if with_questions else PAPERS_ONLY,
+        f"THE CONTRACTOR'S QUESTIONS ({len(records.rows)}; TQ and CFC; test records left out; a text that ends with ... is cut: read_question gives it whole):\n{records.text}" if records.rows else "No contractor question is open to this person." if with_questions else NOT_READ_HERE if alone else PAPERS_ONLY,
         f"Contract papers held in more than one revision; the ones in force are:\n{in_force}\nNever rely on an older one." if in_force else "",
+        days,
         f"THE CONVERSATION SO FAR:\n{so_far}" if so_far else "",
         f"THE QUESTION OPEN BESIDE THE MANAGER (\"this\" and \"it\" can mean it): {open_one}" if open_one else "",
         f"THE MANAGER ASKS:\n{question}") if p)  # fmt: skip
@@ -447,9 +491,19 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
     def heard(_requests: int, calls: int) -> None:
         if calls and calls != told[0]:
             told[0] = calls
-            say(f"Opening the papers that decide it ({calls} look-up{'' if calls == 1 else 's'})")
+            pages, papers = len(reader.opened), len({d for d, _p in reader.opened})
+            say(f"Weighing what the papers say ({pages} page{'' if pages == 1 else 's'} of {papers} paper{'' if papers == 1 else 's'} read)" if pages else f"Finding the papers that decide it ({calls} look-up{'' if calls == 1 else 's'})")
 
-    got = run(BRIEF, task, reader, step=STEP if with_questions else PAPERS_STEP, feature=claude_host.CHAT, seconds=seconds, stop=stop, heard=heard)
+    shown = [""]
+
+    def said(text: str) -> None:
+        if first is not None and (words := _headline(text)) and words != shown[0]:
+            shown[0] = words
+            first(words)
+
+    got = run(BRIEF, task, reader, step=STEP if with_questions else PAPERS_STEP, feature=claude_host.CHAT, seconds=seconds, stop=stop, heard=heard, **({} if with_questions else {"effort": settings.assistant_papers_effort}), **({"said": said} if first is not None else {}))
+    if first is not None and shown[0] and got.ended != claude_session.FINISHED:
+        first("")
     if got.ended == claude_session.STOPPED:
         return _chat(question, {}, got, "cancelled")
     if got.ended != claude_session.FINISHED:
@@ -459,6 +513,8 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
     say("Checking every quote and number")
     analysis = checked(got.text, records, reader, task)
     if analysis is None:
+        if first is not None:
+            first("")
         log.warning("analyst: its answer was not in the form asked for")
         return None
     analysis |= {"seconds": round(got.seconds), "papers": len({d for d, _p in reader.opened}), "pages": len(reader.opened), "questions": len(records.rows),
@@ -488,6 +544,20 @@ def _chat(question: str, analysis: dict[str, Any], got, kind: str) -> dict[str, 
 
 
 # ---------------------------------------------------------------- what came back, held to the records and the pages
+
+
+_HEADLINE = re.compile(r'\{\s*"headline"\s*:\s*("(?:[^"\\]|\\.)*")')
+
+
+def _headline(text: str) -> str:
+    """The first sentence of an answer that is still being written ("" until it stands there whole)."""
+    if (m := _HEADLINE.search(text)) is None:
+        return ""
+    try:
+        words = _said(json.loads(m[1]), 320)
+    except ValueError:
+        return ""
+    return "" if re.search(r"[\"\u201c\u201d\u00ab\u00bb]|(?:^|[\s(])['\u2018]\w", words) else words  # words given as a quote are shown only after they were found on their page
 
 
 def _object(text: str) -> dict[str, Any] | None:

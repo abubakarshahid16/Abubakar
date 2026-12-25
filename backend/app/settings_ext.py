@@ -831,6 +831,8 @@ class SettingsExt(BaseModel):
     #: every contractor question the person may see and opens the papers itself (`chat_analyst`). Same send gate, USD 0. The way-back switch: off, such a
     #: question goes to Chat's own ways as before. Env: ASSISTANT_ANALYST_ENABLED.
     assistant_analyst_enabled: bool = True
+    # how long Claude thinks over a plain question about the papers ("high", "medium" or "low"): chosen by a timed trial on real papers
+    assistant_papers_effort: str = "high"
     #: WHO ASKS WHOM (IQ benchmark diagnosis, 16 Dec 2026; `technical_query_direction`): when a query's number does not say whether
     #: it is a contractor's TQ / CFC to COMPANY or another party's interface query, the connected Claude app reads it (its own step,
     #: inside the reply's lane and send gate) before the reply is drafted, and the reply frame follows. Off: the number decides, else

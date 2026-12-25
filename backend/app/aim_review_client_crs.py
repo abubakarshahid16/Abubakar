@@ -338,6 +338,7 @@ def build(view: dict, meta: dict) -> tuple[bytes, dict]:
     one definition of issued gets the professional layout (`build_v2`); a review signed before it keeps this one."""
     if C.issued_on(view):
         return build_v2(view, meta)
+    view = ai_words.shown(view)
     counts = C.counts_of(view)
     rows = rows_of(view, meta.get("document_name") or "")
     head = header(view, meta, counts, len(rows))
@@ -366,7 +367,6 @@ def build(view: dict, meta: dict) -> tuple[bytes, dict]:
             horizontal="center", vertical="top"
         )
     out = BytesIO()
-    ai_words.workbook(wb)
     wb.save(out)
     data = out.getvalue()
     read_back(data, view, rows, counts)
@@ -553,6 +553,7 @@ def _joined_row(ws, count_row: int, view: dict, last_col: int) -> int:
 
 def build_v2(view: dict, meta: dict) -> tuple[bytes, dict]:
     """The professional seven-column sheet (A6): compact header, one counts line, print setup, row heights; read back (`read_back_v2`)."""
+    view = ai_words.shown(view)
     counts = C.counts_of(view)
     rows = rows_of(view, meta.get("document_name") or "")
     left, right, said = header_v2(view, meta, counts)
@@ -617,7 +618,6 @@ def build_v2(view: dict, meta: dict) -> tuple[bytes, dict]:
     ws.oddFooter.center.size = 8
     ws.print_options.horizontalCentered = True
     out = BytesIO()
-    ai_words.workbook(wb)
     wb.save(out)
     data = out.getvalue()
     read_back_v2(data, view, rows, counts)

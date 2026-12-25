@@ -21,6 +21,7 @@ import json
 import logging
 import re
 import secrets
+import textwrap
 import threading
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -283,7 +284,10 @@ def _said(point: dict[str, Any]) -> str:
 
 def _mark(mark: str) -> str:
     """A mark of the page in the mail: without the step that is done on the page."""
-    return re.sub(r", then approve(?=[.:])", "", _plain(mark))
+    said = re.sub(r", then approve(?=[.:])", "", _plain(mark))
+    for words, plain in _PLAIN_WORDS:
+        said = said.replace(words, plain)
+    return said
 
 
 _SOURCE_MARK = re.compile(r"\bS(\d{1,3})(?=[^\[\]\n]{0,200}\])")
@@ -299,7 +303,9 @@ def _sources(item: dict[str, Any], lines: list[str]) -> list[str]:
             continue
         paper = named.get(c.get("evidence_id")) or {}
         name, place, page = str(paper.get("source_name") or ""), str(paper.get("locator") or ""), str(c.get("pages") or (f"page {c['page']}" if c.get("page") else ""))
-        where = [x for x in (name, f"clause {place}" if place[:1].isdigit() else place, "" if "unknown" in page else page) if x]
+        number = None if ">" in place else re.match(r"\d+(?:\.\d+)+(?=\s+[A-Z]|$)|\d+$", place)  # the clause's number alone, never its first words cut in the middle of a sentence
+        short = textwrap.shorten(place, 60, placeholder=" \u2026")
+        where = [x for x in (name, f"clause {number[0]}" if number else (f"clause {short}" if re.match(r"\d+(?:\.\d+)+", short) else short), "" if "unknown" in page else page) if x]
         if name:
             out[mark] = f"[{mark}] {_plain(', '.join(where))}"
     return [out[m] for m in sorted(out, key=lambda m: int(m[1:]))]
@@ -389,12 +395,26 @@ def open_points(item: dict[str, Any]) -> tuple[list[str], list[str]]:
     if not states & {"current", "unknown"}:
         decide.append("A source of this reply is replaced by a newer revision." if states else "The reply names no source that stands in the library.")
     elif states - {"current"}:
-        check.append("Look whether the papers this reply names are the revisions in use.")
+        check.append(REVISIONS)
     return list(dict.fromkeys(decide)), list(dict.fromkeys(check))
 
 
 def _name(item: dict[str, Any]) -> str:
     return R._header(item.get("ref_display") or item.get("ref_key") or "Technical query", 80)
+
+
+#: True of nearly every reply: in the drawn mail it stands once at the end, not among the sentences to check.
+REVISIONS = "Look whether the papers this reply names are the revisions in use."
+#: The app's own words, said for a person who does not know how it works.
+_PLAIN_WORDS = (("The app only compares words and found no match.", "The app did not find the answer in the letter by itself."),
+                ("code could not tell which contract parts these documents are; an engineer decides.", "The app cannot say which of these papers ranks higher. An engineer decides."),
+                ("code could not read an order of precedence in the contract documents you may read; that is no proof that there is none.", "The app found no order of precedence in the contract papers; there may still be one."))  # fmt: skip
+NOTES_FOR_YOU, PAPERS = "Notes for you, not for the contractor", "The papers behind the marks"
+
+
+def _ai(lines: list[str]) -> list[str]:
+    """The app's own lines name "the AI"; the question, the reply and the papers' names stay word for word."""
+    return [ai_words.written(x) for x in lines]
 
 
 def sections(item: dict[str, Any], made: dict[str, Any], points: list[str], check: list[str]) -> list[tuple[str, list[str], bool]]:
@@ -403,9 +423,9 @@ def sections(item: dict[str, Any], made: dict[str, Any], points: list[str], chec
 
     latest, out = item["drafts"][-1], []
     if points:
-        out.append(("Decide these points", points, True))
+        out.append(("Decide these points", _ai(points), True))
     if check:
-        out.append(("Look at these sentences first", check, True))
+        out.append(("Look at these sentences first", _ai(check), True))
     out.append(("How to answer", [
         "Answer this e-mail. " + ("Write what you decide on each point, and anything else that is wrong." if points else "Write OK if everything is right, or write what is wrong."),
         "Your answer is shown beside this reply in the app. The contractor has not received anything: the app never writes to a contractor.",
@@ -417,14 +437,13 @@ def sections(item: dict[str, Any], made: dict[str, Any], points: list[str], chec
     out.append(("The question", [x.strip() for x in question.split("\n") if x.strip()] or ["See the attached form."], False))
     out.append((f"The reply (version {latest['version']})", [t for p in made["paras"] if (t := p.text().strip())], False))
     if notes := [n for n in _notes(latest) if n not in points and n not in check]:
-        out.append(("Notes for you, not for the contractor", notes, True))
+        out.append((NOTES_FOR_YOU, _ai(notes), True))
     if papers := _sources(item, [x for _heading, lines, _numbered in out for x in lines]):
-        out.append(("The papers behind the marks", papers, False))
+        out.append((PAPERS, papers, False))
     return out
 
 
 HEAD = {READY: "READY FOR YOUR CHECK", DECIDE: "NEEDS YOUR DECISION"}
-_COLOUR = {READY: "#0f6b4f", DECIDE: "#a33a00"}
 
 
 def as_text(kind: str, name: str, parts: list[tuple[str, list[str], bool]]) -> str:
@@ -434,19 +453,29 @@ def as_text(kind: str, name: str, parts: list[tuple[str, list[str], bool]]) -> s
     return "\n".join(out)
 
 
-def as_html(kind: str, name: str, parts: list[tuple[str, list[str], bool]]) -> str:
-    def block(lines: list[str], numbered: bool) -> str:
-        if numbered:
-            return '<ol style="margin:0;padding-left:22px">' + "".join(f'<li style="margin:0 0 8px">{html.escape(x)}</li>' for x in lines) + "</ol>"
-        return "".join(f'<p style="margin:0 0 8px">{html.escape(x)}</p>' for x in lines)
+#: A point that leaves a choice to COMPANY; every other point is a sentence to confirm.
+_ASKS_COMPANY = re.compile(_DECIDE.pattern + r"|^contract conflict|\bdecide (?:which|whether)\b|\bto settle before\b|\bnot (?:decided|settled)\b", re.IGNORECASE)
 
-    mark = f"border-left:4px solid {_COLOUR[kind]};padding-left:14px"
-    body = "".join(f'<h2 style="font-size:15px;margin:22px 0 8px">{html.escape(h)}</h2><div style="{mark if h.startswith(("Decide", "Look at")) else ""}">{block(lines, numbered)}</div>' for h, lines, numbered in parts)
-    return (
-        f'<html><body style="margin:0;background:#ffffff"><p style="color:#5b6673;font:12px Arial,sans-serif;margin:16px">--- {ABOVE} ---</p>'
-        '<div style="max-width:720px;margin:0 16px 24px;font:14px/1.55 Arial,Helvetica,sans-serif;color:#1b2733">'
-        f'<div style="background:{_COLOUR[kind]};color:#ffffff;padding:14px 18px;font-size:18px;font-weight:bold">{HEAD[kind]}'
-        f'<div style="font-size:14px;font-weight:normal;margin-top:2px">{html.escape(name)}</div></div>{body}</div></body></html>')  # fmt: skip
+
+def _has_mark(point: str) -> bool:
+    """The note begins as one of the notes on an open decision."""
+    from . import technical_query_decide as D
+
+    return any(" ".join(m.split()).lower() in point.lower() for m in (D.NOT_DECIDED, D.EXCEPTION_OPEN, D.CONFLICT_OPEN))
+
+
+def as_html(kind: str, item: dict[str, Any], made: dict[str, Any], points: list[str], check: list[str]) -> str:
+    """The same parts drawn (`technical_query_check_mail_page`)."""
+    from . import technical_query_about, technical_query_check_mail_page
+
+    mine = [x for x in points if _ASKS_COMPANY.search(x) or _has_mark(x)] or points  # what COMPANY decides, apart from what the app's own checks ask to look at
+    said = {heading: lines for heading, lines, _numbered in sections(item, made, points, check)}
+    latest, name = item["drafts"][-1], _name(item)
+    about = technical_query_about.line(item) or str(item.get("title_short") or item.get("subject") or "")
+    return technical_query_check_mail_page.page(
+        above=ABOVE, kind=kind, name=name, ref_type=str(item.get("ref_type") or "").upper(), about=textwrap.shorten(R._header(about, 5000), 300, placeholder=" \u2026"), due=(said.get("Answer due") or [None])[0],
+        how=[*said["How to answer"], *([REVISIONS] if REVISIONS in check else [])], points=_ai(mine), check=[x for x in _ai( [*(p for p in points if p not in mine), *check]) if x != REVISIONS], question=said["The question"], paras=made["paras"], version=latest["version"],
+        notes=said.get(NOTES_FOR_YOU, []), papers=said.get(PAPERS, []))  # fmt: skip
 
 
 def compose(item: dict[str, Any], made: dict[str, Any], *, to: str, code: str) -> tuple[bytes, str]:
@@ -458,8 +487,8 @@ def compose(item: dict[str, Any], made: dict[str, Any], *, to: str, code: str) -
     message["To"] = to
     message["Subject"] = f"{'NEEDS YOUR DECISION' if points else 'Please check'}: reply to {name} [check {code}]".replace("=?", " ")
     message["Date"] = formatdate(localtime=True)
-    message.set_content(ai_words.written(as_text(kind, name, parts)))
-    message.add_alternative(ai_words.written(as_html(kind, name, parts)), subtype="html")
+    message.set_content(as_text(kind, name, parts))
+    message.add_alternative(as_html(kind, item, made, points, check), subtype="html")
     message.add_attachment(Path(made["path"]).read_bytes(), maintype="application", subtype="pdf" if made["kind"] == "pdf" else R.WORD_MEDIA.split("/", 1)[1],
                            filename=R._header(made["filename"], 120))  # fmt: skip
     return message.as_bytes(policy=policy.EmailPolicy(max_line_length=998)), kind

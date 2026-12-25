@@ -75,7 +75,7 @@ export function wontRunWords(plan: ReviewPlan): string[] {
   for (const p of plan.parts) {
     // under the general review there is no earlier rule check to speak of: "it will not run" would only puzzle a new user
     if (p.name === "rule_check" && plan.method === "general") continue;
-    if (p.engine === "not_run" && p.why) out.push(`${p.name === "ai_review" ? "The AI review" : "The rule check"} will not run: ${p.why.replace(/^the AI review needs Claude and will not run; /i, "")}`);
+    if (p.engine === "not_run" && p.why) out.push(`${p.name === "ai_review" ? "The AI review" : "The rule check"} will not run: ${p.why.replace(/^the AI review needs (?:Claude|the AI) and will not run; /i, "")}`);
   }
   for (const w of plan.wont_run) out.push(`${w.part}: ${w.why}`);
   return out.map((s) => (s.endsWith(".") ? s : `${s}.`));

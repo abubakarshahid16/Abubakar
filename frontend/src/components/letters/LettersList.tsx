@@ -10,6 +10,7 @@ import { formatDay } from "../../format/when";
 import { Fold, LinkButton, Notice, ShowMore, SectionTitle, Small, Stack, StatusChip, TextField } from "../kit/Kit";
 import { Band, ChipGroups, CountChip, ListAndRecord, ListBar, RecordTable, TypeLabel } from "../kit/KitInsight";
 import { PaperSign } from "../kit/PaperSign";
+import { ReadTheLetters } from "./LetterAsks";
 import { LetterDetail } from "./LetterDetail";
 import { LetterFiles } from "./LetterFiles";
 import { LettersBand, LettersFirst, LettersPictures } from "./LettersTop";
@@ -62,6 +63,7 @@ export function LettersList() {
         <div ref={listRef} className="kit-wrap-last">
           <Stack gap={4} label="Every letter">
             <SectionTitle>Every letter</SectionTitle>
+            {data.may_change ? <ReadTheLetters letters={data} onRead={take} /> : null}
             <ChipGroups label="Which letters" groups={[{ name: "Ours to do", chips: chips(["open", "late", "confirm"]) }, { name: "Under way and finished", chips: chips(["written", "done"]) }, { name: "Other lists", chips: chips(["ours", "all"]) }]} />
             <ListBar label="Find a letter" views={<TextField id="letters-find" label="Find" value={words} placeholder="Number, subject or person" onChange={(e) => { setWords(e.target.value); setShown(STEP); }} />}>
               <strong data-testid="letters-count">{plural(rows.length, "letter")}</strong>

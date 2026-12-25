@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import json
-import re
 
 import pytest
 from fastapi.testclient import TestClient
-from openpyxl import Workbook
 
 from app import ai_words
 from app.ai_words import plain
@@ -36,6 +34,7 @@ def _on(monkeypatch):
         ("Engine: Claude", "Engine: AI"),
         ("Claude (claude-opus-4-8) through the Claude app", "the AI"),  # a name in a list
         ("Claude", "AI"),
+        ("claude_mcp: the Claude app did not answer in time", "the AI did not answer in time"),
         ("Open Terminal, run claude, and sign in; then press Connect Claude.", "Sign in to it again on the app's computer; then press Connect the AI."),
         ("Anthropic may keep requests.", "The AI service may keep requests."),
     ],
@@ -45,7 +44,7 @@ def test_the_name_becomes_the_ai_in_a_whole_sentence(said, read):
     assert plain(read) == read
 
 
-@pytest.mark.parametrize("kept", ["Claude Dupont signed it", "Mr. Claude asked", "Jean-Claude Martin", "claude", "claude-opus-4-8", "claude_mcp", "No name here"])
+@pytest.mark.parametrize("kept", ["Claude Dupont signed it", "Dupont, Claude", "Claude DUPONT", "signed by Claude, Lead", "Mr. Claude asked", "Jean-Claude Martin", "claude", "claude-opus-4-8", "claude_mcp", "No name here"])
 def test_a_person_and_a_code_keep_their_name(kept):
     assert plain(kept) == kept
 
@@ -97,19 +96,32 @@ def test_the_app_itself_answers_so_and_no_layer_stands_outside_it():
     assert app.user_middleware[0].cls is ai_words.PlainAiNames
 
 
-def test_a_workbook_is_cleaned_before_it_is_saved():
-    wb = Workbook()
-    wb.active["A1"], wb.active["A2"], wb.active["A3"] = "Read by Claude (claude-opus-4-8)", 5, "Claude Dupont"
-    ai_words.workbook(wb)
-    assert [wb.active[c].value for c in ("A1", "A2", "A3")] == ["Read by the AI", 5, "Claude Dupont"]
+def test_a_documents_words_stay_at_any_depth_and_a_reply_comes_back_as_stored():
+    given = {
+        "quote_paper": {"text": "Approved by Claude", "page": 2},
+        "quotes": [{"text": "Claude shall pay"}],
+        "evidence": [{"text": "Claude shall pay", "why": "Claude found it"}],
+        "model": "claude-a, claude-b",
+    }
+    assert ai_words.clean(given) == given | {"evidence": [{"text": "Claude shall pay", "why": "The AI found it"}]}
+    raw = b'{"drafts":[{"answer":"Claude shall pay","sentence":"Claude is right","note":"Claude read it"}]}'
+    got = _served("/api/technical-queries/q1", "application/json", [raw]).json()["drafts"][0]
+    assert got == {"answer": "Claude shall pay", "sentence": "Claude is right", "note": "The AI read it"}
+    assert _served("/api/conversations/c1", "application/json", [b'{"answer":"Claude is right"}']).json() == {"answer": "The AI is right"}
 
 
-def test_every_file_a_person_downloads_goes_through_it():
+def test_a_comment_sheet_is_compared_with_the_same_words_it_was_written_from():
+    """Review of 25 Dec 2026: cleaned after it was built, a sheet whose reasoning named the engine was refused for ever (409)."""
     from pathlib import Path
 
     app = Path(ai_words.__file__).parent
-    for name in ("aim_review_client_crs", "aim_review_contractor", "aim_review_sheet", "crs_export", "crs_one"):
-        text = (app / f"{name}.py").read_text()
-        assert len(re.findall(r"\bwb\.save\(", text)) == len(re.findall(r"ai_words\.workbook\(wb\)\n +wb\.save\(", text)) > 0, name
-    assert (app / "reports.py").read_text().count("ai_words.written(to_html(snapshot))") == 2
-    assert (app / "technical_query_check_mail.py").read_text().count("ai_words.written(as_") == 2
+    said = ai_words.shown(({"of": 1}, [{"ai_reasoning": "Claude found no value", "paper_quote": "Claude"}], {}))
+    assert said == ({"of": 1}, [{"ai_reasoning": "The AI found no value", "paper_quote": "Claude"}], {})
+    assert ai_words.shown(said) == said  # built from what is compared: once or twice cleaned, the same
+    for name, times in {"aim_review_client_crs": 2, "aim_review_contractor": 1, "aim_review_completeness": 1, "crs_completeness": 2, "crs_one": 2, "crs_export": 2}.items():
+        assert (app / f"{name}.py").read_text().count("ai_words.shown(") == times, name
+
+
+def test_the_engine_of_a_report():
+    assert ai_words.engine("claude (through MCP) claude-opus-4-8") == "the AI"
+    assert ai_words.engine("invented:9b") == "invented:9b"

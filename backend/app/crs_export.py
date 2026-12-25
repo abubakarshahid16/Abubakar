@@ -653,6 +653,7 @@ def build_crs(findings: list[dict], meta: dict) -> bytes:
     EVERY VALUE COMES FROM `build_crs_view`. This function decides fonts,
     widths, merges and row heights - never what the sheet says.
     """
+    findings, meta = ai_words.shown(findings), ai_words.shown(meta)
     view = _tick_section(build_crs_view(findings, meta))
     internal = view["crs_copy"] == COPY_INTERNAL
     from . import crs_normal  # order 13: the one layout, both reviewers
@@ -685,6 +686,5 @@ def build_crs(findings: list[dict], meta: dict) -> bytes:
 
     _later_sheets(wb, view, meta, internal)
     buffer = BytesIO()
-    ai_words.workbook(wb)
     wb.save(buffer)
     return buffer.getvalue()

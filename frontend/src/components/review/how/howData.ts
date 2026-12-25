@@ -21,7 +21,7 @@ export const NOT_RECORDED = "not recorded"; // said in full once above the list 
  *  engine's own name): the AI, or the AI on this computer. The exact name stays in the run's record. */
 export function plainAi(model: string | null | undefined): string | null {
   if (!model) return null;
-  return /claude|opus|sonnet|haiku|anthropic/i.test(model) ? "the AI" : "the AI on this computer (earlier version)";
+  return /claude|opus|sonnet|haiku|fable|anthropic|^the ai\b(?! on this computer)/i.test(model) ? "the AI" : "the AI on this computer (earlier version)";
 }
 
 /** The wording for a field the runs list does not send to this page at all

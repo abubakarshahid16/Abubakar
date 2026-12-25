@@ -275,12 +275,12 @@ def _engine_of(conn, run_id: str, model: str, part: str) -> str:
     """The engine of a run: from its stored model name; else from the engine choice stored with the run (Claude or Local, "model name not
     recorded"); else NOT_RECORDED. Never a guess."""
     if model:
-        return "Claude" if model.startswith("claude") else "Local"
+        return ai_words.written("Claude") if model.startswith("claude") else "Local"
     try:
         row = conn.execute("SELECT plan_json FROM review_engine_choice WHERE run_id = ?", (run_id,)).fetchone()
         for p in (json.loads(row["plan_json"]).get("parts") or []) if row else []:
             if p.get("name") == part and p.get("engine") in ("claude", "local"):
-                return f"{'Claude' if p['engine'] == 'claude' else 'Local'} (model name not recorded)"
+                return f"{ai_words.written('Claude') if p['engine'] == 'claude' else 'Local'} (model name not recorded)"
     except Exception:  # noqa: BLE001 - no stored choice (an older run, or no table): not recorded
         logging.getLogger(__name__).debug("no engine choice stored for run %s", run_id)
     return NOT_RECORDED
@@ -307,7 +307,7 @@ def _run_facts(extra: dict) -> list[dict]:
         out.append({
             "what": "AI review", "run": ai,
             # FTU-17: the run's stored models, read by the one home the page's points read too (`crs_ai_header`)
-            "engine": crs_ai_header.engine_short(crs_ai_header.engine_of_models(models)),
+            "engine": ai_words.written(crs_ai_header.engine_short(crs_ai_header.engine_of_models(models))),
             "models": models, "date": (r["finished_at"] or r["started_at"]) if r else None,
             "kind": r["paper_kind"] if r else None, "equipment": r["equipment_type"] if r else None, "usd": r["usd"] if r else None,
             "search_in_cost": standards_web_search_money.added(r["counts_json"]) if r else None,
@@ -853,7 +853,7 @@ def build_team(
     """The ONE team workbook of a paper (see the module words): sheet CRS = one comment per field, sheet Evidence = every point."""
     from . import review_points_service as svc
 
-    listing, raw, extra = listing_raw or svc.export_listing(paper_id, scope)
+    listing, raw, extra = listing_raw or ai_words.shown(svc.export_listing(paper_id, scope))
     # lane G: None while off, so the file is byte-same
     editions = editions if editions is not None else crs_editions.verdicts(raw)
     exported = exported or datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
@@ -966,7 +966,6 @@ def build_team(
         (46, 110),
     )
     buf = BytesIO()
-    ai_words.workbook(wb)
     wb.save(buf)
     return buf.getvalue()
 
@@ -1062,7 +1061,7 @@ def build_contractor(
     from . import review_points_service as svc
 
     refuse_company_paper(paper_id)
-    listing, raw, extra = listing_raw or svc.export_listing(paper_id, scope)
+    listing, raw, extra = listing_raw or ai_words.shown(svc.export_listing(paper_id, scope))
     exported = exported or datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
     mine, reasons = completeness.contractor_split(raw)
     paper = (_paper_facts(paper_id, _run_facts(extra)))["name"]
@@ -1116,7 +1115,6 @@ def build_contractor(
     header_row = _put_block(ws, pairs, lines)
     _table(ws, header_row, CONTRACTOR_COLUMNS, cells, CONTRACTOR_WIDTHS)
     buf = BytesIO()
-    ai_words.workbook(wb)
     wb.save(buf)
     return buf.getvalue()
 

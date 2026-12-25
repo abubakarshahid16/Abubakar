@@ -92,7 +92,7 @@ const query = (i: number) => ({
 const letter = (i: number) => ({
   letter: `99001-ABCDE-XYZ-L-${i + 1}`, reference: `99001-ABCDE-XYZ-L-${String(i + 1).padStart(5, "0")}`, side: "in", subject: TITLES[i % 3], dated: `2026-12-${String(1 + (i % 20)).padStart(2, "0")}`, date_doubt: false, unread: false, with_question: false,
   kind: ["contract", "technical", "admin", "staff"][i % 4], kind_by_person: false, signs: [], person: i % 5 ? null : "A. Person", state: "No reply yet", soon: false, due: i % 2 ? "2026-12-15" : null, due_from: i % 2 ? "your log" : null,
-  due_doubt: false, days_late: i % 2 ? 9 : 0, replies: [], document_id: `l${i}`, attachments: 0, in_log: true, log_status: "Open", mails: [],
+  due_doubt: false, days_late: i % 2 ? 9 : 0, replies: [], document_id: `l${i}`, attachments: 0, in_log: true, log_status: "Open", mails: [], asks: null,
 });
 const thirty = <T,>(make: (i: number) => T) => Array.from({ length: 30 }, (_, i) => make(i));
 
@@ -104,7 +104,7 @@ async function fill(page: Page) {
     return answer.ok() ? route.fulfill({ json: { ...(await answer.json()), technical_queries: true } }) : route.fulfill({ response: answer });
   });
   await page.route(/\/api\/letters$/, (route) => route.fulfill({ json: {
-    rows: thirty(letter), counts: { "No reply yet": 30 }, late: 15, hidden: 0, problems: {}, waiting: 0, log_loaded_at: "2026-12-20T00:00:00Z", may_change: true } }));
+    rows: thirty(letter), counts: { "No reply yet": 30 }, late: 15, hidden: 0, problems: {}, waiting: 0, log_loaded_at: "2026-12-20T00:00:00Z", may_change: true, asks_left: 30, asks_busy: false, asks_failed: null } }));
   await page.route(/\/api\/register(\?.*)?$/, async (route) => {
     const answer = await route.fetch();
     const got = answer.ok() ? await answer.json().catch(() => null) : null;

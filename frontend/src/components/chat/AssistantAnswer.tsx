@@ -302,12 +302,15 @@ export function AssistantAnswer({
 export function StreamingAnswer({
   steps,
   text,
+  first,
   onStop,
   stopping,
   seconds,
 }: {
   steps: ChatStep[];
   text: string;
+  /** Its first sentence, shown before its quotes and numbers are checked, and marked so. */
+  first?: string;
   onStop: () => void;
   stopping: boolean;
   seconds: number;
@@ -319,6 +322,12 @@ export function StreamingAnswer({
         <p className="mb-2 text-xs text-slateish-500" role="status">
           Starting · {seconds}s
         </p>
+      )}
+      {first && !text && (
+        <div role="status" className="my-3 border-s-4 border-signal-500 ps-3">
+          <p className="text-xs text-slateish-500">First answer, not checked yet. The proof follows.</p>
+          <p className="text-base font-semibold">{first}</p>
+        </div>
       )}
       {text && (
         <div className="relative">

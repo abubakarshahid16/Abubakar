@@ -637,3 +637,79 @@ def test_a3_a_sum_never_clears_a_number_it_does_not_give():
         assert not chat_analyst._not_in_full("2,400", said), said
     got = ask({"headline": "It costs 450 a day.", "sums": [{"result": "450", "sum": "90 * 5"}]})["analysis"]
     assert got["unchecked"] == ["450"] and got["sums"] == []
+
+
+def test_the_first_sentence_is_told_once_it_stands_whole_and_taken_back_when_the_answer_fails():
+    told: list[str] = []
+
+    def run(text, ended):
+        def go(system, task, reader, *, said, **kw):
+            for words in ('{"head', '{"headline": "Two clau', '{"headline": "Two clauses', "Let me look at a page.", '{"headline": "Two clauses decide it.", "cards"', '{"headline": "Two clauses decide it.", "cards": [], "why"'):
+                said(words)
+            return claude_session.Answer(text=text, ended=ended)
+
+        return go
+
+    who = {"user_id": "u1", "is_admin": False, "allowed": frozenset({"spec"}), "first": told.append}
+    good = chat_analyst.answer("why", run=run('{"headline": "Two clauses decide it."}', claude_session.FINISHED), **who)
+    assert told == ["Two clauses decide it."] and good["analysis"]["headline"] == told[0]
+    told.clear()
+    chat_analyst.answer("why", run=run("no form", claude_session.FINISHED), **who)
+    assert told == ["Two clauses decide it.", ""]
+    told.clear()
+    chat_analyst.answer("why", run=run("", "failed"), **who)
+    assert told == ["Two clauses decide it.", ""]
+
+
+def test_words_given_as_a_quote_wait_for_the_check():
+    assert chat_analyst._headline('{"headline": "The clause says \\"never\\" twice."') == ""
+    assert chat_analyst._headline('{"headline": "It is allowed.", ') == "It is allowed."
+
+
+@pytest.mark.parametrize("question,alone", (
+    ("what are the delay penalties", True), ("if two contract papers disagree which one wins", True), ("what are the long lead items in the contract", True),
+    ("what does the contract say about TQs", False), ("why are the delay penalties a risk for us", False), ("what is a gate valve", False),
+    ("what does the contract say about TQ9054", False), ("what did the contractor ask about the warranty", False), ("any clarifications on liquidated damages", False), ("what claims has the contractor made", False),
+    ("does the contract support CFC7", False), ("what does the contractor say about liquidated damages", False), ("what is the contractor's position on liquidated damages", False),
+    ("what variations does the contractor want", False), ("which contract clauses does the contractor dispute", False), ("is the contractor right about the warranty", False), ("what does the contract say about 9054", False),
+    ("who pays when the contractor must repair a defect", True), ("what insurance must the contractor hold", True), ("what warranty period does the contractor give", True),
+    ("which contract clause causes most of our questions", False), ("what should I decide about the contract warranty", False),
+))  # fmt: skip
+def test_a_plain_contract_question_is_read_without_the_list_of_questions(question, alone):
+    assert chat_analyst.of_the_papers_alone(question) is alone
+    seen: dict = {}
+
+    def run(system, task, reader, **kw):
+        seen.update(task=task, **kw)
+        return claude_session.Answer(text='{"headline": "So."}', ended=claude_session.FINISHED)
+
+    for beside in (None, "q01"):
+        seen.clear()
+        out = chat_analyst.answer(question, user_id="u1", is_admin=True, allowed=frozenset({"spec"}), beside=beside, run=run)
+        left_out = alone and beside is None
+        assert ("test records left out" not in seen["task"]) is left_out and ("effort" in seen) is left_out
+        assert bool(out["analysis"]["given"]) is not left_out and (chat_analyst.NOT_READ_HERE in seen["task"]) is left_out
+
+
+def test_the_contracts_start_is_given_with_its_page_when_code_found_it(monkeypatch):
+    from app import money_terms
+
+    asked: list = []
+    at = {"document_id": "spec", "name": "Invented letter.pdf", "page": 1, "clause": "", "quote": "q"}
+    monkeypatch.setattr(money_terms, "known", lambda scope: asked.append(scope) or ("Days and limits the app has proven in the contract:\n- 2030-01-05: everything must be finished", frozenset({"spec"})))
+    monkeypatch.setattr(money_terms, "terms", lambda scope, today: {"start": {"day": "2027-01-04", "at": at}})
+    seen: dict = {}
+
+    def run(system, task, reader, **kw):
+        seen["task"] = task
+        return claude_session.Answer(text='{"headline": "So."}', ended=claude_session.FINISHED)
+
+    out = chat_analyst.answer("what are the delay penalties", user_id="u1", is_admin=True, allowed=frozenset({"spec"}), run=run)
+    assert "- 2027-01-04: the contract began; every day above is counted from it (Invented letter.pdf, page 1)" in seen["task"]
+    assert "spec" in out["context_document_ids"] and asked[0].allowed_document_ids <= {"spec"} and not asked[0].is_admin
+
+    def broken(scope):
+        raise RuntimeError
+
+    monkeypatch.setattr(money_terms, "known", broken)
+    assert chat_analyst.answer("what are the delay penalties", user_id="u1", is_admin=True, allowed=frozenset({"spec"}), run=run)["analysis"] and "began" not in seen["task"]

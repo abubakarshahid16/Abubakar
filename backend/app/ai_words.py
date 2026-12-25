@@ -4,7 +4,8 @@ was used and whether text left the computer. What a PERSON gets says "the AI". S
 the server, never in the records:
 
   every JSON answer and every event of the chat stream   `PlainAiNames` (added last in main.py, so it runs outermost)
-  a comment sheet, a report, a check e-mail              `workbook` / `plain`, called where the file is written
+  a comment sheet                                        `shown`: its data, before the file is built and compared
+  a report, a check e-mail                               `written` / `engine`: the app's own lines only
 
 A document's own words are never changed: a quotation, a page's text, a file name or a title keeps every letter (`DOCUMENT_WORDS`), and a
 person called Claude keeps that name. Keys and codes ("claude", "claude-opus-5-6" standing alone) are not words and stay, as the screens
@@ -30,6 +31,7 @@ _MODEL = r"(?:Opus|Sonnet|Haiku|Fable)(?: \d+(?:\.\d+)?)?"
 #: Someone's own name: "Jean-Claude", "Mr. Claude", "Claude Dupont".
 _PERSON = re.compile(
     r"\b[A-Z][a-zé]+-Claude\b|\b(?:Mr|Mrs|Ms|Dr|Eng|Engr|M|Mme)\.? Claude\b"
+    r"|\b[A-Z][A-Za-z\u00e9-]+, Claude(?=$|[,;.)\n])|\b[Ss]igned by Claude\b|\bClaude (?!API\b|MCP\b|USD\b)[A-Z]{3,}\b"
     r"|\bClaude (?!Opus|Sonnet|Haiku|Fable|Code|Batch|Only|Could|Did|Is|Was)[A-Z][a-zé]+(?!\w)"
 )
 _AFTER_ARTICLE = re.compile(r"(?:\b(?:the|a|an|no|any|each|every|old|paid|whole|this|that|stored|connected|connect|own)|/)\s*$", re.IGNORECASE)
@@ -43,6 +45,7 @@ _THIS_COMPUTER = r"(?: (?:connected to|on|through) this computer)?(?: \((?:MCP|t
 _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
     (re.compile(a), b)
     for a, b in (
+        (r"^claude_\w+: ", ""),
         (rf"\bClaude \((?:{_ID}|[^()]*(?:not recorded|not reported)[^()]*|{_MODEL})\)(?:,? through the Claude (?:app|API))?", "Claude"),
         (rf"\bClaude {_MODEL}", "Claude"),
         (r"\bClaude,? through the (?:connected )?Claude app\b" + _THIS_COMPUTER, "Claude"),
@@ -113,38 +116,53 @@ def plain(text: str) -> str:
     return re.sub(r"\x00(\d+)\x00", lambda m: people[int(m.group(1))], said)
 
 
-#: Keys whose value is a document's or a person's own words, or a name something is found by: never changed.
-DOCUMENT_WORDS = frozenset(
+#: Keys that hold a document's words: everything under them, at any depth, stays letter for letter.
+_QUOTED = frozenset(
     {
-        "quote", "quotes", "quoted", "quotation", "excerpt", "excerpts", "passage", "passages", "page_text", "original", "original_text",
-        "source_text", "clause_text", "raw", "raw_text", "filename", "file_name", "file", "name", "title", "document_title", "doc_title",
-        "sheet", "subject", "question", "question_text", "body", "body_text", "content_text", "sender", "from_name", "to_name", "author",
-        "username", "display_name", "email", "owner", "tag", "document", "text_on_page", "snippet", "words_on_page", "paper_text", "path",
+        "quote", "quotes", "quoted", "quotation", "exact_quote", "paper_quote", "clause_quote", "rule_quote", "quote_paper", "quote_rule", "excerpt",
+        "excerpts", "original", "original_text", "source_text", "clause_text", "page_text", "raw", "raw_text", "paper_text", "text_on_page",
+        "words_on_page", "snippet",
     }
-)
+)  # fmt: skip
+#: Lists of sources: their "text" and "words" are a document's; what the app says about them is not.
+_SOURCES = frozenset({"evidence", "sources", "passages", "passage", "citations", "cited"})
+#: A name something is found by, or a person's own words. "model" holds codes the screens compare; no screen prints it as it is.
+DOCUMENT_WORDS = _QUOTED | {
+    "filename", "file_name", "file", "name", "title", "document_title", "doc_title", "document_name", "sheet", "subject", "question",
+    "question_text", "body", "body_text", "content_text", "sender", "from_name", "to_name", "author", "username", "display_name", "email", "owner",
+    "tag", "document", "path", "model", "models",
+}  # fmt: skip
+#: On the pages of a contractor's question the reply is opened in an editor and saved again, and a sentence is sent back to be ticked:
+#: these must come back exactly as they are stored.
+_REPLY_WORDS = frozenset({"answer", "sentence", "edited_question", "edited_answer"})
 
 
-def clean(value: Any, key: str = "") -> Any:
+def clean(value: Any, key: str = "", also: frozenset[str] = frozenset(), source: bool = False) -> Any:
+    """`value` with every sentence of the app cleaned and every document's word as it is. `also`: more keys to leave alone."""
+    if key in _QUOTED:
+        return value
     if isinstance(value, str):
-        return value if key in DOCUMENT_WORDS else plain(value)
+        return value if key in DOCUMENT_WORDS or key in also or (source and key in ("text", "words")) else plain(value)
+    source = source or key in _SOURCES
     if isinstance(value, list):
-        return [clean(v, key) for v in value]
+        return [clean(v, key, also, source) for v in value]
+    if type(value) is tuple:
+        return tuple(clean(v, key, also, source) for v in value)
     if isinstance(value, dict):
-        return {k: clean(v, str(k)) for k, v in value.items()}
+        return {k: clean(v, str(k), also, source) for k, v in value.items()}
     return value
 
 
-def workbook(wb: Any) -> None:
-    """Every cell and sheet name of a workbook the app wrote, just before it is saved."""
-    if not settings.plain_names_enabled:
-        return
-    for sheet in wb.worksheets:
-        for row in sheet.iter_rows():
-            for cell in row:
-                if isinstance(cell.value, str) and _NAME.search(cell.value):
-                    said = plain(cell.value)
-                    if said != cell.value:
-                        cell.value = said
+def shown(value: Any) -> Any:
+    """What a file is written FROM (a review's view, its points). Cleaned before the file is built and compared, never after: the
+    completeness check compares each cell with the same words."""
+    return clean(value) if settings.plain_names_enabled else value
+
+
+def engine(model: Any) -> str:
+    """The AI behind a stored model name, for a report: "the AI" for the engine whose name is not shown, else the name as recorded."""
+    name = str(model or "")
+    return "the AI" if settings.plain_names_enabled and _NAME.search(name) else name
 
 
 def written(text: str) -> str:
@@ -162,11 +180,14 @@ def _as_it_is(path: str) -> bool:
     return path.startswith(EXACT_NAME_PATHS) or bool(_PAPER_TEXT_PATHS.fullmatch(path))
 
 
-def _json(body: bytes) -> bytes:
+_REPLY_PATHS = re.compile(r"/api/technical-quer.*")
+
+
+def _json(body: bytes, also: frozenset[str] = frozenset()) -> bytes:
     if not _NAME.search(body.decode("utf-8", "ignore")):
         return body
     try:
-        said = clean(json.loads(body))
+        said = clean(json.loads(body), also=also)
     except ValueError:
         return body
     return json.dumps(said, ensure_ascii=False, separators=(",", ":")).encode()
@@ -207,7 +228,7 @@ class PlainAiNames:
                     held.append(message.get("body", b""))
                     if message.get("more_body"):
                         return
-                    body = _json(b"".join(held))
+                    body = _json(b"".join(held), _REPLY_WORDS if _REPLY_PATHS.match(scope["path"]) else frozenset())
                     assert start is not None
                     if scope["method"] != "HEAD":
                         start["headers"] = [

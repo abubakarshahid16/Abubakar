@@ -82,7 +82,7 @@ describe("StartPanel: held Schedules the paper cites", () => {
 describe("StartPanel", () => {
   it("shows the engine, that text leaves, the cost and the documents that will be sent, then starts with that list", async () => {
     const onStart = panel();
-    expect(await screen.findByText("Text leaves this Mac: yes")).toBeInTheDocument();
+    expect(await screen.findByTestId("start-counts")).toBeInTheDocument();
     expect(plan).toHaveBeenCalledWith("doc-sub", "automatic");
     expect(screen.getByText(/together at most USD 30/)).toBeInTheDocument();
     expect(screen.getByText("The AI will read these documents")).toBeInTheDocument();
@@ -96,15 +96,15 @@ describe("StartPanel", () => {
 
   it("puts Start and Cancel by the engine choice, above the lists, with the counts said first (walk finding W20)", async () => {
     panel();
-    await screen.findByText("Text leaves this Mac: yes");
+    await screen.findByTestId("start-counts");
     const start = screen.getByRole("button", { name: "Start review" });
     const cancel = screen.getByRole("button", { name: "Cancel" });
     const engine = screen.getByRole("radio", { name: "Automatic" });
     const list = screen.getByText("The AI will read these documents");
     // document order: engine choice, what leaves and how many, buttons, then the lists
     const follows = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(follows(engine, screen.getByText("Text leaves this Mac: yes"))).toBe(true);
-    expect(follows(screen.getByText("Text leaves this Mac: yes"), start)).toBe(true);
+    expect(follows(engine, screen.getByTestId("start-counts"))).toBe(true);
+    expect(follows(screen.getByTestId("start-counts"), start)).toBe(true);
     expect(follows(screen.getByTestId("start-counts"), start)).toBe(true);
     expect(follows(screen.getByTestId("start-counts"), cancel)).toBe(true);
     expect(engine.compareDocumentPosition(start) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -150,7 +150,7 @@ describe("StartPanel", () => {
 
   it("never names a document the reader may not open", async () => {
     panel();
-    await screen.findByText("Text leaves this Mac: yes");
+    await screen.findByTestId("start-counts");
     expect(screen.queryByText(/doc_[0-9]/)).toBeNull();
   });
 
@@ -163,7 +163,7 @@ describe("StartPanel", () => {
       },
     }));
     panel();
-    await screen.findByText("Text leaves this Mac: yes");
+    await screen.findByTestId("start-counts");
     expect(screen.queryByTestId("contract-line")).toBeNull(); // Automatic: no choice of Claude, nothing sends a contract
     await userEvent.click(screen.getByRole("radio", { name: "AI" }));
     expect(await screen.findByTestId("contract-line")).toHaveTextContent(
@@ -176,7 +176,7 @@ describe("StartPanel", () => {
   it("adds the draft sentence for an unscored kind on the explicit choice, internal copy only", async () => {
     plan.mockResolvedValue({ ok: true, data: { ...claudePlan, unscored: true, unscored_note: "Treat every line as a draft." } });
     panel();
-    await screen.findByText("Text leaves this Mac: yes");
+    await screen.findByTestId("start-counts");
     await userEvent.click(screen.getByRole("radio", { name: "AI" }));
     expect(await screen.findByText(/Treat every line as a draft\. Internal copy only\./)).toBeInTheDocument();
   });

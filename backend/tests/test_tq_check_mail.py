@@ -151,8 +151,8 @@ def test_an_open_point_is_said_on_top_and_never_looks_finished(google, monkeypat
     raw, kind = M.compose(*M.made_for("q1", ADMIN), to=ENGINEER, code="0123456789")
     mail = email.message_from_bytes(raw, policy=policy.default)
     page = mail.get_body(("html",)).get_content()
-    assert kind == M.READY and mail["Subject"].startswith("Please check") and "READY FOR YOUR CHECK" in page and "Write OK" in page
-    assert "Look at these sentences first" in page and "cost or time" in page and "Keep" not in page
+    assert kind == M.READY and mail["Subject"].startswith("Please check") and "Ready for your check" in page and "Write OK" in page
+    assert "Check these in the reply" in page and "cost or time" in page and "Keep" not in page
 
 
 def test_older_replies_go_in_small_groups_the_nearest_date_first_and_new_ones_at_once(google, tmp_path, monkeypatch):
@@ -578,3 +578,113 @@ def test_no_address_and_no_word_of_the_mail_reach_a_log_or_the_history(google, c
 
 def test_the_day_starts_at_midnight_in_saudi_arabia():
     assert M._day_start().endswith("T21:00:00Z") and M._day_start() <= M._z(datetime.now(UTC))
+
+
+def _drawn(paras, **changed):
+    import html
+    import re
+
+    from app import technical_query_check_mail_page as P
+
+    given = dict(above=M.ABOVE, kind=M.DECIDE, name="TQ-1", ref_type="TQ", about="An invented seal", due="31 December 2026", how=["Answer.", "Nothing went out."], points=[], check=[],
+                 question=["1. Is it accepted?"], paras=paras, version=2, notes=["A note."], papers=["[S1] A paper"])  # fmt: skip
+    page = P.page(**{**given, **changed})
+    return page, " ".join(html.unescape(re.sub(r"<[^<>]+>", " ", page)).split())
+
+
+def _para(text, prefix="", bold=False):
+    from app.technical_query_return import Para
+
+    return Para([(text, bold, False)], prefix)
+
+
+def test_the_look_of_the_mail_keeps_every_word_of_the_letter_in_its_order_and_escapes_it():
+    letter = [_para("Company evaluation", bold=True), _para("COMPANY accepts plan 53B for pump <b>P-1</b>. Plan 11 gives no barrier liquid, see clause 4.2."), _para("The second pump stays as it is."),
+              _para("Resolution / instruction", bold=True), _para("Correct the data sheet.", "1. "), _para("Fit it at no cost to COMPANY and stop work until then.", "2. "),
+              _para("No added cost or time, because clause 1.2 already asks for this seal."), _para("Next step: send it for review."),
+              _para("Information required from the contractor", bold=True), _para("The seal drawing.", "1. "), _para("Basis", bold=True), _para("Schedule X, clause 1.2.", "- ")]  # fmt: skip
+    page, text = _drawn(letter, points=["Decide first: which revision stands."])
+    said = ["1 point needs your decision", "Which revision stands.", "What we decide and why", "COMPANY accepts plan 53B for pump <b>P-1</b>.", "Plan 11 gives no barrier liquid, see clause 4.2.",
+            "The second pump stays as it is.", "What the contractor does next 1. Correct the data sheet.", "2. Fit it at no cost to COMPANY and stop work until then.", "Cost or time is named here No added cost or time, because clause 1.2",
+            "Next step: send it for review.", "What the contractor must send 1. The seal drawing.", "What it rests on - Schedule X, clause 1.2.", "1. Is it accepted?", "A note."]  # fmt: skip
+    whole = text.index("The reply (version 2)")
+    places = [text.index(x, 0 if n < 2 else whole) for n, x in enumerate(said)]
+    assert places == sorted(places) and "<b>P-1</b>" not in page and page.count("Cost or time is named here") == 1
+    assert "http" not in page and "<img" not in page and "underline" not in page
+
+
+def test_a_letter_without_headings_is_drawn_whole_and_a_point_keeps_its_minus_sign_and_its_unit():
+    page, text = _drawn([_para("The seal is accepted."), _para("Install it before start-up.")], points=["Decide first -5 or -10 as the lowest temperature.", "Decide first: mm or inch?"])
+    assert "The seal is accepted. Install it before start-up." in text and "What we decide" not in text
+    assert "-5 or -10 as the lowest" in text and "mm or inch?" in text and "Mm or" not in text
+
+
+def test_a_long_subject_is_cut_at_a_word_with_a_mark(monkeypatch):
+    from app import technical_query_about
+
+    seen = {}
+    monkeypatch.setattr(technical_query_about, "line", lambda item: "invented " * 60)
+    monkeypatch.setattr("app.technical_query_check_mail_page.page", lambda **said: seen.update(said) or "")
+    monkeypatch.setattr(M, "sections", lambda *_a: [("How to answer", ["x"], False), ("The question", ["x"], False)])
+    M.as_html(M.READY, {"drafts": [{"version": 1}], "ref": "TQ-1", "ref_type": "TQ"}, {"paras": []}, [], [])
+    assert len(seen["about"]) <= 300 and seen["about"].endswith("invented \u2026")
+
+
+def test_a_decision_is_never_filed_under_cost_and_the_cost_title_covers_the_cost_sentences_alone():
+    letter = [_para("Company evaluation", bold=True), _para("COMPANY does not accept the substitute valve, whose cost is for the contractor. The listed valve stays."), _para("COMPANY accepts the gasket."),
+              _para("Resolution / instruction", bold=True), _para("Corrections are at the contractor's own cost. The contractor shall stop work until COMPANY has approved the drawing.")]  # fmt: skip
+    page, text = _drawn(letter)
+    box = page[page.index("Cost or time is named here"):]
+    assert page.count("Cost or time is named here") == 1 and "own cost" in box[: box.index("</table>")] and "stop work" not in box[: box.index("</table>")]
+    assert text.index("does not accept") < text.index("accepts the gasket") < text.index("Cost or time is named here") < text.index("shall stop work")
+    refused, accepted = (page[: page.index(x)].rsplit("<p", 1)[1].split(">")[0] for x in ("COMPANY does not accept", "COMPANY accepts the gasket"))
+    assert refused == accepted  # both drawn alike
+
+
+def test_a_heading_with_words_of_its_own_keeps_them_and_a_decimal_is_not_eaten():
+    page, text = _drawn([_para("Company evaluation", bold=True), _para("Yes."), _para("Information required from the contractor by 5 January", bold=True), _para("The drawing.")], points=["Decide first .5 mm or .6 mm"])
+    assert "Information required from the contractor by 5 January The drawing." in text and ".5 mm or .6 mm" in text and "overflow-wrap:anywhere" in page
+
+
+def test_a_bold_line_of_the_letter_with_nothing_under_it_is_drawn_and_a_condition_stays_with_its_cost_sentence():
+    line = "Information required from the vendor is missing, so item 2 is not accepted."
+    page, text = _drawn([_para("Company evaluation", bold=True), _para("The lining is accepted."), _para(line, bold=True), _para("Resolution / instruction", bold=True),
+                         _para("No additional cost applies to COMPANY. However, this holds only when the change was notified in time.")])  # fmt: skip
+    assert line in text and "Cost or time is named here" not in page and "applies to COMPANY. However, this holds" in text
+
+
+def test_a_point_names_its_papers_under_it_and_a_long_question_ends_after_a_sentence_with_a_mark():
+    page, text = _drawn([_para("Yes.")], points=["Contract conflict ([S1] and [S2]): which height stands?", "confirm the yard [S2]: \u201c- Two yards (quote not in the source - to be checked)\u201d"], notes=["The yard is old [S3]."],
+                        papers=["[S1] Plan, page 1", "[S2] Invented plan, page 4", "[S3] Invented list, page 9"], question=["Page 2 of 3", "Page 2 of 3 is missing. " + "One two three. " * 100])  # fmt: skip
+    assert "Contract conflict ([S1] and [S2]): which height stands? [S1] Plan, page 1 [S2] Invented plan, page 4" in text
+    assert "Confirm the yard [S2]: \u201cTwo yards (these words were not found in the source)\u201d [S2] Invented plan" in text and text.count("[S1] Plan") == 1
+    assert "Page 2 of 3 is missing. One two three." in text and text.count("Page 2 of 3") == 1 and "One two three. \u2026 It goes on." in text
+    assert "How our reply opens Yes. The whole reply stands below." in text
+
+
+def test_the_points_of_the_apps_own_checks_stand_apart_from_the_decisions(monkeypatch):
+    seen = {}
+    monkeypatch.setattr("app.technical_query_check_mail_page.page", lambda **said: seen.update(said) or "")
+    monkeypatch.setattr(M, "sections", lambda *_a: [("How to answer", ["x"], False), ("The question", ["x"], False)])
+    item = {"drafts": [{"version": 1}], "ref_type": "TQ", "subject": "An invented seal"}
+    M.as_html(M.DECIDE, item, {"paras": []}, ["Decide first: which one.", "A sentence has no source."], ["Look at it.", M.REVISIONS])
+    assert (seen["points"], seen["check"], seen["how"][-1]) == (["Decide first: which one."], ["A sentence has no source.", "Look at it."], M.REVISIONS)
+    asked = ["Contract conflict ([S1]): which.", "Two sources of this query disagree. Decide which one stands.", "One request of the contractor is not decided yet.", "COMPANY has a point of its own to settle before this reply goes."]
+    M.as_html(M.DECIDE, item, {"paras": []}, [*asked, "A sentence has no source."], [])
+    assert (seen["points"], seen["check"]) == (asked, ["A sentence has no source."])
+    M.as_html(M.DECIDE, item, {"paras": []}, ["A sentence has no source."], [])
+    assert (seen["points"], seen["check"]) == (["A sentence has no source."], [])
+
+
+def test_a_listed_cost_line_has_the_cost_title_and_the_basis_stands_last():
+    page, text = _drawn([_para("Company evaluation", bold=True), _para("Yes."), _para("Basis", bold=True), _para("Schedule X.", "- "), _para("Resolution / instruction", bold=True),
+                         _para("The contractor shall fit it at no additional cost to COMPANY.", "- "), _para("No added cost or time applies.", "- ")])  # fmt: skip
+    assert page.count("Cost or time is named here") == 1 and "Cost or time is named here No added cost or time applies." in text
+    assert text.index("shall fit it") < text.index("No added cost") < text.index("What it rests on")
+
+
+@pytest.mark.parametrize(("locator", "said"), [("7.1.9 If the party tells the other of such a", "clause 7.1.9, page 3"), ("7.1", "clause 7.1, page 3"), ("9000-SPEC-004, 7.1 Invented heading", "9000-SPEC-004, 7.1 Invented heading, page 3"),
+                                                ("7.1.9(b)", "clause 7.1.9(b), page 3"), ("12 January 2024 letter", "12 January 2024 letter, page 3"), ("Annex B", "Annex B, page 3")])  # fmt: skip
+def test_a_papers_clause_is_its_own_number_never_a_part_of_another(locator, said):
+    item = {"drafts": [{"citations_json": '[{"label": "S1", "evidence_id": "e", "page": 3}]'}], "evidence": [{"id": "e", "source_name": "Plan", "locator": locator}]}
+    assert M._sources(item, ["See [S1]."]) == [f"[S1] Plan, {said}"]

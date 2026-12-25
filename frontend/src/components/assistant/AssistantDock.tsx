@@ -223,7 +223,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
         })}
         {writing && <>
           <UserMessage message={{ text: writing.question, carried_terms: [] }} />
-          <StreamingAnswer steps={writing.steps} text={writing.text} onStop={thread.stop} stopping={writing.stopping} seconds={seconds} />
+          <StreamingAnswer steps={writing.steps} text={writing.text} first={writing.first} onStop={thread.stop} stopping={writing.stopping} seconds={seconds} />
         </>}
         {waiting.map((q, n) => (
           <div key={`${n}-${q.asked}`} className="assistant-waiting">
