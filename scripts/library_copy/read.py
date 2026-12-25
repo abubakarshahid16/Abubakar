@@ -7,7 +7,7 @@ The first step proves that fence and stops when it does not stand.
 Usage: read.sh <backend folder of a clone without .env> <copy's data folder> <file with one path per line> [how many]
 In the copy's folder: the file PAUSE lets it rest before the next step of a paper (PAUSED then says that it rests), STOP ends it (also while it rests).
 COPY_OWNER_ID: the id of the user in whose name the papers are uploaded; their access rights follow from it.
-COPY_ROLE: what the papers are: COMPANY_STANDARD (when it is not set) or CONTRACT_DOCUMENT, such as the contract's drawings.
+COPY_ROLE: what the papers are: COMPANY_STANDARD (when it is not set), CONTRACT_DOCUMENT (the contract's drawings) or SUPPORTING_DOCUMENT.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ from pathlib import Path
 #: It ends well before the disk gets tight, and when so many papers in a row could not be read: then the fault is not in the papers.
 KEEP_FREE = 150 * 10**9
 FAILED_IN_A_ROW = 10
+ROLES = ("COMPANY_STANDARD", "CONTRACT_DOCUMENT", "SUPPORTING_DOCUMENT")
 
 
 def prove_fence(live: Path) -> None:
@@ -83,9 +84,9 @@ def grants_of(owner: str):
 
 
 def role() -> str:
-    """One of the two roles a whole folder may be given; any other word ends the program before a paper is read."""
-    if (said := os.environ.get("COPY_ROLE", "COMPANY_STANDARD")) not in ("COMPANY_STANDARD", "CONTRACT_DOCUMENT"):
-        sys.exit("STOP: COPY_ROLE is COMPANY_STANDARD or CONTRACT_DOCUMENT")
+    """One of the roles a whole folder may be given; any other word ends the program before a paper is read."""
+    if (said := os.environ.get("COPY_ROLE", "COMPANY_STANDARD")) not in ROLES:
+        sys.exit(f"STOP: COPY_ROLE is one of {', '.join(ROLES)}")
     return said
 
 
