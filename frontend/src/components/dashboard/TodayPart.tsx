@@ -50,7 +50,7 @@ export function Said({ t, by, whole = t.headline !== null }: { t: Today; by?: st
       {by ? <p>{by}</p> : null}
       {t.cards.length === 0 && (withheld || !by) ? <p>{withheld ? `No point of the AI\u2019s reading at ${time(t.made_at!)} can be shown now. Ask again for a new one.` : `The AI\u2019s reading at ${time(t.made_at!)}; an engineer checks it.`}</p> : null}
       {t.headline ? <p><strong>{t.headline}</strong></p> : null}
-      {t.decide?.what ? <p><strong>To decide:</strong> {t.decide.what}{t.decide.who ? ` (${t.decide.who})` : ""}</p> : null}
+      {t.decide?.what ? <p><strong>To decide:</strong> {t.decide.what}{t.decide.who ? ` (${t.decide.who})` : ""}{t.decide.then ? ` Then: ${t.decide.then}` : ""}</p> : null}
       <p><strong>What speaks against this:</strong> {t.against || (withheld ? "Not shown, because a question has changed since. Read the questions before you decide, or ask again." : "The AI named nothing. Read the questions before you decide.")}</p>
       {t.limits ? <p><strong>What the AI could not check:</strong> {t.limits}</p> : null}
       {t.dropped > 0 ? <p>{left(t.dropped)}</p> : null}

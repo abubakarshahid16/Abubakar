@@ -17,9 +17,6 @@ const PAGES: Partial<Record<ViewId, PageHelp>> = {
 
 const LETTERS: PageHelp = { name: "Letters", ask: ["Which letters need a reply?", "Which letters are about money?"] };
 
-/** The Letters list has the address of the queries' page, with its kind. */
-export const onLetters = (view: ViewId, search: string): boolean => view === "technicalQueries" && new URLSearchParams(search).get("kind") === "LETTER";
-
 export function pageHelp(view: ViewId, title: string, letters = false): PageHelp {
   if (letters) return LETTERS;
   return PAGES[view] ?? { name: title, ask: QUERIES };

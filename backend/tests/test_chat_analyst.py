@@ -721,3 +721,14 @@ def test_the_contracts_start_is_given_with_its_page_when_code_found_it(monkeypat
 
     monkeypatch.setattr(money_terms, "known", broken)
     assert chat_analyst.answer("what are the delay penalties", user_id="u1", is_admin=True, allowed=frozenset({"spec"}), run=run)["analysis"] and "began" not in seen["task"]
+
+
+def test_one_step_is_recommended_with_what_follows_and_its_day():
+    """The owner's screen, 25 Dec 2026: "decide A, or first B" left the manager with the choice."""
+    out = ask({"decide": {"what": "Ask for a new schedule.", "why": "It shows the lost days.", "who": "Project manager", "by": "9 January", "then": "Send 450 letters."}})["analysis"]
+    assert out["decide"] == {"what": "Ask for a new schedule.", "why": "It shows the lost days.", "who": "Project manager", "by": "9 January", "then": "Send 450 letters."}
+    assert "450" in out["unchecked"] and out["check_first"]  # what follows is checked like the rest
+    said = chat_analyst.as_text(out)
+    assert "Decide: Ask for a new schedule. (Project manager, by 9 January)" in said and "Why this first: It shows" in said and "Then: Send" in said
+    old = chat_analyst.as_text(out | {"decide": {"what": "Fix it.", "who": ""}})  # an answer kept from before
+    assert "Decide: Fix it.\n" in old and "Then:" not in old

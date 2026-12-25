@@ -76,7 +76,9 @@ How to work:
 - Where the list says a KJO reply is on record, our draft no longer counts: say that the signed letter must be compared first, and never build a conclusion on that draft alone. Such a question is answered and does not wait: never advise to answer it, never give its days of waiting, and never call it late. When KJO's reply leaves something open, say what to read in that reply; whether to write again is for the engineer.
 - Try to refute your own answer before you give it. What speaks against it goes in "against". When that doubt could change the decision, the headline itself says so ("may", "if the contractor's figure is right"): a reader who sees only the headline must not be surer than you are.
 - Name a question under a finding only when its own words, or our reply to it, say that very thing. Read each one again before you name it, and copy the words that prove it: a question that says something near it, or the opposite, stays out. A short true group is better than a long one.
-- When a second decision is nearly as good as the first, name both in "decide" ("..., or ...") and say in "against" that the choice is a judgement: a manager who asks again must not be surprised by other advice.
+- Recommend ONE step: the best one for COMPANY, by what the papers say. Two steps that can follow one another are no choice: the first goes in "what", the next in "then". Never leave the manager an "or". Only when a second decision really excludes the first and is nearly as good, name it in "against" and say that the choice is a judgement: a manager who asks again must not be surprised by other advice.
+- When a letter reserves rights, gives notice of a delay or a cost, or announces a claim, "what" or "then" says how COMPANY protects itself: a written answer within the time the contract gives, what it asks the contractor to prove, and that it accepts no cost and no time before that. Open the clause on notices and claims before you name a time. Contract people write it.
+- When the question is how the project goes, say what is finished, sent or accepted as well as what is late. Begin with the newest letters and reports: a later one can change what an earlier one says. Say in "limits" the date of the newest one you opened, and what is not in the app (a progress report, an accepted schedule).
 - Before you advise a rule of the contract, read its whole clause and say what it allows for a limited time or as an exception.
 - Use each question's status as the list gives it. A reply that is approved is neither open nor a draft: say "our approved reply". Count open questions without the approved ones.
 - "Closed without a known reply" means that no approval and no sending of our draft is known there. It is no answer of KJO, no ruling and no example to follow: never say that another reply contradicts it or must agree with it. Only an approved or sent reply, a signed form or the contract can prove another reply wrong. The question may have been answered outside the app: say that this is not known.
@@ -97,7 +99,7 @@ Your last message is ONE JSON object and nothing else:
 {"headline": "the answer in one or two short sentences, at most 30 words",
  "cards": [at most 3, the most important first: {"title": "at most 6 words, or one question's number", "text": "at most 22 words", "tag": "at most 5 words: a date or a mark", "tone": "risk", "info" or "quiet", "questions": [{"q": "CFC-8", "words": "3 to 12 words copied from its text or our reply that put it in this group"}, ...], "sources": [1]}],
  "why": "why it matters for the project, at most 40 words, or empty",
- "decide": {"what": "the decision to make, at most 30 words, or empty", "who": "the role that decides"},
+ "decide": {"what": "the one step you recommend, begun with a verb, at most 25 words, or empty", "why": "why this step first, at most 18 words", "who": "the role that decides", "by": "the day it is needed by, only as a paper or the list gives it, or empty", "then": "what follows it, at most 25 words, or empty"},
  "against": "what speaks against this answer, at most 45 words, never empty when you name a card or a decision",
  "limits": "what you could not check, at most 30 words, or empty",
  "chart": null, or {"title": "...", "parts": [{"label": "at most 4 words", "questions": [the same form as in a card]}]} with 2 to 5 parts when groups of questions say more than words,
@@ -864,9 +866,9 @@ def checked(text: str, records: Listed, reader, task: str, each: bool = False) -
         if n is not None and n == len(of):
             counts.add(n)
     decide = raw.get("decide") if isinstance(raw.get("decide"), dict) else {}
-    out = {"headline": _said(raw["headline"], 320), "cards": cards, "why": _said(raw.get("why")), "decide": {"what": _said(decide.get("what")), "who": _said(decide.get("who"), 160)},
+    out = {"headline": _said(raw["headline"], 320), "cards": cards, "why": _said(raw.get("why")), "decide": {"what": _said(decide.get("what")), "who": _said(decide.get("who"), 160), "by": _said(decide.get("by"), 80), "why": _said(decide.get("why"), 240), "then": _said(decide.get("then"), 320)},
            "against": _said(raw.get("against")), "limits": _said(raw.get("limits")), "chart": chart, "evidence": evidence, **({"watch": watch} if each else {})}  # fmt: skip
-    told = " ".join([out["headline"], out["why"], out["decide"]["what"], out["against"], *(f"{c['title']} {c['text']} {c['tag']} {c['short']} {c['do']}" for c in cards), *(w["text"] for w in watch)])
+    told = " ".join([out["headline"], out["why"], *(out["decide"][k] for k in ("what", "why", "by", "then")), out["against"], *(f"{c['title']} {c['text']} {c['tag']} {c['short']} {c['do']}" for c in cards), *(w["text"] for w in watch)])
     held = " ".join([task, *texts, " ".join(map(str, counts))])
     unproven = [n for n in D.lone_numbers(told, held) if not _rounded(n, told, held)]
     out["sums"] = sums = _worked_out(raw.get("sums"), [n for n in unproven if not _not_in_full(n, told)], " ".join(texts))
@@ -995,7 +997,10 @@ def as_text(a: dict[str, Any]) -> str:
     if a["why"]:
         lines.append(f"\nWhy it matters: {a['why']}")
     if a["decide"]["what"]:
-        lines.append(f"\nDecide: {a['decide']['what']}" + (f" ({a['decide']['who']})" if a["decide"]["who"] else ""))
+        by = a["decide"].get("by")
+        about = ", ".join(x for x in (a["decide"]["who"], f"by {by}" if by else "") if x)
+        lines.append(f"\nDecide: {a['decide']['what']}" + (f" ({about})" if about else ""))
+        lines += [f"{name}: {a['decide'][k]}" for k, name in (("why", "Why this first"), ("then", "Then")) if a["decide"].get(k)]
     if a["against"]:
         lines.append(f"\nWhat speaks against this: {a['against']}")
     if a.get("sums"):

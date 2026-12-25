@@ -3387,9 +3387,10 @@ export interface AnalysisEvidence { n: number; name: string; quote: string; foun
 
 export interface Analysis {
   headline: string;
-  cards: { title: string; text: string; tag: string; tone: "risk" | "info" | "quiet"; questions: { id: string; ref: string; /** where it stands, by the app's own rows */ status?: string }[]; proven: boolean; /** a summary of several papers: the one this card is about */ paper?: { document_id: string; name: string }; on_record: number }[];
+  cards: { title: string; text: string; tag: string; tone: "risk" | "info" | "quiet"; questions: { id: string; ref: string; /** where it stands, by the app's own rows */ status?: string }[]; proven: boolean; /** the evidence it rests on, by its n */ sources?: number[]; /** a summary of several papers: the one this card is about */ paper?: { document_id: string; name: string }; on_record: number }[];
   why: string;
-  decide: { what: string; who: string };
+  /** one recommended step; `then`: what follows it */
+  decide: { what: string; who: string; by?: string; why?: string; then?: string };
   against: string;
   limits: string;
   chart: { title: string; parts: { label: string; count: number; /** "1 approved, 1 awaiting approval" */ stand?: string }[] } | null;

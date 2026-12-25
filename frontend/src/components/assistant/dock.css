@@ -33,7 +33,7 @@ button.assistant-icon {
 .assistant-dock__foot::before { content: ""; position: absolute; inset: -25px 12px 100% 0; background: linear-gradient(to bottom, transparent, var(--color-ink-850)); pointer-events: none; }
 .assistant-dock__foot { padding: var(--kit-space-3) var(--kit-space-4); border-top: 1px solid var(--color-ink-700); }
 .assistant-dock__foot form { display: flex; align-items: flex-end; gap: var(--kit-space-2); margin-top: var(--kit-space-3); }
-.assistant-dock__foot textarea { flex: 1; min-width: 0; resize: none; padding: 10px 12px; border: 1px solid var(--color-ink-600); border-radius: 12px; background: var(--color-ink-800); color: var(--color-slateish-100); font-size: var(--size-list, 15px); line-height: 1.45; }
+.assistant-dock__foot textarea { flex: 1; min-width: 0; max-height: 8.5em; field-sizing: content; resize: none; padding: 10px 12px; border: 1px solid var(--color-ink-600); border-radius: 12px; background: var(--color-ink-800); color: var(--color-slateish-100); font-size: var(--size-list, 15px); line-height: 1.45; }
 .assistant-dock__foot form button { min-height: 44px; padding: 0 18px; border: 0; border-radius: 12px; cursor: pointer; background: var(--kit-primary-bg); color: var(--kit-primary-fg); font-size: var(--size-list, 15px); font-weight: 600; }
 .assistant-dock__foot form button:disabled { opacity: .5; cursor: default; }
 .assistant-dock__foot form .assistant-mic { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; padding: 0 11px; white-space: nowrap; border: 1px solid var(--color-ink-600); background: var(--color-ink-800); color: var(--color-slateish-100); font-variant-numeric: tabular-nums; }
@@ -75,7 +75,8 @@ button.assistant-icon {
 /* 1200 pixels leave the page at least 512; a smaller window keeps the page whole and the panel lies over it, the page dimmed (owner, 25 Dec 2026) */
 @media (min-width: 1200px) { :root[data-assistant="open"] main#main { margin-inline-end: var(--assistant-width); } :root[data-assistant="open"] [data-testid="finished-review-notice"][data-placement="right"] { right: calc(var(--assistant-width) + 16px); bottom: 16px; } }
 @media (min-width: 561px) and (max-width: 1500px) { :root { --assistant-width: 400px; } }
-@media (max-width: 1199px) { .assistant-dock { box-shadow: 0 0 0 100vmax rgb(0 0 0 / .45); } }
+.assistant-behind { display: none; }
+@media (max-width: 1199px) { .assistant-behind { display: block; position: fixed; inset: 0; z-index: 39; background: rgb(0 0 0 / .45); } }
 /* a phone or a narrow window has no margin to stand in: a round button, and the page's last row can be scrolled clear of it */
 @media (max-width: 767px) {
   button.assistant-icon { top: auto; right: 14px; bottom: 14px; translate: none; width: auto; padding: 5px; border-right: 1px solid var(--kit-primary-bg); border-radius: 999px; }
@@ -89,14 +90,17 @@ button.assistant-icon {
   :root[data-assistant="open"] [aria-labelledby="technical-queries-title"][class*="xl:grid-cols"] { grid-template-columns: minmax(0, 1fr); }
   :root[data-assistant="open"] [aria-labelledby="technical-queries-title"][class*="xl:grid-cols"] > section:first-of-type { display: none; }
 }
-@media print { .assistant-icon, .assistant-dock { display: none !important; } :root[data-assistant="open"] main#main { margin-inline-end: 0; } }
+@media print { .assistant-behind, .assistant-icon, .assistant-dock { display: none !important; } :root[data-assistant="open"] main#main { margin-inline-end: 0; } }
 .assistant-unread { margin: 0; padding: var(--kit-space-3); border: 1px solid var(--color-ink-600); border-radius: var(--kit-radius-lg); font-size: var(--size-list, 15px); line-height: 1.5; color: var(--color-slateish-100); }
 /* a low window: what to do first and all four numbers stand above the question box, none cut */
 @media (max-height: 760px) {
   .assistant-dock .assistant-today { gap: var(--kit-space-3); }
   .assistant-dock .assistant-lead, .assistant-dock .assistant-first__tag { display: none; }
   .assistant-dock .assistant-first__words { font-size: var(--size-list, 15px); }
-  .assistant-dock button.assistant-first { gap: 4px; padding: 10px 14px; }
-  .assistant-dock button.assistant-figure { padding: 6px 12px; gap: 0; }
+  :root .assistant-dock button.assistant-first.assistant-first { gap: 4px; padding: 10px 14px; }
+  :root .assistant-dock button.assistant-figure.assistant-figure { padding: 6px 12px; gap: 0; }
+  .assistant-dock__head { padding-block: 6px; }
+  .assistant-dock__foot { padding-block: 8px; }
+  .assistant-dock__foot form { margin-top: 0; }
   .assistant-dock .assistant-figure__number { font-size: 22px; }
 }

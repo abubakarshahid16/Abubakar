@@ -72,6 +72,14 @@ describe("the assistant beside every page", () => {
     await waitFor(() => expect(askStream.mock.calls[0][1]).toMatchObject({ question: "What is overdue?" }));
   });
 
+  it("closes when the page behind it is pressed, on a window where it lies over the page", () => {
+    render(dock());
+    openIt();
+    fireEvent.click(screen.getByTestId("assistant-behind"));
+    expect(screen.queryByTestId("assistant-behind")).toBeNull();
+    expect(screen.getByRole("button", { name: "Ask the assistant" })).toBeInTheDocument();
+  });
+
   it("shows three to start with and why, the others behind one press", async () => {
     askStream.mockResolvedValue(answer([row(1, "4 days overdue."), row(2, "Due today."), row(3, "Due in 2 days."), row(4), row(5)], 3));
     render(dock());

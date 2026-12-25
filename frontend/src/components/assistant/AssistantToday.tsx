@@ -15,6 +15,7 @@ export function useAssistantBrief(on: boolean, page = ""): AssistantBrief | null
   const [brief, setBrief] = useState<AssistantBrief | null>(null);
   useEffect(() => {
     if (!on) { setBrief(null); return; }
+    setBrief(null); // another page: never its neighbour's state under this page's name
     let gone = false;
     void api.assistantBrief(page).then((r) => { if (!gone) setBrief(r.ok && r.data.on ? r.data : null); });
     return () => { gone = true; };

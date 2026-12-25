@@ -11,6 +11,8 @@ The figures are Chat's own answers to the questions they open (`chat_queries.bri
 
 from __future__ import annotations
 
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
@@ -25,6 +27,7 @@ from .. import (
 )
 from ..api_utils import _require_identity_to_write, reject_unknown_params
 
+log = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -32,6 +35,15 @@ def _tables() -> None:
     """With the queries switched on, their tables are there also on a database the start-up step never saw; off, nothing is shown."""
     if technical_queries.enabled():
         technical_queries.ensure_ready()
+
+
+def _beside(page: str | None, scope: access.AccessScope) -> dict | None:
+    """The page's own state; a fault in it never takes the greeting and what is overdue away with it."""
+    try:
+        return chat_quick.beside(page, scope)
+    except Exception as exc:  # noqa: BLE001 - the panel then opens as on every other page
+        log.warning("assistant: the state of the page was not read (%s)", type(exc).__name__)
+        return None
 
 
 class AssistantFigure(BaseModel):
@@ -74,7 +86,7 @@ def assistant_brief(request: Request, page: str | None = None, scope: access.Acc
     reject_unknown_params(request, {"page"})
     _tables()
     found = chat_queries.brief(user_id=scope.user_id, is_admin=scope.is_admin, readable=None if scope.unrestricted else scope.readable_with_attachments)
-    return {"on": found is not None, **(found or {}), "here": chat_quick.beside(page, scope) if found else None}
+    return {"on": found is not None, **(found or {}), "here": _beside(page, scope) if found else None}
 
 
 class AssistantQueryLink(BaseModel):
@@ -179,6 +191,10 @@ class AssistantTodayCard(BaseModel):
 class AssistantTodayDecision(BaseModel):
     what: str | None = None
     who: str | None = None
+    #: the day it is needed by, why this step first, and what follows it (a reading made before 25 Dec 2026 has none)
+    by: str | None = None
+    why: str | None = None
+    then: str | None = None
 
 
 class AssistantTodayOut(BaseModel):

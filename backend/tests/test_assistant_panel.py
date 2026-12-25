@@ -374,3 +374,14 @@ def test_the_opening_fits_the_page():
     assert here["title"] == "Can the standards be searched?" and here["head"]
     assert client.get("/api/assistant/brief?page=dashboard").json()["here"] is None and client.get("/api/assistant/brief").json()["here"] is None
     assert client.get("/api/assistant/brief?pag=review").status_code == 422
+
+
+def test_a_fault_in_the_pages_own_state_leaves_the_opening(monkeypatch):
+    from app import chat_quick
+
+    def broken(page, scope):
+        raise RuntimeError("no")
+
+    monkeypatch.setattr(chat_quick, "beside", broken)
+    got = TestClient(app, base_url="http://127.0.0.1", raise_server_exceptions=False).get("/api/assistant/brief?page=review")
+    assert got.status_code == 200 and got.json()["here"] is None and got.json()["figures"]

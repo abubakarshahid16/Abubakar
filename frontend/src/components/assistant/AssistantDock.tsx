@@ -7,7 +7,7 @@
 import { Fragment, type KeyboardEvent, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 
 import { api } from "../../api/client";
-import { titleForView } from "../../routing";
+import { asksLetters, titleForView } from "../../routing";
 import { AssistantAnswer, StreamingAnswer } from "../chat/AssistantAnswer";
 import { QueryRecordsAnswer } from "../chat/QueryRecordsAnswer";
 import { UserMessage } from "../chat/UserMessage";
@@ -20,7 +20,7 @@ import { Listen, Microphone } from "./Voice";
 import { AssistantPapers, type FoundPapers, findPapers } from "./AssistantPapers";
 import { AssistantQueryCard, useOpenQuery } from "./AssistantQueryCard";
 import { AssistantHere, AssistantMark, AssistantToday, useAssistantBrief } from "./AssistantToday";
-import { LONGEST, asksToOpen, cardAnswers, onLetters, pageHelp, pageMeant, paperMeant, shortRef } from "./pages";
+import { LONGEST, asksToOpen, cardAnswers, pageHelp, pageMeant, paperMeant, shortRef } from "./pages";
 import { useAssistantThread } from "./useAssistantThread";
 import "./assistant.css";
 import "./dock.css";
@@ -100,7 +100,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
   const insideFor = useRef<string | null>(null);
   const busy = Boolean(writing) || looking;
   const fresh = messages.length === 0 && !writing && asides.length === 0;
-  const letters = !queryId && onLetters(view, window.location.search);
+  const letters = !queryId && view === "technicalQueries" && asksLetters(window.location.search);
   const brief = useAssistantBrief(open && technicalQueries && fresh && !queryId, letters ? "letters" : view);
   /** this page's own state: the contractor's questions then take one line */
   const besidePage = brief?.here ?? null;
@@ -206,6 +206,8 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
   );
 
   return (
+    <>
+    {open && <div className="assistant-behind" data-testid="assistant-behind" onClick={onClose} />}
     <aside
       className="assistant-dock" aria-label="Assistant" hidden={!open} onClickCapture={follow}
       onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } else if (e.key === "Tab") stayInside(e); }}
@@ -265,7 +267,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
         {thread.engineOff && <p className="assistant-note">Counts and lists work now. Questions about what a document says need the AI, which is not connected now.</p>}
         <form onSubmit={(e) => { e.preventDefault(); sendTyped(); }}>
           <textarea
-            ref={box} value={text} rows={2} maxLength={LONGEST} aria-label="Your question" placeholder={query ? "Ask about this question" : "Ask anything"}
+            ref={box} value={text} rows={fresh ? 2 : 1} maxLength={LONGEST} aria-label="Your question" placeholder={query ? "Ask about this question" : "Ask anything"}
             onChange={(e) => { setText(e.target.value); if (!e.target.value.trim()) givenBack.current = null; }}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); sendTyped(); } }}
           />
@@ -275,12 +277,13 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
         {voiceNote && <p className="assistant-note" role="status">{voiceNote}</p>}
       </footer>
     </aside>
+    </>
   );
 }
 
-/** On a phone the panel covers the page: Tab goes round inside it, never to what lies hidden behind. */
+/** On a window too small for both, the panel lies over the page: Tab goes round inside it, never to what lies hidden behind. */
 function stayInside(e: KeyboardEvent<HTMLElement>) {
-  if (!window.matchMedia?.("(max-width: 560px)").matches) return;
+  if (!window.matchMedia?.("(max-width: 1199px)").matches) return;
   const stops = [...e.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled), a[href], textarea, summary")].filter((x) => x.getClientRects().length > 0);
   const [from, to] = e.shiftKey ? [stops[0], stops[stops.length - 1]] : [stops[stops.length - 1], stops[0]];
   if (from && document.activeElement === from) { e.preventDefault(); to.focus(); }
