@@ -1,0 +1,136 @@
+"""New contract papers, prices and letters start closed: only an administrator opens them (owner, 25 Dec 2026).
+
+WHEN. When a paper that came in on or after `RULE_FROM` (UTC) has been read and its kind is known, and again when its role is set later.
+Until it is read, the teams its uploader chose can open it. A paper that was in the library before is the administrator's own decision
+and is never touched here; nor is a new part of a file that was here before.
+
+WHAT. The kind of the one decision every page uses (`document_register_list.kinds_among`): "contract" (the agreement, its schedules and
+prices), or a letter. Drawings, datasheets, standards, technical queries and CFCs keep the teams their uploader chose. A paper whose
+name and pages do not say that it is a price or a contract paper is not recognised.
+
+A PERSON'S WORD STANDS, PER TEAM. A team an administrator opened the paper to by hand, or its merged file, or another part of that file,
+keeps it. A paper opened for one person says nothing about a team.
+
+ONLY NARROWER. It takes team rows away and never writes one; the administrator's own row stays. A part of a merged file cannot be closed
+alone, because the whole file would still show its pages: the file closes, and the triggers on `document_role_access` close its parts.
+A merged file that repeats such a paper already held closes too.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+
+from .config import settings
+from .db import connect
+
+log = logging.getLogger(__name__)
+
+RULE_FROM = "2026-12-25T12:00:00"
+#: The register's kinds that are letters: a letter, and an inquiry that is answered by one.
+_LETTERS = frozenset({"letter", "iq"})
+
+
+def _wants_admin(conn, document_id: str) -> str | None:
+    """Why this paper is an administrator's alone ("contract", "letter"), or None."""
+    from . import document_register_list
+
+    one = {document_id}
+    if document_register_list.kinds_among(one, one).get(document_id) == "contract":
+        return "contract"
+    row = conn.execute(
+        "SELECT register_kind FROM document_classification WHERE document_id = ?",
+        (document_id,),
+    ).fetchone()
+    if row is not None and row["register_kind"] in _LETTERS:
+        return "letter"
+    held = conn.execute(
+        "SELECT DISTINCT duplicate_of FROM merged_pdf_parts WHERE parent_id = ? AND state = 'duplicate' AND duplicate_of IS NOT NULL",
+        (document_id,),
+    ).fetchall()
+    return next(
+        (w for (h,) in held if h != document_id and (w := _wants_admin(conn, h))), None
+    )
+
+
+def _files_above(conn, document_id: str) -> list[str]:
+    """The merged files this paper is a part of, the outermost last."""
+    out = [document_id]
+    while (
+        row := conn.execute(
+            "SELECT parent_id FROM merged_pdf_parts WHERE child_id = ? AND state = 'written'",
+            (out[-1],),
+        ).fetchone()
+    ) and row["parent_id"] not in out:
+        out.append(row["parent_id"])
+    return out[1:]
+
+
+def _opened_by_hand(conn, outermost: str) -> set[str]:
+    """The teams whose newest word from an administrator on this file, or on any part of it, is "open"."""
+    rows = conn.execute(
+        "WITH RECURSIVE tree(id) AS (SELECT ? UNION SELECT p.child_id FROM merged_pdf_parts p JOIN tree t ON p.parent_id = t.id "
+        "WHERE p.state = 'written' AND p.child_id IS NOT NULL) "
+        "SELECT detail, action, MAX(id) FROM audit_events WHERE action IN ('admin_grant', 'admin_revoke') "
+        "AND resource_id IN (SELECT id FROM tree) GROUP BY resource_id, detail",
+        (outermost,),
+    )
+    return {r["detail"] for r in rows if r["action"] == "admin_grant"}
+
+
+def on_indexed(document_id: str) -> None:
+    """The ingestion worker's hook, after the register has read the paper. It never raises: a failure is logged as an error, because the
+    paper then stays open to the teams its uploader chose."""
+    if not settings.contract_papers_admin_only:
+        return
+    try:
+        close_if_new(document_id)
+    except Exception:
+        log.exception("a new paper could not be closed to the teams: %s", document_id)
+
+
+def close_if_new(document_id: str) -> int:
+    """How many papers were closed to a team or more."""
+    from . import admin
+
+    conn = connect()
+    papers = [*_files_above(conn, document_id)[::-1], document_id]
+    rows = conn.execute(
+        "SELECT d.uploaded_at FROM documents d WHERE d.id IN (SELECT value FROM json_each(?))",
+        (json.dumps(papers),),
+    ).fetchall()
+    if len(rows) < len(papers) or any(
+        str(r["uploaded_at"] or "") < RULE_FROM for r in rows
+    ):
+        return 0
+    own = conn.execute(
+        "SELECT indexed_at, (SELECT m.finished_at FROM merged_pdf_plans m WHERE m.document_id = documents.id) AS split_at "
+        "FROM documents WHERE id = ?",
+        (document_id,),
+    ).fetchone()
+    if not (own["indexed_at"] or own["split_at"]):
+        return 0  # not read yet: its pages may still say what it is, and the end of the reading asks again
+    why = _wants_admin(conn, document_id)
+    if why is None:
+        return 0
+    closed = 0
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        keep = json.dumps(sorted(_opened_by_hand(conn, papers[0])))
+        for paper in papers:
+            taken = conn.execute(
+                "DELETE FROM document_role_access WHERE document_id = ? AND permission = 'read' AND role_id IN "
+                "(SELECT id FROM roles WHERE kind = 'discipline' AND name NOT IN (SELECT value FROM json_each(?)))",
+                (paper, keep),
+            ).rowcount
+            if taken:
+                closed += 1
+                admin._audit(
+                    "paper_starts_closed",
+                    None,
+                    "document",
+                    paper,
+                    detail=why,
+                    conn=conn,
+                )
+    return closed

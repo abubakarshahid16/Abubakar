@@ -4513,6 +4513,14 @@ class AdminGrantList(ListPage):
     documents: list[AdminGrantDocument]
 
 
+class AdminStillShownIn(BaseModel):
+    """A merged file that stays open and still shows the pages of papers just closed."""
+
+    document_id: str
+    filename: str
+    papers: int
+
+
 class AdminAccessChanged(BaseModel):
     """What one change of access did. `changed` can be more than `documents`: the parts of a merged file follow their file."""
 
@@ -4521,6 +4529,7 @@ class AdminAccessChanged(BaseModel):
     open: bool
     discipline: str | None = None
     user_id: str | None = None
+    still_shown_in: list[AdminStillShownIn] = []
 
 
 class AdminUserTeams(BaseModel):

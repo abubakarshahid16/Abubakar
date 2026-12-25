@@ -344,6 +344,7 @@ export interface AdminViewProps {
   onChangeAccess?: (body: AccessChangeRequest) => void;
   /** What the last change of many papers did. */
   accessDone?: string | null;
+  accessStill?: { document_ids: string[]; words: string; close: () => void } | null;
   onSetTeams?: (userId: string, teams: string[]) => void;
   onRetry: () => void;
   /** A row-level action in flight, so the row it belongs to can say so. */
@@ -388,6 +389,7 @@ export function AdminView(props: AdminViewProps) {
     onRevoke,
     onChangeAccess,
     accessDone = null,
+    accessStill = null,
     onSetTeams,
     onRetry,
     busyKey,
@@ -689,7 +691,7 @@ export function AdminView(props: AdminViewProps) {
           </div>
           {onChangeAccess && grantMatches.length > 0 && (
             <ManyPapers matches={grantMatches} chosen={grantKind !== "" || grantQuery.trim() !== ""} teams={disciplineNames} users={users ?? []}
-              busy={busyKey === "access"} done={accessDone} onChange={onChangeAccess} />
+              busy={busyKey === "access"} done={accessDone} still={accessStill} onChange={onChangeAccess} />
           )}
           {grantMatches.length === 0 && (
             <p className="text-sm text-slateish-400">No document matches that search.</p>

@@ -299,3 +299,29 @@ def test_a_change_of_teams_and_a_paper_named_twice_are_recorded_once(
         ("admin_grant", papers[0], "Civil Engineering"),
         ("admin_user_teams", world["plain"], "Civil Engineering"),
     ]
+
+
+def test_closing_a_part_names_the_merged_file_that_still_shows_it(
+    client, world, papers
+):  # noqa: F811
+    from tests.test_admin_only_papers import put_together
+
+    boss, (whole, one, two) = auth_headers(world["admin"]), papers
+    put_together(whole, one, two)
+    ask = lambda ids, opens: call(
+        client,
+        "PUT",
+        PUT,
+        {"document_ids": ids, "discipline": "Mechanical", "open": opens},
+        boss,
+    ).json()  # noqa: E731
+    ask([whole], True)
+    said = ask([one, two], False)
+    assert said["still_shown_in"] == [
+        {"document_id": whole, "filename": "paper two.pdf", "papers": 2}
+    ]
+    assert ask([whole], False)["still_shown_in"] == []
+    assert _reads(world["plain"]) == {"doc_1"}
+    ask([one], True)  # one part alone, then the file is closed: the part closes with it
+    assert ask([whole], False)["changed"] == 1
+    assert _reads(world["plain"]) == {"doc_1"}

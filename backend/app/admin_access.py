@@ -69,6 +69,26 @@ def _own_role(conn, user_id: str, actor_id: str | None) -> str:
     return role
 
 
+_PARTS = (
+    "WITH RECURSIVE tree(id) AS (SELECT value FROM json_each(?) UNION SELECT p.child_id FROM merged_pdf_parts p "
+    "JOIN tree t ON p.parent_id = t.id WHERE p.state = 'written' AND p.child_id IS NOT NULL) SELECT id FROM tree"
+)
+
+
+def _still_shown_in(conn, role: str, ids: list[str]) -> list[dict[str, Any]]:
+    """The merged files that are still open to this team or person and show the pages of papers just closed."""
+    rows = conn.execute(
+        "WITH RECURSIVE up(paper, file) AS (SELECT p.child_id, p.parent_id FROM merged_pdf_parts p "
+        "WHERE p.state = 'written' AND p.child_id IN (SELECT value FROM json_each(?)) "
+        "UNION SELECT u.paper, p.parent_id FROM up u JOIN merged_pdf_parts p ON p.child_id = u.file AND p.state = 'written') "
+        "SELECT d.id AS document_id, d.filename, COUNT(DISTINCT u.paper) AS papers FROM up u JOIN documents d ON d.id = u.file "
+        "JOIN document_role_access a ON a.document_id = d.id AND a.role_id = ? AND a.permission = 'read' "
+        "GROUP BY d.id ORDER BY papers DESC, d.filename",
+        (json.dumps(ids), role),
+    )
+    return [dict(r) for r in rows]
+
+
 def change(body: AccessChange, actor: dict | None) -> dict[str, Any]:
     """Every paper of the list, for one team or one person. `changed` counts the access lines that really changed, the parts of a merged
     file among them: a part is never open wider than its file, so it follows (the triggers on `document_role_access`)."""
@@ -113,9 +133,11 @@ def change(body: AccessChange, actor: dict | None) -> dict[str, Any]:
             )
         else:
             conn.execute(
-                "DELETE FROM document_role_access WHERE role_id = ? AND permission = 'read' AND document_id IN (SELECT value FROM json_each(?))",
+                "DELETE FROM document_role_access WHERE role_id = ? AND permission = 'read' "
+                f"AND document_id IN ({_PARTS})",  # a part opened alone closes with its file too
                 (role, listed),
             )
+        still = [] if body.open else _still_shown_in(conn, role, ids)
         after = conn.execute(count, (role,)).fetchone()[0]
         for document_id in ids:
             admin._audit(
@@ -130,6 +152,7 @@ def change(body: AccessChange, actor: dict | None) -> dict[str, Any]:
         "documents": len(ids),
         "changed": abs(after - before),
         "open": body.open,
+        "still_shown_in": still,
         "discipline": team["name"] if team else None,
         "user_id": person["id"] if person else None,
     }

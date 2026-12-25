@@ -24,7 +24,7 @@ function openTo(d: AdminGrantDocument, who: string): boolean {
   return who.startsWith("team:") ? d.disciplines.includes(who.slice(5)) : (d.people ?? []).includes(who.slice(7));
 }
 
-export function ManyPapers({ matches, chosen, teams, users, busy, done, onChange }: {
+export function ManyPapers({ matches, chosen, teams, users, busy, done, still = null, onChange }: {
   matches: AdminGrantDocument[];
   /** a kind or a search is set: without one, the action would be on the whole library */
   chosen: boolean;
@@ -32,6 +32,8 @@ export function ManyPapers({ matches, chosen, teams, users, busy, done, onChange
   users: AdminUser[];
   busy: boolean;
   done: string | null;
+  /** the last closing left these merged files open: they still show the closed papers' pages */
+  still?: { document_ids: string[]; words: string; close: () => void } | null;
   onChange: (body: AccessChangeRequest) => void;
 }) {
   const [who, setWho] = useState("");
@@ -70,6 +72,13 @@ export function ManyPapers({ matches, chosen, teams, users, busy, done, onChange
           <DangerAction label={`Close ${papers(open.length)}`} confirmLabel="Close" question={`Close ${papers(open.length)} to ${name}?`} busy={busy} onConfirm={() => send(open, false)} />
         )}
       </div>
+      {still && (
+        <div className="flex flex-wrap items-center gap-3 text-sm text-warn-500" data-testid="admin-still-shown">
+          <span>{still.words}</span>
+          <DangerAction label={still.document_ids.length === 1 ? "Close that file too" : `Close those ${still.document_ids.length} files too`} confirmLabel="Close"
+            question="All papers inside close with it. Close it?" busy={busy} onConfirm={still.close} />
+        </div>
+      )}
       {chosen && staysOpen && <p className="text-sm text-slateish-200" data-testid="admin-stays-open">{staysOpen}</p>}
       <p className="text-xs text-slateish-400" role="status">
         {done ?? (chosen ? "An administrator always opens every paper. When a merged file closes, its parts close with it." : "Choose a kind or search first. The change then applies to every paper found.")}

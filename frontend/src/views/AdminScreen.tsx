@@ -303,11 +303,13 @@ export function AdminScreen({
   );
 
   const [accessDone, setAccessDone] = useState<string | null>(null);
+  const [accessStill, setAccessStill] = useState<{ request: AccessChangeRequest; words: string } | null>(null);
   const changeAccess = useCallback(
     async (body: AccessChangeRequest) => {
       if (!api.changeAccess) return;
       setBusyKey("access");
       setAccessDone(null);
+      setAccessStill(null);
       const r = await api.changeAccess(body);
       setBusyKey(null);
       if (!r.ok) {
@@ -316,6 +318,14 @@ export function AdminScreen({
       }
       const more = r.data.changed - r.data.documents;
       setAccessDone(`${r.data.documents.toLocaleString()} ${r.data.documents === 1 ? "paper" : "papers"} ${r.data.open ? "opened" : "closed"}${more > 0 ? `, and ${more.toLocaleString()} parts of merged files with them` : ""}.`);
+      const files = r.data.still_shown_in ?? [];
+      if (files.length > 0) {
+        const inside = files.slice(0, 3).map((f) => `${f.papers.toLocaleString()} in "${f.filename}"`).join(", ");
+        setAccessStill({
+          request: { ...body, document_ids: files.map((f) => f.document_id) },
+          words: `Some of these papers can still be read inside a merged file that is open: ${inside}${files.length > 3 ? ` and ${files.length - 3} more files` : ""}.`,
+        });
+      }
       await load();
     },
     [api, load],
@@ -354,6 +364,7 @@ export function AdminScreen({
       onRevoke={(body) => void changeGrant(body, false)}
       onChangeAccess={(body) => void changeAccess(body)}
       accessDone={accessDone}
+      accessStill={accessStill && { document_ids: accessStill.request.document_ids, words: accessStill.words, close: () => void changeAccess(accessStill.request) }}
       onSetTeams={(id, teams) => void setTeams(id, teams)}
       onRetry={() => void load()}
       busyKey={busyKey}

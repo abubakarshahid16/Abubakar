@@ -100,6 +100,8 @@ export interface AccessChangeResult {
   open: boolean;
   discipline: string | null;
   user_id: string | null;
+  /** Merged files that stay open and still show pages of the papers just closed. */
+  still_shown_in?: { document_id: string; filename: string; papers: number }[];
 }
 
 export interface AdminGrantList {

@@ -1,0 +1,234 @@
+"""New contract papers, prices and letters start closed to the teams (owner, 25 Dec 2026)."""
+
+from __future__ import annotations
+
+import pytest
+
+from app import access, admin, admin_access, admin_only_papers, classification, db
+from app.config import settings
+from tests.test_admin import grant_row, make_document, make_user, temp_storage, world  # noqa: F401
+
+NEW, OLD = "2026-12-26T08:00:00+00:00", "2026-12-20T08:00:00+00:00"
+
+
+def _paper(
+    doc: str,
+    name: str,
+    *,
+    kind: str | None = None,
+    role: str | None = None,
+    came: str = NEW,
+) -> str:
+    make_document(doc, name)
+    conn = db.connect()
+    with conn:
+        conn.execute(
+            "UPDATE documents SET uploaded_at = ?, indexed_at = ? WHERE id = ?",
+            (came, came, doc),
+        )
+        conn.execute(
+            "INSERT OR REPLACE INTO document_classification (document_id, document_role, register_kind, suggested_by) VALUES (?, ?, ?, 'test')",
+            (doc, role, kind),
+        )
+    grant_row(doc, "Mechanical")
+    grant_row(doc, "admin")
+    return doc
+
+
+def _open(user: str, doc: str) -> bool:
+    return access.scope_for_user(user).may_read(doc)
+
+
+@pytest.mark.parametrize(
+    ("name", "kind", "role", "closed"),
+    [
+        ("Schedule C - Contract Price - Rev 07.pdf", None, "CONTRACT_DOCUMENT", True),
+        ("Example Letter 0001.pdf", "letter", None, True),
+        ("Example inquiry 0001.pdf", "iq", None, True),
+        ("Example query 0001.pdf", "tq", None, False),
+        ("123456A-9999-PDS-9999-0001_00.pdf", "contract", "CONTRACT_DOCUMENT", False),
+        ("Example standard.pdf", "standard", "COMPANY_STANDARD", False),
+    ],
+)
+def test_only_contract_papers_and_letters_start_closed(world, name, kind, role, closed):  # noqa: F811
+    doc = _paper("doc_new", name, kind=kind, role=role)
+    admin_only_papers.on_indexed(doc)
+    assert _open(world["plain"], doc) is not closed
+    assert _open(world["admin"], doc)
+
+
+def test_a_paper_that_was_here_before_is_not_touched(world):  # noqa: F811
+    doc = _paper("doc_old", "Example Letter 0002.pdf", kind="letter", came=OLD)
+    admin_only_papers.on_indexed(doc)
+    assert _open(world["plain"], doc)
+
+
+def test_a_paper_the_administrator_opened_stays_open_when_it_is_read_again(world):  # noqa: F811
+    doc = _paper("doc_new", "Example Letter 0003.pdf", kind="letter")
+    admin_only_papers.on_indexed(doc)
+    assert not _open(world["plain"], doc)
+    admin.grant(
+        admin.GrantRequest(document_id=doc, discipline="Mechanical"),
+        {"id": world["admin"], "email": "boss@example.com"},
+    )
+    admin_only_papers.on_indexed(doc)
+    assert _open(world["plain"], doc)
+
+
+def put_together(whole: str, *parts: str, state: str = "written") -> None:
+    """The papers become the parts of one merged file (`state` "duplicate": it repeats papers that are held)."""
+    conn = db.connect()
+    with conn:
+        for n, part in enumerate(parts, 1):
+            conn.execute(
+                "INSERT INTO merged_pdf_parts (parent_id, part_no, first_page, last_page, method, title, state, child_id, duplicate_of) "
+                "VALUES (?, ?, ?, ?, 'test', 'part', ?, ?, ?)",
+                (
+                    whole,
+                    n,
+                    n,
+                    n,
+                    state,
+                    part if state == "written" else None,
+                    None if state == "written" else part,
+                ),
+            )
+
+
+def _by_hand(world, doc: str, team: str = "Mechanical") -> None:  # noqa: F811
+    admin.grant(
+        admin.GrantRequest(document_id=doc, discipline=team),
+        {"id": world["admin"], "email": "boss@example.com"},
+    )
+
+
+def test_a_letter_inside_a_merged_file_closes_the_file_too(world):  # noqa: F811
+    whole = _paper("doc_whole", "merged.pdf")
+    letter = _paper("doc_letter", "Example Letter 0004.pdf", kind="letter")
+    query = _paper("doc_query", "Example query.pdf", kind="tq")
+    put_together(whole, letter, query)
+    admin_only_papers.on_indexed(letter)
+    assert not any(_open(world["plain"], d) for d in (whole, letter, query))
+    assert all(_open(world["admin"], d) for d in (whole, letter, query))
+    said = (
+        db.connect()
+        .execute(
+            "SELECT resource_id, detail FROM audit_events WHERE action = 'paper_starts_closed'"
+        )
+        .fetchall()
+    )
+    assert [tuple(r) for r in said] == [(whole, "letter")]
+
+
+def test_a_new_part_of_a_file_that_was_here_before_changes_nothing(world):  # noqa: F811
+    whole = _paper("doc_whole", "merged.pdf", came=OLD)
+    letter = _paper("doc_letter", "Example Letter 0004.pdf", kind="letter")
+    query = _paper("doc_query", "Example query.pdf", kind="tq", came=OLD)
+    put_together(whole, letter, query)
+    admin_only_papers.on_indexed(letter)
+    assert all(_open(world["plain"], d) for d in (whole, letter, query))
+
+
+@pytest.mark.parametrize("opened", ["doc_whole", "doc_query", "doc_letter"])
+def test_what_an_administrator_opened_stays_open_with_its_file(world, opened):  # noqa: F811
+    papers = [
+        _paper("doc_whole", "merged.pdf"),
+        _paper("doc_letter", "Example Letter.pdf", kind="letter"),
+        _paper("doc_query", "Example query.pdf", kind="tq"),
+    ]
+    put_together(*papers)
+    _by_hand(world, opened)
+    admin_only_papers.on_indexed("doc_letter")
+    assert all(_open(world["plain"], d) for d in papers)
+
+
+def test_the_administrators_word_is_per_team_and_the_newest_counts(world):  # noqa: F811
+    doc = _paper("doc_new", "Example Letter 0006.pdf", kind="letter")
+    _by_hand(world, doc, "Civil Engineering")
+    admin_access.change(
+        admin_access.AccessChange(
+            document_ids=[doc], user_id=world["plain"], open=True
+        ),
+        None,
+    )
+    admin_only_papers.on_indexed(doc)
+    assert access.disciplines_for(doc) == [
+        "Civil Engineering"
+    ]  # Mechanical was the uploader's choice only
+    assert _open(world["plain"], doc)  # opened for this person by name
+    actor = {"id": world["admin"], "email": "boss@example.com"}
+    admin.revoke_grant(
+        admin.GrantRequest(document_id=doc, discipline="Civil Engineering"), actor
+    )
+    grant_row(doc, "Civil Engineering")
+    admin_only_papers.on_indexed(doc)
+    assert access.disciplines_for(doc) == []
+
+
+def test_a_new_file_that_repeats_a_held_letter_closes(world):  # noqa: F811
+    whole = _paper("doc_whole", "merged.pdf")
+    held = _paper("doc_letter", "Example Letter 0004.pdf", kind="letter", came=OLD)
+    put_together(whole, held, state="duplicate")
+    admin_only_papers.on_indexed(whole)
+    assert not _open(world["plain"], whole)
+    assert _open(world["plain"], held)  # it was here before
+
+
+def test_a_role_set_after_the_reading_closes_the_paper(world):  # noqa: F811
+    doc = _paper("doc_new", "Volume 3 part 2.pdf")
+    admin_only_papers.on_indexed(doc)
+    assert _open(world["plain"], doc)
+    assert classification.set_role(doc, "CONTRACT_DOCUMENT", only_if_unset=False)
+    assert not _open(world["plain"], doc)
+
+
+def test_a_paper_that_is_not_read_yet_waits(world):  # noqa: F811
+    doc = _paper("doc_new", "Example Letter 0007.pdf", kind="letter")
+    with db.connect() as conn:
+        conn.execute("UPDATE documents SET indexed_at = NULL WHERE id = ?", (doc,))
+    admin_only_papers.on_indexed(doc)
+    assert _open(world["plain"], doc)
+
+
+@pytest.mark.parametrize("passages", [0, 1])
+def test_the_end_of_the_reading_closes_a_letter_known_by_its_name(world, passages):  # noqa: F811
+    from app import ingest, states
+
+    doc = _paper("doc_new", "Example Letter 0008.pdf")
+    with db.connect() as conn:
+        conn.execute(
+            "DELETE FROM document_classification WHERE document_id = ?", (doc,)
+        )
+        conn.execute("DELETE FROM chunks WHERE document_id = ?", (doc,))
+        conn.execute(
+            "UPDATE documents SET status = ?, chunk_count = 0, embedded_count = 0, indexed_at = NULL WHERE id = ?",
+            (states.PARTIALLY_SEARCHABLE, doc),
+        )
+    worker = ingest.IngestionWorker()
+    if passages:  # one passage with its vector: the ordinary ending
+        worker._recount_embedded = lambda _doc: None
+        with db.connect() as conn:
+            conn.execute(
+                "UPDATE documents SET chunk_count = 1, embedded_count = 1 WHERE id = ?",
+                (doc,),
+            )
+    worker._finish_if_embedded(doc)
+    assert (
+        db.connect()
+        .execute("SELECT indexed_at FROM documents WHERE id = ?", (doc,))
+        .fetchone()[0]
+    )
+    assert not _open(world["plain"], doc)
+
+
+def test_the_switch_turns_it_off_and_a_failure_never_stops_the_reading(
+    world, monkeypatch, caplog
+):  # noqa: F811
+    doc = _paper("doc_new", "Example Letter 0005.pdf", kind="letter")
+    monkeypatch.setattr(settings, "contract_papers_admin_only", False)
+    admin_only_papers.on_indexed(doc)
+    assert _open(world["plain"], doc)
+    monkeypatch.setattr(settings, "contract_papers_admin_only", True)
+    monkeypatch.setattr(admin_only_papers, "_wants_admin", lambda *_: 1 / 0)
+    admin_only_papers.on_indexed(doc)
+    assert "could not be closed" in caplog.text
