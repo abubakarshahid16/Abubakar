@@ -33,7 +33,7 @@ it("four figures, each with the parts that open its own list", () => {
 
 it("no figure is made up where nothing is known", () => {
   const [late, soon, engineer] = standing(work(kind("TQ")), TODAY);
-  expect([late.none, soon.none, late.change, soon.change, engineer.change]).toEqual(["none that the app knows of", "none with a known date", undefined, undefined, undefined]);
+  expect([late.change, soon.change, engineer.change]).toEqual([undefined, undefined, undefined]);
   // a server from before the days are sent: the week still counts
   expect(standing(work(kind("CFC", { soon: { app: 1, engineer: 2, send: 0, first: TODAY } })), TODAY)[1].value).toBe(3);
 });

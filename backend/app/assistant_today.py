@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -59,7 +60,17 @@ class Fixed:
 
 #: How many new papers are named to the reader; the others are counted.
 NEW_NAMED = 30
-LOOK_FOR = """Look for what matters to KJO's business in the questions, letters and papers: extra cost, a delay, a claim, money or time KJO can save. Begin with what is new or changed since the last reading, when that decides something; say in "why" what changed. In each card the tag names who acts (a role, never a person's name)."""
+CARD_FORM = """Everything is judged by KJO's interest: money KJO can lose, money KJO can save or claim, what can delay the project, and a right of KJO that runs out. Give each card these more fields:
+- "side": the one of these it is about most: "lose", "save", "delay" or "right".
+- "short": one sentence of at most 16 words with what KJO loses or gains by it, never what the app counts.
+- "do": one sentence of at most 16 words with the next step and its date when there is one.
+- "save": one sentence of at most 16 words with what KJO can save or claim in the same matter (less work, a credit, a cost the contractor must carry), only when a paper or the contractor's own words say so; else empty.
+- "sum": the one amount this matter is about, only the figure with its currency as a line you quote for this card prints it; empty when no paper names it. Never an amount you worked out.
+All of them are as careful as the text and say nothing that the papers do not say; the rules for the text hold for them too. Never say that the app saved money. Look for a saving as hard as for a loss, but name none that no paper shows."""
+LOOK_FOR = """Look for what matters to KJO's business in the questions, letters and papers: extra cost, a delay, a claim, money or time KJO can save. Begin with what is new or changed since the last reading, when that decides something; say in "why" what changed. In each card the tag names who acts (a role, never a person's name).
+The first reader is a manager who has never seen the project, so every card can be explained to another person in one sentence. One card, one matter: what belongs to the same matter stands in one card, and two cards never rest on the same question. The title is the step to take, in at most six plain words, without a code.
+There is one order: the first card is the matter that "decide" and the headline speak of, and they name no other step beside it.
+""" + CARD_FORM
 
 
 def since(scope: AccessScope, about: Fixed) -> dict[str, Any] | None:
@@ -194,9 +205,44 @@ def _papers(card: dict[str, Any], analysis: dict[str, Any]) -> list[dict[str, An
 def _answered(card: dict[str, Any]) -> list[str]:
     """The questions a card speaks of that KJO has answered already: said on the card, whatever its words advise."""
     if "answered" in card:  # a reading of the morning of 25 Dec 2026 kept too many: only what the card shows counts
-        seen = {*(q["ref"] for q in card["questions"]), *chat_analyst.named_in(f"{card['title']} {card.get('text') or ''} {card.get('tag') or ''} {card.get('short') or ''} {card.get('do') or ''}")}
+        seen = {*(q["ref"] for q in card["questions"]), *chat_analyst.named_in(f"{card['title']} {card.get('text') or ''} {card.get('tag') or ''} {card.get('short') or ''} {card.get('do') or ''} {card.get('save') or ''}")}
         return [s for s in card["answered"] if s.upper() in {n.upper() for n in seen}]  # `named_in` writes in capitals
     return sorted(q["ref"] for q in card["questions"] if q.get("status") in chat_analyst.ANSWERED)  # a reading made before the card kept them
+
+
+#: One printed amount with its currency before or after it. Another currency or a range is refused. No pattern knows every way
+#: to print an amount (three reviews, 25 Dec 2026), so the screen says that the AI read it there, never that code vouches for it.
+_COIN = r"(?:US\s?\$|USD|\$|SAR|SR|KWD|KD|EUR|€)"
+_FIGURE = rf"(?:\d{{1,3}}(?:,\d{{3}})+|\d+)(?:\.\d+)?(?![.,]?\d)(?:[\s-]*(?:thousand|[mbt]r?illions?|mn|mm|m|k|bn|tn|lakh|crore)\b)?(?![ ]*(?:-|\u2013|to\b)?[ ]*(?:{_COIN}\s?)?\d)(?![a-z%])"
+_AMOUNT = re.compile(rf"(?<!\w){_COIN}\s?{_FIGURE}|(?<![\w.,])(?<!\d )(?<!\d to ){_FIGURE}\s?{_COIN}(?!\w)", re.I)
+_SAME_COIN = {"US$": "USD", "$": "USD", "SR": "SAR", "KD": "KWD", "€": "EUR"}
+_SAME_WORD = {"mn": "million", "mm": "million", "m": "million", "k": "thousand", "bn": "billion", "tn": "trillion"}
+
+
+def _amount(printed: str) -> tuple[str, str, str]:
+    """Currency, figure and scale of one printed amount, however it is written: "US$ 2,500.00" is "USD 2500"."""
+    coin = re.search(_COIN, printed, re.I)[0]
+    rest = printed.replace(coin, "").replace(",", "").lower()
+    figure = re.search(r"\d+(?:\.\d+)?", rest)[0]
+    word = rest.replace(figure, "").strip().removesuffix("s")
+    coin = re.sub(r"\s", "", coin.upper())
+    return _SAME_COIN.get(coin, coin), figure.rstrip("0").rstrip(".") if "." in figure else figure, _SAME_WORD.get(word, word)
+
+
+def _sum(card: dict[str, Any], analysis: dict[str, Any]) -> str | None:
+    """The amount a card names, only when it is one amount and nothing else, and a quote of the card, found on its page, prints that same amount."""
+    said = (card.get("sum") or "").strip().removesuffix(".")
+    if not card["proven"] or not _AMOUNT.fullmatch(said):
+        return None
+    behind = [e["quote"] for e in analysis["evidence"] if e["found"] and e.get("quote") and e["n"] in (card.get("sources") or [])]
+    return said if any(_amount(said) == _amount(m[0]) for q in behind for m in _AMOUNT.finditer(q)) else None
+
+
+def _about(scope: AccessScope, ids: set[str]) -> dict[str, str]:
+    """{question id: what it is about}, as its own page says it: a number alone says nothing to a manager."""
+    from . import chat_queries
+
+    return chat_queries._titles([r for r in chat_queries._rows(scope.user_id, scope.is_admin, scope.readable_with_attachments) if r.row["id"] in ids])
 
 
 def shown(scope: AccessScope, about: Fixed = TODAY) -> dict[str, Any]:
@@ -218,13 +264,14 @@ def shown(scope: AccessScope, about: Fixed = TODAY) -> dict[str, Any]:
     whole = not changed
     doubtful = [*analysis["unchecked"], *analysis["uncounted"]]
     settled = [s for s in analysis["settled"] if s not in changed]
+    about_words = _about(scope, {q["id"] for c in cards for q in c["questions"]})
     since = sum(now.get(i) != stamp for i, stamp in stood.items()) + sum(i not in stood for i in now)
     return out | {
         "state": "ready", "made_at": made_at, "dropped": len(analysis["cards"]) - len(cards),
-        "cards": [{k: c[k] for k in ("title", "text", "tone", "questions", "proven")} | {"tag": c.get("tag"), "short": c.get("short") or None, "do": c.get("do") or None, "papers": _papers(c, analysis), "answered": _answered(c)} for c in cards],
+        "cards": [{k: c[k] for k in ("title", "text", "tone", "proven")} | {"questions": [q | {"about": about_words.get(q["id"]) or None} for q in c["questions"]], "tag": c.get("tag"), "short": c.get("short") or None, "do": c.get("do") or None, "side": c.get("side") or None, "save": c.get("save") or None, "sum": _sum(c, analysis), "papers": _papers(c, analysis), "answered": _answered(c)} for c in cards],
         "headline": analysis["headline"] if whole else None, "decide": analysis["decide"] if whole and analysis["decide"]["what"] else None,
         "against": (analysis["against"] or None) if whole else None, "limits": (analysis["limits"] or None) if whole else None,
         "note": " ".join(p for p in (
-            None if whole else CHANGED, f"{since} contractor question{' has' if since == 1 else 's have'} changed or come in since." if since else None, f"Not proven, check before using: {', '.join(doubtful)}." if doubtful else None,
+            None if whole else CHANGED, f"{since} contractor question{' has' if since == 1 else 's have'} changed or come in since this reading." if since else None, f"Not proven, check before using: {', '.join(doubtful)}." if doubtful else None,
             f"Already approved, sent, closed or answered by a KJO reply on record: {', '.join(settled)}." if settled else None, about.label, analysis.get("check_first") if about.label == chat_analyst.LABEL else None) if p),
     }  # fmt: skip

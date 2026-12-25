@@ -170,7 +170,7 @@ def test_t4_a_question_behind_the_evidence_or_left_out_of_a_group_counts_too(mon
         conn.execute("UPDATE technical_queries SET status='approved' WHERE id='q02'")
     got = client.get("/api/assistant/today").json()
     assert [c["title"] for c in got["cards"]] == ["Coating"] and got["headline"] is None
-    assert "1 contractor question has changed or come in since." in got["note"]
+    assert "1 contractor question has changed or come in since this reading." in got["note"]
     with db.connect() as conn:
         conn.execute("UPDATE technical_queries SET status='approved' WHERE id='q01'")
     assert client.get("/api/assistant/today").json()["cards"] == []
@@ -204,7 +204,7 @@ def test_t4_a_question_the_answer_does_not_name_leaves_it_standing(monkeypatch, 
     with db.connect() as conn:
         conn.execute("UPDATE technical_queries SET status='approved' WHERE id='q03'")
     got = client.get("/api/assistant/today").json()
-    assert got["headline"] and len(got["cards"]) == 2 and "1 contractor question has changed or come in since." in got["note"]
+    assert got["headline"] and len(got["cards"]) == 2 and "1 contractor question has changed or come in since this reading." in got["note"]
 
 
 @pytest.mark.parametrize("stored", ("with the card's own list", "an older reading"))
@@ -246,6 +246,30 @@ def test_t10_the_two_short_lines_reach_the_screen_and_are_checked_like_the_text(
     assert [(c["short"], c["do"]) for c in got["cards"]] == [(card["short"], card["do"]), (None, None)]
     assert "7,777" in got["note"]  # no page prints it: said as not proven
     assert assistant_today._answered({"title": "A", "text": None, "do": card["do"], "questions": [], "answered": ["TQ-9051"]}) == ["TQ-9051"]
+
+
+def test_t10_what_a_card_is_about_for_kjo_and_a_sum_only_when_proven(monkeypatch, client):
+    """Loss, saving, delay or a right (owner, 25 Dec 2026: KJO's benefit); a sum that code did not find on a page is not named as one."""
+    first = SAID["cards"][0] | {"side": "lose", "save": "Our reply to TQ-9051 may bring a credit.", "sum": "US$ 7,777"}
+    says(monkeypatch, SAID_TODAY | {"cards": [first, SAID_TODAY["cards"][1] | {"side": "a side nobody asked for"}]})
+    press(client)
+    got = client.get("/api/assistant/today").json()
+    assert [(c["side"], c["save"], c["sum"]) for c in got["cards"]] == [("lose", first["save"], None), (None, None, None)] and "7,777" in got["note"]
+    assert got["cards"][0]["questions"][0]["about"]  # its subject, not only its number
+
+
+@pytest.mark.parametrize(("said", "printed", "shown"), [
+    ("US$ 500", "The sum is USD 500.00.", True), ("USD 1,500", "It pays 1500 US$ once.", True), ("$2.5 million", "at most US$ 2.5 million", True), ("EUR 5 mn", "EUR 5 millions", True), ("500 USD", "limited to 500 USD", True), ("US$ 500", "from day 5 US$ 500\n2. Next", True),
+    ("US$ 5 million", "US$ 5", False), ("US$ 50", "US$ 500", False), ("SAR 500", "US$ 500", False), ("US$ 500", "within 500 days", False), ("AED 500", "AED 500", False), ("GBP 500", "JPY 500", False),
+    ("USD 5", "USD 5 trillion", False), ("USD 5", "USD 5 MM", False), ("EUR 1,5 million", "EUR 15 million", False), ("USD 100 per day, capped at 10%", "USD 100", False), ("30 days", "30 days", False),
+    ("USD 5", "USD 5 to 10 million", False), ("USD 5", "USD 5 to USD 10", False), ("10 USD", "5 to 10 USD", False), ("USD 5", "USD 5-million", False), ("USD 5", "USD 5 000 000", False), ("500 USD", "2 500 USD", False), ("a large amount", "a large amount", False), (None, "US$ 5", False),
+])  # fmt: skip
+def test_t10_a_sum_stands_only_as_a_found_quote_of_the_card_prints_it(said, printed, shown):
+    """Another unit, currency or way of writing is no proof; nor is a quote of another card, or one that was not found."""
+    card = {"proven": True, "sum": said, "sources": [1]}
+    quote = {"n": 1, "found": True, "quote": printed}
+    assert assistant_today._sum(card, {"evidence": [quote]}) == (said if shown else None)
+    assert [assistant_today._sum(c, {"evidence": [q]}) for c, q in ((card | {"proven": False}, quote), (card, quote | {"found": False}), (card, quote | {"n": 2}))] == [None] * 3
 
 
 def test_t10_the_money_question_asks_for_both_lines():

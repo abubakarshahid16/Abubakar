@@ -1,35 +1,14 @@
 /**
  * THE SHARED KIT, fifth file: the parts that say where the work and the money stand (owner, 25 Dec 2026: the Dashboard in the order a manager reads):
- * a few big figures, their parts opening their own lists; what a delay costs, week by week; and days on a line of time. One question a picture.
+ * what a delay costs, week by week; and days on a line of time. One question a picture.
  */
 import type { ReactNode } from "react";
 
 import "./kitStanding.css";
 import "./kitWork.css"; // the colours of the shares
 
-const n = (value: number) => value.toLocaleString("en-US");
 
-export interface Figure { key: string; value: number; name: string; /** What it is made of, each part opening its own list. */ parts: Array<{ key: string; words: string; onOpen: () => void }>; /** Said when it is made of nothing. */ none?: string; /** What moved lately. */ change?: string; tone: "late" | "soon" | "engineer" | "send" }
-
-/** The big figures of a page, side by side on its band; under each how large a part of `of` it is. */
-export function Figures({ label, figures, of, note }: { label: string; figures: Figure[]; of: number; note?: string }) {
-  return (
-    <section className="kit-figures" aria-label={label}>
-      <ul>
-        {figures.map((f) => (
-          <li key={f.key} className={`kit-figure kit-figure--${f.tone}`}>
-            <span className="kit-figure__name">{f.name}</span>{" "}
-            <strong className="kit-figure__value">{n(f.value)}</strong>
-            <span className="kit-figure__share" aria-hidden="true"><i style={{ width: `${of > 0 ? Math.min(100, (100 * f.value) / of) : 0}%` }} /></span>{" "}
-            <span className="kit-figure__words">{f.parts.length === 0 ? f.none : f.parts.map((p, i) => <span key={p.key}>{i === 0 ? "" : i === f.parts.length - 1 ? " and " : ", "}<button type="button" className="kit-open" aria-label={`${p.words}, ${f.name.toLowerCase()}`} onClick={p.onOpen}>{p.words}</button></span>)}</span>
-            {f.change ? <>{" "}<span className="kit-figure__change">{f.change}</span></> : null}
-          </li>
-        ))}
-      </ul>
-      {note ? <p>{note}</p> : null}
-    </section>
-  );
-}
+export interface Figure { key: string; value: number; name: string; /** What it is made of, each part opening its own list. */ parts: Array<{ key: string; words: string; onOpen: () => void }>; /** What moved lately. */ change?: string; tone: "late" | "soon" | "engineer" | "send" }
 
 const W = 640, H = 210, LEFT = 8, RIGHT = 92, TOP = 30, FLOOR = 178;
 /** A sum that grows week by week up to its limit: a line with its named points. */
@@ -57,9 +36,9 @@ export function Curve({ label, points, unit }: { label: string; points: Array<{ 
   );
 }
 
-export interface Moment { key: string; when: string; name: string; words?: ReactNode; /** How long from the one before, in words. */ gap?: string; state?: "past" | "today" | "next" }
+export interface Moment { key: string; when: string; name: string; words?: ReactNode; /** How far from today, in words. */ gap?: string; state?: "past" | "today" | "next" }
 
-/** Days on a line of time, the next one marked; the time between them is said in words, for the line is not to scale. */
+/** Days on a line of time, the next one marked; how far each is from today is said in words, for the line is not to scale. */
 export function TimeLine({ label, moments }: { label: string; moments: Moment[] }) {
   return (
     <ol className="kit-time" aria-label={label}>
@@ -78,6 +57,11 @@ export function TimeLine({ label, moments }: { label: string; moments: Moment[] 
 /** A day's words: one short sentence a line, the page it stands on small under them. */
 export function TimeWords({ lines, source }: { lines: string[]; source?: ReactNode }) {
   return <>{lines.map((l) => <span key={l} className="kit-time__line">{l}{" "}</span>)}{source ? <span className="kit-time__source">{source}</span> : null}</>;
+}
+
+/** One matter for somebody who has never seen it: each question with its short answer, one line each. */
+export function Meaning({ rows, label }: { rows: Array<{ name: string; words: ReactNode }>; label: string }) {
+  return rows.length > 0 ? <dl className="kit-meaning" aria-label={label}>{rows.map((r) => <div key={r.name}><dt>{r.name}</dt><dd>{r.words}</dd></div>)}</dl> : null;
 }
 
 /** How many days somebody has, one line each, and what to do about them. */
