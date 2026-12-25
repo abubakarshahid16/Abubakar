@@ -25,6 +25,7 @@ _FONT = "font-family:'Segoe UI',Arial,Helvetica,sans-serif"
 _TEXT = f"{_FONT};font-size:15px;line-height:1.55;color:{_INK};overflow-wrap:anywhere;word-break:break-word"
 #: A name that ends with a point inside a sentence: such an opening is not drawn strong, it may stop before its condition.
 _CUT_SHORT = re.compile(r"\b(?:incl|excl|min|max|approx|co|ltd|dr|mr|ms|eng|[a-z])\.$", re.IGNORECASE)
+_LIMITS = re.compile(r"(?:however|but|only|unless|except|provided|this (?:applies|holds)|if|where)\b", re.IGNORECASE)
 _SENTENCE = re.compile(r"(?<=[.!?])" + NOT_AN_ABBREVIATION + r"[ \t]+(?=[A-Z\u201c\"(])")
 #: "Decide first:" goes, a value's own minus sign stays ("Decide first -5 or -10").
 _DECIDE_FIRST = re.compile(r"^\s*decide(?: this)?,? first(?:\s*[:.](?!\d)\s*|\s*[,\u2013-]\s+)(?=\S)", re.IGNORECASE)
@@ -90,6 +91,8 @@ def _cost_part(para: Any) -> tuple[str, str]:
         return "", para.text().strip()
     said = _SENTENCE.split(para.text().strip())
     n = next((k for k, x in enumerate(said) if not (is_open(x) or states(x))), len(said))
+    if n and n < len(said) and (_CUT_SHORT.search(said[n - 1]) or _LIMITS.match(said[n])):
+        n = 0  # cut inside a name, or before the condition of the same position: the paragraph stays whole
     return " ".join(said[:n]), " ".join(said[n:])
 
 
@@ -106,11 +109,11 @@ def _blocks(paras: list[Any]) -> list[tuple[str, list[Any]]]:
         return " ".join(text.replace("*", "").split()).rstrip(":").lower()
 
     titles = {plain(h): title for h, title in zip(HEADINGS["contractor"], (DECISION, NEXT, BASIS), strict=True)} | {plain(info_heading("the contractor")): INFO}
-    own, out = {plain(h) for h in HEADINGS["interface"]}, [("", [])]
+    out: list[tuple[str, list[Any]]] = [("", [])]
     for para in paras:
         text = para.text()
-        said = plain(text) if len(text) <= 120 and not para.prefix and all(r[1] for r in para.runs if r[0].strip()) else ""
-        if title := titles.get(said) or (text.strip().rstrip(":") if said in own or said.startswith(plain(info_heading(""))) else ""):  # a heading with words of its own keeps them
+        said = plain(text) if not para.prefix and all(r[1] for r in para.runs if r[0].strip()) else ""
+        if title := titles.get(said):  # any other bold line, a heading with words of its own too, stays a line of the letter
             out.append((title, []))
         elif text.strip():
             out[-1][1].append(para)

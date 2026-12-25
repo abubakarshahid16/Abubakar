@@ -643,3 +643,10 @@ def test_a_decision_is_never_filed_under_cost_and_the_cost_title_covers_the_cost
 def test_a_heading_with_words_of_its_own_keeps_them_and_a_decimal_is_not_eaten():
     page, text = _drawn([_para("Company evaluation", bold=True), _para("Yes."), _para("Information required from the contractor by 5 January", bold=True), _para("The drawing.")], points=["Decide first .5 mm or .6 mm"])
     assert "Information required from the contractor by 5 January The drawing." in text and ".5 mm or .6 mm" in text and "overflow-wrap:anywhere" in page
+
+
+def test_a_bold_line_of_the_letter_with_nothing_under_it_is_drawn_and_a_condition_stays_with_its_cost_sentence():
+    line = "Information required from the vendor is missing, so item 2 is not accepted."
+    page, text = _drawn([_para("Company evaluation", bold=True), _para("The lining is accepted."), _para(line, bold=True), _para("Resolution / instruction", bold=True),
+                         _para("No additional cost applies to COMPANY. However, this holds only when the change was notified in time.")])  # fmt: skip
+    assert line in text and "Cost or time is named here" not in page and "applies to COMPANY. However, this holds" in text
