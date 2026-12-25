@@ -152,6 +152,7 @@ it("says \"none found\" only after both readings are whole and sorted, and lets 
   const first = (day: Point[], money: Point[], old = false) => { const got = kjoQuestions(day, { points: money, old }, true); return [got.first?.title, got.by]; };
   expect(first([point("day", true)], [point("money", true)])).toEqual(["money", "by money"]);
   expect(first([point("day", true)], [point("money", true)], true)).toEqual(["day", "by day"]);
+  expect(first([], [point("money", true)], true)).toEqual([undefined, undefined]);
   expect(first([point("day", true, "calm")], [point("money", false)])).toEqual(["day", "by day"]);
   expect(first([], [point("money", false)])).toEqual([undefined, undefined]);
   expect(kjoQuestions([], { points: [point("money", false)] }, true).questions.flatMap((q) => q.points.map((p) => p.first))).toEqual([undefined]);

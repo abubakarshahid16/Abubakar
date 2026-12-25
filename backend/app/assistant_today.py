@@ -65,7 +65,7 @@ CARD_FORM = """Everything is judged by KJO's interest: money KJO can lose, money
 - "short": one sentence of at most 16 words with what KJO loses or gains by it, never what the app counts.
 - "do": one sentence of at most 16 words with the next step and its date when there is one.
 - "save": one sentence of at most 16 words with what KJO can save or claim in the same matter (less work, a credit, a cost the contractor must carry), only when a paper or the contractor's own words say so; else empty.
-- "sum": the amount this matter is about, copied as a paper prints it with its currency; empty when no paper names it. Never an amount you worked out.
+- "sum": the one amount this matter is about, only the figure with its currency as a line you quote for this card prints it; empty when no paper names it. Never an amount you worked out.
 All of them are as careful as the text and say nothing that the papers do not say; the rules for the text hold for them too. Never say that the app saved money. Look for a saving as hard as for a loss, but name none that no paper shows."""
 LOOK_FOR = """Look for what matters to KJO's business in the questions, letters and papers: extra cost, a delay, a claim, money or time KJO can save. Begin with what is new or changed since the last reading, when that decides something; say in "why" what changed. In each card the tag names who acts (a role, never a person's name).
 The first reader is a manager who has never seen the project, so every card can be explained to another person in one sentence. One card, one matter: what belongs to the same matter stands in one card, and two cards never rest on the same question. The title is the step to take, in at most six plain words, without a code.
@@ -210,27 +210,31 @@ def _answered(card: dict[str, Any]) -> list[str]:
     return sorted(q["ref"] for q in card["questions"] if q.get("status") in chat_analyst.ANSWERED)  # a reading made before the card kept them
 
 
-#: One printed amount: its currency before or after it, the figure, and the word that makes it a thousand or a million.
+#: One printed amount with its currency before or after it. A closed list: another currency, another way of writing or a range is no proof.
 _COIN = r"(?:US\s?\$|USD|\$|SAR|SR|KWD|KD|EUR|€)"
-_AMOUNT = re.compile(rf"(?P<a>{_COIN})?\s?(?<![\d.,])(?P<n>\d[\d,]*(?:\.\d+)?)\s?(?P<w>thousand|million|billion|mn|m|k|bn)?(?![\w%])\s?(?P<b>{_COIN})?", re.I)
-_WORD = {"mn": "million", "m": "million", "k": "thousand", "bn": "billion"}
+_FIGURE = r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?![.,]?\d)(?:\s?(?:thousand|[mbt]r?illions?|mn|mm|m|k|bn|tn|lakh|crore)\b)?(?!\s?(?:-|\u2013|to\b)\s?\d)(?![a-z%])"
+_AMOUNT = re.compile(rf"(?<!\w){_COIN}\s?{_FIGURE}|(?<![\w.,]){_FIGURE}\s?{_COIN}(?!\w)", re.I)
+_SAME_COIN = {"US$": "USD", "$": "USD", "SR": "SAR", "KD": "KWD", "€": "EUR"}
+_SAME_WORD = {"mn": "million", "mm": "million", "m": "million", "k": "thousand", "bn": "billion", "tn": "trillion"}
 
 
-def _amount(m: re.Match[str]) -> tuple[str, str, str]:
-    coin = re.sub(r"\s", "", (m["a"] or m["b"] or "").upper())
-    figure = m["n"].replace(",", "")
-    word = (m["w"] or "").lower()
-    return {"US$": "USD", "$": "USD", "SR": "SAR", "KD": "KWD", "€": "EUR"}.get(coin, coin), figure.rstrip("0").rstrip(".") if "." in figure else figure, _WORD.get(word, word)
+def _amount(printed: str) -> tuple[str, str, str]:
+    """Currency, figure and scale of one printed amount, however it is written: "US$ 2,500.00" is "USD 2500"."""
+    coin = re.search(_COIN, printed, re.I)[0]
+    rest = printed.replace(coin, "").replace(",", "").lower()
+    figure = re.search(r"\d+(?:\.\d+)?", rest)[0]
+    word = rest.replace(figure, "").strip().removesuffix("s")
+    coin = re.sub(r"\s", "", coin.upper())
+    return _SAME_COIN.get(coin, coin), figure.rstrip("0").rstrip(".") if "." in figure else figure, _SAME_WORD.get(word, word)
 
 
 def _sum(card: dict[str, Any], analysis: dict[str, Any]) -> str | None:
-    """The amount a card names, only when a quote of the card, found on its page, prints that same amount: figure, "million" and currency together."""
-    said = card.get("sum") or ""
-    asked = [_amount(m) for m in _AMOUNT.finditer(said)]
-    if not card["proven"] or not asked:
+    """The amount a card names, only when it is one amount and nothing else, and a quote of the card, found on its page, prints that same amount."""
+    said = (card.get("sum") or "").strip().removesuffix(".")
+    if not card["proven"] or not _AMOUNT.fullmatch(said):
         return None
     behind = [e["quote"] for e in analysis["evidence"] if e["found"] and e.get("quote") and e["n"] in (card.get("sources") or [])]
-    return said if any(set(asked) <= {_amount(m) for m in _AMOUNT.finditer(q)} for q in behind) else None
+    return said if any(_amount(said) == _amount(m[0]) for q in behind for m in _AMOUNT.finditer(q)) else None
 
 
 def _about(scope: AccessScope, ids: set[str]) -> dict[str, str]:

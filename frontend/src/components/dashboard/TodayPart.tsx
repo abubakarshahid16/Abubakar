@@ -103,8 +103,8 @@ export interface Beside { points: Point[]; /** When the money was read, in words
  *  answers; one that names a saving too stands under that question as well, with its own sentence. An older reading of the day does not say what its
  *  points are about: they stand last, sorted by nobody. */
 export function kjoQuestions(day: Point[], { points: money, rights = [], late = [], old = false }: Beside, /** Everything was read, and no point is missing or unsorted: only then "found none" is true. */ sure: boolean): { /** The matter to decide first, and whose words it is; none when nothing proves it. */ first?: Decision; by?: string; questions: Question[]; rest: Decision[] } {
-  const paid = money.map((p) => ({ ...p, side: p.card.side ?? "lose" })), asked = day.map((p) => ({ ...p, side: p.card.side ?? null })), all = old ? [...asked, ...paid] : [...paid, ...asked];
-  const first = all.find((p) => p.card.tone === "risk" && p.card.proven !== false) ?? all.find((p) => p.card.proven !== false);
+  const paid = money.map((p) => ({ ...p, side: p.card.side ?? "lose" })), asked = day.map((p) => ({ ...p, side: p.card.side ?? null })), all = [...paid, ...asked], lead = old ? asked : all;
+  const first = lead.find((p) => p.card.tone === "risk" && p.card.proven !== false) ?? lead.find((p) => p.card.proven !== false);
   const marked = all.map((p) => (p === first ? { ...p, shown: { ...p.shown, when: ["Decide first", p.shown.when?.startsWith("By ") ? p.shown.when.replace(/^By/, "by") : ""].filter(Boolean).join(", "), first: true } } : p));
   const of = (side: string) => oneOrder([...marked].filter((p) => p.side === side).sort((a, b) => rank(a, first) - rank(b, first)));
   const saved = marked.filter((p) => p.card.save && p.side !== "save").map((p) => ({ ...p, shown: { ...p.shown, key: `${p.shown.key}-save`, title: p.card.save!.replace(/\.$/, ""), stake: `Goes with: ${p.shown.title}.`, first: undefined, advice: undefined, sum: undefined, when: undefined, tone: undefined } }));

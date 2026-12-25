@@ -61,7 +61,7 @@ export function useMoneyPart(today: string | undefined, onOpen: Open) {
   // it stands apart from the reading, among what is counted: so it says itself whose words it is, of when, and who checks
   const lead: Decision | undefined = at < 0 ? undefined : { ...cards[at]!, when: "Most at risk", note: `${by}. The contract person checks it before anyone acts.${cards[at]!.note ? ` ${cards[at]!.note}` : ""}` };
   const calm = !!made && !reading.lost && !t!.trouble && t!.dropped === 0 && t!.cards.length > 0, age = day && today ? (Date.parse(today) - Date.parse(day)) / 86_400_000 : 0;
-  return { money, points, sure: !!made && !reading.lost && !t!.trouble && t!.dropped === 0 && age <= FRESH_DAYS, old: age > FRESH_DAYS, /** Nothing went wrong, nothing is running, no point was taken back: its own lines may stand behind a fold. */ calm, unproven: t?.note?.includes("Not proven") ? /Not proven[^.]*(?:\.\d[^.]*)*\./.exec(t.note)?.[0] : undefined, time: made ? `${on} at ${formatSaudi(made).split(", ")[1] ?? ""}` : undefined, waiting: !today || reading.waiting, reading, made, by, lead };
+  return { money, points, sure: !!made && !reading.lost && !t!.trouble && t!.dropped === 0 && t!.cards.every((c) => !!c.side) && age <= FRESH_DAYS, old: age > FRESH_DAYS, /** Nothing went wrong, nothing is running, no point was taken back: its own lines may stand behind a fold. */ calm, unproven: t?.note?.includes("Not proven") ? /Not proven[^.]*(?:\.\d[^.]*)*\./.exec(t.note)?.[0] : undefined, time: made ? `${on} at ${formatSaudi(made).split(", ")[1] ?? ""}` : undefined, waiting: !today || reading.waiting, reading, made, by, lead };
 }
 
 /** Whose words the points about money are, what speaks against them, and how to ask again. */

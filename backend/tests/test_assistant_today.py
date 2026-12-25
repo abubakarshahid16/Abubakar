@@ -258,15 +258,18 @@ def test_t10_what_a_card_is_about_for_kjo_and_a_sum_only_when_proven(monkeypatch
     assert got["cards"][0]["questions"][0]["about"]  # its subject, not only its number
 
 
-@pytest.mark.parametrize(("said", "shown"), [
-    ("US$ 500", True), ("USD 500.00", True), ("$2.5 million", True), ("US$ 5 million", False), ("US$ 50", False), ("SAR 500", False), ("US$ 2.5", False), ("a large amount", False), (None, False),
+@pytest.mark.parametrize(("said", "printed", "shown"), [
+    ("US$ 500", "The sum is USD 500.00.", True), ("USD 1,500", "It pays 1500 US$ once.", True), ("$2.5 million", "at most US$ 2.5 million", True), ("EUR 5 mn", "EUR 5 millions", True),
+    ("US$ 5 million", "US$ 5", False), ("US$ 50", "US$ 500", False), ("SAR 500", "US$ 500", False), ("US$ 500", "within 500 days", False), ("AED 500", "AED 500", False), ("GBP 500", "JPY 500", False),
+    ("USD 5", "USD 5 trillion", False), ("USD 5", "USD 5 MM", False), ("EUR 1,5 million", "EUR 15 million", False), ("USD 100 per day, capped at 10%", "USD 100", False), ("30 days", "30 days", False),
+    ("USD 5", "USD 5 to 10 million", False), ("a large amount", "a large amount", False), (None, "US$ 5", False),
 ])  # fmt: skip
-def test_t10_a_sum_stands_only_as_a_found_quote_of_the_card_prints_it(said, shown):
-    """One figure alone, a wrong unit or another currency is no proof; nor is a quote of another card, or one that was not found."""
-    quotes = [{"n": 1, "found": True, "quote": "The sum is US$ 500 and at most USD 2.5 million."}, {"n": 2, "found": True, "quote": "US$ 5 million"}, {"n": 3, "found": False, "quote": "US$ 50"}]
-    card = {"proven": True, "sum": said, "sources": [1, 3]}
-    assert assistant_today._sum(card, {"evidence": quotes}) == (said if shown else None)
-    assert assistant_today._sum(card | {"proven": False}, {"evidence": quotes}) is None
+def test_t10_a_sum_stands_only_as_a_found_quote_of_the_card_prints_it(said, printed, shown):
+    """Another unit, currency or way of writing is no proof; nor is a quote of another card, or one that was not found."""
+    card = {"proven": True, "sum": said, "sources": [1]}
+    quote = {"n": 1, "found": True, "quote": printed}
+    assert assistant_today._sum(card, {"evidence": [quote]}) == (said if shown else None)
+    assert [assistant_today._sum(c, {"evidence": [q]}) for c, q in ((card | {"proven": False}, quote), (card, quote | {"found": False}), (card, quote | {"n": 2}))] == [None] * 3
 
 
 def test_t10_the_money_question_asks_for_both_lines():
