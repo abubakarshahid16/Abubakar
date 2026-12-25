@@ -48,6 +48,19 @@ def test_number_styles_are_one_number(monkeypatch):
         assert R.same_query_reply_ids(conn, item) == frozenset({"d1", "d2", "d3"})
 
 
+def test_a_signed_reply_read_as_unanswered_or_by_an_older_reader_is_kept_from_its_own_query(monkeypatch):
+    on(monkeypatch)
+    item = _query("m-s9", f"{OWN} invented flange", "which invented flange rating applies?")
+    _library_reply("d-scan", OWN, state="unanswered")
+    _library_reply("d-linked", "ZQP-INVCON-INVCO-TQ-00055", state="no_form")
+    _library_reply("d-other", OTHER, state="unanswered")
+    with db.connect() as conn:
+        conn.execute("UPDATE correspondence_items SET recogniser_version='old' WHERE document_id='d-scan'")
+        conn.execute("UPDATE correspondence_items SET query_id=? WHERE document_id='d-linked'", (item["id"],))
+        assert R.same_query_reply_ids(conn, item) == frozenset({"d-scan", "d-linked"})
+        assert "d-scan" not in R.reply_rows(conn)
+
+
 def test_other_project_prefix_is_another_query(monkeypatch):
     on(monkeypatch)
     item = _query("m-s3", f"{OWN} invented flange", "which invented flange rating applies?")

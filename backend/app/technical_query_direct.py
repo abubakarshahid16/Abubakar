@@ -46,6 +46,8 @@ Before you decide:
 - A standard held in more than one edition: the contract says which edition applies. Open that clause, read the edition it gives, and name the edition in the letter. The date rule for the standards the FEED papers name can differ from the rule for the others: say in the notes which of the two applied. Where a company standard is held in both editions and its deciding clause differs between them, the letter applies the edition the date rule gives, and the notes give both wordings in a "Decide first:" line for COMPANY to confirm the edition. Deal with every exemption in the standard's scope that could fit the item.
 - Look for a later contract paper that deletes, adds or changes the item or unit in question, and leave deleted parts out.
 - The letter gives one decision for each question and says it once. It never says yes in one line and "not waived", "not yet decided" or "only after COMPANY's written resolution" in another: this reply is COMPANY's resolution. Where two standards or papers give different answers to this question, its first lines say so and which one governs here. What COMPANY itself still has to settle or approve (an internal approval, a doubt, a second reading of a clause) goes to the notes, in a line that begins with "Decide first:"; the letter then takes the plain reading of the paper.
+- Before the letter departs from a value of the design papers, search COMPANY's written bid answers for that same item and name one that points the other way. A departure that the query did not ask about goes to the notes, not into the instruction.
+- The letter never invites a proposal of the contractor's own by which it would keep a share of a saving. It says yes or no to the idea; whether COMPANY orders the change itself or asks for a proposal is a choice for the notes.
 - A waiver belongs only where the contractor wants less than the contract asks. The approval of an equal or better material or method is no waiver.
 - A clause number is copied from the page. Where the text of the page shows no number, look at its picture; when it cannot be read there either, name the paper and the page only.
 - Each duty stays with the side the contract or the project's procedure gives it to. COMPANY promises to obtain, confirm, issue or pay nothing that the contractor has to do; say what COMPANY only assists with.
@@ -558,14 +560,15 @@ def _name(conn, source: dict) -> str:
     from .merged_names import is_fallback
     from .technical_query_contracts import source_of
 
-    kind, name = source_of(conn, source["document_id"])
+    _kind, name = source_of(conn, source["document_id"])
     if is_fallback(f"{name.removesuffix('.pdf')}.pdf"):  # the app's own name of a part tells an outside reader nothing: its printed title, when it is the heading of its first page
         name = _heading(conn, source["document_id"], source["paper"]) or name
+    name = name or _heading(conn, source["document_id"], source["paper"]) or "a paper held without a title"
     clause = source["clause"]
     if re.match(r"\d", clause):
         clause = f"clause {clause}"
     pages = f"pages {source['page']}-{source['page_end']}" if source.get("page_end") else f"page {source['page']}"
-    return ", ".join(p for p in (name or kind, clause, pages) if p)
+    return ", ".join(p for p in (name, clause, pages) if p)
 
 
 def drafted(query_id: str, item: dict[str, Any], question: str, *, allowed, attachment_documents, user_id: str | None, evidence_of, run=claude_session.run) -> dict[str, Any]:

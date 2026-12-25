@@ -194,10 +194,16 @@ def same_query_split(rows: dict[str, dict[str, Any]], item: dict[str, Any]) -> t
 
 
 def same_query_reply_ids(conn, item: dict[str, Any]) -> frozenset[str]:
-    """The library documents holding a written COMPANY reply that is, or may be, to THIS query's own number. Such a reply is this
-    query's own history, never support for its reply (circular: 22 Dec 2026 walk); said beside the draft (`marks`), never a source."""
-    certain, possible = same_query_split(reply_rows(conn), item)
-    return certain | possible
+    """The library documents that are, or may be, THIS query's own number, whatever the recogniser read on them: a signed reply that is a
+    scan without words reads as unanswered, and the lock then let it through (25 Dec 2026). Such a paper is this query's own history, never
+    support for its reply (circular: 22 Dec 2026 walk); a reply read as one is said beside the draft (`marks`). The question itself
+    reaches the writer through the query's own mail and attachments."""
+    try:
+        rows = conn.execute("SELECT document_id, reference, query_id FROM correspondence_items").fetchall()
+    except sqlite3.OperationalError:  # no correspondence table yet
+        return frozenset()
+    certain, possible = same_query_split({str(r[0]): {"reference": r[1]} for r in rows}, item)
+    return certain | possible | {str(r[0]) for r in rows if r[2] and r[2] == item.get("id")}
 
 
 def numbered_reply_ids(readable: frozenset[str], conn) -> frozenset[str]:
