@@ -25,9 +25,10 @@ KINDS = (
     "unsure",
 )
 
-# "<project>-<contractor>-<company>-L-<number>", with a two-figure year at the end on some letters ("-L-0014-26").
+# "<project>-<contractor>-<company>-L-<number>", with a two-figure year at the end on some letters ("-L-0014-26"). "IQ-L-0001"
+# is an interface query, never a letter.
 _LETTER_NO = re.compile(
-    r"(?<![A-Za-z0-9-])(?P<series>(?:[A-Za-z0-9]+-){1,6})L(?:TR|ET)?-(?P<num>\d{3,6})(?:-(?P<year>\d{2}))?(?![\dA-Za-z])",
+    r"(?<![A-Za-z0-9-])(?P<series>(?:[A-Za-z0-9]+-){1,6})(?<![IT]Q-)(?<!CFC-)L(?:TR|ET)?-(?P<num>\d{3,6})(?:-(?P<year>\d{2}))?(?![\dA-Za-z])",
     re.IGNORECASE,
 )
 _SHORT = re.compile(r"(?<![A-Za-z0-9-])L-(?P<num>\d{3,6})(?![\d-])")

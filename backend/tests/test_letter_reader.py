@@ -151,3 +151,8 @@ def test_nothing_is_invented_for_an_empty_letter():
     got = lr.read(None)
     assert (got.reference, got.number, got.subject, got.dated, got.reply_by, got.reply_wanted) == (None,) * 6
     assert (got.kind, got.needs_person, got.answers, got.mentions) == ("unsure", True, (), ())
+
+
+@pytest.mark.parametrize("name", ["IQ IQ-L-0001 - 99001-IQ-L-0001 - signed.pdf", "Reply_to_99001-IQ-L-0001.pdf", "99001-ABCDE-TQ-L-0004.pdf"])
+def test_an_interface_query_is_no_letter(name):
+    assert lr.numbers(name.replace("_", " ")) == ()
