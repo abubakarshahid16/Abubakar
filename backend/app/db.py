@@ -1101,11 +1101,11 @@ class SchemaRetryConnection(sqlite3.Connection):
             try:
                 return super().execute(sql, parameters)
             except sqlite3.OperationalError as exc:
-                said = str(exc).lower()
-                if "vtable constructor failed" in said:
+                if "vtable constructor failed" in str(exc).lower():
                     with contextlib.suppress(sqlite3.OperationalError):
                         super().execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
-                elif "schema has changed" not in said:
+                    continue
+                if "schema has changed" not in str(exc).lower():
                     raise
         return super().execute(sql, parameters)
 
