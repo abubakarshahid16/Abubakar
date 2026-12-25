@@ -268,11 +268,13 @@ def _weeks(pairs: list[tuple[dict, dict]], rows: list[dict], kinds: list[dict], 
     return [{"from": (first + timedelta(days=7 * n)).isoformat(), "counts": {k: v for k, v in c.items() if k in known}} for n, c in enumerate(counts)]
 
 
-def work(allowed: frozenset[str], pairs: list[tuple[dict, dict]], rows: list[dict], about: dict, loaded: set[str], today: date) -> dict[str, Any]:
+def work(allowed: frozenset[str], pairs: list[tuple[dict, dict]], rows: list[dict], about: dict, loaded: set[str], today: date, letters: dict[str, int] | None = None) -> dict[str, Any]:
     """`pairs`: the visible questions with their inbox lines; `rows`: the Documents page's rows the caller may open; `loaded`: the
-    questions opened from a paper of the library."""
+    questions opened from a paper of the library; `letters`: what the letters' own page counts, which then stands for the papers filed as letters."""
     reviews, waiting = _reviews(allowed, rows)
     kinds = [*_questions(pairs, about, loaded, today), *reviews, *_deliverables(allowed, today, waiting), *_papers(rows)]
+    if letters is not None:
+        kinds = [k for k in kinds if k["id"] != "letter"] + [_kind("letter", "documents", [], **{"stages": None, **letters})]
     have = {k["id"] for k in kinds}
     kinds += [_kind(k, "documents", [], total=0, stages=Counter()) for k in EXPECTED if k not in have]
     order = list(WORDS)  # one order whatever came first today, so a kind keeps its colour in the weekly chart

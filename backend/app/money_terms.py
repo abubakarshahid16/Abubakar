@@ -234,7 +234,7 @@ def _proven(conn, scope: AccessScope) -> tuple[dict[str, list[dict[str, Any]]], 
 
 
 def _at(item: dict[str, Any]) -> dict[str, Any]:
-    return {k: item[k] for k in ("document_id", "name", "page", "clause")}
+    return {k: item[k] for k in ("document_id", "name", "page", "clause", "quote")}
 
 
 def _late(price: float, rates: list[dict[str, Any]], cap: float) -> dict[str, Any] | None:

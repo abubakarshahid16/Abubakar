@@ -18,7 +18,7 @@ const MONEY: Money = {
     days: [{ id: "conflicts", day: "2026-03-20", left: 10, at: at("A 2") }], limits: [{ id: "claim_notice", days: 21, at: at("A 5") }],
   },
   reading: { allowed: true, state: "ready", made_at: "2026-03-10T06:00:00Z", headline: "One letter can cost money.", against: "A reply may have gone out.", decide: null, limits: null, dropped: 0, note: null,
-    cards: [{ title: "Widget letter", text: "The contractor wants us to pay.", tone: "risk", questions: [], proven: true, tag: "Contracts team", papers: [{ document_id: "l5", name: "Letter 5", page: 2 }] },
+    cards: [{ title: "Widget letter", text: "The contractor wants us to pay.", tone: "risk", questions: [], proven: true, tag: "Contracts team", papers: [{ document_id: "l5", name: "Letter 5", page: 2, quote: "COMPANY shall pay" }] },
       { title: "Pipe size", text: "A claim is announced.", tone: "risk", questions: [{ id: "q9", ref: "CFC-9" }], proven: false, tag: null, papers: [] }] },
 };
 const answer = (data: Money) => vi.mocked(readMoney).mockResolvedValue({ ok: true, data } as never);
@@ -30,8 +30,16 @@ it("opens with the sum and the next date, and says who acts with one button a ca
   expect(await screen.findByText(/If the plant is not ready for start-up tests on time, the price is cut by at most US\$ 100,000\. The next money date is 20 March 2026, 10 days left/)).toBeInTheDocument();
   const [letter, pipe] = screen.getAllByRole("listitem").filter((li) => li.className.includes("kit-decision"));
   expect(letter).toHaveTextContent("Who: Contracts team");
+  // the page itself, with the words marked: the app's own link is pressed, which `AppFileLinks` opens
+  const pressed: Array<[string | null, string | undefined, string]> = [];
+  const seen = (e: MouseEvent) => { const a = (e.target as Element).closest("a"); if (a) { e.preventDefault(); pressed.push([a.getAttribute("href"), a.dataset.quote, a.title]); } };
+  document.addEventListener("click", seen);
   fireEvent.click(within(letter!).getByRole("button", { name: "Open the paper (see page 2)" }));
-  expect(onOpen).toHaveBeenLastCalledWith({ view: "documents", search: "?open=l5" });
+  fireEvent.click(screen.getAllByRole("button", { name: "A 7, page 7" })[0]!);
+  document.removeEventListener("click", seen);
+  expect(pressed).toEqual([["/api/documents/l5/original#page=2", "COMPANY shall pay", "Open Letter 5"], ["/api/documents/w1/original#page=7", undefined, "Open Widget terms"]]);
+  expect(document.querySelector("a[hidden]")).toBeNull();
+  expect(onOpen).not.toHaveBeenCalled();
   expect(pipe).toHaveTextContent("nobody named yet");
   for (const card of [letter, pipe]) expect(card).toHaveTextContent("Claude\u2019s reading, today at 09:00. The contract person checks it before anyone acts.");
   expect(letter).toHaveTextContent("Risk");

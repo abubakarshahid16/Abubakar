@@ -542,3 +542,31 @@ def test_a_letter_whose_file_failed_to_load_is_still_in_the_list():
         conn.execute("UPDATE documents SET status='failed' WHERE id='d31'")
     letters.read_files()
     assert [r["letter"] for r in letters.overview(access.unrestricted_scope(), TODAY)["rows"]] == [A + "31"]
+
+
+def test_the_dashboard_counts_the_letters_as_their_own_page_does():
+    from app import dashboard_brief
+
+    def tiles() -> list[dict]:
+        kinds = dashboard_brief.brief(ALL())["work"]["kinds"]
+        return [k for k in kinds if k["id"] == "letter"]
+
+    assert tiles() == []
+    letters.load_log(
+        letter_log.read(
+            _log(
+                (A + "00005", date(2020, 1, 1), "", "Widget", "Yes", date(2020, 1, 9)),
+                (A + "00006", date(2020, 1, 1), "", "Gadget", "No", None),
+            )
+        )[0],
+        "someone",
+    )
+    page = letters.overview(ALL(), TODAY)
+    [got] = tiles()
+    assert (got["total"], got["answer_wanted"], got["answer_late"], got["stages"]) == (
+        len(page["rows"]),
+        page["counts"][letters.OPEN],
+        page["late"],
+        None,
+    )
+    assert got["total"] == 2 and got["answer_wanted"] == 1 and got["answer_late"] == 1

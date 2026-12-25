@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type { WorkItem, WorkKind } from "../../api/dashboardWork";
 import { busyWeeks, doorWords, firstThings, inOrder, managerHeadline, managerLead, openQuestions, outsideNote, trackOrder, waitNote, waitOf, weeksWords, wordsOf, workHeadline } from "./workWords";
+import { openKind } from "./workTargets";
 
 const TODAY = "2026-03-10";
 const item = (over: Partial<WorkItem>): WorkItem => ({ id: "i", name: "INV-1", text: "Invented", days_left: null, stage: "engineer", ...over });
@@ -87,6 +88,11 @@ describe("a line of the board", () => {
     const none = kind("transmittal", "transmittal", 0), letters = kind("letter", "letter", 0, { total: 14, stages: null });
     expect([none, letters, kind("TQ", "TQ", 2)].map(wordsOf)).toEqual(["none in the app yet", "14 kept, answers not recorded", undefined]);
     expect(inOrder([none, letters, kind("TQ", "TQ", 2)]).map((k) => k.id)).toEqual(["TQ", "letter", "transmittal"]);
+    // once their own page counts them, the tile says the same and leads there
+    const counted = { ...letters, answer_wanted: 5, answer_late: 2 };
+    expect([doorWords(letters), doorWords(counted), doorWords({ ...counted, answer_wanted: 1, answer_late: 0 }), doorWords({ ...counted, answer_wanted: 0, answer_late: 0 }), wordsOf(counted)])
+      .toEqual(["in the app, answers not recorded", "5 need a reply, 2 late", "1 needs a reply", "none needs a reply", "14 kept, 5 need a reply, 2 late"]);
+    expect(openKind(counted)).toEqual({ view: "technicalQueries", search: "?kind=LETTER" });
   });
   it("a waiting time is said only from a known day, and what it leaves out is said once", () => {
     const tq = kind("TQ", "TQ", 3, { since: "2026-03-01", not_timed: 2 });

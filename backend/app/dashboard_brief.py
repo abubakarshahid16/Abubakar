@@ -69,7 +69,22 @@ def brief(scope: access.AccessScope) -> dict[str, Any]:
             about,
             _from_library() if query_rows else set(),
             today,
+            letters=_letters(scope, today),
         ),
+    }
+
+
+def _letters(scope: access.AccessScope, today) -> dict[str, int] | None:
+    """The letters as their own page counts them (None: that page holds none yet)."""
+    from . import letters
+
+    held = letters.overview(scope, today)
+    if not held["rows"]:
+        return None
+    return {
+        "total": len(held["rows"]),
+        "answer_wanted": held["counts"].get(letters.OPEN, 0),
+        "answer_late": held["late"],
     }
 
 

@@ -13,6 +13,7 @@ import { Fold, LinkButton, Small, Table } from "../kit/Kit";
 import { Facts, Insight, RankBars } from "../kit/KitInsight";
 import { Decisions, Pair } from "../kit/KitManager";
 import { dayName, dayWhen, dayWords, dollars, heldName, heldNote, heldUse, lateNote, lateTitle, NO_LATE, limitTitle, limitWords, missingWords, moneyLead, moneyTitle, paperWord, stepNote, startWords, stepRows, where } from "./moneyWords";
+import { openPage } from "../openPage";
 import type { Target } from "./needsYou";
 import { ReadingAsk, Said, useReading } from "./TodayPart";
 import { longDay } from "./workTargets";
@@ -21,13 +22,12 @@ type Open = (to: Target) => void;
 const TITLE = "Money and risk for KJO";
 const QUESTION = "Where can we lose money, and what should we do?";
 
-const paper = (id: string): Target => ({ view: "documents", search: `?open=${encodeURIComponent(id)}` });
-const Page = ({ at, onOpen }: { at: TermPage; onOpen: Open }) => <LinkButton title={at.name} onClick={() => onOpen(paper(at.document_id))}>{where(at)}</LinkButton>;
+const Page = ({ at }: { at: TermPage }) => <LinkButton title={at.name} onClick={() => openPage({ documentId: at.document_id, page: at.page, name: at.name, quote: at.quote })}>{where(at)}</LinkButton>;
 
 /** One button for the paper or question it is about first; the others as links. */
 function actOn(c: TodayCard, onOpen: Open) {
   const all = [...c.questions.map((q) => ({ key: q.id, name: q.ref, title: undefined as string | undefined, go: `Open ${q.ref}`, onOpen: () => onOpen({ view: "technicalQueries", id: q.id }) })),
-    ...(c.papers ?? []).map((p) => ({ key: `${p.document_id}-${p.page}`, name: paperWord(p.name, p.page), title: p.name, go: p.page ? `Open the paper (see page ${p.page})` : "Open the paper", onOpen: () => onOpen(paper(p.document_id)) }))];
+    ...(c.papers ?? []).map((p) => ({ key: `${p.document_id}-${p.page}`, name: paperWord(p.name, p.page), title: p.name, go: p.page ? `Open the paper (see page ${p.page})` : "Open the paper", onOpen: () => openPage({ documentId: p.document_id, page: p.page, name: p.name, quote: p.quote }) }))];
   return { about: all.slice(1), go: all[0]?.go, onGo: all[0]?.onOpen };
 }
 
@@ -54,7 +54,7 @@ export function MoneyPart({ today, onOpen }: { today: string; onOpen: Open }) {
         <>
           <Pair>
             <Insight testId="money-held" title={moneyTitle(terms)} note={heldNote(terms)}>
-              <RankBars rows={terms.held.map((h) => ({ key: h.id, name: <>{heldName(h.id)}{" "}<small className="kit-small">{heldUse(h.id, h.percent, money.missing)}. <Page at={h.at} onOpen={onOpen} /></small></>, value: h.usd, words: <strong>{dollars(h.usd)}</strong> }))} />
+              <RankBars rows={terms.held.map((h) => ({ key: h.id, name: <>{heldName(h.id)}{" "}<small className="kit-small">{heldUse(h.id, h.percent, money.missing)}. <Page at={h.at} /></small></>, value: h.usd, words: <strong>{dollars(h.usd)}</strong> }))} />
             </Insight>
             {terms.late ? (
               <Insight testId="money-late" title={lateTitle(terms.late)} note={lateNote(terms.late)}>
@@ -65,14 +65,14 @@ export function MoneyPart({ today, onOpen }: { today: string; onOpen: Open }) {
           {terms.late ? (
             <Fold title="How the price cut is worked out" testId="money-steps">
               <Table scroll caption="Price cut for a late plant, step by step" columns={["Weeks late", "For each week", "US$ a week", "Added up", "US$ in all", "Where"]}
-                rows={stepRows(terms.late).map((r) => ({ key: r.key, cells: [r.weeks, r.rate, r.week, r.sum, r.usd, <Page key="at" at={r.at} onOpen={onOpen} />] }))} />
-              <Small>{stepNote(terms)} <Page at={terms.price_at} onOpen={onOpen} /></Small>
+                rows={stepRows(terms.late).map((r) => ({ key: r.key, cells: [r.weeks, r.rate, r.week, r.sum, r.usd, <Page key="at" at={r.at} />] }))} />
+              <Small>{stepNote(terms)} <Page at={terms.price_at} /></Small>
             </Fold>
           ) : null}
-          {terms.days.length + terms.limits.length > 0 ? <Insight testId="money-days" title="Days that decide about money" note={terms.start ? <>{startWords(terms)} <Page at={terms.start.at} onOpen={onOpen} /></> : undefined}>
+          {terms.days.length + terms.limits.length > 0 ? <Insight testId="money-days" title="Days that decide about money" note={terms.start ? <>{startWords(terms)} <Page at={terms.start.at} /></> : undefined}>
             <Facts rows={[
-              ...terms.days.map((d) => ({ key: d.id, name: dayName(d.id), value: dayWhen(d.day, d.left), from: <>{dayWords(d.id, d.left)} <Page at={d.at} onOpen={onOpen} /></> })),
-              ...(terms.limits.length > 0 ? [{ key: "claims", name: "Claims", value: limitTitle(terms.limits), from: <>{terms.limits.map((l) => <span key={l.id}>{limitWords(l.id, l.days)} <Page at={l.at} onOpen={onOpen} /> </span>)}</> }] : []),
+              ...terms.days.map((d) => ({ key: d.id, name: dayName(d.id), value: dayWhen(d.day, d.left), from: <>{dayWords(d.id, d.left)} <Page at={d.at} /></> })),
+              ...(terms.limits.length > 0 ? [{ key: "claims", name: "Claims", value: limitTitle(terms.limits), from: <>{terms.limits.map((l) => <span key={l.id}>{limitWords(l.id, l.days)} <Page at={l.at} /> </span>)}</> }] : []),
             ]} />
           </Insight> : null}
         </>

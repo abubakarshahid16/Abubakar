@@ -133,7 +133,7 @@ def _newest(scope: AccessScope, about: Fixed) -> tuple[str, dict[str, Any], dict
 def _papers(card: dict[str, Any], analysis: dict[str, Any]) -> list[dict[str, Any]]:
     """The papers a card rests on: only pages on which code found the words it quotes."""
     behind = [e for e in analysis["evidence"] if e["found"] and e.get("document_id") and e["n"] in (card.get("sources") or [])]
-    return [{k: e[k] for k in ("document_id", "name", "page")} for e in behind]
+    return [{k: e[k] for k in ("document_id", "name", "page", "quote")} for e in behind]
 
 
 def shown(scope: AccessScope, about: Fixed = TODAY) -> dict[str, Any]:
