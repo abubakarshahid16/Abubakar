@@ -62,10 +62,10 @@ export function SectionFold({ on, heading, children, open }: { on: boolean; head
   open?: boolean }) {
   if (!on) return <>{heading}{children}</>;
   return (
-    <details className="look-details flex flex-col gap-2" open={open || undefined}>
+    <details className="look-details group/fold flex flex-col gap-2" open={open || undefined}>
       <summary className="cursor-pointer select-none">
         {heading}
-        <span className="ml-2 text-xs font-semibold text-signal-300 hover:underline">Show</span>
+        <span className="ml-2 text-xs font-semibold text-signal-300 hover:underline"><span className="group-open/fold:hidden">Show</span><span className="hidden group-open/fold:inline">Hide</span></span>
       </summary>
       <div className="mt-2 flex flex-col gap-2">{children}</div>
     </details>

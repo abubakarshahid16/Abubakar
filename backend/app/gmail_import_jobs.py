@@ -368,7 +368,17 @@ def _try_again_later(job_id: str, tried: int, mailbox_id: str) -> None:
     _set(job_id, state="queued", error=WAITING_SENTENCE, attempts=attempts, retry_at=_later_than(wait))
 
 
-def _import_one(
+def _import_one(job_id, client, box, label_id, admin_role, message_id, progress_failed, known_subject=None):
+    """One message (`_read_one`). One that is read now, or is none to import, is no e-mail the poll gave up on any more."""
+    from . import gmail_worker
+
+    done = _read_one(job_id, client, box, label_id, admin_role, message_id, progress_failed, known_subject)
+    if done is not False:
+        gmail_worker.forget_failure(box["id"], message_id)
+    return done
+
+
+def _read_one(
     job_id, client, box, label_id, admin_role, message_id, progress_failed, known_subject=None
 ) -> bool:
     """One message, in its own transaction(s); returns True when imported (or already imported), the reason (`gmail_worker.skip_reason`) when it is

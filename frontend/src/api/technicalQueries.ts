@@ -14,7 +14,7 @@ export interface ReplyLetter { header: string | null; text: string; lines: Lette
   direction?: string | null }
 
 /** One sentence of the reply a check could not confirm; `can_check` false: wrong as it stands, it is corrected. */
-export interface CheckMail { at: string; state: "sending" | "sent" | "failed" | "uncertain"; kind: "ready" | "decide"; version: number | null; /** Its letter reads as the one of now (ticking a sentence makes a new version, not another letter). */ same_letter?: boolean; answers: { words: string; at: string }[] }
+export interface CheckMail { at: string; state: "sending" | "sent" | "failed" | "uncertain"; kind: "ready" | "decide"; version: number | null; /** Its letter reads as the one of now (ticking a sentence makes a new version, not another letter). */ same_letter?: boolean; /** An approved reply that a person sent to be passed on, not a check. */ passed_on?: boolean; answers: { words: string; at: string }[] }
 
 /** The button that sends a reply to COMPANY's own engineer: on, or the one reason that it is off and what to do about it. */
 export interface CheckSend { can: boolean; why: string | null; go: "google" | "setting" | null; /** This person may ask Google for the permission right here. */ mailbox_id: string | null }
@@ -139,6 +139,8 @@ export interface TechnicalQuery {
   check_mails?: CheckMail[];
   /** null: this person may not send it. */
   check_send?: CheckSend | null;
+  /** Sentences of the letter that may show the contractor a way to a claim: a hint for a person, never proof. */
+  claim_ways?: string[];
   reply_holds?: { draft_id: string; points: HeldSentence[] } | null;
   decisions?: Array<{ decision: string; comment: string | null; created_at: string }>;
   source_access_revoked?: boolean;
@@ -170,6 +172,10 @@ export interface QueryInbox {
   days_left: number | null;
   next_action: string;
   /** A reply known from outside the app: a register or an e-mail records one, or COMPANY's text stands unsigned in the form. */
+  /** Approved, but COMPANY's own text stands in the form and nobody has said which of the two goes out. */
+  compare_first?: boolean;
+  /** Approved, but its e-mail is held for another reason. */
+  on_hold?: boolean;
   on_record?: { state: "replied" | "company_text"; replied_on: string | null; held: boolean; source: string } | null;
   /** Made to try the app: in no figure of work. */
   test?: boolean;
@@ -235,6 +241,8 @@ export interface TechnicalQueryMailbox {
   label_id: string | null;
   last_checked_at?: string | null;
   status_note?: string | null;
+  /** When the app gave up on an e-mail it could not read in, the newest first: each may be a query that is in no list. */
+  given_up?: string[];
   import_job?: MailboxImportJob | null;
 }
 
@@ -357,6 +365,8 @@ export const technicalQueriesApi = {
   /** One click by an engineer: puts one such item back for review. A second click answers "nothing_to_do". */
   reopenForReview: (documentId: string): Promise<Result<{ result: "reopened" | "linked" | "nothing_to_do"; query_id: string | null }>> =>
     request(`/technical-queries/reopen/${encodeURIComponent(documentId)}`, { method: "POST" }),
+  /** A person has looked in the mailbox at the e-mails the app could not read in. */
+  givenUpSeen: (mailboxId: string, upTo: string): Promise<Result<{ items: TechnicalQueryMailbox[] }>> => request(`/technical-queries/providers/gmail/mailboxes/${encodeURIComponent(mailboxId)}/given-up-seen?up_to=${encodeURIComponent(upTo)}`, { method: "POST" }),
   importAgain: (mailboxId: string): Promise<Result<{ import_job: string }>> =>
     request(`/technical-queries/providers/gmail/mailboxes/${encodeURIComponent(mailboxId)}/import-again`, { method: "POST" }),
   checkNow: (mailboxId: string): Promise<Result<{ import_job: string }>> =>
@@ -424,7 +434,7 @@ export const technicalQueriesApi = {
   loadWordReply: (file: File): Promise<Result<WordReplyResult>> => { const body = new FormData(); body.append("file", file); return request("/technical-query-word-replies", { method: "POST", body }); },
   checkMailPreview: (id: string): Promise<Result<CheckMailPreview>> => request(`/technical-queries/${encodeURIComponent(id)}/check-mail-preview`),
   /** Sends the reply on the page to the one stored address of COMPANY's own engineer. The server knows the address; none is given here. */
-  sendCheckMail: (id: string, draftId: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/check-mail-send`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ draft_id: draftId }) }),
+  sendCheckMail: (id: string, draftId: string, approved: boolean): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/check-mail-send`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ draft_id: draftId, approved }) }),
   /** The person sent the internal review e-mail from their own mail program: recorded once per version. */
   reviewSent: (id: string, draftId: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/review-sent`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ draft_id: draftId }) }),
   confirmResolution: (id: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/confirm-resolution`, { method: "POST" }),

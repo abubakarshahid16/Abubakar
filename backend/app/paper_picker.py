@@ -15,7 +15,7 @@ from .db import connect
 SUBMITTALS = "Submittals"
 CONTRACTS = "Contracts and Specifications"
 DRAWINGS = "Drawings"
-CORRESPONDENCE = "Correspondence"
+CORRESPONDENCE = "Letters and messages"
 STANDARDS = "Standards"
 OTHER = "Other"
 #: The groups, in the order the picker shows them.

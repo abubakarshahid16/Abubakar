@@ -16,6 +16,7 @@ import { NEW_LOOK } from "../../look";
 import { useCallback, useEffect, useState } from "react";
 
 import { api } from "../../api/client";
+import { Button } from "../kit/Kit";
 import { ErrorState, Spinner } from "../states";
 import type { ApiError, MissingStandard } from "../../types/api";
 
@@ -74,13 +75,15 @@ export function MissingStandards({ open = false }: {
     <section aria-labelledby="missing-standards" className="flex flex-col gap-2">
       <SectionFold on={NEW_LOOK} open={open} heading={
         <h3 id="missing-standards" className="text-sm font-medium">
-          Standards cited but not in the library ({load.rows.length})
+          Standards cited but not in the library ({load.rows.length.toLocaleString("en-US")})
         </h3>
       }>
       <p className="text-xs opacity-70">
         Documents and standards you can read cite these. The app downloads
         nothing. Each is sold under licence: get a copy the usual way, then
-        upload it here. The most cited come first.
+        upload it here. The most cited come first. Each line is a name as a
+        paper writes it: one standard can stand here under two spellings, or
+        be a wrong reading.
       </p>
       {failure && <p role="alert" className="text-xs text-red-400">{failure}</p>}
       {load.rows.length === 0 ? (
@@ -120,11 +123,7 @@ export function MissingStandards({ open = false }: {
                 </td>
                 <td>
                   {row.status === "MISSING_LOCALLY" && (
-                    <button type="button" disabled={busy === row.identifier}
-                            onClick={() => void markRequested(row.identifier)}
-                            className="rounded border border-white/20 px-2 py-0.5">
-                      Mark requested
-                    </button>
+                    <Button size="sm" disabled={busy === row.identifier} onClick={() => void markRequested(row.identifier)}>Mark requested</Button>
                   )}
                 </td>
               </tr>

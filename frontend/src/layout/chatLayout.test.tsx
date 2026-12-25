@@ -135,17 +135,17 @@ describe("menu width and folding", () => {
     fireEvent.click(screen.getByRole("button", { name: "Menu" }));
     expect(nav.className).toMatch(/(^|\s)flex(\s|$)/);                 // opened below md even though folded=false is stored
     expect(nav.className).not.toMatch(/(^|\s)hidden(\s|$)/);
-    expect(nav.className).toContain("md:hidden");                       // the fold only applies from md up
+    expect(nav.className).toContain("min-[48rem]:hidden");                       // the fold only applies from md up
   });
 
   it("folds and unfolds, and remembers it", () => {
     const { unmount } = shell("chat");
     fireEvent.click(screen.getByRole("button", { name: "Hide the menu" }));
     expect(localStorage.getItem(SIDEBAR_OPEN_KEY)).toBe("false");
-    expect(screen.getByRole("navigation", { name: "Main" }).className).toContain("md:hidden");
+    expect(screen.getByRole("navigation", { name: "Main" }).className).toContain("min-[48rem]:hidden");
     unmount();
     shell("chat");                                    // a new visit starts folded
-    expect(screen.getByRole("navigation", { name: "Main" }).className).toContain("md:hidden");
+    expect(screen.getByRole("navigation", { name: "Main" }).className).toContain("min-[48rem]:hidden");
     fireEvent.click(screen.getByRole("button", { name: "Show the menu" }));
     expect(localStorage.getItem(SIDEBAR_OPEN_KEY)).toBe("true");
   });
@@ -155,17 +155,17 @@ describe("one scroller, no page overflow", () => {
   it("Chat: the shell is one window tall and clips the page; main is a clipped flex column", () => {
     const { container } = shell("chat");
     const root = container.firstElementChild as HTMLElement;
-    expect(root.className).toContain("md:h-dvh");
-    expect(root.className).toContain("md:overflow-hidden");
+    expect(root.className).toContain("min-[48rem]:h-dvh");
+    expect(root.className).toContain("min-[48rem]:overflow-hidden");
     const main = document.getElementById("main")!;
-    expect(main.className).toContain("md:overflow-hidden");
+    expect(main.className).toContain("min-[48rem]:overflow-hidden");
     expect(main.className).toContain("flex-col");
     expect(main.className).not.toContain("overflow-y-auto");
   });
 
   it("other screens keep the scrolling page", () => {
     const { container } = shell("documents");
-    expect((container.firstElementChild as HTMLElement).className).not.toContain("md:h-dvh");
+    expect((container.firstElementChild as HTMLElement).className).not.toContain("min-[48rem]:h-dvh");
     expect(screen.queryByTestId("sidebar-handle")).toBeNull();
   });
 });

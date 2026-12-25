@@ -31,9 +31,12 @@ export function openLines(open: OpenPoints) {
   return lines.length ? [...lines, { id: PLACES.decision, count: 0, words: "All that still shuts the approval, beside the Approve button" }] : [{ id: PLACES.decision, count: 1, words: open.hold }];
 }
 
+/** The newest e-mail of the kind that counts now: the check of a reply that waits, or the approved reply that was sent to be passed on. */
+export const mailOf = (mails: readonly CheckMail[] | null | undefined, approved: boolean): CheckMail | null => mails?.find((m) => Boolean(m.passed_on) === approved) ?? null;
+
 /** The button that sends the reply to COMPANY's own engineer, or the one thing that is missing with a button straight to it. */
-export function SendToEngineer({ send, busy, onSend, onAllow }: { send: CheckSend; busy: boolean; onSend: () => void; onAllow: (mailboxId: string) => void }) {
-  if (send.can) return <Button variant="primary" disabled={busy} data-testid="check-send" onClick={onSend}>Send it to the engineer now</Button>;
+export function SendToEngineer({ send, busy, onSend, onAllow, words = "Send it to the engineer now" }: { send: CheckSend; busy: boolean; words?: string; onSend: () => void; onAllow: (mailboxId: string) => void }) {
+  if (send.can) return <Button variant="primary" disabled={busy} data-testid="check-send" onClick={onSend}>{words}</Button>;
   if (send.go === "google" && send.mailbox_id) return <Button variant="primary" disabled={busy} data-testid="check-allow" onClick={() => onAllow(send.mailbox_id!)}>Allow the app to send, at Google</Button>;
   if (send.go === "setting" || (send.go === "google" && !send.mailbox_id)) return <ButtonLink href={CHECK_MAIL_SETTING} data-testid="check-setting">Open the setting</ButtonLink>;
   return null;
@@ -51,10 +54,16 @@ export function withAnswer(typed: string, answers: readonly string[]): string {
   return answers.reduce((text, words) => !text.trim() ? words : alone(text).includes(alone(words)) ? text : `${text.trimEnd()}\n\n${words}`, typed);
 }
 
-export function WhatNow({ open, approved, canClose, mail, version, send, record, replied, onRewrite, emailHeld, refused, onUseAnswer, busy, onSend, onAllow, onApprove, onAnswered }: {
+export function WhatNow({ open, approved, canClose, claimWays = [], unread = [], mail, gone = [], version, send, record, replied, onRewrite, emailHeld, refused, onUseAnswer, busy, onSend, onAllow, onApprove, onAnswered }: {
   open: OpenPoints; approved: boolean; canClose: boolean;
-  /** The newest e-mail to the engineer, whatever version it held. */
-  mail: CheckMail | null; version: number | null; send: CheckSend | null; record?: ReactNode;
+  /** The newest e-mail to the engineer of the kind that counts now (`mailOf`). */
+  mail: CheckMail | null;
+  /** The approved replies that went to the engineer's address, or may have. */
+  gone?: readonly CheckMail[];
+  /** Sentences of the letter that may show the contractor a way to a claim. */
+  claimWays?: readonly string[];
+  /** Attached files the app has not read: the reply cannot rest on them. */
+  unread?: readonly string[]; version: number | null; send: CheckSend | null; record?: ReactNode;
   /** A reply is on record outside the app: the first thing to look at. */
   replied?: boolean;
   /** An old reply is written again before anybody approves it. */
@@ -68,6 +77,9 @@ export function WhatNow({ open, approved, canClose, mail, version, send, record,
   busy: boolean; onSend: () => void; onAllow: (mailboxId: string) => void; onApprove: () => void; onAnswered: () => void;
 }) {
   const lines = openLines(open);
+  // what a person decides or checks is counted; the app's own smaller checks (18 of 23 on a common reply) stand below it, never in the figure
+  const small = lines.filter((l) => l.id === PLACES.revisions || l.id === PLACES.points || (l.id === PLACES.decision && l.count === 0));
+  const main = lines.filter((l) => !small.includes(l));
   const first = lines[0];
   const here = first
     ? <Button data-testid="now-check-here" onClick={() => go(first.id)}>Check it here: go to the first open point</Button>
@@ -76,15 +88,29 @@ export function WhatNow({ open, approved, canClose, mail, version, send, record,
   const sent = its && mail!.state !== "failed" ? mail : null;
   const failed = its && mail!.state === "failed";
   const notSent = failed ? "The e-mail to the engineer could not be sent. " : NOTHING;
+  // an approved reply goes, by a press, to the one address of COMPANY's own engineer, who passes it on (owner, 25 Dec 2026)
+  const passOn = approved && send?.can ? <><Button disabled={busy} data-testid="now-pass-on" onClick={onSend}>Send this approved reply to the engineer's address</Button><Button onClick={() => go(PLACES.check)}>See that e-mail first</Button></> : null;
+  const passed = approved && !failed ? sent : null;
+  const answered = canClose ? <Button disabled={busy} onClick={onAnswered}>{passed ? "The contractor has it: mark as answered" : "I have sent it: mark as answered"}</Button> : null;
+  // an approved reply that is with the engineer and does not stand any more: the contractor must not get two answers
+  const old = gone.find((m) => !approved || !(m.version === version || m.same_letter));
+  const recall = old ? `Version ${old.version ?? "before"} went to the engineer's address as approved on ${formatWhen(old.at)}. Tell the engineer not to send it${approved ? "; the next e-mail says so too" : ""}.` : null;
+  const sorry = failed ? `The e-mail to the engineer's address could not be sent. ${send?.can ? "Try it again. " : NOTHING}` : NOTHING;
   let step: string, button: ReactNode, then: string;
-  if (approved && emailHeld === undefined) {
+  if (passed) {
+    const said = passed.answers.at(-1);
+    step = said ? `The engineer answered on ${formatWhen(said.at)}. Read it first.` : passed.state === "sending" ? "The approved reply is being sent to the engineer's address now." : passed.state === "uncertain" ? "It is not known whether the approved reply went to the engineer's address. Look in the mailbox."
+      : `The approved reply went to the engineer's address on ${formatWhen(passed.at)}. The engineer passes it on: do not send it to the contractor as well.`;
+    button = said || answered ? <Row>{said ? <Button variant="primary" onClick={() => go(PLACES.check)}>Read the answer</Button> : null}{answered}</Row> : null;
+    then = said ? "If something is wrong, press \"Take back the approval to correct the reply\" further down. Mark it as answered only when the contractor has it." : `${emailHeld ? `${emailHeld} ` : NOTHING}Mark it as answered only when the contractor has it.`;
+  } else if (approved && emailHeld === undefined) {
     step = "The reply is approved. Its e-mail to the contractor is being made.";
     button = null;
     then = "The app never writes to the contractor.";
   } else if (approved && emailHeld) {
     step = "The reply is approved, but its e-mail to the contractor waits.";
-    button = <Button variant="primary" onClick={() => go(PLACES.email)}>See why</Button>;
-    then = emailHeld;
+    button = <Row><Button variant="primary" onClick={() => go(PLACES.email)}>See why</Button>{passOn}</Row>;
+    then = sorry + emailHeld;
   } else if (!approved && replied) {
     step = "A reply to this question is already on record. Look at that one first.";
     button = null;
@@ -95,8 +121,8 @@ export function WhatNow({ open, approved, canClose, mail, version, send, record,
     then = "The new reply takes its place. This one is kept under earlier replies.";
   } else if (approved) {
     step = "The reply is approved. Send it to the contractor from your own mail program.";
-    button = <Row><Button variant="primary" onClick={() => go(PLACES.email)}>Go to the e-mail</Button>{canClose ? <Button disabled={busy} onClick={onAnswered}>I have sent it: mark as answered</Button> : null}</Row>;
-    then = "The app never writes to the contractor.";
+    button = <Row><Button variant="primary" onClick={() => go(PLACES.email)}>Go to the e-mail</Button>{answered}{passOn}</Row>;
+    then = `${sorry}The app never writes to the contractor.`;
   } else if (sent?.answers.length) {
     step = `The engineer answered on ${formatWhen(sent.answers.at(-1)!.at)}. Read it first.`;
     const own = sent.answers.map((a) => answerParts(a.words).own);
@@ -120,11 +146,17 @@ export function WhatNow({ open, approved, canClose, mail, version, send, record,
     <div data-testid="what-now" className="mt-4">
       <Notice tone={approved ? "info" : "warn"} title="What to do now">
         <p data-testid="now-step">{step}</p>
+        {recall ? <p className="mt-1 font-semibold" data-testid="now-recall">{recall}</p> : null}
         {refused ? <p role="alert" className="mt-1 text-danger-500">{refused}</p> : null}
         {button ? <div className="mt-3">{button}</div> : null}
         <p className="mt-2 text-sm">{then}</p>
-        {!approved && lines.length > 0 ? <Fold title={`Look at these first: ${n(lines.reduce((sum, l) => sum + l.count, 0), "open point", "open points")}`} testId="now-open">
-          <ul className="list-disc space-y-1 pl-5">{lines.map((l) => <li key={l.id}><LinkButton tone="action" onClick={() => go(l.id)}>{l.words}</LinkButton></li>)}</ul>
+        {claimWays.length > 0 ? <div className="mt-2 text-sm" data-testid="now-claim-ways"><p className="font-semibold">Read {claimWays.length === 1 ? "this sentence" : "these sentences"} before the reply goes out: the contractor may take {claimWays.length === 1 ? "it" : "them"} as a way to a claim.</p>
+          <ul className="list-disc pl-5">{claimWays.map((words) => <li key={words}>{words}</li>)}</ul></div> : null}
+        {unread.length > 0 ? <p className="mt-2 text-sm font-semibold" data-testid="now-unread">The app has not read {unread.length === 1 ? "one attached file" : `${unread.length} attached files`}: {unread.slice(0, 4).join(", ")}{unread.length > 4 ? " and more" : ""}. Open {unread.length === 1 ? "it" : "them"} before the reply goes out.</p> : null}
+        {!approved && lines.length > 0 ? <Fold title={main.length ? `Look at these first: ${n(main.reduce((sum, l) => sum + l.count, 0), "point", "points")}` : "The app's own smaller checks"} testId="now-open">
+          <ul className="list-disc space-y-1 pl-5">{main.map((l) => <li key={l.id}><LinkButton tone="action" onClick={() => go(l.id)}>{l.words}</LinkButton></li>)}</ul>
+          {main.length > 0 && small.length > 0 ? <p className="mt-2">The app's own smaller checks:</p> : null}
+          <ul className="list-disc space-y-1 pl-5">{small.map((l) => <li key={l.id}><LinkButton tone="action" onClick={() => go(l.id)}>{l.words}</LinkButton></li>)}</ul>
         </Fold> : null}
         {record}
       </Notice>

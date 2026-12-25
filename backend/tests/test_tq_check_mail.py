@@ -18,6 +18,7 @@ from fastapi import HTTPException
 
 from app import access, db, gmail_auth, gmail_worker, technical_queries
 from app import technical_query_check_mail as M
+from app import technical_query_hold, technical_query_position
 from app.api import technical_queries as api
 from app.config import settings
 from app.gmail_client import GmailApiClient, GmailMessage
@@ -134,6 +135,126 @@ def test_a_finished_reply_goes_once_to_the_one_address_with_the_form(google):
     with db.connect() as conn:
         conn.execute("UPDATE query_drafts SET created_at='2026-12-01T00:00:00Z'")
     assert M.run_once(google.client) == 1 and len(google.sent) == marks + 1 and "THE REPLY (VERSION 3)" in google.mail().get_body(("plain",)).get_content()
+
+
+def _approve(notes="**Notes for the engineer (not sent)**\n- An invented inside note."):
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET status='approved'")
+        conn.execute("INSERT INTO query_decisions(id,query_id,draft_id,actor_user_id,decision,comment,created_at) VALUES ('dec','q1','d-q1',NULL,'approve',NULL,'2026-12-02T00:00:00Z')")
+        conn.execute("UPDATE query_drafts SET answer=answer || char(10) || ?", (notes,))
+
+
+def _send_on(google):
+    return M.send("q1", pressed_by="u1", draft_id="d-q1", client_for=google.client, passes_on=True)
+
+
+def test_an_approved_reply_goes_only_by_a_press_once_to_the_one_address_and_carries_no_inside_note(google, monkeypatch):
+    _on()
+    assert M.run_once(google.client) == 1  # the check of the same reply, before the approval
+    _approve()
+    assert M.run_once(google.client) == 0 and len(google.sent) == 1  # never by itself
+    item = api.get_technical_query("q1", ADMIN)
+    assert item["status"] == "approved" and item["check_send"]["can"], item["check_send"]
+    assert _send_on(google) == M.SENT and len(google.sent) == 2
+    mail = google.mail()
+    assert mail["To"] == ENGINEER and mail["Cc"] is None and mail["Bcc"] is None and mail["Subject"].startswith("Approved, for you to send: reply to")
+    text, page = (mail.get_body((kind,)).get_content() for kind in ("plain", "html"))
+    for said in (text, page):
+        assert "COMPANY accepts the proposed seal flush plan 53B" in said and "invented inside note" not in said and "THE QUESTION" not in said
+    assert M.APPROVED_HEAD in text and M.ASK_FIRST in text and M.OWN_TEXT not in text and len(list(mail.iter_attachments())) == 1
+    item = api.get_technical_query("q1", ADMIN)
+    assert not item["check_send"]["can"] and "once only" in item["check_send"]["why"]
+    assert [m["passed_on"] for m in item["check_mails"]] == [True, False]
+    assert _send_on(google) == "" and len(google.sent) == 2
+
+
+def test_an_approved_reply_whose_form_holds_companys_own_text_says_so(google, monkeypatch):
+    from app import technical_query_records
+
+    _approve()
+    monkeypatch.setattr(technical_query_records, "for_email", lambda _row: {"state": technical_query_records.COMPANY_TEXT})
+    item, made = M.made_for("q1", ADMIN)
+    mail = email.message_from_bytes(M.compose(item, made, to=ENGINEER, code="0123456789")[0], policy=policy.default)
+    assert M.OWN_TEXT in mail.get_body(("plain",)).get_content()
+    assert M.preview(item, made)["subject"].startswith("Approved, for you to send")
+
+
+def test_an_approved_reply_on_hold_says_so_without_the_reason_and_an_answer_to_it_is_read_alone(google, monkeypatch):
+    from app import technical_query_records, technical_query_unfinished
+
+    _on()
+    _approve()
+    with db.connect() as conn:
+        technical_query_hold.put(conn, api.get_technical_query("q1", ADMIN), "an invented inside reason", None)
+    monkeypatch.setattr(technical_query_records, "for_email", lambda _row: {"state": technical_query_records.UNREADABLE})
+    monkeypatch.setattr(technical_query_unfinished, "stored", lambda _draft: True)  # approved all the same: it goes
+    assert api.get_technical_query("q1", ADMIN)["check_send"]["can"]
+    assert _send_on(google) == M.SENT
+    mail = google.mail()
+    text, page = (mail.get_body((kind,)).get_content() for kind in ("plain", "html"))
+    assert mail["Subject"].startswith("Approved, but on hold: reply to")
+    for said in (text, page):
+        assert f"1. {M.ON_HOLD}" in said and f"2. {M.RECORD_UNREAD}" in said and "invented inside reason" not in said and M.ON_RECORD not in said
+    back = email.message.EmailMessage()
+    back.set_content("Done.\n\n" + text)
+    assert M.own_words(back) == "Done."
+
+
+def test_a_press_on_an_approved_reply_never_ends_as_the_check_mail_with_its_notes(google):
+    _on()
+    assert _send_on(google) == "" and google.sent == []  # its approval was taken back meanwhile
+    _approve()
+    assert M.send("q1", pressed_by="u1", draft_id="d-q1", client_for=google.client) == "" and google.sent == []  # and the other way round
+
+
+def test_a_press_on_a_page_that_showed_another_state_sends_nothing(google, monkeypatch):
+    from app import technical_query_send
+
+    _on()
+    monkeypatch.setattr(technical_query_send, "_gmail", google.client)
+    with pytest.raises(HTTPException) as back:
+        _press("d-q1", approved=True)  # the page still showed the approval that was taken back
+    _approve()
+    with pytest.raises(HTTPException) as given:
+        _press("d-q1")  # approved since the page was opened
+    assert (back.value.status_code, given.value.status_code) == (409, 409) and google.sent == []
+    assert _press("d-q1", approved=True)["check_mails"][0]["passed_on"] and len(google.sent) == 1
+
+
+def test_a_failed_press_on_an_approved_reply_is_written_down_as_that(google, monkeypatch):
+    _on()
+    assert M.run_once(google.client) == 1  # the check before the approval
+    _approve()
+    with monkeypatch.context() as only:
+        only.setattr(M, "compose", lambda *a, **k: 1 / 0)
+        assert _send_on(google) == M.FAILED
+    assert [(m["passed_on"], m["state"]) for m in _shown()] == [(True, "failed"), (False, "sent")]
+    assert _send_on(google) == M.SENT  # it can be pressed again
+
+
+def test_a_new_approved_letter_names_the_approved_one_it_replaces(google):
+    _on()
+    _approve()
+    assert _send_on(google) == M.SENT
+    with db.connect() as conn:
+        conn.execute("INSERT INTO query_drafts(id,query_id,version,answer,citations_json,created_at) SELECT 'd2',query_id,2,replace(answer,'accepts','does not accept'),citations_json,'2026-12-03T00:00:00Z' FROM query_drafts WHERE version=1")
+        conn.execute("INSERT INTO query_decisions(id,query_id,draft_id,actor_user_id,decision,comment,created_at) VALUES ('dec2','q1','d2',NULL,'approve',NULL,'2026-12-04T00:00:00Z')")
+    assert M.send("q1", pressed_by="u1", draft_id="d2", client_for=google.client, passes_on=True) == M.SENT
+    assert f"1. {M.REPLACES.format(version=1)}" in google.mail().get_body(("plain",)).get_content()
+
+
+def test_an_approval_taken_back_during_the_send_stops_it(google, monkeypatch):
+    _on()
+    _approve()
+    real = M.check_bytes
+
+    def taken_back(raw):
+        with db.connect() as conn:
+            conn.execute("UPDATE technical_queries SET status='awaiting_review'")
+        return real(raw)
+
+    monkeypatch.setattr(M, "check_bytes", taken_back)
+    assert _send_on(google) == M.FAILED and google.sent == []
 
 
 def test_an_open_point_is_said_on_top_and_never_looks_finished(google, monkeypatch):
@@ -700,8 +821,8 @@ def _button(user="u1"):
     return M.by_hand({"id": "q1", "status": status, "drafts": [dict(draft)]}, user)
 
 
-def _press(draft="d1", scope=ADMIN):
-    return api.query_check_mail_send("q1", api.ReviewSentIn(draft_id=draft), scope)
+def _press(draft="d1", scope=ADMIN, approved=False):
+    return api.query_check_mail_send("q1", api.CheckMailSendIn(draft_id=draft, approved=approved), scope)
 
 
 def _draft_id():
@@ -756,8 +877,9 @@ def test_a_press_is_refused_for_another_version_a_decided_reply_and_a_full_day(g
         only.setattr(M, "MOST_A_DAY", 0)
         assert not _button()["can"] and M.send("q1", client_for=google.client, pressed_by="u1") == ""
     with db.connect() as conn:
-        conn.execute("UPDATE technical_queries SET status='approved'")
+        conn.execute("UPDATE technical_queries SET status='approved'")  # by its status only: no approval of this version is on record
     assert not _button()["can"] and google.sent == []
+    assert M.send("q1", client_for=google.client, pressed_by="u1", draft_id="d-q1") != M.SENT and google.sent == []
 
 
 def test_a_press_after_a_failed_try_or_a_fresh_edit_does_not_wait(google, monkeypatch):
@@ -817,3 +939,23 @@ def test_the_page_opens_although_a_stored_row_cannot_be_read_and_only_an_adminis
     with db.connect() as conn:
         conn.execute("UPDATE query_drafts SET citations_json='{broken'")
     assert api._check_send(item, ADMIN)["can"] is False
+
+
+def test_a_letter_that_may_show_the_contractor_a_way_to_a_claim_is_said_on_the_page(google):
+    assert api.get_technical_query("q1", ADMIN)["claim_ways"] == []
+    with db.connect() as conn:
+        conn.execute("UPDATE query_drafts SET answer=replace(answer, 'COMPANY accepts', 'The contractor shall submit its claim within 30 days [S1]. This reply does not decide cost or time. COMPANY accepts')")
+    assert api.get_technical_query("q1", ADMIN)["claim_ways"] == ["The contractor shall submit its claim within 30 days."]
+
+
+def test_the_claim_hint_leaves_technical_sentences_alone_and_names_the_late_one():
+    from app.letter_reply_checks import ways_to_a_claim
+
+    for plain in ("Under Clause 7.2 of Schedule B, the invented valve can be of the single block type.", "CONTRACTOR shall install schedule 80 pipe and submit the revised line list.",
+                  "CONTRACTOR shall submit the revised schedule of invented valves.", "This reply does not decide cost or time."):  # fmt: skip
+        assert ways_to_a_claim(plain) == []
+    for way in ("CONTRACTOR may ask for a change under clause 99.3.", "Its rights under clause 99.3 are untouched.", "CONTRACTOR may submit a claim for additional cost."):
+        assert ways_to_a_claim(way) == [way]
+    many = " ".join(f"CONTRACTOR may submit a claim for item {n}." for n in range(9))
+    assert len(technical_query_position.claim_ways({"answer": f"**Resolution / instruction**\n\n{many}\n\n**Basis**\n\n- Invented paper, clause 1 [S1 \"may submit a claim for cost\"]. CONTRACTOR may claim costs."})) == 9
+    assert technical_query_position.claim_ways({"answer": None}) == []

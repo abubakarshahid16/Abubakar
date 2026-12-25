@@ -21,7 +21,7 @@ import threading
 
 import pytest
 
-from app import claude_host, claude_session, db, library_reader, technical_query_auto, technical_query_direct, technical_query_remark
+from app import claude_host, claude_session, db, library_reader, technical_query_auto, technical_query_cost, technical_query_direct, technical_query_remark
 from app import technical_queries as tq
 from app import technical_query_direct as D
 from app.access import AccessScope
@@ -861,7 +861,7 @@ def test_d9_a_reply_of_the_small_ai_is_never_ready_for_approval_while_claude_wri
         assert (technical_query_auto.SMALL_AI_REASON in technical_query_auto.approval_reasons(local)) is lane
         status = technical_query_inbox.delivery_status(row, local, [])
         assert status == (technical_query_inbox.DRAFT if lane else technical_query_inbox.AWAITING)
-        assert (technical_query_inbox.next_action(row, status, "none") == "Write this reply again with Claude") is lane
+        assert (technical_query_inbox.next_action(row, status, "none") == "Have this reply written again") is lane
         for other in (claude, word, typed):
             assert not technical_query_approval.small_ai(other)
             assert technical_query_inbox.delivery_status(row, other, []) == technical_query_inbox.AWAITING
@@ -914,3 +914,12 @@ def test_e1_a_position_never_borrows_the_source_of_the_next_sentence(first, seco
     from app import technical_query_unsupported as U
 
     assert U.label(f"{first} {second}", [], [])[0] == f"{first} {U.POSITION_LABEL} {second}"
+
+
+def test_the_brief_never_has_the_letter_show_the_contractor_the_way_to_a_claim():
+    """25 Dec 2026: eight of seventeen approved replies told the contractor under which clause to ask for more; COMPANY's own words never do."""
+    brief = D.BRIEF.lower()
+    assert "never invites, suggests or explains a claim" in brief and "the contractor may ask for it" not in brief and "points the contractor to a change" not in brief
+    assert "cost and time are two questions" in brief and "a further paper, other than those two" in brief and "the notes always have a \"decide first:\" line on cost and time" in brief
+    for open_line in ("This reply does not decide cost or time.", "This reply does not decide time.", "This reply does not decide cost."):
+        assert open_line in D.BRIEF and not technical_query_cost.states(open_line)  # the app's own check reads it as open, not as a position

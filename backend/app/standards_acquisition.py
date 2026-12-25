@@ -73,6 +73,22 @@ PUBLISHERS: tuple[tuple[re.Pattern, str, str, str], ...] = (
 _COMPANY = re.compile(r"\bSAES\b|\bSAMSS\b|\bKOC\b|KOC-", re.I)
 COMPANY_NOTE = ("Company standard - request it from the client's standards "
                 "custodian and upload it")
+#: Bodies known by the first letters of their numbers. No address of a shop is held for them, so none is given.
+BODIES: tuple[tuple[re.Pattern, str], ...] = tuple(
+    (re.compile(rf"^\s*{letters}\b", re.I), name)
+    for letters, name in (
+        (r"BS(?:\s+EN(?:\s+ISO)?)?", "British Standards Institution (BSI)"),
+        (r"DIN(?:\s+EN(?:\s+ISO)?)?", "German Institute for Standardization (DIN)"),
+        (r"EN(?:\s+(?:ISO|IEC))?", "European Committee for Standardization (CEN), through a national body such as BSI or DIN"),
+        (r"IEEE", "Institute of Electrical and Electronics Engineers (IEEE)"),
+        (r"AWS", "American Welding Society (AWS)"),
+        (r"AISC", "American Institute of Steel Construction (AISC)"),
+        (r"ACI", "American Concrete Institute (ACI)"),
+        (r"NEMA", "National Electrical Manufacturers Association (NEMA)"),
+        (r"MSS", "Manufacturers Standardization Society (MSS)"),
+        (r"TEMA", "Tubular Exchanger Manufacturers Association (TEMA)"),
+    )
+)
 UNKNOWN_NOTE = ("Publisher not recognised - identify the issuing body before "
                 "requesting it")
 
@@ -86,6 +102,9 @@ def where_to_obtain(identifier: str) -> dict:
     for pattern, publisher, url, note in PUBLISHERS:
         if pattern.search(identifier or ""):
             return {"publisher": publisher, "url": url, "note": note}
+    for pattern, body in BODIES:
+        if pattern.search(identifier or ""):
+            return {"publisher": body, "url": None, "note": f"Ask the {body}. Sold under licence"}
     return {"publisher": None, "url": None, "note": UNKNOWN_NOTE}
 
 
