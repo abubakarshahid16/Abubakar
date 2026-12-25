@@ -676,3 +676,6 @@ mark a, mark strong { color: inherit; }
   html, body { background: #ffffff !important; }
   mark { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* One line over the foot of the page after an install (NewVersionLine.tsx): never see-through, for it stands over other words */
+.new-version { position: fixed; bottom: 16px; left: 50%; z-index: 30; translate: -50% 0; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; width: max-content; max-width: calc(100vw - 32px); padding: 12px 16px; border: 1px solid var(--color-ink-600); border-radius: 16px; background: var(--color-ink-800); font-size: 14px; color: var(--color-slateish-100); box-shadow: 0 16px 40px rgb(0 0 0 / 0.35); }

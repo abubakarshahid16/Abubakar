@@ -192,6 +192,7 @@ def test_the_log_gives_its_own_due_date_and_what_does_not_fit_is_listed():
     got = letters.overview(ALL(), TODAY)
     row = _row(A + "15")
     assert left == 1
+    assert row["person_from_log"] is True
     assert (row["due_from"], row["person"], row["document_id"]) == (
         "your log",
         "AB/CD",
@@ -292,6 +293,7 @@ def test_a_person_sets_the_kind_and_the_name_and_takes_them_back():
     letters.choose(A + "15", "u1", person="  Invented   Person ")
     letters.choose(A + "15", "u1", kind="technical")
     row = _row(A + "15")
+    assert row["person_from_log"] is False
     assert (row["kind"], row["kind_by_person"], row["person"]) == (
         "technical",
         True,
@@ -771,7 +773,7 @@ def test_who_may_not_open_a_letter_gets_nothing_of_it_from_the_assistant():
     """What the AI is given and what the panel opens with follow the person's own rights, on the real tables and with every file free to go to the AI."""
     from types import SimpleNamespace
 
-    from app import chat_analyst, chat_quick
+    from app import assistant_opening, chat_analyst, chat_quick
 
     _paper("d1", f"{MINE}00015.pdf", _in())
     letters.read_files()
@@ -784,4 +786,4 @@ def test_who_may_not_open_a_letter_gets_nothing_of_it_from_the_assistant():
     assert A + "00015" in given("u2", False, {"d1"}) and "00017" not in given("u2", False, {"d1"}) and "SECRET" not in given("u2", False, {"d1"})
     assert given("u3", False, set()) == ""
     nobody = access.AccessScope("u3", frozenset())
-    assert chat_quick.letters_wait(nobody) is None and A not in str(chat_quick.beside("letters", nobody))
+    assert assistant_opening._waiting(nobody, TODAY) == ([], []) and A not in str(chat_quick.beside("letters", nobody))

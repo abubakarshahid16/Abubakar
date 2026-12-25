@@ -58,11 +58,11 @@ describe("the assistant beside every page", () => {
   });
 
   it("opens with the state of the page it stands beside, what is overdue in one line, and the ready questions in the part that scrolls", async () => {
-    api.assistantBrief.mockReturnValue(ok({ on: true, figures: [{ key: "overdue", name: "Overdue", count: 7, detail: "", ask: "What is overdue?" }], first: "7 contractor questions are overdue. Start there, and check first.", first_ask: "What is overdue?", note: null, boundary: null, here: { title: "Reviews now", head: "3 reviews wait for a signature.", points: [{ text: "They are listed on AI Submittal Review.", to: "/review?show=unsigned" }] }, letters: { text: "36 letters need our reply, 5 past the reply date", late: 5, ask: "Which letters need a reply?" } }));
+    api.assistantBrief.mockReturnValue(ok({ on: true, figures: [{ key: "overdue", name: "Overdue", count: 7, detail: "", ask: "What is overdue?" }], first: "7 contractor questions are overdue. Start there, and check first.", first_ask: "What is overdue?", note: null, boundary: null, here: { title: "Reviews now", head: "3 reviews wait for a signature.", points: [{ text: "They are listed on AI Submittal Review.", to: "/review?show=unsigned" }] }, also: [{ text: "36 letters need our reply, 5 past the reply date", late: true, ask: "Which letters need a reply?" }] }));
     render(dock({ view: "review" }));
     openIt();
     expect(await screen.findByRole("heading", { name: "3 reviews wait for a signature." })).toBeInTheDocument();
-    expect(api.assistantBrief).toHaveBeenCalledWith("review");
+    expect(api.assistantBrief).toHaveBeenCalledWith(expect.objectContaining({ page: "review" }));
     expect(screen.queryByRole("group", { name: "Contractor questions now" })).toBeNull();
     expect(screen.queryByText("2 replies approved, no sending recorded")).toBeNull();
     const ready = screen.getByRole("group", { name: "Ready questions" });
@@ -78,7 +78,7 @@ describe("the assistant beside every page", () => {
     render(dock({ view: "technicalQueries" }));
     openIt();
     expect(await screen.findByText("Beside Letters")).toBeInTheDocument();
-    expect(api.assistantBrief).toHaveBeenCalledWith("letters");
+    expect(api.assistantBrief).toHaveBeenCalledWith(expect.objectContaining({ page: "letters" }));
     window.history.replaceState(null, "", "/");
   });
 
@@ -394,6 +394,42 @@ describe("the assistant beside every page", () => {
     rerender(dock({ view: "documents" }));
     expect(await screen.findByText("CFC-7")).toBeInTheDocument();
     expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it("opens what is meant in any spelling, shows two pages as links, and Administration only to an administrator", async () => {
+    askStream.mockResolvedValue(answer([row(7)]));
+    const { rerender } = render(dock());
+    openIt();
+    type("oepn the application tq and cfc fearure");
+    expect(onOpen).toHaveBeenLastCalledWith("/technicalQueries");
+    type("open leters");
+    expect(onOpen).toHaveBeenLastCalledWith("/technicalQueries?kind=LETTER");
+    onOpen.mockClear();
+    type("open administration");
+    expect(screen.getByText("Administration opens only for an administrator.")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Administration" })).toBeNull();
+    type("open library");
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(screen.getByRole("link", { name: "Documents" })).toHaveAttribute("href", "/documents");
+    fireEvent.click(screen.getByRole("link", { name: "Standards Library" }));
+    expect(onOpen).toHaveBeenLastCalledWith("/standards");
+    rerender(dock({ isAdmin: true }));
+    type("open administration");
+    expect(onOpen).toHaveBeenLastCalledWith("/admin");
+    expect(askStream).not.toHaveBeenCalled();
+    type("show me cfc 7");
+    await waitFor(() => expect(onOpen).toHaveBeenLastCalledWith("/technicalQueries/q7"));
+    expect(askStream.mock.calls[0][1]).toMatchObject({ question: "open CFC-7" });
+  });
+
+  it("where the panel lies over the page, it makes room for the page it opens", () => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("1199"), addEventListener: () => undefined, removeEventListener: () => undefined }));
+    render(dock());
+    openIt();
+    type("open reports");
+    expect(onOpen).toHaveBeenLastCalledWith("/reports");
+    expect(screen.getByRole("button", { name: "Ask the assistant" })).toBeInTheDocument();
+    vi.unstubAllGlobals();
   });
 
   it("opens a page, and one query found, when asked to", async () => {

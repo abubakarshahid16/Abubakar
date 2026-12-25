@@ -24,6 +24,7 @@ it("shows each report with its page, site and date, and says that it is the pres
   expect(screen.getByText("9 Mar 2026")).toBeVisible();
   expect(screen.getByText("February 2026")).toBeVisible();
   expect(screen.getByText("Date not given")).toBeVisible();
+  expect(link.closest("li")!.textContent).toMatch(/^What it could mean for us Work can begin\.Zorvo report 1A contract was signed\.news\.example\.com, 9 Mar 2026$/);
   expect(screen.getByText(/not project records.*Last looked for on .*07:00.*, 1 new\./)).toBeVisible();
   expect(screen.queryByRole("textbox")).toBeNull();
 });

@@ -259,6 +259,22 @@ export function Feed({ rows }: { rows: Array<{ key: string; when: string; text: 
   return <ol className="kit-feed">{rows.map((r) => <li key={r.key}><span className="kit-feed__when">{r.when}</span> <span>{r.text}</span></li>)}</ol>;
 }
 
+/** Reports of others: what one could mean first and largest, the report's own title below it, where and when it stood small. */
+export function PressList({ rows }: { rows: Array<{ key: string; lead: string | null; leadName: string; title: ReactNode; words: string | null; source: ReactNode }> }) {
+  return (
+    <ol className="kit-press-list">
+      {rows.map((r) => (
+        <li key={r.key}>
+          {r.lead ? <p className="kit-press-list__lead"><small>{r.leadName}</small> {r.lead}</p> : null}
+          <p className="kit-press-list__title">{r.title}</p>
+          {r.words ? <p>{r.words}</p> : null}
+          <p className="kit-press-list__source">{r.source}</p>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 /** What a person has to settle: one low tile each, the figure first. */
 export function NeedTiles({ label, tiles }: { label: string; tiles: Array<{ id: string; count: number; what: string; words: string; pressed: boolean; onPress: () => void }> }) {
   return (

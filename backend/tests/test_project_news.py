@@ -149,3 +149,9 @@ def test_a_summary_read_on_the_page_is_not_taken_back_by_the_search_and_a_mark_s
     project_news.look(run=session([item(A, what="Not confirmed by its publisher: a builder won.")]))
     project_news.look(run=session([item(A, what="A builder won the contract.")]))
     assert project_news.shown()["items"][0]["what"].startswith("Not confirmed")
+
+
+def test_the_reader_is_asked_for_short_words_and_whether_it_is_this_project():
+    """Owner, 25 Dec 2026: the news on the Dashboard must be easier to read."""
+    for asked in (project_news.BRIEF, project_news.OPEN):
+        assert "at most 18 words" in asked and "at most 14 words" in asked and '"About this project:"' in asked.replace("\\", "") and '"Only nearby:"' in asked.replace("\\", "")

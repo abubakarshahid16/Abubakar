@@ -94,6 +94,7 @@ describe("LoginView: password reset", () => {
     const user = userEvent.setup();
     render(<LoginView onLogin={vi.fn()} onResetPassword={onResetPassword} connected />);
     await user.click(screen.getByRole("button", { name: "Set or reset password" }));
+    expect(screen.getByLabelText("One-time reset code")).toHaveFocus();
     await user.type(screen.getByLabelText("One-time reset code"), "t".repeat(43));
     await user.type(screen.getByLabelText("New password"), "Cedar#Orbit-42-Glass");
     await user.type(screen.getByLabelText("Confirm new password"), "Cedar#Orbit-42-Glass");

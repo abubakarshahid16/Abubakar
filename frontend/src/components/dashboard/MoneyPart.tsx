@@ -12,8 +12,8 @@ import { formatSaudi, saudiDay } from "../../format/when";
 import { Fold, LinkButton, Small, Stack, Table } from "../kit/Kit";
 import { Insight } from "../kit/KitInsight";
 import { Decisions, type Decision } from "../kit/KitManager";
-import { Curve, PagePart, Sums, TimeLine, WideAndNarrow } from "../kit/KitStanding";
-import { curveOf, daysTitle, dollars, heldName, heldNote, heldUse, lateNote, lateTitle, NO_LATE, limitWords, missingWords, momentsOf, moneyTitle, paperWord, stepNote, stepRows, where } from "./moneyWords";
+import { Curve, PagePart, Sums, TimeLimits, TimeLine, TimeWords, WideAndNarrow } from "../kit/KitStanding";
+import { curveOf, daysTitle, dollars, heldName, heldNote, heldUse, lateNote, lateTitle, NO_LATE, LATE_CLAIM, limitWords, missingWords, momentsOf, moneyTitle, paperWord, stepNote, stepRows, where } from "./moneyWords";
 import { PaperSign } from "../kit/PaperSign";
 import { familyOf } from "../register/typeFamily";
 import { openPage } from "../openPage";
@@ -109,8 +109,8 @@ export function MoneyPart({ part: { money, reading, made, by, lead, cards } }: {
           {terms.days.length + terms.limits.length > 0 ? (
             <Insight testId="money-days" title={daysTitle(terms)}>
               <Stack gap={4}>
-                <TimeLine label="Days that decide about money" moments={momentsOf(terms).map((m) => ({ key: m.key, when: m.when, name: m.name, gap: m.gap, state: m.state, words: m.at ? <>{m.words} <Page at={m.at} /></> : m.words }))} />
-                {terms.limits.length > 0 ? <Small>{terms.limits.map((l) => <span key={l.id}>{limitWords(l.id, l.days)} <Page at={l.at} /> </span>)}</Small> : null}
+                <TimeLine label="Days that decide about money" moments={momentsOf(terms).map((m) => ({ key: m.key, when: m.when, name: m.name, gap: m.gap, state: m.state, words: <TimeWords lines={m.lines} source={m.at ? <Page at={m.at} /> : null} /> }))} />
+                {terms.limits.length > 0 ? <TimeLimits rows={terms.limits.flatMap((l) => { const w = limitWords(l.id, l.days); return w ? [{ key: l.id, name: w.name, words: w.words, source: <Page at={l.at} /> }] : []; })} note={terms.limits.some((l) => l.id === "claim_notice") ? LATE_CLAIM : undefined} /> : null}
               </Stack>
             </Insight>
           ) : null}

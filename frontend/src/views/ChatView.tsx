@@ -106,6 +106,7 @@ export function ChatView({
   onListChanged,
   isAdmin,
   technicalQueries = false,
+  person = "",
 }: {
   connection: Connection;
   onRetryConnection: () => void;
@@ -119,6 +120,8 @@ export function ChatView({
   isAdmin?: boolean;
   /** the app keeps technical queries: questions about them are offered */
   technicalQueries?: boolean;
+  /** who is signed in: the assistant remembers their last visit */
+  person?: string;
 }) {
   const [current, setCurrent] = useState<string | null>(null);
   const [title, setTitle] = useState<string | null>(null);
@@ -674,7 +677,7 @@ export function ChatView({
   );
 
   const empty = messages.length === 0 && !waitingHere && current === null;
-  const brief = useAssistantBrief(technicalQueries && empty && !offline);
+  const brief = useAssistantBrief(technicalQueries && empty && !offline, "", person);
   // no engine can answer: say what still works instead of what is broken
   const offNote = technicalQueries && models && models.models.length > 0 && !models.models.some((m) => m.available)
     ? "Counts and lists work now. Questions about what a document says need the AI, which is not connected now." : undefined;

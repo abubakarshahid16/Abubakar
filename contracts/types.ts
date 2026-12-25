@@ -3379,10 +3379,17 @@ export interface AssistantBrief {
   first_ask: string | null;
   note: string | null;
   boundary: string | null;
-  /** the state of the page the person is on, where that page is not about the contractor's questions */
+  /** why `first` comes first */
+  first_why?: string | null;
+  first_late?: boolean;
+  /** what waits next, in one line each */
+  also?: { text: string; ask: string; late: boolean }[];
+  /** what is new since the person's last visit; empty: nothing; null: that visit is not known */
+  changes?: string[] | null;
+  /** questions that fit the page and the records of now */
+  asks?: string[];
+  /** the state of the page the person is on, or of the paper they have open */
   here?: { title: string; head: string; points: { text: string; to: string | null }[] } | null;
-  /** the letters that need our reply, in one line */
-  letters?: { text: string; late: number; ask: string } | null;
 }
 
 export interface AnalysisEvidence { n: number; name: string; quote: string; found: boolean; document_id?: string; page?: number | null; clause?: string; question?: { id: string; ref: string }; /** which words of a contractor question: only "asks" proves anything */ where?: "" | "asks" | "draft" | "record" }
