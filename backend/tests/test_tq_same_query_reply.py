@@ -61,6 +61,22 @@ def test_a_signed_reply_read_as_unanswered_or_by_an_older_reader_is_kept_from_it
         assert "d-scan" not in R.reply_rows(conn)
 
 
+def test_a_paper_without_identity_goes_by_its_file_name_and_a_contract_paper_stays_usable(monkeypatch):
+    on(monkeypatch)
+    item = _query("m-s10", f"{OWN} invented flange", "which invented flange rating applies?")
+    for doc, name in (("d-n1", "TQ-00007 signed reply.pdf"), ("d-n2", f"{OWN} and {OTHER}.pdf"), ("d-n3", "TQ-8 signed reply.pdf"), ("d-n4", "Schedule C.pdf")):
+        _library_reply(doc, None, state="no_form")
+        with db.connect() as conn:
+            conn.execute("UPDATE documents SET filename=? WHERE id=?", (name, doc))
+            conn.execute("UPDATE correspondence_items SET numbers='TQ-7' WHERE document_id=?", (doc,))
+    _library_reply("d-contract", OWN, state="no_form")
+    _library_reply("d-reply", OWN)
+    with db.connect() as conn:
+        for doc in ("d-contract", "d-reply"):
+            conn.execute("INSERT INTO document_classification(document_id,document_role,suggested_by) VALUES (?,'CONTRACT_DOCUMENT','x')", (doc,))
+        assert R.same_query_reply_ids(conn, item) == frozenset({"d-n1", "d-n2", "d-reply"})
+
+
 def test_other_project_prefix_is_another_query(monkeypatch):
     on(monkeypatch)
     item = _query("m-s3", f"{OWN} invented flange", "which invented flange rating applies?")

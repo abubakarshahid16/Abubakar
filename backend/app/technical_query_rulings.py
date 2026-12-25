@@ -196,14 +196,24 @@ def same_query_split(rows: dict[str, dict[str, Any]], item: dict[str, Any]) -> t
 def same_query_reply_ids(conn, item: dict[str, Any]) -> frozenset[str]:
     """The library documents that are, or may be, THIS query's own number, whatever the recogniser read on them: a signed reply that is a
     scan without words reads as unanswered, and the lock then let it through (25 Dec 2026). Such a paper is this query's own history, never
-    support for its reply (circular: 22 Dec 2026 walk); a reply read as one is said beside the draft (`marks`). The question itself
-    reaches the writer through the query's own mail and attachments."""
+    support for its reply (circular: 22 Dec 2026 walk); a reply read as one is said beside the draft (`marks`). A paper with no identity
+    of its own goes by the numbers in its file name. A contract paper or a company standard stays usable unless a written reply was read on it."""
+    from .correspondence import all_numbers
+
     try:
-        rows = conn.execute("SELECT document_id, reference, query_id FROM correspondence_items").fetchall()
+        rows = conn.execute(
+            "SELECT i.document_id, i.reference, i.query_id, i.state, d.filename, c.document_role FROM correspondence_items i"
+            " JOIN documents d ON d.id = i.document_id LEFT JOIN document_classification c ON c.document_id = i.document_id").fetchall()  # fmt: skip
     except sqlite3.OperationalError:  # no correspondence table yet
         return frozenset()
-    certain, possible = same_query_split({str(r[0]): {"reference": r[1]} for r in rows}, item)
-    return certain | possible | {str(r[0]) for r in rows if r[2] and r[2] == item.get("id")}
+    own: set[str] = set()
+    for doc, reference, query_id, state, filename, role in rows:
+        if role in ("CONTRACT_DOCUMENT", "COMPANY_STANDARD") and state not in REPLY_STATES:
+            continue
+        numbers = [reference] if reference else all_numbers(filename or "")
+        if (query_id and query_id == item.get("id")) or any(any(same_query_split({"d": {"reference": n}}, item)) for n in numbers):
+            own.add(str(doc))
+    return frozenset(own)
 
 
 def numbered_reply_ids(readable: frozenset[str], conn) -> frozenset[str]:
