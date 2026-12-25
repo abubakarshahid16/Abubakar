@@ -10,7 +10,8 @@ const AGAIN_MS = 5000;
 const NOT_SHOWN = "The AI could not show this in the letter\u2019s own words. Read the letter.";
 
 function Line({ line, documentId }: { line: LetterLine; documentId: string | null }) {
-  return <>{line.text} {documentId ? <a className="kit-link kit-nowrap" href={`/api/documents/${encodeURIComponent(documentId)}/original#page=${line.page}`} data-quote={line.words}>Page {line.page}</a> : null}</>;
+  const page = documentId ? <a className="kit-link kit-nowrap" href={`/api/documents/${encodeURIComponent(documentId)}/original#page=${line.page}`} data-quote={line.words.replace(/^\u2026 | \u2026$/g, "")}>Page {line.page}</a> : null;
+  return <>{line.text ? <>{line.text}<br /></> : null}<Small>The letter: &ldquo;{line.words}&rdquo; {page}</Small></>;
 }
 
 export function LetterAsksPart({ asks: a, documentId }: { asks: LetterAsks; documentId: string | null }) {

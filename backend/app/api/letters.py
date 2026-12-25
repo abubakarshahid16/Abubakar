@@ -42,8 +42,9 @@ class LetterMailOut(BaseModel):
 
 
 class LetterLineOut(BaseModel):
-    text: str
-    #: The letter's own words it rests on, and their page.
+    #: The AI's sentence, never with a figure; null when it had one: the letter's words then stand alone.
+    text: str | None = None
+    #: The letter's own words it rests on, as printed, and their page.
     words: str
     page: int
 

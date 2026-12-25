@@ -23,10 +23,10 @@ MONEY = (
     "dollars and a de-\nlay of 2 weeks follow. The late order was not caused by the Company."
 )
 GOOD = {
-    "asks": "Pay the extra cost of 120,000 dollars for the changed pump.",
+    "asks": "Pay the extra cost of the changed pump.",
     "asks_words": "We request payment of the extra cost of 120,000 dollars",
     "asks_page": 1,
-    "stake": "120,000 dollars of extra cost.",
+    "stake": "The extra cost of the changed pump.",
     "stake_words": "the extra cost of 120,000 dollars for the changed pump",
     "stake_page": 1,
 }
@@ -90,7 +90,7 @@ def test_nothing_is_read_before_the_press_then_money_first_and_each_letter_once(
     got = api._list(ALL())
     assert (got["asks_left"], got["asks_busy"], seen) == (2, False, [])
     rows = _press()
-    assert MINE + "00016" in seen[0] and rows[MINE + "16"]["asks"]["asks"] == {"text": GOOD["asks"], "words": GOOD["asks_words"], "page": 1}
+    assert MINE + "00016" in seen[0] and rows[MINE + "16"]["asks"]["asks"] ["text"] == GOOD["asks"]
     asked = len(seen)
     # the pump letter was given the money answer: those words are not in it, so neither line is shown, after one more try
     assert asked == 3 and rows[MINE + "15"]["asks"] == {"asks": None, "stake": None, "stake_none": False, "read": 1, "of": 1}
@@ -113,26 +113,45 @@ def test_the_reading_changes_nothing_else_of_the_letter(app_answers):
         ({}, True, True, False),
         ({"asks_page": 7}, True, True, False),  # a miscounted page: the words decide
         ({"stake": "", "stake_words": ""}, True, False, True),
-        ({"stake": "130,000 dollars of extra cost."}, True, False, False),  # a figure the words do not hold
         ({"asks_words": "We request payment of a bonus for the pump"}, False, True, False),  # words not in the letter
         ({"asks_words": "We request"}, False, True, False),  # too little to prove anything
-        # a piece of a longer figure, a figure in words, another unit, a size left out or added, another currency
-        ({"stake": "20,000 dollars of cost.", "stake_words": "20,000 dollars for the changed pump"}, True, False, False),
-        ({"stake": "A hundred thousand dollars.", "stake_words": "payment of the extra cost"}, True, False, False),
-        ({"stake": "120,000 million dollars."}, True, False, False),
-        ({"stake": "120,000 euros of extra cost."}, True, False, False),
-        ({"stake": "14 million dollars.", "stake_words": "an answer within 14 days"}, True, False, False),
-        ({"stake": "The extra cost is 3.", "stake_words": "a later cost of 3"}, True, False, False),
-        ({"stake": "The extra cost is 3 million dollars.", "stake_words": "a later cost of 3 million dollars"}, True, True, False),
-        ({"stake": "The company caused the delay.", "stake_words": "caused by the Company"}, True, False, False),  # the letter denies it
-        ({"stake": "2 weeks of delay.", "stake_words": "a delay of 2 weeks"}, True, True, False),  # broken over a line on the page
+        ({"stake_words": "20,000 dollars for the changed pump"}, True, False, False),  # a piece of a longer figure
         ({"asks": ""}, False, True, False),
     ],
 )
-def test_a_line_is_kept_only_when_the_letters_own_words_carry_it(change, asks, stake, none):
+def test_a_line_is_kept_only_when_its_words_stand_in_the_letter(change, asks, stake, none):
     got = letter_asks.checked({**GOOD, **change}, [_in("00016", "CLAIM", MONEY)])
     assert (bool(got["asks"]), bool(got["stake"]), got["stake_none"]) == (asks, stake, none)
     assert letter_asks.checked({"asks": "x"}, ["x"]) is None and letter_asks.checked([], ["x"]) is None
+
+
+@pytest.mark.parametrize(
+    "said",
+    ["Pay 120,000 dollars.", "Pay a hundred thousand dollars.", "Fourteen days of delay.", "Twenty-five vendors.", "Half the price.", "A large percentage.", "Pay \u0661\u0662.", "Millions of cost."],
+)
+def test_a_figure_is_never_the_ais_own_only_the_letters_words_show_it(said):
+    line = letter_asks.checked({**GOOD, "stake": said}, [_in("00016", "CLAIM", MONEY)])["stake"]
+    assert line["text"] is None and "the extra cost of 120,000 dollars for the changed pump" in line["words"]
+
+
+@pytest.mark.parametrize(
+    ("page", "copied", "shown"),
+    [
+        ("We now claim 1 250 000 dollars in total for it.", "250 000 dollars in total", "We now claim 1 250 000 dollars in total for it."),
+        ("Our cost is one hundred and twenty thousand dollars.", "twenty thousand dollars", "Our cost is one hundred and twenty thousand dollars."),
+        ("The later cost is 3. 5 million dollars.", "5 million dollars", "The later cost is 3. 5 million dollars."),
+        ("This cost of 500 dollars is not claimed by us.", "cost of 500 dollars", "This cost of 500 dollars is not claimed by us."),
+        ("We do not in any way claim here an extra cost.", "claim here an extra cost", "We do not in any way claim here an extra cost."),
+        ("A credit of -500 dollars is given and a de-\nlay too.", "is given and a delay", "A credit of -500 dollars is given and a delay too."),
+        ("First part. " + "word " * 40 + "the cost is ours " + "more " * 40, "the cost is ours", None),
+    ],
+)
+def test_the_letters_words_are_shown_as_printed_with_the_words_around_them(page, copied, shown):
+    got = letter_asks._in_the_letter(copied, page)
+    if shown is None:
+        assert got.startswith("\u2026 word") and got.endswith("more \u2026") and len(got.split()) == 4 + 50 + 2
+    else:
+        assert got == shown
 
 
 def test_more_pages_read_since_or_another_file_and_the_letter_is_to_be_read_again(app_answers):
@@ -145,9 +164,10 @@ def test_more_pages_read_since_or_another_file_and_the_letter_is_to_be_read_agai
 
 def test_when_the_ai_is_away_nothing_is_kept_and_the_page_says_so(lane, monkeypatch):
     _letter("00016", "CLAIM FOR EXTRA COST", MONEY)
+    _letter("00017", "CLAIM FOR MORE COST", MONEY)
     monkeypatch.setattr(claude_host, "ready", lambda feature, root=None: (False, "away"))
     got = api.read_asks(ALL())
-    assert got["asks_failed"] == letter_asks.AWAY and got["asks_left"] == 1 and not got["asks_busy"]
+    assert got["asks_failed"] == letter_asks.AWAY and got["asks_left"] == 2 and not got["asks_busy"]
     monkeypatch.setattr(claude_host, "ready", lambda feature, root=None: (True, None))
 
     def silent(self, packet, cancel=None):
@@ -156,7 +176,7 @@ def test_when_the_ai_is_away_nothing_is_kept_and_the_page_says_so(lane, monkeypa
     monkeypatch.setattr(claude_host.HostProvider, "reason", silent)
     _press()
     got = api._list(ALL())
-    assert got["asks_failed"] == letter_asks.STOPPED and got["asks_left"] == 1
+    assert got["asks_failed"] == letter_asks.STOPPED and got["asks_left"] == 2
 
 
 def test_a_refused_or_deleted_file_stops_nobody_is_said_and_is_asked_again_at_the_next_press(monkeypatch):
@@ -182,7 +202,7 @@ def test_a_refused_or_deleted_file_stops_nobody_is_said_and_is_asked_again_at_th
     rows = _press()
     assert rows[MINE + "16"]["asks"] is None and rows[MINE + "18"]["asks"]["asks"]
     got = api._list(ALL())
-    assert got["asks_failed"].startswith("2 letters may not be read by the AI now") and got["asks_left"] == 1
+    assert got["asks_failed"].startswith("2 letters could not be read now: the file is blocked") and got["asks_left"] == 1
     shut.clear()
     assert _press()[MINE + "16"]["asks"]["asks"] and api._list(ALL())["asks_failed"] is None
 
@@ -206,3 +226,19 @@ def test_a_paper_that_may_not_be_read_here_is_never_handed_over(app_answers):
             conn.execute("UPDATE documents SET status='failed' WHERE id='d00016'")
         letter_asks._read(MINE + "16", "d00016", None)
     assert seen == []
+
+
+def test_one_hard_letter_never_holds_up_the_others_and_nothing_is_kept_of_it(monkeypatch):
+    for n in ("00016", "00017", "00018"):
+        _letter(n, f"CLAIM FOR COST {n}", MONEY)
+
+    def hard(document_id, pages):
+        if document_id == "d00016":
+            raise claude_host.HostTimeout("no answer")
+        return (None if document_id == "d00018" else letter_asks.checked(GOOD, pages)), "invented"
+
+    monkeypatch.setattr(letter_asks, "_ask", hard)
+    rows = _press()
+    assert [bool(rows[MINE + n]["asks"]) for n in ("16", "17", "18")] == [False, True, False]
+    got = api._list(ALL())
+    assert got["asks_failed"] == "2 letters could not be read now: the AI gave no usable answer. Nothing was kept of them." and got["asks_left"] == 2

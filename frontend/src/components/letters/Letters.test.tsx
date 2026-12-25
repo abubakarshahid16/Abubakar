@@ -246,6 +246,7 @@ it("shows the two lines as the AI's reading, with the page they stand on, and sa
   const page = screen.getByRole("link", { name: "Page 2" });
   expect(page.getAttribute("href")).toBe("/api/documents/d15/original#page=2");
   expect(page.getAttribute("data-quote")).toBe("we request your approval of the vendor");
+  expect(page.closest("dd")!.textContent).toBe("Approve the vendor.The letter: \u201cwe request your approval of the vendor\u201d Page 2");
   expect(screen.getByText("The letter names no cost, delay or claim.")).toBeTruthy();
   expect(screen.getByText(/The AI.s reading, to be checked by the contract person\.$/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Close" }));

@@ -4,8 +4,8 @@ import { request, type Result, type ShapeCheck } from "./client";
 export type LetterKind = "contract" | "subcontractor" | "staff" | "vendor_list" | "access" | "admin" | "technical" | "unsure";
 export interface LetterReply { letter: string; reference: string; link: "proposed" | "confirmed"; /** What still has to happen to this reply before it answers anything. */ step: string | null; document_id: string | null }
 export interface LetterMail { at: string | null; subject: string | null; /** What the e-mail itself says. */ body: string | null; left_out: string[] }
-/** One line of the AI's reading, with the letter's own words it rests on (code found them on that page). */
-export interface LetterLine { text: string; words: string; page: number }
+/** One line of the AI's reading (never a figure; null: the letter's words stand alone), and the letter's own words as printed on that page. */
+export interface LetterLine { text: string | null; words: string; page: number }
 /** What the letter asks and what it can cost. A null line: the AI could not show it in the letter's words. `stake_none`: the letter names no cost. */
 export interface LetterAsks { asks: LetterLine | null; stake: LetterLine | null; stake_none: boolean; read: number; of: number }
 export interface Letter {
