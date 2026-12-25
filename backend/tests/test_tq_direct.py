@@ -962,6 +962,14 @@ def test_the_brief_never_leaves_the_contractor_waiting():
     assert "That no paper was found is never COMPANY's answer" in brief and "in the contract documents held.\"" in brief  # the one sentence the code reads word for word
 
 
+def test_the_brief_decides_what_the_contract_settles_and_no_more():
+    """25 Dec 2026: three of four replies marked against signed answers decided more than COMPANY did. The way back to "not yet" stays shut."""
+    brief = " ".join(D.BRIEF.split())
+    assert "Decide what the contract settles, and no more." in brief and "decide it as far as the contract settles it" in brief
+    assert "lets the contractor choose or propose" in brief and "It asks for the assessment or proposal COMPANY needs" in brief
+    assert "is no reason to hold back, and neither is a paper you did not find" in brief and "The third way is the exception" in brief
+
+
 @pytest.mark.parametrize(("status", "draft", "words"), [
     ("awaiting_review", {"model": "claude-x", "prompt_version": "word-import-1"}, "CORRECTED_REPLY_STAYS"),
     ("awaiting_review", {"model": None}, "CORRECTED_REPLY_STAYS"),
