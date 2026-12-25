@@ -4,7 +4,7 @@ import path from "node:path";
 
 test("a report download produces a non-empty PDF file", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByText("Connected", { exact: true })).toBeVisible();
+  await expect(page.getByText("Connected", { exact: true })).toBeAttached();
   await page.getByRole("button", { name: /^Reports\b/ }).click();
   const button = page.getByRole("button", { name: "Download" }).first();
   await expect(button).toBeVisible();

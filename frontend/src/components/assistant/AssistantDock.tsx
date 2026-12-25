@@ -19,7 +19,7 @@ import { LearnedList } from "./Learned";
 import { Listen, Microphone } from "./Voice";
 import { AssistantPapers, type FoundPapers, findPapers } from "./AssistantPapers";
 import { AssistantQueryCard, useOpenQuery } from "./AssistantQueryCard";
-import { AssistantHere, AssistantMark, AssistantToday, useAssistantBrief } from "./AssistantToday";
+import { AssistantHere, AssistantMark, AssistantToday, offered, useAssistantBrief } from "./AssistantToday";
 import { LONGEST, asksToOpen, cardAnswers, pageHelp, paperMeant, shortRef } from "./pages";
 import { placesMeant, queryMeant, type Place } from "./places";
 import { useAssistantThread } from "./useAssistantThread";
@@ -29,6 +29,8 @@ import "./dock.css";
 export interface AssistantDockProps {
   view: ViewId;
   recordId?: string;
+  /** who is signed in: their last visit is remembered apart */
+  person?: string;
   /** the server keeps technical queries */
   technicalQueries: boolean;
   /** the person is an administrator: Administration opens for nobody else */
@@ -76,7 +78,7 @@ function Panel({ open, ...rest }: AssistantDockProps & { open: boolean; onClose:
   return used || open ? <PanelBody open={open} {...rest} /> : null;
 }
 
-function PanelBody({ view, recordId, technicalQueries, isAdmin = false, onOpen, onOpenChat, open, onClose }: AssistantDockProps & { open: boolean; onClose: () => void }) {
+function PanelBody({ view, recordId, person = "", technicalQueries, isAdmin = false, onOpen, onOpenChat, open, onClose }: AssistantDockProps & { open: boolean; onClose: () => void }) {
   const thread = useAssistantThread(open);
   const { messages, writing, failure } = thread;
   const [text, setText] = useState("");
@@ -104,7 +106,7 @@ function PanelBody({ view, recordId, technicalQueries, isAdmin = false, onOpen, 
   const busy = Boolean(writing) || looking;
   const fresh = messages.length === 0 && !writing && asides.length === 0;
   const letters = !queryId && view === "technicalQueries" && asksLetters(window.location.search);
-  const brief = useAssistantBrief(open && technicalQueries && fresh && !queryId, letters ? "letters" : view);
+  const brief = useAssistantBrief(open && technicalQueries && fresh && !queryId, letters ? "letters" : view, person, view === "documents" && recordId ? recordId : null);
   /** this page's own state: the contractor's questions then take one line */
   const besidePage = brief?.here ?? null;
   const found = useAssistantFindings(open && technicalQueries && fresh && !queryId);
@@ -210,8 +212,9 @@ function PanelBody({ view, recordId, technicalQueries, isAdmin = false, onOpen, 
       {documentId && documentName && !reading && (
         <button type="button" onClick={() => { const paper = { id: documentId, name: documentName }; setReading(paper); void send("Summarise this document", { paper }); }}>Summarise {documentName}</button>
       )}
-      {(query ? ["What does the contract say about this?", "Which standard applies to this?"] : help.ask)
-        .map((q) => <button key={q} type="button" onClick={() => void send(q)}>{q}</button>)}
+      {documentId && documentName && !reading
+        ? ["What does this paper ask us to do?", "Which dates and limits does this paper set?"].map((q) => <button key={q} type="button" onClick={() => { const paper = { id: documentId, name: documentName }; setReading(paper); void send(q, { paper }); }}>{q}</button>)
+        : (query ? ["What does the contract say about this?", "Which standard applies to this?"] : offered(brief, help.ask)).map((q) => <button key={q} type="button" onClick={() => void send(q)}>{q}</button>)}
     </div>
   );
 

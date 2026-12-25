@@ -739,17 +739,23 @@ def test_a_found_reply_that_waits_for_a_yes_is_not_said_to_need_one_or_to_be_lat
             {"state": letters.OPEN, "days_late": 0, "due": None, "due_doubt": False},
             {"state": letters.OPEN, "days_late": 0, "due": (TODAY + timedelta(days=4)).isoformat(), "due_doubt": False},
             {"state": letters.OPEN, "days_late": 0, "due": "2020-01-01", "due_doubt": True},
+            {"state": letters.WRITTEN, "days_late": 3, "due": (TODAY - timedelta(days=3)).isoformat(), "due_doubt": False},
+            # a letter of ours that is not signed yet: nobody waits for our answer to it
+            {"side": letters.OUT, "state": letters.WRITTEN, "days_late": 0, "due": (TODAY + timedelta(days=2)).isoformat(), "due_doubt": False},
         ],
-        "counts": {letters.CONFIRM: 1, letters.OPEN: 3},
+        "counts": {letters.CONFIRM: 1, letters.OPEN: 3, letters.WRITTEN: 2},
         "late": 1,
     }
     monkeypatch.setattr(letters, "overview", lambda scope, today: held)
     assert dashboard_brief._letters(ALL(), TODAY) == {
-        "total": 4,
+        "total": 6,
         "answer_wanted": 3,
         "answer_late": 0,
+        # written and not sent: the contractor still waits
+        "answer_written": 1,
+        "answer_written_late": 1,
         # only an open letter with a sure date has a place on the chart
-        "days": [4],
+        "days": [4, -3],
     }
 
 
@@ -773,7 +779,7 @@ def test_who_may_not_open_a_letter_gets_nothing_of_it_from_the_assistant():
     """What the AI is given and what the panel opens with follow the person's own rights, on the real tables and with every file free to go to the AI."""
     from types import SimpleNamespace
 
-    from app import chat_analyst, chat_quick
+    from app import assistant_opening, chat_analyst, chat_quick
 
     _paper("d1", f"{MINE}00015.pdf", _in())
     letters.read_files()
@@ -786,4 +792,4 @@ def test_who_may_not_open_a_letter_gets_nothing_of_it_from_the_assistant():
     assert A + "00015" in given("u2", False, {"d1"}) and "00017" not in given("u2", False, {"d1"}) and "SECRET" not in given("u2", False, {"d1"})
     assert given("u3", False, set()) == ""
     nobody = access.AccessScope("u3", frozenset())
-    assert chat_quick.letters_wait(nobody) is None and A not in str(chat_quick.beside("letters", nobody))
+    assert assistant_opening._waiting(nobody, TODAY) == ([], []) and A not in str(chat_quick.beside("letters", nobody))

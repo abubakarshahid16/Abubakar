@@ -58,11 +58,11 @@ describe("the assistant beside every page", () => {
   });
 
   it("opens with the state of the page it stands beside, what is overdue in one line, and the ready questions in the part that scrolls", async () => {
-    api.assistantBrief.mockReturnValue(ok({ on: true, figures: [{ key: "overdue", name: "Overdue", count: 7, detail: "", ask: "What is overdue?" }], first: "7 contractor questions are overdue. Start there, and check first.", first_ask: "What is overdue?", note: null, boundary: null, here: { title: "Reviews now", head: "3 reviews wait for a signature.", points: [{ text: "They are listed on AI Submittal Review.", to: "/review?show=unsigned" }] }, letters: { text: "36 letters need our reply, 5 past the reply date", late: 5, ask: "Which letters need a reply?" } }));
+    api.assistantBrief.mockReturnValue(ok({ on: true, figures: [{ key: "overdue", name: "Overdue", count: 7, detail: "", ask: "What is overdue?" }], first: "7 contractor questions are overdue. Start there, and check first.", first_ask: "What is overdue?", note: null, boundary: null, here: { title: "Reviews now", head: "3 reviews wait for a signature.", points: [{ text: "They are listed on AI Submittal Review.", to: "/review?show=unsigned" }] }, also: [{ text: "36 letters need our reply, 5 past the reply date", late: true, ask: "Which letters need a reply?" }] }));
     render(dock({ view: "review" }));
     openIt();
     expect(await screen.findByRole("heading", { name: "3 reviews wait for a signature." })).toBeInTheDocument();
-    expect(api.assistantBrief).toHaveBeenCalledWith("review");
+    expect(api.assistantBrief).toHaveBeenCalledWith(expect.objectContaining({ page: "review" }));
     expect(screen.queryByRole("group", { name: "Contractor questions now" })).toBeNull();
     expect(screen.queryByText("2 replies approved, no sending recorded")).toBeNull();
     const ready = screen.getByRole("group", { name: "Ready questions" });
@@ -78,7 +78,7 @@ describe("the assistant beside every page", () => {
     render(dock({ view: "technicalQueries" }));
     openIt();
     expect(await screen.findByText("Beside Letters")).toBeInTheDocument();
-    expect(api.assistantBrief).toHaveBeenCalledWith("letters");
+    expect(api.assistantBrief).toHaveBeenCalledWith(expect.objectContaining({ page: "letters" }));
     window.history.replaceState(null, "", "/");
   });
 

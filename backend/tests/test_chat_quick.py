@@ -91,7 +91,7 @@ def test_the_reviews_that_wait_for_a_signature_are_the_dashboards_own(files, mon
     from app import main
 
     scopes = []
-    monkeypatch.setattr(main, "review_dashboard_figures", lambda scope: (scopes.append(scope), {"awaiting_document_ids": ["c1", "c2", "c3", "s1"]})[1])
+    monkeypatch.setattr(main, "reviews_awaiting", lambda scope: (scopes.append(scope), ["c1", "c2", "c3", "s1"])[1])
     assert chat_quick.asks_unsigned_reviews(question) is mine
     if mine:
         (part,) = ask(question)["quick"]["parts"]
@@ -312,7 +312,7 @@ def test_beside_a_page_the_assistant_opens_with_that_pages_own_state(files, monk
     """The owner's screen of the Reviews page, 25 Dec 2026: it opened with contractor questions. The words are Chat's own, and only over what the person may open."""
     from app import access, main
 
-    monkeypatch.setattr(main, "review_dashboard_figures", lambda scope: {"awaiting_document_ids": [d for d in ("c1", "s1") if scope.may_read(d)]})
+    monkeypatch.setattr(main, "reviews_awaiting", lambda scope: [d for d in ("c1", "s1") if scope.may_read(d)])
     scope = access.AccessScope(user_id="u1", allowed_document_ids=frozenset(FILES), unrestricted=False)
     for page, question in (("review", "Which reviews wait for a signature?"), ("letters", "Which letters need a reply?"), ("documents", "Are my documents searchable?"), ("standards", "Are my standards searchable?")):
         here = chat_quick.beside(page, scope)
@@ -322,21 +322,3 @@ def test_beside_a_page_the_assistant_opens_with_that_pages_own_state(files, monk
     assert chat_quick.beside("review", scope)["head"] == "2 reviews wait for a signature."
     assert chat_quick.beside("review", access.AccessScope(user_id="u1", allowed_document_ids=frozenset({"c1"}), unrestricted=False))["head"] == "1 review waits for a signature."
     assert chat_quick.beside("dashboard", scope) is None and chat_quick.beside(None, scope) is None
-
-
-def test_the_letters_that_wait_stand_in_the_opening(files, monkeypatch):
-    """The owner's screen of Chat, 25 Dec 2026: the opening knew only TQs and CFCs while letters waited. The menu's own count."""
-    from app import access, letters
-
-    def row(state=letters.OPEN, side=letters.IN, late=0):
-        return {"side": side, "state": state, "days_late": late, "reference": "L-1", "document_id": None}
-
-    held: list = []
-    monkeypatch.setattr(letters, "overview", lambda scope, today: {"rows": held})
-    scope = access.AccessScope(user_id="u1", allowed_document_ids=frozenset(FILES), unrestricted=False)
-    assert chat_quick.letters_wait(scope) is None
-    held += [row(late=3), row(), row(state=letters.WRITTEN, late=9), row(side=letters.OUT)]
-    got = chat_quick.letters_wait(scope)
-    assert got == {"text": "2 letters need our reply, 1 past the reply date", "late": 1, "ask": "Which letters need a reply?"} and chat_quick.asks_letters(got["ask"])
-    held[:] = [row()]
-    assert chat_quick.letters_wait(scope)["text"] == "1 letter needs our reply"

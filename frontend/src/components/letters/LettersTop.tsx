@@ -20,7 +20,7 @@ function writtenWords(rows: Letter[], first: boolean): string {
 
 export function LettersBand({ rows, eyebrow }: { rows: Letter[]; eyebrow: string }) {
   const open = of(rows, "open"), late = rows.filter((x) => shows("late", x) && shows("open", x)), written = rows.filter((x) => shows("written", x)), oldest = Math.max(0, ...late.map((x) => x.days_late));
-  const theirs = rows.filter((x) => x.side !== "out"), word = letterWord(theirs), toConfirm = rows.filter((x) => shows("late", x) && shows("confirm", x)).length;
+  const theirs = rows.filter((x) => x.side !== "out"), word = letterWord(theirs), toConfirm = rows.filter((x) => x.days_late > 0 && shows("confirm", x)).length;
   const waiting = late.length + written.filter((x) => x.days_late > 0).length; // past the date and nothing sent, as far as the app knows; each letter once
   const undated = theirs.filter((x) => (shows("open", x) || shows("confirm", x)) && (!x.due || x.due_doubt)).length;
   return (
@@ -44,7 +44,7 @@ function gain(t: Task, late: number, writtenLate: boolean): string {
 }
 
 export function LettersFirst({ rows, mayName, onKind, onFilter, onOpen }: { rows: Letter[]; mayName: boolean; onKind: (kind: LetterKind) => void; onFilter: (f: LetterFilter) => void; onOpen: (letter: string) => void }) {
-  const all = tasks(rows), confirm = rows.filter((x) => shows("confirm", x)), writtenRows = rows.filter((x) => shows("written", x)), written = writtenRows.length, replies = unsentReplies(writtenRows) ?? written, writtenLate = writtenRows.filter((x) => x.days_late > 0).length, late = of(rows, "late");
+  const all = tasks(rows), confirm = rows.filter((x) => shows("confirm", x)), writtenRows = rows.filter((x) => shows("written", x)), written = writtenRows.length, replies = unsentReplies(writtenRows) ?? written, writtenLate = writtenRows.filter((x) => x.days_late > 0).length, late = of(rows, "late") - writtenLate;
   const send = written === 0 ? [] : [{ key: "written", title: `Get ${plural(replies, "written reply", "written replies")} signed and sent`, sign: <PaperSign type="correspondence" family="contract" />,
     when: writtenLate > 0 ? `${writtenLate} late` : writtenRows.some((x) => x.due) ? "None late" : "No date known", tone: writtenLate > 0 ? "late" as const : undefined, stake: `The quickest gain: the text is there, and ${written === 1 ? "1 letter gets its" : `${written} letters get their`} answer.`,
     advice: "Check each text once more, then have it signed and sent.", go: written === 1 ? "Show this letter" : `Show these ${written} letters`, onGo: () => onFilter("written"),

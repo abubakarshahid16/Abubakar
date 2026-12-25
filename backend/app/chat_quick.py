@@ -141,7 +141,9 @@ def _letters(scope, today) -> dict:
         said = f" {_n(len(late), 'is', 'are')} past the reply date, the longest by {_n(late[0]['days_late'], 'day', 'days')}" if late else " None is past a reply date the app knows"
         points.append({"text": f"{_n(len(wanting), 'has', 'have')} no reply that the app knows.{said}: {named}." if late else f"{_n(len(wanting), 'has', 'have')} no reply that the app knows: {named}.{said}.", "to": "/technicalQueries?kind=LETTER"})
     if found or written:
-        parts = [p for p in (f"{found} with a reply found that a person must confirm" if found else "", f"{written} with a reply written and not sent" if written else "") if p]
+        behind = sum(1 for r in came if r["state"] == letters.WRITTEN and r["days_late"])
+        past = "" if not behind else ", past its date" if written == 1 else f", {behind} of them past the date"
+        parts = [p for p in (f"{found} with a reply found that a person must confirm" if found else "", f"{written} with a reply written and not sent{past}" if written else "") if p]
         points.append({"text": f"There {'is' if found + written == 1 else 'are'} also {' and '.join(parts)}.", "to": "/technicalQueries?kind=LETTER"})
     head = f"{_n(len(wanting), 'letter needs', 'letters need')} our reply." if wanting else "No letter from the contractor waits for our reply, by what the app knows."
     return {"head": f"The app holds {_n(len(rows), 'letter', 'letters')}. {head}", "points": points, "named": [r["document_id"] for r in rows if r["document_id"]]}
@@ -180,10 +182,10 @@ def _money_letters(scope, today) -> dict:
 
 
 def _reviews(scope) -> dict:
-    """The papers whose newest review waits for a signature: the Dashboard's own count (`main.review_dashboard_figures`), never a second one."""
+    """The papers whose newest review waits for a signature: the Dashboard's own count (`main.reviews_awaiting`), never a second one."""
     from . import chat_presentation, main
 
-    papers = main.review_dashboard_figures(scope)["awaiting_document_ids"]
+    papers = main.reviews_awaiting(scope)
     waiting = len(papers)
     if not waiting:
         return {"head": "No review waits for a signature.", "points": []}
@@ -421,25 +423,16 @@ def _library(asked: list[str], scope) -> dict:
     return {"head": head, "points": points}
 
 
-def letters_wait(scope) -> dict | None:
-    """The letters that need our reply, in one line of the opening; None: none waits. The menu's and the Letters page's own count."""
-    from . import letters
-
-    held = [r for r in letters.overview(scope, inbox.today())["rows"] if r["side"] != letters.OUT and r["state"] == letters.OPEN]
-    late = sum(1 for r in held if r["days_late"])
-    if not held:
-        return None
-    return {"text": f"{_n(len(held), 'letter needs', 'letters need')} our reply{f', {late} past the reply date' if late else ''}", "late": late, "ask": "Which letters need a reply?"}
-
-
 def beside(page: str | None, scope) -> dict | None:
     """What the assistant opens with on a page that is not about the contractor's questions: the same words Chat answers with (None: any other page)."""
-    if page == "review":
+    if page in ("review", "reports"):
         title, part = "Reviews now", _reviews(scope)
     elif page == "letters":
         title, part = "Letters now", _letters(scope, inbox.today())
     elif page in ("documents", "standards"):
         title, part = f"Can the {page} be searched?", _library([page], scope)
+    elif page in ("analysis", "ingestion"):
+        title, part = "Can the documents be searched?", _library(["documents"], scope)
     else:
         return None
     return {"title": title, "head": part["head"], "points": part["points"]}

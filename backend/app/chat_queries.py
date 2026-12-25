@@ -1626,14 +1626,14 @@ _BRIEF = (
 )
 
 
-def brief(*, user_id: str | None = None, is_admin: bool = False, readable: frozenset[str] | None = None) -> dict[str, Any] | None:
-    """What the assistant shows before anyone asks (None: the app keeps no technical queries): four figures and what to do first."""
+def brief(*, user_id: str | None = None, is_admin: bool = False, readable: frozenset[str] | None = None, every: list[_Row] | None = None) -> dict[str, Any] | None:
+    """What the assistant shows before anyone asks (None: the app keeps no technical queries): four figures and what to do first. `every`: the rows, where the caller has them."""
     from . import technical_queries
 
     if not technical_queries.enabled():
         return None
     today = inbox.today()
-    every = _rows(user_id, is_admin, readable)
+    every = _rows(user_id, is_admin, readable) if every is None else every
     rows = [r for r in every if not r.test]
     week = _period("this week", today)[0]
     groups = {

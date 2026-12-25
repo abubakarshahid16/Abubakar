@@ -9,6 +9,12 @@
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--kit-space-2) var(--kit-space-4); width: 100%; text-align: left; cursor: pointer;
   padding: var(--kit-space-4); border-radius: var(--kit-radius-lg); border: 1px solid var(--kit-late-bd); background: var(--kit-late-bg); color: var(--kit-late-tone-fg);
 }
+.assistant-first__why { flex: 1 1 100%; font-size: 15px; line-height: 1.4; color: var(--color-slateish-100); }
+:root :is(main, .assistant-dock) button.assistant-first[data-calm] { border-color: var(--kit-check-bd); background: var(--color-ink-800); color: var(--color-slateish-100); }
+.assistant-news { font-size: 16px; line-height: 1.45; color: var(--color-slateish-300); margin: 2px 0 0; overflow-wrap: anywhere; }
+.assistant-news[data-new] { color: var(--color-slateish-100); }
+.assistant-ready > .assistant-counted { margin-top: var(--kit-space-3); }
+.assistant-counted > summary { width: fit-content; cursor: pointer; font-size: 14px; color: var(--color-slateish-300); }
 .assistant-first__tag { font-size: 14px; font-weight: 700; }
 .assistant-first__words { flex: 1 1 20rem; font-size: 18px; line-height: 1.35; font-weight: 600; }
 .assistant-first__go { font-size: 15px; font-weight: 600; white-space: nowrap; }

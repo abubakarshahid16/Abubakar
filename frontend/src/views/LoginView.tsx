@@ -21,6 +21,8 @@ import type { SessionExpired } from "../hooks/useSessionExpiry";
 import type { LoginRequest, Me } from "../types/api";
 import { Button, Fold, LinkButton } from "../components/kit/Kit";
 import { NEW_LOOK } from "../look";
+import "../components/kit/kitInsight.css"; // the band's colours
+import "./login.css";
 
 export type LoginOutcome =
   | { ok: true }
@@ -40,7 +42,7 @@ const OFFLINE_MESSAGE =
  *  "the same person" is part of the promise (App's keepOnlyDraftsOf). */
 function ExpiredNotice({ unsaved }: { unsaved: number }) {
   return (
-    <div role="status" className="mb-4 rounded-[var(--radius-xs)] border border-warn-500/50 bg-warn-500/10 px-3 py-2 text-sm text-warn-500">
+    <div role="status" className="kit-notice kit-notice--warn mb-4">
       <p>Sign-in expired, sign in again.</p>
       {unsaved > 0 && (
         <p className="mt-1">
@@ -116,44 +118,37 @@ export function LoginView({
   const disabled = submitting;
 
   return (
-    /* THE FIRST SCREEN A CLIENT SEES, and it was the weakest in the app: a
-       bare form floating on the page ground with no container, headed "Sign
-       in" and nothing else - a reader arriving cold could not tell what the
-       product was. The form is now on a raised card, under the product's own
-       name, with the two sentences that make this product different (it is
-       local, and your role decides what you see) where they will actually be
-       read.
-
-       The card is `bg-ink-800` on `ink-900`: the same raised-surface step the
-       Dashboard tiles use, so this screen belongs to the same system rather
-       than looking like a login bolted on. */
-    <main className="flex min-h-screen w-full items-center justify-center px-4 py-12">
-      <div className="w-full max-w-md">
-        <div className="mb-5 text-center">
-          <h1 className="text-2xl font-semibold tracking-tight text-slateish-100">
-            RAG Intelligence System
-          </h1>
+    /* THE FIRST SCREEN A MANAGER SEES (owner, 25 Dec 2026: a small box in an empty grey page). The app's name and what it is for stand on
+       the Dashboard's dark band, the form beside them, or under them where the window is narrow. No client name, no figure and nothing
+       of a project stands here: nobody has signed in yet. */
+    <main className="sign-in">
+      <div className="sign-in__band">
+        <div className="sign-in__words">
+          <h1>RAG Intelligence System</h1>
+          <p>Find project documents, answer contractor questions and check submittals. Every answer names its document and page.</p>
         </div>
-
-        <div className={NEW_LOOK ? "kit-card" : "rounded-[var(--radius-lg)] border border-ink-700 bg-ink-800 px-6 py-6 shadow-lg shadow-black/20"}>
-          <header className="mb-5 flex items-start justify-between gap-4">
+        <Picture />
+      </div>
+      <div className="sign-in__side">
+        <div className="sign-in__form">
+          <header className="mb-6 flex items-start justify-between gap-4">
             <div>
-              <h2 className="text-lg font-semibold text-slateish-200">Sign in</h2>
+              <h2>{resetOpen ? "Set or reset password" : "Sign in"}</h2>
               <p className="mt-1 text-sm leading-relaxed text-slateish-400">
-                Local accounts only. Your role decides which documents you can see.
+                {resetOpen ? "Enter the one-time code from your administrator. It expires after 24 hours." : "Your role decides which documents you can see."}
               </p>
             </div>
             <ConnectionLine connected={connected} />
           </header>
 
       {endedOnStart && (
-        <p role="status" data-testid="sign-in-ended-on-start" className="mb-4 rounded-[var(--radius-xs)] border border-warn-500/50 bg-warn-500/10 px-3 py-2 text-sm text-warn-500">
+        <p role="status" data-testid="sign-in-ended-on-start" className="kit-notice kit-notice--warn mb-4">
           {SIGN_IN_ENDED_LINE}.
         </p>
       )}
       {expired && <ExpiredNotice unsaved={expired.unsaved} />}
 
-      <form onSubmit={submit} noValidate className="space-y-4" aria-describedby={errorId}>
+      <form onSubmit={submit} noValidate hidden={resetOpen} className="space-y-4" aria-describedby={errorId}>
         <div>
           <label htmlFor={emailId} className="block text-xs font-medium text-slateish-300">
             Email
@@ -220,24 +215,9 @@ export function LoginView({
         </button>
         )}
       </form>
-          {NEW_LOOK ? (
-            <p className="mt-3 text-center">
-              <LinkButton tone="action" size="sm" onClick={() => { setResetOpen((open) => !open); setResetMessage(null); }}>
-                {resetOpen ? "Back to sign in" : "Set or reset password"}
-              </LinkButton>
-            </p>
-          ) : (
-          <button
-            type="button"
-            onClick={() => { setResetOpen((open) => !open); setResetMessage(null); }}
-            className="mt-3 w-full text-center text-sm text-signal-300 underline underline-offset-4"
-          >
-            {resetOpen ? "Back to sign in" : "Set or reset password"}
-          </button>
-          )}
           {resetOpen && (
             <form
-              className="mt-4 space-y-3 border-t border-ink-600 pt-4"
+              className="space-y-4"
               onSubmit={async (event) => {
                 event.preventDefault();
                 setResetMessage(null);
@@ -254,12 +234,10 @@ export function LoginView({
                 } else setResetMessage(result.message);
               }}
             >
-              <p className="text-xs text-slateish-400">
-                Enter the one-time code from your administrator. It expires after 24 hours.
-              </p>
               <label className="block text-xs font-medium text-slateish-300">
                 One-time reset code
-                <input required value={resetToken} onChange={(e) => setResetToken(e.target.value)}
+                {/* the button that opens this form stands under it: the first field takes the focus */}
+                <input autoFocus required value={resetToken} onChange={(e) => setResetToken(e.target.value)}
                   autoComplete="one-time-code"
                   className={NEW_LOOK ? "kit-input mt-1 w-full" : "mt-1 w-full rounded-[var(--radius-xs)] border border-ink-600 bg-ink-900 px-3 py-2 text-sm text-slateish-200"} />
               </label>
@@ -283,15 +261,22 @@ export function LoginView({
               )}
             </form>
           )}
-        </div>
-
-        {/* Outside the card, quieter: these are properties of the deployment,
-            not instructions for signing in. They stay because they are the two
-            facts a security reviewer checks first, and burying them in a
-            tooltip would be hiding the product's best argument. */}
-        {NEW_LOOK ? (
-          // two short lines, the rest folded (owner, 27 Nov 2026 08:45: the long grey paragraph was hard to read)
-          <div className="mt-5 text-sm text-slateish-300">
+          {NEW_LOOK ? (
+            <p className="mt-3 text-center">
+              <LinkButton tone="action" size="sm" onClick={() => { setResetOpen((open) => !open); setResetMessage(null); }}>
+                {resetOpen ? "Back to sign in" : "Set or reset password"}
+              </LinkButton>
+            </p>
+          ) : (
+          <button
+            type="button"
+            onClick={() => { setResetOpen((open) => !open); setResetMessage(null); }}
+            className="mt-3 w-full text-center text-sm text-signal-300 underline underline-offset-4"
+          >
+            {resetOpen ? "Back to sign in" : "Set or reset password"}
+          </button>
+          )}
+          <div className="sign-in__after">
             <p>You stay signed in for 8 hours or until you sign out. On a shared computer, sign out.</p>
             <Fold title="More about sign-in">
               <p>
@@ -299,24 +284,34 @@ export function LoginView({
                 reloading the page does not sign you out. Over plain http on a network address the server keeps no cookie, and then a
                 reload does sign you out.
               </p>
+              <p className="mt-2">The AI reads the parts of your documents that an answer needs.</p>
             </Fold>
           </div>
-        ) : (
-        <p className="mt-5 text-xs leading-relaxed text-slateish-400">
-          Your sign-in is kept in a protected browser cookie that this page cannot
-          read. It lasts 8 hours or until you sign out, and it survives closing the
-          browser: on a shared computer, sign out. Reloading the page does not sign
-          you out. Over plain http on a network address the server keeps no
-          cookie, and then a reload does sign you out.
-        </p>
-        )}
-        {/* The words the sidebar uses once signed in (owner, 25 Dec 2026). */}
-        <p className="mt-2 text-xs text-slateish-500">
-          Every answer names its document and page. The AI reads the parts of
-          your documents that an answer needs.
-        </p>
+        </div>
       </div>
     </main>
+  );
+}
+
+/** What the app does, drawn: a line found on a page, and the answer that names it. Only a picture: no words, no figures. */
+function Picture() {
+  return (
+    <svg className="sign-in__picture" viewBox="0 0 520 300" aria-hidden="true" focusable="false">
+      <g className="sign-in__sheet"><rect x="62" y="20" width="184" height="236" rx="12" /></g>
+      <g className="sign-in__sheet"><rect x="42" y="34" width="184" height="236" rx="12" /></g>
+      <g className="sign-in__sheet sign-in__sheet--top"><rect x="22" y="48" width="184" height="236" rx="12" /></g>
+      <g className="sign-in__line">
+        <rect x="44" y="72" width="84" height="10" rx="5" /><rect x="44" y="102" width="140" height="6" rx="3" /><rect x="44" y="120" width="126" height="6" rx="3" />
+        <rect x="44" y="188" width="140" height="6" rx="3" /><rect x="44" y="206" width="112" height="6" rx="3" /><rect x="44" y="224" width="134" height="6" rx="3" /><rect x="44" y="242" width="76" height="6" rx="3" />
+      </g>
+      <g className="sign-in__found"><rect x="36" y="140" width="156" height="34" rx="7" /><path d="M192 157 C 250 157 238 128 292 128" /><circle cx="292" cy="128" r="5" /></g>
+      <g className="sign-in__answer">
+        <rect x="292" y="72" width="206" height="136" rx="14" />
+        <circle cx="322" cy="104" r="13" /><path d="M316 104.500 l4.500 4.500 l8 -9" />
+      </g>
+      <g className="sign-in__line sign-in__line--answer"><rect x="346" y="99" width="104" height="10" rx="5" /><rect x="312" y="134" width="164" height="6" rx="3" /><rect x="312" y="150" width="138" height="6" rx="3" /></g>
+      <rect className="sign-in__source" x="312" y="172" width="96" height="20" rx="10" />
+    </svg>
   );
 }
 
@@ -359,7 +354,7 @@ export function roleWords(role: string): string {
   return plain.charAt(0).toUpperCase() + plain.slice(1);
 }
 
-export function RoleBadge({ me, onLogout }: { me: Me | null; onLogout: () => void }) {
+export function RoleBadge({ me, onLogout, named = true }: { me: Me | null; onLogout: () => void; /** False where the name stands just above. */ named?: boolean }) {
   if (me === null) {
     // Not role="status". A live region announces CHANGES, and this text never
     // changes - it is a standing label about the deployment. As a status it
@@ -376,7 +371,7 @@ export function RoleBadge({ me, onLogout }: { me: Me | null; onLogout: () => voi
   return (
     <div className="flex items-center justify-between gap-2 text-xs">
       <div className="min-w-0">
-        <span className="block truncate font-medium text-slateish-200">{me.display_name}</span>
+        {named ? <span className="block truncate font-medium text-slateish-200">{me.display_name}</span> : <span className="block font-medium text-slateish-200">What you may do</span>}
         <span className="block text-slateish-500">{me.roles.length === 0 ? "no roles" : me.roles.map((r, i) => <span key={r}>{i ? ", " : ""}<span>{roleWords(r)}</span></span>)}</span>
       </div>
       <button

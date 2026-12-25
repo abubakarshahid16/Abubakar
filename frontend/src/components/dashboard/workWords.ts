@@ -46,12 +46,17 @@ export function workHeadline(work: Work): string {
 }
 
 /** How the letters stand, where their own page counts them. */
-const answers = (k: WorkKind) => (typeof k.answer_wanted !== "number" ? undefined : `${k.answer_wanted === 0 ? "none needs a reply" : `${n(k.answer_wanted)} ${one(k.answer_wanted, "needs", "need")} a reply`}${k.answer_late ? `, ${n(k.answer_late)} late` : ""}`);
+export const lettersPast = (k: WorkKind) => (k.answer_late ?? 0) + (k.answer_written_late ?? 0);
+const answers = (k: WorkKind) => {
+  if (typeof k.answer_wanted !== "number") return undefined;
+  const written = k.answer_written ?? 0, past = lettersPast(k);
+  return [k.answer_wanted > 0 ? `${n(k.answer_wanted)} ${one(k.answer_wanted, "needs", "need")} a reply` : "", written > 0 ? `${n(written)} ${one(written, "has", "have")} a written reply that is not sent` : "", past > 0 ? `${n(past)} late` : ""].filter(Boolean).join(", ") || "none needs a reply";
+};
 /** The one thing worth knowing about a kind before its list is opened. */
 export function doorWords(k: WorkKind): string {
   if (k.total === 0) return "none here yet";
   // how many are late or wait stands in the page's figures: said once, so here only that some do
-  if (k.stages === null && (k.answer_wanted ?? 0) > 0) return k.answer_late ? "some are late" : "some need a reply";
+  if (k.stages === null && (k.answer_wanted ?? 0) + (k.answer_written ?? 0) > 0) return lettersPast(k) > 0 ? "some are late" : (k.answer_wanted ?? 0) > 0 ? "some need a reply" : "some replies are not sent";
   if (isQuestion(k) && k.late > 0) return "some are late";
   if (isQuestion(k) && waits(k) + toSend(k) > 0) return waits(k) > 0 ? "some wait for a check" : "some may not have gone out";
   if (k.stages === null) return answers(k) ?? "in the app, answers not recorded";

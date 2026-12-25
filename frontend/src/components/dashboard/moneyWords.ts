@@ -20,19 +20,21 @@ export const heldName = (id: string) => HELD[id]?.name ?? id;
 /** `gone`: the papers the app does not hold; a bond nobody has seen is not called held. */
 export const heldUse = (id: string, percent: number, gone: string[]) => `${HELD[id]?.use(percent) ?? ""}${id === "bond" && gone.some((g) => g.includes("bond")) ? ". The app has not seen the signed bond" : ""}`;
 
-const DAYS: Record<string, { name: string; words: (passed: boolean) => string }> = {
-  conflicts: { name: "Conflicts in the design papers", words: (passed) => (passed ? "The days for the contractor to report conflicts in our design papers are over. Ask the contract person what this means for a conflict reported now." : "Until this day the contractor can report conflicts in the design papers it got from us. Ask the contract person before a change is agreed.") },
-  damages: { name: "Price cut if not ready for start-up tests", words: (passed) => (passed ? "This was the last day on time. Each week of delay since then can cut the price." : "This is the last day on time. After it, each week of delay cuts the price.") },
-  completion: { name: "Finish of the whole work", words: () => "The contract\u2019s day for finishing everything." },
+/** What happens on the day, then what we must do: one short sentence each, a line of its own (owner, 25 Dec 2026: easier to read). */
+const DAYS: Record<string, { name: string; words: (passed: boolean) => string[] }> = {
+  conflicts: { name: "Conflicts in the design papers", words: (passed) => (passed ? ["The days for the contractor to report conflicts in our design papers are over.", "Ask the contract person about a conflict reported now."] : ["The contractor can report conflicts in our design papers until this day.", "Ask the contract person before a change is agreed."]) },
+  damages: { name: "Price cut if not ready for start-up tests", words: (passed) => (passed ? ["This was the last day on time.", "Each late week since then can cut the price."] : ["This is the last day on time.", "After it, each late week cuts the price."]) },
+  completion: { name: "Finish of the whole work", words: () => ["The contract\u2019s day for finishing everything."] },
 };
 export const dayName = (id: string) => DAYS[id]?.name ?? id;
-export const dayWords = (id: string, left: number) => DAYS[id]?.words(left < 0) ?? "";
+export const dayWords = (id: string, left: number) => DAYS[id]?.words(left < 0) ?? [];
 
-const LIMITS: Record<string, (days: number) => string> = {
-  claim_notice: (d) => `The contract gives the contractor ${d} days to tell us of a claim in writing. Ask the contract person before you refuse a late one: when the ${d} days begin can be disputed.`,
-  claim_details: (d) => `The details follow within ${d} days after we get the claim letter.`,
+const LIMITS: Record<string, { name: string; words: (days: number) => string }> = {
+  claim_notice: { name: "Claim", words: (d) => `the contractor must tell us in writing within ${d} days` },
+  claim_details: { name: "Details", words: (d) => `within ${d} days after we get that letter` },
 };
-export const limitWords = (id: string, days: number) => LIMITS[id]?.(days) ?? "";
+export const limitWords = (id: string, days: number) => (LIMITS[id] ? { name: LIMITS[id].name, words: LIMITS[id].words(days) } : null);
+export const LATE_CLAIM = "Ask the contract person before you refuse a late claim: the day the count begins can be disputed.";
 
 export const moneyTitle = (t: MoneyTerms) => `What protects us in a contract of ${dollars(t.price_usd)}`;
 type Late = NonNullable<MoneyTerms["late"]>;
@@ -61,21 +63,21 @@ export function apart(from: string, to: string): string {
   const months = Math.round(days / 30.44), y = Math.floor(months / 12), m = months % 12;
   return [y ? `${y} ${plural(y, "year", "years")}` : "", m ? `${m} ${plural(m, "month", "months")}` : ""].filter(Boolean).join(" ");
 }
-export interface MoneyMoment { key: string; when: string; name: string; words: string; gap?: string; state?: "past" | "today" | "next"; at?: TermPage }
+export interface MoneyMoment { key: string; when: string; name: string; lines: string[]; gap?: string; state?: "past" | "today" | "next"; at?: TermPage }
 /** The start of the work, today, and every day that decides about money, in their order. Today is worked out from the server's own "days left". */
 export function momentsOf(t: MoneyTerms): MoneyMoment[] {
   const ref = t.days[0], today = ref ? new Date(Date.parse(ref.day) - ref.left * DAY).toISOString().slice(0, 10) : null;
   const next = t.days.filter((d) => d.left >= 0).sort((a, b) => a.left - b.left)[0];
   const all: Array<MoneyMoment & { day: string }> = [
-    ...(t.start ? [{ key: "start", day: t.start.day, when: year(t.start.day), name: "Start of the work", words: "Every day here is counted from it.", state: "past" as const, at: t.start.at }] : []),
-    ...(today ? [{ key: "today", day: today, when: "Today", name: "", words: "", state: "today" as const }] : []),
-    ...t.days.map((d) => ({ key: d.id, day: d.day, when: d.left < 0 ? `${year(d.day)}, passed` : year(d.day), name: dayName(d.id), words: dayWords(d.id, d.left), state: d.left < 0 ? "past" as const : d === next ? "next" as const : undefined, at: d.at })),
+    ...(t.start ? [{ key: "start", day: t.start.day, when: year(t.start.day), name: "Start of the work", lines: ["Every day here is counted from it."], state: "past" as const, at: t.start.at }] : []),
+    ...(today ? [{ key: "today", day: today, when: "Today", name: "", lines: [], state: "today" as const }] : []),
+    ...t.days.map((d) => ({ key: d.id, day: d.day, when: d.left < 0 ? `${year(d.day)}, passed` : year(d.day), name: dayName(d.id), lines: dayWords(d.id, d.left), state: d.left < 0 ? "past" as const : d === next ? "next" as const : undefined, at: d.at })),
   ].sort((a, b) => a.day.localeCompare(b.day) || (a.key === "today" ? -1 : b.key === "today" ? 1 : 0));
   return all.map(({ day, ...m }, i) => ({ ...m, gap: i > 0 && day !== all[i - 1]!.day ? `${apart(all[i - 1]!.day, day)} later` : undefined }));
 }
 export function daysTitle(t: MoneyTerms): string {
   const next = t.days.filter((d) => d.left >= 0).sort((a, b) => a.left - b.left)[0];
-  return next ? `The next day that decides about money ${next.left === 0 ? "is today" : `comes in ${next.left <= 120 ? `${next.left} ${plural(next.left, "day", "days")}` : apart(new Date(Date.parse(next.day) - next.left * DAY).toISOString().slice(0, 10), next.day)}`}` : "Days that decide about money";
+  return next ? `Next important date: ${year(next.day)}, ${next.left === 0 ? "today" : `in ${next.left <= 120 ? `${next.left} ${plural(next.left, "day", "days")}` : apart(new Date(Date.parse(next.day) - next.left * DAY).toISOString().slice(0, 10), next.day)}`}` : "Days that decide about money";
 }
 const exact = (usd: number) => usd.toLocaleString("en-US", { maximumFractionDigits: 0 });
 const pct = (n: number) => `${+n.toFixed(4)}%`;

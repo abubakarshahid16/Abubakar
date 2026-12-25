@@ -1,5 +1,6 @@
 """SQLite storage. WAL mode, foreign keys on, one connection per thread."""
 
+import contextlib
 import functools
 import json
 import sqlite3
@@ -1087,6 +1088,12 @@ class SchemaRetryConnection(sqlite3.Connection):
     untouched. Only `execute` is retried - an `executemany` can fail after
     some rows are in, so re-running it could write them twice. Bounded: past
     the limit the error is raised, never swallowed.
+
+    THE WORD INDEX SAYS IT DIFFERENTLY (25 Dec 2026): a keyword table opened
+    while another connection adds a table answers "vtable constructor failed",
+    because its own inner read was told that the schema changed. That too
+    comes before the statement runs. Reading the list of tables first makes
+    the connection take the new schema; without it every retry meets the old.
     """
 
     def execute(self, sql, parameters=(), /):
@@ -1094,6 +1101,10 @@ class SchemaRetryConnection(sqlite3.Connection):
             try:
                 return super().execute(sql, parameters)
             except sqlite3.OperationalError as exc:
+                if "vtable constructor failed" in str(exc).lower():
+                    with contextlib.suppress(sqlite3.OperationalError):
+                        super().execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
+                    continue
                 if "schema has changed" not in str(exc).lower():
                     raise
         return super().execute(sql, parameters)
