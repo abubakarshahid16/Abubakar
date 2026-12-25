@@ -20,6 +20,10 @@ export interface ClaudeConnection {
   place_words?: string | null;
   /** Claude-only reasoning: which engine answers the AI steps now ("Claude app (<model>)" or "waiting for the Claude app"). */
   engine_words?: string | null;
+  /** the one who asks is the system owner: the engine is named, and it can be connected and disconnected here */
+  manages?: boolean;
+  /** The one who asks may start it again (nobody but the system owner undoes a Disconnect). */
+  may_connect?: boolean;
 }
 
 const isConnection = (b: unknown): boolean => {

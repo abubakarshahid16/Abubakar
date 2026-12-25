@@ -213,3 +213,37 @@ describe("closing papers that a merged file still shows", () => {
     await waitFor(() => expect(screen.queryByTestId("admin-still-shown")).toBeNull());
   });
 });
+
+describe("the system owner's own parts", () => {
+  const people = (owner: boolean) => ({
+    users: vi.fn(async () => ok({
+      you_are_system_owner: owner,
+      users: [
+        { user_id: "usr_1", email: "boss@example.com", disciplines: ["IT"], is_admin: true, is_system_owner: true, active: true, created_at: "2026-09-05T18:12:04Z", last_login_at: null, warning: null },
+        { user_id: "usr_2", email: "eng@example.com", disciplines: ["IT"], is_admin: false, active: true, created_at: "2026-09-05T18:12:04Z", last_login_at: null, warning: null },
+      ],
+    })),
+  });
+
+  it("an administrator sees no database, no choice of rights, and cannot touch an administrator's account", async () => {
+    render(<AdminScreen client={client(people(false))} />);
+    const boss = (await screen.findByRole("cell", { name: "boss@example.com" })).closest("tr")!;
+    expect(screen.queryByText("Also an administrator")).toBeNull();
+    expect(screen.queryByText("Database (technical)")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Change rights" })).toBeNull();
+    expect(boss.textContent).toContain("System owner");
+    expect(boss.textContent).not.toContain("Deactivate");
+    expect(screen.getAllByRole("button", { name: "Reset password" })).toHaveLength(1);
+  });
+
+  it("the owner makes an administrator", async () => {
+    const setRights = vi.fn(async () => ok({ user_id: "usr_2", is_admin: true, is_system_owner: false }));
+    render(<AdminScreen client={client({ ...people(true), setRights })} />);
+    await screen.findByRole("cell", { name: "eng@example.com" });
+    expect(screen.getByText("Also an administrator")).toBeInTheDocument();
+    await userEvent.click(screen.getAllByRole("button", { name: "Change rights" })[1]);
+    await userEvent.click(screen.getByRole("radio", { name: /^Administrator/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(setRights).toHaveBeenCalledWith("usr_2", { is_admin: true, is_system_owner: false }));
+  });
+});

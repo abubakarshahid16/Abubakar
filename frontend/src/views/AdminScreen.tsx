@@ -19,6 +19,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import type {
   AccessChangeRequest,
+  UserRights,
   AdminClient,
   AdminResult,
   AdminDiscipline,
@@ -143,6 +144,8 @@ export function makeAdminClient(token: () => string | null): AdminClient {
     changeAccess: (body) => adminRequest("/admin/access", token(), { method: "PUT", ...json(body) }),
     setTeams: (id, disciplines) =>
       adminRequest(`/admin/users/${encodeURIComponent(id)}/disciplines`, token(), { method: "PUT", ...json({ disciplines }) }),
+    setRights: (id, rights) =>
+      adminRequest(`/admin/users/${encodeURIComponent(id)}/rights`, token(), { method: "PUT", ...json(rights) }),
     // The explorer: three GETs, no write. Masking of credential-shaped
     // columns happens on the SERVER, before the value reaches this fetch.
     dbTables: () => adminRequest("/admin/db/tables", token()),
@@ -194,6 +197,7 @@ export function AdminScreen({
   );
 
   const [users, setUsers] = useState<AdminUser[] | null>(null);
+  const [owner, setOwner] = useState(false);
   const [usersFailure, setUsersFailure] = useState<LoadFailure | null>(null);
   const [disciplines, setDisciplines] = useState<AdminDiscipline[] | null>(null);
   const [disciplinesFailure, setDisciplinesFailure] = useState<LoadFailure | null>(null);
@@ -214,6 +218,7 @@ export function AdminScreen({
     // an answer that is not the list it should be is a failed load of this section, never a blank page
     if (u.ok && Array.isArray((u.data as { users?: unknown } | null)?.users)) {
       setUsers(u.data.users);
+      setOwner(u.data.you_are_system_owner === true);
       setUsersFailure(null);
     } else {
       setUsers(null);
@@ -345,6 +350,21 @@ export function AdminScreen({
     [api, load],
   );
 
+  const setRights = useCallback(
+    async (userId: string, rights: UserRights) => {
+      if (!api.setRights) return;
+      setBusyKey(`rights:${userId}`);
+      const r = await api.setRights(userId, rights);
+      setBusyKey(null);
+      if (!r.ok) {
+        setCreateError(explain(r, "so the rights were not changed"));
+        return;
+      }
+      await load();
+    },
+    [api, load],
+  );
+
   return (
     <AdminView
       users={users}
@@ -369,8 +389,10 @@ export function AdminScreen({
       onRetry={() => void load()}
       busyKey={busyKey}
       companyStandardsSection={<CompanyStandardsSection client={api} />}
-      databaseSection={<DatabaseSection client={api} />}
-      reviewModelSection={<ReviewModelSection />}
+      databaseSection={owner ? <DatabaseSection client={api} /> : undefined}
+      systemOwner={owner}
+      onSetRights={owner ? (id, rights) => void setRights(id, rights) : undefined}
+      reviewModelSection={owner ? <ReviewModelSection /> : undefined}
       qualitySection={<QualitySection />}
       libraryHealthSection={<LibraryHealthSection />}
       appHealthSection={<AppHealthSection isAdmin />}

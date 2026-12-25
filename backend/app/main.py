@@ -964,6 +964,9 @@ def revoke_user_tokens(user_id: str,
     atomically, so existing bearer tokens fail on their next request while a
     subsequent login receives the new epoch.
     """
+    from . import system_owner
+
+    system_owner.check_may_manage(user_id, _actor)
     if not auth_mod.revoke_user_tokens(user_id):
         raise HTTPException(status_code=404, detail=errors.safe_error(
             errors.NOT_FOUND, "no such user"))
