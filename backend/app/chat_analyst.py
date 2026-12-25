@@ -540,7 +540,7 @@ def _letters(user_id: str | None, is_admin: bool, allowed: frozenset[str], attac
         if len(rows) > len(shown):
             lines.append("(older letters are left out)")
         # the order of the Letters page, so that the app names one letter as the first everywhere
-        waiting = sorted((r for r in rows if r.get("kind") == "contract" and r["side"] != letters.OUT and r["state"] == letters.OPEN), key=lambda r: (-(r["days_late"] or 0), r["due"] or "9999"))
+        waiting = letters.first_order([r for r in rows if r.get("kind") == "contract" and r["side"] != letters.OUT and r["state"] == letters.OPEN])
         return Letters("\n".join(lines), may_go, own, tuple((ref := " ".join(r["reference"].split()), r["days_late"] or 0, ref in may_say) for r in waiting))
     except Exception as exc:  # noqa: BLE001 - a help for the answer, never its condition
         log.warning("analyst: the letters were not read (%s)", type(exc).__name__)
