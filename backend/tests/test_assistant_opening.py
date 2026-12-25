@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from app import access, assistant_opening, chat_queries, chat_quick, db, letters
 from app.main import app
-from tests.test_chat_queries import ask, seed, storage  # noqa: F401 - the seeded store
+from tests.test_chat_queries import ask, mail, seed, storage  # noqa: F401 - the seeded store
 
 ANYONE = access.AccessScope(user_id="u1", allowed_document_ids=frozenset({"mine"}), unrestricted=False)
 
@@ -54,7 +54,7 @@ def test_with_nothing_late_it_says_so(held):
         conn.execute("UPDATE technical_queries SET due_at='2027-06-01'")
     rows = [r for r in chat_queries._rows("u1", False, frozenset()) if not chat_queries._has(chat_queries.OVERDUE, r) and r.line["days_left"] != 0]
     (step,) = assistant_opening.steps(rows, [])
-    assert step["ask"] == "Which replies must an engineer check?" and step["why"].startswith("Nothing is past its date") and not step["late"]
+    assert step["ask"] == "Which replies must an engineer check?" and step["why"].startswith("No question, and no letter without a reply, is past") and not step["late"]
     assert assistant_opening.steps([], []) == []
 
 
@@ -69,6 +69,8 @@ def test_what_is_new_since_the_last_visit(held, monkeypatch):
             conn.execute("INSERT INTO documents(id,filename,sha256,size_bytes,stored_path,status,uploaded_at) VALUES (?,?,?,1,'x','ready',?)", (doc, doc, doc, now.isoformat()))
     assert _open(since=None)["changes"] is None and _open(since="no time")["changes"] is None
     assert _open(since=(now + timedelta(days=1)).isoformat())["changes"] is None
+    with db.connect() as conn:
+        conn.execute("UPDATE query_messages SET created_at=?", (old,))
     assert _open(since=since)["changes"] == ["1 paper added"]  # the hidden one is not counted
     with db.connect() as conn:
         seed(conn, "n1", "u1", "CFC", 7001, "received", "2026-12-24", None, None, "ELEC", False)
@@ -77,6 +79,11 @@ def test_what_is_new_since_the_last_visit(held, monkeypatch):
     held.append(_letter(paper="letter"))
     both = access.AccessScope(user_id="u1", allowed_document_ids=frozenset({"mine", "letter"}), unrestricted=False)
     assert _open(since=since, scope=both)["changes"] == ["2 new CFCs", "1 new letter", "1 paper added"]
+    with db.connect() as conn:
+        conn.execute("UPDATE query_messages SET created_at=?", (old,))
+        mail(conn, "q04", "2026-12-23")
+        conn.execute("UPDATE query_messages SET created_at=? WHERE id='m-q04-2026-12-23'", (now.isoformat(),))
+    assert _open(since=since, scope=both)["changes"] == ["2 new CFCs", "1 follow-up e-mail", "1 new letter", "1 paper added"]
     assert _open(since=now.isoformat(), scope=both)["changes"] == []
 
 

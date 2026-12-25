@@ -60,8 +60,12 @@ def changes(rows: list, held: list[dict], scope, since: datetime, today: date) -
             said.append(_n(n, one, many))
     if n := sum(1 for r in new if _kind(r) not in ("TQ", "CFC")):
         said.append(_n(n, "other new question", "other new questions"))
+    known = {r.row["id"] for r in rows} - {r.row["id"] for r in new}
+    mails = [q for q, at in conn.execute("SELECT query_id, created_at FROM query_messages WHERE is_inbound=1 AND provider<>'library'") if q in known and _after(at, since)]
+    if mails:
+        said.append(_n(len(mails), "follow-up e-mail", "follow-up e-mails"))
     papers = {d for d, at in conn.execute("SELECT id, uploaded_at FROM documents") if _after(at, since) and scope.may_read(d)}
-    came = {r["document_id"] for r in held if r["side"] != letters.OUT and r["document_id"]} & papers
+    came = {r["document_id"] for r in held if r["document_id"]} & papers
     if came:
         said.append(_n(len(came), "new letter", "new letters"))
     late = sum(1 for r in rows if r.owed and (left := r.line["days_left"]) is not None and left < 0 and day and (today - day).days >= -left)
@@ -71,7 +75,7 @@ def changes(rows: list, held: list[dict], scope, since: datetime, today: date) -
     ours = {r.row["id"] for r in rows if r.owed}
     if n := len({q for q, at in conn.execute("SELECT query_id, created_at FROM query_drafts") if q in ours and _after(at, since)}):
         said.append(_n(n, "reply written or changed", "replies written or changed"))
-    if n := len(papers - came - {r["document_id"] for r in held}):
+    if n := len(papers - came):
         said.append(_n(n, "paper added", "papers added"))
     return said
 
@@ -100,7 +104,7 @@ def steps(rows: list, wanting: list[dict]) -> list[dict]:
         out[0]["why"] = f"More of these are late than anything else. {out[0]['why']}" if past[0][0] != past[1][0] else out[0]["why"]
     check = sum(1 for r in rows if r.status == inbox.AWAITING)
     if check and not out:
-        out.append({"text": f"{_n(check, 'reply waits', 'replies wait')} for an engineer to check", "ask": "Which replies must an engineer check?", "late": False, "why": "Nothing is past its date, so this comes first."})
+        out.append({"text": f"{_n(check, 'reply waits', 'replies wait')} for an engineer to check", "ask": "Which replies must an engineer check?", "late": False, "why": "No question, and no letter without a reply, is past its date, so this comes first."})
     return out
 
 
@@ -137,7 +141,7 @@ def paper(document_id: str, scope) -> dict | None:
         return None
     pages = f"It has {_n(row['page_count'], 'page', 'pages')}" if row["page_count"] else "Its pages are not counted yet"
     can = "and can be searched" if row["status"] in states.ANSWERABLE_STATES else "and cannot be searched" if row["status"] in states.NOT_SEARCHABLE_STATES else "and is still being read"
-    points = [{"text": "Its newest review waits for a signature.", "to": "/review?show=unsigned"}] if document_id in main.review_dashboard_figures(scope)["awaiting_document_ids"] else []
+    points = [{"text": "Its newest review waits for a signature.", "to": "/review?show=unsigned"}] if document_id in main.reviews_awaiting(scope) else []
     return {"title": chat_presentation.display_name(chat_presentation._roles([document_id])[document_id]), "head": f"{pages} {can}.", "points": points}
 
 

@@ -91,7 +91,7 @@ def test_the_reviews_that_wait_for_a_signature_are_the_dashboards_own(files, mon
     from app import main
 
     scopes = []
-    monkeypatch.setattr(main, "review_dashboard_figures", lambda scope: (scopes.append(scope), {"awaiting_document_ids": ["c1", "c2", "c3", "s1"]})[1])
+    monkeypatch.setattr(main, "reviews_awaiting", lambda scope: (scopes.append(scope), ["c1", "c2", "c3", "s1"])[1])
     assert chat_quick.asks_unsigned_reviews(question) is mine
     if mine:
         (part,) = ask(question)["quick"]["parts"]
@@ -312,7 +312,7 @@ def test_beside_a_page_the_assistant_opens_with_that_pages_own_state(files, monk
     """The owner's screen of the Reviews page, 25 Dec 2026: it opened with contractor questions. The words are Chat's own, and only over what the person may open."""
     from app import access, main
 
-    monkeypatch.setattr(main, "review_dashboard_figures", lambda scope: {"awaiting_document_ids": [d for d in ("c1", "s1") if scope.may_read(d)]})
+    monkeypatch.setattr(main, "reviews_awaiting", lambda scope: [d for d in ("c1", "s1") if scope.may_read(d)])
     scope = access.AccessScope(user_id="u1", allowed_document_ids=frozenset(FILES), unrestricted=False)
     for page, question in (("review", "Which reviews wait for a signature?"), ("letters", "Which letters need a reply?"), ("documents", "Are my documents searchable?"), ("standards", "Are my standards searchable?")):
         here = chat_quick.beside(page, scope)

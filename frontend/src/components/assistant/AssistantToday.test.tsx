@@ -50,7 +50,7 @@ describe("the assistant's first screen", () => {
     expect(screen.queryByText("3 contractor questions are overdue")).toBeNull(); // its number stands below
     expect(screen.getByText(/no confirmed deadline/).closest("details")).not.toHaveAttribute("open");
     rerender(<AssistantToday brief={{ ...brief, since, changes: [] }} onAsk={vi.fn()} now={now} />);
-    expect(screen.getByText("Nothing new since 11:19.")).toBeInTheDocument();
+    expect(screen.getByText("No new questions, letters or papers since 11:19.")).toBeInTheDocument();
   });
 
   it("is counted anew each minute while it is looked at, and a minute without an answer takes nothing away", async () => {

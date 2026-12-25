@@ -2,7 +2,7 @@ import json
 import re
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -1773,6 +1773,25 @@ def review_dashboard(
     return review_dashboard_figures(scope)
 
 
+def _newest_reviews(allowed: frozenset[str] | None) -> tuple[list[dict], Any]:
+    """(every run of the earlier method, the newest review of each paper whichever method made it): the ONE home of "waits for a signature"."""
+    # THE NEWEST REVIEW OF EACH PAPER, whichever method made it (V2 audit: 87 runs over 5 papers made "82 awaiting a decision" read as
+    # 82 open jobs; order 14: a general review is counted too, a signed one is done). `list_review_runs` is newest first. Earlier
+    # runs stay readable in the review list; they are not counted on these cards.
+    runs = submittal_review_mod.list_review_runs(allowed_document_ids=allowed)
+    seen_papers, old_latest = set(), []
+    for run in runs:
+        if run["submittal_document_id"] not in seen_papers:
+            seen_papers.add(run["submittal_document_id"])
+            old_latest.append(run)
+    return runs, aim_review_dashboard_mod.newest(connect(), allowed, old_latest, len(runs))
+
+
+def reviews_awaiting(scope: access.AccessScope) -> list[str]:
+    """The papers whose newest review waits for a signature, without the Dashboard's other figures: those read the whole text of every submittal."""
+    return _newest_reviews(scope.allowed_document_ids)[1].awaiting()
+
+
 def review_dashboard_figures(scope: access.AccessScope) -> dict:
     """The dashboard's figures: the ONE home, read by the route above and by the management report (no second calculation)."""
     allowed = scope.allowed_document_ids
@@ -1790,18 +1809,9 @@ def review_dashboard_figures(scope: access.AccessScope) -> dict:
         " ON c.document_id = d.id" + once +
         " AND c.document_role = 'COMPANY_STANDARD'", once_args).fetchone()["n"]
 
-    runs = submittal_review_mod.list_review_runs(allowed_document_ids=allowed)
+    runs, newest = _newest_reviews(allowed)
     reviewed = {run["submittal_document_id"] for run in runs
                 if (run.get("status") or "") == "completed"}
-    # THE NEWEST REVIEW OF EACH PAPER, whichever method made it (V2 audit: 87 runs over 5 papers made "82 awaiting a decision" read as
-    # 82 open jobs; order 14: a general review is counted too, a signed one is done). `list_review_runs` is newest first. Earlier
-    # runs stay readable in the review list; they are not counted on these cards.
-    all_old, seen_papers, old_latest = runs, set(), []
-    for run in all_old:
-        if run["submittal_document_id"] not in seen_papers:
-            seen_papers.add(run["submittal_document_id"])
-            old_latest.append(run)
-    newest = aim_review_dashboard_mod.newest(connect(), allowed, old_latest, len(all_old))
     reviewed |= {g["submittal_document_id"] for g in newest.general if g["status"] == "completed"}
     runs = newest.old  # the papers whose newest review is the earlier method keep the earlier method's counts
     running = sum(1 for run in runs if (run.get("status") or "") == "running") + newest.running_general()

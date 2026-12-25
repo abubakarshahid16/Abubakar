@@ -180,10 +180,10 @@ def _money_letters(scope, today) -> dict:
 
 
 def _reviews(scope) -> dict:
-    """The papers whose newest review waits for a signature: the Dashboard's own count (`main.review_dashboard_figures`), never a second one."""
+    """The papers whose newest review waits for a signature: the Dashboard's own count (`main.reviews_awaiting`), never a second one."""
     from . import chat_presentation, main
 
-    papers = main.review_dashboard_figures(scope)["awaiting_document_ids"]
+    papers = main.reviews_awaiting(scope)
     waiting = len(papers)
     if not waiting:
         return {"head": "No review waits for a signature.", "points": []}

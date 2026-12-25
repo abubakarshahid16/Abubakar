@@ -66,7 +66,7 @@ function Line({ text, late, onPress, disabled }: { text: string; late: boolean; 
 /** What is new since this person last looked; nothing where that is not known. */
 function News({ brief }: { brief: Opening }) {
   if (!brief.since || !brief.changes) return null;
-  return <p className="assistant-news" data-new={brief.changes.length > 0 || undefined}>{brief.changes.length > 0 ? <><strong>Since {said(brief.since)}:</strong> {brief.changes.join(", ")}.</> : `Nothing new since ${said(brief.since)}.`}</p>;
+  return <p className="assistant-news" data-new={brief.changes.length > 0 || undefined}>{brief.changes.length > 0 ? <><strong>Since {said(brief.since)}:</strong> {brief.changes.join(", ")}.</> : `No new questions, letters or papers since ${said(brief.since)}.`}</p>;
 }
 
 function Also({ brief, onAsk, disabled }: { brief: Opening; onAsk: (question: string) => void; disabled?: boolean }) {
