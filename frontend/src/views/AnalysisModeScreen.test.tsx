@@ -170,6 +170,16 @@ async function ask(user: ReturnType<typeof userEvent.setup>, question = "what is
 // ------------------------------------------------------------------ the four states
 
 describe("AnalysisModeScreen: four states, four renderings", () => {
+  it("says how it will answer in the line that holds the choices, and the line follows them", async () => {
+    render(<AnalysisModeScreen />);
+    const line = screen.getByTestId("analysis-choices").querySelector("summary")!;
+    expect(line).toHaveTextContent("Change how it answers. Next answer: short answer, all papers");
+    await userEvent.click(screen.getByRole("checkbox", { name: /Add advice/ }));
+    expect(line).toHaveTextContent("Next answer: short answer, with advice, all papers");
+    await userEvent.click(screen.getByRole("radio", { name: /Quotes only/ }));
+    expect(line).toHaveTextContent("Next answer: quotes only, all papers"); // advice cannot stand on quotes alone
+  });
+
   it("shows a loading state while the request is in flight", async () => {
     const user = userEvent.setup();
     routes({ "/analysis/summary": () => new Promise<Response>(() => {}) });

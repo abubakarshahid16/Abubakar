@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { CheckMail } from "../api/technicalQueries";
 import { TechnicalQueryCheckMail } from "./TechnicalQueryCheckMail";
-import { ENGINEER_ANSWERED, WhatNow, withAnswer } from "./TechnicalQueryAtAGlance";
+import { ENGINEER_ANSWERED, WhatNow, openLines, withAnswer } from "./TechnicalQueryAtAGlance";
 import { CheckMailSection } from "./admin/CheckMailSection";
 
 const req = vi.hoisted(() => vi.fn());
@@ -172,6 +172,16 @@ describe("the signature under the engineer's answer", () => {
     expect(answerParts(SIGNED).own).toBe("Point 1: yes.");
     expect(answerParts(SIGNED).signature).toContain("Invented Name");
     expect(answerParts(`${SIGNED}\n(1 file attached: open the mailbox to see it.)`).own).toBe("Point 1: yes.\n(1 file attached: open the mailbox to see it.)");
+  });
+  it("a signature in bold, as Gmail writes it in plain text, is one too", () => {
+    const parts = answerParts("TEST ANSWER\n\nKind regards,\n\n*Invented Name* | Tel. +00 11 222 3333\n\nInvented Title\n\n*Invented motto*");
+    expect(parts.own).toBe("TEST ANSWER");
+    for (const line of ["* case two stays", "*case two stays", "-Winter case governs"]) expect(answerParts(`OK\nRegards\nwww.example.test\n${line}`).signature).toBe("");
+  });
+  it("the reason beside Approve is no point of its own where the points are listed", () => {
+    const none = { hold: "A long reason.", ask: 0, decide: 0, held: 0, revisions: 0, points: 0 };
+    expect(openLines(none).map((l) => [l.count, l.words])).toEqual([[1, "A long reason."]]);
+    expect(openLines({ ...none, decide: 3 }).map((l) => l.count)).toEqual([3, 0]);
   });
   it.each(["Thanks,\nPoint 1: yes", "Good.\nThanks\nUse 12 mm", "Point 1: yes\nRegards\nInvented Name\nPS clause 5 is wrong", "Yes.\nRegards\n2) no", "Yes to all", "OK\nThanks,\nWinter case governs\nwww.example.test", "OK\n--\nDesign temperature 85 C", "OK\nRegards\nWinter case governs"])("nothing is taken out in doubt: %s", (words) => {
     expect(answerParts(words)).toEqual({ own: words, signature: "" });

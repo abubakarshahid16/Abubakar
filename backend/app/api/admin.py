@@ -14,6 +14,7 @@ from .. import admin_explorer as explorer_mod
 from .. import doc_router as doc_router_mod
 from .. import errors, live_guard, schemas
 from .. import model_memory as model_memory_mod
+from .. import system_owner
 from ..api_utils import reject_unknown_params
 from ..config import settings
 from ..db import connect
@@ -86,7 +87,7 @@ def _database_is_live_shaped() -> bool:
 @router.get(
     "/api/admin/database-shape",
     response_model=DatabaseShape,
-    dependencies=[Depends(admin_mod.current_admin)],
+    dependencies=[Depends(system_owner.current_owner)],
     responses={**schemas.ERRORS_404, **schemas.ERRORS_422},
 )
 def admin_database_shape(request: Request):
@@ -114,7 +115,8 @@ def admin_list_users(
     so there is no plaintext here to return.
     """
     reject_unknown_params(request, {"limit", "offset"})
-    return page_body("users", admin_mod.list_users()["users"], limit, offset)
+    page = page_body("users", admin_mod.list_users()["users"], limit, offset)
+    return {**page, "you_are_system_owner": actor is None or system_owner.is_owner(actor["id"])}
 
 
 @router.post("/api/admin/users", response_model=schemas.AdminUserCreated,
@@ -208,6 +210,14 @@ def admin_set_user_teams(user_id: str, body: admin_access.TeamsIn,
                          actor: dict | None = Depends(admin_mod.current_admin)):
     """The teams a person works in. What the list does not name is taken away."""
     return admin_access.set_teams(user_id, body, actor)
+
+
+@router.put("/api/admin/users/{user_id}/rights", response_model=schemas.AdminUserRights,
+            responses={**schemas.ERRORS_404, **schemas.ERRORS_409, **schemas.ERRORS_422})
+def admin_set_user_rights(user_id: str, body: system_owner.RightsIn,
+                          actor: dict | None = Depends(system_owner.current_owner)):
+    """Whether a person is an administrator and a system owner (the system owner only)."""
+    return system_owner.set_rights(user_id, body, actor)
 
 
 @router.put("/api/admin/grants", response_model=schemas.AdminGrantResult,
@@ -375,7 +385,7 @@ def admin_db_tables(
     request: Request,
     limit: int | None = limit_param(),
     offset: int = offset_param(),
-    actor: dict | None = Depends(admin_mod.current_admin),
+    actor: dict | None = Depends(system_owner.current_owner),
 ):
     """Every user table with its row count. SQLite internals excluded."""
     reject_unknown_params(request, {"limit", "offset"})
@@ -385,7 +395,7 @@ def admin_db_tables(
 @router.get("/api/admin/db/tables/{name}", response_model=schemas.AdminDbTableInfo,
             responses={**schemas.ERRORS_404, **schemas.ERRORS_422})
 def admin_db_table(name: str, request: Request,
-                   actor: dict | None = Depends(admin_mod.current_admin)):
+                   actor: dict | None = Depends(system_owner.current_owner)):
     """One table's columns, with type, nullability and whether its values are
     masked.
 
@@ -408,7 +418,7 @@ def admin_db_rows(
     request: Request,
     limit: int = Query(50, ge=1, description="rows to return; capped server-side"),
     offset: int = Query(0, ge=0, description="rows to skip"),
-    actor: dict | None = Depends(admin_mod.current_admin),
+    actor: dict | None = Depends(system_owner.current_owner),
 ):
     """A page of rows, with the whole table's count beside it.
 

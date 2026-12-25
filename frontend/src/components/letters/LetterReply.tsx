@@ -42,6 +42,13 @@ const unsaved = new Map<string, Unsaved>();
 /** The same for a wish to the AI; once asked for, it goes when a newer text than the one it speaks of has come. */
 const wishes = new Map<string, { words: string; asked: number | null }>();
 
+/** "[COMPANY to confirm: 9 December 2031]": a date the AI proposes, taken with one press. Anything else is written by a person. */
+const MONTH = "(?:January|February|March|April|May|June|July|August|September|October|November|December)";
+const PROPOSED = new RegExp(`^\\[\\s*COMPANY to confirm:\\s*(\\d{1,2} ${MONTH} \\d{4}|${MONTH} \\d{1,2}, \\d{4})\\s*\\]$`);
+/** A blank stands in the list with single spaces, in the letter perhaps over a line's end. */
+const taken = (text: string, blank: string, value: string) =>
+  text.replace(new RegExp(blank.split(" ").map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+"), "g"), () => value);
+
 /** `onMoved`: the list says how far each letter is, so it is read again when this one moved on. */
 export function LetterReplyPart({ letter: x, onMoved }: { letter: Letter; onMoved?: () => void }) {
   const [draft, setDraft] = useState<LetterDraft | null>(null);
@@ -55,6 +62,10 @@ export function LetterReplyPart({ letter: x, onMoved }: { letter: Letter; onMove
   const step = draft?.step;
   useEffect(() => { void lettersApi.draft(x.letter).then(take); }, [x.letter, x.draft]); // also when "write all" or another person moved it
   const at = draft ? [draft.step, draft.text?.version, draft.text?.approved_at, draft.failed].join("|") : null;
+  useEffect(() => { // the AI ended without a newer text: the wish was not met, so its words stay
+    const wish = wishes.get(x.letter);
+    if (draft && !draft.step && wish && wish.asked !== null && (draft.text?.version ?? 0) <= wish.asked) wish.asked = null;
+  }, [draft, x.letter]);
   const seen = useRef<string | null>(null), moved = useRef(onMoved);
   useEffect(() => { moved.current = onMoved; }, [onMoved]);
   useEffect(() => { if (at && seen.current && at !== seen.current) moved.current?.(); if (at) seen.current = at; }, [at]);
@@ -106,7 +117,9 @@ function Written({ letter: x, text: t, busy, press, onWrite, editing, onEdit }: 
     <Stack gap={4}>
       {t.verdict ? <Notice tone={right ? "quiet" : "warn"} title={plain(t.verdict)}>{t.findings.length > 0 ? <Points lines={t.findings} sources={t.sources} /> : right ? "Nothing to correct was found." : "It names no single fault. Read its notes and the letter."}</Notice> : null}
       {t.decide.length > 0 ? <Notice tone="warn" title={`Decide first (${t.decide.length})`}><Points lines={t.decide} sources={t.sources} /></Notice> : null}
-      {t.blanks.length > 0 ? <Notice tone="warn" title={`Fill in (${t.blanks.length})`}><Points lines={t.blanks.map((b) => b.replace(/^[[(]\s*COMPANY\s*:?\s*(?:to fill in|fill in|to|has to|must)?[: ]*|[\])]$/gi, "") || b)} sources={[]} /></Notice> : null}
+      {t.blanks.length > 0 ? <Notice tone="warn" title={`Fill in (${t.blanks.length})`}><Points lines={t.blanks.map((b) => b.replace(/^[[(]\s*COMPANY\s*:?\s*(?:to fill in|fill in|to|has to|must)?[: ]*|[\])]$/gi, "") || b)} sources={[]} />
+        {editing || t.approved_at || !t.blanks.some((b) => PROPOSED.test(b)) ? null : <Row>{t.blanks.flatMap((b) => { const value = PROPOSED.exec(b)?.[1]; return value ? [<Button key={b} size="sm" disabled={busy} onClick={() => void press(lettersApi.edit(x.letter, t.version, taken(t.subject, b, value), t.references.map((r) => taken(r, b, value)), taken(t.letter, b, value)))}>{`Use ${value}`}</Button>] : []; })}</Row>}
+      </Notice> : null}
       {editing ? <Stack gap={3}>
         <TextField id="draft-subject" label="Subject" disabled={busy} value={subject} maxLength={300} onChange={(e) => setSubject(e.target.value)} />
         <TextArea id="draft-references" disabled={busy} label="Reference, one line each" rows={3} value={refs} maxLength={4000} onChange={(e) => setRefs(e.target.value)} />
