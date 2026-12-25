@@ -194,6 +194,8 @@ def _halves(one: Line, other: Line) -> bool:
     """The two stand where two halves of one line would: side by side, the second beginning in the first and going on past it."""
     if one.turned != other.turned:
         return False
+    if not (one.cut or other.cut) and min(_inside(one.box, other.box), _inside(other.box, one.box)) >= INSIDE:
+        return False  # two whole readings of one place, not two halves: the surer one wins (`_once`)
     a, b = sorted((_along(one), _along(other)))
     side = min(a[3], b[3]) - max(a[2], b[2])
     return b[0] < a[1] < b[1] and side >= BESIDE * min(a[3] - a[2], b[3] - b[2])
@@ -246,9 +248,10 @@ def _joined(one: Line, other: Line) -> Line | None:
     letter = (a[1] - a[0]) / len(first.text)
     if same.size * letter > (a[1] - b[0]) + 3 * letter:
         return None  # more alike than the strip they share is long: a value that is repeated along the line
-    # the one letter that stands on the edge may be spoiled by it: there the half that is whole at that place is right
-    if _other_digit(tail[:-1], last.text[same.b + same.size :]) or _other_digit(
-        head[1:][::-1], first.text[: same.a][::-1]
+    # the one letter that stands on the edge may be spoiled by it: there the half that is whole at that place is right. A half that ends
+    # before the edge has no such letter
+    if _other_digit(tail[:-1] if first.cut else tail, last.text[same.b + same.size :]) or _other_digit(
+        (head[1:] if last.cut else head)[::-1], first.text[: same.a][::-1]
     ):
         return None
     return Line(

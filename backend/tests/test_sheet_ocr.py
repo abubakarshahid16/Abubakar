@@ -619,3 +619,22 @@ def test_a_half_near_the_edge_is_joined_but_a_whole_tag_there_keeps_its_rank():
     right = Line("88599", 0.96, (100, 910, 125, 994), turned=True, near=True)
     wrong = Line("66988", 0.93, (100, 910, 125, 995), turned=True)
     assert [f.text for f in sheet_ocr._once([wrong, right])] == ["88599"]
+
+
+@pytest.mark.parametrize(("sure", "weak"), [("P-1234", "P-1238"), ("1234-PX", "7234-PX"), ("P-1234A", "P-1234")])
+def test_two_readings_of_one_tag_in_the_shared_strip_are_no_halves(sure, weak):
+    """Third review of 25 Dec 2026: joined, the weak reading's last digit took the place of the sure one's."""
+    for a, b in ((806, 807), (807, 806)):
+        found = [
+            Line(sure, 0.99, (a, 100, a + 184, 130), near=True),
+            Line(weak, 0.65, (b, 100, b + 184, 130), near=True),
+        ]
+        assert [f.text for f in sheet_ocr._once(found)] == [sure]
+        assert [f.text for f in sheet_ocr._once(found[::-1])] == [sure]
+
+
+def test_a_half_that_ends_before_the_edge_has_no_spoiled_digit():
+    first = Line("LINE P-1234", 0.99, (600, 100, 985, 130), near=True)
+    last = Line("P-1238 TO TANK", 0.70, (810, 100, 1300, 130), near=True)
+    assert sheet_ocr._joined(first, last) is None
+    assert sheet_ocr._joined(first._replace(cut=True), last).text == "LINE P-1238 TO TANK"  # there the edge may have spoiled the 4
