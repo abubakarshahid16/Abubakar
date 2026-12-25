@@ -143,5 +143,7 @@ def test_another_form_than_cards_keeps_its_own_way(turn, question):
 def test_a_letter_or_an_address_asked_about_is_a_question_not_a_form():
     from app import chat_agentic
 
-    for question in ("what is the email address of the contractor", "which letters are named here", "is a letter of credit required"):
+    for question in ("what is the email address of the contractor", "which letters are named here", "is a letter of credit required", "who must prepare the letter", "summarise these letters"):
         assert not chat_agentic.wants_a_form(question), question
+    for question in ("can you write letter for this", "prepare letter to contractor", "i need a letter to the contractor", "give me a draft reply", "pls write reply", "translation in arabic"):
+        assert chat_agentic.wants_a_form(question), question
