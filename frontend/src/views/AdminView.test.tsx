@@ -101,7 +101,7 @@ describe("a document nobody can see (H's audit 54, 27 Nov 2026)", () => {
     render(<AdminView {...props()} />);
     const chips = screen.getAllByTestId("admin-visible-to-nobody");
     expect(chips).toHaveLength(1); // only doc13.pdf carries the warning
-    expect(chips[0]).toHaveTextContent("Visible to nobody");
+    expect(chips[0]).toHaveTextContent("Administrator only");
     expect(chips[0].getAttribute("title")).toMatch(/No team can see this yet/);
     expect(screen.queryByText(/looks exactly like a failed upload\.$/)).toBeNull(); // no sentence drawn under the card
   });

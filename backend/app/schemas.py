@@ -4502,6 +4502,8 @@ class AdminGrantDocument(BaseModel):
     document_id: str
     filename: str
     disciplines: list[str]
+    people: list[str] = Field(default=[], description="user ids this paper was opened for by name")
+    kind: str | None = Field(None, description="the kind the Documents page shows, e.g. Contract")
     warning: Literal["no_discipline_can_see_this", "query_attachment_unfiled"] | None = Field(
         None, description="no_discipline_can_see_this: invisible in every search, looks like a broken upload; query_attachment_unfiled: "
                           "a technical-query attachment kept out of the library on purpose (seen on its query, filed from there)")
@@ -4509,6 +4511,21 @@ class AdminGrantDocument(BaseModel):
 
 class AdminGrantList(ListPage):
     documents: list[AdminGrantDocument]
+
+
+class AdminAccessChanged(BaseModel):
+    """What one change of access did. `changed` can be more than `documents`: the parts of a merged file follow their file."""
+
+    documents: int
+    changed: int
+    open: bool
+    discipline: str | None = None
+    user_id: str | None = None
+
+
+class AdminUserTeams(BaseModel):
+    user_id: str
+    disciplines: list[str]
 
 
 class AdminModelsFreed(BaseModel):

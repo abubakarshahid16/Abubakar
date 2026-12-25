@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from .. import admin as admin_mod
+from .. import admin_access
 from .. import admin_explorer as explorer_mod
 from .. import doc_router as doc_router_mod
 from .. import errors, live_guard, schemas
@@ -191,6 +192,22 @@ def admin_list_grants(
     """
     reject_unknown_params(request, {"limit", "offset"})
     return page_body("documents", admin_mod.list_grants()["documents"], limit, offset)
+
+
+@router.put("/api/admin/access", response_model=schemas.AdminAccessChanged,
+            responses={**schemas.ERRORS_404, **schemas.ERRORS_409, **schemas.ERRORS_422})
+def admin_change_access(body: admin_access.AccessChange,
+                        actor: dict | None = Depends(admin_mod.current_admin)):
+    """Open or close one paper or many for one team or one person, all in one step. Counts on the next request."""
+    return admin_access.change(body, actor)
+
+
+@router.put("/api/admin/users/{user_id}/disciplines", response_model=schemas.AdminUserTeams,
+            responses={**schemas.ERRORS_404, **schemas.ERRORS_422})
+def admin_set_user_teams(user_id: str, body: admin_access.TeamsIn,
+                         actor: dict | None = Depends(admin_mod.current_admin)):
+    """The teams a person works in. What the list does not name is taken away."""
+    return admin_access.set_teams(user_id, body, actor)
 
 
 @router.put("/api/admin/grants", response_model=schemas.AdminGrantResult,

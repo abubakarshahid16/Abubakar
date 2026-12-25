@@ -18,6 +18,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import type {
+  AccessChangeRequest,
   AdminClient,
   AdminResult,
   AdminDiscipline,
@@ -139,6 +140,9 @@ export function makeAdminClient(token: () => string | null): AdminClient {
     // cannot double-grant and revoking something already revoked is not an error.
     grant: (body) => adminRequest("/admin/grants", token(), { method: "PUT", ...json(body) }),
     revoke: (body) => adminRequest("/admin/grants", token(), { method: "DELETE", ...json(body) }),
+    changeAccess: (body) => adminRequest("/admin/access", token(), { method: "PUT", ...json(body) }),
+    setTeams: (id, disciplines) =>
+      adminRequest(`/admin/users/${encodeURIComponent(id)}/disciplines`, token(), { method: "PUT", ...json({ disciplines }) }),
     // The explorer: three GETs, no write. Masking of credential-shaped
     // columns happens on the SERVER, before the value reaches this fetch.
     dbTables: () => adminRequest("/admin/db/tables", token()),
@@ -298,6 +302,39 @@ export function AdminScreen({
     [api, load],
   );
 
+  const [accessDone, setAccessDone] = useState<string | null>(null);
+  const changeAccess = useCallback(
+    async (body: AccessChangeRequest) => {
+      if (!api.changeAccess) return;
+      setBusyKey("access");
+      setAccessDone(null);
+      const r = await api.changeAccess(body);
+      setBusyKey(null);
+      if (!r.ok) {
+        setAccessDone(explain(r, "so access was not changed"));
+        return;
+      }
+      const more = r.data.changed - r.data.documents;
+      setAccessDone(`${r.data.documents.toLocaleString()} ${r.data.documents === 1 ? "paper" : "papers"} ${r.data.open ? "opened" : "closed"}${more > 0 ? `, and ${more.toLocaleString()} parts of merged files with them` : ""}.`);
+      await load();
+    },
+    [api, load],
+  );
+  const setTeams = useCallback(
+    async (userId: string, teams: string[]) => {
+      if (!api.setTeams) return;
+      setBusyKey(`teams:${userId}`);
+      const r = await api.setTeams(userId, teams);
+      setBusyKey(null);
+      if (!r.ok) {
+        setCreateError(explain(r, "so the team was not changed"));
+        return;
+      }
+      await load();
+    },
+    [api, load],
+  );
+
   return (
     <AdminView
       users={users}
@@ -315,6 +352,9 @@ export function AdminScreen({
       onResetPassword={(id) => void issuePasswordReset(id)}
       onGrant={(body) => void changeGrant(body, true)}
       onRevoke={(body) => void changeGrant(body, false)}
+      onChangeAccess={(body) => void changeAccess(body)}
+      accessDone={accessDone}
+      onSetTeams={(id, teams) => void setTeams(id, teams)}
       onRetry={() => void load()}
       busyKey={busyKey}
       companyStandardsSection={<CompanyStandardsSection client={api} />}
