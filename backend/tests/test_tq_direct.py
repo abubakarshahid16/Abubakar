@@ -914,3 +914,10 @@ def test_e1_a_position_never_borrows_the_source_of_the_next_sentence(first, seco
     from app import technical_query_unsupported as U
 
     assert U.label(f"{first} {second}", [], [])[0] == f"{first} {U.POSITION_LABEL} {second}"
+
+
+def test_the_brief_never_has_the_letter_show_the_contractor_the_way_to_a_claim():
+    """25 Dec 2026: eight of seventeen approved replies told the contractor under which clause to ask for more; COMPANY's own words never do."""
+    brief = D.BRIEF.lower()
+    assert "never invites, suggests or explains a claim" in brief and "the contractor may ask for it" not in brief and "points the contractor to a change" not in brief
+    assert "cost and time are two questions" in brief and "denies no right and grants none" in brief
