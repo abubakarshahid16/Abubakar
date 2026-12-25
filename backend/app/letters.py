@@ -604,7 +604,10 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
                 "document_id": _open(papers.get(r))
                 if r in seen
                 else None,
-                "with_mail": r in seen and bool(mails.get(r)),  # its file came with a TQ or CFC e-mail: held, but not opened from here
+                # held, but only as the file of a TQ or CFC e-mail: nothing opens it from here
+                "with_question": r in seen
+                and bool(papers.get(r))
+                and not _open(papers.get(r)),
             }
             for n, (r, state) in enumerate(sorted(linked.get(x, {}).items()))
         ]

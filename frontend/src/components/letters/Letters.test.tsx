@@ -137,7 +137,7 @@ it("a reply that is there comes before the one the app could write, and a text t
 
 it("a reply that is there but may not be opened, or came with an e-mail, is never called missing", async () => {
   const shut = { letter: "hidden-0", reference: "A reply you may not open", link: "confirmed" as const, step: "Reply written, not sent", document_id: null };
-  const mail = { letter: "XYZ-AB-PKG9-L-9-31", reference: "XYZ-AB-PKG9-L-0009-31", link: "confirmed" as const, step: "Reply written, not sent", document_id: null, with_mail: true };
+  const mail = { letter: "XYZ-AB-PKG9-L-9-31", reference: "XYZ-AB-PKG9-L-0009-31", link: "confirmed" as const, step: "Reply written, not sent", document_id: null, with_question: true };
   api.list.mockImplementation(() => ok({ ...DATA, rows: [letter(20, { state: "Reply written, not sent", replies: [shut] }), letter(21, { state: "Reply written, not sent", replies: [mail] })] }));
   render(<LettersList />);
   fireEvent.click(await screen.findByRole("button", { name: "L-21" }));

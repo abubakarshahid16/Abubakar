@@ -807,3 +807,14 @@ def test_open_letters_are_named_first_in_one_order_everywhere():
         "L-3",
         "L-4",
     ]
+
+
+def test_a_reply_held_only_as_the_file_of_a_question_is_said_to_be_held():
+    _paper("d1", f"7_{MINE}00015.pdf", _in(by="14th December 2031"))
+    _paper("d2", "8_XYZ-AB-PKG9-L-0014-31.pdf", _out())
+    letters.read_files()
+    scope = access.AccessScope("u1", frozenset({"d1"}), unrestricted=True, query_attachment_ids=frozenset({"d2"}))  # fmt: skip
+    (reply,) = _row(A + "15", scope)["replies"]
+    assert (reply["document_id"], reply["with_question"]) == (None, True)
+    (reply,) = _row(A + "15")["replies"]
+    assert (reply["document_id"], reply["with_question"]) == ("d2", False)

@@ -63,7 +63,7 @@ function Reply({ r, busy, mayChange, onSay }: { r: LetterReply; busy: boolean; m
   return (
     <Stack gap={2}>
       <span>{r.document_id ? <a className="kit-link" href={itself(r.document_id)}>{r.reference}</a> : r.reference}</span>
-      {r.with_mail && !r.document_id ? <Small>Its file came with a TQ or CFC e-mail and is kept there.</Small> : null}
+      {r.with_question && !r.document_id ? <Small>Its file came with a TQ or CFC e-mail and is kept there.</Small> : null}
       {!textAway(r) ? null : <Small>Its text is not in the app: only your log or a number names it.{mayChange ? " Load its file at the foot of this page to read it here." : ""}</Small>}
       <Small>{r.link === "proposed" ? "It names this letter. Does it answer it?" : r.step ?? "Confirmed"}</Small>
       {mayChange && !r.letter.startsWith("hidden-") ? <Row>

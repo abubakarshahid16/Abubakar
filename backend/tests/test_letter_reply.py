@@ -672,3 +672,12 @@ def test_a_refusal_passed_on_to_the_next_letter_is_not_called_unproven(ai):
     assert any(f.startswith(letter_reply.letter_reply_checks.CLAIM_WAY) for f in _write()["text"]["faults"])
     _write(next(r for r in api._list(ALL())["rows"] if r["side"] == "out")["letter"])
     assert "a draft, not sent:" in ai[0][-1][1] and "Not proven" not in ai[0][-1][1]
+
+
+def test_the_writer_hears_how_far_a_letter_of_ours_is_that_only_the_log_knows():
+    row = {"document_id": None, "with_question": False, "replies": [], "log_status": None, "in_log": True}
+    ours = {**row, "letter": "o1", "reference": "OUR-1", "side": letters.OUT, "state": letters.WRITTEN}
+    asked = {**row, "letter": "c1", "reference": "THEIRS-1", "side": "in", "state": letters.OPEN, "replies": [{"letter": "o1"}]}
+    told = letter_reply._around([asked, ours], asked, [], frozenset(), {})
+    assert f"OUR-1 | file not held | the log says: {letters.WRITTEN}" in told
+    assert "THEIRS-1" not in told
