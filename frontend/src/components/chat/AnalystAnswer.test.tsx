@@ -36,6 +36,16 @@ describe("the thinking answer", () => {
     expect(screen.getByText("The AI's reading.")).toBeInTheDocument();
   });
 
+  it("links on the card itself the page it rests on, and gives one step, why, by when and what follows", () => {
+    const [first, ...rest] = analysis.cards;
+    show({ payload: { analysis: { ...analysis, cards: [{ ...first, sources: [1, 2] }, ...rest], decide: { what: "Ask for a new schedule.", who: "Project manager", by: "9 January", why: "It shows the lost days.", then: "Answer the letter." } } } } as unknown as Partial<Message>);
+    const card = screen.getByRole("heading", { level: 3, name: "Off-gas pipe" }).closest("li")!;
+    expect(within(card).getByRole("link", { name: analysis.evidence[0].name })).toHaveAttribute("href", "/api/documents/spec/original#page=3");
+    expect(within(card).queryByText("Nobody wrote this.")).toBeNull();
+    const step = screen.getByText("Decide:").closest("p")!;
+    expect(step).toHaveTextContent("Decide: Ask for a new schedule. (Project manager, by 9 January) Why this first: It shows the lost days. Then: Answer the letter.");
+  });
+
   it("opens a quote on its page and says which words were not found", () => {
     show();
     expect(screen.getByRole("link", { name: analysis.evidence[0].name })).toHaveAttribute("href", "/api/documents/spec/original#page=3");

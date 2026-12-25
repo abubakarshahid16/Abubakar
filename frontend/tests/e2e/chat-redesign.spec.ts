@@ -101,6 +101,13 @@ async function mockApi(page: Page, api: Partial<Api> = {}): Promise<Api> {
   return state;
 }
 
+/** The saved chats: on a low window they stand behind one line of the menu. */
+async function recentChats(page: Page) {
+  const recent = page.getByRole("region", { name: "Recent chats" });
+  await recent.getByRole("button", { name: /^Recent chats/ }).click();
+  return recent;
+}
+
 async function openChat(page: Page) {
   await page.goto("/");
   await page.getByRole("button", { name: /^Chat/ }).click();
@@ -181,7 +188,7 @@ test("a drafted comment is filed only when pressed, and can be undone", async ({
     messages: [message("u1", "user", "write that as a comment"), { ...draft, ordinal: 2 }],
   });
   await openChat(page);
-  await page.getByRole("region", { name: "Recent chats" }).getByRole("button", { name: "Hydrotest requirements", exact: true }).click();
+  await (await recentChats(page)).getByRole("button", { name: "Hydrotest requirements", exact: true }).click();
   const card = page.getByRole("region", { name: "Draft comment" });
   await expect(card.getByText("Needs an engineer")).toBeVisible();
   expect(api.calls.some((c) => c.url.includes("/comment"))).toBe(false);
@@ -200,7 +207,7 @@ test("a web question asks first and sends nothing until Search once", async ({ p
   });
   const api = await mockApi(page, { conversations: [conv], messages: [message("u1", "user", "newer edition online?"), { ...consent, ordinal: 2 }] });
   await openChat(page);
-  await page.getByRole("region", { name: "Recent chats" }).getByRole("button", { name: "Hydrotest requirements", exact: true }).click();
+  await (await recentChats(page)).getByRole("button", { name: "Hydrotest requirements", exact: true }).click();
   const offer = page.getByRole("group", { name: "Web search" });
   await expect(offer.getByText('"newer edition iso 12944"')).toBeVisible();
   await offer.getByRole("button", { name: "Cancel" }).click();
@@ -211,7 +218,7 @@ test("a web question asks first and sends nothing until Search once", async ({ p
 test("a recent chat is deleted only after asking, and Undo keeps it", async ({ page }) => {
   const api = await mockApi(page, { conversations: [conv] });
   await openChat(page);
-  const recent = page.getByRole("region", { name: "Recent chats" });
+  const recent = await recentChats(page);
   await recent.getByRole("button", { name: "Hydrotest requirements", exact: true }).hover();
   await recent.getByRole("button", { name: "Delete conversation Hydrotest requirements" }).click();
   await recent.getByRole("button", { name: "Delete", exact: true }).click();

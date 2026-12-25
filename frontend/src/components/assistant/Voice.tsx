@@ -90,7 +90,7 @@ export function spoken(m: Message): string {
   if (q) return q.parts.flatMap((p) => [p.head, ...p.points.map((x) => x.text)]).join("\n");
   if (a) {
     const doubt = (a.unchecked?.length ?? 0) > 0 || a.cards.some((c) => !c.proven) || a.evidence.some((e) => !e.found);
-    return [a.headline, ...a.cards.map((c) => `${c.title}. ${c.text ?? ""}`), a.decide.what ? `To decide: ${a.decide.what}` : "", a.against ? `What speaks against this: ${a.against}` : "", a.limits ? `What I could not check: ${a.limits}` : "", a.check_first ?? "",
+    return [a.headline, ...a.cards.map((c) => `${c.title}. ${c.text ?? ""}`), a.decide.what ? `To decide: ${a.decide.what}${a.decide.by ? ` By ${a.decide.by}.` : ""}${a.decide.why ? ` ${a.decide.why}` : ""}` : "", a.decide.then ? `Then: ${a.decide.then}` : "", a.against ? `What speaks against this: ${a.against}` : "", a.limits ? `What I could not check: ${a.limits}` : "", a.check_first ?? "",
       doubt ? "Not everything in this answer is proven. The marks on the screen show what to check." : ""].filter(Boolean).join("\n");
   }
   return ["generated", "general"].includes(m.answer_type ?? "") ? plainText(m.text ?? "").replace(/[#*_`>|]/g, "").trim() : "";

@@ -27,9 +27,16 @@ function Refs({ of }: { of: { id: string; ref: string }[] }) {
 
 const pages = (r: { pages: number; of: number | null }) => (r.of ? `${r.pages} of ${r.of} pages opened` : `${r.pages} pages opened`);
 
-function Card({ card, read }: { card: Analysis["cards"][number]; read?: NonNullable<Analysis["read"]>[number] }) {
+/** The papers a card rests on, each opened at the words found there: on the card itself (owner's screen, 25 Dec 2026: only the question had a link). */
+function behind(card: Analysis["cards"][number], evidence: AnalysisEvidence[]): AnalysisEvidence[] {
+  const of = evidence.filter((e) => e.found && e.document_id && !e.question && (card.sources ?? []).includes(e.n));
+  return of.filter((e, i) => of.findIndex((x) => x.name === e.name) === i).slice(0, 3);
+}
+
+function Card({ card, evidence, read }: { card: Analysis["cards"][number]; evidence: AnalysisEvidence[]; read?: NonNullable<Analysis["read"]>[number] }) {
   const one = card.questions.length === 1 && card.questions[0].ref === card.title ? card.questions[0] : null;
   const many = card.questions.length;
+  const papers = card.paper ? [] : behind(card, evidence);
   return (
     <li className="insight__card" data-tone={card.tone}>
       {card.on_record > 0 && <span className="insight__pill" data-tone="done">{many === 1 ? "KJO reply on record: compare it first" : `${card.on_record} of ${many} have a KJO reply on record: compare first`}</span>}
@@ -43,6 +50,7 @@ function Card({ card, read }: { card: Analysis["cards"][number]; read?: NonNulla
         : <p className="insight__refs"><Refs of={card.questions} /> <span className="insight__small">{stand(card.questions)}</span></p>)}
       {one && one.status && <p className="insight__small">{statusWords(one.status)}</p>}
       {card.paper && <p className="insight__refs"><PageLink source={{ name: card.paper.name, documentId: card.paper.document_id, page: null, quote: undefined }}>{card.paper.name}</PageLink>{read && <> <span className="insight__small">{read.pages > 0 ? pages(read) : "Not opened, so do not rely on this card."}</span></>}</p>}
+      {papers.length > 0 && <p className="insight__refs">{papers.map((e, n) => <span key={e.n}>{n > 0 && ", "}<PageLink source={{ name: e.name.replace(/, pages? [\d-]+$/, ""), documentId: e.document_id!, page: e.page ?? null, quote: e.quote }}>{e.name}</PageLink></span>)}</p>}
       {!card.proven && <p className="insight__small">No quote stands behind this point: check it in the papers.</p>}
     </li>
   );
@@ -64,11 +72,12 @@ export function AnalystAnswer({ analysis: a }: { analysis: Analysis }) {
   const settled = a.settled ?? [];
   const read = a.read ?? [];
   const alone = read.filter((r) => !a.cards.some((c) => c.paper?.document_id === r.document_id));
+  const about = [a.decide.who, a.decide.by && `by ${a.decide.by}`].filter(Boolean).join(", ");
   const missing = a.evidence.filter((e) => !e.found).length;
   return (
     <section aria-label="Answer from the records and papers" className="insight" data-wide="">
       <h2 className="insight__head">{a.headline}</h2>
-      {a.cards.length > 0 && <ul className="insight__cards">{a.cards.map((c, n) => <Card key={n} card={c} read={read.find((r) => r.document_id === c.paper?.document_id)} />)}</ul>}
+      {a.cards.length > 0 && <ul className="insight__cards">{a.cards.map((c, n) => <Card key={n} card={c} evidence={a.evidence} read={read.find((r) => r.document_id === c.paper?.document_id)} />)}</ul>}
       {(a.watch ?? []).length > 0 && (
         <div className="insight__call" data-tone="care"><strong>To watch across these papers</strong>
           <ul className="insight__points">{a.watch!.map((w, n) => <li key={n}>{w.text}{!w.proven && " (no quote stands behind this: check it)"}</li>)}</ul>
@@ -82,7 +91,9 @@ export function AnalystAnswer({ analysis: a }: { analysis: Analysis }) {
       )}
       {a.chart && <><InsightBar title={a.chart.title} parts={a.chart.parts} /><p className="insight__small">The AI sorted the questions into these groups; the app counted them.</p></>}
       {a.why && <p className="insight__call" data-tone="care"><strong>Why it matters: </strong>{a.why}</p>}
-      {a.decide.what && <p className="insight__call"><strong>Decide: </strong>{a.decide.what}{a.decide.who && <> <span className="insight__small">({a.decide.who})</span></>}</p>}
+      {a.decide.what && <p className="insight__call"><strong>Decide: </strong>{a.decide.what}{about && <> <span className="insight__small">({about})</span></>}
+        {a.decide.why && <>{" "}<span className="insight__line"><strong>Why this first: </strong>{a.decide.why}</span></>}
+        {a.decide.then && <>{" "}<span className="insight__line"><strong>Then: </strong>{a.decide.then}</span></>}</p>}
       {(a.sums ?? []).length > 0 && <p className="insight__small">Worked out by the AI. The app did the sum again with the numbers as printed: {a.sums!.map((s) => `${s.sum} = ${s.gives}`).join("; ")}. Check the unit.</p>}
       {a.unchecked.length > 0 && <p className="insight__call" data-tone="risk">Check before using: <strong>{a.unchecked.join(", ")}</strong>. {a.unchecked.length === 1 ? "This number was" : "These numbers were"} worked out by the AI, or not found on a page it opened.</p>}
       {(a.against || a.cards.length > 0 || a.decide.what) && <p className="insight__call" data-tone="quiet"><strong>What speaks against this: </strong>{a.against || "The AI named nothing. Ask for it before you rely on this answer."}</p>}

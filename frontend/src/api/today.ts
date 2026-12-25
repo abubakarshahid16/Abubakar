@@ -10,7 +10,7 @@ export interface Today {
   /** Only who may open every question may see or start it. */ allowed: boolean;
   state: "none" | "running" | "ready" | "failed";
   made_at: string | null; headline: string | null; cards: TodayCard[];
-  /** What speaks against it. Null too, with the headline, when a question it names changed since. */ against: string | null; decide: { what: string | null; who: string | null } | null; limits: string | null;
+  /** What speaks against it. Null too, with the headline, when a question it names changed since. */ against: string | null; decide: { what: string | null; who: string | null; by?: string | null; why?: string | null; then?: string | null } | null; limits: string | null;
   /** Cards left out because a question in them changed after `made_at`. */ dropped: number; note: string | null;
   /** The app looked again by itself then and found nothing new. */ looked_at?: string | null; /** What went wrong since the reading that is shown, which keeps its own time. */ trouble?: string | null;
 }

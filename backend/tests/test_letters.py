@@ -751,3 +751,39 @@ def test_a_found_reply_that_waits_for_a_yes_is_not_said_to_need_one_or_to_be_lat
         # only an open letter with a sure date has a place on the chart
         "days": [4],
     }
+
+
+def test_of_two_copies_the_row_says_which_one_its_words_come_from():
+    _paper("d1", f"7_{MINE}00015.pdf", _in(by="14th December 2031"))
+    _paper("d2", f"8_{MINE}00015.pdf", _in(by="19th December 2031"))
+    letters.read_files()
+    row = _row(A + "15")
+    with db.connect() as conn:
+        held = {
+            r["document_id"]: letters._due(letters.json.loads(r["facts"]), {})[0]
+            for r in conn.execute("SELECT document_id, facts FROM letter_files")
+        }
+    assert row["read_from"] in ("d1", "d2") and row["due"] == held[row["read_from"]]
+    for only in ("d1", "d2"):
+        got = letters.overview(access.AccessScope("u2", frozenset({only})), TODAY)
+        assert [r["read_from"] for r in got["rows"] if r["letter"] == A + "15"] == [only]
+
+
+def test_who_may_not_open_a_letter_gets_nothing_of_it_from_the_assistant():
+    """What the AI is given and what the panel opens with follow the person's own rights, on the real tables and with every file free to go to the AI."""
+    from types import SimpleNamespace
+
+    from app import chat_analyst, chat_quick
+
+    _paper("d1", f"{MINE}00015.pdf", _in())
+    letters.read_files()
+    letters.load_log(letter_log.read(_log((MINE + "00017", None, None, "SECRET MATTER", "Yes", None, None, None, None, "Open")))[0], "u1")
+    reader = SimpleNamespace(_may_go=lambda ids: ids)
+
+    def given(user, admin, allowed):
+        return chat_analyst._letters(user, admin, frozenset(allowed), frozenset(), reader).text
+
+    assert A + "00015" in given("u2", False, {"d1"}) and "00017" not in given("u2", False, {"d1"}) and "SECRET" not in given("u2", False, {"d1"})
+    assert given("u3", False, set()) == ""
+    nobody = access.AccessScope("u3", frozenset())
+    assert chat_quick.letters_wait(nobody) is None and A not in str(chat_quick.beside("letters", nobody))

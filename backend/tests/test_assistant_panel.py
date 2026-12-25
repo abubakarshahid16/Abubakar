@@ -366,3 +366,22 @@ def test_a_database_the_start_never_saw_gives_nothing_and_no_fault(tmp_path, mon
     assert client.get("/api/assistant/brief").json()["figures"][0]["count"] == 0 and client.get("/api/assistant/findings").status_code == 200
     monkeypatch.setattr(settings, "technical_queries_enabled", False)
     assert client.get("/api/assistant/queries/q03").status_code == 404
+
+
+def test_the_opening_fits_the_page():
+    client = TestClient(app, base_url="http://127.0.0.1", raise_server_exceptions=False)
+    here = client.get("/api/assistant/brief?page=standards").json()["here"]
+    assert here["title"] == "Can the standards be searched?" and here["head"]
+    assert client.get("/api/assistant/brief?page=dashboard").json()["here"] is None and client.get("/api/assistant/brief").json()["here"] is None
+    assert client.get("/api/assistant/brief?pag=review").status_code == 422
+
+
+def test_a_fault_in_the_pages_own_state_leaves_the_opening(monkeypatch):
+    from app import chat_quick
+
+    def broken(page, scope):
+        raise RuntimeError("no")
+
+    monkeypatch.setattr(chat_quick, "beside", broken)
+    got = TestClient(app, base_url="http://127.0.0.1", raise_server_exceptions=False).get("/api/assistant/brief?page=review")
+    assert got.status_code == 200 and got.json()["here"] is None and got.json()["figures"]

@@ -46,6 +46,17 @@ describe("ClaudeConnection: is the AI connected to this computer", () => {
     expect(screen.queryAllByRole("button", { name: "Connect the AI" })).toHaveLength(buttons);
   });
 
+  it("in Chat it is drawn only while the AI is not connected: the menu says the rest", async () => {
+    get.mockResolvedValue(answer({ connected: true, state: "running", words: "The AI is connected." }));
+    const { container, unmount } = render(<ClaudeConnection whenAway />);
+    await waitFor(() => expect(get).toHaveBeenCalled());
+    expect(container).toBeEmptyDOMElement();
+    unmount();
+    get.mockResolvedValue(answer({ connected: false, state: "off", words: "The AI does not answer now." }));
+    render(<ClaudeConnection whenAway />);
+    expect(await screen.findByText("Not connected")).toBeInTheDocument();
+  });
+
   it("not an administrator: the status is shown, no Connect or Disconnect button (review A of #2259)", async () => {
     get.mockResolvedValue(answer({ connected: true, state: "running", words: "The AI is connected." }));
     const { unmount } = render(<ClaudeConnection isAdmin={false} />);
