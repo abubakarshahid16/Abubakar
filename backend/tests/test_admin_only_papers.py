@@ -313,3 +313,18 @@ def test_the_switch_turns_it_off_and_a_failure_never_stops_the_reading(
     monkeypatch.setattr(admin_only_papers, "_wants_admin", lambda *_: 1 / 0)
     admin_only_papers.on_indexed(doc)
     assert "could not be closed" in caplog.text
+
+
+def test_a_second_copy_and_a_schedule_known_by_its_name_start_closed(
+    world, monkeypatch
+):  # noqa: F811
+    from app import document_copies
+
+    price = "Schedule C - Contract Price - Rev 07.pdf"
+    first = _paper("doc_price1", price, role="CONTRACT_DOCUMENT")
+    copy = _paper("doc_price2", price, role="CONTRACT_DOCUMENT")
+    named = _paper("doc_named", "SCHEDULE G Att II Rev 00.pdf", kind="list")
+    monkeypatch.setattr(document_copies, "aside", lambda _conn: {copy: first})
+    for doc in (copy, named):
+        admin_only_papers.on_indexed(doc)
+        assert not _open(world["plain"], doc)

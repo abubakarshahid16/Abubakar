@@ -33,10 +33,19 @@ _LETTERS = frozenset({"letter", "iq"})
 
 def _wants_admin(conn, document_id: str) -> str | None:
     """Why this paper is an administrator's alone ("contract", "letter"), or None."""
-    from . import document_register_list
+    from . import access, document_register_list
+    from .document_register_shown import is_schedule
 
-    one = {document_id}
-    if document_register_list.kinds_among(one, one).get(document_id) == "contract":
+    # asked of the paper itself, a second copy of one that is held too: a copy can be read as well
+    kind = document_register_list._kinds(
+        conn, {document_id}, access.unrestricted_scope().allowed_document_ids
+    ).get(document_id)
+    name = conn.execute(
+        "SELECT filename FROM documents WHERE id = ?", (document_id,)
+    ).fetchone()
+    if kind == "contract" or (
+        kind not in (None, "standard") and name and is_schedule(name["filename"])
+    ):
         return "contract"
     # what a person confirmed comes before what the register read
     row = conn.execute(

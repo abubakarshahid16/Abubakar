@@ -162,9 +162,8 @@ def proposal() -> dict[str, Any]:
         inside.setdefault(r["parent_id"], set()).add(r["paper"])
     found = _why(conn)
     why = {d: w for d, (w, _on) in found.items()}
-    held = {
-        d: 1 for d, (_w, on) in found.items() if on
-    }  # the papers a file shows, through files inside files
+    # the papers a file shows, through files inside files; one the app is not sure about counts once nobody can open it by itself
+    held = {d: 1 for d, (_w, on) in found.items() if on or d not in readers}
     again = True
     while again:
         again = False
@@ -233,7 +232,7 @@ def close(body: CloseIn, actor: dict | None) -> dict[str, Any]:
                 detail=json.dumps({"closing": closing, "rows": was, "after": first}),
                 conn=conn,
             )
-        last, still = _last(conn), _still_shown_in(conn, set(taken))
+        last, still = _last(conn), _still_shown_in(conn, asked)
     return {"documents": len(taken), "last": last, "still_shown_in": still}
 
 

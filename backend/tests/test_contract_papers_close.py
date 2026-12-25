@@ -405,3 +405,35 @@ def test_a_word_between_two_closings_still_stands(client, world, library, boss):
     call(client, "POST", f"{URL}/close", {"document_ids": ["doc_mail"]}, boss)
     assert [_back(client, boss).json()["documents"] for _ in range(2)] == [1, 1]
     assert _open(world["plain"], "doc_price", "doc_letter") == [False, True]
+
+
+def test_a_company_standard_is_never_offered(client, world, library, boss):  # noqa: F811
+    _paper(
+        "doc_std2", "Schedule C - Example.pdf", kind="letter", role="COMPANY_STANDARD"
+    )
+    assert not {"doc_std", "doc_std2"} & set(_items(client, boss))
+
+
+def test_the_file_of_a_closed_unsure_paper_is_offered(
+    client, world, library, boss, monkeypatch
+):  # noqa: F811
+    real = document_register_list._kinds
+    monkeypatch.setattr(
+        document_register_list,
+        "_kinds",
+        lambda *a: {**real(*a), "doc_unsure": "design"},
+    )
+    _paper(
+        "doc_unsure",
+        "123456A-9999-RT-9999-0001_00.pdf",
+        role="CONTRACT_DOCUMENT",
+        kind="other",
+    )
+    _paper("doc_other", "mail of another day.pdf")
+    put_together("doc_other", "doc_unsure")
+    got = _items(client, boss)
+    assert not got["doc_unsure"]["suggested"] and "doc_other" not in got
+    for _ in range(2):  # the second press closes nothing more and still names the file
+        r = call(client, "POST", f"{URL}/close", {"document_ids": ["doc_unsure"]}, boss)
+        assert r.json()["still_shown_in"] == ["mail of another day.pdf"]
+    assert _items(client, boss)["doc_other"]["suggested"]
