@@ -1966,6 +1966,7 @@ def verify_claims(text: str, passages: list[dict], *,
 
     raw_lines = text.splitlines()
     in_fence = informing = False
+    rows = answer_sections.table_rows(raw_lines) if labelled else {}
 
     def in_table(at: int) -> bool:
         # the line sits between two rows of a pipe table (blank lines aside)
@@ -1999,10 +2000,11 @@ def verify_claims(text: str, passages: list[dict], *,
             elif line.strip():
                 if sections[-1].seen and not in_fence and not fence_line and _HEADING_LINE.match(line):  # a bold line with a source begins its own part
                     sections.append(answer_sections.Section())
-                elif sections[-1].seen and not in_fence and not fence_line and ("|" not in line or "|" not in raw_lines[line_index - 1]):  # a table's rows stay together, with or without outer bars; the words above it are not of it
+                elif sections[-1].seen and not in_fence and not fence_line and not (line_index in rows and line_index - 1 in rows):  # a table's rows stay together, with or without outer bars; the words above it are not of it
                     above = sections[-1]  # each line is checked apart; what belongs together is joined again below (`by_line`)
                     sections.append(answer_sections.Section(claimed=above.claimed, explicit=above.explicit, part_of=len(sections) - 1 if above.part_of is None else above.part_of))
                 sections[-1].seen = True
+                sections[-1].bare_row = sections[-1].bare_row or rows.get(line_index, False)
             if fence_line:
                 in_fence = not in_fence
         kept_segments: list[list] = []

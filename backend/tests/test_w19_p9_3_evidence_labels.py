@@ -574,6 +574,8 @@ NOTICE = '[S1 "submit the inspection plan within 30 days"]'
     [
         f"[Evidence: verified contract fact]\nThe plan is due within 30 days {NOTICE}.\n\n**Plan timing {NOTICE}**\nSending it late has no effect on the claim.",
         f"[Evidence: verified contract fact]\nThe penalty is 55%.\nSending it late has no effect on the claim.\nItem | Value\n---|---\nTime | 30 days {NOTICE}",
+        f"[Evidence: verified contract fact]\nThe penalty is 55%.\n\n| Item | Value |\n|---|---|\n| Time | 30 days {NOTICE} |\n| Sending it late | has no effect |",
+        f"[Evidence: verified contract fact]\nThe penalty is 55%.\nSending it late | early has no effect.\n| Item | Value |\n|---|---|\n| Time | 30 days {NOTICE} |",
         f"[Evidence: verified contract fact]\nThe penalty is 55%.\nSending it late has no effect on the claim.\n| Item | Value |\n|---|---|\n| Time | 30 days {NOTICE} |",
     ],
 )
@@ -581,6 +583,6 @@ def test_e9_a_proof_never_reaches_the_words_beside_it(text):
     # a bold line with a source begins its own part, and the words above a table are not of the table (review of 25 Dec 2026)
     clean, verification, _claims, _removed = answer.verify_claims(text, P, evidence_labels=True)
     lines = clean.splitlines()
-    at = next(i for i, line in enumerate(lines) if line.startswith("Sending it late"))
+    at = next(i for i, line in enumerate(lines) if line.lstrip("| ").startswith("Sending it late"))
     over = [s for s in verification["evidence_labels"]["sections"] if s["line"] <= at <= s["until"]]
     assert over and not over[-1]["label"].startswith("verified"), over
