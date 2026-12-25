@@ -98,6 +98,11 @@ describe("the names of papers on a card", () => {
     ["PRO_GEN_ Oil-Required-First-Filling, page 2", 2, "Oil Required First Filling, page 2"],
     ["Pump data sheet, Rev 2, page 4", 4, "Pump data sheet, Rev 2, page 4"],
     ["Design note", null, "Design note"],
+    ["SAES-L-310.pdf, page 5", 5, "SAES-L-310, page 5"],
+    ["PUMP-L-101 line list, page 1", 1, "PUMP-L-101 line list, page 1"],
+    ["CFC-57_Rev A, page 1", 1, "CFC-57_Rev A, page 1"],
+    ["SAES_L_310_Invented title", null, "SAES_L_310_Invented title"],
+    ["Procedure for welding, painting, page 3", 3, "Procedure for welding, painting, page 3"],
   ])("%s", (name, page, words) => { expect(paperWord(name, page)).toBe(words); });
 
   it("shows where a long name is cut", () => {

@@ -84,7 +84,12 @@ def _letters(scope: access.AccessScope, today) -> dict[str, int] | None:
     return {
         "total": len(held["rows"]),
         "answer_wanted": held["counts"].get(letters.OPEN, 0),
-        "answer_late": held["late"],
+        # late among those that need a reply; one whose reply was found and waits for a yes is not among them
+        "answer_late": sum(
+            1
+            for r in held["rows"]
+            if r["days_late"] and r["state"] == letters.OPEN
+        ),
     }
 
 

@@ -72,15 +72,17 @@ const NAME_MOST = 48;
  *  the code in front. The clause and the page follow once; a cut shows its mark, and the full name stays on the link. */
 export function paperWord(name: string, page?: number | null): string {
   let title = name.replace(/(?:, pages? \d+(?:-\d+)?)+$/, ""), clause = "";
-  const last = /^(.+), (?:clause )?([^,\s]{1,16})$/.exec(title);
-  if (last && (/^[\d.]+$/.test(last[2]) || / clause |, clause /.test(title) || !/\d/.test(last[2]))) { title = last[1]; clause = /\d/.test(last[2]) ? last[2] : ""; }
-  const letters = [...new Set([...title.matchAll(/(?<![A-Za-z0-9])L-\d{3,}(?:-\d{2})?(?!\d)/g)].map((m) => m[0]))];
+  const last = /^(.+?), (?:clause (\d[\w.()-]*)|([a-z]\)?|\d+(?:\.\d+)*\)?))$/i.exec(title);
+  if (last) { title = last[1]; clause = last[2] ?? (/\d/.test(last[3]) ? last[3] : ""); }
+  title = title.replace(/\.(?:pdf|docx?|xlsx?)$/i, "");
+  const letters = /^letters?\b/i.test(title) ? [...new Set([...title.matchAll(/(?<![A-Za-z0-9])L-\d{3,}(?:-\d{2})?(?!\d)/g)].map((m) => m[0]))] : [];
   const part = /\b(?:Schedule|SCHEDULE)[ -]([A-Z])\b/.exec(title);
   if (letters.length > 0) title = `Letter${letters.length > 1 ? "s" : ""} ${letters.join(" and ")}`;
   else if (part) title = `Schedule ${part[1]}`;
   else {
-    const said = title.replace(/^(?:[A-Z0-9-]+_\s*)+(?=\S*[A-Za-z]{3})/, "");
-    title = /\s/.test(said) ? said : said.replace(/[-_]+/g, " ");
+    // only a contractor's file code of several parts goes; the number of a standard or a question is what the paper is known by
+    const said = title.replace(/^(?!(?:SA[A-Z]*|API|ISO|IEC|ASME|NACE|NFPA|TQ|CFC)(?![A-Za-z]))(?:[A-Z0-9-]+_\s*){2,}(?=\S*[A-Za-z]{3})/, "");
+    title = said === title || /\s/.test(said) ? said : said.replace(/[-_]+/g, " ");
     if (title.length > NAME_MOST) title = `${title.slice(0, NAME_MOST).replace(/\s+\S*$/, "")}\u2026`;
   }
   return [title, clause, page ? `page ${page}` : ""].filter(Boolean).join(", ");
