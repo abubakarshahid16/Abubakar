@@ -9,7 +9,7 @@ from datetime import date
 import pytest
 from fastapi.testclient import TestClient
 
-from app import access, dashboard_brief, dashboard_work, db, deliverables, submittal_review, technical_queries, technical_query_records
+from app import access, dashboard_brief, dashboard_work, db, deliverables, submittal_review, technical_queries, technical_query_hold, technical_query_records
 from app import document_register_list as L
 from app.config import settings
 from app.main import app
@@ -84,7 +84,17 @@ def test_a_reply_recorded_outside_the_app_is_to_be_closed_and_is_neither_waiting
         row = {"id": unsigned, "ref_type": "CFC", "ref_number": "902", "drafts": [{}]}
         conn.execute("INSERT INTO query_events(query_id,event,detail,created_at) VALUES (?,?,?,'2026-03-05T07:00:00Z')", (unsigned, technical_query_records.LOOKED_EVENT, technical_query_records.mark(technical_query_records.for_email(row), row)))
     looked = next(r["inbox"] for r in TestClient(app).get("/api/technical-queries").json()["items"] if r["id"] == unsigned)
-    assert not looked["compare_first"] and looked["next_action"] == "Say whether the reply in the form went out"
+    assert not looked["compare_first"] and not looked["on_hold"] and looked["next_action"] == "Say whether the reply in the form went out"
+    with db.connect() as conn:  # a person held its e-mail for an open point, or the list of replies on record is damaged: not ready to send either
+        conn.execute("INSERT INTO query_events(query_id,event,detail,created_at) VALUES (?,?,'draft=None; an invented point','2026-03-05T08:00:00Z')", (unsigned, technical_query_hold.HELD_EVENT))
+    waits = next(r["inbox"] for r in TestClient(app).get("/api/technical-queries").json()["items"] if r["id"] == unsigned)
+    assert waits["on_hold"] and waits["next_action"] == "Open it and see why its e-mail waits"
+    with db.connect() as conn:
+        conn.execute("INSERT INTO query_events(query_id,event,detail,created_at) VALUES (?,?,'draft=None; ','2026-03-05T09:00:00Z')", (unsigned, technical_query_hold.SETTLED_EVENT))
+    record_file({"number": "CFC-902", "state": "no such state"})
+    damaged = next(r["inbox"] for r in TestClient(app).get("/api/technical-queries").json()["items"] if r["id"] == unsigned)
+    assert damaged["on_hold"] and not damaged["compare_first"]
+    record_file({"number": "CFC-901", **replied}, {"number": "CFC-0903", **replied}, {"number": "cfc 902", "state": "company_text", "held": True, "source": "the form itself"})
     assert lines[closed]["status"] == "Closed" and lines[closed]["on_record"] is None
     # a reply written again after its form was filled in: it is read first, whatever the form holds (live list, 25 Dec 2026)
     with db.connect() as conn:

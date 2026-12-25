@@ -154,7 +154,9 @@ export function WhatNow({ open, approved, canClose, claimWays = [], unread = [],
           <ul className="list-disc pl-5">{claimWays.map((words) => <li key={words}>{words}</li>)}</ul></div> : null}
         {unread.length > 0 ? <p className="mt-2 text-sm font-semibold" data-testid="now-unread">The app has not read {unread.length === 1 ? "one attached file" : `${unread.length} attached files`}: {unread.slice(0, 4).join(", ")}{unread.length > 4 ? " and more" : ""}. Open {unread.length === 1 ? "it" : "them"} before the reply goes out.</p> : null}
         {!approved && lines.length > 0 ? <Fold title={main.length ? `Look at these first: ${n(main.reduce((sum, l) => sum + l.count, 0), "point", "points")}` : "The app's own smaller checks"} testId="now-open">
-          <ul className="list-disc space-y-1 pl-5">{[...main, ...small].map((l) => <li key={l.id}><LinkButton tone="action" onClick={() => go(l.id)}>{l.words}</LinkButton></li>)}</ul>
+          <ul className="list-disc space-y-1 pl-5">{main.map((l) => <li key={l.id}><LinkButton tone="action" onClick={() => go(l.id)}>{l.words}</LinkButton></li>)}</ul>
+          {main.length > 0 && small.length > 0 ? <p className="mt-2">The app's own smaller checks:</p> : null}
+          <ul className="list-disc space-y-1 pl-5">{small.map((l) => <li key={l.id}><LinkButton tone="action" onClick={() => go(l.id)}>{l.words}</LinkButton></li>)}</ul>
         </Fold> : null}
         {record}
       </Notice>

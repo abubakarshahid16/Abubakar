@@ -18,7 +18,7 @@ from fastapi import HTTPException
 
 from app import access, db, gmail_auth, gmail_worker, technical_queries
 from app import technical_query_check_mail as M
-from app import technical_query_hold
+from app import technical_query_hold, technical_query_position
 from app.api import technical_queries as api
 from app.config import settings
 from app.gmail_client import GmailApiClient, GmailMessage
@@ -946,3 +946,16 @@ def test_a_letter_that_may_show_the_contractor_a_way_to_a_claim_is_said_on_the_p
     with db.connect() as conn:
         conn.execute("UPDATE query_drafts SET answer=replace(answer, 'COMPANY accepts', 'The contractor shall submit its claim within 30 days [S1]. This reply does not decide cost or time. COMPANY accepts')")
     assert api.get_technical_query("q1", ADMIN)["claim_ways"] == ["The contractor shall submit its claim within 30 days."]
+
+
+def test_the_claim_hint_leaves_technical_sentences_alone_and_names_the_late_one():
+    from app.letter_reply_checks import ways_to_a_claim
+
+    for plain in ("Under Clause 7.2 of Schedule B, the invented valve can be of the single block type.", "CONTRACTOR shall install schedule 80 pipe and submit the revised line list.",
+                  "CONTRACTOR shall submit the revised schedule of invented valves.", "This reply does not decide cost or time."):  # fmt: skip
+        assert ways_to_a_claim(plain) == []
+    for way in ("CONTRACTOR may ask for a change under clause 99.3.", "Its rights under clause 99.3 are untouched.", "CONTRACTOR may submit a claim for additional cost."):
+        assert ways_to_a_claim(way) == [way]
+    many = " ".join(f"CONTRACTOR may submit a claim for item {n}." for n in range(9))
+    assert len(technical_query_position.claim_ways({"answer": f"**Resolution / instruction**\n\n{many}\n\n**Basis**\n\n- Invented paper, clause 1 [S1 \"may submit a claim for cost\"]. CONTRACTOR may claim costs."})) == 9
+    assert technical_query_position.claim_ways({"answer": None}) == []

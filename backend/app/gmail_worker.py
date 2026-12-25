@@ -340,15 +340,15 @@ def _note_failure(mailbox_id: str, message_id: str, exc: Exception) -> int:
     return tries
 
 
-def forget_failure(mailbox_id: str, message_id: str | None = None) -> None:
-    """A failed message was read after all; with no message: a person has looked at every one that was given up."""
+def forget_failure(mailbox_id: str, message_id: str | None = None, up_to: str | None = None) -> None:
+    """A failed message was read after all; with no message: a person has looked at every one that was given up (until `up_to`, the newest the page showed)."""
     with connect() as conn:
         if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='gmail_failed_messages'").fetchone() is None:
             return
         if message_id is not None:
             conn.execute("DELETE FROM gmail_failed_messages WHERE mailbox_id=? AND provider_message_id=?", (mailbox_id, message_id))
         else:
-            conn.execute("UPDATE gmail_failed_messages SET state='seen' WHERE mailbox_id=? AND state='failed'", (mailbox_id,))
+            conn.execute("UPDATE gmail_failed_messages SET state='seen' WHERE mailbox_id=? AND state='failed' AND (? IS NULL OR updated_at<=?)", (mailbox_id, up_to, up_to))
 
 
 def given_up(conn, mailbox_id: str) -> list[str]:
@@ -392,13 +392,14 @@ def process_history(
                 mailbox_address=mailbox_address,
             )
         except Exception as exc:  # noqa: BLE001 - one bad message is counted, marked and, after MAX_TRIES, stepped over; never logged by text
-            if is_gone(client, message_id, exc):
-                continue  # it is not in the mailbox any more (a draft that went out, a deleted mail): nothing to read, nothing to report
             log.warning("gmail import: a message failed (%s)", type(exc).__name__)
             if is_transient(exc):
                 raise  # an outage, a refusal to answer now (429) or a Google fault (5xx): the message is fine, so it is not counted as bad
             if _note_failure(mailbox_id, message_id, exc) < MAX_TRIES:
                 raise  # the cursor stays: it is tried again at the next poll
+            if is_gone(client, message_id, exc):  # after three polls: a draft that went out, a deleted mail. Nothing to read, nothing to report
+                log.info("gmail import: a message is not in the mailbox any more")
+                forget_failure(mailbox_id, message_id)
             continue
         if result is not None:
             results.append(result)

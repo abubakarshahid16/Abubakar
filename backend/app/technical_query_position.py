@@ -153,9 +153,10 @@ def offer(question: str, reply: str | None = None, proposed: str | None = None) 
 
 
 def claim_ways(draft: dict) -> list[str]:
-    """The sentences of a reply's letter (at most five) that may show the contractor a way to a claim: a hint for the person who reads it, never proof."""
+    """The sentences of a reply's letter that may show the contractor a way to a claim: a hint for the person who reads it, never proof."""
     from .letter_reply_checks import ways_to_a_claim
     from .technical_query_reply_format import letter_part
 
-    plain = re.sub(r"[ \t]?\[S\d{1,3}\]|[*_`]", "", letter_part(draft.get("answer") or ""))
-    return [" ".join(x.split())[:400] for x in ways_to_a_claim(plain)][:5]
+    said = re.sub(r"(?ms)^[ \t]*\*\*Basis\*\*.*?(?=^[ \t]*\*\*|\Z)", "", letter_part(draft.get("answer") or ""))  # its quotes are the papers' words
+    plain = re.sub(r"[ \t]?\[S\d{1,3}[^\]]{0,900}\]|[*_`]", "", said)
+    return list(dict.fromkeys(" ".join(x.split()) for x in ways_to_a_claim(plain)))

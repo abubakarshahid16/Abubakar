@@ -56,7 +56,7 @@ export function mailboxWords(words: string): { word: string; detail?: string } {
 /** The kind named in the address; one that no question has is not a filter. */
 const kindFromAddress = () => new URLSearchParams(window.location.search).get("kind");
 const kindOf = (item: TechnicalQuery): string => item.ref_type?.toUpperCase() || "other";
-const IN_SIGHT: readonly QuickView[] = ["due", "overdue", "waiting", "compare", "ready"]; // what a manager looks for; the rest is under Filters
+const IN_SIGHT: readonly QuickView[] = ["due", "overdue", "waiting", "compare", "held", "ready"]; // what a manager looks for; the rest is under Filters
 const FIRST_KINDS = ["TQ", "CFC"]; // then every other kind the questions have, those without one last
 
 export function TechnicalQueriesList(props: {

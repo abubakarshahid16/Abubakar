@@ -28,7 +28,7 @@ export const statusWords = (status: string): string => (status === "Awaiting app
 export const chipStatus = (status: string): string => (status === "Awaiting approval" ? "Engineer to check" : status);
 
 /** The filters, by the name each has in the address (`?show=today`). */
-export type QuickView = "today" | "yesterday" | "week" | "due" | "overdue" | "waiting" | "approved" | "ready" | "compare" | "sent" | "record" | "soon" | "confirm" | "progress" | "draft" | "stopped" | "closed" | "person";
+export type QuickView = "today" | "yesterday" | "week" | "due" | "overdue" | "waiting" | "approved" | "ready" | "compare" | "held" | "sent" | "record" | "soon" | "confirm" | "progress" | "draft" | "stopped" | "closed" | "person";
 
 const OF_STATUS: Partial<Record<QuickView, InboxStatus>> = {
   progress: "In progress", draft: "Draft", waiting: "Awaiting approval", approved: "Approved", record: "Reply on record", sent: "Sent", stopped: "Failed", closed: "Closed",
@@ -38,7 +38,7 @@ const OF_STATUS: Partial<Record<QuickView, InboxStatus>> = {
 export const CHIPS: ReadonlyArray<{ view: QuickView; words: string }> = [
   { view: "today", words: "Received Today" }, { view: "yesterday", words: "Yesterday" }, { view: "week", words: "Last 7 Days" },
   { view: "due", words: "Due Today" }, { view: "overdue", words: "Overdue" }, { view: "waiting", words: "Awaiting Review" },
-  { view: "compare", words: "Approved, compare with COMPANY\u2019s text first" }, { view: "ready", words: "Approved and Ready to Send" }, { view: "sent", words: "Sent" },
+  { view: "compare", words: "Approved, compare with COMPANY\u2019s text first" }, { view: "held", words: "Approved, but on hold" }, { view: "ready", words: "Approved and Ready to Send" }, { view: "sent", words: "Sent" },
 ];
 export const QUICK_VIEWS: readonly QuickView[] = [...CHIPS.map((c) => c.view), "approved", "record", "soon", "confirm", "progress", "draft", "stopped", "closed", "person"];
 
@@ -62,8 +62,9 @@ export function quickMatch(view: QuickView, q: Partial<Row>, today: string): boo
     case "overdue": return line.days_left !== null && line.days_left < 0;
     case "confirm": return asksDeadline(line);
     // an approved reply is ready to send only when COMPANY's own text in the form does not wait for a comparison
-    case "ready": return line.status === "Approved" && !line.compare_first;
+    case "ready": return line.status === "Approved" && !line.compare_first && !line.on_hold;
     case "compare": return line.status === "Approved" && Boolean(line.compare_first);
+    case "held": return line.status === "Approved" && Boolean(line.on_hold);
     case "person": return Boolean(q.needs_person) || !q.ref_type;
     default: return line.status === OF_STATUS[view];
   }

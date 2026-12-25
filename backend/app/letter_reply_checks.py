@@ -24,12 +24,12 @@ _LATER = re.compile(r"^\W*since then\b", re.IGNORECASE)
 #: A sentence on cost, time or a claim that also speaks of asking, notifying, a right or a later look may show the contractor a way to a claim;
 #: so may a notice with its period or clause. A plain refusal does not.
 _MONEY = re.compile(
-    r"\b(?:claims?|change (?:order|request)s?|requests? for (?:a )?change|variation (?:order|request)s?|priced?|prices|costs?|compensation|reimburse\w*"
-    r"|extensions? of|(?:additional|extra|more) (?:time|payments?)|schedule|adjustments? (?:of|to|in) (?:the )?(?:contract|price|cost|time|completion))\b", re.IGNORECASE)  # fmt: skip
+    r"\b(?:claims?|change (?:order|request)s?|(?:requests?|asks?) (?:for )?(?:a )?changes?|variation (?:order|request)s?|priced?|prices|costs?|compensation|reimburse\w*"
+    r"|extensions? of|(?:additional|extra|more) (?:time|payments?)|(?:project|completion|delivery|the|or|and|contract) schedule(?!\W+[a-z0-9]\b|\W+\d)|adjustments? (?:of|to|in) (?:the )?(?:contract|price|cost|time|completion))\b", re.IGNORECASE)  # fmt: skip
 _WAY = re.compile(
     r"\b(?:submit\w*|sends?|presents?|raises?|requests?|proposes?|notif\w+|notices?|entitle\w*|free to|may|can|pursue\w*|substantiat\w*|until|later|after|in due course|remains? open"
     r"|will (?:review|consider|assess|evaluate|state|look|decide))\b", re.IGNORECASE)  # fmt: skip
-_NOTICE = re.compile(r"\bnotices?\b.{0,80}\b(?:within|under|days)\b|\bnotif\w+\b.{0,80}\bdays\b", re.IGNORECASE)
+_NOTICE = re.compile(r"\brights under\b|\bnotices?\b.{0,80}\b(?:within|under|days)\b|\bnotif\w+\b.{0,80}\bdays\b", re.IGNORECASE)
 _REFUSED = re.compile(r"\b(?:no|not|nor|neither|never|refuses?|rejects?)\b", re.IGNORECASE)
 _STILL_OPEN = re.compile(r"\b(?:unless|until|except|later|if|but|however)\b", re.IGNORECASE)
 CLAIM_WAY = "Read whether this shows the contractor a way to a claim, or leaves cost or time open: "

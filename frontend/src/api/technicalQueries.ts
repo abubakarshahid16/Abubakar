@@ -174,6 +174,8 @@ export interface QueryInbox {
   /** A reply known from outside the app: a register or an e-mail records one, or COMPANY's text stands unsigned in the form. */
   /** Approved, but COMPANY's own text stands in the form and nobody has said which of the two goes out. */
   compare_first?: boolean;
+  /** Approved, but its e-mail is held for another reason. */
+  on_hold?: boolean;
   on_record?: { state: "replied" | "company_text"; replied_on: string | null; held: boolean; source: string } | null;
   /** Made to try the app: in no figure of work. */
   test?: boolean;
@@ -364,7 +366,7 @@ export const technicalQueriesApi = {
   reopenForReview: (documentId: string): Promise<Result<{ result: "reopened" | "linked" | "nothing_to_do"; query_id: string | null }>> =>
     request(`/technical-queries/reopen/${encodeURIComponent(documentId)}`, { method: "POST" }),
   /** A person has looked in the mailbox at the e-mails the app could not read in. */
-  givenUpSeen: (mailboxId: string): Promise<Result<{ items: TechnicalQueryMailbox[] }>> => request(`/technical-queries/providers/gmail/mailboxes/${encodeURIComponent(mailboxId)}/given-up-seen`, { method: "POST" }),
+  givenUpSeen: (mailboxId: string, upTo: string): Promise<Result<{ items: TechnicalQueryMailbox[] }>> => request(`/technical-queries/providers/gmail/mailboxes/${encodeURIComponent(mailboxId)}/given-up-seen?up_to=${encodeURIComponent(upTo)}`, { method: "POST" }),
   importAgain: (mailboxId: string): Promise<Result<{ import_job: string }>> =>
     request(`/technical-queries/providers/gmail/mailboxes/${encodeURIComponent(mailboxId)}/import-again`, { method: "POST" }),
   checkNow: (mailboxId: string): Promise<Result<{ import_job: string }>> =>

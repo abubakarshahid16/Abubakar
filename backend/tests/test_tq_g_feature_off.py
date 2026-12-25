@@ -822,9 +822,14 @@ def test_a_message_that_keeps_failing_is_tried_three_times_then_marked_and_stepp
                 raise missing
 
     monkeypatch.setattr(gmail_worker, "_process_message", lambda *a, **k: (_ for _ in ()).throw(missing))
+    for _ in range(2):  # a new mail that Google lists before it can be read is asked for again
+        with pytest.raises(httpx.HTTPStatusError):
+            gmail_worker.process_history(Gone(), "h", "u1", mailbox_id="mb", message_ids=["draft"])
     assert gmail_worker.process_history(Gone(), "h", "u1", mailbox_id="mb", message_ids=["draft"]) == []
-    with pytest.raises(httpx.HTTPStatusError):
-        gmail_worker.process_history(Gone(), "h", "u1", mailbox_id="mb", message_ids=["held"])
+    for _ in range(2):
+        with pytest.raises(httpx.HTTPStatusError):
+            gmail_worker.process_history(Gone(), "h", "u1", mailbox_id="mb", message_ids=["held"])
+    assert gmail_worker.process_history(Gone(), "h", "u1", mailbox_id="mb", message_ids=["held"]) == []
     assert asked == ["draft", "held"]
     with db.connect() as conn:
         assert [r[0] for r in conn.execute("SELECT provider_message_id FROM gmail_failed_messages ORDER BY 1")] == ["bad", "held"]
@@ -843,7 +848,10 @@ def test_a_message_that_keeps_failing_is_tried_three_times_then_marked_and_stepp
     with db.connect() as conn:
         assert gmail_worker.given_up(conn, "mb") == []
         conn.execute("INSERT INTO gmail_failed_messages VALUES ('mb','bad2',3,'r','failed','2026-12-01T00:00:00Z')")
-    gmail_worker.forget_failure("mb")
+    gmail_worker.forget_failure("mb", up_to="2026-11-30T00:00:00Z")
+    with db.connect() as conn:
+        assert len(gmail_worker.given_up(conn, "mb")) == 1  # given up after the page was loaded: still said
+    gmail_worker.forget_failure("mb", up_to="2026-12-01T00:00:00Z")
     with db.connect() as conn:
         assert gmail_worker.given_up(conn, "mb") == [] and conn.execute("SELECT state FROM gmail_failed_messages").fetchone()[0] == "seen"
 

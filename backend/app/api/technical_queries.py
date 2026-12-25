@@ -95,6 +95,7 @@ class InboxOut(BaseModel):
     days_left: int | None = None  # below 0: overdue; None: no certain date, or nothing is owed any more
     next_action: str
     compare_first: bool = False  # approved, but COMPANY's own text in the form waits for a comparison
+    on_hold: bool = False  # approved, but its e-mail is held for another reason
     on_record: OnRecordOut | None = None  # a reply recorded outside the app
     test: bool = False  # made to try the app: no figure counts it
 
@@ -858,7 +859,7 @@ def import_gmail_label_again(
 
 
 @router.post("/api/technical-queries/providers/gmail/mailboxes/{mailbox_id}/given-up-seen", response_model=RowsOut)
-def gmail_given_up_seen(mailbox_id: str, scope: access.AccessScope = Depends(access.current_scope)):
+def gmail_given_up_seen(mailbox_id: str, up_to: str | None = Query(default=None, max_length=40), scope: access.AccessScope = Depends(access.current_scope)):
     """A person has looked in the mailbox at the e-mails the app could not read in: they are not said on the page any more. The mailboxes, as now."""
     _require_identity_to_write(scope)
     if not scope.is_admin or not scope.user_id:
@@ -866,7 +867,7 @@ def gmail_given_up_seen(mailbox_id: str, scope: access.AccessScope = Depends(acc
     with connect() as conn:
         if conn.execute("SELECT 1 FROM gmail_mailboxes WHERE id=? AND owner_user_id=?", (mailbox_id, scope.user_id)).fetchone() is None:
             raise HTTPException(status_code=404, detail="mailbox not found")
-    gmail_worker.forget_failure(mailbox_id)
+    gmail_worker.forget_failure(mailbox_id, up_to=up_to)  # one given up after the page was loaded is still said
     return gmail_mailboxes(scope)
 
 
