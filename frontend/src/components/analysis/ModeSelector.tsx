@@ -38,6 +38,9 @@ const MODES: { value: AnalysisMode; label: string; description: string }[] = [
   },
 ];
 
+/** What a kind of answer is called on the page, in a sentence. */
+export const modeName = (mode: AnalysisMode): string => MODES.find((m) => m.value === mode)!.label.toLowerCase();
+
 const TOGGLES: { key: keyof AnalysisToggles; label: string; hint: string }[] = [
   { key: "gaps", label: "Compare the papers", hint: "Shows where papers differ. You choose which paper counts as the reference." },
   {

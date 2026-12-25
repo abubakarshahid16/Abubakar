@@ -23,6 +23,8 @@ export interface AdminUser {
   email: string;
   disciplines: string[];
   is_admin: boolean;
+  /** named as system owner: chooses the AI engine and who is an administrator */
+  is_system_owner?: boolean;
   active: boolean;
   created_at: string;
   /** null for a user who has never signed in. Renders as NOTHING - never a
@@ -35,6 +37,8 @@ export interface AdminUser {
 
 export interface AdminUserList {
   users: AdminUser[];
+  /** the one who asks is the system owner (absent on an older answer: no) */
+  you_are_system_owner?: boolean;
 }
 
 export interface CreateUserRequest {
@@ -86,6 +90,11 @@ export interface AdminGrantDocument {
 }
 
 /** Open or close papers for one team or one person: exactly one of the two is named. */
+export interface UserRights {
+  is_admin: boolean;
+  is_system_owner: boolean;
+}
+
 export interface AccessChangeRequest {
   document_ids: string[];
   discipline?: string;
@@ -209,6 +218,7 @@ export interface AdminClient {
   /** Many papers, or one person: optional so an older test double may omit them. */
   changeAccess?(body: AccessChangeRequest): Promise<AdminResult<AccessChangeResult>>;
   setTeams?(userId: string, disciplines: string[]): Promise<AdminResult<{ user_id: string; disciplines: string[] }>>;
+  setRights?(userId: string, rights: UserRights): Promise<AdminResult<UserRights & { user_id: string }>>;
   /** Three reads and no write. Optional so an injected test double may omit
    *  them, exactly as `issuePasswordReset` above already is. */
   dbTables?(): Promise<AdminResult<{ tables: DbTable[] }>>;

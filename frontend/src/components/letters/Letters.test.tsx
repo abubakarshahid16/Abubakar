@@ -41,6 +41,13 @@ it("says what needs a reply first, keeps a written reply that is not sent apart,
   expect(screen.getByTestId("letters-problems").textContent).toContain("(1)");
 });
 
+it("opens with the late ones when the Dashboard's late letters were pressed", async () => {
+  render(<LettersList start="late" />);
+  await screen.findByRole("table", { name: "Letters" });
+  expect(screen.getByTestId("letters-late").getAttribute("aria-pressed")).toBe("true");
+  expect(subjects()).toHaveLength(1);
+});
+
 it("loaded letters the app has still to read are said, not listed", async () => {
   api.list.mockImplementation(() => ok({ ...DATA, rows: [], counts: {}, hidden: 0, problems: {}, waiting: 3 }));
   render(<LettersList />);
@@ -85,7 +92,7 @@ it("a task says what answering it gains, and asks for a name where nobody has a 
   expect((await card("Answer 1 letter on technical matters")).textContent).toContain("Who: CD");
   const contract = await card("Answer 2 letters on contract, money or claims");
   expect(contract.textContent).toContain("Once answered, the late letters drop from 2 to 1.");
-  fireEvent.click(within(contract).getByRole("button", { name: "AB; nobody yet for 1 of 2, name a person" }));
+  fireEvent.click(within(contract).getByRole("button", { name: /^AB; nobody yet for 1 of 2, name a person: / }));
   expect(screen.getByRole("heading", { name: "Matter 2" })).toBeTruthy();
   expect(screen.getByLabelText("Who has it")).toBeTruthy();
   unmount();

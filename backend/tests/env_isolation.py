@@ -257,6 +257,7 @@ EGRESS_SAFE: dict[str, object] = {
     # for one draft request is not asked investigation rounds first; its own tests turn it on
     "technical_query_agent_enabled": False,
     "technical_query_direct_enabled": False,
+    "assistant_voice_enabled": True,  # a tool of this Mac in a process without network; its tests play the tool
     "assistant_learning_enabled": True,  # it calls nothing itself: a correction goes only with a question of the analyst, which is off here
     "assistant_morning_enabled": False,  # it starts such sessions by itself; its own tests turn it on
     "project_news_enabled": False,  # it searches the public web through one; its own tests turn it on

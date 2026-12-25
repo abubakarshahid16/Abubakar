@@ -43,6 +43,8 @@ def test_questions_stand_where_their_own_page_puts_them():
     assert (cfc["late"], cfc["late_to_send"], cfc["dated"]) == (1, 1, 2)
     assert cfc["soon"] == {"app": 0, "engineer": 1, "send": 0, "first": "2026-03-12"}
     assert [i["id"] for i in cfc["items"]][:2] == [late, waits]
+    # every open one with a date, the late one first; the answered one is not drawn
+    assert cfc["days"] == [i["days_left"] for i in cfc["items"][:2]] and cfc["days"][0] < 0 < cfc["days"][1]
     assert cfc["items"][0]["came"] == cfc["since"] == "2026-03-01"
     assert cfc["late"] == brief["queries"]["late"]["count"] and cfc["stages"]["engineer"] == brief["queries"]["waiting"]["count"]
     assert cfc["search"] == "?kind=CFC"

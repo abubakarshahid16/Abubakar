@@ -52,6 +52,8 @@ export interface WorkKind {
   /** The day the longest waiting one came or was reviewed; `not_timed`: open ones whose day the app does not know. */
   since: string | null;
   not_timed: number;
+  /** Days left of every open one with a date, the longest late first. A server from before 25 Dec 2026, 15:00, does not send it. */
+  days?: number[];
   page: "technicalQueries" | "review" | "deliverables" | "documents";
   search: string | null;
   items: WorkItem[];

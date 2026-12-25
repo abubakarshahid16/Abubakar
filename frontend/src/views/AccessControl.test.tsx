@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import type { AdminGrantDocument, AdminUser } from "../types/admin";
-import { kindsOf, ManyPapers, TeamsEditor } from "./AccessControl";
+import { kindsOf, ManyPapers, RightsEditor, TeamsEditor } from "./AccessControl";
 
 const person = (over: Partial<AdminUser>): AdminUser => ({ user_id: "usr_1", email: "eng@example.com", disciplines: ["Mechanical"], is_admin: false, active: true, created_at: "2026-09-05T18:12:04Z", last_login_at: null, warning: null, ...over });
 const paper = (id: string, over: Partial<AdminGrantDocument> = {}): AdminGrantDocument => ({ document_id: id, filename: `${id}.pdf`, disciplines: [], people: [], kind: "Contract", warning: null, ...over });
@@ -83,5 +83,17 @@ describe("the teams of one person", () => {
     await userEvent.click(screen.getByLabelText("IT"));
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(onSave).toHaveBeenCalledWith(["IT"]);
+  });
+});
+
+describe("the rights of one person", () => {
+  it("shows what each level may do, and saves only a change", async () => {
+    const onSave = vi.fn();
+    render(<RightsEditor user={person({})} busy={false} onSave={onSave} />);
+    await userEvent.click(screen.getByRole("button", { name: "Change rights" }));
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("radio", { name: /^Administrator/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(onSave).toHaveBeenCalledWith({ is_admin: true, is_system_owner: false });
   });
 });

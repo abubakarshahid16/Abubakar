@@ -183,7 +183,7 @@ describe("StartPanel", () => {
 });
 
 describe("The AI on this computer, on the pre-start panel", () => {
-  const on = { ok: true, data: { enabled: true, connected: false, state: "disconnected", words: "The AI is disconnected. Press Connect the AI.", since: null } };
+  const on = { ok: true, data: { enabled: true, connected: false, state: "disconnected", words: "The AI is disconnected. Press Connect the AI.", since: null, manages: true, may_connect: true } };
 
   it("says whether the AI is connected when the plan sends text", async () => {
     connection.mockResolvedValue(on);

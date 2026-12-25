@@ -439,11 +439,13 @@ from .api import assistant as api_assistant  # noqa: E402
 
 app.include_router(api_assistant.router)
 from .api import money as api_money  # noqa: E402
+from .api import heard as api_heard  # noqa: E402
 from .api import learned as api_learned  # noqa: E402
 from .api import news as api_news  # noqa: E402
 
 app.include_router(api_money.router)
 app.include_router(api_learned.router)
+app.include_router(api_heard.router)
 app.include_router(api_news.router)
 
 
@@ -962,6 +964,9 @@ def revoke_user_tokens(user_id: str,
     atomically, so existing bearer tokens fail on their next request while a
     subsequent login receives the new epoch.
     """
+    from . import system_owner
+
+    system_owner.check_may_manage(user_id, _actor)
     if not auth_mod.revoke_user_tokens(user_id):
         raise HTTPException(status_code=404, detail=errors.safe_error(
             errors.NOT_FOUND, "no such user"))
