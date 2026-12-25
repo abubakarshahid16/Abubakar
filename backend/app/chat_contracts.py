@@ -279,6 +279,7 @@ class _SweepRun(chat_agentic.ChatInvestigation):
     answer given as text taken as `finish` so the challenge round runs (W19 P4, trace-A A1)."""
 
     TEXT_IS_FINISH = True
+    SEARCH_AHEAD = False  # its question is the batch's long instruction, and its documents are counted as read only when the app searched them
     CHALLENGE = chat_agentic.CHALLENGE  # a second answer given as text is a whole one: never asked for changes only
     notes_block = ""
 

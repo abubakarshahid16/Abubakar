@@ -960,6 +960,10 @@ class Loop:
             self.result.evidence_ids = [s["evidence_id"] for s in self.sources]
         return self.result
 
+    def brought(self, before: int) -> bool:
+        """The round just run gave the app something it had not asked for before (`before`: how many passages there were)."""
+        return len(self.sources) + len(self.context) != before
+
     def _over(self, cancel: threading.Event) -> str | None:
         if cancel.is_set():
             return "the person stopped it"
@@ -1064,7 +1068,7 @@ class Loop:
                 return
             idle = (
                 idle + 1
-                if len(self.sources) + len(self.context) == before and not finish_now and not self._round_pictures
+                if not self.brought(before) and not finish_now and not self._round_pictures
                 else 0
             )
             if idle >= IDLE_ROUNDS:

@@ -24,6 +24,7 @@ POINTS = [{"point": "flush plan", "sources": [1], "answered": True}]
 @pytest.fixture(autouse=True)
 def on(library, monkeypatch):  # noqa: F811 - the fixture imported above
     monkeypatch.setattr(settings, "chat_first_answer_enabled", True)
+    monkeypatch.setattr(settings, "chat_evidence_labels_enabled", True)  # as in production
 
 
 @pytest.fixture
@@ -113,18 +114,43 @@ def test_f3_a_changed_answer_says_what_it_said_before_and_what_it_says_now(turn)
 
 
 def test_f3_the_words_of_a_change():
+    said = chat_first_answer.corrections
     one = "**Ten days.** [S1]\n- From receipt.\n- Friday counts."
-    assert chat_first_answer.corrections(one, one.replace("[S1]", "[S2]")) == []
-    assert chat_first_answer.corrections(one, one.replace("- Friday counts.", "")) == ['Taken out after the check: "Friday counts."']
-    assert chat_first_answer.corrections(one, one + "\n- Holidays do not.") == ['Added after the check: "Holidays do not."']
+    assert said(one, one.replace("[S1]", "[S2]")) == []
+    assert said(one, one.replace("- Friday counts.", "")) == ['Taken out after the check: "Friday counts."']
+    assert said(one, one + "\n- Holidays do not.") == ['Added after the check: "Holidays do not."']
     long = "\n".join(f"Line {n} says one thing." for n in range(6))
-    assert chat_first_answer.corrections(long, "Something else altogether.") == [chat_first_answer.REWRITTEN]
-    many = chat_first_answer.corrections(
-        "\n".join(f"Row {n} is {n}." for n in range(20)), "\n".join(f"Row {n} is {n if n % 4 else 'x'}." for n in range(20))
-    )
+    assert said(long, "Something else altogether.") == [chat_first_answer.REWRITTEN]
+    many = said("\n".join(f"Row {n} is {n}." for n in range(20)), "\n".join(f"Row {n} is {n if n % 4 else 'x'}." for n in range(20)))
     assert len(many) == 4 and many[-1].startswith("2 more")
-    cut = chat_first_answer.corrections("Short.", "word " * 100)
-    assert cut[0].endswith(' ..."')  # a cut is marked
+    assert said("Short.", "word " * 100)[0].endswith(' ..."')  # a cut is marked
+
+
+@pytest.mark.parametrize(("was", "now"), [
+    ("- -29 °C is the lowest", "- 29 °C is the lowest"), ("| -20 | bar |", "| 20 | bar |"), ("> 5 mm", "5 mm"), ("Take 1.000 mm", "Take 1,000 mm"),
+    ("A slope of 1:5", "A slope of 1.5"), ("Test at 5 MPa", "Test at 5 mPa"), ("| P1 | 5 |  |", "| P1 |  | 5 |"), ("7.5 bar", "75 bar"), ("10-15 days", "10 15 days"),
+])  # fmt: skip
+def test_f3_a_small_change_of_a_figure_is_a_change(was, now):
+    (told,) = chat_first_answer.corrections(was, now)
+    first, last = told.removeprefix('Corrected after the check. First shown: "').removesuffix('"').split('" Now: "')
+    assert first != last
+
+
+def test_f3_a_change_at_the_end_of_a_long_sentence_is_told_with_the_changed_words():
+    start = "The contractor sends the paper to the engineer named in the letter " * 5
+    (told,) = chat_first_answer.corrections(f"{start}and the reply comes within 10 days.", f"{start}and the reply comes within 30 days.")
+    assert "within 10 days" in told and "within 30 days" in told and told.count("... ") == 2
+
+
+def test_f3_an_item_taken_out_of_a_numbered_list_is_told_alone():
+    assert chat_first_answer.corrections("1. Alpha one.\n2. Beta two.\n3. Gamma three.", "1. Beta two.\n2. Gamma three.") == [
+        'Taken out after the check: "Alpha one."'
+    ]
+
+
+def test_f3_a_changed_chart_is_named_and_not_written_out():
+    chart = 'Shown below.\n```chart\n{"a": 1}\n```'
+    assert chat_first_answer.corrections(chart, chart.replace("1", "2")) == [chat_first_answer.BLOCK_CHANGED]
 
 
 GONE = 'It is welded [S1 "the seals shall be welded to the casing"].'
@@ -135,6 +161,59 @@ def test_f4_an_answer_the_check_leaves_nothing_of_is_taken_off_the_screen(turn, 
     assert ask(App([[finish(RIGHT, POINTS)], [("finish", {"answer": GONE, "points": POINTS})]], corrected=GONE)) is None
     deltas = [d for e, d in events(turn) if e == "delta"]
     assert len(deltas) == 2 and deltas[-1] == {"text": "", "replace": True} and turn.shown == []
+
+
+@pytest.mark.parametrize("more", [
+    " The barrier pressure shall be 12 bar under Clause 9.9.",
+    "\n\n[Evidence: unverified, needs confirmation]\nThe seals probably leak.",
+])  # fmt: skip
+def test_f2_an_answer_with_a_part_that_is_not_confirmed_waits_for_its_check(turn, more):
+    ask(App([[finish("[Evidence: verified contract fact]\n" + RIGHT + more, POINTS)], [changes()]]))
+    assert not [e for e, _d in events(turn) if e == "delta"]
+
+
+def test_f2_the_first_answer_carries_its_labels(turn):
+    text = "[Evidence: verified contract fact]\n" + RIGHT + "\n\n[Evidence: general engineering knowledge]\nSuch plans use two seals."
+    ask(App([[finish(text, POINTS)], [changes()]]))
+    (shown,) = [d["text"] for e, d in events(turn) if e == "delta"]
+    assert shown.index("Plan 53B is needed") < shown.index("From the contract, words found on the page") < shown.index("two seals")
+    assert shown.rstrip().endswith("*General engineering knowledge, not from your papers*")
+
+
+def test_f3_a_part_the_check_leaves_unconfirmed_is_said(turn):
+    text = "[Evidence: verified contract fact]\n" + RIGHT
+    result = ask(App([[finish(text, POINTS)], [finish(text.replace("verified contract fact", "unverified, needs confirmation"), POINTS)]]))
+    assert 'After the check, 1 part is marked "Not confirmed: check before using".' in result["notices"]
+
+
+def test_f1_asking_for_what_code_fetched_ahead_is_no_idle_round():
+    same = ("search_library", {"query": "hazardous service"})
+    result = ask(App([[same], [("read_clause", {"document_id": "ctr", "clause": "7.2"})], [finish(RIGHT, POINTS)], [changes()]]))
+    assert result is not None and "Plan 53B" in result["answer"]
+
+
+def test_f4_a_stopped_answer_names_every_paper_it_was_given_and_its_sources_open(turn, monkeypatch):
+    from app import chat, chat_presentation
+
+    monkeypatch.setattr(chat_agentic, "_given", lambda run: {"context_document_ids": ["std"]})
+
+    class Stopped(App):
+        def reason(self, packet, cancel=None):
+            if self.seen:
+                turn.cancel.set()
+            return super().reason(packet, cancel)
+
+    result = ask(Stopped([[finish(RIGHT, POINTS)], [changes()]]))
+    assert result["context_document_ids"] == ["std"] and result["verification"]["verified"] == 1 and result["cited"] == [1]
+    shown = chat_presentation.present(result)
+    assert [s["n"] for s in shown["sources"]][:1] == [1]
+    assert {"ctr", "std"} <= set(chat.referenced_document_ids({**result, **shown}))
+
+
+def test_f1_a_whole_contract_sweep_is_not_searched_ahead():
+    from app import chat_contracts
+
+    assert chat_contracts._SweepRun.SEARCH_AHEAD is False
 
 
 def test_f3_an_answer_turned_around_is_said(turn):

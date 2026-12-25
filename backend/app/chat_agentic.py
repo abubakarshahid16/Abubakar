@@ -479,6 +479,8 @@ class ChatInvestigation(agentic_rag.Loop):
     STOPS: ClassVar[dict[str, threading.Event]] = {}
     PROGRESS: ClassVar[dict[str, dict]] = {}
     LOCK = threading.Lock()
+    #: code searches the question before the app's first request (`chat_first_answer.search_ahead`)
+    SEARCH_AHEAD: ClassVar[bool] = True
 
     def __init__(self, key: str, question: str, *, readable, selected: frozenset[str] | None, history: str = "", provider=None,
                  minutes: float = MINUTES, clock=time.monotonic, history_ids: frozenset[str] = frozenset(),
@@ -516,7 +518,10 @@ class ChatInvestigation(agentic_rag.Loop):
         from . import chat_stream
 
         self.turn = chat_stream.current()  # the chat turn this answer is written for: its progress steps
-        self.first_shown = ""  # the answer as the person saw it while it was still being checked (`chat_first_answer`)
+        self.first: chat_first_answer.First | None = None  # the answer as the person saw it while it was still being checked
+        #: passages code fetched ahead that the app has not asked for yet: its own first call for one is no idle round
+        self.ahead: set[str] = set()
+        self.used_ahead = False
 
     def _search(self, query: str, within: frozenset[str]) -> list[dict]:
         """An older revision stands last and is named so (`label`): the warranty was answered from the replaced copy (live, 25 Dec 2026)."""
@@ -693,12 +698,23 @@ class ChatInvestigation(agentic_rag.Loop):
         parts.append(
             "Sources numbered S may be cited; passages numbered C are context, never cited."
         )
-        if chat_first_answer.enabled() and (ahead := chat_first_answer.search_ahead(self)):
+        if self.SEARCH_AHEAD and chat_first_answer.enabled() and (ahead := chat_first_answer.search_ahead(self)):
             parts.append(ahead)
         return "\n\n".join(parts)
 
     def round_cap(self) -> int:
         return ROUNDS
+
+    def add(self, conn, passage: dict, **kw) -> str | None:
+        ref = super().add(conn, passage, **kw)
+        if ref in self.ahead:
+            self.ahead.discard(ref)
+            self.used_ahead = True
+        return ref
+
+    def brought(self, before: int) -> bool:
+        used, self.used_ahead = self.used_ahead, False
+        return used or super().brought(before)
 
     def declared(self, carried: frozenset[str]):
         """Declared to the send gate (`carrying`) and consented for the connected app only (`claude_app_lane.chat_documents`)."""
@@ -764,11 +780,12 @@ class ChatInvestigation(agentic_rag.Loop):
 
         try:
             unconfirmed: list[dict] | None = [] if answer_sections.enabled() else None
-            clean, _verification, claims, _removed, dropped = _check(self.answer_text, self.shown_passages(), self.question, unconfirmed)
+            clean, verification, claims, _removed, dropped = _check(self.answer_text, self.shown_passages(), self.question, unconfirmed)
             failed = [*dropped, *(unconfirmed or [])]
-            if claims and not failed and self.turn is not None and chat_first_answer.enabled():
-                self.first_shown = _visual(clean, self.shown_passages())[0]
-                chat_first_answer.show(self.turn, self.first_shown)
+            if not failed and self.turn is not None and chat_first_answer.enabled():
+                self.first = chat_first_answer.first(_visual(clean, self.shown_passages())[0], verification, claims)
+                if self.first is not None:
+                    chat_first_answer.show(self.turn, self.first)
         except Exception as exc:  # noqa: BLE001 - the check runs again after the loop: here it only saves a turn
             log.info("chat investigation: early quote check not made (%s)", type(exc).__name__)
             return words
@@ -1089,11 +1106,13 @@ def _investigate(
         return None
     result = run.run([], cancel)
     if run.cancel.is_set() or result.stopped == "the person stopped it":
-        # what the person had been shown stays (its quotes were found on their pages), and says that its second check was not finished
-        return {**_REQUIRED, "answer_type": "cancelled", "answer": run.first_shown or None, "reason": "stopped by the reader", "cancelled": True,
-                **({"notices": [chat_first_answer.STOPPED_NOTE]} if run.first_shown else {}),
+        # what the person had been shown stays, with its labels and sources, and says that its second check was not finished
+        first = run.first
+        shown = {"answer": first.labelled, "notices": [chat_first_answer.STOPPED_NOTE], "verification": first.verification,
+                 "claims": first.claims, "cited": sorted({c["n"] for c in first.claims})} if first else {}  # fmt: skip
+        return {**_REQUIRED, "answer_type": "cancelled", "answer": None, "reason": "stopped by the reader", "cancelled": True,
                 "passages": run.shown_passages(), "steps": _steps(run), "cited": [], "claims": [], "cost_usd": 0.0,
-                "candidates_considered": len(run.sources), "seconds": round(time.time() - started, 3)}  # fmt: skip
+                "candidates_considered": len(run.sources), "seconds": round(time.time() - started, 3), **_given(run), **shown}  # fmt: skip
     # its changes could not be placed and the whole answer came as plain text, not by `finish`: that is the newer one
     late = run.last_text.strip()
     text = late if run.not_placed and _an_answer(late) else run.answer_text or late
@@ -1129,12 +1148,12 @@ def _investigate(
             removed and on_unverified is not None
         ):  # said only when points WERE removed (never for an answer with nothing to check)
             on_unverified(dropped)
-        if run.first_shown:
+        if run.first:
             chat_first_answer.withdraw(run.turn)
         return None
     notices = [_used_line(run, result, corrected)]
-    if run.first_shown:
-        notices += chat_first_answer.corrections(run.first_shown, clean)
+    if run.first:
+        notices += chat_first_answer.corrections(run.first.clean, clean) + chat_first_answer.downgraded(verification)
         if result.stopped != "finished":
             notices.append(chat_first_answer.UNFINISHED_NOTE)
     if visual:
@@ -1178,11 +1197,14 @@ def _investigate(
     out["pages_read"] = {doc: sorted(pages) for doc, pages in read.items()}
     if run.library_counts:  # the counts code gave this turn: the final step marks a chart equal to them "counted by code"
         out["library_counts"] = list(run.library_counts)
-    # every document whose text or title the app was given, beyond the cited ones: a revoked grant withholds the stored answer
-    context_ids = sorted({c["document_id"] for c in run.context} | set(run.named) | set(run.history_ids))
-    if context_ids:
-        out["context_document_ids"] = context_ids
-    return out
+    return {**out, **_given(run)}
+
+
+def _given(run: ChatInvestigation) -> dict:
+    """Every document whose text or title the app was given, beyond the cited ones: a revoked grant withholds the stored answer, a
+    stopped one too."""
+    ids = sorted({c["document_id"] for c in run.context} | set(run.named) | set(run.history_ids))
+    return {"context_document_ids": ids} if ids else {}
 
 
 def pages_read_notice(result: dict, picked: frozenset[str] | None = None) -> list[str]:

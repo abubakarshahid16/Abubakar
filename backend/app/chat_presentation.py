@@ -96,8 +96,8 @@ def _what_was_checked(document_ids: list[str], meta: dict[str, dict], *, picked:
 def _answer_passages(result: dict) -> list[dict]:
     """The passages the answer USED, in the order its source numbers refer to."""
     kind = result.get("answer_type")
-    if kind in ("generated", "comparison"):
-        return list(result.get("passages") or [])
+    if kind in ("generated", "comparison") or (kind == "cancelled" and result.get("answer") and result.get("cited")):
+        return list(result.get("passages") or [])  # stopped, with a checked answer already shown: its source numbers lead somewhere
     if kind == "extract":
         return list(result.get("answer_passages") or
                     ([result["passage"]] if result.get("passage") else []))
