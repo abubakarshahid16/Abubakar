@@ -189,7 +189,8 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
   const busy = acting || (selected !== null && waitingFor.includes(selected.id));
   // which file the returned-document block offers: with the contractor's form shown, the older letter is only a separate extra
   const [returnedKind, setReturnedKind] = useState<string | null>(null);
-  const [emailHeld, setEmailHeld] = useState<string | null>(null);
+  const [emailHeld, setEmailHeld] = useState<string | null | undefined>(undefined);
+  const [usingAnswer, setUsingAnswer] = useState<{ draftId: string; n: number } | null>(null);
   const [editedAnswer, setEditedAnswer] = useState("");
   /** The editor of the reply is open under its title (owner, 23 Dec 2026: one visible "Edit the response"). */
   const [editingReply, setEditingReply] = useState(false);
@@ -725,6 +726,8 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
   const canClose = Boolean(selected?.can_review && ["approved", "sent", "awaiting_confirmation"].includes(selected.status));
   // a reply known from outside the app: a person marks the question as answered without approving another reply
   const recorded = selected?.inbox?.on_record ?? null;
+  /** The AI may be asked to correct this reply with a remark (`TechnicalQueryRemark`). */
+  const mayRemark = Boolean(selected && current?.letter && /claude/i.test(current.model ?? "") && ["awaiting_review", "drafting", "changes_requested"].includes(selected.status) && !selected.ready?.draft_old && !current.for_earlier_wording && !replyBeingRewritten(selected.ready) && claudeWriting?.id !== selected.id);
   /** The one next step stands on top (owner, 25 Dec 2026): for a reply to decide on, and for an approved one that is not marked as answered. */
   const nowBox = Boolean(current && claudeWriting?.id !== selected?.id && (toDecide || (canClose && selected?.status === "approved")));
   const nextWords = selected?.inbox && !nowBox ? ` Next: ${selected.inbox.next_action.toLowerCase()}.` : NOTHING;
@@ -881,7 +884,8 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
           <DeadlineLine key={selected.id} query={selected} onSaved={keepChanged} />
           {statusNote(selected) && <p data-testid="status-note" className="mt-1 text-sm text-warn-500">{statusNote(selected)}</p>}
           {nowBox && current ? <WhatNow approved={!toDecide} canClose={canClose} busy={busy} record={recordNote} onSend={sendCheck} onAllow={allowSending} onApprove={approveOnce}
-            onAnswered={() => act(() => technicalQueriesApi.confirmResolution(selected.id))} send={selected.check_send ?? null} mail={selected.check_mails?.[0] ?? null} version={current.version} replied={recorded?.state === "replied"} emailHeld={emailHeld}
+            onAnswered={() => act(() => technicalQueriesApi.confirmResolution(selected.id))} send={selected.check_send ?? null} mail={selected.check_mails?.[0] ?? null} version={current.version} replied={recorded?.state === "replied"} emailHeld={emailHeld} refused={approveRefused?.queryId === selected.id ? approveRefused.message : null}
+            onUseAnswer={mayRemark ? (words) => { setRemarks((now) => ({ ...now, [current.id]: words })); setUsingAnswer((now) => ({ draftId: current.id, n: (now?.n ?? 0) + 1 })); setTimeout(() => document.getElementById(PLACES.remark)?.scrollIntoView?.({ block: "center" }), 0); } : null}
             onRewrite={writtenLocally(current) || replyChip(selected) ? () => writeWithClaude() : null}
             open={{ hold: approvalHold(selected.ready), ask: citedSplit(selected.evidence, selected.drafts?.at(-1)?.citations_json).ask.length, decide: (current.letter?.notes ?? []).filter(decideFirst).length, held: heldPoints.length, revisions: unconfirmedNames.length, points: pointGroups(decisionMarks, heldPoints.map((p) => p.sentence)).total }} /> : null}
           <ol data-testid="query-summary" aria-label="Where this query stands" className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
@@ -983,8 +987,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
           {!selected.drafts?.length && !searching && selected.ready?.draft !== "waiting_app" && <div className="mt-3" data-testid="first-reply"><Button variant="secondary" disabled={busy} onClick={() => writeWithClaude()}>{appAway(selected.draft_engines) ? "Retry: write the reply" : "Write the reply"}</Button><p className="mt-1 text-sm text-slateish-300">{appAway(selected.draft_engines) ? APP_AWAY : "Claude writes the reply through the Claude app on this computer, from the best sources found, at no extra cost."}</p></div>}
           {/* the Claude app's look-through, beside the reply it is writing (never only inside the closed Redo fold) */}
           {claudeWriting?.id === selected.id && <LookThrough key={selected.id} queryId={selected.id} />}
-          {current?.letter && /claude/i.test(current.model ?? "") && ["awaiting_review", "drafting", "changes_requested"].includes(selected.status) && !selected.ready?.draft_old && !current.for_earlier_wording && !replyBeingRewritten(selected.ready) && claudeWriting?.id !== selected.id
-            && <TechnicalQueryRemark key={current.id} busy={busy} remark={remarks[current.id] ?? ""} onRemark={(words) => setRemarks((now) => ({ ...now, [current.id]: words }))} onWrite={(remark) => writeWithClaude([], remark)} />}
+          {mayRemark && current && <div id={PLACES.remark}><TechnicalQueryRemark key={`${current.id}-${usingAnswer?.draftId === current.id ? usingAnswer.n : 0}`} startOpen={usingAnswer?.draftId === current.id} busy={busy} remark={remarks[current.id] ?? ""} onRemark={(words) => setRemarks((now) => ({ ...now, [current.id]: words }))} onWrite={(remark) => writeWithClaude([], remark)} /></div>}
           {/* WHAT IS STILL OPEN, THEN WHAT IT RESTS ON (walk of 24 Dec 2026: the open points stood under the long list of sources): every point
               a person must settle before approval, right under the reply, all in plain sight (reviewer B, 1 Dec 2026: the marks a decision
               depends on are never only inside a closed fold); then the references. Once approved, the points are kept in the team notes. */}

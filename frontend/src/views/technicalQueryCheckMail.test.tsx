@@ -81,7 +81,7 @@ describe("The check on the query's page", () => {
   });
 
   it("what to do now names one step: send, wait, read the answer, or go on by oneself; an approved reply leads to the e-mail", () => {
-    const NOW = { open: { hold: null, ask: 1, decide: 0, held: 0, revisions: 0, points: 2 }, approved: false, canClose: false, mail: null, version: 2, send: { can: true, why: null, go: null, mailbox_id: null }, busy: false,
+    const NOW = { open: { hold: null, ask: 1, decide: 0, held: 0, revisions: 0, points: 2 }, approved: false, canClose: false, mail: null, version: 2, emailHeld: null, send: { can: true, why: null, go: null, mailbox_id: null }, busy: false,
       onSend: vi.fn(), onAllow: vi.fn(), onApprove: vi.fn(), onAnswered: vi.fn() };
     const step = () => screen.getByTestId("now-step").textContent;
     const { rerender } = render(<WhatNow {...NOW} />);
@@ -111,6 +111,19 @@ describe("The check on the query's page", () => {
     expect(step()).toContain("already on record");
     expect(screen.getByText("Replied by letter.")).toBeInTheDocument();
     expect(screen.queryByTestId("check-send")).toBeNull();
+    const use = vi.fn();
+    rerender(<WhatNow {...NOW} mail={mail({ answers: said })} onUseAnswer={use} />);
+    fireEvent.click(screen.getByTestId("now-use-answer"));
+    expect(use).toHaveBeenCalledWith("Change it"); // put into the remark, for a person to read and press
+    rerender(<WhatNow {...NOW} mail={mail({ state: "failed" })} send={{ can: false, why: "No right.", go: null, mailbox_id: null }} />);
+    expect(step()).toMatch(/^The e-mail to the engineer could not be sent. Settle/);
+    rerender(<WhatNow {...NOW} mail={mail({ state: "failed" })} send={OFF} />);
+    expect(step()).toMatch(/could not be sent. .*Google has not yet allowed/);
+    rerender(<WhatNow {...NOW} refused="A source changed." />);
+    expect(screen.getByRole("alert")).toHaveTextContent("A source changed.");
+    rerender(<WhatNow {...NOW} approved canClose emailHeld={undefined} record={<p>Replied by letter.</p>} />);
+    expect(step()).toContain("is being made");
+    expect(screen.getByText("Replied by letter.")).toBeInTheDocument();
     const again = vi.fn();
     rerender(<WhatNow {...NOW} onRewrite={again} />);
     fireEvent.click(screen.getByRole("button", { name: "Write the reply again" }));
