@@ -36,9 +36,9 @@ _AROUND = 25
 SAME, DIFFERS, NOT_FOUND = "same", "differs", "not found"
 #: What is known of the place where the same words stand.
 ALL = f"and the {_AROUND} words on each side are the same too"
-BUT_NUMBERS = f"and the {_AROUND} words on each side are the same too, but for numbers at the head of a line"
+BUT_NUMBERS = f"and the {_AROUND} words on each side are the same too, but for numbers or letters at the head of a line"
 AROUND = "but what is said around them is not all the same, so look at the place"
-TWICE = "but they, or nearly the same words, stand in more than one place, so look at the place"
+TWICE = "but they, or nearly the same words, stand in more than one place in one of the two papers, so look at the place"
 ALONE = "but the words around them could not be compared, so look at the place"
 #: Fewer words than this say nothing about a clause.
 _FEWEST = 6
@@ -57,7 +57,7 @@ _TOKEN = re.compile(r"\.?\d+(?:[.,/:]\d+)*|[^\W\d_]+|[^\w\s]|_")
 #: What may stand at the two ends of a passage and says nothing: the end of the sentence, the mark of a list.
 _ENDS = frozenset(".;:,\u2022\u25aa\u25cf\uf0b7")
 #: The number of a clause or of a list entry at the head of a line: another count is no difference in the words around a passage.
-_CLAUSE = re.compile(r"^\s*(?:\d{1,2}(?:\.\d{1,2}){1,5}\.?|\(?[a-z0-9]{1,2}[.)])\s+", re.IGNORECASE)
+_CLAUSE = re.compile(r"^\s*(?:\d{1,2}(?:\.\d{1,2}){1,5}\.?|\(?(?:[a-z]|\d{1,2})[.)])\s+", re.IGNORECASE)
 
 
 @lru_cache(maxsize=20000)
@@ -306,7 +306,7 @@ def of_book(document_id: str, points: list[dict]) -> str:
                 held["look" if e.get("words") else "not"].append(str(p.get("clause") or "no clause number"))
     said = (("look", "with the same words, but look at the place"), ("not", "in other words or not found, to compare by an engineer"))
     return "; ".join(
-        f"edition of {date}: {h['same']} quoted clause(s) with the same words, also around them"
+        f"edition of {date}: {h['same']} quoted clause(s) with the same words, also around them (numbers and letters at the head of a line aside)"
         + "".join(f", {len(h[k])} {words}: {', '.join(dict.fromkeys(h[k]))}" for k, words in said if h[k])
         for date, h in sorted(by_date.items(), reverse=True)
     )

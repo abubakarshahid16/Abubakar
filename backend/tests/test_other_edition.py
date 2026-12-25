@@ -122,7 +122,7 @@ def test_other_words_around_the_passage_are_said(own, there):
 ])  # fmt: skip
 def test_a_number_at_the_head_of_a_line_is_said(own, there):
     got = O.compare(COATS, O.words_of([(2, there.format(COATS))]), O.words_of([(2, own.format(COATS))]))
-    assert got["words"] == O.BUT_NUMBERS and "but for numbers" in O._sentence(got)
+    assert got["words"] == O.BUT_NUMBERS and "but for numbers or letters" in O._sentence(got)
 
 
 @pytest.mark.parametrize(("quote", "paper", "words"), [
@@ -160,7 +160,7 @@ def test_the_note_names_both_dates_and_leaves_the_choice_to_an_engineer(pair):
     same = _point("The vessel shall be coated inside with two coats of the epoxy named in the sheet.", clause="3.1")
     O.add_to([same], frozenset(pair))
     assert "the same words stand there (page 2), but" in same["other_edition"] and "engineer" not in same["other_edition"]
-    assert O.of_book("doc_old", [p, same]) == "edition of 2024-10-21: 0 quoted clause(s) with the same words, also around them, 1 with the same words, but look at the place: 3.1, 1 in other words or not found, to compare by an engineer: 3.2"
+    assert O.of_book("doc_old", [p, same]) == "edition of 2024-10-21: 0 quoted clause(s) with the same words, also around them (numbers and letters at the head of a line aside), 1 with the same words, but look at the place: 3.1, 1 in other words or not found, to compare by an engineer: 3.2"
 
 
 def test_a_paper_the_reader_may_not_open_is_not_hinted_at(pair):
