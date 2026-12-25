@@ -595,17 +595,17 @@ def test_real_words_near_a_noun_are_not_rewritten(word):
 
 
 def test_typo_count_route_returns_the_database_answer():
+    """The misspelled question gets the count of the well spelled one, company and public standards both, and says how it was read."""
     _doc("std0", "COMPANY_STANDARD")
     _doc("std1", "COMPANY_STANDARD")
     app.dependency_overrides[access.current_scope] = lambda: access.AccessScope(
         user_id=None, allowed_document_ids=frozenset({"std0", "std1"}), unrestricted=True)
     client = TestClient(app)
     conversation = client.post("/api/conversations", json={}).json()["id"]
-    body = client.post(f"/api/conversations/{conversation}/ask",
-                       json={"question": "HOW MANY STANDRDS DO WE HAVE IN SYSTEM",
-                             "model": "local"}).json()
-    assert body["answer_type"] == "metadata"
-    assert {b["role"]: b["loaded"] for b in body["corpus"]["breakdown"]} == {"COMPANY_STANDARD": 2}
+    right, typed = (client.post(f"/api/conversations/{conversation}/ask", json={"question": q, "model": "local"}).json()
+                    for q in ("HOW MANY STANDARDS DO WE HAVE IN SYSTEM", "HOW MANY STANDRDS DO WE HAVE IN SYSTEM"))  # fmt: skip
+    assert typed["answer_type"] == right["answer_type"] == "metadata"
+    assert right["answer"].startswith("2 standards you may open: 2 company standards and 0 public") and typed["answer"].startswith(right["answer"]) and "standrds" in typed["answer"]
 
 
 # ---------------------------------------------------------------- a narrowing word is never dropped (review of #2093)

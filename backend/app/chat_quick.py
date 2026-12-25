@@ -79,6 +79,57 @@ def asks_unsigned_reviews(question: str) -> bool:
     return bool(has & {"review", "reviews"}) and ("unsigned" in has or bool(signing and waits)) and not (has & {"by", "from"})
 
 
+#: "how many letters", "which letters are late", "letters that need our reply": only what `_letters` answers whole. A day, a subject, an answered
+#: letter or what the contractor owes us is no word of this list, so such a question goes on to the ways that read it.
+_LETTERS = frozenset(
+    "which what where all list show me us our the are is a any an of in on to for from do does did we i have has had how many much count total number please you can tell app "
+    "late overdue pending waiting wait waits need needs needing reply replies open still contractor contractors came received there and that".split()
+)
+_LETTER = frozenset("letter letters leter leters lettr lettrs lettes leterr leterrs letr letrs".split())
+_ASKS_LETTERS = {**_SHORT, "r": "are", "hw": "how", "hwo": "how", "wich": "which", "whch": "which", "mny": "many", "recieved": "received", "recived": "received", "ovrdue": "overdue", "replys": "replies", "contarctor": "contractor", "contracter": "contractor"}
+
+
+def asks_letters(question: str) -> bool:
+    """A count or a list of letters, in these words only: what a letter SAYS, or one letter of a number, is for the papers."""
+    words = re.findall(r"[a-z]+|\d+", re.sub(r"['\u2019]", "", (question or "").lower()))
+    said = [_ASKS_LETTERS.get(w, w) for w in words]
+    rest = {w for w in said if w not in _LETTER}
+    if len(said) > 16 or len(rest) == len(set(said)) or rest - _LETTERS:
+        return False
+    text = " ".join("letters" if w in _LETTER and w[-1] == "s" else "letter" if w in _LETTER else w for w in said)
+    if re.search(r"\bletters? number\b|\b(?:the|a|this|my|what) letter\b|\bin the letters\b|\bour letters\b|\b(?:which|what) contractors?\b", text):
+        return False  # one letter is meant, or a contractor
+    if rest & {"contractor", "contractors"} and rest & {"reply", "replies", "waiting", "wait", "waits", "need", "needs", "needing", "pending", "open"}:
+        return False  # who owes whom?
+    if rest & {"did", "do", "does", "have", "has", "had", "came", "received", "are", "there"} and rest & {"reply", "replies"} and not rest & {"need", "needs", "needing", "waiting", "wait", "waits", "pending"}:
+        return False  # what is answered already
+    return bool(rest & {"how", "where", "count", "total", "number", "which", "what", "list", "show", "any", "late", "overdue", "pending", "waiting", "open", "need", "needs", "all"})
+
+
+def _letters(scope, today) -> dict:
+    """The letters as the Letters page counts them (`letters.overview`), never a second count."""
+    from . import letters
+
+    held = letters.overview(scope, today)
+    rows = held["rows"]
+    if not rows:
+        return {"head": "I find no letters in the list on the Letters page.", "points": [{"text": "A letter that is only a paper of the library is not counted here.", "to": "/documents"}]}
+    came = [r for r in rows if r["side"] != letters.OUT]
+    wanting = [r for r in came if r["state"] == letters.OPEN]
+    late = sorted((r for r in wanting if r["days_late"]), key=lambda r: -r["days_late"])
+    found, written = (sum(1 for r in came if r["state"] == state) for state in (letters.CONFIRM, letters.WRITTEN))
+    points = [{"text": f"{_n(len(came), 'came', 'came')} from the contractor and {_n(len(rows) - len(came), 'is ours', 'are ours')}.", "to": "/technicalQueries?kind=LETTER"}]
+    if wanting:
+        named = ", ".join(r["reference"] for r in (late or wanting)[:NAMED])
+        said = f" {_n(len(late), 'is', 'are')} past the reply date, the longest by {_n(late[0]['days_late'], 'day', 'days')}" if late else " None is past a reply date the app knows"
+        points.append({"text": f"{_n(len(wanting), 'has', 'have')} no reply that the app knows.{said}: {named}." if late else f"{_n(len(wanting), 'has', 'have')} no reply that the app knows: {named}.{said}.", "to": "/technicalQueries?kind=LETTER"})
+    if found or written:
+        parts = [p for p in (f"{found} with a reply found that a person must confirm" if found else "", f"{written} with a reply written and not sent" if written else "") if p]
+        points.append({"text": f"There {'is' if found + written == 1 else 'are'} also {' and '.join(parts)}.", "to": "/technicalQueries?kind=LETTER"})
+    head = f"{_n(len(wanting), 'letter needs', 'letters need')} our reply." if wanting else "No letter from the contractor waits for our reply, by what the app knows."
+    return {"head": f"The app holds {_n(len(rows), 'letter', 'letters')}. {head}", "points": points, "named": [r["document_id"] for r in rows if r["document_id"]]}
+
+
 def _reviews(scope) -> dict:
     """The papers whose newest review waits for a signature: the Dashboard's own count (`main.review_dashboard_figures`), never a second one."""
     from . import chat_presentation, main
@@ -270,7 +321,8 @@ def answer(question: str, *, allowed: frozenset[str], attachments: frozenset[str
     at most three points with the page that shows them, the one next step, and how it was counted."""
     asked = read(question)
     reviews = asks_unsigned_reviews(question)
-    if asked is None and reviews:
+    letters_too = asked is None and not reviews and asks_letters(question)
+    if asked is None and (reviews or letters_too):
         asked = {"library": [], "today": False, "news": False, "new": False}
     if asked is None:
         return None
@@ -309,6 +361,10 @@ def answer(question: str, *, allowed: frozenset[str], attachments: frozenset[str
         parts.append(_reviews(scope))
         named = parts[-1].pop("named", [])
         how.append("One review is counted for each paper, its newest, as on the Dashboard. Papers you may not open are not counted.")
+    if letters_too:
+        parts.append(_letters(scope, today))
+        named = parts[-1].pop("named", [])
+        how.append("Counted as on the Letters page, over the letters you may open. A reply that went out another way may not be known here.")
     how.append("Counted by the app itself. No AI wrote this.")
     lines = []
     for p in parts:

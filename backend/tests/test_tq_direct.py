@@ -495,6 +495,14 @@ names = [t["name"] for t in ask(2, "tools/list")["tools"]]
 page = ask(3, "tools/call", name="read_pages", arguments={"document_id": "spec", "first_page": 1})
 out(type="assistant", message={"id": "m1", "model": "claude-invented", "content": []})
 if "WAIT" in task: time.sleep(60)
+def part(**event): out(type="stream_event", event=event)
+if "--include-partial-messages" in sys.argv:
+    for said in ("I open a page. ", "The first line. "), ("Ten days. ", "The clause says so."):
+        part(type="message_start", message={"id": said[0]})
+        part(type="content_block_delta", delta={"type": "thinking_delta", "thinking": "a hidden thought"})
+        for words in said:
+            part(type="content_block_delta", delta={"type": "text_delta", "text": words})
+            time.sleep(0.5)
 secrets = sorted(k for k in os.environ if "KEY" in k or "TOKEN" in k and k != "MAX_MCP_OUTPUT_TOKENS")
 out(type="result", subtype="success", is_error="FAIL" in task, result=json.dumps({"tools": names, "page": page["content"][0]["text"], "secrets": secrets, "argv": sys.argv}))
 '''
@@ -531,6 +539,30 @@ def test_d6_a_session_reads_through_the_relay_without_a_key_and_leaves_nothing_o
     assert _left() == []
     line = json.loads((settings.data_dir / "logs" / "mcp-usage.jsonl").read_text().splitlines()[-1])
     assert line["documents"] == ["spec"] and "Plan" not in json.dumps(line)
+
+
+def test_the_words_are_told_while_they_are_written_and_never_its_thinking(library, program):
+    told = []
+    answer = _session(said=told.append)
+    assert answer.ended == claude_session.FINISHED and "tools" in answer.text  # the answer is the program's own last word, not the pieces
+    assert told[-1] == "Ten days. The clause says so." and "Ten days. " in told  # whole so far, and a new message begins anew
+    assert not [t for t in told if "hidden" in t or ("page" in t and "Ten" in t)]
+    line = json.loads((settings.data_dir / "logs" / "mcp-usage.jsonl").read_text().splitlines()[-1])
+    assert 0 < line["first_heard"] <= line["last_words_from"] <= line["seconds"] and "Ten" not in json.dumps(line)
+
+
+def test_without_a_listener_the_program_is_asked_as_before(library, program):
+    answer = _session()
+    assert "--include-partial-messages" not in json.loads(answer.text)["argv"]
+    line = json.loads((settings.data_dir / "logs" / "mcp-usage.jsonl").read_text().splitlines()[-1])
+    assert line["first_heard"] > 0 and line["last_words_from"] is None
+
+
+def test_a_piece_that_is_no_piece_is_passed_over():
+    talk = claude_session._Talk()
+    for event in (None, "x", {}, {"type": "content_block_delta"}, {"type": "content_block_delta", "delta": None}, {"type": "content_block_delta", "delta": {"type": "text_delta"}}):
+        talk.hear(json.dumps({"type": "stream_event", "event": event}))
+    assert talk.writing == "" and not talk.done
 
 
 def test_d6_a_failed_stopped_late_or_paid_session_gives_no_answer(library, program, monkeypatch):
