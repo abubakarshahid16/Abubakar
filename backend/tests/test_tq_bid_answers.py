@@ -187,6 +187,7 @@ def test_the_session_that_opens_the_papers_gets_them_too_and_they_prove_no_numbe
     # a paper the gate keeps back is not shown, and a fault never costs the reply
     monkeypatch.setattr(claude_approved, "refusal", lambda: ("blocked", "invented") if "spec" in claude_approved.carried() else None)
     gate = D._Gate(item["id"], "u1")
-    assert D.bid_answers(item, "x", frozenset(readable), gate) == "" and "spec" not in gate.given
+    assert D.bid_answers(item, "x", frozenset(readable), gate, frozenset(readable)) == "" and "spec" not in gate.given
+    assert D.bid_answers(item, "x", frozenset(readable), gate, frozenset({"std"})) == ""  # the session cannot open it
     monkeypatch.setattr(B, "nearest", lambda *a: 1 / 0)
-    assert D.bid_answers(item, "x", frozenset(readable), gate) == ""
+    assert D.bid_answers(item, "x", frozenset(readable), gate, frozenset(readable)) == ""

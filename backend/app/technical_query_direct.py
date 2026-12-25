@@ -89,7 +89,7 @@ FORM = "The query is below: its e-mails and attachments, with what was read from
 OPEN = "These attachments are also documents you may open with the tools, to see their pages as pictures: {ids}."
 IN_FORCE = "Contract papers held in more than one revision; the ones in force are:\n{names}\nOlder ones are left out of the library you see."
 #: COMPANY's answers to bidders beside the task, and how much of each.
-BID_ANSWERS = """COMPANY'S WRITTEN BID ANSWERS NEAREST THIS SUBJECT (chosen by code from the contract's record of clarifications, often in other words than the query's). Read each one to its answer. One on the same item or the same question is COMPANY's decision for this contract: open its page, name it in the letter with its number, and rest the decision on it. Leave out those about something else. They are not all the answers: search the record again in other words when a point is still open, and never write that no bid answer was found before you have done both.
+BID_ANSWERS = """COMPANY'S WRITTEN BID ANSWERS NEAREST THIS SUBJECT (chosen by code from the contract's record of clarifications, often in other words than the query's). Read each one to its answer. One that answers this question for this same item is COMPANY's decision, for the part it covers only, unless a later contract paper changes it or safety asks for more: open its page, name it in the letter with its number, and rest that part on it. One about another item, size, service or condition decides nothing here: leave it out, or give it one note where it points the other way. They are not all the answers: search the record again in other words when a point is still open, and never write that no bid answer was found before you have done both.
 {answers}"""
 BID_CHARS = 1200
 FACTS = "Noted for this project, not confirmed by COMPANY. Open the paper a line names, check it there, and never give a line as COMPANY's word:\n{facts}"
@@ -380,8 +380,9 @@ def writer_facts() -> tuple[str, ...]:
     return tuple(" ".join(x.split())[:500] for x in _local("writer_facts")[:12])
 
 
-def bid_answers(item: dict[str, Any], question: str, readable: frozenset[str], gate) -> str:
+def bid_answers(item: dict[str, Any], question: str, readable: frozenset[str], gate, may_open: frozenset[str]) -> str:
     """COMPANY's written answers to the bidders nearest this query, chosen by code (`technical_query_bid_answers`), each with the page to open.
+    `may_open`: the papers the session can open; no other is shown.
     Why (25 Dec 2026): 14 of 41 approved answers rest on one, and twice the session wrote that none was found; the words of the query are not the
     words of the record. A help: "" when the contract holds no record or it cannot be read (logged by its class)."""
     from . import technical_query_auto
@@ -390,7 +391,7 @@ def bid_answers(item: dict[str, Any], question: str, readable: frozenset[str], g
     from .technical_query_items import lead_of
 
     try:
-        contracts = sorted(gate.lets_out(frozenset(contracts_in_use(readable))))
+        contracts = sorted(gate.lets_out(frozenset(contracts_in_use(readable)) & may_open))
         with connect() as conn:
             found = B.nearest(conn, contracts, str(item.get("subject") or ""), lead_of(question), technical_query_auto.items_of_question(question) or [question])
         given = gate(frozenset(e["document_id"] for e in found)) if found else frozenset()
@@ -459,10 +460,10 @@ def written(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
     asked = f"{item.get('subject') or ''}\n{question}"
     own_number = f"{item.get('ref_type')}-{item.get('ref_number')}"
     earlier, examples = company_way_of_deciding.examples(asked, own_number, admin=access.is_admin(user_id), leave_out=company_way_of_deciding.numbers_in(item.get("subject") or ""))
-    whole = "\n\n".join(p for p in (company_way_of_deciding.WAY, earlier, task, bid_answers(item, question, scope.readable, gate), remark) if p)
     stop = threading.Event()
     shown, heard = _progress(query_id, stop, time.monotonic())
-    with shown():
+    with shown():  # the look through the bid answers too: a second press waits for it, and "being written" is said
+        whole = "\n\n".join(p for p in (company_way_of_deciding.WAY, earlier, task, bid_answers(item, question, scope.readable, gate, reader.ids), remark) if p)
         answer = run(BRIEF, whole, reader, step=STEP, feature=claude_host.TECHNICAL_QUERY, seconds=SECONDS, stop=stop, heard=heard)
     if answer.ended != claude_session.FINISHED:
         raise NotWritten(answer.ended)
