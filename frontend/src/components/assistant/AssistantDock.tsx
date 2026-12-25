@@ -19,8 +19,8 @@ import { LearnedList } from "./Learned";
 import { Listen, Microphone } from "./Voice";
 import { AssistantPapers, type FoundPapers, findPapers } from "./AssistantPapers";
 import { AssistantQueryCard, useOpenQuery } from "./AssistantQueryCard";
-import { AssistantMark, AssistantToday, useAssistantBrief } from "./AssistantToday";
-import { LONGEST, asksToOpen, cardAnswers, pageHelp, pageMeant, paperMeant, shortRef } from "./pages";
+import { AssistantHere, AssistantMark, AssistantToday, useAssistantBrief } from "./AssistantToday";
+import { LONGEST, asksToOpen, cardAnswers, onLetters, pageHelp, pageMeant, paperMeant, shortRef } from "./pages";
 import { useAssistantThread } from "./useAssistantThread";
 import "./assistant.css";
 import "./dock.css";
@@ -100,9 +100,12 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
   const insideFor = useRef<string | null>(null);
   const busy = Boolean(writing) || looking;
   const fresh = messages.length === 0 && !writing && asides.length === 0;
-  const brief = useAssistantBrief(open && technicalQueries && fresh && !queryId);
+  const letters = !queryId && onLetters(view, window.location.search);
+  const brief = useAssistantBrief(open && technicalQueries && fresh && !queryId, letters ? "letters" : view);
+  /** this page's own state: the contractor's questions then take one line */
+  const besidePage = brief?.here ?? null;
   const found = useAssistantFindings(open && technicalQueries && fresh && !queryId);
-  const help = pageHelp(view, titleForView(view).split(" · ")[0]);
+  const help = pageHelp(view, titleForView(view).split(" · ")[0], letters);
   const documentId = view === "documents" && recordId ? recordId : null;
   const documentName = useDocumentName(open ? documentId : null);
   /** the paper the person asked to be read, until they let it go or leave it; no paper is ever chosen for them */
@@ -191,6 +194,17 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
     </div>
   ));
 
+  // in the page that scrolls, never over it: on a low window they took half the panel (owner, 25 Dec 2026)
+  const ready = (
+    <div className="assistant-ready__list" role="group" aria-label="Ready questions">
+      {documentId && documentName && !reading && (
+        <button type="button" onClick={() => { const paper = { id: documentId, name: documentName }; setReading(paper); void send("Summarise this document", { paper }); }}>Summarise {documentName}</button>
+      )}
+      {(query ? ["What does the contract say about this?", "Which standard applies to this?"] : help.ask)
+        .map((q) => <button key={q} type="button" onClick={() => void send(q)}>{q}</button>)}
+    </div>
+  );
+
   return (
     <aside
       className="assistant-dock" aria-label="Assistant" hidden={!open} onClickCapture={follow}
@@ -207,9 +221,11 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
       <div ref={body} className="assistant-dock__body" onScroll={() => { if (below && !outOfSight()) { setBelow(false); unseen.current = null; } }}>
         {fresh && failed}
         {fresh && query && <AssistantQueryCard query={query} />}
-        {fresh && !queryId && brief && <AssistantToday brief={brief} limits onAsk={(q) => void send(q)} />}
-        {fresh && !queryId && found && <AssistantFindingsList found={found} onAsk={(q) => void send(q)} />}
+        {fresh && !queryId && brief && (besidePage ? <AssistantHere brief={brief} here={besidePage} onAsk={(q) => void send(q)} /> : <AssistantToday brief={brief} limits onAsk={(q) => void send(q)} />)}
+        {fresh && ready}
+        {fresh && !queryId && brief && !besidePage && found && <AssistantFindingsList found={found} onAsk={(q) => void send(q)} />}
         {fresh && !queryId && <LearnedList />}
+        {fresh && <p className="assistant-note">It opens pages and prepares answers. Approving and sending stay with you.</p>}
         {asidesAfter(0)}
         {messages.map((m, i) => {
           if (m.role === "user") return <div key={m.id} ref={i === messages.length - 2 && last?.after !== messages.length ? turn : undefined}><UserMessage message={m} /></div>;
@@ -242,15 +258,6 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
 
       <footer className="assistant-dock__foot">
         {below && <button type="button" className="assistant-below" onClick={() => { setBelow(false); (unseen.current ?? turn.current)?.scrollIntoView?.({ block: "start" }); unseen.current = null; }}>Your next answer is ready below ↓</button>}
-        {fresh && (
-          <div className="assistant-ready__list" role="group" aria-label="Ready questions">
-            {documentId && documentName && !reading && (
-              <button type="button" onClick={() => { const paper = { id: documentId, name: documentName }; setReading(paper); void send("Summarise this document", { paper }); }}>Summarise {documentName}</button>
-            )}
-            {(query ? ["What does the contract say about this?", "Which standard applies to this?"] : help.ask)
-              .map((q) => <button key={q} type="button" onClick={() => void send(q)}>{q}</button>)}
-          </div>
-        )}
         {reading && (
           <p className="assistant-reading">Answering only from <strong>{reading.name}</strong> <button type="button" onClick={() => setReading(null)}>Use everything again</button></p>
         )}
@@ -266,7 +273,6 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
           <button type="submit" disabled={!text.trim()}>{busy ? "Ask next" : "Ask"}</button>
         </form>
         {voiceNote && <p className="assistant-note" role="status">{voiceNote}</p>}
-        {fresh && <p className="assistant-note">It opens pages and prepares answers. Approving and sending stay with you.</p>}
       </footer>
     </aside>
   );

@@ -1,6 +1,6 @@
 """What the in-app assistant shows before anyone asks (owner, 24 Dec 2026).
 
-    GET /api/assistant/brief          {on, figures, first, first_ask, note, boundary}
+    GET /api/assistant/brief?page=    {on, figures, first, first_ask, note, boundary, here}
     GET /api/assistant/findings       {findings, boundary}: what the questions tell the business (`assistant_findings`)
     GET /api/assistant/queries/{id}   the open query: what it asks, where it stands, what is missing (`chat_queries.explain`)
 All three are worked out by code, use no AI and only read.
@@ -19,6 +19,7 @@ from .. import (
     assistant_findings,
     assistant_today,
     chat_queries,
+    chat_quick,
     schemas,
     technical_queries,
 )
@@ -43,6 +44,18 @@ class AssistantFigure(BaseModel):
     ask: str
 
 
+class AssistantPoint(BaseModel):
+    text: str
+    #: the page that shows it
+    to: str | None = None
+
+
+class AssistantHere(BaseModel):
+    title: str
+    head: str
+    points: list[AssistantPoint] = []
+
+
 class AssistantBriefOut(BaseModel):
     #: False: the app keeps no technical queries, so there is nothing to show
     on: bool
@@ -51,15 +64,17 @@ class AssistantBriefOut(BaseModel):
     first_ask: str | None = None
     note: str | None = None
     boundary: str | None = None
+    #: what stands on the page the person is on, where that page is not about the contractor's questions (`chat_quick.beside`)
+    here: AssistantHere | None = None
 
 
 @router.get("/api/assistant/brief", response_model=AssistantBriefOut, responses={**schemas.ERRORS_401})
-def assistant_brief(request: Request, scope: access.AccessScope = Depends(access.current_scope)):
+def assistant_brief(request: Request, page: str | None = None, scope: access.AccessScope = Depends(access.current_scope)):
     _require_identity_to_write(scope)  # signed in: the same 401 as everywhere
-    reject_unknown_params(request, set())
+    reject_unknown_params(request, {"page"})
     _tables()
     found = chat_queries.brief(user_id=scope.user_id, is_admin=scope.is_admin, readable=None if scope.unrestricted else scope.readable_with_attachments)
-    return {"on": found is not None, **(found or {})}
+    return {"on": found is not None, **(found or {}), "here": chat_quick.beside(page, scope) if found else None}
 
 
 class AssistantQueryLink(BaseModel):

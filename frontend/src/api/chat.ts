@@ -246,7 +246,7 @@ export const chatApi = {
   /** Which engines can answer a chat question, and which one answers by
    *  default. Says WHY one is unavailable; never carries a key. */
   /** What the assistant shows before anyone asks: counted by code, nothing is sent. */
-  assistantBrief: () => request<AssistantBrief>("/assistant/brief", undefined, hasArrayField("figures")),
+  assistantBrief: (page: string) => request<AssistantBrief>(`/assistant/brief?page=${encodeURIComponent(page)}`, undefined, hasArrayField("figures")),
   assistantFindings: () => request<AssistantFindings>("/assistant/findings", undefined, hasArrayField("findings")),
   assistantQuery: (id: string) => request<AssistantQuery>(`/assistant/queries/${encodeURIComponent(id)}`, undefined, hasArrayField("missing")),
   chatModels: () =>

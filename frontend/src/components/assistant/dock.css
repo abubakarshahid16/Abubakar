@@ -17,7 +17,7 @@ button.assistant-icon {
 .assistant-dock[hidden] { display: none; }
 .assistant-dock__head { display: flex; align-items: center; gap: var(--kit-space-2); padding: var(--kit-space-3) var(--kit-space-4); border-bottom: 1px solid var(--color-ink-700); }
 .assistant-dock__head > div { flex: 1 1 auto; min-width: 84px; }
-@media (max-width: 1300px) { .assistant-dock__head { gap: 6px; } .assistant-dock__head .assistant-mark { display: none; } }
+@media (max-width: 1500px) { .assistant-dock__head { gap: 6px; } .assistant-dock__head .assistant-mark { display: none; } }
 .assistant-dock__head .assistant-mark { width: 40px; height: 40px; border-radius: 12px; }
 .assistant-dock__name { margin: 0; font-size: var(--size-text, 16px); font-weight: 600; color: var(--color-slateish-100); }
 .assistant-dock__page { margin: 0; font-size: var(--size-note, 14px); color: var(--color-slateish-300); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -72,9 +72,10 @@ button.assistant-icon {
 .assistant-query [data-late] { color: var(--kit-late-fg); font-weight: 600; }
 .assistant-query small { font-size: inherit; color: var(--color-slateish-300); }
 
-@media (min-width: 1100px) { :root[data-assistant="open"] main#main { margin-inline-end: var(--assistant-width); } :root[data-assistant="open"] [data-testid="finished-review-notice"][data-placement="right"] { right: calc(var(--assistant-width) + 16px); bottom: 16px; } }
-/* the page keeps more room on a smaller screen, and its last row can be scrolled clear of the icon */
-@media (min-width: 561px) and (max-width: 1300px) { :root { --assistant-width: 400px; } }
+/* 1200 pixels leave the page at least 512; a smaller window keeps the page whole and the panel lies over it, the page dimmed (owner, 25 Dec 2026) */
+@media (min-width: 1200px) { :root[data-assistant="open"] main#main { margin-inline-end: var(--assistant-width); } :root[data-assistant="open"] [data-testid="finished-review-notice"][data-placement="right"] { right: calc(var(--assistant-width) + 16px); bottom: 16px; } }
+@media (min-width: 561px) and (max-width: 1500px) { :root { --assistant-width: 400px; } }
+@media (max-width: 1199px) { .assistant-dock { box-shadow: 0 0 0 100vmax rgb(0 0 0 / .45); } }
 /* a phone or a narrow window has no margin to stand in: a round button, and the page's last row can be scrolled clear of it */
 @media (max-width: 767px) {
   button.assistant-icon { top: auto; right: 14px; bottom: 14px; translate: none; width: auto; padding: 5px; border-right: 1px solid var(--kit-primary-bg); border-radius: 999px; }
@@ -84,9 +85,18 @@ button.assistant-icon {
   :root:has(.assistant-icon) main#main:not([class*="overflow-hidden"]) { padding-bottom: 96px; }
 }
 /* beside the panel an open query has the page to itself; its own "Back to the inbox" brings the list */
-@media (min-width: 1100px) and (max-width: 1700px) {
+@media (min-width: 1200px) and (max-width: 1700px) {
   :root[data-assistant="open"] [aria-labelledby="technical-queries-title"][class*="xl:grid-cols"] { grid-template-columns: minmax(0, 1fr); }
   :root[data-assistant="open"] [aria-labelledby="technical-queries-title"][class*="xl:grid-cols"] > section:first-of-type { display: none; }
 }
 @media print { .assistant-icon, .assistant-dock { display: none !important; } :root[data-assistant="open"] main#main { margin-inline-end: 0; } }
 .assistant-unread { margin: 0; padding: var(--kit-space-3); border: 1px solid var(--color-ink-600); border-radius: var(--kit-radius-lg); font-size: var(--size-list, 15px); line-height: 1.5; color: var(--color-slateish-100); }
+/* a low window: what to do first and all four numbers stand above the question box, none cut */
+@media (max-height: 760px) {
+  .assistant-dock .assistant-today { gap: var(--kit-space-3); }
+  .assistant-dock .assistant-lead, .assistant-dock .assistant-first__tag { display: none; }
+  .assistant-dock .assistant-first__words { font-size: var(--size-list, 15px); }
+  .assistant-dock button.assistant-first { gap: 4px; padding: 10px 14px; }
+  .assistant-dock button.assistant-figure { padding: 6px 12px; gap: 0; }
+  .assistant-dock .assistant-figure__number { font-size: 22px; }
+}

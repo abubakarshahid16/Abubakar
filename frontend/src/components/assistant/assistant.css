@@ -44,3 +44,5 @@
   .assistant-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .assistant-hello { font-size: 22px; }
 }
+.assistant-here__title { margin: 0 0 var(--kit-space-2); font-size: 14px; font-weight: 600; color: var(--color-slateish-300); }
+:root :is(main, .assistant-dock) button.assistant-first--line { justify-content: space-between; flex-wrap: nowrap; padding: 10px 14px; font-size: 15px; font-weight: 600; }

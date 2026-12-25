@@ -3379,6 +3379,8 @@ export interface AssistantBrief {
   first_ask: string | null;
   note: string | null;
   boundary: string | null;
+  /** the state of the page the person is on, where that page is not about the contractor's questions */
+  here?: { title: string; head: string; points: { text: string; to: string | null }[] } | null;
 }
 
 export interface AnalysisEvidence { n: number; name: string; quote: string; found: boolean; document_id?: string; page?: number | null; clause?: string; question?: { id: string; ref: string }; /** which words of a contractor question: only "asks" proves anything */ where?: "" | "asks" | "draft" | "record" }

@@ -421,6 +421,19 @@ def _library(asked: list[str], scope) -> dict:
     return {"head": head, "points": points}
 
 
+def beside(page: str | None, scope) -> dict | None:
+    """What the assistant opens with on a page that is not about the contractor's questions: the same words Chat answers with (None: any other page)."""
+    if page == "review":
+        title, part = "Reviews now", _reviews(scope)
+    elif page == "letters":
+        title, part = "Letters now", _letters(scope, inbox.today())
+    elif page in ("documents", "standards"):
+        title, part = f"Can the {page} be searched?", _library([page], scope)
+    else:
+        return None
+    return {"title": title, "head": part["head"], "points": part["points"]}
+
+
 def _today(queries: list) -> dict:
     """What waits for a person today, from the TQ and CFC page's own rows."""
     from . import chat_queries as Q

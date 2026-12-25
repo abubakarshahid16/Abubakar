@@ -7,17 +7,18 @@ import { useEffect, useState } from "react";
 
 import { api } from "../../api/client";
 import type { AssistantBrief } from "../../types/api";
+import { QuickAnswer } from "../chat/QuickAnswer";
 import "./assistant.css";
 
 /** What the assistant shows before anyone asks; null while it loads, when the app keeps no technical queries and when it cannot be read. */
-export function useAssistantBrief(on: boolean): AssistantBrief | null {
+export function useAssistantBrief(on: boolean, page = ""): AssistantBrief | null {
   const [brief, setBrief] = useState<AssistantBrief | null>(null);
   useEffect(() => {
     if (!on) { setBrief(null); return; }
     let gone = false;
-    void api.assistantBrief().then((r) => { if (!gone) setBrief(r.ok && r.data.on ? r.data : null); });
+    void api.assistantBrief(page).then((r) => { if (!gone) setBrief(r.ok && r.data.on ? r.data : null); });
     return () => { gone = true; };
-  }, [on]);
+  }, [on, page]);
   return brief;
 }
 
@@ -67,6 +68,26 @@ export function AssistantToday({ brief, onAsk, disabled, limits = false, now = n
       </div>
       {limits && brief.note && <p className="assistant-note">{brief.note}</p>}
       {limits && brief.boundary && <p className="assistant-note">{brief.boundary}</p>}
+    </section>
+  );
+}
+
+/** On a page about something else than the contractor's questions: that page's own state first, and what is overdue in one line (owner's screen of
+ *  the Reviews page, 25 Dec 2026). */
+export function AssistantHere({ brief, here, onAsk, now = new Date() }: { brief: AssistantBrief; here: NonNullable<AssistantBrief["here"]>; onAsk: (question: string) => void; now?: Date }) {
+  const { first, first_ask: firstAsk } = brief;
+  return (
+    <section className="assistant-today" aria-label="Your assistant">
+      <p className="assistant-hello" data-testid="chat-greeting">{greeting(now.getHours())}. I am your assistant.</p>
+      <div className="assistant-here">
+        <h2 className="assistant-here__title">{here.title}</h2>
+        <QuickAnswer quick={{ parts: [{ head: here.head, points: here.points }], next: null, how: [] }} />
+      </div>
+      {first && firstAsk && (
+        <button type="button" className="assistant-first assistant-first--line" onClick={() => onAsk(firstAsk)}>
+          <span>{first.split(". ")[0].replace(/\.$/, "")}</span>{" "}<span className="assistant-first__go">Show <span aria-hidden="true">→</span></span>
+        </button>
+      )}
     </section>
   );
 }

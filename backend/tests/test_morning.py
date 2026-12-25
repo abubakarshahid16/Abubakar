@@ -259,3 +259,20 @@ def test_not_connected_goes_away_by_itself_when_the_ai_is_back(monkeypatch, clie
     assistant_today.TODAY.failed = assistant_today.NOT_GIVEN
     morning.mend(datetime.now(UTC))
     assert assistant_today.TODAY.failed == assistant_today.NOT_GIVEN  # another fault is not hidden
+
+
+def test_an_absence_is_counted_from_its_own_start_and_hides_no_other_fault(monkeypatch, client, day):  # noqa: F811
+    away = [chat_model.APP_AWAY_WORDS]
+    monkeypatch.setattr(chat_model, "unavailable_words", lambda: away[0])
+    monkeypatch.setattr(morning, "_away_since", None)
+    monkeypatch.setattr(assistant_today.TODAY, "failed", None)
+    monkeypatch.setattr(morning, "_reading", lambda about, now: morning.SAME)
+    morning._away(assistant_today.TODAY, SEVEN)
+    away[0] = None
+    morning.mend(SEVEN)
+    away[0] = chat_model.APP_AWAY_WORDS
+    morning._away(assistant_today.TODAY, SEVEN + timedelta(days=1))
+    assert assistant_today.TODAY.failed is None  # a new absence, a minute old
+    assistant_today.TODAY.failed = assistant_today.NOT_GIVEN
+    morning._away(assistant_today.TODAY, SEVEN + timedelta(days=1, hours=1))
+    assert assistant_today.TODAY.failed == assistant_today.NOT_GIVEN
