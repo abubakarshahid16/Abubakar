@@ -591,7 +591,7 @@ def test_a_reply_on_record_is_neither_open_nor_late_and_every_count_names_it(tmp
     one = ask("status of TQ-9053")["answer"]
     assert "**reply on record**" in one and "A reply of 19 Dec 2026 is on record (invented register); the app did not send it. The app does not hold that reply." in one
     form = ask("status of TQ-9054")["answer"]
-    assert "stands in its form without a signature (invented form): nobody has said yet whether it went out." in form and "Next step: Say whether the reply in the form went out." in form
+    assert "stands in its form without a signature (invented form): nobody has said yet whether it went out." in form and "Next step: Compare it with COMPANY's text in the form." in form
     assert note in ask("how many TQs")["answer"] and ask("how many TQs")["answer"].startswith("**6 TQs**")
     assert note in chat_queries.brief(user_id="u1")["note"]
 

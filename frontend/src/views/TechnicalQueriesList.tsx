@@ -56,7 +56,7 @@ export function mailboxWords(words: string): { word: string; detail?: string } {
 /** The kind named in the address; one that no question has is not a filter. */
 const kindFromAddress = () => new URLSearchParams(window.location.search).get("kind");
 const kindOf = (item: TechnicalQuery): string => item.ref_type?.toUpperCase() || "other";
-const IN_SIGHT: readonly QuickView[] = ["due", "overdue", "waiting", "approved"]; // what a manager looks for; the rest is under Filters
+const IN_SIGHT: readonly QuickView[] = ["due", "overdue", "waiting", "compare", "held", "ready"]; // what a manager looks for; the rest is under Filters
 const FIRST_KINDS = ["TQ", "CFC"]; // then every other kind the questions have, those without one last
 
 export function TechnicalQueriesList(props: {
@@ -150,7 +150,7 @@ export function TechnicalQueriesList(props: {
       {props.loading ? <Small>Loading queries</Small> : <>
         {mixed ? <div role="group" aria-label="Show TQs or CFCs" className="kit-row kit-gap-2">
           {([[null, `All ${real.length}`], ...kinds.map((k) => [k, `${k === "other" ? "Other" : k} ${ofKind(k)}`])] as Array<[string | null, string]>).map(([k, words]) => (
-            <Button key={words} size="sm" variant={kind === k ? "primary" : "secondary"} aria-pressed={kind === k} onClick={() => setKind(k)}>{words}</Button>))}
+            <Button key={words} size="sm" variant={kind === k && !(k === null && quick) ? "primary" : "secondary"} aria-pressed={kind === k && !(k === null && quick)} onClick={() => { setKind(k); if (k === null) props.onQuick(null); }}>{words}</Button>))}
         </div> : null}
         {/* A FEW BY SIGHT, THE REST BEHIND "FILTERS" (owner, 25 Dec 2026: the rows of counters were confusing): the work that waits; every other
             figure is one press away, and a filter that is on always stays in sight */}
