@@ -33,7 +33,7 @@ export const firstSentence = (text: string) => /^.+?[.!?](?=\s+[A-Z]|$)/.exec(te
 const openWords = (name: string) => { const w = paperWord(name); return /^Letter L-\S+$/.test(w) ? `Open letter ${w.slice(7)}` : /^Letters /.test(w) ? "Open the letters" : "Open the paper"; };
 
 /** The letter a text names: "L-74" and "L-00074" are the same one, "SAES-L-100" is a standard. */
-const letterIn = (text: string | null | undefined) => /(?<!SAES-)\bL-0*(\d+)\b/i.exec(text ?? "")?.[1];
+const letterIn = (text: string | null | undefined) => /(?<!\bSA[A-Z]{2,3}-)\bL-0*(\d+)\b/i.exec(text ?? "")?.[1];
 
 /** One button for the paper or question it is about first; the others as links. A point about a letter opens that letter, whatever questions it
  *  rests on too; when the letter is not among its papers, the button opens the letters. */

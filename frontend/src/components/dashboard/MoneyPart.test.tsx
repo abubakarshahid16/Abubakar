@@ -157,6 +157,6 @@ describe("the button of a point about a letter", () => {
     expect(act.rest).toHaveLength(2);
   });
   it("stays the question where no letter is named, also beside a standard's number", () => {
-    expect(actOn(card("Follow SAES-L-100", ["INV-L-00074.pdf"]), vi.fn()).go).toBe("Open TQ-5");
+    for (const standard of ["SAES-L-100", "SATIP-L-350-01", "SAIC-L-2007"]) expect(actOn(card(`Follow ${standard}`, ["INV-L-00074.pdf"]), vi.fn()).go).toBe("Open TQ-5");
   });
 });

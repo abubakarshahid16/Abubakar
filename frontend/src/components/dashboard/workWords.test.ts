@@ -92,9 +92,9 @@ describe("a line of the board", () => {
     expect(calm.map((t) => t.kind.id).slice(0, 2)).toEqual(["CFC", "letter"]);
     expect([calm[1]!.ask, calm[1]!.when]).toEqual(["Answer 1 contractor letter", undefined]);
     const both = things({ answer_wanted: 5, answer_late: 2, answer_written: 3, answer_written_late: 3 })[0]!;
-    expect(both).toMatchObject({ when: "5 late", advice: "sign and send the written replies to 3 letters first: that clears the most in the least time. Then the late ones. What speaks of money or the contract goes to the contract person." });
+    expect(both).toMatchObject({ when: "5 late", advice: "sign and send the written replies to 3 letters first: that is the quickest to clear. Then the late ones. What speaks of money or the contract goes to the contract person." });
     expect(both.stake).toContain("3 more have a written reply that is not sent.");
-    expect(things({ answer_wanted: 0, answer_written: 1, answer_written_late: 1 })[0]).toMatchObject({ ask: "Sign and send the written replies to 1 letter", when: "1 late", go: "Open the letter" });
+    expect(things({ answer_wanted: 0, answer_written: 1, answer_written_late: 1 })[0]).toMatchObject({ ask: "Sign and send the written reply to 1 letter", when: "1 late", go: "Open the letter" });
     expect([quickest(work(letter({ answer_written: 3 }))), quickest(work(letter({})))]).toEqual(["sign and send the written replies to 3 letters", undefined]);
     for (const none of [{ answer_wanted: 0 }, {}]) expect(things(none).some((t) => t.kind.id === "letter")).toBe(false);
   });
