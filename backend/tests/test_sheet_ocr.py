@@ -605,7 +605,17 @@ def test_a_half_that_ends_before_the_edge_is_known_as_cut():
     import numpy as np
 
     page = np.full((1000, 1000), 255, np.uint8)
-    for end, cut in ((999, True), (987, True), (970, False)):
+    for end, cut, near in ((999, True, True), (987, False, True), (970, False, False)):
         found = SimpleNamespace(txts=["ALL LEVELS SHALL"], scores=[0.99], boxes=[[(600, 100), (end, 100), (end, 130), (600, 130)]])
         [line] = sheet_ocr._read_part(lambda _p, found=found: found, page, (0, 0), (5000, 1000), (False,))
-        assert line.cut is cut
+        assert (line.cut, line.near) == (cut, near)
+
+
+def test_a_half_near_the_edge_is_joined_but_a_whole_tag_there_keeps_its_rank():
+    """Review of 25 Dec 2026: ranked behind every line that no edge cuts, a right number at 0.96 lost to a wrong one at 0.93."""
+    first = Line("ALL LEVELS SHALL BE CHEC", 0.99, (600, 100, 987, 130), near=True)
+    last = Line("BE CHECKED AT SITE", 0.99, (900, 100, 1200, 130), near=True)
+    assert [f.text for f in sheet_ocr._once([first, last])] == ["ALL LEVELS SHALL BE CHECKED AT SITE"]
+    right = Line("88599", 0.96, (100, 910, 125, 994), turned=True, near=True)
+    wrong = Line("66988", 0.93, (100, 910, 125, 995), turned=True)
+    assert [f.text for f in sheet_ocr._once([wrong, right])] == ["88599"]

@@ -68,8 +68,9 @@ BESIDE = 0.70
 WATERMARK = 2.5
 #: A wide sheet is told field by field, this many dots wide.
 FIELD = 2000
-#: A line that ends this near (dots) to a part's edge may be cut there: the detector's box stops 5 to 13 dots before the edge itself.
-_EDGE = 20
+#: A line that ends this near (dots) to a part's edge is cut there. Within `_NEAR` it may be (the detector's box stops 5 to 13 dots before
+#: the edge): such a half is joined with its other half, but keeps its rank beside other readings, since it may as well be whole.
+_EDGE, _NEAR = 4, 20
 
 
 class Line(NamedTuple):
@@ -78,6 +79,7 @@ class Line(NamedTuple):
     box: tuple[float, float, float, float]
     turned: bool = False
     cut: bool = False
+    near: bool = False  # may be cut: it ends near the edge
     said: bool = False  # the text layer has words at this place
 
 
@@ -274,8 +276,8 @@ def _join_cut(found: list[Line], again=None, apart: set | None = None) -> list[L
     """The halves of each cut line as one line. `again(box, turned)` reads a place in one piece: asked where two halves stand and their
     letters do not say how they belong together. Without an answer both halves stay, and `apart` says so."""
     whole, cut = (
-        [f for f in found if not f.cut],
-        sorted((f for f in found if f.cut), key=_along),
+        [f for f in found if not (f.cut or f.near)],
+        sorted((f for f in found if f.cut or f.near), key=_along),
     )
     done: list[Line] = []
     for (
@@ -354,11 +356,12 @@ def _read_part(
             if score < SURE or not str(text).strip():
                 continue
             x0, y0, x1, y1 = _box(points, turned, high)
-            cut = (
-                (x0 < _EDGE and left > 0)
-                or (y0 < _EDGE and top > 0)
-                or (x1 > wide - _EDGE and left + wide < whole[0] - 1)
-                or (y1 > high - _EDGE and top + high < whole[1] - 1)
+            cut, near = (
+                (x0 < edge and left > 0)
+                or (y0 < edge and top > 0)
+                or (x1 > wide - edge and left + wide < whole[0] - 1)
+                or (y1 > high - edge and top + high < whole[1] - 1)
+                for edge in (_EDGE, _NEAR)
             )
             out.append(
                 Line(
@@ -367,6 +370,7 @@ def _read_part(
                     (x0 + left, y0 + top, x1 + left, y1 + top),
                     turned,
                     cut,
+                    near,
                 )
             )
     return out
