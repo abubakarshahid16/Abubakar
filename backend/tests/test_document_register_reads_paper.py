@@ -360,3 +360,40 @@ def test_a_list_answers_each_reader_the_same_whoever_asked_first(role):
 def test_many_small_changes_are_not_one_changed_name():
     text = " ".join(f"ask the coordinator about part {w}" for w in BASE.split()[:7])
     assert N.relation([_paper(text), _paper(text.replace("coordinator", "manager"))])[0] == "look"
+
+
+def test_the_contract_s_list_gives_the_discipline_of_a_paper():
+    rows = "DISCIPLINE\nDeliverable Title\nDocument Reference\n" + "".join(
+        f"{'Process (Example Firm)' if i % 2 else 'PROCESS'}\nWIDGET SHEET {i}\n{_n('SP', i)}\n" for i in range(1, 9)) + f"One Line Only\n{_n('SP', 9)}\n"
+    got = X.merge([("a", 1, rows)])
+    assert {X.lookup(got, _n("SP", i))[3] for i in range(1, 9)} == {"Process"}
+    assert X.lookup(got, _n("SP", 9))[3] is None  # a title alone is no group
+    other = rows.replace("Process (Example Firm)", "Civil").replace("PROCESS", "Civil")
+    assert X.lookup(X.merge([("a", 1, rows), ("b", 1, other)]), _n("SP", 1))[3] is None  # two lists disagree: neither is taken
+    row = shown.read(f"{_n('SP', 1)}_00.pdf", [(1, "")], X.lookup(got, _n("SP", 1)))
+    assert row["discipline"][0] == "Process" and "document list, page 1" in row["discipline"][1]
+
+
+INDEX = "Index\nDiscipline\nDrawing number\nTitle\nRevision\n" + "".join(f"Civil\n{_n('DW', i, '-001')}\nWIDGET PLAN\nPART {i}\n0{i}\n" for i in range(1, 8))
+
+
+def test_an_index_with_disciplines_and_revisions():
+    got = X.merge([("a", 3, INDEX)])
+    assert X.lookup(got, _n("DW", 2, "-001")) == ("WIDGET PLAN PART 2", "a", 3, "Civil", ("02", 3))
+    older = shown.read(f"{_n('DW', 2, '-001')}_01.pdf", [(1, "")], X.lookup(got, _n("DW", 2, "-001")))
+    assert older["revision"][0] == "01" and "page 3, names revision 02" in older["revision"][1]
+    for held in ("02", "03"):
+        same = shown.read(f"{_n('DW', 2, '-001')}_{held}.pdf", [(1, "")], X.lookup(got, _n("DW", 2, "-001")))
+        assert same["revision"][0] == held and "names revision" not in same["revision"][1]
+    whole = X.merge([("a", 3, INDEX.replace("-001\n", "\n"))])
+    assert X.lookup(whole, _n("DW", 2, "-001"))[4] is None  # the drawing's revision is not its sheet's
+
+
+@pytest.mark.parametrize(("name", "number", "revision"), [
+    ("999999X-1234-DW-1960_0852-001_01.pdf", "999999X-1234-DW-1960-0852-001", "01"),
+    ("999999X-1234-DW-1402-2060_02.pdf", "999999X-1234-DW-1402-2060", "02"),
+    ("999999X-1234-DW-1402_02.pdf", "999999X-1234-DW-1402", "02"),
+    ("999999X-1234-DW-1402-2024_02.pdf", None, None),  # it may be a year
+])
+def test_a_drawing_s_number_from_its_file_name(name, number, revision):
+    assert (shown.name_number(name), shown.name_revision(name)) == (number, revision)
