@@ -102,6 +102,8 @@ describe("the names of papers on a card", () => {
     ["PUMP-L-101 line list, page 1", 1, "PUMP-L-101 line list, page 1"],
     ["CFC-57_Rev A, page 1", 1, "CFC-57_Rev A, page 1"],
     ["ASTM_A_105_Forgings, page 2", 2, "ASTM_A_105_Forgings, page 2"],
+    ["PRO_DOC-123456C-0000-CN-0001-0001_Rev 07", null, "PRO_DOC-123456C-0000-CN-0001-0001_Rev 07"],
+    ["API_DOC-610_Pumps", null, "API_DOC-610_Pumps"],
     ["XYZ-CFC_57_Valves", null, "XYZ-CFC_57_Valves"],
     ["SAES_L_310_Invented title", null, "SAES_L_310_Invented title"],
     ["Procedure for welding, painting, page 3", 3, "Procedure for welding, painting, page 3"],
