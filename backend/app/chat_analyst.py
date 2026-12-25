@@ -496,21 +496,23 @@ def _letters(user_id: str | None, is_admin: bool, allowed: frozenset[str], attac
     try:
         rows = letters.overview(scope, inbox.today())["rows"]
         shown = rows[:LETTERS_MOST]
-        may_go = frozenset(reader._may_go({r["document_id"] for r in shown if r["document_id"]}))
+        may_go = frozenset(reader._may_go({d for r in shown for d in (r["document_id"], r["read_from"]) if d}))
         lines, own = [], {}
         for r in shown:
             paper, late, ref = r["document_id"], r["days_late"], " ".join(r["reference"].split())
             # words from a file are given only when that file may go; words from the log only when no file of the letter is held at all
-            open_ = paper in may_go if paper else bool(r["in_log"]) and not r["with_question"]
+            open_ = (r["read_from"] or paper) in may_go if r["read_from"] or paper else bool(r["in_log"]) and not r["with_question"]
+            late = late if open_ else 0  # it would give away the date it is counted from
             dated, due = (r["dated"], None if r["due_doubt"] else r["due"]) if open_ else (None, None)
             parts = [ref, "from us" if r["side"] == letters.OUT else "from the contractor" if r["side"] else "sender not known", dated or "", _cut(r["subject"] or "", 140) if open_ else "", r["state"] or "",
                      f"answer due {due}" if due else "", f"{late} day{'' if late == 1 else 's'} late" if late else "",
                      "answered by " + ", ".join(f"{x['reference']}{' (' + x['step'] + ')' if x['step'] else ''}" for x in r["replies"][:3]) if r["replies"] else "",
-                     f"paper {paper}" if paper and open_ else "its paper is not in the library" if open_ else "its words may not be used here"]  # fmt: skip
+                     f"paper {paper}" if open_ and paper in may_go else "its paper is not in the library" if open_ else "its words may not be used here"]  # fmt: skip
             lines.append(" | ".join(" ".join(p.split()) for p in parts if p))
             days = [date.fromisoformat(d) for d in (dated, due) if d]
             figures = frozenset(float(n) for n in (*(x for d in days for x in (d.day, d.year)), late) if n)
-            for name in {ref.lower(), *(m.group().lower() for m in [re.search(r"[A-Za-z]+-\d+(?:-\d+)?$", ref)] if m)}:
+            short = re.search(r"[A-Za-z]+-\d+(?:-\d+)?$", ref)  # "L-00038", and "L-38" as people say it
+            for name in {ref.lower(), *((short.group().lower(), re.sub(r"-0+(?=\d)", "-", short.group().lower(), count=1)) if short else ())}:
                 own[name] = own.get(name, frozenset()) | figures
         if len(rows) > len(shown):
             lines.append("(older letters are left out)")

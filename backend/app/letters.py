@@ -465,7 +465,7 @@ def _read_all(conn, scope: access.AccessScope):
             and _same(files[x]["subject"]) != _same(facts["subject"])
         ):
             twice.add(x)
-        files.setdefault(x, facts)
+        files.setdefault(x, facts | {"read_from": r["document_id"]})
     held = {r["letter"] for r, _ in rows}
     # a number in a file's name alone is no letter yet; a paper the app has still to read is only counted
     read = {r["letter"] for r, _ in rows if r["reader"]}
@@ -631,6 +631,8 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
                 "days_late": max(late, 0),
                 "replies": replies,
                 "document_id": _open(papers.get(x)) if x in seen else None,
+                # the copy its subject and dates were read from: of two copies it can be the other one
+                "read_from": facts.get("read_from") if x in seen else None,
                 # its file is only an attachment of a question so far: read, but no paper of the library with a page of its own
                 "with_question": x in seen
                 and bool(papers.get(x))
