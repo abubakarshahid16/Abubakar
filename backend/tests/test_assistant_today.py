@@ -51,6 +51,7 @@ def client():
 
 def says(monkeypatch, said=None, **over):
     """The analyst with a stand-in session in place of Claude's."""
+    monkeypatch.setattr(assistant_today.chat_model, "unavailable_words", lambda: None)
     monkeypatch.setattr(chat_analyst, "answer", lambda typed, **kw: ask(said or SAID_TODAY, answer=REAL, user_id=kw["user_id"], is_admin=kw["is_admin"], allowed=frozenset({"spec"}), **over))
 
 
@@ -59,6 +60,15 @@ def press(client):
     if assistant_today.TODAY.running:
         assistant_today.TODAY.running.join(20)
     return body
+
+
+def test_t1_claude_away_is_said_at_once(monkeypatch, client):
+    says(monkeypatch)
+    monkeypatch.setattr(assistant_today.chat_model, "unavailable_words", lambda: assistant_today.chat_model.APP_AWAY_WORDS)
+    monkeypatch.setattr(assistant_today.chat, "ask", lambda *a, **k: 1 / 0)
+    press(client)
+    got = client.get("/api/assistant/today").json()
+    assert got["state"] == "failed" and got["note"] == assistant_today.AWAY
 
 
 def test_t1_one_press_one_answer(monkeypatch, client):
@@ -142,6 +152,7 @@ def test_t5_a_paper_taken_away_hides_it(monkeypatch, client):
 
 
 def test_t5_a_fault_is_said_and_the_next_press_works(monkeypatch, client):
+    monkeypatch.setattr(assistant_today.chat_model, "unavailable_words", lambda: None)
     monkeypatch.setattr(assistant_today.chat, "ask", lambda *a, **k: 1 / 0)
     press(client)
     time.sleep(0)

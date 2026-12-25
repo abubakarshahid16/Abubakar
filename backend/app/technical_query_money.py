@@ -25,6 +25,14 @@ _SPEAKS = re.compile(
 )  # fmt: skip
 
 
+#: The form's own print, wherever a line breaks: its boxes "COST IMPACT Yes No N/A" (the tick is a mark the text does not hold) and its note on
+#: what a query with an impact leads to.
+_PRINT = re.compile(
+    r"(?i)(?<!with )\b(?:schedule|cost|time)(?:\s*(?:/|and|&)\s*(?:schedule|cost|time))?\s+impact\s*[:?]?(?:[\s/|\u2610-\u2612\[\]()xX]*\b(?:yes|no|n/?a)\b)+"
+    r"|\b(?:note\s*\d*\s*:?\s*)?if this (?:tq|cfc|technical query|query|clarification)\b[^.]{0,400}(?:\.|$)"
+)
+
+
 def _line(text: str) -> str:
     return " ".join(re.sub(r"\d+", "", text).lower().split())
 
@@ -57,6 +65,7 @@ def spoken(rows: list[dict]) -> tuple[dict[str, str], set[str]]:
     many, out = _many(len(forms)), {}
     for q, lines in forms.items():
         text = " ".join(" ".join(n for n in lines if stands_on[_line(n)] < many).split())
+        text = " ".join(_PRINT.sub(" ", text).split())
         places: list[str] = []
         end = 0
         for m in _SPEAKS.finditer(text):

@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from . import chat, chat_analyst, claude_session
+from . import chat, chat_analyst, chat_model, claude_session
 from .access import AccessScope
 from .db import connect
 
@@ -27,6 +27,7 @@ QUESTION = "What should I decide today, and why?"
 TITLE = "What to decide today"
 TABLE = "assistant_today"
 NOT_GIVEN = "Claude could not answer this now. The counted figures still stand. Try again later."
+AWAY = "Claude is not connected to the app now, so nobody was asked. Ask an administrator to connect it, then try again."
 CHANGED = "A question changed since this was written, so part of it is left out. Ask again for a new answer."
 
 #: One at a time for the whole app, however many people press.
@@ -88,6 +89,9 @@ def start(scope: AccessScope, about: Fixed = TODAY) -> None:
 
 
 def _ask(scope: AccessScope, about: Fixed) -> None:
+    if chat_model.unavailable_words() == chat_model.APP_AWAY_WORDS:  # said at once: the ways below would search for a minute first
+        about.failed = AWAY
+        return
     with _turn:
         _ask_now(scope, about)
 

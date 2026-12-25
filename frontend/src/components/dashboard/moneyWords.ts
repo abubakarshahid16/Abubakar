@@ -22,7 +22,7 @@ export const heldUse = (id: string, percent: number, gone: string[]) => `${HELD[
 
 const DAYS: Record<string, { name: string; words: (passed: boolean) => string }> = {
   conflicts: { name: "Conflicts in the design papers", words: (passed) => (passed ? "The days for the contractor to report conflicts in our design papers are over. Ask the contract person what this means for a conflict reported now." : "Until this day the contractor can report conflicts in the design papers it got from us. Ask the contract person before a change is agreed.") },
-  damages: { name: "Price cut if not ready for start-up tests", words: (passed) => (passed ? "Since this day each week of delay can cut the price." : "From this day each week of delay cuts the price.") },
+  damages: { name: "Price cut if not ready for start-up tests", words: (passed) => (passed ? "This was the last day on time. Each week of delay since then can cut the price." : "This is the last day on time. After it, each week of delay cuts the price.") },
   completion: { name: "Finish of the whole work", words: () => "The contract\u2019s day for finishing everything." },
 };
 export const dayName = (id: string) => DAYS[id]?.name ?? id;
@@ -38,7 +38,7 @@ export const limitWords = (id: string, days: number) => LIMITS[id]?.(days) ?? ""
 
 export const moneyTitle = (t: MoneyTerms) => `What the contract lets us ask for (price ${dollars(t.price_usd)})`;
 export const lateTitle = (t: NonNullable<MoneyTerms["late"]>) => `Not ready for start-up tests on time: a price cut of at most ${dollars(t.cap_usd)}`;
-export const lateNote = (t: NonNullable<MoneyTerms["late"]>) => `An estimate in whole weeks, on the original price${t.from_day ? `, from ${year(t.from_day)}` : ""}. The cut stops growing in week ${t.cap_week}, so settle a slipping plan long before. The contract does not say how part of a week counts. Ask the contract person what else we could claim.`;
+export const lateNote = (t: NonNullable<MoneyTerms["late"]>) => `An estimate in whole weeks, on the original price${t.from_day ? `, after ${year(t.from_day)}` : ""}. The cut stops growing in week ${t.cap_week}, so settle a slipping plan long before. The contract does not say how part of a week counts. Ask the contract person what else we could claim.`;
 /** Why the cut is not shown though the price is. */
 export const NO_LATE = "The price cut for a late plant is not shown: the app could not prove every weekly rate and the limit on their pages.";
 
@@ -53,7 +53,7 @@ export function moneyLead(t: MoneyTerms): string {
   const next = t.days.find((d) => d.left >= 0);
   return [t.late ? `If the plant is not ready for start-up tests on time, the price is cut by at most ${dollars(t.late.cap_usd)}.` : `The contract is worth ${dollars(t.price_usd)}.`, next ? `The next money date is ${dayWhen(next.day, next.left)}: ${NEXT[next.id] ?? dayName(next.id)}.` : ""].filter(Boolean).join(" ");
 }
-const NEXT: Record<string, string> = { conflicts: "the last day in the contract for the contractor to report conflicts in our design papers", damages: "from then on a late plant cuts the price", completion: "everything must be finished" };
+const NEXT: Record<string, string> = { conflicts: "the last day in the contract for the contractor to report conflicts in our design papers", damages: "the last day on time for start-up tests", completion: "everything must be finished" };
 const exact = (usd: number) => usd.toLocaleString("en-US", { maximumFractionDigits: 0 });
 const pct = (n: number) => `${+n.toFixed(4)}%`;
 /** The rows a reader can work out again on paper; the last one says that the limit stopped it. */

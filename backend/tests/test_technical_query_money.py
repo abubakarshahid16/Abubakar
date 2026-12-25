@@ -24,6 +24,13 @@ def test_the_contractors_words_are_found_across_lines_and_printed_ones_are_not()
     assert "Change with Cost Impact" in found["q1"] and "extra cost" not in found["q1"] and "outside the scope of the package" in found["q3"] and not begun
 
 
+def test_the_forms_boxes_and_its_note_are_no_contractors_words():
+    printed = "SCHEDULE IMPACT\nYes\nNo\nN/A\nCOST IMPACT: Yes No N/A\nPrepared by Note: If this TQ results in schedule/cost impact, a Change Order is agreed by the parties to the contract."
+    assert technical_query_money.spoken([row(1, printed), row(2, "SCHEDULE IMPACT Yes COST IMPACT Yes")])[0] == {}
+    found, _begun = technical_query_money.spoken([row(1, f"This is a Change with Cost Impact for us.\n{printed}")])
+    assert "Change with Cost Impact for us." in found["q1"] and "Yes" not in found["q1"]
+
+
 def test_companys_words_are_never_given():
     text = "CONTRACTOR QUERY\nPlease confirm the widget.\nCOMPANY EVALUATION OF THE CONFLICT FINDING CLARIFICATION\nCOMPANY sees no cost impact.\nCOMPANY RESOLUTION/INSTRUCTION TO PROCEED ACCORDING TO EVALUATION\nProceed without extension of time."
     assert technical_query_money.spoken([row(1, text)]) == ({}, {"q1"})

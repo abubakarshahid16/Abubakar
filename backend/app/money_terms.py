@@ -35,7 +35,7 @@ QUESTION = (
     "A design note or an answer to a bidder may already have settled who pays: look for it, and say what it says.\n"
     "Here a card's text may have 45 words: what the contractor wants, what our papers say about it, what we do now and by when, and whether an answer of ours is on record. "
     "Name the question, or the letter with its number and date. When a letter asks us to confirm something, warn before a quick yes that gives our position away. "
-    "If the paper does not give a date, say so; do not work out a legal deadline. A printed footnote of a form that speaks of cost is no claim. "
+    "If the paper does not give a date, say so; do not work out a legal deadline. Where a letter of ours sets a number of days, give the date it comes to, and say when it has passed. Waiting costs time: when a question's form says that waiting for our answer delays the project, one card names those questions, how many days each waits and what holds the answer up. What our contract position should be is for the contract person: word a contract point as what to check, to ask or not to confirm yet, never as a refusal or a consent. A printed footnote of a form that speaks of cost is no claim. "
     "A draft of ours proves no saving, and a draft that says there is no cost is no saving. A saving is ours to claim only when a paper says so; otherwise say what to ask the contractor. "
     "Give a sum only when a paper states it. In each card's tag give the role that acts, and rest each card on the letter, question or clause it comes from. Give no chart."
 )
@@ -293,7 +293,7 @@ def known(scope: AccessScope) -> tuple[str, frozenset[str]]:
     got = terms(scope, today())
     if got is None:
         return "", frozenset()
-    names = {"conflicts": "last day for the contractor to report conflicts in our design papers", "damages": "from this day a late plant costs the contractor money", "completion": "everything must be finished",
+    names = {"conflicts": "last day for the contractor to report conflicts in our design papers", "damages": "the last day on time for start-up tests; after it a late plant costs the contractor money", "completion": "everything must be finished",
              "claim_notice": "days for the contractor's written notice of a claim", "claim_details": "days for the details of a claim, after we receive the notice"}  # fmt: skip
     # a day is counted from the start, which stands in a paper of its own
     said = [(f"- {d['day']}: {names[d['id']]}", d["at"], {d["at"]["document_id"], got["start"]["at"]["document_id"]}) for d in got["days"]] + [(f"- {n['days']} {names[n['id']]}", n["at"], {n["at"]["document_id"]}) for n in got["limits"]]
