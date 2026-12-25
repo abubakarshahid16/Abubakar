@@ -151,6 +151,23 @@ def _on_page(quote: str, text: str) -> bool:
     return bool(re.search(rf"(?<!\d)(?<!\d[.,]){spaced}(?!\d|[.,]\d)", text, re.I))
 
 
+def unfilled(document_id: str, quote: str, price: float) -> bool:
+    """Does this paper hold the sentence that gives the price in another copy, but not its sum on any page? The sentence is known by its first words,
+    before any figure in digits or in words."""
+    words = re.findall(r"[a-z]+|\d", _plain(quote))
+    start = []
+    for w in words:
+        if w.isdigit() or w in ("us", "usd", "united", "hundred", "million", "thousand") or re.fullmatch(_COUNT, w):
+            break
+        start.append(w)
+    if len(start) < 4:
+        return False
+    with connect() as conn:
+        rows = conn.execute("SELECT p.text, o.text AS scanned FROM pages p LEFT JOIN page_ocr o ON o.document_id=p.document_id AND o.page_no=p.page_no AND o.error IS NULL WHERE p.document_id=?", (document_id,)).fetchall()
+    text = _plain(" ".join((r["text"] or "").strip() or r["scanned"] or "" for r in rows))
+    return bool(re.search(r"\b" + r"[^a-z\d]+".join(start) + r"\b", text)) and not re.search(rf"(?<!\d){price:.0f}(?!\d)", text)
+
+
 def _figure(key: str, value: Any) -> bool:
     """Is this a value the term can have at all?"""
     if key == "start":

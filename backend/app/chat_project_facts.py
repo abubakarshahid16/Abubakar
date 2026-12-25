@@ -314,8 +314,8 @@ def notices(turn: TurnFacts, answer_text: str | None) -> list[str]:
     the person may read that were not sent to the Claude API (counted). Facts of scopes the person may not read: nothing at all."""
     out: list[str] = []
     if turn.lane == LANE_API and turn.facts:
-        out.append(f"{len(turn.facts)} project fact(s) entered by people were not given to Claude for this answer: on Claude they are "
-                   "used only through the Claude app on this computer with no document picked; the local model always uses them.")
+        n = len(turn.facts)
+        out.append(f"{n} project date{'' if n == 1 else 's'} or fact{'' if n == 1 else 's'} that people typed into the app {'was' if n == 1 else 'were'} not used for this answer.")
         return out
     if not (turn.given and turn.sent):
         return out  # nothing went into a prompt: nothing is said (and nothing about facts the person may not read, ever)

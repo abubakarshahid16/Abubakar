@@ -15,6 +15,7 @@ import contextlib
 import json
 import threading
 import re
+from datetime import date
 
 import pytest
 
@@ -739,6 +740,46 @@ def _letter(reference, **kw):
 
     return {"reference": reference, "side": "in", "dated": "2026-12-18", "subject": "Survey start", "state": letters.OPEN, "due": None, "due_doubt": False, "days_late": 0,
             "replies": [], "document_id": None, "read_from": None, "with_question": False, "in_log": True} | kw  # fmt: skip
+
+
+@pytest.mark.parametrize("by, told", (
+    ("3 December 2026 (already passed)", "today, 25 December 2026: the day asked for, 3 December 2026, has passed"), ("2026-12-24", "today, 25 December 2026: the day asked for, 24 December 2026, has passed"),
+    ("Dec 3rd, 2026", "Dec 3rd, 2026"), ("3rd Dec. 2026", "today, 25 December 2026: the day asked for, 3 December 2026, has passed"), ("25 December 2026", "25 December 2026"), ("9 January", "9 January"), ("", ""), ("today", "today, 25 December 2026"),
+    ("30 days after 3 December 2026", "30 days after 3 December 2026"), ("3 December 2026 or 5 January 2027", "3 December 2026 or 5 January 2027"), ("31 February 2026", "31 February 2026"),
+))  # fmt: skip
+def test_a_day_that_has_passed_is_never_the_day_to_act_by(monkeypatch, by, told):
+    monkeypatch.setattr(chat_analyst.inbox, "today", lambda: date(2026, 12, 25))
+    assert ask({"decide": {"what": "Answer the letter.", "by": by}})["analysis"]["decide"]["by"] == told
+
+
+@pytest.mark.parametrize("what, why, added", (
+    ("Answer INV-L-00038 in writing.", "Most money.", True), ("Answer L-38 in writing.", "", True), ("Answer L-00029 first.", "It waits longest.", False), ("Answer L-38.", "Most at risk; the one waiting longest is L-29.", False),
+    ("Approve the pump.", "It is late.", False), ("Answer L-00050.", "A drawing.", False),
+))  # fmt: skip
+def test_another_letter_on_money_is_first_only_with_the_longest_waiting_beside_it(monkeypatch, what, why, added):
+    """One rule for the Dashboard, the Letters page and the assistant (live, 25 Dec 2026: three pages named three letters as the first)."""
+    from app import letters
+
+    rows = [_letter("INV-L-00050", days_late=90, kind="technical"), _letter("INV-L-00038", days_late=22, kind="contract"), _letter("INV-L-00030", days_late=26, due="2026-11-29", kind="contract"),
+            _letter("INV-L-00029", days_late=26, due="2026-11-28", kind="contract"), _letter("INV-L-00020", days_late=99, state=letters.WRITTEN, kind="contract"), _letter("INV-L-00021", side=letters.OUT, days_late=99, kind="contract")]  # fmt: skip
+    monkeypatch.setattr(letters, "overview", lambda scope, today: {"rows": rows})
+    seen: list = []
+    out = ask({"decide": {"what": what, "why": why}}, seen=seen)["analysis"]
+    line = "The letter on contract or money that waits longest is L-00029."
+    assert (line in out["decide"]["why"]) == added and why in out["decide"]["why"] and "WAITS LONGEST: INV-L-00029" in seen[0]
+    monkeypatch.setattr(letters, "overview", lambda scope, today: {"rows": [_letter("INV-L-8", document_id="secret", days_late=5, kind="contract")]})
+    ask({}, seen=seen)
+    assert "WAITS LONGEST" not in seen[1]  # a letter whose words may not go: its standing beside the others is not told either
+
+
+@pytest.mark.parametrize("ticked, told", ((4, False), (5, True)))
+def test_who_ticks_many_papers_is_told_at_once_how_long_it_takes(ticked, told):
+    ids = tuple(f"many-{n}" for n in range(ticked))
+    for d in ids:
+        _doc(d, f"INV-{d}.pdf", f"7.2 Material. {QUOTE}", role="CONTRACT_DOCUMENT", number=f"INV-{d}")
+    steps: list = []
+    ask({"cards": [{"document_id": ids[0], "title": "Pump", "text": "It is so.", "sources": []}]}, allowed=frozenset(ids), picked=ids, each=True, tell=steps.append)
+    assert ("take 2 to 3 minutes" in steps[0]) == told if steps else not told
 
 
 def test_the_reader_gets_the_letters_as_their_page_lists_them(monkeypatch):

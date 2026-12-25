@@ -70,6 +70,23 @@ def write(folder, items):
     (folder / money_terms.FILE).write_text(json.dumps({"read_on": "2026-03-01", "items": items}), encoding="utf-8")
 
 
+def test_a_ticked_copy_without_the_price_names_the_copy_that_gives_it(contract):
+    blank = WORDS["price"][0].replace("10,000,000", "__________")
+    _doc("blank", "SCHEDULE A - blank copy.pdf", blank, role="CONTRACT_DOCUMENT", number="INV-WIDGET-B")
+    _doc("other", "PUMP LIST.pdf", "A list of pumps.", role="CONTRACT_DOCUMENT", number="INV-WIDGET-C")
+
+    def ticked(*ids, question="what is the price", readable=("widget", "blank", "other")):
+        run = lambda *a, **k: chat_analyst.claude_session.Answer(text=json.dumps(SAID | {"against": "Little."}), ended=chat_analyst.claude_session.FINISHED)  # noqa: E731
+        out = chat_analyst.answer(question, user_id="u1", is_admin=False, allowed=frozenset(readable), picked=ids, run=run)
+        return out["analysis"]["against"], out["context_document_ids"]
+
+    said, behind = ticked("blank", "other")
+    assert said.startswith("Little. The app found no contract price in ") and "Rev 02.pdf\", page 1." in said and "10,000,000" not in said and "widget" in behind
+    for ids, over in ((("widget", "blank"), {}), (("other",), {}), (("blank",), {"readable": ("blank",)}), (("blank",), {"question": "what is the flange rating"})):
+        said, behind = ticked(*ids, **over)
+        assert said == "Little." and ("widget" in behind) == ("widget" in ids)
+
+
 def shown(ids=ALL):
     return money_terms.terms(AccessScope(user_id="u1", allowed_document_ids=ids), TODAY)
 
