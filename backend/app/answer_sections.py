@@ -371,8 +371,8 @@ class Section:
     cited: list[dict] = field(default_factory=list)
     #: set on a line of the section above it (`by_line`): which section it is part of
     part_of: int | None = None
-    #: a table's data row without any source stands in it
-    bare_row: bool = False
+    #: a sentence or a table's row without any source stands in it
+    bare: bool = False
 
     def troubled(self) -> bool:
         return bool(self.failed or self.unresolved or self.unchecked or self.unquoted)
@@ -388,7 +388,7 @@ class Section:
             setattr(self, f, getattr(self, f) + getattr(other, f))
         self.seen, self.content = self.seen or other.seen, self.content or other.content
         self.cited.extend(other.cited)
-        self.bare_row = self.bare_row or other.bare_row
+        self.bare = self.bare or other.bare
 
     def label(self) -> tuple[str | None, str | None]:
         """(the label shown, why code changed it or None)."""
@@ -438,20 +438,27 @@ class Section:
 
 
 #: The line under a table's heading row, with or without outer bars.
-TABLE_RULE = re.compile(r"^\s{0,3}\|?\s{0,3}:?-{2,}:?\s{0,3}(?:\|\s{0,3}(?::?-{2,}:?)?\s{0,3}){1,40}$")
+TABLE_RULE = re.compile(r"^\s{0,3}(?:\|\s{0,3})?:?-{1,40}:?\s{0,3}(?:\|\s{0,3}(?::?-{1,40}:?\s{0,3})?){1,40}$")
+
+#: Words that say nothing of their own: "Yes.", "**No.**", a lead-in that ends in a colon. What they mean stands in the sentence beside them.
+_SAYS_NOTHING = re.compile(r"^\W*(?:(?:yes|no|partly|not? yet)\W*|[^\n]{0,200}:\W*|\W*)$", re.IGNORECASE)
 
 
-def table_rows(lines: list[str]) -> dict[int, bool]:
-    """The lines of the real tables of the answer (a row, the rule under it, the rows after it), each with whether it is a data row without a source.
-    A sentence that only holds a "|" is no table."""
-    out: dict[int, bool] = {}
+def states_something(segment: str) -> bool:
+    """A sentence or a row that says something of its own, so without a source it is not proved by its neighbours."""
+    return not _SAYS_NOTHING.match(segment.strip()[:400]) and re.search(r"[^\W\d_]{2}", segment) is not None
+
+
+def table_rows(lines: list[str]) -> set[int]:
+    """The lines of the real tables of the answer: a row of headings, the rule under it, the rows after it. A sentence that only holds a "|" is no table."""
+    out: set[int] = set()
     for n in range(1, len(lines)):
-        if n in out or "|" not in lines[n - 1] or not TABLE_RULE.match(lines[n]):
+        if n in out or "|" not in lines[n - 1] or len(lines[n]) > 2000 or not TABLE_RULE.match(lines[n]):
             continue
-        out[n - 1] = out[n] = False
+        out |= {n - 1, n}
         k = n + 1
         while k < len(lines) and "|" in lines[k]:
-            out[k] = "[S" not in lines[k]
+            out.add(k)
             k += 1
     return out
 
@@ -466,7 +473,7 @@ def by_line(sections: list[Section], lines: list[int]) -> tuple[list[Section], l
     out: list[Section] = []
     place: list[int] = []
     for h, s in zip(home, sections, strict=True):
-        if s.bare_row and h in troubled and (s.verified or s.picture):  # a table has one label: a row without a source is not proved by the rows beside it
+        if s.bare and h in troubled and (s.verified or s.picture):  # words without a source are not proved by the sentence or the row beside them
             s.unchecked += 1
     for n, s in enumerate(sections):
         joins = n > 0 and home[n] == home[n - 1] and (home[n] not in troubled or s.standing() == sections[n - 1].standing())
