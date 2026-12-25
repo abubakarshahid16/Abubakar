@@ -260,6 +260,12 @@ class CheckedIn(BaseModel):
     sentence: str = Field(min_length=1, max_length=5000)
 
 
+class ChoiceIn(BaseModel):
+    n: int = Field(ge=1, le=9)
+    side: Literal["A", "B"]
+    question: str = Field(min_length=1, max_length=5000)
+
+
 class RoutingRuleIn(BaseModel):
     match_type: Literal["address", "domain", "contractor_code", "discipline"]
     match_value: str = Field(min_length=3, max_length=320)
@@ -555,6 +561,10 @@ def _safe_item(item: dict, scope: access.AccessScope) -> dict:
 
     # the letter only: a mark in the engineer's notes holds nothing (`technical_query_auto.approval_reasons`)
     shown["reply_holds"] = {"draft_id": latest["id"], "points": technical_query_checked.points(latest)} if latest else None
+    from .. import technical_query_choice
+
+    choices = technical_query_choice.listed(latest) if latest else []
+    shown["reply_choices"] = {"draft_id": latest["id"], "choices": choices} if choices else None
     if latest and shown.get("evidence"):  # beside a cited standard held in two editions: whether the other one says the same
         from .. import other_edition
 
@@ -1498,6 +1508,33 @@ def check_reply_sentence(
         raise _refuse(409, "there is no reply you can check here")
     try:
         item = technical_query_checked.check(query_id, draft_id, body.n, body.sentence, scope.user_id, _visible(scope), reviewer=_reviewer(scope))
+    except PermissionError as exc:
+        raise _refuse(403, str(exc)) from exc
+    except ValueError as exc:
+        raise _refuse(409, str(exc)) from exc
+    if item is None:
+        raise HTTPException(status_code=404, detail="technical query not found")
+    return _safe_item(item, scope)
+
+
+@router.post("/api/technical-queries/{query_id}/drafts/{draft_id}/choice", response_model=QueryOut)
+def choose_reply_text(
+    query_id: str,
+    draft_id: str,
+    body: ChoiceIn,
+    scope: access.AccessScope = Depends(access.current_scope),
+):
+    """A reviewer picks one of the two ready texts at an open place of the reply (`technical_query_choice`). Nothing is approved or sent."""
+    _require_identity_to_write(scope)
+    from .. import technical_query_choice
+
+    current = technical_queries.get(query_id, *_visible(scope))
+    if current is None:
+        raise HTTPException(status_code=404, detail="technical query not found")
+    if not _safe_item(current, scope).get("reply_choices"):  # a reply hidden from this person is never decided by them
+        raise _refuse(409, "there is no choice you can make here")
+    try:
+        item = technical_query_choice.pick(query_id, draft_id, body.n, body.side, body.question, scope.user_id, _visible(scope), reviewer=_reviewer(scope))
     except PermissionError as exc:
         raise _refuse(403, str(exc)) from exc
     except ValueError as exc:

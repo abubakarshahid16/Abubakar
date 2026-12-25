@@ -263,6 +263,10 @@ IN_THE_APP = ("The AI suggested this question.", "An engineer changed this quest
               "The question names ")  # the question itself stands in the mail
 
 
+#: Opens a point that is a choice between two ready texts (`technical_query_choice`).
+CHOOSE = "Choose text A or text B: "
+
+
 def _by_note() -> dict[str, tuple[str, str]]:
     """An approval reason that a note explains: how that note begins, and the words where no such note stands."""
     from . import technical_query_auto as A
@@ -277,6 +281,7 @@ def _by_note() -> dict[str, tuple[str, str]]:
             A.RULE_REASON: (NOT_SHOWN, "It is not shown that the rule this reply uses fits this case."),
             A.RULE_NOT_RUN_REASON: (NOT_RUN.split(". ")[0], "It was not checked whether the rules this reply uses fit this case."),
             A.UNPROVEN_REASON: (NOT_PROVEN, "The source may not prove a decision of this reply."),
+            A.CHOICE_REASON: (CHOOSE, "The reply holds an open place that is COMPANY's to decide."),
             A.SETTLE_REASON: ("", "COMPANY has a point of its own to settle before this reply goes.")}  # fmt: skip
 
 
@@ -325,12 +330,13 @@ def _deciding_marks() -> tuple[str, ...]:
 def _decisions(draft: dict[str, Any]) -> list[str]:
     """The points the version itself leaves to a person: its notes that say so, its marks, and its held sentences."""
     from . import technical_query_auto as A
-    from . import technical_query_checked
+    from . import technical_query_checked, technical_query_choice
 
     starts = [" ".join(mark.split()).lower() for mark, _words in _by_note().values() if mark]
-    notes = [n for n in _notes(draft) if _DECIDE.search(n) or any(m in n.lower() for m in starts)]
+    notes = [n for n in _notes(draft) if not technical_query_choice.is_line(n) and (_DECIDE.search(n) or any(m in n.lower() for m in starts))]
     marks = [_mark(m) for m in A.stored_reply_marks(draft) if m.startswith(_deciding_marks())]
-    return notes + marks + [_said(p) for p in technical_query_checked.points(draft) if not set(p["kinds"]) <= _SMALL]
+    chosen = [CHOOSE + _plain(c["question"]) for c in technical_query_choice.listed(draft)]
+    return chosen + notes + marks + [_said(p) for p in technical_query_checked.points(draft) if not set(p["kinds"]) <= _SMALL]
 
 
 def open_points(item: dict[str, Any]) -> tuple[list[str], list[str]]:
@@ -411,12 +417,22 @@ REVISIONS = "Look whether the papers this reply names are the revisions in use."
 _PLAIN_WORDS = (("The app only compares words and found no match.", "The app did not find the answer in the letter by itself."),
                 ("code could not tell which contract parts these documents are; an engineer decides.", "The app cannot say which of these papers ranks higher. An engineer decides."),
                 ("code could not read an order of precedence in the contract documents you may read; that is no proof that there is none.", "The app found no order of precedence in the contract papers; there may still be one."))  # fmt: skip
-NOTES_FOR_YOU, PAPERS = "Notes for you, not for the contractor", "The papers behind the marks"
+NOTES_FOR_YOU, PAPERS, TEXTS = "Notes for you, not for the contractor", "The papers behind the marks", "The two ready texts"
 
 
 def _ai(lines: list[str]) -> list[str]:
     """The app's own lines name "the AI"; the question, the reply and the papers' names stay word for word."""
     return [ai_words.written(x) for x in lines]
+
+
+def _two_texts(choice: dict[str, Any]) -> list[tuple[str, list[str]]]:
+    """Text A and text B of one choice: what stands in the reply, what the contractor does then, and what speaks for it."""
+    out = []
+    for side in "AB":
+        text = choice[side.lower()]
+        lines = [f"Text {side}: {_plain(text['evaluation'])}", "The contractor then: " + (_plain(text["instruction"]) if text["instruction"] else "nothing more for this point.")]
+        out.append((side, _ai([*lines, *([f"For text {side}: {_plain(why)}"] if (why := choice[f"for_{side.lower()}"]) else [])])))
+    return out
 
 
 def sections(item: dict[str, Any], made: dict[str, Any], points: list[str], check: list[str]) -> list[tuple[str, list[str], bool]]:
@@ -426,10 +442,14 @@ def sections(item: dict[str, Any], made: dict[str, Any], points: list[str], chec
     latest, out = item["drafts"][-1], []
     if points:
         out.append(("Decide these points", _ai(points), True))
+    from . import technical_query_choice
+
+    if choices := technical_query_choice.listed(latest):
+        out.append((TEXTS, [x for c in choices for _head, lines in _two_texts(c) for x in lines], False))
     if check:
         out.append(("Look at these sentences first", _ai(check), True))
     out.append(("How to answer", [
-        "Answer this e-mail. " + ("Write what you decide on each point, and anything else that is wrong." if points else "Write OK if everything is right, or write what is wrong."),
+        "Answer this e-mail. " + ("Write what you decide on each point, and anything else that is wrong." + (" Where two texts stand, write A or B." if choices else "") if points else "Write OK if everything is right, or write what is wrong."),
         "Your answer is shown beside this reply in the app. The contractor has not received anything: the app never writes to a contractor.",
     ], False))  # fmt: skip
     line = item.get("inbox") or {}
@@ -438,7 +458,7 @@ def sections(item: dict[str, Any], made: dict[str, Any], points: list[str], chec
     question = str(latest.get("question") or working(item)[0] or "")
     out.append(("The question", [x.strip() for x in question.split("\n") if x.strip()] or ["See the attached form."], False))
     out.append((f"The reply (version {latest['version']})", [t for p in made["paras"] if (t := p.text().strip())], False))
-    if notes := [n for n in _notes(latest) if n not in points and n not in check]:
+    if notes := [n for n in _notes(latest) if n not in points and n not in check and not (choices and technical_query_choice.is_line(n))]:
         out.append((NOTES_FOR_YOU, _ai(notes), True))
     if papers := _sources(item, [x for _heading, lines, _numbered in out for x in lines]):
         out.append((PAPERS, papers, False))
@@ -468,7 +488,7 @@ def as_text(kind: str, name: str, parts: list[tuple[str, list[str], bool]]) -> s
 
 
 #: A point that leaves a choice to COMPANY; every other point is a sentence to confirm.
-_ASKS_COMPANY = re.compile(_DECIDE.pattern + r"|^contract conflict|\bdecide (?:which|whether)\b|\bto settle before\b|\bnot (?:decided|settled)\b", re.IGNORECASE)
+_ASKS_COMPANY = re.compile(_DECIDE.pattern + r"|^choose text A|^contract conflict|\bdecide (?:which|whether)\b|\bto settle before\b|\bnot (?:decided|settled)\b", re.IGNORECASE)
 
 
 def _has_mark(point: str) -> bool:
@@ -480,7 +500,7 @@ def _has_mark(point: str) -> bool:
 
 def as_html(kind: str, item: dict[str, Any], made: dict[str, Any], points: list[str], check: list[str]) -> str:
     """The same parts drawn (`technical_query_check_mail_page`)."""
-    from . import technical_query_about, technical_query_check_mail_page
+    from . import technical_query_about, technical_query_check_mail_page, technical_query_choice
 
     mine = [x for x in points if _ASKS_COMPANY.search(x) or _has_mark(x)] or points  # what COMPANY decides, apart from what the app's own checks ask to look at
     said = {heading: lines for heading, lines, _numbered in sections(item, made, points, check)}
@@ -489,7 +509,7 @@ def as_html(kind: str, item: dict[str, Any], made: dict[str, Any], points: list[
     return technical_query_check_mail_page.page(
         above=ABOVE, kind=kind, name=name, ref_type=str(item.get("ref_type") or "").upper(), about=textwrap.shorten(R._header(about, 5000), 300, placeholder=" \u2026"), due=(said.get("Answer due") or [None])[0],
         how=[*said["How to answer"], *([REVISIONS] if REVISIONS in check else [])], points=_ai(mine), check=[x for x in _ai( [*(p for p in points if p not in mine), *check]) if x != REVISIONS], question=said["The question"], paras=made["paras"], version=latest["version"],
-        notes=said.get(NOTES_FOR_YOU, []), papers=said.get(PAPERS, []))  # fmt: skip
+        notes=said.get(NOTES_FOR_YOU, []), papers=said.get(PAPERS, []), choices=[(_plain(c["question"]), _two_texts(c)) for c in technical_query_choice.listed(latest)])  # fmt: skip
 
 
 def _approved_parts(item: dict[str, Any], made: dict[str, Any]) -> tuple[list[str], list[str]]:

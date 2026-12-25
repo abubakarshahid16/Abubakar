@@ -21,6 +21,7 @@ import { TechnicalQueryReopenNotice } from "./TechnicalQueryReopenNotice";
 import { askAgain } from "../hooks/askAgain";
 import { LookThrough } from "./TechnicalQueryLookThrough";
 import { MadeFold, PointsToCheck, ReplyText, RevisionLines } from "./TechnicalQueryReadableParts";
+import { Choices } from "./TechnicalQueryChoices";
 import { HeldSentences } from "./TechnicalQueryHeldSentences";
 import { WhatNow, mailOf, withAnswer, PLACES } from "./TechnicalQueryAtAGlance";
 import { LetterWithEvidence, decideFirst } from "./TechnicalQueryLetter";
@@ -672,6 +673,8 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
   const { current, earlier } = splitDrafts(selected?.drafts);
   /** The held sentences the page lists one by one, each with its "I checked this". */
   const heldPoints = current && selected?.can_review && selected.status === "awaiting_review" && selected.reply_holds?.draft_id === current.id && !selected.ready?.draft_old && !replyBeingRewritten(selected.ready) && !current.for_earlier_wording ? selected.reply_holds.points : [];
+  /** The open places of the reply shown now, each with its two ready texts. */
+  const openChoices = current && selected?.status === "awaiting_review" && selected.reply_choices?.draft_id === current.id && !selected.ready?.draft_old && !replyBeingRewritten(selected.ready) && !current.for_earlier_wording ? selected.reply_choices.choices : [];
   const evidenceBlock = selected && (
     <>
           <details className="mt-6 border-t border-ink-700 pt-3" data-testid="tq-folded-evidence">
@@ -887,7 +890,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
             onAnswered={() => act(() => technicalQueriesApi.confirmResolution(selected.id))} send={selected.check_send ?? null} claimWays={selected.claim_ways ?? []} unread={(attachmentsRead(selected.messages)?.notRead ?? []).filter((f) => !/^(picture|holds several)/.test(f.why)).map((f) => f.filename)} mail={mailOf(selected.check_mails, !toDecide)} gone={(selected.check_mails ?? []).filter((m) => m.passed_on && m.state !== "failed")} version={current.version} replied={recorded?.state === "replied"} emailHeld={emailHeld} refused={approveRefused?.queryId === selected.id && approveRefused.draftId === current.id ? approveRefused.message : null}
             onUseAnswer={mayRemark ? (words) => { setRemarks((now) => ({ ...now, [current.id]: withAnswer(now[current.id] ?? "", words) })); setUsingAnswer((now) => ({ draftId: current.id, n: (now?.n ?? 0) + 1 })); setTimeout(() => document.getElementById(PLACES.remark)?.scrollIntoView?.({ block: "center" }), 0); } : null}
             onRewrite={writtenLocally(current) || replyChip(selected) ? () => writeWithClaude() : null}
-            open={{ hold: approvalHold(selected.ready), ask: citedSplit(selected.evidence, selected.drafts?.at(-1)?.citations_json).ask.length, decide: (current.letter?.notes ?? []).filter(decideFirst).length, held: heldPoints.length, revisions: unconfirmedNames.length, points: pointGroups(decisionMarks, heldPoints.map((p) => p.sentence)).total }} /> : null}
+            open={{ hold: approvalHold(selected.ready), ask: citedSplit(selected.evidence, selected.drafts?.at(-1)?.citations_json).ask.length, choose: openChoices.length, decide: (current.letter?.notes ?? []).filter(decideFirst).length, held: heldPoints.length, revisions: unconfirmedNames.length, points: pointGroups(decisionMarks, heldPoints.map((p) => p.sentence)).total }} /> : null}
           <ol data-testid="query-summary" aria-label="Where this query stands" className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
             {querySteps(selected, questionDraft).map((step) => <li key={step.label} className={step.state === "done" ? "text-slateish-100" : step.state === "warn" ? "text-pill-review-fg" : "text-slateish-400"}><span aria-hidden="true" className="mr-1 font-semibold">{step.state === "done" ? "✓" : step.state === "working" ? "…" : step.state === "warn" ? "!" : "○"}</span>{step.label}{step.state === "working" ? " (working)" : step.state === "todo" ? " (not yet)" : step.state === "stale" ? " (for an earlier wording)" : ""}</li>)}
           </ol>
@@ -980,7 +983,8 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
             ? <div data-testid="reply-being-rewritten" className="mt-2 border-l-2 border-dashed border-ink-500 pl-3"><p className="text-sm font-semibold text-slateish-200">Old reply. A new one is being written and will replace it.</p><p className="mt-1 whitespace-pre-wrap text-sm text-slateish-100">{plainMarkdown(current.answer)}</p></div>
             : current.for_earlier_wording
             ? <p data-testid="reply-earlier-wording" className="mt-2 text-sm text-slateish-300">No reply for the question as it reads now. The old reply is under &ldquo;Earlier replies&rdquo; below.</p>
-            : current.letter ? <LetterWithEvidence letter={current.letter} /> : <ReplyText answer={current.answer} />) : readyLine(selected.ready) ? null : <p className="mt-2 text-sm text-slateish-500" data-testid="no-reply-line">No reply has been written yet.</p>}
+            : current.letter ? <LetterWithEvidence letter={current.letter} choosing={openChoices.length > 0} /> : <ReplyText answer={current.answer} />) : readyLine(selected.ready) ? null : <p className="mt-2 text-sm text-slateish-500" data-testid="no-reply-line">No reply has been written yet.</p>}
+          {current && openChoices.length > 0 ? <div id={PLACES.choose} className="scroll-mt-4"><Choices choices={openChoices} busy={busy} onPick={selected.can_review ? (pick) => act(() => technicalQueriesApi.chooseText(selected.id, current.id, pick)) : null} /></div> : null}
           {/* COMPANY's usual cost / schedule sentence, OFFERED (lead-4's final design): the engineer adds it to their own reply, never the code */}
           {selected.drafts?.length && !costSaid ? <TechnicalQueryPosition position={selected.ready?.position} canEdit={EDITABLE.includes(selected.status)}
             onAdd={(line) => { setEditedAnswer((current) => withPositionLine(current || selected.drafts?.at(-1)?.answer || "", line)); openEditor(); }} /> : null}

@@ -2163,10 +2163,11 @@ def add_draft(
     earlier_rulings: dict[str, list[str]] | None = None,
     direction: dict[str, Any] | None = None,
     checked_from: str | None = None,
+    picked: str | None = None,
     from_word=None,
 ) -> dict[str, Any] | None:
     """`from_word`: called as (conn, draft id) in the same write, by `technical_query_word_import` only: the reply is a corrected Word file, which may
-    replace a reply that awaits approval. `checked_from`: the reply this version is, with one sentence checked by an engineer (`technical_query_checked`): written only while
+    replace a reply that awaits approval. `checked_from`: the reply this version is, with one sentence checked by an engineer (`technical_query_checked`), or one of two texts picked (`picked`, "1A": `technical_query_choice`): written only while
     that reply is still the latest and awaits approval. `earlier_rulings`: what the draft rests on besides its sources, ids only (`technical_query_rulings.refs_of`): the earlier query
     records and the documents their replies cite; a viewer who may not see each is not shown the draft (`api._safe_item`).
     `direction`: who asks whom, the frame the draft was written in (`technical_query_direction`; fixed words only)."""
@@ -2247,7 +2248,7 @@ def add_draft(
             query_id,
             "draft_created",
             actor_user_id,
-            f"draft={did};version={version}" + (f";one_sentence_checked_in={checked_from}" if checked_from else ";replaces_reply_awaiting_approval" if typed_under_review else ""),
+            f"draft={did};version={version}" + (f";text_chosen={picked};in={checked_from}" if picked else f";one_sentence_checked_in={checked_from}" if checked_from else ";replaces_reply_awaiting_approval" if typed_under_review else ""),
         )
     return get(query_id, user_id, is_admin, unrestricted)
 

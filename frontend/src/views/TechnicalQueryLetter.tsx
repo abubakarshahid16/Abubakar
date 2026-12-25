@@ -118,6 +118,9 @@ const wasBefore = (note: LetterPiece[]) => opening(note).startsWith(BEFORE.trim(
 /** A point COMPANY's engineer settles before anything else: in plain sight above the letter, never only in the closed notes (24 Dec 2026). */
 export const decideFirst = (note: LetterPiece[]) => /\bdecide\s+(this\s+)?first\b/i.test(note.map((p) => p.t).join(" ").replace(/[*_]/g, ""));
 
+/** The stored lines of an open choice: shown as the two texts to choose from (`Choices`), not once more as notes. */
+const ofChoice = (note: LetterPiece[]) => /^Choice \d(?:, (?:for|evaluation|instruction) [AB])?:/.test(opening(note));
+
 function Notes({ notes }: { notes: LetterPiece[][] }) {
   return (
     <ul className="mt-2 max-w-prose list-disc space-y-1 pl-5">{notes.map((pieces, i) => (
@@ -127,7 +130,8 @@ function Notes({ notes }: { notes: LetterPiece[][] }) {
 }
 
 /** The letter and, beside it on a wide screen (under it on a narrow one), its evidence panel. */
-export function LetterWithEvidence({ letter }: { letter: ReplyLetter }) {
+export function LetterWithEvidence({ letter: whole, choosing = false }: { letter: ReplyLetter; choosing?: boolean }) {
+  const letter = choosing && whole.notes ? { ...whole, notes: whole.notes.filter((n) => !ofChoice(n)) } : whole;
   const [active, setActive] = useState<number | null>(null);
   const [checking, setChecking] = useState(false);
   const pick = (n: number) => {

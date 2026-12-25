@@ -185,7 +185,7 @@ def _opening(paras: list[Any], most: int = 60) -> str:
 
 
 def page(*, above: str, kind: str, name: str, ref_type: str, about: str, due: str | None, how: list[str], points: list[str], check: list[str], question: list[str],
-         paras: list[Any], version: int, notes: list[str], papers: list[str]) -> str:  # fmt: skip
+         paras: list[Any], version: int, notes: list[str], papers: list[str], choices: list[tuple[str, list[tuple[str, list[str]]]]] = ()) -> str:  # fmt: skip
     colour, ground = _TONE[kind]
     n = len(points)
     head = f"{n} point{'s' if n != 1 else ''} need{'s' if n == 1 else ''} your decision" if n else "Ready for your check" if kind == "ready" else "Check this before it goes"
@@ -202,6 +202,10 @@ def page(*, above: str, kind: str, name: str, ref_type: str, about: str, due: st
         if opening := _opening(paras):
             body += _part(_title("How our reply opens") + f'<p style="margin:0;padding-left:14px;border-left:3px solid {_LINE}">{_e(opening)}</p><p style="margin:6px 0 0;font-size:13px;color:{_SOFT}">The whole reply stands below.</p>')
         body += _part(_title("Decide these points") + _numbered(points, colour, ground, papers))
+    for question_asked, texts in choices:  # both texts whole, one under the other: a phone shows them as well
+        body += _part(_title(question_asked) + "".join(
+            f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="{_TEXT};margin:0 0 12px;border:1px solid {_LINE};border-radius:8px"><tr><td style="padding:14px 18px 6px">'
+            f'{_heading(f"Text {side}")}{"".join(f"""<p style="margin:0 0 8px">{_e(x.removeprefix(f"Text {side}: "))}</p>""" for x in lines)}</td></tr></table>' for side, lines in texts))  # fmt: skip
     body += _part(_title(f"The reply (version {version})") + _letter(paras))
     if check:
         body += _part(_title("Check these in the reply") + _numbered(check, _NAVY, _QUIET, papers))

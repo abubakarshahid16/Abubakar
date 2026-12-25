@@ -20,13 +20,13 @@ import threading
 import time
 from typing import Any
 
-from . import claude_host, claude_session, library_reader, numparse, technical_query_clause_exists, technical_query_records, technical_query_remark
+from . import claude_host, claude_session, library_reader, numparse, technical_query_choice, technical_query_clause_exists, technical_query_records, technical_query_remark
 from .db import connect
 
 log = logging.getLogger(__name__)
 
 STEP = "tq-direct"
-PROMPT_VERSION = "tq-direct-v4"
+PROMPT_VERSION = "tq-direct-v6"
 #: The longest one reply may take (seconds). The test's replies took 2 to 7 minutes.
 SECONDS = 20 * 60.0
 
@@ -47,6 +47,7 @@ Before you decide:
 - A standard held in more than one edition: the contract says which edition applies. Open that clause, read the edition it gives, and name the edition in the letter. The date rule for the standards the FEED papers name can differ from the rule for the others: say in the notes which of the two applied. Where a company standard is held in both editions and its deciding clause differs between them, the letter applies the edition the date rule gives, and the notes give both wordings in a "Decide first:" line for COMPANY to confirm the edition. Deal with every exemption in the standard's scope that could fit the item.
 - Look for a later contract paper that deletes, adds or changes the item or unit in question, and leave deleted parts out.
 - The letter gives one decision for each question and says it once. It never says yes in one line and "not waived", "not yet decided" or "only after COMPANY's written resolution" in another: this reply is COMPANY's resolution. Where two standards or papers give different answers to this question, its first lines say so and which one governs here. What COMPANY itself still has to settle or approve (an internal approval, a doubt, a second reading of a clause) goes to the notes, in a line that begins with "Decide first:"; the letter then takes the plain reading of the paper.
+- A decision that is COMPANY's own choice is not taken for COMPANY. Test every main decision before you write it. Does an order of a method, product or material, a refusal or an acceptance rest on technical judgement alone, and on no clause, applying standard, printed value or rule that the stricter of two values governs? Does an earlier written answer of COMPANY on this item point the other way, and no clause ranks one above the other? Would a "Decide first:" line of yours, decided the other way, turn this decision round? Then it is a choice of COMPANY: at that place the letter holds only the words [COMPANY decides 1], alone in a paragraph of the evaluation and, where the instruction depends on it, alone on a line of the instruction. The part "Choices for COMPANY" then gives the question and two texts ready to send. Text A is the answer you advise, text B the other answer COMPANY could reasonably give. Where a fact is missing that the contractor, a vendor or the licensor knows, one of the two keeps the printed requirement and asks for the assessment: what it has to show, for which approval, at which step of the work. Each text is a complete and plain decision with its own sources, and the rest of the letter is true with either. Neither falls below a safety requirement that applies, neither speaks of a choice, and neither invites a claim. No choice of this kind is: cost or time alone, the edition of a standard, two design papers that contradict, an approval COMPANY still has to give, or a paper you did not find; their own rules here hold. That a point is disputed or costs the contractor something makes it no choice either: where the contract settles it, the letter decides. At most two choices, numbered 1 and 2. What a choice says is not said again in a "Decide first:" line.
 - An open point never leaves the contractor waiting. The letter never says that COMPANY will advise, review, confirm or issue something later, that a point is pending or not yet decided, or that the contractor has to stop or hold until COMPANY decides; a stop is ordered only where the contract or a safety rule asks for one, with that clause. For each open point the letter says what the contractor works to now (the design papers or, where they differ, the stricter of their values) and, where a clause asks for it, what it hands in and for which approval, with that clause. What only COMPANY can give (a value, a choice, a paper) and no opened paper holds: the letter gives the basis an opened paper supports, never an assumed value or one of your own; where there is none, it says only which work goes on now. A "Decide first:" line then says what is missing, which request or part it leaves unanswered, and that the letter does not go before COMPANY has answered it. That no paper was found is never COMPANY's answer: the letter never says that something is not decided, not approved, not issued or not available, and never confirms or refuses, on that ground alone, and it does not speak of papers held or found, except in the sentence for a cited clause given above. The sentence on cost and time and a safety condition stay as described, and so does what the contractor has to show on a hazard or a value above the design before ordering or building.
 - A "Decide first:" line is one choice of COMPANY, said once. It opens with the question to decide, in one short sentence, then what speaks for each side, then what changes in the letter (words you suggest for it stand without quotation marks), or what COMPANY has to do, if it decides the other way. Its reasons and its second half stay in the same line; two different choices are never joined in one line. These always keep such a line, also where the letter stays the same: an approval COMPANY still has to give, a doubt or a second reading of a clause, cost or time, a notice, the edition of a standard, a safety directive or a rule of the authorities still to be confirmed, a saving, and a page that says otherwise than the engineer's remark. Two papers that contradict keep their own first note, "Papers contradict:", and are not repeated in a "Decide first:" line. A point is an ordinary note only when it leaves COMPANY nothing to decide, approve or confirm before the letter goes; when in doubt, it is a "Decide first:" line. A point that the engineer's remark settles or puts off is an ordinary note, also on cost or time, unless a page you opened says otherwise.
 - The project letters of both sides are papers too. Before the reply or a note says that a notice, claim, answer or project letter was not found, or refuses cost or time because a notice is missing or late, search the project letters for the subject and the item, look at the dates of those found, and open the one or two that come closest. Not every project letter is held: when none fits, only the notes say so, as "not found among the project letters held", and the reply never says or implies on that ground alone that no notice was given or that it came late. A project letter of the contractor that gives notice or reserves rights on this subject is named in the notes only, with its number, date and page. Whether it is the notice the clause asks for is a "Decide first:" line; the reply neither accepts nor denies it and treats cost and time as a point in real doubt, as said above. What a letter or note inside COMPANY's side says, and any project letter that is not signed or not shown as sent to the contractor, is never named, quoted or hinted at in the reply; it goes to the notes only.
@@ -60,7 +61,7 @@ Before you decide:
 
 Work with care for your memory: search with exact words, open the deciding pages, and open no page twice.
 
-How the letter reads. A busy manager reads it once: short sentences, everyday words, COMPANY as the speaker, never "I" or "we". Evaluation and resolution together are at most 200 words; only a query with four or more separate requests may take up to 300. The reasoning, calculations, values compared and secondary clauses belong in the notes. Before you finish, count the words and shorten. Quotation marks are only for words copied from a source; write inches as "inch". Every request gets its decision, every condition, limit and responsibility stays, the cost and time position is stated, and nothing is said twice. What only supports a decision, what you checked and what you could not find go to the notes for COMPANY's engineer, which are never sent.
+How the letter reads. A busy manager reads it once: short sentences, everyday words, COMPANY as the speaker, never "I" or "we". Evaluation and resolution together, with the longer text of a choice, are at most 200 words; only a query with four or more separate requests may take up to 300. The reasoning, calculations, values compared and secondary clauses belong in the notes. Before you finish, count the words and shorten. Quotation marks are only for words copied from a source; write inches as "inch". Every request gets its decision, every condition, limit and responsibility stays, the cost and time position is stated, and nothing is said twice. What only supports a decision, what you checked and what you could not find go to the notes for COMPANY's engineer, which are never sent.
 
 Your last message is the reply itself in exactly this form, nothing before it and nothing after it:
 
@@ -68,6 +69,16 @@ Company evaluation
 (paragraphs)
 Resolution / instruction
 (one line for each action, each starting with "- ")
+Choices for COMPANY
+(only when the letter holds a place [COMPANY decides 1]; leave the heading out otherwise. For each choice these lines, each one line long:)
+Choice 1
+Question: (the question COMPANY decides, one short sentence)
+For A: (what speaks for text A)
+For B: (what speaks for text B)
+A evaluation: (what stands in the evaluation when COMPANY takes A)
+A instruction: (the action that goes with it; leave the line out when there is none)
+B evaluation: (the same for B)
+B instruction: (the same for B)
 Notes for the engineer
 (one line for each note, each starting with "- "; leave the heading out when there is none)
 Sources
@@ -80,7 +91,7 @@ OPEN = "These attachments are also documents you may open with the tools, to see
 IN_FORCE = "Contract papers held in more than one revision; the ones in force are:\n{names}\nOlder ones are left out of the library you see."
 FACTS = "Noted for this project, not confirmed by COMPANY. Open the paper a line names, check it there, and never give a line as COMPANY's word:\n{facts}"
 
-_HEADS = {"evaluation": r"company evaluation", "resolution": r"resolution\s*/?\s*(?:and\s+)?instructions?", "notes": r"(?:internal|engineer['\u2019]?s) notes?|notes? (?:for|to) [\w '\u2019]{0,40}engineer(?: \(not sent\))?|notes? \(not sent\)", "sources": r"sources"}
+_HEADS = {"evaluation": r"company evaluation", "resolution": r"resolution\s*/?\s*(?:and\s+)?instructions?", "choices": r"choices? (?:for|of) company", "notes": r"(?:internal|engineer['\u2019]?s) notes?|notes? (?:for|to) [\w '\u2019]{0,40}engineer(?: \(not sent\))?|notes? \(not sent\)", "sources": r"sources"}
 _HEAD = re.compile(r"^[ \t#*_]{0,8}(?:" + "|".join(f"(?P<{k}>{v})" for k, v in _HEADS.items()) + r")[ \t*_:]{0,8}$", re.IGNORECASE)
 _MARK = re.compile(r"[ \t]?\[S(\d{1,3})\]")
 #: "Notes" alone is a heading only after the sources: inside the letter it may be a word of the letter.
@@ -476,6 +487,10 @@ def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[d
     parts = parts_of(answer.text)
     parts |= {k: plain_marks("\n".join(parts[k])).split("\n") for k in ("evaluation", "resolution", "notes")}
     named = sources_of(parts["sources"])
+    # both texts of a choice stand in the letter while it is checked, and leave it at the end (`technical_query_choice.to_notes`)
+    choices, unread = technical_query_choice.read(plain_marks("\n".join(parts["choices"])).split("\n"))
+    parts["evaluation"], parts["resolution"] = technical_query_choice.shown_in_letter(parts["evaluation"], parts["resolution"], choices)
+    parts["notes"] = [*technical_query_choice.notes_of(choices), *unread, *parts["notes"]]
     letter_lines = [*parts["evaluation"], *parts["resolution"]]
     used = list(dict.fromkeys(int(n) for line in [*letter_lines, *parts["notes"]] for n in _MARK.findall(line)))
     numbers: dict[int, int] = {}  # the session's source number -> the reply's
@@ -607,7 +622,7 @@ def drafted(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
     result, citations, advice, _fault = checked
     # a COMPANY position with no source, and an abbreviation's meaning no page gives, are labelled and hold approval, as in every reply
     text, unsourced = technical_query_unsupported.label(result["answer"], [], [*T.known_texts(item, question, result), made["texts"]])
-    result = {**{k: v for k, v in result.items() if k != "page_texts"}, "answer": technical_query_clause_exists.proven_absent(text, made["clauses"])}
+    result = {**{k: v for k, v in result.items() if k != "page_texts"}, "answer": technical_query_choice.to_notes(technical_query_clause_exists.proven_absent(text, made["clauses"]))}
     with connect() as conn:
         replies = frozenset(C.approved_reply_ids(made["opened"], conn)) | technical_query_rulings.numbered_reply_ids(made["opened"], conn)
     return {"result": result, "citations": citations, "unresolved": [*made["beside"], *(r["line"] for r in made["clauses"]), *unsourced, *T.reply_marks(result, advice, allowed)],

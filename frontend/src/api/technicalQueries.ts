@@ -33,6 +33,9 @@ export interface CheckMailSetting {
 
 export interface HeldSentence { n: number; kinds: string[]; sentence: string; sources?: string[]; why?: string; can_check?: boolean }
 
+/** An open place of the reply: two ready texts, one of which a person picks (`technical_query_choice`). */
+export interface ReplyChoice { n: number; question: string; for_a: string; for_b: string; a: { evaluation: string; instruction: string | null }; b: { evaluation: string; instruction: string | null } }
+
 export interface TechnicalQuery {
   id: string;
   subject: string;
@@ -141,6 +144,7 @@ export interface TechnicalQuery {
   check_send?: CheckSend | null;
   /** Sentences of the letter that may show the contractor a way to a claim: a hint for a person, never proof. */
   claim_ways?: string[];
+  reply_choices?: { draft_id: string; choices: ReplyChoice[] } | null;
   reply_holds?: { draft_id: string; points: HeldSentence[] } | null;
   decisions?: Array<{ decision: string; comment: string | null; created_at: string }>;
   source_access_revoked?: boolean;
@@ -426,6 +430,8 @@ export const technicalQueriesApi = {
     request("/technical-queries/manual", { method: "POST", body: form }),
   /** A reviewer read one held sentence beside its source: a new version of the reply without that sentence's label. Nothing is approved. */
   checkSentence: (id: string, draftId: string, point: { n: number; sentence: string }): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/drafts/${encodeURIComponent(draftId)}/checked`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(point) }),
+  /** A reviewer picks one of the two ready texts at an open place of the reply: a new version. Nothing is approved. */
+  chooseText: (id: string, draftId: string, pick: { n: number; side: "A" | "B"; question: string }): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/drafts/${encodeURIComponent(draftId)}/choice`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(pick) }),
   lookedAtRecord: (id: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/on-record-looked`, { method: "POST" }),
   holdEmail: (id: string, why: string | null): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/email-hold`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ why }) }),
   createDraft: (id: string, answer: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/drafts`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ answer }) }),

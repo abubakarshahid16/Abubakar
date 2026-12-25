@@ -8,7 +8,7 @@ import type { CheckMail, CheckSend } from "../api/technicalQueries";
 import { formatWhen } from "../format/when";
 
 /** The parts of the page a line leads to. */
-export const PLACES = { reply: "query-reply", decide: "query-decide-first", held: "query-held", revisions: "query-revisions", points: "query-points", clauses: "query-clauses", check: "query-check-mail", remark: "query-remark", email: "query-email", decision: "query-decision" } as const;
+export const PLACES = { reply: "query-reply", choose: "query-choose", decide: "query-decide-first", held: "query-held", revisions: "query-revisions", points: "query-points", clauses: "query-clauses", check: "query-check-mail", remark: "query-remark", email: "query-email", decision: "query-decision" } as const;
 /** Where an administrator sets the engineer's address (`CheckMailSection`). */
 export const CHECK_MAIL_SETTING = "/admin#check-mail";
 
@@ -16,10 +16,11 @@ const go = (id: string) => document.getElementById(id)?.scrollIntoView?.({ block
 const n = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
 /** `hold`: why the approval is shut although nothing else is listed; `ask`: sources to keep or not to use. */
-export interface OpenPoints { hold: string | null; ask: number; decide: number; held: number; revisions: number; points: number }
+export interface OpenPoints { hold: string | null; ask: number; choose?: number; decide: number; held: number; revisions: number; points: number }
 
 export function openLines(open: OpenPoints) {
   const lines = [
+    { id: PLACES.choose, count: open.choose ?? 0, words: n(open.choose ?? 0, "decision of COMPANY: choose text A or text B", "decisions of COMPANY: choose text A or text B for each") },
     { id: PLACES.decide, count: open.decide, words: n(open.decide, "point that COMPANY must decide first", "points that COMPANY must decide first") },
     { id: PLACES.held, count: open.held, words: n(open.held, "sentence to check beside its source", "sentences to check beside their sources") },
     { id: PLACES.clauses, count: open.ask, words: n(open.ask, "clause to look at: press Keep or Do not use", "clauses to look at: press Keep or Do not use") },
