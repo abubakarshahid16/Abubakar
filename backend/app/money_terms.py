@@ -151,6 +151,27 @@ def _on_page(quote: str, text: str) -> bool:
     return bool(re.search(rf"(?<!\d)(?<!\d[.,]){spaced}(?!\d|[.,]\d)", text, re.I))
 
 
+def unfilled(document_id: str, quote: str, price: float) -> bool:
+    """Is the sentence that gives the price in another copy left blank in this paper? It is known by its first words, before any figure; wherever it
+    stands, the same sentence must have the mark of a blank and nothing near it may be a sum, in digits or in words: a line to sign on is no blank price."""
+    words = re.findall(r"[a-z]+|\d", _plain(quote))
+    start = []
+    for w in words:
+        if w.isdigit() or w in ("us", "usd", "united", "hundred", "million", "thousand") or re.fullmatch(_COUNT, w):
+            break
+        start.append(w)
+    if len(start) < 4:
+        return False
+    with connect() as conn:
+        rows = conn.execute("SELECT p.text, o.text AS scanned FROM pages p LEFT JOIN page_ocr o ON o.document_id=p.document_id AND o.page_no=p.page_no AND o.error IS NULL WHERE p.document_id=?", (document_id,)).fetchall()
+    text = _plain(" ".join((r["text"] or "").strip() or r["scanned"] or "" for r in rows))
+    after = [text[m.end() : m.end() + 200] for m in re.finditer(r"\b" + r"[^a-z\d]+".join(start) + r"\b", text)]
+    # only words that lead up to a sum may stand before the blank
+    blank = (r"(?:\b(?:is|of|shall|be|the|a|an|sum|amount|total|fixed|firm|lump|in|figures|words|united|states|us|usd|dollars?|and|for|to|as|say)\b|[^\w.\u2026\[])*"
+             r"(?:_{3,}|\.{4,}|\u2026|(?:_ ){2,}|\[[\s_.\u25cf\u2022*x]*\]|\(\s*\))")
+    return bool(after) and all(re.match(blank, a) and not re.search(r"\d{3}|\b(?:hundred|thousand|million|billion)\b", a) for a in after) and not re.search(rf"(?<!\d){price:.0f}(?!\d)", text)
+
+
 def _figure(key: str, value: Any) -> bool:
     """Is this a value the term can have at all?"""
     if key == "start":

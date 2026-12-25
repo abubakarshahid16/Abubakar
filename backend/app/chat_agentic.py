@@ -386,14 +386,17 @@ def library_question(question: str) -> bool:
     return bool(_GENERIC.search(q) and _SECOND.search(q))
 
 
-#: Another form than an answer in cards: a drawing, a table, a list, a summary, papers side by side. The investigation gives those.
-_OTHER_FORM = re.compile(r"(?i)\b(?:charts?|gantt|timelines?|graphs?|draw|diagrams?|sketch|pictures?|plot|tabulat\w+|(?:a|as|in)\s+tables?|compar\w+|summar\w+|overview|(?:a|as|in)\s+lists?)\b|^\W*(?:please\s+)?list\b")
+#: A drawing, a chart, a table or a list MADE for the person. A word of these that only names something in the papers ("the plot plan", "in table 3",
+#: "the flow diagram") is no such wish: it sent a question for a distance away from the reader that can look at the drawing (exam of 25 Dec 2026).
+_MADE = (r"\b(?:charts?|gantt|tabulat\w+|(?:as|in)\s+a\s+table|as\s+tables?|(?:as|in)\s+(?:a\s+)?lists?|draw(?!-)|plot(?!\s*(?:plans?|areas?|limits?|boundar\w+|space|no\b|numbers?|\d))"
+         r"|(?:make|create|show|give|build|prepare|generate|want|need)\b[^?.]{0,40}\b(?:a|an)\s+(?:\w+\s+)?(?:timeline|graph|diagram|sketch|picture|list|table))\b|(?:in\s+)?table\s+form(?:at)?\b|^\W*(?:please\s+)?(?:list\b|(?:an?\s+)?(?:timelines?|graph|sketch|diagram|picture|table)\b)")
+_OTHER_FORM = re.compile(rf"(?i){_MADE}|\b(?:summar\w+|overview)\b|^\W*which\s+(?:\w+\s+)?(?:documents|data\s*sheets|drawings|papers|files|standards|specifications)\s+(?:are|do\s+we|have)\b")
 
 
 #: The same without the words of a summary: what one session cannot give as a sentence and cards.
-_DRAWN = re.compile(r"(?i)\b(?:charts?|gantt|timelines?|graphs?|draw|diagrams?|sketch|pictures?|plot|tabulat\w+|(?:a|as|in)\s+tables?|compar\w+|(?:a|as|in)\s+lists?|in\s+detail|detailed)\b|^\W*(?:please\s+)?list\b")
+_DRAWN = re.compile(rf"(?i){_MADE}|\b(?:in\s+detail|detailed)\b")
 #: Something to be written for the person ("pls write reply", "i need a letter"); a question about a letter ("who must prepare the letter?") is none.
-_WRITTEN = re.compile(r"(?i)\b(?:draft|write|rewrite|translat\w+|(?:prepare|compose|make|create|need|want|give|send)\b[^?.]{0,30}\b(?:letter|e-?mail|reply|memo|draft))\b")
+_WRITTEN = re.compile(r"(?i)\b(?:draft|write|rewrite|translat\w+|(?:prepare|compose|make|create|need|want|give|send)\b[^?.]{0,30}\b(?:letter|e-?mail|reply|memo|draft|transmittal|checklist|template|script|code))\b")
 _ASKS = re.compile(r"(?i)^\W*(?:who|what|which|when|where|why|how|is|are|was|were|does|do|did|has|have|must|should)\b")
 
 
@@ -408,6 +411,20 @@ def asks_the_papers(question: str) -> bool:
 
     q = question or ""
     return (library_question(q) or about_contract_terms(q) or intent_mod.is_spec_shaped(q)) and not _OTHER_FORM.search(q)
+
+
+#: Help with a task of one's own is longer than one sentence: the general answer gives it.
+_HOW_TO = re.compile(r"(?i)^\W*(?:how\s+(?:do|can|should|would)\s+(?:i|you|one)|explain|teach)\b")
+
+
+def for_the_reader(question: str) -> bool:
+    """Does this question go to the reader that opens whole pages and looks at drawings (`chat_analyst`)? Every one the router gave to the papers or
+    was not sure of, except what is made in another form. 17 questions of 25 Dec 2026: the reader 6 of 6 right, the investigation 6 of 11; each time a
+    rule asked for certain words, people who type fast had left them out. General knowledge the reader answers at once, without a search."""
+    from . import intent as intent_mod
+
+    q = question or ""
+    return not _OTHER_FORM.search(q) and not (_WRITTEN.search(q) and not _ASKS.search(q)) and (not _HOW_TO.search(q) or library_question(q) or about_contract_terms(q) or intent_mod.is_spec_shaped(q) or wants(q, 0))
 
 
 #: What a contract settles, in the words people use for it: money, time, duties and risk. Such a question names no document, and one search with

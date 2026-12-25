@@ -15,6 +15,7 @@ import contextlib
 import json
 import threading
 import re
+from datetime import date
 
 import pytest
 
@@ -464,10 +465,10 @@ def test_a_paper_titled_with_a_bare_word_is_named_by_its_file():
 
 @pytest.mark.parametrize("question, goes, web", (
     ("What are the delay penalties and is there a maximum?", True, False), ("How long is the warranty period?", True, False), ("Which valves must be fire safe tested, and to which standard?", True, False),
-    ("If two contract papers say different things, which one wins?", True, False), ("What are the long lead items?", True, False), ("Draw a chart of the contract milestones", False, False), ("Compare the two contract schedules", False, False),
-    ("how many days do we hav to replay a contractor document sent for review", True, False), ("What must the contractor deliver before handover?", True, False), ("how many days in a leap year", False, False), ("How do I handle a tight deadline", False, False),
-    ("list the documents about spare parts", False, False), ("how many days of annual leave does a company give", False, False),
-    ("What are the delay penalties and is there a maximum?", False, True), ("Which colour does the painting document name?", False, False),
+    ("If two contract papers say different things, which one wins?", True, False), ("What are the long lead items?", True, False), ("Draw a chart of the contract milestones", False, False), ("Compare the two contract schedules", True, False), ("What is the distance on the plot plan between the pump and the tank?", True, False), ("Give me a table of the contract milestones", False, False), ("What is the design pressure of the raw gas compressor", True, False), ("who checked the drawing of the control room, see its title block", True, False), ("How do I size a pump", False, False), ("what value stands in table 3 of the data sheet", True, False), ("what is the boiling point of water", True, False),
+    ("how many days do we hav to replay a contractor document sent for review", True, False), ("What must the contractor deliver before handover?", True, False), ("how many days in a leap year", True, False), ("How do I handle a tight deadline", False, False),
+    ("list the documents about spare parts", False, False), ("how many days of annual leave does a company give", True, False),
+    ("What are the delay penalties and is there a maximum?", False, True), ("Which colour does the painting document name?", True, False),
 ))  # fmt: skip
 def test_a7_the_chat_page_hands_what_the_contract_or_a_standard_settles_to_the_same_reader(monkeypatch, question, goes, web):
     asked, stack = [], contextlib.ExitStack()
@@ -478,6 +479,71 @@ def test_a7_the_chat_page_hands_what_the_contract_or_a_standard_settles_to_the_s
     with stack, pytest.raises(ZeroDivisionError):  # busy, or away: it goes on to the investigation, never ends there
         chat.ask(made, question, tier="generated", model="claude", allowed_document_ids=frozenset({"spec"}), web=web)
     assert bool(asked) is goes
+
+
+@pytest.mark.parametrize("question, goes", (("what is a gate valve", True), ("plot plan distance pump p-101 to tank", True), ("title block date of cable layout dwg", True), ("How do I size a pump", False), ("how do we get paid under the contract", True), ("the flow diagram of the flare: which drum comes first", True), ("draw the piping of the pump", False),
+                                            ("show me a diagram of the flare", False), ("is there a table of the pump loads", True), ("timeline of the contract milestones", False), ("graph the pump pressures", False), ("sketch the layout of the plant", False), ("give the pump loads in table format", False), ("What pumps are best for slurry?", True), ("Prepare a memo on the pump delay", False), ("prepare a transmittal letter for the data sheets", False), ("write a clause about noise", False), ("translate this into Arabic", False), ("make a checklist for the pump test", False), ("who must prepare the memo for the pump test", True), ("Which datasheets are held?", False), ("which pump is bigger, compare the two data sheets", True), ("summarise the pump data sheet", False)))  # fmt: skip
+def test_a7_a_word_that_only_names_a_drawing_keeps_the_question_with_the_reader(question, goes):
+    from app import chat_agentic
+
+    assert chat_agentic.for_the_reader(question) is goes
+
+
+@pytest.mark.parametrize("kind", ("generated", "general", "insufficient_evidence"))
+@pytest.mark.parametrize("facts", (True, False))
+def test_a7_a_question_the_reader_could_not_take_says_so(monkeypatch, facts, kind):
+    monkeypatch.setattr(settings, "chat_project_facts_enabled", facts)
+    stack = contextlib.ExitStack()
+    monkeypatch.setattr(chat_continuation, "current_app_turn", lambda: chat_continuation.AppTurn(frozenset({"spec"}), 0, stack))
+    asked: list = []
+    monkeypatch.setattr(chat_analyst, "answer", lambda typed, **kw: asked.append(kw["papers"]) or chat_analyst._says(typed, chat_analyst.BUSY))
+    monkeypatch.setattr("app.chat_agentic.for_turn", lambda q, **k: chat_agentic_turn(q, kind))
+    with stack:
+        out = chat.ask(chat.create_conversation(owner_user_id="u1")["id"], "Which colour does the painting document name?", tier="generated", model="claude", allowed_document_ids=frozenset({"spec"}))["assistant_message"]
+    assert asked == [True] and chat_analyst.MISSED in out["notices"]
+
+
+@pytest.mark.parametrize("question", ("what is a gate valve", "what is an open drain"))
+@pytest.mark.parametrize("calls", (0, 2))
+def test_a7_an_answer_for_which_no_page_was_opened_says_so(question, calls):
+    out = chat_analyst.answer(question, user_id="u1", is_admin=True, allowed=frozenset({"spec"}), papers=True, run=lambda *a, **k: claude_session.Answer(text='{"headline": "A valve with a gate."}', ended=claude_session.FINISHED, calls=calls))
+    assert chat_analyst.UNREAD in out["analysis"]["check_first"] and chat_analyst.UNREAD in out["answer"] and chat_analyst.UNREAD not in ask()["answer"]
+
+
+@pytest.mark.parametrize("said, doubtful", (
+    ("The tank is 12.5 m from the pump.", []), ("The tank is 12.5 metres away and 3.2 m high.", []), ("The tank is 12.6 m away.", ["12.6"]), ("The load is 12.5 kN.", ["12.5"]), ("It is 12.5 m and weighs 12.5 tonnes.", ["12.5"]),
+    ("Report no. 4512 gives it.", []), ("The report 4512 gives it.", []), ("The pressure is 4512.", ["4512"]), ("Report 4512 gives 4512 bar.", ["4512"]), ("Report 4513 gives it.", ["4513"]),
+))  # fmt: skip
+def test_a3_a_size_in_metres_and_a_papers_own_number_raise_no_alarm(said, doubtful):
+    """Three of seven right answers carried "check before using" on right numbers (exam, 25 Dec 2026)."""
+    _doc("report", "Layout report 4512.pdf", "All sizes in mm. Tank to pump 12,500. Height 3200. Reference of nothing else.", role="CONTRACT_DOCUMENT", number="INV-LAY-4512")
+    out = ask({"headline": said, "cards": [], "counts": [], "decide": {}, "why": "", "against": ""}, allowed=frozenset({"report"}), opens=(("read_pages", {"document_id": "report", "first_page": 1}),))
+    assert out["analysis"]["unchecked"] == doubtful
+
+
+def chat_agentic_turn(question, kind):
+    from app import chat_agentic, chat_answers
+
+    return chat_agentic.Turn(result={**chat_answers._base(question, "x"), "answer_type": kind, "answer": "Grey.", "reason": None, "examples": [], "seconds": 1.0})
+
+
+def test_a_date_a_person_typed_in_goes_with_the_question_and_never_proves_a_number():
+    seen: list = []
+
+    def run(system, task, reader, **kw):
+        seen.append(task)
+        return claude_session.Answer(text='{"headline": "Phase 2 starts on 14 March 2031."}', ended=claude_session.FINISHED)
+
+    out = chat_analyst.answer("when does phase 2 start", user_id="u1", is_admin=True, allowed=frozenset({"spec"}), papers=True, typed_in=("PROJECT FACTS entered by people: 2031-03-14", frozenset({"spec"})), run=run)
+    assert "2031-03-14" in seen[0] and "a person typed it into the app" in seen[0] and "spec" in out["context_document_ids"] and "2031" in out["analysis"]["unchecked"]
+
+
+@pytest.mark.parametrize("question, alone", (("What is the design pressure of the raw gas compressor, and has it a spare?", True), ("What did we reply about the compressor?", False), ("What are the open conflicts on the flare?", False), ("Which questions about the compressor are waiting?", False), ("what does the contractor say of the pump", False), ("compare 10-P-1234 with the data sheet", True)))  # fmt: skip
+def test_a_question_the_router_gave_to_the_papers_is_read_without_the_list(question, alone):
+    assert chat_analyst.of_the_papers_alone(question, papers=True) is alone
+    seen: list = []
+    chat_analyst.answer(question, user_id="u1", is_admin=True, allowed=frozenset({"spec"}), papers=True, run=lambda system, task, reader, **kw: seen.append(task) or claude_session.Answer(text='{"headline": "So."}', ended=claude_session.FINISHED))
+    assert ("THIS IS A PLAIN QUESTION" in seen[0]) is alone
 
 
 @pytest.mark.parametrize("question", ("How many contracts are loaded?", "List the company standards"))
@@ -739,6 +805,46 @@ def _letter(reference, **kw):
 
     return {"reference": reference, "side": "in", "dated": "2026-12-18", "subject": "Survey start", "state": letters.OPEN, "due": None, "due_doubt": False, "days_late": 0,
             "replies": [], "document_id": None, "read_from": None, "with_question": False, "in_log": True} | kw  # fmt: skip
+
+
+@pytest.mark.parametrize("by, told", (
+    ("3 December 2026 (already passed)", "today, 25 December 2026: the day asked for, 3 December 2026, has passed"), ("2026-12-24", "today, 25 December 2026: the day asked for, 24 December 2026, has passed"),
+    ("Dec 3rd, 2026", "today, 25 December 2026: the day asked for, 3 December 2026, has passed"), ("1 Sept 2026", "today, 25 December 2026: the day asked for, 1 September 2026, has passed"), ("January 9, 2027", "January 9, 2027"), ("3rd Dec. 2026", "today, 25 December 2026: the day asked for, 3 December 2026, has passed"), ("25 December 2026", "25 December 2026"), ("9 January", "9 January"), ("", ""), ("today", "today, 25 December 2026"),
+    ("30 days after 3 December 2026", "30 days after 3 December 2026"), ("3 December 2026 or 5 January 2027", "3 December 2026 or 5 January 2027"), ("31 February 2026", "31 February 2026"), ("3 December 2026, extended to 9 January", "3 December 2026, extended to 9 January"), ("Not before 3 December 2026", "Not before 3 December 2026"),
+))  # fmt: skip
+def test_a_day_that_has_passed_is_never_the_day_to_act_by(monkeypatch, by, told):
+    monkeypatch.setattr(chat_analyst.inbox, "today", lambda: date(2026, 12, 25))
+    assert ask({"decide": {"what": "Answer the letter.", "by": by}})["analysis"]["decide"]["by"] == told
+
+
+@pytest.mark.parametrize("what, why, added", (
+    ("Answer INV-L-00038 in writing.", "Most money.", True), ("Answer L-38 in writing.", "", True), ("Answer L-00029 first.", "It waits longest.", False), ("Answer L-38.", "Most at risk; the one waiting longest is L-29.", False),
+    ("Approve the pump.", "It is late.", False), ("Answer L-00050.", "A drawing.", False),
+))  # fmt: skip
+def test_another_letter_on_money_is_first_only_with_the_longest_waiting_beside_it(monkeypatch, what, why, added):
+    """One rule for the Dashboard, the Letters page and the assistant (live, 25 Dec 2026: three pages named three letters as the first)."""
+    from app import letters
+
+    rows = [_letter("INV-L-00050", days_late=90, kind="technical"), _letter("INV-L-00038", days_late=22, kind="contract"), _letter("INV-L-00030", days_late=26, due="2026-11-29", kind="contract"),
+            _letter("INV-L-00029", days_late=26, due="2026-11-28", kind="contract"), _letter("INV-L-00020", days_late=99, state=letters.WRITTEN, kind="contract"), _letter("INV-L-00021", side=letters.OUT, days_late=99, kind="contract")]  # fmt: skip
+    monkeypatch.setattr(letters, "overview", lambda scope, today: {"rows": rows})
+    seen: list = []
+    out = ask({"decide": {"what": what, "why": why}}, seen=seen)["analysis"]
+    line = "The letter on contract or money that waits longest is L-00029."
+    assert (line in out["decide"]["why"]) == added and why in out["decide"]["why"] and "WAITS LONGEST: INV-L-00029" in seen[0]
+    monkeypatch.setattr(letters, "overview", lambda scope, today: {"rows": [_letter("INV-L-8", document_id="secret", days_late=5, kind="contract"), _letter("INV-L-7", kind="contract")]})
+    out = ask({"decide": {"what": "Answer INV-L-7."}}, seen=seen)["analysis"]
+    assert not out["decide"]["why"] and "WAITS LONGEST" not in seen[1]  # a letter whose words may not go: its standing beside the others is not told either
+
+
+@pytest.mark.parametrize("ticked, told", ((4, False), (5, True)))
+def test_who_ticks_many_papers_is_told_at_once_how_long_it_takes(ticked, told):
+    ids = tuple(f"many-{n}" for n in range(ticked))
+    for d in ids:
+        _doc(d, f"INV-{d}.pdf", f"7.2 Material. {QUOTE}", role="CONTRACT_DOCUMENT", number=f"INV-{d}")
+    steps: list = []
+    ask({"cards": [{"document_id": ids[0], "title": "Pump", "text": "It is so.", "sources": []}]}, allowed=frozenset(ids), picked=ids, each=True, tell=steps.append)
+    assert ("take 2 to 3 minutes" in steps[0]) == told if steps else not told
 
 
 def test_the_reader_gets_the_letters_as_their_page_lists_them(monkeypatch):

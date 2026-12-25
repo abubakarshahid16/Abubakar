@@ -309,13 +309,16 @@ def _used(text: str, value: str) -> bool:
     return bool(value) and value in (text or "")
 
 
+NOT_USED = "The project dates and facts people entered in the app were read too; this answer does not use them."
+
+
 def notices(turn: TurnFacts, answer_text: str | None) -> list[str]:
     """Plain words for the turn: which facts the answer used and their basis; what code calculated; what it refused and why; facts
     the person may read that were not sent to the Claude API (counted). Facts of scopes the person may not read: nothing at all."""
     out: list[str] = []
     if turn.lane == LANE_API and turn.facts:
-        out.append(f"{len(turn.facts)} project fact(s) entered by people were not given to Claude for this answer: on Claude they are "
-                   "used only through the Claude app on this computer with no document picked; the local model always uses them.")
+        n = len(turn.facts)
+        out.append(f"{n} project date{'' if n == 1 else 's'} or fact{'' if n == 1 else 's'} that people typed into the app {'was' if n == 1 else 'were'} not used for this answer.")
         return out
     if not (turn.given and turn.sent):
         return out  # nothing went into a prompt: nothing is said (and nothing about facts the person may not read, ever)
@@ -325,7 +328,7 @@ def notices(turn: TurnFacts, answer_text: str | None) -> list[str]:
         listed = "; ".join(f"{project_facts.KIND_WORDS[f.kind]} {f.value} ({f.label_for(turn.access)})" for f in used)
         out.append(f"This answer uses project facts entered by people, not the contract: {listed}.")
     else:
-        out.append("The project dates and facts people entered in the app were read too; this answer does not use them.")
+        out.append(NOT_USED)
     if turn.computed:  # code's own results, said whether or not the answer repeats them
         out.append("Dates calculated by code: " + "; ".join(f"{c['date']} = {c['how']}" for c in turn.computed) + ".")
     for r in turn.refused:

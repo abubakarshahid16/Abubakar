@@ -284,7 +284,7 @@ def test_the_claude_api_lane_gets_no_fact_and_says_so(library, seen, monkeypatch
     out = chat.ask(convo, "when does the work start?", allowed_document_ids=READABLE, model="claude")
     call = seen["claude_first"][0]
     assert "2031-11-01" not in call["history"] and "zqc" not in (call["carried"] or frozenset())
-    assert any("were not given to Claude" in n for n in out["notices"])
+    assert any("typed into the app" in n for n in out["notices"])
     assert out["project_facts"]["fact_ids"] == [] and out["project_facts"]["lane"] == "api"
     assert "2031-11-01" not in json.dumps(out["notices"])  # counted only
 
