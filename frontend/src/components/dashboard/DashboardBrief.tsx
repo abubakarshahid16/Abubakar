@@ -22,6 +22,7 @@ import { dashboardInsight, type Insight as Figures } from "../../api/dashboardIn
 import type { Work, WorkKind } from "../../api/dashboardWork";
 import { visit } from "./lastVisit";
 import { DecisionPart, DoorsPart, ManagerBand, SinceLast } from "./ManagerPage";
+import { MoneyPart } from "./MoneyPart";
 import { TodayPart } from "./TodayPart";
 import { openItem, shortDay } from "./workTargets";
 import { busyWeeks, weeksWords } from "./workWords";
@@ -89,6 +90,7 @@ export function DashboardBrief({ delivery, isAdmin, onRetry, onOpen, actions }: 
         <ManagerBand work={work} eyebrow={readAt(brief)} note={isAdmin ? undefined : OWN_FIGURES}><SinceLast brief={brief} before={before} onOpen={onOpen} /></ManagerBand>
         <div className="kit-manager">
           <TodayPart day={brief.today} actions={actions} onOpen={onOpen} counted={(buttons) => <DecisionPart actions={buttons} work={work} today={brief.today} people={people} onName={setNaming} onOpen={onOpen} />} />
+          <MoneyPart today={brief.today} onOpen={onOpen} />
           <DoorsPart brief={brief} work={work} onOpen={onOpen} />
           <Pair>
             <Trend brief={brief} />

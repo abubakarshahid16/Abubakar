@@ -15,12 +15,13 @@ const ASK_AGAIN = 5_000;
 const TRIES = 120; // ten minutes: a reading takes about two
 const time = (iso: string) => formatSaudi(iso).split(", ")[1] ?? "";
 
-/** What the server holds; null when it offers nothing to this reader. */
-function useToday() {
+type Read = () => ReturnType<typeof readToday>;
+/** A reading the server holds; null when it offers nothing to this reader. */
+export function useReading(readToday: Read, startToday: Read) {
   const [today, setToday] = useState<Today | null>(null);
   const [lost, setLost] = useState(false);
   const [asked, setAsked] = useState(0);
-  useEffect(() => { let here = true; void readToday().then((r) => { if (here && r.ok) setToday(r.data); }); return () => { here = false; }; }, []);
+  useEffect(() => { let here = true; void readToday().then((r) => { if (here && r.ok) setToday(r.data); }); return () => { here = false; }; }, [readToday]);
   const running = today?.state === "running" && asked < TRIES;
   useEffect(() => {
     if (!running) return undefined;
@@ -28,23 +29,25 @@ function useToday() {
     // an answer that did not come is asked for again; the last known state stays
     const t = setTimeout(() => void readToday().then((r) => { if (!here) return; if (r.ok) { setToday(r.data); setLost(false); } setAsked((n) => n + 1); }), ASK_AGAIN);
     return () => { here = false; clearTimeout(t); };
-  }, [running, asked]);
+  }, [running, asked, readToday]);
   const start = useCallback(async () => { setLost(false); setAsked(0); const r = await startToday();
     if (r.ok) { setToday(r.data); return; }
     // the answer was lost, the start perhaps not: look before saying so, or a second press would start a second one
     const now = await readToday();
     if (now.ok) setToday(now.data);
     setLost(!(now.ok && now.data.state === "running"));
-  }, []);
+  }, [readToday, startToday]);
   return { today: today?.allowed ? today : null, lost: lost || (today?.state === "running" && !running), start };
 }
 
 /** What Claude says of it as a whole; what speaks against it is never folded away. */
-function Said({ t }: { t: Today }) {
-  const withheld = t.headline === null || t.dropped > 0; // the server takes back every sentence over all points once one question changed
+/** `by`: who read it and when, where no card says so. */
+export function Said({ t, by, whole = t.headline !== null }: { t: Today; by?: string; /** Nothing over all points was taken back. */ whole?: boolean }) {
+  const withheld = !whole || t.dropped > 0; // the server takes back every sentence over all points once one question changed
   return (
     <div className="kit-reading">
-      {t.cards.length === 0 ? <p>{withheld ? `No point of Claude\u2019s reading at ${time(t.made_at!)} can be shown now. Ask again for a new one.` : `Claude\u2019s reading at ${time(t.made_at!)}; an engineer checks it.`}</p> : null}
+      {by ? <p>{by}</p> : null}
+      {t.cards.length === 0 && (withheld || !by) ? <p>{withheld ? `No point of Claude\u2019s reading at ${time(t.made_at!)} can be shown now. Ask again for a new one.` : `Claude\u2019s reading at ${time(t.made_at!)}; an engineer checks it.`}</p> : null}
       {t.headline ? <p><strong>{t.headline}</strong></p> : null}
       {t.decide?.what ? <p><strong>To decide:</strong> {t.decide.what}{t.decide.who ? ` (${t.decide.who})` : ""}</p> : null}
       <p><strong>What speaks against this:</strong> {t.against || (withheld ? "Not shown, because a question has changed since. Read the questions before you decide, or ask again." : "Claude named nothing. Read the questions before you decide.")}</p>
@@ -55,17 +58,22 @@ function Said({ t }: { t: Today }) {
   );
 }
 
+/** The one press that starts a reading, and how it goes. */
+export function ReadingAsk({ reading: { today: t, lost, start }, again, question, busy, what }: { reading: ReturnType<typeof useReading>; again: boolean; question: string; /** Said while it reads. */ busy: string; /** What the press does and who checks. */ what: string }) {
+  const [pressed, setPressed] = useState(false);
+  const go = async () => { setPressed(true); await start(); setPressed(false); };
+  const ask = (words: string) => <div className="kit-ask"><Button onClick={() => void go()} disabled={pressed}>{words}</Button><Small>{what}</Small></div>;
+  return t?.state === "running" && !lost ? <p className="kit-ask" role="status">{busy} You can go on working.</p>
+    : lost || t?.state === "failed" ? <><Notice tone="problem" title="Claude&#8217;s reading did not work">{lost ? "No answer came. If Claude is already reading, asking again starts nothing twice." : t?.note ?? "Nothing has changed. You can ask again."}</Notice>{ask("Ask again")}</>
+    : ask(again ? "Ask again" : question);
+}
+
 /** `counted` draws the things to do from the counts; the page's own buttons stand in the heading that is shown. */
 export function TodayPart({ day, actions, counted, onOpen }: { day: string; actions?: ReactNode; counted: (actions?: ReactNode) => ReactNode; onOpen: (to: Target) => void }) {
-  const { today: t, lost, start } = useToday();
-  const [pressed, setPressed] = useState(false);
+  const reading = useReading(readToday, startToday), t = reading.today;
   if (!t) return <>{counted(actions)}</>;
   const made = t.state === "ready" && !!t.made_at && saudiDay(t.made_at) === day, fresh = made && t.cards.length > 0;
-  const go = async () => { setPressed(true); await start(); setPressed(false); };
-  const ask = (words: string) => <div className="kit-ask"><Button onClick={() => void go()} disabled={pressed}>{words}</Button><Small>Claude reads the open questions and answers in about 2 minutes. An engineer checks what it says.</Small></div>;
-  const state = t.state === "running" && !lost ? <p className="kit-ask" role="status">Claude is reading the open questions. This takes about 2 minutes; you can go on working.</p>
-    : lost || t.state === "failed" ? <><Notice tone="problem" title="Claude&#8217;s reading did not work">{lost ? "No answer came. If Claude is already reading, asking again starts nothing twice." : t.note ?? "Nothing has changed. You can ask again."}</Notice>{ask("Ask again")}</>
-    : ask(fresh ? "Ask again" : "What should I decide today, and why?");
+  const state = <ReadingAsk reading={reading} again={fresh} question="What should I decide today, and why?" busy="Claude is reading the open questions. This takes about 2 minutes." what="Claude reads the open questions and answers in about 2 minutes. An engineer checks what it says." />;
   if (!fresh) return <div>{counted(actions)}{made ? <Said t={t} /> : null}{state}</div>;
   const by = `Claude\u2019s reading at ${time(t.made_at!)}, an engineer checks`;
   return (

@@ -37,13 +37,14 @@ export interface Decision {
 }
 
 /** At most three decisions beside each other; what comes after them in one line. */
-export function Decisions({ id, title, decisions, then, aside, children }: {
-  id: string; title: string; decisions: Decision[]; then?: Array<{ key: string; title: string; detail?: string; onOpen: () => void }>; aside?: ReactNode; /** Said of all of them together. */ children?: ReactNode;
+export function Decisions({ id, title, lead, decisions, then, aside, children }: {
+  id: string; title: string; /** What they come to, in one sentence. */ lead?: string; decisions: Decision[]; then?: Array<{ key: string; title: string; detail?: string; onOpen: () => void }>; aside?: ReactNode; /** Said of all of them together. */ children?: ReactNode;
 }) {
   return (
     <section className="kit-decide" aria-labelledby={id}>
       <div className="kit-decide__head"><h2 id={id} className="kit-part-title">{title}</h2>{aside ? <div className="kit-decide__aside">{aside}</div> : null}</div>
-      <ol className="kit-decide__cards">
+      {lead ? <p className="kit-decide__lead">{lead}</p> : null}
+      {decisions.length > 0 ? <ol className="kit-decide__cards">
         {decisions.map((d) => (
           <li key={d.key} className={`kit-decision${!d.sign && d.tone === "late" ? " kit-decision--late" : ""}`}>
             {d.sign || d.when ? <div className="kit-decision__top"><span aria-hidden="true">{d.sign}</span>{d.when ? <span className={`kit-decision__when${d.tone ? ` kit-decision__when--${d.tone}` : ""}`}>{d.when}</span> : null}</div> : null}
@@ -56,7 +57,7 @@ export function Decisions({ id, title, decisions, then, aside, children }: {
             {d.go ? <button type="button" className="kit-btn kit-btn--primary kit-decision__go" onClick={d.onGo}>{d.go}</button> : null}
           </li>
         ))}
-      </ol>
+      </ol> : null}
       {children}
       {then?.length ? <p className="kit-decide__then"><span>After that:</span>{then.map((t) => <button key={t.key} type="button" className="kit-link kit-link--action" title={t.detail} onClick={t.onOpen}>{t.title}</button>)}</p> : null}
     </section>
