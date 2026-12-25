@@ -26,7 +26,7 @@ export interface LetterText {
   decide: string[]; /** `decide`, each point cut for a quick reader: every word of it stands in one of these. */ choices: LetterChoice[]; notes: string[]; sources: LetterSource[]; faults: string[]; /** Places COMPANY has to fill in: they hold approval. */ blanks: string[]; by_person: boolean;
   made_at: string; made_by: string | null; seconds: number | null; pages: number; papers: number; approved_at: string | null; approved_by: string | null;
 }
-export interface LetterChoice { question: string; yes: string | null; no: string | null; /** [label, words]: reasons, papers to read, exact words. */ more: string[][] }
+export interface LetterChoice { question: string; yes: string | null; no: string | null; /** [label, words]: reasons, papers to read, exact words. */ more: string[][]; /** The letter already gives this answer: a person only has to agree. */ agree?: boolean }
 export interface LetterDraft { letter: string; kind: "reply" | "check"; step: "waiting" | "writing" | null; pages_read: number | null; failed: string | null; text: LetterText | null; /** The reply mailed to our own reviewer for a check, the newest first, and what came back. */ check_mails: LetterCheckMail[]; /** May it be sent for a check now, and if not, why. null: nothing to send. */ check_send?: { can: boolean; why: string | null } | null }
 export interface LetterCheckMail { at: string; state: "sending" | "sent" | "failed" | "uncertain"; kind: "ready" | "decide"; version: number; answers: { words: string; at: string }[] }
 export interface Letters {

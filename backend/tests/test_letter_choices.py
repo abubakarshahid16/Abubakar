@@ -41,3 +41,11 @@ def test_the_whole_question_stays_with_its_condition_and_a_label_in_quotes_is_a_
 def test_a_long_line_is_cut_with_a_mark_and_stands_whole_behind():
     got = letter_choices.cut("Is it agreed? If yes: " + "word " * 60 + "end. If no: no.")
     assert got["yes"].endswith("\u2026") and got["more"][0][0] == "If yes" and got["more"][0][1].endswith("end.")
+
+
+def test_a_point_that_the_letter_answers_says_so_and_comes_after_the_open_ones():
+    assert letter_choices.cut("Does the list stay? For: it is short. [S2] Letter stands: yes.")["agree"]
+    for text in ("Does the list stay?", "Does the list stay? Letter stands: no.", "Does the list stay? Read first: letter 9. Letter stands: yes.", "Does the list stay? Letter stands: yes, once it is looked at."):
+        assert not letter_choices.cut(text)["agree"]
+    assert [c["question"] for c in letter_choices.cut_all(["A? Letter stands: yes.", "B?", "C?"], by_person=False)] == ["B?", "C?", "A?"]
+    assert not any(c["agree"] for c in letter_choices.cut_all(["A? Letter stands: yes."], by_person=True))

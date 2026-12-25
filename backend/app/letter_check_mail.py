@@ -51,6 +51,7 @@ log = logging.getLogger(__name__)
 #: Never read as the code of a query's check, nor that one as this.
 CODE = re.compile(r"\[letter check ([0-9a-f]{10})\]", re.IGNORECASE)
 MARKED = "This letter speaks of contract, money or law. COMPANY's Representative decides it, whatever this draft says."
+AGREE = "The letter already says so: nothing to do if you agree."
 ATTACHED = "The reply is attached as a Word file. It is an AI draft, to be checked by a person and signed by COMPANY's Representative."
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS letter_check_mails (
@@ -104,15 +105,20 @@ def sent_since(conn, since: str) -> tuple[int, str | None]:
 # ------------------------------------------------------------------------------------------------------------ what stands in it
 
 
-def points(row: dict[str, Any], made: dict[str, Any]) -> list[str]:
-    """What a person decides before the letter can go."""
-    marked = row["kind"] == "contract" or bool(row["signs"]) or any(f.startswith(CLAIM_WAY) for f in made["faults"])
-    return ([MARKED] if marked else []) + list(made["decide"]) + [f"Put right before it goes: {f}" for f in made["faults"]] + [f"Confirm or fill in this place of the letter: {b}" for b in made["blanks"]]
+def marked(row: dict[str, Any], made: dict[str, Any]) -> bool:
+    """A letter on contract, money or law: COMPANY's Representative decides it, and the mail says so at once."""
+    return row["kind"] == "contract" or bool(row["signs"]) or any(f.startswith(CLAIM_WAY) for f in made["faults"])
+
+
+def _checks(made: dict[str, Any]) -> list[str]:
+    """What is no decision of its own: a fault the code found, and the open places, which take the decisions."""
+    places = made["blanks"]
+    return [f"Look at this before it goes: {f}" for f in made["faults"]] + ([f"Fill in or confirm {'this place' if len(places) == 1 else f'these {len(places)} places'} of the letter: {'; '.join(places)}"] if places else [])
 
 
 def _said(choice: letter_choices.Choice) -> str:
     """The point in at most three lines: the question, yes, no."""
-    return "\n".join([choice["question"], *(f"{name}: {choice[side]}" for name, side in (("Yes", "yes"), ("No", "no")) if choice[side])])
+    return "\n".join([choice["question"] + (f" {AGREE}" if choice["agree"] else ""), *(f"{name}: {choice[side]}" for name, side in (("Yes", "yes"), ("No", "no")) if choice[side])])
 
 
 def _behind(n: int, choice: letter_choices.Choice) -> str:
@@ -132,27 +138,28 @@ def _papers(made: dict[str, Any], lines: list[str]) -> list[str]:
 def compose(row: dict[str, Any], kept: dict[str, Any], *, to: str, code: str) -> tuple[bytes, str]:
     """The finished message and its kind."""
     made, name = kept["made"], R._header(row["reference"], 80)
-    cut = letter_choices.cut_all([ai_words.written(x) for x in points(row, made)])  # what holds the approval in the app is never called ready here
+    cut = letter_choices.cut_all([ai_words.written(x) for x in made["decide"]], by_person=bool(kept["by_person"]))
     decide, behind = [_said(c) for c in cut], [_behind(n, c) for n, c in enumerate(cut, 1) if c["more"]]
+    check = [ai_words.written(x) for x in _checks(made)]
     notes = [ai_words.written(x) for x in made["notes"]]
-    kind = Q.DECIDE if decide else Q.READY
-    how = ["Answer this e-mail. " + ("Write what you decide on each point, and anything else that is wrong." if decide else "Write OK if everything is right, or write what is wrong."),
+    kind = Q.DECIDE if decide or check or marked(row, made) else Q.READY  # what holds the approval in the app is never called ready here
+    how = [(f"{MARKED} " if marked(row, made) else "") + "Answer this e-mail. " + ("Write what you decide on each point, and anything else that is wrong." if decide else "Write OK if you agree with everything, or write what is different." if check else "Write OK if everything is right, or write what is wrong."),
            "Your answer is shown beside this letter in the app. The contractor has not received anything: the app never writes to a contractor."]  # fmt: skip
     asks = ((row.get("asks") or {}).get("asks") or {}) if row.get("asks") else {}
     question = [x for x in (asks.get("text") or asks.get("words"), f"The whole letter is {name}, in the app under Letters.") if x]
     due = datetime.fromisoformat(row["due"]).strftime("%d %B %Y") if row["due"] and not row["due_doubt"] else None
     paras, subject = _paras(made["letter"]), made["subject"]
     references = [f"Reference: {clean(x)}" for x in made["references"]]
-    papers = _papers(made, [*decide, *behind, *notes])
-    parts = [(f"The reply (version {kept['version']})", [subject, *(p.text() for p in paras), *references], False), ("What KJO decides", decide, True),
+    papers = _papers(made, [*decide, *check, *behind, *notes])
+    parts = [("Who decides", [MARKED] if marked(row, made) else [], False), (f"The reply (version {kept['version']})", [subject, *(p.text() for p in paras), *references], False), ("What KJO decides", decide, True), ("Check these in the reply", check, True),
              ("How to answer", how, False), ("Answer due", [due] if due else [], False), ("What the contractor asked", question, False), ("Behind the points", behind, False),
              (Q.NOTES_FOR_YOU, notes, True), (Q.PAPERS, papers, False)]  # fmt: skip
     drawn = technical_query_check_mail_page.page(
-        above=Q.ABOVE, kind=kind, name=name, ref_type="LETTER", about=textwrap.shorten(R._header(row["subject"] or "", 5000), 300, placeholder=" \u2026"), due=due, how=how, points=decide, check=[],
+        above=Q.ABOVE, kind=kind, name=name, ref_type="LETTER", about=textwrap.shorten(R._header(row["subject"] or "", 5000), 300, placeholder=" \u2026"), due=due, how=how, points=decide, check=check,
         question=question, paras=[*_paras(f"**{subject}**"), *paras, *_paras("\n".join(references))], version=kept["version"], notes=notes, papers=papers, attached=ATTACHED, behind=behind)  # fmt: skip
     message = EmailMessage()
     message["To"] = to
-    message["Subject"] = f"{'NEEDS YOUR DECISION' if decide else 'Please check'}: reply to letter {name} [letter check {code}]".replace("=?", " ")
+    message["Subject"] = f"{'NEEDS YOUR DECISION' if kind == Q.DECIDE else 'Please check'}: reply to letter {name} [letter check {code}]".replace("=?", " ")
     message["Date"] = formatdate(localtime=True)
     message.set_content(Q.as_text(kind, f"Letter {name}", [p for p in parts if p[1]]))
     message.add_alternative(drawn, subtype="html")

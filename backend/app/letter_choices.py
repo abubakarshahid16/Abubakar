@@ -7,7 +7,7 @@ from __future__ import annotations
 import re
 from typing import TypedDict
 
-_LABEL = re.compile(r"(?:(?<=[.;?!\"'\u201d\u2019\]])|^)\s*(If yes|If no|(?:Text|Words) (?:for|if) (?:yes|no)|For|Against|Read first|Other (?:words|way|wording)|Words)\s*:\s*", re.IGNORECASE)
+_LABEL = re.compile(r"(?:(?<=[.;?!\"'\u201d\u2019\]])|^)\s*(If yes|If no|(?:Text|Words) (?:for|if) (?:yes|no)|For|Against|Read first|Letter stands|Other (?:words|way|wording)|Words)\s*:\s*", re.IGNORECASE)
 #: Longer than this, a question or a line for yes or no is cut with a mark, and stands whole behind the point.
 _ASK, _LINE = 45, 34
 
@@ -19,6 +19,9 @@ class Choice(TypedDict):
     no: str | None
     #: The rest in the AI's own order, each with its label ("" for words without one).
     more: list[list[str]]
+    #: The AI says that the letter is right as it stands and a person only has to agree. It is said beside the point; the point keeps its place among the
+    #: decisions, because no list of words can tell which matter is too heavy to stand lower (tried twice, 25 Dec 2026).
+    agree: bool
 
 
 def _quoted(text: str, at: int) -> bool:
@@ -38,6 +41,8 @@ def cut(text: str) -> Choice:
     head = text[: marks[0].start()].strip() if marks else text
     parts = [[m[1].capitalize(), text[m.end() : (marks[i + 1].start() if i + 1 < len(marks) else len(text))].strip()] for i, m in enumerate(marks)]
     question, long = _short(head or text, _ASK)  # whole: yes may answer its last question, and a condition may stand behind it
+    stands = [p for p in parts if p[0] == "Letter stands"]
+    agree = bool(stands) and all(p[0] != "Read first" for p in parts) and all(re.fullmatch(r"yes[.\s]*", p[1], re.IGNORECASE) for p in stands)
     more = [["", head]] if long and head else []
     lines: dict[str, str | None] = {"yes": None, "no": None}
     for side in lines:
@@ -46,8 +51,10 @@ def cut(text: str) -> Choice:
             lines[side], long = _short(own[1], _LINE)
             if not long:
                 parts.remove(own)
-    return {"question": question, "yes": lines["yes"], "no": lines["no"], "more": more + parts}
+    return {"question": question, "yes": lines["yes"], "no": lines["no"], "more": more + parts, "agree": agree}
 
 
-def cut_all(decide: list[str]) -> list[Choice]:
-    return [cut(x) for x in decide]
+def cut_all(decide: list[str], *, by_person: bool) -> list[Choice]:
+    """What is still open first, then what the letter already says. In words that a person changed, nobody knows whether it still says so."""
+    cuts = [cut(x) for x in decide]
+    return [{**c, "agree": False} for c in cuts] if by_person else sorted(cuts, key=lambda c: c["agree"])
