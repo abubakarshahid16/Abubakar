@@ -791,12 +791,12 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
         {gmailReturn === "connected" && mailboxes.some((mailbox) => mailbox.connection_state === "active") && <p role="status" className="mt-4 text-sm text-slateish-300">Google's permission is saved. Open your query again to go on. A new mailbox still needs its label, below.</p>}
         {gmailReturn === "connected" && !mailboxes.some((mailbox) => mailbox.connection_state === "active") && <p role="status" className="mt-4 text-sm text-slateish-300">Gmail is connected. Choose the label to import below.</p>}
         {(error ?? (selected && lateErrors[selected.id])) && <p role="alert" className="mt-4 text-sm text-danger-500">{error ?? lateErrors[selected!.id]}</p>}
-        <TechnicalQueryReopenNotice canReview={canReview} onReopened={() => void refreshList.current()} />
         {/* APPROVE SEVERAL AT ONCE (owner, 22 Dec 2026; Bulk mode only, the server decides): read again when the waiting set changes */}
         <TechnicalQueryBulkApproval onMode={setApprovalMode} onSelecting={setBulkSelecting} onDone={() => { void refreshList.current(); if (selected) void technicalQueriesApi.get(selected.id).then((detail) => { if (detail.ok) setSelected(detail.data); }); }}
           refreshKey={items.filter((item) => item.status === "awaiting_review").map((item) => item.id).join(",")} />
             </>,
-            more: (canManageGmail || rules !== null) ? <>
+            more: (canManageGmail || rules !== null || isAdmin || canReview) ? <>
+          {(isAdmin || canReview) && <TechnicalQueryWordReplies onOpen={openQuery} onLoaded={wordLoaded} />}
         {canManageGmail && <div className="text-xs text-slateish-200" data-testid="prepare-all">
           <Button variant="secondary" size="sm" disabled={busy || preparingAll} onClick={() => { setError(null); void technicalQueriesApi.prepareAllPlan().then((result) => { if (result.ok) setPrepareAll({ plan: result.data, asking: true }); else setError(result.error.message); }); }}>Find the sources for every query not prepared yet</Button>
           {prepareAll?.asking && <div role="alertdialog" aria-label="Confirm preparing all" className="mt-2 rounded border border-warn-500 p-2" data-testid="confirm-prepare-all">
@@ -825,7 +825,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
             </div></details>}
             </> : null,
             handForm: <>
-          {(isAdmin || canReview) && <TechnicalQueryWordReplies onOpen={openQuery} onLoaded={wordLoaded} />}
+        <TechnicalQueryReopenNotice canReview={canReview} onReopened={() => void refreshList.current()} />
           {handOpen && <div className="mt-2 space-y-1 rounded border border-ink-700 p-3 text-xs text-slateish-300" aria-label="New query by hand">
             <p className="text-slateish-400">For a query that did not come by email. Files you add are checked for macros and scripts. This is not a virus scan.</p>
             <label className="block">Subject<input value={handSubject} onChange={(event) => setHandSubject(event.target.value)} className="mt-1 w-full rounded border border-ink-600 bg-ink-900 p-1.5" /></label>
