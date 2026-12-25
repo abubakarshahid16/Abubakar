@@ -227,6 +227,13 @@ def _as_it_is(path: str) -> bool:
 
 
 _REPLY_PATHS = re.compile(r"/api/technical-quer.*")
+#: A letter's draft is opened in an editor and saved again, too, and it names people and papers.
+_LETTER_PATHS = re.compile(r"/api/letters/.*")
+_LETTER_WORDS = frozenset({"letter", "references", "findings", "decide", "notes", "verdict", "blanks"})
+
+
+def _own_words(path: str) -> frozenset[str]:
+    return _REPLY_WORDS if _REPLY_PATHS.match(path) else _LETTER_WORDS if _LETTER_PATHS.match(path) else frozenset()
 
 
 def _json(body: bytes, also: frozenset[str] = frozenset()) -> bytes:
@@ -292,9 +299,7 @@ class PlainAiNames:
                         return
                     body = _json(
                         b"".join(held),
-                        _REPLY_WORDS
-                        if _REPLY_PATHS.match(scope["path"])
-                        else frozenset(),
+                        _own_words(scope["path"]),
                     )
                     assert start is not None
                     if scope["method"] != "HEAD":

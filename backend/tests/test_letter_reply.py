@@ -41,6 +41,7 @@ def ready(storage, tmp_path, monkeypatch):  # noqa: F811 - the database first
     for name, new in (("_failed", {}), ("_now", None), ("_worker", None)):
         monkeypatch.setattr(letter_reply, name, new)
     letter_reply._queue.clear()
+    letter_reply._stopped.clear()
     _paper("contract", "Invented Schedule B.pdf", CLAUSE)
     _paper("d15", f"{MINE}00015.pdf", _in())
     letters.read_files()
@@ -347,7 +348,7 @@ def test_a_right_taken_back_while_the_letter_waits_stops_it(ai, monkeypatch):
 def test_a_point_parted_into_fields_loses_none_of_them(ai):
     ai[1][:] = [_said(decide=[{"question": "Who pays?", "for COMPANY": "7.1.9"}], notes="Keep a copy.", references=[{"n": 1, "number": "Letter 9", "document_id": "d9", "date": "4 November 2031"}])]
     text = _write()["text"]
-    assert text["decide"] == ["question: Who pays?; for COMPANY: 7.1.9"] and text["notes"] == ["Keep a copy."] and text["references"] == ["number: Letter 9; date: 4 November 2031"]
+    assert text["decide"] == ["question: Who pays?; for COMPANY: 7.1.9"] and text["notes"] == ["Keep a copy."] and text["references"] == ["Letter 9; 4 November 2031"]
 
 
 def test_of_two_answers_the_last_counts_and_words_beside_it_hold_the_approval(ai):
@@ -379,3 +380,85 @@ def test_marks_in_round_brackets_are_read_and_what_stays_is_said(ai):
     ai[1][:] = [_said("They come first (S1; S1). See the sheet (S7, page 2).")]
     text = _write()["text"]
     assert text["letter"].startswith("They come first [S1].") and any("(S7, page 2)" in f for f in text["faults"])
+
+
+@pytest.mark.parametrize("beside", ["The duty could not be verified.", "This letter must not go out.", "The answer is only half of it:"])
+def test_a_remark_that_begins_like_a_heading_is_still_said(ai, beside):
+    ai[1][:] = [f"{beside}\n{_said()}"]
+    assert any(beside in f for f in _write()["text"]["faults"])
+
+
+@pytest.mark.parametrize("beside", ["Here is the corrected letter:", "Below is the JSON object:", ""])
+def test_plain_words_of_handing_over_hold_nothing(ai, beside):
+    ai[1][:] = [f"{beside}\n{_said()}"]
+    assert _write()["text"]["faults"] == []
+
+
+def test_a_grade_of_steel_is_no_source_mark(ai):
+    ai[1][:] = [_said("CONTRACTOR uses plate (S355) and sends the sheets first (S1).")]
+    assert _write()["text"]["letter"] == "CONTRACTOR uses plate (S355) and sends the sheets first [S1]."
+
+
+def test_a_reference_given_in_fields_shows_no_field_name(ai):
+    ai[1][:] = [_said(references=[{"number": f"{MINE}00015", "date": "4 November 2031"}])]
+    assert _write()["text"]["references"] == [f"{MINE}00015; 4 November 2031"]
+
+
+def test_letters_on_one_matter_are_written_with_the_others_text_in_view(ai, monkeypatch):
+    _paper("o14", "XYZ-AB-PKG9-L-0014-31.pdf", _out())
+    letters.read_files()
+    ai[1][:] = [_said("COMPANY answers by [COMPANY to confirm: 9 December 2031]. [S1]", decide=["Which date?"])]
+    assert "[COMPANY to confirm: 9 December 2031]" in _write()["text"]["blanks"]
+    ours = next(r for r in api._list(ALL())["rows"] if r["side"] == "out")["letter"]
+    _write(ours)
+    task = ai[0][-1][1]
+    assert "ON THE SAME MATTER" in task and "9 December 2031" in task and "Which date?" in task and "ON THE SAME MATTER" not in ai[0][0][1]
+    refused = letter_reply.Gate._refused
+    monkeypatch.setattr(letter_reply.Gate, "_refused", staticmethod(lambda ids: "contract" in ids or refused(ids)))
+    _write(ours, "Shorter.")
+    assert "ON THE SAME MATTER" not in ai[0][-1][1]  # a paper it rests on may no longer go out
+
+
+def test_a_number_in_another_text_of_the_app_proves_nothing(ai):
+    _paper("o14", "XYZ-AB-PKG9-L-0014-31.pdf", _out())
+    letters.read_files()
+    ai[1][:] = [_said("It costs 4,711 dollars. [S1]")]
+    _write()
+    ours = next(r for r in api._list(ALL())["rows"] if r["side"] == "out")["letter"]
+    assert any("4,711" in f for f in _write(ours)["text"]["faults"])
+
+
+def _mail(at):
+    with db.connect() as conn:
+        letters.ensure(conn)
+        conn.execute("INSERT OR REPLACE INTO letter_mail(letter,reference,mailbox_id,provider_message_id,received_at,subject,body,left_out,raw_hash,raw_ref,kept_at) VALUES (?,?,?,?,?,?,?,'[]','h','r','t')",
+                     (KEY, f"{MINE}00015", "m", "p1", at, "Letter", "Please find attached."))
+
+
+def test_a_new_letter_from_the_mail_is_answered_by_itself_once(ai, monkeypatch):
+    monkeypatch.setattr(letter_reply.access, "scope_for_user", lambda _u: ALL())
+    assert letter_reply.for_new_letters(["u"]) == 0  # loaded by hand: a person presses
+    _mail("2020-01-01T08:00:00+00:00")
+    assert letter_reply.for_new_letters(["u"]) == 0  # an old one starts nothing
+    _mail(letters.now())
+    assert letter_reply.for_new_letters(["u"]) == 1
+    _done()
+    assert api.get_draft(KEY, ALL())["text"]["version"] == 1
+    assert letter_reply.for_new_letters(["u"]) == 0
+
+
+def test_a_new_letter_is_not_begun_for_a_person_without_the_right_nor_after_stop(ai, monkeypatch):
+    _mail(letters.now())
+    monkeypatch.setattr(letter_reply.access, "scope_for_user", lambda _u: access.AccessScope(user_id="u", allowed_document_ids=frozenset()))
+    assert letter_reply.for_new_letters(["u"]) == 0
+    monkeypatch.setattr(letter_reply.access, "scope_for_user", lambda _u: ALL())
+    letter_reply.stop(KEY)
+    assert letter_reply.for_new_letters(["u"]) == 0 and ai[0] == []
+
+
+def test_a_persons_name_in_a_letter_stays_as_it_is():
+    from app import ai_words
+
+    body = json.dumps({"text": {"letter": "Claude signs it.", "faults": ["Claude stopped"]}}).encode()
+    got = json.loads(ai_words._json(body, ai_words._own_words("/api/letters/x/draft")))
+    assert got["text"]["letter"] == "Claude signs it." and "Claude" not in got["text"]["faults"][0]

@@ -25,7 +25,8 @@ _NOT_SENT = re.compile(r"\b(?:not|to be|yet|unsent|sign|draft\w*|review|cancel\w
 RIGHT, INCOMPLETE, WRONG, UNCLEAR = "right", "incomplete", "wrong", "unclear"
 _FIELDS = ("subject", "references", "letter", "decide", "notes", "sources")
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
-_LEAD_IN = re.compile(r"^(?:(?:here (?:is|it is)|this is|below is|the)\b[^.!?:]{0,50}[:.]?)?$", re.IGNORECASE)  # "Here is the letter:" says nothing
+#: "Here is the corrected letter:" says nothing; any other word beside the answer is shown.
+_LEAD_IN = re.compile(r"^(?:(?:(?:here|this|below) is )?the (?:corrected |checked )?(?:letter|reply|answer|json)(?: object)?[:.]?)?$", re.IGNORECASE)
 NO_FORM = "its answer could not be read"
 
 
@@ -35,17 +36,17 @@ def shown_as_sent(row: dict[str, Any]) -> bool:
     return bool(row["in_log"] and row["state"] != letters.WRITTEN and _SENT.search(status) and not _NOT_SENT.search(status))
 
 
-def _text(found: Any) -> str:
-    """One entry as words. An answer that parts a point into fields ({"question": ..., "for": ...}) loses none of them, nor what each part is."""
+def _text(found: Any, named: bool = False) -> str:
+    """One entry as words. An answer that parts a point into fields ({"question": ..., "for": ...}) loses none of them; `named`: nor what each part is."""
     if isinstance(found, dict):
-        return "; ".join(f"{str(k).replace('_', ' ')}: {x}" for k, v in found.items() if k not in ("n", "document_id") and (x := _text(v)))
+        return "; ".join(f"{str(k).replace('_', ' ')}: {x}" if named else x for k, v in found.items() if k not in ("n", "document_id") and (x := _text(v, named)))
     if isinstance(found, list):
-        return "; ".join(x for x in map(_text, found) if x)
+        return "; ".join(x for y in found if (x := _text(y, named)))
     return "" if found is None else _CONTROL.sub("", str(found)).strip()
 
 
-def _entries(found: Any) -> list[str]:
-    return [x for x in map(_text, found if isinstance(found, list) else [found]) if x.lower().strip(" .-") not in ("", "none", "n/a")]
+def _entries(found: Any, named: bool = False) -> list[str]:
+    return [x for x in (_text(y, named) for y in (found if isinstance(found, list) else [found])) if x.lower().strip(" .-") not in ("", "none", "n/a")]
 
 
 def _form(text: str) -> tuple[dict[str, Any], str]:
@@ -71,7 +72,7 @@ def _form(text: str) -> tuple[dict[str, Any], str]:
 
 
 def _lines(found: Any) -> list[str]:
-    return [" ".join(_marks(x).split()) for x in _entries(found)]
+    return [" ".join(_marks(x).split()) for x in _entries(found, named=True)]
 
 
 def _marks(text: str) -> str:
@@ -113,10 +114,12 @@ def made(text: str, check: bool, reader, held: str, rows: list[dict[str, Any]]) 
         verdict = f"{'No clear result' if result == UNCLEAR else said.capitalize()}{f': {why}' if why else ''}"
     notes = _lines(form["notes"])
     letter = _text(form["letter"] if not isinstance(form["letter"], list) else "\n\n".join(_entries(form["letter"]))).replace("\\n", "\n")
-    letter = re.sub(r"\(\s*(S\d{1,3}(?:\s*[,;]\s*S\d{1,3})*)\s*\)", r"[\1]", letter)  # a mark in round brackets
+    listed = _sources(form["sources"] if isinstance(form["sources"], list) else [])
+    # a mark in round brackets; "(S355)" is a grade of steel, not a mark, unless the answer lists such a source
+    letter = re.sub(r"\(\s*(S\d{1,3}(?:\s*[,;]\s*S\d{1,3})*)\s*\)", lambda m: f"[{m[1]}]" if all(int(n) in listed for n in re.findall(r"\d+", m[1])) else m[0], letter)
     sources, read = [], {d for d, _page in reader.opened}  # words that are right by chance in a paper nobody opened prove nothing
     with connect() as conn:
-        for n, s in sorted(_sources(form["sources"] if isinstance(form["sources"], list) else []).items()):
+        for n, s in sorted(listed.items()):
             if s["document_id"] not in read:
                 sources.append({"n": n, "document_id": None, "name": s["paper"] or "a paper that was not opened", "page": s["page"], "clause": s["clause"], "quote": s["quote"], "found": "no", "clause_seen": True})
                 continue

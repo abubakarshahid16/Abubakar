@@ -127,12 +127,13 @@ it("words not saved are still there after another letter was looked at, and gone
 
 it("a wish to the AI stays until a newer text has come", async () => {
   api.draft.mockImplementation(() => ok(draft()));
-  api.write.mockImplementation(() => ok(draft({ failed: "The AI did not finish." })));
+  api.write.mockImplementation(() => ok(draft({ step: "writing" })));
   const first = render(<LetterReplyPart letter={letter()} />);
   fireEvent.change(await screen.findByLabelText("What should be different?"), { target: { value: "Shorter." } });
   fireEvent.click(button("Write it again"));
-  await screen.findByText("The AI did not finish.");
+  await screen.findByText("The AI is writing the reply");
   first.unmount();
+  api.draft.mockImplementation(() => ok(draft({ step: "writing" })));
   const second = render(<LetterReplyPart letter={letter()} />);
   expect((await screen.findByLabelText("What should be different?") as HTMLTextAreaElement).value).toBe("Shorter.");
   second.unmount();
@@ -160,4 +161,28 @@ it("writes to every open letter that has none, and counts only those with a read
   expect(screen.getByText("The AI is working on 1 letter")).toBeTruthy();
   rerender(<WriteTheLetters letters={{ rows: [letter({ side: "out", draft: "wrong" })] } as unknown as Letters} ours onRead={onRead} />);
   expect(screen.getByRole("link", { name: "All checks in one Word file" })).toBeTruthy();
+});
+
+it("a date the AI proposes stands open and is taken with one press", async () => {
+  api.draft.mockImplementation(() => ok(draft({}, { letter: "Send it by [COMPANY to confirm: 9\nDecember 2031]. [S1] Ask [COMPANY to fill in: name].", blanks: ["[COMPANY to confirm: 9 December 2031]", "[COMPANY to fill in: name]"] })));
+  api.edit.mockImplementation(() => ok(draft({}, { version: 3 })));
+  render(<LetterReplyPart letter={letter()} />);
+  expect(await screen.findByText("Fill in (2)")).toBeTruthy();
+  expect(screen.getAllByRole("button", { name: /^Use / })).toHaveLength(1);
+  fireEvent.click(button("Use 9 December 2031"));
+  await waitFor(() => expect(api.edit).toHaveBeenCalledWith("99001-ABCDE-XYZ-L-15", 2, "Site access", ["Letter 9"], "Send it by 9 December 2031. [S1] Ask [COMPANY to fill in: name]."));
+});
+
+it("a wish the AI did not finish is still there after a person saved another text", async () => {
+  const other = "99001-ABCDE-XYZ-L-77";
+  api.draft.mockImplementation(() => ok(draft()));
+  api.write.mockImplementation(() => ok(draft({ failed: "The AI did not finish this letter." })));
+  const { unmount } = render(<LetterReplyPart letter={letter({ letter: other })} />);
+  fireEvent.change(await screen.findByLabelText("What should be different?"), { target: { value: "Shorter, please" } });
+  fireEvent.click(button("Write it again"));
+  await screen.findByText("The AI did not finish this letter.");
+  unmount();
+  api.draft.mockImplementation(() => ok(draft({}, { version: 3, by_person: true })));
+  render(<LetterReplyPart letter={letter({ letter: other })} />);
+  expect((await screen.findByLabelText("What should be different?") as HTMLTextAreaElement).value).toBe("Shorter, please");
 });
