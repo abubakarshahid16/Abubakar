@@ -113,5 +113,13 @@ def _heard(run, seen):
 
 
 def test_the_brief_and_the_way_say_the_same():
-    assert "never name or quote an example" in W.EXAMPLES and "a clear clause of the contract comes first" in W.WAY
+    """The exam of 25 Dec 2026: four of five replies differed because a line of the brief led them there."""
+    brief, way = " ".join(D.BRIEF.split()), " ".join(W.WAY.split())
+    assert "never name or quote an example" in W.EXAMPLES and "a clear clause of the contract comes first" in way
+    # cost and time: a doubt is the engineer's note, and nothing is refused without a ground on a page
+    assert "is met or may be met" not in brief and "is no reason to leave it open and goes to the notes" in brief and "Only where no such ground is found" in brief
+    assert "Refusing without a ground on a page is not COMPANY's way" in way
+    # of two readings the one that keeps the requirement; a point of another query is not settled; the contractor's design stays the contractor's
+    assert "the plain reading of the paper" not in brief and "the reading that keeps the paper's requirement" in brief
+    assert "settles nothing of it" in brief and "it does not fix the value itself" in brief and "is a starting point, never final" in way
     assert D.PROMPT_VERSION == "tq-direct-v7"

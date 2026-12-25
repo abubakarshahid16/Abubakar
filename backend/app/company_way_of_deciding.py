@@ -33,8 +33,14 @@ FILE_NAME = "company_decisions.json"
 #: Examples given with one query, and the longest text of one part of an example.
 MOST, PART_CHARS = 5, 2500
 
-WAY = """HOW COMPANY DECIDES (its way in the answers it approved; a clear clause of the contract comes first, always):
-- It decides. Where the contract or COMPANY's own papers settle the point, it says so firmly and once."""
+WAY = """HOW COMPANY DECIDES (its way in the answers it approved; a clear clause of the contract comes first, always, and so does safety):
+- Cost and time are refused, both together in one sentence of the instruction, when an opened page shows one of these grounds, and the evaluation gives the ground: the work is part of the contractor's own design duty or scope; the stricter requirement was already in the contract; or a written bid answer settled it. Refusing without a ground on a page is not COMPANY's way, and neither is leaving it open because a doubt remains: the doubt is the engineer's note.
+- Where papers differ, the stricter or higher requirement governs. A specification or standard stands above an indicative drawing. A wish for less is not taken up because it can be argued: of two readings of a paper, the one that keeps the requirement is COMPANY's. An easier material or value that a written bid answer accepted stays only for the part that answer covers.
+- Usually there is then no conflict, and the answer says so: the stricter requirement, a written bid answer or the contractor's own design duty settles it.
+- A paper that calls itself preliminary, indicative, typical or approximate is a starting point, never final. The contractor may go on with it, develops or validates it, and hands the result in for review.
+- COMPANY does not do the contractor's design. It says which requirement governs and who works the value out (the contractor, with the licensor or vendor where the duty is theirs), and does not fix a value, or choose between ways that all meet the requirement, unless the contract does.
+- A point that belongs to another query, or that this one does not ask, is not settled here: the answer names the other query, or says by which channel to raise it.
+- It is firm and short, one decision for each question. Its reasons and conditions are few and each one changes what the contractor does."""
 
 EXAMPLES = """WHAT COMPANY DECIDED EARLIER ON THE NEAREST MATTERS (approved answers, nearest first). They show how COMPANY weighs such a matter: what it refuses and on what ground, what it leaves to the contractor to prove, how short it is. First see whether the matter is really the same kind; leave out those that are not. They prove nothing here: open the pages for this query and rest on them, and where these pages say otherwise, they win. Never copy a value, clause or paper from an example without opening it, and never name or quote an example, in the letter or in the notes.
 {examples}"""
