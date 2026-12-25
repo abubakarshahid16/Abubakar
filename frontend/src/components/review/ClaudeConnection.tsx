@@ -16,7 +16,7 @@ import { Button, LinkButton, Row, Small, StatusChip } from "../kit/Kit";
 
 export const POLL_MS = 15_000;
 
-export function ClaudeConnection({ isAdmin, runId }: { isAdmin?: boolean; runId?: string } = {}) {
+export function ClaudeConnection({ isAdmin, runId, whenAway = false }: { isAdmin?: boolean; runId?: string; /** draw it only while the AI is not connected: the menu says "connected" already */ whenAway?: boolean } = {}) {
   const controls = isAdmin !== false;
   const [seen, setSeen] = useState<Connection | null>(null);
   const [busy, setBusy] = useState(false);
@@ -46,7 +46,7 @@ export function ClaudeConnection({ isAdmin, runId }: { isAdmin?: boolean; runId?
     if (r.ok) setSeen(r.data);
   }
 
-  if (!seen || !seen.enabled) return null;
+  if (!seen || !seen.enabled || (whenAway && seen.connected)) return null;
   return (
     <div data-testid="claude-connection">
       <Row gap={2} label="The AI">

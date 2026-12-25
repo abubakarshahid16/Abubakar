@@ -46,3 +46,4 @@
 }
 .assistant-here__title { margin: 0 0 var(--kit-space-2); font-size: 14px; font-weight: 600; color: var(--color-slateish-300); }
 :root :is(main, .assistant-dock) button.assistant-first--line { justify-content: space-between; flex-wrap: nowrap; padding: 10px 14px; font-size: 15px; font-weight: 600; }
+:root :is(main, .assistant-dock) button.assistant-first--line:not([data-late]) { border-color: var(--color-ink-600); background: var(--color-ink-800); color: var(--color-slateish-100); }

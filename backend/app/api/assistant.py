@@ -1,6 +1,6 @@
 """What the in-app assistant shows before anyone asks (owner, 24 Dec 2026).
 
-    GET /api/assistant/brief?page=    {on, figures, first, first_ask, note, boundary, here}
+    GET /api/assistant/brief?page=    {on, figures, first, first_ask, note, boundary, here, letters}
     GET /api/assistant/findings       {findings, boundary}: what the questions tell the business (`assistant_findings`)
     GET /api/assistant/queries/{id}   the open query: what it asks, where it stands, what is missing (`chat_queries.explain`)
 All three are worked out by code, use no AI and only read.
@@ -12,6 +12,7 @@ The figures are Chat's own answers to the questions they open (`chat_queries.bri
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
@@ -37,12 +38,12 @@ def _tables() -> None:
         technical_queries.ensure_ready()
 
 
-def _beside(page: str | None, scope: access.AccessScope) -> dict | None:
-    """The page's own state; a fault in it never takes the greeting and what is overdue away with it."""
+def _part(read: Callable[[], dict | None]) -> dict | None:
+    """One part of the opening; a fault in it never takes the greeting and what is overdue away with it."""
     try:
-        return chat_quick.beside(page, scope)
-    except Exception as exc:  # noqa: BLE001 - the panel then opens as on every other page
-        log.warning("assistant: the state of the page was not read (%s)", type(exc).__name__)
+        return read()
+    except Exception as exc:  # noqa: BLE001 - the panel then opens without this part
+        log.warning("assistant: a part of the opening was not read (%s)", type(exc).__name__)
         return None
 
 
@@ -68,6 +69,12 @@ class AssistantHere(BaseModel):
     points: list[AssistantPoint] = []
 
 
+class AssistantLetters(BaseModel):
+    text: str
+    late: int
+    ask: str
+
+
 class AssistantBriefOut(BaseModel):
     #: False: the app keeps no technical queries, so there is nothing to show
     on: bool
@@ -78,6 +85,8 @@ class AssistantBriefOut(BaseModel):
     boundary: str | None = None
     #: what stands on the page the person is on, where that page is not about the contractor's questions (`chat_quick.beside`)
     here: AssistantHere | None = None
+    #: the letters that need our reply; None: none waits, or the page is their own
+    letters: AssistantLetters | None = None
 
 
 @router.get("/api/assistant/brief", response_model=AssistantBriefOut, responses={**schemas.ERRORS_401})
@@ -86,7 +95,9 @@ def assistant_brief(request: Request, page: str | None = None, scope: access.Acc
     reject_unknown_params(request, {"page"})
     _tables()
     found = chat_queries.brief(user_id=scope.user_id, is_admin=scope.is_admin, readable=None if scope.unrestricted else scope.readable_with_attachments)
-    return {"on": found is not None, **(found or {}), "here": _beside(page, scope) if found else None}
+    if found is None:
+        return {"on": False}
+    return {"on": True, **found, "here": _part(lambda: chat_quick.beside(page, scope)), "letters": _part(lambda: chat_quick.letters_wait(scope)) if page != "letters" else None}
 
 
 class AssistantQueryLink(BaseModel):

@@ -58,7 +58,7 @@ describe("the assistant beside every page", () => {
   });
 
   it("opens with the state of the page it stands beside, what is overdue in one line, and the ready questions in the part that scrolls", async () => {
-    api.assistantBrief.mockReturnValue(ok({ on: true, figures: [{ key: "overdue", name: "Overdue", count: 7, detail: "", ask: "What is overdue?" }], first: "7 contractor questions are overdue. Start there, and check first.", first_ask: "What is overdue?", note: null, boundary: null, here: { title: "Reviews now", head: "3 reviews wait for a signature.", points: [{ text: "They are listed on AI Submittal Review.", to: "/review?show=unsigned" }] } }));
+    api.assistantBrief.mockReturnValue(ok({ on: true, figures: [{ key: "overdue", name: "Overdue", count: 7, detail: "", ask: "What is overdue?" }], first: "7 contractor questions are overdue. Start there, and check first.", first_ask: "What is overdue?", note: null, boundary: null, here: { title: "Reviews now", head: "3 reviews wait for a signature.", points: [{ text: "They are listed on AI Submittal Review.", to: "/review?show=unsigned" }] }, letters: { text: "36 letters need our reply, 5 past the reply date", late: 5, ask: "Which letters need a reply?" } }));
     render(dock({ view: "review" }));
     openIt();
     expect(await screen.findByRole("heading", { name: "3 reviews wait for a signature." })).toBeInTheDocument();
@@ -68,8 +68,18 @@ describe("the assistant beside every page", () => {
     const ready = screen.getByRole("group", { name: "Ready questions" });
     expect(ready.closest(".assistant-dock__body")).not.toBeNull();
     expect(within(ready).getAllByRole("button").every((b) => /review/.test(b.textContent ?? ""))).toBe(true);
+    expect(screen.getByRole("button", { name: "36 letters need our reply, 5 past the reply date Show" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "7 contractor questions are overdue Show" }));
     await waitFor(() => expect(askStream.mock.calls[0][1]).toMatchObject({ question: "What is overdue?" }));
+  });
+
+  it("on the Letters list it stands beside Letters, not beside the questions", async () => {
+    window.history.replaceState(null, "", "/technicalQueries?kind=LETTER");
+    render(dock({ view: "technicalQueries" }));
+    openIt();
+    expect(await screen.findByText("Beside Letters")).toBeInTheDocument();
+    expect(api.assistantBrief).toHaveBeenCalledWith("letters");
+    window.history.replaceState(null, "", "/");
   });
 
   it("closes when the page behind it is pressed, on a window where it lies over the page", () => {

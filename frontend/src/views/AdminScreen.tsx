@@ -15,6 +15,7 @@
  * api/client.ts, delete makeAdminClient and pass that object in instead;
  * nothing else in this file changes.
  */
+import { ClaudeConnection } from "../components/review/ClaudeConnection";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import type {
@@ -395,7 +396,7 @@ export function AdminScreen({
       reviewModelSection={owner ? <ReviewModelSection /> : undefined}
       qualitySection={<QualitySection />}
       libraryHealthSection={<LibraryHealthSection />}
-      appHealthSection={<AppHealthSection isAdmin />}
+      appHealthSection={<><ClaudeConnection isAdmin /><AppHealthSection isAdmin /></>}
       technicalQueryReviewersSection={<><TechnicalQueryReviewersSection users={users} /><ReplyApprovalModeSection /></>}
       checkMailSection={<CheckMailSection />}
       projectFactsSection={<ProjectFactsSection />}

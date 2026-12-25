@@ -40,6 +40,15 @@ export function AssistantMark() {
   );
 }
 
+/** What waits, in one line, with the list one press away. */
+function Line({ text, late, onPress, disabled }: { text: string; late: boolean; onPress: () => void; disabled?: boolean }) {
+  return (
+    <button type="button" className="assistant-first assistant-first--line" data-late={late || undefined} disabled={disabled} onClick={onPress}>
+      <span>{text}</span>{" "}<span className="assistant-first__go">Show <span aria-hidden="true">→</span></span>
+    </button>
+  );
+}
+
 export function AssistantToday({ brief, onAsk, disabled, limits = false, now = new Date() }: { brief: AssistantBrief; onAsk: (question: string) => void; disabled?: boolean; /** say here what the figures cannot know (Chat says it under its own box) */ limits?: boolean; now?: Date }) {
   const { first, first_ask: firstAsk } = brief;
   return (
@@ -48,7 +57,7 @@ export function AssistantToday({ brief, onAsk, disabled, limits = false, now = n
         <AssistantMark />
         <div>
           <p className="assistant-hello" data-testid="chat-greeting">{greeting(now.getHours())}. I am your assistant.</p>
-          <p className="assistant-lead">This is where the contractors&rsquo; questions stand now. Press a number, or ask me below.</p>
+          <p className="assistant-lead">This is where the contractors&rsquo; questions{brief.letters && " and letters"} stand now. Press a number, or ask me below.</p>
         </div>
       </header>
       {first && firstAsk && (
@@ -58,6 +67,7 @@ export function AssistantToday({ brief, onAsk, disabled, limits = false, now = n
           <span className="assistant-first__go">Show them <span aria-hidden="true">→</span></span>
         </button>
       )}
+      {brief.letters && <Line text={brief.letters.text} late={brief.letters.late > 0} disabled={disabled} onPress={() => onAsk(brief.letters!.ask)} />}
       <div className="assistant-figures" role="group" aria-label="Contractor questions now">
         {brief.figures.map((f) => (
           <button key={f.key} type="button" className="assistant-figure" data-kind={f.count > 0 ? f.key : "none"} disabled={disabled} onClick={() => onAsk(f.ask)}>
@@ -85,10 +95,9 @@ export function AssistantHere({ brief, here, onAsk, now = new Date() }: { brief:
         <QuickAnswer quick={{ parts: [{ head: here.head, points: here.points }], next: null, how: [] }} />
       </div>
       {first && firstAsk && (
-        <button type="button" className="assistant-first assistant-first--line" onClick={() => onAsk(firstAsk)}>
-          <span>{first.split(". ")[0].replace(/\.$/, "")}</span>{" "}<span className="assistant-first__go">Show <span aria-hidden="true">→</span></span>
-        </button>
+        <Line text={first.split(". ")[0].replace(/\.$/, "")} late onPress={() => onAsk(firstAsk)} />
       )}
+      {brief.letters && <Line text={brief.letters.text} late={brief.letters.late > 0} onPress={() => onAsk(brief.letters!.ask)} />}
     </section>
   );
 }
