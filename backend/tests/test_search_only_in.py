@@ -17,8 +17,19 @@ PAPERS = {
     ),
     "doc_drawing": ("Example drawing 0009.pdf", "drawing", "CONTRACT_DOCUMENT"),
     "doc_standard": ("Example standard 0009.pdf", "standard", "COMPANY_STANDARD"),
+    "doc_plan": ("Example plan 0009.pdf", "procedure", "CONTRACT_DOCUMENT"),
+    "doc_rule": (
+        "Example company rule 0009.pdf",
+        "company_procedure",
+        "COMPANY_STANDARD",
+    ),
+    "doc_method": ("Example method 0009.pdf", "procedure", "CONTRACTOR_SUBMITTAL"),
+    "doc_note": ("Example note on contracts 0009.pdf", "contract", "COMPANY_STANDARD"),
     "doc_letter": ("Example letter 0009.pdf", "correspondence", None),
 }
+
+CONTRACT = {"doc_contract", "doc_spec", "doc_plan"}
+STANDARD = {"doc_standard", "doc_rule", "doc_note"}
 
 
 @pytest.fixture
@@ -43,11 +54,11 @@ def papers(storage):  # noqa: ARG001, F811
 
 
 def test_the_contracts_own_papers_are_told_from_the_drawings_of_its_package(papers):
-    assert search_only_in.ids(papers, "contract") == {"doc_contract", "doc_spec"}
+    assert search_only_in.ids(papers, "contract") == CONTRACT
 
 
 def test_the_standards_alone(papers):
-    assert search_only_in.ids(papers, " Standard ") == {"doc_standard"}
+    assert search_only_in.ids(papers, " Standard ") == STANDARD
 
 
 @pytest.mark.parametrize("word", [None, "", "everything", 7, ["contract"]])
@@ -64,7 +75,7 @@ def test_it_never_gives_a_paper_that_was_not_allowed(papers, word):
 
 
 def test_the_offered_choices_are_the_ones_it_knows():
-    assert set(search_only_in.CHOICE["enum"]) == set(search_only_in.KINDS)
+    assert set(search_only_in.CHOICE["enum"]) == set(search_only_in.CHOICES)
 
 
 class _Loop(agentic_rag.Loop):
@@ -93,7 +104,7 @@ def test_the_search_tool_looks_only_where_it_is_told(papers):
     loop = _Loop(papers)
     for only in ("contract", "standard", None):
         _ask(loop, only_in=only)
-    assert loop.asked == [{"doc_contract", "doc_spec"}, {"doc_standard"}, papers]
+    assert loop.asked == [CONTRACT, STANDARD, papers]
 
 
 def test_the_choice_and_the_named_papers_hold_together(papers):
