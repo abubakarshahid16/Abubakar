@@ -1804,6 +1804,8 @@ def ask(
             if isinstance(result.get("answer"), str):
                 result["answer"], _gone = chat_original_pages.without_sketch(result["answer"])
             result["notices"] = [*(result.get("notices") or []), chat_original_pages.notice(seen_page)]
+    if whole_pages_missed and result.get("answer_type") == "generated":
+        result["notices"] = [*(result.get("notices") or []), whole_pages_missed]
     owner_dates: frozenset[str] = frozenset()
     if facts_turn is not None:
         if facts_turn.given and facts_turn.sent:
@@ -1814,8 +1816,6 @@ def ask(
         told_facts = chat_project_facts.notices(facts_turn, result.get("answer") if isinstance(result.get("answer"), str) else "")
         if result.get("query_records") or result.get("quick"):
             told_facts = []  # code answered from the queries' own records: no AI was given, or refused, a fact
-        if whole_pages_missed and result.get("answer_type") == "generated":
-            result["notices"] = [*(result.get("notices") or []), whole_pages_missed]
         if told_facts:
             result["notices"] = [*(result.get("notices") or []), *told_facts]
         result["project_facts"] = chat_project_facts.record(facts_turn)

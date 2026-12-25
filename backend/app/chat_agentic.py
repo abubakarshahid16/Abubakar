@@ -389,8 +389,8 @@ def library_question(question: str) -> bool:
 #: A drawing, a chart, a table or a list MADE for the person. A word of these that only names something in the papers ("the plot plan", "in table 3",
 #: "the flow diagram") is no such wish: it sent a question for a distance away from the reader that can look at the drawing (exam of 25 Dec 2026).
 _MADE = (r"\b(?:charts?|gantt|tabulat\w+|(?:as|in)\s+a\s+table|as\s+tables?|(?:as|in)\s+(?:a\s+)?lists?|draw(?!-)|plot(?!\s*(?:plans?|areas?|limits?|boundar\w+|space|no\b|numbers?|\d))"
-         r"|(?:make|create|show|give|build|prepare|generate|want|need)\b[^?.]{0,40}\b(?:a|an)\s+(?:\w+\s+)?(?:timeline|graph|diagram|sketch|picture|list|table))\b|^\W*(?:please\s+)?list\b")
-_OTHER_FORM = re.compile(rf"(?i){_MADE}|\b(?:summar\w+|overview)\b")
+         r"|(?:make|create|show|give|build|prepare|generate|want|need)\b[^?.]{0,40}\b(?:a|an)\s+(?:\w+\s+)?(?:timeline|graph|diagram|sketch|picture|list|table))\b|(?:in\s+)?table\s+form(?:at)?\b|^\W*(?:please\s+)?(?:list\b|(?:an?\s+)?(?:timelines?|graph|sketch|diagram|picture|table)\b)")
+_OTHER_FORM = re.compile(rf"(?i){_MADE}|\b(?:summar\w+|overview)\b|^\W*which\s+(?:\w+\s+)?(?:documents|data\s*sheets|drawings|papers|files|standards|specifications)\s+(?:are|do\s+we|have)\b")
 
 
 #: The same without the words of a summary: what one session cannot give as a sentence and cards.
@@ -415,7 +415,7 @@ def asks_the_papers(question: str) -> bool:
 
 #: A thing of THIS plant or its papers, spoken of as known ("the plot plan", "the raw gas compressor"); "what is a pump" speaks of none.
 _OF_THE_PLANT = re.compile(
-    r"\b(?:the|our|this|these|both|each|which|what)\s+(?:[\w&/\-]+\s+){0,4}?(?:plot\s+plans?|layouts?|title\s+blocks?|drawings?|documents?|data\s*sheets?|p&?ids?|revisions?|specifications?|pumps?|vessels?|tanks?|drums?|compressors?"
+    r"\b(?:the|our|this|these|both|each)\s+(?:[\w&/\-]+\s+){0,4}?(?:plot\s+plans?|layouts?|title\s+blocks?|drawings?|documents?|data\s*sheets?|p&?ids?|revisions?|specifications?|pumps?|vessels?|tanks?|drums?|compressors?"
     r"|exchangers?|valves?|pipelines?|pipes?|flares?|heaters?|coolers?|separators?|columns?|towers?|filters?|generators?|transformers?|motors?|skids?|buildings?|substations?|control\s+rooms?)\b",
     re.IGNORECASE,
 )

@@ -153,7 +153,7 @@ def _on_page(quote: str, text: str) -> bool:
 
 def unfilled(document_id: str, quote: str, price: float) -> bool:
     """Is the sentence that gives the price in another copy left blank in this paper? It is known by its first words, before any figure; wherever it
-    stands, a mark of a blank must follow and no figure, in digits or in words: another price or another way to write it is no blank."""
+    stands, the same sentence must have the mark of a blank and nothing near it may be a sum, in digits or in words: a line to sign on is no blank price."""
     words = re.findall(r"[a-z]+|\d", _plain(quote))
     start = []
     for w in words:
@@ -166,8 +166,8 @@ def unfilled(document_id: str, quote: str, price: float) -> bool:
         rows = conn.execute("SELECT p.text, o.text AS scanned FROM pages p LEFT JOIN page_ocr o ON o.document_id=p.document_id AND o.page_no=p.page_no AND o.error IS NULL WHERE p.document_id=?", (document_id,)).fetchall()
     text = _plain(" ".join((r["text"] or "").strip() or r["scanned"] or "" for r in rows))
     after = [text[m.end() : m.end() + 200] for m in re.finditer(r"\b" + r"[^a-z\d]+".join(start) + r"\b", text)]
-    figure = rf"\d|\b(?:{_COUNT[3:-1]}|hundred|thousand|million|billion)\b"
-    return bool(after) and all(re.search(r"_{3,}|\.{4,}|\u2026|(?:_ ){2,}|\[[\s_.\u25cf\u2022*x]*\]|\(\s*\)", a) and not re.search(figure, a.split(". ")[0]) for a in after) and not re.search(rf"(?<!\d){price:.0f}(?!\d)", text)
+    figure = r"\d{3}|\b(?:hundred|thousand|million|billion)\b"
+    return bool(after) and all(re.search(r"_{3,}|\.{4,}|\u2026|(?:_ ){2,}|\[[\s_.\u25cf\u2022*x]*\]|\(\s*\)", a.split(". ")[0]) and not re.search(figure, a) for a in after) and not re.search(rf"(?<!\d){price:.0f}(?!\d)", text)
 
 
 def _figure(key: str, value: Any) -> bool:

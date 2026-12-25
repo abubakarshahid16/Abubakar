@@ -80,7 +80,7 @@ def test_a_ticked_copy_without_the_price_names_the_copy_that_gives_it(contract):
         out = chat_analyst.answer(question, user_id="u1", is_admin=False, allowed=frozenset(readable), picked=ids, run=run)
         return out["analysis"]["against"], out["context_document_ids"]
 
-    for n, words in enumerate(("US$ 9,000,000 for the widget plant.", "US$ 10 000 000 for the plant.", "US$ 10.000.000 for the plant.", "ten million dollars (US$ ______).", "stated elsewhere.")):
+    for n, words in enumerate(("US$ 9,000,000 for the widget plant.", "US$ 10 000 000 for the plant.", "US$ 10.000.000 for the plant.", "ten million dollars (US$ ______).", "stated elsewhere.", "as set out below. Lump sum US$ 9,000,000. Signed ______", "stated in the form. Signed ______", "US$ ______ . 9 000 000")):
         _doc(f"old{n}", f"SCHEDULE A - {n}.pdf", f"The Contract Price is {words}", role="CONTRACT_DOCUMENT", number=f"INV-WIDGET-O{n}")
         assert ticked(f"old{n}", readable=("widget", f"old{n}"))[0] == "Little."  # another price, or the same one written otherwise, is no blank
     said, behind = ticked("blank", "other")

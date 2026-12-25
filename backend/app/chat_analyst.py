@@ -71,7 +71,7 @@ PLAIN = """THIS IS A PLAIN QUESTION TO THE PAPERS. Answer what was asked and not
 - One value, date, name or place asked for: the headline gives it with its unit, and names the paper and its revision; cards stay empty, or one card for a condition without which the value misleads. "decide" and "why" stay empty.
 - Several values, or a comparison: one short card for each, with the figure and its paper."""
 #: Said beside an answer that came another way because this reader could not take the question.
-MISSED = "The AI could not open whole pages for this question just now, so this answer rests on a search for passages. Check it on the page."
+MISSED = "The AI could not take this question in its usual way, so another search gave this answer. Check it on the page it names."
 BUSY = "I am still working on another question. Ask this one again in a few minutes."
 
 BRIEF = """You are the analyst of COMPANY (KJO) on a large gas project. A busy manager asks you one question. You get the list of the contractor's questions (TQ: technical query, CFC: conflict finding clarification) with our latest draft reply to each, and tools to open the contract, design papers and standards. Think across all of it: what several records mean together is worth more than any single one.
@@ -369,7 +369,7 @@ _NEEDS_THE_LIST = re.compile(r"(?i)\b(?:tqs?|cfcs?|iqs?|quer(?:y|ies)|questions?
 
 
 #: Words of the contractor's questions, our replies and the letters themselves: a question the router gave to the papers needs the list only for these.
-_OF_THE_RECORDS = re.compile(r"(?i)\b(?:tqs?|cfcs?|iqs?|quer(?:y|ies)|letters?|repl(?:y|ies|ied)|drafts?|correspondence|e-?mails?|asked|raised|disputes?|disputed|claimed|we|our|us|today|this week|overdue|urgent|risks?|status)\b")
+_OF_THE_RECORDS = re.compile(r"(?i)\b(?:tqs?|cfcs?|iqs?|quer(?:y|ies)|letters?|repl(?:y|ies|ied)|drafts?|correspondence|e-?mails?|asked|raised|disputes?|disputed|claims?|claimed|questions?|open|pending|conflicts?|clarif\w+|comments?|submitted|we|our|us|today|this week|overdue|urgent|risks?|status)\b")
 
 
 def of_the_papers_alone(question: str, *, papers: bool = False) -> bool:
@@ -571,7 +571,9 @@ def _still_to_come(by: str, today: date) -> str:
     """The day a step is needed by; one that has passed is told as passed: nobody can act by it. Days counted from a date are left as they are."""
     if by.strip(" .").lower() == "today":
         return f"today, {_told(today)}"  # a kept answer is read on a later day too
-    if re.search(r"(?i)\b(?:after|from|within|since|following|days?|weeks?|months?|if|or|and)\b", by) or len(found := [m for form in _DAYS for m in form.finditer(by)]) != 1:
+    # only a date by itself, or called passed: with any other word ("extended to", "not before", "30 days after") it may mean something else
+    found = [m for form in _DAYS for m in form.finditer(by)]
+    if len(found) != 1 or not re.fullmatch(r"(?i)[\s(),.:;\-]*(?:(?:by|on|the|latest|already|now|is|has|have|passed|past|overdue|late)\b[\s(),.:;\-]*)*", by[: found[0].start()] + " " + by[found[0].end() :]):
         return by
     m = found[0].groupdict()
     try:

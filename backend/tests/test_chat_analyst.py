@@ -482,14 +482,16 @@ def test_a7_the_chat_page_hands_what_the_contract_or_a_standard_settles_to_the_s
 
 
 @pytest.mark.parametrize("question, goes", (("what is a gate valve", False), ("Define a flare drum", False), ("the flow diagram of the flare: which drum comes first", True), ("draw the piping of the pump", False),
-                                            ("show me a diagram of the flare", False), ("is there a table of the pump loads", True), ("which pump is bigger, compare the two data sheets", True), ("summarise the pump data sheet", False)))  # fmt: skip
+                                            ("show me a diagram of the flare", False), ("is there a table of the pump loads", True), ("timeline of the contract milestones", False), ("graph the pump pressures", False), ("sketch the layout of the plant", False), ("give the pump loads in table format", False), ("What pumps are best for slurry?", False), ("Which datasheets are held?", False), ("which pump is bigger, compare the two data sheets", True), ("summarise the pump data sheet", False)))  # fmt: skip
 def test_a7_a_word_that_only_names_a_drawing_keeps_the_question_with_the_reader(question, goes):
     from app import chat_agentic
 
     assert chat_agentic.for_the_reader(question, of_documents=False) is goes
 
 
-def test_a7_a_question_the_reader_could_not_take_says_so(monkeypatch):
+@pytest.mark.parametrize("facts", (True, False))
+def test_a7_a_question_the_reader_could_not_take_says_so(monkeypatch, facts):
+    monkeypatch.setattr(settings, "chat_project_facts_enabled", facts)
     stack = contextlib.ExitStack()
     monkeypatch.setattr(chat_continuation, "current_app_turn", lambda: chat_continuation.AppTurn(frozenset({"spec"}), 0, stack))
     asked: list = []
@@ -506,7 +508,7 @@ def chat_agentic_turn(question):
     return chat_agentic.Turn(result={**chat_answers._base(question, "x"), "answer_type": "generated", "answer": "Grey.", "reason": None, "examples": [], "seconds": 1.0})
 
 
-@pytest.mark.parametrize("question, alone", (("What is the design pressure of the raw gas compressor, and has it a spare?", True), ("What did we reply about the compressor?", False), ("what does the contractor say of the pump", False), ("compare 10-P-1234 with the data sheet", True)))  # fmt: skip
+@pytest.mark.parametrize("question, alone", (("What is the design pressure of the raw gas compressor, and has it a spare?", True), ("What did we reply about the compressor?", False), ("What are the open conflicts on the flare?", False), ("Which questions about the compressor are waiting?", False), ("what does the contractor say of the pump", False), ("compare 10-P-1234 with the data sheet", True)))  # fmt: skip
 def test_a_question_the_router_gave_to_the_papers_is_read_without_the_list(question, alone):
     assert chat_analyst.of_the_papers_alone(question, papers=True) is alone
     seen: list = []
@@ -778,7 +780,7 @@ def _letter(reference, **kw):
 @pytest.mark.parametrize("by, told", (
     ("3 December 2026 (already passed)", "today, 25 December 2026: the day asked for, 3 December 2026, has passed"), ("2026-12-24", "today, 25 December 2026: the day asked for, 24 December 2026, has passed"),
     ("Dec 3rd, 2026", "today, 25 December 2026: the day asked for, 3 December 2026, has passed"), ("1 Sept 2026", "today, 25 December 2026: the day asked for, 1 September 2026, has passed"), ("January 9, 2027", "January 9, 2027"), ("3rd Dec. 2026", "today, 25 December 2026: the day asked for, 3 December 2026, has passed"), ("25 December 2026", "25 December 2026"), ("9 January", "9 January"), ("", ""), ("today", "today, 25 December 2026"),
-    ("30 days after 3 December 2026", "30 days after 3 December 2026"), ("3 December 2026 or 5 January 2027", "3 December 2026 or 5 January 2027"), ("31 February 2026", "31 February 2026"),
+    ("30 days after 3 December 2026", "30 days after 3 December 2026"), ("3 December 2026 or 5 January 2027", "3 December 2026 or 5 January 2027"), ("31 February 2026", "31 February 2026"), ("3 December 2026, extended to 9 January", "3 December 2026, extended to 9 January"), ("Not before 3 December 2026", "Not before 3 December 2026"),
 ))  # fmt: skip
 def test_a_day_that_has_passed_is_never_the_day_to_act_by(monkeypatch, by, told):
     monkeypatch.setattr(chat_analyst.inbox, "today", lambda: date(2026, 12, 25))
