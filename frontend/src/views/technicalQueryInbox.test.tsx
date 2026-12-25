@@ -160,10 +160,10 @@ describe("the inbox on the page", () => {
     api.mailboxes.mockResolvedValue({ ok: true, data: { items: [box] } });
     api.notTaken.mockResolvedValue({ ok: true, data: { items: [{ ...box, not_taken: [box.not_taken[1]] }] } });
     render(<TechnicalQueriesView />);
-    expect(await screen.findByText("2 new e-mails not taken in: is it a question?")).toBeInTheDocument();
+    expect(await screen.findByText("2 e-mails not taken in: is it a question?")).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole("button", { name: "Read it in" })[0]!);
     expect(api.notTaken).toHaveBeenCalledWith("mb", "m1", true);
-    expect(await screen.findByText("1 new e-mail not taken in: is it a question?")).toBeInTheDocument();
+    expect(await screen.findByText("1 e-mail not taken in: is it a question?")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "No question" }));
     expect(api.notTaken).toHaveBeenLastCalledWith("mb", "m2", false);
   });

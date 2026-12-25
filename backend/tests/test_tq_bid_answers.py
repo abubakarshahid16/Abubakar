@@ -43,6 +43,16 @@ def test_the_entries_on_the_subject_are_found_whatever_the_file_is_called(librar
     assert all(e["page_start"] != 1 for e in got) and len(got) <= B.MOST
 
 
+def test_a_labelled_passage_of_the_record_is_an_entry_too(library):  # noqa: F811
+    _record()
+    with db.connect() as conn:
+        conn.execute("UPDATE chunks SET retrievable=2")
+    with db.connect() as conn:
+        got = B.nearest(conn, ["spec"], "Orchard fence", "", ["Can willow be used up to the gate?"])
+    assert got[0]["text"] == FENCE and got[1]["text"] == GATE  # the one beside it on its page follows
+    assert all(e["page_start"] != 1 for e in got) and len(got) <= B.MOST
+
+
 def test_a_long_record_whose_heading_stands_once_a_page_is_read_from_end_to_end(library):  # noqa: F811
     head = "No. Bidder query COMPANY response"
     lines = [f"{n} Is lamp type {n} blue? Lamps are green." for n in range(1, 25)]
@@ -167,3 +177,40 @@ def test_the_writer_and_the_look_through_use_the_forms_own_item_numbers():
     system = " ".join(technical_query_agent.SYSTEM.split())
     assert "Take the requests and their numbers from the contractor's own form" in system
     assert "Read the drawing's own notes too" in system
+
+
+def test_the_session_that_opens_the_papers_gets_them_too_and_they_prove_no_number(library, monkeypatch):  # noqa: F811
+    """25 Dec 2026: 14 of 41 approved answers rest on a bid answer, and the session wrote twice that none was found."""
+    from app import claude_approved
+    from app import technical_query_direct as D
+
+    from .test_tq_direct import PLAN, TESTED, draft, letter, played
+
+    item, readable = library
+    _record()
+    monkeypatch.setattr(technical_query_auto, "items_of_question", lambda question: ["Can the orchard fence be of willow?"])
+    seen: list = []
+    made = draft(item, readable, played(letter([PLAN, TESTED], evaluation="Use 41 pieces of oak [S1]."), seen=seen))
+    task = seen[0]["task"]
+    assert "document_id spec, page 4: 41 Bidder query" in task and "oak from there" in task and D.BID_ANSWERS.split("{")[0] in task
+    assert any("41" in line and "stand on no page" in line for line in made["unresolved"])  # beside the task: no proof of a number
+    # a paper the gate keeps back is not shown, and a fault never costs the reply
+    monkeypatch.setattr(claude_approved, "refusal", lambda: ("blocked", "invented") if "spec" in claude_approved.carried() else None)
+    gate = D._Gate(item["id"], "u1")
+    assert D.bid_answers(item, "x", frozenset(readable), gate, frozenset(readable)) == "" and "spec" not in gate.given
+    assert D.bid_answers(item, "x", frozenset(readable), gate, frozenset({"std"})) == ""  # the session cannot open it
+    monkeypatch.setattr(B, "nearest", lambda *a: 1 / 0)
+    assert D.bid_answers(item, "x", frozenset(readable), gate, frozenset(readable)) == ""
+
+
+def test_a_paper_is_searched_for_its_record_once_and_again_when_it_is_read_in_anew(library, monkeypatch):  # noqa: F811
+    _record()
+    looked, real = [], B.record_pages
+    monkeypatch.setattr(B, "_SEEN", {})
+    monkeypatch.setattr(B, "record_pages", lambda pages, title: looked.append(title) or real(pages, title))
+    with db.connect() as conn:
+        first = B.entries(conn, ["spec", "std"])
+        assert first and B.entries(conn, ["spec", "std"]) == first and len(looked) == 2
+        assert B.entries(conn, ["std"]) == [] and len(looked) == 2  # what one person may read never brings another paper in
+        conn.execute("UPDATE pages SET rowid = rowid + 1000 WHERE document_id='spec'")
+        assert B.entries(conn, ["spec", "std"]) == first and len(looked) == 3
