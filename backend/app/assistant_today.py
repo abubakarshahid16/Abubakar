@@ -210,10 +210,11 @@ def _answered(card: dict[str, Any]) -> list[str]:
     return sorted(q["ref"] for q in card["questions"] if q.get("status") in chat_analyst.ANSWERED)  # a reading made before the card kept them
 
 
-#: One printed amount with its currency before or after it. A closed list: another currency, another way of writing or a range is no proof.
+#: One printed amount with its currency before or after it. Another currency or a range is refused. No pattern knows every way
+#: to print an amount (three reviews, 25 Dec 2026), so the screen says that the AI read it there, never that code vouches for it.
 _COIN = r"(?:US\s?\$|USD|\$|SAR|SR|KWD|KD|EUR|€)"
-_FIGURE = r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?![.,]?\d)(?:\s?(?:thousand|[mbt]r?illions?|mn|mm|m|k|bn|tn|lakh|crore)\b)?(?!\s?(?:-|\u2013|to\b)\s?\d)(?![a-z%])"
-_AMOUNT = re.compile(rf"(?<!\w){_COIN}\s?{_FIGURE}|(?<![\w.,]){_FIGURE}\s?{_COIN}(?!\w)", re.I)
+_FIGURE = rf"(?:\d{{1,3}}(?:,\d{{3}})+|\d+)(?:\.\d+)?(?![.,]?\d)(?:[\s-]*(?:thousand|[mbt]r?illions?|mn|mm|m|k|bn|tn|lakh|crore)\b)?(?!\s*(?:-|\u2013|to\b)?\s*(?:{_COIN}\s?)?\d)(?![a-z%])"
+_AMOUNT = re.compile(rf"(?<!\w)(?<!\d ){_COIN}\s?{_FIGURE}|(?<![\w.,])(?<!\d )(?<!to ){_FIGURE}\s?{_COIN}(?!\w)", re.I)
 _SAME_COIN = {"US$": "USD", "$": "USD", "SR": "SAR", "KD": "KWD", "€": "EUR"}
 _SAME_WORD = {"mn": "million", "mm": "million", "m": "million", "k": "thousand", "bn": "billion", "tn": "trillion"}
 

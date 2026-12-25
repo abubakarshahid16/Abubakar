@@ -161,7 +161,7 @@ export function TodayView({ day, actions, lead, beside = { points: [] }, also, c
 }
 const TITLE = "What matters for KJO today";
 /** The amount a point is about: only a reading that was asked for it can say that none is proven. */
-export const sumOf = (c: TodayCard) => (c.sum ? `${c.sum}, named in the paper` : c.side && c.side !== "right" ? "no sum known" : undefined);
+export const sumOf = (c: TodayCard) => (c.sum ? `${c.sum}, as the AI read it in the paper` : c.side && c.side !== "right" ? "no sum known" : undefined);
 const daysBefore = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
 /** Who acts, as the reading names it; a tag with a figure is a date or a count of an older reading. */
 const actor = (tag?: string | null) => (tag && !/\d/.test(tag) ? tag : undefined);

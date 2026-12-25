@@ -195,7 +195,7 @@ it("a point on a question of an earlier one of the same kind is a part of it, wh
   expect(onOpen).toHaveBeenLastCalledWith({ view: "technicalQueries", id: "q7" });
   expect(screen.getByText(/today at 09:30, and the letters and the contract today at 09:18\. An engineer/)).toBeVisible();
   expect(screen.getByText(/^5 contractor questions have changed or come in since\. Not proven/)).toBeVisible();
-  expect(screen.getByText(/US\$ 900, named in the paper\./)).toBeVisible();
+  expect(screen.getByText(/US\$ 900, as the AI read it in the paper\./)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Open TQ-6" }));
   expect(onOpen).toHaveBeenLastCalledWith({ view: "technicalQueries", id: "q6" });
 });
