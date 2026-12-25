@@ -135,6 +135,12 @@ class AssistantQueryRef(BaseModel):
     status: str | None = None
 
 
+class AssistantTodayPaper(BaseModel):
+    document_id: str
+    name: str
+    page: int | None = None
+
+
 class AssistantTodayCard(BaseModel):
     title: str
     text: str | None = None
@@ -142,6 +148,10 @@ class AssistantTodayCard(BaseModel):
     questions: list[AssistantQueryRef] = []
     #: False: no contract, standard or contractor text is quoted for it
     proven: bool = False
+    #: a date or a mark in a few words; for the money question, who acts
+    tag: str | None = None
+    #: the pages its quoted words were found on
+    papers: list[AssistantTodayPaper] = []
 
 
 class AssistantTodayDecision(BaseModel):

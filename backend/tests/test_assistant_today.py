@@ -39,8 +39,8 @@ SAID_TODAY = SAID | {"cards": [SAID["cards"][0], {"title": "Older revision", "te
 
 @pytest.fixture(autouse=True)
 def fresh(monkeypatch, ready):  # noqa: F811
-    monkeypatch.setattr(assistant_today, "_running", None)
-    monkeypatch.setattr(assistant_today, "_failed", None)
+    monkeypatch.setattr(assistant_today.TODAY, "running", None)
+    monkeypatch.setattr(assistant_today.TODAY, "failed", None)
     monkeypatch.setattr(chat_continuation, "current_app_turn", lambda: chat_continuation.AppTurn(frozenset({"spec"}), 0, contextlib.ExitStack()))
 
 
@@ -56,8 +56,8 @@ def says(monkeypatch, said=None, **over):
 
 def press(client):
     body = client.post("/api/assistant/today").json()
-    if assistant_today._running:
-        assistant_today._running.join(20)
+    if assistant_today.TODAY.running:
+        assistant_today.TODAY.running.join(20)
     return body
 
 
@@ -73,7 +73,7 @@ def test_t1_one_press_one_answer(monkeypatch, client):
 
 def test_t2_a_second_press_starts_nothing(monkeypatch, client):
     go, asked = threading.Event(), []
-    monkeypatch.setattr(assistant_today, "_ask", lambda scope: (asked.append(1), go.wait(10)))
+    monkeypatch.setattr(assistant_today, "_ask", lambda scope, about: (asked.append(1), go.wait(10)))
     assert client.post("/api/assistant/today").json()["state"] == "running" and client.post("/api/assistant/today").json()["state"] == "running"
     assert client.get("/api/assistant/today").json()["state"] == "running" and asked == [1]
     go.set()

@@ -1,0 +1,303 @@
+"""WHAT THE CONTRACT GIVES COMPANY IN MONEY AND TIME (owner, 25 Dec 2026: business insight, cost control, our benefit).
+
+The terms (price, damages for a late finish, bond, money kept from invoices, time limits) are read from the contract once, by Claude, into a
+file of the data folder (`FILE`): each with its paper, page, clause and the exact words. It is client material and never enters the
+repository; without it nothing is shown. The file is not believed: at every showing code finds the words on their page again, finds the figure
+with its unit in the words, and drops a term whose paper has a newer revision in the library. A term that fails is counted as not proven and
+not shown. Every sum is worked out here from the price and the percentages. Shown only to who may open the papers the terms stand in.
+
+The same page part has Claude's reading of the questions and letters for money: `READING`, one press, by the rules of `assistant_today`.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import math
+import re
+from datetime import date, timedelta
+from pathlib import Path
+from typing import Any
+
+from .access import AccessScope
+from .agent_review_context import quote_on_page
+from .assistant_today import Fixed
+from .db import connect
+
+log = logging.getLogger(__name__)
+
+FILE = "contract_terms.local.json"
+QUESTION = (
+    "Where can COMPANY lose or save money or time on this contract, and what should we do about it now? Look for questions and letters in which the "
+    "contractor asks for more money, more time or a change, or moves a risk or a cost to us, and for a saving that is ours to claim. Begin with every question "
+    "whose line \"ITS FORM ALSO SAYS\" speaks of a cost, a time or a scope, and judge from its words whether it is such a request; a value of a machine or a process is none. "
+    "Search the library for the letters between the contractor and us and open them, and read the clauses on changes, claims, notices and conflicts whole. "
+    "A design note or an answer to a bidder may already have settled who pays: look for it, and say what it says.\n"
+    "Here a card's text may have 45 words: what the contractor wants, what our papers say about it, what we do now and by when, and whether an answer of ours is on record. "
+    "Name the question, or the letter with its number and date. When a letter asks us to confirm something, warn before a quick yes that gives our position away. "
+    "If the paper does not give a date, say so; do not work out a legal deadline. A printed footnote of a form that speaks of cost is no claim. "
+    "A draft of ours proves no saving, and a draft that says there is no cost is no saving. A saving is ours to claim only when a paper says so; otherwise say what to ask the contractor. "
+    "Give a sum only when a paper states it. In each card's tag give the role that acts, and rest each card on the letter, question or clause it comes from. Give no chart."
+)
+
+#: Papers a cost control needs -> a file or title that would be one. A blank form or a part of the contract that only describes it is none.
+NEEDED: dict[str, str] = {
+    "the signed contract form": r"^(?!.*\b(?:not|un|to be) ?signed\b)(?!.*\b(?:minutes|unsigned)\b).*(?:\bsigned\b.*\b(?:agreement|contract)\b|\b(?:agreement|contract)\b.*\bsigned\b|\bexecuted (?:agreement|contract)\b)",
+    "the bank\u2019s signed bonds": r"^(?!.*\b(?:comments?|wording|draft|unsigned)\b).*(?:\b(?:performance|advance payment|warranty|bank) bonds?\b|\bbank guarantees?\b)",
+    "the insurance certificates": r"\binsurance\b.*\bcertificates?\b|\bcertificates?\b.*\binsurance\b",
+    "a list of Change Orders": r"\b(?:change orders?|variation orders?)\b.*\b(?:log|list|register|status)\b|\b(?:log|list|register) of (?:change orders?|variation orders?)\b",
+    "a list of invoices and payments": r"\b(?:invoices?|payments?)\b.*\b(?:log|list|register|status|record)\b|\b(?:log|list|register) of (?:invoices?|payments?)\b",
+}
+_BLANK = re.compile(r"(?i)\b(?:form of|template|blank|sample|schedule [a-z]\b|attachment|appendix|exhibit|procedure)\b")
+
+#: A figure in digits, no part of a longer one ("5 1/2", "1 130" of a scan, "zero point 5"). A figure in words is not read: contracts write both.
+_NUMBER = r"(?<![\w.,/\-])(?<!\d\s)(?<!\.\s)(?<!point\s)(\d+(?:\.\d+)?)"
+_PERCENT, _USD, _DAYS, _DAY = "percent", "dollars", "days", "a day"
+#: How a figure and its unit stand together; "working days" are no calendar days, "5 1/2 %" and "10 million" are other figures.
+_TOGETHER = {
+    _PERCENT: (_NUMBER + r"\)?\s?(?:%|per\s?cent\b)",),
+    _DAYS: (_NUMBER + r"\)?\s(?:calendar\s)?days?\b(?!\s\(?(?:working|business))",),
+    # something must follow the sum: where the words end with it, the page may go on with more of the figure
+    _USD: (r"\b(?:us\s?\$|usd)\s?(\d+(?:\.\d+)?)(?![\d.,]*\d)(?!\s?(?:k|m|bn|mn|thousand|million|billion|per)\b)(?=\)|[.,;]?\s\w)",),
+}
+#: Each term the page knows, and the unit that must stand beside its figure.
+UNITS = {
+    "price": _USD, "delay_rates": _PERCENT, "delay_cap": _PERCENT, "bond": _PERCENT, "retention_most": _PERCENT,
+    "claim_notice_days": _DAYS, "claim_details_days": _DAYS, "conflict_days": _DAYS, "start": _DAY, "completion_day": _DAYS, "damages_day": _DAYS,
+}  # fmt: skip
+#: How long a delay is said to last on the page (weeks), besides the week in which the most is reached.
+POINTS = (4, 12, 20)
+_MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"]
+_WEEK = r"(?:[a-z\-]+\s)?\(?(\d+)\)?"
+_SPANS = (
+    (rf"(?<!after the )(?<!beyond the )(?<!until the )(?<!following the )(?<!following )(?<!completion of )(?<!of the )(?<!after )(?<!beyond )\bfirst {_WEEK} weeks?\b", lambda m: (1, int(m[1]))),
+    (rf"\bweeks? {_WEEK} (?:till|until|to|through|-) (?:week )?{_WEEK}(?!\w)", lambda m: (int(m[1]), int(m[2]))),
+    # an end named further on ("after week 4 up to week 12") makes it another step
+    (rf"\bweeks? after (?:the )?(?:said )?(?:first )?(?:week )?{_WEEK}(?: weeks?\b|(?=[ .,:;]|$))(?!.*\b(?:until|till|to|through|before|not beyond)\b.*\bweek)", lambda m: (int(m[1]) + 1, None)),
+)
+
+
+_MONTH = "(?P<m>" + "|".join(f"{m}|{m[:3]}" for m in _MONTHS) + ")"
+_DATES = (
+    rf"(?<![\w.,/\-])(?<!\d\s)(?P<d>\d\d?)(?:st|nd|rd|th)?[\s\-](?:of\s)?{_MONTH},?[\s\-](?P<y>\d{{4}})(?!\w|[.,/\-]\d)",
+    rf"\b{_MONTH}\s(?P<d>\d\d?)(?:st|nd|rd|th)?,?\s(?P<y>\d{{4}})(?!\w|[.,/\-]\d)",
+)
+#: "5 to 10%", "14 or 21 days", "2 months and 21 days": the last figure alone is not the term.
+_RANGE = r"(?:\d\)?\s?%?|\b(?:months?|weeks?|years?|percent))\s?(?:to|or|and|\u2013)\s(?:[a-z\-]+\s)?\(?\d+(?:\.\d+)?\)?\s?(?:%|per\s?cent\b|days?\b)"
+
+
+def _plain(text: str) -> str:
+    return re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", " ".join(text.lower().split()))
+
+
+def says(quote: str, value: Any, unit: str) -> bool:
+    """Do these words hold this figure, and no other of its kind, with its unit directly beside it (a day: written as one date)? What only contains the
+    digits, or is a part of a longer number, does not count."""
+    text = _plain(quote)
+    if unit == _DAY:
+        day = date.fromisoformat(value)
+        days = {(int(m["d"]), _MONTHS.index(next(n for n in _MONTHS if n.startswith(m["m"]))) + 1, int(m["y"])) for form in _DATES for m in re.finditer(form, text)}
+        days |= {(int(m[3]), int(m[2]), int(m[1])) for m in re.finditer(r"(?<![\w.,/\-])(\d{4})-(\d\d)-(\d\d)(?![\w/\-])", text)}
+        return days == {(day.day, day.month, day.year)}  # two days in the words: which one is meant is not certain
+    if re.search(_RANGE, text):
+        return False
+    found = [(float(m[1]), re.search(r"\w", text[: m.start()])) for form in _TOGETHER[unit] for m in re.finditer(form, text)]
+    # two figures of one unit: which one is meant is not certain; a figure the words begin with may be the end of a longer one
+    return len({f for f, _before in found}) == 1 and any(before and abs(f - value) < 1e-9 for f, before in found)
+
+
+def _span(quote: str) -> tuple[int, int | None] | None:
+    """The weeks of delay these words speak of: (from, to), to None for all later ones. None when they name none, or two that differ."""
+    text = _plain(quote)
+    if re.search(r"\b(?:next|further|additional|another|for a period|excluding)\b|\d\)? weeks? after\b", text):
+        return None  # the step ends, but not at a week these words name
+    found = {of(m) for form, of in _SPANS for m in re.finditer(form, text)}
+    return found.pop() if len(found) == 1 else None
+
+
+def _on_page(quote: str, text: str) -> bool:
+    """The words stand on the page, and no figure at either end is a piece of a longer one there."""
+    if not quote_on_page(quote, text):
+        return False
+    said = re.sub(r"\s|[.,;:]+$", "", quote)
+    if not (said[0].isdigit() or said[-1].isdigit()):
+        return True
+    spaced = r"\s*".join(re.escape(c) for c in said)
+    return bool(re.search(rf"(?<!\d)(?<!\d[.,]){spaced}(?!\d|[.,]\d)", text, re.I))
+
+
+def _figure(key: str, value: Any) -> bool:
+    """Is this a value the term can have at all?"""
+    if key == "start":
+        return isinstance(value, str)
+    if not isinstance(value, int | float) or isinstance(value, bool) or not math.isfinite(value) or value <= 0:
+        return False
+    return isinstance(value, int) if UNITS[key] == _DAYS else UNITS[key] != _PERCENT or value <= 100
+
+
+def _file() -> dict[str, Any]:
+    from .config import settings
+
+    try:
+        held = json.loads((Path(settings.data_dir) / FILE).read_text(encoding="utf-8"))
+        return held if isinstance(held, dict) else {}
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as exc:
+        log.warning("contract terms: the file cannot be read (%s)", type(exc).__name__)
+        return {}
+
+
+def _page(conn, document_id: str, page: int) -> str:
+    row = conn.execute("SELECT p.text, o.text AS scanned FROM pages p LEFT JOIN page_ocr o ON o.document_id=p.document_id AND o.page_no=p.page_no AND o.error IS NULL "
+                       "WHERE p.document_id=? AND p.page_no=?", (document_id, page)).fetchone()  # fmt: skip
+    return ((row["text"] or "").strip() or row["scanned"] or "") if row else ""
+
+
+def _clause(conn, item: dict[str, Any]) -> str:
+    """The clause Claude named, only when its number stands on the page of the words or the one before."""
+    clause = " ".join(str(item.get("clause") or "").split())
+    number = re.search(r"\d+(?:\.\d+)+$|\d{2,}$", clause)  # a lone "1" stands on every page
+    near = f"{_page(conn, item['document_id'], item['page'] - 1)}\n{_page(conn, item['document_id'], item['page'])}"
+    return clause if number and re.search(rf"(?<![\d.]){re.escape(number[0])}(?!\d|\.\d)", near) else ""
+
+
+def _holds(conn, item: dict[str, Any]) -> bool:
+    """Does the paper say this term, in these words, on this page?"""
+    key, value, doc, page = item["key"], item["value"], item["document_id"], item["page"]
+    weeks: tuple[int, int | None] | None = None
+    if key == "delay_rates":
+        weeks, value = (value["from_week"], value["to_week"]), value["percent"]
+        if any(not isinstance(w, int) or isinstance(w, bool) or w < 1 for w in weeks if w is not None) or weeks[0] is None:
+            return False
+    if not (isinstance(page, int) and _figure(key, value) and says(item["quote"], value, UNITS[key]) and _on_page(item["quote"], _page(conn, doc, page))):
+        return False
+    if weeks is None:
+        return True
+    where = item.get("weeks")  # the words that name the weeks can stand on the page before
+    return _span(item["quote"]) == weeks if where is None else _span(where["quote"]) == weeks and _on_page(where["quote"], _page(conn, doc, where["page"]))
+
+
+def _proven(conn, scope: AccessScope) -> tuple[dict[str, list[dict[str, Any]]], int]:
+    """({term: its entries that code proved}, how many were left out). Two answers to one question prove neither. All of it is judged over the whole
+    library; then the terms of a paper the person may not open are left out unsaid."""
+    from . import technical_query_revisions as R
+    from .technical_query_contracts import contract_ids
+
+    items = _file().get("items")
+    items = [i for i in items if isinstance(i, dict) and isinstance(i.get("key"), str) and i["key"] in UNITS] if isinstance(items, list) else []
+    if not items:
+        return {}, 0
+    # a newer one the person may not open is newer all the same; one that cannot be ordered is no proof
+    every = frozenset(r["id"] for r in conn.execute("SELECT id FROM documents"))
+    older = {d for d, s in R.standings(conn, contract_ids(every)).items() if s != R.NEWEST}
+    older |= {r["document_id"] for r in conn.execute("SELECT document_id FROM document_classification WHERE superseded_by IS NOT NULL")}
+    good: dict[str, list[dict[str, Any]]] = {}
+    lost = 0
+    for item in items:
+        doc = item.get("document_id")
+        try:
+            held = doc in every and doc not in older and _holds(conn, item)
+        except (KeyError, TypeError, ValueError, AttributeError, IndexError, OverflowError):
+            held = False
+        if held:
+            name = conn.execute("SELECT filename FROM documents WHERE id=?", (doc,)).fetchone()["filename"]
+            good.setdefault(item["key"], []).append(item | {"name": name, "clause": _clause(conn, item)})
+        else:
+            lost += isinstance(doc, str) and scope.may_read(doc)
+    for key in [k for k, v in good.items() if k != "delay_rates" and len(v) > 1]:
+        lost += sum(scope.may_read(i["document_id"]) for i in good.pop(key))
+    return {k: seen for k, v in good.items() if (seen := [i for i in v if scope.may_read(i["document_id"])])}, lost
+
+
+def _at(item: dict[str, Any]) -> dict[str, Any]:
+    return {k: item[k] for k in ("document_id", "name", "page", "clause")}
+
+
+def _late(price: float, rates: list[dict[str, Any]], cap: float) -> dict[str, Any] | None:
+    """What a late finish costs in whole weeks, by the contract's steps up to its limit, each step worked out so that a reader can do the sum
+    again. None: the steps leave a gap, overlap or never reach the limit."""
+    steps, week, total = [], 0, 0.0
+    for n, r in enumerate(ordered := sorted(rates, key=lambda i: i["value"]["from_week"])):
+        v = r["value"]
+        if v["from_week"] != week + 1 or v["percent"] <= 0 or (v.get("to_week") is None) != (n == len(ordered) - 1):
+            return None
+        last = week + math.ceil(round((cap - total) / v["percent"], 9))  # the week in which the limit is reached at this step
+        week = min(last, v["to_week"] or last)
+        total = min(cap, total + v["percent"] * (week - v["from_week"] + 1))
+        steps.append({"from_week": v["from_week"], "to_week": week, "percent": v["percent"], "week_usd": price * v["percent"] / 100, "sum_percent": total, "sum_usd": price * total / 100, "at": _at(r)})
+        if week == last:
+            break
+    if not steps or total + 1e-9 < cap:
+        return None
+
+    def cost(weeks: int) -> float:
+        return price * min(cap, sum(s["percent"] * max(0, min(weeks, s["to_week"]) - s["from_week"] + 1) for s in steps)) / 100
+
+    return {"cap_week": week, "steps": steps, "points": [{"weeks": w, "usd": cost(w)} for w in (*(p for p in POINTS if p < week), week)]}
+
+
+def terms(scope: AccessScope, today: date) -> dict[str, Any] | None:
+    """What the page shows; None without a proven price, on which every sum rests."""
+    with connect() as conn:
+        proven, lost = _proven(conn, scope)
+    one = {k: v[0] for k, v in proven.items()}
+    if "price" not in one:
+        return None
+    price = float(one["price"]["value"])
+    late = None
+    held: list[dict[str, Any]] = []
+    start = date.fromisoformat(one["start"]["value"]) if "start" in one else None
+
+    def on(key: str) -> date | None:
+        return start + timedelta(days=one[key]["value"]) if start and key in one else None
+
+    if "delay_cap" in one and (worked := _late(price, proven.get("delay_rates", []), float(one["delay_cap"]["value"]))):
+        first = on("damages_day")
+        cap = float(one["delay_cap"]["value"])
+        late = worked | {"from_day": first.isoformat() if first else None, "cap_usd": price * cap / 100, "cap_percent": cap, "at": _at(one["delay_cap"])}
+    for name, key in (("delay", "delay_cap"), ("bond", "bond"), ("retention", "retention_most")):
+        if key in one:
+            percent = float(one[key]["value"])
+            held.append({"id": name, "percent": percent, "usd": price * percent / 100, "at": _at(one[key])})
+    days = [{"id": name, "day": day.isoformat(), "left": (day - today).days, "at": _at(one[key])}
+            for name, key in (("conflicts", "conflict_days"), ("damages", "damages_day"), ("completion", "completion_day")) if (day := on(key))]  # fmt: skip
+    return {
+        "read_on": str(_file().get("read_on") or ""), "price_usd": price, "price_at": _at(one["price"]), "held": sorted(held, key=lambda h: -h["usd"]), "late": late, "days": days,
+        "start": {"day": start.isoformat(), "at": _at(one["start"])} if start else None,
+        "limits": [{"id": name, "days": one[key]["value"], "at": _at(one[key])} for name, key in (("claim_notice", "claim_notice_days"), ("claim_details", "claim_details_days")) if key in one],
+        "unproven": lost,
+    }  # fmt: skip
+
+
+def known(scope: AccessScope) -> tuple[str, frozenset[str]]:
+    """(the proven days and time limits for Claude's reading, the papers they come from): a card can then name a day that code worked out. A term of a
+    paper that the app's own send gate holds back is not given."""
+    from .chat_analyst import hand_over
+    from .technical_query_inbox import today
+
+    got = terms(scope, today())
+    if got is None:
+        return "", frozenset()
+    names = {"conflicts": "last day for the contractor to report conflicts in our design papers", "damages": "from this day a late plant costs the contractor money", "completion": "everything must be finished",
+             "claim_notice": "days for the contractor's written notice of a claim", "claim_details": "days for the details of a claim, after we receive the notice"}  # fmt: skip
+    # a day is counted from the start, which stands in a paper of its own
+    said = [(f"- {d['day']}: {names[d['id']]}", d["at"], {d["at"]["document_id"], got["start"]["at"]["document_id"]}) for d in got["days"]] + [(f"- {n['days']} {names[n['id']]}", n["at"], {n["at"]["document_id"]}) for n in got["limits"]]
+    may_go = hand_over(frozenset(d for _line, _at, papers in said for d in papers))
+    said = [one for one in said if one[2] <= may_go]
+    lines = [f"{line} ({at['clause'] or at['name']})" for line, at, _papers in said]
+    return "\n".join(["Days and limits the app has proven in the contract:", *lines]) if lines else "", frozenset(d for one in said for d in one[2])
+
+
+READING = Fixed(QUESTION, "Money and risk", "money_reading", facts=known, label="Claude's reading of the records and papers. The contract person checks it before anyone acts on it.")
+
+
+def missing(scope: AccessScope) -> list[str]:
+    """The papers of a cost control that no file or title of the library names. Said only to who sees the whole library: for anybody else a
+    paper they may not open would be called missing."""
+    if not scope.is_admin:
+        return []
+    with connect() as conn:
+        names = [str(r["filename"] or "") for r in conn.execute("SELECT filename FROM documents")]
+    held = [re.sub(r"[_\-.]+", " ", n) for n in names]
+    return [what for what, like in NEEDED.items() if not any(re.search(like, n, re.I) and not _BLANK.search(n) for n in held)]

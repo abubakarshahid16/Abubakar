@@ -6,8 +6,12 @@ import { NEW_LOOK } from "../../look";
  *  steps' model warning read as "not on this computer"; every other message is shown as the server wrote it. */
 export function plainWarning(message: string): string {
   return message
+    // what a file came to when none of its words can be searched
+    .replace(/\ball [\d,]+ chunks were excluded from search \([^)]*\); see \/excluded/, "its text was left out of search; the file itself can be opened")
+    .replace(/the document produced no chunks at all/, "no text was found in it")
     .replace(/ finished processing but search can see none of it\. No retrievable chunk was produced\.$/, " was read, but no words were found in it, so search cannot find it.")
     .replace(/ finished processing but search can see none of it\./, " was read, but search cannot find it.")
+    .replace(/search cannot find it\. (its text was left out|no text was found)/, "search cannot find it: $1")
     .replace(/^The AI review steps: /, "Some review steps: ")
     .replace(/ is not installed on the engine\b/g, " is not on this computer")
     .replace(/\b(neither .+ nor .+) is installed\b/, "$1 is on this computer");

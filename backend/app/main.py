@@ -431,6 +431,9 @@ app.include_router(api_claude_connection.router)
 from .api import assistant as api_assistant  # noqa: E402
 
 app.include_router(api_assistant.router)
+from .api import money as api_money  # noqa: E402
+
+app.include_router(api_money.router)
 
 
 #: The interactive API description. A map of every route, every parameter and

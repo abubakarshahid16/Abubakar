@@ -170,6 +170,16 @@ def test_a2_a_quote_from_a_question_stands_in_that_question():
     assert first["found"] and first["question"] == {"id": "q02", "ref": "TQ-9052", "status": "Awaiting approval"} and not second["found"]
 
 
+def test_a2_a_cost_named_on_the_form_is_given_and_proves_its_point():
+    words = "The larger header is a Change with Cost Impact for the widget plant"
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET ref_key='ABC-TQ-9052', attachment_context=? WHERE id='q02'", (json.dumps([{"filename": "form.pdf", "page": 1, "text": f"TQ No: ABC-TQ-9052\n{words}."}]),))
+    seen = []
+    got = ask({"cards": [SAID["cards"][0] | {"questions": [{"q": "TQ-9052", "words": "Change with Cost Impact"}]}], "evidence": [{"n": 1, "question": "TQ-9052", "quote": words}]}, seen=seen)["analysis"]
+    assert "ITS FORM ALSO SAYS: " in seen[0] and words in seen[0]
+    assert got["evidence"][0]["found"] and got["cards"][0]["proven"] and [q["ref"] for q in got["cards"][0]["questions"]] == ["TQ-9052"]
+
+
 def draft(query, answer, *, citations=(), earlier=None):
     with db.connect() as conn:
         conn.execute("UPDATE query_drafts SET answer=?, citations_json=?, earlier_rulings_json=? WHERE query_id=?", (answer, json.dumps(list(citations)), json.dumps(earlier or {}), query))

@@ -1,0 +1,81 @@
+/** Money and risk on the Dashboard: an invented contract. The sums and pages are the server's; the page says them, opens the paper and never fills a gap. */
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { beforeEach, expect, it, vi } from "vitest";
+
+import { readMoney, type Money } from "../../api/money";
+import { MoneyPart } from "./MoneyPart";
+import { dollars } from "./moneyWords";
+
+vi.mock("../../api/money", () => ({ readMoney: vi.fn(), startMoney: vi.fn() }));
+const at = (clause: string, page = 7) => ({ document_id: "w1", name: "Widget terms", page, clause });
+const MONEY: Money = {
+  missing: ["a list of Change Orders"],
+  terms: {
+    read_on: "2026-03-01", price_usd: 10_000_000, price_at: at("C 1"), unproven: 0,
+    held: [{ id: "delay", percent: 1, usd: 100_000, at: at("A 7") }], start: { day: "2025-10-03", at: at("Letter 9", 1) },
+    late: { from_day: "2030-09-30", cap_usd: 100_000, cap_percent: 1, cap_week: 7, points: [{ weeks: 4, usd: 40_000 }, { weeks: 7, usd: 100_000 }], at: at("A 7"),
+      steps: [{ from_week: 1, to_week: 4, percent: 0.1, week_usd: 10_000, sum_percent: 0.4, sum_usd: 40_000, at: at("A 7.1") }, { from_week: 5, to_week: 7, percent: 0.2, week_usd: 20_000, sum_percent: 0.9, sum_usd: 90_000, at: at("") }] },
+    days: [{ id: "conflicts", day: "2026-03-20", left: 10, at: at("A 2") }], limits: [{ id: "claim_notice", days: 21, at: at("A 5") }],
+  },
+  reading: { allowed: true, state: "ready", made_at: "2026-03-10T06:00:00Z", headline: "One letter can cost money.", against: "A reply may have gone out.", decide: null, limits: null, dropped: 0, note: null,
+    cards: [{ title: "Widget letter", text: "The contractor wants us to pay.", tone: "risk", questions: [], proven: true, tag: "Contracts team", papers: [{ document_id: "l5", name: "Letter 5", page: 2 }] },
+      { title: "Pipe size", text: "A claim is announced.", tone: "risk", questions: [{ id: "q9", ref: "CFC-9" }], proven: false, tag: null, papers: [] }] },
+};
+const answer = (data: Money) => vi.mocked(readMoney).mockResolvedValue({ ok: true, data } as never);
+const show = () => { const onOpen = vi.fn(); render(<MoneyPart today="2026-03-10" onOpen={onOpen} />); return onOpen; };
+beforeEach(() => answer(MONEY));
+
+it("opens with the sum and the next date, and says who acts with one button a card", async () => {
+  const onOpen = show();
+  expect(await screen.findByText(/If the plant is not ready for start-up tests on time, the price is cut by at most US\$ 100,000\. The next money date is 20 March 2026, 10 days left/)).toBeInTheDocument();
+  const [letter, pipe] = screen.getAllByRole("listitem").filter((li) => li.className.includes("kit-decision"));
+  expect(letter).toHaveTextContent("Who: Contracts team");
+  fireEvent.click(within(letter!).getByRole("button", { name: "Open the paper (see page 2)" }));
+  expect(onOpen).toHaveBeenLastCalledWith({ view: "documents", search: "?open=l5" });
+  expect(pipe).toHaveTextContent("nobody named yet");
+  for (const card of [letter, pipe]) expect(card).toHaveTextContent("Claude\u2019s reading, today at 09:00. The contract person checks it before anyone acts.");
+  expect(letter).toHaveTextContent("Risk");
+  expect(letter).toHaveTextContent("In Letter 5.");
+  expect(pipe).toHaveTextContent("The app could not prove this point from a contract, a letter or a contractor\u2019s question.");
+  fireEvent.click(within(pipe!).getByRole("button", { name: "Open CFC-9" }));
+  expect(onOpen).toHaveBeenLastCalledWith({ view: "technicalQueries", id: "q9" });
+});
+
+it("shows how each week is worked out, with its clause", async () => {
+  show();
+  const table = await screen.findByRole("table", { name: /step by step/, hidden: true });
+  expect(within(table).getAllByRole("row", { hidden: true }).slice(1).map((r) => r.textContent)).toEqual(["1 to 40.1% of the price10,0004 x 0.1% = 0.4%40,000A 7.1, page 7", "5 to 70.2% of the price20,0000.4% + 3 x 0.2% = 1%, stopped at the limit of 0.9%90,000Page 7"]);
+  expect(screen.getByText(/Price: US\$ 10,000,000\./)).toBeInTheDocument();
+});
+
+it("says what is missing and what was left out", async () => {
+  answer({ ...MONEY, terms: { ...MONEY.terms!, unproven: 2, late: null } });
+  show();
+  expect(await screen.findByText(/No file name in the app looks like: a list of Change Orders\. They may be here under another name/)).toBeInTheDocument();
+  expect(screen.getByText(/could not prove every weekly rate/)).toBeInTheDocument();
+  expect(screen.getByText(/2 terms are left out/)).toBeInTheDocument();
+  expect(screen.getByText(/The contract is worth US\$ 10\.0 million\./)).toBeInTheDocument();
+});
+
+it("says that a day has passed, that a bond was not seen, and shows no empty part", async () => {
+  const terms = MONEY.terms!;
+  answer({ ...MONEY, missing: ["the bank\u2019s signed bonds"], terms: { ...terms, held: [{ id: "bond", percent: 4, usd: 400_000, at: at("A 5.2") }], days: [{ ...terms.days[0]!, day: "2026-03-01", left: -9 }] } });
+  const { unmount } = render(<MoneyPart today="2026-03-10" onOpen={vi.fn()} />);
+  expect(await screen.findByText(/The days for the contractor to report conflicts in our design papers are over/)).toBeInTheDocument();
+  expect(screen.getByText(/The contract asks for a bank bond of 4% of the price\. The app has not seen the signed bond/)).toBeInTheDocument();
+  expect(document.body.textContent).toContain("Bank bond The contract asks");
+  unmount();
+  answer({ ...MONEY, reading: { ...MONEY.reading, cards: [], dropped: 2, headline: null }, terms: { ...terms, days: [], limits: [] } });
+  show();
+  expect(await screen.findByText(/No point of Claude\u2019s reading at 09:00 can be shown now/)).toBeInTheDocument();
+  expect(screen.queryByText("Days that decide about money")).toBeNull();
+});
+
+it("stays away from who may see neither", async () => {
+  answer({ missing: [], terms: null, reading: { ...MONEY.reading, allowed: false, state: "none", cards: [] } });
+  const { container } = render(<MoneyPart today="2026-03-10" onOpen={vi.fn()} />);
+  await vi.waitFor(() => expect(readMoney).toHaveBeenCalled());
+  expect(container).toBeEmptyDOMElement();
+});
+
+it("writes sums as a manager reads them", () => expect([dollars(2_500_000_000), dollars(12_345_678), dollars(950)]).toEqual(["US$ 2.50 billion", "US$ 12.3 million", "US$ 950"]));
