@@ -290,6 +290,10 @@ contractor copy issued only after that sign-off. Until then every file is the te
    with an open point says NEEDS YOUR DECISION. The answer is read only in the conversations the app itself began, only when Google
    confirms the sender, and is shown beside the reply; it approves nothing. Off until an administrator switches it on; way back
    TECHNICAL_QUERY_CHECK_MAIL_ENABLED=false. Sending to a contractor stays off until the owner writes "sending approved", unchanged.
+   The same goes for the app's reply to a contractor's LETTER (owner, 25 Dec 2026: "I told you to do same thing for letter" and, 19:05 PKT,
+   "but why didn't you automated it"; the owner writes it on #1584): the same one address, mailbox, switch and proof of who answered
+   (`letter_check_mail.py`); a letter on contract, money or law says that COMPANY's Representative decides it; a reply that rests on the
+   register is never mailed. Way back LETTER_CHECK_MAIL_ENABLED=false.
    PUBLIC NEWS SEARCH (owner, 25 Dec 2026 13:04 PKT, in the project chat: "YES"; the owner writes it on #1584): "The app may search the
    public web each day for the public names an administrator typed. No document text goes with it." How it is built: `project_news.py`,
    through the connected Claude program with no paper given (USD 0); a name holds letters only; without names nothing is searched; way

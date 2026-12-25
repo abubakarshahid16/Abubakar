@@ -158,6 +158,21 @@ class LetterTextOut(BaseModel):
     approved_by: str | None = None
 
 
+class LetterCheckAnswerOut(BaseModel):
+    words: str
+    at: str
+
+
+class LetterCheckMailOut(BaseModel):
+    """The reply mailed to COMPANY's own reviewer for a check (`letter_check_mail`), and what came back. No address."""
+
+    at: str
+    state: str  # sending / sent / failed / uncertain
+    kind: str  # ready / decide
+    version: int
+    answers: list[LetterCheckAnswerOut]
+
+
 class LetterDraftOut(BaseModel):
     letter: str
     kind: str  # reply: to the contractor's letter; check: of our own
@@ -165,6 +180,8 @@ class LetterDraftOut(BaseModel):
     pages_read: int | None = None
     failed: str | None = None
     text: LetterTextOut | None = None
+    #: The newest first.
+    check_mails: list[LetterCheckMailOut]
 
 
 class RemarkIn(BaseModel):

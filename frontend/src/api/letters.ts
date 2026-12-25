@@ -26,7 +26,8 @@ export interface LetterText {
   decide: string[]; notes: string[]; sources: LetterSource[]; faults: string[]; /** Places COMPANY has to fill in: they hold approval. */ blanks: string[]; by_person: boolean;
   made_at: string; made_by: string | null; seconds: number | null; pages: number; papers: number; approved_at: string | null; approved_by: string | null;
 }
-export interface LetterDraft { letter: string; kind: "reply" | "check"; step: "waiting" | "writing" | null; pages_read: number | null; failed: string | null; text: LetterText | null }
+export interface LetterDraft { letter: string; kind: "reply" | "check"; step: "waiting" | "writing" | null; pages_read: number | null; failed: string | null; text: LetterText | null; /** The reply mailed to our own reviewer for a check, the newest first, and what came back. */ check_mails: LetterCheckMail[] }
+export interface LetterCheckMail { at: string; state: "sending" | "sent" | "failed" | "uncertain"; kind: "ready" | "decide"; version: number; answers: { words: string; at: string }[] }
 export interface Letters {
   rows: Letter[]; counts: Record<string, number>; late: number; /** Letters this person may not open: counted, never named. */ hidden: number;
   problems: Partial<Record<"number_missing" | "no_file" | "not_in_log" | "used_twice" | "not_read" | "unsure" | "due_before_dated", string[]>>; /** Loaded letters the app has still to read: not in the list yet. */ waiting: number; log_loaded_at: string | null; may_change: boolean;

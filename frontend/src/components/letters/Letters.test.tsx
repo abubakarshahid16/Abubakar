@@ -25,7 +25,7 @@ const subjects = () => within(list()).getAllByRole("button").map((b) => /Matter 
 const choose = (n: number) => fireEvent.click(within(list()).getByRole("button", { name: new RegExp(`Matter ${n}`) }));
 
 afterEach(() => { vi.useRealTimers(); });
-beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: new Date("2032-01-05T08:00:00Z") }); Object.values(api).forEach((f) => f.mockReset()); api.list.mockImplementation(() => ok(DATA)); api.read.mockImplementation(() => ok(DATA)); api.draft.mockImplementation((of: string) => ok({ letter: of, kind: "reply", step: null, pages_read: null, failed: null, text: null })); });
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: new Date("2032-01-05T08:00:00Z") }); Object.values(api).forEach((f) => f.mockReset()); api.list.mockImplementation(() => ok(DATA)); api.read.mockImplementation(() => ok(DATA)); api.draft.mockImplementation((of: string) => ok({ letter: of, kind: "reply", step: null, pages_read: null, failed: null, text: null, check_mails: [] })); });
 
 it("says what needs a reply first, keeps a written reply that is not sent apart, and every count equals its list", async () => {
   render(<LettersList />);

@@ -8,7 +8,7 @@ begun while a reply to a TQ or CFC is being written: those come first.
 WHAT CODE HOLDS (`letter_reply_checks`). Every quote is looked up on its page; what is not there, a blank COMPANY has to fill in, a letter of ours
 that nobody showed as sent and each point COMPANY decides are listed beside the letter. Code takes no decision out and changes none.
 
-WHAT IT NEVER DOES. It sends nothing to anyone. A person approves the words; COMPANY's Representative signs the letter outside the app. Money, claims
+WHAT IT NEVER DOES. It sends nothing to a contractor; the reply goes for a check to COMPANY's own reviewer alone (`letter_check_mail`). A person approves the words; COMPANY's Representative signs the letter outside the app. Money, claims
 and rights are written as a point to decide, never as decided.
 
 WHAT GOES OUT. Pages of library papers the asking person may open, only to the AI connected on this computer (USD 0), each paper in the consent
@@ -539,11 +539,14 @@ def step(letter: str) -> str | None:
 
 def shown(row: dict[str, Any]) -> dict[str, Any]:
     """The newest text of one letter, for an administrator who may open its file."""
+    from . import letter_check_mail
+
     with connect() as conn:
+        mails = letter_check_mail.shown(conn, row["letter"])
         now = _newest(conn, row["letter"]) if _has_table(conn) else None
         names = _names(conn, {x for x in (now["made_by"], now["approved_by"]) if x}) if now else {}
     at = step(row["letter"])
-    out = {"letter": row["letter"], "kind": _kind(row), "step": at, "pages_read": _pages if at == "writing" else None, "failed": _failed.get(row["letter"]), "text": None}
+    out = {"letter": row["letter"], "kind": _kind(row), "step": at, "pages_read": _pages if at == "writing" else None, "failed": _failed.get(row["letter"]), "text": None, "check_mails": mails}
     if now and now["document_id"] == row["document_id"]:
         out["text"] = {
             **{k: now["made"][k] for k in ("subject", "references", "letter", "result", "verdict", "findings", "decide", "notes", "sources", "faults", "blanks")},
