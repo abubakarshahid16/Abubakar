@@ -18,7 +18,7 @@ function show(over: Partial<Parameters<typeof ManyPapers>[0]> = {}) {
 describe("many papers at once", () => {
   it("closes only the papers that are open to the team, after a question that names their number", async () => {
     const onChange = show();
-    await userEvent.selectOptions(screen.getByLabelText("Team or person"), "team:Mechanical");
+    await userEvent.selectOptions(screen.getByLabelText("Open or close these papers for"), "team:Mechanical");
     await userEvent.click(screen.getByRole("button", { name: "Close 1 paper" }));
     expect(onChange).not.toHaveBeenCalled();
     expect(screen.getByText("Close 1 paper to the Mechanical team?")).toBeInTheDocument();
@@ -28,7 +28,7 @@ describe("many papers at once", () => {
 
   it("opens papers for one person", async () => {
     const onChange = show();
-    await userEvent.selectOptions(screen.getByLabelText("Team or person"), "person:usr_1");
+    await userEvent.selectOptions(screen.getByLabelText("Open or close these papers for"), "person:usr_1");
     // "a" is open to this person through the team already, and the page says so
     expect(screen.getByTestId("admin-stays-open")).toHaveTextContent("1 of these papers is open to eng@example.com through the Mechanical team.");
     await userEvent.click(screen.getByRole("button", { name: "Open 1 paper" }));
@@ -38,9 +38,9 @@ describe("many papers at once", () => {
 
   it("says nothing about teams for a team, or for a person whose team opens none of the papers", async () => {
     show({ matches: [paper("b")] });
-    await userEvent.selectOptions(screen.getByLabelText("Team or person"), "person:usr_1");
+    await userEvent.selectOptions(screen.getByLabelText("Open or close these papers for"), "person:usr_1");
     expect(screen.queryByTestId("admin-stays-open")).toBeNull();
-    await userEvent.selectOptions(screen.getByLabelText("Team or person"), "team:Mechanical");
+    await userEvent.selectOptions(screen.getByLabelText("Open or close these papers for"), "team:Mechanical");
     expect(screen.queryByTestId("admin-stays-open")).toBeNull();
   });
 
@@ -56,7 +56,7 @@ describe("many papers at once", () => {
 
   it("does not offer an administrator or a closed account", () => {
     show();
-    const list = within(screen.getByLabelText("Team or person"));
+    const list = within(screen.getByLabelText("Open or close these papers for"));
     expect(list.getByText("eng@example.com")).toBeInTheDocument();
     expect(list.queryByText("boss@example.com")).toBeNull();
     expect(list.queryByText("gone@example.com")).toBeNull();
@@ -64,7 +64,7 @@ describe("many papers at once", () => {
 
   it("offers nothing on the whole library: a kind or a search comes first", async () => {
     show({ chosen: false });
-    await userEvent.selectOptions(screen.getByLabelText("Team or person"), "team:IT");
+    await userEvent.selectOptions(screen.getByLabelText("Open or close these papers for"), "team:IT");
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.getByRole("status")).toHaveTextContent("Choose a kind or search first");
   });

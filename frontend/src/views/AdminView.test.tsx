@@ -209,7 +209,7 @@ describe("the seeded-but-useless summary", () => {
     const summary = screen.getByRole("status", { name: "Access problems" });
     expect(summary.textContent).toContain("1 user has no discipline.");
     expect(summary.textContent).toContain("1 discipline has no documents.");
-    expect(summary.textContent).toContain("1 document is open to an administrator only.");
+    expect(summary.textContent).not.toContain("administrator only"); // closed on purpose is not a problem (owner, 25 Dec 2026)
   });
 
   it("is absent when nothing is wrong", () => {
@@ -336,8 +336,6 @@ describe("a file attached to a query, kept out of the library (F, 27 Nov 2026: a
 
   it("is never counted as visible to nobody, and is said once, quietly, with where to act", () => {
     render(<AdminView {...props({ documents: withAttachments })} />);
-    const summary = screen.getByRole("status", { name: "Access problems" });
-    expect(summary.textContent).toContain("1 document is open to an administrator only."); // the real orphan only
     expect(screen.getByTestId("admin-unfiled-attachments")).toHaveTextContent(
       "2 files attached to queries are kept out of the library on purpose. File one from its query to share it.",
     );

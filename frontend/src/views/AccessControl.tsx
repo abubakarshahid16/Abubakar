@@ -6,11 +6,9 @@
  */
 import { useState } from "react";
 
-import { Button } from "../components/kit/Kit";
+import { Button, Card, SelectField } from "../components/kit/Kit";
 import type { AccessChangeRequest, AdminGrantDocument, AdminUser } from "../types/admin";
 import { DangerAction } from "./AdminView";
-
-const FIELD = "rounded-[var(--radius-xs)] border border-ink-500 bg-ink-850 px-3 py-1.5 text-sm text-slateish-200";
 
 /** The kinds in the list with their numbers, most papers first. */
 export function kindsOf(documents: AdminGrantDocument[]): { kind: string; count: number }[] {
@@ -49,22 +47,21 @@ export function ManyPapers({ matches, chosen, teams, users, busy, done, still = 
   // a paper can be open to a person through the team as well: closing the person's own access does not close that
   const person = people.find((u) => `person:${u.user_id}` === who);
   const byTeam = person ? matches.filter((d) => d.disciplines.some((t) => person.disciplines.includes(t))) : [];
+  const openingTeams = person ? person.disciplines.filter((t) => byTeam.some((d) => d.disciplines.includes(t))) : [];
   const staysOpen = byTeam.length > 0 && person
-    ? `${byTeam.length === 1 ? "1 of these papers is" : `${byTeam.length.toLocaleString()} of these papers are`} open to ${person.email} through the ${person.disciplines.filter((t) => byTeam.some((d) => d.disciplines.includes(t))).join(" and ")} team${person.disciplines.length > 1 ? "s" : ""}. Closing for one person does not close them.`
+    ? `${byTeam.length === 1 ? "1 of these papers is" : `${byTeam.length.toLocaleString()} of these papers are`} open to ${person.email} through the ${openingTeams.join(" and ")} team${openingTeams.length > 1 ? "s" : ""}. Closing for one person does not close them.`
     : null;
   const closed = who ? matches.filter((d) => !openTo(d, who) && !byTeam.includes(d)) : [];
   const papers = (n: number) => `${n.toLocaleString()} ${n === 1 ? "paper" : "papers"}`;
   return (
-    <div className="space-y-2 rounded-[var(--radius-md)] border border-ink-600 bg-ink-850/60 p-3" data-testid="admin-many-papers">
-      <div className="flex flex-wrap items-center gap-3">
-        <label className="flex items-center gap-2 text-sm text-slateish-300">
-          Open or close these papers for
-          <select className={FIELD} value={who} onChange={(e) => setWho(e.target.value)} aria-label="Team or person">
-            <option value="">Choose a team or a person</option>
-            <optgroup label="Teams">{teams.map((t) => <option key={t} value={`team:${t}`}>{t}</option>)}</optgroup>
-            {people.length > 0 && <optgroup label="People">{people.map((u) => <option key={u.user_id} value={`person:${u.user_id}`}>{u.email}</option>)}</optgroup>}
-          </select>
-        </label>
+    <Card>
+      <div className="space-y-2" data-testid="admin-many-papers">
+      <div className="flex flex-wrap items-end gap-3">
+        <SelectField id="admin-access-who" label="Open or close these papers for" value={who} onChange={(e) => setWho(e.target.value)}>
+          <option value="">Choose a team or a person</option>
+          <optgroup label="Teams">{teams.map((t) => <option key={t} value={`team:${t}`}>{t}</option>)}</optgroup>
+          {people.length > 0 && <optgroup label="People">{people.map((u) => <option key={u.user_id} value={`person:${u.user_id}`}>{u.email}</option>)}</optgroup>}
+        </SelectField>
         {chosen && who && closed.length > 0 && (
           <DangerAction label={`Open ${papers(closed.length)}`} confirmLabel="Open" question={`Open ${papers(closed.length)} to ${name}?`} busy={busy} onConfirm={() => send(closed, true)} />
         )}
@@ -83,7 +80,8 @@ export function ManyPapers({ matches, chosen, teams, users, busy, done, still = 
       <p className="text-xs text-slateish-400" role="status">
         {done ?? (chosen ? "An administrator always opens every paper. When a merged file closes, its parts close with it." : "Choose a kind or search first. The change then applies to every paper found.")}
       </p>
-    </div>
+      </div>
+    </Card>
   );
 }
 

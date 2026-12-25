@@ -51,12 +51,10 @@ import { Button, LinkButton, PageHeader, StatusChip } from "../components/kit/Ki
 export function summarise(
   users: AdminUser[] | null,
   disciplines: AdminDiscipline[] | null,
-  documents: AdminGrantDocument[] | null,
 ): string[] {
   const lines: string[] = [];
   const noDiscipline = (users ?? []).filter((u) => u.active && u.warning === "no_discipline").length;
   const noDocuments = (disciplines ?? []).filter((d) => d.warning === "no_documents").length;
-  const unseen = (documents ?? []).filter((d) => d.warning === "no_discipline_can_see_this").length;
   if (noDiscipline > 0) {
     lines.push(
       `${noDiscipline} user${noDiscipline === 1 ? " has" : "s have"} no discipline.`,
@@ -65,11 +63,6 @@ export function summarise(
   if (noDocuments > 0) {
     lines.push(
       `${noDocuments} discipline${noDocuments === 1 ? " has" : "s have"} no documents.`,
-    );
-  }
-  if (unseen > 0) {
-    lines.push(
-      `${unseen.toLocaleString("en-US")} document${unseen === 1 ? "" : "s"} ${unseen === 1 ? "is" : "are"} open to an administrator only.`,
     );
   }
 
@@ -395,7 +388,7 @@ export function AdminView(props: AdminViewProps) {
     busyKey,
   } = props;
 
-  const summary = summarise(users, disciplines, documents);
+  const summary = summarise(users, disciplines);
   // test accounts (a reserved test e-mail domain) are left out of the list unless asked for; nothing is deleted
   const [showTestUsers, setShowTestUsers] = useState(false);
   const testUsers = (users ?? []).filter((u) => u.is_test === true);
@@ -473,16 +466,13 @@ export function AdminView(props: AdminViewProps) {
           <>
             <PageHeader title="Administration" lead={<span data-testid="admin-summary">Who may use the app and which documents each team may see. The review settings are further down.</span>} />
             <InfoFold title="How access works">
-              Users, disciplines, and which discipline can see which document. Grants are per discipline, never per person, so
-              adding somebody to a team gives them the team&apos;s documents.
+              Adding somebody to a team gives them the team&apos;s papers. A paper can also be opened for one person by name. An administrator opens every paper.
             </InfoFold>
           </>
         ) : (<>
           <h1 className="text-xl font-semibold text-slateish-200">Administration</h1>
           <p className="mt-1 text-sm text-slateish-400">
-            Users, disciplines, and which discipline can see which document. Grants are
-            per discipline, never per person, so adding somebody to a team gives them the
-            team's documents.
+            Adding somebody to a team gives them the team's papers. A paper can also be opened for one person by name. An administrator opens every paper.
           </p>
         </>)}
       </div>
@@ -583,7 +573,7 @@ export function AdminView(props: AdminViewProps) {
                     </td>
                     <td className="px-3 py-2 text-right">
                       {u.active && (
-                        <div className="flex flex-wrap justify-end gap-2">
+                        <div className="flex flex-wrap items-start justify-end gap-2">
                           {onSetTeams && disciplineNames.length > 0 && (
                             <TeamsEditor user={u} teams={disciplineNames} busy={busyKey === `teams:${u.user_id}`} onSave={(teams) => onSetTeams(u.user_id, teams)} />
                           )}
