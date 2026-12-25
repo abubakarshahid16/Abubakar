@@ -100,6 +100,7 @@ REGISTRY: dict[tuple[str, str], tuple[str, str]] = {
     ("paper_refers", "document_id"): (FK_CASCADE, "the numbers the paper names, as printed, with the page (`paper_covers`)"),
     ("paper_citations", "document_id"): (FK_CASCADE, "the standards the paper names, as printed (`standards_inventory`)"),
     ("letter_files", "document_id"): (FK_CASCADE, "what the app read from a letter file: number, date, subject, kind (`letters`)"),
+    ("letter_asks", "document_id"): (FK_CASCADE, "the AI's two lines on this letter, with the words they rest on (`letter_asks`)"),
     ("document_kinds", "document_id"): (FK_CASCADE, "the document-type router's suggestion or a person's confirmed kind"),
     ("document_role_access", "document_id"): (FK_CASCADE, "grants on a document that is gone"),
     ("document_subjects", "document_id"): (FK_CASCADE, "metadata about this document"),

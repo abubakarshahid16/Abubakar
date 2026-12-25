@@ -18,7 +18,10 @@ from tests.test_letters import _paper
 from tests.test_tq_g_feature_off import storage  # noqa: F401 - the database fixture
 
 ALL = access.unrestricted_scope
-MONEY = "We request payment of the extra cost of 120,000 dollars for the changed pump."
+MONEY = (
+    "We request payment of the extra cost of 120,000 dollars for the changed pump. We need an answer within 14 days, else a later cost of 3 million "
+    "dollars and a de-\nlay of 2 weeks follow. The late order was not caused by the Company."
+)
 GOOD = {
     "asks": "Pay the extra cost of 120,000 dollars for the changed pump.",
     "asks_words": "We request payment of the extra cost of 120,000 dollars",
@@ -113,6 +116,16 @@ def test_the_reading_changes_nothing_else_of_the_letter(app_answers):
         ({"stake": "130,000 dollars of extra cost."}, True, False, False),  # a figure the words do not hold
         ({"asks_words": "We request payment of a bonus for the pump"}, False, True, False),  # words not in the letter
         ({"asks_words": "We request"}, False, True, False),  # too little to prove anything
+        # a piece of a longer figure, a figure in words, another unit, a size left out or added, another currency
+        ({"stake": "20,000 dollars of cost.", "stake_words": "20,000 dollars for the changed pump"}, True, False, False),
+        ({"stake": "A hundred thousand dollars.", "stake_words": "payment of the extra cost"}, True, False, False),
+        ({"stake": "120,000 million dollars."}, True, False, False),
+        ({"stake": "120,000 euros of extra cost."}, True, False, False),
+        ({"stake": "14 million dollars.", "stake_words": "an answer within 14 days"}, True, False, False),
+        ({"stake": "The extra cost is 3.", "stake_words": "a later cost of 3"}, True, False, False),
+        ({"stake": "The extra cost is 3 million dollars.", "stake_words": "a later cost of 3 million dollars"}, True, True, False),
+        ({"stake": "The company caused the delay.", "stake_words": "caused by the Company"}, True, False, False),  # the letter denies it
+        ({"stake": "2 weeks of delay.", "stake_words": "a delay of 2 weeks"}, True, True, False),  # broken over a line on the page
         ({"asks": ""}, False, True, False),
     ],
 )
@@ -146,19 +159,32 @@ def test_when_the_ai_is_away_nothing_is_kept_and_the_page_says_so(lane, monkeypa
     assert got["asks_failed"] == letter_asks.STOPPED and got["asks_left"] == 1
 
 
-def test_a_file_the_gate_refuses_is_said_and_not_asked_again_and_the_others_go_on(monkeypatch):
-    _letter("00016", "CLAIM FOR EXTRA COST", MONEY)
-    _letter("00017", "CLAIM FOR MORE COST", MONEY)
+def test_a_refused_or_deleted_file_stops_nobody_is_said_and_is_asked_again_at_the_next_press(monkeypatch):
+    for n in ("00016", "00017", "00018"):
+        _letter(n, f"CLAIM FOR COST {n}", MONEY)
+    shut = {"d00016"}
 
     def gate(document_id, pages):
-        if document_id == "d00016":
+        if document_id in shut:
             raise claude_spend.DocumentNotApproved("not_approved", "blocked")
         return letter_asks.checked(GOOD, pages), "invented"
 
     monkeypatch.setattr(letter_asks, "_ask", gate)
+    real = letter_asks._read
+
+    def deleted_meanwhile(letter, document_id, actor):
+        if document_id == "d00017":
+            with db.connect() as conn:
+                conn.execute("DELETE FROM documents WHERE id='d00017'")
+        real(letter, document_id, actor)
+
+    monkeypatch.setattr(letter_asks, "_read", deleted_meanwhile)
     rows = _press()
-    assert rows[MINE + "16"]["asks"]["read"] == 0 and rows[MINE + "17"]["asks"]["asks"]
-    assert api._list(ALL())["asks_left"] == 0
+    assert rows[MINE + "16"]["asks"] is None and rows[MINE + "18"]["asks"]["asks"]
+    got = api._list(ALL())
+    assert got["asks_failed"].startswith("2 letters may not be read by the AI now") and got["asks_left"] == 1
+    shut.clear()
+    assert _press()[MINE + "16"]["asks"]["asks"] and api._list(ALL())["asks_failed"] is None
 
 
 def test_only_an_administrator_starts_or_sees_it(app_answers):

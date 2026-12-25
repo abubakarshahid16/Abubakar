@@ -14,7 +14,6 @@ function Line({ line, documentId }: { line: LetterLine; documentId: string | nul
 }
 
 export function LetterAsksPart({ asks: a, documentId }: { asks: LetterAsks; documentId: string | null }) {
-  if (a.read === 0) return <Small>The AI may not read this letter&rsquo;s file.</Small>;
   return (
     <RecordPart title="In two lines">
       <Stack gap={3}>
@@ -32,11 +31,11 @@ export function LetterAsksPart({ asks: a, documentId }: { asks: LetterAsks; docu
 export function ReadTheLetters({ letters, onRead }: { letters: Letters; onRead: (r: Result<Letters>) => void }) {
   const [asking, setAsking] = useState(false);
   const { asks_busy: busy, asks_left: left, asks_failed: failed } = letters;
-  useEffect(() => { // each answer brings a new `letters`, which asks again after the wait
+  useEffect(() => {
     if (!busy) return;
-    const t = setTimeout(() => void lettersApi.list().then(onRead), AGAIN_MS);
-    return () => clearTimeout(t);
-  }, [busy, letters, onRead]);
+    const t = setInterval(() => void lettersApi.list().then(onRead), AGAIN_MS); // also after an answer that failed
+    return () => clearInterval(t);
+  }, [busy, onRead]);
   if (busy) return <Notice tone="quiet" title="The AI is reading the open letters">{plural(left, "letter")} left. You can go on working.</Notice>;
   if (left === 0) return null;
   const start = async () => { setAsking(true); onRead(await lettersApi.asks()); setAsking(false); };
