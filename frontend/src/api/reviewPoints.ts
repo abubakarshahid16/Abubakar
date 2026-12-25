@@ -93,6 +93,8 @@ export interface ReviewPoint {
   clause_quote: string | null;
   paper_quote_note: string;
   clause_quote_note: string;
+  /** The book is in the library in another edition too: what the quoted words say there. An engineer's note, never a verdict. */
+  other_edition?: string | null;
   route_note: string | null;
   view_page: { document_id: string; page: number; image_url: string } | null;
   group_key: string | null;

@@ -434,6 +434,16 @@ describe("9 an opened point", () => {
     fireEvent.click(within(paper).getByRole("button", { name: "View page" }));
     expect(screen.getByTestId("viewer")).toHaveTextContent("viewer at page 4");
   });
+  it("says what the quoted clause says in the other edition, and nothing when there is none", async () => {
+    const said = "Quoted from the edition of 2019-05-23; the edition of 2024-10-21 is in the library too, and it says the same there.";
+    const l = listing(); l.points[0] = { ...l.points[0], other_edition: said };
+    api.list.mockResolvedValue(ok(l));
+    mount(); await loaded();
+    fireEvent.click(within(screen.getAllByTestId("v2-point")[0]).getByRole("button", { name: /Design pressure/ }));
+    expect(screen.getByTestId("v2-other-edition")).toHaveTextContent(said);
+    fireEvent.click(within(screen.getAllByTestId("v2-point")[1]).getByRole("button", { name: /Material/ }));
+    expect(screen.queryAllByTestId("v2-other-edition").length).toBeLessThan(2);
+  });
   it("an unverified or missing quote shows no text, only the plain line", async () => {
     mount(); await loaded();
     fireEvent.click(within(screen.getAllByTestId("v2-point")[1]).getByRole("button", { name: /Material/ }));

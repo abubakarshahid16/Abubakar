@@ -40,6 +40,7 @@ function Boxes({ p, onViewPage }: { p: ReviewPoint; onViewPage: (documentId: str
         <p className="mb-1 text-xs font-semibold text-slateish-300">{p.rule_book ? `${p.rule_book}${p.clause ? `, clause ${p.clause}` : ""}` : "The rule"}</p>
         {p.clause_quote ? <blockquote className="text-slateish-100">{p.clause_quote}</blockquote> : null}
         <p className="mt-1 text-xs text-slateish-400">{p.clause_quote_note}</p>
+        {p.other_edition && <p className="mt-1 text-xs text-slateish-200" data-testid="v2-other-edition">{p.other_edition}</p>}
         {!p.clause_quote && p.rule_text && (
           <p className="mt-1 text-xs text-slateish-300" data-testid="v2-clause-stored">As stored (not verified by code): &ldquo;{p.rule_text}&rdquo;</p>
         )}
