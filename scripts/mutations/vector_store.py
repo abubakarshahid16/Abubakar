@@ -205,4 +205,20 @@ MUTATIONS: tuple[Mutation, ...] = (
         replacement="d in table.tokens]\n",
         target="tests/test_vector_table.py", keyword="any_scope",
     ),
+    Mutation(
+        id="M7409", phase=PHASE,
+        description="abbreviation lists: a list read before the paper changed is still used",
+        path=_VT.with_name("acronyms.py"),
+        anchor="    return cached[1] if cached is not None and cached[0] == key[2] else None\n",
+        replacement="    return cached[1] if cached is not None else None\n",
+        target="tests/test_acronym_maps_kept.py", keyword="only_a_changed_or_new_paper",
+    ),
+    Mutation(
+        id="M7410", phase=PHASE,
+        description="abbreviation lists: a question in the server reads the whole library itself",
+        path=_VT.with_name("acronyms.py"),
+        anchor="    if len(waits) <= READ_IN_A_QUESTION:\n",
+        replacement="    if waits:\n",
+        target="tests/test_acronym_maps_kept.py", keyword="does_not_read_many",
+    ),
 )

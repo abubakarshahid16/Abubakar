@@ -100,6 +100,7 @@ describe("the query list page", () => {
 
   it("marks a reply of the older AI, and nothing on the others", () => {
     expect(replyChip({ status: "awaiting_review", reply_by: "local" })).toBe("Old reply");
+    expect(replyChip({ status: "awaiting_review", reply_by: "old" })).toBe("Old reply");
     for (const q of [{ status: "awaiting_review", reply_by: "claude" }, { status: "awaiting_review", reply_by: "person" }, { status: "approved", reply_by: "local" }, { status: "drafting", reply_by: null }, { status: "drafting" }]) expect(replyChip(q)).toBeNull();
   });
 

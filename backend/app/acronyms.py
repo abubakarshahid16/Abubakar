@@ -32,15 +32,22 @@ CPS, and "show that" is not AB.
 
 from __future__ import annotations
 
+import contextlib
 import contextvars
+import hashlib
+import inspect
+import json
 import logging
+import os
 import re
 import threading
 import time
 from collections import OrderedDict
 from collections.abc import Iterator
 from contextlib import contextmanager
+from pathlib import Path
 
+from . import live_guard
 from .config import settings
 from .db import connect
 
@@ -101,12 +108,10 @@ _GLOSSARY_ROW = re.compile(
 MIN_ACRONYM_LENGTH = 2
 MAX_EXPANSION_WORDS = 8
 
-#: PER-DOCUMENT MAPS, bounded LRU, keyed on the document's retrievable-chunk
-#: signature. It was ONE entry for the whole (document, count, scope) key and
-#: `.clear()`ed on every miss, so alternating a library question with a
-#: one-document question - or two users with different scopes - re-harvested
-#: the whole corpus every time (measured 8.8-10.3 s each, perf audit item 2).
-_doc_cache: OrderedDict[tuple, dict[str, frozenset[str]]] = OrderedDict()
+#: PER-DOCUMENT MAPS: (database, document) -> (the signature it was read at, its map). ONE per document, the newest, so the memory
+#: follows the library. It was an LRU of 4,096 maps: with 5,588 papers every search over the library threw out the maps it was about to
+#: need and read the library's text again, minutes inside the server (25 Dec 2026). A number of papers is never the limit here.
+_doc_cache: dict[tuple[str, str], tuple[tuple, dict[str, frozenset[str]]]] = {}
 
 #: PER-SCOPE MERGED MAPS, bounded LRU. A scope's map is the UNION of the maps
 #: of the documents it may read - never more - so the scoping rule is the
@@ -127,6 +132,18 @@ _build_lock = threading.Lock()
 #: a request (cold build measured at about 21 s on 40,293 chunks).
 _NO_BUILD: contextvars.ContextVar[list[str] | None] = contextvars.ContextVar(
     "acronyms_no_build", default=None)
+
+
+#: A QUESTION IN THE RUNNING SERVER READS AT MOST THIS MANY PAPERS ITSELF (about a second). With more to read (right after a start on a
+#: library nobody has read yet, or a big load) it goes on without them, is not kept as a finished answer (`left_out`), and the background
+#: reads them. The built-in list and every map already read still apply.
+READ_IN_A_QUESTION = 20
+_left_out = 0
+
+
+def left_out() -> int:
+    """Moves each time a map was put together without some of its papers. A caller that keeps results compares it before and after."""
+    return _left_out
 
 
 @contextmanager
@@ -270,12 +287,125 @@ def _signatures(document_id: str | None,
     return {r[0]: (r[1], r[2], r[3], r[4]) for r in rows}
 
 
-def _cached_document_map(key: tuple) -> dict[str, frozenset[str]] | None:
+# ---------------------------------------------------------------- kept over a restart
+#
+# One line a paper in a file beside the database, so a start does not read 650,000 passages again (4 to 5 minutes, 25 Dec 2026). Only the
+# running server writes it. A line counts only for the very signature it was read at, and the file only for this database and these rules
+# of harvesting; anything else in it is passed over and read again from the text. It is derived: it may be lost at any time.
+
+_file_lock = threading.Lock()
+#: database -> lines in its file (None: there is no file this code may add to; UNWRITABLE: writing failed in this run)
+_file_lines: dict[str, int | None] = {}
+UNWRITABLE = -1
+#: The file is written anew when this many of its lines are of no use any more.
+STALE_LINES = 200
+
+
+def _file() -> Path:
+    return settings.data_dir / "acronym_maps" / "maps.jsonl"
+
+
+def _rules_mark() -> str:
+    """The rules that read a text, as one hash. Taken once, at import: a later look would read the source of an update not running yet."""
+    rules = [inspect.getsource(f) for f in (looks_like_acronym, initials_match, normalise_expansion, _add, _parentheticals,
+                                            _harvest_text, read_document_map)]
+    rules += [p.pattern for p in (_ACRONYM, _PARENTHETICAL, _BRACKETED, _INVERSE, _GLOSSARY_ROW)]
+    rules += [sorted(SKIPPABLE), sorted(_WORD_CHARS), _MAX_WORDS, MIN_ACRONYM_LENGTH, MAX_EXPANSION_WORDS]
+    return hashlib.sha256(repr(rules).encode()).hexdigest()
+
+
+def _about() -> dict:
+    """What the file must have been written for to be believed: this database, and these rules."""
+    return {"format": 1, "database": str(Path(settings.db_path).resolve()), "rules": _RULES}
+
+
+def _line(document_id: str, signature: tuple, document_map: dict[str, frozenset[str]]) -> str:
+    # the line break comes first: a line cut short by a power cut never swallows the next one
+    return "\n" + json.dumps([document_id, signature, {a: sorted(e) for a, e in document_map.items()}])
+
+
+def _load_saved() -> None:
+    """Once per database and process: the maps an earlier run kept. A map already read in this run is never replaced."""
+    database = str(settings.db_path)
+    if database in _file_lines:
+        return
+    with _file_lock:
+        if database in _file_lines:
+            return
+        saved, lines = {}, None
+        try:
+            with _file().open(encoding="utf-8") as file:
+                if json.loads(file.readline()) == _about():
+                    lines = 0
+                    for text in file:
+                        if not text.strip():
+                            continue
+                        lines += 1
+                        with contextlib.suppress(ValueError, TypeError, AttributeError):  # a damaged line: that paper is read again
+                            document_id, signature, found = json.loads(text)
+                            saved[(database, document_id)] = (tuple(signature), {a: frozenset(e) for a, e in found.items()})
+        except (OSError, ValueError):  # none yet, or damaged
+            lines = None
+        with _cache_lock:
+            for key, value in saved.items():
+                _doc_cache.setdefault(key, value)
+        _file_lines[database] = lines
+
+
+def _save(document_id: str | None = None) -> None:
+    """In the server: add this paper's line, or (None, or a file that cannot be added to) write the whole file anew."""
+    if not live_guard.is_server_process():
+        return
+    database = str(settings.db_path)
+    with _file_lock:
+        lines = _file_lines.get(database)
+        if document_id is not None and lines == UNWRITABLE:
+            return  # one try for each look at the whole library, not one a paper
+        path = _file()
+        try:
+            if document_id is not None and lines is not None and path.is_file():
+                with _cache_lock:
+                    held = _doc_cache.get((database, document_id))
+                if held is None:  # forgotten meanwhile (`_tidy`): the next look reads it again
+                    return
+                with path.open("a", encoding="utf-8") as out:
+                    out.write(_line(document_id, *held))
+                _file_lines[database] = lines + 1
+                return
+            with _cache_lock:
+                kept = {d: v for (base, d), v in _doc_cache.items() if base == database}
+            path.parent.mkdir(parents=True, exist_ok=True)
+            new = path.with_suffix(".tmp")
+            with new.open("w", encoding="utf-8") as out:
+                out.write(json.dumps(_about()))
+                out.writelines(_line(d, *v) for d, v in kept.items())
+                out.flush()
+                os.fsync(out.fileno())
+            new.replace(path)
+            _file_lines[database] = len(kept)
+        except OSError as exc:  # the maps in memory answer; only the next start has to read again
+            _file_lines[database] = UNWRITABLE
+            logging.getLogger("uvicorn.error").warning("acronyms: the maps were not saved (%s)", type(exc).__name__)
+
+
+def _tidy(database: str, present: set[str]) -> None:
+    """After the whole library was looked at: forget the papers that are gone, in memory and in the file, and the file's old lines."""
     with _cache_lock:
-        cached = _doc_cache.get(key)
-        if cached is not None:
-            _doc_cache.move_to_end(key)
-        return cached
+        gone = [key for key in _doc_cache if key[0] == database and key[1] not in present]
+        for key in gone:
+            del _doc_cache[key]
+        kept = sum(1 for key in _doc_cache if key[0] == database)
+    lines = _file_lines.get(database)
+    if gone or lines == UNWRITABLE or (lines is not None and lines - kept > STALE_LINES):
+        _save()
+
+
+def _cached_document_map(key: tuple) -> dict[str, frozenset[str]] | None:
+    """`key`: (database, document, its present signature). A map read at another signature is no map of this document."""
+    _load_saved()
+    with _cache_lock:
+        cached = _doc_cache.get(key[:2])
+    return cached[1] if cached is not None and cached[0] == key[2] else None
 
 
 def _document_map(document_id: str, signature: tuple) -> dict[str, frozenset[str]] | None:
@@ -307,18 +437,35 @@ def read_document_map(document_id: str) -> dict[str, frozenset[str]]:
     return {acronym: frozenset(exp) for acronym, exp in found.items()}
 
 
+_RULES = _rules_mark()
+
+
 def _build_document_map(document_id: str, key: tuple, *, apart: bool = False) -> dict[str, frozenset[str]]:
     """Read and remembered. `apart` (the warm-up of the whole corpus): read in the low-priority look-up process, so the server's pages do
     not wait beside it (286 s of the server's own time after a start, 24 Dec 2026)."""
     from . import helper_process
 
     frozen = helper_process.LOOKUP.run(read_document_map, document_id) if apart else read_document_map(document_id)
-    with _cache_lock:
-        _doc_cache[key] = frozen
-        _doc_cache.move_to_end(key)
-        while len(_doc_cache) > max(1, settings.acronym_cache_documents):
-            _doc_cache.popitem(last=False)
+    # a paper written to while its text was read: this list answers now and is not kept, here or in the file
+    if _signatures(document_id, frozenset({document_id})).get(document_id) == key[2]:
+        with _cache_lock:
+            _doc_cache[key[:2]] = (key[2], frozen)
+        _save(document_id)
     return frozen
+
+
+def _for_the_background(signatures: dict[str, tuple]) -> set[str]:
+    """In the running server: the papers a question must not read itself, because there are too many of them. The background starts on
+    them. Scripts, tests, and a server whose background work is off read everything themselves, as before."""
+    if _NO_BUILD.get() is not None or not settings.startup_warmup or not live_guard.is_server_process():
+        return set()
+    base = str(settings.db_path)
+    waits = {d for d, signature in signatures.items() if _cached_document_map((base, d, signature)) is None}
+    if len(waits) <= READ_IN_A_QUESTION:
+        return set()
+    if warm_in_background():
+        logging.getLogger("uvicorn.error").info("acronyms: %d paper(s) not read yet, a question went on without them", len(waits))
+    return waits
 
 
 def harvest(
@@ -350,17 +497,21 @@ def harvest(
             _scope_cache.move_to_end(key)
             return cached
 
+    global _left_out
+    waits = _for_the_background(signatures)
     found: dict[str, set[str]] = {}
     complete = True
     for doc_id in sorted(signatures):
-        doc_map = _document_map(doc_id, signatures[doc_id])
+        doc_map = None if doc_id in waits else _document_map(doc_id, signatures[doc_id])
         if doc_map is None:
             complete = False      # not built yet; reported by request_scope
             continue
         for acronym, expansions in doc_map.items():
             found.setdefault(acronym, set()).update(expansions)
 
-    if complete:
+    if not complete:
+        _left_out += 1
+    else:
         # An incomplete merge is never cached as the scope's map.
         with _cache_lock:
             _scope_cache[key] = found
@@ -386,7 +537,8 @@ def warm_all() -> int:
     if not allowed:
         return 0
     built = 0
-    for doc_id, signature in sorted(_signatures(None, allowed).items()):
+    signatures = _signatures(None, allowed)
+    for doc_id, signature in sorted(signatures.items()):
         key = (str(settings.db_path), doc_id, signature)
         if _cached_document_map(key) is not None:
             continue
@@ -400,6 +552,8 @@ def warm_all() -> int:
                     logging.getLogger("uvicorn.error").warning("acronyms: a document's text was not read (%s)", type(exc).__name__)
                     continue
                 built += 1
+        time.sleep(0.001)  # a question waiting for the lock gets its turn; without this the loop takes it again at once
+    _tidy(str(settings.db_path), set(signatures))
     return built
 
 
@@ -637,3 +791,4 @@ def reset_cache() -> None:
     with _cache_lock:
         _doc_cache.clear()
         _scope_cache.clear()
+        _file_lines.clear()

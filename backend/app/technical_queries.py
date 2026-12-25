@@ -938,7 +938,7 @@ def list_queries(
         number=number,
         needs_person=needs_person,
     )
-    from . import technical_query_jobs
+    from . import technical_query_approval, technical_query_jobs
 
     with connect() as conn:
         rows = [
@@ -950,8 +950,8 @@ def list_queries(
         ]
         waiting = technical_query_jobs.waiting_on_person(conn, rows)
         by = {
-            r[0]: "person" if not (r[1] or "").strip() else "claude" if "claude" in r[1].lower() else "local"
-            for r in conn.execute("SELECT query_id, model FROM query_drafts d WHERE version=(SELECT MAX(version) FROM query_drafts WHERE query_id=d.query_id)")
+            r["query_id"]: "person" if not (r["model"] or "").strip() else "old" if technical_query_approval.working_notes(dict(r)) else "claude" if "claude" in r["model"].lower() else "local"
+            for r in conn.execute("SELECT query_id, model, prompt_version, earlier_rulings_json, CASE WHEN instr(answer, '" + technical_query_approval.WORKING_NOTE + "') THEN answer END AS answer FROM query_drafts d WHERE version=(SELECT MAX(version) FROM query_drafts WHERE query_id=d.query_id)")
         }
     # "drafting" with nothing queued or running and the system's part done: the screens say it waits for a person (stored status kept)
     return [{**row, "waiting_on_person": row["id"] in waiting, "reply_by": by.get(row["id"])} for row in rows]
