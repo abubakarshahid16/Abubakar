@@ -140,7 +140,7 @@ def test_only_the_owner_reads_the_engines_name_in_the_connection(
     for user in (manager, world["plain"]):
         said = client.get(path, headers=auth_headers(user)).json()
         assert (said["words"], said["waiting_words"]) == (
-            "The AI is not available now. The system owner can start it again.",
+            "The AI is not available now.",
             "1 step waits for the AI",
         )
         assert (
@@ -302,7 +302,16 @@ def test_only_the_owner_undoes_a_disconnect(client, two, world, monkeypatch, tmp
         == 200
     )
     for user in (manager, world["plain"]):
-        client.post(f"{path}/connect", headers=auth_headers(user))
+        said = client.post(f"{path}/connect", headers=auth_headers(user)).json()
         assert (tmp_path / "disconnect").exists()
+        assert said["may_connect"] is False and "system owner" in said["words"]
+    assert (
+        client.post(f"{path}/disconnect", headers=auth_headers(owner)).json()["manages"]
+        is True
+    )
     client.post(f"{path}/connect", headers=auth_headers(owner))
+    assert (
+        client.get(path, headers=auth_headers(world["plain"])).json()["may_connect"]
+        is True
+    )
     assert not (tmp_path / "disconnect").exists()

@@ -128,9 +128,12 @@ def set_rights(user_id: str, body: RightsIn, actor: dict | None) -> dict:
                 "DELETE FROM user_setup_tokens WHERE user_id = ? AND redeemed_at IS NULL",
                 (user_id,),
             )
+        owner_role = conn.execute(
+            "SELECT id FROM roles WHERE name = ?", (ROLE,)
+        ).fetchone()
         for role, wanted in (
             (admin_role["id"], wanted_admin),
-            (ROLE_ID, body.is_system_owner),
+            (owner_role["id"], body.is_system_owner),
         ):
             if wanted:
                 conn.execute(

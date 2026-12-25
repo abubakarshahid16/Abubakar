@@ -22,6 +22,8 @@ export interface ClaudeConnection {
   engine_words?: string | null;
   /** the one who asks is the system owner: the engine is named, and it can be connected and disconnected here */
   manages?: boolean;
+  /** The one who asks may start it again (nobody but the system owner undoes a Disconnect). */
+  may_connect?: boolean;
 }
 
 const isConnection = (b: unknown): boolean => {

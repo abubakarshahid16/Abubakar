@@ -37,8 +37,10 @@ class ClaudeConnectionOut(BaseModel):
     waiting_words: str | None = None
     #: The place in the app's line of the review asked about (`run_id`) or of the caller's own waiting question; None: not waiting
     place_words: str | None = None
-    #: The one who asks is the system owner: the engine is named, and it can be connected and disconnected here
+    #: The one who asks is the system owner: the engine is named, and it can be disconnected here
     manages: bool = False
+    #: The one who asks may start it again: everybody signed in, but nobody undoes a Disconnect except the system owner
+    may_connect: bool = False
 
 
 def _owner(scope: access.AccessScope) -> bool:
@@ -48,11 +50,14 @@ def _owner(scope: access.AccessScope) -> bool:
 def _for_reader(state: dict, scope: access.AccessScope) -> dict:
     """What the page shows: the engine's name and how to repair it are the system owner's; everybody else reads whether the AI works."""
     if _owner(scope):
-        return {**state, "manages": True}
+        return {**state, "manages": True, "may_connect": True}
     said = {k: _NAME.sub("AI", v) if isinstance(v, str) and k.endswith("words") else v for k, v in state.items() if k != "engine_words"}
     if state["state"] in _PLAIN or not state["connected"]:
-        said["words"] = _PLAIN.get(state["state"], "The AI is not available now. The system owner can start it again.")
-    return said
+        said["words"] = _PLAIN.get(state["state"], "The AI is not available now.")
+    stopped = connection.switched_off()
+    if stopped:
+        said["words"] = "The AI is switched off. The system owner can switch it on again."
+    return {**said, "may_connect": not stopped}
 
 
 @router.get(
@@ -105,4 +110,4 @@ def claude_disconnect(
     if not _owner(scope):
         raise HTTPException(status_code=403, detail="only the system owner can disconnect the AI")
     reject_unknown_params(request, set())
-    return connection.disconnect()
+    return _for_reader(connection.disconnect(), scope)

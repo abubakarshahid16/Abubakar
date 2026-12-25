@@ -14,7 +14,7 @@ vi.mock("../../api/claudeConnection", () => ({
 
 const answer = (over: Record<string, unknown>) => ({
   ok: true,
-  data: { enabled: true, connected: false, state: "disconnected", words: "The AI is disconnected. Press Connect the AI.", since: null, manages: true, ...over },
+  data: { enabled: true, connected: false, state: "disconnected", words: "The AI is disconnected. Press Connect the AI.", since: null, manages: true, may_connect: true, ...over },
 });
 
 beforeEach(() => { get.mockReset(); connect.mockReset(); disconnect.mockReset(); });
@@ -37,6 +37,13 @@ describe("ClaudeConnection: is the AI connected to this computer", () => {
     expect(await screen.findByText("Connected")).toBeInTheDocument();
     expect(screen.queryByRole("button")).toBeNull();
     expect(container.innerHTML.replace("claude-connection", "")).not.toMatch(/claude/i);
+  });
+
+  it.each([[true, 1], [false, 0]])("not the system owner, the AI stopped: may start it again %s", async (may, buttons) => {
+    get.mockResolvedValue(answer({ state: "off", words: "The AI is not available now.", manages: false, may_connect: may }));
+    render(<ClaudeConnection />);
+    expect(await screen.findByText("Not connected")).toBeInTheDocument();
+    expect(screen.queryAllByRole("button", { name: "Connect the AI" })).toHaveLength(buttons);
   });
 
   it("not an administrator: the status is shown, no Connect or Disconnect button (review A of #2259)", async () => {
