@@ -4,6 +4,10 @@ ONE STORE. A person's own access is a role of kind `person`, held by that person
 reader (`access.scope_for_user`) and both triggers that keep a part no wider than its file hold for it unchanged; there is no second
 place that says who may read a paper. `person` is neither a team nor a capability: no list of teams shows it.
 
+OPENING IS NOT CONFIRMING. A standard waits for an administrator's confirmation until a row on it was granted by one
+(`company_standard_confirm`). Rows written here name no granter, so opening a held standard never brings it into reviews; the audit
+line says who opened it.
+
 ONE TRANSACTION. Many papers change together or not at all, with one audit line for each paper that was asked for.
 """
 
@@ -96,6 +100,7 @@ def change(body: AccessChange, actor: dict | None) -> dict[str, Any]:
                 409, ADMIN_OPENS_ALL, "an administrator opens every paper already"
             )
     with conn:
+        conn.execute("BEGIN IMMEDIATE")  # the two counts and the change belong together
         role = team["id"] if team else _own_role(conn, person["id"], actor_id)  # type: ignore[index]
         count = "SELECT COUNT(*) FROM document_role_access WHERE role_id = ? AND permission = 'read'"
         before = conn.execute(count, (role,)).fetchone()[0]
@@ -103,8 +108,8 @@ def change(body: AccessChange, actor: dict | None) -> dict[str, Any]:
         if body.open:
             conn.execute(
                 "INSERT OR IGNORE INTO document_role_access (document_id, role_id, permission, granted_at, granted_by) "
-                "SELECT value, ?, 'read', ?, ? FROM json_each(?)",
-                (role, now, actor_id, listed),
+                "SELECT value, ?, 'read', ?, NULL FROM json_each(?)",
+                (role, now, listed),
             )
         else:
             conn.execute(

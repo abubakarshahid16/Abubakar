@@ -95,7 +95,7 @@ describe("unbuilt routes", () => {
 
   it("keeps a live section live when another route is missing", async () => {
     render(<AdminScreen client={client({ grants: vi.fn(async () => fail("not_found")) })} />);
-    await waitFor(() => expect(screen.getByText("ali@example.com")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("cell", { name: "ali@example.com" })).toBeInTheDocument());
     expect(screen.getAllByText(/not built yet/i)).toHaveLength(1);
   });
 });
@@ -124,7 +124,7 @@ describe("creating a user", () => {
   it("sends the form and shows the token once, and never re-reads it", async () => {
     const c = client();
     render(<AdminScreen client={c} />);
-    await waitFor(() => expect(screen.getByText("ali@example.com")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("cell", { name: "ali@example.com" })).toBeInTheDocument());
 
     await userEvent.type(screen.getByLabelText("Email"), "new@example.com");
     await userEvent.selectOptions(screen.getByLabelText("Discipline"), "IT");
@@ -151,7 +151,7 @@ describe("creating a user", () => {
         client={client({ createUser: vi.fn(async () => fail("email_in_use", "ignored")) })}
       />,
     );
-    await waitFor(() => expect(screen.getByText("ali@example.com")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("cell", { name: "ali@example.com" })).toBeInTheDocument());
     await userEvent.type(screen.getByLabelText("Email"), "dup@example.com");
     await userEvent.click(screen.getByRole("button", { name: "Create user" }));
     await waitFor(() =>
@@ -182,7 +182,7 @@ describe("the network layer", () => {
     const spy = vi.spyOn(console, "log").mockImplementation(() => {});
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     render(<AdminScreen client={client()} />);
-    await waitFor(() => expect(screen.getByText("ali@example.com")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("cell", { name: "ali@example.com" })).toBeInTheDocument());
     await userEvent.type(screen.getByLabelText("Email"), "new@example.com");
     await userEvent.click(screen.getByRole("button", { name: "Create user" }));
     await waitFor(() => expect(screen.getByText("one-time-value")).toBeInTheDocument());

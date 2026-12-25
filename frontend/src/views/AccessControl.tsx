@@ -37,7 +37,6 @@ export function ManyPapers({ matches, chosen, teams, users, busy, done, onChange
   const [who, setWho] = useState("");
   const people = users.filter((u) => u.active && !u.is_admin);
   const name = who.startsWith("team:") ? `the ${who.slice(5)} team` : (people.find((u) => `person:${u.user_id}` === who)?.email ?? "");
-  const closed = who ? matches.filter((d) => !openTo(d, who)) : [];
   const open = who ? matches.filter((d) => openTo(d, who)) : [];
   const send = (docs: AdminGrantDocument[], to: boolean) =>
     onChange({
@@ -45,6 +44,13 @@ export function ManyPapers({ matches, chosen, teams, users, busy, done, onChange
       ...(who.startsWith("team:") ? { discipline: who.slice(5) } : { user_id: who.slice(7) }),
       open: to,
     });
+  // a paper can be open to a person through the team as well: closing the person's own access does not close that
+  const person = people.find((u) => `person:${u.user_id}` === who);
+  const byTeam = person ? matches.filter((d) => d.disciplines.some((t) => person.disciplines.includes(t))) : [];
+  const staysOpen = byTeam.length > 0 && person
+    ? `${byTeam.length === 1 ? "1 of these papers is" : `${byTeam.length.toLocaleString()} of these papers are`} open to ${person.email} through the ${person.disciplines.filter((t) => byTeam.some((d) => d.disciplines.includes(t))).join(" and ")} team${person.disciplines.length > 1 ? "s" : ""}. Closing for one person does not close them.`
+    : null;
+  const closed = who ? matches.filter((d) => !openTo(d, who) && !byTeam.includes(d)) : [];
   const papers = (n: number) => `${n.toLocaleString()} ${n === 1 ? "paper" : "papers"}`;
   return (
     <div className="space-y-2 rounded-[var(--radius-md)] border border-ink-600 bg-ink-850/60 p-3" data-testid="admin-many-papers">
@@ -64,6 +70,7 @@ export function ManyPapers({ matches, chosen, teams, users, busy, done, onChange
           <DangerAction label={`Close ${papers(open.length)}`} confirmLabel="Close" question={`Close ${papers(open.length)} to ${name}?`} busy={busy} onConfirm={() => send(open, false)} />
         )}
       </div>
+      {chosen && staysOpen && <p className="text-sm text-slateish-200" data-testid="admin-stays-open">{staysOpen}</p>}
       <p className="text-xs text-slateish-400" role="status">
         {done ?? (chosen ? "An administrator always opens every paper. When a merged file closes, its parts close with it." : "Choose a kind or search first. The change then applies to every paper found.")}
       </p>

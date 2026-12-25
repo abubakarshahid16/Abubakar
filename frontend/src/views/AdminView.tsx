@@ -69,7 +69,7 @@ export function summarise(
   }
   if (unseen > 0) {
     lines.push(
-      `${unseen.toLocaleString("en-US")} document${unseen === 1 ? "" : "s"} ${unseen === 1 ? "is" : "are"} visible to nobody.`,
+      `${unseen.toLocaleString("en-US")} document${unseen === 1 ? "" : "s"} ${unseen === 1 ? "is" : "are"} open to an administrator only.`,
     );
   }
 
@@ -564,7 +564,7 @@ export function AdminView(props: AdminViewProps) {
                         u.disciplines.join(", ")
                       ) : (
                         <span className="text-warn-500">
-                          No discipline - this account sees nothing
+                          {(documents ?? []).some((d) => (d.people ?? []).includes(u.user_id)) ? "No discipline - sees only the papers opened by name" : "No discipline - this account sees nothing"}
                         </span>
                       )}
                     </td>

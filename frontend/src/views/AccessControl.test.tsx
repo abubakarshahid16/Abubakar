@@ -29,9 +29,19 @@ describe("many papers at once", () => {
   it("opens papers for one person", async () => {
     const onChange = show();
     await userEvent.selectOptions(screen.getByLabelText("Team or person"), "person:usr_1");
-    await userEvent.click(screen.getByRole("button", { name: "Open 2 papers" }));
+    // "a" is open to this person through the team already, and the page says so
+    expect(screen.getByTestId("admin-stays-open")).toHaveTextContent("1 of these papers is open to eng@example.com through the Mechanical team.");
+    await userEvent.click(screen.getByRole("button", { name: "Open 1 paper" }));
     await userEvent.click(screen.getByRole("button", { name: "Open" }));
-    expect(onChange).toHaveBeenCalledWith({ document_ids: ["a", "b"], user_id: "usr_1", open: true });
+    expect(onChange).toHaveBeenCalledWith({ document_ids: ["b"], user_id: "usr_1", open: true });
+  });
+
+  it("says nothing about teams for a team, or for a person whose team opens none of the papers", async () => {
+    show({ matches: [paper("b")] });
+    await userEvent.selectOptions(screen.getByLabelText("Team or person"), "person:usr_1");
+    expect(screen.queryByTestId("admin-stays-open")).toBeNull();
+    await userEvent.selectOptions(screen.getByLabelText("Team or person"), "team:Mechanical");
+    expect(screen.queryByTestId("admin-stays-open")).toBeNull();
   });
 
   it("does not offer an administrator or a closed account", () => {

@@ -221,3 +221,81 @@ def test_moving_a_person_to_another_team_keeps_what_was_opened_by_name(
         == 200
     )
     assert access.scope_for_user(world["admin"]).is_admin
+
+
+def test_each_person_reads_only_their_own_papers(client, world, papers):  # noqa: F811
+    boss, other = auth_headers(world["admin"]), make_user("other@example.com", ())
+    for user, doc in ((world["plain"], papers[0]), (other, papers[1])):
+        call(
+            client,
+            "PUT",
+            PUT,
+            {"document_ids": [doc, doc], "user_id": user, "open": True},
+            boss,
+        )
+    assert _reads(world["plain"]) == {"doc_1", papers[0]}
+    assert _reads(other) == {papers[1]}
+
+
+def test_opening_a_held_standard_does_not_bring_it_into_reviews(
+    client, world, papers, monkeypatch
+):  # noqa: F811
+    from app import admin, company_standard_confirm
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "company_standard_confirm_from", "")
+    held, boss = papers[0], auth_headers(world["admin"])
+    admin.grant_on_upload(held, world["plain"])
+    one = frozenset({held})
+    assert company_standard_confirm.held_ids(one) == one
+    other = make_user("other@example.com", ())
+    for target in (
+        {"user_id": other},
+        {"discipline": "Civil Engineering"},
+        {"discipline": "Mechanical"},
+    ):
+        for opens in (True, False, True):
+            r = call(
+                client,
+                "PUT",
+                PUT,
+                {"document_ids": [held], "open": opens, **target},
+                boss,
+            )
+            assert r.status_code == 200
+            assert company_standard_confirm.held_ids(one) == one, (target, opens)
+
+
+def test_a_change_of_teams_and_a_paper_named_twice_are_recorded_once(
+    client, world, papers
+):  # noqa: F811
+    boss = auth_headers(world["admin"])
+    r = call(
+        client,
+        "PUT",
+        PUT,
+        {
+            "document_ids": [papers[0]] * 3,
+            "discipline": "Civil Engineering",
+            "open": True,
+        },
+        boss,
+    )
+    assert (r.json()["documents"], r.json()["changed"]) == (1, 1)
+    call(
+        client,
+        "PUT",
+        f"/api/admin/users/{world['plain']}/disciplines",
+        {"disciplines": ["Civil Engineering"]},
+        boss,
+    )
+    said = [
+        tuple(x)
+        for x in db.connect().execute(
+            "SELECT action, resource_id, detail FROM audit_events WHERE action IN ('admin_grant', 'admin_user_teams') ORDER BY action"
+        )
+    ]
+    assert said == [
+        ("admin_grant", papers[0], "Civil Engineering"),
+        ("admin_user_teams", world["plain"], "Civil Engineering"),
+    ]
