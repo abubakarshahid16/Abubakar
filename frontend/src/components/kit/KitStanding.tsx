@@ -1,6 +1,6 @@
 /**
  * THE SHARED KIT, fifth file: the parts that say where the work and the money stand (owner, 25 Dec 2026: the Dashboard in the order a manager reads):
- * a few big figures, their parts opening their own lists; what a delay costs, week by week; and days on a line of time. One question a picture.
+ * what a delay costs, week by week; and days on a line of time. One question a picture.
  */
 import type { ReactNode } from "react";
 
@@ -10,26 +10,6 @@ import "./kitWork.css"; // the colours of the shares
 const n = (value: number) => value.toLocaleString("en-US");
 
 export interface Figure { key: string; value: number; name: string; /** What it is made of, each part opening its own list. */ parts: Array<{ key: string; words: string; onOpen: () => void }>; /** Said when it is made of nothing. */ none?: string; /** What moved lately. */ change?: string; tone: "late" | "soon" | "engineer" | "send" }
-
-/** The big figures of a page, side by side on its band; under each how large a part of `of` it is. */
-export function Figures({ label, figures, of, note }: { label: string; figures: Figure[]; of: number; note?: string }) {
-  return (
-    <section className="kit-figures" aria-label={label}>
-      <ul>
-        {figures.map((f) => (
-          <li key={f.key} className={`kit-figure kit-figure--${f.tone}`}>
-            <span className="kit-figure__name">{f.name}</span>{" "}
-            <strong className="kit-figure__value">{n(f.value)}</strong>
-            <span className="kit-figure__share" aria-hidden="true"><i style={{ width: `${of > 0 ? Math.min(100, (100 * f.value) / of) : 0}%` }} /></span>{" "}
-            <span className="kit-figure__words">{f.parts.length === 0 ? f.none : f.parts.map((p, i) => <span key={p.key}>{i === 0 ? "" : i === f.parts.length - 1 ? " and " : ", "}<button type="button" className="kit-open" aria-label={`${p.words}, ${f.name.toLowerCase()}`} onClick={p.onOpen}>{p.words}</button></span>)}</span>
-            {f.change ? <>{" "}<span className="kit-figure__change">{f.change}</span></> : null}
-          </li>
-        ))}
-      </ul>
-      {note ? <p>{note}</p> : null}
-    </section>
-  );
-}
 
 const W = 640, H = 210, LEFT = 8, RIGHT = 92, TOP = 30, FLOOR = 178;
 /** A sum that grows week by week up to its limit: a line with its named points. */

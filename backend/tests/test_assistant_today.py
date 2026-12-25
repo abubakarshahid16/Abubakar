@@ -170,7 +170,7 @@ def test_t4_a_question_behind_the_evidence_or_left_out_of_a_group_counts_too(mon
         conn.execute("UPDATE technical_queries SET status='approved' WHERE id='q02'")
     got = client.get("/api/assistant/today").json()
     assert [c["title"] for c in got["cards"]] == ["Coating"] and got["headline"] is None
-    assert "1 contractor question has changed or come in since." in got["note"]
+    assert "1 contractor question has changed or come in since this reading." in got["note"]
     with db.connect() as conn:
         conn.execute("UPDATE technical_queries SET status='approved' WHERE id='q01'")
     assert client.get("/api/assistant/today").json()["cards"] == []
@@ -204,7 +204,7 @@ def test_t4_a_question_the_answer_does_not_name_leaves_it_standing(monkeypatch, 
     with db.connect() as conn:
         conn.execute("UPDATE technical_queries SET status='approved' WHERE id='q03'")
     got = client.get("/api/assistant/today").json()
-    assert got["headline"] and len(got["cards"]) == 2 and "1 contractor question has changed or come in since." in got["note"]
+    assert got["headline"] and len(got["cards"]) == 2 and "1 contractor question has changed or come in since this reading." in got["note"]
 
 
 @pytest.mark.parametrize("stored", ("with the card's own list", "an older reading"))

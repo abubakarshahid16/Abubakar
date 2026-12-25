@@ -249,6 +249,6 @@ def shown(scope: AccessScope, about: Fixed = TODAY) -> dict[str, Any]:
         "headline": analysis["headline"] if whole else None, "decide": analysis["decide"] if whole and analysis["decide"]["what"] else None,
         "against": (analysis["against"] or None) if whole else None, "limits": (analysis["limits"] or None) if whole else None,
         "note": " ".join(p for p in (
-            None if whole else CHANGED, f"{since} contractor question{' has' if since == 1 else 's have'} changed or come in since." if since else None, f"Not proven, check before using: {', '.join(doubtful)}." if doubtful else None,
+            None if whole else CHANGED, f"{since} contractor question{' has' if since == 1 else 's have'} changed or come in since this reading." if since else None, f"Not proven, check before using: {', '.join(doubtful)}." if doubtful else None,
             f"Already approved, sent, closed or answered by a KJO reply on record: {', '.join(settled)}." if settled else None, about.label, analysis.get("check_first") if about.label == chat_analyst.LABEL else None) if p),
     }  # fmt: skip

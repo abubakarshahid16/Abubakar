@@ -30,7 +30,7 @@ it("today's reading stands first, with its time, who checks it and what speaks a
   expect(await screen.findByRole("heading", { name: "The limit is missing" })).toBeInTheDocument();
   expect(screen.getByText("The AI read the open questions today at 09:30. An engineer or the contract person checks each point before anyone acts.")).toBeInTheDocument();
   expect(screen.getByText("The form may be older.").closest("details")!.querySelector("summary")).toHaveTextContent("what speaks against them"); // behind a fold that names it
-  expect(screen.getByRole("button", { name: "Ask again" })).toBeInTheDocument();
+  expect(screen.getByText("Read the questions again").closest("details")!.querySelector("summary")).toHaveTextContent("how to ask again");
   expect(screen.getAllByText("buttons")).toHaveLength(1);
   expect(screen.getByTestId("counted-fold")).toHaveTextContent("counted");
   fireEvent.click(screen.getByRole("button", { name: "TQ-0001" }));
@@ -129,8 +129,8 @@ const point = (over: Partial<TodayCard>): Point => { const c: TodayCard = { ...c
 it("each point stands under the question it answers; one that names a saving too stands there as well, with its own sentence", () => {
   const money = [point({ title: "Not proven", side: "lose", proven: false }), point({ title: "Fence", side: "lose", short: "It costs.", save: "Ask for a credit.", proven: true }), point({ title: "Older money point" })];
   const { questions, rest } = kjoQuestions([point({ title: "Yard", side: "delay", tone: "info" }), point({ title: "Older point" })], { points: money, rights: [{ key: "r", title: "Last day" }], late: [{ key: "l", title: "Late reply" }] }, true);
-  expect(questions.map((x) => x.points.map((p) => p.title))).toEqual([["Fence", "Older money point", "Not proven"], ["Fence"], ["Yard", "Late reply"], ["Last day"]]);
-  expect(questions[1]!.points[0]).toMatchObject({ stake: "Ask for a credit.", when: undefined });
+  expect(questions.map((x) => x.points.map((p) => p.title))).toEqual([["Fence", "Older money point", "Not proven"], ["Ask for a credit"], ["Yard", "Late reply"], ["Last day"]]);
+  expect(questions[1]!.points[0]).toMatchObject({ stake: "Goes with: Fence.", when: undefined });
   expect(questions[0]!.points[0]!.when).toBe("Decide first");
   expect(rest.map((p) => p.title)).toEqual(["Older point"]); // what it is about was not asked yet: nobody guesses
 });
@@ -169,7 +169,7 @@ it("a point on a question of an earlier one of the same kind is a part of it, wh
     { ...card, title: "The fence moves", text: "Its whole reason.", short: "It may cost KJO.", side: "lose", questions: [q(5), q(7)], answered: ["TQ-5"] },
     { ...card, title: "The tank", side: "delay", sum: "US$ 900", do: "Answer it.", questions: [q(6, "which tank rule applies")] }] });
   const onOpen = vi.fn(), letter = point({ title: "Fence letter", side: "lose", questions: [q(5)] });
-  render(<TodayPart day="2026-03-10" beside={{ points: [letter], time: "today at 09:18", good: "2 of 3 are closed." }} counted={() => <div>counted</div>} onOpen={onOpen} />);
+  render(<TodayPart day="2026-03-10" beside={{ points: [letter], time: "today at 09:18" }} counted={() => <div>counted</div>} onOpen={onOpen} />);
   const lose = within((await screen.findByRole("heading", { name: "Where can KJO lose money?" })).closest("section")!);
   expect(lose.getByRole("heading", { name: "Fence letter" })).toBeVisible();
   expect(lose.getByText("Also part of this: The fence moves")).toBeVisible();
@@ -179,8 +179,7 @@ it("a point on a question of an earlier one of the same kind is a part of it, wh
   expect(onOpen).toHaveBeenLastCalledWith({ view: "technicalQueries", id: "q7" });
   expect(screen.getByText(/today at 09:30, and the letters and the contract today at 09:18\. An engineer/)).toBeVisible();
   expect(screen.getByText(/^5 contractor questions have changed or come in since\. Not proven/)).toBeVisible();
-  expect(screen.getByText("US$ 900, as the paper says")).toBeVisible();
-  expect(screen.getByText("2 of 3 are closed.")).toBeVisible();
+  expect(screen.getByText(/US\$ 900, named in the paper\./)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Open TQ-6" }));
   expect(onOpen).toHaveBeenLastCalledWith({ view: "technicalQueries", id: "q6" });
 });

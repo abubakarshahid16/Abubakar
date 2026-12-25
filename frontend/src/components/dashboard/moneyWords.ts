@@ -13,8 +13,8 @@ const year = (day: string) => `${longDay(day).replace(/^\S+ /, "")} ${day.slice(
 /** The limits the contract sets, and what the app cannot say of them. */
 const HELD: Record<string, { name: string; use: (percent: number) => string }> = {
   delay: { name: "Price cut if not ready for start-up tests", use: (p) => `At most ${p}% of the price` },
-  bond: { name: "A promise from the contractor\u2019s bank (bond)", use: (p) => `If the contractor does not keep the contract, its bank pays KJO up to this much. The contract asks for such a promise over ${p}% of the price` },
-  retention: { name: "Money held back from invoices", use: (p) => `KJO may pay the contractor\u2019s invoices without this part, as a security: up to ${p}% of the price` },
+  bond: { name: "A promise from the contractor\u2019s bank (bond)", use: (p) => `If the contractor does not keep the contract, its bank pays KJO up to this much. The contract asks for a promise equal to ${p}% of the price` },
+  retention: { name: "Money held back from invoices", use: (p) => `KJO may keep back up to ${p}% of the price from the contractor\u2019s invoices, as a security` },
 };
 export const heldName = (id: string) => HELD[id]?.name ?? id;
 /** `gone`: the papers the app does not hold; a bond nobody has seen is not called held. */
@@ -22,7 +22,7 @@ export const heldUse = (id: string, percent: number, gone: string[]) => `${HELD[
 
 /** What happens on the day, then what we must do: one short sentence each, a line of its own (owner, 25 Dec 2026: easier to read). */
 const DAYS: Record<string, { name: string; words: (passed: boolean) => string[] }> = {
-  conflicts: { name: "Last day to report conflicts", words: (passed) => (passed ? ["The days for the contractor to report conflicts in our design papers are over.", "Who acts: our contract person, when a conflict is reported now."] : ["Until then the contractor can report conflicts in our design papers.", "Who acts: the contractor reports. Our contract person reads it before a change is agreed."]) },
+  conflicts: { name: "Contractor\u2019s last day to report conflicts", words: (passed) => (passed ? ["The days for the contractor to report conflicts in KJO\u2019s design papers are over.", "Who acts: our contract person, when a conflict is reported now."] : ["Until then the contractor can report conflicts in KJO\u2019s design papers.", "Who acts: the contractor reports. Our contract person reads it before a change is agreed."]) },
   damages: { name: "Plant ready for start-up tests", words: (passed) => (passed ? ["This was the last day on time. Each late week since then can cut the price.", "Who acts: our contract person."] : ["The last day on time. After it, each late week cuts the price.", "Who acts: the contractor."]) },
   completion: { name: "Finish of the whole work", words: () => ["The contract\u2019s day for finishing everything.", "Who acts: the contractor."] },
 };
@@ -30,18 +30,18 @@ export const dayName = (id: string) => DAYS[id]?.name ?? id;
 export const dayWords = (id: string, left: number) => DAYS[id]?.words(left < 0) ?? [];
 
 const LIMITS: Record<string, { name: string; words: (days: number) => string }> = {
-  claim_notice: { name: "If the contractor wants more money or time (a claim)", words: (d) => `it must tell us in writing within ${d} days` },
-  claim_details: { name: "Then it must send the details", words: (d) => `within ${d} days after we get that letter` },
+  claim_notice: { name: "If the contractor wants more money or time (a claim)", words: (d) => `it must tell KJO in writing within ${d} days` },
+  claim_details: { name: "Then it must send the details", words: (d) => `within ${d} days after KJO gets that letter` },
 };
 export const limitWords = (id: string, days: number) => (LIMITS[id] ? { name: LIMITS[id].name, words: LIMITS[id].words(days) } : null);
-export const LATE_CLAIM = "Ask the contract person before you refuse a late claim: the day the count begins can be disputed.";
+export const LATE_CLAIM = "Ask the contract person before KJO refuses a claim as late: the day from which the days count can be disputed.";
 
 export const moneyTitle = (t: MoneyTerms) => `What protects KJO in this contract of ${dollars(t.price_usd)}`;
 type Late = NonNullable<MoneyTerms["late"]>;
-export const lateTitle = (t: Late) => `If the contractor finishes late, it loses up to ${dollars(t.cap_usd)}`;
-export const lateNote = (t: Late) => `Late means: not ready for start-up tests${t.from_day ? ` on ${year(t.from_day)}` : " on time"}. KJO then pays the contractor less, and each late week adds to it until week ${t.cap_week}. An estimate in whole weeks, on the original price.`;
+export const lateTitle = (t: Late) => `If the contractor finishes late, KJO can cut the price by up to ${dollars(t.cap_usd)}`;
+export const lateNote = (t: Late) => `Late means: not ready for start-up tests${t.from_day ? ` on ${year(t.from_day)}` : " on time"}. Each late week adds to the cut, until week ${t.cap_week}. An estimate in whole weeks, on the original price.`;
 /** What the picture is not: it was read as KJO\u2019s own cost (owner, 25 Dec 2026). */
-export const NOT_OURS = "This is the contractor\u2019s loss, not what a late start costs KJO: the app does not know KJO\u2019s own loss. If KJO causes a delay, the contractor may ask for more time or money, and no sum is known for that.";
+export const NOT_OURS = "This is the contractor\u2019s loss, not what a late finish costs KJO: the app does not know KJO\u2019s own loss. If KJO causes a delay, the contractor may ask for more time or money, and no sum is known for that.";
 /** The line's points: where the server named a sum, and where a weekly rate changes; the last one is the limit. */
 export function curveOf(t: Late): Array<{ at: number; value: number; words: string; named: boolean }> {
   const at = new Map<number, { value: number; named: boolean }>(t.steps.map((s) => [s.to_week, { value: s.sum_usd, named: false }]));
@@ -72,7 +72,7 @@ export function momentsOf(t: MoneyTerms): MoneyMoment[] {
   const next = nextDay(t);
   const all: Array<MoneyMoment & { day: string }> = [
     ...(t.start ? [{ key: "start", day: t.start.day, when: year(t.start.day), name: "Start of the work", lines: ["The contract\u2019s days are counted from here."], state: "past" as const, at: t.start.at }] : []),
-    ...(today ? [{ key: "today", day: today, when: "Today", name: "", lines: [], state: "today" as const }] : []),
+    ...(today ? [{ key: "today", day: today, when: "Today", name: year(today), lines: [], state: "today" as const }] : []),
     ...t.days.map((d) => ({ key: d.id, day: d.day, when: d.left < 0 ? `${year(d.day)}, passed` : year(d.day), name: dayName(d.id), lines: d === next && d.means?.happens ? [] : dayWords(d.id, d.left), state: d.left < 0 ? "past" as const : d === next ? "next" as const : undefined, at: d.at })),
   ].sort((a, b) => a.day.localeCompare(b.day) || (a.key === "today" ? -1 : b.key === "today" ? 1 : 0));
   return all.map(({ day, ...m }) => ({ ...m, gap: today && day !== today ? (day > today ? `in ${apart(today, day)}` : `${apart(day, today)} ago`) : undefined }));
@@ -100,7 +100,7 @@ export const stepNote = (t: MoneyTerms) => `Price: US$ ${exact(t.price_usd)}. Ea
 /** Whose words these are, when they were read, and what was left out. */
 export const heldNote = () => "These are limits, not money in hand: do not add them up.";
 /** Said once, over the whole part. */
-export const termsNote = (t: MoneyTerms) => `The AI read these terms in the contract${t.read_on ? ` on ${year(t.read_on)}` : ""}, and the app finds the words on their page each time. The contract person has not confirmed them yet.${t.unproven > 0 ? ` ${t.unproven} ${plural(t.unproven, "term is", "terms are")} left out. For each, the app could not prove it on the page, found two entries for it, or cannot tell that its paper is the newest revision.` : ""}`;
+export const termsNote = (t: MoneyTerms) => `The AI read these terms in the contract${t.read_on ? ` on ${year(t.read_on)}` : ""}. The contract person has not confirmed them yet.${t.unproven > 0 ? ` ${t.unproven} ${plural(t.unproven, "term is", "terms are")} left out. For each, the app could not prove it on the page, found two entries for it, or cannot tell that its paper is the newest revision.` : ""}`;
 
 const NAME_MOST = 48;
 /** A paper's name, short enough for a card: a letter by the end of its number, a contract part by its letter, any other paper by its title without

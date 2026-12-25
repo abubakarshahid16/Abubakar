@@ -23,10 +23,10 @@ import { dashboardInsight, type Insight as Figures } from "../../api/dashboardIn
 import type { Work, WorkKind } from "../../api/dashboardWork";
 import { visit } from "./lastVisit";
 import { DecisionPart, DoorsPart, lateOnUs, ManagerBand, SinceLast } from "./ManagerPage";
-import { MoneyPart, rightsOf, useMoneyPart } from "./MoneyPart";
+import { MoneyPart, MoneyReading, rightsOf, runsOut, useMoneyPart } from "./MoneyPart";
 import { NewsPart } from "./NewsPart";
-import { goodWords, lateness } from "./standingWords";
-import { TodayView, useDay } from "./TodayPart";
+import { lateness } from "./standingWords";
+import { dayOf, TodayView, useDay } from "./TodayPart";
 import { openItem, shortDay } from "./workTargets";
 import { busyWeeks, quickest, weeksWords } from "./workWords";
 import { NamedMost, Trend, WhoHasIt } from "./WhoAndWhy";
@@ -89,11 +89,16 @@ export function DashboardBrief({ delivery, isAdmin, onRetry, onOpen, actions }: 
   const work = brief?.work;
   if (brief && work) {
     const list = needs(figures);
+    const beside = { points: money.points, time: money.time, unproven: money.unproven, rights: rightsOf(money.money), late: lateOnUs(work, brief.today, people, setNaming, onOpen) };
+    const kjo = day.today && !day.waiting && !money.waiting ? dayOf(day.today, brief.today, beside, onOpen) : null;
+    const row = (key: "lose" | "save" | "delay", one: string, many: string, none: string) => { const points = (kjo?.questions?.find((q) => q.key === key)?.points ?? []).flatMap((p) => [p, ...(p.also ?? [])]);
+      return { key, value: points.length, words: points.length === 1 ? one : many, names: points.map((p) => p.title), none, onOpen: () => { const at = document.getElementById(`today-title-${key}`); at?.scrollIntoView({ behavior: "smooth", block: "center" }); at?.focus({ preventScroll: true }); } }; };
+    const stand = { first: kjo?.first, next: runsOut(money.money), tally: kjo?.questions ? [row("lose", "money risk", "money risks", "No money risk found by the AI"), row("save", "possible saving", "possible savings", "No saving found by the AI"), row("delay", "possible delay", "possible delays", "No delay found")] : undefined };
     return (
       <>
-        <ManagerBand work={work} today={brief.today} onOpen={onOpen} eyebrow={readAt(brief)} note={isAdmin ? undefined : OWN_FIGURES}><SinceLast brief={brief} before={before} onOpen={onOpen} /></ManagerBand>
+        <ManagerBand work={work} today={brief.today} onOpen={onOpen} eyebrow={readAt(brief)} note={isAdmin ? undefined : OWN_FIGURES} actions={actions} stand={stand}><SinceLast brief={brief} before={before} onOpen={onOpen} /></ManagerBand>
         <div className="kit-manager">
-          <TodayView reading={day} day={brief.today} actions={actions} lead={money.lead} beside={{ points: money.points, time: money.time, rights: rightsOf(money.money), late: lateOnUs(work, brief.today, people, setNaming, onOpen), good: goodWords(work) ?? undefined }} waiting={money.waiting} quick={quickest(work)} onOpen={onOpen} counted={(buttons, lead) => <DecisionPart actions={buttons} lead={lead} work={work} today={brief.today} people={people} onName={setNaming} onOpen={onOpen} />} />
+          <TodayView reading={day} day={brief.today} lead={money.lead} beside={beside} also={money.money ? <MoneyReading part={money} told /> : null} calm={money.calm || !money.money} waiting={money.waiting} quick={quickest(work)} onOpen={onOpen} counted={(buttons, lead) => <DecisionPart actions={buttons} lead={lead} work={work} today={brief.today} people={people} onName={setNaming} onOpen={onOpen} />} />
           <MoneyPart part={money} told={day.today !== null} />
           <PagePart id="progress-title" title="Progress, and what comes next">
             <Pair>

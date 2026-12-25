@@ -29,7 +29,7 @@ export function OpenBar({ id, title, shares }: { id: string; title: string; shar
 }
 
 export interface Decision {
-  key: string; title: string; /** False: nothing on record proves it; a fold that holds it says so. */ proven?: boolean; stake?: string; /** Who says so and when, under the card. */ note?: string; /** The reason and the papers, folded under the card. */ why?: ReactNode; /** The longer reason, said when pointed at. */ detail?: string; sign?: ReactNode;
+  key: string; title: string; /** The first of all: it alone has the full button. */ first?: boolean; /** False: nothing on record proves it; a fold that holds it says so. */ proven?: boolean; stake?: string; /** Who says so and when, under the card. */ note?: string; /** The reason and the papers, folded under the card. */ why?: ReactNode; /** The longer reason, said when pointed at. */ detail?: string; sign?: ReactNode;
   /** By when, in two or three words. */ when?: string; tone?: "late" | "soon";
   /** What we recommend, in a line. */ advice?: string; /** A fact to know before acting, found by code; it is no advice. */ known?: string;
   /** Who has it; undefined while it is not known whether anybody is named. `onName`: nobody is, and this reader may name somebody. */ who?: string; onName?: () => void;
@@ -41,11 +41,11 @@ export interface Decision {
 }
 
 const foldName = (d: Decision) => (d.proven === false ? `${d.title} (not proven)` : d.title);
-function DecisionBody({ d, title: Title = "h3" }: { d: Decision; title?: "h3" | "h4" | "h5" }) {
+function DecisionBody({ d }: { d: Decision }) {
   return (
     <>
       {d.sign || d.when ? <div className="kit-decision__top"><span aria-hidden="true">{d.sign}</span>{d.when ? <span className={`kit-decision__when${d.tone ? ` kit-decision__when--${d.tone}` : ""}`}>{d.when}</span> : null}</div> : null}
-      <Title>{d.title}</Title>
+      <h3>{d.title}</h3>
       {d.stake ? <p className="kit-decision__stake" title={d.detail}>{d.stake}</p> : null}
       {d.sum ? <p className="kit-decision__sum"><strong>Sum:</strong> {d.sum}</p> : null}
       {d.about?.length ? <ul className="kit-decision__about">{d.about.map((a) => <li key={a.key}><button type="button" className="kit-open" title={a.title} onClick={a.onOpen}>{a.name}</button></li>)}</ul> : null}
@@ -60,14 +60,33 @@ function DecisionBody({ d, title: Title = "h3" }: { d: Decision; title?: "h3" | 
     </>
   );
 }
+/** The same card on one glance: its title beside its mark, and who acts beside the button. Only the first matter of all has the full button. */
+function DecisionLine({ d, title: Title }: { d: Decision; title: "h4" | "h5" }) {
+  return (
+    <>
+      <div className="kit-line__head"><Title>{d.title}</Title>{d.when ? <span className={`kit-decision__when${d.tone ? ` kit-decision__when--${d.tone}` : ""}`}>{d.when}</span> : null}</div>
+      {d.stake || d.sum ? <p className="kit-decision__stake" title={d.detail}>{d.stake}{d.sum ? <> <strong>Sum:</strong> {d.sum}.</> : null}</p> : null}
+      {d.about?.length ? <ul className="kit-decision__about">{d.about.map((a) => <li key={a.key}><button type="button" className="kit-open" title={a.title} onClick={a.onOpen}>{a.name}</button></li>)}</ul> : null}
+      {d.known ? <p className="kit-decision__advice"><strong>Known already:</strong> {d.known}</p> : null}
+      {d.advice ? <p className="kit-decision__advice"><strong>What to do:</strong> {d.advice}</p> : null}
+      {d.note ? <p className="kit-line__note">{d.note}</p> : null}
+      <div className="kit-line__foot">
+        <span>{d.who ? <><strong>Who:</strong> {d.onName ? <button type="button" className="kit-link kit-link--action" aria-label={`${d.who}: ${d.title}`} onClick={d.onName}>{d.who}</button> : d.who}</> : null}</span>
+        {d.go ? <button type="button" className={`kit-btn${d.first ? " kit-btn--primary" : ""}`} onClick={d.onGo}>{d.go}</button> : null}
+      </div>
+      {d.also?.length ? <Fold title={`Also part of this: ${d.also.map(foldName).join("; ")}`}><MoreDecisions decisions={d.also} /></Fold> : null}
+      {d.why ? <Fold title="Why">{d.why}</Fold> : null}
+    </>
+  );
+}
 /** Points behind a fold, each as whole as the first one. */
 function MoreDecisions({ decisions }: { decisions: Decision[] }) {
-  return <ul className="kit-decision__also">{decisions.map((d) => <li key={d.key}><DecisionBody d={d} title="h5" /></li>)}</ul>;
+  return <ul className="kit-decision__also">{decisions.map((d) => <li key={d.key}><DecisionLine d={d} title="h5" /></li>)}</ul>;
 }
 
 export interface Question { key: string; tone: "lose" | "save" | "delay" | "right"; ask: string; /** The most important first. */ points: Decision[]; /** Said when there is no point. */ none: string }
 /** One matter seen from the reader's own interest: a few questions, each with its most important point and the others folded under it. */
-export function Questions({ id, title, lead, aside, questions, good, children }: { id: string; title: string; lead?: string; aside?: ReactNode; questions: Question[]; /** What goes well, in one line that the records prove. */ good?: string; children?: ReactNode }) {
+export function Questions({ id, title, lead, aside, questions, children }: { id: string; title: string; lead?: string; aside?: ReactNode; questions: Question[]; children?: ReactNode }) {
   return (
     <section className="kit-decide" aria-labelledby={id}>
       <div className="kit-decide__head"><h2 id={id} className="kit-part-title">{title}</h2>{aside ? <div className="kit-decide__aside">{aside}</div> : null}</div>
@@ -75,13 +94,12 @@ export function Questions({ id, title, lead, aside, questions, good, children }:
       <div className="kit-asks">
         {questions.map((q) => (
           <section key={q.key} className={`kit-asks__one kit-asks__one--${q.tone}`} aria-labelledby={`${id}-${q.key}`}>
-            <h3 id={`${id}-${q.key}`}>{q.ask}</h3>
-            {q.points[0] ? <div className="kit-decision"><DecisionBody d={q.points[0]} title="h4" /></div> : <p className="kit-asks__none">{q.none}</p>}
-            {q.points.length > 1 ? <Fold title={`${q.points.length - 1} more: ${q.points.slice(1).map(foldName).join("; ")}`}><MoreDecisions decisions={q.points.slice(1)} /></Fold> : null}
+            <h3 id={`${id}-${q.key}`} tabIndex={-1}>{q.ask}</h3>
+            {q.points[0] ? <div className="kit-line"><DecisionLine d={q.points[0]} title="h4" /></div> : <p className="kit-asks__none">{q.none}</p>}
+            {q.points.length > 1 ? <div className="kit-asks__more">{q.points.slice(1).map((p) => <Fold key={p.key} title={p.when ? `${foldName(p)} (${p.when.charAt(0).toLowerCase() + p.when.slice(1)})` : foldName(p)}><MoreDecisions decisions={[p]} /></Fold>)}</div> : null}
           </section>
         ))}
       </div>
-      {good ? <p className="kit-asks__good"><strong>Going well:</strong> {good}</p> : null}
       {children}
     </section>
   );
@@ -151,4 +169,13 @@ export function PageSwitch({ label, choices }: { label: string; choices: Array<{
       {choices.map((c) => <button key={c.name} type="button" className="kit-part kit-count-chip" aria-pressed={c.chosen} onClick={c.onChoose}>{c.name}</button>)}
     </div>
   );
+}
+/** What stands under a page's points: whose words they are, what speaks against them, and how to ask again. Close lines, clear steps between them. */
+export function About({ title, quiet, said, pair, children }: { title: string; /** Nothing in it must be seen at once: it stands behind its title. */ quiet: boolean; /** Said in view all the same. */ said?: ReactNode; /** The lines of each reading, beside each other where there is room. */ pair: ReactNode; children: ReactNode }) {
+  const both = <div className="kit-about__pair">{pair}</div>;
+  return <div className="kit-about">{said}{quiet ? <Fold title={title} testId="today-reading">{both}</Fold> : both}{children}</div>;
+}
+/** One reading's own lines there, beside those of another one. */
+export function AboutOne({ children }: { children: ReactNode }) {
+  return <div className="kit-about__one">{children}</div>;
 }

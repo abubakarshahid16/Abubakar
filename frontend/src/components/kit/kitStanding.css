@@ -1,25 +1,7 @@
 /* Where the work and the money stand (KitStanding.tsx). Red is late, amber is due soon, blue waits for an engineer, violet is approved: the
    colours of the work board, one meaning each. */
-:root { --kit-figure-late: #ff9c85; --kit-figure-soon: #f5c469; --kit-figure-engineer: #8dbbff; --kit-figure-send: #c3aeff; }
 
 :root[data-look="new"] main {
-  & .kit-band:has(.kit-figures) { container: kit-open-band / inline-size; padding-block: 22px 18px; }
-  & .kit-band:has(.kit-figures) h1.kit-band__title { max-width: 44ch; }
-  & .kit-figures { margin-top: 16px; }
-  & .kit-figures > ul { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
-  & .kit-figures > p { margin: 8px 0 0; font-size: var(--size-note); color: var(--kit-band-soft); }
-  & .kit-figure { --kit-figure: var(--kit-figure-engineer); display: flex; flex-direction: column; min-width: 0; padding: 12px 16px 14px; border-radius: 14px; background: var(--kit-band-item); color: var(--kit-band-fg); }
-  & .kit-figure--late { --kit-figure: var(--kit-figure-late); }
-  & .kit-figure--soon { --kit-figure: var(--kit-figure-soon); }
-  & .kit-figure--send { --kit-figure: var(--kit-figure-send); }
-  & .kit-figure__name { font-size: var(--size-text); line-height: 1.3; font-weight: var(--weight-strong); }
-  & .kit-figure__value { font-size: 44px; line-height: 1.15; font-weight: 740; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; color: var(--kit-figure); }
-  & .kit-figure__share { display: block; height: 6px; margin: 4px 0 8px; border-radius: 3px; background: color-mix(in oklab, var(--kit-band-soft) 22%, transparent); }
-  & .kit-figure__share > i { display: block; height: 100%; min-width: 3px; border-radius: 3px; background: var(--kit-figure); }
-  & .kit-figure__words { font-size: var(--size-note); line-height: 1.4; color: var(--kit-band-soft); }
-  & .kit-figure__words button.kit-open { display: inline; font: inherit; font-weight: var(--weight-strong); color: var(--kit-band-fg); text-decoration: underline; text-underline-offset: 3px; }
-  & .kit-figure__change { font-size: var(--size-note); line-height: 1.4; font-weight: var(--weight-strong); color: var(--kit-figure); }
-  @container kit-open-band (width < 760px) { & .kit-figures > ul { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
   & .kit-page-part { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
   & .kit-page-part > .kit-decide__head { margin-bottom: -2px; }
@@ -54,6 +36,7 @@
   & .kit-meaning { display: grid; gap: 8px; margin: 0; padding: 14px 18px; border-radius: 12px; background: color-mix(in oklab, var(--kit-panel-accent) 9%, var(--kit-card)); font-size: var(--size-text); line-height: 1.5; color: var(--color-slateish-200); }
   & .kit-meaning > div { display: flex; flex-wrap: wrap; gap: 0 16px; }
   & .kit-meaning + * { margin-top: 16px; }
+  & .kit-small + .kit-meaning { margin-top: 14px; }
   & .kit-meaning dt { flex: 0 0 12rem; font-weight: var(--weight-strong); color: var(--kit-panel-accent); }
   & .kit-meaning dd { flex: 1 1 15rem; margin: 0; }
   & .kit-limits { padding-top: 16px; border-top: 1px solid var(--color-ink-600); font-size: var(--size-text); line-height: 1.5; color: var(--color-slateish-200); }

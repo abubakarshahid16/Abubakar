@@ -35,11 +35,11 @@ beforeEach(() => answer(MONEY));
 it("shows what a delay costs, when the next money day comes, and says who acts with one button a card", async () => {
   const onOpen = show();
   expect(await screen.findByRole("img", { name: "Price cut for a late plant: 4 weeks late, US$ 40,000; 7 weeks late, US$ 100,000" })).toBeInTheDocument();
-  expect(screen.getByText("Next important date: 20 March 2026, in 10 days. Last day to report conflicts")).toBeInTheDocument();
+  expect(screen.getByText("Next important date: 20 March 2026, in 10 days. Contractor\u2019s last day to report conflicts")).toBeInTheDocument();
   const days = within(screen.getByRole("list", { name: "Days that decide about money" })).getAllByRole("listitem");
-  expect(screen.getByText("If the contractor wants more money or time (a claim):").closest("li")).toHaveTextContent(/^If the contractor wants more money or time \(a claim\): it must tell us in writing within 21 days A 5, page 7$/);
-  expect(screen.getByText(/^Ask the contract person before you refuse a late claim/)).toBeVisible();
-  expect(days.map((d) => d.textContent!.replace(/\s+/g, " ").trim().slice(0, 40))).toEqual([expect.stringMatching(/^5 months ago3 October 2025 Start/), expect.stringMatching(/^Today$/), expect.stringMatching(/^in 10 days20 March 2026 Last day/)]);
+  expect(screen.getByText("If the contractor wants more money or time (a claim):").closest("li")).toHaveTextContent(/^If the contractor wants more money or time \(a claim\): it must tell KJO in writing within 21 days A 5, page 7$/);
+  expect(screen.getByText(/^Ask the contract person before KJO refuses a claim as late/)).toBeVisible();
+  expect(days.map((d) => d.textContent!.replace(/\s+/g, " ").trim().slice(0, 40))).toEqual([expect.stringMatching(/^5 months ago3 October 2025 Start/), expect.stringMatching(/^Today 10 March 2026$/), expect.stringMatching(/^in 10 days20 March 2026 Contractor.s la/)]);
   expect(screen.queryAllByText(/US\$ 100,000/).filter((x) => x.tagName !== "title").map((x) => x.tagName.toLowerCase())).toEqual(["h2", "text"]); // in the title and at the end of the curve, nowhere else
   const [letter, pipe] = screen.getAllByRole("listitem").filter((li) => li.className.includes("kit-decision"));
   expect(letter).toHaveTextContent("Who: Contracts team");
@@ -59,7 +59,7 @@ it("shows what a delay costs, when the next money day comes, and says who acts w
   expect(pipe).toHaveTextContent("nobody named yet");
   expect(pipe).toHaveTextContent("Known already: KJO has already answered CFC-9. Read that reply before anything new is written.");
   expect(letter).not.toHaveTextContent("already answered");
-  expect(screen.getByText(/^The AI\u2019s reading, today at 09:00\. The contract person checks it before anyone acts\. Letters that came later are not in it\.$/)).toBeVisible();
+  expect(screen.getByText(/^The AI\u2019s reading, today at 09:00\. The contract person checks it before anyone acts\. Letters that came after the reading are not in it\.$/)).toBeVisible();
   // two lines to read; the reason stays one press away
   expect(within(letter!).getByText("It may cost us one pump.")).toBeVisible();
   expect(letter).toHaveTextContent("Our advice: Answer in writing, accept nothing.");
@@ -96,8 +96,8 @@ it("says that a day has passed, that a bond was not seen, and shows no empty par
   const terms = MONEY.terms!;
   answer({ ...MONEY, missing: ["the bank\u2019s signed bonds"], terms: { ...terms, held: [{ id: "bond", percent: 4, usd: 400_000, at: at("A 5.2") }], days: [{ ...terms.days[0]!, day: "2026-03-01", left: -9 }] } });
   const { unmount } = render(<Page onOpen={vi.fn()} />);
-  expect(await screen.findByText(/The days for the contractor to report conflicts in our design papers are over/)).toBeInTheDocument();
-  expect(screen.getByText(/its bank pays KJO up to this much\. The contract asks for such a promise over 4% of the price\. The app has not seen the signed bond/)).toBeInTheDocument();
+  expect(await screen.findByText(/The days for the contractor to report conflicts in KJO\u2019s design papers are over/)).toBeInTheDocument();
+  expect(screen.getByText(/its bank pays KJO up to this much\. The contract asks for a promise equal to 4% of the price\. The app has not seen the signed bond/)).toBeInTheDocument();
   expect(document.body.textContent).toContain("(bond) If the contractor");
   unmount();
   answer({ ...MONEY, reading: { ...MONEY.reading, cards: [], dropped: 2, headline: null }, terms: { ...terms, days: [], limits: [] } });
@@ -115,9 +115,9 @@ it("stays away from who may see neither", async () => {
 
 it("what runs out next: the contract's next day and the days for a claim, each opening its page; without a contract nothing", () => {
   const terms = MONEY.terms!, [day, claim] = rightsOf({ ...MONEY, terms: { ...terms, days: [{ ...terms.days[0]!, means: { for_us: "Later it pays itself.", do: "Note the day." } }] } });
-  expect(day).toMatchObject({ title: "Last day to report conflicts", when: "20 March 2026, in 10 days", stake: "Later it pays itself.", advice: "Note the day.", go: "Open the contract page" });
-  expect(claim).toMatchObject({ title: "A claim: 21 days to tell us" });
-  expect(rightsOf(MONEY)[0]!.stake).toBe("Until then the contractor can report conflicts in our design papers.");
+  expect(day).toMatchObject({ title: "Contractor\u2019s last day to report conflicts", when: "20 March 2026, in 10 days", stake: "Later it pays itself.", advice: "Note the day.", go: "Open the contract page" });
+  expect(claim).toMatchObject({ title: "A claim: 21 days to tell KJO" });
+  expect(rightsOf(MONEY)[0]!.stake).toBe("Until then the contractor can report conflicts in KJO\u2019s design papers.");
   expect(rightsOf({ ...MONEY, terms: null })).toEqual([]);
 });
 
@@ -127,15 +127,15 @@ it("answers what a date and a delay mean, in the words of the private file; with
   const { unmount } = render(<Page onOpen={vi.fn()} />);
   const day = within((await screen.findByText("What happens")).closest("dl")!);
   expect(day.getAllByRole("definition").map((d) => d.textContent)).toEqual([...Object.values(means), "20 March 2026"]);
-  expect(screen.queryByText("Until then the contractor can report conflicts in our design papers.")).toBeNull(); // said once
+  expect(screen.queryByText("Until then the contractor can report conflicts in KJO\u2019s design papers.")).toBeNull(); // said once
   expect(screen.getByText("We get no more than this.")).toBeVisible();
   expect(screen.getByText(/within 21 days\. Told later, it is lost\./)).toBeVisible();
-  expect(screen.getByRole("heading", { name: "If the contractor finishes late, it loses up to US$ 100,000" })).toBeVisible();
-  expect(screen.getByText(/^This is the contractor\u2019s loss, not what a late start costs KJO/)).toBeVisible();
+  expect(screen.getByRole("heading", { name: "If the contractor finishes late, KJO can cut the price by up to US$ 100,000" })).toBeVisible();
+  expect(screen.getByText(/^This is the contractor\u2019s loss, not what a late finish costs KJO/)).toBeVisible();
   unmount(); answer(MONEY); show();
   await screen.findByText(/^Next important date/);
   expect(screen.queryByText("What it means for KJO")).toBeNull();
-  expect(screen.getByText("Until then the contractor can report conflicts in our design papers.")).toBeVisible();
+  expect(screen.getByText("Until then the contractor can report conflicts in KJO\u2019s design papers.")).toBeVisible();
 });
 
 it("writes sums as a manager reads them", () => expect([dollars(2_500_000_000), dollars(12_345_678), dollars(950)]).toEqual(["US$ 2.50 billion", "US$ 12.3 million", "US$ 950"]));

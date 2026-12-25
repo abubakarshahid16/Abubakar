@@ -92,8 +92,9 @@ export function lateness(work: Work): { title: string; note: string; kinds: Work
   };
 }
 
-/** What goes well, as far as the records prove it: how many of the contractor's questions are settled. null: none, or none came. */
-export function goodWords(work: Work): string | null {
-  const questions = work.kinds.filter((k) => isQuestion(k) && k.stages), all = sum(questions, (k) => k.total), settled = sum(questions, (k) => k.stages!.record + k.stages!.done);
-  return settled > 0 ? `${n(settled)} of ${n(all)} contractor questions have a KJO reply on record or are closed.` : null;
+/** All questions and letters as one whole, each counted once: settled, late, due within a week, and the other open ones. */
+export function wholeOf(work: Work, today: string): Array<{ key: "done" | "late" | "soon" | "rest"; value: number; words: string }> {
+  const at = (key: string) => standing(work, today).find((s) => s.key === key)!.value, late = at("late"), soon = at("soon");
+  return [{ key: "done", value: sum(work.kinds.filter((k) => isQuestion(k) && k.stages), (k) => k.stages!.record + k.stages!.done), words: "with a KJO reply on record, or closed" }, { key: "late", value: late, words: "past their date" },
+    { key: "soon", value: soon, words: "due within a week" }, { key: "rest", value: Math.max(0, openAll(work) - late - soon), words: "later, or without a date" }];
 }
