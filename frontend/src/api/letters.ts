@@ -1,0 +1,32 @@
+/** The project's letters: the list, the loading of files and of the Excel log, and what a person decides (`/api/letters`). Nothing here writes or sends a reply. */
+import { request, type ShapeCheck } from "./client";
+
+export type LetterKind = "contract" | "subcontractor" | "staff" | "vendor_list" | "access" | "admin" | "technical" | "unsure";
+export interface LetterReply { letter: string; reference: string; link: "proposed" | "confirmed"; /** What still has to happen to this reply before it answers anything. */ step: string | null; document_id: string | null }
+export interface LetterMail { at: string | null; subject: string | null; /** What the e-mail itself says. */ body: string | null; left_out: string[] }
+export interface Letter {
+  letter: string; reference: string; /** in: to the company; out: from it; null: the numbers do not say. */ side: "in" | "out" | null;
+  subject: string | null; dated: string | null; date_doubt: boolean; /** A file with this number is held, but no letter could be read in it (yet). */ unread: boolean; /** Its file came with a question and is no paper of the library yet. */ with_question: boolean; kind: LetterKind; kind_by_person: boolean; /** What in the letter speaks of contract, money or law: then a person reads it, whatever its kind. */ signs: string[]; person: string | null;
+  state: string | null; soon: boolean; due: string | null; due_from: string | null; /** Before the letter's own date: one of the two is wrong, and it is never counted as late. */ due_doubt: boolean; days_late: number; replies: LetterReply[];
+  document_id: string | null; attachments: number; in_log: boolean; log_status: string | null;
+  /** The e-mails kept with it, the newest first; `left_out`: their files that are not in the app. */ mails: LetterMail[];
+}
+export interface Letters {
+  rows: Letter[]; counts: Record<string, number>; late: number; /** Letters this person may not open: counted, never named. */ hidden: number;
+  problems: Partial<Record<"number_missing" | "no_file" | "not_in_log" | "used_twice" | "not_read" | "due_before_dated", string[]>>; log_loaded_at: string | null; may_change: boolean;
+}
+export interface LetterFile { filename: string; state: "loaded" | "known" | "log" | "refused"; words: string; letter: string | null }
+
+const isLetters: ShapeCheck = (b) => !!b && typeof b === "object" && Array.isArray((b as Letters).rows) && !!(b as Letters).counts;
+const put = (path: string, body: unknown) =>
+  request<Letters>(path, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }, isLetters);
+
+export const lettersApi = {
+  list: () => request<Letters>("/letters", undefined, isLetters),
+  /** Read the letter files that became ready since the last time. */
+  read: () => request<Letters>("/letters/read", { method: "POST" }, isLetters),
+  load: (file: File) => { const body = new FormData(); body.append("file", file); return request<LetterFile>("/letters/files", { method: "POST", body }); },
+  /** A part left out stays as it is; an empty one goes back to what the app reads (kind) or takes the name away (person). */
+  choose: (letter: string, change: { kind?: LetterKind | ""; person?: string }) => put(`/letters/${encodeURIComponent(letter)}`, change),
+  reply: (letter: string, reply: string, agreed: boolean) => put(`/letters/${encodeURIComponent(letter)}/reply`, { reply, agreed }),
+};

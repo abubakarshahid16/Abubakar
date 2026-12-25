@@ -1,0 +1,544 @@
+"""The letters list (owner, 25 Dec 2026): own tables, tracked only, linked to its replies, and TQ/CFC untouched. Everything here is invented."""
+
+from __future__ import annotations
+
+import io
+from datetime import date, timedelta
+
+import pytest
+from fastapi import HTTPException
+from openpyxl import Workbook
+from starlette.datastructures import UploadFile
+
+from app import access, db, letter_log, letters
+from app import technical_queries as tq
+from app.api import letters as api
+from tests.test_letter_reader import MINE, _in, _out
+from tests.test_tq_g_feature_off import (
+    on,
+    storage,  # noqa: F401 - the autouse database fixture
+)
+
+TODAY = date(2031, 12, 20)
+ALL = access.unrestricted_scope
+A = "99001-ABCDE-XYZ-L-"
+B = "XYZ-AB-PKG9-L-"
+
+
+def _paper(doc: str, filename: str, text: str, status: str = "ready") -> None:
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO documents(id,filename,sha256,size_bytes,stored_path,status,uploaded_at) VALUES (?,?,?,1,'x',?,'2031-12-01')",
+            (doc, filename, doc, status),
+        )
+        conn.execute(
+            "INSERT INTO pages(document_id,page_no,text,char_count,batch_no) VALUES (?,1,?,?,0)",
+            (doc, text, len(text)),
+        )
+
+
+def _log(*lines: tuple, sheet: str = "IN") -> bytes:
+    book = Workbook()
+    ws = book.active
+    ws.title = sheet
+    ws.append(
+        [
+            "SR",
+            " Letter No.",
+            "Date",
+            "Reference",
+            "Subject",
+            "Reply Required ",
+            "Due Date",
+            "Action By",
+            "Reply Reference No.",
+            "Date",
+            "Status",
+        ]
+    )
+    for n, line in enumerate(lines, 1):
+        ws.append([n, *line])
+    out = io.BytesIO()
+    book.save(out)
+    return out.getvalue()
+
+
+def _row(letter: str, scope=None) -> dict:
+    return next(
+        r
+        for r in letters.overview(scope or ALL(), TODAY)["rows"]
+        if r["letter"] == letter
+    )
+
+
+def test_a_letter_and_a_printed_reply_are_linked_but_only_a_person_makes_it_answered():
+    _paper("d1", f"7_{MINE}00015.pdf", _in(by="14th December 2031"))
+    _paper("d2", "8_XYZ-AB-PKG9-L-0014-31.pdf", _out())
+    assert letters.read_files() == 2 and letters.read_files() == 0
+    row = _row(A + "15")
+    assert (row["side"], row["state"], row["days_late"], row["due_from"]) == (
+        "in",
+        letters.CONFIRM,
+        6,
+        "the letter asks for it",
+    )
+    assert [r["letter"] for r in row["replies"]] == [B + "14-31"]
+    letters.link(A + "15", B + "14-31", True, "u1")
+    row = _row(A + "15")
+    assert (row["state"], row["days_late"]) == (letters.ANSWERED, 0)
+    letters.link(A + "15", B + "14-31", False, "u1")
+    assert _row(A + "15")["state"] == letters.OPEN
+    with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM letter_history").fetchone()[0] == 2
+
+
+def test_a_written_reply_is_neither_our_work_nor_an_answer():
+    _paper("d1", f"{MINE}00015.pdf", _in())
+    letters.read_files()
+    rows, left = letter_log.read(
+        _log(
+            (
+                B + "0014-31",
+                date(2031, 12, 9),
+                MINE + "15".zfill(5),
+                "Reply",
+                "No",
+                None,
+                "AB",
+                None,
+                None,
+                "Under sign",
+            )
+        )
+    )
+    letters.load_log(rows, "u1")
+    assert left == 0 and _row(A + "15")["state"] == letters.WRITTEN
+    assert letters.overview(ALL(), TODAY)["late"] == 0  # not writing work of ours
+    rows, _ = letter_log.read(
+        _log(
+            (
+                B + "0014-31",
+                date(2031, 12, 9),
+                MINE + "00015",
+                "Reply",
+                "No",
+                None,
+                "AB",
+                None,
+                None,
+                "Closed",
+            )
+        )
+    )
+    letters.load_log(rows, "u1")
+    assert _row(A + "15")["state"] == letters.ANSWERED
+
+
+def test_the_log_gives_its_own_due_date_and_what_does_not_fit_is_listed():
+    _paper("d1", f"{MINE}00018.pdf", _in(number="00018"))
+    _paper(
+        "d2", f"{MINE}00018_again.pdf", _in(number="00018", subject="ANOTHER MATTER")
+    )
+    _paper("d3", "XYZ-AB-PKG9-L-0014-31.pdf", _out())
+    letters.read_files()
+    rows, left = letter_log.read(
+        _log(
+            (
+                MINE + "0015",
+                date(2031, 11, 4),
+                None,
+                "PUMPS",
+                "Yes",
+                date(2031, 11, 14),
+                "AB/CD",
+                None,
+                None,
+                "Open",
+            ),
+            (
+                "IND-7-31",
+                date(2031, 11, 4),
+                None,
+                "OTHER",
+                "Yes",
+                None,
+                None,
+                None,
+                None,
+                "Open",
+            ),
+            (
+                MINE + "0016",
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            ),  # numbered ahead: no letter yet
+        )
+    )
+    letters.load_log(rows, "u1")
+    got = letters.overview(ALL(), TODAY)
+    row = _row(A + "15")
+    assert left == 1
+    assert (row["due_from"], row["person"], row["document_id"]) == (
+        "your log",
+        "AB/CD",
+        None,
+    )
+    # the printed proposal of 0014 names letter 15
+    assert row["state"] == letters.CONFIRM and row["days_late"] == 36
+    assert got["problems"]["no_file"] == [A + "15"]
+    assert got["problems"]["number_missing"] == [A + "16", A + "17"]
+    assert got["problems"]["used_twice"] == [A + "18"]
+    assert A + "18" in got["problems"]["not_in_log"]
+
+
+def test_the_senders_own_later_letter_is_a_reminder_and_no_answer():
+    rows, _ = letter_log.read(
+        _log(
+            (
+                MINE + "00015",
+                None,
+                None,
+                "PUMPS",
+                "Yes",
+                None,
+                None,
+                None,
+                None,
+                "Open",
+            ),
+            (
+                MINE + "00016",
+                None,
+                MINE + "00015",
+                "PUMPS AGAIN",
+                "Yes",
+                None,
+                None,
+                None,
+                None,
+                "Open",
+            ),
+        )
+    )
+    letters.load_log(rows, "u1")
+    row = _row(A + "15")
+    assert (row["state"], row["replies"]) == (letters.OPEN, [])
+
+
+def test_a_reply_date_before_the_letters_own_date_makes_nothing_late():
+    _paper("d1", f"{MINE}00015.pdf", _in())
+    letters.read_files()
+    dated = date.fromisoformat(_row(A + "15")["dated"])
+    for due, doubt, late in (
+        (dated - timedelta(days=7), True, 0),
+        (dated, False, (TODAY - dated).days),
+    ):
+        rows, _ = letter_log.read(
+            _log(
+                (
+                    MINE + "00015",
+                    None,
+                    None,
+                    "PUMPS",
+                    "Yes",
+                    due,
+                    None,
+                    None,
+                    None,
+                    "Open",
+                )
+            )
+        )
+        letters.load_log(rows, "u1")
+        row, got = _row(A + "15"), letters.overview(ALL(), TODAY)
+        assert (row["due_doubt"], row["days_late"], got["late"]) == (
+            doubt,
+            late,
+            int(late > 0),
+        )
+        assert got["problems"]["due_before_dated"] == ([A + "15"] if doubt else [])
+
+
+def test_an_attachment_is_no_letter_of_its_own():
+    _paper("d1", f"{MINE}00015.pdf", _in())
+    _paper("d2", f"{MINE}00015_Attachment_1.pdf", "A table of invented pumps.")
+    letters.read_files()
+    row = _row(A + "15")
+    assert (
+        row["document_id"],
+        row["attachments"],
+        len(letters.overview(ALL(), TODAY)["rows"]),
+    ) == ("d1", 1, 1)
+
+
+def test_a_person_sets_the_kind_and_the_name_and_takes_them_back():
+    _paper("d1", f"{MINE}00015.pdf", _in(body="Contractor reserves its rights."))
+    letters.read_files()
+    assert _row(A + "15")["kind"] == "contract"
+    letters.choose(A + "15", "u1", person="  Invented   Person ")
+    letters.choose(A + "15", "u1", kind="technical")
+    row = _row(A + "15")
+    assert (row["kind"], row["kind_by_person"], row["person"]) == (
+        "technical",
+        True,
+        "Invented Person",
+    )
+    letters.choose(A + "15", "u1", kind="")
+    assert (_row(A + "15")["kind"], _row(A + "15")["person"]) == (
+        "contract",
+        "Invented Person",
+    )
+    with pytest.raises(ValueError):
+        letters.choose(A + "15", "u1", kind="nonsense")
+    with pytest.raises(LookupError):
+        letters.choose(A + "999", "u1", kind="technical")
+
+
+def test_a_letter_the_caller_may_not_open_is_counted_and_never_named():
+    _paper("d1", f"{MINE}00015.pdf", _in())
+    _paper("d2", "XYZ-AB-PKG9-L-0014-31.pdf", _out())
+    letters.read_files()
+    letters.load_log(
+        letter_log.read(
+            _log(
+                (
+                    MINE + "00017",
+                    None,
+                    None,
+                    "SECRET MATTER",
+                    "Yes",
+                    None,
+                    None,
+                    None,
+                    None,
+                    "Open",
+                )
+            )
+        )[0],
+        "u1",
+    )
+    got = letters.overview(access.AccessScope("u2", frozenset({"d1"})), TODAY)
+    assert [r["letter"] for r in got["rows"]] == [A + "15"]
+    reply = got["rows"][0]["replies"][0]  # that there is one is said, which one is not
+    assert (reply["reference"], reply["document_id"]) == (
+        "A reply you may not open",
+        None,
+    )
+    assert got["hidden"] == 2 and got["problems"] == {}
+    assert "SECRET" not in str(got) and B not in str(got)
+
+
+def test_where_a_letter_stands_is_the_same_for_everybody_who_may_open_it():
+    _paper("d1", f"{MINE}00015.pdf", _in())
+    _paper("d2", "XYZ-AB-PKG9-L-0014-31.pdf", _out())
+    letters.read_files()
+    letters.link(A + "15", B + "14-31", True, "u1")
+    for scope in (ALL(), access.AccessScope("u2", frozenset({"d1"}))):
+        row = letters.overview(scope, TODAY)["rows"][-1]
+        assert (row["letter"], row["state"], row["days_late"], row["side"]) == (
+            A + "15",
+            "Answered",
+            0,
+            "in",
+        )
+
+
+def test_an_administrator_reads_nothing_in_the_log_of_a_letter_whose_file_is_shut():
+    _paper("d1", f"{MINE}00015.pdf", _in())
+    letters.read_files()
+    line = (MINE + "00015", None, None, "SECRET", "Yes", None, None, None, None, "Open")
+    letters.load_log(letter_log.read(_log(line))[0], "u1")
+    scope = access.AccessScope("u3", frozenset(), capabilities=frozenset({"admin"}))
+    got = letters.overview(scope, TODAY)
+    assert got["rows"] == [] and got["hidden"] == 1 and got["problems"]["no_file"] == []
+
+
+@pytest.mark.parametrize(
+    ("sent_on", "state"),
+    [(date(2031, 12, 5), "Answered"), (None, "Reply found, to confirm")],
+)
+def test_a_reply_only_the_log_names_is_not_forgotten(sent_on, state):
+    line = (MINE + "00015", None, None, "PUMPS", "Yes", date(2031, 11, 20), None)
+    letters.load_log(
+        letter_log.read(_log((*line, B + "0014-31", sent_on, "Open")))[0], "u1"
+    )
+    row = _row(A + "15")
+    assert row["state"] == state and row["replies"][0]["reference"] == B + "14-31"
+
+
+def test_a_file_nobody_could_read_yet_is_in_the_list_and_read_again_once_its_pictures_are(
+    monkeypatch,
+):
+    on(monkeypatch)
+    _paper("d1", f"{MINE}00015.pdf", "")
+    _paper("d2", f"{MINE}00016.pdf", "", status="failed")
+    letters.note_file("d2", f"{MINE}00016.pdf", "u1")
+    letters.read_files()
+    got = letters.overview(ALL(), TODAY)
+    assert got["problems"]["not_read"] == [A + "15", A + "16"]
+    assert letters.read_files() == 0  # not tried again at every round
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO page_ocr(document_id,page_no,text,char_count,engine,model,dpi,box_count,seconds,recognised_at,batch_no)"
+            " VALUES ('d1',1,?,1,'x','x',1,1,1,'x',0)",
+            (_in(),),
+        )
+    assert letters.read_files() == 1 and not _row(A + "15")["unread"]
+
+
+def test_one_letter_that_breaks_the_reader_stops_no_other(monkeypatch):
+    _paper("d1", f"{MINE}00015.pdf", _in())
+    _paper("d2", f"{A}LTR-00016.pdf".replace("L-LTR", "LTR"), "BREAKS")
+    real = letters.letter_reader.read
+    monkeypatch.setattr(
+        letters.letter_reader,
+        "read",
+        lambda text, name: 1 / 0 if text == "BREAKS" else real(text, name),
+    )
+    assert letters.read_files() == 2 and letters.read_files() == 0
+    assert _row(A + "15")["subject"] and _row(A + "16")["unread"]
+
+
+def test_a_letter_with_a_doubtful_date_is_never_late():
+    _paper("d1", f"{MINE}00015.pdf", _in())
+    letters.read_files()
+    with db.connect() as conn:
+        conn.execute(
+            """UPDATE letter_files SET facts=json_set(facts,'$.date_doubt',json('true'),'$.reply_by','2030-12-01')"""
+        )
+    row = _row(A + "15")
+    assert row["due_doubt"] and row["days_late"] == 0
+
+
+def test_two_log_lines_of_one_letter_lose_nothing():
+    first = (MINE + "00015", None, None, "PUMPS", "Yes", date(2031, 12, 1), "AB")
+    again = (MINE + "00015", None, None, None, None, None, None)
+    letters.load_log(
+        letter_log.read(
+            _log(
+                (*first, B + "0014-31", None, "Open"),
+                (*again, B + "0015-31", None, "Closed"),
+            )
+        )[0],
+        "u1",
+    )
+    row = _row(A + "15")
+    assert (row["subject"], row["log_status"], len(row["replies"])) == (
+        "PUMPS",
+        "Closed",
+        2,
+    )
+
+
+def test_only_an_administrator_changes_anything_and_the_switch_closes_the_page(
+    monkeypatch,
+):
+    scope = access.AccessScope("u2", frozenset())
+    with pytest.raises(HTTPException) as off:
+        api.read_letters(ALL())
+    assert off.value.status_code == 404
+    on(monkeypatch)
+    for call in (
+        lambda: api.read_letters(scope),
+        lambda: api.put_letter(A + "15", api.ChoiceIn(kind="staff"), scope),
+        lambda: api.put_letter_reply(
+            A + "15", api.LinkIn(reply=B + "14-31", agreed=True), scope
+        ),
+        lambda: api.load_letter_file(
+            UploadFile(io.BytesIO(b"x"), filename="a.pdf"), scope
+        ),
+    ):
+        with pytest.raises(HTTPException) as no:
+            call()
+        assert no.value.status_code == 403
+
+
+def test_loading_says_what_became_of_each_file(monkeypatch):
+    on(monkeypatch)
+
+    def load(name: str, data: bytes) -> dict:
+        return api.load_letter_file(UploadFile(io.BytesIO(data), filename=name), ALL())
+
+    assert load("letters.zip", b"PK")["state"] == "refused"
+    assert "no letter number" in load("cv.pdf", b"%PDF-1.4")["words"]
+    assert load("log.xlsx", b"not a workbook")["state"] == "refused"
+    good = _log(
+        (MINE + "00015", None, None, "PUMPS", "Yes", None, None, None, None, "Open")
+    )
+    assert load("log.xlsx", good) == {
+        "filename": "log.xlsx",
+        "state": "log",
+        "words": "log read: 1 letter",
+    }
+
+
+def test_the_tq_and_cfc_list_does_not_change(monkeypatch):
+    on(monkeypatch)
+    with db.connect() as conn:
+        before = "\n".join(conn.iterdump())
+    _paper(
+        "d1", f"{MINE}00015.pdf", _in(subject="REMINDER OF 99001-ABCDE-XYZ-TQ-00005")
+    )
+    letters.read_files()
+    letters.overview(ALL(), TODAY)
+    with db.connect() as conn:
+        after = [
+            x
+            for x in conn.iterdump()
+            if "letter" not in x
+            and 'INTO "documents"' not in x
+            and 'INTO "pages"' not in x
+        ]
+    assert not [
+        x for x in after if ("technical_quer" in x or "query_" in x) and x not in before
+    ]
+    assert tq.list_queries(None, True, True) == []
+
+
+def test_an_administrator_without_the_letter_itself_is_not_shown_it_through_its_annex():
+    _paper("d31", f"{MINE}00031.pdf", _in())
+    letters.read_files()
+    _paper("annex", f"{MINE}00031 annex.pdf", "A table of pumps")
+    letters.read_files()
+    some = access.AccessScope(user_id="u9", allowed_document_ids=frozenset({"annex"}))
+    assert letters.overview(some, TODAY)["rows"] == []
+
+
+def test_the_documents_page_says_the_letters_own_number_subject_and_date_and_never_over_a_recorded_value():
+    from app import document_register_list as register
+
+    _paper("d31", f"{MINE}00031.pdf", _in())
+    letters.read_files()
+    scope = access.AccessScope(user_id="u1", allowed_document_ids=frozenset({"d31"}))
+    letter = next(r for r in letters.overview(scope, TODAY)["rows"])
+    row = register.all_rows(scope)[0]
+    assert (row["number"], row["title"], row["date"]) == (letter["reference"], letter["subject"], letter["dated"])
+    with db.connect() as conn:
+        conn.execute("INSERT INTO document_classification(document_id, title, suggested_by) VALUES ('d31','A title an engineer wrote','u1')")
+    assert register.all_rows(scope)[0]["title"] == "A title an engineer wrote"
+
+
+def test_a_table_made_before_the_files_own_name_was_kept_gets_its_columns():
+    with db.connect() as conn:
+        conn.execute("DROP TABLE IF EXISTS letter_files")
+        conn.execute(
+            "CREATE TABLE letter_files (document_id TEXT PRIMARY KEY, letter TEXT, is_letter INTEGER NOT NULL DEFAULT 0, facts TEXT,"
+            " reader INTEGER NOT NULL, read_at TEXT NOT NULL)"
+        )
+        letters.ensure(conn)
+        assert {"name", "pictures"} <= {r["name"] for r in conn.execute("PRAGMA table_info(letter_files)")}
+
+
+def test_a_letter_whose_file_failed_to_load_is_still_in_the_list():
+    _paper("d31", f"{MINE}00031.pdf", "")
+    with db.connect() as conn:
+        conn.execute("UPDATE documents SET status='failed' WHERE id='d31'")
+    letters.read_files()
+    assert [r["letter"] for r in letters.overview(access.unrestricted_scope(), TODAY)["rows"]] == [A + "31"]

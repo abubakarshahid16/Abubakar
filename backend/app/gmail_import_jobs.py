@@ -373,7 +373,7 @@ def _import_one(
 ) -> bool:
     """One message, in its own transaction(s); returns True when imported (or already imported), the reason (`gmail_worker.skip_reason`) when it is
     not one to import, False when it failed (counted and named)."""
-    from . import gmail_worker
+    from . import gmail_worker, letter_mail
 
     subject = known_subject
     try:
@@ -387,6 +387,8 @@ def _import_one(
             client, message_id, mailbox_id=box["id"], actor_user_id=box["owner_user_id"], admin_role=admin_role,
             label_id=label_id, mailbox_address=box["email"], message=message,
         )  # fmt: skip
+        if (kept or {}).get("letter"):  # a letter: said apart, never counted as a question
+            return letter_mail.IN_LETTERS
         # our own reply: its reason (kept with its query, or no query of it yet), never counted as imported
         if (kept or {}).get("own_reply"):
             return kept["own_reply"]
