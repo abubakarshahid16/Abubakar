@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import gc
 import os
+import threading
 
 import pytest
 
@@ -209,8 +210,9 @@ def _every_test_starts_with_an_empty_search_cache():
 @pytest.fixture(autouse=True)
 def _a_test_cannot_leave_the_process_marked_as_a_server():
     """A test that starts and stops the whole app leaves this process marked as THE server and as stopping: a later test's paper
-    would then go to a reading process that is closed (`helper_process`)."""
-    from app import helper_process, live_guard
+    would then go to a reading process that is closed (`helper_process`). The mail job keeps its stop mark too: a later test that runs
+    an import by hand found it "queued" for ever (six tests of test_tq_live_fix, 25 Dec 2026)."""
+    from app import gmail_import_jobs, helper_process, live_guard
 
     before = os.environ.get(live_guard.SERVER_ENV)
     yield
@@ -219,6 +221,8 @@ def _a_test_cannot_leave_the_process_marked_as_a_server():
     else:
         os.environ[live_guard.SERVER_ENV] = before
     helper_process.open_all()
+    if not any(t.name == "gmail-import" for t in threading.enumerate()):  # one that is still ending must see the mark
+        gmail_import_jobs._stop.clear()
 
 
 @pytest.fixture(autouse=True)
