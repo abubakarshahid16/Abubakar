@@ -35,7 +35,7 @@ describe("one connection error at a time", () => {
   it("shows only the disconnected banner when the backend is unreachable", async () => {
     mockAllFailing();
     render(<App />);
-    expect(await screen.findByText(/The backend is not running/i)).toBeInTheDocument();
+    expect(await screen.findByText(/app is not answering/i)).toBeInTheDocument();
     // and NOT a second card for the same condition
     expect(screen.queryByText(/Request failed/i)).toBeNull();
     expect(screen.queryByText(/Something went wrong/i)).toBeNull();
@@ -45,7 +45,7 @@ describe("one connection error at a time", () => {
   it("treats a gateway status as the backend being unreachable, not as an API error", async () => {
     mockAllFailing(502);
     render(<App />);
-    expect(await screen.findByText(/The backend is not running/i)).toBeInTheDocument();
+    expect(await screen.findByText(/app is not answering/i)).toBeInTheDocument();
     expect(screen.queryByText(/502/)).toBeNull();
     expect(screen.getAllByRole("alert")).toHaveLength(1);
   });
@@ -53,7 +53,7 @@ describe("one connection error at a time", () => {
   it("does not render the view at all while the shell owns the error", async () => {
     mockAllFailing();
     render(<App />);
-    await screen.findByText(/The backend is not running/i);
+    await screen.findByText(/app is not answering/i);
     // the Documents view's own headings must be absent
     expect(screen.queryByText(/Upload a PDF/i)).toBeNull();
     expect(screen.queryByText("Corpus")).toBeNull();

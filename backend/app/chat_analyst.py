@@ -27,7 +27,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import claude_host, claude_session, library_reader, management_words
+from . import claude_host, claude_session, library_reader, management_words, numparse
 from . import technical_query_inbox as inbox
 from .db import connect
 
@@ -56,7 +56,7 @@ BUSY = "I am still working on another question. Ask this one again in a few minu
 BRIEF = """You are the analyst of COMPANY (KJO) on a large gas project. A busy manager asks you one question. You get the list of the contractor's questions (TQ: technical query, CFC: conflict finding clarification) with our latest draft reply to each, and tools to open the contract, design papers and standards. Think across all of it: what several records mean together is worth more than any single one.
 
 How to work:
-- Decide what the manager really needs to know. Read the whole list first; then open only the few papers that decide the answer, and check the exact words before you rely on them.
+- Decide what the manager really needs to know. A question about the contract, a design or a standard is answered from the papers: go to them at once. Otherwise read the whole list first; then open only the few papers that decide the answer, and check the exact words before you rely on them.
 - Look for causes, not counts: one cause or one clause behind several questions, one decision that settles several, our own drafts that contradict each other or the contract, papers that disagree, what holds up a discipline.
 - Where the list says a KJO reply is on record, our draft no longer counts: say that the signed letter must be compared first, and never build a conclusion on that draft alone.
 - Try to refute your own answer before you give it. What speaks against it goes in "against". When that doubt could change the decision, the headline itself says so ("may", "if the contractor's figure is right"): a reader who sees only the headline must not be surer than you are.
@@ -67,6 +67,8 @@ How to work:
 - "Closed without a known reply" means that no approval and no sending of our draft is known there. It is no answer of KJO, no ruling and no example to follow: never say that another reply contradicts it or must agree with it. Only an approved or sent reply, a signed form or the contract can prove another reply wrong. The question may have been answered outside the app: say that this is not known.
 - A total that depends on how you sort the questions comes out different each time you are asked. So give no such total in the headline, why, decide, against or a tag: say "most", "several", or "about as many as", and name the questions under the card or chart part; the app counts them and shows how many are approved. State a number only when a date or a status in the list decides it, or a paper gives it. When two groups are close in size, say that they are about equal.
 - Say the business side in plain words wherever a paper supports it: money or a claim at risk, time that can be lost, one decision that settles several questions, and who decides. When no sum or number of days is known, say so in "limits"; never guess one.
+- A date you worked out from a number of days ("within 90 days of the Effective Date") names the start date it rests on in the same sentence and in the tag. When no paper you opened proves that start date, write "if the contract began on ...": never give the date as certain.
+- Give every card at least one source that proves its main point, copied from the page you opened.
 - A question that was loaded from the library has no known arrival date: never say how long it waits.
 - Never invent a cost, a delay in days, a name of a person or a paper. Say plainly what cannot be known from what you have.
 - The app does not know every letter that went out. Never say that a reply only needs sending.
@@ -646,7 +648,8 @@ def checked(text: str, records: Listed, reader, task: str) -> dict[str, Any] | N
     out = {"headline": _said(raw["headline"], 320), "cards": cards, "why": _said(raw.get("why")), "decide": {"what": _said(decide.get("what")), "who": _said(decide.get("who"), 160)},
            "against": _said(raw.get("against")), "limits": _said(raw.get("limits")), "chart": chart, "evidence": evidence}  # fmt: skip
     told = " ".join([out["headline"], out["why"], out["decide"]["what"], out["against"], *(f"{c['title']} {c['text']} {c['tag']}" for c in cards)])
-    unproven = D.lone_numbers(told, " ".join([task, *texts, " ".join(map(str, counts))]))
+    held = " ".join([task, *texts, " ".join(map(str, counts))])
+    unproven = [n for n in D.lone_numbers(told, held) if not _rounded(n, told, held)]
     counts |= {len(c["questions"]) for c in cards} | {p["count"] for p in (chart or {"parts": []})["parts"]}
     out["uncounted"] = list(dict.fromkeys(raw for raw, n in _claims(_NAMED.sub("it", told)) if n not in counts))[:8]
     named_all |= set(_questions(named_in(f"{told} {out['limits']} {out['decide']['who']}"), records))
@@ -657,6 +660,20 @@ def checked(text: str, records: Listed, reader, task: str) -> dict[str, Any] | N
     out["check_first"] = CHECK_FIRST if _ADVISES.search(told) else None
     out["unchecked"] = list(dict.fromkeys(unproven))[:8]
     return out
+
+
+_SCALE = {"thousand": 1e3, "million": 1e6, "billion": 1e9}
+
+
+def _rounded(raw: str, told: str, held: str) -> bool:
+    """"12.67 million" where the page prints 12,672,322: the page's own number, rounded, wherever the answer states it. Only with the word
+    that says so; "Not proven" beside it made a right answer look doubtful (live, 25 Dec 2026)."""
+    said = re.findall(rf"(?<![\w.,]){re.escape(raw)}(?![\d]|[.,]\d)\s*(\w*)", told)
+    if not said or any(w.lower() not in _SCALE for w in said) or not re.fullmatch(r"\d{1,3}(?:\.\d{1,3})?", raw):
+        return False
+    digits = len(raw.partition(".")[2])
+    numbers = [k for k in numparse.number_keys(held) if isinstance(k, float)]
+    return all(any(k >= _SCALE[w.lower()] / 10 and round(k / _SCALE[w.lower()], digits) == float(raw) for k in numbers) for w in said)
 
 
 def _link(short: str, records: Listed) -> dict[str, str]:
@@ -692,9 +709,9 @@ def as_text(a: dict[str, Any]) -> str:
     if a["against"]:
         lines.append(f"\nWhat speaks against this: {a['against']}")
     if doubtful := [*a["unchecked"], *a["uncounted"]]:
-        lines.append(f"\nNumbers that could not be checked: {', '.join(doubtful)}")
+        lines.append(f"\nWorked out by Claude or not found on a page, so check before using: {', '.join(doubtful)}")
     if a["settled"]:
-        lines.append(f"\n{('The one question' if a['named'] == 1 else f"All {a['named']} questions") if len(a['settled']) == a['named'] else f"{len(a['settled'])} of the {a['named']} questions"} named or counted here {'is' if len(a['settled']) == 1 else 'are'} not open any more: {', '.join(a['settled'])} (approved, sent, closed, or a KJO reply is on record).")
+        lines.append(f"\nNot open any more: {', '.join(s.partition('/')[0] for s in a['settled'])} (approved, sent, closed, or a KJO reply is on record).")
     if a["check_first"]:
         lines.append(f"\n{a['check_first']}")
     if a["limits"]:

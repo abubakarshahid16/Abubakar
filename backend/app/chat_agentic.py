@@ -198,7 +198,7 @@ FINISH_VISUALS_LINE = """- In this investigation a visual goes in finish's "visu
 """
 
 SYSTEM = """You answer an engineer's question in AI Chat from the project's documents on this computer, by investigating, the way a
-careful senior engineer would. The question needs more than one document.
+careful senior engineer would.
 
 1. Split the question into the things it asks (each document or side to compare, each subject).
 2. For each, find the text that decides it: search; read the COMPLETE clause and the clauses next to it (a requirement often
@@ -213,7 +213,8 @@ word from the source numbered S that a tool gave you; never paraphrase inside th
 source: a point whose quote is not there is removed before the person sees it. Passages numbered C are context, never cited or quoted. A source whose label says "AI reading of the picture, to be checked" is what an AI read from a picture of that page: use it when the page's own text lacks the fact, cite it as [Sn "its exact words"] and say in the answer that it is an AI reading, never the document's own words.
 Name each document as its source line names it. Say plainly when the documents do not say something; a page with no text read is not
 the document's silence. You never decide whether anything complies: that is the engineer's judgement. Never invent a source, a clause
-or a number. Anything from general knowledge is marked as general knowledge."""
+or a number. Anything from general knowledge is marked as general knowledge; a limit, a figure or a requirement is
+never given from general knowledge: say it was not found."""
 
 #: Added to SYSTEM only when page pictures are offered (the connected app): what a picture is, and how it is cited.
 PICTURE_RULES = f"""
@@ -298,6 +299,8 @@ NOT_CONNECTED = ("The Claude app is not connected to this computer now, so the C
                  "answer comes from the normal search. " + WITHOUT_APP)
 #: At most this many passages of the held standards join one search of the investigation (`ChatInvestigation._search`).
 STANDARD_HITS = 4
+#: ... and of the contract documents, for a question on money, time, duties or risk (`ChatInvestigation._contracts_too`).
+CONTRACT_HITS = 6
 #: Said when the answer takes points from a page picture the app looked at in this turn (rule 4: never the document's own words).
 VISUAL_NOTICE = ("{n} point(s) of this answer come from the Claude app's own look at a page picture: " + page_pictures.VISUAL_WORDS
                  + ". Check them on the page.")
@@ -380,6 +383,21 @@ def library_question(question: str) -> bool:
     if _SPECIFIC.search(q) or _CLIENT.search(q):
         return True
     return bool(_GENERIC.search(q) and _SECOND.search(q))
+
+
+#: What a contract settles, in the words people use for it: money, time, duties and risk. Such a question names no document, and one search with
+#: everyday words misses it, because the contract says it in its own ("penalties" stands there as liquidated damages).
+_CONTRACT_TERMS = re.compile(
+    r"\b(?:penalt(?:y|ies)|damages|liquidated|late\s+(?:delivery|completion|payment)|delays?|liabilit(?:y|ies)|liable|indemnit(?:y|ies)|indemnif\w+|insurance|warrant(?:y|ies)|guarantees?"
+    r"|payments?|invoic\w+|retention|bonds?|terminat\w+|suspen(?:d|ded|sion)|force\s+majeure|variations?|change\s+orders?|claims?|disputes?|arbitration|governing\s+law|order\s+of\s+precedence"
+    r"|milestones?|completion|defects?|responsib(?:le|ility|ilities)|obligations?|entitled|who\s+(?:pays|bears|provides|supplies)|extension\s+of\s+time|contract\s+price)\b",
+    re.IGNORECASE,
+)
+
+
+def about_contract_terms(question: str) -> bool:
+    """The question asks what a contract settles (money, time, duties, risk), whether or not it says "contract"."""
+    return bool(_CONTRACT_TERMS.search(question or ""))
 
 
 def wants(question: str, picked: int) -> bool:
@@ -475,6 +493,7 @@ class ChatInvestigation(agentic_rag.Loop):
             clock=clock,
         )
         self.selected = frozenset(selected or ())
+        self.contract_terms = about_contract_terms(question)
         #: the person's own read set the library counts are taken over (their grants: the coverage's set); else what they may read here
         self.counts_scope = frozenset(counts_scope) if counts_scope is not None else frozenset(readable)
         self.library_counts: list[dict] = []
@@ -499,6 +518,13 @@ class ChatInvestigation(agentic_rag.Loop):
         self.turn = chat_stream.current()  # the chat turn this answer is written for: its progress steps
 
     def _search(self, query: str, within: frozenset[str]) -> list[dict]:
+        """An older revision stands last and is named so (`label`): the warranty was answered from the replaced copy (live, 25 Dec 2026)."""
+        from . import technical_query_revisions as V
+
+        hits = V.told_older(connect(), self._contracts_too(query, within, self._with_standards(query, within)), self.readable)
+        return sorted(hits, key=lambda h: bool(h.get("revision_note")))
+
+    def _with_standards(self, query: str, within: frozenset[str]) -> list[dict]:
         """The loop's one ranked search, plus the best passages of the HELD STANDARDS among `within`, searched on their own by the
         same words (live fault of 8 Dec 2026: contract rows crowded every standard out of one ranking). `within` is already inside
         the readable set; the standards are an intersection with it (CLAUDE.md rule 5), never a widening."""
@@ -513,6 +539,37 @@ class ChatInvestigation(agentic_rag.Loop):
         seen = {h.get("chunk_id") for h in hits}
         extra = [h for h in super()._search(query, books) if h.get("chunk_id") not in seen]
         return hits + extra[:STANDARD_HITS]
+
+    def tool_search(self, conn, inp: dict) -> str:
+        from . import chat_tools
+
+        told = super().tool_search(conn, inp)
+        note = chat_tools.part_read_note(conn, [*self.sources, *self.context])
+        return f"{told}\n\n{note}" if note else told
+
+    def _contracts_too(self, query: str, within: frozenset[str], hits: list[dict]) -> list[dict]:
+        """For a question on money, time, duties or risk: the best passages of the CONTRACT documents among `within`, first (they were
+        crowded out by reports that share a word with the question). An intersection with the readable set, never a widening."""
+        if not self.contract_terms or not query.strip():
+            return hits
+        papers = self._contracts() & within
+        if not papers or papers == within:
+            return hits
+        held = [h for h in hits if h.get("document_id") in papers]
+        seen = {h.get("chunk_id") for h in held}
+        more = [h for h in super()._search(query, papers) if h.get("chunk_id") not in seen][:CONTRACT_HITS]
+        return held + more + [h for h in hits if h.get("document_id") not in papers]
+
+    def _contracts(self) -> frozenset[str]:
+        if getattr(self, "_held_contracts", None) is None:
+            from . import technical_query_contracts as C
+
+            try:
+                self._held_contracts = frozenset(C.contract_ids(self.readable))
+            except Exception as exc:  # noqa: BLE001 - a fault reading the library leaves the one search as it was
+                log.info("chat investigation: contracts not listed (%s)", type(exc).__name__)
+                self._held_contracts = frozenset()
+        return self._held_contracts
 
     def _took(self, name: str, seconds: float) -> None:
         self.timings[name] = round(self.timings.get(name, 0.0) + seconds * 1000, 2)
@@ -574,7 +631,11 @@ class ChatInvestigation(agentic_rag.Loop):
 
         kind, _name = C.source_of(conn, document_id)
         shown = _shown_name(conn, document_id)
-        return f"{kind}: {shown}" if shown else kind
+        said = f"{kind}: {shown}" if shown else kind
+        from . import technical_query_revisions as V
+
+        (row,) = V.told_older(conn, [{"document_id": document_id}], self.readable)
+        return f"{said} ({row['revision_note']})" if row.get("revision_note") else said
 
     def store(self, conn, passage: dict) -> dict | None:
         """Kept in this answer only (never stored in the library): the passage's own text, the document's own words."""
@@ -771,8 +832,8 @@ def _labelled_system(system: str) -> str:
     from . import answer_sections
 
     if not answer_sections.enabled():
-        return system
-    return system.replace(_SYSTEM_REMOVED, _SYSTEM_LABELLED) + answer_sections.PROMPT
+        return system + answer_sections.writing()
+    return system.replace(_SYSTEM_REMOVED, _SYSTEM_LABELLED) + answer_sections.writing() + answer_sections.PROMPT
 
 
 def _charts_on() -> bool:

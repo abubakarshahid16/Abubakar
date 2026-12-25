@@ -655,6 +655,9 @@ class StandardSummary(BaseModel):
     kind: str | None = Field(
         None, description="what the paper itself is, in the Documents page's own words: a paper used as a standard can be a company "
                           "procedure. null on a list that does not say")
+    set_kind: str | None = Field(
+        None, description="a drawing, or a form for one kind of equipment, of a set of standards; null for a standard to read, and on a list "
+                          "that does not say")
     shown_title: str | None = Field(
         None, description="the title read from its own cover or file name when none is stored (shown only, never stored). null when "
                           "neither states one, or on a list that does not say")
@@ -3895,6 +3898,8 @@ class ChatPresentation(BaseModel):
     analysis: dict | None = Field(
         None, description="the side panel's analyst (`chat_analyst`): {headline, cards, why, decide, against, limits, chart, evidence, unchecked, ...}; "
         "quotes, counts and numbers checked by code, the rest an AI reading to be checked")
+    quick: dict | None = Field(
+        None, description="a known question answered at once by code (`chat_quick`): {parts: [{head, points: [{text, to}]}], next: {label, ask, note}, how}")
     review_offer: list[dict] = Field(
         [], description="'review / check these': the selected papers to start the real Review on (the comment sheet)")
     picked: list[dict] = Field(

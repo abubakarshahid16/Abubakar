@@ -39,7 +39,7 @@ from . import answer as answer_mod
 from . import analysis as analysis_mod
 from . import chat_answers, chat_original_pages, chat_reference
 from . import chat_db_tools, chat_records
-from . import chat_agentic, chat_analyst, chat_comparison, chat_continuation, chat_counts, chat_documents_compare, chat_library_counts, chat_queries, chat_query_reader
+from . import chat_agentic, chat_analyst, chat_comparison, chat_continuation, chat_counts, chat_documents_compare, chat_library_counts, chat_queries, chat_query_reader, chat_quick
 from . import chat_project_facts
 from . import family_search
 from . import chat_model
@@ -753,6 +753,8 @@ _PAYLOAD_KEYS = (
     "query_records",
     # ... and what its analyst found, for the screen's cards (`chat_analyst`): its papers are `context_document_ids`, so a revoked grant withholds it
     "analysis",
+    # ... and a known question's answer, for the screen's points and its next step (`chat_quick`): counts, no document's name or text
+    "quick",
 )
 
 #: Payload keys lifted to the top of a message, so the Chat screen reads one
@@ -761,7 +763,7 @@ _LIFTED = ("answer_kind", "used_line", "sources", "verification", "steps",
            "suggestions", "draft", "notices", "model", "provider", "seconds", "cost_usd",
            "requested_provider", "provider_note", "paper_coverage", "review_offer", "document_comparison", "picked") + (
     "visual_checks", "unverified_points", "unverified_more", "page_pictures", "reference", "contract_coverage", "contract_job",
-    "weak_match", "engine", "query_records", "analysis")  # the server's number check of each chart/diagram block (chat_visual_blocks)
+    "weak_match", "engine", "query_records", "analysis", "quick")  # the server's number check of each chart/diagram block (chat_visual_blocks)
 
 
 def picked_papers(conn, document_ids, allowed_document_ids: frozenset[str]) -> list[dict]:
@@ -1261,7 +1263,10 @@ def ask(
         )
 
     # beside an open query it was asked above
-    counted = of_open_query or (from_the_records() if asks_the_app and not open_query and not deciding else None)
+    # what a manager asks every day and code knows whole (is it searchable, what to do today, what is new) comes at once, before any model
+    quick = chat_quick.answer(typed, allowed=allowed_document_ids, attachments=query_attachment_ids, user_id=conversation.get("owner_user_id"),
+                              is_admin=include_unowned_records, web=web) if asks_the_app and not routed.get("command") else None  # fmt: skip
+    counted = quick or of_open_query or (from_the_records() if asks_the_app and not open_query and not deciding else None)
     kept = None
     if counted is not None and counted.get("part_unread") and analyst and app_turn is not None and chat_analyst.enabled():
         counted, kept = None, counted  # "which subject causes most of them, and why": more than a count, so the panel's analyst is asked
@@ -1281,7 +1286,14 @@ def ask(
         counted = chat_library_counts.answer(original, allowed_document_ids=allowed_document_ids)
         if counted is None and corpus_mod.inventory_question(original) is None and ((reader and reader.unread) or chat_query_reader.app_away(model)):
             counted = chat_queries.not_read(original)  # "tq cnt" with Claude away: said at once, no search
-    if (counted is None and asks_the_app and analyst and app_turn is not None and not routed.get("small_talk") and not routed.get("command") and chat_analyst.enabled()
+    # "what is CFC 101 about and what should we do" on the Chat page too: the question names a contractor question, so its own record is read,
+    # not a search of the library for a paper of that name (live, 25 Dec 2026: "CFC 101 is not in the library", which held its written reply)
+    names_one = app_turn is not None and not picked_count and not in_scope and bool(chat_analyst.named_in(original))
+    # and a question for what the contract settles or what a standard asks: the same session answers it more fully, in half the words and less
+    # time than the Chat page's own investigation (both tried on real papers, 25 Dec 2026)
+    of_papers = (app_turn is not None and not web and not picked_count and not in_scope and route_kind in (intent_mod.DOCUMENT, intent_mod.EITHER)
+                 and (intent_mod.is_spec_shaped(original) or chat_agentic.about_contract_terms(original)))  # fmt: skip
+    if (counted is None and asks_the_app and (analyst or names_one or of_papers) and app_turn is not None and not routed.get("small_talk") and not routed.get("command") and chat_analyst.enabled()
             and corpus_mod.inventory_question(original) is None):  # "how many contracts are loaded" is counted by code below
         # the side panel: what the records and the papers mean together (`chat_analyst`); None: the ways below answer as before
         from . import chat_stream
@@ -1292,6 +1304,8 @@ def ask(
             attachments=query_attachment_ids, beside=query_id, conversation_id=conversation_id, before=app_turn.transcript or "", before_papers=frozenset(app_turn.ids or ()),
             stop=live.cancel if live is not None else None,
             tell=(lambda words: live.emit("step", {"label": words, "count": None, "done": False})) if live is not None else None)
+        if counted is not None and counted.get("answer") == chat_analyst.BUSY and not (analyst or names_one):
+            counted = None  # it is reading for somebody else: the investigation below answers this one
         if counted is None:
             counted = kept or (from_the_records() if deciding and not open_query else None)
     collection_result = continuation_result if continuation_result is not None else counted
@@ -1416,7 +1430,9 @@ def ask(
             retrieval_allowed=retrieval_allowed,
             history=lambda: memory(always=True),
             key=user_message["id"],
-            document_question=route_kind == intent_mod.DOCUMENT,
+            # a limit or a figure, and what a contract settles (money, time, duties), is looked up in several searches, never given up after
+            # one ("what are the delay penalties and is there a maximum" was refused in 14 s although the contract answers it, 25 Dec 2026)
+            document_question=route_kind == intent_mod.DOCUMENT or intent_mod.is_spec_shaped(original) or chat_agentic.about_contract_terms(original),
             earlier=earlier_questions,
             # the documents the history carries (W19, the app lane): declared and consented with every request of the loop
             history_ids=app_turn.ids if app_turn is not None else frozenset(),
@@ -1534,8 +1550,11 @@ def ask(
     #: Points the claim checker removed when it removed ALL of Claude's points
     #: and the turn was handed to the existing pipeline (audit 118).
     claude_unverified: list[list[dict]] = []
+    # "hi", "thanks" and "bye" are answered by code at once: a greeting that waited 10 s for a model, with its warnings, helped nobody
+    # (owner, 25 Dec 2026). A question about the assistant itself still goes to the model.
+    code_talks = routed.get("small_talk") in intent_mod.SAID_BY_CODE
     if (collection_result is None and inventory_result is None and comparison_result is None and spec_shaped_result is None
-            and explain_of is None
+            and explain_of is None and not code_talks
             and route_kind in (intent_mod.DOCUMENT, intent_mod.EITHER, intent_mod.GENERAL)):
         from . import chat_claude_first
         claude_first_result = chat_claude_first.answer(
@@ -1603,7 +1622,7 @@ def ask(
     elif route_kind == intent_mod.GENERAL and routed["small_talk"]:
         result = chat_answers.small_talk(
             routed["small_talk"], model=model,
-            examples=intent_mod.example_questions(allowed_document_ids=allowed_document_ids))
+            examples=[] if analyst else intent_mod.example_questions(allowed_document_ids=allowed_document_ids))  # the side panel shows none
         result["question"] = original
     elif route_kind == intent_mod.GENERAL:
         result = chat_answers.general(
@@ -1755,7 +1774,7 @@ def ask(
             chat_project_facts.merge(facts_turn, computed, refused)
             owner_dates = facts_turn.dates()
         told_facts = chat_project_facts.notices(facts_turn, result.get("answer") if isinstance(result.get("answer"), str) else "")
-        if result.get("query_records"):
+        if result.get("query_records") or result.get("quick"):
             told_facts = []  # code answered from the queries' own records: no AI was given, or refused, a fact
         if told_facts:
             result["notices"] = [*(result.get("notices") or []), *told_facts]

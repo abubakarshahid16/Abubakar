@@ -1229,6 +1229,60 @@ _QUOTE_BEFORE_MARKER = re.compile(
     r'(["\u201c])(?![^"\u201c\u201d\n\]]*\[S\d)([^"\u201c\u201d\n\]]{8,400}?)(["\u201d])(?=[ \t]{0,3}\[S(\d+)\])')
 
 
+#: What stands inside a source mark: a quoted passage, or a source number (S7) that opens the mark, follows a separator, or stands before a quote.
+_MARK_PART = re.compile(r'["\u201c]([^"\u201c\u201d]{1,900})["\u201d]|(?<![\w-])S(\d{1,3})(?!\w)')
+#: Several numbers at the start of a mark: "S1, S2", "S1 and S2", "S1-S3".
+_MARK_LIST = re.compile(r"S\d{1,3}(?:[ \t]{0,3}(?:,|;|&|and|to|-|\u2013)[ \t]{0,3}S\d{1,3}(?!\w)){0,20}")
+_MARK_RANGE = re.compile(r"S(\d{1,3})[ \t]{0,3}(?:to|-|\u2013)[ \t]{0,3}S(\d{1,3})")
+#: A mark with other brackets inside: [S17 [X] Process; [X] Piping] (a form's ticked boxes). Never over another source's mark.
+_NESTED_MARK = re.compile(r"\[S\d{1,3}(?!\w)(?:[^\[\]\n]|\[(?!S\d)[^\[\]\n]{0,80}\]){0,1200}\]")
+
+
+_ANY_QUOTE = re.compile(r'["\u201c][^"\u201c\u201d]{1,900}["\u201d]')
+
+
+#: Two marks in one pair of brackets: [S1 "...", S2 "..."].
+_NEXT_MARK = re.compile(r'(["\u201d])[ \t]{0,3}(?:[,;&]|and)[ \t]{0,3}(S\d{1,3}[ \t]{0,3}[:,]?[ \t]{0,3}["\u201c])')
+
+
+def _clean_mark(m: re.Match) -> str:
+    mark = m.group(0)
+    if len(_ANY_QUOTE.findall(mark)) < 2 and _QUOTED_CITATION.fullmatch(mark):
+        return mark
+    listed = _MARK_LIST.match(mark, 1)
+    head = listed.group(0)
+    first: list[int] = [int(n) for n in re.findall(r"S(\d{1,3})", head)]
+    for a, b in _MARK_RANGE.findall(head):
+        if 0 < int(b) - int(a) <= 10:
+            first += range(int(a) + 1, int(b))
+    quotes: list[tuple[int, str]] = []
+    said = sorted(set(first))
+    at = first[-1] if not _MARK_RANGE.search(head) else said[-1]
+    for part in _MARK_PART.finditer(mark, listed.end()):
+        if part.group(2):
+            if re.match(r'[ \t]{0,3}[:,]?[ \t]{0,3}["\u201c]', mark[part.end():]):
+                at = int(part.group(2))
+        else:
+            quotes.append((at, part.group(1)))
+    if not any(len(re.findall(r"\w+", q)) >= 3 for _n, q in quotes):
+        quotes = []  # a title such as Schedule "H" names the source, it quotes nothing
+    out = [f"[S{n}]" for n in said if all(n != q[0] for q in quotes)]
+    return " ".join(out + [f'[S{n} "{q}"]' for n, q in quotes])
+
+
+def clean_marks(text: str) -> str:
+    """A source mark with something else in it than the exact quote, as marks the check and the screen can read: "[S27 Schedule "H" and its
+    Attachments]" printed the machine's own mark in 14 of 16 lines (live, 25 Dec 2026). EVERY passage quoted inside becomes a quote to be
+    checked, at the source it stands after; a source's name is taken out; "[S1, S2]" is two marks. None is ever dropped or made up."""
+    if "[S" not in text:
+        return text
+    from .technical_query_reply_format import _whole_quotes
+
+    text = _NESTED_MARK.sub(lambda m: "[" + re.sub(r"[\[\]]", "", m.group(0)) + "]", text)
+    text = SOURCE_MARK.sub(lambda m: _NEXT_MARK.sub(r"\1] [\2", m.group(0)), text)
+    return SOURCE_MARK.sub(_clean_mark, _whole_quotes(text))
+
+
 def lift_quote_before_marker(text: str) -> str:
     """`"exact words" [S1]` -> `"exact words" [S1 "exact words"]` (see `_QUOTE_BEFORE_MARKER`); other text is unchanged."""
     def repl(m: re.Match) -> str:
@@ -1843,6 +1897,8 @@ def verify_claims(text: str, passages: list[dict], *,
     stashed = chat_visual_blocks.Stash()
     if visual_blocks:
         text, stashed = chat_visual_blocks.stash(text, passages)
+    if evidence_labels:
+        text = clean_marks(text)
     text = lift_quote_before_marker(text)  # `"exact words" [S1]` is checked as the quote the screen shows
     labelled = bool(evidence_labels)
     query_labels = bool(label_failed) and not labelled
@@ -1930,6 +1986,9 @@ def verify_claims(text: str, passages: list[dict], *,
                     sections.append(answer_sections.Section(heading=True))
                 sections[-1].heading = True
             elif line.strip():
+                if sections[-1].seen and not in_fence and not fence_line and not line.lstrip().startswith("|"):
+                    above = sections[-1]  # each line is checked apart; what belongs together is joined again below (`by_line`)
+                    sections.append(answer_sections.Section(claimed=above.claimed, explicit=above.explicit, part_of=len(sections) - 1 if above.part_of is None else above.part_of))
                 sections[-1].seen = True
             if fence_line:
                 in_fence = not in_fence
@@ -2177,6 +2236,9 @@ def verify_claims(text: str, passages: list[dict], *,
     if labelled:
         import uuid
 
+        sections, at_lines = answer_sections.by_line(sections, [entry["section"] for entry in lines])
+        for entry, at in zip(lines, at_lines, strict=True):
+            entry["section"] = at
         for entry in lines:  # which section shows anything (a heading alone is not content)
             if not entry["drop"] and entry["segments"] and not entry["heading"]:
                 sections[entry["section"]].content = True

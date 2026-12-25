@@ -40,7 +40,7 @@ function Card({ card }: { card: Analysis["cards"][number] }) {
         ? <details className="insight__refs"><summary>{stand(card.questions)}</summary><p><Refs of={card.questions} /></p></details>
         : <p className="insight__refs"><Refs of={card.questions} /> <span className="insight__small">{stand(card.questions)}</span></p>)}
       {one && one.status && <p className="insight__small">{statusWords(one.status)}</p>}
-      {!card.proven && <p className="insight__small">No contract, standard or contractor text is quoted for this yet.</p>}
+      {!card.proven && <p className="insight__small">No quote stands behind this point: check it in the papers.</p>}
     </li>
   );
 }
@@ -67,11 +67,11 @@ export function AnalystAnswer({ analysis: a }: { analysis: Analysis }) {
       {a.chart && <><InsightBar title={a.chart.title} parts={a.chart.parts} /><p className="insight__small">Claude sorted the questions into these groups; the app counted them.</p></>}
       {a.why && <p className="insight__call" data-tone="care"><strong>Why it matters: </strong>{a.why}</p>}
       {a.decide.what && <p className="insight__call"><strong>Decide: </strong>{a.decide.what}{a.decide.who && <> <span className="insight__small">({a.decide.who})</span></>}</p>}
-      {a.unchecked.length > 0 && <p className="insight__call" data-tone="risk">Not proven: <strong>{a.unchecked.join(", ")}</strong>. The records and opened pages do not show {a.unchecked.length === 1 ? "this number" : "these numbers"}. Check before using.</p>}
+      {a.unchecked.length > 0 && <p className="insight__call" data-tone="risk">Check before using: <strong>{a.unchecked.join(", ")}</strong>. {a.unchecked.length === 1 ? "This number was" : "These numbers were"} worked out by Claude, or not found on a page it opened.</p>}
       {(a.against || a.cards.length > 0 || a.decide.what) && <p className="insight__call" data-tone="quiet"><strong>What speaks against this: </strong>{a.against || "Claude named nothing. Ask for it before you rely on this answer."}</p>}
-      {settled.length > 0 && <p className="insight__call" data-tone="care"><strong>{settled.length === a.named ? (a.named === 1 ? "The one question" : `All ${a.named} questions`) : `${settled.length} of the ${a.named} questions`} named or counted here {settled.length === 1 ? "is" : "are"} not open any more</strong> (approved, sent, closed, or a KJO reply is on record): {settled.join(", ")}.</p>}
+      {settled.length > 0 && <p className="insight__call" data-tone="care"><strong>Not open any more:</strong> {settled.map((s) => s.split("/")[0]).join(", ")} (approved, sent, closed, or a KJO reply is on record).</p>}
       {a.check_first && <p className="insight__call" data-tone="care">{a.check_first}</p>}
-      {(a.uncounted ?? []).length > 0 && <p className="insight__call" data-tone="risk">I could not match {a.uncounted!.length === 1 ? "this count" : "these counts"} to the questions named: <strong>{a.uncounted!.join(", ")}</strong>. Count them before using {a.uncounted!.length === 1 ? "it" : "them"}.</p>}
+      {(a.uncounted ?? []).length > 0 && <p className="insight__call" data-tone="risk">Claude&rsquo;s own count, not the app&rsquo;s, so check before using: <strong>{a.uncounted!.join(", ")}</strong>.</p>}
       {a.evidence.length > 0 && (
         <details><summary>Sources: the exact words{missing > 0 ? ` (${missing} not found)` : ""}</summary><ul className="insight__list">{a.evidence.map((e) => <Evidence key={e.n} of={e} />)}</ul></details>
       )}

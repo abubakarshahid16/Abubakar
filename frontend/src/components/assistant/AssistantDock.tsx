@@ -60,6 +60,10 @@ export function AssistantDock(props: AssistantDockProps) {
 /** An answer given beside the conversation, without its engine: the open query's own card, or the papers found. `after`: the messages before it. */
 type Aside = { key: number; after: number; question: string } & ({ query: AssistantQuery } | { found: FoundPapers });
 
+/** A question that waits for the one before it, with what the person had in front of them when they asked it: the paper they were reading, the
+ *  contractor question that was open, and whether to look inside the papers. */
+type Next = { asked: string; paper: { id: string; name: string } | null; about: string | null; inside: boolean };
+
 /** Mounted once it was opened and kept while closed or on the Chat page, so an answer being written is not lost. */
 function Panel({ open, ...rest }: AssistantDockProps & { open: boolean; onClose: () => void }) {
   const [used, setUsed] = useState(false);
@@ -80,6 +84,12 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
   const [query, readQuery] = useOpenQuery(open ? queryId : null);
   const [asides, setAsides] = useState<Aside[]>([]);
   const [looking, setLooking] = useState(false);
+  /** questions typed while one is being answered: asked by themselves, one after the other */
+  const [waiting, setWaiting] = useState<Next[]>([]);
+  /** the last question got no answer, or was stopped: the waiting ones are asked only when the person says so */
+  const [held, setHeld] = useState(false);
+  const typed = useRef("");
+  typed.current = text;
   const insideFor = useRef<string | null>(null);
   const busy = Boolean(writing) || looking;
   const fresh = messages.length === 0 && !writing && asides.length === 0;
@@ -104,20 +114,19 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
   const step = writing?.steps[writing.steps.length - 1];
   useEffect(() => { const el = body.current; if (writing && el && el.scrollHeight - el.scrollTop - el.clientHeight < 160) roll("foot"); }, [writing?.steps.length, step]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /** `inside`: asked again after the papers' names were not what the person meant */
-  const send = async (raw: string, paper = reading, inside = false) => {
+  const send = async (raw: string, { paper = reading, inside = false, about = queryId }: Partial<Next> = {}) => {
     const asked = raw.trim();
-    if (!asked || busy) return;
-    setText("");
-    const page = pageMeant(asked);
-    if (page) { if (page === "chat" && thread.id) onOpenChat(thread.id); else onOpen(`/${page}`); return; }
+    if (!asked) return;
+    const page = pageMeant(asked); // opens at once, whatever is being answered
+    if (page) { if (page === "chat" && thread.id && !busy) onOpenChat(thread.id); else onOpen(`/${page}`); return; }
+    if (busy) { setWaiting((all) => [...all, { asked, paper, inside, about }]); return; }
     if (inside) insideFor.current = asked; // given back after a failure and asked again, it still goes inside
     const beside = (answer: { query: AssistantQuery } | { found: FoundPapers }) => {
       thread.forgetFailure(); // an earlier question's, not this one's
       setAsides((all) => [...all, { key: all.length, after: messages.length, question: asked, ...answer }]);
     };
     const words = !paper && insideFor.current !== asked && paperMeant(asked);
-    if (words || (queryId && cardAnswers(asked))) {
+    if (words || (queryId && about === queryId && cardAnswers(asked))) {
       setLooking(true);
       let found: FoundPapers | null = null, now: AssistantQuery | null = null;
       try {
@@ -128,12 +137,22 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
       if (now) { beside({ query: now }); return; }
     }
     const from = here.current;
-    const answered = await thread.ask(asked, { documentIds: paper ? [paper.id] : [], queryId });
+    const answered = await thread.ask(asked, { documentIds: paper ? [paper.id] : [], queryId: about });
+    setHeld(!answered);
     const rows = answered && (answered.query_records ?? answered.payload?.query_records)?.rows;
     if (answered) insideFor.current = null;
-    if (!answered) setText((now) => now || asked); // the question is given back when no answer came
+    // the question is given back when no answer came; never over what the person is typing now
+    if (!answered) { if (typed.current.trim()) setWaiting((all) => [{ asked, paper, inside, about }, ...all]); else setText(asked); }
     else if (asksToOpen(asked) && rows?.length === 1 && here.current === from) onOpen(`/technicalQueries/${encodeURIComponent(rows[0].id)}`);
   };
+  const sendTyped = () => { const asked = text; setText(""); typed.current = ""; void send(asked); };
+  const ask = useRef(send);
+  ask.current = send;
+  const askNext = () => { const [next, ...rest] = waiting; setWaiting(rest); setHeld(false); void ask.current(next.asked, next); };
+  const goOn = useRef(askNext);
+  goOn.current = askNext;
+  // only in the person's sight: a closed panel asks nothing by itself
+  useEffect(() => { if (open && !busy && !held && waiting.length > 0) goOn.current(); }, [open, busy, held, waiting]);
   // a link to a page of the app opens it beside the panel instead of loading the app again
   const follow = (e: MouseEvent) => {
     const link = (e.target as HTMLElement).closest("a");
@@ -148,12 +167,12 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
     ? <p className="assistant-unread" role="alert">I could not read this as a count or a list, and Claude, which reads the rest, is not connected now. Try a full sentence, such as &ldquo;How many CFCs are for an engineer to check?&rdquo;</p>
     : <ErrorState error={failure} />);
   const inChat = () => onOpenChat(thread.id);
-  const startNew = () => { insideFor.current = null; setAsides([]); thread.startNew(); };
+  const startNew = () => { setWaiting([]); setHeld(false); insideFor.current = null; setAsides([]); thread.startNew(); };
   const last = asides[asides.length - 1];
   const asidesAfter = (n: number) => asides.filter((a) => a.after === n).map((a) => (
     <div key={`beside-${a.key}`} className="assistant-aside" ref={a === last && a.after === messages.length ? turn : undefined}>
       <UserMessage message={{ text: a.question, carried_terms: [] }} />
-      {"query" in a ? <AssistantQueryCard query={a.query} /> : <AssistantPapers found={a.found} busy={busy} onAsk={() => void send(a.question, null, true)} />}
+      {"query" in a ? <AssistantQueryCard query={a.query} /> : <AssistantPapers found={a.found} busy={busy} onAsk={() => void send(a.question, { paper: null, inside: true })} />}
     </div>
   ));
 
@@ -181,7 +200,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
           const records = m.query_records ?? m.payload?.query_records;
           if (records) return <Fragment key={m.id}><QueryRecordsAnswer records={records} />{asidesAfter(i + 1)}</Fragment>;
           return (
-            <Fragment key={m.id}><AssistantAnswer message={m} question={messages[i - 1]?.text ?? null} activeSource={null} onSelectSource={inChat}
+            <Fragment key={m.id}><AssistantAnswer beside message={m} question={messages[i - 1]?.text ?? null} activeSource={null} onSelectSource={inChat}
               onAsk={(q) => void send(q)} busy={Boolean(writing)}
               onFeedback={thread.id ? async (helpful) => {
                 const r = await api.chatFeedback(thread.id!, m.id, helpful);
@@ -192,8 +211,15 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
         })}
         {writing && <>
           <UserMessage message={{ text: writing.question, carried_terms: [] }} />
-          <StreamingAnswer steps={writing.steps} text={writing.text} verification={writing.verification} onStop={thread.stop} stopping={writing.stopping} seconds={seconds} />
+          <StreamingAnswer steps={writing.steps} text={writing.text} onStop={thread.stop} stopping={writing.stopping} seconds={seconds} />
         </>}
+        {waiting.map((q, n) => (
+          <div key={`${n}-${q.asked}`} className="assistant-waiting">
+            <p><strong>{held && !busy ? "Waiting:" : "Next:"}</strong> {q.asked}</p>
+            {n === 0 && held && !busy && <button type="button" aria-label={`Ask now: ${q.asked}`} onClick={askNext}>Ask now</button>}
+            <button type="button" aria-label={`Do not ask: ${q.asked}`} onClick={() => setWaiting((all) => all.filter((_, i) => i !== n))}>Remove</button>
+          </div>
+        ))}
         {!fresh && failed}
       </div>
       <p className="assistant-dock__said" role="status">{busy ? "The assistant is answering." : messages.length + asides.length > 0 ? "The answer is ready." : ""}</p>
@@ -202,7 +228,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
         {fresh && (
           <div className="assistant-ready__list" role="group" aria-label="Ready questions">
             {documentId && documentName && !reading && (
-              <button type="button" onClick={() => { const paper = { id: documentId, name: documentName }; setReading(paper); void send("Summarise this document", paper); }}>Summarise {documentName}</button>
+              <button type="button" onClick={() => { const paper = { id: documentId, name: documentName }; setReading(paper); void send("Summarise this document", { paper }); }}>Summarise {documentName}</button>
             )}
             {(query ? ["What does the contract say about this?", "Which standard applies to this?"] : help.ask)
               .map((q) => <button key={q} type="button" onClick={() => void send(q)}>{q}</button>)}
@@ -213,15 +239,15 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
         )}
         {query && <p className="assistant-note">&ldquo;This&rdquo; and &ldquo;it&rdquo; mean {shortRef(query.ref)}. Its number and title go with such a question.</p>}
         {thread.engineOff && <p className="assistant-note">Counts and lists work now. Questions about what a document says need Claude, which is not connected now.</p>}
-        <form onSubmit={(e) => { e.preventDefault(); void send(text); }}>
+        <form onSubmit={(e) => { e.preventDefault(); sendTyped(); }}>
           <textarea
             ref={box} value={text} rows={2} maxLength={LONGEST} aria-label="Your question" placeholder={query ? "Ask about this question" : "Ask anything"}
             onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(text); } }}
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); sendTyped(); } }}
           />
-          <button type="submit" disabled={!text.trim() || busy}>Ask</button>
+          <button type="submit" disabled={!text.trim()}>{busy ? "Ask next" : "Ask"}</button>
         </form>
-        <p className="assistant-note">It opens pages and prepares answers. Approving and sending stay with you.</p>
+        {fresh && <p className="assistant-note">It opens pages and prepares answers. Approving and sending stay with you.</p>}
       </footer>
     </aside>
   );

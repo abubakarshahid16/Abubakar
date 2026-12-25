@@ -78,6 +78,12 @@ def test_a_reply_recorded_outside_the_app_is_to_be_closed_and_is_neither_waiting
     assert lines[answered]["status"] == "Reply on record" and lines[answered]["days_left"] is None and lines[answered]["next_action"].endswith("mark it as answered")
     assert lines[unsigned]["status"] == "Approved" and lines[unsigned]["next_action"] == "Say whether the reply in the form went out"
     assert lines[closed]["status"] == "Closed" and lines[closed]["on_record"] is None
+    # a reply written again after its form was filled in: it is read first, whatever the form holds (live list, 25 Dec 2026)
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET status = 'awaiting_review' WHERE id = ?", (unsigned,))
+    _draft(unsigned, "2026-03-05T08:00:00Z")
+    again = next(r["inbox"] for r in TestClient(app).get("/api/technical-queries").json()["items"] if r["id"] == unsigned)
+    assert again["status"] == "Awaiting approval" and again["next_action"] == "Read the reply and check it" and again["on_record"]["state"] == "company_text"
 
 
 def test_a_person_marks_a_question_with_a_reply_on_record_as_answered_without_approving_another_reply(record_file):

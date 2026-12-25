@@ -188,6 +188,8 @@ def steps(result: dict) -> list[dict]:
         return list(result.get("steps") or [])
     if kind in (None, "guidance", "web", "web_consent"):
         return []
+    if found := result.get("analysis"):  # `chat_analyst`: it searched nothing here, it read the list and opened papers
+        return [{"label": label, "count": found.get(n), "done": True} for n, label in (("questions", "Read the contractor questions"), ("papers", "Opened papers"), ("pages", "Read pages")) if found.get(n)]
     if kind == "metadata":
         return [{"label": "Counted from your library", "count": None, "done": True}]
     out = [{"label": "Searched your documents",

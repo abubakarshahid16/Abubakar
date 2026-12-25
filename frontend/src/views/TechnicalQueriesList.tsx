@@ -83,7 +83,8 @@ export function TechnicalQueriesList(props: {
   const [kind, setKind] = useState<string | null>(kindFromAddress); // "?kind=TQ": the Dashboard opens the kind that was pressed
   const [byNumber, setByNumber] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null); // the query whose deadline is being confirmed
-  const ofKind = (k: string) => items.filter((item) => kindOf(item) === k).length;
+  const real = items.filter((item) => !inboxOf(item).test); // a record made to try the app is in no figure
+  const ofKind = (k: string) => real.filter((item) => kindOf(item) === k).length;
   const held = [...new Set(items.map(kindOf))];
   const kinds = [...FIRST_KINDS.filter((k) => held.includes(k)), ...held.filter((k) => !FIRST_KINDS.includes(k) && k !== "other").sort(), ...held.filter((k) => k === "other")];
   const mixed = kinds.length > 1;
@@ -94,7 +95,6 @@ export function TechnicalQueriesList(props: {
   const shown = pool.filter((item) => !quick || quickMatch(quick, item, today))
     .sort((a, b) => (byNumber ? 0 : newestFirst(a, b)) || byNumberOrder(a, b));
   const width = numberWidth(items);
-  const real = items.filter((item) => !inboxOf(item).test); // a record made to try the app is in no figure
   const noContractor = real.filter((item) => !item.contractor_name).length;
   const nobodyAll = real.length > 1 && real.every((i) => !i.assignee_user_id);
   const toggle = (view: QuickView) => props.onQuick(quick === view ? null : view);
@@ -145,7 +145,7 @@ export function TechnicalQueriesList(props: {
       {props.panels.messages}
       {props.loading ? <Small>Loading queries</Small> : <>
         {mixed ? <div role="group" aria-label="Show TQs or CFCs" className="kit-row kit-gap-2">
-          {([[null, `All ${items.length}`], ...kinds.map((k) => [k, `${k === "other" ? "Other" : k} ${ofKind(k)}`])] as Array<[string | null, string]>).map(([k, words]) => (
+          {([[null, `All ${real.length}`], ...kinds.map((k) => [k, `${k === "other" ? "Other" : k} ${ofKind(k)}`])] as Array<[string | null, string]>).map(([k, words]) => (
             <Button key={words} size="sm" variant={kind === k ? "primary" : "secondary"} aria-pressed={kind === k} onClick={() => setKind(k)}>{words}</Button>))}
         </div> : null}
         {items.length > 0 ? <Filters label="Inbox filters">

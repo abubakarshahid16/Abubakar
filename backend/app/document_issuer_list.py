@@ -132,6 +132,16 @@ def from_list(where: str | None) -> bool:
     return bool(where and where.startswith(SOURCE))
 
 
+def kind_of(filename: str) -> str | None:
+    """What a paper of a set is, in our words, when it is no standard to read from start to end: a drawing, or a form for one kind of
+    equipment. The publisher's list first, then the number in the file name; None for every other paper."""
+    entry = of(filename, held()[1]) if held()[1] else None
+    words = entry and next((ours for theirs, ours in TYPES.items() if theirs in entry.type.lower()), None)
+    if words:
+        return words if words.endswith(("drawing", "form")) else None
+    return "Standard drawing" if is_drawing(filename) else "Inspection requirement form" if _FORM.match(filename.strip()) else None
+
+
 def is_drawing(filename: str) -> bool:
     return bool(_DRAWING.match(filename) or _short(filename))
 
