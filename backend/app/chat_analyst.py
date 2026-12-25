@@ -36,6 +36,8 @@ from .db import connect
 log = logging.getLogger(__name__)
 
 STEP = "assistant-analyst"
+#: The same reader for a page about the papers alone.
+PAPERS_STEP = "analysis-hub-reader"
 #: The longest one answer may take (seconds).
 SECONDS = 8 * 60.0
 CARDS, EVIDENCE = 3, 8
@@ -56,6 +58,7 @@ SAID_AT_ONCE = {
     claude_session.NOT_SIGNED_IN: "Claude is not signed in on this computer, so I cannot think this through. Counts and lists still work.",
     claude_session.PAID: "Claude was not on the subscription, so I stopped it. Counts and lists still work.",
 }
+PAPERS_ONLY = "THE CONTRACTOR'S QUESTIONS are not part of this page: answer from the papers alone, and do not mention the missing list."
 BUSY = "I am still working on another question. Ask this one again in a few minutes."
 
 BRIEF = """You are the analyst of COMPANY (KJO) on a large gas project. A busy manager asks you one question. You get the list of the contractor's questions (TQ: technical query, CFC: conflict finding clarification) with our latest draft reply to each, and tools to open the contract, design papers and standards. Think across all of it: what several records mean together is worth more than any single one.
@@ -375,17 +378,18 @@ def _earlier(conversation_id: str | None, before: str, records: Listed, *, user_
 
 def answer(question: str, *, user_id: str | None, is_admin: bool, allowed: frozenset[str], attachments: frozenset[str] = frozenset(), beside: str | None = None,
            conversation_id: str | None = None, before: str = "", before_papers: frozenset[str] = frozenset(), stop: threading.Event | None = None, tell=None,
-           run=claude_session.run) -> dict[str, Any] | None:  # fmt: skip
+           with_questions: bool = True, seconds: float = SECONDS, run=claude_session.run) -> dict[str, Any] | None:  # fmt: skip
     """The answer in chat's own form with `analysis` for the screen; None: it could not be given and the usual ways answer.
     `allowed`: the library papers the person may open; `attachments`: files of questions they may open. `beside`: the question open beside the
-    panel. `before`: this conversation so far, already held to what the person may read and the app may have."""
+    panel. `before`: this conversation so far, already held to what the person may read and the app may have. `with_questions=False`: a page
+    about the papers alone (the Analysis Hub): the list of contractor questions is neither read nor given, and with no paper to open nothing is asked."""
     if not enabled() or claude_session.program() is None:
         return None
     if not _SLOTS.acquire(timeout=WAIT):
         log.warning("analyst: every place is taken, handed on")
         return _says(question, BUSY)
     try:
-        return _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, tell or (lambda _words: None), run)
+        return _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, tell or (lambda _words: None), run, with_questions, seconds)
     except Exception as exc:  # noqa: BLE001 - the person's question is still answered, by the ways below; only the kind of fault is logged
         log.warning("analyst: no answer (%s)", type(exc).__name__)
         return None
@@ -393,14 +397,17 @@ def answer(question: str, *, user_id: str | None, is_admin: bool, allowed: froze
         _SLOTS.release()
 
 
-def _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, say, run) -> dict[str, Any] | None:
+def _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, say, run, with_questions=True, seconds=SECONDS) -> dict[str, Any] | None:
     from . import chat_agentic, technical_query_direct
 
-    say("Reading all contractor questions you may see")
-    records = listed(user_id, is_admin, allowed | attachments)
+    if with_questions:
+        say("Reading all contractor questions you may see")
+    records = listed(user_id, is_admin, allowed | attachments) if with_questions else Listed()
     earlier, earlier_papers = _earlier(conversation_id, before, records, user_id=user_id, is_admin=is_admin, readable=allowed | attachments)
     with connect() as conn:
         readable, _not, _left = chat_agentic.scope(conn, allowed, None, app=True)
+    if not readable and not with_questions:
+        return None
     reader = library_reader.Reader(readable, hand_over=hand_over, more=((READ_QUESTION, lambda number: _read_question(records, number)),))
     with connect() as conn:
         in_force = technical_query_direct.in_force(conn, readable, reader, reader._may_go)  # the papers it names count as handed over
@@ -411,7 +418,7 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
     so_far = "\n\n".join(p for p in (before.strip()[-HISTORY_MAX:], earlier[-HISTORY_MAX:]) if p)
     task = "\n\n".join(p for p in (
         f"TODAY: {today:%A} {today.isoformat()} (Saudi time)",
-        f"THE CONTRACTOR'S QUESTIONS ({len(records.rows)}; TQ and CFC; test records left out; a text that ends with ... is cut: read_question gives it whole):\n{records.text}" if records.rows else "No contractor question is open to this person.",
+        f"THE CONTRACTOR'S QUESTIONS ({len(records.rows)}; TQ and CFC; test records left out; a text that ends with ... is cut: read_question gives it whole):\n{records.text}" if records.rows else "No contractor question is open to this person." if with_questions else PAPERS_ONLY,
         f"Contract papers held in more than one revision; the ones in force are:\n{in_force}\nNever rely on an older one." if in_force else "",
         f"THE CONVERSATION SO FAR:\n{so_far}" if so_far else "",
         f"THE QUESTION OPEN BESIDE THE MANAGER (\"this\" and \"it\" can mean it): {open_one}" if open_one else "",
@@ -423,13 +430,13 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
             told[0] = calls
             say(f"Opening the papers that decide it ({calls} look-up{'' if calls == 1 else 's'})")
 
-    got = run(BRIEF, task, reader, step=STEP, feature=claude_host.CHAT, seconds=SECONDS, stop=stop, heard=heard)
+    got = run(BRIEF, task, reader, step=STEP if with_questions else PAPERS_STEP, feature=claude_host.CHAT, seconds=seconds, stop=stop, heard=heard)
     if got.ended == claude_session.STOPPED:
         return _chat(question, {}, got, "cancelled")
     if got.ended != claude_session.FINISHED:
         log.warning("analyst: no answer (%s)", got.ended)
         words = SAID_AT_ONCE.get(got.ended)
-        return _says(question, words.format(minutes=round(SECONDS / 60))) if words else None
+        return _says(question, words.format(minutes=round(seconds / 60))) if words else None
     say("Checking every quote and number")
     analysis = checked(got.text, records, reader, task)
     if analysis is None:
@@ -438,6 +445,8 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
     analysis |= {"seconds": round(got.seconds), "papers": len({d for d, _p in reader.opened}), "pages": len(reader.opened), "questions": len(records.rows),
                  "closed": records.closed, "drafts_out": records.drafts_out, "given": sorted(r.row["id"] for r in records.rows.values())}  # fmt: skip
     out = _chat(question, analysis, got, "generated")
+    out["held_back"] = sorted((allowed - readable) | reader.withheld)  # the person may open them, Claude may not
+    out["opened"] = sorted({d for d, _p in reader.opened})
     out["context_document_ids"] = sorted(behind | reader.handed | {d for d, _p in reader.opened})
     return out
 

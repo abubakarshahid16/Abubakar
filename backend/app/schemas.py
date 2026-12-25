@@ -1860,6 +1860,8 @@ class AnalysisSummary(BaseModel):
     named_documents_not_read: list[str] = []
     #: Papers among the evidence that Claude was not given (a blocked file, an attachment not filed yet), by name.
     papers_not_given: list[str] = []
+    analysis: dict | None = Field(
+        None, description="the short answer by the reader of the Chat page (`chat_analyst`, same form as in chat); `summary` is null then")
     summary: str | None = Field(
         None, description="null when synthesis did not run or was refused. "
         "Null renders as nothing - never an empty prose block")

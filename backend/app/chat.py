@@ -1291,8 +1291,10 @@ def ask(
     names_one = app_turn is not None and not picked_count and not in_scope and bool(chat_analyst.named_in(original))
     # and a question for what the contract settles or what a standard asks: the same session answers it more fully, in half the words and less
     # time than the Chat page's own investigation (both tried on real papers, 25 Dec 2026)
+    from . import chat_contracts  # every contract at once is a background job of its own (below)
+
     of_papers = (app_turn is not None and not web and not picked_count and not in_scope and route_kind in (intent_mod.DOCUMENT, intent_mod.EITHER)
-                 and chat_agentic.asks_the_papers(original))
+                 and chat_agentic.asks_the_papers(original) and not chat_contracts.asks(original))
     if (counted is None and asks_the_app and (analyst or names_one or of_papers) and app_turn is not None and not routed.get("small_talk") and not routed.get("command") and chat_analyst.enabled()
             and corpus_mod.inventory_question(original) is None):  # "how many contracts are loaded" is counted by code below
         # the side panel: what the records and the papers mean together (`chat_analyst`); None: the ways below answer as before
@@ -1400,7 +1402,7 @@ def ask(
     # answered at once with its progress; the finished answer replaces this turn (`complete_background`).
     if (collection_result is None and inventory_result is None and explain_of is None and model == chat_model.CLAUDE
             and not claude_document_selection and not document_id):
-        from . import chat_contract_jobs, chat_contracts
+        from . import chat_contract_jobs
 
         if chat_contracts.enabled() and chat_contracts.asks(original):
             collection_result = chat_contract_jobs.begin(  # the job belongs to whoever ASKED (their grants are re-checked per batch)

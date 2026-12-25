@@ -153,7 +153,7 @@ describe("citation markers render as markers at every position in a sentence", (
     // A bare digit is not an acceptable rendering of a citation at any
     // position, so the marker's own glyphs may not be the number alone.
     expect(found[0].textContent).not.toBe("4");
-    expect(found[0].textContent).toBe("S4");
+    expect(found[0].textContent).toBe("[4]");
 
     // And with the marker element lifted out, no stray digit is left behind in
     // the prose - the marker is not ALSO printed as text.
@@ -171,7 +171,7 @@ describe("citation markers render as markers at every position in a sentence", (
 
     const found = markers(container);
     expect(found).toHaveLength(1);
-    expect(found[0].textContent).toBe("S4");
+    expect(found[0].textContent).toBe("[4]");
     expect(found[0].textContent).not.toBe("4");
     expect(proseTextWithoutMarkers(container)).not.toMatch(/\d/);
   });
@@ -184,7 +184,7 @@ describe("citation markers render as markers at every position in a sentence", (
 
     const found = markers(container);
     expect(found).toHaveLength(1);
-    expect(found[0].textContent).toBe("S5");
+    expect(found[0].textContent).toBe("[5]");
     expect(found[0].textContent).not.toBe("5");
 
     // Neither neighbour was swallowed: the words on both sides survive intact.
@@ -205,7 +205,7 @@ describe("citation markers render as markers at every position in a sentence", (
       "5",
       "6",
     ]);
-    expect(markers(container).map((m) => m.textContent)).toEqual(["S4", "S5", "S6"]);
+    expect(markers(container).map((m) => m.textContent)).toEqual(["[4]", "[5]", "[6]"]);
     // Not one digit is left loose in the prose.
     expect(proseTextWithoutMarkers(container)).not.toMatch(/\d/);
   });
@@ -237,7 +237,7 @@ describe("citation markers render as markers at every position in a sentence", (
     expect(found[0].tagName).not.toBe("BUTTON");
     // Still not a bare digit: an uncitable marker must not be readable as "9
     // mandates CADD" either.
-    expect(found[0].textContent).toBe("S9");
+    expect(found[0].textContent).toBe("[9]");
     expect(screen.queryByRole("button", { name: "Show source 9" })).toBeNull();
   });
 });

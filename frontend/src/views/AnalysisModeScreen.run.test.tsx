@@ -129,7 +129,7 @@ describe("AnalysisModeScreen: the run button while a run is in flight", () => {
     expect(screen.getByText(/Still to come: the answer\./)).toBeInTheDocument();
 
     release(json(summaryBody()));
-    await screen.findByText(/Discharge pressure floor is 250 kPa/);
+    await screen.findByText(/The discharge pressure floor is 250 kPa/);
 
     const after = runButton();
     expect(after).toBeEnabled();
@@ -213,7 +213,7 @@ describe("AnalysisModeScreen: results survive the component unmounting", () => {
     await user.click(screen.getByRole("checkbox", { name: /compare the papers/i }));
     await user.type(screen.getByLabelText("Question"), "what is the pressure floor");
     await user.click(runButton());
-    await screen.findByText(/Discharge pressure floor is 250 kPa/);
+    await screen.findByText(/The discharge pressure floor is 250 kPa/);
     // Only the analysis routes matter here - the "Search in" control's
     // vocabulary lookup is component-scoped by design (TypeFilter.tsx) and
     // legitimately re-fires on every mount; that is a different fact from the
@@ -225,10 +225,10 @@ describe("AnalysisModeScreen: results survive the component unmounting", () => {
     // The reader clicks Documents. App.tsx renders the view conditionally,
     // so this is exactly what happens to the component.
     first.unmount();
-    expect(screen.queryByText(/Discharge pressure floor is 250 kPa/)).toBeNull();
+    expect(screen.queryByText(/The discharge pressure floor is 250 kPa/)).toBeNull();
 
     render(<AnalysisModeScreen />);
-    expect(screen.getByText(/Discharge pressure floor is 250 kPa/)).toBeInTheDocument();
+    expect(screen.getByText(/The discharge pressure floor is 250 kPa/)).toBeInTheDocument();
     expect(screen.getByLabelText("Question")).toHaveValue("what is the pressure floor");
     expect(screen.getByRole("radio", { name: /Wide answer/ })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: /compare the papers/i })).toBeChecked();
@@ -287,7 +287,7 @@ describe("AnalysisModeScreen: nothing survives a sign-out", () => {
     const first = render(<AnalysisModeScreen />);
     await user.type(screen.getByLabelText("Question"), "what is the pressure floor");
     await user.click(runButton());
-    await screen.findByText(/Discharge pressure floor is 250 kPa/);
+    await screen.findByText(/The discharge pressure floor is 250 kPa/);
     first.unmount();
 
     // What api/client.ts does on a 401, and what App.tsx's Log out does: the
@@ -295,7 +295,7 @@ describe("AnalysisModeScreen: nothing survives a sign-out", () => {
     setToken(null);
 
     render(<AnalysisModeScreen />);
-    expect(screen.queryByText(/Discharge pressure floor is 250 kPa/)).toBeNull();
+    expect(screen.queryByText(/The discharge pressure floor is 250 kPa/)).toBeNull();
     expect(screen.getByLabelText("Question")).toHaveValue("");
     expect(screen.getByText("Nothing has been run yet.")).toBeInTheDocument();
   });
@@ -310,13 +310,13 @@ describe("AnalysisModeScreen: nothing survives a sign-out", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
-    expect(screen.getByText(/Discharge pressure floor is 250 kPa/)).toBeInTheDocument();
+    expect(screen.getByText(/The discharge pressure floor is 250 kPa/)).toBeInTheDocument();
 
     setToken(null);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1000);
     });
-    expect(screen.queryByText(/Discharge pressure floor is 250 kPa/)).toBeNull();
+    expect(screen.queryByText(/The discharge pressure floor is 250 kPa/)).toBeNull();
     expect(screen.getByLabelText("Question")).toHaveValue("");
   });
 
@@ -344,7 +344,7 @@ describe("AnalysisModeScreen: nothing survives a sign-out", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
-    expect(screen.getByText(/Discharge pressure floor is 250 kPa/)).toBeInTheDocument();
+    expect(screen.getByText(/The discharge pressure floor is 250 kPa/)).toBeInTheDocument();
 
     // Only fetch is mocked: the real client handles the 401 and drops the
     // token before this screen ever sees the result.
@@ -353,7 +353,7 @@ describe("AnalysisModeScreen: nothing survives a sign-out", () => {
       await vi.advanceTimersByTimeAsync(0);
     });
 
-    expect(screen.queryByText(/Discharge pressure floor is 250 kPa/)).toBeNull();
+    expect(screen.queryByText(/The discharge pressure floor is 250 kPa/)).toBeNull();
     expect(screen.queryByText(/expired/)).toBeNull();
     expect(screen.getByLabelText("Question")).toHaveValue("");
     expect(screen.getByText("Nothing has been run yet.")).toBeInTheDocument();
@@ -366,11 +366,11 @@ describe("AnalysisModeScreen: nothing survives a sign-out", () => {
     const first = render(<AnalysisModeScreen />);
     await user.type(screen.getByLabelText("Question"), "what is the pressure floor");
     await user.click(runButton());
-    await screen.findByText(/Discharge pressure floor is 250 kPa/);
+    await screen.findByText(/The discharge pressure floor is 250 kPa/);
     first.unmount();
 
     render(<AnalysisModeScreen />);
-    expect(screen.getByText(/Discharge pressure floor is 250 kPa/)).toBeInTheDocument();
+    expect(screen.getByText(/The discharge pressure floor is 250 kPa/)).toBeInTheDocument();
   });
 });
 
