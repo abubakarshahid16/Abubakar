@@ -151,7 +151,8 @@ export function WorkspaceLanding({
   const shownRows = signRows.filter((row) => matchesName(row.filename, query));
   const shownItems = allItems.filter((item) => matchesName(item.filename, query));
   // the page's own order: what the contractor sent, the other reviewed papers, the rest folded; a search looks through all of them at once
-  const groups = NEW_LOOK && !query.trim() && only === null ? groupsOf(signRows, (id) => startFailureOf(id) !== null) : null;
+  // until the papers are read nobody knows which reviews are submittals: then one list, and no group says so
+  const groups = NEW_LOOK && !documentsLoading && !documentsFailed && !query.trim() && only === null ? groupsOf(signRows, (id) => startFailureOf(id) !== null) : null;
   const limitOf = (id: LandingGroupId) => limits[id] ?? LANDING_PAGE;
   const pageRows = groups ? groups.flatMap((g) => g.rows.slice(0, limitOf(g.id))) : shownRows.slice(0, limit);
   const pageItems = shownItems.slice(0, limit);
@@ -247,7 +248,7 @@ export function WorkspaceLanding({
 
       <section aria-labelledby="landing-list-title" className="space-y-3 pb-20" data-testid="landing-list">
         <h2 id="landing-list-title" className="text-lg font-semibold text-slateish-100">
-          {showAll ? "All reviews" : (unsigned || only) && !listLoading ? listTitle(only, unsigned, signRows.length) : NEW_LOOK && groups ? "Reviews" : "Your submittals"}
+          {showAll ? "All reviews" : (unsigned || only) && !listLoading ? listTitle(only, unsigned, signRows.length) : NEW_LOOK ? "Reviews" : "Your submittals"}
         </h2>
         {(unsigned || only) && !showAll && !listLoading && (
           <p className="text-sm text-slateish-300" data-testid="landing-unsigned">
@@ -305,7 +306,7 @@ export function WorkspaceLanding({
                   if ((g.id === "reviewed" || unsigned) && g.rows.length === 0) return null;
                   return (
                     <section key={g.id} aria-labelledby={`landing-${g.id}`} className="space-y-3" data-testid={`landing-${g.id}`}>
-                      <h3 id={`landing-${g.id}`} className="font-semibold text-slateish-100">{g.id === "submittals" ? "Submittals from contractors" : "Other papers with a review"} ({count})</h3>
+                      <h3 id={`landing-${g.id}`} className="font-semibold text-slateish-100">{g.id === "submittals" ? "Submittals from contractors" : "Reviews of other papers, not marked as a contractor's submittal"} ({count})</h3>
                       {g.rows.length > 0 ? groupBody(g.id, g.rows) : <p className="text-sm text-slateish-300">No contractor has sent a paper for review yet.</p>}
                     </section>
                   );

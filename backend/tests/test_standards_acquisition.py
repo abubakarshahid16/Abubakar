@@ -149,3 +149,10 @@ def test_no_provenance_recorded_reads_null_not_company(monkeypatch):
     std = _doc("std_610", "API-610.pdf", "COMPANY_STANDARD", document_number=STANDARD_ID)
     _signed_in(monkeypatch, [std])
     assert TestClient(app).get(f"/api/standards/{std}/provenance").json() == {"provenance": None}
+
+
+@pytest.mark.parametrize(("name", "words"), [("EN 99999", "European Committee"), ("BS EN 99999", "British"), ("AWS X9.9", "Welding"), ("ENTRY 5", None)])
+def test_a_known_body_is_named_without_an_address(name, words):
+    got = acq.where_to_obtain(name)
+    assert got["url"] is None
+    assert (words in got["publisher"]) if words else got["publisher"] is None

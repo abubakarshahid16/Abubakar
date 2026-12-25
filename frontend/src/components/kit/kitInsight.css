@@ -183,7 +183,7 @@
   & .kit-record-wrap { overflow-x: auto; container-type: inline-size; padding: 4px 8px 6px; border-radius: 16px; background: var(--kit-card); box-shadow: var(--kit-card-edge); }
   & .kit-record-table { font-size: var(--size-list); }
   & .kit-record-table th { padding: 8px 8px; background: none; position: static; white-space: nowrap; border-bottom: 1px solid var(--color-ink-500); font-size: var(--size-note); font-weight: 500; color: var(--color-slateish-300); }
-  & .kit-record-table td { padding: 7px 8px 8px; vertical-align: top; line-height: 1.45; border-bottom: 1px solid var(--color-ink-700); font-variant-numeric: tabular-nums; }
+  & .kit-record-table td { padding: 7px 8px 8px; overflow-wrap: break-word; vertical-align: top; line-height: 1.45; border-bottom: 1px solid var(--color-ink-700); font-variant-numeric: tabular-nums; }
   & .kit-record-table tbody tr:nth-child(even) td { background: none; }
   & .kit-record-table tbody tr { cursor: pointer; }
   & .kit-record-table tbody tr:hover td { background: color-mix(in oklab, var(--kit-act) 9%, var(--kit-card)); }
@@ -239,31 +239,27 @@
 
   & .kit-record-open__tight { display: none; }
   @container (width < 40rem) { /* the title keeps its room: the revision moves into the line under it */
-    & .kit-record-table th:nth-child(1) { width: 58%; }
-    & .kit-record-table th:nth-child(2) { width: 22%; }
+    & .kit-record-table th:nth-child(1) { width: 54%; }
+    & .kit-record-table th:nth-child(2) { width: 27%; }
     & .kit-record-table :is(th, td):nth-child(3) { display: none; }
     & .kit-record-table td:nth-child(4) { white-space: normal; }
     & .kit-record-open__tight { display: inline; }
   }
-  @media (width < 80rem) {
+  @container app-page (width < 58rem) {
     /* no room for three columns: the note stands under its text */
     & .kit-reason__rows > li:has(.kit-reason__name) { grid-template-columns: 104px minmax(0, 1fr); }
     & .kit-desk { grid-template-columns: minmax(0, 1fr) minmax(300px, 0.72fr); gap: 20px; }
   }
-  @media (width < 72rem) { /* the list and the record no longer fit side by side; RegisterDesk's `wide` says the same width */
+  @container app-page (width < 50rem) { /* the list and the record no longer fit side by side; RegisterDesk's `wide` says the same width */
     & .kit-desk { display: flex; flex-direction: column; align-items: stretch; }
     & .kit-desk__record { position: static; max-height: none; order: -1; }
   }
-  @media (width >= 72rem) and (width < 98.75rem) { /* the same while the assistant stands beside the page */
-    :root[data-assistant="open"] & .kit-desk { display: flex; flex-direction: column; align-items: stretch; }
-    :root[data-assistant="open"] & .kit-desk__record { position: static; max-height: none; order: -1; }
-  }
-  @media (width < 64rem) {
+  @container app-page (width < 42rem) {
     & .kit-needs { display: flex; flex-direction: column; gap: 6px; }
     & .kit-needs__list { display: contents; }
     & .kit-needs__why { margin-bottom: 8px; padding: 20px; }
   }
-  @media (width < 40rem) {
+  @container app-page (width < 32rem) {
     /* the types stand in one row that moves sideways, so the papers begin on the first screen */
     & .kit-chip-groups { flex-wrap: nowrap; margin-inline: calc(-1 * var(--kit-gutter)); padding: 5px var(--kit-gutter); overflow-x: auto; scrollbar-width: none; }
     & .kit-chip-groups > *, & .kit-chip-group > * { flex: none; white-space: nowrap; }

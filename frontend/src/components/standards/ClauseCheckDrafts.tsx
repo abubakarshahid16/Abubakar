@@ -17,6 +17,7 @@ import { NEW_LOOK } from "../../look";
 import { useCallback, useEffect, useState } from "react";
 
 import { api } from "../../api/client";
+import { Button } from "../kit/Kit";
 import { ErrorState, Spinner } from "../states";
 import type { ApiError, ClauseCheckDraft } from "../../types/api";
 
@@ -84,21 +85,13 @@ export function ClauseCheckDrafts({ isAdmin = false }: { isAdmin?: boolean }) {
                 <span className="font-medium">Suggested check: {limitText(d)}</span>
                 {d.condition ? <span> - only {d.condition}</span> : null}
               </p>
-              <p className="opacity-70">
-                Clause {d.clause ?? "number not found"}{d.page != null ? `, page ${d.page}` : ""}:
-                {" "}{d.source_text}
-              </p>
-              <p className="opacity-70">Based on these words: &ldquo;{d.quote}&rdquo;</p>
+              <p className="opacity-70">Clause {d.clause ?? "number not found"}{d.page != null ? `, page ${d.page}` : ""}</p>
+              <p className="opacity-70">{d.source_text}</p>
+              {(d.source_text ?? "").includes(d.quote) ? null : <p className="opacity-70">Based on these words: &ldquo;{d.quote}&rdquo;</p>}
               {isAdmin && (
                 <div className="mt-1 flex gap-2">
-                  <button type="button" disabled={busy === d.id}
-                          onClick={() => void decide(d.id, "accept")}>
-                    Accept as a requirement
-                  </button>
-                  <button type="button" disabled={busy === d.id}
-                          onClick={() => void decide(d.id, "reject")}>
-                    Reject
-                  </button>
+                  <Button size="sm" disabled={busy === d.id} onClick={() => void decide(d.id, "accept")}>Accept as a requirement</Button>
+                  <Button size="sm" disabled={busy === d.id} onClick={() => void decide(d.id, "reject")}>Reject</Button>
                 </div>
               )}
             </li>

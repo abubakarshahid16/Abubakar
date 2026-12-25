@@ -16,7 +16,10 @@ export function SideBySideViewer({ ask, onClose }: { ask: SideAsk; onClose: () =
   return createPortal(
     <Drawer title="Side by side" subtitle="The page cited, with its words boxed, beside the rule book's clause" size="wide" onClose={onClose}>
       {/* a new reference is a new view: nothing of the last one's pages is kept */}
-      <SideBySideEvidence key={JSON.stringify(refs)} refs={refs} />
+      {/* it stands outside `main`: its own width is the room its two columns are chosen by (`lg:`, index.css) */}
+      <div className="app-page">
+        <SideBySideEvidence key={JSON.stringify(refs)} refs={refs} />
+      </div>
     </Drawer>,
     document.body,
   );

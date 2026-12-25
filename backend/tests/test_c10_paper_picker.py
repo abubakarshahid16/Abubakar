@@ -72,7 +72,7 @@ def test_every_paper_is_in_exactly_one_of_the_five_groups():
     assert got["Submittals"] == ["s"]
     assert sorted(got["Contracts and Specifications"]) == ["c", "sp"]
     assert sorted(got["Drawings"]) == ["dt", "dw"]
-    assert sorted(got["Correspondence"]) == ["lt", "tm"]
+    assert sorted(got["Letters and messages"]) == ["lt", "tm"]
     assert sorted(got["Other"]) == ["none", "ot"]
     # every count equals its list, and the total equals every paper held
     assert all(g["count"] == len(g["items"]) for g in body["groups"])
@@ -85,7 +85,7 @@ def test_a_drawing_or_a_letter_inside_a_contract_package_is_still_a_drawing_or_a
     _doc("cl", role="CONTRACT_DOCUMENT", kind="letter")
     _doc("sd", role="CONTRACTOR_SUBMITTAL", kind="drawing")  # a contractor submittal stays a Submittal
     got = _names(TestClient(app).get("/api/reviews/paper-picker").json())
-    assert got["Drawings"] == ["cd"] and got["Correspondence"] == ["cl"] and got["Submittals"] == ["sd"]
+    assert got["Drawings"] == ["cd"] and got["Letters and messages"] == ["cl"] and got["Submittals"] == ["sd"]
 
 
 def test_there_is_no_cap():
@@ -138,14 +138,14 @@ def test_an_unknown_parameter_is_refused():
 
 def test_a_technical_query_paper_is_correspondence_and_a_register_typed_contract_is_a_contract():
     """The picker reads the one kind home (`document_register_list.kinds`), so a paper the register typed as a technical query, CFC or IQ
-    is Correspondence, and one typed as a contract is in Contracts, whatever the sorter's own kind says (or says nothing)."""
+    is in Letters and messages, and one typed as a contract is in Contracts, whatever the sorter's own kind says (or says nothing)."""
     _doc("q1", register_kind="tq")
     _doc("q2", register_kind="cfc")
     _doc("q3", register_kind="iq")
     _doc("k1", register_kind="contract")
     _doc("x1")
     got = _names(TestClient(app).get("/api/reviews/paper-picker").json())
-    assert sorted(got["Correspondence"]) == ["q1", "q2", "q3"]
+    assert sorted(got["Letters and messages"]) == ["q1", "q2", "q3"]
     assert got["Contracts and Specifications"] == ["k1"]
     assert got["Other"] == ["x1"]
 
@@ -158,7 +158,7 @@ def test_the_kind_groups_never_show_a_paper_the_caller_may_not_open(monkeypatch)
     access.set_user_resolver(lambda req: "u1")
     body = TestClient(app).get("/api/reviews/paper-picker").json()
     got = _names(body)
-    assert got["Correspondence"] == ["mine"]  # positive first
+    assert got["Letters and messages"] == ["mine"]  # positive first
     assert "theirs" not in [i for ids in got.values() for i in ids]
     assert body["total"] == 1
 

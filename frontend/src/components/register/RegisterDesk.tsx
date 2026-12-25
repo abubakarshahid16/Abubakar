@@ -6,8 +6,9 @@
  *
  * `onAvailable(false)` when the server has no register: the page then shows its earlier list.
  */
-import { useCallback, useEffect, useRef, useState, type ReactNode, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
+import { useRoomAtLeast } from "../../room";
 import { REGISTER_NEEDS, registerPage, registerRecord, type RegisterNeedId, type RegisterPage, type RegisterRow, type RegisterSort } from "../../api/register";
 import { formatDay } from "../../format/when";
 import { IDLE_MS, tabHidden } from "../../hooks/usePoll";
@@ -50,15 +51,8 @@ export function searchOf(v: View): string {
   return s ? `?${s}` : "";
 }
 
-/** On a narrow window the record stands above the list, so nothing is chosen until a person chooses. */
-const wide = () => typeof window.matchMedia !== "function"
-  || window.matchMedia(document.documentElement.getAttribute("data-assistant") === "open" ? "(min-width: 98.75rem)" : "(min-width: 72rem)").matches; // the open assistant takes 26rem
-/** The assistant's panel was opened or closed: the room for the record beside the list changed. */
-function onPanel(changed: () => void): () => void {
-  const watch = new MutationObserver(changed);
-  watch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-assistant"] });
-  return () => watch.disconnect();
-}
+/** With less room (50rem, the same width as in kitInsight.css) the record stands above the list, so nothing is chosen until a person chooses. */
+const BESIDE = 50;
 
 export interface RegisterDeskProps {
   /** The address's own query ("?needs=role"), read when the page opens. */
@@ -151,7 +145,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
   const loading = shown === "desk" && answered !== null && answered !== asking && !failed;
   const rows = page?.rows ?? [];
   const first = rows.some((r) => r.document_id === held) ? held : rows[0]?.document_id ?? null;
-  const beside = useSyncExternalStore(onPanel, wide);
+  const beside = useRoomAtLeast(BESIDE);
   const chosenId = open ?? (beside ? first : null);
   const folded = useFolded(rows, { all: need !== null, chosen: chosenId });
   if (held !== first) setHeld(first); // during the draw, not after it: a newer paper can arrive before an effect has run
