@@ -213,8 +213,8 @@ def _answered(card: dict[str, Any]) -> list[str]:
 #: One printed amount with its currency before or after it. Another currency or a range is refused. No pattern knows every way
 #: to print an amount (three reviews, 25 Dec 2026), so the screen says that the AI read it there, never that code vouches for it.
 _COIN = r"(?:US\s?\$|USD|\$|SAR|SR|KWD|KD|EUR|€)"
-_FIGURE = rf"(?:\d{{1,3}}(?:,\d{{3}})+|\d+)(?:\.\d+)?(?![.,]?\d)(?:[\s-]*(?:thousand|[mbt]r?illions?|mn|mm|m|k|bn|tn|lakh|crore)\b)?(?!\s*(?:-|\u2013|to\b)?\s*(?:{_COIN}\s?)?\d)(?![a-z%])"
-_AMOUNT = re.compile(rf"(?<!\w)(?<!\d ){_COIN}\s?{_FIGURE}|(?<![\w.,])(?<!\d )(?<!to ){_FIGURE}\s?{_COIN}(?!\w)", re.I)
+_FIGURE = rf"(?:\d{{1,3}}(?:,\d{{3}})+|\d+)(?:\.\d+)?(?![.,]?\d)(?:[\s-]*(?:thousand|[mbt]r?illions?|mn|mm|m|k|bn|tn|lakh|crore)\b)?(?![ ]*(?:-|\u2013|to\b)?[ ]*(?:{_COIN}\s?)?\d)(?![a-z%])"
+_AMOUNT = re.compile(rf"(?<!\w){_COIN}\s?{_FIGURE}|(?<![\w.,])(?<!\d )(?<!\d to ){_FIGURE}\s?{_COIN}(?!\w)", re.I)
 _SAME_COIN = {"US$": "USD", "$": "USD", "SR": "SAR", "KD": "KWD", "€": "EUR"}
 _SAME_WORD = {"mn": "million", "mm": "million", "m": "million", "k": "thousand", "bn": "billion", "tn": "trillion"}
 

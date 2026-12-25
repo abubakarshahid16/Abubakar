@@ -259,7 +259,7 @@ def test_t10_what_a_card_is_about_for_kjo_and_a_sum_only_when_proven(monkeypatch
 
 
 @pytest.mark.parametrize(("said", "printed", "shown"), [
-    ("US$ 500", "The sum is USD 500.00.", True), ("USD 1,500", "It pays 1500 US$ once.", True), ("$2.5 million", "at most US$ 2.5 million", True), ("EUR 5 mn", "EUR 5 millions", True),
+    ("US$ 500", "The sum is USD 500.00.", True), ("USD 1,500", "It pays 1500 US$ once.", True), ("$2.5 million", "at most US$ 2.5 million", True), ("EUR 5 mn", "EUR 5 millions", True), ("500 USD", "limited to 500 USD", True), ("US$ 500", "from day 5 US$ 500\n2. Next", True),
     ("US$ 5 million", "US$ 5", False), ("US$ 50", "US$ 500", False), ("SAR 500", "US$ 500", False), ("US$ 500", "within 500 days", False), ("AED 500", "AED 500", False), ("GBP 500", "JPY 500", False),
     ("USD 5", "USD 5 trillion", False), ("USD 5", "USD 5 MM", False), ("EUR 1,5 million", "EUR 15 million", False), ("USD 100 per day, capped at 10%", "USD 100", False), ("30 days", "30 days", False),
     ("USD 5", "USD 5 to 10 million", False), ("USD 5", "USD 5 to USD 10", False), ("10 USD", "5 to 10 USD", False), ("USD 5", "USD 5-million", False), ("USD 5", "USD 5 000 000", False), ("500 USD", "2 500 USD", False), ("a large amount", "a large amount", False), (None, "US$ 5", False),

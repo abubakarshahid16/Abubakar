@@ -277,7 +277,7 @@ describe("BookTable", () => {
     hidden_books: 2,
     note: null,
     books: [
-      { rule_book: "Book A", in_review: true, method: "as the AI read it in the paper", stored_rules: 40, asked: 3, left_out: { "needs a human": 2, "needs another paper": 1 } },
+      { rule_book: "Book A", in_review: true, method: "named in the paper", stored_rules: 40, asked: 3, left_out: { "needs a human": 2, "needs another paper": 1 } },
       { rule_book: "Book Z", in_review: false, method: "similar text only: a reason to look, not evidence that it governs", stored_rules: 9, asked: 0, left_out: {} },
     ],
   };
@@ -285,7 +285,7 @@ describe("BookTable", () => {
     render(<RulesUsedView data={data({ book_table: table })} />);
     const t = screen.getByRole("table", { name: "Rule books that were candidates for this review" });
     const row = within(t).getByText("Book A").closest("tr")!;
-    expect(within(row).getAllByRole("cell").map((c) => c.textContent)).toEqual(["Book A", "as the AI read it in the paper", "40", "3", "needs a human 2, needs another paper 1"]);
+    expect(within(row).getAllByRole("cell").map((c) => c.textContent)).toEqual(["Book A", "named in the paper", "40", "3", "needs a human 2, needs another paper 1"]);
     expect(screen.getByTestId("book-table-boundary")).toHaveTextContent("Counted over: rule books in the library the person viewing this may read");
     expect(screen.getByTestId("book-table-count")).toHaveTextContent("1 book were candidates; 1 were considered and not included.");
     expect(screen.getByTestId("book-table-out")).toHaveTextContent("Book Z: not included. similar text only");
