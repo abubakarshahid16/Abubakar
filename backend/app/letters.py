@@ -168,8 +168,9 @@ def for_register(conn, ids: set[str]) -> dict[str, dict[str, tuple[str, str]]]:
     if not ids or not _tables(conn):
         return {}
     out = {}
-    for r in conn.execute("SELECT document_id, facts FROM letter_files WHERE is_letter = 1"):
-        if r["document_id"] not in ids:
+    series = {_parts(x)[0] for x in _told(conn, _log_lines(conn))}
+    for r in conn.execute("SELECT document_id, letter, facts FROM letter_files WHERE facts IS NOT NULL"):
+        if r["document_id"] not in ids or _parts(r["letter"])[0] not in series:
             continue
         said = json.loads(r["facts"])
         dated = None if said["date_doubt"] else said["dated"]
@@ -412,6 +413,23 @@ def _due(facts: dict, line: dict) -> tuple[str | None, str | None]:
     return (line["due"], "your log") if line.get("due") else (None, None)
 
 
+def _log_lines(conn) -> dict[str, dict]:
+    return {
+        r["letter"]: json.loads(r["facts"])
+        for r in conn.execute("SELECT letter, facts FROM letter_log")
+        if _of_the_project(r["letter"])
+    }
+
+
+def _told(conn, log: dict[str, dict]) -> set[str]:
+    """The numbers known to be letters: one that reads as a letter, the log, an e-mail, or a person says so."""
+    told = {r["letter"] for r in conn.execute("SELECT letter FROM letter_files WHERE is_letter=1")}
+    told |= {r["letter"] for r in conn.execute("SELECT letter FROM letter_mail")} | set(log)
+    told |= {key(n) for line in log.values() for n in (*line["replies"], *line["answers"])}
+    told |= {x for r in conn.execute("SELECT reply, letter FROM letter_links WHERE state=?", (CONFIRMED,)) for x in (r["reply"], r["letter"])}
+    return {x for x in told if _of_the_project(x)}
+
+
 def _read_all(conn, scope: access.AccessScope):
     """Everything the project holds, whoever asks: where a letter stands is one truth for all. Beside it, which letters the caller may see
     (`seen`), and which files. Only `overview` turns this into what is shown."""
@@ -426,16 +444,9 @@ def _read_all(conn, scope: access.AccessScope):
         )
         if _of_the_project(r["letter"])
     ]
-    log = {
-        r["letter"]: json.loads(r["facts"])
-        for r in conn.execute("SELECT letter, facts FROM letter_log")
-        if _of_the_project(r["letter"])
-    }
-    # which series are the project's letters: said by a letter that reads as one, the log, an e-mail, or a person
-    told = {r["letter"] for r, _ in rows if r["is_letter"]} | set(log) | set(_mails(conn))
-    told |= {key(n) for line in log.values() for n in (*line["replies"], *line["answers"])}
-    told |= {x for r in conn.execute("SELECT reply, letter FROM letter_links WHERE state=?", (CONFIRMED,)) for x in (r["reply"], r["letter"])}
-    series = {_parts(x)[0] for x in told if _of_the_project(x)}
+    log = _log_lines(conn)
+    told = _told(conn, log)
+    series = {_parts(x)[0] for x in told}
     # the caller's own files first; of two copies of a letter the one with a page of its own stands in front at the end
     for r, mine in sorted(
         rows, key=lambda x: (not x[1], scope.may_read(x[0]["document_id"]))

@@ -662,6 +662,9 @@ def test_a_poor_scan_of_a_known_series_keeps_what_could_be_read(printed):
     letters.read_files()
     row = _row(A + "15")
     assert (row["days_late"], row["unread"], bool(row["subject"])) == (6, False, True)
+    with db.connect() as conn:  # and the Documents page says the same
+        shown = letters.for_register(conn, {"d1"})["d1"]
+    assert (shown["number"][0], shown["title"][0]) == (row["reference"], row["subject"])
 
 
 @pytest.mark.parametrize("status", ["ready", "extracting"])
