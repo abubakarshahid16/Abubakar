@@ -49,6 +49,8 @@ it("says what is new since the last visit, in Saudi time, and how much more stan
   rerender(<SinceLast brief={brief} before="2026-03-10T08:00:00Z" onOpen={() => undefined} />);
   expect(screen.getByRole("region", { name: "New since the last visit at 11:00:" })).toHaveTextContent("A new reply was written for TQ-0001.");
   rerender(<SinceLast brief={brief} before="2026-03-10T09:00:00Z" onOpen={() => undefined} />);
+  expect(screen.getByRole("region", { name: "Nothing since the last visit at 12:00. Earlier changes stand further down." })).toBeInTheDocument();
+  rerender(<SinceLast brief={{ ...brief, changes: [] }} before="2026-03-10T09:00:00Z" onOpen={() => undefined} />);
   expect(screen.getByRole("region", { name: "Nothing new since the last visit at 12:00." })).toBeInTheDocument();
 });
 

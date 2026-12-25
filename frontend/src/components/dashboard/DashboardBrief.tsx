@@ -28,7 +28,7 @@ import { NewsPart } from "./NewsPart";
 import { lateness } from "./standingWords";
 import { TodayPart } from "./TodayPart";
 import { openItem, shortDay } from "./workTargets";
-import { busyWeeks, weeksWords } from "./workWords";
+import { busyWeeks, quickest, weeksWords } from "./workWords";
 import { NamedMost, Trend, WhoHasIt } from "./WhoAndWhy";
 import { familyOf } from "../register/typeFamily";
 import {
@@ -93,7 +93,7 @@ export function DashboardBrief({ delivery, isAdmin, onRetry, onOpen, actions }: 
       <>
         <ManagerBand work={work} today={brief.today} onOpen={onOpen} eyebrow={readAt(brief)} note={isAdmin ? undefined : OWN_FIGURES}><SinceLast brief={brief} before={before} onOpen={onOpen} /></ManagerBand>
         <div className="kit-manager">
-          <TodayPart day={brief.today} actions={actions} lead={money.lead} onOpen={onOpen} counted={(buttons, lead) => <DecisionPart actions={buttons} lead={lead} work={work} today={brief.today} people={people} onName={setNaming} onOpen={onOpen} />} />
+          <TodayPart day={brief.today} actions={actions} lead={money.lead} waiting={money.waiting} quick={quickest(work)} onOpen={onOpen} counted={(buttons, lead) => <DecisionPart actions={buttons} lead={lead} work={work} today={brief.today} people={people} onName={setNaming} onOpen={onOpen} />} />
           <MoneyPart part={money} />
           <PagePart id="progress-title" title="Progress, and what comes next">
             <Pair>
@@ -147,8 +147,8 @@ const ROWS_SHOWN = 5;
 function Changed({ brief, onOpen }: { brief: Brief; onOpen: (to: Target) => void }) {
   const rows = groupChanges(brief.changes, saudiDay).slice(0, ROWS_SHOWN);
   return (
-    <Insight testId="changes" title="What changed since yesterday">
-      {rows.length === 0 ? <Small>Nothing new since yesterday.</Small> : <Feed rows={rows.map((c) => ({ key: c.key, when: changedAt(c.at, brief.today), text: c.query_id ? <OpenButton onClick={() => onOpen({ view: "technicalQueries", id: c.query_id! })}>{c.words}</OpenButton> : c.words }))} />}
+    <Insight testId="changes" title="What changed yesterday and today">
+      {rows.length === 0 ? <Small>Nothing yesterday or today.</Small> : <Feed rows={rows.map((c) => ({ key: c.key, when: changedAt(c.at, brief.today), text: c.query_id ? <OpenButton onClick={() => onOpen({ view: "technicalQueries", id: c.query_id! })}>{c.words}</OpenButton> : c.words }))} />}
     </Insight>
   );
 }
@@ -282,7 +282,7 @@ function Findings({ brief, missing, onOpen, library = [], who }: { brief: Brief;
         {spread ? <Insight testId="added" title={addedTitle(d.added)} note={`Papers added each day, the last ${d.added.length} days: ${d.added.reduce((s, x) => s + x.count, 0).toLocaleString("en-US")} in all.`}>
           <DayBars label="Papers added each day" days={d.added.map((x, i) => ({ key: x.day, name: String(dayParts(x.day).date), value: x.count, strong: i >= d.added.length - 2 }))} />
         </Insight> : null}
-        {brief.work ? null : <Insight testId="changes" title="What changed since yesterday">
+        {brief.work ? null : <Insight testId="changes" title="What changed yesterday and today">
           {changes.length === 0 ? <Small>No new paper, correction, question or reply since yesterday.</Small> : (
             <Feed rows={changes.slice(0, CHANGES).map((c, i) => ({
               key: `${c.what}-${c.query_id ?? ""}-${c.at}-${i}`, when: changedAt(c.at, brief.today),

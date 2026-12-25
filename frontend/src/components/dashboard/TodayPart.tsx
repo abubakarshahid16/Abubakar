@@ -13,6 +13,8 @@ import type { Target } from "./needsYou";
 import { longDay } from "./workTargets";
 
 const ASK_AGAIN = 5_000;
+/** The first answer is waited for before anything is drawn in its place, but not for ever. */
+const FIRST_LOOK = 10_000;
 const TRIES = 120; // ten minutes: a reading takes about two
 const time = (iso: string) => formatSaudi(iso).split(", ")[1] ?? "";
 
@@ -22,7 +24,14 @@ export function useReading(readToday: Read, startToday: Read, /** Wait with the 
   const [today, setToday] = useState<Today | null>(null);
   const [lost, setLost] = useState(false);
   const [asked, setAsked] = useState(0);
-  useEffect(() => { if (!on) return undefined; let here = true; void readToday().then((r) => { if (here && r.ok) setToday(r.data); }); return () => { here = false; }; }, [readToday, on]);
+  const [looked, setLooked] = useState(false);
+  useEffect(() => {
+    if (!on) return undefined;
+    let here = true;
+    const enough = setTimeout(() => setLooked(true), FIRST_LOOK);
+    void readToday().then((r) => { if (!here) return; if (r.ok) setToday(r.data); setLooked(true); });
+    return () => { here = false; clearTimeout(enough); };
+  }, [readToday, on]);
   const running = today?.state === "running" && asked < TRIES;
   useEffect(() => {
     if (!running) return undefined;
@@ -38,7 +47,7 @@ export function useReading(readToday: Read, startToday: Read, /** Wait with the 
     if (now.ok) setToday(now.data);
     setLost(!(now.ok && now.data.state === "running"));
   }, [readToday, startToday]);
-  return { today: today?.allowed ? today : null, lost: lost || (today?.state === "running" && !running), start };
+  return { today: today?.allowed ? today : null, /** Nothing is known yet: what is drawn now would change under the reader\u2019s hand. */ waiting: !looked, lost: lost || (today?.state === "running" && !running), start };
 }
 
 /** What Claude says of it as a whole; what speaks against it is never folded away. */
@@ -73,8 +82,10 @@ export function ReadingAsk({ reading: { today: t, lost, start }, again, question
 }
 
 /** `counted` draws the things to do from the counts; the page's own buttons stand in the heading that is shown. */
-export function TodayPart({ day, actions, lead, counted, onOpen }: { day: string; /** The point about money: it stands first, whatever else is decided today. */ lead?: Decision; actions?: ReactNode; counted: (actions?: ReactNode, lead?: Decision) => ReactNode; onOpen: (to: Target) => void }) {
+export function TodayPart({ day, actions, lead, waiting, quick, counted, onOpen }: { day: string; /** The point about money is still being read. */ waiting?: boolean; /** What is quickest to clear, for the line over the counted things. */ quick?: string; /** The point about money: it stands first, whatever else is decided today. */ lead?: Decision; actions?: ReactNode; counted: (actions?: ReactNode, lead?: Decision) => ReactNode; onOpen: (to: Target) => void }) {
   const reading = useReading(readToday, startToday), t = reading.today;
+  // the counted cards first and the AI's in their place a moment later: a press could meet another card than the one it was meant for
+  if (reading.waiting || waiting) return <Decisions id="today-title" title="What to decide today" aside={actions} decisions={[]}><p className="kit-decide__wait">Reading what is to be decided.</p></Decisions>;
   if (!t) return <>{counted(actions, lead)}</>;
   // read today, or looked at again today with nothing new; after a reading that failed, the last good one stands with its date
   const of = t.made_at ? saudiDay(t.made_at) ?? "" : "", again = !!t.looked_at && saudiDay(t.looked_at) === day;
@@ -93,7 +104,7 @@ export function TodayPart({ day, actions, lead, counted, onOpen }: { day: string
       </Decisions>
       {state}
       {more.length > 0 ? <Fold title={`Also from the AI\u2019s reading: ${more[0]!.title}`} testId="today-more"><Decisions id="today-more-title" title="One more point" decisions={more} /></Fold> : null}
-      <Fold title="Things to do, from the counts" testId="counted-fold">{counted()}</Fold>
+      <Fold title={`Things to do, from the counts${quick ? `. Quickest to clear: ${quick}` : ""}`} testId="counted-fold">{counted()}</Fold>
     </div>
   );
 }

@@ -192,7 +192,7 @@ export function StandardsView({ isAdmin = false, missingFirst = false }: { isAdm
     return (
       <>
         <Band titleId="standards-title" title="Standards Library" lead={<span data-testid="standards-summary">Find a standard by its number or subject, then open it to read what it asks for.</span>}>
-          {load.standards.length > 0 ? <BandSearch id="standards-find" label="Search the standards library" value={query} placeholder="For example: fire pumps, coating, or a number" onChange={setQuery} /> : null}
+          {load.standards.length > 0 ? <BandSearch id="standards-find" label="Search the standards library" value={query} placeholder="For example: pressure vessels, coating, or a number" onChange={setQuery} /> : null}
         </Band>
         <div className="kit-manager">
           <div ref={place} className="flex flex-col gap-4">

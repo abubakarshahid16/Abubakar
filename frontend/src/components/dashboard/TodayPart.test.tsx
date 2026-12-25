@@ -133,3 +133,25 @@ it("beside the AI's own points the one about money stands first, three at most, 
   expect(screen.getByTestId("today-more")).toHaveTextContent("Three");
   expect(screen.getByTestId("counted-fold")).not.toHaveTextContent("Widget letter"); // once on the page
 });
+
+it("nothing is drawn that would change under the reader's hand: neither the counted cards nor the AI's before both readings are known", async () => {
+  serve({});
+  const page = (waiting: boolean) => <TodayPart day="2026-03-10" waiting={waiting} quick="sign two letters" actions={<i>buttons</i>} counted={() => <div>counted</div>} onOpen={vi.fn()} />;
+  const { rerender } = render(page(true));
+  expect(screen.getByText("Reading what is to be decided.")).toBeVisible();
+  expect(screen.getByText("buttons")).toBeVisible();
+  await settle(); // the day's reading is here, the point about money not yet
+  expect(screen.queryByText("counted")).toBeNull();
+  expect(screen.queryByText("The limit is missing")).toBeNull();
+  rerender(page(false));
+  expect(screen.getByText("The limit is missing")).toBeVisible();
+  expect(screen.getByText("Things to do, from the counts. Quickest to clear: sign two letters")).toBeVisible();
+});
+
+it("a server that does not answer keeps nobody waiting: the counted things stand after ten seconds", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("fetch", vi.fn(() => new Promise(() => undefined))); show();
+  expect(screen.queryByText("counted")).toBeNull();
+  await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+  expect(screen.getByText("counted")).toBeVisible();
+});

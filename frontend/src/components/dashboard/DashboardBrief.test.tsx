@@ -218,7 +218,7 @@ describe("the page", () => {
     fireEvent.click(within(doors).getByText("Show every step of every kind of work"));
     const board = within(doors).getByRole("region", { name: "Every step of every kind of work" });
     expect(within(board).getByText("14 kept, answers not recorded")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "What changed since yesterday" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "What changed yesterday and today" })).toBeInTheDocument();
     const days = screen.getByRole("list", { name: "Open questions by deadline" });
     expect(within(days).queryByRole("button", { name: /late/ })).toBeNull(); // what is late is said once, above
     fireEvent.click(screen.getByRole("button", { name: /143 library papers carry the mark/ }));

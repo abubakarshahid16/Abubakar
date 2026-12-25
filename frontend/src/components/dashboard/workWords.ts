@@ -52,6 +52,9 @@ const answers = (k: WorkKind) => {
   const written = k.answer_written ?? 0, past = lettersPast(k);
   return [k.answer_wanted > 0 ? `${n(k.answer_wanted)} ${one(k.answer_wanted, "needs", "need")} a reply` : "", written > 0 ? `${n(written)} ${one(written, "has", "have")} a written reply that is not sent` : "", past > 0 ? `${n(past)} late` : ""].filter(Boolean).join(", ") || "none needs a reply";
 };
+/** The letters whose reply is written and only waits to go out: the quickest thing to clear. */
+const writtenWords = (c: number) => `sign and send the written replies to ${n(c)} ${one(c, "letter", "letters")}`;
+export const quickest = (work: Work) => { const c = total(work, (k) => k.answer_written ?? 0); return c > 0 ? writtenWords(c) : undefined; };
 /** The one thing worth knowing about a kind before its list is opened. */
 export function doorWords(k: WorkKind): string {
   if (k.total === 0) return "none here yet";
@@ -128,14 +131,20 @@ export function firstThings(work: Work, today: string, day: (iso: string) => str
     });
   }
   // letters are not counted by steps, only by who still waits for our answer; late ones stand before what is only due
-  const letters = kinds.find((k) => (k.answer_wanted ?? 0) > 0), lettersLate = letters?.answer_late ?? 0;
+  const letters = kinds.find((k) => (k.answer_wanted ?? 0) + (k.answer_written ?? 0) > 0), lettersLate = letters?.answer_late ?? 0;
   const answerLetters = (k: WorkKind) => {
-    const c = k.answer_wanted ?? 0, ask = `Answer ${n(c)} contractor ${one(c, "letter", "letters")}`;
-    const stake = `The contractor asks for a reply, and the app knows of none.${lettersLate ? ` ${lettersLate === c ? one(c, "Its reply date has", "All their reply dates have") : `For ${n(lettersLate)}, the reply date has`} passed.` : ""}`;
-    out.push({ key: `letters-${k.id}`, kind: k, late: lettersLate > 0, title: ask, ask, stake, why: stake, when: lettersLate ? `${n(lettersLate)} late` : undefined,
-      advice: `${lettersLate && lettersLate < c ? "the late ones first. " : ""}${lettersLate && lettersLate < c ? "What" : "what"} speaks of money or the contract goes to the contract person.`, go: `Open the ${one(c, "letter", "letters")}` });
+    const c = k.answer_wanted ?? 0, w = k.answer_written ?? 0, past = lettersPast(k);
+    if (c === 0) {
+      const send = writtenWords(w), title = `${send[0]!.toUpperCase()}${send.slice(1)}`, waits = `The contractor still waits: ${one(w, "the reply is", "the replies are")} written, but no sending is recorded.`;
+      out.push({ key: `letters-${k.id}`, kind: k, late: past > 0, title, ask: title, stake: waits, why: waits, when: past ? `${n(past)} late` : undefined, advice: "check first which replies went out already.", go: `Open the ${one(w, "letter", "letters")}` });
+      return;
+    }
+    const ask = `Answer ${n(c)} contractor ${one(c, "letter", "letters")}`;
+    const stake = `The contractor asks for a reply, and the app knows of none.${lettersLate ? ` ${lettersLate === c ? one(c, "Its reply date has", "All their reply dates have") : `For ${n(lettersLate)}, the reply date has`} passed.` : ""}${w > 0 ? ` ${n(w)} more ${one(w, "has", "have")} a written reply that is not sent.` : ""}`;
+    out.push({ key: `letters-${k.id}`, kind: k, late: past > 0, title: ask, ask, stake, why: stake, when: past ? `${n(past)} late` : undefined,
+      advice: `${w > 0 ? `${writtenWords(w)} first: that clears the most in the least time. ` : ""}${lettersLate && lettersLate < c ? `${w > 0 ? "Then the" : "the"} late ones${w > 0 ? "" : " first"}. ` : ""}${w > 0 || (lettersLate && lettersLate < c) ? "What" : "what"} speaks of money or the contract goes to the contract person.`, go: `Open the ${one(c, "letter", "letters")}` });
   };
-  if (letters && lettersLate > 0) answerLetters(letters);
+  if (letters && lettersPast(letters) > 0) answerLetters(letters);
   for (const k of kinds.filter((x) => x.soon)) {
     const { engineer, send, app, first } = k.soon!;
     const left = daysBetween(today, first);
@@ -144,7 +153,7 @@ export function firstThings(work: Work, today: string, day: (iso: string) => str
     out.push({ key: `soon-${k.id}`, kind: k, search: filtered(k, "soon"), title: `${n(all)} ${nameOf(k, all)} ${one(all, "is", "are")} due within a week`, why: `${parts.join("; ")}. The first is due ${left === 0 ? "today" : left === 1 ? "tomorrow" : `on ${day(first)}`}.`,
       ask: `${n(all)} ${nameOf(k, all)} ${one(all, "is", "are")} due within a week`, stake: `${parts.join("; ")}.`, when: left === 0 ? "First today" : left === 1 ? "First tomorrow" : `First in ${n(left)} days`, advice: engineer ? !isQuestion(k) ? `name an engineer for the ${one(engineer, "one that waits", "ones that wait")}.` : `have the ${engineer === 1 ? "written one" : `${n(engineer)} written ones`} checked first.` : app ? "finish the ones in work first." : "check which went out. Send the others after an engineer has read them, before their date.", go: `Open the ${n(all)} ${nameOf(k, all)}` });
   }
-  if (letters && lettersLate === 0) answerLetters(letters);
+  if (letters && lettersPast(letters) === 0) answerLetters(letters);
   for (const k of kinds.filter((x) => x.stopped > 0)) {
     out.push({ key: `stopped-${k.id}`, kind: k, title: `See why ${n(k.stopped)} ${nameOf(k, k.stopped)} stopped`, why: `The app could not finish ${one(k.stopped, "it", "them")}. Nothing moves until a person looks.`, search: filtered(k, "stopped"),
       ask: `Why did ${n(k.stopped)} ${nameOf(k, k.stopped)} stop?`, stake: `The app could not finish ${one(k.stopped, "it", "them")}. Nothing moves until a person looks.`, advice: "open each one, then have it written again.", go: k.stopped === 1 ? "See it" : `See the ${n(k.stopped)}` });

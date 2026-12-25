@@ -17,6 +17,7 @@ import { curveOf, daysTitle, dollars, heldName, heldNote, heldUse, lateNote, lat
 import { PaperSign } from "../kit/PaperSign";
 import { familyOf } from "../register/typeFamily";
 import { openPage } from "../openPage";
+import { LETTERS } from "../../routing";
 import type { Target } from "./needsYou";
 import { answeredWords, ReadingAsk, Said, useReading } from "./TodayPart";
 import { longDay } from "./workTargets";
@@ -31,10 +32,18 @@ const Page = ({ at }: { at: TermPage }) => <LinkButton title={at.name} onClick={
 export const firstSentence = (text: string) => /^.+?[.!?](?=\s+[A-Z]|$)/.exec(text)?.[0] ?? text;
 const openWords = (name: string) => { const w = paperWord(name); return /^Letter L-\S+$/.test(w) ? `Open letter ${w.slice(7)}` : /^Letters /.test(w) ? "Open the letters" : "Open the paper"; };
 
-/** One button for the paper or question it is about first; the others as links. */
-function actOn(c: TodayCard, onOpen: Open) {
-  const all = [...c.questions.map((q) => ({ key: q.id, name: q.ref, title: undefined as string | undefined, go: `Open ${q.ref}`, onOpen: () => onOpen({ view: "technicalQueries", id: q.id }) })),
-    ...(c.papers ?? []).map((p) => ({ key: `${p.document_id}-${p.page}`, name: paperWord(p.name, p.page), title: p.name, go: openWords(p.name), onOpen: () => openPage({ documentId: p.document_id, page: p.page, name: p.name, quote: p.quote }) }))];
+/** The letter a text names: "L-74" and "L-00074" are the same one, "SAES-L-100" is a standard. */
+const letterIn = (text: string | null | undefined) => /(?<!SAES-)\bL-0*(\d+)\b/i.exec(text ?? "")?.[1];
+
+/** One button for the paper or question it is about first; the others as links. A point about a letter opens that letter, whatever questions it
+ *  rests on too; when the letter is not among its papers, the button opens the letters. */
+export function actOn(c: TodayCard, onOpen: Open) {
+  const letter = letterIn(c.title) ?? letterIn(c.do), own = (name: string) => letter !== undefined && letterIn(name.replace(/\.\w+$/, "")) === letter;
+  const papers = c.papers ?? [], lead = papers.some((p) => own(p.name));
+  const list = letter !== undefined && !lead ? [{ key: "letters", name: "the letters", title: undefined as string | undefined, go: `Find letter L-${letter.padStart(5, "0")}`, onOpen: () => onOpen({ view: "technicalQueries", search: LETTERS }) }] : [];
+  const paper = (p: (typeof papers)[number]) => ({ key: `${p.document_id}-${p.page}`, name: paperWord(p.name, p.page), title: p.name as string | undefined, go: openWords(p.name), onOpen: () => openPage({ documentId: p.document_id, page: p.page, name: p.name, quote: p.quote }) });
+  const all = [...list, ...papers.filter((p) => own(p.name)).map((p) => ({ ...paper(p), go: `Open letter L-${letter!.padStart(5, "0")}` })), ...c.questions.map((q) => ({ key: q.id, name: q.ref, title: undefined as string | undefined, go: `Open ${q.ref}`, onOpen: () => onOpen({ view: "technicalQueries", id: q.id }) })),
+    ...papers.filter((p) => !own(p.name)).map(paper)];
   return { rest: all.slice(1), go: all[0]?.go, onGo: all[0]?.onOpen };
 }
 
@@ -77,8 +86,8 @@ export function useMoneyPart(today: string | undefined, onOpen: Open) {
     who: c.tag || "nobody named yet", why: <Why c={c} by={by} rest={rest} />, ...act }; });
   const at = cards.findIndex((c) => c.when === "Risk");
   // it stands apart from the reading, among what is counted: so it says itself whose words it is, of when, and who checks
-  const lead: Decision | undefined = at < 0 ? undefined : { ...cards[at]!, when: "Money at risk", sign: <PaperSign type="contract" family={familyOf("contract")} />, note: `${by}. The contract person checks it before anyone acts.${cards[at]!.note ? ` ${cards[at]!.note}` : ""}` };
-  return { money, reading, made, by, lead, cards: cards.filter((_, i) => i !== at) };
+  const lead: Decision | undefined = at < 0 ? undefined : { ...cards[at]!, when: "Most at risk", sign: <PaperSign type="contract" family={familyOf("contract")} />, note: `${by}. The contract person checks it before anyone acts.${cards[at]!.note ? ` ${cards[at]!.note}` : ""}` };
+  return { money, waiting: !today || reading.waiting, reading, made, by, lead, cards: cards.filter((_, i) => i !== at) };
 }
 
 export function MoneyPart({ part: { money, reading, made, by, lead, cards } }: { part: ReturnType<typeof useMoneyPart> }) {

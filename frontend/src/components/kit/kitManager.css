@@ -55,6 +55,7 @@
   & .kit-reading { margin-top: 14px; padding: 14px 18px; border-radius: 14px; background: var(--kit-card); box-shadow: var(--kit-card-edge); font-size: var(--size-text); line-height: 1.5; color: var(--color-slateish-200); }
   & .kit-reading p { margin: 0; }
   & .kit-reading p + p { margin-top: 6px; }
+  & .kit-decide__wait { min-height: 20rem; margin: 16px 0 0; font-size: var(--size-text); color: var(--color-slateish-300); }
   & .kit-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 16px 0 0; font-size: var(--size-text); color: var(--color-slateish-300); }
 
   /* what is new since the last visit */
