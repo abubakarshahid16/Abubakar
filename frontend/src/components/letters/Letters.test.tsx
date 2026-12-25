@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Letter, Letters } from "../../api/letters";
 
-const api = vi.hoisted(() => ({ list: vi.fn(), read: vi.fn(), load: vi.fn(), choose: vi.fn(), reply: vi.fn(), asks: vi.fn() }));
+const api = vi.hoisted(() => ({ list: vi.fn(), read: vi.fn(), load: vi.fn(), choose: vi.fn(), reply: vi.fn(), asks: vi.fn(), draft: vi.fn(), write: vi.fn(), stopDraft: vi.fn(), edit: vi.fn(), approve: vi.fn(), writeAll: vi.fn() }));
 vi.mock("../../api/letters", async (original) => ({ ...(await original<object>()), lettersApi: api }));
 import { LettersList } from "./LettersList";
 import { calmTitle, tasks, trend, unsentReplies, weeks, type Week } from "./letterWords";
@@ -11,7 +11,7 @@ import { calmTitle, tasks, trend, unsentReplies, weeks, type Week } from "./lett
 const letter = (n: number, more: Partial<Letter> = {}): Letter => ({
   letter: `99001-ABCDE-XYZ-L-${n}`, reference: `99001-ABCDE-XYZ-L-000${n}`, side: "in", subject: `MATTER ${n}`, dated: "2031-12-01", date_doubt: false, unread: false, with_question: false, kind: "technical",
   kind_by_person: false, signs: [], person: null, state: "No reply yet", soon: false, due: null, due_from: null, due_doubt: false, days_late: 0, replies: [], document_id: `d${n}`, attachments: 0,
-  in_log: true, log_status: "Open", mails: [], asks: null, ...more,
+  in_log: true, log_status: "Open", mails: [], asks: null, draft: null, ...more,
 });
 const FOUND = { letter: "XYZ-AB-PKG9-L-14-31", reference: "XYZ-AB-PKG9-L-0014-31", link: "proposed" as const, step: null, document_id: "r14" };
 const DATA: Letters = {
@@ -25,7 +25,7 @@ const subjects = () => within(list()).getAllByRole("button").map((b) => /Matter 
 const choose = (n: number) => fireEvent.click(within(list()).getByRole("button", { name: new RegExp(`Matter ${n}`) }));
 
 afterEach(() => { vi.useRealTimers(); });
-beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: new Date("2032-01-05T08:00:00Z") }); Object.values(api).forEach((f) => f.mockReset()); api.list.mockImplementation(() => ok(DATA)); api.read.mockImplementation(() => ok(DATA)); });
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: new Date("2032-01-05T08:00:00Z") }); Object.values(api).forEach((f) => f.mockReset()); api.list.mockImplementation(() => ok(DATA)); api.read.mockImplementation(() => ok(DATA)); api.draft.mockImplementation((of: string) => ok({ letter: of, kind: "reply", step: null, pages_read: null, failed: null, text: null })); });
 
 it("says what needs a reply first, keeps a written reply that is not sent apart, and every count equals its list", async () => {
   render(<LettersList />);
@@ -130,7 +130,7 @@ it("a person confirms a found reply, and a claim is said to be a person's to dec
   render(<LettersList />);
   await screen.findByRole("table", { name: "Letters" });
   choose(16);
-  expect(screen.getByRole("note").textContent).toContain("The app writes no reply to it.");
+  expect(screen.getByText(/It speaks of: claim. The app writes a proposal only/)).toBeTruthy();
   expect(screen.getByText("14 Dec 2031, 6 days late")).toBeTruthy();
   fireEvent.click(screen.getByTestId("letters-confirm"));
   choose(17);

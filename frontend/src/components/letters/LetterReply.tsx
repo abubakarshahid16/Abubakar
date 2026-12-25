@@ -1,0 +1,147 @@
+/**
+ * The reply the app writes to a letter, and its check of a letter of ours (owner, 25 Dec 2026: "the same for letters"): the text with each
+ * source one press away, first what a person decides, then approve. Nothing here sends anything. Kit parts only.
+ */
+import { Fragment, useEffect, useState, type ReactNode } from "react";
+import type { Result } from "../../api/client";
+import { lettersApi, NO_REPLY, type Letter, type LetterDraft, type Letters, type LetterSource, type LetterText } from "../../api/letters";
+import { formatSaudi } from "../../format/when";
+import { Button, ButtonLink, CheckField, Fold, Notice, Row, Small, Stack, StatusChip, TextArea, TextField } from "../kit/Kit";
+import { RecordPart } from "../kit/KitInsight";
+import { plural } from "./letterWords";
+
+const AGAIN_MS = 4000;
+const DRAFT_WORDS: Record<string, string> = {
+  waiting: "Waits for the AI", writing: "The AI is writing", written: "Reply drafted by the AI", approved: "Words approved",
+  right: "Checked: right", incomplete: "Checked: incomplete", wrong: "Checked: wrong",
+};
+export const draftWords = (draft: string) => DRAFT_WORDS[draft] ?? "Checked";
+const file = (letter: string, part: "letter" | "notes") => `/api/letters/${encodeURIComponent(letter)}/draft.docx?part=${part}`;
+const plain = (text: string) => text.replace(/\*\*/g, "");
+
+/** One text with its source marks as links to the page that proves the sentence. */
+function Marked({ text, sources }: { text: string; sources: LetterSource[] }): ReactNode {
+  return plain(text).split(/(\[S\d{1,3}\])/).map((piece, i) => {
+    const n = /^\[S(\d{1,3})\]$/.exec(piece)?.[1];
+    if (!n) return <Fragment key={i}>{piece}</Fragment>;
+    const s = sources.find((x) => x.n === Number(n));
+    return s?.document_id && s.found !== "no" ? <Page key={i} s={s}>{n}</Page> : <Fragment key={i}> (source {n} not found)</Fragment>;
+  });
+}
+function Page({ s, children }: { s: LetterSource; children: ReactNode }) {
+  return <sup><a className="kit-link" title={`${s.name}${s.clause ? `, ${s.clause}` : ""}, page ${s.page}: \u201c${s.quote}\u201d`} aria-label={`Source ${s.n}: ${s.name}, page ${s.page}`}
+    href={`/api/documents/${encodeURIComponent(s.document_id ?? "")}/original#page=${s.page}`} data-quote={s.quote}>{children}</a></sup>;
+}
+function Points({ lines, sources }: { lines: string[]; sources: LetterSource[] }) {
+  return <ul className="kit-list">{lines.map((x, i) => <li key={i}><Marked text={x} sources={sources} /></li>)}</ul>;
+}
+
+export function LetterReplyPart({ letter: x }: { letter: Letter }) {
+  const [draft, setDraft] = useState<LetterDraft | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const take = (r: Result<LetterDraft>) => { if (r.ok) { setDraft(r.data); setError(null); } else setError(r.error.message); return r.ok; };
+  const press = async (call: Promise<Result<LetterDraft>>) => { setBusy(true); const good = take(await call); setBusy(false); return good; };
+  const step = draft?.step;
+  useEffect(() => { void lettersApi.draft(x.letter).then(take); }, [x.letter]);
+  useEffect(() => {
+    if (!step) return;
+    const t = setInterval(() => void lettersApi.draft(x.letter).then(take), AGAIN_MS);
+    return () => clearInterval(t);
+  }, [step, x.letter]);
+  const ours = x.side === "out", title = ours ? "Is this letter right?" : "Our reply";
+  if (!draft) return error ? <RecordPart title={title}><Notice tone="problem">{error}</Notice></RecordPart> : null;
+  const { text, failed } = draft;
+  const write = (remark?: string) => press(lettersApi.write(x.letter, remark));
+  return (
+    <RecordPart title={title}>
+      <Stack gap={3}>
+        {error ? <Notice tone="problem">{error}</Notice> : null}
+        {failed && !step ? <Notice tone="warn">{failed}</Notice> : null}
+        {step ? <Notice tone="quiet" title={step === "waiting" ? "Waits for the AI" : ours ? "The AI is checking this letter" : "The AI is writing the reply"}>
+          <Stack gap={3}>
+            <span>{step === "waiting" ? "One letter is written at a time, and replies to TQs and CFCs go first." : `It opens the contract, the standards and the letters of both sides${draft.pages_read ? `: ${plural(draft.pages_read, "page")} read` : ""}. This takes some minutes. You can go on working.`}</span>
+            <span><Button size="sm" disabled={busy} onClick={() => void press(lettersApi.stopDraft(x.letter))}>Stop</Button></span>
+          </Stack>
+        </Notice> : null}
+        {!text && !step ? <Stack gap={3}>
+          <span>{ours ? "The app can check this letter against the contract, the standards and the letters of both sides, and correct it." : "The app can write the reply from the contract, the standards and the letters of both sides, each point with its page."}</span>
+          <span><Button size="sm" variant="primary" disabled={busy} onClick={() => void write()}>{ours ? "Check this letter" : "Write the reply"}</Button></span>
+        </Stack> : null}
+        {text ? <Written key={text.version} letter={x} text={text} busy={busy || !!step} press={press} onWrite={write} /> : null}
+      </Stack>
+    </RecordPart>
+  );
+}
+
+function Written({ letter: x, text: t, busy, press, onWrite }: { letter: Letter; text: LetterText; busy: boolean; press: (c: Promise<Result<LetterDraft>>) => Promise<boolean>; onWrite: (remark?: string) => Promise<boolean> }) {
+  const [editing, setEditing] = useState(false);
+  const [subject, setSubject] = useState(t.subject);
+  const [words, setWords] = useState(t.letter);
+  const [remark, setRemark] = useState("");
+  const [settled, setSettled] = useState(false);
+  const ours = x.side === "out", open = t.decide.length + t.faults.length;
+  const right = ours && /^right\b/i.test(t.verdict ?? "");
+  return (
+    <Stack gap={4}>
+      {t.verdict ? <Notice tone={right ? "quiet" : "warn"} title={plain(t.verdict)}>{t.findings.length > 0 ? <Points lines={t.findings} sources={t.sources} /> : "Nothing to correct was found."}</Notice> : null}
+      {t.decide.length > 0 ? <Notice tone="warn" title={`Decide first (${t.decide.length})`}><Points lines={t.decide} sources={t.sources} /></Notice> : null}
+      {t.blanks.length > 0 ? <Notice tone="warn" title={`Fill in (${t.blanks.length})`}><Points lines={t.blanks.map((b) => b.replace(/^\[\s*COMPANY (?:to fill in|to|has to|must)[: ]*|\]$/gi, ""))} sources={[]} /></Notice> : null}
+      {editing ? <Stack gap={3}>
+        <TextField id="draft-subject" label="Subject" value={subject} maxLength={300} onChange={(e) => setSubject(e.target.value)} />
+        <TextArea id="draft-text" label="The letter" rows={18} value={words} maxLength={20000} onChange={(e) => setWords(e.target.value)} hint="[S1] marks a source. The marks are not in the Word file of the letter." />
+        <Row><Button size="sm" variant="primary" disabled={busy || !words.trim() || !subject.trim()} onClick={() => void press(lettersApi.edit(x.letter, t.version, subject, words))}>Save the text</Button><Button size="sm" onClick={() => { setEditing(false); setWords(t.letter); setSubject(t.subject); }}>Cancel</Button></Row>
+      </Stack> : <article aria-label={ours ? "The letter, corrected" : "The reply"}>
+        <Stack gap={3}>
+          <Row><StatusChip word={t.approved_at ? "Approved" : "AI, to be checked"} /><Small>{ours && !right ? "The letter, corrected" : `Text ${t.version}`}{t.by_person ? ", changed by a person" : ""}</Small></Row>
+          <strong>{t.subject}</strong>
+          {t.letter.split(/\n\s*\n/).map((p, i) => <p key={i} className="kit-own-lines"><Marked text={p} sources={t.sources} /></p>)}
+        </Stack>
+      </article>}
+      {t.faults.length > 0 ? <Notice tone="warn" title="Check before you use it"><Points lines={t.faults} sources={[]} /></Notice> : null}
+      <Row>
+        <ButtonLink size="sm" href={file(x.letter, "letter")}>Word file</ButtonLink>
+        <ButtonLink size="sm" href={file(x.letter, "notes")}>Notes and sources (Word, for us only)</ButtonLink>
+        {editing ? null : <Button size="sm" disabled={busy} onClick={() => setEditing(true)}>Change the text</Button>}
+      </Row>
+      {t.notes.length > 0 ? <Fold title={`Notes for us, never sent (${t.notes.length})`}><Points lines={t.notes} sources={t.sources} /></Fold> : null}
+      <Fold title="Ask the AI to change it">
+        <Stack gap={3}>
+          <TextArea id="draft-remark" label="What should be different?" rows={3} value={remark} maxLength={4000} onChange={(e) => setRemark(e.target.value)} hint="For example your answer to a point under Decide first" />
+          <Row><Button size="sm" disabled={busy || !remark.trim()} onClick={() => void onWrite(remark.trim())}>Write it again</Button></Row>
+        </Stack>
+      </Fold>
+      {t.approved_at ? <Small>Words approved by {t.approved_by} on {formatSaudi(t.approved_at)}. Nothing was sent: the COMPANY Representative signs the letter.</Small> : editing ? null : <Stack gap={3}>
+        {open > 0 && t.blanks.length === 0 ? <CheckField id="draft-settled" label={`I have settled the ${plural(open, "point")} above`} checked={settled} onChange={(e) => setSettled(e.target.checked)} /> : null}
+        <Row><Button size="sm" variant="primary" disabled={busy || t.blanks.length > 0 || (open > 0 && !settled)} onClick={() => void press(lettersApi.approve(x.letter, t.version, settled))}>Approve the words</Button></Row>
+        <Small>{t.blanks.length > 0 ? "Fill in the open places first, with Change the text." : "Approving sends nothing. The COMPANY Representative signs the letter."}</Small>
+      </Stack>}
+      <Small>{t.by_person ? "" : `The AI opened ${plural(t.pages, "page")} of ${plural(t.papers, "paper")}. `}Each number behind a sentence opens its page.</Small>
+    </Stack>
+  );
+}
+
+/** One press for every letter that has no text yet; how far it is; and the file with all checks. */
+export function WriteTheLetters({ letters, ours, onRead }: { letters: Letters; ours: boolean; onRead: (r: Result<Letters>) => void }) {
+  const [asking, setAsking] = useState(false);
+  const mine = letters.rows.filter((x) => (ours ? x.side === "out" : x.side !== "out" && x.state === NO_REPLY) && x.document_id && !x.unread);
+  const going = letters.rows.filter((x) => x.draft === "waiting" || x.draft === "writing").length, left = mine.filter((x) => !x.draft).length;
+  const checked = ours && letters.rows.some((x) => x.side === "out" && x.draft && x.draft !== "waiting" && x.draft !== "writing");
+  useEffect(() => {
+    if (going === 0) return;
+    const t = setInterval(() => void lettersApi.list().then(onRead), 2 * AGAIN_MS);
+    return () => clearInterval(t);
+  }, [going, onRead]);
+  const download = checked ? <ButtonLink size="sm" href="/api/letters/checks.docx">All checks in one Word file</ButtonLink> : null;
+  if (going > 0) return <Notice tone="quiet" title={`The AI is working on ${plural(going, "letter")}`}><Stack gap={3}><span>One after another, some minutes each. You can go on working.</span>{download}</Stack></Notice>;
+  if (left === 0) return download;
+  const start = async () => { setAsking(true); onRead(await lettersApi.writeAll(ours ? "ours" : "open")); setAsking(false); };
+  return (
+    <Notice tone="quiet" title={ours ? "Are our letters right?" : "Replies written by the app"}>
+      <Stack gap={3}>
+        <span>{ours ? `The app can check ${plural(left, "letter")} of ours against the contract and correct what is wrong.` : `The app can write a reply to ${plural(left, "open letter")}. A person checks each one; nothing is sent.`}</span>
+        <Row><Button size="sm" disabled={asking} onClick={() => void start()}>{ours ? `Check ${plural(left, "letter")}` : `Write ${plural(left, "reply", "replies")}`}</Button>{download}</Row>
+      </Stack>
+    </Notice>
+  );
+}

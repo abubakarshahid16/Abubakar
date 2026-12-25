@@ -1,11 +1,13 @@
 """The project's letters on the TQ and CFC page (`letters`): the list, the loading of files and of the person's log, and what a person
-decides. Nothing here writes, approves or sends a reply."""
+decides; the replies the app writes to them and its checks of our own letters (`letter_reply`). Nothing here sends anything."""
 
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from .. import (
@@ -14,6 +16,8 @@ from .. import (
     letter_log,
     letter_mail,
     letter_reader,
+    letter_reply,
+    letter_reply_docx,
     letters,
     schemas,
     technical_queries,
@@ -92,6 +96,8 @@ class LetterOut(BaseModel):
     mails: list[LetterMailOut]
     #: What it asks and what it can cost, for administrators; null: not read by the AI yet.
     asks: LetterAsksOut | None = None
+    #: The app's own reply or check, for administrators: waiting, writing, written, approved; for a letter of ours its verdict in one word.
+    draft: str | None = None
 
 
 class LettersOut(BaseModel):
@@ -109,6 +115,79 @@ class LettersOut(BaseModel):
     asks_left: int
     asks_busy: bool
     asks_failed: str | None = None
+
+
+class LetterSourceOut(BaseModel):
+    n: int
+    #: null: not a paper the AI opened.
+    document_id: str | None = None
+    name: str
+    page: int
+    clause: str
+    quote: str
+    found: str  # yes / picture / no
+    clause_seen: bool
+
+
+class LetterTextOut(BaseModel):
+    """The AI's letter, to be checked: `letter` with its source marks, and what a person settles before it goes."""
+
+    version: int
+    subject: str
+    references: list[str]
+    letter: str
+    #: Of our own letter: Right, Incomplete or Wrong, with one sentence; null for a reply.
+    verdict: str | None = None
+    findings: list[str]
+    decide: list[str]
+    notes: list[str]
+    sources: list[LetterSourceOut]
+    faults: list[str]
+    #: Places COMPANY has to fill in: they hold approval.
+    blanks: list[str]
+    by_person: bool
+    made_at: str
+    made_by: str | None = None
+    seconds: float | None = None
+    pages: int
+    papers: int
+    approved_at: str | None = None
+    approved_by: str | None = None
+
+
+class LetterDraftOut(BaseModel):
+    letter: str
+    kind: str  # reply: to the contractor's letter; check: of our own
+    step: str | None = None  # waiting / writing
+    pages_read: int | None = None
+    failed: str | None = None
+    text: LetterTextOut | None = None
+
+
+class RemarkIn(BaseModel):
+    model_config = {"extra": "forbid"}
+    #: What the person wants changed in the text that stands now.
+    remark: str | None = Field(None, max_length=letter_reply.REMARK_MAX)
+
+
+class TextIn(BaseModel):
+    model_config = {"extra": "forbid"}
+    version: int
+    subject: str = Field(max_length=300)
+    letter: str = Field(max_length=letter_reply.TEXT_MAX)
+
+
+class ApproveIn(BaseModel):
+    model_config = {"extra": "forbid"}
+    version: int
+    #: The person says that every point to decide or to check is settled.
+    settled: bool = False
+
+
+class WriteIn(BaseModel):
+    model_config = {"extra": "forbid"}
+    #: open: a reply to every open letter that has none; ours: a check of every letter of ours not checked yet.
+    which: Literal["open", "ours"]
 
 
 class LetterFileOut(BaseModel):
@@ -148,10 +227,24 @@ def _on() -> None:
 
 
 def _list(scope: access.AccessScope) -> dict:
+    found = letter_asks.add(letters.overview(scope, technical_query_inbox.today()), scope)
+    drafts = letter_reply.states(found["rows"]) if scope.is_admin else {}
     return {
-        **letter_asks.add(letters.overview(scope, technical_query_inbox.today()), scope),
+        **found,
+        "rows": [{**r, "draft": drafts.get(r["letter"])} for r in found["rows"]],
         "may_change": bool(scope.is_admin),
     }
+
+
+def _rows(scope: access.AccessScope) -> list[dict]:
+    return letters.overview(scope, technical_query_inbox.today())["rows"]
+
+
+def _one(rows: list[dict], letter: str) -> dict:
+    row = next((r for r in rows if r["letter"] == letter and r["document_id"]), None)
+    if row is None:
+        raise HTTPException(status_code=404, detail="the file of this letter is not in the app or not open to you")
+    return row
 
 
 @router.get("/api/letters", response_model=LettersOut, responses=schemas.ERRORS_422)
@@ -285,3 +378,101 @@ def put_letter_reply(
             status_code=404, detail="this letter or reply is not known"
         ) from exc
     return _list(scope)
+
+
+# ---------------------------------------------------------------- the reply the app writes, and its check of a letter of ours
+
+
+_WORD = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+_WORD_OUT = {200: {"content": {_WORD: {"schema": {"type": "string", "format": "binary"}}}}}
+
+
+def _word(data: bytes, name: str) -> Response:
+    return Response(data, media_type=_WORD, headers={"Content-Disposition": f'attachment; filename="{name}.docx"'})
+
+
+@router.get("/api/letters/checks.docx", response_class=Response, responses=_WORD_OUT)
+def get_checks_file(scope: access.AccessScope = Depends(access.current_scope)) -> Response:
+    """Every check of our own letters in one Word file: what is wrong, and the corrected letters."""
+    _administrator(scope)
+    found = letter_reply.all_checks([r for r in _rows(scope) if r["document_id"]])
+    if not found:
+        raise HTTPException(status_code=404, detail="no letter of ours was checked yet")
+    return _word(letter_reply_docx.checks(found, technical_query_inbox.today()), "our-letters-checked")
+
+
+@router.post("/api/letters/write", response_model=LettersOut, responses=schemas.ERRORS_422)
+def write_letters(body: WriteIn, scope: access.AccessScope = Depends(access.current_scope)) -> dict:
+    """The app writes a reply to each open letter, or checks each of our letters, one after another in the background."""
+    _administrator(scope)
+    ours = body.which == "ours"
+    todo = [
+        r for r in _list(scope)["rows"]
+        if r["document_id"] and not r["unread"] and not r["draft"] and ((r["side"] == letters.OUT) if ours else (r["side"] != letters.OUT and r["state"] == letters.OPEN))
+    ]  # fmt: skip
+    todo.sort(key=lambda r: (-r["days_late"], r["dated"] or ""))
+    if todo:
+        _said(letter_reply.start, todo, scope.user_id)
+    return _list(scope)
+
+
+def _said(call, *args) -> None:
+    try:
+        call(*args)
+    except letter_reply.NotNow as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.get("/api/letters/{letter}/draft", response_model=LetterDraftOut, responses=schemas.ERRORS_422)
+def get_draft(letter: str, scope: access.AccessScope = Depends(access.current_scope)) -> dict:
+    """The app's reply to this letter, or its check of our own letter, and how far it is."""
+    _administrator(scope)
+    return letter_reply.shown(_one(_rows(scope), letter))
+
+
+@router.post("/api/letters/{letter}/draft", response_model=LetterDraftOut, responses=schemas.ERRORS_422)
+def write_draft(letter: str, body: RemarkIn, scope: access.AccessScope = Depends(access.current_scope)) -> dict:
+    """The app writes the reply (or checks our letter), again when a remark says what to change."""
+    _administrator(scope)
+    row = _one(_rows(scope), letter)
+    _said(letter_reply.start, [row], scope.user_id, body.remark)
+    return letter_reply.shown(row)
+
+
+@router.post("/api/letters/{letter}/draft/stop", response_model=LetterDraftOut, responses=schemas.ERRORS_422)
+def stop_draft(letter: str, scope: access.AccessScope = Depends(access.current_scope)) -> dict:
+    _administrator(scope)
+    row = _one(_rows(scope), letter)
+    letter_reply.stop(letter)
+    return letter_reply.shown(row)
+
+
+@router.put("/api/letters/{letter}/draft", response_model=LetterDraftOut, responses=schemas.ERRORS_422)
+def edit_draft(letter: str, body: TextIn, scope: access.AccessScope = Depends(access.current_scope)) -> dict:
+    """A person's own words, kept as a new version."""
+    _administrator(scope)
+    rows = _rows(scope)
+    row = _one(rows, letter)
+    _said(letter_reply.edit, letter, body.version, body.subject, body.letter, scope.user_id, rows)
+    return letter_reply.shown(row)
+
+
+@router.post("/api/letters/{letter}/draft/approve", response_model=LetterDraftOut, responses=schemas.ERRORS_422)
+def approve_draft(letter: str, body: ApproveIn, scope: access.AccessScope = Depends(access.current_scope)) -> dict:
+    """A person approves the words. Nothing is sent: COMPANY's Representative signs the letter outside the app."""
+    _administrator(scope)
+    row = _one(_rows(scope), letter)
+    _said(letter_reply.approve, letter, body.version, body.settled, scope.user_id)
+    return letter_reply.shown(row)
+
+
+@router.get("/api/letters/{letter}/draft.docx", response_class=Response, responses=_WORD_OUT)
+def get_draft_file(letter: str, part: Literal["letter", "notes"] = "letter", scope: access.AccessScope = Depends(access.current_scope)) -> Response:
+    """The letter alone, or the notes for COMPANY alone: never both in one file."""
+    _administrator(scope)
+    row = _one(_rows(scope), letter)
+    kept = letter_reply.kept(row)
+    if kept is None:
+        raise HTTPException(status_code=404, detail="the app has not written this letter yet")
+    make = letter_reply_docx.letter if part == "letter" else letter_reply_docx.notes
+    return _word(make(row, kept, technical_query_inbox.today()), f"{'reply-to' if row['side'] != letters.OUT else 'corrected'}-{letter}{'' if part == 'letter' else '-notes'}")
