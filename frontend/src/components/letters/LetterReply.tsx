@@ -41,6 +41,7 @@ export function LetterReplyPart({ letter: x, onMoved }: { letter: Letter; onMove
   const [draft, setDraft] = useState<LetterDraft | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState<LetterText | null>(null); // the text a person is changing: it stays on the page when a newer one arrives
   const take = (r: Result<LetterDraft>) => { if (r.ok) { setDraft(r.data); setError(null); } else setError(r.error.message); return r.ok; };
   const press = async (call: Promise<Result<LetterDraft>>) => { setBusy(true); const good = take(await call); setBusy(false); return good; };
   const step = draft?.step;
@@ -56,7 +57,8 @@ export function LetterReplyPart({ letter: x, onMoved }: { letter: Letter; onMove
   }, [step, x.letter]);
   const ours = x.side === "out", title = ours ? "Is this letter right?" : "Our reply";
   if (!draft) return error ? <RecordPart title={title}><Notice tone="problem">{error}</Notice></RecordPart> : null;
-  const { text, failed } = draft;
+  const { failed } = draft, text = editing ?? draft.text;
+  const newer = editing && draft.text && draft.text.version !== editing.version;
   const write = (remark?: string) => press(lettersApi.write(x.letter, remark));
   return (
     <RecordPart title={title}>
@@ -73,14 +75,14 @@ export function LetterReplyPart({ letter: x, onMoved }: { letter: Letter; onMove
           <span>{ours ? "The app can check this letter against the contract, the standards and the letters of both sides, and correct it." : "The app can write the reply from the contract, the standards and the letters of both sides, each point with its page."}</span>
           <span><Button size="sm" variant="primary" disabled={busy} onClick={() => void write()}>{ours ? "Check this letter" : "Write the reply"}</Button></span>
         </Stack> : null}
-        {text ? <Written key={text.version} letter={x} text={text} busy={busy || !!step} press={press} onWrite={write} /> : null}
+        {newer ? <Notice tone="warn" title="A newer text was written meanwhile">Your words are still here, but they can no longer be saved. Copy what you need, then press Cancel to read the newer text.</Notice> : null}
+        {text ? <Written key={text.version} letter={x} text={text} busy={busy || !!step} press={press} onWrite={write} editing={!!editing} onEdit={(on) => setEditing(on ? text : null)} /> : null}
       </Stack>
     </RecordPart>
   );
 }
 
-function Written({ letter: x, text: t, busy, press, onWrite }: { letter: Letter; text: LetterText; busy: boolean; press: (c: Promise<Result<LetterDraft>>) => Promise<boolean>; onWrite: (remark?: string) => Promise<boolean> }) {
-  const [editing, setEditing] = useState(false);
+function Written({ letter: x, text: t, busy, press, onWrite, editing, onEdit }: { letter: Letter; text: LetterText; busy: boolean; press: (c: Promise<Result<LetterDraft>>) => Promise<boolean>; onWrite: (remark?: string) => Promise<boolean>; editing: boolean; onEdit: (on: boolean) => void }) {
   const [subject, setSubject] = useState(t.subject);
   const [words, setWords] = useState(t.letter);
   const [refs, setRefs] = useState(t.references.join("\n"));
@@ -97,7 +99,7 @@ function Written({ letter: x, text: t, busy, press, onWrite }: { letter: Letter;
         <TextField id="draft-subject" label="Subject" value={subject} maxLength={300} onChange={(e) => setSubject(e.target.value)} />
         <TextArea id="draft-references" label="Reference, one line each" rows={3} value={refs} maxLength={4000} onChange={(e) => setRefs(e.target.value)} />
         <TextArea id="draft-text" label="The letter" rows={18} value={words} maxLength={20000} onChange={(e) => setWords(e.target.value)} hint="[S1] marks a source. The marks are not in the Word file of the letter." />
-        <Row><Button size="sm" variant="primary" disabled={busy || !words.trim() || !subject.trim()} onClick={() => void press(lettersApi.edit(x.letter, t.version, subject, refs.split("\n").map((r) => r.trim()).filter(Boolean), words))}>Save the text</Button><Button size="sm" onClick={() => { setEditing(false); setWords(t.letter); setSubject(t.subject); setRefs(t.references.join("\n")); }}>Cancel</Button></Row>
+        <Row><Button size="sm" variant="primary" disabled={busy || !words.trim() || !subject.trim()} onClick={() => void press(lettersApi.edit(x.letter, t.version, subject, refs.split("\n").map((r) => r.trim()).filter(Boolean), words)).then((saved) => { if (saved) onEdit(false); })}>Save the text</Button><Button size="sm" onClick={() => { onEdit(false); setWords(t.letter); setSubject(t.subject); setRefs(t.references.join("\n")); }}>Cancel</Button></Row>
       </Stack> : <article aria-label={ours ? "The letter, corrected" : "The reply"}>
         <Stack gap={3}>
           <Row><StatusChip word={t.approved_at ? "Approved" : "AI, to be checked"} /><Small>{ours && !right ? "The letter, corrected" : `Text ${t.version}`}{t.by_person ? ", changed by a person" : ""}</Small></Row>
@@ -110,7 +112,7 @@ function Written({ letter: x, text: t, busy, press, onWrite }: { letter: Letter;
       <Row>
         <ButtonLink size="sm" href={file(x.letter, "letter")}>Word file</ButtonLink>
         <ButtonLink size="sm" href={file(x.letter, "notes")}>Notes and sources (Word, for us only)</ButtonLink>
-        {editing ? null : <Button size="sm" disabled={busy} onClick={() => setEditing(true)}>Change the text</Button>}
+        {editing ? null : <Button size="sm" disabled={busy} onClick={() => onEdit(true)}>Change the text</Button>}
       </Row>
       {t.notes.length > 0 ? <Fold title={`Notes for us, never sent (${t.notes.length})`}><Points lines={t.notes} sources={t.sources} /></Fold> : null}
       {editing ? null : <Fold title="Ask the AI to change it">

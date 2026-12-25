@@ -97,6 +97,18 @@ it("a person's own words are saved on the text they read, and a refusal keeps th
   expect((screen.getByLabelText("The letter") as HTMLTextAreaElement).value).toBe("COMPANY agrees.");
 });
 
+it("a newer text that arrives while a person types takes none of their words", async () => {
+  api.draft.mockImplementationOnce(() => ok(draft())).mockImplementation(() => ok(draft({}, { version: 3, letter: "A newer letter." })));
+  const { rerender } = render(<LetterReplyPart letter={letter()} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Change the text" }));
+  fireEvent.change(screen.getByLabelText("The letter"), { target: { value: "My words." } });
+  rerender(<LetterReplyPart letter={letter({ draft: "written" })} />);
+  expect(await screen.findByText("A newer text was written meanwhile")).toBeTruthy();
+  expect((screen.getByLabelText("The letter") as HTMLTextAreaElement).value).toBe("My words.");
+  fireEvent.click(button("Cancel"));
+  expect(screen.getByRole("article", { name: "The reply" }).textContent).toContain("A newer letter.");
+});
+
 it("a check of our own letter says its verdict first, with the corrected letter", async () => {
   api.draft.mockImplementation(() => ok(draft({ kind: "check" }, { result: "wrong", verdict: "Wrong: it turns the duty round.", findings: ["COMPANY provides the list [S1]."] })));
   render(<LetterReplyPart letter={letter({ side: "out", state: null })} />);

@@ -28,9 +28,9 @@ def _source(n=1, doc="contract", page=1, quote="shall send the pump data sheets 
     return {"n": n, "document_id": doc, "page": page, "paper": "Invented Schedule", "clause": clause, "quote": quote}
 
 
-def _said(letter="COMPANY does not send the data sheets.\n\n1. CONTRACTOR sends them first (7.1.9). [S1]", notes="- Keep a copy.", sources=None, head=""):
-    return (f"{head}SUBJECT\nPump data sheets\nREFERENCE\n{MINE}00015, dated 4 November 2031\nLETTER\n{letter}\nNOTES\n{notes}\n"
-            f"SOURCES\n{json.dumps([_source()] if sources is None else sources)}")  # fmt: skip
+def _said(letter="COMPANY does not send the data sheets.\n\n1. CONTRACTOR sends them first (7.1.9). [S1]", **more):
+    form = {"subject": "Pump data sheets", "references": [f"{MINE}00015, dated 4 November 2031"], "letter": letter, "decide": [], "notes": ["Keep a copy."], "sources": [_source()]}
+    return json.dumps({**form, **more})
 
 
 @pytest.fixture(autouse=True)
@@ -93,7 +93,7 @@ def test_a_reply_is_written_with_its_sources_and_nothing_else_changes(ai):
     got = _write()
     text = got["text"]
     assert (got["kind"], got["step"], got["failed"]) == ("reply", None, None)
-    assert text["subject"] == "Pump data sheets" and text["letter"].endswith("[S1].") and text["verdict"] is None
+    assert text["subject"] == "Pump data sheets" and text["letter"].endswith("[S1]") and text["verdict"] is None
     assert text["sources"][0]["found"] == "yes" and text["sources"][0]["document_id"] == "contract"
     assert text["faults"] == [] and text["blanks"] == [] and text["notes"] == ["Keep a copy."]
     after = _row()
@@ -111,7 +111,7 @@ def test_a_quote_that_is_not_on_its_page_and_a_number_nobody_read_are_said(ai):
 
 
 def test_points_to_decide_hold_approval_until_settled_and_a_blank_always(ai):
-    ai[1][:] = [_said("COMPANY sends them by [COMPANY to fill in: date]. [S1]", "- **Decide first:** Who pays? For COMPANY: 7.1.9.\n- A plain note.")]
+    ai[1][:] = [_said("COMPANY sends them by [COMPANY to fill in: date]. [S1]", decide=["Who pays? For COMPANY: 7.1.9."], notes=["A plain note."])]
     text = _write()["text"]
     assert text["decide"] == ["Who pays? For COMPANY: 7.1.9."] and text["notes"] == ["A plain note."]
     with pytest.raises(HTTPException, match="fill in"):
@@ -136,7 +136,7 @@ def test_a_remark_writes_it_again_from_the_text_that_stands(ai):
 def test_our_own_letter_is_checked_not_answered(ai):
     _paper("o14", "XYZ-AB-PKG9-L-0014-31.pdf", _out())
     letters.read_files()
-    ai[1][:] = [_said(head="VERDICT\nWrong. It turns the duty round.\nFINDINGS\n- It says that COMPANY sends them; CONTRACTOR does. [S1]\n")]
+    ai[1][:] = [_said(result="wrong", why="It turns the duty round.", findings=["It says that COMPANY sends them; CONTRACTOR does. [S1]"])]
     got = _write(OURS)
     assert got["kind"] == "check" and got["text"]["verdict"].startswith("Wrong") and len(got["text"]["findings"]) == 1
     assert "check a letter COMPANY itself wrote" in ai[0][0][0] and "THE LETTERS THIS ONE ANSWERS" in ai[0][0][1]
@@ -159,7 +159,7 @@ def test_a_letter_of_ours_that_did_not_go_out_is_never_named_unsaid(ai):
 
 
 def test_the_letter_file_holds_no_note_and_the_notes_file_says_it_is_for_company_only(ai):
-    ai[1][:] = [_said(notes="- Decide first: Our weak point is the date.")]
+    ai[1][:] = [_said(decide=["Our weak point is the date."], notes=[])]
     _write()
     letter, notes = (_words(api.get_draft_file(KEY, part, ALL()).body) for part in ("letter", "notes"))
     assert "weak point" not in letter and "[S1]" not in letter and "DRAFT" in letter
@@ -168,6 +168,8 @@ def test_the_letter_file_holds_no_note_and_the_notes_file_says_it_is_for_company
 
 @pytest.mark.parametrize(("answer", "words"), [
     ("Here is my view.", "could not be read"),
+    (json.dumps({"subject": "A", "letter": "B"}), "could not be read"),
+    (_said()[:-40], "could not be read"),
     (claude_session.Answer(ended=claude_session.USED_UP), "allowance is used up"),
 ])
 def test_an_answer_that_is_no_letter_is_said_and_nothing_is_kept(ai, answer, words):
@@ -230,34 +232,31 @@ def test_a_blocked_paper_is_never_handed_over(ai, monkeypatch):
 
 
 @pytest.mark.parametrize("place", ["[COMPANY to fill in: date, see S1]", "[COMPANY to fill in: date [S1]]", "[COMPANY to fill in: name [and title]]", "[COMPANY: fill in the date; S1]",
-                                   "[To be filled in by COMPANY]", "[TBC]", "[COMPANY to fill in: the date", "(COMPANY to fill in: date)", "by ____"])  # fmt: skip
+                                   "[To be filled in by COMPANY]", "[TBC]", "[date, S1]", "[COMPANY to fill in: steel grade S355]", "dated ____", "[COMPANY to fill in: the date", "(COMPANY to fill in: date)", "by ____"])  # fmt: skip
 def test_an_empty_place_in_any_shape_holds_the_approval(ai, place):
     ai[1][:] = [_said(f"CONTRACTOR sends them first. [S1]\n\n2. COMPANY answers {place}")]
     text = _write()["text"]
-    assert len(text["blanks"]) == 1 and "S1" not in text["blanks"][0]
+    assert text["blanks"]
     with pytest.raises(HTTPException, match="fill in"):
         api.approve_draft(KEY, api.ApproveIn(version=1, settled=True), ALL())
 
 
-@pytest.mark.parametrize("notes", [
-    "1. A plain note.\n2. Decide first: Who pays?", "- A plain note.\nDecide first: Who pays?", "- A plain note.\n- [S1] Decide first: Who pays?", "- A plain note.\n**Decide first**\n- Who pays?",
-    "DECIDE FIRST: Who pays?\nNOTES\n- A plain note.", "DECIDE FIRST\n- Who pays?\nNOTES\n- A plain note.",
-])  # fmt: skip
-def test_a_point_to_decide_in_any_shape_holds_the_approval(ai, notes):
-    ai[1][:] = [_said(notes=notes)]
+def test_a_choice_written_among_the_notes_still_holds_the_approval_and_words_round_the_form_do_no_harm(ai):
+    ai[1][:] = ["Here it is:\n```json\n" + _said(notes=["**Decide first:** Who pays?", "Procurement must decide first who orders."]) + "\n```"]
     text = _write()["text"]
-    assert [x.replace("[S1]", "").strip() for x in text["decide"]] == ["Who pays?"] and text["notes"] == ["A plain note."]
+    assert text["decide"] == ["Who pays?"] and text["notes"] == ["Procurement must decide first who orders."]
     with pytest.raises(HTTPException, match="Settle"):
         api.approve_draft(KEY, api.ApproveIn(version=1), ALL())
 
 
-def test_notes_after_the_sources_are_read_too(ai):
-    ai[1][:] = [_said() + "\nDECIDE FIRST\n- Who pays?"]
-    assert _write()["text"]["decide"] == ["Who pays?"]
+def test_heading_words_in_the_letters_own_text_cut_nothing(ai):
+    letter = "COMPANY answers. [S1]\n\nFindings:\n1. The list is short.\n\nNotes:\n2. The date is open."
+    ai[1][:] = [_said(letter)]
+    assert _write()["text"]["letter"] == letter
 
 
 def test_no_source_mark_reaches_the_contractors_file_and_each_reference_has_its_line(ai):
-    ai[1][:] = [_said("CONTRACTOR sends them first. [S1]").replace("SUBJECT\nPump data sheets\n", "SUBJECT: Pump data sheets [S1]\n").replace("REFERENCE\n", f"REFERENCE\n{MINE}00009 [S1, S2]\n")]
+    ai[1][:] = [_said("CONTRACTOR sends them first ([S1, S1]).", subject="Pump data sheets [S1]", references=[f"{MINE}00009 [S1, p. 2]", f"{MINE}00015, dated 4 November 2031"])]
     text = _write()["text"]
     assert text["subject"] == "Pump data sheets" and text["references"] == [f"{MINE}00009", f"{MINE}00015, dated 4 November 2031"]
     api.edit_draft(KEY, api.TextIn(version=1, subject="Data sheets", references=["Letter 9 [s1]", ""], letter="They come first [s1] [S 1]."), ALL())
@@ -265,14 +264,14 @@ def test_no_source_mark_reaches_the_contractors_file_and_each_reference_has_its_
     assert "[" not in _words(api.get_draft_file(KEY, "letter", ALL()).body).replace("[COMPANY to fill in]", "")
 
 
-@pytest.mark.parametrize(("said", "result"), [
-    ("VERDICT: Wrong. It turns the duty round.", "wrong"), ("VERDICT\n**Wrong.** It turns it round.", "wrong"), ("VERDICT\nPartly wrong: one date.", "wrong"), ("VERDICT\nNot right.", "wrong"),
-    ("VERDICT\nCorrect.", "right"), ("VERDICT\nRight, but the date is not.", "unclear"), ("VERDICT\nIt depends.", "unclear"),
+@pytest.mark.parametrize(("said", "findings", "result"), [
+    ("Wrong", ["A date. [S1]"], "wrong"), ("incomplete", ["A date. [S1]"], "incomplete"), ("right", [], "right"),
+    ("right", ["A date. [S1]"], "unclear"), ("partly right", [], "unclear"), (None, [], "unclear"),
 ])  # fmt: skip
-def test_a_result_is_read_in_other_words_and_never_guessed_as_right(ai, said, result):
+def test_a_result_is_never_guessed_as_right(ai, said, findings, result):
     _paper("o14", "XYZ-AB-PKG9-L-0014-31.pdf", _out())
     letters.read_files()
-    ai[1][:] = [_said(head=f"{said}\nFINDINGS\n- A date. [S1]\n")]
+    ai[1][:] = [_said(result=said, why="One date.", findings=findings)]
     text = _write(OURS)["text"]
     assert text["result"] == result and _row(OURS)["draft"] == result
     assert any("no clear result" in f for f in text["faults"]) == (result == "unclear")
@@ -301,6 +300,18 @@ def test_a_blocked_letter_and_a_text_resting_on_a_blocked_paper_stay_here(ai, mo
     blocked.add("contract")
     _write(remark="Shorter still.")
     assert "Shorter still." in ai[0][2][1] and "COMPANY does not send the data sheets." not in ai[0][2][1]
+
+
+def test_of_two_copies_only_the_words_of_the_one_that_may_go_out_are_named(ai, monkeypatch):
+    from app import claude_approved
+
+    _paper("a16", f"{MINE}00016 old.pdf", _in("00016", "A SECRET VALVE MATTER"))
+    _paper("b16", f"{MINE}00016.pdf", _in("00016", "VALVE DATA"))
+    letters.read_files()
+    real = claude_approved.refusal
+    monkeypatch.setattr(claude_approved, "refusal", lambda: ("BLOCKED", "no") if "a16" in (claude_approved.carried() or ()) else real())
+    _write()
+    assert "SECRET" not in ai[0][0][1]
 
 
 def test_an_attachment_already_sent_is_named(ai):

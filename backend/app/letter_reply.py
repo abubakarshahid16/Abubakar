@@ -87,30 +87,26 @@ _RULES = """Before you decide
 How the letter reads
 A busy manager reads it once: short sentences, everyday words, COMPANY and CONTRACTOR as names, never "I" or "we". First one sentence with what COMPANY decides, then numbered points in the order of the contractor's letter, each with its clause, then what CONTRACTOR does next and by when. A date that no clause sets is a proposal: say so in the notes. At most 250 words; 400 for five or more points. No blame, no polite filler, nothing said twice. Reasons, calculations and what you checked go to the notes.
 
-Decide first
-Each choice that belongs to COMPANY's people is one line under DECIDE FIRST: the question in one short sentence, then what speaks for each side, then the exact words the letter gets if they decide the other way. Always for: cost, time, claims, a waiver, an amendment, an approval of a person or a company, a doubt about a clause, a fact to fill in.
+The choices
+Each choice that belongs to COMPANY's people is one entry of "decide": the question in one short sentence, then what speaks for each side, then the exact words the letter gets if they decide the other way. Always for: cost, time, claims, a waiver, an amendment, an approval of a person or a company, a doubt about a clause, a fact to fill in.
 
 The notes
 What COMPANY must know or do inside before the letter goes. At most ten lines with the choices together, the most important first.
 
 Work with care for your memory: search with exact words, open the deciding pages, open no page twice."""
 
-_FORM = """Your last message is the result itself in exactly this form, each heading alone on its line, nothing before it and nothing after it:
+_FORM = """Your last message is one JSON object and nothing else, with exactly these fields:
 
-{first}SUBJECT
-(one line)
-REFERENCE
-(one line for each letter the text rests on, with number and date, no source marks)
-LETTER
-(the text from the first sentence to the last; no greeting, no signature, no table)
-DECIDE FIRST
-(one line for each choice, each starting with "- "; no line when there is none)
-NOTES
-(one line for each note, each starting with "- ")
-SOURCES
-(a JSON list: [{{"n": 1, "document_id": "...", "page": 12, "paper": "the title and number printed on the paper", "clause": "7.1.9", "quote": "the exact words on that page"}}])
+{{{first}"subject": "one line",
+ "references": ["one for each letter the text rests on, with number and date, no source marks"],
+ "letter": "the text from the first sentence to the last, paragraphs parted by \\n\\n; no greeting, no signature, no table, no heading",
+ "decide": ["one for each choice of COMPANY's people; [] when there is none"],
+ "notes": ["one for each note; [] when there is none"],
+ "sources": [{{"n": 1, "document_id": "...", "page": 12, "paper": "the title and number printed on the paper", "clause": "7.1.9", "quote": "the exact words on that page"}}]}}
 
-Put [S1], [S2] after each sentence that states a fact or a position, in the letter, the findings, the choices and the notes; never inside another bracket. Each source is a page you opened. Its quote is copied word for word from that page, one unbroken passage of 6 to 60 words that proves the sentence; for something seen only in a picture add "picture": true and say in the quote what the picture shows. Never put a document id in the text."""
+Inside a text write a quotation mark as \\" so that the JSON can be read. The letter goes to the contractor: nothing for COMPANY alone stands in it.
+
+Put [S1], [S2] after each sentence that states a fact or a position, in the letter, the findings, the choices and the notes; never inside another bracket. Square brackets are for source marks and places to fill in only. Each source is a page you opened. Its quote is copied word for word from that page, one unbroken passage of 6 to 60 words that proves the sentence; for something seen only in a picture add "picture": true and say in the quote what the picture shows. Never put a document id in the text."""
 
 BRIEF = {
     REPLY: "You are COMPANY's senior contract engineer on this project. The contractor wrote the letter below. Write COMPANY's reply. A person of COMPANY "
@@ -120,8 +116,8 @@ BRIEF = {
            "request answered; does it answer what was asked, and not the opposite; is every clause, date and letter number right; does it take on, admit or "
            "waive anything it should not, or deny a duty of COMPANY; does it clash with another letter; is a later letter changing the picture. "
            "A signature, the layout and the wording's style are no faults.\n\nThen write the corrected letter. When the text is right, give it back unchanged, without marks.\n\n"
-           + _RULES + "\n\n" + _FORM.format(first="VERDICT\n(one word: Right, Incomplete or Wrong; then one short sentence that says why)\nFINDINGS\n(one line for "
-                                            "each fault, the worst first, each starting with \"- \": what COMPANY's text says, what is right, with its source; no line when there is none)\n"),
+           + _RULES + "\n\n" + _FORM.format(first='"result": "right, incomplete or wrong: one of these three words; right only when nothing is to be changed",\n "why": "one short sentence that says why",\n '
+                                            '"findings": ["one for each fault, the worst first: what COMPANY\'s text says, what is right, with its source; [] when there is none"],\n '),
 }  # fmt: skip
 
 
@@ -186,15 +182,17 @@ class Gate:
         return ok
 
 
-def _around(rows: list[dict[str, Any]], row: dict[str, Any], beside: list[str], given: frozenset[str]) -> str:
+def _around(rows: list[dict[str, Any]], row: dict[str, Any], beside: list[str], given: frozenset[str], read: dict[str, dict[str, Any]]) -> str:
     """What the app knows of the letters round this one, so that the session finds them and never names one that did not go out. A letter whose
-    file did not pass the gate is not there at all; one known from the log or an e-mail alone is its number and nothing else."""
+    file did not pass the gate is not there at all; one known from the log or an e-mail alone is its number and nothing else. `read`: what the app
+    read in each file that did pass, for the list's own subject may come from another copy, the log or an e-mail."""
     names = {r["letter"]: r for r in rows if not r["document_id"] or r["document_id"] in given}
 
     def line(r: dict[str, Any]) -> str:
         if not r["document_id"]:
             return f"{r['reference']} | file not held"
-        return " | ".join((r["reference"], r["dated"] or "no date read", *([r["subject"]] if r["subject"] else []), f"document {r['document_id']}"))
+        facts = read.get(r["document_id"]) or {}
+        return " | ".join(x for x in (r["reference"], facts.get("dated"), facts.get("subject"), f"document {r['document_id']}") if x)
 
     linked = [names[x["letter"]] for x in row["replies"] if x["letter"] in names]
     answers = [r for r in names.values() if any(x["letter"] == row["letter"] for x in r["replies"])]
@@ -239,17 +237,19 @@ def _write(job: Job) -> dict[str, Any]:
     with connect() as conn:
         in_force = technical_query_direct.in_force(conn, readable, reader, gate)
         beside = sorted(gate(frozenset(d for (d,) in conn.execute("SELECT document_id FROM letter_files WHERE letter=?", (row["letter"],)) if d in readable and d != row["document_id"])))
-        around = _around(rows, row, beside, gate(frozenset(r["document_id"] for r in rows if r["document_id"] in readable)))
+        given = gate(frozenset(r["document_id"] for r in rows if r["document_id"] in readable))
+        read = {d: json.loads(facts) for d, facts in conn.execute("SELECT document_id, facts FROM letter_files WHERE facts IS NOT NULL") if d in given}
+        around = _around(rows, row, beside, given, read)
         before = _newest(conn, job.letter)
     own, refused = reader.call("read_pages", {"document_id": job.document_id, "first_page": 1, "last_page": library_reader.PAGES_AT_ONCE})
     if refused:
         raise technical_query_direct.NotWritten(NOT_OPEN)
     facts = technical_query_direct.writer_facts()
-    remark = f"WHAT COMPANY'S PERSON WANTS CHANGED (follow it; where a page says otherwise, say so under DECIDE FIRST):\n{job.remark}" if job.remark else ""
+    remark = f"WHAT COMPANY'S PERSON WANTS CHANGED (follow it; where a page says otherwise, say so under decide):\n{job.remark}" if job.remark else ""
     old = _old_text(before, job, readable, gate) if job.remark else ""
     today = technical_query_inbox.today()
     whose = "COMPANY'S LETTER TO CHECK" if job.kind == CHECK else "THE CONTRACTOR'S LETTER TO ANSWER"
-    given = [p for p in (
+    told = [p for p in (
         f"TODAY: {today.isoformat()}",
         technical_query_direct.IN_FORCE.format(names=in_force) if in_force else "",
         technical_query_direct.FACTS.format(facts="\n".join(f"- {x}" for x in facts)) if facts else "",
@@ -259,10 +259,10 @@ def _write(job: Job) -> dict[str, Any]:
         global _pages
         _pages = len(reader.opened)
 
-    got = claude_session.run(BRIEF[job.kind], "\n\n".join([*given, *([old + remark] if remark else [])]), reader, step=STEP, feature=claude_host.TECHNICAL_QUERY, seconds=SECONDS, stop=job.stop, heard=heard)
+    got = claude_session.run(BRIEF[job.kind], "\n\n".join([*told, *([old + remark] if remark else [])]), reader, step=STEP, feature=claude_host.TECHNICAL_QUERY, seconds=SECONDS, stop=job.stop, heard=heard)
     if got.ended != claude_session.FINISHED:
         raise technical_query_direct.NotWritten(got.ended)
-    made = letter_reply_checks.made(got.text, job.kind == CHECK, reader, "\n".join([*given, remark]), rows)  # an earlier text of its own proves no number
+    made = letter_reply_checks.made(got.text, job.kind == CHECK, reader, "\n".join([*told, remark]), rows)  # an earlier text of its own proves no number
     made = letter_reply_checks.again({**made, "kept_back": got.kept_back}, rows)
     made |= {"pages": len(reader.opened), "papers": len({d for d, _p in reader.opened}), "rests": sorted(gate.given)}
     return {"made": made, "model": got.model, "seconds": got.seconds}
