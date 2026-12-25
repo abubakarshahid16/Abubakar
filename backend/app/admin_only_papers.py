@@ -63,8 +63,11 @@ def is_contract(button: str | None, filename: str) -> bool:
     )
 
 
-def _wants_admin(conn, document_id: str, buttons: dict | None = None) -> str | None:
-    """Why this paper is an administrator's alone ("contract", "letter"), or None. `buttons`: kinds decided already, for many at once."""
+def _wants_admin(
+    conn, document_id: str, moved_in: dict[str, str] | None = None
+) -> str | None:
+    """Why this paper is an administrator's alone ("contract", "letter"), or None. `moved_in`: the papers a transfer brings in just now,
+    with their kinds: read to the end, but the letter reader has not come to them yet."""
     from . import access, document_register_list, letters
 
     # what a person confirmed comes before what the register read
@@ -77,17 +80,26 @@ def _wants_admin(conn, document_id: str, buttons: dict | None = None) -> str | N
     if row is None or row["document_role"] == "COMPANY_STANDARD":
         return None  # a standard stays with the teams, whatever its name or its pages look like
     # asked of the paper itself, a second copy of one that is held too: a copy can be read as well
-    if buttons is None or document_id not in buttons:
-        buttons = document_register_list._kinds(
+    new = document_id in (moved_in or ())
+    button = (
+        moved_in
+        if new
+        else document_register_list._kinds(
             conn,
             {document_id},
             access.unrestricted_scope().allowed_document_ids,
             sheets=False,  # a loose sheet of unknown kind is said by its role below, as before
         )
-    button = buttons.get(document_id)
+    ).get(document_id)
     if is_contract(button, row["filename"]):
         return "contract"
     if row["kind"] in _LETTERS:
+        return "letter"
+    if (
+        new
+        and not asked_as_query(row["kind"])
+        and letters.reads_as_letter(conn, document_id, row["filename"])
+    ):
         return "letter"
     # Its pages read as a letter (`letters.read_files`). The letter reader can come before the register: until the register has said
     # what the paper is, it may be a query, and the end of the reading asks again.
@@ -106,7 +118,12 @@ def _wants_admin(conn, document_id: str, buttons: dict | None = None) -> str | N
         (document_id,),
     ).fetchall()
     return next(
-        (w for (h,) in held if h != document_id and (w := _wants_admin(conn, h))), None
+        (
+            w
+            for (h,) in held
+            if h != document_id and (w := _wants_admin(conn, h, moved_in))
+        ),
+        None,
     )
 
 
@@ -172,31 +189,44 @@ def close_new_letters() -> None:
 
 
 def close_moved_in(conn, document_ids) -> int:
-    """How many of these papers, just written by the caller's open transaction on `conn`, were closed to a team or more. It raises, so
-    that a paper which cannot be closed does not come in at all."""
+    """How many of these papers, just written by the caller's open transaction on `conn`, were closed. Only the administrator's own row
+    stays: whom the copy let open a paper, a team or one person, is not an administrator's word in this library. It raises when a paper
+    cannot be closed, or would be left without the administrator's row, so that such a paper does not come in at all."""
     from . import admin, document_register_list
 
     if not settings.contract_papers_admin_only:
         return 0
     ids = set(document_ids)
     everything = frozenset(r[0] for r in conn.execute("SELECT id FROM documents"))
-    buttons = document_register_list._kinds(conn, ids, everything, sheets=False)
-    closed: dict[str, str] = {}
+    kinds = document_register_list._kinds(conn, ids, everything, sheets=False)
+    why: dict[str, str] = {}
     for doc in sorted(ids):
-        if why := _wants_admin(conn, doc, buttons):
+        if said := _wants_admin(conn, doc, kinds):
             for paper in (doc, *_files_above(conn, doc)):
-                closed.setdefault(paper, why)
-    count = 0
-    for paper, why in closed.items():
-        # the file's trigger may have taken the rows of a part already: it is closed all the same
-        if conn.execute(
-            "DELETE FROM document_role_access WHERE document_id = ? AND permission = 'read' AND role_id IN "
-            "(SELECT id FROM roles WHERE kind = 'discipline')",
+                why.setdefault(paper, said)
+    others = "FROM document_role_access WHERE role_id NOT IN (SELECT id FROM roles WHERE name = 'admin')"
+    before = {r[0] for r in conn.execute(f"SELECT DISTINCT document_id {others}")}
+    for paper in why:
+        conn.execute(f"DELETE {others} AND document_id = ?", (paper,))
+        if not conn.execute(
+            "SELECT 1 FROM document_role_access a JOIN roles r ON r.id = a.role_id WHERE a.document_id = ? AND r.name = 'admin'",
             (paper,),
-        ).rowcount:
-            count += 1
-            admin._audit("paper_starts_closed", None, "document", paper, detail=why, conn=conn)
-    return count
+        ).fetchone():
+            raise ValueError(f"{paper} would be open to no administrator")
+    # a trigger closes the other parts of a file that closed: they are said too
+    closed = before - {
+        r[0] for r in conn.execute(f"SELECT DISTINCT document_id {others}")
+    }
+    for paper in sorted(closed):
+        admin._audit(
+            "paper_starts_closed",
+            None,
+            "document",
+            paper,
+            detail=why.get(paper, "part of a closed file"),
+            conn=conn,
+        )
+    return len(closed)
 
 
 def close_if_new(document_id: str) -> int:
