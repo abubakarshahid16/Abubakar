@@ -12,9 +12,26 @@ import pytest
 @pytest.fixture()
 def repo(tmp_path):
     def git(*args):
-        env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
-        who = ("-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false")
-        return subprocess.run(["git", "-C", str(tmp_path), *who, *args], check=True, capture_output=True, text=True, env=env).stdout.strip()
+        env = {
+            **os.environ,
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_CONFIG_SYSTEM": os.devnull,
+        }
+        who = (
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "commit.gpgsign=false",
+        )
+        return subprocess.run(
+            ["git", "-C", str(tmp_path), *who, *args],
+            check=True,
+            capture_output=True,
+            text=True,
+            env=env,
+        ).stdout.strip()
 
     def commit(change=None):
         for path, text in (change or {}).items():
@@ -29,7 +46,15 @@ def repo(tmp_path):
         return git("rev-parse", "HEAD")
 
     git("init", "-q", "-b", "main")
-    first = commit({"frontend/index.html": "a", "frontend/src/App.tsx": "a", "frontend/src/old.css": "a", "backend/app/main.py": "a", "frontend/package.json": "{}"})
+    first = commit(
+        {
+            "frontend/index.html": "a",
+            "frontend/src/App.tsx": "a",
+            "frontend/src/old.css": "a",
+            "backend/app/main.py": "a",
+            "frontend/package.json": "{}",
+        }
+    )
     return tmp_path, git, commit, first
 
 
@@ -39,7 +64,13 @@ def _why(repo, change):
 
 
 def test_changed_added_and_removed_page_files_are_pages_only(repo):
-    change = {"frontend/index.html": "b", "frontend/src/App.tsx": "b", "frontend/src/views/New.test.tsx": "n", "frontend/public/x.svg": "n", "frontend/src/old.css": None}
+    change = {
+        "frontend/index.html": "b",
+        "frontend/src/App.tsx": "b",
+        "frontend/src/views/New.test.tsx": "n",
+        "frontend/public/x.svg": "n",
+        "frontend/src/old.css": None,
+    }
     assert _why(repo, change) == []
 
 
@@ -58,7 +89,9 @@ def test_one_other_file_beside_a_page_means_the_full_way(repo, path):
 
 
 def test_a_file_moved_out_of_the_server_into_the_pages_is_seen_on_both_sides(repo):
-    assert _why(repo, {"backend/app/main.py": None, "frontend/src/main.ts": "a"}) == ["not a page file: 'backend/app/main.py'"]
+    assert _why(repo, {"backend/app/main.py": None, "frontend/src/main.ts": "a"}) == [
+        "not a page file: 'backend/app/main.py'"
+    ]
 
 
 def test_a_link_and_a_program_are_not_plain_files(repo):
@@ -93,7 +126,9 @@ def test_a_merge_is_judged_by_everything_it_brings(repo):
     git("checkout", "-q", "main")
     commit({"frontend/src/App.tsx": "b"})
     git("merge", "-q", "--no-edit", "side")
-    assert lane.reasons_for_the_full_way(str(path), first, git("rev-parse", "HEAD")) == ["not a page file: 'backend/app/main.py'"]
+    assert lane.reasons_for_the_full_way(
+        str(path), first, git("rev-parse", "HEAD")
+    ) == ["not a page file: 'backend/app/main.py'"]
 
 
 def test_the_exit_code_and_that_nothing_from_outside_turns_it(repo):
@@ -102,8 +137,112 @@ def test_the_exit_code_and_that_nothing_from_outside_turns_it(repo):
     server = commit({"backend/app/main.py": "b"})
     script = str(pathlib.Path(lane.__file__))
     env = {**os.environ, "FORCE": "1", "PAGES_ONLY": "1", "H_PAGES_ONLY": "1"}
-    run = lambda *a: subprocess.run([sys.executable, script, *a], capture_output=True, text=True, env=env, timeout=60)  # noqa: E731
-    assert (run("decide", str(path), first, pages).returncode, run("decide", str(path), first, server).returncode) == (0, 10)
+    run = lambda *a: subprocess.run(
+        [sys.executable, script, *a],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=60,
+    )  # noqa: E731
+    assert (
+        run("decide", str(path), first, pages).returncode,
+        run("decide", str(path), first, server).returncode,
+    ) == (0, 10)
     assert run("decide", str(path / "nowhere"), first, pages).returncode in {1, 10}
     assert run("decide", str(path), first, server, "--force").returncode == 1
     assert run().returncode == 1
+
+
+@pytest.fixture()
+def live(repo, monkeypatch, tmp_path_factory):
+    """A live folder with a change by hand beside the pages, as the real one has, and a page server that says what it is told to."""
+    path, git, commit, first = repo
+    pages = commit(
+        {
+            "frontend/src/App.tsx": "b",
+            "frontend/src/new.ts": "n",
+            "frontend/src/old.css": None,
+        }
+    )
+    server = commit({"backend/app/main.py": "b"})
+    git("reset", "-q", "--hard", first)
+    (path / "backend/app/main.py").write_text("by hand")
+    seen, wrong = [], []
+    monkeypatch.setattr(
+        lane,
+        "look",
+        lambda _url, commit, addresses: seen.append((commit, addresses)) or list(wrong),
+    )
+    return (
+        path,
+        git,
+        first,
+        pages,
+        server,
+        tmp_path_factory.mktemp("r") / "record.jsonl",
+        seen,
+        wrong,
+    )
+
+
+def _states(record):
+    return [lane.json.loads(x)["state"] for x in record.read_text().splitlines()]
+
+
+def test_the_swap_moves_the_pages_and_the_way_back_returns_them(live):
+    path, git, first, pages, _server, record, seen, _wrong = live
+    lane.swap(str(path), pages, str(record))
+    assert git("rev-parse", "HEAD") == pages
+    assert (path / "frontend/src/App.tsx").read_text() == "b"
+    assert not (path / "frontend/src/old.css").exists()
+    assert seen == [(pages, ["/src/App.tsx", "/src/new.ts"])]
+    assert lane.back(str(path), str(record)) == first
+    assert git("rev-parse", "HEAD") == first
+    assert (
+        (path / "frontend/src/App.tsx").read_text(),
+        (path / "frontend/src/new.ts").exists(),
+        (path / "frontend/src/old.css").exists(),
+    ) == ("a", False, True)
+    assert (
+        path / "backend/app/main.py"
+    ).read_text() == "by hand"  # what stands beside the pages is not touched
+    assert _states(record) == ["started", "live", "back"]
+    with pytest.raises(lane.Stop):
+        lane.back(str(path), str(record))
+
+
+def test_pages_that_do_not_answer_are_undone_at_once(live):
+    path, git, first, pages, _server, record, _seen, wrong = live
+    wrong.append("empty")
+    with pytest.raises(lane.Stop, match="are back"):
+        lane.swap(str(path), pages, str(record))
+    assert (
+        git("rev-parse", "HEAD"),
+        (path / "frontend/src/App.tsx").read_text(),
+        _states(record),
+    ) == (first, "a", ["started", "undone"])
+
+
+def test_the_swap_itself_refuses_a_server_change(live):
+    path, git, first, _pages, server, record, _seen, _wrong = live
+    with pytest.raises(lane.Stop, match="FULL WAY"):
+        lane.swap(str(path), server, str(record))
+    assert git("rev-parse", "HEAD") == first
+    assert not record.exists()
+
+
+def test_a_page_changed_by_hand_in_live_is_never_overwritten(live):
+    path, git, first, pages, _server, record, _seen, _wrong = live
+    (path / "frontend/src/mine.ts").write_text("m")
+    with pytest.raises(lane.Stop, match="by hand"):
+        lane.swap(str(path), pages, str(record))
+    assert git("rev-parse", "HEAD") == first
+
+
+def test_no_way_back_once_another_update_stands_on_it(live):
+    path, git, _first, pages, server, record, _seen, _wrong = live
+    lane.swap(str(path), pages, str(record))
+    git("reset", "-q", "--hard", server)
+    with pytest.raises(lane.Stop):
+        lane.back(str(path), str(record))
+    assert git("rev-parse", "HEAD") == server
