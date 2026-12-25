@@ -14,7 +14,7 @@ import time
 from datetime import UTC, date, datetime, timedelta, timezone
 from typing import Any
 
-from . import access, assistant_today, money_terms, project_news
+from . import access, assistant_today, chat_model, money_terms, project_news
 from .config import settings
 from .db import connect
 
@@ -34,6 +34,9 @@ DONE, SAME, TROUBLE = "done", "same", "trouble"
 #: Noted before a part begins, so a restart in the middle has used one of the tries.
 BEGUN = "begun"
 CUT_OFF = timedelta(hours=1)
+#: So long the AI may still be connecting before the page says that it is away (after a restart of the app it is, for some minutes).
+CONNECTING = timedelta(minutes=30)
+_away_since: datetime | None = None
 _stop = threading.Event()
 _thread: threading.Thread | None = None
 
@@ -87,6 +90,19 @@ def person(table: str = assistant_today.TABLE) -> access.AccessScope | None:
     return None
 
 
+def _away(about: assistant_today.Fixed, now: datetime) -> bool:
+    """Is the AI away? Then no try is used: the line looks again every minute and makes the reading when it is back (live, 25 Dec 2026: tried
+    in the minute after a restart, and a red box stood there until somebody pressed)."""
+    global _away_since
+    if chat_model.unavailable_words() != chat_model.APP_AWAY_WORDS:
+        _away_since = None
+        return False
+    _away_since = _away_since or now
+    if now - _away_since >= CONNECTING and not about.busy():
+        about.failed = assistant_today.AWAY
+    return True
+
+
 def _reading(about: assistant_today.Fixed, now: datetime) -> str | None:
     """One reading, when something changed; None: there is nobody to make it for."""
     from . import technical_queries
@@ -98,6 +114,8 @@ def _reading(about: assistant_today.Fixed, now: datetime) -> str | None:
     since = assistant_today.since(scope, about)
     if since and not since["questions"] and not since["papers"] and now - datetime.fromisoformat(since["at"]) < timedelta(days=STALE):
         return SAME
+    if _away(about, now):
+        return None
     assistant_today.start(scope, about)
     if about.running is not None:
         end = time.monotonic() + LONGEST
@@ -139,6 +157,15 @@ def run_once(now: datetime | None = None) -> list[str]:
     return did
 
 
+def mend(now: datetime | None = None) -> None:
+    """A reading that says "the AI is not connected" (a press, or a long absence) is made by itself once the AI is back; when nothing changed since
+    the last good one, the words go away. Nobody has to press again (owner's screen, 25 Dec 2026)."""
+    now_ = now or datetime.now(UTC)
+    for about in (assistant_today.TODAY, money_terms.READING):
+        if about.failed == assistant_today.AWAY and not about.busy() and not _stop.is_set() and chat_model.unavailable_words() != chat_model.APP_AWAY_WORDS and _reading(about, now_) == SAME:
+            about.failed = None
+
+
 def last(part: str) -> dict[str, Any] | None:
     """How the newest morning run of this part went."""
     with connect() as conn:
@@ -160,6 +187,7 @@ def _loop() -> None:
     while not _stop.wait(POLL):
         try:
             run_once()
+            mend()
         except Exception as exc:  # noqa: BLE001 - the line goes on
             log.warning("morning: the line failed (%s)", type(exc).__name__)
 
