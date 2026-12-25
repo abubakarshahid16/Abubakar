@@ -114,3 +114,13 @@ export function newestFirst(a: Partial<Row>, b: Partial<Row>): number {
   const at = (q: Partial<Row>) => parseWhen(inboxOf(q).latest_at ?? "")?.getTime() ?? 0;
   return at(b) - at(a);
 }
+
+/** An answer is still owed on it: nothing approved, sent, closed, or replied on record; never a record made to try the app. */
+const OWED: readonly InboxStatus[] = ["In progress", "Draft", "Awaiting approval", "Failed"];
+export const stillOwed = (q: Partial<Row>): boolean => !inboxOf(q).test && OWED.includes(inboxOf(q).status);
+
+/** Late, or due within a week, and still owed: these rows stand above the days (a manager opens the page to see them first). */
+export function answerFirst(q: Partial<Row>): boolean {
+  const left = inboxOf(q).days_left;
+  return stillOwed(q) && left !== null && left <= 7;
+}

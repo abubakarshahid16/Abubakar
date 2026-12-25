@@ -95,7 +95,7 @@ describe("unbuilt routes", () => {
 
   it("keeps a live section live when another route is missing", async () => {
     render(<AdminScreen client={client({ grants: vi.fn(async () => fail("not_found")) })} />);
-    await waitFor(() => expect(screen.getByText("ali@example.com")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("cell", { name: "ali@example.com" })).toBeInTheDocument());
     expect(screen.getAllByText(/not built yet/i)).toHaveLength(1);
   });
 });
@@ -124,7 +124,7 @@ describe("creating a user", () => {
   it("sends the form and shows the token once, and never re-reads it", async () => {
     const c = client();
     render(<AdminScreen client={c} />);
-    await waitFor(() => expect(screen.getByText("ali@example.com")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("cell", { name: "ali@example.com" })).toBeInTheDocument());
 
     await userEvent.type(screen.getByLabelText("Email"), "new@example.com");
     await userEvent.selectOptions(screen.getByLabelText("Discipline"), "IT");
@@ -151,7 +151,7 @@ describe("creating a user", () => {
         client={client({ createUser: vi.fn(async () => fail("email_in_use", "ignored")) })}
       />,
     );
-    await waitFor(() => expect(screen.getByText("ali@example.com")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("cell", { name: "ali@example.com" })).toBeInTheDocument());
     await userEvent.type(screen.getByLabelText("Email"), "dup@example.com");
     await userEvent.click(screen.getByRole("button", { name: "Create user" }));
     await waitFor(() =>
@@ -182,11 +182,34 @@ describe("the network layer", () => {
     const spy = vi.spyOn(console, "log").mockImplementation(() => {});
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     render(<AdminScreen client={client()} />);
-    await waitFor(() => expect(screen.getByText("ali@example.com")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("cell", { name: "ali@example.com" })).toBeInTheDocument());
     await userEvent.type(screen.getByLabelText("Email"), "new@example.com");
     await userEvent.click(screen.getByRole("button", { name: "Create user" }));
     await waitFor(() => expect(screen.getByText("one-time-value")).toBeInTheDocument());
     const logged = [...spy.mock.calls, ...errorSpy.mock.calls].flat().join(" ");
     expect(logged).not.toContain("one-time-value");
+  });
+});
+
+describe("closing papers that a merged file still shows", () => {
+  it("names the file, and closes the file itself on a second press", async () => {
+    const said = { documents: 1, changed: 1, open: false, discipline: "IT", user_id: null };
+    const changeAccess = vi.fn()
+      .mockResolvedValueOnce(ok({ ...said, still_shown_in: [{ document_id: "doc_whole", filename: "whole.pdf", papers: 1 }] }))
+      .mockResolvedValue(ok({ ...said, still_shown_in: [] }));
+    const users = vi.fn(async () => ok({ users: [{ user_id: "usr_1", email: "eng@example.com", disciplines: [], is_admin: false, active: true, created_at: "2026-09-05T18:12:04Z", last_login_at: null, warning: "no_discipline" as const }] }));
+    const grants = vi.fn(async () => ok({ documents: [{ document_id: "doc_1", filename: "spec.pdf", disciplines: ["IT"], people: ["usr_1"], kind: "Letter", warning: null }] }));
+    render(<AdminScreen client={client({ changeAccess, users, grants })} />);
+    await userEvent.selectOptions(await screen.findByLabelText("Kind of paper"), "Letter");
+    expect(screen.getByText("No discipline - sees only the papers opened by name")).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText("Open or close these papers for"), "team:IT");
+    await userEvent.click(screen.getByRole("button", { name: "Close 1 paper" }));
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(await screen.findByTestId("admin-still-shown")).toHaveTextContent('1 in "whole.pdf"');
+    await userEvent.click(screen.getByRole("button", { name: "Close that file too" }));
+    expect(screen.getByText("Close it to the IT team, with all papers inside?")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(changeAccess).toHaveBeenLastCalledWith({ document_ids: ["doc_whole"], discipline: "IT", open: false }));
+    await waitFor(() => expect(screen.queryByTestId("admin-still-shown")).toBeNull());
   });
 });

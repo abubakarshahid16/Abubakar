@@ -445,6 +445,9 @@ def _record_person_changes(conn, document_id: str, before: dict | None, user_id:
 
 def after_person_change(document_id: str, before: dict | None) -> None:
     """After the classification form saved: settle the links of the old and the new number, and apply a role change."""
+    from . import admin_only_papers
+
+    admin_only_papers.on_indexed(document_id)
     if not enabled():
         return
     try:

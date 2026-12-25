@@ -23,10 +23,12 @@ import { InfoFold } from "../components/look/LookParts";
 import { formatWhen } from "../format/when";
 import { NEW_LOOK } from "../look";
 import { filterGrantDocuments, grantPage } from "./grantList";
+import { kindsOf, ManyPapers, TeamsEditor } from "./AccessControl";
 import { useEffect, useState } from "react";
 
 import { DisconnectedState, EmptyState, Spinner } from "../components/states";
 import type {
+  AccessChangeRequest,
   AdminDiscipline,
   AdminGrantDocument,
   AdminUser,
@@ -49,12 +51,10 @@ import { Button, LinkButton, PageHeader, StatusChip } from "../components/kit/Ki
 export function summarise(
   users: AdminUser[] | null,
   disciplines: AdminDiscipline[] | null,
-  documents: AdminGrantDocument[] | null,
 ): string[] {
   const lines: string[] = [];
   const noDiscipline = (users ?? []).filter((u) => u.active && u.warning === "no_discipline").length;
   const noDocuments = (disciplines ?? []).filter((d) => d.warning === "no_documents").length;
-  const unseen = (documents ?? []).filter((d) => d.warning === "no_discipline_can_see_this").length;
   if (noDiscipline > 0) {
     lines.push(
       `${noDiscipline} user${noDiscipline === 1 ? " has" : "s have"} no discipline.`,
@@ -63,11 +63,6 @@ export function summarise(
   if (noDocuments > 0) {
     lines.push(
       `${noDocuments} discipline${noDocuments === 1 ? " has" : "s have"} no documents.`,
-    );
-  }
-  if (unseen > 0) {
-    lines.push(
-      `${unseen.toLocaleString("en-US")} document${unseen === 1 ? "" : "s"} ${unseen === 1 ? "is" : "are"} visible to nobody.`,
     );
   }
 
@@ -338,6 +333,12 @@ export interface AdminViewProps {
   onResetPassword?: (userId: string) => void;
   onGrant: (body: GrantRequest) => void;
   onRevoke: (body: GrantRequest) => void;
+  /** Many papers at once, for a team or one person. */
+  onChangeAccess?: (body: AccessChangeRequest) => void;
+  /** What the last change of many papers did. */
+  accessDone?: string | null;
+  accessStill?: { document_ids: string[]; words: string; name: string; close: () => void } | null;
+  onSetTeams?: (userId: string, teams: string[]) => void;
   onRetry: () => void;
   /** A row-level action in flight, so the row it belongs to can say so. */
   busyKey: string | null;
@@ -379,11 +380,15 @@ export function AdminView(props: AdminViewProps) {
     onResetPassword = () => undefined,
     onGrant,
     onRevoke,
+    onChangeAccess,
+    accessDone = null,
+    accessStill = null,
+    onSetTeams,
     onRetry,
     busyKey,
   } = props;
 
-  const summary = summarise(users, disciplines, documents);
+  const summary = summarise(users, disciplines);
   // test accounts (a reserved test e-mail domain) are left out of the list unless asked for; nothing is deleted
   const [showTestUsers, setShowTestUsers] = useState(false);
   const testUsers = (users ?? []).filter((u) => u.is_test === true);
@@ -392,7 +397,10 @@ export function AdminView(props: AdminViewProps) {
   // The grant list is searched and shown one page at a time: it holds hundreds of documents.
   const [grantQuery, setGrantQuery] = useState("");
   const [grantPageIndex, setGrantPageIndex] = useState(0);
-  const grantMatches = filterGrantDocuments(orphansFirst(documents ?? []), grantQuery);
+  const [grantKind, setGrantKind] = useState("");
+  const grantMatches = filterGrantDocuments(orphansFirst(documents ?? []), grantQuery).filter((d) => !grantKind || d.kind === grantKind);
+  const paperKinds = kindsOf(documents ?? []);
+  const emailOf = new Map((users ?? []).map((u) => [u.user_id, u.email]));
   const grantView = grantPage(grantMatches, grantPageIndex);
   const unfiledAttachments = (documents ?? []).filter((d) => d.warning === "query_attachment_unfiled").length;
   const [baselineRules, setBaselineRules] = useState<import("../types/api").ReviewBaselineRule[]>([]);
@@ -458,16 +466,13 @@ export function AdminView(props: AdminViewProps) {
           <>
             <PageHeader title="Administration" lead={<span data-testid="admin-summary">Who may use the app and which documents each team may see. The review settings are further down.</span>} />
             <InfoFold title="How access works">
-              Users, disciplines, and which discipline can see which document. Grants are per discipline, never per person, so
-              adding somebody to a team gives them the team&apos;s documents.
+              Adding somebody to a team gives them the team&apos;s papers. A paper can also be opened for one person by name. An administrator opens every paper.
             </InfoFold>
           </>
         ) : (<>
           <h1 className="text-xl font-semibold text-slateish-200">Administration</h1>
           <p className="mt-1 text-sm text-slateish-400">
-            Users, disciplines, and which discipline can see which document. Grants are
-            per discipline, never per person, so adding somebody to a team gives them the
-            team's documents.
+            Adding somebody to a team gives them the team's papers. A paper can also be opened for one person by name. An administrator opens every paper.
           </p>
         </>)}
       </div>
@@ -551,7 +556,7 @@ export function AdminView(props: AdminViewProps) {
                         u.disciplines.join(", ")
                       ) : (
                         <span className="text-warn-500">
-                          No discipline - this account sees nothing
+                          {(documents ?? []).some((d) => (d.people ?? []).includes(u.user_id)) ? "No discipline - sees only the papers opened by name" : "No discipline - this account sees nothing"}
                         </span>
                       )}
                     </td>
@@ -568,7 +573,10 @@ export function AdminView(props: AdminViewProps) {
                     </td>
                     <td className="px-3 py-2 text-right">
                       {u.active && (
-                        <div className="flex justify-end gap-2">
+                        <div className="flex flex-wrap items-start justify-end gap-2">
+                          {onSetTeams && disciplineNames.length > 0 && (
+                            <TeamsEditor user={u} teams={disciplineNames} busy={busyKey === `teams:${u.user_id}`} onSave={(teams) => onSetTeams(u.user_id, teams)} />
+                          )}
                           <Button variant="secondary" size="sm"
                             disabled={busyKey === `reset:${u.user_id}`}
                             onClick={() => onResetPassword(u.user_id)}>
@@ -658,12 +666,23 @@ export function AdminView(props: AdminViewProps) {
               aria-label="Search documents"
               className="w-full max-w-md rounded-[var(--radius-xs)] border border-ink-500 bg-ink-850 px-3 py-1.5 text-sm text-slateish-200"
             />
+            {paperKinds.length > 0 && (
+              <select value={grantKind} onChange={(e) => { setGrantKind(e.target.value); setGrantPageIndex(0); }} aria-label="Kind of paper"
+                className="rounded-[var(--radius-xs)] border border-ink-500 bg-ink-850 px-3 py-1.5 text-sm text-slateish-200">
+                <option value="">All kinds</option>
+                {paperKinds.map((k) => <option key={k.kind} value={k.kind}>{k.kind} ({k.count.toLocaleString()})</option>)}
+              </select>
+            )}
             <p className="text-xs text-slateish-400" data-testid="admin-grant-shown">
               {grantMatches.length === documents.length
                 ? `${documents.length.toLocaleString()} documents in the library${unfiledAttachments > 0 ? `, ${unfiledAttachments.toLocaleString()} of them attached to queries` : ""}`
                 : `${grantMatches.length.toLocaleString()} of ${documents.length.toLocaleString()} documents match`}
             </p>
           </div>
+          {onChangeAccess && grantMatches.length > 0 && (
+            <ManyPapers matches={grantMatches} chosen={grantKind !== "" || grantQuery.trim() !== ""} teams={disciplineNames} users={users ?? []}
+              busy={busyKey === "access"} done={accessDone} still={accessStill} onChange={onChangeAccess} />
+          )}
           {grantMatches.length === 0 && (
             <p className="text-sm text-slateish-400">No document matches that search.</p>
           )}
@@ -685,13 +704,16 @@ export function AdminView(props: AdminViewProps) {
                 <p className="flex flex-wrap items-center gap-2 text-sm text-slateish-200">
                   {doc.filename}
                   {doc.warning === "no_discipline_can_see_this" && (
-                    <StatusChip word="Visible to nobody" why="No team can see this yet. Give a team access below." testId="admin-visible-to-nobody" />
+                    <StatusChip word="Administrator only" why="No team can see this yet, only an administrator. Give a team access below." testId="admin-visible-to-nobody" />
                   )}
                   {doc.warning === "query_attachment_unfiled" && (
                     <StatusChip word="Attached to a query" why="Not in the library by design. Open its query to file and share it." testId="admin-query-attachment" />
                   )}
                 </p>
 
+                {(doc.people ?? []).length > 0 && (
+                  <p className="mt-1 text-xs text-slateish-400">Opened for {(doc.people ?? []).map((id) => emailOf.get(id) ?? id).join(", ")}</p>
+                )}
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   {disciplineNames.map((name) => {
                     const granted = doc.disciplines.includes(name);

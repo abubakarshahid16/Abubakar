@@ -549,7 +549,7 @@ def describe(user_id: str) -> dict | None:
         r["name"] for r in conn.execute(
             """SELECT r.name FROM roles r
                JOIN user_roles ur ON ur.role_id = r.id
-               WHERE ur.user_id = ? ORDER BY r.name""",
+               WHERE ur.user_id = ? AND r.kind != 'person' ORDER BY r.name""",
             (user_id,),
         ).fetchall()
     ]
