@@ -1,10 +1,10 @@
 /** Money and risk on the Dashboard: an invented contract. The sums and pages are the server's; the page says them, opens the paper and never fills a gap. */
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { readMoney, type Money } from "../../api/money";
 import { MoneyPart } from "./MoneyPart";
-import { dollars } from "./moneyWords";
+import { dollars, paperWord } from "./moneyWords";
 
 vi.mock("../../api/money", () => ({ readMoney: vi.fn(), startMoney: vi.fn() }));
 const at = (clause: string, page = 7) => ({ document_id: "w1", name: "Widget terms", page, clause });
@@ -79,3 +79,20 @@ it("stays away from who may see neither", async () => {
 });
 
 it("writes sums as a manager reads them", () => expect([dollars(2_500_000_000), dollars(12_345_678), dollars(950)]).toEqual(["US$ 2.50 billion", "US$ 12.3 million", "US$ 950"]));
+
+describe("the names of papers on a card", () => {
+  it.each([
+    ["Letters 90001-ABC-XYZ-L-00012 90001-ABC-XYZ-L-00012, b), page 2", 2, "Letter L-00012, page 2"],
+    ["Letters 90001-ABC-XYZ-L-00007 XYZ-TR-P9-L-0003-26, f, page 2", 2, "Letters L-00007 and L-0003-26, page 2"],
+    ["SCHEDULE J, clause 1010, page 308", 308, "Schedule J, 1010, page 308"],
+    ["Invented Plant Project - SCHEDULE A - General Terms, clause 9.6, page 23", 23, "Schedule A, 9.6, page 23"],
+    ["PRO_DOC-123456C-0000-CN-0001-0001_Drain & Vent Rules, page 6", 6, "Drain & Vent Rules, page 6"],
+    ["PRO_GEN_ Oil-Required-First-Filling, page 2", 2, "Oil Required First Filling, page 2"],
+    ["Pump data sheet, Rev 2, page 4", 4, "Pump data sheet, Rev 2, page 4"],
+    ["Design note", null, "Design note"],
+  ])("%s", (name, page, words) => { expect(paperWord(name, page)).toBe(words); });
+
+  it("shows where a long name is cut", () => {
+    expect(paperWord("A very long invented title of a paper about many different things in a plant", 3)).toBe("A very long invented title of a paper about\u2026, page 3");
+  });
+});

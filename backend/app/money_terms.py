@@ -35,9 +35,16 @@ QUESTION = (
     "Search the library for the letters between the contractor and us and open them, and read the clauses on changes, claims, notices and conflicts whole. "
     "A design note or an answer to a bidder may already have settled who pays: look for it, and say what it says.\n"
     "Here a card's text may have 45 words: what the contractor wants, what our papers say about it, what we do now and by when, and whether an answer of ours is on record. "
-    "Name the question, or the letter with its number and date. When a letter asks us to confirm something, warn before a quick yes that gives our position away. "
+    "One card, one matter. Its title is the advice in at most seven plain words. Its text begins with what the contractor wants and what it can cost us, in words a manager without technical "
+    "knowledge understands at once; explain a technical word or leave it out, and name at most one clause. "
+    "Name the question, or the letter by the short end of its number and its date (\"letter L-00012 of 3 May\"), never by the long code; no code of any other paper stands in the text. When a letter asks us to confirm something, warn before a quick yes that gives our position away. "
     "If the paper does not give a date, say so; do not work out a legal deadline. Where a letter of ours sets a number of days, give the date it comes to, and say when it has passed. Waiting costs time: when a question's form says that waiting for our answer delays the project, one card names those questions, how many days each waits and what holds the answer up. What our contract position should be is for the contract person: word a contract point as what to check, to ask or not to confirm yet, never as a refusal or a consent. A printed footnote of a form that speaks of cost is no claim. "
-    "A draft of ours proves no saving, and a draft that says there is no cost is no saving. A saving is ours to claim only when a paper says so; otherwise say what to ask the contractor. "
+    "A letter that wants a yes from us is never left without an answer: advise to answer in writing and to accept nothing before the contract person has read it. "
+    "Before a card speaks of a saving, read what the contract says about who gets it: a proposal of the contractor's own may give them a share, a change that we order may not. "
+    "Never advise to ask the contractor for a proposal or a price: name both ways and leave the choice to the contract person. "
+    "Where the contractor may be right, or a paper speaks against us, say it as a question for the contract person to check, with whose words they are; what a bidder or a licensor said is not our word. "
+    "When a draft of ours says something else than your card, say so. "
+    "A draft of ours proves no saving, and a draft that says there is no cost is no saving. A saving is ours to claim only when a paper says so; otherwise say what the contract person should check. "
     "Give a sum only when a paper states it. In each card's tag give the role that acts, and rest each card on the letter, question or clause it comes from. Give no chart."
 )
 

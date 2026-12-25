@@ -12,7 +12,7 @@ import { formatSaudi, saudiDay } from "../../format/when";
 import { Fold, LinkButton, Small, Table } from "../kit/Kit";
 import { Facts, Insight, RankBars } from "../kit/KitInsight";
 import { Decisions, Pair } from "../kit/KitManager";
-import { dayName, dayWhen, dayWords, dollars, heldName, heldNote, heldUse, lateNote, lateTitle, NO_LATE, limitTitle, limitWords, missingWords, moneyLead, moneyTitle, stepNote, startWords, stepRows, where } from "./moneyWords";
+import { dayName, dayWhen, dayWords, dollars, heldName, heldNote, heldUse, lateNote, lateTitle, NO_LATE, limitTitle, limitWords, missingWords, moneyLead, moneyTitle, paperWord, stepNote, startWords, stepRows, where } from "./moneyWords";
 import type { Target } from "./needsYou";
 import { ReadingAsk, Said, useReading } from "./TodayPart";
 import { longDay } from "./workTargets";
@@ -27,7 +27,7 @@ const Page = ({ at, onOpen }: { at: TermPage; onOpen: Open }) => <LinkButton tit
 /** One button for the paper or question it is about first; the others as links. */
 function actOn(c: TodayCard, onOpen: Open) {
   const all = [...c.questions.map((q) => ({ key: q.id, name: q.ref, title: undefined as string | undefined, go: `Open ${q.ref}`, onOpen: () => onOpen({ view: "technicalQueries", id: q.id }) })),
-    ...(c.papers ?? []).map((p) => ({ key: `${p.document_id}-${p.page}`, name: `${p.name}${p.page ? `, page ${p.page}` : ""}`, title: p.name, go: p.page ? `Open the paper (see page ${p.page})` : "Open the paper", onOpen: () => onOpen(paper(p.document_id)) }))];
+    ...(c.papers ?? []).map((p) => ({ key: `${p.document_id}-${p.page}`, name: paperWord(p.name, p.page), title: p.name, go: p.page ? `Open the paper (see page ${p.page})` : "Open the paper", onOpen: () => onOpen(paper(p.document_id)) }))];
   return { about: all.slice(1), go: all[0]?.go, onGo: all[0]?.onOpen };
 }
 
@@ -45,7 +45,7 @@ export function MoneyPart({ today, onOpen }: { today: string; onOpen: Open }) {
   return (
     <div className="kit-money">
       <Decisions id="money-title" title={TITLE} lead={terms ? moneyLead(terms) : undefined} decisions={(made ? t!.cards : []).map((c, i) => ({ key: `${i}-${c.title}`, title: c.title, stake: c.text ?? undefined, tone: c.tone === "risk" ? "late" as const : undefined, when: c.tone === "risk" ? "Risk" : undefined,
-        note: `${c.questions.length === 0 && c.papers?.[0] ? `In ${c.papers[0].name}. ` : ""}${by}. The contract person checks it before anyone acts.${c.proven === false ? " The app could not prove this point from a contract, a letter or a contractor\u2019s question." : ""}`,
+        note: `${c.questions.length === 0 && c.papers?.[0] ? `In ${paperWord(c.papers[0].name)}. ` : ""}${by}. The contract person checks it before anyone acts.${c.proven === false ? " The app could not prove this point from a contract, a letter or a contractor\u2019s question." : ""}`,
         who: c.tag || "nobody named yet", ...actOn(c, onOpen) }))}>
         {made ? <Said t={t!} by={`${t!.cards.length === 0 ? `${by}. ` : ""}New letters since then are not included.`} /> : null}
         {t ? <ReadingAsk reading={reading} again={!!made} question={QUESTION} busy="Claude is reading the questions, the letters and the contract. This takes a few minutes." what="Claude reads the questions, the letters and the contract, and answers in a few minutes. The contract person checks it before anyone acts." /> : null}

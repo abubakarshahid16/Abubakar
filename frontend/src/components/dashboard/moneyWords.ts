@@ -66,3 +66,22 @@ export const stepNote = (t: MoneyTerms) => `Price: US$ ${exact(t.price_usd)}. Ea
 export const startWords = (t: MoneyTerms) => (t.start ? `Counted from the start of the work, ${year(t.start.day)}.` : "");
 /** Whose words these are, when they were read, and what was left out. */
 export const heldNote = (t: MoneyTerms) => `Claude read the terms in the contract${t.read_on ? ` on ${year(t.read_on)}` : ""}; the app finds their words on the page each time. Not yet confirmed by the contract person. These are limits, not money in hand. Do not add them up.${t.unproven > 0 ? ` ${t.unproven} ${plural(t.unproven, "term is", "terms are")} left out. For each, the app could not prove it on the page, found two entries for it, or cannot tell that its paper is the newest revision.` : ""}`;
+
+const NAME_MOST = 48;
+/** A paper's name, short enough for a card: a letter by the end of its number, a contract part by its letter, any other paper by its title without
+ *  the code in front. The clause and the page follow once; a cut shows its mark, and the full name stays on the link. */
+export function paperWord(name: string, page?: number | null): string {
+  let title = name.replace(/(?:, pages? \d+(?:-\d+)?)+$/, ""), clause = "";
+  const last = /^(.+), (?:clause )?([^,\s]{1,16})$/.exec(title);
+  if (last && (/^[\d.]+$/.test(last[2]) || / clause |, clause /.test(title) || !/\d/.test(last[2]))) { title = last[1]; clause = /\d/.test(last[2]) ? last[2] : ""; }
+  const letters = [...new Set([...title.matchAll(/(?<![A-Za-z0-9])L-\d{3,}(?:-\d{2})?(?!\d)/g)].map((m) => m[0]))];
+  const part = /\b(?:Schedule|SCHEDULE)[ -]([A-Z])\b/.exec(title);
+  if (letters.length > 0) title = `Letter${letters.length > 1 ? "s" : ""} ${letters.join(" and ")}`;
+  else if (part) title = `Schedule ${part[1]}`;
+  else {
+    const said = title.replace(/^(?:[A-Z0-9-]+_\s*)+(?=\S*[A-Za-z]{3})/, "");
+    title = /\s/.test(said) ? said : said.replace(/[-_]+/g, " ");
+    if (title.length > NAME_MOST) title = `${title.slice(0, NAME_MOST).replace(/\s+\S*$/, "")}\u2026`;
+  }
+  return [title, clause, page ? `page ${page}` : ""].filter(Boolean).join(", ");
+}
