@@ -75,7 +75,7 @@ def _now() -> str:
 
 
 def model_signature() -> str:
-    sheets = f" (drawing sheets: {settings.ocr_sheet_rec_model})" if settings.ocr_sheets_in_parts else ""
+    sheets = f" (drawing sheets: {settings.ocr_sheet_rec_model}, way {sheet_ocr.WAY})" if settings.ocr_sheets_in_parts else ""
     return f"{settings.ocr_det_model}+{settings.ocr_rec_model}{sheets}"
 
 
