@@ -77,11 +77,12 @@ def rests_on(draft: dict[str, Any]) -> tuple[frozenset[str], frozenset[str]] | N
 
 def _letter(answer: str) -> str:
     """The reply without its source marks and its list of sources, which the new reply makes afresh."""
+    from . import technical_query_choice
     from .technical_query_reply_format import HEADINGS, NOTES_HEADING
 
     basis, kept, skip = HEADINGS["contractor"][2], [], False
-    for line in answer.splitlines():
-        skip = line.strip() == basis or (skip and line.strip() != NOTES_HEADING)
+    for line in technical_query_choice.as_asked(answer).splitlines():
+        skip = line.strip() == basis or (skip and line.strip() not in (NOTES_HEADING, "Choices for COMPANY"))
         if not skip:
             kept.append(line)
     return _MARK.sub("", "\n".join(kept)).strip()

@@ -34,7 +34,8 @@ export interface CheckMailSetting {
 export interface HeldSentence { n: number; kinds: string[]; sentence: string; sources?: string[]; why?: string; can_check?: boolean }
 
 /** An open place of the reply: two ready texts, one of which a person picks (`technical_query_choice`). */
-export interface ReplyChoice { n: number; question: string; for_a: string; for_b: string; a: { evaluation: string; instruction: string | null }; b: { evaluation: string; instruction: string | null } }
+export interface ReplyChoice { n: number; question: string; for_a: string; for_b: string; a: ReplyChoiceText; b: ReplyChoiceText }
+export interface ReplyChoiceText { evaluation: string; instruction: string[]; papers: string[] }
 
 export interface TechnicalQuery {
   id: string;

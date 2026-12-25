@@ -119,7 +119,7 @@ const wasBefore = (note: LetterPiece[]) => opening(note).startsWith(BEFORE.trim(
 export const decideFirst = (note: LetterPiece[]) => /\bdecide\s+(this\s+)?first\b/i.test(note.map((p) => p.t).join(" ").replace(/[*_]/g, ""));
 
 /** The stored lines of an open choice: shown as the two texts to choose from (`Choices`), not once more as notes. */
-const ofChoice = (note: LetterPiece[]) => /^Choice \d(?:, (?:for|evaluation|instruction) [AB])?:/.test(opening(note));
+const ofChoice = (note: LetterPiece[]) => /^Choice \d(?:, (?:for|evaluation|instruction|paper) [AB])?:/.test(opening(note));
 
 function Notes({ notes }: { notes: LetterPiece[][] }) {
   return (

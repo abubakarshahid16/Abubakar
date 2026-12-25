@@ -430,7 +430,9 @@ def _two_texts(choice: dict[str, Any]) -> list[tuple[str, list[str]]]:
     out = []
     for side in "AB":
         text = choice[side.lower()]
-        lines = [f"Text {side}: {_plain(text['evaluation'])}", "The contractor then: " + (_plain(text["instruction"]) if text["instruction"] else "nothing more for this point.")]
+        lines = [f"Text {side}: {_plain(text['evaluation'])}", "The contractor then: " + (" ".join(map(_plain, text["instruction"])) or "nothing more for this point.")]
+        if text["papers"]:
+            lines.append("It also rests on: " + _plain("; ".join(text["papers"])))
         out.append((side, _ai([*lines, *([f"For text {side}: {_plain(why)}"] if (why := choice[f"for_{side.lower()}"]) else [])])))
     return out
 
@@ -445,11 +447,11 @@ def sections(item: dict[str, Any], made: dict[str, Any], points: list[str], chec
     from . import technical_query_choice
 
     if choices := technical_query_choice.listed(latest):
-        out.append((TEXTS, [x for c in choices for _head, lines in _two_texts(c) for x in lines], False))
+        out.append((TEXTS, [x for k, c in enumerate(choices, 1) for x in (f"Point {k}: {_plain(c['question'])}", *(y for _side, lines in _two_texts(c) for y in lines))], False))
     if check:
         out.append(("Look at these sentences first", _ai(check), True))
     out.append(("How to answer", [
-        "Answer this e-mail. " + ("Write what you decide on each point, and anything else that is wrong." + (" Where two texts stand, write A or B." if choices else "") if points else "Write OK if everything is right, or write what is wrong."),
+        "Answer this e-mail. " + ("Write what you decide on each point, and anything else that is wrong." + ((" For a point with two texts, write A or B." if len(choices) == 1 else " For the points with two texts, write their number and A or B, for example: 1A, 2B.") if choices else "") if points else "Write OK if everything is right, or write what is wrong."),
         "Your answer is shown beside this reply in the app. The contractor has not received anything: the app never writes to a contractor.",
     ], False))  # fmt: skip
     line = item.get("inbox") or {}

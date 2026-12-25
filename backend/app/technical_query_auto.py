@@ -743,7 +743,7 @@ def approval_reasons(draft: dict[str, Any] | None, item: dict[str, Any] | None =
         out.append(SETTLE_REASON)
     from .technical_query_choice import open_in
 
-    if open_in(fold_compat(answer)):
+    if open_in(answer) or open_in(fold_compat(answer)):
         out.append(CHOICE_REASON)
     if NOT_SHOWN.strip().lower() in told:
         out.append(RULE_REASON)

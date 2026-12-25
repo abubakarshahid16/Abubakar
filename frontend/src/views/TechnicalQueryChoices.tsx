@@ -13,7 +13,8 @@ function Text({ side, text, reason, busy, onPick }: { side: "A" | "B"; text: Rep
     <div data-testid={`choice-${side}`} className="flex min-w-0 flex-col gap-3 rounded-lg border border-ink-600 p-4">
       <h5 className="text-base font-semibold text-slateish-100">Text {side}</h5>
       <p className="text-base text-slateish-100"><SourceText text={plainWords(text.evaluation)} /></p>
-      <div><p className={label}>What the contractor does next</p><p className="text-base text-slateish-100">{text.instruction ? <SourceText text={plainWords(text.instruction)} /> : "Nothing more for this point."}</p></div>
+      <div><p className={label}>What the contractor does next</p>{text.instruction.length ? text.instruction.map((x) => <p key={x} className="text-base text-slateish-100"><SourceText text={plainWords(x)} /></p>) : <p className="text-base text-slateish-100">Nothing more for this point.</p>}</div>
+      {text.papers.length ? <p className="text-sm text-slateish-300">It also rests on: {text.papers.join("; ")}</p> : null}
       {reason ? <div><p className={label}>What speaks for it</p><p className="text-sm text-slateish-300"><SourceText text={plainWords(reason)} /></p></div> : null}
       {onPick ? <div className="mt-auto pt-1"><Button variant="secondary" disabled={busy} onClick={onPick}>Use text {side}</Button></div> : null}
     </div>

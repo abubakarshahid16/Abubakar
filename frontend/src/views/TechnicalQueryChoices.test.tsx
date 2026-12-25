@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Choices } from "./TechnicalQueryChoices";
 
 const CHOICE = { n: 1, question: "Is the blue lid allowed?", for_a: "The lid book names grey only.", for_b: "Blue holds longer.",
-  a: { evaluation: "COMPANY keeps the grey lid [S1].", instruction: "Order the grey lid [S1]." }, b: { evaluation: "COMPANY accepts the blue lid.", instruction: null } };
+  a: { evaluation: "COMPANY keeps the grey lid [S1].", instruction: ["Order the grey lid [S1]."], papers: [] }, b: { evaluation: "COMPANY accepts the blue lid.", instruction: [], papers: ["Lid letter 9, page 1"] } };
 
 describe("a decision that is COMPANY's own choice", () => {
   it("shows both texts whole and sends the one that was pressed", () => {
