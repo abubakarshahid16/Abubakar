@@ -37,7 +37,7 @@ export function CheckMailSection() {
   return (
     <div id="check-mail" className="scroll-mt-4"><Card title="Send finished replies to your engineer">
       <Stack gap={3}>
-        <p>Every finished reply to a TQ, a CFC or a contractor's letter goes by e-mail to one address, with the filled form or the letter as a Word file. Your engineer answers that e-mail, and the answer is shown beside the reply. The app never writes to a contractor.</p>
+        <p>Every finished reply to a TQ, a CFC or a contractor's letter goes by e-mail to one address. The filled form or the letter is attached. Your engineer answers that e-mail, and the answer is shown beside the reply. The app never writes to a contractor.</p>
         <p data-testid="check-mail-now">Now: <strong>{now.on ? "switched on" : "switched off"}</strong>. Sent today: {now.sent_today}.{now.last_at ? ` Last: ${formatWhen(now.last_at)}.` : ""}</p>
         {now.on && now.problem && <Notice tone="warn" title="Nothing goes out now">{now.problem}</Notice>}
         {now.gave_up > 0 && <Notice tone="warn">{now.gave_up} {now.gave_up === 1 ? "reply" : "replies"} could not be sent after five tries.</Notice>}
