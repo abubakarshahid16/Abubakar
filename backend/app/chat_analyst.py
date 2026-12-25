@@ -870,7 +870,8 @@ def checked(text: str, records: Listed, reader, task: str, each: bool = False) -
     held = " ".join([task, *texts, " ".join(map(str, counts))])
     unproven = [n for n in D.lone_numbers(told, held) if not _rounded(n, told, held)]
     out["sums"] = sums = _worked_out(raw.get("sums"), [n for n in unproven if not _not_in_full(n, told)], " ".join(texts))
-    unproven = [n for n in unproven if n not in {s["result"] for s in sums}]
+    done = {s["result"] for s in sums}  # "82.1 million" is the sum 82,106,750 that code did again, rounded
+    unproven = [n for n in unproven if n not in done and not _rounded(n, told, " ".join(done))]
     counts |= {len(c["questions"]) for c in cards} | {p["count"] for p in (chart or {"parts": []})["parts"]}
     out["uncounted"] = list(dict.fromkeys(raw for raw, n in _claims(_NAMED.sub("it", told)) if n not in counts))[:8]
     named_all |= set(_questions(named_in(f"{told} {out['limits']} {out['decide']['who']}"), records))

@@ -218,10 +218,10 @@ def look(run=claude_session.run) -> str | None:
     with connect() as conn:
         _tables(conn)
         for f in [] if trouble else [f for f in found if f["title"]]:
-            row = f | {"words": said, "now": now}
+            row = {"opened": 0} | f | {"words": said, "now": now}
             fresh += conn.execute("INSERT INTO project_news(url, title, site, day, what, means, words, first_seen) VALUES (:url,:title,:site,:day,:what,:means,:words,:now) ON CONFLICT(url) DO NOTHING", row).rowcount
-            # a page seen before gets its date and the newer summary; "Not confirmed" once read on it stays
-            conn.execute("UPDATE project_news SET words=:words, day=CASE WHEN length(COALESCE(day,'')) < length(COALESCE(:day,'')) THEN :day ELSE day END, what=CASE WHEN what LIKE 'Not confirmed%' THEN what ELSE COALESCE(:what, what) END, means=COALESCE(means, :means) WHERE url=:url", row)
+            # a page seen before gets its date, and the newer summary when the page itself was opened; "Not confirmed" once read on it stays
+            conn.execute("UPDATE project_news SET words=:words, day=CASE WHEN length(COALESCE(day,'')) < length(COALESCE(:day,'')) THEN :day ELSE day END, what=CASE WHEN what LIKE 'Not confirmed%' THEN what WHEN :opened THEN COALESCE(:what, what) ELSE COALESCE(what, :what) END, means=CASE WHEN :opened THEN COALESCE(:means, means) ELSE COALESCE(means, :means) END WHERE url=:url", row)
         conn.execute("INSERT INTO project_news_looks(at, words, found, fresh, trouble) VALUES (?,?,?,?,?)", (now, said, None if trouble else len(found), None if trouble else fresh, trouble))
     if trouble:
         log.warning("project news: not looked up (%s)", got.ended if found is None else "no search was made")
@@ -235,7 +235,7 @@ def _opened(found: list[dict[str, Any]], about: str, run, today: date) -> list[d
         return found
     _pages, read = _returned(got.web)
     better = {b["url"]: b for b in checked(got.text, {f["url"]: f["title"] for f in found}, read, today) or []}
-    return [{k: better.get(f["url"], {}).get(k) or v for k, v in f.items()} for f in found]
+    return [{k: better.get(f["url"], {}).get(k) or v for k, v in f.items()} | {"opened": int(f["url"] in better)} for f in found]
 
 
 def start() -> None:
