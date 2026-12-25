@@ -114,8 +114,11 @@ it("the list says once that the log holds only initials, and no row repeats them
   render(<LettersList />);
   await screen.findByRole("table", { name: "Letters" });
   expect(screen.getAllByText(/AB\/CDE/)).toHaveLength(1);
-  expect(screen.getByText(/only initials for who has these letters: AB\/CDE\. The app does not know whose they are\. Open a letter/)).toBeTruthy();
+  expect(screen.getByText(/only initials for who has some letters: AB\/CDE\. The app does not know whose they are\. Open a letter/)).toBeTruthy();
   expect(list().textContent).toContain("No name yet");
+  const card = screen.getByRole("heading", { name: "Answer 3 letters on technical matters" }).closest("li")!;
+  expect(card.textContent).toContain("Who: no name yet, only initials in your log");
+  expect(card.textContent).toContain("Nobody has 1 of the 3 yet");
   choose(1);
   expect(screen.getByText(/These are initials from your log/)).toBeTruthy();
 });

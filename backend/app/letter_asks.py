@@ -142,14 +142,18 @@ def _in_the_letter(words: str, page: str) -> str | None:
     return f"{'\u2026 ' if first else ''}{' '.join(there[first:last])}{' \u2026' if last < len(there) else ''}"
 
 
+_ADDRESS = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_NAME = re.compile(r"[-\u2013\u2014,:]|(?!(?:Not?|Never|None|Nor|Do|Only|Unless|Without|Except)\b)[A-Z][a-z'\u2019-]+[,:]?")
+
+
 def begins(words: str) -> str:
     """The quotation without a signature line's name and e-mail address in front of it. Only the few words that stand before the copied ones are looked at,
-    and only an address with a new sentence after it ends them: no word that could change a figure or a "not" is taken away."""
+    and only a name's own words, a dash and one address, with a new sentence after them, are taken away: no figure, no "@ 500", no "not"."""
     there = words.split()
     if there[:1] != ["\u2026"]:
         return words
     for n in range(_ROUND, 0, -1):
-        if len(there) > n + 1 and "@" in there[n] and there[n + 1][:1].isupper():
+        if len(there) > n + 1 and _ADDRESS.fullmatch(there[n]) and there[n + 1][:1].isupper() and all(_NAME.fullmatch(w) for w in there[1:n]):
             return " ".join(["\u2026", *there[n + 1 :]])
     return words
 

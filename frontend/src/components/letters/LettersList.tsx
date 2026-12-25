@@ -82,7 +82,7 @@ export function LettersList({ start = "open" }: { start?: LetterFilter } = {}) {
             <ListAndRecord label="The chosen letter"
               record={picked ? <LetterDetail key={picked.letter} letter={picked} mayChange={data.may_change} onChange={take} onClose={() => close(picked.letter)} /> : null}
               list={rows.length > 0 ? <Stack gap={3}>
-                {ours && marks.length > 0 ? <Small>Your log gives only initials for who has {marks.length === 1 ? `these letters: ${marks[0]}` : "some letters"}. The app does not know whose they are.{data.may_change ? " Open a letter to write the name." : ""}</Small> : null}
+                {ours && marks.length > 0 ? <Small>Your log gives only initials for who has {rows.every(initials) ? "these letters" : "some letters"}{marks.length === 1 ? `: ${marks[0]}` : ""}. The app does not know whose they are.{data.may_change ? " Open a letter to write the name." : ""}</Small> : null}
                 <RecordTable caption="Letters" columns={[{ key: "letter", label: "Letter" }, { key: "due", label: filter === "ours" ? "" : "Reply asked for" }, { key: "status", label: ours ? "Who has it" : "Status" }]}
                   rows={rows.slice(0, shown).map((x) => row(x, ours, marks.length === 1, x.letter === open, () => setOpen(x.letter)))} />
                 <ShowMore shown={Math.min(shown, rows.length)} total={rows.length} step={STEP} onMore={() => setShown((n) => n + STEP)} />

@@ -84,7 +84,7 @@ export const daysLate = (x: Letter) => `${x.days_late} day${x.days_late === 1 ? 
 export const letterWord = (rows: Letter[]) => (rows.some((x) => x.side === null) ? "letter" : "contractor letter");
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-export interface Task { kind: LetterKind; letters: Letter[]; late: number; oldest: Letter; /** Everybody named for them. */ people: string[]; /** Those nobody is named for. */ nameless: Letter[] }
+export interface Task { kind: LetterKind; letters: Letter[]; late: number; oldest: Letter; /** Everybody named for them. */ people: string[]; /** Some of them have only initials from the log. */ marked: boolean; /** Those nobody is named for. */ nameless: Letter[] }
 /** What still needs a reply, by kind: contract and money first, then the kind of the letter that waits longest, then the most late ones. */
 export function tasks(rows: Letter[]): Task[] {
   const longest = [...rows].filter((x) => shows("late", x) && shows("open", x)).sort(byUrgency)[0]?.kind;
@@ -92,7 +92,7 @@ export function tasks(rows: Letter[]): Task[] {
   return KIND_ORDER.map((kind) => {
     const letters = rows.filter((x) => x.kind === kind && shows("open", x)).sort(byUrgency);
     return { kind, letters, late: letters.filter((x) => x.days_late > 0).length, oldest: letters[0],
-      people: [...new Set(letters.flatMap((x) => (initials(x) ? [] : x.person ?? [])))], nameless: letters.filter((x) => !x.person) };
+      people: [...new Set(letters.flatMap((x) => (initials(x) ? [] : x.person ?? [])))], marked: letters.some((x) => initials(x)), nameless: letters.filter((x) => !x.person) };
   }).filter((t) => t.letters.length > 0).sort((a, b) => first(b) - first(a) || b.late - a.late || b.letters.length - a.letters.length);
 }
 
