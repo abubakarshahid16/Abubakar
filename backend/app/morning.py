@@ -157,6 +157,15 @@ def run_once(now: datetime | None = None) -> list[str]:
     return did
 
 
+def mend(now: datetime | None = None) -> None:
+    """A reading that says "the AI is not connected" (a press, or a long absence) is made by itself once the AI is back; when nothing changed since
+    the last good one, the words go away. Nobody has to press again (owner's screen, 25 Dec 2026)."""
+    now_ = now or datetime.now(UTC)
+    for about in (assistant_today.TODAY, money_terms.READING):
+        if about.failed == assistant_today.AWAY and not about.busy() and not _stop.is_set() and chat_model.unavailable_words() != chat_model.APP_AWAY_WORDS and _reading(about, now_) == SAME:
+            about.failed = None
+
+
 def last(part: str) -> dict[str, Any] | None:
     """How the newest morning run of this part went."""
     with connect() as conn:
@@ -178,6 +187,7 @@ def _loop() -> None:
     while not _stop.wait(POLL):
         try:
             run_once()
+            mend()
         except Exception as exc:  # noqa: BLE001 - the line goes on
             log.warning("morning: the line failed (%s)", type(exc).__name__)
 

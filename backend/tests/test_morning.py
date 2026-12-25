@@ -239,3 +239,23 @@ def test_after_a_restart_it_waits_for_the_ai_and_uses_no_try(monkeypatch, client
     away[0] = None
     assert morning.run_once(SEVEN + timedelta(hours=6)) == [f"{assistant_today.TABLE}: done"]
     assert state()["state"] == "ready"
+
+
+def test_not_connected_goes_away_by_itself_when_the_ai_is_back(monkeypatch, client, day):  # noqa: F811
+    says(monkeypatch)
+    away = [chat_model.APP_AWAY_WORDS]
+    monkeypatch.setattr(chat_model, "unavailable_words", lambda: away[0])
+    monkeypatch.setattr(morning, "_away_since", None)
+    press(client)
+    morning.mend(SEVEN)
+    assert assistant_today.TODAY.failed == assistant_today.AWAY
+    away[0] = None
+    morning.mend(SEVEN)  # there is no reading yet: it is made
+    assert client.get("/api/assistant/today").json()["state"] == "ready"
+    made = db.connect().execute("SELECT COUNT(*) FROM assistant_today").fetchone()[0]
+    assistant_today.TODAY.failed = assistant_today.AWAY
+    morning.mend(datetime.now(UTC))  # nothing changed since: only the words go
+    assert assistant_today.TODAY.failed is None and db.connect().execute("SELECT COUNT(*) FROM assistant_today").fetchone()[0] == made
+    assistant_today.TODAY.failed = assistant_today.NOT_GIVEN
+    morning.mend(datetime.now(UTC))
+    assert assistant_today.TODAY.failed == assistant_today.NOT_GIVEN  # another fault is not hidden
