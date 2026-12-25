@@ -413,7 +413,7 @@ def write_letters(body: WriteIn, scope: access.AccessScope = Depends(access.curr
         r for r in _list(scope)["rows"]
         if r["document_id"] and not r["unread"] and r["draft"] in (None, "failed") and ((r["side"] == letters.OUT) if ours else (r["side"] != letters.OUT and r["state"] == letters.OPEN))
     ]  # fmt: skip
-    todo.sort(key=lambda r: (-r["days_late"], r["dated"] or ""))
+    todo.sort(key=lambda r: (r["kind"] != "contract", -r["days_late"], r["dated"] or ""))  # contract, money and claims first, then the latest
     if todo:
         _said(letter_reply.start, todo, scope.user_id)
     return _list(scope)

@@ -18,7 +18,7 @@ _MARK = re.compile(r"\[S(\d{1,3})\]")
 _MARKS = re.compile(r"[\[\u3010]\s*(S\s?\d{1,3}(?:\s*(?:,|;|&|and|to|-|\u2013)\s*S?\s?\d{1,3}\b)*)(?:\s*[,;]?\s*(?:pages?|pp?\.)\s*\d[\d ,\u2013-]*)?\s*[\]\u3011]", re.IGNORECASE)
 _SPAN = re.compile(r"(\d{1,3})\s*(?:-|\u2013|to)\s*S?\s?(\d{1,3})", re.IGNORECASE)
 #: A place COMPANY fills in: whatever stands in square brackets and is no source mark, closed or not; the asked words in round ones; a line to write on.
-_BLANK = re.compile(r"\[(?!S\d{1,3}\])[^\[\]]{0,400}\]?|\(\s*COMPANY (?:to|has to|must) (?:(?:fill|insert|complete|add)\b|confirm\s*:)[^()]{0,400}\)?|[<{]\s*COMPANY\b[^<>{}]{0,400}|\bTB[CD]\b|_{3,}", re.IGNORECASE)
+_BLANK = re.compile(r"\[(?!S\d{1,3}\])[^\[\]]{0,400}\]?|\(\s*COMPANY (?:to|has to|must) (?:(?:fill|insert|complete|add)\b|confirm\b(?!\s+(?:receipt|that|whether|if)\b))[^()]{0,400}\)?|[<{]\s*COMPANY\b[^<>{}]{0,400}|\bTB[CD]\b|_{3,}", re.IGNORECASE)
 _DECIDE = re.compile(r"^(?:\[S\d{1,3}\]|[\W\d_])*decide first\b\W*", re.IGNORECASE)
 _LATER = re.compile(r"^\W*since then\b", re.IGNORECASE)
 _SENT = re.compile(r"\b(?:closed|open|issued|sent|transmitted|delivered)\b", re.IGNORECASE)

@@ -91,7 +91,7 @@ const query = (i: number) => ({
 });
 const letter = (i: number) => ({
   letter: `99001-ABCDE-XYZ-L-${i + 1}`, reference: `99001-ABCDE-XYZ-L-${String(i + 1).padStart(5, "0")}`, side: "in", subject: TITLES[i % 3], dated: `2026-12-${String(1 + (i % 20)).padStart(2, "0")}`, date_doubt: false, unread: false, with_question: false,
-  kind: ["contract", "technical", "admin", "staff"][i % 4], kind_by_person: false, signs: [], person: i % 5 ? null : "A. Person", state: "No reply yet", soon: false, due: i % 2 ? "2026-12-15" : null, due_from: i % 2 ? "your log" : null,
+  kind: ["contract", "technical", "admin", "staff"][i % 4], kind_by_person: false, signs: [], person: i % 5 ? null : "A. Person", state: i === 7 ? "Reply found, to confirm" : i % 4 === 2 ? "Reply written, not sent" : i % 4 === 3 ? "Answered" : "No reply yet", soon: false, due: i % 2 ? "2026-12-15" : null, due_from: i % 2 ? "your log" : null,
   due_doubt: false, days_late: i % 2 ? 9 : 0, replies: [], document_id: `l${i}`, attachments: 0, in_log: true, log_status: "Open", mails: [], asks: null,
 });
 const thirty = <T,>(make: (i: number) => T) => Array.from({ length: 30 }, (_, i) => make(i));
@@ -142,6 +142,9 @@ test("the pages stay whole beside the open assistant", async ({ page }) => {
     await page.getByRole("button", { name: "Ask the assistant" }).click({ timeout: 20_000 });
     await page.waitForTimeout(1_500);
     expect.soft(await faults(page), `${at}, assistant open`).toEqual([]);
+    // the names under a bar's parts keep a space between them (owner, 25 Dec 2026: "Reply to confirm" ran into "Reply written")
+    expect.soft(await page.locator(".kit-open-bar__share > span").evaluateAll((all) => all.map((e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect(); })
+      .flatMap((a, i, b) => (b[i + 1] && b[i + 1].top < a.bottom && b[i + 1].left - a.right < 10 ? [`${Math.round(b[i + 1].left - a.right)} px`] : []))), `${at}, names of the bar`).toEqual([]);
   }
 });
 

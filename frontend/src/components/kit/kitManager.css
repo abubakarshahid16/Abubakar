@@ -18,7 +18,7 @@
   & .kit-open-bar p { margin: 0; }
   & .kit-open-bar__share { min-width: 0; font-size: var(--size-note); line-height: 1.35; color: var(--kit-band-fg); font-weight: var(--weight-strong); }
   & .kit-open-bar__share > strong { display: flex; align-items: center; height: 52px; margin-bottom: 8px; padding: 0 clamp(8px, 2cqi, 14px); border-radius: 9px; font-size: 28px; font-weight: 740; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--kit-portion-fg); }
-  & .kit-open-bar__share > :is(span, small) { display: block; max-width: 15ch; }
+  & .kit-open-bar__share > :is(span, small) { display: block; max-width: min(15ch, 100% - 12px); }
   & .kit-open-bar__share > small { font-size: inherit; font-weight: 400; color: var(--kit-band-soft); }
 
   /* the decisions */
