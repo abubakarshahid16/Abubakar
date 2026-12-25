@@ -1,6 +1,7 @@
 """SQLite storage. WAL mode, foreign keys on, one connection per thread."""
 
 import functools
+import json
 import sqlite3
 import threading
 import time
@@ -1680,6 +1681,27 @@ def init_db(path: Path | None = None) -> None:
         conn.rollback()
         raise
     conn.commit()
+
+
+def rows_at_once(conn, sql: str, params=()) -> list[list]:
+    """The rows of `sql` (text, whole numbers and empty values only), fetched as ONE row, in the order of `sql`.
+
+    FOR EVERY LIST THAT GROWS WITH THE LIBRARY. Python hands its turn to another thread at each row it fetches and gets it back up to 5 ms
+    later, so with one busy thread beside it a list of 6,600 papers took half a minute instead of 0.03 s, and three questions at once
+    stood still for minutes (live, 25 Dec 2026)."""
+    return _at_once(conn, sql, params)[1]
+
+
+def dicts_at_once(conn, sql: str, params=()) -> list[dict]:
+    """`rows_at_once`, each row by its columns' names."""
+    names, rows = _at_once(conn, sql, params)
+    return [dict(zip(names, r, strict=True)) for r in rows]
+
+
+def _at_once(conn, sql: str, params) -> tuple[list[str], list[list]]:
+    names = [c[0] for c in conn.execute(f"SELECT * FROM ({sql}) LIMIT 0", params).description]
+    columns = ", ".join('"' + n.replace('"', '""') + '"' for n in names)
+    return names, json.loads(conn.execute(f"SELECT json_group_array(json_array({columns})) FROM ({sql})", params).fetchone()[0])
 
 
 def close_thread_connection() -> None:

@@ -211,7 +211,8 @@ def _every_test_starts_with_an_empty_search_cache():
 def _a_test_cannot_leave_the_process_marked_as_a_server():
     """A test that starts and stops the whole app leaves this process marked as THE server and as stopping: a later test's paper
     would then go to a reading process that is closed (`helper_process`). The mail job keeps its stop mark too: a later test that runs
-    an import by hand found it "queued" for ever (six tests of test_tq_live_fix, 25 Dec 2026)."""
+    an import by hand found it "queued" for ever (six tests of test_tq_live_fix, 25 Dec 2026). A helper process that is still up goes
+    on reading the database of the test that began it: a later test on that worker got nothing (test_app_speed_review_list, 25 Dec 2026)."""
     from app import gmail_import_jobs, helper_process, live_guard
 
     before = os.environ.get(live_guard.SERVER_ENV)
@@ -220,6 +221,10 @@ def _a_test_cannot_leave_the_process_marked_as_a_server():
         os.environ.pop(live_guard.SERVER_ENV, None)
     else:
         os.environ[live_guard.SERVER_ENV] = before
+    for helper in (helper_process.READING, helper_process.LOOKUP, helper_process.TABLE):
+        if helper._process is not None:
+            helper.end_now()
+            helper.stop()
     helper_process.open_all()
     if not any(t.name == "gmail-import" for t in threading.enumerate()):  # one that is still ending must see the mark
         gmail_import_jobs._stop.clear()

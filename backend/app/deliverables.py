@@ -6,7 +6,7 @@ import uuid
 from datetime import UTC, datetime
 
 from . import notifications
-from .db import add_column_if_missing, connect, schema_once
+from .db import add_column_if_missing, connect, rows_at_once, schema_once
 
 
 def _now() -> str:
@@ -333,12 +333,12 @@ def _asked_now(allowed_document_ids: frozenset[str] | None) -> dict[str, list[As
     base = str(settings.db_path)
     papers = {
         r[0]: (r[1], r[2])
-        for r in connect().execute(
+        for r in rows_at_once(connect(),
             # a paper's passages are always written anew all together, so the last one's row says whether they were (counting all of
             # them read 1,343,450 index entries at each opening, 24 Dec 2026: about a second)
-            "SELECT d.id, d.chunk_signature, (SELECT c.rowid FROM chunks c WHERE c.document_id = d.id ORDER BY c.ordinal DESC LIMIT 1)"
+            "SELECT d.id, d.chunk_signature, (SELECT c.rowid FROM chunks c WHERE c.document_id = d.id ORDER BY c.ordinal DESC LIMIT 1) AS last_row"
             " FROM documents d WHERE d.status IN ('ready','partially_searchable') ORDER BY d.id"
-        ).fetchall()
+        )
         if allowed_document_ids is None or r[0] in allowed_document_ids
     }
     changed = [d for d, mark in papers.items() if _asked.get((base, d), (None,))[0] != mark]

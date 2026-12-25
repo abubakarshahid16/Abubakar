@@ -34,7 +34,7 @@ from . import fts_index
 from . import progress
 from . import scores
 from . import vector_store
-from .db import connect
+from .db import connect, rows_at_once
 from .config import settings
 from .embedder import Embedder, EmbedderConfig
 from .rates import Timer
@@ -350,7 +350,7 @@ def every_document_id() -> frozenset[str]:
     from . import technical_queries
 
     # never a technical-query attachment nobody filed into the library (update 12): it is kept out of every library path
-    return frozenset(r["id"] for r in connect().execute("SELECT id FROM documents")) - technical_queries.unfiled_attachment_ids(connect())
+    return frozenset(i for (i,) in rows_at_once(connect(), "SELECT id FROM documents")) - technical_queries.unfiled_attachment_ids(connect())
 
 
 # ---------------------------------------------------------------- fusion

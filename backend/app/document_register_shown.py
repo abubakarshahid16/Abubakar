@@ -575,17 +575,14 @@ def for_documents(conn, wanted: dict[str, str], allowed=None, *, issuer: bool = 
     """`read` for {document id: file name}; only ids the caller may open are passed in. `allowed`: every id the person may open, whose
     contract lists may give a title (default: only these papers). `issuer=False`: without the publisher's list. Reads only."""
     from . import document_index, document_issuer_list, helper_process
+    from .db import rows_at_once
 
     ids = list(wanted)
     if not ids:
         return {}
     index = document_index.titles(conn, set(allowed) if allowed is not None else set(ids))
     listed = {d: document_index.lookup(index, name_number(wanted[d]) or ((m := like_a_year(wanted[d])) and m["n"])) for d in ids}
-    stamp: dict[str, str | None] = {}
-    for i in range(0, len(ids), 500):
-        part = ids[i : i + 500]
-        stamp.update((r[0], r[1]) for r in conn.execute(
-            f"SELECT id, indexed_at FROM documents WHERE id IN ({','.join('?' * len(part))})", part))
+    stamp: dict[str, str | None] = dict(rows_at_once(conn, "SELECT id, indexed_at FROM documents WHERE id IN (SELECT value FROM json_each(?))", (json.dumps(ids),)))
     # the answer is built here and never read back from `_READ`: another person's request may write there meanwhile (rule 5)
     out: dict[str, dict[str, tuple[str, str]]] = {}
     for d in ids:

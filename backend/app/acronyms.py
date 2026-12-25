@@ -40,6 +40,7 @@ import json
 import logging
 import os
 import re
+import sqlite3
 import threading
 import time
 from collections import OrderedDict
@@ -49,7 +50,7 @@ from pathlib import Path
 
 from . import live_guard
 from .config import settings
-from .db import connect
+from .db import connect, rows_at_once
 
 #: Words an acronym is allowed to skip. "National Association of Corrosion
 #: Engineers" is NACE, not NAOCE.
@@ -273,18 +274,43 @@ def _signatures(document_id: str | None,
     A document with no retrievable chunk is absent, and contributes nothing.
     """
     conn = connect()
-    params: list[object] = []
-    where = "c.retrievable = 1"
     if document_id:
-        where += " AND c.document_id = ?"
-        params.append(document_id)
-    where += " AND c.document_id IN (%s)" % ",".join("?" * len(allowed_document_ids))
-    params.extend(sorted(allowed_document_ids))
-    rows = conn.execute(
-        "SELECT c.document_id, COUNT(*), MAX(c.rowid), SUM(c.rowid),"
-        " (SELECT chunk_signature FROM documents d WHERE d.id = c.document_id)"
-        f" FROM chunks c WHERE {where} GROUP BY c.document_id", params).fetchall()
-    return {r[0]: (r[1], r[2], r[3], r[4]) for r in rows}
+        if document_id not in allowed_document_ids:
+            return {}
+        counts = _counts(conn, " AND document_id = ?", (document_id,))
+        marks = rows_at_once(conn, "SELECT id, chunk_signature FROM documents WHERE id = ?", (document_id,))
+    else:
+        counts = _library_counts(conn)
+        marks = rows_at_once(conn, "SELECT id, chunk_signature FROM documents")
+    marks = dict(marks)
+    return {d: (*counts[d], marks.get(d)) for d in allowed_document_ids if d in counts}
+
+
+def _counts(conn, where: str = "", params: tuple = ()) -> dict[str, tuple]:
+    return {d: (n, newest, total) for d, n, newest, total in rows_at_once(
+        conn, "SELECT document_id, COUNT(*) AS n, MAX(rowid) AS newest, SUM(rowid) AS total FROM chunks WHERE retrievable = 1"
+        f"{where} GROUP BY document_id", params)}
+
+
+#: (database, the library's token) -> the counts of every paper: one library state at a time. A search asks several times, and each count
+#: read a line for every passage of the library (25 Dec 2026).
+_library: tuple[tuple, dict[str, tuple]] | None = None
+
+
+def _library_counts(conn) -> dict[str, tuple]:
+    """`_counts` of the whole library, read once for each state of it: a trigger gives a new random token at every passage added, removed,
+    or left out of search (`db.VECTOR_GENERATION_SQL`). Read before the counts: a write in between costs one more reading, never a stale one."""
+    global _library
+    try:
+        token = conn.execute("SELECT token FROM vector_generation WHERE document_id = ''").fetchone()
+    except sqlite3.OperationalError:  # a database from before the tokens
+        token = None
+    key, held = (str(settings.db_path), token and token[0]), _library
+    if held is not None and token is not None and held[0] == key:
+        return held[1]
+    counts = _counts(conn)
+    _library = (key, counts)
+    return counts
 
 
 # ---------------------------------------------------------------- kept over a restart

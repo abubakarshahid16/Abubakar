@@ -76,7 +76,7 @@ import numpy as np
 
 from . import states, vector_table, vectorcache
 from .config import settings
-from .db import WAL_KEPT_BYTES, connect
+from .db import WAL_KEPT_BYTES, connect, rows_at_once
 from .embedder import EMBEDDING_DIM, embedding_tag, searchable_tags
 
 log = logging.getLogger("uvicorn.error")
@@ -261,9 +261,8 @@ def sync() -> dict:
         # tokens BEFORE rows: a write landing between the two leaves an older
         # token beside newer rows, which only costs one more sync, never a
         # stale index
-        want = {r[0]: r[1] for r in main.execute(
-            "SELECT document_id, token FROM vector_generation WHERE document_id != ''")}
-        have = {r[0]: r[1] for r in idx.execute("SELECT document_id, token FROM index_docs")}
+        want = dict(rows_at_once(main, "SELECT document_id, token FROM vector_generation WHERE document_id != ''"))
+        have = dict(rows_at_once(idx, "SELECT document_id, token FROM index_docs"))
         dropped = [d for d in have if d not in want]
         todo = [d for d, t in want.items() if have.get(d) != t]
         tags = set(searchable_tags())
@@ -342,8 +341,7 @@ def _sqlite_vec_search(embed_query: Callable[[], np.ndarray], limit: int,
     # rows (the counts decide k, and a k too small would lose in-scope hits)
     idx.execute("BEGIN")
     try:
-        whole = {r[0]: (r[1], r[2]) for r in idx.execute(
-            "SELECT document_id, token, vectors FROM index_docs WHERE vectors > 0")}
+        whole = {d: (token, n) for d, token, n in rows_at_once(idx, "SELECT document_id, token, vectors FROM index_docs WHERE vectors > 0")}
         in_scope = {d: whole[d][1] for d in whole if d in scope}
         if not in_scope:
             return []
