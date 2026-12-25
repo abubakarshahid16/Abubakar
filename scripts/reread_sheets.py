@@ -28,7 +28,6 @@ import argparse
 import contextlib
 import hashlib
 import json
-import re
 import sqlite3
 import sys
 import time
@@ -40,13 +39,19 @@ sys.path.insert(0, str(REPO / "backend"))
 
 #: How many pages one recognition process reads before a fresh one takes over (its memory goes back then).
 PAGES_A_PROCESS = 40
-#: A word or number worth keeping has this many letters and digits.
-LEAST = 3
-_WORD = re.compile(r"[^\W_][\w./\"'-]*[^\W_]|[^\W_]")
+#: One page longer than this (seconds) hangs: its process is ended and the page counts as failed. The largest sheets take about two minutes.
+ONE_PAGE = 900
+#: So many failures one after the other are no bad pages: the reader itself is not working.
+FAILURES_IN_A_ROW = 10
+#: Papers whose passages may be cut again: the server has read them, whether or not it has finished their vectors.
+HELD_STATES = ("ready", "indexing_keyword", "partially_searchable")
+#: `applied` while a paper is being changed: found again, the change was cut short, and the old rows go back first.
+STARTED = "started"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sheets (
     document_id TEXT NOT NULL, page_no INTEGER NOT NULL, file_sha TEXT NOT NULL, old_hash TEXT NOT NULL,
+    model TEXT NOT NULL,            -- the reader of the new text
     state TEXT NOT NULL,            -- no_sheet | same | failed | better
     row TEXT, tables_json TEXT,     -- the new row of a better page
     words INTEGER, kept_lines INTEGER, seconds REAL,
@@ -62,19 +67,29 @@ def _hash(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def words(text: str) -> set[str]:
-    return {w.casefold() for w in _WORD.findall(text) if sum(c.isalnum() for c in w) >= LEAST}
+def words(text: str) -> list[str]:
+    """The words, tags and numbers of a line or page: any number, however short, with its sign and comma (-200 is not 200, 1.5 M is not
+    5 M), and any word of two letters."""
+    found = (w.strip("()[]{}<>;:,.!?*|\u2022\"'").casefold() for w in text.split())
+    return [w for w in found if any(c.isdigit() for c in w) or sum(c.isalpha() for c in w) >= 2]
+
+
+def _cut_piece(line: list[str], at: int, longer: set[str]) -> bool:
+    """The first word of an old line may be the end of a longer word, its last one the beginning: BEG of BEGINS. Never a number or tag
+    (P-12 may be another pump than P-1234), and never a "not"."""
+    word = line[at]
+    if len(word) < 3 or word == "not" or not word.isalpha():
+        return False
+    return (at == 0 and any(w != word and w.endswith(word) for w in longer)) or (at == len(line) - 1 and any(w != word and w.startswith(word) for w in longer))
 
 
 def with_what_is_missing(new: str, old: str) -> tuple[str, int]:
-    """(the new text and, under it, the old lines that hold something the new one lacks; how many). A plain word that is now part of a
-    longer one was a cut piece. A number or tag never counts as that: P-12 may be another pump than P-1234."""
-    has = words(new)
-    longer = " ".join(w for w in has if not any(c.isdigit() for c in w))
+    """(the new text and, under it, the old lines that hold something the new one lacks; how many)."""
+    has = set(words(new))
     kept = []
     for line in dict.fromkeys(old.split("\n")):
-        lacks = words(line) - has
-        if any(any(c.isdigit() for c in w) or w not in longer for w in lacks):
+        said = words(line)
+        if any(w not in has and not _cut_piece(said, at, has) for at, w in enumerate(said)):
             kept.append(line)
     return "\n".join([new, *kept]), len(kept)
 
@@ -84,7 +99,7 @@ def judged(new: str, old: str) -> tuple[str, str, int, int]:
     if not new.strip():
         return "same", old, 0, 0
     text, kept = with_what_is_missing(new, old)
-    gained = len(words(new) - words(old))
+    gained = sum(sum(c.isalnum() for c in w) >= 3 for w in set(words(new)) - set(words(old)))
     return ("better" if gained else "same"), text, gained, kept
 
 
@@ -111,12 +126,30 @@ def _sheets_among(stored_path: str, pages: list[int]) -> set[int]:
         return {n for n in pages if n <= doc.page_count and sheet_ocr.is_drawn_sheet(doc.load_page(n - 1))}
 
 
+def _reader_is_here() -> None:
+    from app.config import settings
+
+    if not settings.ocr_sheets_in_parts:
+        raise SystemExit("OCR_SHEETS_IN_PARTS is off: no sheet would be read in parts")
+    for name in (settings.ocr_det_model, settings.ocr_rec_model, settings.ocr_cls_model, settings.ocr_sheet_rec_model):
+        if not (settings.ocr_model_dir / name).is_file():
+            raise SystemExit(f"a file of the reader is missing: {name}")
+
+
+def _end(pool) -> None:
+    """A process that hangs is ended; waiting for it would hang as well."""
+    for process in list((getattr(pool, "_processes", None) or {}).values()):
+        process.kill()
+    pool.shutdown(wait=False)
+
+
 def read(db: Path, work: sqlite3.Connection, hours: float, limit: int | None) -> dict:
     from app import ocr, stored_paths
     from app.config import settings
 
+    _reader_is_here()
     settings.data_dir = db.parent
-    model, end, done, trouble = ocr.model_signature(), time.monotonic() + hours * 3600, 0, 0
+    model, end, done, trouble, failures = ocr.model_signature(), time.monotonic() + hours * 3600, 0, 0, 0
     papers = _look(db, "SELECT DISTINCT d.id, d.sha256, d.stored_path FROM documents d JOIN page_ocr o ON o.document_id = d.id "
                        "WHERE d.status = 'ready' AND o.error IS NULL AND o.char_count > 0 AND o.model != ? ORDER BY d.page_count, d.id", (model,))  # fmt: skip
     pool, used = None, 0
@@ -125,7 +158,7 @@ def read(db: Path, work: sqlite3.Connection, hours: float, limit: int | None) ->
         return time.monotonic() >= end or (limit is not None and done >= limit)
 
     def keep(paper, page: int, old: str, state: str, **more) -> None:
-        row = {"document_id": paper["id"], "page_no": page, "file_sha": paper["sha256"], "old_hash": _hash(old), "state": state, **more}
+        row = {"document_id": paper["id"], "page_no": page, "file_sha": paper["sha256"], "old_hash": _hash(old), "model": model, "state": state, **more}
         with work:
             work.execute(f"INSERT OR REPLACE INTO sheets ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", tuple(row.values()))
 
@@ -133,9 +166,11 @@ def read(db: Path, work: sqlite3.Connection, hours: float, limit: int | None) ->
         for paper in papers:
             if stopped():
                 break
-            seen = {r["page_no"]: (r["file_sha"], r["old_hash"]) for r in work.execute("SELECT page_no, file_sha, old_hash FROM sheets WHERE document_id = ?", (paper["id"],))}
+            rows = work.execute("SELECT page_no, file_sha, old_hash, model, state, applied FROM sheets WHERE document_id = ?", (paper["id"],)).fetchall()
+            seen = {r["page_no"]: (r["file_sha"], r["old_hash"], r["model"]) for r in rows if r["state"] != "failed"}
+            brought = {r["page_no"] for r in rows if r["applied"]}  # their old text stands in WORK: never written over
             old = {r["page_no"]: r["text"] for r in _look(db, "SELECT page_no, text FROM page_ocr WHERE document_id = ? AND error IS NULL AND char_count > 0 AND model != ?", (paper["id"], model))}
-            todo = [n for n, text in sorted(old.items()) if seen.get(n) != (paper["sha256"], _hash(text))]
+            todo = [n for n, text in sorted(old.items()) if n not in brought and seen.get(n) != (paper["sha256"], _hash(text), model)]
             if not todo:
                 continue
             try:
@@ -153,11 +188,13 @@ def read(db: Path, work: sqlite3.Connection, hours: float, limit: int | None) ->
                 if pool is None:
                     pool, used = stored_paths.recognition_pool(1), 0
                 try:
-                    [row] = pool.submit(ocr.recognise_batch, paper["stored_path"], paper["sha256"], [n]).result()
+                    [row] = pool.submit(ocr.recognise_batch, paper["stored_path"], paper["sha256"], [n]).result(timeout=ONE_PAGE)
                 except Exception as exc:  # noqa: BLE001 - the worker died on this page: said, and the next page gets a fresh one
                     row = (n, "", None, None, 0, 0, 0.0, 0, "", f"worker: {type(exc).__name__}")
-                    used = PAGES_A_PROCESS
+                    _end(pool)
+                    pool = None
                 done, used = done + 1, used + 1
+                failures = failures + 1 if row[9] is not None else 0
                 if row[9] is not None:
                     keep(paper, n, old[n], "failed", seconds=row[6])
                 else:
@@ -165,7 +202,9 @@ def read(db: Path, work: sqlite3.Connection, hours: float, limit: int | None) ->
                     new = {**dict(zip(COLUMNS, row[1:9], strict=True)), "text": text, "char_count": len(text.strip()), "model": model}
                     more = {"row": json.dumps(new), "tables_json": row[10] if len(row) > 10 else None} if state == "better" else {}
                     keep(paper, n, old[n], state, words=gained, kept_lines=kept, seconds=row[6], **more)
-                if used >= PAGES_A_PROCESS:
+                if failures >= FAILURES_IN_A_ROW:
+                    raise SystemExit(f"{failures} pages failed one after the other: the reader is not working; they are read again next time")
+                if pool is not None and used >= PAGES_A_PROCESS:
                     pool.shutdown()
                     pool = None
                 if done % 25 == 0:
@@ -178,7 +217,7 @@ def read(db: Path, work: sqlite3.Connection, hours: float, limit: int | None) ->
 
 def report(work: sqlite3.Connection) -> dict:
     states = dict(work.execute("SELECT state, COUNT(*) FROM sheets GROUP BY state").fetchall())
-    sums = work.execute("SELECT COUNT(DISTINCT document_id), COALESCE(SUM(words), 0), COALESCE(SUM(kept_lines), 0), COUNT(applied) FROM sheets WHERE state = 'better'").fetchone()
+    sums = work.execute("SELECT COUNT(DISTINCT document_id), COALESCE(SUM(words), 0), COALESCE(SUM(kept_lines), 0), COALESCE(SUM(applied IS NOT NULL AND applied != 'started'), 0) FROM sheets WHERE state = 'better'").fetchone()
     seconds = work.execute("SELECT COALESCE(SUM(seconds), 0) FROM sheets").fetchone()[0]
     return {"pages": states, "better_in_papers": sums[0], "words_gained": sums[1], "old_lines_kept": sums[2], "brought_in": sums[3], "reading_seconds": round(seconds)}
 
@@ -188,10 +227,6 @@ def _bring(db: Path, work: sqlite3.Connection, back: bool, write: bool) -> dict:
     from app import live_guard
     from app.config import settings
 
-    wanted = work.execute(f"SELECT * FROM sheets WHERE state = 'better' AND applied IS {'NOT NULL' if back else 'NULL'} ORDER BY document_id, page_no").fetchall()
-    papers: dict[str, list[sqlite3.Row]] = {}
-    for r in wanted:
-        papers.setdefault(r["document_id"], []).append(r)
     counts: Counter[str] = Counter()
     if write:
         settings.db_path, settings.data_dir = db, db.parent
@@ -202,9 +237,16 @@ def _bring(db: Path, work: sqlite3.Connection, back: bool, write: bool) -> dict:
         store.reset_connection()
         store.init_db(db)
     started = time.monotonic()
+    halves = work.execute("SELECT * FROM sheets WHERE applied = ? ORDER BY document_id, page_no", (STARTED,)).fetchall()
+    if halves and write:
+        for doc_id, rows in _by_paper(halves).items():
+            counts["papers of a run that was cut short: old text put back first" if _settled(db, work, doc_id, rows) else "papers of a run that was cut short: NOT put back"] += 1
+    elif halves:
+        counts["papers of a run that was cut short"] = len(_by_paper(halves))
+    papers = _by_paper(work.execute(f"SELECT * FROM sheets WHERE state = 'better' AND {'applied IS NOT NULL AND applied != ?' if back else 'applied IS NULL AND ? != 0'} ORDER BY document_id, page_no", (STARTED,)).fetchall())
     for doc_id, rows in papers.items():
         doc = _look(db, "SELECT sha256, status FROM documents WHERE id = ?", (doc_id,))
-        if not doc or doc[0]["status"] != "ready":
+        if not doc or doc[0]["status"] not in HELD_STATES:
             counts["pages of papers that are gone or not ready"] += len(rows)
             continue
         ready = []
@@ -225,6 +267,27 @@ def _bring(db: Path, work: sqlite3.Connection, back: bool, write: bool) -> dict:
     return {("put back" if back else "brought in") if write else "would change": dict(counts), "seconds": round(time.monotonic() - started, 1)}
 
 
+def _by_paper(rows: list[sqlite3.Row]) -> dict[str, list[sqlite3.Row]]:
+    papers: dict[str, list[sqlite3.Row]] = {}
+    for r in rows:
+        papers.setdefault(r["document_id"], []).append(r)
+    return papers
+
+
+def _settled(db: Path, work: sqlite3.Connection, doc_id: str, rows: list[sqlite3.Row]) -> bool:
+    """A paper whose change was cut short holds the new rows, the old ones or old passages: its old rows go back, and it is cut again."""
+    ready = []
+    for r in rows:
+        held = _look(db, "SELECT * FROM page_ocr WHERE document_id = ? AND page_no = ?", (doc_id, r["page_no"]))
+        if held and _hash(held[0]["text"]) in (r["old_hash"], _hash(json.loads(r["row"])["text"])):
+            ready.append((r["page_no"], json.loads(r["before"]), {k: held[0][k] for k in WRITTEN}))
+    if ready and not _one_paper(work, doc_id, ready, back=True):
+        return False
+    with work:
+        work.execute("UPDATE sheets SET applied = NULL WHERE document_id = ? AND applied = ?", (doc_id, STARTED))
+    return True
+
+
 def _one_paper(work: sqlite3.Connection, doc_id: str, ready: list[tuple[int, dict, dict]], back: bool) -> bool:
     from app import chunker
     from app.db import connect
@@ -234,14 +297,18 @@ def _one_paper(work: sqlite3.Connection, doc_id: str, ready: list[tuple[int, dic
         with conn:
             conn.executemany(f"UPDATE page_ocr SET {', '.join(f'{k} = ?' for k in WRITTEN)} WHERE document_id = ? AND page_no = ?", [(*(row[k] for k in WRITTEN), doc_id, n) for n, row in rows])
 
-    if not back:
-        with work:  # the old rows are safe before the first one is replaced
+    was = {n: work.execute("SELECT applied FROM sheets WHERE document_id = ? AND page_no = ?", (doc_id, n)).fetchone()[0] for n, _row, _held in ready}
+    with work:  # the old rows are safe, and the change is marked, before the first one is replaced
+        if not back:
             work.executemany("UPDATE sheets SET before = ? WHERE document_id = ? AND page_no = ?", [(json.dumps(held), doc_id, n) for n, _row, held in ready])
+        work.executemany("UPDATE sheets SET applied = ? WHERE document_id = ? AND page_no = ?", [(STARTED, doc_id, n) for n in was])
     put([(n, row) for n, row, _held in ready])
     try:
         chunker.chunk_document(doc_id, force=True)
     except Exception as exc:  # noqa: BLE001 - one paper never leaves the rest undone; its old rows go back
         put([(n, held) for n, _row, held in ready])
+        with work:
+            work.executemany("UPDATE sheets SET applied = ? WHERE document_id = ? AND page_no = ?", [(before, doc_id, n) for n, before in was.items()])
         print(f"one paper could not be cut again: {type(exc).__name__}", file=sys.stderr)
         return False
     with work:

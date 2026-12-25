@@ -49,7 +49,7 @@ class Here:
 
     def submit(self, call, *args):
         class Done:
-            def result(self):
+            def result(self, timeout=None):
                 return call(*args)
 
         return Done()
@@ -112,8 +112,14 @@ def test_nothing_that_was_read_before_is_lost(tool):
     state, text, gained, kept = tool.judged(NEW, OLD)
     assert state == "better" and text.startswith(NEW) and "P-1178" in text
     assert kept == 1 and gained >= 3, "the cut piece BEG is part of BEGINS now and is not kept"
-    assert tool.words(OLD) - {"beg"} <= tool.words(text)
+    assert set(tool.words(OLD)) - {"beg"} <= set(tool.words(text))
     # a number inside a longer one is another number
+    for new, old in (
+        ("DESIGN TEMP 35 C AND MORE", "DESIGN TEMP 85 C"), ("DISTANCE 15 M TO FENCE", "DISTANCE 1.5 M"), ("V-20 VALVE", "V-2"),
+        ("ELEVATION 451", "EL 45"), ("12.5 PERCENT", "12,5 %"), ("TEMP 200 HERE", "TEMP -200"),
+        ("SEE NOTES FOR VALVE OPENING", "DO NOT OPEN VALVE"), ("SEE NOTES", "DO NOT"),
+    ):  # fmt: skip
+        assert old in tool.judged(new + " AND MORE WORDS", old)[1].split("\n"), old
     assert "P-12" in tool.judged("PUMP P-1234 AND TANK", "P-12")[1].split("\n")
     assert tool.judged("", OLD)[0] == "same" and tool.judged(OLD, OLD)[0] == "same"
 
@@ -185,3 +191,81 @@ def test_a_failed_reading_and_a_paper_that_cannot_be_cut_keep_the_old_text(tool,
 def test_the_file_with_the_text_never_lies_in_the_repository(tool, sheet):
     with pytest.raises(SystemExit):
         _run(tool, "read", SCRIPT.parent / "work.sqlite")
+
+
+def test_a_run_cut_short_is_put_right_by_the_next_one(tool, sheet, monkeypatch, capsys):
+    """The power goes between the new rows and the passages, or after the passages: the paper is never left half changed for good."""
+    doc_id, work, _read = sheet
+    _run(tool, "read", work)
+    old, whole = _held(doc_id), chunker.chunk_document
+    for after_the_passages in (False, True):
+
+        def dies(*a, after=after_the_passages, **k):
+            if after:
+                whole(*a, **k)
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(chunker, "chunk_document", dies)
+        with pytest.raises(KeyboardInterrupt):
+            _run(tool, "apply", work, "--write")
+        assert _held(doc_id)["text"] != old["text"]
+        monkeypatch.setattr(chunker, "chunk_document", whole)
+        _run(tool, "undo", work, "--write")
+        assert _held(doc_id) == old and "ALL LEVELS" not in _passages(doc_id)
+    monkeypatch.setattr(chunker, "chunk_document", dies)
+    with pytest.raises(KeyboardInterrupt):
+        _run(tool, "apply", work, "--write")
+    monkeypatch.setattr(chunker, "chunk_document", whole)
+    _run(tool, "apply", work, "--write")
+    assert _held(doc_id)["text"].startswith(NEW) and "ALL LEVELS" in _passages(doc_id)
+    _run(tool, "undo", work, "--write")  # at once, before the server has finished the paper
+    assert _held(doc_id) == old
+
+
+def test_a_later_reading_never_writes_over_the_old_text_of_a_page_brought_in(tool, sheet, monkeypatch):
+    doc_id, work, read = sheet
+    old = _held(doc_id)
+    _run(tool, "read", work)
+    _run(tool, "apply", work, "--write")
+    with db.connect() as conn:
+        conn.execute("UPDATE documents SET status = 'ready'")
+    monkeypatch.setattr(ocr, "model_signature", lambda: "a reader after this one")
+    _run(tool, "read", work)
+    assert read["asked"] == 1
+    _run(tool, "undo", work, "--write")
+    assert _held(doc_id) == old
+
+
+def test_a_reader_that_is_not_there_is_no_finished_page(tool, sheet, monkeypatch):
+    doc_id, work, read = sheet
+    read["error"] = "engine_unavailable"
+    _run(tool, "read", work)
+    _run(tool, "read", work)
+    assert read["asked"] == 2, "a failed page is read again by the next run"
+    monkeypatch.setattr(tool, "FAILURES_IN_A_ROW", 1)
+    with pytest.raises(SystemExit):
+        _run(tool, "read", work)
+    monkeypatch.setattr(settings, "ocr_sheet_rec_model", "not_here.onnx")
+    with pytest.raises(SystemExit):
+        _run(tool, "read", work)
+    del doc_id
+
+
+def test_a_page_that_hangs_is_ended_and_the_next_one_gets_a_fresh_process(tool, sheet, monkeypatch):
+    doc_id, work, _read = sheet
+    ended = []
+
+    class Hangs(Here):
+        def submit(self, _call, *_args):
+            class Never:
+                def result(self, timeout=None):
+                    assert timeout == tool.ONE_PAGE
+                    raise TimeoutError
+
+            return Never()
+
+    monkeypatch.setattr(stored_paths, "recognition_pool", Hangs)
+    monkeypatch.setattr(tool, "_end", ended.append)
+    _run(tool, "read", work)
+    with sqlite3.connect(work) as held:
+        assert held.execute("SELECT state FROM sheets WHERE document_id = ?", (doc_id,)).fetchone()[0] == "failed" and len(ended) == 1
