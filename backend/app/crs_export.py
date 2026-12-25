@@ -26,6 +26,7 @@ from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
 from . import (
+    ai_words,
     compliance_list,
     crs_ai_review_view,
     crs_by_contractor,
@@ -652,6 +653,7 @@ def build_crs(findings: list[dict], meta: dict) -> bytes:
     EVERY VALUE COMES FROM `build_crs_view`. This function decides fonts,
     widths, merges and row heights - never what the sheet says.
     """
+    findings, meta = ai_words.shown(findings), ai_words.shown(meta)
     view = _tick_section(build_crs_view(findings, meta))
     internal = view["crs_copy"] == COPY_INTERNAL
     from . import crs_normal  # order 13: the one layout, both reviewers

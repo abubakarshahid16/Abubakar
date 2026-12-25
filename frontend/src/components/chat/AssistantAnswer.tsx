@@ -57,7 +57,7 @@ export function ReviewOffer({ offer }: { offer: NonNullable<Message["review_offe
 
 /** Notices that say how the answer was made, or repeat a label it already carries: they wait in "How I got this". EVERY other notice of the
  *  server stands in sight, so a new warning is never hidden by a list that does not know it. */
-const HOW_IT_WAS_MADE = /^(?:Investigated with |Claude's reading of the records and papers\b|Looked at \d+ page picture|What agrees and what differs is the AI's view|The project dates and facts people entered in the app were read too|\d+ point\(s\) could not be confirmed on the pages they cited: shown without)/;
+const HOW_IT_WAS_MADE = /^(?:Investigated with |(?:Claude|The AI)'s reading of the records and papers\b|Looked at \d+ page picture|What agrees and what differs is the AI's view|The project dates and facts people entered in the app were read too|\d+ point\(s\) could not be confirmed on the pages they cited: shown without)/;
 
 /** ... unless it stopped early, or speaks of a doubt that no label in the answer shows. */
 const quietIn = (m: Message) => {

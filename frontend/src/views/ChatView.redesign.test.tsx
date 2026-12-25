@@ -88,7 +88,7 @@ function assistant(over: Partial<Message> = {}): Message {
     payload: { passages: [PASSAGE], cited: [1], rejected_citations: [], model: "claude-x", seconds: 6 },
     created_at: "2026-09-26T00:00:00Z",
     answer_kind: "document",
-    used_line: "Checked your submittal · Claude · 6 s",
+    used_line: "Checked your submittal · AI · 6 s",
     verification: { verified: 1, total: 1, method: "quote found on the page" },
     steps: [
       { label: "Searched your documents", count: 20, done: true },
@@ -154,7 +154,7 @@ function mockApi({
   models = {
     default: "claude",
     models: [
-      { id: "claude", label: "Claude", model: "m", available: true, reason: null },
+      { id: "claude", label: "AI", model: "m", available: true, reason: null },
       { id: "local", label: "Local model", model: "l", available: true, reason: null },
     ],
   },
@@ -235,29 +235,29 @@ describe("the first screen", () => {
     expect(screen.queryByRole("complementary", { name: "Recent conversations" })).toBeNull();
   });
 
-  it("says honestly that Claude receives the question when Claude answers", async () => {
+  it("says honestly that AI receives the question when AI answers", async () => {
     mockApi();
     await openChat();
     await userEvent.click(await screen.findByRole("button", { name: "Who answers and what is sent" }));
-    expect(await screen.findByText(/Claude receives this question and only the documents you selected/i)).toBeInTheDocument();
+    expect(await screen.findByText(/The AI receives this question and only the documents you selected/i)).toBeInTheDocument();
     expect(screen.getByText(/only the documents you selected for this request/i)).toBeInTheDocument();
-    expect(screen.getByText(/Anthropic may keep requests for up to 30 days, with some exceptions/i)).toBeInTheDocument();
+    expect(screen.getByText(/With no selected documents, it reads no document/i)).toBeInTheDocument();
     expect(screen.queryByText(/nothing you type leaves this machine/i)).toBeNull();
   });
 
-  it("says the Claude app on this computer answers, with no paid API, when Claude comes through the app", async () => {
+  it("says the AI answers, with no paid API, when the AI comes through the app", async () => {
     mockApi({
       models: {
         default: "claude",
         models: [
-          { id: "claude", label: "Claude", model: "m", available: true, reason: null, via: "app" },
+          { id: "claude", label: "AI", model: "m", available: true, reason: null, via: "app" },
           { id: "local", label: "Local model", model: "l", available: true, reason: null },
         ],
       },
     });
     await openChat();
     await userEvent.click(await screen.findByRole("button", { name: "Who answers and what is sent" }));
-    expect(await screen.findByText(/Answered by the Claude app on this computer\. It can read the documents you may open/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Answered by the AI\. It can read the documents you may open/i)).toBeInTheDocument();
     expect(screen.queryByText(/subscription|paid API/i)).toBeNull();
     // never the Claude API's words when the request goes to the app
     expect(screen.queryByText(/to Anthropic/i)).toBeNull();
@@ -337,7 +337,7 @@ describe("an answer is written as it streams", () => {
 
     push!(sse([["done", done("does it meet the hydrotest requirement", answer)]]));
     end!();
-    expect(await screen.findByTestId("used-line")).toHaveTextContent("Checked your submittal · Claude · 6 s");
+    expect(await screen.findByTestId("used-line")).toHaveTextContent("Checked your submittal · AI · 6 s");
     expect(screen.queryByRole("button", { name: /Stop/ })).toBeNull();
 
     const streamCall = calls.find((c) => c.url.endsWith("/ask/stream"))!;
@@ -418,7 +418,7 @@ describe("general knowledge", () => {
     answer_type: "general",
     answer_kind: "general",
     text: "Think of sulfidation as rust's hot cousin [S1].",
-    used_line: "General knowledge, not from your documents · Claude · 3 s",
+    used_line: "General knowledge, not from your documents · AI · 3 s",
     verification: null,
     sources: [],
     steps: [],

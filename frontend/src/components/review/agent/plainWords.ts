@@ -200,7 +200,7 @@ export function classCountsSentence(counts: AgentRunSummary["counts_by_class"]):
 export const RULE_CHECK_NAME = "Rule check (runs here, free)";
 /** No cost figure is known to the app before a run, so none is written. */
 export function aiReviewName(claudeLaneOpen: boolean): string {
-  return claudeLaneOpen ? "AI review (Claude, costs money)" : "AI review (costs money)";
+  return claudeLaneOpen ? "AI review (paid service, costs money)" : "AI review (costs money)";
 }
 
 export const AI_PANEL_TITLE = "AI review of this document";

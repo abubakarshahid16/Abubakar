@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
 from . import agent_review_open_points as agent_open_points_mod
+from . import ai_words
 from . import aim_review_dashboard as aim_review_dashboard_mod
 from . import aim_review_store as aim_review_store_mod
 from . import readable_refs as readable_refs_mod
@@ -600,6 +601,10 @@ async def security_headers(request: Request, call_next):
     if "server" in response.headers:
         del response.headers["server"]
     return response
+
+
+# Added LAST, so it runs outermost: the words of every answer say "the AI", never the engine's name (owner, 25 Dec 2026).
+app.add_middleware(ai_words.PlainAiNames)
 
 
 # ------------------------------------------------------------------ health

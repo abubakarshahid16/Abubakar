@@ -279,14 +279,14 @@ describe("structured workflow search", () => {
 // --------------------------------------------------------------- navigation
 
 describe("chat navigation", () => {
-  it("asks for a written answer when Claude answers, and sends the engine chosen", async () => {
+  it("asks for a written answer when AI answers, and sends the engine chosen", async () => {
     // The response-style radios are gone (owner order 2026-09-26): Claude
     // writes the answer by default, and "Exact wording" asks for a quotation.
     const calls = mockApi({
       models: {
         default: "claude",
         models: [
-          { id: "claude", label: "Claude", model: "m", available: true, reason: null },
+          { id: "claude", label: "AI", model: "m", available: true, reason: null },
           { id: "local", label: "Local model", model: "l", available: true, reason: null },
         ],
       },
@@ -305,7 +305,7 @@ describe("chat navigation", () => {
       models: {
         default: "local",
         models: [
-          { id: "claude", label: "Claude", model: "m", available: false, reason: "no API key" },
+          { id: "claude", label: "AI", model: "m", available: false, reason: "no API key" },
           { id: "local", label: "Local model", model: "l", available: true, reason: null },
         ],
       },
@@ -313,7 +313,7 @@ describe("chat navigation", () => {
     await openChat();
     await screen.findByRole("combobox", { name: "Who answers" });
     // Claude is listed, but cannot be chosen, and says why not
-    const option = screen.getByRole("option", { name: /Claude/ }) as HTMLOptionElement;
+    const option = screen.getByRole("option", { name: /AI/ }) as HTMLOptionElement;
     expect(option.disabled).toBe(true);
     expect(option.title).toBe("no API key");
     // ... and the reason is on the screen in words, not only in the hover title
@@ -326,7 +326,7 @@ describe("chat navigation", () => {
     // and the footer says honestly where the question goes - and makes no
     // machine-wide promise: other lanes (market, email) may be on (#482)
     await userEvent.click(screen.getByRole("button", { name: "Who answers and what is sent" }));
-    expect(screen.getByText(/AI on this computer \(earlier version\)\. Your question is not sent to Claude/i)).toBeInTheDocument();
+    expect(screen.getByText(/AI on this computer \(earlier version\)\. Your question stays on this computer/i)).toBeInTheDocument();
     expect(screen.queryByText(/nothing you type leaves this machine/i)).toBeNull();
   });
 
@@ -850,12 +850,12 @@ describe("insufficient evidence", () => {
     await userEvent.click(await screen.findByRole("button", { name: /^what is the NDFT/ }));
 
     expect(
-      await screen.findByText(/Waiting for the Claude app/i),
+      await screen.findByText(/Waiting for the AI/i),
     ).toBeInTheDocument();
     expect(screen.queryByText(/The sources found do not answer this/i)).toBeNull();
   });
 
-  it("a Claude failure is named as Claude's, not the local model's", async () => {
+  it("an AI failure is named as the AI's, not the local model's", async () => {
     mockApi({
       conversation: {
         conversation,
@@ -865,7 +865,7 @@ describe("insufficient evidence", () => {
             text: null,
             answer_type: "model_unavailable",
             provider: "claude",
-            reason: "the Claude call failed partway through this answer: HTTPStatusError: 400",
+            reason: "the AI call failed partway through this answer: HTTPStatusError: 400",
             payload: { passages: [A1], seconds: 0.1 },
           }),
         ],
@@ -880,8 +880,8 @@ describe("insufficient evidence", () => {
     await openChat();
     await userEvent.click(await screen.findByRole("button", { name: /^what is the NDFT/ }));
 
-    expect(await screen.findByText(/Claude could not answer/i)).toBeInTheDocument();
-    expect(screen.queryByText(/Waiting for the Claude app/i)).toBeNull();
+    expect(await screen.findByText(/The AI could not answer/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Waiting for the AI/i)).toBeNull();
     expect(screen.queryByText("ollama serve")).toBeNull();
   });
 
@@ -889,7 +889,7 @@ describe("insufficient evidence", () => {
   // and the local model wrote carries the reason; one stored without the keys
   // renders as it always did.
   it.each([
-    ["with the keys", { requested_provider: "claude", provider: "ollama", provider_note: "Claude was not used; this answer was written by the local model." }, true],
+    ["with the keys", { requested_provider: "claude", provider: "ollama", provider_note: "The AI was not used; this answer was written by the local model." }, true],
     ["without the keys (stored earlier)", { provider: "ollama" }, false],
   ] as const)("a reopened general answer %s", async (_label, keys, shown) => {
     mockApi({
@@ -1761,8 +1761,8 @@ describe("a refused plain-language upgrade", () => {
     );
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(/Waiting for the Claude app/i);
-    expect(alert).toHaveTextContent("Open the Claude app on this computer and try again"); // no server command on a screen
+    expect(alert).toHaveTextContent(/Waiting for the AI/i);
+    expect(alert).toHaveTextContent("Connect the AI and try again"); // no server command on a screen
     expect(alert).toHaveTextContent(/The problem is the connection, not your question/i);
 
     // not the refusal wording, and not the page-level one either

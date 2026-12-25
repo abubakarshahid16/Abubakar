@@ -18,8 +18,8 @@ const MONEY: Money = {
     days: [{ id: "conflicts", day: "2026-03-20", left: 10, at: at("A 2") }], limits: [{ id: "claim_notice", days: 21, at: at("A 5") }],
   },
   reading: { allowed: true, state: "ready", made_at: "2026-03-10T06:00:00Z", headline: "One letter can cost money.", against: "A reply may have gone out.", decide: null, limits: null, dropped: 0, note: null,
-    cards: [{ title: "Widget letter", text: "The contractor wants us to pay.", tone: "risk", questions: [], proven: true, tag: "Contracts team", papers: [{ document_id: "l5", name: "Letter 5", page: 2, quote: "COMPANY shall pay" }] },
-      { title: "Pipe size", text: "A claim is announced.", tone: "risk", questions: [{ id: "q9", ref: "CFC-9" }], answered: ["CFC-9"], proven: false, tag: null, papers: [] }] },
+    cards: [{ title: "Widget letter", text: "The contractor wants us to pay. Our clause may say otherwise.", short: "It may cost us one pump.", do: "Answer in writing, accept nothing.", tone: "risk", questions: [], proven: true, tag: "Contracts team", papers: [{ document_id: "l5", name: "Letter 5", page: 2, quote: "COMPANY shall pay" }] },
+      { title: "Pipe size", text: "A claim is announced. No sum is given.", tone: "risk", questions: [{ id: "q9", ref: "CFC-9" }], answered: ["CFC-9"], proven: false, tag: null, papers: [] }] },
 };
 const answer = (data: Money) => vi.mocked(readMoney).mockResolvedValue({ ok: true, data } as never);
 const show = () => { const onOpen = vi.fn(); render(<MoneyPart today="2026-03-10" onOpen={onOpen} />); return onOpen; };
@@ -34,7 +34,7 @@ it("opens with the sum and the next date, and says who acts with one button a ca
   const pressed: Array<[string | null, string | undefined, string]> = [];
   const seen = (e: MouseEvent) => { const a = (e.target as Element).closest("a"); if (a) { e.preventDefault(); pressed.push([a.getAttribute("href"), a.dataset.quote, a.title]); } };
   document.addEventListener("click", seen);
-  fireEvent.click(within(letter!).getByRole("button", { name: "Open the paper (see page 2)" }));
+  fireEvent.click(within(letter!).getByRole("button", { name: "Open the paper" }));
   fireEvent.click(screen.getAllByRole("button", { name: "A 7, page 7" })[0]!);
   document.removeEventListener("click", seen);
   expect(pressed).toEqual([["/api/documents/l5/original#page=2", "COMPANY shall pay", "Open Letter 5"], ["/api/documents/w1/original#page=7", undefined, "Open Widget terms"]]);
@@ -43,9 +43,17 @@ it("opens with the sum and the next date, and says who acts with one button a ca
   expect(pipe).toHaveTextContent("nobody named yet");
   expect(pipe).toHaveTextContent("Known already: KJO has already answered CFC-9. Read that reply before anything new is written.");
   expect(letter).not.toHaveTextContent("already answered");
-  for (const card of [letter, pipe]) expect(card).toHaveTextContent("Claude\u2019s reading, today at 09:00. The contract person checks it before anyone acts.");
+  expect(screen.getByText(/^The AI\u2019s reading, today at 09:00\. The contract person checks it before anyone acts\. Letters that came later are not in it\.$/)).toBeVisible();
+  // two lines to read; the reason stays one press away
+  expect(within(letter!).getByText("It may cost us one pump.")).toBeVisible();
+  expect(letter).toHaveTextContent("Our advice: Answer in writing, accept nothing.");
+  expect(within(pipe!).getByText("A claim is announced.")).toBeVisible(); // a reading of before the short lines: its first sentence
+  for (const card of [letter, pipe]) expect(within(card!).getByText("Why").closest("details")).not.toHaveAttribute("open");
+  expect(within(letter!).getByText("The contractor wants us to pay. Our clause may say otherwise.").closest("details")).not.toBeNull();
+  // what speaks against it is behind a fold that names it
+  expect(screen.getByText("A reply may have gone out.").closest("details")!.querySelector("summary")).toHaveTextContent("What to decide, what speaks against it, and what the AI could not check");
   expect(letter).toHaveTextContent("Risk");
-  expect(letter).toHaveTextContent("In Letter 5.");
+  expect(letter).toHaveTextContent("In Letter 5, page 2.");
   expect(pipe).toHaveTextContent("The app could not prove this point from a contract, a letter or a contractor\u2019s question.");
   fireEvent.click(within(pipe!).getByRole("button", { name: "Open CFC-9" }));
   expect(onOpen).toHaveBeenLastCalledWith({ view: "technicalQueries", id: "q9" });
@@ -77,7 +85,7 @@ it("says that a day has passed, that a bond was not seen, and shows no empty par
   unmount();
   answer({ ...MONEY, reading: { ...MONEY.reading, cards: [], dropped: 2, headline: null }, terms: { ...terms, days: [], limits: [] } });
   show();
-  expect(await screen.findByText(/No point of Claude\u2019s reading at 09:00 can be shown now/)).toBeInTheDocument();
+  expect(await screen.findByText(/No point of the AI\u2019s reading at 09:00 can be shown now/)).toBeInTheDocument();
   expect(screen.queryByText("Days that decide about money")).toBeNull();
 });
 

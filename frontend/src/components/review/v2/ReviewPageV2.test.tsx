@@ -47,7 +47,7 @@ const ok = <T,>(data: T) => ({ ok: true, data });
 
 function point(over: Partial<ReviewPoint>): ReviewPoint {
   return {
-    id: "ai:r:1", source: "ai_review", source_words: "AI review", engine: "AI reviewer on Claude", rank: 1, tile: "not_met",
+    id: "ai:r:1", source: "ai_review", source_words: "AI review", engine: "AI reviewer on the AI", rank: 1, tile: "not_met",
     firm: "proven by code", other_kind: null, name: "Design pressure", page: 4, rule_book: "API 610", clause: "6.2",
     action: "Contractor to revise the design pressure to meet API 610 clause 6.2 and resubmit the paper.",
     paper_quote: "2.2 bar (ga)", clause_quote: "The design pressure shall be 6,900 kPa.",
@@ -167,7 +167,7 @@ describe("1 the header", () => {
     mount(); await loaded();
     const group = screen.getByRole("radiogroup");
     const radios = within(group).getAllByRole("radio");
-    expect(radios.map((r) => r.textContent)).toEqual(["Automatic", "Claude"]);
+    expect(radios.map((r) => r.textContent)).toEqual(["Automatic", "AI"]);
     expect(radios[0]).toHaveAttribute("aria-checked", "true");
     expect(screen.getAllByRole("button", { name: "Review" })).toHaveLength(1);
     expect(screen.queryByText(/Start AI review|Review again/)).toBeNull();
@@ -175,7 +175,7 @@ describe("1 the header", () => {
   it("asks for the plan of the chosen engine; the local model is not a choice", async () => {
     mount(); await loaded();
     await screen.findByTestId("v2-engine-line");
-    fireEvent.click(screen.getByRole("radio", { name: "Claude" }));
+    fireEvent.click(screen.getByRole("radio", { name: "AI" }));
     await waitFor(() => expect(api.plan).toHaveBeenLastCalledWith("doc1", "claude"));
     expect(screen.queryByRole("radio", { name: "Local only" })).toBeNull();
   });
@@ -190,7 +190,7 @@ describe("2 the engine line", () => {
   it("says the engine, what leaves, and the cost as about x, limit y", async () => {
     mount(); await loaded();
     const line = await screen.findByTestId("v2-engine-line");
-    expect(line).toHaveTextContent("Reviewed by: Claude. Text of this paper and of 4 rule books will leave this computer.");
+    expect(line).toHaveTextContent("Reviewed by: the AI. It reads this paper and the text of 4 rule books.");
     expect(line).toHaveTextContent("Cost: about USD 0.50, limit USD 30");
   });
   it("shows the limit alone when no earlier review has a real cost", () => {
@@ -199,19 +199,19 @@ describe("2 the engine line", () => {
     expect(costWords(plan({ text_leaves: false, cost: { ...plan().cost, at_most_usd: null } }))).toBeNull();
   });
   it("an engine the install does not allow is a plain sentence and no Review button press", async () => {
-    api.plan.mockResolvedValue(ok(plan({ refused: "Claude cannot be used for this paper: the connection to Claude is closed on this install (flags or key)", text_leaves: false })));
+    api.plan.mockResolvedValue(ok(plan({ refused: "The AI cannot be used for this paper: the connection to the AI is closed on this install (flags or key)", text_leaves: false })));
     mount(); await loaded();
-    expect(await screen.findByText(/Claude cannot be used for this paper/)).toBeInTheDocument();
+    expect(await screen.findByText(/The AI cannot be used for this paper/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Review" })).toBeDisabled();
   });
-  it("a contract paper on Automatic says Automatic keeps it here and to choose Claude; there is no yes button any more", async () => {
+  it("a contract paper on Automatic says Automatic keeps it here and to choose the AI; there is no yes button any more", async () => {
     api.plan.mockResolvedValue(ok(plan({ needs_yes: true })));
     mount(); await loaded();
-    expect(await screen.findByTestId("v2-needs-yes")).toHaveTextContent("choose Claude to send it to Claude");
+    expect(await screen.findByTestId("v2-needs-yes")).toHaveTextContent("choose the AI for it to be read");
     expect(screen.queryByRole("button", { name: "Record the owner's yes" })).toBeNull();
   });
   it("the words come from one place", () => {
-    expect(engineWords(plan({ text_leaves: true }))).toContain("will leave this computer");
+    expect(engineWords(plan({ text_leaves: true }))).toContain("It reads this paper");
     expect(wontRunWords(plan({ wont_run: [{ part: "contract checklist", why: "empty; an engineer must write it" }] }))).toEqual(["contract checklist: empty; an engineer must write it."]);
   });
 });
@@ -455,7 +455,7 @@ describe("9 an opened point", () => {
   it("says who decided: a view stays the AI's until a person keeps it", async () => {
     mount(); await loaded();
     fireEvent.click(within(screen.getAllByTestId("v2-point")[0]).getByRole("button", { name: /Design pressure/ }));
-    expect(screen.getByTestId("v2-open-point")).toHaveTextContent("AI review · AI reviewer on Claude · Not decided");
+    expect(screen.getByTestId("v2-open-point")).toHaveTextContent("AI review · AI reviewer on the AI · Not decided");
   });
 });
 
@@ -650,7 +650,7 @@ describe("11 the list of documents that leave, before the start (owner, 12 Nov 2
 
   it("shows the list from the plan with the engine line, before anything starts", async () => {
     mount(); await loaded();
-    expect(await screen.findByText("These documents will be sent to Claude")).toBeInTheDocument();
+    expect(await screen.findByText("The AI will read these documents")).toBeInTheDocument();
     expect(within(titles()).getByText("API 610 rule book.pdf")).toBeInTheDocument();
     expect(within(titles()).getByText(/not held in the library/)).toBeInTheDocument();
     expect(within(titles()).getByText(/1 more document\(s\) cited are ones you may not read/)).toBeInTheDocument();
@@ -686,7 +686,7 @@ describe("11 the list of documents that leave, before the start (owner, 12 Nov 2
     mount(); await loaded();
     expect(await screen.findByTestId("v2-failed-closed")).toHaveTextContent("Try again");
     expect(screen.getByRole("button", { name: "Review" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("radio", { name: "Claude" }));
+    fireEvent.click(screen.getByRole("radio", { name: "AI" }));
     expect(screen.getByRole("button", { name: "Review" })).toBeDisabled();
     expect(screen.queryByRole("radio", { name: "Local only" })).toBeNull();
     expect(api.start).not.toHaveBeenCalled();
@@ -699,7 +699,7 @@ describe("11 the list of documents that leave, before the start (owner, 12 Nov 2
     expect(screen.getByRole("button", { name: "Review" })).toBeDisabled();
   });
 
-  it("a contract on the list shows the one plain line before Start when Claude was chosen, and not on Automatic", async () => {
+  it("a contract on the list shows the one plain line before Start when the AI was chosen, and not on Automatic", async () => {
     const withContract = plan({
       documents: { ...plan().documents, leaving: [{ id: "doc1", title: "Supply contract.pdf", kind: "paper", why: "paper under review", contract: true }] },
     });
@@ -709,11 +709,11 @@ describe("11 the list of documents that leave, before the start (owner, 12 Nov 2
     fireEvent.click(screen.getByRole("button", { name: "Review" }));
     expect(screen.queryByTestId("v2-contract-line")).toBeNull(); // Automatic is not a choice of Claude
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    fireEvent.click(screen.getByRole("radio", { name: "Claude" }));
+    fireEvent.click(screen.getByRole("radio", { name: "AI" }));
     await waitFor(() => expect(api.plan).toHaveBeenLastCalledWith("doc1", "claude"));
     fireEvent.click(await screen.findByRole("button", { name: "Review" }));
     expect(await screen.findByTestId("v2-contract-line")).toHaveTextContent(
-      "This sends the contract's text to Claude (Anthropic). You chose Claude for this review.",
+      "The AI will read the contract's text. You chose this for this review.",
     );
   });
 
@@ -745,7 +745,7 @@ describe("11 the list of documents that leave, before the start (owner, 12 Nov 2
     api.start.mockResolvedValue(ok({ review_run_id: "run-new" }));
     mount(); await loaded();
     await waitFor(() => expect(answers.automatic).toBeDefined());
-    fireEvent.click(screen.getByRole("radio", { name: "Claude" }));
+    fireEvent.click(screen.getByRole("radio", { name: "AI" }));
     await waitFor(() => expect(answers.claude).toBeDefined());
     fireEvent.click(screen.getByRole("radio", { name: "Automatic" }));
     await waitFor(() => expect(api.plan).toHaveBeenCalledTimes(3));

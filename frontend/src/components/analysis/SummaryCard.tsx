@@ -202,7 +202,7 @@ export function SummaryCard({
               id="summary-card-heading"
               className="text-xs font-semibold uppercase tracking-wider text-info-500"
             >
-              Written by Claude — not the document's words
+              Written by the AI — not the document's words
             </p>
             <span className="font-mono text-xs text-slateish-500">
               Summary of {n} part{n === 1 ? "" : "s"} of pages
@@ -221,7 +221,7 @@ export function SummaryCard({
 
           {result.summary_truncated && (
             <p className="mt-2 rounded-[var(--radius-xs)] border border-warn-500/40 bg-warn-500/[0.08] px-2.5 py-1.5 text-xs text-warn-500">
-              This summary reached its length limit and stops early — Claude had
+              This summary reached its length limit and stops early — the AI had
               more to say. The parts of pages it cites are complete; open them for the rest.
             </p>
           )}

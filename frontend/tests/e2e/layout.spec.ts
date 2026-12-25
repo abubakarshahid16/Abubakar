@@ -51,6 +51,9 @@ async function faults(page: Page): Promise<string[]> {
     };
     const menu = [...document.querySelectorAll("nav")].find((e) => { const r = e.getBoundingClientRect(); return r.height > 200 && r.left < 10 && r.width < 340; });
     if (!menu) found.add("the menu is not there");
+    // the menu shows all its lines and its foot at once; only Chat's saved chats may be longer than the window
+    const more = menu && location.pathname !== "/chat" ? menu.scrollHeight - menu.clientHeight : 0;
+    if (more > 1) found.add(`the menu is ${more} px longer than the window`);
     const wide = document.documentElement.scrollWidth - innerWidth;
     if (wide > 0) found.add(`${wide} px wider than the window`);
     const end = document.documentElement.scrollHeight - innerHeight;

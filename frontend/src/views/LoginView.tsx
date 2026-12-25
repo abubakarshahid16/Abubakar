@@ -19,7 +19,7 @@ import { useId, useState, type FormEvent } from "react";
 import { SIGN_IN_ENDED_LINE, clearSignInEnded, useSignInEndedOnStart } from "../components/review/workspace/startFailures";
 import type { SessionExpired } from "../hooks/useSessionExpiry";
 import type { LoginRequest, Me } from "../types/api";
-import { Button, Fold, LinkButton, Tag } from "../components/kit/Kit";
+import { Button, Fold, LinkButton } from "../components/kit/Kit";
 import { NEW_LOOK } from "../look";
 
 export type LoginOutcome =
@@ -310,12 +310,10 @@ export function LoginView({
           cookie, and then a reload does sign you out.
         </p>
         )}
-        {/* Whether Claude is switched on is not knowable before sign-in (the
-            status route needs a session), so this states both halves, in the
-            words the sidebar uses once signed in (CLAUDE.md rule 1). */}
+        {/* The words the sidebar uses once signed in (owner, 25 Dec 2026). */}
         <p className="mt-2 text-xs text-slateish-500">
-          Your documents are stored on this machine. When Claude is switched on,
-          the parts of pages an answer needs are sent to it.
+          Every answer names its document and page. The AI reads the parts of
+          your documents that an answer needs.
         </p>
       </div>
     </main>
@@ -373,26 +371,18 @@ export function RoleBadge({ me, onLogout }: { me: Me | null; onLogout: () => voi
       </span>
     );
   }
-  /* STACKED, NOT SIDE BY SIDE. In a 256px sidebar the row layout put the name
-     and two role chips in one flex child and "Sign out" in another, so the
-     button was squeezed to its minimum width and broke across two lines - a
-     two-line button reads as a layout fault. The identity gets the full width
-     and the action sits under it, which also puts a destructive control where
-     it will not be hit while reaching for a role chip. */
+  /* TWO SHORT LINES AND THE BUTTON BESIDE THEM (owner, 25 Dec 2026: the foot of the menu took so much room that the menu scrolled).
+     The roles are plain words, so nothing squeezes the button; it never breaks across lines. */
   return (
-    <div className="text-xs">
-      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-        <span className="font-medium text-slateish-200">{me.display_name}</span>
-        {me.roles.length === 0 ? (
-          <span className="text-slateish-500">no roles</span>
-        ) : (
-          me.roles.map((r) => <Tag key={r}>{roleWords(r)}</Tag>)
-        )}
+    <div className="flex items-center justify-between gap-2 text-xs">
+      <div className="min-w-0">
+        <span className="block truncate font-medium text-slateish-200">{me.display_name}</span>
+        <span className="block text-slateish-500">{me.roles.length === 0 ? "no roles" : me.roles.map((r, i) => <span key={r}>{i ? ", " : ""}<span>{roleWords(r)}</span></span>)}</span>
       </div>
       <button
         type="button"
         onClick={onLogout}
-        className="mt-2 w-full rounded-[var(--radius-xs)] border border-ink-600 px-2.5 py-1 text-xs text-slateish-300 motion-safe:transition-colors hover:bg-ink-700"
+        className="shrink-0 whitespace-nowrap rounded-[var(--radius-xs)] border border-ink-600 px-2.5 py-1 text-xs text-slateish-300 motion-safe:transition-colors hover:bg-ink-700"
       >
         Sign out
       </button>

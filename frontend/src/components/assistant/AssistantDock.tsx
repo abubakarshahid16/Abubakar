@@ -179,7 +179,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
   const seconds = useSeconds(Boolean(writing));
   // with no engine connected, a question the counts do not place ends in a bare fault: said with what does work
   const failed = failure && (thread.engineOff && /could not be completed/i.test(failure.message)
-    ? <p className="assistant-unread" role="alert">I could not read this as a count or a list, and Claude, which reads the rest, is not connected now. Try a full sentence, such as &ldquo;How many CFCs are for an engineer to check?&rdquo;</p>
+    ? <p className="assistant-unread" role="alert">I could not read this as a count or a list, and the AI, which reads the rest, is not connected now. Try a full sentence, such as &ldquo;How many CFCs are for an engineer to check?&rdquo;</p>
     : <ErrorState error={failure} />);
   const inChat = () => onOpenChat(thread.id);
   const startNew = () => { setBelow(false); unseen.current = null; setWaiting([]); setHeld(false); insideFor.current = null; givenBack.current = null; setAskedAbout({}); setAsides([]); thread.startNew(); };
@@ -255,7 +255,7 @@ function PanelBody({ view, recordId, technicalQueries, onOpen, onOpenChat, open,
           <p className="assistant-reading">Answering only from <strong>{reading.name}</strong> <button type="button" onClick={() => setReading(null)}>Use everything again</button></p>
         )}
         {query && <p className="assistant-note">&ldquo;This&rdquo; and &ldquo;it&rdquo; mean {shortRef(query.ref)}. Its number and title go with such a question.</p>}
-        {thread.engineOff && <p className="assistant-note">Counts and lists work now. Questions about what a document says need Claude, which is not connected now.</p>}
+        {thread.engineOff && <p className="assistant-note">Counts and lists work now. Questions about what a document says need the AI, which is not connected now.</p>}
         <form onSubmit={(e) => { e.preventDefault(); sendTyped(); }}>
           <textarea
             ref={box} value={text} rows={2} maxLength={LONGEST} aria-label="Your question" placeholder={query ? "Ask about this question" : "Ask anything"}

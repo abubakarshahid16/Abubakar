@@ -90,7 +90,7 @@ export function EngineBar({ documentId, isAdmin, onStarted }: {
       {engine === "automatic" && ready?.refused && ready.refused_code != null && LIFTED_BY_CLAUDE.includes(ready.refused_code) && (
         <p className="text-right text-xs">
           <Button variant="secondary" size="sm" data-testid="v2-choose-claude" onClick={() => choose("claude")}>
-            Choose Claude to review this paper
+            Choose the AI to review this paper
           </Button>
         </p>
       )}
@@ -102,7 +102,7 @@ export function EngineBar({ documentId, isAdmin, onStarted }: {
       )}
       {ready && !listKnown && !local && (
         <p role="alert" data-testid="v2-no-list" className="text-right text-xs text-warn-500">
-          The documents that would leave this computer could not be worked out, so the review cannot start. Try again.
+          The documents the AI would read could not be worked out, so the review cannot start. Try again.
         </p>
       )}
       {ready && (
@@ -124,7 +124,7 @@ export function EngineBar({ documentId, isAdmin, onStarted }: {
           {costWords(ready) && <p className="text-slateish-300">{costWords(ready)}</p>}
           {contractLine && (
             <p role="note" data-testid="v2-contract-line" className="font-medium text-slateish-100">
-              This sends the contract's text to Claude (Anthropic). You chose Claude for this review.
+              The AI will read the contract's text. You chose this for this review.
             </p>
           )}
           {engine === "claude" && ready.unscored && ready.unscored_note && (

@@ -4,6 +4,7 @@
  */
 import type { CSSProperties, ReactNode } from "react";
 
+import { Fold } from "./Kit";
 import "./kitManager.css";
 import "./kitWork.css"; // the colours of the shares
 
@@ -28,7 +29,7 @@ export function OpenBar({ id, title, shares }: { id: string; title: string; shar
 }
 
 export interface Decision {
-  key: string; title: string; stake?: string; /** Who says so and when, under the card. */ note?: string; /** The longer reason, said when pointed at. */ detail?: string; sign?: ReactNode;
+  key: string; title: string; stake?: string; /** Who says so and when, under the card. */ note?: string; /** The reason and the papers, folded under the card. */ why?: ReactNode; /** The longer reason, said when pointed at. */ detail?: string; sign?: ReactNode;
   /** By when, in two or three words. */ when?: string; tone?: "late" | "soon";
   /** What we recommend, in a line. */ advice?: string; /** A fact to know before acting, found by code; it is no advice. */ known?: string;
   /** Who has it; undefined while it is not known whether anybody is named. `onName`: nobody is, and this reader may name somebody. */ who?: string; onName?: () => void;
@@ -56,6 +57,7 @@ export function Decisions({ id, title, lead, decisions, then, aside, children }:
             {d.who ? <p className="kit-decision__who"><strong>Who:</strong> {d.onName ? <button type="button" className="kit-link kit-link--action" onClick={d.onName}>{d.who}</button> : d.who}</p> : null}
             {d.note ? <p className="kit-decision__who">{d.note}</p> : null}
             {d.go ? <button type="button" className="kit-btn kit-btn--primary kit-decision__go" onClick={d.onGo}>{d.go}</button> : null}
+            {d.why ? <div className="kit-decision__why"><Fold title="Why">{d.why}</Fold></div> : null}
           </li>
         ))}
       </ol> : null}
