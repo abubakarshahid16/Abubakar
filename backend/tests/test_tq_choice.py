@@ -118,14 +118,14 @@ def test_a_choice_without_a_place_gets_one_and_a_place_without_a_choice_holds(li
     assert "does not accept another plan" in made["answer"]  # the words are not lost
 
 
-@pytest.mark.parametrize("place", ["[COMPANY decides 1]", "[ company chooses 1 ]", "[COMPANY to decide 1]", "COMPANY decides 1", "[COMPANY's choice 1]", "[**COMPANY** shall decide 1]", "{COMPANY decides 1}", "[Choice 1]", "[COMPANY to confirm]", "[COMPANY determines 1]", "[TBD by COMPANY]", "[to be confirmed]", "[to be decided by COMPANY]", "[decision by COMPANY]", "[COMPANY] decides 1", "[COMPANY decision 1]", "[COMPANY's decision 1]", "[text A or text B, to be chosen by COMPANY]", "[Decision 1]", "COMPANY decides (1)", "COMPANY decides [1].", "[COMPANY\ndecides 1]", "1. Choice 1, evaluation A: Yes.", "COMPANY chooses text A or text B of choice 1", "- Choice 1, evaluation A: COMPANY accepts it.", "[COMPANY decides", "[COMPANY chooses text A or text B of choice 1]"])
+@pytest.mark.parametrize("place", ["[COMPANY decides 1]", "[ company chooses 1 ]", "[COMPANY to decide 1]", "COMPANY decides 1", "[COMPANY's choice 1]", "[**COMPANY** shall decide 1]", "{COMPANY decides 1}", "[Choice 1]", "[COMPANY to confirm the revision of COMPANY Engineering Standard X-1]", "[COMPANY Standard X-1 to be confirmed]", "[COMPANY to confirm]", "[COMPANY determines 1]", "[TBD by COMPANY]", "[to be confirmed]", "[to be decided by COMPANY]", "[decision by COMPANY]", "[COMPANY] decides 1", "[COMPANY decision 1]", "[COMPANY's decision 1]", "[text A or text B, to be chosen by COMPANY]", "[Decision 1]", "COMPANY decides (1)", "COMPANY decides [1].", "[COMPANY\ndecides 1]", "1. Choice 1, evaluation A: Yes.", "COMPANY chooses text A or text B of choice 1", "- Choice 1, evaluation A: COMPANY accepts it.", "[COMPANY decides", "[COMPANY chooses text A or text B of choice 1]"])
 def test_an_open_place_holds_however_it_is_written(place):
     assert A.CHOICE_REASON in A.approval_reasons({"answer": f"**Company evaluation**\n{place}"})
 
 
 @pytest.mark.parametrize("words", ["COMPANY decides this against the change.", "Plan 5 is required (COMPANY's materials selection report agrees).", "COMPANY selected 2 pumps for this service.",
                                    "(COMPANY selected Plan 5)", "The gap stays (as COMPANY decided in TQ-12).", 'It stays [S1 "no change unless COMPANY decides otherwise"].', "COMPANY decides 2 points here.",
-                                   "The plan stays (COMPANY's decision in TQ-12).", "It follows (COMPANY's decision of 3 May 2025).", "Submit it to [COMPANY] for approval.", "It stays (COMPANY's decision under Clause 4.2).", "See [COMPANY Standard INV-1, page 4]."])  # fmt: skip
+                                   "The plan stays (COMPANY's decision in TQ-12).", "It follows (COMPANY's decision of 3 May 2025).", "Submit it to [COMPANY] for approval.", "It stays (COMPANY's decision under Clause 4.2).", "See [COMPANY Standard INV-1, page 4].", "See [COMPANY Engineering Standard INV-1, page 4]."])  # fmt: skip
 def test_an_ordinary_sentence_is_no_open_place(words):
     assert A.CHOICE_REASON not in A.approval_reasons({"answer": f"**Company evaluation**\n{words}"})
 

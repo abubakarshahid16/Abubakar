@@ -23,7 +23,8 @@ _DECIDES = r"(?:deci[ds]|choos|chose|choice|select)"
 #: bracket that speaks of COMPANY (its bare name and the name of its papers aside), of a numbered choice or of something to be confirmed;
 #: "COMPANY decides 1" as a sentence's end; the app's own place with its bracket taken off.
 _IN = r"[^\[\]{}\u3010\u3011]"
-_OPEN = re.compile(rf"[\[{{\u3010](?!\s*COMPANY\s*[\]}}])(?!{_IN}{{0,40}}?\bCOMPANY(?:['\u2019]s)?\s+(?:(?:engineering|general)\s+)?(?:standard|specification|procedure|drawing|document|letter)s?\b)"
+_OPEN = re.compile(rf"[\[{{\u3010](?!\s*COMPANY\s*[\]}}])(?!(?={_IN}{{0,40}}?\bCOMPANY(?:['\u2019]s)?\s+(?:(?:engineering|general)\s+)?(?:standard|specification|procedure|drawing|document|letter)s?\b)"
+                   rf"(?:(?!\b(?:{_DECIDES}|to\b|TB[DCA]\b|confirm|determin|advis|pending|open\b)){_IN}){{0,160}}[\]}}])"
                    rf"{_IN}{{0,160}}?(?:\bCOMPANY\b|\b(?:choice|decision)\s*\d|\bTB[DCA]\b|\bto\s+be\s+(?:confirmed|decided|advised|determined)\b)"
                    r"|\bCOMPANY[\]}]?\s*(?:to\s+)?(?:decides?|chooses?)\s*[(\[]?\d[)\]]?\s*(?:$|[.;,:])|\btext\s+A\s+or\s+(?:text\s+)?B\s+of\s+choice\b", re.IGNORECASE | re.MULTILINE)  # fmt: skip
 #: A round bracket or a bare name with such words may be an open point or an earlier decision ("(COMPANY's decision in its letter 4)"); no pattern can
