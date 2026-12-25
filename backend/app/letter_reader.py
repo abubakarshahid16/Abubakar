@@ -66,6 +66,7 @@ _OWN = re.compile(
 _DATE_LINE = re.compile(
     r"^[ \t]*date[ \t]*:[ \t]*(?P<v>.*)$", re.IGNORECASE | re.MULTILINE
 )
+_ADDRESSED = re.compile(r"^[ \t]*(?:attention\b|attn\b|dear\b)", re.IGNORECASE | re.MULTILINE)
 _SUBJECT = re.compile(r"^[ \t]*subject[ \t]*:[ \t]*", re.IGNORECASE | re.MULTILINE)
 _REFERENCE = re.compile(
     r"^[ \t]*(?:your\s+ref[^:\n]*|references?)[ \t]*:", re.IGNORECASE | re.MULTILINE
@@ -210,6 +211,7 @@ class Letter:
     series: str | None  # the part before "L-"
     number: int | None
     printed: bool  # its number stands on the page itself, not only in the file's name
+    addressed: bool  # it names whom it is for ("Attention:", "Dear Sir"), as every letter does and no drawing
     subject: str | None
     dated: date | None
     date_doubt: bool  # the printed year is not the year in the letter's own number: a person looks
@@ -227,8 +229,8 @@ class Letter:
 
 
 def is_letter(found: Letter) -> bool:
-    """Read as a letter for sure: its own number and its subject both stand on the page."""
-    return found.printed and bool(found.subject)
+    """Read as a letter for sure: its own number, its subject and whom it is for all stand on the page."""
+    return found.printed and found.addressed and bool(found.subject)
 
 
 def _joined(text: str) -> str:
@@ -367,6 +369,7 @@ def read(text: str | None, filename: str | None = None) -> Letter:
         series=parts["series"].rstrip("-") if parts else None,
         number=int(parts["num"]) if parts else None,
         printed=own in numbers(text) if own else False,
+        addressed=bool(_ADDRESSED.search(text)),
         subject=subject or None,
         dated=dated,
         date_doubt=bool(dated and year and dated.year % 100 != int(year)),

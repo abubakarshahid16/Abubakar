@@ -93,7 +93,7 @@ def test_the_same_file_known_under_another_name_is_linked_and_a_questions_attach
     with db.connect() as conn:
         conn.execute("UPDATE documents SET status='ready'")
     letters.read_files()
-    assert _row()["document_id"] and _row()["unread"]
+    assert letters.overview(access.unrestricted_scope(), TODAY)["problems"]["unsure"] == [A + "31"]
 
 
 SUBJECTS = ("C.F.C. 4 pumps", "R.F.I. 4 pumps", "TQNo4 pumps", "T-Q-4 pumps", "Design pressure needed for pump P-1", f"TQNo4 {LETTER}")

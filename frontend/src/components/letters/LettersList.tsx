@@ -77,7 +77,7 @@ export function LettersList() {
           </Stack>
         </div></>}
         <Stack gap={3}>
-          {data.waiting > 0 ? <Notice tone="quiet" title={`${plural(data.waiting, "letter")} still being read`}>{data.waiting === 1 ? "It joins" : "They join"} the list once the app has read {data.waiting === 1 ? "it" : "them"}. <LinkButton tone="action" onClick={() => void lettersApi.read().then(take)}>Look again</LinkButton></Notice> : null}
+          {data.waiting > 0 ? <Notice tone="quiet" title={`${plural(data.waiting, "letter")} still being read`}>Not in the list yet. {data.may_change ? <LinkButton tone="action" onClick={() => void lettersApi.read().then(take)}>Look again</LinkButton> : null}</Notice> : null}
           {files}
           {problems.length > 0 ? <Fold title={`What does not fit between the numbers, the log and the files (${problems.reduce((n, k) => n + data.problems[k]!.length, 0)})`} testId="letters-problems">
             {problems.map((k) => <Stack key={k} gap={2}><strong>{PROBLEM_WORDS[k]} ({data.problems[k]!.length})</strong><p>{data.problems[k]!.join(", ")}</p></Stack>)}

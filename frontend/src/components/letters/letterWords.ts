@@ -22,6 +22,7 @@ export const PROBLEM_WORDS = {
   no_file: "In the log, but the letter itself is not in the app", not_in_log: "In the app, but not in the log",
   number_missing: "Numbers missing in the row", used_twice: "One number on two different letters",
   not_read: "A file is here, but no letter could be read in it yet: it may still be read, or be a scan or only an attachment",
+  unsure: "The file\u2019s name holds a number like a letter\u2019s, but no letter could be read in it and none of that series is known: it may be a drawing, so it is not in the list",
   due_before_dated: "Reply asked for before the letter\u2019s own date: correct the date in your log and load it again",
 } as const;
 
