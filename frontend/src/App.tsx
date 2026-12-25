@@ -396,7 +396,7 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
   const resetPassword = useCallback(async (resetToken: string, password: string) => {
     const result = await auth.resetPassword(resetToken, password);
     if (result.ok) return { ok: true as const };
-    if (result.disconnected) return { ok: false as const, message: "The backend is not running." };
+    if (result.disconnected) return { ok: false as const, message: "The app is not answering at the moment." };
     return { ok: false as const, message: result.error.message };
   }, []);
 
@@ -538,7 +538,7 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
         </div>
       )}
       {connection.state === "offline" ? (
-        <DisconnectedState onRetry={recheck} />
+        <DisconnectedState onRetry={recheck} returns />
       ) : route.kind === "forbidden" ? (
         <section className="mx-auto w-full max-w-3xl px-4 py-10" role="alert" aria-labelledby="forbidden-title">
           <h1 id="forbidden-title" className="text-2xl font-semibold text-slateish-100">This address cannot be opened</h1>

@@ -323,7 +323,7 @@ export function ListAndRecord({ list, record, label, busy }: { list: ReactNode; 
 export function RecordTable({ caption, columns, rows, wide = false }: {
   /** More than four columns: the first keeps a third, the others share the rest. */ wide?: boolean;
   caption: string; columns: Array<{ key: string; label: string; sort?: "ascending" | "descending" | null; onSort?: () => void }>;
-  rows: Array<{ key: string; chosen: boolean; onChoose: () => void; /** The sign of what it is. */ sign?: ReactNode; /** The title. */ first: ReactNode; /** The number and what else tells the row apart. */ second: ReactNode; /** Said in the second line where the third column has no room. */ tight?: ReactNode; /** What is still to settle, last in the line. */ note?: ReactNode; /** A box to tick it with others. */ pick?: { label: string; on: boolean; onToggle: () => void }; cells: ReactNode[] }>;
+  rows: Array<{ key: string; chosen: boolean; onChoose: () => void; /** The sign of what it is. */ sign?: ReactNode; /** The title. */ first: ReactNode; /** The number and what else tells the row apart. */ second: ReactNode; /** Said in the second line where the third column has no room. */ tight?: ReactNode; /** What is still to settle, last in the line. */ note?: ReactNode; /** A box to tick it with others. */ pick?: { label: string; on: boolean; onToggle: () => void }; /** Stands under the row before it. */ under?: boolean; /** Rows folded under this one. */ more?: { label: string; open: boolean; onToggle: () => void }; cells: ReactNode[] }>;
 }) {
   return (
     <div className="kit-record-wrap">
@@ -335,12 +335,13 @@ export function RecordTable({ caption, columns, rows, wide = false }: {
           </th>
         ))}</tr></thead>
         <tbody>{rows.map((r) => (
-          <tr key={r.key} data-chosen={r.chosen || undefined} onClick={(e) => { if (!(e.target as Element).closest("button, a, input, label")) r.onChoose(); }}>
+          <tr key={r.key} data-chosen={r.chosen || undefined} data-under={r.under || undefined} onClick={(e) => { if (!(e.target as Element).closest("button, a, input, label")) r.onChoose(); }}>
             <td className={r.pick ? "kit-record-pick" : undefined}>
               {r.pick ? <label><input type="checkbox" checked={r.pick.on} aria-label={r.pick.label} onChange={r.pick.onToggle} /></label> : null}
               <button type="button" className={`kit-part kit-record-open${r.sign ? " kit-record-open--sign" : ""}`} aria-current={r.chosen ? "true" : undefined} onClick={r.onChoose}>
                 {r.sign}<span className="kit-record-open__first">{r.first}</span>{" "}<span className="kit-record-open__second">{r.second}{r.tight ? <span className="kit-record-open__tight">, {r.tight}</span> : null}{r.note}</span>
               </button>
+              {r.more ? <button type="button" className="kit-part kit-record-more" aria-expanded={r.more.open} onClick={r.more.onToggle}>{r.more.label}</button> : null}
             </td>
             {r.cells.map((cell, i) => <td key={i} data-label={columns[i + 1]?.label}>{cell}</td>)}
           </tr>

@@ -323,7 +323,8 @@ export function AdminScreen({
       qualitySection={<QualitySection />}
       libraryHealthSection={<LibraryHealthSection />}
       appHealthSection={<AppHealthSection isAdmin />}
-      technicalQueryReviewersSection={<><TechnicalQueryReviewersSection users={users} /><ReplyApprovalModeSection /><CheckMailSection /></>}
+      technicalQueryReviewersSection={<><TechnicalQueryReviewersSection users={users} /><ReplyApprovalModeSection /></>}
+      checkMailSection={<CheckMailSection />}
       projectFactsSection={<ProjectFactsSection />}
     />
   );

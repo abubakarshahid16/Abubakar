@@ -18,9 +18,11 @@ import json
 import logging
 import re
 import sqlite3
+from collections import Counter
 
 from . import (
     access,
+    contract_papers,
     document_copies,
     document_issuer_list,
     document_names,
@@ -328,6 +330,8 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
         row["role_suggestion"] = shown_only.role_suggestion(d["filename"], kind[doc_id]) if in_need(row, "role") else None
         out.append(row)
     library = allowed if not with_kept_apart else library_ids(scope.allowed_document_ids)
+    _contract_parts(conn, out, open_ids, {i: d["filename"] for i, d in docs.items()},
+                    frozenset(i for i in docs if isinstance(e := _evidence(cls.get(i, {}).get("register_evidence")).get(R.FIELDS["title"]), dict) and e.get("where") == R.WHERE_BY_HAND), library)
     _same_number(out, library, conn)
     readable = frozenset(scope.allowed_document_ids)
     now = document_copies.aside(conn)
@@ -337,6 +341,33 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
     for row in out:
         row["needs"] = [need for need in NEEDS if in_need(row, need)]  # what the page marks on the row: the lists' own answer
     return out
+
+
+def _contract_parts(conn, rows: list[dict], open_ids: set[str], files: dict[str, str], by_hand: frozenset[str], library) -> None:
+    """The contract's papers by the part they are (`contract_papers`): their order, their names in the contract's own index, and which file
+    is an older revision of a part held newer. `library`: a paper set aside as a copy is said by its own line (`copies`), not here too."""
+    for row in rows:
+        row["part"], row["older_than"], row["also_held"] = None, None, []
+    mine = [r for r in rows if r["button"] == "contract" and r["document_id"] in library]
+    if not mine:
+        return
+    ids = [r["document_id"] for r in mine]
+    pages: dict[str, list[str]] = {}
+    for i in range(0, len(ids), 500):
+        part = ids[i : i + 500]
+        for r in conn.execute(
+            "SELECT p.document_id, p.text, o.text FROM pages p"  # a scanned page has its words in `page_ocr`
+            " LEFT JOIN page_ocr o ON o.document_id = p.document_id AND o.page_no = p.page_no AND o.error IS NULL"
+            f" WHERE p.document_id IN ({','.join('?' * len(part))}) AND p.page_no <= ? ORDER BY p.document_id, p.page_no",
+            (*part, contract_papers.INDEX_PAGES)):
+            pages.setdefault(r[0], []).append((r[1] or "").strip() or r[2] or "")
+    # the contract's own index, one the person may open (the fullest, when two are held)
+    index, names = max(((i, contract_papers.index_names(pages.get(i, []))) for i in sorted(ids) if i in open_ids), key=lambda x: len(x[1]), default=(None, {}))
+    first = {i: (pages.get(i) or [""])[0] for i in ids}
+    contract_papers.mark(
+        mine, {r["document_id"]: contract_papers.part_of([r["name"], files[r["document_id"]]], r["title"], first[r["document_id"]], pages.get(r["document_id"])) for r in mine}, names,
+        {i: shown_only.name_revision(files[i]) for i in ids}, {i: n for i in ids if (n := contract_papers.number_of(first[i], files[i]))},
+        contract_papers.number_of(first.get(index)), by_hand)
 
 
 def _same_number(rows: list[dict], library, conn) -> None:
@@ -390,6 +421,8 @@ def _sort_key(column: str):
         if column == "revision":
             k = _rev_key(row["revision"])
             return (0, k) if k is not None else (1, (str(row["revision"]).casefold(),))
+        if column == "title" and row.get("contract_order"):
+            return row["contract_order"]  # the contract's own order, the newest revision of a part first
         return _shown(row, column).casefold()
 
     return key
@@ -470,9 +503,9 @@ def listing(
 
     on_teams = [t for t in (teams or []) if t]
     found = [r for r in rows if passes(r)]
-    matches, partial, read_as = None, False, ()
+    matches, partial, read_as, missing = None, False, (), {}
     if str(q or "").strip():
-        matches, partial, read_as = search.rank(connect(), found, str(q), dict(R.BUTTONS), known=rows)
+        matches, partial, read_as, missing = search.rank(connect(), found, str(q), dict(R.BUTTONS), known=rows)
         found = [r for r in found if r["document_id"] in matches]
     base = [r for r in found if not needs or in_need(r, needs)]
     with_team = [r for r in base if not on_teams or set(r["teams"]) & set(on_teams)]
@@ -492,9 +525,17 @@ def listing(
     blank = [r for r in listed if _shown(r, column) == ""]
     filled.sort(key=lambda r: (key(r), r["document_id"]), reverse=direction == "desc")
     blank.sort(key=lambda r: r["name"].casefold())
+    if button == "contract" and column == "title" and direction != "desc":  # the contract's own parts first, then what stands beside it
+        filled.sort(key=lambda r: not r.get("contract_order"))
     ordered = filled + blank  # an empty value sorts last either way: it is not "smallest"
     if sort == BEST and matches is not None:
-        ordered = sorted(listed, key=lambda r: (-matches[r["document_id"]], (r["title"] or r["name"]).casefold(), r["document_id"]))
+        by_title = _sort_key("title")
+        fits = dict(matches)
+        for r in listed:  # an older revision never stands before the newer one of the same paper
+            newer = (r.get("older_than") or {}).get("document_id")
+            if newer in matches:
+                fits[r["document_id"]] = min(matches[r["document_id"]], matches[newer] - 0.01)
+        ordered = sorted(listed, key=lambda r: (-fits[r["document_id"]], by_title(r) or r["name"].casefold(), r["document_id"]))
     limit = max(1, min(int(limit), MAX_LIMIT))
     offset = max(0, int(offset))
     return {
@@ -502,6 +543,7 @@ def listing(
         "buttons": buttons,
         "button": button or "all",
         "partial_match": partial and bool(listed),  # no paper has every word that was typed: these miss one of them
+        "missing_words": [{"word": w, "papers": n} for w, n in Counter(missing[r["document_id"]] for r in listed if r["document_id"] in missing).most_common()] if partial else [],
         "read_as": [{"typed": a, "read": b} for a, b in read_as],  # a mistyped word and the printed word it was read as
         "total": len(listed),
         "offset": offset,

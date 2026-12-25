@@ -34,7 +34,7 @@ const MISSING_MESSAGE = "Enter your email and password.";
 const RATE_LIMITED_MESSAGE =
   "Too many sign-in attempts. Wait a minute and try again.";
 const OFFLINE_MESSAGE =
-  "The backend is not running, so sign-in cannot be checked. This is not a password problem.";
+  "The app is not answering at the moment, so sign-in cannot be checked. This is not a password problem.";
 
 /** Says why the form is here. The drafts are kept under the person's id, so
  *  "the same person" is part of the promise (App's keepOnlyDraftsOf). */
@@ -337,7 +337,7 @@ function ConnectionLine({ connected }: { connected: boolean }) {
       aria-live="assertive"
     >
       <span aria-hidden className="h-2 w-2 rounded-[var(--radius-full)] bg-warn-500" />
-      Backend offline
+      Not answering
     </span>
   );
 }

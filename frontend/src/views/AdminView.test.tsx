@@ -177,7 +177,7 @@ describe("destructive actions confirm first", () => {
 describe("offline and failed never look the same", () => {
   it("says the backend is not running when offline", () => {
     render(<AdminView {...props({ users: null, usersFailure: { kind: "offline" } })} />);
-    expect(screen.getByText("The backend is not running")).toBeInTheDocument();
+    expect(screen.getByText("The app is not answering at the moment")).toBeInTheDocument();
     expect(screen.queryByText(/not built yet/i)).not.toBeInTheDocument();
   });
 
@@ -185,7 +185,7 @@ describe("offline and failed never look the same", () => {
     render(<AdminView {...props({ users: null, usersFailure: { kind: "missing" } })} />);
     expect(screen.getByText(/not built yet/i)).toBeInTheDocument();
     expect(screen.queryByText("No users")).not.toBeInTheDocument();
-    expect(screen.queryByText("The backend is not running")).not.toBeInTheDocument();
+    expect(screen.queryByText("The app is not answering at the moment")).not.toBeInTheDocument();
   });
 
   it("shows the request's own message for a rejected request", () => {
@@ -198,7 +198,7 @@ describe("offline and failed never look the same", () => {
       />,
     );
     expect(screen.getByText("It blew up.")).toBeInTheDocument();
-    expect(screen.queryByText("The backend is not running")).not.toBeInTheDocument();
+    expect(screen.queryByText("The app is not answering at the moment")).not.toBeInTheDocument();
     expect(screen.queryByText(/not built yet/i)).not.toBeInTheDocument();
   });
 });

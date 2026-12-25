@@ -24,3 +24,9 @@ describe("a slug subject in a list row reads as words (walk W6; the rule is slug
     "%s -> %s", (a, b) => expect(listSubject({ subject: a, ref_type: "TQ", ref_number: "1" })).toBe(b));
   it("keeps the helper in one place", () => expect(slugWords("SAES-A-007")).toBe("SAES-A-007"));
 });
+
+describe("a title that is only a number gives way to the e-mail's subject", () => {
+  const row = { ref_type: "CFC", ref_number: "00001" };
+  it("the subject says more", () => expect(listSubject({ ...row, title_short: "CFC-00007)", subject: "FW: Invented answer to the pump questions (CFC-00001 to CFC-00007)" })).toBe("Invented answer to the pump questions (CFC-00001 to CFC-00007)"));
+  it("no forwarding mark", () => expect(listSubject({ subject: "Fw: Invented way forward" })).toBe("Invented way forward"));
+});

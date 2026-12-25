@@ -17,9 +17,11 @@ import { Band, BandSearch, ListAndRecord, ListBar, NeedTiles, ReadTiles, RecordT
 import { PaperSign } from "../kit/PaperSign";
 import { familyOf, signOf } from "./typeFamily";
 import { RegisterDeskRecord } from "./RegisterDeskRecord";
+import { useFolded } from "./foldedRows";
 import { RegisterTable, typeCell, type Place } from "./RegisterTable";
 import { TypeGroups } from "./TypeGroups";
-import { BEST, NEED_WORDS, READ_BY_APP, TO_DECIDE, decideTile, emptyWords, firstSort, fromFileName, kindWords, listWords, readTile, standing, titleLine, type Order } from "./needWords";
+import { NavLink } from "../NavLink";
+import { BEST, NEED_WORDS, READ_BY_APP, TO_DECIDE, decideTile, emptyWords, firstSort, fromFileName, kindWords, listWords, missingWords, readTile, numberWords, standing, titleLine, type Order } from "./needWords";
 
 const PAGE = 50;
 const ORDERS: ReadonlyArray<readonly [string, string]> = [["uploaded_at-desc", "Newest added"], ["date-desc", "Newest issued"], ["title-asc", "Title, A to Z"], ["number-asc", "Number"], ["type-asc", "Type"]];
@@ -82,7 +84,7 @@ export interface RegisterDeskProps {
 
 export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, onOpen, onDetails, onReview, onRole, refreshKey, adding, pick, onFile, notice }: RegisterDeskProps) {
   const [view, setView] = useState<View>(() => viewFrom(initialSearch));
-  const [order, setOrder] = useState(() => firstSort(viewFrom(initialSearch).need));
+  const [order, setOrder] = useState(() => { const v = viewFrom(initialSearch); return firstSort(v.need, v.button); });
   const [searched, setSearched] = useState<Order>(BEST); // while words are searched: the paper that fits them best first
   const [offset, setOffset] = useState(0);
   // an answer keeps the question it answers, so a heading never names a list that is not the one shown
@@ -139,7 +141,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
     visited.current = { initialSearch, visit };
     const next = viewFrom(initialSearch);
     place.current = null; // a new visit begins with the whole list
-    setView(next); setOrder(firstSort(next.need)); setOffset(0); setHeld(null);
+    setView(next); setOrder(firstSort(next.need, next.button)); setOffset(0); setHeld(null);
   }, [initialSearch, visit]);
 
   // the paper just settled stays in view though its list no longer holds it: a second press never lands on the next paper's button
@@ -151,6 +153,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
   const first = rows.some((r) => r.document_id === held) ? held : rows[0]?.document_id ?? null;
   const beside = useSyncExternalStore(onPanel, wide);
   const chosenId = open ?? (beside ? first : null);
+  const folded = useFolded(rows, { all: need !== null, chosen: chosenId });
   if (held !== first) setHeld(first); // during the draw, not after it: a newer paper can arrive before an effect has run
   const listed = shown === "columns" ? columns ?? answer : answer; // what the tiles, the types and the heading speak of
   const onColumns = useCallback((p: RegisterPage) => setColumns({ page: p, button, need, q }), [button, need, q]);
@@ -185,7 +188,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
   const column = (label: string, by: RegisterSort) => ({
     key: by, label, onSort: () => sortBy(by), sort: sort === by ? (direction === "asc" ? "ascending" as const : "descending" as const) : null,
   });
-  const orders = searching ? [[`${BEST.sort}-${BEST.direction}`, "Best match"] as const, ...ORDERS] : ORDERS;
+  const orders = searching ? [[`${BEST.sort}-${BEST.direction}`, "Best match"] as const, ...ORDERS] : button === "contract" ? ORDERS.map(([value, words]) => [value, value === "title-asc" ? "The contract's own order" : words] as const) : ORDERS;
 
   const pressed = (id: RegisterNeedId) => need === id;
   const needsNow = listed?.page.needs ?? [];
@@ -208,7 +211,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
       <Stack gap={4}>
         {addOpen ? adding : null}
         {notice}
-        {!listed ? null : <TypeGroups buttons={listed.page.buttons} chosen={button} onChoose={(id) => change({ button: id, type: undefined })} />}
+        {!listed ? null : <TypeGroups buttons={listed.page.buttons} chosen={button} onChoose={(id) => { change({ button: id, type: undefined }); if ((id === "contract") !== (button === "contract")) setOrder(firstSort(need, id)); }} />}
         <ListBar label="Show the documents as" views={([["desk", "List and record"], ["columns", "All columns"]] as const).map(([id, words]) => (
           <Button key={id} size="sm" aria-pressed={shown === id} onClick={() => change({ shown: id })}>{words}</Button>
         ))}>
@@ -223,7 +226,8 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
         </ListBar>
         {need ? <Small>{NEED_WORDS[need].about}</Small> : null}
         {listed?.page.read_as?.length && listed.q.trim() !== "" ? <Small>{listed.page.read_as.map((w) => `"${w.typed}" was read as "${w.read}".`).join(" ")}</Small> : null}
-        {listed?.page.partial_match && listed.q.trim() !== "" ? <Small>No paper has all of these words. These have all but one.</Small> : null}
+        {listed?.page.partial_match && listed.q.trim() !== "" ? <Small>{missingWords(listed.page)}</Small> : null}
+        {listed && listed.q.trim() !== "" ? <Small>This box looks at titles, numbers, types and tags. <NavLink view="chat" className="kit-link">Ask in Chat</NavLink> to find words inside a paper.</Small> : null}
         {failed ? <Notice tone="problem" title="The list could not be read again">{failed} What you see is the last answer.</Notice> : null}
 
         {shown === "columns" ? (<>
@@ -237,11 +241,11 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
               <Stack gap={4}>
                 <RecordTable caption={answer ? listWords(page, answer.button, answer.need, answer.q) : "Papers"}
                   columns={[column("Title and number", "title"), column("Type", "type"), column("Revision", "revision"), column("Issued", "date")]}
-                  rows={rows.map((r) => {
-                    const stand = standing(r);
+                  rows={folded.list.map(({ row: r, under, more }) => {
+                    const stand = more && standing(r)?.word === "Same part" ? null : standing(r);
                     return {
-                      key: r.document_id, chosen: r.document_id === chosenId, onChoose: () => choose(r.document_id),
-                      sign: <PaperSign type={signOf(r)} family={familyOf(signOf(r))} />, first: titleLine(r), second: <>{r.number ?? "No number found"}{fromFileName(r) ? ", title from file name" : ""}</>, tight: r.revision ? `revision ${r.revision}` : undefined, note: stand ? <RowNote why={stand.why}>{stand.word}</RowNote> : undefined,
+                      key: r.document_id, chosen: r.document_id === chosenId, under, more, onChoose: () => choose(r.document_id),
+                      sign: <PaperSign type={signOf(r)} family={familyOf(signOf(r))} />, first: titleLine(r), second: <>{numberWords(r)}{fromFileName(r) ? ", title from file name" : ""}</>, tight: r.revision ? `revision ${r.revision}` : undefined, note: stand ? <RowNote why={stand.why}>{stand.word}</RowNote> : undefined,
                       cells: [
                         <TypeLabel key="t" family={familyOf(signOf(r))}>{kindWords(r, typeCell(r))}</TypeLabel>,
                         // an empty value says why in two words; the record beside the list says it in full
@@ -251,7 +255,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
                     };
                   })} />
                 <Row gap={3} label="Pages">
-                  <Small>{(page.offset + 1).toLocaleString("en-US")} to {last.toLocaleString("en-US")} of {page.total.toLocaleString("en-US")}</Small>
+                  <Small>{(page.offset + 1).toLocaleString("en-US")} to {last.toLocaleString("en-US")} of {page.total.toLocaleString("en-US")}{folded.words}</Small>
                   <Button size="sm" disabled={page.offset === 0} onClick={() => { setView((v) => ({ ...v, open: null })); setOffset(Math.max(0, page.offset - PAGE)); }}>Previous</Button>
                   <Button size="sm" disabled={last >= page.total} onClick={() => { setView((v) => ({ ...v, open: null })); setOffset(page.offset + PAGE); }}>Next</Button>
                 </Row>
