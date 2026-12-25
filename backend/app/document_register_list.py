@@ -681,6 +681,13 @@ def kinds_among(document_ids, allowed_document_ids) -> dict[str, str]:
     return _kinds(connect(), library_ids(frozenset(document_ids) & allowed), allowed)
 
 
+def kinds_for_search(document_ids, readable) -> dict[str, str]:
+    """The kinds of papers to be SEARCHED, not counted: a file still being split and a copy whose kept paper failed answer searches, so they
+    are not left out here (the search leaves out what it does not read). `readable`: every id the person may open, for a contract's list."""
+    allowed = frozenset(readable or ())
+    return _kinds(connect(), set(document_ids) & allowed, allowed)
+
+
 def read_ahead() -> None:
     """The title pages of the contracts and standards, read once after a start, so that the first opening of Documents or of the
     Standards Library does not wait (8 seconds in the live app, 24 Dec 2026). Reads only."""

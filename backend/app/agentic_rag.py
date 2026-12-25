@@ -532,7 +532,7 @@ class Loop:
         else:
             within = self.readable
         query = str(inp.get("query") or "")
-        chosen = search_only_in.ids(within, inp.get("only_in"))
+        chosen = search_only_in.ids(within, inp.get("only_in"), self.readable)
         if not chosen and within:
             return "none of the papers you may read here is of the sort asked for: search without only_in"
         within = chosen

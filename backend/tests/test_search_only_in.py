@@ -2,11 +2,23 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
-from app import agentic_rag, db, search_only_in
+from app import (
+    agentic_rag,
+    db,
+    document_register,
+    document_register_list,
+    search_only_in,
+)
 from tests.test_tq_g_feature_off import storage  # noqa: F401 - the autouse database fixture
 
+#: a person said what each paper is, so no word in an invented name decides it
+BY_HAND = json.dumps(
+    {document_register.FIELDS["type"]: {"where": document_register.WHERE_BY_HAND}}
+)
 NOW = "2026-12-25T00:00:00Z"
 PAPERS = {
     "doc_contract": ("SCHEDULE X.pdf", "contract", "CONTRACT_DOCUMENT"),
@@ -47,8 +59,8 @@ def papers(storage):  # noqa: ARG001, F811
             )
             if role:
                 conn.execute(
-                    "INSERT INTO document_classification (document_id, document_role, register_kind, suggested_by) VALUES (?, ?, ?, 'test')",
-                    (doc, role, kind),
+                    "INSERT INTO document_classification (document_id, document_role, register_kind, suggested_by, register_evidence) VALUES (?, ?, ?, 'test', ?)",
+                    (doc, role, kind, BY_HAND),
                 )
     return frozenset(PAPERS)
 
@@ -122,3 +134,52 @@ def test_nothing_of_that_sort_is_said_and_not_searched(papers):
     said = _ask(loop, only_in="standard", document_ids=["doc_drawing"])
     assert "search without only_in" in said and "doc_" not in said
     assert loop.asked == []
+
+
+def test_each_paper_here_has_the_kind_it_was_made_for(papers):
+    from app.document_register_list import kinds_for_search
+
+    kinds = kinds_for_search(papers, papers)
+    assert (
+        kinds["doc_contract"],
+        kinds["doc_spec"],
+        kinds["doc_plan"],
+        kinds["doc_rule"],
+    ) == ("contract", "specification", "procedure", "company")
+
+
+def test_a_file_that_is_still_being_split_is_searched_until_its_parts_are_there(papers):
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO merged_pdf_plans (document_id, outcome, checked_at, accepted_at) VALUES ('doc_contract', 'merged', ?, ?)",
+            (NOW, NOW),
+        )
+    assert "doc_contract" not in document_register_list.library_ids(
+        papers
+    )  # the counts leave it out
+    assert search_only_in.ids(papers, "contract") == CONTRACT
+
+
+def test_the_kinds_are_decided_with_every_paper_the_person_may_read(
+    papers, monkeypatch
+):
+    seen = []
+    monkeypatch.setattr(
+        document_register_list,
+        "kinds_for_search",
+        lambda ids, readable: seen.append((set(ids), set(readable))) or {},
+    )
+    _ask(_Loop(papers), only_in="contract", document_ids=["doc_spec"])
+    assert seen == [({"doc_spec"}, set(papers))]
+
+
+def test_a_paper_outside_the_persons_access_is_answered_as_without_the_choice(papers):
+    said = [
+        _ask(
+            _Loop(papers - {"doc_contract"}),
+            document_ids=["doc_contract"],
+            only_in=only,
+        )
+        for only in (None, "contract", "standard")
+    ]
+    assert said[0] == said[1] == said[2]
