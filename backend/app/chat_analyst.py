@@ -593,8 +593,9 @@ def _told(day: date) -> str:
 
 
 def _filled_elsewhere(ticked: list[str], may_read: frozenset[str], reader) -> tuple[str, frozenset[str]]:
-    """(one line when a ticked paper leaves the contract price blank while another one the person may open gives it, and the id of
-    that other paper): "the price is blank" is true of the ticked copy, but the Dashboard shows the price (live, 25 Dec 2026). By code, the sum itself is not told."""
+    """(one line when a ticked paper leaves the contract price blank while another one the person may open gives it, and the id of that other paper):
+    "the price is blank" is true of the ticked copy, but the Dashboard shows the price (live, 25 Dec 2026). The line says only what code has seen, that
+    the ticked paper does not give the price: the blank in a form can be another sum's. The sum itself is not told."""
     from . import money_terms
     from .access import AccessScope
 
@@ -609,7 +610,7 @@ def _filled_elsewhere(ticked: list[str], may_read: frozenset[str], reader) -> tu
         return "", frozenset()
     if not blank:
         return "", frozenset()
-    return f"The contract price is left blank in \"{_name(reader, blank[0])}\", which you ticked. Another paper in the library gives it: \"{at['name']}\", page {at['page']}.", frozenset([at["document_id"]])
+    return f"\"{_name(reader, blank[0])}\", which you ticked, does not give the contract price. Another paper in the library gives it: \"{at['name']}\", page {at['page']}.", frozenset([at["document_id"]])
 
 
 def _of_a_letter(raw: str, parts: list[str], own: dict[str, frozenset]) -> bool:

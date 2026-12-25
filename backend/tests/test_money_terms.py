@@ -81,6 +81,7 @@ def write(folder, items):
     ("Change in the Contract Price: US$ ______", False), ("Effect on Contract Price: US$ ______", False), ("Ten percent (10%) of the total Lump Sum Contract Price, US$ ______", False),
     ("Balance of the Contract Price: US$ ______", False), ("Revised Contract Price: US$ ______", False), ("The Contract Price is defined in Schedule B; the mobilization fee is US$ ______", False),
     ("The Contract Price includes a training fee of US$ ______", False), ("Contract Price Breakdown 1. Engineering US$ ______", False),
+    ("Sub-contract Price: US$ ______", False),
     ("The Contract Price of US$ ______ was nine million.", False), ("The Contract Price stands in Schedule C.", False),
 ))  # fmt: skip
 def test_a_blank_contract_price_is_known_by_its_currency_and_not_by_its_first_words(contract, words, blank):
@@ -103,9 +104,9 @@ def test_a_ticked_copy_without_the_price_names_the_copy_that_gives_it(contract):
         assert ticked(f"old{n}", readable=("widget", f"old{n}"))[0] == "Little."  # another price, or the same one written otherwise, is no blank
     for n, words in enumerate(("______ United States Dollars (US$      ).", "United States Dollars ______ (US$ ____).", "the sum of US$ [\u25cf].")):
         _doc(f"empty{n}", f"SCHEDULE A - empty {n}.pdf", f"The Contract Price is {words}", role="CONTRACT_DOCUMENT", number=f"INV-WIDGET-E{n}")
-        assert "left blank" in ticked(f"empty{n}", readable=("widget", f"empty{n}"))[0], words
+        assert "does not give the contract price" in ticked(f"empty{n}", readable=("widget", f"empty{n}"))[0], words
     said, behind = ticked("blank", "other")
-    assert said.startswith("Little. The contract price is left blank in ") and "Rev 02.pdf\", page 1." in said and "10,000,000" not in said and "widget" in behind
+    assert said.startswith("Little. \"") and "which you ticked, does not give the contract price. " in said and "Rev 02.pdf\", page 1." in said and "10,000,000" not in said and "widget" in behind
     for ids, over in ((("widget", "blank"), {}), (("other",), {}), (("blank",), {"readable": ("blank",)}), (("blank",), {"question": "what is the flange rating"})):
         said, behind = ticked(*ids, **over)
         assert said == "Little." and ("widget" in behind) == ("widget" in ids)

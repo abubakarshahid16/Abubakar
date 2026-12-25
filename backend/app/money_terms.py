@@ -174,7 +174,7 @@ def unfilled(document_id: str, price: float) -> bool:
         rows = conn.execute("SELECT p.text, o.text AS scanned FROM pages p LEFT JOIN page_ocr o ON o.document_id=p.document_id AND o.page_no=p.page_no AND o.error IS NULL WHERE p.document_id=? ORDER BY p.page_no", (document_id,)).fetchall()
     text = _plain(" ".join((r["text"] or "").strip() or r["scanned"] or "" for r in rows))
     left = False
-    for m in re.finditer(r"\b(?:total |lump sum )?contract (?:price|sum|value|amount)\b", text):
+    for m in re.finditer(r"(?<!sub-)(?<!sub )\b(?:total |lump sum )?contract (?:price|sum|value|amount)\b", text):
         before, after = text[max(0, m.start() - 100) : m.start()], text[m.end() : m.end() + 250]
         if _A_SUM.search(before) or _A_SUM.search(after):
             return False
