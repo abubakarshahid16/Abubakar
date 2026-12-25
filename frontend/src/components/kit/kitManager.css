@@ -40,7 +40,7 @@
   & .kit-decision__sum strong { font-weight: var(--weight-strong); }
 
   /* the reader's own questions: each in its colour, the most important point first */
-  & .kit-asks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 16px; margin-top: 14px; }
+  & .kit-asks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(380px, 40%)), 1fr)); gap: 16px; margin-top: 14px; } /* two beside each other, never three and one alone */
   & .kit-asks + * { margin-top: 14px; }
   & .kit-asks__one { --ask: var(--kit-panel-late); min-width: 0; padding: 14px 18px 16px; border-radius: 16px; border-top: 4px solid var(--ask); background: var(--kit-card); box-shadow: var(--kit-card-edge); }
   & .kit-asks__one--save { --ask: var(--kit-panel-accent); }
@@ -55,6 +55,7 @@
   & :is(.kit-line, .kit-decision__also) .kit-decision__about { margin: 0; }
   & .kit-line__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; font-size: var(--size-list); color: var(--color-slateish-300); }
   & .kit-line__foot > span { flex: 1 1 10rem; }
+  & .kit-line__foot > span button { display: inline; text-align: left; }
   & .kit-line__foot strong, & .kit-line .kit-decision__stake strong { font-weight: var(--weight-strong); color: var(--color-slateish-100); }
   & .kit-line + * { margin-top: 10px; }
   & .kit-asks__more { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--color-ink-700); }

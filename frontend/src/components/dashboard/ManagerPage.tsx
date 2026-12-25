@@ -19,7 +19,7 @@ import { newsLines, sinceVisit } from "./lastVisit";
 import { plural, shortTag, subjectOf, tagOf, type Target } from "./needsYou";
 import { loads } from "./insightWords";
 import { longDay, openItem, openKind } from "./workTargets";
-import { inWork, openAll, otherWork, standing, standingTitle, wholeOf } from "./standingWords";
+import { inWork, openAll, openLetters, otherWork, standing, standingTitle, wholeOf } from "./standingWords";
 import { doorWords, firstThings, inOrder, lettersPast, outsideNote, trackOrder, waitNote, waitOf, wordsOf, workHeadline } from "./workWords";
 
 type Open = (to: Target) => void;
@@ -33,7 +33,7 @@ const NOBODY = "nobody named yet";
 export interface Stand { first?: Decision; /** Whose words the first matter is, and who checks it. */ by?: string; tally?: TallyRow[]; next?: { left: number; of?: number; name: string; when: string; words?: string; onGo: () => void } }
 /** THE FIRST VIEW: what to decide first, or without a reading how the questions stand; then the drawn figures, each opening its own list. */
 export function ManagerBand({ work, today, eyebrow, note, actions, stand = {}, onOpen, children }: { work: Work; today: string; eyebrow: string; note?: string; actions?: ReactNode; stand?: Stand; onOpen: Open; children?: ReactNode }) {
-  const all = openAll(work), title = standingTitle(work), lead = otherWork(work, title === null && !stand.first), { first, by, tally, next } = stand, busy = inWork(work); // without open questions and without a matter of the AI's the headline is about the other work itself
+  const all = openAll(work), title = standingTitle(work), lead = otherWork(work, title === null && !stand.first), { first, by, tally, next } = stand, busy = inWork(work), letters = openLetters(work); // without open questions and without a matter of the AI's the headline is about the other work itself
   const whole = wholeOf(work, today);
   return (
     <section className="kit-band" aria-labelledby="dashboard-title">
@@ -43,7 +43,7 @@ export function ManagerBand({ work, today, eyebrow, note, actions, stand = {}, o
         {tally ? <TopTile title="What KJO can lose or save"><Tally rows={tally} /></TopTile> : null}
         {all > 0 ? <TopTile tone="wide" title={`${n(all)} contractor ${all === 1 ? "question or letter is" : "questions and letters are"} still open${whole[0]!.value > 0 ? `, ${n(whole[0]!.value)} ${whole[0]!.value === 1 ? "question" : "questions"} answered or closed` : ""}`}>
           <Whole label="Contractor questions and letters" parts={whole} rows={standing(work, today).map((f) => ({ key: f.key, tone: f.key, value: f.value, name: f.name, change: f.change, parts: f.parts.map((p) => ({ key: p.kind.id, words: p.words, onOpen: () => onOpen(openKind(p.kind, `${p.kind.search ?? "?"}${p.kind.search ? "&" : ""}show=${p.show}`)) })) }))} />
-          <p>{busy > 0 ? `Another ${n(busy)} of the open ones ${busy === 1 ? "is" : "are"} still in work. ` : ""}TQ: a technical question. CFC: a conflict the contractor found in the papers.</p>
+          <p>{busy > 0 ? `Still in work: ${n(busy)} ${plural(busy, "question", "questions")}. ` : ""}{letters > 0 ? `Open letters: ${n(letters)}. ` : ""}{busy + letters > 0 ? "The bar counts each open one once, by its date. " : ""}TQ: a technical question. CFC: a conflict the contractor found in the papers.</p>
         </TopTile> : null}
         {next ? <TopTile title={"The contractor\u2019s next deadline"}><DaysLeft {...next} go="Open the contract page" /></TopTile> : null}
       </TopTiles> : null}

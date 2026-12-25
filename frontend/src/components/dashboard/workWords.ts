@@ -139,7 +139,7 @@ export function firstThings(work: Work, today: string, day: (iso: string) => str
       out.push({ key: `letters-${k.id}`, kind: k, late: past > 0, title, ask: title, stake: waits, why: waits, when: past ? `${n(past)} late` : undefined, advice: "check first which replies went out already.", go: `Open the ${one(w, "letter", "letters")}` });
       return;
     }
-    const ask = `Answer ${n(c)} contractor ${one(c, "letter", "letters")}`;
+    const ask = `Answer ${n(c)} contractor ${one(c, "letter", "letters")}${w > 0 ? `, and send ${n(w)} written ${one(w, "reply", "replies")}` : ""}`; // both are in the number of the late ones
     const stake = `The contractor asks for a reply, and the app knows of none.${lettersLate ? ` ${lettersLate === c ? one(c, "Its reply date has", "All their reply dates have") : `For ${n(lettersLate)}, the reply date has`} passed.` : ""}${w > 0 ? ` ${n(w)} more ${one(w, "has", "have")} a written reply that is not sent.` : ""}`;
     out.push({ key: `letters-${k.id}`, kind: k, late: past > 0, title: ask, ask, stake, why: stake, when: past ? `${n(past)} late` : undefined,
       advice: `${w > 0 ? `${writtenWords(w)} first: that is the quickest to clear. ` : ""}${lettersLate && lettersLate < c ? `${w > 0 ? "Then the" : "the"} late ones${w > 0 ? "" : " first"}. ` : ""}${w > 0 || (lettersLate && lettersLate < c) ? "What" : "what"} speaks of money or the contract goes to the contract person.`, go: `Open the ${one(c, "letter", "letters")}` });
