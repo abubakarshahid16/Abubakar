@@ -281,6 +281,14 @@ class EvidenceClassificationIn(BaseModel):
     conflict_group: str | None = Field(default=None, max_length=200)
 
 
+class EvidenceDecisionIn(EvidenceClassificationIn):
+    evidence_id: str = Field(min_length=1, max_length=200)
+
+
+class EvidenceDecisionsIn(BaseModel):
+    decisions: list[EvidenceDecisionIn] = Field(min_length=1, max_length=1000)
+
+
 class DecisionIn(BaseModel):
     decision: Literal["request_changes", "approve", "reject", "close"]
     comment: str | None = Field(default=None, max_length=10_000)
@@ -2039,18 +2047,23 @@ def classify_query_evidence(
     body: EvidenceClassificationIn,
     scope: access.AccessScope = Depends(access.current_scope),
 ):
+    return _classify(query_id, [(evidence_id, body.evidence_state, body.supersession_state, body.conflict_group)], scope)
+
+
+@router.patch("/api/technical-queries/{query_id}/evidence", response_model=QueryOut)
+def classify_query_evidence_together(
+    query_id: str,
+    body: EvidenceDecisionsIn,
+    scope: access.AccessScope = Depends(access.current_scope),
+):
+    """A person's decisions on several sources, saved together or not at all (the one press before an approval)."""
+    return _classify(query_id, [(d.evidence_id, d.evidence_state, d.supersession_state, d.conflict_group) for d in body.decisions], scope)
+
+
+def _classify(query_id: str, decisions: list[tuple[str, str, str, str | None]], scope: access.AccessScope) -> dict:
     _require_identity_to_write(scope)
     try:
-        item = technical_queries.update_evidence(
-            query_id,
-            evidence_id,
-            body.evidence_state,
-            body.supersession_state,
-            body.conflict_group,
-            scope.user_id,
-            *_visible(scope),
-            reviewer=_reviewer(scope),
-        )
+        item = technical_queries.update_evidence_many(query_id, decisions, scope.user_id, *_visible(scope), reviewer=_reviewer(scope))
     except PermissionError as exc:
         raise _refuse(403, str(exc)) from exc
     except ValueError as exc:

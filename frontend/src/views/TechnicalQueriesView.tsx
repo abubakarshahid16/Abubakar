@@ -325,21 +325,14 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
     const prepared = await technicalQueriesApi.prepareEvidence(selected!.id);
     return prepared.ok ? prepared : confirmed;
   });
-  /** KEEP THE CITED, REJECT THE OTHERS (lead-4, 26 Nov 2026): the same calls as each source's own Keep and Reject, one per source, then
+  /** KEEP THE CITED, REJECT THE OTHERS (lead-4, 26 Nov 2026): the same decision as each source's own Keep and Reject, all in one request, then
    *  the query read again; what was done is said on the page and every source stays changeable before Approve. */
   const [bulkNote, setBulkNote] = useState<{ queryId: string; kept: number; rejected: number } | null>(null);
   const keepCited = () => {
     const split = citedSplit(selected?.evidence, selected?.drafts?.at(-1)?.citations_json);
     const id = selected!.id;
     act(async () => {
-      for (const e of split.keep) {
-        const r = await technicalQueriesApi.classifyEvidence(id, e.id, "verified", e.supersession_state);
-        if (!r.ok) return r;
-      }
-      for (const e of split.reject) {
-        const r = await technicalQueriesApi.classifyEvidence(id, e.id, "rejected", e.supersession_state);
-        if (!r.ok) return r;
-      }
+      if (split.keep.length + split.reject.length) { const r = await technicalQueriesApi.keepAndReject(id, split.keep, split.reject); if (!r.ok) return r; }
       setBulkNote({ queryId: id, kept: split.keep.length, rejected: split.reject.length });
       return technicalQueriesApi.get(id);
     });
@@ -366,9 +359,11 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
         if (now.data.drafts?.at(-1)?.id !== draftId) { setApproveRefused({ queryId: id, draftId: now.data.drafts?.at(-1)?.id, message: "This reply changed a moment ago. Read the new version, then approve." }); return now; }
         if (noneConfirmed(now.data.evidence, now.data.drafts?.at(-1)?.citations_json)) { setApproveRefused({ queryId: id, draftId, message: NONE_CONFIRMED }); return now; }
       }
-      for (const e of split.keep) { const r = await technicalQueriesApi.classifyEvidence(id, e.id, "verified", e.supersession_state); if (!r.ok) return r; }
-      for (const e of split.reject) { const r = await technicalQueriesApi.classifyEvidence(id, e.id, "rejected", e.supersession_state); if (!r.ok) return r; }
-      if (split.keep.length + split.reject.length) setBulkNote({ queryId: id, kept: split.keep.length, rejected: split.reject.length });
+      if (split.keep.length + split.reject.length) {
+        const r = await technicalQueriesApi.keepAndReject(id, split.keep, split.reject);
+        if (!r.ok) return r;
+        setBulkNote({ queryId: id, kept: split.keep.length, rejected: split.reject.length });
+      }
       return technicalQueriesApi.decide(id, "approve", draftId);
     }, (message) => setApproveRefused({ queryId: id, draftId, message }));
   };

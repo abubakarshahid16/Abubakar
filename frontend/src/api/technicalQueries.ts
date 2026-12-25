@@ -383,6 +383,12 @@ export const technicalQueriesApi = {
     request(`/technical-queries/${encodeURIComponent(id)}/confirm-question`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question }) }),
   classifyEvidence: (id: string, evidenceId: string, evidenceState: string, supersessionState: string): Promise<Result<TechnicalQuery>> =>
     request(`/technical-queries/${encodeURIComponent(id)}/evidence/${encodeURIComponent(evidenceId)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ evidence_state: evidenceState, supersession_state: supersessionState }) }),
+  /** The cited sources kept and the others not used, in ONE request: all are saved or none is. */
+  keepAndReject: (id: string, keep: readonly { id: string; supersession_state: string }[], reject: readonly { id: string; supersession_state: string }[]): Promise<Result<TechnicalQuery>> =>
+    request(`/technical-queries/${encodeURIComponent(id)}/evidence`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decisions: [
+      ...keep.map((e) => ({ evidence_id: e.id, evidence_state: "verified", supersession_state: e.supersession_state })),
+      ...reject.map((e) => ({ evidence_id: e.id, evidence_state: "rejected", supersession_state: e.supersession_state })),
+    ] }) }),
   routingRules: (): Promise<Result<{ items: RoutingRule[] }>> =>
     request("/technical-queries/routing-rules", undefined, hasArrayField("items")),
   saveRoutingRule: (rule: Omit<RoutingRule, "id">): Promise<Result<{ items: RoutingRule[] }>> =>
