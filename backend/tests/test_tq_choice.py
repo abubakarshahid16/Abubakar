@@ -118,7 +118,7 @@ def test_a_choice_without_a_place_gets_one_and_a_place_without_a_choice_holds(li
     assert "does not accept another plan" in made["answer"]  # the words are not lost
 
 
-@pytest.mark.parametrize("place", ["[COMPANY decides 1]", "[ company chooses 1 ]", "(COMPANY decides later)", "[COMPANY to decide 1]", "COMPANY decides 1", "[COMPANY's choice 1]", "[**COMPANY** shall decide 1]", "{COMPANY decides 1}", "[Choice 1]", "[COMPANY decision 1]", "[COMPANY's decision 1]", "[Decision 1]", "COMPANY decides (1)", "COMPANY decides [1].", "[COMPANY\ndecides 1]", "1. Choice 1, evaluation A: Yes.", "COMPANY chooses text A or text B of choice 1", "- Choice 1, evaluation A: COMPANY accepts it.", "[COMPANY decides", "[COMPANY chooses text A or text B of choice 1]"])
+@pytest.mark.parametrize("place", ["[COMPANY decides 1]", "[ company chooses 1 ]", "(COMPANY decides later)", "[COMPANY to decide 1]", "COMPANY decides 1", "[COMPANY's choice 1]", "[**COMPANY** shall decide 1]", "{COMPANY decides 1}", "[Choice 1]", "[to be decided by COMPANY]", "[decision by COMPANY]", "(COMPANY's decision pending)", "(COMPANY decision required)", "(COMPANY's choice of text A or B)", "[COMPANY] decides 1", "[COMPANY decision 1]", "[COMPANY's decision 1]", "[Decision 1]", "COMPANY decides (1)", "COMPANY decides [1].", "[COMPANY\ndecides 1]", "1. Choice 1, evaluation A: Yes.", "COMPANY chooses text A or text B of choice 1", "- Choice 1, evaluation A: COMPANY accepts it.", "[COMPANY decides", "[COMPANY chooses text A or text B of choice 1]"])
 def test_an_open_place_holds_however_it_is_written(place):
     assert A.CHOICE_REASON in A.approval_reasons({"answer": f"**Company evaluation**\n{place}"})
 

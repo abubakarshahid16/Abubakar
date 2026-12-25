@@ -23,9 +23,9 @@ _MODAL = r"(?:(?:to|will|shall|must|has[ \t]+to)[ \t]+)?"
 #: Any wording of an open place holds approval, asked of the letter without its bold and source marks: a square or curly bracket that names COMPANY or a
 #: numbered choice or decision; a round one that says only that COMPANY decides; the same words with a number and no bracket; the app's own place
 #: with its bracket taken off. What COMPANY decided before ("(as COMPANY decided in its letter 4)") is a sentence like any other.
-_OPEN = re.compile(r"[\[{\u3010][^\[\]{}\u3010\u3011]{0,80}?(?:\bCOMPANY\b(?!\s*[\]}])|\b(?:choice|decision)\s*\d)"
-                   rf"|\(\s*COMPANY(?:['\u2019]s)?\s+{_MODAL}(?:(?:decides?|chooses?)\b[^()]{{0,30}}|(?:choice|decision)\s*\d?\s*)\)|\(\s*(?:choice|decision)\s*\d\s*\)"
-                   rf"|\bCOMPANY(?:['\u2019]s)?\s+{_MODAL}(?:decides?|chooses?|choice|decision)\s*[(\[]?\d[)\]]?\s*(?:$|[.;,:])"
+_OPEN = re.compile(r"[\[{\u3010](?!\s*COMPANY\s*[\]}])[^\[\]{}\u3010\u3011]{0,80}?(?:\bCOMPANY\b|\b(?:choice|decision)\s*\d)"
+                   rf"|\(\s*COMPANY(?:['\u2019]s)?\s+{_MODAL}(?:decides?|chooses?|(?:choice|decision)(?!\s+(?:in|of|dated)\s+(?!text\b)[^()]*\d))\b[^()]{{0,30}}\)|\(\s*(?:choice|decision)\s*\d\s*\)"
+                   rf"|\bCOMPANY(?:['\u2019]s|[\]}}])?\s*{_MODAL}(?:decides?|chooses?|choice|decision)\s*[(\[]?\d[)\]]?\s*(?:$|[.;,:])"
                    r"|\btext\s+A\s+or\s+(?:text\s+)?B\s+of\s+choice\b", re.IGNORECASE | re.MULTILINE)  # fmt: skip
 _SOURCE_MARK = re.compile(r"\[S\d{1,3}\b[^\[\]\n]{0,900}\]", re.IGNORECASE)
 _PLACE = re.compile(rf"\[\s*(?:COMPANY\b[^\[\]\n]{{0,40}}?\b{_DECIDES}[^\[\]\n]{{0,60}}?|(?:choice|decision)[ \t]*)(\d)\s*\]", re.IGNORECASE)
