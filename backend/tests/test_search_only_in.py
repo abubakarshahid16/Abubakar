@@ -8,12 +8,9 @@ import pytest
 
 from app import (
     agentic_rag,
-    chat_agentic,
     db,
     document_register,
     document_register_list,
-    library_reader,
-    search,
     search_only_in,
 )
 from tests.test_tq_g_feature_off import storage  # noqa: F401 - the autouse database fixture
@@ -186,41 +183,3 @@ def test_a_paper_outside_the_persons_access_is_answered_as_without_the_choice(pa
         for only in (None, "contract", "standard")
     ]
     assert said[0] == said[1] == said[2]
-
-
-def test_the_assistants_search_can_look_in_the_contract_alone_and_no_other_reader_is_changed(
-    papers, monkeypatch
-):
-    asked = []
-    monkeypatch.setattr(
-        search,
-        "search",
-        lambda q, **kw: asked.append(kw["allowed_document_ids"]) or {"hits": []},
-    )
-    plain = library_reader.Reader(papers)
-    plain.call("search_library", {"query": "delay", "only_in": "contract"})
-    assert asked.pop() == papers  # the writers of formal replies keep their tools
-
-    read = []
-    whole = search_only_in.ids
-    monkeypatch.setattr(
-        search_only_in, "ids", lambda *a: read.append(a[1]) or whole(*a)
-    )
-    reader = library_reader.Reader(papers - {"doc_spec"}, sorts=True)
-    for only_in in ("contract", "contract", "standard", None):
-        reader.call(
-            "search_library",
-            {"query": "delay"} | ({"only_in": only_in} if only_in else {}),
-        )
-    assert asked == [
-        CONTRACT - {"doc_spec"},
-        CONTRACT - {"doc_spec"},
-        STANDARD,
-        papers - {"doc_spec"},
-    ]
-    assert read == ["contract", "standard"]  # each sort is worked out once
-    asked.clear()
-    alone = library_reader.Reader({"doc_letter"}, sorts=True)
-    answer, _ = alone.call("search_library", {"query": "x", "only_in": "contract"})
-    assert "search without only_in" in answer[0]["text"] and asked == []
-    assert chat_agentic.SEARCH["input_schema"]["properties"]["only_in"] is search_only_in.CHOICE

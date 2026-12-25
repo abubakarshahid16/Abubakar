@@ -51,7 +51,7 @@ import time
 from dataclasses import dataclass, field
 from typing import ClassVar
 
-from . import agentic_rag, chat_library_counts, page_pictures, picture_sources, search_only_in
+from . import agentic_rag, chat_library_counts, page_pictures, picture_sources
 from .db import connect
 
 log = logging.getLogger(__name__)
@@ -87,7 +87,7 @@ SEARCH = {
     "name": agentic_rag.SEARCH_LIBRARY,
     "description": "Search the documents the person may read (or, when they picked documents, only those). Use other words, a clause "
     "number, a tag or a document number when the first search is thin. Optional: document_ids narrows the search to those documents.",
-    "input_schema": {"type": "object", "properties": {"query": {"type": "string"}, "document_ids": {"type": "array", "items": {"type": "string"}}, "only_in": search_only_in.CHOICE},
+    "input_schema": {"type": "object", "properties": {"query": {"type": "string"}, "document_ids": {"type": "array", "items": {"type": "string"}}},
                      "required": ["query"]},
 }  # fmt: skip
 CLAUSE = {

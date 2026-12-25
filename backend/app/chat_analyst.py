@@ -71,7 +71,7 @@ BUSY = "I am still working on another question. Ask this one again in a few minu
 BRIEF = """You are the analyst of COMPANY (KJO) on a large gas project. A busy manager asks you one question. You get the list of the contractor's questions (TQ: technical query, CFC: conflict finding clarification) with our latest draft reply to each, and tools to open the contract, design papers and standards. Think across all of it: what several records mean together is worth more than any single one.
 
 How to work:
-- Decide what the manager really needs to know. A question about the contract, a design or a standard is answered from the papers: go to them at once, and search the contract's own papers first (search_library with only_in "contract"; "standard" for what a standard asks), then the whole library when that does not decide it. Otherwise read the whole list first; then open only the few papers that decide the answer, and check the exact words before you rely on them.
+- Decide what the manager really needs to know. A question about the contract, a design or a standard is answered from the papers: go to them at once. Otherwise read the whole list first; then open only the few papers that decide the answer, and check the exact words before you rely on them.
 - Look for causes, not counts: one cause or one clause behind several questions, one decision that settles several, our own drafts that contradict each other or the contract, papers that disagree, what holds up a discipline.
 - Where the list says a KJO reply is on record, our draft no longer counts: say that the signed letter must be compared first, and never build a conclusion on that draft alone. Such a question is answered and does not wait: never advise to answer it, never give its days of waiting, and never call it late. When KJO's reply leaves something open, say what to read in that reply; whether to write again is for the engineer.
 - Try to refute your own answer before you give it. What speaks against it goes in "against". When that doubt could change the decision, the headline itself says so ("may", "if the contractor's figure is right"): a reader who sees only the headline must not be surer than you are.
@@ -490,7 +490,7 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
         readable, _not, _left = chat_agentic.scope(conn, allowed, None, app=True)
     if not readable and not with_questions:
         return None
-    reader = library_reader.Reader(readable, hand_over=hand_over, more=((READ_QUESTION, lambda number: _read_question(records, number)),), sorts=True)
+    reader = library_reader.Reader(readable, hand_over=hand_over, more=((READ_QUESTION, lambda number: _read_question(records, number)),))
     with connect() as conn:
         in_force = technical_query_direct.in_force(conn, readable, reader, reader._may_go)  # the papers it names count as handed over
     may_go = reader._may_go(d for d in picked) if picked else frozenset()  # their names stand in the task
