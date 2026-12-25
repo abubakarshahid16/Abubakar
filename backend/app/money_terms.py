@@ -23,6 +23,7 @@ from .access import AccessScope
 from .agent_review_context import quote_on_page
 from .assistant_today import Fixed
 from .db import connect
+from .numparse import as_number
 
 log = logging.getLogger(__name__)
 
@@ -51,6 +52,7 @@ NEEDED: dict[str, str] = {
 _BLANK = re.compile(r"(?i)\b(?:form of|template|blank|sample|schedule [a-z]\b|attachment|appendix|exhibit|procedure)\b")
 
 #: A figure in digits, no part of a longer one ("5 1/2", "1 130" of a scan, "zero point 5"). A figure in words is not read: contracts write both.
+#: Only the shape beside a unit is written here; the value itself is read by numparse.
 _NUMBER = r"(?<![\w.,/\-])(?<!\d\s)(?<!\.\s)(?<!point\s)(\d+(?:\.\d+)?)"
 _PERCENT, _USD, _DAYS, _DAY = "percent", "dollars", "days", "a day"
 #: How a figure and its unit stand together; "working days" are no calendar days, "5 1/2 %" and "10 million" are other figures.
@@ -110,9 +112,9 @@ def says(quote: str, value: Any, unit: str) -> bool:
         return not re.search(_DAY_TRACE, text[: found[0].start()]) and not re.search(_DAY_TRACE, text[found[0].end() :])
     if unit in _RANGE and re.search(_RANGE[unit], text):
         return False
-    found = [(float(m[1]), re.search(r"\w", text[: m.start()])) for form in _TOGETHER[unit] for m in re.finditer(form, text)]
+    found = [(as_number(m[1]), re.search(r"\w", text[: m.start()])) for form in _TOGETHER[unit] for m in re.finditer(form, text)]
     # two figures of one unit: which one is meant is not certain; a figure the words begin with may be the end of a longer one
-    return len({f for f, _before in found}) == 1 and any(before and abs(f - value) < 1e-9 for f, before in found)
+    return len({f for f, _before in found}) == 1 and any(before and f is not None and abs(f - value) < 1e-9 for f, before in found)
 
 
 def _span(quote: str) -> tuple[int, int | None] | None:
