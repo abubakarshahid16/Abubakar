@@ -607,5 +607,7 @@ def test_a3_a_sum_never_clears_a_number_it_does_not_give():
     assert chat_analyst._worked_out([{"result": "12,000,000", "sum": "1200000 / 10%"}], ["12,000,000"], price)
     assert chat_analyst._worked_out([{"result": "171,000", "sum": "1200000 / 7"}], ["171,000"], price)[0]["about"] is True
     assert chat_analyst._worked_out("no list", ["400"], page) == [] == chat_analyst._worked_out([{"sum": "1400000/7"}], ["400"], page)
+    for said, scaled in (("USD 2.4 million a day", True), ("2.4k", True), ("**2.4** M", True), ("2.4 %", True), ("2.4 a day", False), ("2.4 months", False), ("12.4 million", False)):
+        assert chat_analyst._scaled("2.4", said) is scaled, said
     got = ask({"headline": "It costs 450 a day.", "sums": [{"result": "450", "sum": "90 * 5"}]})["analysis"]
     assert got["unchecked"] == ["450"] and got["sums"] == []
