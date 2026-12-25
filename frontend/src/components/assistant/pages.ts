@@ -12,10 +12,13 @@ const PAGES: Partial<Record<ViewId, PageHelp>> = {
   technicalQueries: { name: "Technical Queries and CFCs", ask: QUERIES },
   documents: { name: "Documents", ask: LIBRARY },
   standards: { name: "Standards", ask: LIBRARY },
-  review: { name: "Reviews", ask: ["How many reviews are signed?", ...QUERIES.slice(0, 2)] },
+  review: { name: "Reviews", ask: ["Which reviews wait for a signature?", "How many reviews are signed?"] },
 };
 
-export function pageHelp(view: ViewId, title: string): PageHelp {
+const LETTERS: PageHelp = { name: "Letters", ask: ["Which letters need a reply?", "Which letters are about money?"] };
+
+export function pageHelp(view: ViewId, title: string, letters = false): PageHelp {
+  if (letters) return LETTERS;
   return PAGES[view] ?? { name: title, ask: QUERIES };
 }
 

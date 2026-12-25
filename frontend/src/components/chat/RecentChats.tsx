@@ -39,6 +39,8 @@ export function RecentChats({
   const [confirming, setConfirming] = useState<string | null>(null);
   const [pending, setPending] = useState<ConversationSummary | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  /** on a low window the list takes the place of the menu's lines while it is open (look.css): beside them it had one line (owner, 25 Dec 2026) */
+  const [unfolded, setUnfolded] = useState(false);
   const timer = useRef<number | null>(null);
   const pendingRef = useRef<ConversationSummary | null>(null);
 
@@ -112,9 +114,13 @@ export function RecentChats({
   }, [list, pending, query, currentId]);
 
   return (
-    <section aria-label="Recent chats" className="flex min-h-32 min-w-0 flex-1 flex-col border-t border-ink-700 px-3 pb-3 pt-3">
+    <section aria-label="Recent chats" data-unfolded={unfolded || undefined} className="menu-chats flex min-h-32 min-w-0 flex-1 flex-col border-t border-ink-700 px-3 pb-3 pt-3">
       <div className="mb-2 flex items-center justify-between px-1">
-        <h2 className="text-xs font-medium text-slateish-500">Recent chats</h2>
+        <h2 className="menu-chats__title text-xs font-medium text-slateish-500">Recent chats</h2>
+        <button type="button" aria-expanded={unfolded} onClick={() => setUnfolded((x) => !x)}
+          className="menu-chats__fold hidden rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs text-slateish-300 hover:bg-ink-800 hover:text-slateish-100">
+          {unfolded ? "Show the menu" : "Recent chats ▾"}
+        </button>
         <button
           type="button"
           onClick={onNew}
@@ -124,7 +130,7 @@ export function RecentChats({
         </button>
       </div>
       {list.length > 5 && (
-        <label className="mb-2 block">
+        <label className="menu-chats__list mb-2 block">
           <span className="sr-only">Search chats</span>
           <input
             type="search"
@@ -150,7 +156,7 @@ export function RecentChats({
       {load.s === "ready" && list.length > 0 && shown.length === 0 && query && (
         <p className="px-1 text-xs text-slateish-500">No chat matches "{query}".</p>
       )}
-      <ul className="min-h-0 flex-1 space-y-0.5 overflow-y-auto" data-testid="recent-chats-list">
+      <ul className="menu-chats__list min-h-0 flex-1 space-y-0.5 overflow-y-auto" data-testid="recent-chats-list">
         {shown.map((c) => (
           <li key={c.id} className="group relative">
             {confirming === c.id ? (

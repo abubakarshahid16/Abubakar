@@ -1,6 +1,6 @@
 """What the in-app assistant shows before anyone asks (owner, 24 Dec 2026).
 
-    GET /api/assistant/brief          {on, figures, first, first_ask, note, boundary}
+    GET /api/assistant/brief?page=    {on, figures, first, first_ask, note, boundary, here, letters}
     GET /api/assistant/findings       {findings, boundary}: what the questions tell the business (`assistant_findings`)
     GET /api/assistant/queries/{id}   the open query: what it asks, where it stands, what is missing (`chat_queries.explain`)
 All three are worked out by code, use no AI and only read.
@@ -11,6 +11,9 @@ The figures are Chat's own answers to the questions they open (`chat_queries.bri
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Callable
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
@@ -19,11 +22,13 @@ from .. import (
     assistant_findings,
     assistant_today,
     chat_queries,
+    chat_quick,
     schemas,
     technical_queries,
 )
 from ..api_utils import _require_identity_to_write, reject_unknown_params
 
+log = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -31,6 +36,15 @@ def _tables() -> None:
     """With the queries switched on, their tables are there also on a database the start-up step never saw; off, nothing is shown."""
     if technical_queries.enabled():
         technical_queries.ensure_ready()
+
+
+def _part(read: Callable[[], dict | None]) -> dict | None:
+    """One part of the opening; a fault in it never takes the greeting and what is overdue away with it."""
+    try:
+        return read()
+    except Exception as exc:  # noqa: BLE001 - the panel then opens without this part
+        log.warning("assistant: a part of the opening was not read (%s)", type(exc).__name__)
+        return None
 
 
 class AssistantFigure(BaseModel):
@@ -43,6 +57,24 @@ class AssistantFigure(BaseModel):
     ask: str
 
 
+class AssistantPoint(BaseModel):
+    text: str
+    #: the page that shows it
+    to: str | None = None
+
+
+class AssistantHere(BaseModel):
+    title: str
+    head: str
+    points: list[AssistantPoint] = []
+
+
+class AssistantLetters(BaseModel):
+    text: str
+    late: int
+    ask: str
+
+
 class AssistantBriefOut(BaseModel):
     #: False: the app keeps no technical queries, so there is nothing to show
     on: bool
@@ -51,15 +83,21 @@ class AssistantBriefOut(BaseModel):
     first_ask: str | None = None
     note: str | None = None
     boundary: str | None = None
+    #: what stands on the page the person is on, where that page is not about the contractor's questions (`chat_quick.beside`)
+    here: AssistantHere | None = None
+    #: the letters that need our reply; None: none waits, or the page is their own
+    letters: AssistantLetters | None = None
 
 
 @router.get("/api/assistant/brief", response_model=AssistantBriefOut, responses={**schemas.ERRORS_401})
-def assistant_brief(request: Request, scope: access.AccessScope = Depends(access.current_scope)):
+def assistant_brief(request: Request, page: str | None = None, scope: access.AccessScope = Depends(access.current_scope)):
     _require_identity_to_write(scope)  # signed in: the same 401 as everywhere
-    reject_unknown_params(request, set())
+    reject_unknown_params(request, {"page"})
     _tables()
     found = chat_queries.brief(user_id=scope.user_id, is_admin=scope.is_admin, readable=None if scope.unrestricted else scope.readable_with_attachments)
-    return {"on": found is not None, **(found or {})}
+    if found is None:
+        return {"on": False}
+    return {"on": True, **found, "here": _part(lambda: chat_quick.beside(page, scope)), "letters": _part(lambda: chat_quick.letters_wait(scope)) if page != "letters" else None}
 
 
 class AssistantQueryLink(BaseModel):
@@ -164,6 +202,10 @@ class AssistantTodayCard(BaseModel):
 class AssistantTodayDecision(BaseModel):
     what: str | None = None
     who: str | None = None
+    #: the day it is needed by, why this step first, and what follows it (a reading made before 25 Dec 2026 has none)
+    by: str | None = None
+    why: str | None = None
+    then: str | None = None
 
 
 class AssistantTodayOut(BaseModel):

@@ -557,7 +557,7 @@ def test_the_first_screen_has_its_route_and_says_when_it_is_off(monkeypatch):
     got = client.get("/api/assistant/brief")
     assert got.status_code == 200 and got.json()["on"] and len(got.json()["figures"]) == 4
     monkeypatch.setattr(settings, "technical_queries_enabled", False)
-    assert client.get("/api/assistant/brief").json() == {"on": False, "figures": [], "first": None, "first_ask": None, "note": None, "boundary": None}
+    assert client.get("/api/assistant/brief").json() == {"on": False, "figures": [], "first": None, "first_ask": None, "note": None, "boundary": None, "here": None, "letters": None}
 
 
 @pytest.mark.parametrize("question", ("How many TQs and CFCs did we receive this month?", "What is due next week?", "Latest CFC", "How old is the oldest open CFC?", "Queries per contractor"))
