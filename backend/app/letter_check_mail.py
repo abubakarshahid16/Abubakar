@@ -141,7 +141,7 @@ def compose(row: dict[str, Any], kept: dict[str, Any], *, to: str, code: str) ->
     cut = letter_choices.cut_all([ai_words.written(x) for x in made["decide"]], by_person=bool(kept["by_person"]))
     decide, behind = [_said(c) for c in cut], [_behind(n, c) for n, c in enumerate(cut, 1) if c["more"]]
     check = [ai_words.written(x) for x in _checks(made)]
-    notes = [ai_words.written(x) for x in made["notes"]]
+    notes = [ai_words.written(x) for x in [*made["notes"], *(f"The AI was sent back to this point and wrote the letter again: {x}" for x in made.get("sent_back") or [])]]
     kind = Q.DECIDE if decide or check or marked(row, made) else Q.READY  # what holds the approval in the app is never called ready here
     how = [(f"{MARKED} " if marked(row, made) else "") + "Answer this e-mail. " + ("Write what you decide on each point, and anything else that is wrong." if decide else "Write OK if you agree with everything, or write what is different." if check else "Write OK if everything is right, or write what is wrong."),
            "Your answer is shown beside this letter in the app. The contractor has not received anything: the app never writes to a contractor."]  # fmt: skip

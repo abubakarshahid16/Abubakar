@@ -50,6 +50,7 @@ YOUR REPLY:
 
 NOT_READ = "The second AI reading of the decisions did not finish. Compare each decision with its page before you approve, or have the reply written again."
 NOT_AGAIN = "A second AI reader raised the points below, and the second writing did not finish. This is the first letter: none of these points is repaired in it."
+LEFT = "What the first writing left to a person:"
 NOT_COMPARED = "The letter was written a second time, and the app could not compare its answers with the first ones. Read each decision before you approve."
 WRITTEN_AGAIN = " The letter was written again after this point: see whether it now settles it."
 #: A choice counts as still asked when this share of its words stands in one entry of the new list: the same words asked for named 38 choices in the
@@ -118,12 +119,30 @@ def _key(text: str) -> str:
     return " ".join(re.findall(r"\w+", text.casefold()))
 
 
-def _still_asked(question: str, entries: list[str]) -> bool:
-    """The choice stands in the new list, in these words or in others (a word counts when its first five letters agree)."""
-    if any(_key(question) == _key(x.partition("?")[0]) for x in entries):
-        return True
-    words = {w[:5] for w in _key(question).split() if len(w) > 3 and w not in _NO_WORDS}
-    return bool(words) and any(len(words & {w[:5] for w in _key(x).split() if len(w) > 3}) >= SHARE * len(words) for x in entries)
+def _no_longer_asked(before: list[str], after: list[str]) -> list[str]:
+    """The choices of the first list that the second does not hold, in these words or in others (a word counts when its first five letters agree).
+    One entry of the second list stands for one choice only, the same words first, and a choice with a number needs that number: "crane 14" is no
+    "crane 12", and "the cable supplier" that stays does not answer for "the pipe supplier" that went."""
+    old, free = [x.partition("?")[0] for x in before if "?" in x], dict(enumerate(after))
+
+    def share(question: str, entry: str) -> float:
+        words = {w[:5] for w in _key(question).split() if len(w) > 3 and w not in _NO_WORDS}
+        there = _key(entry).split()
+        return len(words & {w[:5] for w in there if len(w) > 3}) / len(words) if words and set(re.findall(r"\d+", question)) <= set(re.findall(r"\d+", entry)) else 0.0
+
+    same = {(q, n): 2.0 if _key(old[q]) == _key(x.partition("?")[0]) else share(old[q], x) for q in range(len(old)) for n, x in free.items()}
+    there: set[int] = set()
+    for (q, n), much in sorted(same.items(), key=lambda x: -x[1]):
+        if much >= SHARE and q not in there and n in free:
+            there.add(q)
+            del free[n]
+    return [f"{x}?" for q, x in enumerate(old) if q not in there]
+
+
+def same_words(before: dict[str, Any], after: dict[str, Any]) -> bool:
+    """The second writing changed no word of the letter or its choices (marks, layout and signs do not count)."""
+    was, now = (_key(letter_reply_checks.clean("\n".join([x["letter"], *x["decide"]]))) for x in (before, after))
+    return was == now
 
 
 def changed(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
@@ -134,6 +153,6 @@ def changed(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
     turns = [f"{a['asked']}: first {a['answer']}, now {now[k]['answer'] if k in now else 'not in the list'}" for k, a in was.items() if k not in now or _key(now[k]["answer"]) != _key(a["answer"])]
     turns += [f"{a['asked']}: the first said that this was not held: {a['not_held']}" for k, a in was.items() if a["not_held"] and k in now and not now[k]["not_held"]]
     turns += [f"{a['asked']}: now {a['answer']}, not in the first list" for k, a in now.items() if k not in was]
-    gone = [x.partition("?")[0] + "?" for x in before["decide"] if "?" in x and not _still_asked(x.partition("?")[0], after["decide"])]
+    gone = _no_longer_asked(before["decide"], after["decide"])
     return [*([f"The second writing answers otherwise than the first: {'; '.join(turns)}. Read the page before you approve."] if turns else []),
             *([f"The first writing left this to a person, the second no longer asks it, or in quite other words: {' / '.join(gone)}"] if gone else [])]  # fmt: skip

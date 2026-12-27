@@ -795,8 +795,10 @@ def test_a_point_that_says_less_goes_back_once_and_the_second_letter_is_shown(ai
     assert api.LetterTextOut.model_validate(text).sent_back == text["sent_back"]
 
 
-def test_a_point_after_which_nothing_changed_still_holds(ai, second):
-    ai[1][:] = [_said(), json.dumps([_point()]), _said()]
+@pytest.mark.parametrize("change", [{}, {"notes": ["Page 1 settles it."]}])
+def test_a_point_after_which_nothing_changed_still_holds(ai, second, change):
+    first = _said()
+    ai[1][:] = [first, json.dumps([_point()]), json.dumps({**json.loads(first), "letter": json.loads(first)["letter"].replace(" [S1]", "\n\n[S1]"), **change})]
     text = _write()["text"]
     assert text["sent_back"] == [] and any("nobody asked about" in f and "written again after this point" in f for f in text["faults"])
 
@@ -848,6 +850,29 @@ def test_a_choice_asked_in_other_words_is_no_dropped_choice(now, asked):
     answers = [{"asked": "a visit", "answer": "open", "decided_by": "", "not_held": ""}]
     said = letter_reply.letter_second_reader.changed({"answers": answers, "decide": [first]}, {"answers": answers, "decide": [now]})
     assert (not said) == asked
+
+
+def _dropped(before, after):
+    return letter_reply.letter_second_reader._no_longer_asked([f"{x}? If yes: so." for x in before], [f"{x}? If yes: so." for x in after])
+
+
+def test_a_choice_that_stays_never_answers_for_a_like_one_that_went():
+    assert _dropped(["Does COMPANY approve the pipe supplier", "Does COMPANY approve the cable supplier"], ["Does COMPANY approve the cable supplier"]) == ["Does COMPANY approve the pipe supplier?"]
+    assert _dropped(["May crane 12 be used on site"], ["May crane 14 be used on site"]) == ["May crane 12 be used on site?"]
+    assert _dropped(["Is the visit in January allowed", "Is the list accepted"], ["Is the list accepted", "May they visit in January, and is it allowed"]) == []
+
+
+def test_a_point_that_code_added_holds_also_when_the_letter_changed(ai, second, monkeypatch):
+    point = letter_reply.letter_second_reader.by_code([{"asked": "approval of the plan", "answer": "yes"}], True)
+    monkeypatch.setattr(letter_reply.letter_second_reader, "by_code", lambda *_a: point)
+    ai[1][:] = [_said(), "[]", _said("Another letter. [S1]", decide=["Send it? If yes: so."])]
+    text = _write()["text"]
+    assert text["sent_back"] == [] and any("no file of it is held" in f for f in text["faults"])
+
+
+def test_the_choices_of_the_first_writing_can_be_read_too(ai, second):
+    ai[1][:] = [_said(decide=["May they visit? If yes: a day."]), json.dumps([_point()]), _said("Another letter. [S1]")]
+    assert "left to a person:\n\nMay they visit?" in _write()["text"]["first_letter"]
 
 
 def test_a_price_alone_does_not_keep_a_choice_shut_but_a_payment_does():
