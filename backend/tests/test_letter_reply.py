@@ -735,3 +735,24 @@ def test_without_the_file_of_decisions_nothing_is_said_of_examples(ai):
 
 def test_what_a_prepared_letter_settles_is_not_left_open():
     assert "shows what COMPANY's people decided" in letter_reply.BRIEF["reply"] and "asks whether it was sent" in letter_reply.BRIEF["reply"]
+
+
+def test_a_firm_answer_beside_a_paper_that_was_not_held_is_said(ai):
+    ai[1][:] = [_said(answers=[{"asked": "approval of a coordinator", "answer": "Conditional", "not_held": "the CV"}, {"asked": "a list", "answer": "given", "not_held": "the newest list"}, {"asked": "a date", "answer": "no", "not_held": ""}, {"asked": "a visit", "answer": "open", "not_held": "the plan"}])]
+    text = _write()["text"]
+    (fault,) = [f for f in text["faults"] if "could change it was not held" in f]
+    assert "approval of a coordinator (not held: the CV)" in fault and "list" not in fault and "visit" not in fault and "a date" not in fault
+    assert not any("beside its answer" in f for f in text["faults"])
+
+
+@pytest.mark.parametrize("answers", ["yes", None, [None, "no", {"answer": "yes"}], {"asked": "x"}])
+def test_a_list_of_answers_in_another_shape_loses_no_letter(ai, answers):
+    ai[1][:] = [_said(answers=answers)]
+    text = _write()["text"]
+    assert text["letter"] and not any("could change it" in f for f in text["faults"])
+
+
+def test_the_letter_answers_what_was_asked_and_leaves_few_choices():
+    brief = letter_reply.BRIEF["reply"]
+    assert "answers what was asked and stops" in brief and "at most three entries" in brief and brief.index('"answers"') < brief.index('"subject"')
+    assert '"asked"' not in letter_reply.BRIEF["check"]
