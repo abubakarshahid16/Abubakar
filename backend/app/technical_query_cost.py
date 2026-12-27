@@ -37,10 +37,16 @@ _POSITION = re.compile(
     r"|\bchange[ ](?:in|of)[ ](?:the[ ])?scope\b", re.IGNORECASE)  # fmt: skip
 #: The short lines of a reply ("Time: no added time, ..."), missed until 25 Dec 2026: "no more time", "nothing extra is due", "no extension".
 _SHORT = re.compile(r"\bwithout[ ](?:any[ ])?costs?[ ](?:and|or)[ ](?:schedule|time)\b|\bat[ ](?:the[ ])?(?:sole[ ]|own[ ])?(?:costs?|expense)[ ]of[ ](?:the[ ])?(?:contractor|company)\b|\b(?:no|nor[ ]any)[ ](?:\w+[ ])?time[ ](?:is|are|will[ ]be|shall[ ]be)[ ](?:added|given|granted|allowed|due|lost)\b"
-                    r"|\b(?:for|by)[ ](?:the[ ])?(?:contractor|company)[ ]to[ ](?:fund|pay|finance|bear)\b|\b(?:funded|financed|paid)[ ]by[ ](?:the[ ])?(?:contractor|company)\b|"
+                    r"|\b(?:for|by)[ ](?:the[ ])?(?:contractor|company)[ ]to[ ](?:fund|pay|finance|bear(?![ ]\d))\b|\b(?:funded|financed|paid)[ ]by[ ](?:the[ ])?(?:contractor|company)\b|"
                     r"\b(?:no|without|nor|any|gives?|allows?|grants?)\b[^.;]{0,20}\b(?:(?:added|additional|extra|further)[ ]time\b|more[ ]time\b(?![ ](?:to|than|for)\b))|\badds?[ ]no[ ](?:costs?|time)\b"
                     r"|\bno[ ]extensions?\b(?=\W*$|[ ]of[ ](?:the[ ])?(?:\w+[ ]){0,3}(?:time|dates?|schedule|completion)\b|[ ](?:is|are|will[ ]be)[ ](?:due|given|granted|allowed)\b|[,;:])"
                     r"|\bnothing[ ](?:extra|additional|more|further)\b[^.;]{0,30}\b(?:due|paid|payable|owed)\b", re.IGNORECASE)  # fmt: skip
+#: ... and the ones the independent check of 28 Dec 2026 found.
+_MORE = re.compile(r"\bpart[ ]of[ ](?:the[ ])?lump[ -]?sum\b|\b(?:contractor|company)[ ](?:(?:shall|will|must)[ ])?(?:refunds?|reimburses?|compensates?|credits?|deducts?)\b"
+                   r"|\b(?:contractor|company)[ ](?:(?:is|will[ ]be|shall[ ]be)[ ](?:given|granted|allowed)|gets?|receives?|has|gives?|grants?|allows?)[ ](?:contractor[ ])?(?:(?:an?|one|two|three|four|five|six|\d{1,3})[ ])?(?:extra|additional|more|further)[ ](?:\w+[ ])?(?:days?|weeks?|months?|time|money)\b"
+                   r"|\bneither[ ](?:money|costs?|time)[ ]nor[ ](?:money|costs?|time)\b|\b(?:the[ ])?(?:bill|invoice|difference[ ]in[ ](?:price|cost)|(?:price|cost)[ ]difference)[ ](?:goes|falls|is)\b"
+                   r"|\b(?:takes?|taken)[ ]over[ ][^.;]{0,30}\b(?:costs?|prices?|expenses?)\b|\b(?:does|do|shall|will)[ ]not[ ]entitle\b|\b(?:not[ ])?entitled[ ]to[ ][^.;]{0,30}\b(?:costs?|time|payment|variations?|compensation|change[ ]orders?)\b"
+                   r"|\bfrom[ ]its[ ]own[ ](?:budget|funds?|pocket)\b", re.IGNORECASE)  # fmt: skip
 #: A line that opens with the word itself ("Time impact: none"), where what follows gives or refuses something.
 _LABEL_WORD = r"(?:costs?|time|schedule|price)(?:[ ](?:impacts?|effects?|positions?))?"
 _LABELLED = re.compile(rf"^\W*(?:(?:added|additional|extra)[ ])?{_LABEL_WORD}(?:(?:[ ](?:and|or)[ ]|,[ ]){_LABEL_WORD})?\W{{0,3}}(?::|[ ][-\u2013\u2014][ ])\W{{0,3}}(?=\w)", re.IGNORECASE)
@@ -76,6 +82,18 @@ def open_beside(lines: list[str]) -> list[str]:
     return [line.replace(COST_OPEN, COST_OPEN_BESIDE) for line in lines]
 
 
+def asked_of(question: str) -> bool:
+    """The question is one of cost or time for the contract ("Who bears the cost?", "Is extra time due?"), not of a schedule paper or a test's time."""
+    bare = _NAMES.sub(" ", question)
+    return bool(re.search(rf"\b(?:{_MONEY}|{_TIME})\b|\b(?:costs?|money)[ ](?:and|or)[ ]time\b|\b(?:extra|additional|added|more)[ ]time\b", bare, re.IGNORECASE))
+
+
+def leaves_open(segment: str) -> bool:
+    """The sentence says that this reply does not decide cost or time."""
+    bare = _ITEM.sub("", " ".join(_CITED.sub(" ", segment).split()), count=1)
+    return is_open(segment) or bool(_DECIDES_NOTHING.fullmatch(bare)) or bool(re.search(rf"\bnot[ ](?:yet[ ])?(?:decide[sd]?|settled?)\b[^.;]{{0,30}}\b{_WHAT}\b|\b{_WHAT}\b[^.;]{{0,30}}\bnot[ ](?:yet[ ])?(?:decided|settled)\b", bare, re.IGNORECASE))
+
+
 def states(segment: str) -> bool:
     """The sentence's own words, without its quotations, take a cost or schedule position."""
     from .technical_query_position import raises_cost
@@ -94,7 +112,7 @@ def states(segment: str) -> bool:
         return False
     if label and _GIVES.search(alone[label.end():]):
         return True
-    if _SHORT.search(bare):
+    if _SHORT.search(bare) or _MORE.search(bare):
         return True
     said = " ".join(_QUOTED.sub(" ", _CITED.sub(" ", segment)).split())  # with the names of papers and tests too: "the impact test will not delay the works"
     return bool(_POSITION.search(bare) or (raises_cost(said) and _COST_POSITION.search(said)))

@@ -32,6 +32,7 @@ from . import (
     technical_query_changes,
     technical_query_chooser,
     technical_query_clause_exists,
+    technical_query_cost,
     technical_query_records,
     technical_query_remark,
     technical_query_second_reader,
@@ -360,10 +361,14 @@ def lone_numbers(letter: str, texts: str) -> list[str]:
     held = numparse.number_keys(texts)
     held |= {-k for k in held if isinstance(k, float)}
     said = {n.raw: n.key for n in numparse.find_numbers(_MARK.sub("", letter))}
-    lone = [raw for raw, key in said.items() if len(re.sub(r"\D", "", raw)) > 1 and key not in held]
-    values = technical_query_whole_clause.values_of  # one digit stands on every page: only with its unit does it say something
-    there = values(texts)
-    return [*lone, *(raw for key, raw in values(_MARK.sub("", letter)).items() if len(re.sub(r"\D", "", raw)) == 1 and key not in there)]
+    values, figures = technical_query_whole_clause.values_of, technical_query_second_reader._figures  # one digit stands on every page: only with its unit does it say something
+    there, mine = values(texts), values(_MARK.sub("", letter))
+    same = {re.match(r"[\d.,]*", raw).group(0) for key, raw in mine.items() if key in there}  # 4.8 cm where the page has 48 mm
+    lone = [raw for raw, key in said.items() if len(re.sub(r"\D", "", raw)) > 1 and key not in held and raw not in same]
+    bare = set(figures(technical_query_second_reader._VALUE.sub(" ", texts)))  # a table keeps the unit in its heading
+    seen = {figure for figure, _unit in there}
+    lone += [raw for (figure, unit), raw in mine.items() if len(re.sub(r"\D", "", raw)) > 1 and figure in seen and (figure, unit) not in there and figure not in bare]
+    return [*lone, *(raw for key, raw in mine.items() if len(re.sub(r"\D", "", raw)) == 1 and key not in there)]
 
 
 # ---------------------------------------------------------------- what the session may read
@@ -440,7 +445,9 @@ def writer_facts() -> tuple[str, ...]:
 BID_NOT_SEARCHED = "COMPANY'S WRITTEN BID ANSWERS COULD NOT BE SEARCHED FOR THIS QUERY by code. Look for them yourself with find_words, and never write that none exists."
 BID_NOT_SEARCHED_NOTE = "the app could not search COMPANY's written bid answers for this query. Look whether one answers it, or ask for the reply again."
 #: The letter says that something does not stand in the papers, though some of them were out of reach.
-_NOT_FOUND = re.compile(r"\b(?:not|cannot be|could not be|no\b.{0,40}\b(?:is|was|are|were)) (?:found|located|identified)\b|\bnot (?:stated|given|contained) in\b|\b(?:is|are) silent\b|\b(?:not|never) (?:find|found)\b|\bno\b.{0,40}\b(?:exists?|stands?) in\b|\bdoes not (?:state|give|say)\b", re.IGNORECASE)
+_NOT_FOUND = re.compile(r"\b(?:not|cannot be|could not be|no\b.{0,40}\b(?:is|was|are|were)) (?:found|located|identified)\b|\bnot (?:stated|given|contained) in\b|\b(?:is|are) silent\b|\b(?:not|never) (?:find|found)\b|\bno\b.{0,40}\b(?:exists?|stands?) in\b"
+                        r"|\b(?:do|does) not (?:state|give|say|specify|require|ask|address|contain|cover|mention|appear|define|set)\b|\b(?:is|are) not (?:held|available)\b|\b(?:has|have|gives?|contains?|sets?|states?) no\b"
+                        r"|\bno (?:other |further |later )?(?:clauses?|requirements?|values?|provisions?|exemptions?|exceptions?|bid answers?|rules?|limits?)\b|\bnothing in\b", re.IGNORECASE)
 _PAPER = re.compile(r"\b(?:documents?|papers?|contract|clauses?|standards?|specifications?|drawings?|pages?|library|bid answers?|records?|schedules?|data ?sheets?|requirements?|letters?|notices?|repl(?:y|ies)|answers?|editions?|revisions?|cop(?:y|ies)|attachments?|registers?|lists?|tables?|quer(?:y|ies)|tqs?|cfcs?|held)\b", re.IGNORECASE)
 
 
@@ -450,6 +457,18 @@ def _not_found(text: str) -> bool:
 
 
 OUT_OF_REACH = "the letter says that something was not found, but {n} held paper(s) could not be read or handed to the AI{names}. Where one of them could hold it, look there before you approve."
+
+
+#: The list of decisions settles cost or time, and code sees it in no sentence of the letter (re-check of 28 Dec 2026: words alone miss some).
+COST_UNSEEN = "the AI's list of decisions settles a question of cost or time, and the app did not find the sentence of the letter that says so. Read the letter for cost and time before you approve."
+
+
+def _speaks_of_cost(letter: str) -> bool:
+    from .technical_query_unsupported import sentences
+
+    parts = parts_of(technical_query_second_reader.split(letter)[1])
+    text = plain_marks("\n".join([*parts["evaluation"], *parts["resolution"]]))
+    return any(technical_query_cost.states(text[a:b]) or technical_query_cost.leaves_open(text[a:b]) for a, b in sentences(text))
 
 
 def bid_answers(item: dict[str, Any], question: str, readable: frozenset[str], gate, may_open: frozenset[str], points: list[str] | None = None, had: str = "") -> str:
@@ -561,7 +580,8 @@ def written(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
         if answer.ended != claude_session.FINISHED:
             raise NotWritten(answer.ended)
         answer = replace(answer, seconds=round(answer.seconds + collected, 1), kept_back=answer.kept_back + (sheet or {}).get("kept_back", 0))
-        first, more, read_too, seen_too = [], {}, frozenset(), frozenset()
+        first, more, read_too, seen_too, cost_decided = [], {}, frozenset(), frozenset(), []
+        cost_decided = [technical_query_cost.asked_of(str(d.get("question") or "")) for d in technical_query_second_reader.split(answer.text)[0] or [] if isinstance(d, dict)]
         if second:
             other = library_reader.Reader(scope.readable | may_open, hand_over=gate, note=reader._note, bare=own)
             beside = 0 if not settings.technical_query_two_second_readers_enabled else 3 if settings.technical_query_four_second_readers_enabled else 1
@@ -573,6 +593,8 @@ def written(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
             read_too = frozenset(d for d, _p in other.opened)
     away = reader.unread | reader.withheld | gate.refused
     gap = [OUT_OF_REACH.format(n=len(away), names=reader.unread_called())] if away and _not_found(answer.text) else []
+    if any(cost_decided) and not _speaks_of_cost(answer.text):
+        first = [*technical_query_second_reader.notes([COST_UNSEEN]), *first]
     first = [*technical_query_second_reader.notes(_deleted(answer.text, scope.readable, gate, reader.ids)), *first]
     first = [*technical_query_second_reader.notes([*([BID_NOT_SEARCHED_NOTE] if given == BID_NOT_SEARCHED else []), *gap]), *first]
     made = _made(scope, reader, answer, task, own, clauses, examples, first, more)  # the task without the old reply: a number that stood only there is still said beside the new one
