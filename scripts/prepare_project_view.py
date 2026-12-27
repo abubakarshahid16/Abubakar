@@ -14,6 +14,10 @@ The original is not touched.
 puts one still picture behind the sign-in page. Everybody who opens the app sees it before signing in: it must hold no name, label,
 number or logo. What a camera or a program wrote into the file (place, names, a small copy) is left out. Both can be put with one command.
 
+    python scripts/prepare_project_view.py --card-picture PICTURE.jpg --data-dir /path/to/data
+
+puts a wide picture on the Dashboard card (about 2200 by 640 dots, what matters right of the middle: the words stand at the left).
+
     python scripts/prepare_project_view.py --name "PROJECT NAME" --data-dir /path/to/data
 
 puts the project's name on that page and above the view. It is shown before sign-in too.
@@ -35,6 +39,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 from PIL import Image, ImageCms, ImageOps
 
 from app.project_view import (
+    CARD_PICTURE,
     FILE,
     JPEG,
     MARK,
@@ -106,15 +111,17 @@ def main(argv: list[str] | None = None) -> int:
     ask = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ask.add_argument("visual", type=Path, nargs="?")
     ask.add_argument("--sign-in-picture", type=Path)
+    ask.add_argument("--card-picture", type=Path)
     ask.add_argument("--name")
     ask.add_argument("--data-dir", type=Path, required=True)
     said = ask.parse_args(argv)
-    if not (said.visual or said.sign_in_picture or said.name):
+    if not (said.visual or said.sign_in_picture or said.card_picture or said.name):
         ask.error("give a visual, a picture or a name")
     try:
         # both are read and checked before anything is put
         ready = [(FILE, prepared(said.visual.read_text(encoding="utf-8")).encode("utf-8"))] if said.visual else []
         ready += [(SIGN_IN_PICTURE, picture(said.sign_in_picture))] if said.sign_in_picture else []
+        ready += [(CARD_PICTURE, picture(said.card_picture))] if said.card_picture else []
         if said.name:
             line = a_name(said.name)
             if line is None:

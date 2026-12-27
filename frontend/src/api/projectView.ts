@@ -31,5 +31,8 @@ export async function projectName(): Promise<string | null> {
   return r.ok ? r.data.name : null;
 }
 
+/** The still picture of the Dashboard card: only for who may open the view. */
+export const CARD_PICTURE = `${BASE}/project-view/card-picture`;
+
 /** The still picture behind the sign-in page. Answers before sign-in, like the name. */
 export const SIGN_IN_PICTURE = `${BASE}/project-view/sign-in-picture`;

@@ -2,6 +2,7 @@
 
     GET /api/project-view               may this person open it, and for an administrator who else may.
     GET /api/project-view/page          the visual itself, as text for the page's closed frame; 404 for who may not open it.
+    GET /api/project-view/card-picture  the still picture of the Dashboard card; 404 for who may not open the view, or when there is none.
     GET /api/project-view/sign-in-picture   the still picture behind the sign-in page: open to everybody, it is shown before sign-in.
     GET /api/project-view/name          the project's name, for the same page and as open: that one line and nothing else.
     PUT /api/project-view/people/{id}   an administrator lets one person open it, or takes it back.
@@ -69,6 +70,16 @@ def project_view_page(request: Request, scope: access.AccessScope = Depends(acce
     return FileResponse(project_view.path(), media_type="text/plain; charset=utf-8", headers={"Cache-Control": "no-store"})
 
 
+@router.get("/api/project-view/card-picture", response_class=FileResponse, responses={200: {"content": {"image/jpeg": {}}}, **schemas.ERRORS_401})
+def project_view_card_picture(request: Request, scope: access.AccessScope = Depends(access.current_scope)):
+    _require_identity_to_write(scope)
+    reject_unknown_params(request, set())
+    picture = project_view.still(project_view.CARD_PICTURE)
+    if picture is None or not project_view.here() or not project_view.may_open(scope):
+        raise _missing("there is no picture to show")
+    return FileResponse(picture, media_type="image/jpeg", headers={"Cache-Control": "private, no-cache"})
+
+
 @router.get(
     "/api/project-view/sign-in-picture",
     response_class=FileResponse,
@@ -77,7 +88,7 @@ def project_view_page(request: Request, scope: access.AccessScope = Depends(acce
 def project_view_sign_in_picture(request: Request):
     """Answers without a sign-in, as the name does: one fixed picture with no name or figure in it. 204: there is none, which is no fault."""
     reject_unknown_params(request, set())
-    picture = project_view.sign_in_picture()
+    picture = project_view.still(project_view.SIGN_IN_PICTURE)
     if picture is None:
         return Response(status_code=204, headers={"Cache-Control": "no-store"})
     return FileResponse(picture, media_type="image/jpeg", headers={"Cache-Control": "no-cache"})

@@ -25,7 +25,7 @@ import { visit } from "./lastVisit";
 import { DecisionPart, DoorsPart, lateOnUs, ManagerBand, SinceLast } from "./ManagerPage";
 import { MoneyPart, MoneyReading, rightsOf, runsOut, useMoneyPart } from "./MoneyPart";
 import { NewsPart } from "./NewsPart";
-import { ProjectViewCard } from "./ProjectViewCard";
+import { ProjectViewCard, useProjectCard } from "./ProjectViewCard";
 import { lateness } from "./standingWords";
 import { dayOf, TodayView, useDay } from "./TodayPart";
 import { openItem, shortDay } from "./workTargets";
@@ -85,6 +85,7 @@ export function DashboardBrief({ delivery, isAdmin, onRetry, onOpen, actions }: 
   // who has the work, once a visit; when it cannot be read its parts stay away, and the rest of the page stands
   useEffect(() => { let here = true; void dashboardInsight().then((r) => { if (here && r.ok) setPeople(r.data); }); return () => { here = false; }; }, []);
 
+  const scene = useProjectCard();
   const money = useMoneyPart(brief?.today, onOpen), day = useDay(!!brief?.work);
   const figures = { brief, reviews, missing, delivery, isAdmin };
   const work = brief?.work;
@@ -99,6 +100,7 @@ export function DashboardBrief({ delivery, isAdmin, onRetry, onOpen, actions }: 
       <>
         <ManagerBand work={work} today={brief.today} onOpen={onOpen} eyebrow={readAt(brief)} note={isAdmin ? undefined : OWN_FIGURES} actions={actions} stand={stand}><SinceLast brief={brief} before={before} onOpen={onOpen} /></ManagerBand>
         <div className="kit-manager">
+          <ProjectViewCard card={scene} onOpen={onOpen} />
           <TodayView reading={day} day={brief.today} lead={money.lead} beside={beside} also={money.money ? <MoneyReading part={money} told /> : null} calm={money.calm || !money.money} waiting={money.waiting} quick={quickest(work)} onOpen={onOpen} counted={(buttons, lead) => <DecisionPart actions={buttons} lead={lead} work={work} today={brief.today} people={people} onName={setNaming} onOpen={onOpen} />} />
           <MoneyPart part={money} told={day.today !== null} />
           <PagePart id="progress-title" title="Progress, and what comes next">
@@ -112,7 +114,6 @@ export function DashboardBrief({ delivery, isAdmin, onRetry, onOpen, actions }: 
               <Changed brief={brief} onOpen={onOpen} />
             </Pair>
           </PagePart>
-          <ProjectViewCard onOpen={onOpen} />
           <NewsPart />
           <DoorsPart brief={brief} work={work} onOpen={onOpen}>
             <Fold title="Show how the library, the reviews and the standards stand" testId="library-fold">
