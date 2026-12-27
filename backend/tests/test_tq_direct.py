@@ -115,6 +115,34 @@ def test_words_are_found_whatever_the_shape_of_a_dash_or_an_apostrophe(library):
     assert said(reader.call("find_words", {"words": "non return"})).startswith("0 page(s)") and said(reader.call("find_words", {"words": "INV-7-005"})).startswith("0 page(s)")
 
 
+def test_a_search_says_when_a_contract_paper_could_not_be_searched(library):
+    with db.connect() as conn:
+        conn.execute("UPDATE documents SET status = 'failed' WHERE id = 'std'")
+        conn.execute("INSERT OR REPLACE INTO document_classification (document_id, document_role, suggested_by) VALUES ('std', 'COMPANY_STANDARD', 'x')")
+    text = said(library_reader.Reader({"spec", "std"}).call("find_words", {"words": "no such invented words"}))
+    assert text.startswith("0 page(s)") and "1 held paper(s) could not be searched" in text and "std" not in text
+    assert "could not be searched" not in said(library_reader.Reader({"spec"}).call("find_words", {"words": "no such invented words"}))
+
+
+def test_not_found_is_held_when_a_paper_was_out_of_reach(library):
+    lost = letter([PLAN, TESTED]).replace("Company evaluation", "Company evaluation\nA test clause was not found in the papers.", 1)
+    assert "held paper(s) could not be read" not in draft(*library, played(lost))["result"]["answer"]
+    with db.connect() as conn:
+        conn.execute("UPDATE documents SET status = 'failed' WHERE id = 'std'")
+        conn.execute("INSERT OR REPLACE INTO document_classification (document_id, document_role, suggested_by) VALUES ('std', 'COMPANY_STANDARD', 'x')")
+    assert "1 held paper(s) could not be read" in draft(*library, played(lost))["result"]["answer"]
+    assert "held paper(s) could not be read" not in draft(*library, played(letter([PLAN, TESTED])))["result"]["answer"]
+
+
+def test_words_of_a_table_count_as_found_and_a_lone_digit_needs_its_unit(library):
+    table = json.dumps([[["Pump", "Seal plan", "Fluid grade"], ["P-7", "Plan 53B", "Grade 46 oil"]]])
+    with db.connect() as conn:
+        conn.execute("UPDATE pages SET tables_json = ? WHERE document_id = 'spec' AND page_no = 1", (table,))
+    with db.connect() as conn:
+        assert D.in_table(conn, "P-7 | Plan 53B | Grade 46 oil", "spec", 1) and not D.in_table(conn, "P-7 | Plan 53A | Grade 46 oil", "spec", 1) and not D.in_table(conn, "Plan 53B", "spec", 1)
+    assert D.lone_numbers("The gap is 3 mm at item 3.", "Item 3: the gap is 5 mm.") == ["3 mm"] and D.lone_numbers("The gap is 5 mm.", "the gap is 5 mm") == []
+
+
 def test_a_paper_asked_for_by_its_number_comes_first_and_a_cut_list_says_so(library):
     for n in range(6):
         _doc(f"noise{n}", f"INV-NOTE-60{n} barrier fluid seal plan.pdf", "x")

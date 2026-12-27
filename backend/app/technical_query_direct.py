@@ -130,6 +130,7 @@ _SAME = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"
 
 NOT_WRITTEN = "The Claude app did not finish this reply ({why}). Nothing was saved: ask for it again."
 PICTURE_NOTE = "Read from the picture of a page, to be compared by the engineer: {names}."
+TABLE_NOTE = "Read from a table of a page, whose cells stand in another order in the page's own text; to be compared by the engineer: {names}."
 NUMBERS_NOTE = "Numbers in the letter that stand on no page Claude opened as text (they may be worked out or read from a picture): {numbers}. Check them."
 LOOSE_NOTES = "The letter has a line \"Notes\" of its own: check that nothing under it was meant for COMPANY's engineer only."
 KEPT_BACK_NOTE = "{n} answer(s) of the library were too long and reached Claude only in part: a page it asked for may not have been read. Ask for the reply again."
@@ -291,11 +292,23 @@ def _page_text(conn, document_id: str, first: int, last: int) -> str:
     return " ".join(f"{r['t'] or ''} {r['seen'] or ''}" for r in rows)
 
 
+def in_table(conn, quote: str, document_id: str, page: int) -> bool:
+    """The quote's words stand in this order in the tables the app read on the page, only the signs between the cells differ: the session was given
+    that text, and the page's own text may have the cells in another order."""
+    row = conn.execute("SELECT tables_json FROM pages WHERE document_id = ? AND page_no = ?", (document_id, page)).fetchone()
+    if row is None or not row[0] or len(quote.split()) < QUOTE_WORDS:
+        return False
+    with contextlib.suppress(ValueError):  # the cells' own words, without the signs of the stored form
+        table, wanted = (" ".join(re.findall(r"\w+(?:[.,]\d+)*", x.translate(_SAME).casefold())) for x in (json.dumps(json.loads(row[0]), ensure_ascii=False).replace("\\n", " "), quote))
+        return len(wanted) >= 8 and f" {wanted} " in f" {table} "
+    return False
+
+
 def checked_source(conn, source: dict, reader) -> dict:
     """The source with what code found: `words` (the page's own words, None when the quote is not there), `seen` (only a picture shows it),
     `clause_seen`. A quote that stands on the page before or after is taken from there."""
     doc, page = source["document_id"], source["page"]
-    out = {**source, "words": None, "seen": False, "clause_seen": True}
+    out = {**source, "words": None, "seen": False, "table": False, "clause_seen": True}
     if doc not in reader.ids:
         return out
     for n in (page, page + 1, page - 1):
@@ -306,7 +319,8 @@ def checked_source(conn, source: dict, reader) -> dict:
         two = _page_text(conn, doc, page, page + 1)  # a sentence that runs over the page's end
         if words := on_page(source["quote"], two):
             out |= {"words": words, "page_end": page + 1}
-    out["seen"] = out["words"] is None and source["picture"] and (doc, page) in reader.pictured
+    out["table"] = out["words"] is None and in_table(conn, source["quote"], doc, page)
+    out["seen"] = out["table"] or (out["words"] is None and source["picture"] and (doc, page) in reader.pictured)
     if out["words"] and re.match(r"\d", source["clause"]):
         number = re.match(r"[\d.]+", source["clause"]).group(0).strip(".")
         near = _page_text(conn, doc, max(1, out["page"] - 1), out["page"] + 1)
@@ -316,11 +330,14 @@ def checked_source(conn, source: dict, reader) -> dict:
 
 
 def lone_numbers(letter: str, texts: str) -> list[str]:
-    """The letter's numbers of two digits or more that stand on no opened page and not in the query itself."""
+    """The letter's numbers of two digits or more, and its values of one digit with their unit, that stand on no opened page and not in the query itself."""
     held = numparse.number_keys(texts)
     held |= {-k for k in held if isinstance(k, float)}
     said = {n.raw: n.key for n in numparse.find_numbers(_MARK.sub("", letter))}
-    return [raw for raw, key in said.items() if len(re.sub(r"\D", "", raw)) > 1 and key not in held]
+    lone = [raw for raw, key in said.items() if len(re.sub(r"\D", "", raw)) > 1 and key not in held]
+    values = technical_query_whole_clause.values_of  # one digit stands on every page: only with its unit does it say something
+    there = values(texts)
+    return [*lone, *(raw for key, raw in values(_MARK.sub("", letter)).items() if len(re.sub(r"\D", "", raw)) == 1 and key not in there)]
 
 
 # ---------------------------------------------------------------- what the session may read
@@ -393,11 +410,19 @@ def writer_facts() -> tuple[str, ...]:
     return tuple(" ".join(x.split())[:500] for x in _local("writer_facts")[:12])
 
 
+#: The search in the record failed: neither the letter nor the engineer may take it for "none was found".
+BID_NOT_SEARCHED = "COMPANY'S WRITTEN BID ANSWERS COULD NOT BE SEARCHED FOR THIS QUERY by code. Look for them yourself with find_words, and never write that none exists."
+BID_NOT_SEARCHED_NOTE = "the app could not search COMPANY's written bid answers for this query. Look whether one answers it, or ask for the reply again."
+#: The letter says that something does not stand in the papers, though some of them were out of reach.
+_NOT_FOUND = re.compile(r"\b(?:not|cannot be|could not be|no\b.{0,40}\b(?:is|was|are|were)) (?:found|located|identified)\b|\bnot (?:stated|given|contained|included) in\b|\b(?:is|are) silent\b", re.IGNORECASE)
+OUT_OF_REACH = "the letter says that something was not found, but {n} held paper(s) could not be read or handed to the AI. Look there before you approve."
+
+
 def bid_answers(item: dict[str, Any], question: str, readable: frozenset[str], gate, may_open: frozenset[str], points: list[str] | None = None, had: str = "") -> str:
     """COMPANY's written answers to the bidders nearest this query, chosen by code (`technical_query_bid_answers`), each with the page to open.
     `may_open`: the papers the session can open; no other is shown. `points`: the second engineer's questions, looked for instead of the query; `had`: what the writer was given before, not shown twice.
     Why (25 Dec 2026): 14 of 41 approved answers rest on one, and twice the session wrote that none was found; the words of the query are not the
-    words of the record. A help: "" when the contract holds no record or it cannot be read (logged by its class)."""
+    words of the record. "" when the contract holds none; `BID_NOT_SEARCHED` when the search failed: the session and the engineer are told."""
     from . import technical_query_auto
     from . import technical_query_bid_answers as B
     from .technical_query_contracts import contracts_in_use
@@ -411,7 +436,7 @@ def bid_answers(item: dict[str, Any], question: str, readable: frozenset[str], g
         given = gate(frozenset(e["document_id"] for e in found)) if found else frozenset()
     except Exception as exc:  # noqa: BLE001 - a help, never a reason to lose the reply
         log.info("technical query: the answers to bidders were not listed (%s)", type(exc).__name__)
-        return ""
+        return "" if points else BID_NOT_SEARCHED
     shown = []
     for e in found:
         if e["document_id"] in given:
@@ -512,6 +537,8 @@ def written(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
                                                            again=lambda points: bid_answers(item, question, scope.readable, gate, reader.ids, points, given),
                                                            plain="" if remark else "\n\n".join(p for p in (task, given) if p))  # an engineer's remark has decided: nobody chooses again
             read_too = frozenset(d for d, _p in other.opened)
+    away = len(reader.unread | reader.withheld | gate.refused)
+    first = [*technical_query_second_reader.notes([*([BID_NOT_SEARCHED_NOTE] if given == BID_NOT_SEARCHED else []), *([OUT_OF_REACH.format(n=away)] if away and _NOT_FOUND.search(answer.text) else [])]), *first]
     made = _made(scope, reader, answer, task, own, clauses, examples, first, more)  # the task without the old reply: a number that stood only there is still said beside the new one
     if second and technical_query_sheet.enabled() and not sheet:
         made["beside"].append(technical_query_sheet.NOT_MADE)
@@ -610,7 +637,8 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
 
     def proven(document_id: str, page: int, quote: str) -> bool:
         with connect() as conn:
-            return bool(checked_source(conn, {"document_id": document_id, "page": page, "clause": "", "quote": quote, "picture": False}, other)["words"])
+            found = checked_source(conn, {"document_id": document_id, "page": page, "clause": "", "quote": quote, "picture": False}, other)
+        return bool(found["words"] or found["table"])
 
     def left_out(listed: list | None) -> list[str]:
         return technical_query_sheet.unaccounted(sheet, listed) if sheet else []
@@ -635,7 +663,7 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     lines = [*(line for o, line in told if not R.advice_only(o)), *found, *unread, *([R.CUT.format(n=cut)] if cut else [])]
     beside = [*(R.advice(line) for o, line in told if R.advice_only(o))]
     named = frozenset(o["document_id"] for o in points) & other.ids
-    letter = replace(letter, seconds=answer.seconds + max(x.seconds for x in looked))
+    letter = replace(letter, seconds=answer.seconds + max(x.seconds for x in looked), kept_back=answer.kept_back + sum(x.kept_back for x in looked))
     chosen, seconds = _chosen(plain, decisions, points, [t for _o, t in told], other, proven, run=run, stop=stop, heard=heard) if read is not None and plain else (None, 0.0)
     letter = replace(letter, seconds=round(letter.seconds + seconds, 1))
     if chosen:  # the clause decided; a rule of ours decides only what nobody chose on
@@ -682,7 +710,7 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     still = [*hold, *(x for x in told_now if R.weighs(x)), *_gone(letter.text, text), *(f for f in _undecided(R.faults(after), after, settled) if f not in found),
              *R.after_mending(decisions, after), *left_out(after), *(_added(letter.text, text, query, sources, other.ids) if lay else [])]  # fmt: skip
     agreed = {c["line"] for c in chosen["kept"] if c["decision"] in settled} if chosen else set()
-    new = replace(new, text=text, seconds=letter.seconds + new.seconds, kept_back=answer.kept_back + new.kept_back)
+    new = replace(new, text=text, seconds=letter.seconds + new.seconds, kept_back=letter.kept_back + new.kept_back)
     return new, [*R.notes(still), *R.notes([whole_lines.get(x, x) for x in lines if x not in agreed], again=True), *R.notes([whole_lines.get(x, x) for x in lines if x in agreed]), *R.notes([R.REWRITTEN]), *beside], sources, named  # nobody reads the second letter again: it always holds
 
 
@@ -808,7 +836,7 @@ def _added(first: str, second: str, asked: str, sources: dict[int, dict], ids: f
                 s = named.get(n)
                 return _page_text(conn, s["document_id"], s["page"], s["page"] + 1) if s and s["document_id"] in ids else ""
 
-            return technical_query_whole_clause.added(said(before), said(now), asked, page_of)
+            return technical_query_whole_clause.added(said(before), said(now), asked, page_of, named)
     except Exception as exc:  # noqa: BLE001 - logged by type; every second letter is held for the engineer anyway
         return errors.fell_back("technical_query_direct: what the second writing added was not compared", exc, [])
 
@@ -907,7 +935,7 @@ def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[d
     letter_lines = [*parts["evaluation"], *parts["resolution"]]
     used = list(dict.fromkeys(int(n) for line in [*letter_lines, *parts["notes"], *first] for n in _MARK.findall(line)))
     numbers: dict[int, int] = {}  # the session's source number -> the reply's
-    rows, basis, pictures, context, unseen_clauses, lost = [], [], [], [], [], []
+    rows, basis, pictures, tables, context, unseen_clauses, lost = [], [], [], [], [], [], []
     papers: set[str] = set()
     with connect() as conn:
         for n in used:
@@ -919,7 +947,7 @@ def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[d
             name = _name(conn, s) if s["document_id"] in reader.ids else ""
             if s["seen"]:
                 numbers[n] = 0  # a picture shows it: no quote to find, said beside the reply
-                pictures.append(name)
+                (tables if s["table"] else pictures).append(name)
                 basis.append((n, f"- {name}"))
                 continue
             stored = s["words"] and s["document_id"] in scope.authority and scope.store(conn, {
@@ -976,6 +1004,8 @@ def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[d
         beside.append(KEPT_BACK_NOTE.format(n=answer.kept_back))
     if pictures:
         beside.append(PICTURE_NOTE.format(names="; ".join(dict.fromkeys(pictures))))
+    if tables:
+        beside.append(TABLE_NOTE.format(names="; ".join(dict.fromkeys(tables))))
     if context:
         beside.append(CONTEXT_NOTE.format(names="; ".join(dict.fromkeys(context))))
     if unseen_clauses:
