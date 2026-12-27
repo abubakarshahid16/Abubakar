@@ -338,10 +338,10 @@ class _Abort:
     connection drop and stops.
     """
 
-    def __init__(self, client: httpx.Client, cancel) -> None:
+    def __init__(self, cancel) -> None:
         import threading as _threading
 
-        self.client, self.cancel = client, cancel
+        self.cancel = cancel
         self.stream = None
         self.finished = _threading.Event()
         if cancel is not None:
@@ -367,8 +367,9 @@ class _Abort:
     def _watch(self) -> None:
         while not self.finished.is_set():
             if self.cancel.wait(0.1):
+                # no client.close() here: it can overtake the shutdown, and then the waiting read never wakes (9 of 300 calls on a busy
+                # computer, 27 Dec 2026). `stream_json` closes the client itself when the call has ended.
                 self._shut()
-                self.client.close()
                 return
 
 
@@ -390,7 +391,7 @@ def stream_json(path: str, body: dict, *, timeout: float, cancel=None):
     # held for the whole stream: one large local model at a time between the worker's lanes (`local_model_gate`)
     with local_model_gate.holding():
         client = httpx.Client(timeout=timeout, follow_redirects=False, trust_env=False)
-        abort = _Abort(client, cancel)
+        abort = _Abort(cancel)
         try:
             with client.stream(
                 "POST",
