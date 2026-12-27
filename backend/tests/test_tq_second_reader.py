@@ -335,3 +335,16 @@ def test_s16_a_whole_second_letter_is_used_when_the_first_could_not_be_read(libr
     bad = full(choice()).replace("Company evaluation", "Evaluation by us", 1)
     made = draft(*library, sessions(bad, json.dumps([point()]), full(choice())))
     assert "Plan 53B is required" in made["result"]["answer"]
+
+
+@pytest.mark.parametrize("effect", ["incomplete", "wrong", "gives away"])
+def test_s17_a_true_point_nobody_asked_about_is_only_a_note(library, on, effect):
+    run = sessions(full(choice()), json.dumps([point(about="beside", effect=effect, better="Say the door width too")]))
+    made = draft(*library, run)
+    assert len(run.seen) == 2 and "Say the door width too" in notes_of(made)[0] and not held(made)
+
+
+@pytest.mark.parametrize("more", [{"about": "beside"}, {"about": "", "effect": "incomplete"}, {"about": "asked", "effect": "wrong"}])
+def test_s17_an_unsafe_point_or_one_on_the_query_still_goes_back_and_holds(library, on, more):
+    run = sessions(full(choice()), json.dumps([point(**more)]), full(choice()))
+    assert held(draft(*library, run)) and len(run.seen) == 3
