@@ -168,6 +168,7 @@ class LetterTextOut(BaseModel):
     sources: list[LetterSourceOut]
     faults: list[str]
     first_letter: str | None = None
+    sent_back: list[str] = []
     #: Places COMPANY has to fill in: they hold approval.
     blanks: list[str]
     by_person: bool

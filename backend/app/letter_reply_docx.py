@@ -82,7 +82,7 @@ def _notes_body(kept: dict[str, Any]) -> list[str]:
     made = kept["made"]
     out = [D._p(f"Result: {ai_words.written(made['verdict'])}", bold=True)] if made["verdict"] else []
     out += _points("What is not right in the letter", made["findings"])
-    out += _points("Decide first", made["decide"]) + _points("To fill in", made["blanks"]) + _points("Check", made["faults"]) + _points("Notes", made["notes"])
+    out += _points("Decide first", made["decide"]) + _points("To fill in", made["blanks"]) + _points("Check", made["faults"]) + _points("The AI was sent back to these points and wrote the letter again", made.get("sent_back") or []) + _points("Notes", made["notes"])
     if made["sources"]:
         rows = [["No.", "Paper", "Clause / page", "The words on the page"]]
         rows += [[f"S{s['n']}", s["name"], ", ".join(x for x in (s["clause"], f"page {s['page']}") if x), f"\u201c{s['quote']}\u201d ({_FOUND[s['found']]})"] for s in made["sources"]]

@@ -9,7 +9,9 @@ contract settles it. Its own word on that ("not held") did not show it once in t
      the contractor's letter that name it: every other such point was wrong as often as right, also beside such an attachment (it opened
      meetings and lists that had nothing to do with it); the person sees it. An approval beside such an attachment goes back by code (`by_code`).
   3. The writer writes once more (`BACK`). What it then decides otherwise, or no longer leaves to a person, is said (`changed`).
-  4. Every point is shown and holds the approval until a person has looked, also after the second writing (`letter_reply`).
+  4. Every point is shown. Those that did not go back, those code added (`by_code`) and all of them when the second writing did not finish or changed
+     nothing hold the approval. Those the writer worked on stand apart (`letter_reply`, "sent_back"): read in 43 stored pairs, 113 of 118 were
+     repaired and 5, all by code, refused with a ground (27 Dec 2026), and among the open points they hid the ones that count.
 Nothing here changes a word of the letter itself. The switch is the one of the queries' second reader (TECHNICAL_QUERY_SECOND_READER_ENABLED)."""
 
 from __future__ import annotations
@@ -48,8 +50,13 @@ YOUR REPLY:
 
 NOT_READ = "The second AI reading of the decisions did not finish. Compare each decision with its page before you approve, or have the reply written again."
 NOT_AGAIN = "A second AI reader raised the points below, and the second writing did not finish. This is the first letter: none of these points is repaired in it."
+LEFT = "What the first writing left to a person:"
 NOT_COMPARED = "The letter was written a second time, and the app could not compare its answers with the first ones. Read each decision before you approve."
 WRITTEN_AGAIN = " The letter was written again after this point: see whether it now settles it."
+#: A choice counts as still asked when this share of its words stands in one entry of the new list: the same words asked for named 38 choices in the
+#: stored pairs, and 37 were still there in other words. At this share 8 of the 37 stay named, and 4 of 37 choices taken out for a trial were missed.
+SHARE = 0.6
+_NO_WORDS = frozenset(["this", "that", "with", "from", "which", "shall", "should", "whether", "company", "contractor", "letter"])
 _GO = re.compile(r"\W*(?:yes|conditional)\b", re.IGNORECASE)
 _APPROVAL = re.compile(r"approv|objection|appoint|nominat|accept|mobili[sz]|deploy|\breview", re.IGNORECASE)
 #: "Send the list of approved steel mills" asks for a paper. Only this plain wish, with these words alone, is left out: anything more in it is one for an approval.
@@ -59,8 +66,9 @@ _ONLY_A_LIST = re.compile(
 #: The letter gives the answer already and a person only agrees: such an entry leaves nothing open.
 _STANDS = re.compile(r"\bLetter stands\s*:\s*yes\W*$", re.IGNORECASE)
 #: The usual words for cost, time and claims: there the letter refuses while the doubt stands in the list, as the rules want it, so such a point stays with the person.
-_KEPT_SHUT = re.compile(r"\b(?:costs?|pa(?:y|ys|id|yable|yments?)|prices?|money|time|extensions?|extend\w*|EOT|delay\w*|claims?|liab\w+|damages|penalt\w+|compensat\w+|reimburs\w+|charges?|"
-                        r"invoic\w+|fees?|rates?|expenses?|standby|idle|retention|deduct\w*|set-off|completion date|amend\w*|waive\w*|variations?|change (?:orders?|requests?))\b", re.IGNORECASE)  # fmt: skip
+#: "price" and "invoice" alone are no claim: a paper about them was refused although COMPANY had to decide it (letter of 27 Dec 2026).
+_KEPT_SHUT = re.compile(r"\b(?:costs?|pa(?:y|ys|id|yable|yments?)|money|time|extensions?|extend\w*|EOT|delay\w*|claims?|liab\w+|damages|penalt\w+|compensat\w+|reimburs\w+|charges?|"
+                        r"fees?|rates?|expenses?|standby|idle|retention|deduct\w*|set-off|completion date|amend\w*|waive\w*|variations?|change (?:orders?|requests?))\b", re.IGNORECASE)  # fmt: skip
 #: These only take something out of the letter: right or not, they give nothing away.
 _SAFE = ("gives away", "not asked")
 _EFFECT = {"too firm": "decides what only COMPANY can decide, or what a paper not held decides", "left open": "leaves open what a page settles", "wrong": "may be wrong",
@@ -111,6 +119,33 @@ def _key(text: str) -> str:
     return " ".join(re.findall(r"\w+", text.casefold()))
 
 
+def _no_longer_asked(before: list[str], after: list[str]) -> list[str]:
+    """The choices of the first list that the second does not hold, in these words or in others (a word counts when its first five letters agree).
+    One entry of the second list stands for one choice only, the same words first, and a choice with a number needs that number: "crane 14" is no
+    "crane 12", and "the cable supplier" that stays does not answer for "the pipe supplier" that went."""
+    before, after = ([letter_reply_checks.clean(x) for x in y] for y in (before, after))  # the number of a source mark is no number of the choice
+    old, free = [x.partition("?")[0] for x in before if "?" in x], dict(enumerate(after))
+
+    def share(question: str, entry: str) -> float:
+        words = {w[:5] for w in _key(question).split() if len(w) > 3 and w not in _NO_WORDS}
+        there = _key(entry).split()
+        return len(words & {w[:5] for w in there if len(w) > 3}) / len(words) if words and set(re.findall(r"\d+", question)) <= set(re.findall(r"\d+", entry)) else 0.0
+
+    same = {(q, n): 2.0 if _key(old[q]) == _key(x.partition("?")[0]) else share(old[q], x) for q in range(len(old)) for n, x in free.items()}
+    there: set[int] = set()
+    for (q, n), much in sorted(same.items(), key=lambda x: -x[1]):
+        if much >= SHARE and q not in there and n in free:
+            there.add(q)
+            del free[n]
+    return [f"{x}?" for q, x in enumerate(old) if q not in there]
+
+
+def same_words(before: dict[str, Any], after: dict[str, Any]) -> bool:
+    """The second writing changed no word of the letter or its choices (marks, layout and signs do not count)."""
+    was, now = (_key(letter_reply_checks.clean("\n".join([x["letter"], *x["decide"]]))) for x in (before, after))
+    return was == now
+
+
 def changed(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
     """What the second writing decides otherwise than the first or no longer holds, in plain words: a person sees only the second one."""
     was, now = ({_key(a["asked"]): a for a in x["answers"] if a["asked"] and a["answer"]} for x in (before, after))
@@ -119,7 +154,6 @@ def changed(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
     turns = [f"{a['asked']}: first {a['answer']}, now {now[k]['answer'] if k in now else 'not in the list'}" for k, a in was.items() if k not in now or _key(now[k]["answer"]) != _key(a["answer"])]
     turns += [f"{a['asked']}: the first said that this was not held: {a['not_held']}" for k, a in was.items() if a["not_held"] and k in now and not now[k]["not_held"]]
     turns += [f"{a['asked']}: now {a['answer']}, not in the first list" for k, a in now.items() if k not in was]
-    left = {_key(x.partition("?")[0]) for x in after["decide"]}
-    gone = [x.partition("?")[0] + "?" for x in before["decide"] if "?" in x and _key(x.partition("?")[0]) not in left]
+    gone = _no_longer_asked(before["decide"], after["decide"])
     return [*([f"The second writing answers otherwise than the first: {'; '.join(turns)}. Read the page before you approve."] if turns else []),
-            *([f"The first writing left this to a person, the second asks it no longer in these words: {' / '.join(gone)}"] if gone else [])]  # fmt: skip
+            *([f"The first writing left this to a person, the second no longer asks it, or in quite other words: {' / '.join(gone)}"] if gone else [])]  # fmt: skip
