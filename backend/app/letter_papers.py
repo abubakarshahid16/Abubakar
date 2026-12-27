@@ -8,7 +8,7 @@ import re
 from collections.abc import Sequence
 from typing import NamedTuple
 
-from . import letter_reply_checks
+from . import letter_reader, letter_reply_checks
 
 _LABEL = re.compile(r"^[ \t]*(?:list\s+of\s+)?(?:attachments?|enclosures?|encl(?:osed)?\.?)[ \t]*(?:\([ \t]*s[ \t]*\))?[ \t]*(?::[ \t]*(?P<same>.*)|(?=\n))$", re.IGNORECASE | re.MULTILINE)
 #: The next field of the letter's foot, or the page's end.
@@ -151,6 +151,7 @@ def _unmatched(said: list[str], held: list[str]) -> list[str]:
     """The listed papers that no held file fits: neither a number nor two words (or the only one) of the entry stand in a file's line. Two wrong
     files were counted as the two listed ones (audit of 28 Dec 2026). An entry with no word to compare is left out."""
     def signs(x: str) -> tuple[set[str], set[str]]:
+        x = letter_reader.LETTER_NO.sub(" ", x)  # the number of the letter itself tells no paper
         bare = re.sub(r"^\W*\d{1,2}\s*[.)\-:]\s*", "", re.sub(r"\.(?:pdf|docx?|xlsx?|pptx?|zip)\b", " ", x.casefold())).replace("_", " ")
         return {re.sub(r"\W", "", n) for n in re.findall(r"[a-z0-9]*\d[\w\-/.]{3,}", bare)}, {w[:6] for w in re.findall(r"[^\W\d_]{4,}", bare) if w not in _COMMON}
 

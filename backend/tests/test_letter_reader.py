@@ -200,3 +200,14 @@ def test_all_letters_of_a_long_reference_block_are_answered():
 def test_the_own_number_is_the_one_of_the_file_name_when_the_letter_prints_it():
     text = _in(own=f"{MINE}00009").replace("Attention to:", f"Letter No.: {MINE}00015\nAttention to:")
     assert lr.read(text, f"{MINE}00015.pdf").number == 15
+
+
+@pytest.mark.parametrize("label", ["Ref:", "Ref.", "Ref. No.", "Reference"])
+def test_the_file_name_says_which_of_two_printed_numbers_is_the_own_one(label):
+    text = f"Date: 4 November 2031\n{label} {MINE}00014\nLetter No: {MINE}00020\nAttention: Invented\nSubject: PUMP\nDear Sir,\nText."
+    assert lr.read(text, f"{MINE}00020.pdf").number == 20
+
+
+def test_a_letter_number_below_a_bare_reference_is_the_reference():
+    found = lr.read(_in(yours="").replace("Your Ref. No.:     \n", f"Reference:\nLetter No. {MINE}00012\n"), f"{MINE}00015.pdf")
+    assert found.number == 15 and [x[-2:] for x in found.answers] == ["12"]

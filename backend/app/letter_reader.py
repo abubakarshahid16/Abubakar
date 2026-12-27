@@ -28,7 +28,7 @@ KINDS = (
 # "<project>-<contractor>-<company>-L-<number>", with a two-figure year at the end on some letters ("-L-0014-26"). "IQ-L-0001"
 # is an interface query, never a letter. Who writes to whom takes three parts before the L: with fewer it is a standard's or a
 # drawing's number ("ABCD-L-105").
-_LETTER_NO = re.compile(
+LETTER_NO = re.compile(
     r"(?<![A-Za-z0-9-])(?P<series>(?:[A-Za-z0-9]+-){3,6})(?<![IT]Q-)(?<!CFC-)L(?:TR|ET)?-(?P<num>\d{3,6})(?:-(?P<year>\d{2}))?(?![\dA-Za-z])",
     re.IGNORECASE,
 )
@@ -90,10 +90,12 @@ _REPLY_WANTED = re.compile(
 )
 # a letter's own fields: a subject or a reference list written over several lines ends at the next one
 _NEXT = re.compile(
-    r"^[ \t]*(?:dear\b|letter\s+(?:no|ref)|(?:our|your)\s+ref|references?[ \t]*:|subject[ \t]*:|attention|with\s+(?:further\s+)?reference|reference\s+is\s+made|"
+    r"^[ \t]*(?:dear\b|(?:our|your)\s+ref|references?[ \t]*:|subject[ \t]*:|attention|with\s+(?:further\s+)?reference|reference\s+is\s+made|"
     r"further\s+to|in\s+response|pursuant|project[ \t]*:|date[ \t]*:|[ \t]*$)",
     re.IGNORECASE | re.MULTILINE,
 )
+#: The letter's own number on a line of its own ends a block that has something in it; below a bare "Reference:" it is the reference.
+_LETTER_LINE = re.compile(r"[ \t]*letter\s+(?:no|ref)", re.IGNORECASE)
 _END = re.compile(
     r"^[ \t]*(?:yours\s+(?:faithfully|sincerely|truly)|(?:best|kind)\s+regards|thank\s+you\s*,)",
     re.IGNORECASE | re.MULTILINE,
@@ -257,7 +259,7 @@ def _joined(text: str) -> str:
 def _unstacked(found: re.Match[str]) -> str:
     """The reference begins at the first line that names a letter; what stands before it is the subject. Without one: left as printed."""
     lines = found["words"].splitlines(keepends=True)
-    at = next((i for i, line in enumerate(lines) if _LETTER_NO.search(line)), 0)
+    at = next((i for i, line in enumerate(lines) if LETTER_NO.search(line)), 0)
     if not at:
         return found[0]
     return f"{found['subject']} {''.join(lines[:at])}{found['reference']} {''.join(lines[at:])}"
@@ -272,7 +274,7 @@ def numbers(text: str | None) -> tuple[str, ...]:
     """Every letter number in the text, once, in order. A short "L-00033" takes the series of the full number before it."""
     found: list[str] = []
     series = ""
-    spots = [(m.start(), m, True) for m in _LETTER_NO.finditer(text or "")] + [
+    spots = [(m.start(), m, True) for m in LETTER_NO.finditer(text or "")] + [
         (m.start(), m, False) for m in _SHORT.finditer(text or "")
     ]
     for _, m, full in sorted(spots, key=lambda s: s[0]):
@@ -305,7 +307,7 @@ def _block(text: str, start: int, most: int = 6) -> str:
     first, _, rest = text[start:].partition("\n")
     lines = [first]
     for line in rest.split("\n")[: most - 1]:
-        if _NEXT.match(line):
+        if _NEXT.match(line) or (_LETTER_LINE.match(line) and any(x.strip() for x in lines)):
             break
         lines.append(line)
     return "\n".join(lines)
@@ -367,7 +369,7 @@ def read(text: str | None, filename: str | None = None) -> Letter:
         bare = head
         for block in reference_lines:
             bare = bare.replace(block, " ")
-        own = next(iter(numbers(bare) or named), None)
+        own = next((n for n in named if n in numbers(bare)), None) or next(iter(numbers(bare) or named), None)
     answers = tuple(n for n in numbers("\n".join(reference_lines)) if n != own)
     answers += tuple(n for n in own_line if n != own and n not in answers)
     mentions = tuple(n for n in numbers(text) if n != own and n not in answers)
@@ -375,7 +377,7 @@ def read(text: str | None, filename: str | None = None) -> Letter:
         " ".join(_block(text, subject_at.end(), 4).split()) if subject_at else None
     )
     dated = day(_value(_DATE_LINE, head)) or day(head)
-    parts = _LETTER_NO.search(own) if own else None
+    parts = LETTER_NO.search(own) if own else None
     year = parts["year"] if parts else None
     # "Yes [] : No [x]" prints both words and loses the tick: only a field with one word is an answer
     wanted = _value(_REPLY_WANTED, text).strip(" .:").lower()

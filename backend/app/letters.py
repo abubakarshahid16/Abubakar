@@ -370,7 +370,8 @@ def _named_only(line: dict) -> str | None:
 def _step(status: str | None) -> str | None:
     """A reply's own line in the log says it waits for a signature or is signed and not sent: it answers nothing yet."""
     said = (status or "").lower()
-    return WRITTEN if "sign" in said and not re.search(r"(?<!not )(?<!not yet )(?<!to be )\bsent\b", said) else None
+    # only the plain words clear it: "sent for signature" and "signed, will be sent" still wait
+    return WRITTEN if "sign" in said and not re.fullmatch(r"\W*(?:under )?signed\W+(?:and\W+)?(?:sent|issued)(?:\W+(?:on|to contractor)\b.*)?\W*", said) else None
 
 
 def first_order(rows: list[dict]) -> list[dict]:

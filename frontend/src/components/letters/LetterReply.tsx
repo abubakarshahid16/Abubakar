@@ -133,7 +133,7 @@ function Written({ draft, letter: x, text: t, busy, press, onWrite, editing, onE
   const wish = wishes.get(x.letter);
   const [remark, setRemark] = useState(wish && (wish.asked === null || wish.asked >= t.version) ? wish.words : "");
   const wishFor = (said: string, asked: number | null = null) => { setRemark(said); wishes.set(x.letter, { words: said, asked }); };
-  const [settled, setSettled] = useState(false);
+  const points = t.points_key ?? "", [settledFor, setSettledFor] = useState<string | null>(null), settled = settledFor === points; // a tick for other points is none for these
   const [proof, setProof] = useState(false);
   const ours = x.side === "out", open = t.decide.length + t.faults.length;
   const right = ours && t.result === "right";
@@ -187,8 +187,8 @@ function Written({ draft, letter: x, text: t, busy, press, onWrite, editing, onE
     {t.sent_back?.length ? <Fold title={`A second AI reader sent ${plural(t.sent_back.length, "point")} back, and the letter was written again`}><Stack gap={3}><Small>Nothing to tick here. See whether the letter now settles each one.</Small><Points lines={t.sent_back} sources={[]} /></Stack></Fold> : null}
     {t.first_letter ? <Fold title="The first writing, before the second AI reader"><Stack gap={2}>{t.first_letter.split("\n").filter((line) => line.trim()).map((line, i) => <span key={i}>{marked(line)}</span>)}</Stack></Fold> : null}
     {t.approved_at ? <Small>Words approved by {t.approved_by} on {formatSaudi(t.approved_at)}. Nothing was sent: the COMPANY Representative signs the letter.</Small> : editing ? null : <Stack gap={3}>
-      {open > 0 && t.blanks.length === 0 ? <CheckField id="draft-settled" label={`I have settled the ${plural(open, "point")} above`} checked={settled} onChange={(e) => setSettled(e.target.checked)} /> : null}
-      <Row><Button size="sm" variant={at === 3 ? "primary" : undefined} disabled={busy || t.blanks.length > 0 || (open > 0 && !settled)} onClick={() => void press(lettersApi.approve(x.letter, t.version, settled, open))}>Approve the words</Button><Small>{t.blanks.length > 0 ? `Not yet: ${plural(t.blanks.length, "place")} in the letter ${t.blanks.length === 1 ? "is" : "are"} still open. Fill ${t.blanks.length === 1 ? "it" : "them"} in with Change the text.` : open > 0 && !settled ? "Not yet: tick first that the points above are settled." : "Approving sends nothing. The COMPANY Representative signs the letter."}</Small></Row>
+      {open > 0 && t.blanks.length === 0 ? <CheckField id="draft-settled" label={`I have settled the ${plural(open, "point")} above`} checked={settled} onChange={(e) => setSettledFor(e.target.checked ? points : null)} /> : null}
+      <Row><Button size="sm" variant={at === 3 ? "primary" : undefined} disabled={busy || t.blanks.length > 0 || (open > 0 && !settled)} onClick={() => void press(lettersApi.approve(x.letter, t.version, settled, t.points_key))}>Approve the words</Button><Small>{t.blanks.length > 0 ? `Not yet: ${plural(t.blanks.length, "place")} in the letter ${t.blanks.length === 1 ? "is" : "are"} still open. Fill ${t.blanks.length === 1 ? "it" : "them"} in with Change the text.` : open > 0 && !settled ? "Not yet: tick first that the points above are settled." : "Approving sends nothing. The COMPANY Representative signs the letter."}</Small></Row>
     </Stack>}
     {editing ? null : <Fold title="Ask the AI to change it">
       <Stack gap={3}>

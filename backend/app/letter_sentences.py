@@ -12,10 +12,12 @@ import re
 from itertools import pairwise
 
 _SOURCE = re.compile(r"\[S\d{1,3}\]")
-_ABBREVIATED = re.compile(r"(?:\b(?:No|Nos|Art|Cl|Rev|Mr|Mrs|Ms|Dr|Sr|Jr|Eng|Ref|approx|e\.g|i\.e|vs|Sec|Fig|para|(?-i:[A-Z]))|^\W*\(?\w{1,2})\.$", re.IGNORECASE)
+_ABBREVIATED = re.compile(r"(?:\b(?:No|Nos|Art|Cl|Rev|Mr|Mrs|Ms|Dr|Sr|Jr|Eng|Ref|approx|e\.g|i\.e|vs|Sec|Sect|Fig|para|Co|Ltd|Inc|etc|a\.m|p\.m|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec|(?-i:[A-Z]))|^\W*\(?\w{1,2})\.$", re.IGNORECASE)
 #: What settles something between the two sides.
-_MONEY_TIME = re.compile(r"\b(?:costs?|expenses?|pa(?:y|ys|id|yable|yments?)|reimburs\w+|compensat\w+|prices?|fees?|charges?|free of charge|extension of time|more time|additional time|extra time|delay(?:s|ed)?)\b", re.IGNORECASE)
-_PERMITS = re.compile(r"\b(?:may|approv(?:es?|ed)|agree(?:s|d)?|accept(?:s|ed)?|no objection|permitted|permits?(?= (?:CONTRACTOR|the|it|this|them)\b)|allow(?:s|ed)?|consents?|waive[sd]?|(?:prior|COMPANY.?s) (?:written )?approval|releases?|can (?:proceed|start|begin|go ahead))\b", re.IGNORECASE)
+_MONEY_TIME = re.compile(r"\b(?:pays?|paid|payable|reimburs\w+|compensat\w+|bears?|deducts?|extends?|grants?|free of charge|included in the (?:contract )?price|"
+                         r"no (?:more|extra|additional|further) (?:time|costs?|payments?)|(?:gives?|gets?|has)\b[^.;]{0,30}\b(?:extension|more time|additional time|extra time)|"
+                         r"at (?:no|(?:its|CONTRACTOR.?s|COMPANY.?s)(?: own)?) (?:extra |additional )?(?:costs?|expense))\b", re.IGNORECASE)
+_PERMITS = re.compile(r"\b(?:(?-i:may)|approves?|(?:is|are|was|were|been|be) approved|agree(?:s|d)?|accept(?:s|ed)?|no objection|permitted|permits?(?= (?:CONTRACTOR|the|it|this|them)\b)|allow(?:s|ed)?|consents?|waive[sd]?|(?:prior|COMPANY.?s) (?:written )?approval|releases?|can (?:proceed|start|begin|go ahead))\b", re.IGNORECASE)
 _REFUSES = re.compile(r"\b(?:rejects?|rejected|refuses?|not (?:agreed?|accept(?:ed|able)?|approved?|entitled|allowed|permitted)|no (?:right|entitlement|claim)|bears?|at (?:its|CONTRACTOR'?s) own)\b", re.IGNORECASE)
 #: What only keeps COMPANY safe: it gives nothing away and needs no page.
 _KEEPS = re.compile(
@@ -24,10 +26,11 @@ _KEEPS = re.compile(
     r"(?:keeps?|reserves?|retains?)\b[^.;]{0,40}\brights?|rights? (?:remain|stay|are)\b[^.;]{0,20}\b(?:reserved|kept)|remains? (?:fully )?responsible)\b", re.IGNORECASE)  # fmt: skip
 #: A right, a condition or a limit: what the contractor may no longer have to keep when it goes.
 _LIMITS = re.compile(r"\b(?:rights?|reserv\w+|suspen\w+|deduct\w*|set[- ]off|provided that|on condition|conditional|subject to|only (?:after|when|if)|not (?:before|until)|until|unless|before|must|shall|at least|minimum|no\b[^.;]{0,60}\b(?:may|can) be|(?:lower|less|later) than|no (?:change|order|approval|waiver)|own cost|bears?)\b", re.IGNORECASE)
-_GIVES = re.compile(r"\b(?:may|approves?|agrees?|accepts?|no objection|permits?(?= (?:CONTRACTOR|the|it|this|them)\b)|allows?|consents?|waives?|pays?|will (?:pay|provide|send|issue|give)|can (?:proceed|start|begin|go ahead))\b", re.IGNORECASE)
+_GIVES = re.compile(r"\b(?:(?-i:may)|approves?|agrees?|accepts?|no objection|permits?(?= (?:CONTRACTOR|the|it|this|them)\b)|allows?|consents?|waives?|pays?|will (?:pay|provide|send|issue|give)|can (?:proceed|start|begin|go ahead))\b", re.IGNORECASE)
 _NOT = re.compile(r"\b(?:not|no|never|neither|without)\b", re.IGNORECASE)
 #: "the Approved Vendors List", "the Price Breakdown": a name settles nothing.
 _NAME = re.compile(r"(?<=[A-Za-z,;] )(?:[A-Z][a-z]+[ -]){1,5}[A-Z][a-z]+")
+_DATE = re.compile(r"\b\d{1,2} [A-Z][a-z]{2,8} \d{4}\b")
 _SMALL = frozenset(["that", "this", "with", "from", "have", "been", "will", "shall", "company", "contractor", "letter", "under", "which", "their", "there", "these", "those"])
 #: Two sentences are alike when this share of the shorter one's words stands in the other; for "went" and "came" the words of the sentence itself count.
 LIKE = 0.5
@@ -35,19 +38,20 @@ LIKE = 0.5
 BOTH = 0.8
 
 
-def split(letter: str) -> list[str]:
-    """The sentences; a source mark behind the full stop belongs to the sentence before it, and "No. 12" is no end."""
+def split(letter: str, parts: bool = False) -> list[str]:
+    """The sentences (`parts`: also what a ";" parts); a source mark behind the full stop belongs to the sentence before it, and "No. 12" is no end."""
     out: list[str] = []
-    for paragraph in re.split(r"\n+", letter):
+    ends = re.compile(r"(?<=[.!?;:])\s+" if parts else r"(?<=[.!?:])\s+")
+    for paragraph in re.split(r"\n+", re.sub(r"(?<=[^\n.:;!?\]])[ \t]*\n(?=[a-z])", " ", letter)):  # a line broken inside a sentence
         begins = True
-        for part in re.split(r"(?<=[.!?;:])\s+", paragraph.strip()):
+        for part in ends.split(paragraph.strip()):
             marks = re.match(r"(?:\[S\d{1,3}\][\s.,;]*)+", part)
             if out and not begins and marks:
                 out[-1] += " " + marks[0].strip()
                 part = part[marks.end() :]
             if not part.strip():
                 continue
-            if out and not begins and (_ABBREVIATED.search(out[-1]) or out[-1].endswith(":") or out[-1].count("(") > out[-1].count(")")):
+            if out and not begins and (_ABBREVIATED.search(out[-1]) or out[-1].endswith(":") or (part[0].islower() and not out[-1].endswith(";")) or out[-1].count("(") > out[-1].count(")")):
                 out[-1] += " " + part
             else:
                 out.append(part)
@@ -99,19 +103,25 @@ def alone(letter: str) -> list[str]:
 
 def compared(first: str, second: str) -> tuple[list[str], list[str]]:
     """(sentences of the first writing without a like in the second, sentences of the second without a like in the first)."""
-    was, now = split(first), split(second)
+    was, now = split(first, parts=True), split(second, parts=True)
 
     def lone(some: list[str], others: list[str]) -> list[str]:
         return [_plain(x) for x in some if not any(_share(x, y) >= LIKE and _against(x) == _against(y) for y in others)
                 and not any(_share(x, f"{y} {z}") >= BOTH for y, z in pairwise(others))]
 
-    return lone(was, now), lone(now, was)
+    def dates(x: str) -> set[str]:
+        return {" ".join(d.casefold().split()) for d in _DATE.findall(x)}
+
+    went, came = lone(was, now), lone(now, was)
+    went += [y for x in was if dates(x) - dates(second) and (y := _plain(x)) not in went]  # alike, but with another date
+    came += [y for x in now if dates(x) - dates(first) and (y := _plain(x)) not in came]
+    return went, came
 
 
 def weighty(went: list[str], came: list[str]) -> tuple[list[str], list[str]]:
     """Of these the ones a person has to see: a right or a condition that went, a permission or a promise that came."""
-    return ([x for x in went if _LIMITS.search(x) and not x.endswith(":")],
-            [x for x in came if _GIVES.search(re.sub(r"\bCOMPANY may\b", " ", _NAME.sub(" ", x))) and not _against(x)])  # fmt: skip
+    return ([x for x in went if (_LIMITS.search(x) or _DATE.search(x)) and not x.endswith(":")],
+            [x for x in came if _DATE.search(x) or (_GIVES.search(re.sub(r"\bCOMPANY may\b", " ", _NAME.sub(" ", x))) and not _against(x))])  # fmt: skip
 
 
 def _plain(sentence: str) -> str:

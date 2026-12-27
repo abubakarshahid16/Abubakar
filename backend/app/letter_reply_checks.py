@@ -50,9 +50,9 @@ NOTE_DECIDES = "To do before this letter goes, by its notes: "
 #: At most three doubts are choices; a further one stands in the notes and held nothing (audit of 28 Dec 2026).
 _DECIDES = re.compile(
     r"\b(?:COMPANY(?:'s (?:Representative|people))?|KJO|a person|somebody|the (?:engineer|Representative|signatory)|management|legal|the contracts? (?:team|department))\s+(?:still\s+)?"
-    r"(?:must|has to|have to|needs? to|should)\s+(?:first\s+|still\s+)?(?:decide|confirm|settle|choose|approve|agree)\b|\bstill (?:to be decided|open for COMPANY)\b|"
+    r"(?:must|has to|have to|needs? to|should)\s+(?:first\s+|still\s+)?(?:decide|confirm|settle|choose)\b|\b(?:must|has to|have to|needs? to|should) (?:first |still )?be (?:decided|confirmed|settled|chosen|approved) (?:first )?by (?:a person|somebody|COMPANY|KJO)\b|\bneeds? a decision\b|\bis (?:still )?open(?=\W*$)|\bstill (?:to be decided|open for COMPANY)\b|"
     r"\bbefore (?:signing|signature|sending|(?:the|this) (?:letter|reply) (?:goes|is (?:signed|sent)|rests))\b", re.IGNORECASE)  # fmt: skip
-NO_SOURCE = "These sentences settle cost, time or a permission and name no source. Look for the clause before you approve: "
+NO_SOURCE = "These sentences seem to settle cost, time or a permission, and the app saw no source behind them. Look for the clause: "
 _SENT = re.compile(r"\b(?:closed|open|issued|sent|transmitted|delivered)\b", re.IGNORECASE)
 _NOT_SENT = re.compile(r"\b(?:not|to be|yet|unsent|sign|draft\w*|review|cancel\w*|hold|pending|await\w*|approv\w*|intern\w*)\b", re.IGNORECASE)
 RIGHT, INCOMPLETE, WRONG, UNCLEAR = "right", "incomplete", "wrong", "unclear"
@@ -326,6 +326,7 @@ def again(said: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
     if missing:
         faults.append(missing)
     faults += said.get("second", [])
+    faults += said.get("beside", [])
     if said.get("kept_back"):
         faults.append(f"{said['kept_back']} of the AI's readings were too long to reach it whole. Something may be missing.")
     ours = {r["letter"]: r for r in rows if r["side"] == letters.OUT}

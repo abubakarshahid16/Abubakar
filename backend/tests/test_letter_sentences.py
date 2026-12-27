@@ -61,3 +61,16 @@ def test_what_is_no_loss_and_no_new_permission(first, second):
 
 def test_a_lowest_level_that_goes_is_a_loss():
     assert S.weighty(["No inspection level may be lower than the one of the attachment."], [])[0]
+
+
+@pytest.mark.parametrize("sentence", [
+    "CONTRACTOR may work from 7 a.m. to 4 p.m. on Friday. [S1]", "COMPANY approves Pumps Co. Ltd. for the valves. [S1]", "COMPANY pays items 1 to 4 etc. and the rest. [S1]",
+    "COMPANY pays per Sect. 7.1 in Jan. and Feb. 2031. [S1]", "COMPANY approves the pump; the bond is due then. [S1]", "COMPANY approves\nthe pump. [S1]",
+    "COMPANY received the price list.", "The letter dated 5 May 2031 speaks of delay.", "In May 2031 the visit takes place.", "CONTRACTOR sends the approved drawing."])  # fmt: skip
+def test_no_untrue_word_about_a_sentence(sentence):
+    assert S.alone(sentence) == []
+
+
+def test_another_date_is_said():
+    went, came = S.weighty(*S.compared("CONTRACTOR sends the bond by 5 November 2031.", "CONTRACTOR sends the bond by 9 December 2031."))
+    assert "5 November" in went[0] and "9 December" in came[0]
