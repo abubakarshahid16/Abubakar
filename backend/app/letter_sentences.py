@@ -21,8 +21,8 @@ _DECIDES = re.compile(r"\b(?:pays?|paid|payable|costs?|expenses?|charge|bears?|c
 #: CONTRACTOR is asked to hand something over or to say something.
 _ASKS = re.compile(r"\b(?:CONTRACTOR|it|and|please|then|also)\s+(?:(?:shall|must|is (?:asked|requested) to|therefore|then|also|first)\s+)*(?:re-?)?(?:sends?|submits?|provides?|gives?|names?|states?|shows?|attach(?:es)?|informs?|tells?|includes?|corrects?|hands?|returns?|confirms?|marks?|lists?|explains?|repl(?:y|ies)|answers?|raises?|issues?|updates?|adds?)\b", re.IGNORECASE)
 #: What only tells how things are or what lies before COMPANY.
-_TELLS = re.compile(r"\b(?:refers?|received|receives|thanks?|notes|noted|acknowledges|has (?:read|seen|received|reviewed)|reviewed|stands?|speaks?|remains?|stays?|takes? place|appl(?:y|ies)|names?|says?|states?|shows?|lists?|describes?|answers|concerns?|follows?|contains?|"
-                    r"(?:is|are|was|were) (?:asked for|attached|enclosed|listed|shown|named|described|dated|sent|received|written|stated|said|in|on|at|under|the|an?))\b", re.IGNORECASE)
+_TELLS = re.compile(r"\b(?:refers?|received|receives|thanks?|notes|noted|acknowledges|has (?:read|seen|received|reviewed)|reviewed|stands?|speaks?|remains?|stays?|takes? place|appl(?:y|ies)|names?|says?|states?|shows?|lists?|describes?|answers|concerns?|follows?|contains?|on record|only (?:by|through|under|with)|"
+                    r"(?:is|are|was|were) (?:asked for|attached|enclosed|listed|shown|named|described|dated|answered|dealt with|set out|sent|received|written|stated|said|in|on|at|under|the|an?))\b", re.IGNORECASE)
 #: Beside words that keep COMPANY safe only these still give something away: "accepts no request for more cost" does not.
 _GIVES_AWAY = re.compile(r"\b(?:pays?|paid|bears?|(?-i:may)|free to|approves?|agrees?|grants?|waives?|releases?)\b", re.IGNORECASE)
 _MAY_ITSELF = re.compile(r"\bCOMPANY (?:may|can)\b")
@@ -39,11 +39,13 @@ _VERB = re.compile(r"\b[A-Za-z]\w*\W+\w+\W+[a-z]\w*|\bIt \w+ \w+")
 _NOT = re.compile(r"\b(?:not|no|never|neither|without)\b", re.IGNORECASE)
 #: The small words on which a decision turns, in groups of one meaning. A sentence that has another set of them than its like decides something else.
 _TURNS = {
-    "a condition": re.compile(r"\b(?:when|if|once|after|provided|condition\w*|subject to|only|as soon as|upon|receipt)\b", re.IGNORECASE),
+    "a condition": re.compile(r"\b(?:when|if|once|after|provided|condition\w*|subject to|as soon as|upon|receipt)\b", re.IGNORECASE),
     "a limit before": re.compile(r"\b(?:until|unless|before|prior to|except)\b", re.IGNORECASE),
     "a leave": re.compile(r"\b(?:(?-i:may)|can|free to|allowed|permitted|at liberty|(?:go|goes) ahead|not (?:required|obliged|needed|necessary))\b", re.IGNORECASE),
     "a duty": re.compile(r"\b(?:must|shall|has to|have to|is to|are to|required)\b", re.IGNORECASE),
-    "first": re.compile(r"\bfirst\b", re.IGNORECASE), "later": re.compile(r"\b(?:later|afterwards)\b", re.IGNORECASE), "a not": _NOT}
+    "first": re.compile(r"\bfirst\b", re.IGNORECASE), "later": re.compile(r"\b(?:later|afterwards)\b", re.IGNORECASE), "a not": _NOT, "a place to decide": re.compile(r"[\[(]\s*COMPANY\b")}
+#: "Only" that goes loosens a rule; one that comes gives nothing away.
+_ONLY = re.compile(r"\bonly\b", re.IGNORECASE)
 _ACTS = re.compile(r"\b(COMPANY|CONTRACTOR)\s+(?:(?:shall|must|will|may|can|also|then|first|only|therefore)\s+)*([a-z]{3,})")
 #: "the Approved Vendors List", "the Price Breakdown": a name settles nothing.
 _NAME = re.compile(r"(?<=[A-Za-z,;] )(?:[A-Z][a-z]+[ -]){1,5}[A-Z][a-z]+")
@@ -55,6 +57,8 @@ _SMALL = frozenset(["that", "this", "with", "from", "have", "been", "will", "sha
 LIKE = 0.5
 #: One sentence that became two: this share of its words stands in two neighbours together.
 BOTH = 0.8
+#: For a sentence that stays and turns: so much of the longer one too, or the two have only a subject in common.
+BOTH_WAYS = 0.34
 
 
 def split(letter: str, parts: bool = False) -> list[str]:
@@ -115,7 +119,12 @@ def alone(letter: str) -> list[str]:
     every = split(letter)
     marked = [x for x in every if _SOURCE.search(x)]
     out = []
+    in_list = False
     for n, x in enumerate(every):
+        item = re.match(r"\W*[a-z]", x) and not re.match(r"\W*[a-z][.)]\s", x)
+        in_list = x.endswith(":") or (in_list and bool(item))
+        if item and in_list and not _GIVES_AWAY.search(x):
+            continue  # one of the things a line above asks for
         if _SOURCE.search(x) or _behind(every, n) or re.search(r"[\[(]\s*COMPANY\b", x):
             continue
         if not settles(x):
@@ -163,10 +172,10 @@ def turned(first: str, second: str) -> list[tuple[str, str]]:
             continue
         at = max(range(len(was)), key=lambda k: min(_share(y, was[k]), _share(was[k], y)) + max(_share(y, was[k]), _share(was[k], y)) / 10)
         x = was[at]
-        if max(_share(x, y), _share(y, x)) < LIKE:
+        if max(_share(x, y), _share(y, x)) < LIKE or min(_share(x, y), _share(y, x)) < BOTH_WAYS:
             continue  # it went or came as a whole: `compared` says it
         round_x, round_y = _around(was, at, now), _around(now, n, was)
-        if any((p.search(_bare(x)) and not p.search(_bare(round_y))) or (p.search(_bare(y)) and not p.search(_bare(round_x))) for p in _TURNS.values()) or _other_party(x, y):
+        if any((p.search(_bare(x)) and not p.search(_bare(round_y))) or (p.search(_bare(y)) and not p.search(_bare(round_x))) for p in _TURNS.values()) or (_ONLY.search(x) and not _ONLY.search(round_y)) or _other_party(x, y):
             out.append((_plain(x), _plain(y)))
     return out
 

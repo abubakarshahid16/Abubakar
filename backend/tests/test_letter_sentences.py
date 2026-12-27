@@ -118,3 +118,13 @@ def test_the_same_condition_in_other_words_or_another_order_is_not_said(second):
 @pytest.mark.parametrize("came", ["CONTRACTOR is free to start the work.", "The order goes ahead now.", "COMPANY waives the test.", "CONTRACTOR is not required to send the bond."])
 def test_a_new_leave_in_any_words_is_said(came):
     assert S.weighty(*S.compared(FIRST, f"{FIRST}\n\n{came}")) == ([], [came])
+
+
+def test_the_items_of_a_list_that_a_line_asks_for_are_no_positions_but_one_that_pays_is():
+    text = "The list was read. [S1]\n\nCONTRACTOR sends for each person:\n- current position and duties;\n- years at the firm.\n- pays the test.\n\nThe vendor is acceptable."
+    assert S.alone(text) == ["- pays the test.", "The vendor is acceptable."]
+
+
+def test_a_choice_that_became_an_answer_is_said_and_an_added_only_is_not():
+    assert S.turned("Second pass for the site: [COMPANY to decide: issued or not].", "The second pass for the site is issued.")
+    assert S.turned("The bond is due under Article 5.", "The bond is due under Article 5 only.") == [] and S.turned("Only the pump of type A is bought.", "The pump of type A is bought.")

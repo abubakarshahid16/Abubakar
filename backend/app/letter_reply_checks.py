@@ -53,7 +53,7 @@ NOTE_DECIDES = "To do before this letter goes, by its notes: "
 #: By the shape of the sentence, not by its subject: an order at its beginning, or somebody at COMPANY who has to do it. What CONTRACTOR has to do, and what
 #: the contract says that COMPANY does, is no step before this letter.
 _US = r"(?:COMPANY(?:.s [A-Za-z]+)?|KJO|(?:a|the|some|any|its|one|your) (?:\w+ ){0,2}(?:person|manager|management|engineer|Representative|signatory|team|department|planner|lawyer|people|office|user)|somebody|someone|management|legal)(?: at COMPANY| of COMPANY)?"
-_ORDER = (r"(?:ask|check|confirm|verify|make sure|ensure|settle|decide|choose|agree|do not (?:send|sign|issue|use)|obtain|consult|clarify|see (?:first|whether|if|to it)|find out|look (?:up|whether|first)|get|compare|read|wait|resolve|let|have|call|speak)")
+_ORDER = (r"(?:ask|check|confirm|verify|make sure|ensure|settle|decide|choose|agree|do not (?:send|sign|issue|use)|obtain|consult|clarify|see (?:first|whether|if|to it)|find out|look (?:up|whether|first)|get|compare|read|wait|resolve|call|speak)")
 _DECIDES = re.compile(
     rf"(?:^\W*(?:\d+\W+)?|[.;:!?]\W+|, (?:so|and|then) )(?:(?:please|first|also|then|so|to do first)\W+)*{_ORDER}\b|"
     rf"\b{_US}\s+(?:(?:still|first|then|also)\s+)*(?:must|has to|have to|needs? to|should|ought to|is to|are to)\s+(?:(?:first|still|then|also)\s+)*(?:decide|confirm|settle|choose|make|approve (?!\w+ (?:in|within) \d)|agree|check|verify|say|tell|select|see|read|sign|look|compare|find|ask|give|set|accept|judge|fill)\b|"
@@ -63,6 +63,9 @@ _DECIDES = re.compile(
     r"\bmust (?:still )?approve (?:this|that|it)\b|\bthis (?:letter|reply) must be approved\b|\b(?:please|must|to|and|first|so) check (?:\w+ ){0,4}(?:that|whether|if)\b|"
     r"\b(?:who|whether|question|point|cost|time|date|price|schedule|approval)\b[^.]*\bis (?:still )?open(?=\W*$)|\bstill (?:to be decided|open for COMPANY)\b|"
     r"\bbefore (?:signing|signature|sending|(?:the|this) (?:letter|reply) (?:goes|is (?:signed|sent)|rests)|this goes out)\b", re.IGNORECASE)  # fmt: skip
+#: A step for a later day, or for another letter, holds nothing: "before any order", "before the pass is printed", "letter 12 needs its own reply".
+_ANOTHER_DAY = re.compile(r"\bbefore (?!(?:the|this) (?:letter|reply)\b|this\b|sign|sending|it (?:goes|is s))|\bits own (?:reply|letter|answer)\b", re.IGNORECASE)
+_THIS_LETTER = re.compile(r"\b(?:this|the) (?:letter|reply)\b|\b(?:send|sign|issue) (?:this|it)\b|\bbefore this\b", re.IGNORECASE)
 NO_SOURCE = "These sentences seem to settle cost, time or a permission, and the app saw no source behind them. Look for the clause: "
 _SENT = re.compile(r"\b(?:closed|open|issued|sent|transmitted|delivered)\b", re.IGNORECASE)
 _NOT_SENT = re.compile(r"\b(?:not|to be|yet|unsent|sign|draft\w*|review|cancel\w*|hold|pending|await\w*|approv\w*|intern\w*)\b", re.IGNORECASE)
@@ -328,7 +331,7 @@ def again(said: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
         faults.append(f"{NO_SOURCE}{' / '.join(bare)}")
     if lone := [x for x in said.get("numbers", []) if re.search(rf"(?<![\w.]){re.escape(x)}(?![.,]?\d|\w)", _MARK.sub("", said["letter"]))]:
         faults.append(f"Numbers in the letter that stand on no page the AI opened: {', '.join(lone[:12])}. Check them.")
-    if open_notes := [x for x in said.get("notes") or [] if _DECIDES.search(clean(x))]:
+    if open_notes := [x for x in said.get("notes") or [] if holds(clean(x))]:
         faults.append(f"{NOTE_DECIDES}{' / '.join(clean(x) for x in open_notes)}")
     if said.get("no_list"):
         faults.append("The AI did not list its answers in the form asked for, so the app could not check them. Read each decision before you approve.")
@@ -349,6 +352,11 @@ def again(said: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
     if kept := [ours[n]["reference"] for n in dict.fromkeys(named) if n in ours and not shown_as_sent(ours[n])]:
         faults.append(f"It names a letter of ours that nobody has shown as sent: {', '.join(kept)}.")
     return {**said, "faults": faults, "blanks": list(dict.fromkeys(" ".join(m.group(0).split()) for m in _BLANK.finditer(text)))}
+
+
+def holds(note: str) -> bool:
+    """A sentence of the note names a step for COMPANY before this letter goes."""
+    return any(_DECIDES.search(x) and not (_ANOTHER_DAY.search(x) and not _THIS_LETTER.search(x)) for x in re.split(r"(?<=[.!?;])\s+", note))
 
 
 def _which(numbers: list[int]) -> str:

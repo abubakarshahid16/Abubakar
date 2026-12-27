@@ -123,8 +123,8 @@ def test_company_keeping_its_own_rights_is_no_way_to_a_claim(sentence, said):
 def test_a_note_that_asks_to_check_first_is_named(ai):  # noqa: F811
     ai[1][:] = [_said(notes=["The paper is not held. [S1] Check whether it came later."])]
     assert any(x.startswith(letter_reply_checks.NOTE_DECIDES) for x in _write()["text"]["faults"])
-    assert letter_reply_checks._DECIDES.search("It is old, so check whether it stands.")
-    assert letter_reply_checks._DECIDES.search("Check that no unsent letter already answers this.") and letter_reply_checks._DECIDES.search("Check first in the log whether it went out.") and not letter_reply_checks._DECIDES.search("The check of the log shows that it went out.")
+    assert letter_reply_checks.holds("It is old, so check whether it stands.")
+    assert letter_reply_checks.holds("Check that no unsent letter already answers this.") and letter_reply_checks.holds("Check first in the log whether it went out.") and not letter_reply_checks.holds("The check of the log shows that it went out.")
 
 
 @pytest.mark.parametrize("number,name,line,said", [

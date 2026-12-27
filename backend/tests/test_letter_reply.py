@@ -1292,7 +1292,7 @@ def test_a_right_that_the_second_writing_takes_out_and_a_leave_that_it_gives_are
     ai[1][:] = [_said(f"{one} COMPANY keeps its right to suspend the work. COMPANY welcomes the visit."), json.dumps([_point()]), _said(f"{one} CONTRACTOR may order the valves first. [S1]")]
     text = _write()["text"]
     assert any("took this out, or says it otherwise: COMPANY keeps its right to suspend the work." in f and "visit" not in f for f in text["faults"])
-    assert any("newly allows or promises this, or says it otherwise: CONTRACTOR may order the valves first." in f for f in text["faults"])
+    assert any("newly says this, or says it otherwise: CONTRACTOR may order the valves first." in f for f in text["faults"])
     assert "- COMPANY welcomes the visit." in text["first_letter"]
 
 
@@ -1348,9 +1348,9 @@ def test_a_note_that_asks_for_a_decision_holds(ai):
 @pytest.mark.parametrize(("note", "holds"), [
     ("It is for COMPANY to choose the vendor.", True), ("The vendor is COMPANY's choice.", True), ("A manager has to approve the amount.", True), ("Do not send this before the legal team has seen it.", True),
     ("Verify the date with the planner.", True), ("The date needs the agreement of the manager.", True), ("Someone at COMPANY has to make the choice.", True), ("The bond is old. Make sure that a new one came.", True),
-    ("The contractor should check that the valve is closed.", False), ("CONTRACTOR must confirm the date in its next letter.", False), ("The site team checked that the area is free.", False), ("The clause was decided in the earlier letter.", False)])  # fmt: skip
+    ("The contractor should check that the valve is closed.", False), ("Confirm the address before the pass is printed.", False), ("Check the status before any order.", False), ("Letter 12 needs its own reply; check it then.", True), ("Letter 12 needs its own reply and a decision.", False), ("The records are old, so have them at hand.", False), ("Confirm the date before this letter goes.", True), ("CONTRACTOR must confirm the date in its next letter.", False), ("The site team checked that the area is free.", False), ("The clause was decided in the earlier letter.", False)])  # fmt: skip
 def test_a_note_holds_by_who_has_to_do_it(note, holds):
-    assert bool(letter_reply_checks._DECIDES.search(note)) is holds
+    assert bool(letter_reply_checks.holds(note)) is holds
 
 
 def test_a_permission_that_the_second_writing_adds_holds_the_approval(ai, second):
