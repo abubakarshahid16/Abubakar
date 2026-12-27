@@ -19,6 +19,7 @@ from typing import Any
 #: The openings of the points as the page and the mail show them.
 NUMBER = "Number found on no page: "
 CUT = "Page not read whole: "
+RUN = "About this run: "
 #: The openings of the lines on how the reply was made (`technicalQueryReadable.ts` MADE folds them; the check mail leaves them out).
 PICTURE = "Read from a picture: "
 CONTEXT = "Named, but no authority: "
@@ -52,7 +53,7 @@ def _told(stored: list[str], note: str) -> list[str]:
 
 def _place(number: str) -> re.Pattern[str]:
     """The number itself, never a part of a longer one ("25.5" is not in "125.5", "25.51" or "25.5.1")."""
-    return re.compile(rf"(?<![\d.,]){re.escape(number)}(?!\d|[.,]\d)")
+    return re.compile(rf"(?<!\d)(?<!\d[.,]){re.escape(number)}(?!\d|[.,]\d)")
 
 
 def _numbers(stored: list[str]) -> list[str]:
@@ -98,7 +99,7 @@ def points(draft: dict[str, Any] | None) -> list[str]:
         out.append(f"{NUMBER}the app names the first {_MOST} only. Check the other numbers of the reply too.")
     out += [f"{CUT}{n} answer(s) of the library were too long for the AI, so a page that it asked for may be missing. Have the reply written again."
             for n in _told(stored, KEPT_BACK_NOTE)]  # fmt: skip
-    return [*out, *(m for m in stored if m in (LOOSE_NOTES, HALF, NOT_MADE))]
+    return [*out, *(f"{RUN}{m[0].lower()}{m[1:]}" for m in stored if m in (LOOSE_NOTES, HALF, NOT_MADE))]
 
 
 def made(draft: dict[str, Any] | None) -> list[str]:

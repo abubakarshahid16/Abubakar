@@ -162,14 +162,21 @@ def test_two_titled_fields_large_enough_are_filled():
     assert done["placed"] == "in_form" and "LASTWORD" in _shown(out) and "Item4:" in _shown(out)
 
 
-def test_an_approved_reply_in_a_form_that_hides_words_is_not_passed_on_as_ready(tmp_path, monkeypatch):
+@pytest.mark.parametrize("hidden", [True, False])
+def test_an_approved_reply_in_a_form_that_hides_words_is_not_passed_on_as_ready(tmp_path, monkeypatch, hidden):
     from app import technical_query_check_mail as mail
-    from app import technical_query_hold
+    from app import technical_query_hold, technical_query_records
 
     monkeypatch.setattr(technical_query_hold, "why", lambda _item: None)
+    monkeypatch.setattr(technical_query_records, "for_email", lambda _item: None)
+    monkeypatch.setattr(mail, "passed_on_before", lambda _item: [])
     monkeypatch.setattr(mail, "_name", lambda _item: "TQ-1")
-    cut, whole = _made(tmp_path, _page(ITEM.format(i=1))), {"placed": "appended"}
-    assert "not ready" in mail._approved_subject({}, cut) and "for you to send" in mail._approved_subject({}, whole)
+    looks = [hidden]  # looked at once: a second look could say something else
+    monkeypatch.setattr(R, "cut_off", lambda _made, draw=False: looks.pop())
+    raw, _kind = mail.compose({"drafts": [{"version": 1}]}, {**_made(tmp_path, _page("x")), "approved": True, "filename": "form.pdf"}, to="a@example.org", code="1")
+    said = raw.decode()
+    assert ("Approved, but the form is not ready" in said) is hidden and ("for you to send" in said.split("MIME")[0]) is not hidden
+    assert ("NOT READY" in said) is hidden
 
 
 def test_a_word_form_that_could_not_be_drawn_is_drawn_again_at_the_next_look(tmp_path, monkeypatch):

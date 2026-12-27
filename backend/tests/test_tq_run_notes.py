@@ -41,6 +41,11 @@ def test_a_number_that_left_the_letter_or_is_only_part_of_another_is_not_said(le
     assert N.points(_draft(letter)) == []
 
 
+@pytest.mark.parametrize("letter", ["Use drawing No.777 here.", "Fit it (777), then test.", "Sizes 12,777 and 777.", "It is 777."])
+def test_a_number_beside_a_sign_is_found(letter):
+    assert len(N.points(_draft(letter))) == 1
+
+
 def test_a_number_in_the_notes_for_the_engineer_alone_is_not_said():
     assert N.points(_draft("The clearance is accepted.\n\n**Notes for the engineer (not sent)**\n- It is 777 mm.")) == []
 
