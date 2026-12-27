@@ -3,8 +3,14 @@
 from __future__ import annotations
 
 import sys
+import time
 
 SERVICE = "engineering-document-platform-gmail"
+SECOND_LOOK_SECONDS = 1.0
+
+
+class CredentialMissing(RuntimeError):
+    """This computer's Keychain holds no token for the mailbox: it was removed, or the app's data came here from another Mac."""
 
 
 def _keyring():
@@ -30,8 +36,11 @@ def save_refresh_token(mailbox_id: str, token: str) -> None:
 
 def get_refresh_token(mailbox_id: str) -> str:
     token = _keyring().get_password(SERVICE, mailbox_id)
+    if not token:  # the Mac replaces a token by removing it and adding the new one: a look in between is no missing token
+        time.sleep(SECOND_LOOK_SECONDS)
+        token = _keyring().get_password(SERVICE, mailbox_id)
     if not token:
-        raise RuntimeError("Gmail credential is missing or revoked")
+        raise CredentialMissing("Gmail credential is missing or revoked")
     return token
 
 

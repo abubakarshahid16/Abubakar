@@ -9,6 +9,8 @@ The whole data folder (`backend/data`) is backed up, not the database alone: upl
 | Keep | `python scripts/backup_data.py prune D:\project\Rag_chatbot-backups --keep-daily 7 --keep-monthly 12` | Daily, after the copy |
 | Restore drill | `python scripts/backup_data.py restore <backup folder> D:\project\restore-drill\<date>` | Monthly |
 
+On a Mac that is the server, `scripts/server_keeper.py` does the first three steps every night ([NEW-MACHINE-SETUP.md](../NEW-MACHINE-SETUP.md)).
+
 (Owner decision on #475, 8 Oct: an off-disk copy daily, a restore drill monthly. `E:` stands for whatever the second disk is.)
 
 What each step guarantees, or refuses with `REFUSED: ...` and exit code 1:
