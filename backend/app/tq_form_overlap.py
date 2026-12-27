@@ -5,7 +5,8 @@ are left out. Slanted text (a stamp) is not measured, nor signs such as the line
 
 from __future__ import annotations
 
-from collections import defaultdict
+import unicodedata
+from collections import Counter, defaultdict
 
 from . import pdf_guard
 
@@ -94,6 +95,26 @@ def pages(filled, theirs: set[Pair], most_pages: int) -> list[int]:
         if len(hit) >= LEAST:
             found.append(n + 1)
     return found
+
+
+#: Said first, above everything else about the form.
+CUT_OFF = ("NOT READY: part of the reply cannot be seen on this form, because a box or row of the form has a fixed size. Make it larger in Word, or send "
+           "the reply as a letter.")
+#: Words of the reply that must be missing before that is said: one alone may be a sign the drawing writes in another way.
+_MISSING = 2
+
+
+def _plain(text: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFKC", text).casefold() if c.isalnum())
+
+
+@pdf_guard.guarded
+def cut_off(filled, reply: list[str], most_pages: int) -> bool:
+    """Words of the reply stand on no drawn page: the form's own layout cut them off (audit of 28 Dec 2026: a Word row of a fixed height
+    showed 1 of 12 items, and the file still held all of them). Counted, so a word that the form prints too hides nothing."""
+    drawn = _plain("".join(filled[n].get_text() for n in range(min(filled.page_count, most_pages))))
+    owed = Counter(w for text in reply for part in text.split() if len(w := _plain(part)) > 2)
+    return sum(drawn.count(w) < n for w, n in owed.items()) >= _MISSING
 
 
 def words(found: list[int]) -> str | None:

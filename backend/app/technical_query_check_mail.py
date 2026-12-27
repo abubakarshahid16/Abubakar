@@ -37,7 +37,7 @@ from typing import Any
 
 import httpx
 
-from . import ai_words
+from . import ai_words, technical_query_run_notes
 from . import technical_query_return as R
 from .db import connect
 
@@ -263,7 +263,7 @@ def _notes(draft: dict[str, Any]) -> list[str]:
 _SMALL = frozenset({"cost", "clause", "abbreviation"})
 #: Marks beside the reply that are a step inside the app, no question for the engineer.
 IN_THE_APP = ("The AI suggested this question.", "An engineer changed this question.", "The AI wrote this reply from the sources it found.", "The revision of ", "These sources came from an older search.",
-              "The question names ")  # the question itself stands in the mail
+              "The question names ", *technical_query_run_notes.MADE)  # the question itself stands in the mail
 
 
 def _by_note() -> dict[str, tuple[str, str]]:
@@ -334,6 +334,13 @@ def _decisions(draft: dict[str, Any]) -> list[str]:
     notes = [n for n in _notes(draft) if _DECIDE.search(n) or any(m in n.lower() for m in starts)]
     marks = [_mark(m) for m in A.stored_reply_marks(draft) if m.startswith(_deciding_marks())]
     return notes + marks + [_said(p) for p in technical_query_checked.points(draft) if not set(p["kinds"]) <= _SMALL]
+
+
+def _form_points(made: dict[str, Any]) -> list[str]:
+    """The attached form hides a part of the reply: said first, and never sent as ready."""
+    from .tq_form_overlap import CUT_OFF
+
+    return [CUT_OFF] if made.get("placed") == "in_form" and R.cut_off(made, draw=True) else []
 
 
 def open_points(item: dict[str, Any]) -> tuple[list[str], list[str]]:
@@ -531,6 +538,8 @@ def compose(item: dict[str, Any], made: dict[str, Any], *, to: str, code: str) -
     """The finished message and its kind."""
     passed_on = bool(made.get("approved"))
     points, check = ([], []) if passed_on else open_points(item)
+    if not passed_on:
+        points = [*_form_points(made), *points]
     kind, name = DECIDE if points else READY, _name(item)
     message = EmailMessage()
     message["To"] = to
@@ -751,6 +760,7 @@ def preview(item: dict[str, Any], made: dict[str, Any]) -> dict[str, str]:
     if made.get("approved"):
         return {"subject": _approved_subject(item), "html": _approved_html(item, made), "attachment": R._header(made["filename"], 120)}
     points, check = open_points(item)
+    points = [*_form_points(made), *points]
     kind = DECIDE if points else READY
     return {"subject": f"{'NEEDS YOUR DECISION' if points else 'Please check'}: reply to {_name(item)}", "html": as_html(kind, item, made, points, check), "attachment": R._header(made["filename"], 120)}
 

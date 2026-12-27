@@ -682,6 +682,24 @@ def _well_formed(xml: bytes) -> None:
         raise FormError("the form could not be written as a valid Word file") from exc
 
 
+_ROW_HEIGHT = re.compile(r"<w:trHeight\s[^<>]{0,200}/>")
+
+
+def _rows_that_grow(xml: str, first: Node | None) -> dict[tuple[int, int], str]:
+    """The rows around the answer whose height the form fixes ("exact"), as rows that are at least so high: Word cuts what is longer than a
+    fixed row (audit of 28 Dec 2026: 1 of 12 items was to be seen). {(start, end): the height as it is written now}."""
+    out = {}
+    node = first.parent if first else None
+    while node is not None:
+        if node.kind == "tr":
+            head = min((k.start for k in node.children), default=node.end)
+            for m in _ROW_HEIGHT.finditer(xml, node.open_end, head):
+                if 'w:hRule="exact"' in m.group(0):
+                    out[m.span()] = m.group(0).replace('w:hRule="exact"', 'w:hRule="atLeast"')
+        node = node.parent
+    return out
+
+
 def fill_word(data: bytes, paras: list[Para], draft: bool) -> tuple[bytes, dict[str, Any]]:
     """The contractor's .docx with the reply written in; (new bytes, what was done). Only word/document.xml changes."""
     src = open_word(data)
@@ -697,9 +715,13 @@ def fill_word(data: bytes, paras: list[Para], draft: bool) -> tuple[bytes, dict[
     if chosen:
         new = xml
         empty = [p for p in chosen if not tq_form_boxes.paras_for(p.kind, paras)]
-        for place in sorted((p for p in chosen if p not in empty), key=lambda p: -p.start):
-            words = tq_form_boxes.paras_for(place.kind, paras)
-            new = new[: place.start] + _paras_xml(words, place.model, draft, None, numbered, bool(place.box) and _on_dark(xml, place.box, src)) + "".join(place.keep) + new[place.end :]
+        written = [p for p in chosen if p not in empty]
+        changes = {(p.start, p.end): _paras_xml(tq_form_boxes.paras_for(p.kind, paras), p.model, draft, None, numbered, bool(p.box) and _on_dark(xml, p.box, src))
+                   + "".join(p.keep) for p in written}  # fmt: skip
+        for p in written:
+            changes |= _rows_that_grow(xml, p.box)
+        for start, end in sorted(changes, reverse=True):
+            new = new[:start] + changes[start, end] + new[end:]
         done = {"placed": "in_form", "where": "the contractor's Word form, " + " and ".join(p.where for p in chosen if p not in empty),
                 "left_empty": [_part_name(p.kind) for p in empty]}
     else:
@@ -757,13 +779,51 @@ def _html_paras(paras: list[Para], draft: bool, heading: str | None, size: float
     return f"<div style='font-family:sans-serif;font-size:{size}pt;line-height:1.25;color:#000000'>{''.join(parts)}</div>"
 
 
-def _fill_widget(w, paras: list[Para]) -> None:
+#: The type sizes the answer is tried in on the form itself, the largest first.
+_SIZES = (10, 9, 8, MIN_PT)
+#: Why the reply stands on added pages although the form has a field for it.
+FIELD_TOO_SMALL = "the form's own field cannot show the whole reply"
+
+
+def _seen_in(page, rect) -> str:
+    """The letters and signs that stand wholly inside this part of the drawn page, in reading order."""
+    return "".join(w[4] for w in page.get_text("words", sort=False) if rect.y0 - 1 <= w[1] and w[3] <= rect.y1 + 0.5 and rect.x0 - 1 <= w[0] and w[2] <= rect.x1 + 1)
+
+
+@pdf_guard.guarded
+def _field_size(doc, number: int, xref: int, paras: list[Para]) -> float | None:
+    """The type size in which the field shows every word of the reply; None when it shows only a part (audit of 28 Dec 2026: 3 of 12 items
+    stood in a field, the rest was in the file and on no page). Tried on a copy and looked at as drawn, with a little room to spare: another
+    program sets its lines a little wider."""
+    import pymupdf
+
+    words = "".join("".join(p.text() for p in paras).split())
+    probe = pymupdf.open(stream=doc.tobytes(), filetype="pdf")
+    try:
+        page = probe[number]
+        w = next((x for x in page.widgets() or [] if x.xref == xref), None)
+        if w is None or 0 < (w.text_maxlen or 0) < len("\n".join(p.text() for p in paras)):
+            return None
+        for size in _SIZES:
+            _fill_widget(w, paras, size)
+            inside = [x for x in page.get_text("words") if pymupdf.Rect(x[:4]).intersects(w.rect)]
+            low = max((x[3] for x in inside), default=w.rect.y1)
+            lines = len({round(x[1]) for x in inside})
+            room = w.rect.y1 - low
+            if words in _seen_in(page, w.rect) and (lines < 4 or room >= 0.05 * (low - w.rect.y0)):
+                return size
+        return None
+    finally:
+        probe.close()
+
+
+def _fill_widget(w, paras: list[Para], size: float) -> None:
     """The reply into a fillable text field: the same words before and after approval (the draft mark is on the page, not in the
-    field), so the engineer approves the layout that is sent."""
+    field), so the engineer approves the layout that is sent. `size`: from `_field_size`, never left to the program that opens the form."""
     import pymupdf
 
     w.field_flags |= pymupdf.PDF_TX_FIELD_IS_MULTILINE
-    w.text_fontsize = 0
+    w.text_fontsize = size
     w.text_color = (0, 0, 0)  # the form's field may be set to white letters
     if w.fill_color and len(w.fill_color) in (1, 3) and sum(w.fill_color) / len(w.fill_color) < 0.6:
         w.fill_color = (1, 1, 1)
@@ -785,15 +845,19 @@ def _reply_fields(doc) -> list[tuple[Any, Any]]:
 
 
 def _pdf_field(doc, paras: list[Para]):
-    """The one empty text field NAMED as a reply label, filled; None when there is not exactly one."""
+    """The one empty text field NAMED as a reply label, filled; None when there is not exactly one, or when it cannot show the whole
+    reply: (what was done, how many such fields, why not)."""
     hits = _reply_fields(doc)
     if len(hits) != 1:
-        return None, len(hits)
+        return None, len(hits), "the form has more than one fillable answer field, so none was guessed" if hits else None
     page, w = hits[0]
     number = page.number
-    _fill_widget(w, paras)
+    size = _field_size(doc, number, w.xref, paras)
+    if size is None:
+        return None, 1, FIELD_TOO_SMALL
+    _fill_widget(w, paras, size)
     return {"placed": "in_form", "where": f"the form field '{_short(w.field_label or w.field_name)}' on page {number + 1} of the "
-            "contractor's PDF", "page": number + 1}, 1
+            "contractor's PDF", "page": number + 1}, 1, None
 
 
 def _field_at_label(page, label):
@@ -1123,6 +1187,8 @@ def _into_boxes(data: bytes, paras: list[Para]) -> tuple[Any, dict[str, Any] | N
             return None, None, None
         try:
             pages = tq_form_boxes.write(filled, chosen, parts)
+        except tq_form_boxes.FieldTooSmall:
+            return None, None, FIELD_TOO_SMALL
         except ValueError:
             pages = None
         if pages is None or not tq_form_boxes.nothing_lost(form, filled, written, [p for b in written for p in parts[b.kind]]):
@@ -1172,8 +1238,7 @@ def _fill_pdf_here(data: bytes, paras: list[Para], draft: bool) -> tuple[bytes, 
         try:
             before = Counter() if draft else _pdf_names(doc)
             first_new = 0
-            done, fields = _pdf_field(doc, paras)
-            why = "the form has more than one fillable answer field, so none was guessed" if fields > 1 else None
+            done, _fields, why = _pdf_field(doc, paras)
             if done is None and not why:
                 filled, done, why = _into_boxes(data, paras)
                 if filled is not None:
@@ -1186,9 +1251,13 @@ def _fill_pdf_here(data: bytes, paras: list[Para], draft: bool) -> tuple[bytes, 
                     page = doc[number]
                     near = _field_at_label(page, rect)
                     if len(near) == 1 and not str(near[0].field_value or "").strip():
-                        _fill_widget(near[0], paras)
-                        done = {"placed": "in_form", "where": f"the contractor's PDF, page {number + 1}, the form field under "
-                                f"'{_short(text)}'", "page": number + 1}
+                        size = _field_size(doc, number, near[0].xref, paras)
+                        if size is None:
+                            why = FIELD_TOO_SMALL
+                        else:
+                            _fill_widget(near[0], paras, size)
+                            done = {"placed": "in_form", "where": f"the contractor's PDF, page {number + 1}, the form field under "
+                                    f"'{_short(text)}'", "page": number + 1}
                     elif near:
                         why = "the answer place on the form is a form field that is already filled or not alone"
                     else:
@@ -1196,7 +1265,7 @@ def _fill_pdf_here(data: bytes, paras: list[Para], draft: bool) -> tuple[bytes, 
                         if area is not None and _dark_page(page, area):
                             why = "the answer space on the form is dark, so the words could not be read there"
                         elif area is not None:
-                            for size in (10, 9, 8, MIN_PT):
+                            for size in _SIZES:
                                 probe = pymupdf.open()
                                 trial = probe.new_page(width=page.rect.width, height=page.rect.height)
                                 spare, _scale = trial.insert_htmlbox(area, _html_paras(paras, False, None, size), scale_low=1)
@@ -1341,7 +1410,7 @@ def _safe_stem(name: str) -> str:
 
 
 #: Part of a made file's name: raised when the writing changes, so a file made by an older version is never handed out again.
-_WRITER = "clean-1"
+_WRITER = "clean-2"
 
 #: The decisions that settle a reply version: the latest of them says whether the latest reply is approved.
 _SETTLING = {"approve", "request_changes", "reject"}
@@ -1470,7 +1539,9 @@ def sentence(result: dict[str, Any]) -> str:
     if result["kind"] == "letter":
         return f"The contractor's form could not be used: {result['fallback']}. This is the app's own reply letter instead."
     if result["placed"] == "in_form":
-        line = f"Written into: {result['where']}."
+        from .tq_form_overlap import CUT_OFF
+
+        line = f"{f'{CUT_OFF} ' if result.get('path') and cut_off(result) else ''}Written into: {result['where']}."
     else:
         line = f"Added at {result['where']}: {result['why_appended']}. Nothing on the form was changed."
     if result.get("left_empty"):
@@ -1594,13 +1665,14 @@ def _pdf_pages_here(data: bytes) -> tuple[list[str], int]:
     return pages, total
 
 
-def _overlap(filled: bytes, own: bytes = b"") -> list[int]:
-    """The pages on which words lie over words (`tq_form_overlap`), measured in the PDF worker; `own`: the contractor's PDF as it came."""
-    reply, _body = _in_worker({"op": "overlap", "own": len(own)}, own + filled)
+def _overlap(filled: bytes, own: bytes = b"", reply_words: list[str] | None = None) -> tuple[list[int], bool]:
+    """(the pages on which words lie over words, whether words of the reply stand on no page) (`tq_form_overlap`), measured in the PDF worker;
+    `own`: the contractor's PDF as it came."""
+    reply, _body = _in_worker({"op": "overlap", "own": len(own), "reply": reply_words or []}, own + filled)
     found = reply.get("overlap")
     if not isinstance(found, list) or not all(isinstance(n, int) for n in found):
         raise FormError(PDF_NOT_SAFE)
-    return found
+    return found, bool(reply.get("cut"))
 
 
 def _word_to_pdf(data: bytes) -> bytes | None:
@@ -1653,8 +1725,34 @@ def _word_text_html(data: bytes) -> str:
 
 
 #: Counted up when the pages of the same file are drawn another way (2: the header's logo stays off the number; 4: a label
-#: of the header stays off the reply; 5: words over words are named).
-DRAWN_AS = 5
+#: of the header stays off the reply; 5: words over words are named; 6: a reply cut off by the form is named).
+DRAWN_AS = 6
+
+
+def _view_cache(result: dict[str, Any], data: bytes) -> Path:
+    path = Path(result["path"])
+    stamp = hashlib.sha256(data + bytes([bool(result.get("approved")), DRAWN_AS])).hexdigest()[:16]
+    return path.with_suffix(f"{path.suffix}.{stamp}.view.json")
+
+
+def _kept_view(cache: Path) -> dict[str, Any] | None:
+    if cache.is_file():
+        try:
+            return json.loads(cache.read_text())
+        except ValueError:  # a damaged cache is drawn again and written over
+            log.info("technical query: returned document view cache unreadable; drawn again")
+    return None
+
+
+def cut_off(result: dict[str, Any], *, draw: bool = False) -> bool:
+    """The form's own layout hides a part of the reply, as its drawn pages showed. `draw`: draw them now when nobody looked yet (a Word form
+    takes seconds); else only what is known already."""
+    try:
+        seen = _view(result) if draw else _kept_view(_view_cache(result, Path(result["path"]).read_bytes()))
+    except Exception as exc:  # noqa: BLE001 - it only adds a sentence: the form is shown and sent for checking all the same
+        log.info("technical query: whether the form hides words was not measured (%s)", type(exc).__name__)
+        return False
+    return bool((seen or {}).get("cut"))
 
 
 def view(result: dict[str, Any]) -> dict[str, Any]:
@@ -1668,13 +1766,9 @@ def _view(result: dict[str, Any]) -> dict[str, Any]:
 
     path = Path(result["path"])
     data = path.read_bytes()
-    stamp = hashlib.sha256(data + bytes([bool(result.get("approved")), DRAWN_AS])).hexdigest()[:16]
-    cache = path.with_suffix(f"{path.suffix}.{stamp}.view.json")
-    if cache.is_file():
-        try:
-            return json.loads(cache.read_text())
-        except ValueError:  # a damaged cache is drawn again below and written over
-            log.info("technical query: returned document view cache unreadable; drawn again")
+    cache = _view_cache(result, data)
+    if (kept := _kept_view(cache)) is not None:
+        return kept
     shown: dict[str, Any] = {"pages": [], "total_pages": 0, "html": None, "note": None}
     pdf = data if path.suffix == ".pdf" else _word_to_pdf(data)
     if pdf is not None:
@@ -1692,11 +1786,14 @@ def _view(result: dict[str, Any]) -> dict[str, Any]:
             shown["note"] = f"The first {len(shown['pages'])} of {shown['total_pages']} pages are shown. The download holds them all."
         try:
             own = _stored_bytes(result["document_id"]) if path.suffix == ".pdf" and result.get("document_id") else None
-            shown["overlap"] = _overlap(pdf, own or b"")
+            # without the reply's own two headings: a form with a box for each part prints its own
+            parts = tq_form_boxes.split_parts(result.get("paras") or []) if result.get("placed") == "in_form" else {}
+            words = [p.text() for part in parts.values() for p in part]
+            shown["overlap"], shown["cut"] = _overlap(pdf, own or b"", words)
         except Exception as exc:  # noqa: BLE001 - it only adds a sentence: the pages are shown all the same
             log.info("technical query: words over words not measured (%s)", type(exc).__name__)
             return shown  # not kept: the next look measures again
-        shown["note"] = " ".join(x for x in (tq_form_overlap.words(shown["overlap"]), shown["note"]) if x) or None
+        shown["note"] = " ".join(x for x in (tq_form_overlap.CUT_OFF if shown["cut"] else None, tq_form_overlap.words(shown["overlap"]), shown["note"]) if x) or None
     else:
         shown["html"] = _word_text_html(data)
         shown["note"] = "This computer cannot draw the Word pages, so only the words are shown. Download the file to see the layout."
