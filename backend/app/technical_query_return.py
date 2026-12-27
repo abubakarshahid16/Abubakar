@@ -1066,14 +1066,18 @@ def _draft_band(page) -> Any:
 
 
 def _draft_mark(doc, first_added: int | None) -> str:
-    """The red draft line on page 1 in a free band; else in the top margin of the first added page (outside its text area); else on
+    """The red draft line in a free band of page 1 or of the next page that has one; else in the top margin of the first added page (outside its text area); else on
     a short added last page. Says where, for the screen."""
     import pymupdf
 
     line = f"<p style='font-family:sans-serif;font-size:8pt;font-weight:bold;color:#B91C1C'>{_xml_text(draft_top())}</p>"
-    band = _draft_band(doc[0])
-    if band is not None and doc[0].insert_htmlbox(band, line)[0] >= 0:
-        return "page 1"
+    # 78 filled forms had an empty page more, for this line alone, though a later page had room for it (27 Dec 2026)
+    for page in doc if first_added is None else (doc[0],):
+        if page.number and (page.rotation or next(page.annots() or iter(()), None) is not None):
+            continue  # a turned page counts its places otherwise, and a stamp on it is no print the band knows of
+        band = _draft_band(page)
+        if band is not None and page.insert_htmlbox(band, line)[0] >= 0:
+            return f"page {page.number + 1}"
     if first_added is not None:
         page = doc[first_added]
         page.insert_htmlbox(pymupdf.Rect(56, 20, page.rect.width - 56, 50), line)
@@ -1639,8 +1643,9 @@ def _word_text_html(data: bytes) -> str:
     return "".join(parts)
 
 
-#: Counted up when the pages of the same file are drawn another way (2: the header's logo stays off the number).
-DRAWN_AS = 3
+#: Counted up when the pages of the same file are drawn another way (2: the header's logo stays off the number; 4: a label
+#: of the header stays off the reply).
+DRAWN_AS = 4
 
 
 def view(result: dict[str, Any]) -> dict[str, Any]:

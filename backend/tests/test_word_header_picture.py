@@ -90,3 +90,33 @@ def test_only_such_a_cell_is_put_right_and_nothing_else_of_the_file():
 def test_a_header_that_cannot_be_read_is_drawn_as_it_is():
     for bad in (b"no zip", _docx("<w:hdr anchor vAlign"), _docx('<!DOCTYPE x [<!ENTITY a "b">]>' + _header(TALL).split("?>", 1)[1])):
         assert H.for_converter(bad) is bad
+
+
+def _label(place="page") -> str:
+    wps = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape"
+    return (f'<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="2" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/>'
+            f'<wp:positionH relativeFrom="page"><wp:align>left</wp:align></wp:positionH><wp:positionV relativeFrom="{place}"><wp:align>top</wp:align></wp:positionV><wp:extent cx="1170305" cy="400000"/><wp:wrapNone/>'
+            f'<wp:docPr id="7" name="label"/><a:graphic><a:graphicData uri="{wps}"><wps:wsp xmlns:wps="{wps}"><wps:cNvSpPr txBox="1"/><wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1170305" cy="400000"/></a:xfrm>'
+            '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></wps:spPr><wps:txbx><w:txbxContent><w:p><w:r><w:t>Inventedlabel</w:t></w:r></w:p></w:txbxContent></wps:txbx><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>')  # fmt: skip
+
+
+def _with_label(label: str) -> str:
+    return _header(100_000).replace("<w:r><w:t>Code:", f"{label}<w:r><w:t>Code:", 1)
+
+
+def test_a_label_placed_on_the_page_hangs_outside_the_headers_table():
+    """Owner's picture, 27 Dec 2026: the label of the contractor's file lay over the first lines of the reply."""
+    made = H._header(_with_label(_label()).encode()).decode()
+    assert made.count("Inventedlabel") == 1 and made.index("</w:tbl>") < made.index("Inventedlabel") and "INVENTED-CFC-00901" in made
+    assert H._header(made.encode()) is None  # once is enough
+    assert H._header(_with_label(_label("paragraph")).encode()) is None  # its place is counted from the cell: it stays there
+    assert H._header(_with_label(_label()).replace("</w:tbl><w:p/>", "</w:tbl>").encode()) is None  # no paragraph of its own to hang in
+    assert H._header(_with_label(_label()).replace("</w:tbl><w:p/>", "</w:tbl><w:p><w:pPr><w:rPr><w:vanish/></w:rPr></w:pPr></w:p>").encode()) is None  # it is hidden
+
+
+@pytest.mark.skipif(shutil.which("soffice") is None, reason="needs LibreOffice")
+def test_the_label_is_drawn_at_the_top_of_the_page_and_the_download_stays():
+    data = _docx(_with_label(_label()))
+    with fitz.open(stream=R._word_to_pdf(data), filetype="pdf") as pdf:
+        assert len(pdf) == 1 and pdf[0].search_for("Inventedlabel")[0].y1 < 40 and pdf[0].search_for("INVENTED-CFC-00901")
+    assert H.for_converter(data) != data and zipfile.ZipFile(io.BytesIO(data)).read("word/header1.xml") == _with_label(_label()).encode()

@@ -994,3 +994,48 @@ def test_a_reply_that_may_not_be_written_over_is_said_before_the_ai_starts(libra
 ])  # fmt: skip
 def test_a_reply_that_was_sent_back_may_be_written_again(item):
     assert technical_query_auto.keeps_its_reply(item) is None
+
+
+def test_a_page_with_words_of_its_own_also_gives_what_only_the_picture_reading_saw():
+    # ECC check of 27 Dec 2026: on a drawing the session got the stamps and never heard of the words the search had found there
+    from app import library_reader as L
+
+    stamps = "Issued for design. Checked by the invented office. Sheet 1 of 2, revision B, not to scale."
+    page = f"{stamps} Pit level 2, gap 40, pump P-101A east. Weld notes: zone A, 40 m long, see the comments. Set at -5."
+    more = "\n".join(("PIT 7 DEPTH 3.2 m", "PIT LEVEL \u2212 2", "GAP \u2265 40", "GAP >= 40", "PUMP P-101B", "PUMP WEST", "ZONE C", "GAP 40 mm", "WELD NOT PERMITTED"))
+    assert L._also_seen(page, f"{page}\n{more}\nSheet 1 of 2") == f"{L.ALSO_SEEN}\n{more}" and L._page_words(page, more) == page
+    for known in ("sheet 1 OF 2\nIssued for design", "set at \u22125", " . ", None, ""):
+        assert L._also_seen(page, known) == ""
+    assert L._also_seen("", "PIT 7") == "" and L.own_words(f"one\n{L.ALSO_SEEN}\nAttachments: N0ne\n===== page 2 =====\ntwo\n{L.ALSO_SEEN}\nx") == "one\n\n===== page 2 =====\ntwo\n"
+    assert L._page_words("", "PIT 7") == f"{L.RECOGNISED}\nPIT 7" and L._page_words(None, None) == L.NO_TEXT
+
+
+def test_a_long_list_of_pages_can_be_read_to_its_end(library):
+    from app import library_reader as L
+
+    with db.connect() as conn:
+        conn.executemany("INSERT INTO pages (document_id, page_no, text, char_count, batch_no) VALUES ('spec', ?, 'an invented flange note', 23, 0)", [(n,) for n in range(501, 513)])
+    reader = L.Reader({"spec"})
+    first, second = reader.find_words("invented flange", limit=5), reader.find_words("invented flange", limit=10, skip=5)
+    assert "12 page(s) have these words, the first 5 (go on with skip=5," in first and "page 505 |" in first and "page 506 |" not in first
+    assert "page 505 |" not in second and "page 506 |" in second and "page 512 |" in second and "numbers 6 to 12:" in second and "go on" not in second
+    assert "none after number 40" in reader.find_words("flange", skip=40)
+    assert all("page 501 |" in reader.find_words("invented flange", limit=3, skip=n) for n in (-5, 0.5, "0", "x", None))
+    with db.connect() as conn:  # long names: what does not fit comes with the next look, nothing is cut away
+        conn.execute("UPDATE documents SET display_name = ? WHERE id = 'spec'", ("invented " * 900,))
+    reader = L.Reader({"spec"})
+    seen, skip = "", 0
+    while (said_now := reader.find_words("invented flange", limit=100, skip=skip)) and "go on with skip=" in said_now:
+        assert len(said_now) < L.ANSWER_CHARS
+        seen, skip = seen + said_now, int(said_now.split("go on with skip=")[1].split(",")[0])
+    assert skip and all(f"page {n} |" in seen + said_now for n in range(501, 513))
+
+
+def test_the_querys_own_form_is_read_without_what_only_the_picture_reading_saw(library):
+    from app import library_reader as L
+
+    with db.connect() as conn:
+        conn.execute("UPDATE pages SET text = ? WHERE document_id = 'spec' AND page_no = 1", ("COMPANY EVALUATION of the invented lid, still empty. " * 3,))
+        conn.execute("DELETE FROM page_ocr WHERE document_id = 'spec'")
+        conn.execute("INSERT INTO page_ocr(document_id, page_no, text, char_count, engine, model, dpi, box_count, seconds, recognised_at, batch_no) VALUES ('spec', 1, 'The purple lid.', 9, 'x', 'x', 300, 1, 1, '2026-01-01', 1)")
+    assert "purple" in L.Reader({"spec"}).read_pages("spec", 1) and "purple" not in L.Reader({"spec"}, bare={"spec"}).read_pages("spec", 1)
