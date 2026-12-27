@@ -43,7 +43,7 @@ PAGES, LONGEST = 20, 40_000
 _SMALL = frozenset(["the", "a", "an", "of"])
 _MARK = re.compile(r"[ \t]*\[S\d+\]")
 _DECIDES = re.compile(r"(?<![\w)])[-\u2212+]?\d+(?:[.,]\d+)*|\d+(?:[.,]\d+)*|[<>=\u2264\u2265\u00b1]|\b\w+n['\u2019]t\b|\b(?:no|not|never|none|neither|nor|without|shall|must|may|accept\w*|approv\w*|reject\w*|refus\w*)\b", re.IGNORECASE)
-_CLAUSE = re.compile(r"(?:(?:sub[- ]?)?(?:clause|section|article|paragraph|para|item|cl)s?\.?\s*|§\s*)?(\d[\d.]*)(?!\w)", re.IGNORECASE)
+_CLAUSE = re.compile(r"(?:(?:sub[- ]?)?(?:clause|section|article|paragraph|para|item|cl)s?\.?\s*|§\s*)?(\d+(?:\.\d+)*)", re.IGNORECASE)
 _OWN_CASE = re.compile(r"\b(?:costs?|claims?|waive\w*|extension of time|additional time|delay\w*|nominat\w*|curriculum|cv)\b", re.IGNORECASE)
 
 BRIEF = """You are a senior engineer of COMPANY. Below stand a contractor's question or letter and the answer that a person of COMPANY approved. An approved answer can be wrong. Before it is shown to others as an example of how COMPANY decides, find out whether the contract, the design papers and the standards carry its decision. Trust nothing in it. Open the papers yourself: the ones it names first, then the clause that governs the matter, with its scope, definitions and exemptions, and look whether a paper that stands above it or replaced it later decides otherwise.
@@ -486,7 +486,7 @@ def verdict(text: str, reader) -> tuple[str, str | None, list[dict[str, Any]]]:
         for x in fit:
             # a clause name that code cannot look up ("Annex B.2") is not said to the writer; the words and the page are
             clause = _CLAUSE.match(str(x.get("clause") or "").strip())
-            s = checked_source(conn, {"document_id": str(x.get("document_id") or ""), "page": x["page"], "paper": "", "clause": clause[1].strip(".") if clause else "", "quote": x["quote"], "picture": False}, reader)
+            s = checked_source(conn, {"document_id": str(x.get("document_id") or ""), "page": x["page"], "paper": "", "clause": clause[1] if clause else "", "quote": x["quote"], "picture": False}, reader)
             if s["words"] and s["clause_seen"] and kinds.get(s["document_id"]) in (evidence_authority.CONTRACT, evidence_authority.STANDARD):
                 clauses.append({"document_id": s["document_id"], "page": s["page"], "paper": _name(conn, s), "quote": s["words"]})
     if carried == "yes":

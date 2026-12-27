@@ -66,11 +66,11 @@ def numbers_in(text: str) -> frozenset[str]:
 
 
 #: "XYZ-AB-L-0014-31", "LTR-14", "letter no. 14", "letters 8 and 14": whoever wrote it, for a guard that would rather leave an example out.
-_LETTERS = re.compile(r"(?<![^\W\d_])(?:L|LTR|letter)s?[\W_]{0,3}(?:(?:no|nr|num|number|ref|reference)s?[\W_]{0,3})?(\d+(?:\s?(?:,|and|&|/|to|or)\s?(?:and\s)?\d+)*)", re.IGNORECASE)
+_LETTERS = re.compile(r"(?<![^\W\d_])(?:L|LTR|letter)s?[\W_]{0,3}(?:(?:no|nr|num|number|ref|reference)s?[\W_]{0,3}){0,2}(\d+(?:-\d{2}(?!\d))?(?:\s?(?:,|and|&|/|to|or)\s?(?:and\s)?\d+(?:-\d{2}(?!\d))?)*)", re.IGNORECASE)
 
 
 def letters_in(text: str) -> frozenset[int]:
-    return frozenset(int(n) for m in _LETTERS.finditer(text) for n in re.findall(r"\d+", m[1]))
+    return frozenset(int(n) for m in _LETTERS.finditer(text) for n in re.findall(r"\d+", re.sub(r"-\d{2}(?!\d)", "", m[1])))  # without the year
 
 
 def _once(pairs: list[tuple[str, Any]]) -> dict[str, Any]:

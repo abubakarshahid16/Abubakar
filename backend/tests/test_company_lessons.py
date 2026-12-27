@@ -226,7 +226,7 @@ def test_a_reply_that_names_a_test_question_or_the_writers_own_teaches_nothing_t
     assert found["name"] == "CFC-502" and given()[1] == {"CFC-502"} and given(own="CFC-503")[1] == frozenset()
 
 
-@pytest.mark.parametrize("clause", ["99.9", "Clause 99.9", "Sub-Clause 99.9 (a)"])
+@pytest.mark.parametrize("clause", ["99.9", "Clause 99.9", "Sub-Clause 99.9 (a)", "99.9a", "7.99b"])
 def test_a_clause_number_that_is_not_there_is_for_a_person(monkeypatch, clause):
     query()
     monkeypatch.setattr(claude_session, "run", lambda *a, **k: claude_session.Answer(text=json.dumps({"carried": "yes", "why": "x", "clauses": [{"document_id": "spec", "page": 1, "clause": clause, "quote": QUOTE}]}), ended=claude_session.FINISHED, model="claude-x"))
@@ -241,7 +241,7 @@ def test_a_clause_name_the_app_cannot_look_up_is_not_said(monkeypatch):
 
 def test_a_letters_own_number_is_known_however_it_is_written():
     own = frozenset({"XYZ-AB-PKG9-L-14-31"})
-    assert all(W._speaks_of(t, own) for t in ("See XYZ-AB-PKG9-L-0014.", "See LTR-14", "our letter no. 0014", "letters 3, 14")) and not W._speaks_of("L-141. The 14 mm, level 14, CFC-14", own)
+    assert all(W._speaks_of(t, own) for t in ("See XYZ-AB-PKG9-L-0014.", "See LTR-14", "our letter no. 0014", "letters 3, 14", "our letter ref. no. 0014", "letters 0005-31 and 0014-31")) and not W._speaks_of("L-141. The 14 mm, level 14, CFC-14, L-0005-14", own)
 
 
 def test_the_earlier_decisions_keep_most_places():
