@@ -540,3 +540,28 @@ def test_a_position_without_a_source_goes_back():
     assert D._unsourced(letter) == ["COMPANY accepts the single pit."] and D._unsourced("no letter") == []
     assert D._unsourced(letter.replace("seal [S1].", "seal. [S1]")) == ["COMPANY accepts the single pit."]
     assert D._gone(letter, letter.replace("COMPANY accepts the single pit. ", "")) == [f"{R.REMOVED}COMPANY accepts the single pit."] and D._gone(letter, letter.replace("pit.", "pit [S1].")) == []
+
+
+def _unsafe(better: str) -> dict:
+    return {"effect": "unsafe", "better": better, "decision": "D1"}
+
+
+def test_a_figure_that_stands_in_the_letter_in_another_form_is_there():
+    for point, said in (("A rail to clause 7.1.9", "Provide a rail to clause 7.1.9."), ("A tank of 1500 litres", "A tank of 1,500 litres."),
+                          ("A gap of 1.5 m", "A gap of 1.50 m."), ("Test it 3 times", "Test it three times.")):  # fmt: skip
+        assert R.not_there(_unsafe(point), said) == ""
+    assert "7.1.9" in R.not_there(_unsafe("A rail to clause 7.1.9"), "Provide a rail to clause 7.1.")
+
+
+def test_the_same_words_on_two_decisions_tell_both_changes():
+    points = [{"effect": "same", "better": "x", "decision": d} for d in ("D1", "D2", "D1")]
+    changed = {"d1": "Q. Before: 3. Now: 9 bar. End.", "d2": "Q. Before: 3. Now: 5 bar. End."}
+    out = R.joined([(o, "One line") for o in points], changed, "")
+    assert "9 bar" in out["One line"] and "5 bar" in out["One line"] and not changed
+
+
+def test_a_direction_lost_or_added_turns_an_answer():
+    for a, b in (("shall fail closed", "shall fail open or closed"), ("a minimum gap of 3 m", "a gap of 3 m"), ("valves upstream and downstream of it", "valves upstream of it"),
+                 ("vent outside the building", "vent at the building"), ("carbon steel pipe", "stainless steel pipe")):  # fmt: skip
+        assert R._turns(a, b), (a, b)
+    assert not R._turns("each valve is tested", "the valve is tested")

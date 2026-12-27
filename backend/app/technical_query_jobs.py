@@ -409,7 +409,7 @@ def _loop() -> None:
             log.warning("technical query job: no thread for it now (%s)", type(exc).__name__)
             with _lock:
                 taken.discard(nxt)
-            _wake.wait(15)
+            _stop.wait(15)
 
 
 def start() -> None:

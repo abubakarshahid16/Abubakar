@@ -616,7 +616,7 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
              *R.after_mending(decisions, after), *left_out(after)]  # fmt: skip
     agreed = {c["line"] for c in chosen["kept"] if c["decision"] in settled} if chosen else set()
     new = replace(new, text=text, seconds=letter.seconds + new.seconds, kept_back=answer.kept_back + new.kept_back)
-    return new, [*R.notes(still), *R.notes([whole_lines.get(x, x) for x in lines if x not in agreed], again=True), *R.notes([x for x in lines if x in agreed]), *R.notes([R.REWRITTEN]), *beside], sources, named  # nobody reads the second letter again: it always holds
+    return new, [*R.notes(still), *R.notes([whole_lines.get(x, x) for x in lines if x not in agreed], again=True), *R.notes([whole_lines.get(x, x) for x in lines if x in agreed]), *R.notes([R.REWRITTEN]), *beside], sources, named  # nobody reads the second letter again: it always holds
 
 
 def _chosen(matter: str, decisions, points, told: list[str], reader, proven, *, run, stop, heard) -> tuple[dict[str, Any] | None, float]:

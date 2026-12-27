@@ -81,14 +81,16 @@ UNSOURCED = "this sentence of the letter gives COMPANY's position and names no s
 REMOVED = "this sentence of the first letter gave COMPANY's position without a source, and the second letter no longer has it. See whether the letter still says what is needed. Sentence: "
 LEFT = "this order of the first letter names a page and was not found again in the second letter. See whether the contractor still needs it. Sentence: "
 NOW = " The second letter now answers: "
-NOT_THERE = " THIS IS NOT IN THE LETTER"
+NOT_THERE = " THIS WAS NOT FOUND IN THE LETTER"
 CHANGED = "the second letter answers this question otherwise or in other words than the first one. Read the page before you approve. Question: {question}. Before: {mine}. Now: {now}.{more}"
 NEW = "the second letter decides a question that the list of the first one does not show. Read the page before you approve. Question: {question}. Answer: {now}.{more}"
 SAFETY, LESS = " It is a matter of safety.", " It asks less of the contractor."
 OTHER, COST = " A figure, a yes or no, or a direction in it is not the same as before.", " It is about cost or time."
 #: How the ground of a page begins (`technical_query_chooser`).
 READ = " A fresh AI reader "
-_WAYS = re.compile(r"\b(contractor|company|vendor|include|exclude|approve|decline|prohibit|manual|automatic|carbon|stainless|one|two|three|four|five|six|half|double|single|all|each|open|close|above|below|before|after|upstream|downstream|inlet|outlet|inside|outside|maximum|minimum|most|least|accept|allow|permit|require|optional|only)(?:s|d|ed|ted)?\b")
+_WAYS = re.compile(r"\b(open|close|above|below|before|after|upstream|downstream|inlet|outlet|inside|outside|maximum|minimum|most|least|accept|allow|permit|require|optional|only|exclude|prohibit|decline)(?:s|d|ed)?\b")
+#: Words that turn an answer when one takes the place of another; one of them only added or dropped is another wording.
+_SWAPS = re.compile(r"\b(contractor|company|vendor|include|approve|manual|automatic|carbon|stainless|one|two|three|four|five|six|half|double|single|all|each)(?:s|d|ed)?\b")
 _COSTS = re.compile(r"\b(?:costs?|price|pay(?:s|ment)?|claim|time|schedule|delay)\b", re.IGNORECASE)
 DROPPED = "a second letter was written after the second reading and is not used, because it was not whole, or asked less on a matter of safety, or could not be compared there. See whether an open point is right: then ask for the reply again with a remark."
 CUT = "{n} more point(s) of the second reader could not be read or are not shown here. Ask for the reply again, or compare the decisions with their pages."
@@ -365,9 +367,11 @@ def weighs(note: str) -> bool:
 
 def _turns(a: str, b: str) -> bool:
     """Another figure, another number of "no", or another direction ("fail open" and "fail closed")."""
-    one, two = (set(_WAYS.findall(_plain(x, whole=True).casefold())) for x in (a, b))
-    swapped = (one - two and two - one) or (one ^ two) & {"only", "optional", "exclude", "prohibit", "decline"}
-    return sense(_plain(a, whole=True)) != sense(_plain(b, whole=True)) or bool(swapped)
+    a, b = _plain(a, whole=True), _plain(b, whole=True)
+    if sense(a) != sense(b) or set(_WAYS.findall(a.casefold())) != set(_WAYS.findall(b.casefold())):
+        return True
+    one, two = set(_SWAPS.findall(a.casefold())), set(_SWAPS.findall(b.casefold()))
+    return bool(one - two and two - one)
 
 
 def same_words(a: str, b: str) -> bool:
@@ -439,12 +443,27 @@ def first_stays(before: list | None, after: list | None, points: list[dict[str, 
     return any(way == "less" and safety(d) for way, d, _now in _easings(before, after, points, frozenset())) or any(safety(d) and new_and_less(d) for d in before)
 
 
+_FIGURE = re.compile(r"(?<![\w.])\d+(?:[.,]\d+)*")
+_WORDED = {w: str(n) for n, w in enumerate(("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"), 1)}
+
+
+def _figures(text: str) -> dict[str, str]:
+    """{a figure in one form: as it is written}: "1,500" is 1500, "1.50" is 1.5, "three" is 3; a clause number stays whole."""
+    out = {}
+    for x in _FIGURE.findall(text):
+        plain = x.replace(",", "") if re.fullmatch(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?", x) else x
+        whole, dot, rest = plain.partition(".")
+        out.setdefault(f"{int(whole)}{'.' + rest.rstrip('0') if rest.rstrip('0') else ''}" if re.fullmatch(r"\d+(?:\.\d+)?", plain) else plain, x)
+    return out
+
+
 def not_there(o: dict[str, Any], letter: str) -> str:
     """What of an unsafe point the second letter does not show: its figures, else its words; "" when it stands there. The five release letters of
     27 Dec 2026: a point marked unsafe became half a sentence, and no note said so. Code only looks, the engineer decides."""
     if o["effect"] != "unsafe":
         return ""
-    figures = [x for x in dict.fromkeys(re.findall(r"\d+(?:\.\d+)?", o["better"])) if not re.search(rf"(?<![\d.]){re.escape(x)}(?!\d|\.\d)", letter)]
+    there = {*_figures(letter), *(_WORDED[w] for w in re.findall(r"[a-z]+", letter.casefold()) if w in _WORDED)}
+    figures = [x for key, x in _figures(o["better"]).items() if key not in there]
     if figures:
         return f"{NOT_THERE}: {', '.join(figures)}."
     words = set(re.findall(r"[a-z]{4,}", o["better"].casefold()))
@@ -454,10 +473,11 @@ def not_there(o: dict[str, Any], letter: str) -> str:
 
 def joined(told: list[tuple[dict[str, Any], str]], changed: dict[str, str], letter: str) -> dict[str, str]:
     """{a point's line: the line with what became of it}. The change of the decision it names is taken out of `changed`: one point, one line."""
-    out = {}
-    for o, line in told:
+    out: dict[str, str] = {}
+    for o, line in told:  # the same words can stand on two decisions: each change is told
         key = next((k for k, note in changed.items() if _names(o, k) and " Now: " in note), None)
-        out[line] = line + (NOW + changed.pop(key).split(" Now: ", 1)[1] if key else "") + not_there(o, letter)
+        more = (NOW + changed.pop(key).split(" Now: ", 1)[1] if key else "") + not_there(o, letter)
+        out[line] = out.get(line, line) + ("" if more and more in out.get(line, "") else more)
     return out
 
 
