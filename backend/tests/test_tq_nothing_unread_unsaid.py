@@ -425,9 +425,11 @@ def test_no_mark_of_any_kind_tells_companys_choice(layout, choice):
     assert "crossed out" not in W.mail("COMPANY Response: Accepted / [crossed out: Rejected]")
 
 
-@pytest.mark.parametrize("layout", ["| {} {} |", "{} {}", "| {} (to be completed by the COMPANY Representative only) | {} |", "| {} (to be completed by the COMPANY Representative only) |  |\n| {} |  |"])
+@pytest.mark.parametrize("layout", ["| {} {} |", "{} {}", "| {} (to be completed by the COMPANY Representative only) | {} |", "| {} (to be completed by the COMPANY Representative only) |  |\n| {} |  |",
+                                    "{}\nTick one of the following:\n{}", "| {} |  |\n| Name | J. Doe |\n| {} |  |"])
 @pytest.mark.parametrize("title", [
     "COMPANY Response", "COMPANY Evaluation", "COMPANY Decision", "Decision", "COMPANY Evaluation - to be completed by COMPANY Representative only",
+    "COMPANY Representative to complete this part of the form after review", "To be completed and signed by the authorised COMPANY Representative",
     "Final decision on this query by the COMPANY Representative", "This section is to be completed by the COMPANY Representative",
     "COMPANY EVALUATION OF THE CONFLICT FINDING AND FINAL RESOLUTION", "For COMPANY use only, to be filled in by the engineer in charge of it",
 ])

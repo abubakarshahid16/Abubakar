@@ -220,6 +220,9 @@ _MAY_BE_OURS = re.compile(r"\b(?:company|decision|disposition|approval|response|
 
 #: A longer line that begins as such a title ("COMPANY Evaluation - to be completed by COMPANY Representative only").
 _OPENS_AS_OURS = re.compile(r"\W*(?:\w+\W+){0,2}company\W+(?:\w+\W+){0,3}(?:decision|disposition|approval|response|reply|evaluation|resolution|instruction|review|use|comments?|remarks?)\b", re.IGNORECASE)
+#: A line of any length that says who fills the part in, or who decides.
+_FOR_US = re.compile(r"\b(?:complete[ds]?|completion|fill(?:ed)?|sign(?:ed)?|tick(?:ed)?|use[ds]?|decision|decided|approval|evaluation)\b.{0,60}\b(?:by|for|of)\b.{0,40}\bcompany\b|\bcompany\b.{0,40}\bto (?:complete|fill|sign|tick|decide)\b",
+                     re.IGNORECASE)  # fmt: skip
 #: What only the one who decides ticks, whatever the box is called.
 _VERDICT = re.compile(r"\b(?:accept(?:ed|able)|reject(?:ed)?|(?:dis)?approved|(?:dis)?agreed|no objection|refused)\b", re.IGNORECASE)
 
@@ -234,7 +237,7 @@ def _unmarked(pages: list[str]) -> list[str]:
     def ours(text: str) -> bool:
         if "?" in text or not _MAY_BE_OURS.search(text):
             return False
-        return len(text.split()) <= 8 or bool(_OPENS_AS_OURS.match(text)) or names_box(text)
+        return len(text.split()) <= 8 or bool(_OPENS_AS_OURS.match(text) or _FOR_US.search(text)) or names_box(text)
 
     paged, inside, near, choices, told = [page.splitlines() for page in pages], False, False, [], False
     for lines in paged:
