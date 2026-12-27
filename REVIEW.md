@@ -16,10 +16,11 @@ Look for the sign first. Same cause as a line here: add to that line, not a new 
 | "Done", "live", "tests pass" | taken from a report, or from another commit | check the pushed or live commit yourself |
 | A later check turned a right answer wrong | a check was allowed to rewrite | a check notes a doubt; only a proven page changes a decision |
 
-Before a change to how answers are found, decided or checked goes live: a fresh `answer-path-reviewer` reads it. It counts as the
-one reviewer, or as one of the two for a risky change, never as an extra one.
+Before a change to how answers are found, decided or checked goes live: a fresh `answer-path-reviewer` reads it. It is one
+of the reviewers already required, never an extra one. On a verdict-path file (`scripts/verdict_path.py`) it is the second reviewer;
+the other one does the full review with reverts and mutation checks.
 
-**Form of a new lesson**, two or three lines: the sign to notice, the cause (not the event), what to do next time, the date.
+**Form of a new lesson** in the list below, one short entry: the sign to notice, the cause (not the event), what to do next time, the date.
 
 ## Rules learned
 
