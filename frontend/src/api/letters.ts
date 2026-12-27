@@ -23,7 +23,7 @@ export interface LetterSource { n: number; document_id: string | null; name: str
 /** The letter the AI wrote, to be checked: with its source marks ([S1]) and what a person settles before it goes. */
 export interface LetterText {
   version: number; subject: string; references: string[]; letter: string; /** Of our own letter: Right, Incomplete or Wrong, with one sentence. */ result: "right" | "incomplete" | "wrong" | "unclear" | null; verdict: string | null; findings: string[];
-  decide: string[]; /** `decide`, each point cut for a quick reader: every word of it stands in one of these. */ choices: LetterChoice[]; notes: string[]; sources: LetterSource[]; faults: string[]; /** Places COMPANY has to fill in: they hold approval. */ blanks: string[]; /** The AI's first writing, when a second reader had it written again. */ first_letter?: string | null; /** Points of the second reader that the AI worked on when it wrote again. */ sent_back?: string[]; by_person: boolean;
+  decide: string[]; /** `decide`, each point cut for a quick reader: every word of it stands in one of these. */ choices: LetterChoice[]; notes: string[]; sources: LetterSource[]; faults: string[]; /** Places COMPANY has to fill in: they hold approval. */ blanks: string[]; /** The AI's first writing, when a second reader had it written again. */ first_letter?: string | null; /** Points of the second reader that the AI worked on when it wrote again. */ sent_back?: string[]; /** Stands for the points as they are shown now. */ points_key?: string | null; by_person: boolean;
   made_at: string; made_by: string | null; seconds: number | null; pages: number; papers: number; approved_at: string | null; approved_by: string | null;
 }
 export interface LetterChoice { question: string; yes: string | null; no: string | null; /** [label, words]: reasons, papers to read, exact words. */ more: string[][]; /** The letter already gives this answer: a person only has to agree. */ agree?: boolean }
@@ -74,7 +74,7 @@ export const lettersApi = {
   write: (letter: string, remark?: string) => send("POST", letter, "", { remark: remark || null }),
   stopDraft: (letter: string) => send("POST", letter, "/stop"),
   edit: (letter: string, version: number, subject: string, references: string[], text: string) => send("PUT", letter, "", { version, subject, references, letter: text }),
-  approve: (letter: string, version: number, settled: boolean) => send("POST", letter, "/approve", { version, settled }),
+  approve: (letter: string, version: number, settled: boolean, points_key?: string | null) => send("POST", letter, "/approve", { version, settled, points_key }),
   /** To the one stored address of our own engineer. `again`: the person saw that this text was sent before. */
   sendForCheck: (letter: string, version: number, again: boolean) => send("POST", letter, "/check-mail", { version, again }),
   writeAll: (which: "open" | "ours") => told(request<Letters>("/letters/write", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ which }) }, isLetters)),

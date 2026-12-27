@@ -37,7 +37,7 @@ from typing import Any
 
 import httpx
 
-from . import ai_words
+from . import ai_words, technical_query_run_notes
 from . import technical_query_return as R
 from .db import connect
 
@@ -263,7 +263,7 @@ def _notes(draft: dict[str, Any]) -> list[str]:
 _SMALL = frozenset({"cost", "clause", "abbreviation"})
 #: Marks beside the reply that are a step inside the app, no question for the engineer.
 IN_THE_APP = ("The AI suggested this question.", "An engineer changed this question.", "The AI wrote this reply from the sources it found.", "The revision of ", "These sources came from an older search.",
-              "The question names ")  # the question itself stands in the mail
+              "The question names ", *technical_query_run_notes.MADE)  # the question itself stands in the mail
 
 
 def _by_note() -> dict[str, tuple[str, str]]:
@@ -334,6 +334,13 @@ def _decisions(draft: dict[str, Any]) -> list[str]:
     notes = [n for n in _notes(draft) if _DECIDE.search(n) or any(m in n.lower() for m in starts)]
     marks = [_mark(m) for m in A.stored_reply_marks(draft) if m.startswith(_deciding_marks())]
     return notes + marks + [_said(p) for p in technical_query_checked.points(draft) if not set(p["kinds"]) <= _SMALL]
+
+
+def _form_points(made: dict[str, Any]) -> list[str]:
+    """The attached form hides a part of the reply: said first, and never sent as ready."""
+    from .tq_form_overlap import CUT_OFF
+
+    return [CUT_OFF] if made.get("placed") == "in_form" and R.cut_off(made, draw=True) else []
 
 
 def open_points(item: dict[str, Any]) -> tuple[list[str], list[str]]:
@@ -495,31 +502,31 @@ def as_html(kind: str, item: dict[str, Any], made: dict[str, Any], points: list[
         notes=said.get(NOTES_FOR_YOU, []), papers=said.get(PAPERS, []))  # fmt: skip
 
 
-def _approved_parts(item: dict[str, Any], made: dict[str, Any]) -> tuple[list[str], list[str]]:
+def _approved_parts(item: dict[str, Any], made: dict[str, Any], form: list[str]) -> tuple[list[str], list[str]]:
     """What to do with an approved reply, step by step, and its letter. No note, open point, reason of a hold or source goes along: this mail is likely to be passed on."""
     from . import technical_query_hold, technical_query_records
 
     known = (technical_query_records.for_email(item) or {}).get("state")
-    first = [ON_HOLD] if technical_query_hold.why(item) else []
+    first = [*form, *([ON_HOLD] if technical_query_hold.why(item) else [])]
     first += [REPLACES.format(version=v) for v in passed_on_before(item)]
     if known:
         first.append({technical_query_records.COMPANY_TEXT: OWN_TEXT, technical_query_records.UNREADABLE: RECORD_UNREAD}.get(known, ON_RECORD))
-    return ([f"{n}. {x}" for n, x in enumerate([*first, ASK_FIRST, PASS_ON, SAY_SO], 1)], [t for p in made["paras"] if (t := p.text().strip())])
+    return ([f"{n}. {x}" for n, x in enumerate([*first, ASK_FIRST, *([] if form else [PASS_ON]), SAY_SO], 1)], [t for p in made["paras"] if (t := p.text().strip())])
 
 
-def _approved_subject(item: dict[str, Any]) -> str:
+def _approved_subject(item: dict[str, Any], form: list[str]) -> str:
     from . import technical_query_hold
 
-    return f"{'Approved, but on hold' if technical_query_hold.why(item) else 'Approved, for you to send'}: reply to {_name(item)}"
+    return f"{'Approved, but on hold' if technical_query_hold.why(item) else 'Approved, but the form is not ready' if form else 'Approved, for you to send'}: reply to {_name(item)}"
 
 
-def _approved_text(item: dict[str, Any], made: dict[str, Any]) -> str:
-    how, letter = _approved_parts(item, made)
+def _approved_text(item: dict[str, Any], made: dict[str, Any], form: list[str]) -> str:
+    how, letter = _approved_parts(item, made, form)
     return "\n".join(["", f"--- {ABOVE} ---", "", APPROVED_HEAD, _name(item), "", *how, "", f"THE REPLY (VERSION {item['drafts'][-1]['version']})", *letter, ""])
 
 
-def _approved_html(item: dict[str, Any], made: dict[str, Any]) -> str:
-    how, letter = _approved_parts(item, made)
+def _approved_html(item: dict[str, Any], made: dict[str, Any], form: list[str]) -> str:
+    how, letter = _approved_parts(item, made, form)
     lines = lambda xs: "".join(f'<p style="margin:0 0 10px">{html.escape(x)}</p>' for x in xs)  # noqa: E731
     return ('<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0;padding:20px;max-width:680px;font:16px/1.5 Arial,sans-serif;color:#1c2b36;background:#ffffff">'
             f'<p style="margin:0 0 14px;font-size:13px;color:#5b6b76">{ABOVE}</p>'
@@ -530,15 +537,18 @@ def _approved_html(item: dict[str, Any], made: dict[str, Any]) -> str:
 def compose(item: dict[str, Any], made: dict[str, Any], *, to: str, code: str) -> tuple[bytes, str]:
     """The finished message and its kind."""
     passed_on = bool(made.get("approved"))
+    form = _form_points(made)  # looked at once for the whole message: its subject and its words never disagree
     points, check = ([], []) if passed_on else open_points(item)
+    if not passed_on:
+        points = [*form, *points]
     kind, name = DECIDE if points else READY, _name(item)
     message = EmailMessage()
     message["To"] = to
-    said = _approved_subject(item) if passed_on else f"{'NEEDS YOUR DECISION' if points else 'Please check'}: reply to {name}"
+    said = _approved_subject(item, form) if passed_on else f"{'NEEDS YOUR DECISION' if points else 'Please check'}: reply to {name}"
     message["Subject"] = f"{said} [check {code}]".replace("=?", " ")
     message["Date"] = formatdate(localtime=True)
-    message.set_content(_approved_text(item, made) if passed_on else as_text(kind, name, sections(item, made, points, check)))
-    message.add_alternative(_approved_html(item, made) if passed_on else as_html(kind, item, made, points, check), subtype="html")
+    message.set_content(_approved_text(item, made, form) if passed_on else as_text(kind, name, sections(item, made, points, check)))
+    message.add_alternative(_approved_html(item, made, form) if passed_on else as_html(kind, item, made, points, check), subtype="html")
     message.add_attachment(Path(made["path"]).read_bytes(), maintype="application", subtype="pdf" if made["kind"] == "pdf" else R.WORD_MEDIA.split("/", 1)[1],
                            filename=R._header(made["filename"], 120))  # fmt: skip
     return message.as_bytes(policy=policy.EmailPolicy(max_line_length=998)), kind
@@ -748,9 +758,11 @@ def by_hand(item: dict[str, Any], user_id: str | None, *, is_admin: bool = True)
 
 def preview(item: dict[str, Any], made: dict[str, Any]) -> dict[str, str]:
     """The e-mail as the engineer gets it, for the person who sends it. No address, no code, nothing written down."""
+    form = _form_points(made)
     if made.get("approved"):
-        return {"subject": _approved_subject(item), "html": _approved_html(item, made), "attachment": R._header(made["filename"], 120)}
+        return {"subject": _approved_subject(item, form), "html": _approved_html(item, made, form), "attachment": R._header(made["filename"], 120)}
     points, check = open_points(item)
+    points = [*form, *points]
     kind = DECIDE if points else READY
     return {"subject": f"{'NEEDS YOUR DECISION' if points else 'Please check'}: reply to {_name(item)}", "html": as_html(kind, item, made, points, check), "attachment": R._header(made["filename"], 120)}
 
