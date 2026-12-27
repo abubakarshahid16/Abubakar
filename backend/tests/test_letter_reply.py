@@ -973,3 +973,20 @@ def test_the_id_of_a_paper_proves_no_number(ai, monkeypatch):
 def test_a_clause_whose_source_is_about_something_else_is_said(ai, sentence, clause, told):
     ai[1][:] = [_said(f"COMPANY answers.\n\n1. {sentence}\n\n2. The rest stands [S1].", sources=[_source(clause=clause)])]
     assert any("behind it does not show it" in f for f in _write()["text"]["faults"]) is told
+
+
+_TWO = ["May the second user enter? If yes: he may.", "Which day? If yes: Monday."]
+
+
+@pytest.mark.parametrize(("decision", "effect", "decide", "sessions"), [
+    ("1", "too firm", _TWO, 3), ("choice 2", "too firm", _TWO, 3),
+    ("3", "too firm", _TWO, 2), ("1", "too firm", [], 2),  # no such choice
+    ("", "too firm", _TWO, 2), ("yes", "too firm", _TWO, 2), ("0", "too firm", _TWO, 2),
+    ("1", "wrong", _TWO, 2),  # any other point still needs its page
+])  # fmt: skip
+def test_a_letter_firmer_than_its_own_open_choice_goes_back(ai, second, decision, effect, decide, sessions):
+    point = _point(effect=effect, decision=decision, document_id="", page=None, quote="")
+    ai[1][:] = [_said(decide=decide), json.dumps([point]), _said("[COMPANY to decide: the second user]", decide=decide)]
+    text = _write()["text"]
+    assert len(ai[0]) == sessions and any("Matter: the data sheets" in f for f in text["faults"])
+    assert text["letter"].startswith("[COMPANY to decide") == (sessions == 3)

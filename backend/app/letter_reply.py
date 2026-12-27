@@ -412,7 +412,7 @@ def _second_read(made: dict[str, Any], first: claude_session.Answer, whole: str,
         points, cut = read or ([], 0)
         code = R.by_code(made["answers"], bool(alone))
         doubts = [*([R.NOT_READ] if read is None else []), *([technical_query_second_reader.CUT.format(n=cut)] if cut else [])]
-        back = [*code, *R.back(points, alone)]
+        back = [*code, *R.back(points, alone, len(made["decide"]))]
         doubts += [f"A second AI reader: {R.said(o)}" for o in points if o not in back]
         kept = {**made, "second": [*doubts, *(f"A second AI reader: {R.said(o)}" for o in back)]}
         if not back or stop.is_set():
