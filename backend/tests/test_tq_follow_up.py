@@ -353,12 +353,16 @@ def test_an_approved_reply_whose_paper_was_replaced_waits_for_a_person(monkeypat
     assert H.why(_row("superseded", [put])) == "look at the size"  # a person's own words first
 
 
-IDLE = ["Thank you, noted.", "Kindly expedite your response.", "Dear Sir,\n\nGentle reminder, we are still awaiting your reply to TQ-0012.\n\nBest regards,\nA Person\nVendor Works Ltd",
-        "Can you please advise the status?", "Dear Mr Person,\nThanks and regards\n\nA Person\nLead Engineer\nTel: +00 123 456 789\na@vendor.example", "Thank you.\n\nOn Mon, 1 Dec 2026 at 08:00, A Person wrote:\n> Which pipe?"]  # fmt: skip
+IDLE = ["Thank you, noted.", "Kindly expedite your response.", "Dear Sir,\n\nGentle reminder, we are still awaiting your reply to CFC-00911.\n\nBest regards,\nA Person\nVendor Works Ltd",
+        "Can you please advise the status?", "Dear Mr Person,\nThanks and regards\n\nA Person\nLead Engineer\nTel: +00 123 456 789\na@vendor.example", "Thank you.\n\nOn Mon, 1 Dec 2026 at 08:00, A Person wrote:\n> Which pipe?",
+        "Noted, thank you.\n\nFrom: A Person\nSent: Monday\nTo: B\nSubject: Pipe\n\nWhich pipe?"]  # fmt: skip
 NEW = ["Correction: the lid is 80 mm, not 50 mm.", "We withdraw item 2.", "Thank you, noted. We use the 6 inch pipe.", "Please do not reply.", "Is it the same?", "\u0627\u0644\u063a\u0637\u0627\u0621 \u0664\u0660",
        "Dear Sir,\n\nThank you.\nThe lid is 80 mm, not 50 mm.", "Thank you.\nWe withdraw item 2.", "Good morning, we do not accept the 6 inch pipe", "Which",
        "Reminder.\n\nhttps://files.example/rev-b.pdf", "Noted.\n\nLid 80 mm; bolt M20; gasket graphite", "OK, we can do the same", "Which pipe?\n\nThank you.",
-       "Thank you.\n\nOn Mon, 1 Dec 2026 at 08:00, A Person wrote:\n> Which valve?", "Regards,\nThe lid is green", "Regards,\n80 mm", "From: us\nlid 80", "Thank you.\nDate: 5 January 2027",
+       "Thank you.\n\nOn Mon, 1 Dec 2026 at 08:00, A Person wrote:\n> Which valve?", "Regards,\nThe lid is green", "Regards,\n80 mm", "From: us\nlid 80", "On Mon, 1 Dec 2026 at 08:00, A Person wrote:\n> Which pipe?\n\nWhich pipe?",
+       "Noted, thank you.\nDate: 5 January 2027\n\nOn Mon, 1 Dec 2026 at 08:00, A Person wrote:\n> Which pipe?", "Please look at CFC-0015 for our response.",
+       "We follow the response to CFC-00031.", "REGARDS,\nA PERSON\nP.S. LID IS GREEN", "Regards,\n\u0627\u0644\u063a\u0637\u0627\u0621",
+       "Noted.\n\nFrom: A Person\nSent: Monday\nTo: B\nSubject: Pipe\n\nWhich pipe? The 6 inch.", "Thank you.\nDate: 5 January 2027",
        "Is this \u00fcber?", "Reminder.\n\nThe pump has changed.", ""]  # fmt: skip
 
 

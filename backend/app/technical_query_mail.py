@@ -353,47 +353,58 @@ def _own_words(text: str, said: str) -> str:
 _NOT_ALONE = frozenset("can could will would do same".split())
 #: Only these sign-offs are followed by a name; under "Thank you." the message itself may go on.
 _REGARDS = re.compile(r"^(?!.*\d)[\w ,&]{0,20}\b(?:regards|sincerely|faithfully|cheers|wishes)\s*[,.!]?$", re.IGNORECASE)
-_NAMED = re.compile(r"^(?:[^\W\d_a-z][^\W\d_]*[.,&|]?[ -]*){1,6}$")
+_NAMED = re.compile(r"^(?=.*[A-Z][a-z])(?:(?:[A-Z][a-z]+|[A-Z]{1,4})(?![A-Za-z])[.,&|]?[ -]*){1,6}$")  # not a line in capitals: "LID IS GREEN"
 _CONTACT = re.compile(r"^(?:(?:tel|phone|mobile|mob|fax|cell|e-?mail|web|t|m|e)\b\s*[.:]?\s*)?(?:\+?[\d ()./-]{7,24}|[\w.+-]+@[\w.-]+|www\.[\w./-]+)$", re.IGNORECASE)
 _HELLO = re.compile(r"^(?:dear|hi|hello)(?: [^\W\d_]+\.?){1,4}\s*[,:]$", re.IGNORECASE)
 
 
-def _only_thanks_or_reminds(line: str) -> bool:
+_WROTE = re.compile(r"^on .{3,160} wrote:$", re.IGNORECASE)
+#: The head of a mail as Outlook quotes it: from, a day, a subject, one below the other.
+_QUOTED_HEAD = re.compile(r"(?ims)^(?:-{2,}\s*original message\s*-{2,}\s*|_{5,}\s*)?from:[^\n]+\n(?=(?:(?:sent|date|to|cc|subject|importance):[^\n]*\n)*?(?:sent|date):)(?=(?:(?:sent|date|to|cc|subject|importance):[^\n]*\n)*?subject:)(?:(?:sent|date|to|cc|subject|importance):[^\n]*(?:\n|\Z)){2,6}")
+
+
+def _only_thanks_or_reminds(line: str, numbers: frozenset[str]) -> bool:
     words = set(_words(line))
     asks = "?" in line or "\u061f" in line
-    return (all(w in _REMINDER_WORDS or w in _THANKS_WORDS or _QUERY_NUMBER.fullmatch(w) for w in words)
+    return (all(w in _REMINDER_WORDS or w in _THANKS_WORDS or _own_number(w, numbers) for w in words)
             and (asks or bool(words & {"please", "kindly"}) or not words & _NOT_ALONE) and (not asks or bool(words & _WAITED_FOR)))  # fmt: skip
+
+
+def _own_number(word: str, known: frozenset[str] | set[str]) -> bool:
+    """The number of this very query ("CFC-00911" of "ABC-CFC-00911"): another one points somewhere."""
+    return bool(_QUERY_NUMBER.fullmatch(word)) and any(k == word or k.endswith("-" + word) for k in known)
 
 
 def adds_nothing(subject: str | None, body: str | None, before: list[tuple[str | None, str | None]]) -> bool:
     """A thank-you or a reminder. Every line of it is looked at and none is dropped unsaid: its own words only thank or ask for the answer; under a
-    sign-off stand a name and how to reach it; what it quotes stands in a mail `before` it (subject, body). Anything else says that it may bring
-    something: a needless new reply costs AI time, a correction taken for a thank-you would be lost."""
-    text = str(body or "")
+    sign-off stand a name and how to reach it; what it quotes stands in a mail `before` it (subject, body): marked with ">", or a whole mail under its
+    head. Anything else, also a line below a quotation, says that it may bring something: a needless new reply costs AI time, a correction taken for a
+    thank-you would be lost."""
+    text = "\n".join(x.strip() for x in str(body or "").replace("\r", "").splitlines())
     if not _words(text):
         return False  # nothing was read of it: that is not the same as nothing said
-    known = {w for was, _b in before for w in _words(was or "")} | _REMINDER_WORDS | _THANKS_WORDS | {"re", "fw", "fwd"}
-    if not all(w in known or _QUERY_NUMBER.fullmatch(w) for w in _words(_COUNTED.sub(" ", subject or ""))):
+    named = frozenset(w for was, _b in before for w in _words(was or ""))
+    if not all(w in named or w in _REMINDER_WORDS or w in _THANKS_WORDS or w in ("re", "fw", "fwd") for w in _words(_COUNTED.sub(" ", subject or ""))):
         return False
-    said = {_words_of(x) for _s, b in before for x in str(b or "").splitlines()}
-    whole = " ".join(_words_of(b or "") for _s, b in before)
-    quoted = signed = shown = False
-    for line in (x.strip() for x in text.splitlines()):
-        if not _words(line):
-            continue
-        quoted = quoted or line.startswith(">") or bool(_HEADER.match(line))
-        if quoted:
-            own = _words_of(line.lstrip("> \t"))
-            if _HEADER.match(line.lstrip("> \t")):
-                continue
-            if not (own in said or (len(own) >= QUOTED_LINE and f" {own} " in f" {whole} ")):
+    earlier = [_words_of(b or "") for _s, b in before]
+    if head := _QUOTED_HEAD.search(text):
+        if _words_of(text[head.end():]) not in [x for x in earlier if x]:
+            return False
+        text = text[: head.start()]
+    quoted = signed = False
+    for line in (x for x in text.splitlines() if _words(x)):
+        if line.startswith(">"):
+            quoted = True
+            own = _words_of(line)
+            if not _WROTE.match(line.lstrip("> ")) and not any(f" {own} " in f" {x} " for x in earlier):
                 return False
-            shown = shown or line.startswith(">") or len(own) > QUOTED_LINE
-        elif not (_only_thanks_or_reminds(line) or _HELLO.match(line) or (signed and (_NAMED.match(line) or _CONTACT.match(line)))):
+        elif quoted:
+            return False
+        elif not (_WROTE.match(line) or _only_thanks_or_reminds(line, named) or _HELLO.match(line) or (signed and (_NAMED.match(line) or _CONTACT.match(line)))):
             if not _REGARDS.match(line) or not all(w in _THANKS_WORDS or w in _SIGNED for w in _words(line)):
                 return False
         signed = signed or bool(_REGARDS.match(line))
-    return shown or not quoted  # "Date: 5 January" alone is no head of a quoted mail
+    return True
 
 
 _SIGNED = frozenset("and with best kind warm regards yours sincerely faithfully cheers wishes".split())
