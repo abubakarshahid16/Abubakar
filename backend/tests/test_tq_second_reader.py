@@ -37,7 +37,7 @@ def full(*decisions, **kw):
 
 def point(**more):
     return {"question": "Which flush plan?", "letter": "accepts Plan 11", "better": "Plan 53B", "why": "the service is hazardous", "effect": "unsafe", "asks": "more",
-            "document_id": "spec", "page": 1, "quote": QUOTE, **more}  # fmt: skip
+            "document_id": "spec", "page": 1, "quote": QUOTE, "scope_page": 1, "scope_quote": QUOTE, "covers": "the query is about hazardous service", **more}  # fmt: skip
 
 
 def sessions(*answers):
@@ -501,3 +501,25 @@ def test_s21_every_second_letter_says_that_nobody_read_it_again(library, on):
     safe = {**turned, "readings": [{"says": "To a safe place", "asks": "same"}]}
     made = draft(*library, sessions(full(choice(), PAINT, safe), "[]", full(choice(), turned)))
     assert sum(R.REWRITTEN in x for x in notes_of(made)) == 1 and held(made)
+
+
+@pytest.mark.parametrize("more", [{"covers": ""}, {"covers": None}, {"covers": "yes"}, {"scope_quote": ""}, {"scope_quote": None}, {"scope_page": 99}, {"scope_page": "one"},
+                                  {"scope_quote": "This rule covers every pump of the whole plant."}])  # fmt: skip
+@pytest.mark.parametrize("effect", ["unsafe", "wrong"])
+def test_s23_a_point_that_asks_more_goes_back_only_when_its_rule_covers_the_case(library, on, more, effect):
+    # trial of 27 Dec 2026: a true quote of a rule for another kind of floor made a right letter worse
+    run = sessions(full(choice()), json.dumps([point(effect=effect, **more)]))
+    made = draft(*library, run)
+    assert len(run.seen) == 2 and "did not show that the rule covers this case" in notes_of(made)[0] and held(made)
+
+
+def test_s23_a_point_that_shows_its_scope_goes_back_and_one_that_asks_the_same_needs_none(library, on):
+    for told in (point(scope_page="1"), point(asks="same", scope_quote=None, covers=None)):
+        run = sessions(full(choice()), json.dumps([told]), full(choice()))
+        made = draft(*library, run)
+        assert len(run.seen) == 3 and not any("did not show" in x for x in notes_of(made))
+
+
+@pytest.mark.parametrize("again", ["No additional check is needed at all.", "The contractor need not check this again.", "There is nothing to check again here.", "A new check is unnecessary at this stage."])
+def test_s23_more_ways_to_say_no_check(again):
+    assert R.to_mend([choice(rests_on="preliminary", again=again)])
