@@ -14,6 +14,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import type { Health } from "../api/client";
 import type { Conversation, Message } from "../types/api";
+// The app loads Chat when it is first opened. Loaded here before the tests, that work is not counted in the first test's one second (it
+// failed for that on a busy test computer, 27 Dec 2026).
+import "./ChatView";
 
 const health: Health = {
   ok: true, embed_model_present: true, answer_model_configured: true,
