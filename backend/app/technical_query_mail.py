@@ -306,6 +306,50 @@ def email_question(text: str | None, common: frozenset[str] = frozenset()) -> st
     return question if len(question) <= QUESTION_CAP else ""
 
 
+#: Stands above what a later e-mail of the contractor asks.
+LATER = "A later e-mail asks (where the two differ, the later one counts):"
+
+
+#: All the words of a line that only asks for an answer soon: it is no question to answer.
+_REMINDER_WORDS = frozenset(
+    "please kindly can could would will you we i us our your the a an this that these to for of on in at by with from and is are be been as it any dear all sir "
+    "madam regards request requested requesting expedite urgent urgently urgency early earliest earlier soon soonest possible convenience asap immediate immediately "
+    "awaiting await waiting still pending overdue outstanding reminder gentle kind friendly follow following up below above mentioned subject same matter query queries "
+    "tq cfc clarification clarifications response responses reply replies respond answer answers feedback comments status update advise provide send give let know when "
+    "expect expected look looking forward attention action needful do revert back further delay".split()
+)
+_QUERY_NUMBER = re.compile(r"(?:[a-z0-9]+[-_])*(?:tq|cfc|iq)[-_]?\d+")
+
+
+def _reminds(line: str) -> bool:
+    return all(w in _REMINDER_WORDS or _QUERY_NUMBER.fullmatch(w) for w in re.findall(r"[a-z0-9][\w-]*", line.casefold()))
+
+
+#: A line this long that stands in an earlier e-mail is quoted from it; a shorter one ("Yes.") may be new.
+QUOTED_LINE = 12
+
+
+def _with_later(question: str, messages: list[dict], first: dict) -> str:
+    """The question with what later e-mails of the contractor ask (audit of 28 Dec 2026: only the first was read). A forward or an answer that
+    only repeats what stands already adds nothing."""
+    from .technical_query_company_words import mail
+
+    def plain(text: str | None) -> str:
+        return _norm(re.sub(r"(?m)^[\s>|]+", "", text or ""))
+
+    parts, said = [question] if question else [], ""
+    for m in messages:
+        if m is not first and m.get("is_inbound", 1) and m.get("provider") != "library":
+            # what it quotes is taken out first: a quoted "Question:" line, or its length, would hide the new question
+            own = [p for p in re.split(r"\n\s*\n", mail(m.get("body")).replace("\r", "")) if plain(p) not in said]
+            own = ["\n".join(x for x in p.splitlines() if len(plain(x)) < QUOTED_LINE or plain(x) not in said) for p in own]
+            more = email_question("\n\n".join(own), boilerplate(m.get("mailbox_id")))
+            if not all(_reminds(line) for line in more.splitlines()):
+                parts.append((f"{LATER}\n" if parts else "") + more)
+        said += " " + plain(m.get("body"))  # COMPANY's own mails too: what is quoted from them is no new question
+    return "\n\n".join(parts)
+
+
 def shown_question(query: dict) -> dict[str, str]:
     """What the query page shows as "Question in the email": recomputed from the first received mail's body (a question typed in by hand,
     `saved`, for a query entered by hand), the signatures and notices folded, and when the mail asks nothing, a note naming the attachment
@@ -331,6 +375,8 @@ def shown_question(query: dict) -> dict[str, str]:
         if typed
         else email_question(source, boilerplate(first.get("mailbox_id")))
     )
+    if not typed:
+        question = _with_later(question, messages, first)
     note = ""
     if not question:
         files = [p.get("filename") for p in proposals or [] if p.get("filename")] + [

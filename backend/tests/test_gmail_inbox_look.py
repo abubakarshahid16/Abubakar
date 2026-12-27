@@ -72,7 +72,7 @@ class Gmail:
 def box(storage, monkeypatch):  # noqa: F811
     on(monkeypatch)
     monkeypatch.setattr(settings, "gmail_inbox_look_enabled", True)
-    monkeypatch.setattr(gmail_worker, "auto_prepare", lambda *a: None)
+    monkeypatch.setattr(gmail_worker, "auto_prepare", lambda *a, **k: None)
     monkeypatch.setattr(gmail_import_jobs, "AUTO_START", False)
     mailbox("active", "L1")
     return Gmail()

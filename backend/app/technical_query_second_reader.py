@@ -435,21 +435,25 @@ def _easings(before: list | None, after: list | None, points: list[dict[str, Any
         kept, less = _alike(now, mine["says"]), max(_alike(now, says) for says in easier)
         if now is None or max(kept, less) < CLEAR or less == kept:
             yield "unknown", d, now
-        elif less > kept and (str(d.get("id") or "") in lighter or not _more_of_it(mine["says"], now)):
+        elif less > kept and (str(d.get("id") or "") in lighter or _eases(mine["says"], now, easier)):
             yield "less", d, now
 
 
 #: Words that can take back a part of what stands before them.
-_EITHER = re.compile(r"\b(?:or|unless|except\w*|may|if|where|when|only|instead|either|up to|at least one|optional\w*)\b", re.IGNORECASE)
+_EITHER = re.compile(r"\b(?:or|unless|except\w*|may|only|instead|either|up to|at least one|optional\w*)\b", re.IGNORECASE)
 
 
-def _more_of_it(mine: str, now: str) -> bool:
-    """The new answer says all that the old one asked, with every figure and direction, and adds to it: "above the seal and above the roof" shares more words
-    with an easier reading of the roof than with the old answer, and a good second letter was thrown away for it (whole run of 28 Dec 2026)."""
-    a, b = _plain(mine, whole=True).casefold(), _plain(now, whole=True).casefold()
-    words, theirs = (set(re.findall(r"[a-z]{3,}", x)) - _SMALL for x in (a, b))
-    return (bool(words) and len(words & theirs) >= 0.75 * len(words) and set(_figures(a)) <= set(_figures(b)) and set(_WAYS.findall(a)) <= set(_WAYS.findall(b))
-            and sense(a)[1] == sense(b)[1] and not set(_SWAPS.findall(a)) - set(_SWAPS.findall(b)) and len(_EITHER.findall(b)) <= len(_EITHER.findall(a)))  # fmt: skip
+def _eases(mine: str, now: str, easier: list[str]) -> bool:
+    """The new answer is one of the easier readings, lacks a value of the old one, or takes something back ("or", "unless", another direction, a "no" more).
+    Likeness of words alone is no proof: "above the seal and above the roof" shares more words with an easier reading of the roof than with the old answer, and
+    a good second letter was thrown away for it (whole run of 28 Dec 2026). Such an answer is used and holds by name (`NEARER`)."""
+    from .technical_query_whole_clause import values_of
+
+    a, b = (re.sub(r"\b(?:not?|never) (?:less|lower|smaller|shorter) than\b", "at least", _plain(x, whole=True).casefold()) for x in (mine, now))
+    one, two = set(_SWAPS.findall(a)), set(_SWAPS.findall(b))
+    return (any(same_words(now, x) for x in easier) or bool(set(values_of(a)) - set(values_of(b))) or len(_EITHER.findall(b)) > len(_EITHER.findall(a))
+            or bool(set(_WAYS.findall(a)) - set(_WAYS.findall(b)) and set(_WAYS.findall(b)) - set(_WAYS.findall(a))) or sense(a)[1] != sense(b)[1]
+            or bool(one - two and two - one))  # fmt: skip
 
 
 def eased(before: list | None, after: list | None, points: list[dict[str, Any]] = (), decided: frozenset[str] = frozenset()) -> bool | None:

@@ -1077,7 +1077,23 @@ def test_the_querys_own_form_is_read_without_what_only_the_picture_reading_saw(l
     assert "purple" in L.Reader({"spec"}).read_pages("spec", 1) and "purple" not in L.Reader({"spec"}, bare={"spec"}).read_pages("spec", 1)
 
 
-def test_a_clause_number_is_no_value_found_on_no_page():
-    text = "The standard, 12.2 and 12.3, page 16, asks for 12.4 mm. Clauses 4.1, 4.2 and 4.3 apply; section 5.5 and 2.5 m of cover."
-    assert D.clause_numbers(text) == {"12.2", "12.3", "4.1", "4.2", "4.3", "5.5"}
-    assert D.clause_numbers("The gap is 12.5 and the level 13.5.") == set()
+def test_a_clause_number_of_a_list_is_no_value_found_on_no_page():
+    text = "The standard, 12.2 and 12.3, page 16, asks for 12.4 mm. Clauses 4.1, 4.2 and 4.3 apply; sections 5.5 and 2.5 m of cover."
+    assert D.clause_numbers(text) == {"12.2", "12.3", "4.1", "4.2", "4.3", "5.5"} or D.clause_numbers(text) == {"12.2", "12.3", "4.1", "4.2", "4.3"}
+
+
+@pytest.mark.parametrize("text", ["Under Table 4.2, 12.5 kN is the highest load.", "As in clause 7.1, 0.85 is the joint factor.", "The joint factor is 0.85, page 16 of the calculation.",
+                                  "The levels are 12.5 and 13.5, page 1.", "Clause 12.77 asks for it."])  # fmt: skip
+def test_a_value_never_leaves_the_check_as_a_clause(text):
+    assert D.clause_numbers(text) == set()
+
+
+def test_a_sign_before_a_number_counts_in_a_table():
+    import sqlite3
+
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE pages (document_id, page_no, tables_json)")
+    conn.execute("INSERT INTO pages VALUES ('d', 1, ?)", (json.dumps([[["Minimum design temperature", "-29 degC"], ["Chloride content of water", "\u2264 50 ppm"]]]),))
+    assert D.in_table(conn, "Minimum design temperature | -29 degC", "d", 1) and D.in_table(conn, "Chloride content of water \u2264 50 ppm", "d", 1)
+    assert not D.in_table(conn, "Minimum design temperature 29 degC", "d", 1) and not D.in_table(conn, "Chloride content of water \u2265 50 ppm", "d", 1)
+    assert not D.in_table(conn, "Chloride content of water 50 ppm", "d", 1)

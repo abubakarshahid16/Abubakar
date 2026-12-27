@@ -103,6 +103,12 @@ def after_preparation(query_id: str, caller: dict) -> bool:
     if caller.get("user_id") and _new(query_id):
         enqueue(query_id, caller)
         return True
+    if caller.get("follow_up") and caller.get("user_id"):
+        from . import technical_query_follow_up
+
+        if technical_query_follow_up.to_write(query_id) and technical_query_company_words.certain(query_id):  # a new e-mail: the app's own reply is written again
+            enqueue(query_id, caller)
+            return True
     # stored on a drafted query too: the start-up backlog then counts it as tried and never searches it again at every start
     _note(query_id, NOT_AUTOMATIC)
     return True
@@ -140,7 +146,8 @@ def enqueue(query_id: str, caller: dict) -> None:
     )
 
     with _lock:
-        _pending[str(query_id)] = dict(caller)
+        if not (caller.get("follow_up") and str(query_id) in _pending):  # a person's waiting press reads the new e-mail too, with their own rights
+            _pending[str(query_id)] = dict(caller)
         _threads[:] = [t for t in _threads if t.is_alive()]
         if len(_threads) < min(AT_ONCE, len(_pending) + len(_writing)):
             _threads.append(threading.Thread(target=_loop, name=f"tq-app-draft-{len(_threads) + 1}", daemon=True))
@@ -158,6 +165,8 @@ def written(query_id: str) -> bool:
     """A reply was just saved for this query (by a press or by this line): it leaves the line and this module's notes are cleared.
     True when a note was cleared."""
     with _lock:
+        if (_pending.get(str(query_id)) or {}).get("follow_up"):  # that reply was begun without the new e-mail: its turn decides (`write`)
+            return False
         _pending.pop(str(query_id), None)
     with connect() as conn:
         changed = conn.execute(
@@ -253,6 +262,14 @@ def write(query_id: str, caller: dict) -> str:
     from . import claude_host, technical_query_jobs
     from .api import technical_queries as api
 
+    if caller.get("follow_up"):
+        from . import technical_query_follow_up
+
+        if technical_query_jobs.is_drafting(query_id):  # the reply being written may not know the new e-mail: seen when it is saved
+            return "wait"
+        if not technical_query_follow_up.to_write(query_id):
+            _note(query_id, None)
+            return "skipped"
     if technical_query_jobs.is_drafting(query_id):  # a person's own press is writing it now: theirs stands
         _note(query_id, None)
         return "skipped"

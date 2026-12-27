@@ -293,13 +293,13 @@ def _page_text(conn, document_id: str, first: int, last: int) -> str:
 
 
 def in_table(conn, quote: str, document_id: str, page: int) -> bool:
-    """The quote's words stand in this order in the tables the app read on the page, only the signs between the cells differ: the session was given
+    """The quote's words stand in this order in the tables the app read on the page, only the signs between the cells differ (a sign before a number counts): the session was given
     that text, and the page's own text may have the cells in another order."""
     row = conn.execute("SELECT tables_json FROM pages WHERE document_id = ? AND page_no = ?", (document_id, page)).fetchone()
     if row is None or not row[0] or len(quote.split()) < QUOTE_WORDS:
         return False
     with contextlib.suppress(ValueError):  # the cells' own words, without the signs of the stored form
-        table, wanted = (" ".join(re.findall(r"\w+(?:[.,]\d+)*", x.translate(_SAME).casefold())) for x in (json.dumps(json.loads(row[0]), ensure_ascii=False).replace("\\n", " "), quote))
+        table, wanted = (" ".join(re.findall(r"(?:(?<![\w.])[-+\u00b1<>\u2264\u2265]=?\s*(?=[\d.]))?\w+(?:[.,]\d+)*", x.translate(_SAME).casefold())) for x in (json.dumps(json.loads(row[0]), ensure_ascii=False).replace("\\n", " "), quote))
         return len(wanted) >= 8 and f" {wanted} " in f" {table} "
     return False
 
@@ -331,15 +331,17 @@ def checked_source(conn, source: dict, reader) -> dict:
 
 _DOTTED = r"\d{1,3}(?:\.\d{1,3}){1,6}"
 _LISTED = rf"{_DOTTED}(?:(?:\s*(?:,|&|-|\u2013)\s*(?:(?:and|or)\s+)?|\s+(?:and|or|to)\s+){_DOTTED}){{0,20}}"
-#: Clause numbers one after another, behind their word or before their page: "clauses 12.2 and 12.3", "12.2 and 12.3, page 16".
-_CLAUSES = re.compile(rf"\b(?:clauses?|sections?|paragraphs?|articles?|tables?)\s+({_LISTED})|(?<![\w.])({_LISTED}),?\s+pages?\s+\d", re.IGNORECASE)
+#: Clause numbers one after another, behind "clauses" or before their page: "clauses 12.2 and 12.3", "the standard, 12.2 and 12.3, page 16". A single one is
+#: no list: what follows "clause 7.1, " can be a value.
+_CLAUSES = re.compile(rf"\b(?:clauses|sections|paragraphs|articles|tables)\s+({_LISTED})(?!\s*[^\W\d_]{{1,3}}\b(?<!and)(?<!or)(?<!to)(?<!of)(?<!are))|(?<=, )({_LISTED}), pages?\s+\d", re.IGNORECASE)
 
 
 def clause_numbers(letter: str) -> set[str]:
     """The numbers the letter gives as clauses: where to look, not what is asked. One with a unit behind it is a value."""
     letter = _MARK.sub("", letter)
     values = {re.match(r"[\d.,]*", raw).group(0) for raw in technical_query_whole_clause.values_of(letter).values()}
-    return {n for m in _CLAUSES.finditer(letter) for n in re.findall(_DOTTED, m.group(1) or m.group(2))} - values
+    lists = (re.findall(_DOTTED, m.group(1) or m.group(2)) for m in _CLAUSES.finditer(letter))
+    return {n for some in lists if len(some) > 1 for n in some} - values
 
 
 def lone_numbers(letter: str, texts: str) -> list[str]:
