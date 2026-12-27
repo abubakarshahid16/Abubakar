@@ -361,7 +361,7 @@ NEW = ["Correction: the lid is 80 mm, not 50 mm.", "We withdraw item 2.", "Thank
        "Dear Sir,\n\nThank you.\nThe lid is 80 mm, not 50 mm.", "Thank you.\nWe withdraw item 2.", "Good morning, we do not accept the 6 inch pipe", "Which",
        "Reminder.\n\nhttps://files.example/rev-b.pdf", "Noted.\n\nLid 80 mm; bolt M20; gasket graphite", "OK, we can do the same", "OK, thank you.", "Kindly await our further update on this query.", "Please await our further clarification.",
        "Further clarifications to follow.", "Kindly delay your response to this query.", "Thank you for your response. We request further clarification.", "Which pipe?\n\nThank you.",
-       "Thank you.\n\nOn Mon, 1 Dec 2026 at 08:00, A Person wrote:\n> Which valve?", "Regards,\nThe lid is green", "Regards,\n80 mm", "From: us\nlid 80", "On Mon, 1 Dec 2026 at 08:00, A Person wrote:\n> Which pipe?\n\nWhich pipe?",
+       "Thank you.\n\nOn Mon, 1 Dec 2026 at 08:00, A Person wrote:\n> Which valve?", "Regards,\nThe lid is green", "Regards,\n80 mm", "Thank you.\nBest regards,\nAli Person\nP.S. Please delete the drain valve from the scope.", "From: us\nlid 80", "On Mon, 1 Dec 2026 at 08:00, A Person wrote:\n> Which pipe?\n\nWhich pipe?",
        "Noted, thank you.\nDate: 5 January 2027\n\nOn Mon, 1 Dec 2026 at 08:00, A Person wrote:\n> Which pipe?", "Please look at CFC-0015 for our response.",
        "We follow the response to CFC-00031.", "REGARDS,\nA PERSON\nP.S. LID IS GREEN", "Regards,\n\u0627\u0644\u063a\u0637\u0627\u0621",
        "Noted.\n\nFrom: A Person\nSent: Monday\nTo: B\nSubject: Pipe\n\nWhich pipe? The 6 inch.", "Thank you.\nDate: 5 January 2027",
@@ -431,7 +431,7 @@ def test_a_thank_you_during_the_writing_leaves_no_warning(replied):
 
 
 @pytest.mark.parametrize("below, idle", [("", True), ("On Mon, 1 Dec 2026, Vendor wrote:<br>The pipe is 8 inch.", False), ("<table><tr><td>Pipe</td><td>8 inch</td></tr></table>", False),
-                                         ("Von: A<br>Gesendet: Montag<br>Betreff: Pipe<br>Take the bigger pipe.", False)])  # fmt: skip
+                                         ("Please delete the drain valve from the scope.", False), ("Galvanised pipe is prohibited.", False), ("Von: A<br>Gesendet: Montag<br>Betreff: Pipe<br>Take the bigger pipe.", False)])  # fmt: skip
 def test_what_stands_below_the_legal_notice_of_an_html_mail_is_read(below, idle):
     from app.gmail_client import visible
     from app.technical_query_mail import adds_nothing

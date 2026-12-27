@@ -363,6 +363,7 @@ _CONTACT = re.compile(r"^(?:(?:tel|phone|mobile|mob|fax|cell|e-?mail|web|t|m|e)\
 _HELLO = re.compile(r"^(?:dear|hi|hello)(?: [^\W\d_]+\.?){1,4}\s*[,:]$", re.IGNORECASE)
 
 
+_OF_THE_NOTICE = re.compile(r"\b(?:sender|recipient|addressee|this (?:e-?mail|message|communication))\b", re.IGNORECASE)
 _WROTE = re.compile(r"^on .{3,160} wrote:$", re.IGNORECASE)
 #: The head of a mail as Outlook quotes it: from, a day, a subject, one below the other.
 _QUOTED_HEAD = re.compile(r"(?ims)^(?:-{2,}\s*original message\s*-{2,}\s*|_{5,}\s*)?from:[^\n]+\n(?=(?:(?:sent|date|to|cc|subject|importance):[^\n]*\n)*?(?:sent|date):)(?=(?:(?:sent|date|to|cc|subject|importance):[^\n]*\n)*?subject:)(?:(?:sent|date|to|cc|subject|importance):[^\n]*(?:\n|\Z)){2,6}")
@@ -397,10 +398,10 @@ def adds_nothing(subject: str | None, body: str | None, before: list[tuple[str |
         if _words_of(text[head.end():]) not in [x for x in earlier if x]:
             return False
         text = text[: head.start()]
-    quoted = signed = False
+    quoted = signed = notice = False
     for line in text.splitlines():
-        # a line of the legal notice under the name, by its own words: a mail read from its HTML has no blank line that would end the notice
-        notice = signed and not re.search(r"\d", line) and (_NOTICE.search(line) or _NOTICE_WORDS.search(line))
+        # the legal notice under the name, line by line: a mail read from its HTML has no blank line that would end it
+        notice = signed and not re.search(r"\d", line) and bool(_NOTICE.search(line) or (notice and _OF_THE_NOTICE.search(line)))
         if notice or not _words(line):
             continue
         if line.startswith(">"):
