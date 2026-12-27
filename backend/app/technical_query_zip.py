@@ -175,11 +175,10 @@ def open_attachment(query_id: str, attachment_id: str, content: bytes, actor_use
 
 def _from_mail(row) -> bytes | None:
     """The zip as it stands in the original e-mail kept on this computer; None when that e-mail is not there or is not the one stored."""
-    from .config import settings
+    from . import stored_paths
 
-    folder = (settings.data_dir / "technical_query_mail").resolve()
-    path = Path(row["raw_storage_ref"]).resolve()
-    if not path.is_relative_to(folder) or not path.is_file():
+    path = stored_paths.stored_mail(row["raw_storage_ref"])
+    if path is None:
         return None
     raw = path.read_bytes()
     if hashlib.sha256(raw).hexdigest() != row["raw_message_hash"]:

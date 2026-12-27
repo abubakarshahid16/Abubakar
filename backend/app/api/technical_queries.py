@@ -31,6 +31,7 @@ from .. import (
     gmail_inbox_look,
     gmail_worker,
     gmail_sync,
+    stored_paths,
     technical_queries,
     technical_query_about,
     technical_query_agent,
@@ -1303,9 +1304,8 @@ def download_original_query_email(
     } <= set(scope.readable_with_attachments):
         # the stored message holds its attachments' bytes: a person who may not read one of them does not get the whole message
         raise _refuse(403, "the original email carries an attachment you may not read")
-    folder = (settings.data_dir / "technical_query_mail").resolve()
-    path = Path(message["raw_storage_ref"]).resolve()
-    if not path.is_relative_to(folder) or not path.is_file():
+    path = stored_paths.stored_mail(message["raw_storage_ref"])
+    if path is None:
         raise HTTPException(status_code=404, detail="original email not stored")
     if hashlib.sha256(path.read_bytes()).hexdigest() != message["raw_message_hash"]:
         raise HTTPException(

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import concurrent.futures as cf
 import logging
+import re
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from .config import settings
@@ -64,6 +65,30 @@ def local(value: str | None, *, directory: bool = False) -> str | None:
         if matches:
             return str(candidate)
     return value
+
+
+#: `gmail_worker._store_raw_email` names a kept e-mail after its own checksum, so the name alone says which e-mail it is.
+_MAIL_NAME = re.compile(r"[0-9a-f]{64}\.eml")
+
+
+def stored_mail(ref: str | None) -> Path | None:
+    """The original e-mail kept in this data folder, for a `query_messages.raw_storage_ref`; None when it is not here.
+
+    The reference holds the absolute path of the machine that took the e-mail in. On another machine, or in a copy of the
+    data folder, that path is not in this data folder: the e-mail is then found by its name. Never a file outside the mail
+    folder. The caller still compares the content with the stored checksum where it needs the very same e-mail."""
+    if not ref:
+        return None
+    folder = (settings.data_dir / "technical_query_mail").resolve()
+    name = (_parts(ref)[1] or ("",))[-1]
+    candidates = [Path(ref)]
+    if _MAIL_NAME.fullmatch(name):
+        candidates.append(folder / name)
+    for candidate in candidates:
+        path = candidate.resolve()
+        if path.is_relative_to(folder) and path.is_file():
+            return path
+    return None
 
 
 def carry_data_dir(data_dir: str) -> None:
