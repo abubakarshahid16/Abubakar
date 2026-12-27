@@ -127,13 +127,14 @@ def _other_words(letter: str, held: str) -> bool:
     return bool(runs) and sum(r in known for r in runs) < 0.8 * len(runs)
 
 
-def _too_firm(found: Any) -> list[str]:
+def answers(found: Any) -> list[dict[str, str]]:
+    """The AI's own list: each thing asked, the answer in one word, a paper it could not open that could change it."""
+    return [{k: " ".join(" ".join(_entries(x.get(k))).split()) for k in ("asked", "answer", "not_held")} for x in (found if isinstance(found, list) else []) if isinstance(x, dict)]
+
+
+def _too_firm(listed: list[dict[str, str]]) -> list[str]:
     """The requests answered firmly although the AI itself names a paper it could not open and that could change the answer."""
-    lines = []
-    for x in found if isinstance(found, list) else []:
-        if isinstance(x, dict) and (missing := " ".join(_entries(x.get("not_held")))) and re.match(r"\W*(?:yes|conditional|no)\b", _text(x.get("answer")), re.I):
-            lines.append(" ".join(f"{_text(x.get('asked')) or 'one request'} (not held: {missing})".split()))
-    return lines
+    return [f"{x['asked'] or 'one request'} (not held: {x['not_held']})" for x in listed if x["not_held"] and re.match(r"\W*(?:yes|conditional|no)\b", x["answer"], re.I)]
 
 
 def made(text: str, check: bool, reader, held: str, rows: list[dict[str, Any]], sent: bool = False) -> dict[str, Any]:
@@ -167,7 +168,7 @@ def made(text: str, check: bool, reader, held: str, rows: list[dict[str, Any]], 
         opened = " ".join(D._page_text(conn, d, p, p) for d, p in sorted(reader.opened))
     said = {
         "result": result, "verdict": verdict, "findings": findings, "subject": _text(form["subject"]), "references": _entries(form["references"]), "letter": letter, "other_words": result == RIGHT and _other_words(letter, held), "round_it": "" if _LEAD_IN.match(round_it) else round_it,
-        "too_firm": [] if check else _too_firm(form.get("answers")),
+        "answers": (listed_answers := [] if check else answers(form.get("answers"))), "too_firm": _too_firm(listed_answers),
         "decide": [_DECIDE.sub("", x) or x for x in [*_lines(form["decide"]), *(x for x in notes if _DECIDE.match(x))]], "notes": [x for x in notes if not _DECIDE.match(x)], "sources": sources,
         "numbers": D.lone_numbers(re.sub(r"(?m)^\s*\d{1,2}[.)]\s", "", _marks("\n".join([letter, *_lines(form["decide"])]))), f"{opened} {held}"),  # a text a person may put in from "decide" too: `again` says those that stand in the letter
     }  # fmt: skip
@@ -225,6 +226,7 @@ def again(said: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
         faults.append(f"Numbers in the letter that stand on no page the AI opened: {', '.join(lone[:12])}. Check them.")
     if said.get("too_firm"):
         faults.append(f"The letter gives a firm answer, but a paper that could change it was not held. Read that paper first: {'; '.join(said['too_firm'])}")
+    faults += said.get("second", [])
     if said.get("kept_back"):
         faults.append(f"{said['kept_back']} of the AI's readings were too long to reach it whole. Something may be missing.")
     ours = {r["letter"]: r for r in rows if r["side"] == letters.OUT}

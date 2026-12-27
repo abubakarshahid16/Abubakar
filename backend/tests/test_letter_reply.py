@@ -756,3 +756,72 @@ def test_the_letter_answers_what_was_asked_and_leaves_few_choices():
     brief = letter_reply.BRIEF["reply"]
     assert "answers what was asked and stops" in brief and "at most three entries" in brief and brief.index('"answers"') < brief.index('"subject"')
     assert '"asked"' not in letter_reply.BRIEF["check"]
+
+
+# ------------------------------------------------------------------------------------ the decisions read by a second session
+
+
+def _point(**more):
+    return {"question": "the data sheets", "letter": "COMPANY sends none", "better": "COMPANY decides it", "why": "It is a free choice", "effect": "too firm", "document_id": "", "page": None, "quote": "", **more}
+
+
+@pytest.fixture
+def second(monkeypatch):
+    monkeypatch.setattr(settings, "technical_query_second_reader_enabled", True)
+
+
+def test_a_point_that_says_less_goes_back_once_and_the_second_letter_is_shown(ai, second):
+    ai[1][:] = [_said(), json.dumps([_point()]), _said("[COMPANY to decide: sent or not sent]")]
+    text = _write()["text"]
+    systems = [s for s, _t in ai[0]]
+    assert len(ai[0]) == 3 and systems[1] == letter_reply.letter_second_reader.BRIEF and systems[0] == systems[2] == letter_reply.BRIEF["reply"]
+    assert "EXAMPLE 1" not in ai[0][1][1] and "THE CONTRACTOR'S LETTER TO ANSWER" in ai[0][1][1] and "COMPANY does not send the data sheets." in ai[0][1][1]
+    assert "COMPANY decides it" in ai[0][2][1] and text["letter"].startswith("[COMPANY to decide")
+    assert any("Written again after a second AI reader" in n for n in text["notes"]) and not any("second AI reader" in f for f in text["faults"])
+
+
+def test_a_point_that_settles_needs_its_words_on_a_page(ai, second):
+    ai[1][:] = [_said(), json.dumps([_point(effect="left open", better="COMPANY sends them", document_id="contract", page=1, quote="words that stand on no page of this contract at all")])]
+    text = _write()["text"]
+    assert len(ai[0]) == 2 and any("leaves open what a page settles" in f and "did not find the words" in f for f in text["faults"])
+
+
+def test_no_point_leaves_the_first_letter_and_says_nothing(ai, second):
+    ai[1][:] = [_said(), "[]"]
+    text = _write()["text"]
+    assert len(ai[0]) == 2 and not any("second" in x.lower() for x in [*text["faults"], *text["notes"]])
+
+
+@pytest.mark.parametrize("answer", ["I agree with it.", claude_session.Answer(ended=claude_session.FAILED), claude_session.Answer(ended=claude_session.USED_UP)])
+def test_a_second_reading_that_did_not_finish_keeps_the_letter_and_says_so(ai, second, answer):
+    ai[1][:] = [_said(), answer]
+    text = _write()["text"]
+    assert text["letter"].startswith("COMPANY does not send") and any("second AI reading of the decisions did not finish" in f for f in text["faults"])
+
+
+@pytest.mark.parametrize("answer", ["no form", claude_session.Answer(ended=claude_session.FAILED)])
+def test_a_second_writing_that_fails_keeps_the_first_letter_with_the_point_open(ai, second, answer):
+    ai[1][:] = [_said(), json.dumps([_point()]), answer]
+    text = _write()["text"]
+    assert text["letter"].startswith("COMPANY does not send") and any("only COMPANY can decide" in f for f in text["faults"])
+
+
+def test_a_yes_that_only_the_second_writing_gives_is_said(ai, second):
+    one = [{"asked": "the data sheets", "answer": "no", "not_held": ""}]
+    ai[1][:] = [_said(answers=one), json.dumps([_point()]), _said("COMPANY sends them.", answers=[{**one[0], "asked": "The data  sheets", "answer": "yes"}])]
+    assert any("says yes where the first did not: The data sheets" in f for f in _write()["text"]["faults"])
+
+
+def test_a_fault_in_the_second_reading_never_costs_the_letter(ai, second, monkeypatch):
+    monkeypatch.setattr(letter_reply.letter_second_reader, "back", lambda _p: 1 / 0)
+    ai[1][:] = [_said(), "[]"]
+    text = _write()["text"]
+    assert text["letter"].startswith("COMPANY does not send") and any("did not finish" in f for f in text["faults"])
+
+
+def test_a_letter_of_our_own_is_checked_once_as_before(ai, second):
+    _paper("o14", "XYZ-AB-PKG9-L-0014-31.pdf", _out())
+    letters.read_files()
+    ai[1][:] = [_said(result="right", why="It holds.", findings=[])]
+    _write(OURS)
+    assert len(ai[0]) == 1

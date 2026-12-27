@@ -22,6 +22,7 @@ import threading
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import timedelta
+from functools import partial
 from typing import Any
 
 from . import (
@@ -31,13 +32,16 @@ from . import (
     claude_host,
     claude_session,
     company_way_of_deciding,
+    errors,
     letter_choices,
     letter_reader,
     letter_reply_checks,
+    letter_second_reader,
     letters,
     library_reader,
     technical_query_direct,
     technical_query_inbox,
+    technical_query_second_reader,
 )
 from .db import connect
 from .states import TERMINAL_STATES
@@ -350,17 +354,64 @@ def _write(job: Job) -> dict[str, Any]:
         global _pages
         _pages = len(reader.opened)
 
-    got = claude_session.run(BRIEF[job.kind], "\n\n".join([company_way_of_deciding.WAY, WAY_FOR_LETTERS, *([earlier] if earlier else []), *told, *([same] if same else []), *([old + remark] if remark else [])]), reader, step=STEP, feature=claude_host.TECHNICAL_QUERY, seconds=SECONDS, stop=job.stop, heard=heard)
+    beside_it = [*([same] if same else []), *([old + remark] if remark else [])]
+    whole = "\n\n".join([company_way_of_deciding.WAY, WAY_FOR_LETTERS, *([earlier] if earlier else []), *told, *beside_it])
+    ask = partial(claude_session.run, feature=claude_host.TECHNICAL_QUERY, stop=job.stop, heard=heard)
+    got = ask(BRIEF[job.kind], whole, reader, step=STEP, seconds=SECONDS)
     if got.ended != claude_session.FINISHED:
         raise technical_query_direct.NotWritten(got.ended)
-    made = letter_reply_checks.made(got.text, job.kind == CHECK, reader, "\n".join([*told, remark]), rows, letter_reply_checks.shown_as_sent(row))  # no text the app wrote itself proves a number
-    made = letter_reply_checks.again({**made, "kept_back": got.kept_back}, rows)
+    held, sent = "\n".join([*told, remark]), letter_reply_checks.shown_as_sent(row)
+
+    def checked(answer: claude_session.Answer) -> dict[str, Any]:  # no text the app wrote itself proves a number
+        return letter_reply_checks.made(answer.text, job.kind == CHECK, reader, held, rows, sent)
+
+    made, seconds, kept_back = checked(got), got.seconds, got.kept_back
+    if job.kind == REPLY and technical_query_second_reader.enabled():
+        other = library_reader.Reader(readable, hand_over=gate)  # its own look into the library, through the same gate
+        made, seconds, more = _second_read(made, got, whole, "\n\n".join([*told, *beside_it]), reader, other, ask=ask, checked=checked, stop=job.stop)
+        kept_back += more
+    made = letter_reply_checks.again({**made, "kept_back": kept_back}, rows)
     if named := company_way_of_deciding.named_in("\n".join([made["subject"], *made["references"], made["letter"], *made["findings"], *made["decide"], *made["notes"]]), examples, "\n".join([*told, remark])):
         made["decide"] = [named, *made["decide"]]
     if examples:
         made["notes"] = [*made["notes"], company_way_of_deciding.USED.format(n=len(examples))]
     made |= {"examples": sorted(examples), "pages": len(reader.opened), "papers": len({d for d, _p in reader.opened}), "rests": sorted(gate.given)}
-    return {"made": made, "model": got.model, "seconds": got.seconds}
+    return {"made": made, "model": got.model, "seconds": seconds}
+
+
+def _second_read(made: dict[str, Any], first: claude_session.Answer, whole: str, matter: str, reader, other, *, ask, checked, stop) -> tuple[dict[str, Any], float, int]:
+    """(the reply after a second AI session has read its decisions, the seconds of all sessions, tool answers kept back in the second writing).
+    A fault in here never costs the letter: it stays, and a person is told that its decisions were not read a second time."""
+    R, seconds = letter_second_reader, first.seconds
+    try:
+        looked = ask(R.BRIEF, f"{matter}\n\nTHE REPLY TO CHECK:\n{first.text}", other, step=R.STEP, seconds=R.SECONDS)
+        seconds += looked.seconds
+
+        def proven(document_id: str, page: int, quote: str) -> bool:
+            with connect() as conn:
+                return bool(technical_query_direct.checked_source(conn, {"document_id": document_id, "page": page, "clause": "", "quote": quote, "picture": False}, other)["words"])
+
+        read = technical_query_second_reader.objections(looked.text, proven) if looked.ended == claude_session.FINISHED else None
+        points, cut = read or ([], 0)
+        doubts = [*([R.NOT_READ] if read is None else []), *([technical_query_second_reader.CUT.format(n=cut).capitalize()] if cut else [])]
+        back = R.back(points)
+        doubts += [f"A second AI reader: {R.said(o)}" for o in points if o not in back]
+        kept = {**made, "second": [*doubts, *(f"A second AI reader: {R.said(o)}" for o in back)]}
+        if not back or stop.is_set():
+            return kept, seconds, 0
+        new = ask(BRIEF[REPLY], f"{whole}\n\n{R.BACK.format(points=R.told(back), reply=first.text)}", reader, step=STEP, seconds=SECONDS)
+        seconds += new.seconds
+        if new.ended != claude_session.FINISHED:
+            return kept, seconds, 0
+        try:
+            after = checked(new)
+        except technical_query_direct.NotWritten:
+            return kept, seconds, 0  # the first letter stands, with every point open
+        if yes := R.turned(made["answers"], after["answers"]):
+            doubts.append(f"The second writing says yes where the first did not: {'; '.join(yes)}. Read the page before you approve.")
+        return {**after, "second": doubts, "notes": [*after["notes"], *(f"Written again after a second AI reader's point. See whether the letter settles it: {R.said(o)}" for o in back)]}, seconds, new.kept_back
+    except Exception as exc:  # noqa: BLE001 - logged by type; the first letter is kept and a person is told
+        return errors.fell_back("letter_reply: the second reading failed; the first letter is kept", exc, ({**made, "second": [R.NOT_READ]}, seconds, 0))
 
 
 # ------------------------------------------------------------------------------------------------------------- the line of letters
