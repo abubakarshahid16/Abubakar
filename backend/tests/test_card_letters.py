@@ -210,8 +210,8 @@ def test_the_card_on_the_page_carries_its_letters(monkeypatch):
         "unchecked": [],
         "uncounted": [],
         "settled": [],
-        "headline": "H",
-        "decide": {"what": "Refuse the claim"},
+        "headline": "A gate is late. Accept nothing.",
+        "decide": {"what": "Refuse the claim", "then": "Answer the letter, accept nothing"},
         "against": "",
         "limits": "",
     }
@@ -232,4 +232,6 @@ def test_the_card_on_the_page_carries_its_letters(monkeypatch):
     assert (
         got["cards"][0]["title"].endswith("accept nothing yet")
         and got["decide"]["what"] == "Check whether to refuse the claim"
+        and got["decide"]["then"].endswith("accept nothing yet")
+        and got["headline"] == "A gate is late. Accept nothing yet."
     )
