@@ -32,6 +32,7 @@ from . import (
     technical_query_records,
     technical_query_remark,
     technical_query_second_reader,
+    technical_query_sheet,
     technical_query_steps,
 )
 from .db import connect
@@ -471,20 +472,54 @@ def written(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
         whole = "\n\n".join(p for p in (company_way_of_deciding.WAY, earlier, task, given, remark) if p)
         second = technical_query_second_reader.enabled()
         brief = f"{BRIEF}\n\n{technical_query_second_reader.ASKED}" if second else BRIEF
+        sheet, collected = None, 0.0
+        if second and technical_query_sheet.enabled():
+            sheet, collected = _sheet("\n\n".join(p for p in (task, remark) if p), given, scope.readable | may_open, gate, reader, run=run, stop=stop, heard=heard)
+            if sheet:
+                whole = "\n\n".join(p for p in (company_way_of_deciding.WAY, earlier, task, remark, technical_query_sheet.told(sheet)) if p)
         answer = run(brief, whole, reader, step=STEP, feature=claude_host.TECHNICAL_QUERY, seconds=SECONDS, stop=stop, heard=heard)
         if answer.ended != claude_session.FINISHED:
             raise NotWritten(answer.ended)
+        answer = replace(answer, seconds=round(answer.seconds + collected, 1))
         first, more, read_too, seen_too = [], {}, frozenset(), frozenset()
         if second:
             other = library_reader.Reader(scope.readable | may_open, hand_over=gate, note=reader._note)
-            answer, first, more, seen_too = _second_read(brief, whole, "\n\n".join(p for p in (company_way_of_deciding.WAY, task, given, remark) if p), answer, reader, other, run=run, stop=stop, heard=heard)
+            answer, first, more, seen_too = _second_read(brief, whole, "\n\n".join(p for p in (company_way_of_deciding.WAY, task, given, remark) if p), answer, reader, other, run=run, stop=stop, heard=heard, sheet=sheet)
             read_too = frozenset(d for d, _p in other.opened)
     made = _made(scope, reader, answer, task, own, clauses, examples, first, more)  # the task without the old reply: a number that stood only there is still said beside the new one
     made |= {"opened": made["opened"] | read_too, "named": made["named"] | seen_too}
     return {**made, "clauses": clauses, "named": made["named"] | behind, "behind_replies": behind_replies}
 
 
-def _second_read(brief: str, whole: str, matter: str, answer, reader, other, *, run, stop, heard) -> tuple[Any, list[str], dict[int, dict], frozenset[str]]:
+def _sheet(matter: str, given: str, ids: frozenset[str], gate, reader, *, run, stop, heard) -> tuple[dict[str, Any] | None, float]:
+    """(the checked sheet of the query, the seconds it took); None when it could not be made: the writer then reads for itself, as before. Each
+    session has its own look into the library; what they opened counts as opened for the reply."""
+    from . import errors
+
+    looks = []
+
+    def look():
+        looks.append(library_reader.Reader(ids, hand_over=gate, note=reader._note))
+        return looks[-1]
+
+    def proven(document_id: str, page: int, quote: str, picture: bool) -> bool:
+        reader.pictured |= {p for x in looks for p in x.pictured}
+        with connect() as conn:
+            found = checked_source(conn, {"document_id": document_id, "page": page, "clause": "", "quote": quote, "picture": picture}, reader)
+        return bool(found["words"] or found["seen"])
+
+    try:
+        sheet, seconds = technical_query_sheet.made(matter, given, look, proven, run=run, stop=stop, heard=heard)
+    except Exception as exc:  # noqa: BLE001 - logged by type; the reply is written without a sheet
+        sheet, seconds = errors.fell_back("technical_query_direct: the sheet could not be made; the writer reads for itself", exc, (None, 0.0))
+    if stop.is_set():
+        raise NotWritten(claude_session.STOPPED)
+    reader.opened |= {p for x in looks for p in x.opened}
+    reader.pictured |= {p for x in looks for p in x.pictured}
+    return sheet, seconds
+
+
+def _second_read(brief: str, whole: str, matter: str, answer, reader, other, *, run, stop, heard, sheet=None) -> tuple[Any, list[str], dict[int, dict], frozenset[str]]:
     """(the reply without its list of decisions, written again once where a point was proven; the first notes about its decisions; their
     sources; the papers its points name). `matter`: the query as the second reader gets it (no earlier decisions as examples); `other`: the
     second reader's own look into the library. A fault in here never costs the letter: it is held as not read a second time."""
@@ -493,20 +528,25 @@ def _second_read(brief: str, whole: str, matter: str, answer, reader, other, *, 
     R = technical_query_second_reader
     letter = replace(answer, text=R.split(answer.text)[1])
     try:
-        return _attacked(brief, whole, matter, answer, letter, reader, other, run=run, stop=stop, heard=heard)
+        return _attacked(brief, whole, matter, answer, letter, reader, other, run=run, stop=stop, heard=heard, sheet=sheet)
     except NotWritten:
         raise
     except Exception as exc:  # noqa: BLE001 - logged by type; the first letter is kept and held for the engineer
         return errors.fell_back("technical_query_direct: the second reading failed; the first letter is kept and held", exc, (letter, R.notes([R.NOT_READ]), {}, frozenset()))
 
 
-def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other, *, run, stop, heard) -> tuple[Any, list[str], dict[int, dict], frozenset[str]]:
+def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other, *, run, stop, heard, sheet=None) -> tuple[Any, list[str], dict[int, dict], frozenset[str]]:
     R = technical_query_second_reader
 
     def proven(document_id: str, page: int, quote: str) -> bool:
         with connect() as conn:
             return bool(checked_source(conn, {"document_id": document_id, "page": page, "clause": "", "quote": quote, "picture": False}, other)["words"])
 
+    def left_out(listed: list | None) -> list[str]:
+        return technical_query_sheet.unaccounted(sheet, listed) if sheet else []
+
+    if sheet:
+        matter = f"{matter}\n\nWHAT TWO COLLEAGUES COLLECTED FOR THE REPLY (it may be wrong or incomplete; code looked for the quotes):\n{technical_query_sheet.shown(sheet)}"
     decisions = R.split(answer.text)[0]
     found = R.faults(decisions)
     looked = run(R.BRIEF, f"{matter}\n\nTHE REPLY TO CHECK:\n{answer.text}", other, step=R.STEP, feature=claude_host.TECHNICAL_QUERY, seconds=R.SECONDS, stop=stop, heard=heard)
@@ -521,7 +561,7 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     beside = [R.advice(line) for o, line in told if R.advice_only(o)]
     named = frozenset(o["document_id"] for o in points) & other.ids
     letter = replace(letter, seconds=answer.seconds + looked.seconds)
-    mend = R.to_mend(decisions)
+    mend = [*R.to_mend(decisions), *left_out(decisions)]
     back = [*R.goes_back(found, points, decisions), *mend]
     if not back:
         return letter, [*R.notes(lines), *beside], sources, named
@@ -532,7 +572,7 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     after, text = R.split(new.text)
     if new.ended != claude_session.FINISHED or not _written_whole(text, letter.text) or (eased := R.eased(decisions, after, points)):
         return letter, [*R.notes([*lines, *mend]), *beside], sources, named  # the first letter stands, with every point open
-    still = [*(f for f in R.faults(after) if f not in found), *R.after_mending(decisions, after), *([R.NOT_COMPARED] if eased is None else [])]
+    still = [*(f for f in R.faults(after) if f not in found), *R.after_mending(decisions, after), *left_out(after), *([R.NOT_COMPARED] if eased is None else [])]
     new = replace(new, text=text, seconds=letter.seconds + new.seconds, kept_back=answer.kept_back + new.kept_back)
     return new, [*R.notes(still), *R.notes(lines, again=True), *R.notes([R.REWRITTEN]), *beside], sources, named  # nobody reads the second letter again: it always holds
 
