@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from app import db, letter_reply_checks, letters
+from app import db, letter_reply, letter_reply_checks, letters
 from app import letter_vendors as V
 from tests.test_letter_reader import _in, _out
 from tests.test_letter_reply import (  # noqa: F401 - the fixtures
@@ -64,8 +64,8 @@ def test_every_list_is_read_in_the_row_of_the_item_in_both_orders():
     assert len(_line(told, "NORTHLAKE")) == 2 and all(V.NAMED in x for x in _line(told, "NORTHLAKE"))
     blue = _line(told, "BLUE RIDGE")  # the letter gives its short number only; the other list has it under another number
     assert len(blue) == 2 and all(V.NAMED in x for x in blue) and {"30005555", "4322"} == {x.split(" | ")[1] for x in blue}
-    assert not _line(told, "GREENFIELD") and V.OTHER in _line(told, "NEW TOWN")[0]
-    assert not any(x in told for x in ("ALPHA", "BETA", "GAMMA", "SOUTH COAST")) and "other(s) that the letter does not name" in told
+    assert V.SHORTER in _line(told, "GREENFIELD")[0] and V.NUMBER in _line(told, "NEW TOWN")[0]
+    assert not any(x in told for x in ("ALPHA", "BETA", "GAMMA", "SOUTH COAST")) and "other(s) whose name code did not find" in told
     assert "Invented spec" not in told  # it names the item, and is no list
 
 
@@ -90,7 +90,7 @@ def test_the_writer_gets_the_rows_and_a_person_the_pages_nobody_opened(ai):  # n
         conn.commit()
     faults = " ".join(_write()["text"]["faults"])
     assert "WHERE THE VENDOR LISTS HELD" in ai[0][0][1] and "BLUE RIDGE" in ai[0][0][1]
-    assert "on pages the AI did not open: " in faults and "Invented newer.pdf, page 1" in faults
+    assert "the AI did not open them: " in faults and "Invented newer.pdf, page 1" in faults
 
     def opens(reader, _stop):
         for d in ("newer", "tender", "other"):
@@ -99,13 +99,13 @@ def test_the_writer_gets_the_rows_and_a_person_the_pages_nobody_opened(ai):  # n
 
     ai[1][:] = [opens]
     ai[0].clear()
-    assert "on pages the AI did not open" not in " ".join(_write()["text"]["faults"])
+    assert "the AI did not open them" not in " ".join(_write()["text"]["faults"])
 
 
 def test_a_new_version_says_which_letters_and_dates_of_the_old_one_it_lost(ai):  # noqa: F811
     _paper("d12", "99001-ABCDE-XYZ-L-00012.pdf", _in().replace("00015", "00012"))
     letters.read_files()
-    ai[1][:] = [_said("The letter 99001-ABCDE-XYZ-L-00012 stands, 99001-ABCDE-XYZ-L-00099 is not held. CONTRACTOR begins on 8 January 2032. [S1] It ends [COMPANY to confirm: 9 March 2032]."), _said()]
+    ai[1][:] = [_said("The letter 99001-ABCDE-XYZ-L-00012 stands, 99001-ABCDE-XYZ-L-00099 is not held, nor is 77001-OTHER-ABC-L-00015. CONTRACTOR begins on 8 January 2032. [S1] It ends [COMPANY to confirm: 9 March 2032]."), _said()]
     assert "The version before" not in " ".join(_write()["text"]["faults"])
     faults = " ".join(_write(remark="Shorter.")["text"]["faults"])
     assert "The version before named these letters or dates" in faults and "00012" in faults and "00099" not in faults and "9 March" not in faults and "8 January 2032" in faults
@@ -114,20 +114,22 @@ def test_a_new_version_says_which_letters_and_dates_of_the_old_one_it_lost(ai): 
 @pytest.mark.parametrize("sentence,said", [
     ("COMPANY keeps its rights under the CONTRACT, including those under Sub-Article 9.9.", False), ("COMPANY waives none of its rights under clause 9.9.", False),
     ("CONTRACTOR keeps its rights under the CONTRACT.", True), ("COMPANY keeps its rights under clause 9.9 and CONTRACTOR may notify within 10 days.", True),
+    ("COMPANY reserves its rights under clause 9.9 and will consider a later submission.", True),
     ("COMPANY keeps its rights under clause 9.9 and looks at the costs later.", True)])  # fmt: skip
 def test_company_keeping_its_own_rights_is_no_way_to_a_claim(sentence, said):
     assert bool(letter_reply_checks.ways_to_a_claim(sentence)) is said
 
 
 def test_a_note_that_asks_to_check_first_is_named():
-    assert letter_reply_checks._DECIDES.search("Check that no unsent letter already answers this.") and letter_reply_checks._DECIDES.search("Check first in the log whether it went out.") and not letter_reply_checks._DECIDES.search("The app checked that page.")
+    assert letter_reply_checks._DECIDES.search("Check that no unsent letter already answers this.") and letter_reply_checks._DECIDES.search("Check first in the log whether it went out.") and not letter_reply_checks._DECIDES.search("The check of the log shows that it went out.")
 
 
 @pytest.mark.parametrize("number,name,line,said", [
     ("30001111", "NORTH HEAVY INDUSTRIES CO", "| 30002222 | SOUTH HEAVY MACHINES |", ("", False)),
     ("30001111", "FACTORY OF GULF INTERNATIONAL", "| 30001111 | FACTORY OF GULF INTERNATIONAL |", (V.NAMED, True)),
-    ("30001111", "BLUERIDGE PROCESS CO", "| 30001111 | BLUERIDGE STEEL |", (V.NEAR, True)),
-    ("30001111", "BLUERlDGE PROCESS CO", "| 30001111 | BLUERIDGE PROCESS |", (V.NEAR, True)), ("30001111", "ACME PUMPS", "| 30001111 | OLD MILL |", (V.OTHER, True)),
+    ("30001111", "BLUERIDGE PROCESS CO", "| 30001111 | BLUERIDGE STEEL |", (V.NUMBER, True)),
+    ("30001111", "BLUERlDGE PROCESS CO", "| 30001111 | BLUERIDGE PROCESS |", (V.NUMBER, True)), ("30001111", "ACME PUMPS", "| 30001111 | OLD MILL |", (V.NUMBER, True)),
+    ("30001111", "ABB LTD", "| 30002222 | ABB |", (V.NAMED, False)), ("30001111", "STEEL CO LTD", "the pipe is steel", ("", False)),
     ("30001111", "VALVE WORLD", "a valve is late", ("", False)),
     ("30001111", "ACME ENGINEERING N.V., BELGIUM", "| 30009998 | ACME ENGINEERING NV |", (V.NAMED, False)),
     ("2031", "ACME ENGINEERING", "dated 4 November 2031", ("", False))])  # fmt: skip
@@ -164,3 +166,40 @@ def test_a_letter_of_the_contractor_written_short_beside_one_of_ours_is_missed_t
     ai[1][:] = [_said(decide=["Is XYZ-AB-PKG9-L-0014-31 sent, and L-00012 answered?"]), _said()]
     _write()
     assert "99001-ABCDE-XYZ-L-00012" in next(x for x in _write(remark="Shorter.")["text"]["faults"] if x.startswith("The version before"))
+
+
+@pytest.mark.usefixtures("ready")
+def test_the_short_last_page_of_a_list_is_read():
+    _paper("newer", "Invented list.pdf", BEHIND)
+    last = ("30007000\nLAST PAGE HEATERS LTD\n0.0\nGB\nCITY\n6000009999\nHEATER\nYes")
+    with db.connect() as conn:
+        conn.execute("INSERT INTO pages(document_id,page_no,text,char_count,batch_no) VALUES ('newer',2,?,?,0)", (last, len(last)))
+        conn.commit()
+    found = _look("| 30008888 | LAST PAGE HEATERS |\n6000009999", readable=frozenset({"newer"}))
+    assert "page 2 | 30007000 | LAST PAGE HEATERS LTD | named in the letter, which does not give this number" in found.told and ("newer", 2) in found.pages
+
+
+@pytest.mark.usefixtures("lists")
+def test_a_fault_in_the_look_never_costs_the_letter(ai, monkeypatch):  # noqa: F811
+    def broken(*_a, **_k):
+        raise ValueError("invented")
+
+    monkeypatch.setattr(V, "look", broken)
+    got = _write()["text"]
+    assert got["letter"] and V.FAILED in got["faults"] and "WHERE THE VENDOR" not in ai[0][0][1]
+
+
+@pytest.mark.usefixtures("ready")
+def test_the_number_of_a_letter_that_may_not_go_out_stays_out(ai, monkeypatch):  # noqa: F811
+    _paper("table", "Attachment.docx", TABLE)
+    _paper("ours", "Attachment 1.pdf", BEHIND)
+    _paper("o14", "XYZ-AB-PKG9-L-0014-31.pdf", _out())
+    letters.read_files()
+    with db.connect() as conn:
+        for d, letter in (("table", KEY), ("ours", letters.key(OURS))):
+            conn.execute("INSERT OR REPLACE INTO letter_files (document_id, letter, is_letter, reader, read_at) VALUES (?, ?, 0, ?, '2031-11-04')", (d, letter, letters.READER))
+        conn.commit()
+    asked = letter_reply.Gate.__call__
+    monkeypatch.setattr(letter_reply.Gate, "__call__", lambda self, ids: asked(self, ids - {"o14"}))
+    _write()
+    assert "came with a letter of COMPANY that cannot be read now, not shown as sent" in ai[0][0][1] and "0014-31" not in ai[0][0][1]
