@@ -628,17 +628,10 @@ def _chosen(matter: str, decisions, points, told: list[str], reader, proven, *, 
     if not C.enabled() or not (asked := C.choices(decisions, points)):
         return None, 0.0
     seconds = 0.0
-
-    def choose(questions: list) -> dict[str, dict]:
-        nonlocal seconds
-        got = run(C.BRIEF, C.task(matter, questions), reader, step=C.STEP, feature=claude_host.TECHNICAL_QUERY, seconds=C.SECONDS, stop=stop, heard=heard)
-        seconds += got.seconds
-        return C.picked(got.text, questions, proven) if got.ended == claude_session.FINISHED else {}
-
     try:
-        picks = choose(asked)
-        if (again := C.giving_way(asked, picks)) and not stop.is_set():
-            picks = C.agreed(picks, again, choose(again))
+        got = run(C.BRIEF, C.task(matter, asked), reader, step=C.STEP, feature=claude_host.TECHNICAL_QUERY, seconds=C.SECONDS, stop=stop, heard=heard)
+        seconds = got.seconds
+        picks = C.picked(got.text, asked, proven) if got.ended == claude_session.FINISHED else None
         out = C.settled(asked, picks, points, told) if picks else None
     except Exception as exc:  # noqa: BLE001 - logged by type; the second reader's points go the way before
         out, seconds = errors.fell_back("technical_query_direct: nobody chose between the readings; the second reader's points go the way before", exc, (None, seconds))
