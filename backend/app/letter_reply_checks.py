@@ -76,7 +76,7 @@ NO_SOURCE = "These sentences seem to settle cost, time or a permission, and the 
 _HEADS = (NOTE_DECIDES, NO_SOURCE, CLAIM_WAY, NO_DATE)
 #: The writer's own mark on each note of a reply (the re-check of 28 Dec 2026: no list of words finds every step). A note without a mark holds.
 BEFORE, KNOW = "Before this letter goes:", "To know:"
-_MARKED = re.compile(rf"^\W*(?:(?P<before>{BEFORE[:-1]})|{KNOW[:-1]})\W*[:\u2013\u2014-]\W*?(?=[\w\[\"(])", re.IGNORECASE)
+_MARKED = re.compile(rf"^\W*(?:(?P<before>{BEFORE[:-1]})|{KNOW[:-1]})[\s*_`\"')\]]*(?::|[\u2013\u2014-](?=[\s*_`]))[\s*_`]*", re.IGNORECASE)  # a sign behind it, as in "-5", belongs to the note
 _SENT = re.compile(r"\b(?:closed|open|issued|sent|transmitted|delivered)\b", re.IGNORECASE)
 _NOT_SENT = re.compile(r"\b(?:not|to be|yet|unsent|sign|draft\w*|review|cancel\w*|hold|pending|await\w*|approv\w*|intern\w*)\b", re.IGNORECASE)
 RIGHT, INCOMPLETE, WRONG, UNCLEAR = "right", "incomplete", "wrong", "unclear"
@@ -223,6 +223,13 @@ def _marked(notes: list[str]) -> tuple[list[str], list[str]]:
     return [x for _m, x in found], [x for m, x in found if not m or m["before"]]
 
 
+def steps(said: dict[str, Any]) -> list[str]:
+    """What has to be done before the letter goes, by its notes: what the writer did not mark "to know", and beside it what the words say. A text from
+    before the marks has only the words."""
+    first = said.get("first") or []
+    return [clean(x) for x in said.get("notes") or [] if x in first or holds(clean(x))]
+
+
 def _too_firm(listed: list[dict[str, str]]) -> list[str]:
     """The requests answered firmly although the AI itself names a paper it could not open and that could change the answer."""
     return [f"{x['asked'] or 'one request'} (not held: {x['not_held']})" for x in listed if x["not_held"] and _FIRM.match(x["answer"])]
@@ -237,7 +244,7 @@ def made(text: str, check: bool, reader, held: str, rows: list[dict[str, Any]], 
     round_it = "; ".join(x for x in (round_it, _text({k: v for k, v in form.items() if k not in known}, named=True)) if x)  # a field nobody asked for is said
     findings = _lines(form.get("findings")) if check else []
     result = verdict = None
-    notes, first = _lines(form["notes"]), None
+    notes, first = _lines(form["notes"].splitlines() if isinstance(form["notes"], str) else form["notes"]), None
     if not check:
         notes, first = _marked(notes)
     if check:
@@ -307,9 +314,8 @@ def ways_to_a_claim(text: str) -> list[str]:
 def _read_again(said: dict[str, Any]) -> list[str]:
     """The points that need nothing but the stored words: each one begins with its own head of `_HEADS`. What has to be done first stands first."""
     letter, right, out = _marks(said["letter"]), said.get("result") == RIGHT, []
-    first = said.get("first") or []  # what the writer did not mark "to know"; the words stand beside the mark, and alone for a text from before the marks
-    if open_notes := [x for x in said.get("notes") or [] if x in first or holds(clean(x))]:
-        out.append(f"{NOTE_DECIDES}{' / '.join(clean(x) for x in open_notes)}")
+    if open_notes := steps(said):
+        out.append(f"{NOTE_DECIDES}{' / '.join(open_notes)}")
     if not right and _MARK.search(letter) and (bare := letter_sentences.alone(letter)):
         out.append(f"{NO_SOURCE}{' / '.join(bare)}")
     sentences = re.split(r"(?<=[.!?;])\s+|\n+", clean(letter))

@@ -9,6 +9,7 @@ second writing took out and added. No AI and no change to a word: each finding i
 from __future__ import annotations
 
 import re
+from difflib import SequenceMatcher
 from itertools import pairwise
 
 _SOURCE = re.compile(r"\[S\d{1,3}\]")
@@ -168,9 +169,11 @@ def compared(first: str, second: str) -> tuple[list[str], list[str]]:
 
 
 def differs(first: str, second: str) -> tuple[list[str], list[str]]:
-    """Every sentence of the one that does not stand word for word in the other: nothing can change unsaid, whatever its words."""
+    """Every sentence of the one that does not stand word for word, and in the same place, in the other: no change goes unsaid, whatever its words.
+    Only a list number and a source mark do not count."""
     was, now = ([_plain(x) for x in split(letter, parts=True)] for letter in (first, second))  # signs count: 1.5 is not 15, and + is not -
-    return [x for x in was if x not in now], [x for x in now if x not in was]
+    changed = [x for x in SequenceMatcher(None, was, now).get_opcodes() if x[0] != "equal"]
+    return [x for _what, a, b, _c, _d in changed for x in was[a:b]], [x for _what, _a, _b, c, d in changed for x in now[c:d]]
 
 
 def facts(first: str, second: str) -> tuple[list[str], list[str]]:

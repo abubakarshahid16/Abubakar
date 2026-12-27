@@ -176,3 +176,10 @@ def test_every_sentence_that_is_not_the_same_is_listed_whatever_its_words(first,
     same = "The visit goes on. [S1]"
     assert S.differs(f"{same}\n\n{first} [S2]", f"{same}\n\n{second} [S3]") == ([first], [second])
     assert S.differs(f"{first} {same}", f"{first}\n{same.replace('[S1]', '[S4]')}") == ([], [])
+
+
+def test_sentences_that_change_places_and_one_said_once_less_are_listed():
+    one = "COMPANY approves:\n1. The crane.\nCOMPANY refuses:\n1. The barge."
+    went, came = S.differs(one, one.replace("crane", "x").replace("barge", "crane").replace("x", "barge"))
+    assert went and came
+    assert S.differs("It holds. We agree. It holds.", "It holds. We agree.") == (["It holds."], [])

@@ -154,6 +154,7 @@ NOT_GIVEN = "These letters on the matter are held, but the AI could not read the
 OLD_NOT_GIVEN = "The AI could not be given the text that stood before, because one of its papers cannot be read now or its papers are not on record. Compare the two: a change made by a person may be missing."
 LOST = "The version before named these letters or dates, and the text the AI wrote after it does not: {names}. See in the history whether they still matter."
 _DAY = re.compile(r"\b\d{1,2} (?:January|February|March|April|May|June|July|August|September|October|November|December) \d{4}\b")
+STEP_LOST = "The version before had this to be done before the letter goes, and this one does not name it. Is it done? "
 OUT_OF_REACH = "The letter says that something was not found, but {n} held paper(s) could not be read by the AI or given to it{names}. When one of them could hold it, look there before you approve."
 CAME_LATER = "{n} {files} of this letter came in after this text was written, and the AI has not read it. Have the text written afresh before you use it."
 #: Characters of such texts after which one that is only named is left out; its letter is named in the list either way.
@@ -336,7 +337,7 @@ def _same_matter(conn, rows: list[dict[str, Any]], row: dict[str, Any], readable
             continue
         made, name = kept["made"], names[x]["reference"]
         # a person settled the open points before the approval; a doubt about a way to a claim is no doubt about the position
-        open_, doubts = ([], []) if kept["approved_at"] else ([x for x in made["decide"] if not x.startswith(_NAMED)], [f for f in made["faults"] if not f.startswith((letter_reply_checks.CLAIM_WAY, letter_reply_checks.NO_DATE, *(x.partition("{")[0] for x in (NOT_GIVEN, LATER_LETTER, LOST, OUT_OF_REACH, letter_vendors.UNOPENED, letter_vendors.NOT_ALL, letter_vendors.FAILED))))])
+        open_, doubts = ([], []) if kept["approved_at"] else ([x for x in made["decide"] if not x.startswith(_NAMED)], [f for f in made["faults"] if not f.startswith((letter_reply_checks.CLAIM_WAY, letter_reply_checks.NO_DATE, *(x.partition("{")[0] for x in (NOT_GIVEN, LATER_LETTER, LOST, STEP_LOST, OUT_OF_REACH, letter_vendors.UNOPENED, letter_vendors.NOT_ALL, letter_vendors.FAILED))))])
         ours_sent = kept["kind"] == CHECK and letter_reply_checks.shown_as_sent(names[x])
         if ours_sent and made["result"] == letter_reply_checks.RIGHT and not kept["by_person"]:
             text = f"COMPANY letter {name} WAS SENT, and the app's check found it right: open it."
@@ -387,6 +388,12 @@ def _lost(before: dict[str, Any] | None, made: dict[str, Any], rows: list[dict[s
     gone = [name for at, name in named("\n".join([*old["references"], old["letter"], *old["decide"]])).items() if at not in there]
     days = [x for x in dict.fromkeys(_DAY.findall(re.sub(r"\[[^\[\]]*\]", " ", old["letter"]))) if not re.search(rf"(?<!\d)0?{x.split()[0].lstrip('0')} {x.split()[1][:3]}[a-z]*\.? {x.split()[2]}", " ".join(new.split()), re.IGNORECASE)]
     return LOST.format(names=", ".join([*gone, *days])) if gone or days else ""
+
+
+def _step_lost(before: dict[str, Any] | None, made: dict[str, Any]) -> str:
+    """What the version before held to be done before the letter goes and the new one does not name."""
+    gone = letter_second_reader.steps_gone(before["made"], made) if before and before["kind"] == REPLY else []
+    return f"{STEP_LOST}{' / '.join(gone)}" if gone else ""
 
 
 def _gone(user_id: str | None) -> bool:
@@ -490,13 +497,15 @@ def _write(job: Job) -> dict[str, Any]:
         made, seconds, more = _second_read(made, got, whole, "\n\n".join([*told, *beside_it]), reader, other, ask=ask, checked=checked, stop=job.stop, alone=job.document_id if alone else "")
         kept_back, opened, away = kept_back + more, reader.opened | other.opened, away | other.withheld
     made = letter_reply_checks.again({**made, "kept_back": kept_back, "alone": max(pages, 1) if alone else 0, "missing": papers.fault if job.kind == REPLY else "", "beside": unsaid}, rows)
-    if more := [x for x in (letter_vendors.FAILED if vendors is None else letter_vendors.unopened(vendors, opened) if job.kind == REPLY else "", _lost(before, made, rows) if job.kind == REPLY else "") if x]:
+    if more := [x for x in (letter_vendors.FAILED if vendors is None else letter_vendors.unopened(vendors, opened) if job.kind == REPLY else "", _lost(before, made, rows) if job.kind == REPLY else "", _step_lost(before, made) if job.kind == REPLY else "") if x]:
         made["beside"] = [*made["beside"], *more]
         made["faults"] = [*made["faults"], *more]
     away = len(away | reader.unread | reader.withheld)
     if away and technical_query_direct._not_found(made["letter"]):
         said = OUT_OF_REACH.format(n=away, names=reader.unread_called())
         made["beside"], made["faults"] = [*made["beside"], said], [*made["faults"], said]
+    elif away:  # words never catch every way to say it: the count stands with every text and holds nothing
+        made["notes"] = [*made["notes"], technical_query_direct.NOT_ALL_READ.format(n=away)]
     if named := company_way_of_deciding.named_in("\n".join([made["subject"], *made["references"], made["letter"], *made["findings"], *made["decide"], *made["notes"]]), examples, "\n".join([*told, remark])):
         made["decide"] = [named, *made["decide"]]
     if job.kind == CHECK:
