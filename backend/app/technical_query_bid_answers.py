@@ -154,8 +154,8 @@ class _Record:
         return sorted(place, key=lambda at: (-(place[at] + beside[at] / 4), at))[:MOST]
 
 
-def nearest(conn, contracts: list[str], title: str, lead: str, requests: list[str]) -> list[dict]:
-    """At most `MOST` entries for the query: the best of each request in turn, each entry once. `title` and `lead`: the query's own title
+def nearest(conn, contracts: list[str], title: str, lead: str, requests: list[str], most: int = MOST) -> list[dict]:
+    """At most `most` entries for the query: the best of each request in turn, each entry once. `title` and `lead`: the query's own title
     and lead line, read with every request (an item seldom says its subject)."""
     found = entries(conn, contracts)
     if not found:
@@ -166,4 +166,4 @@ def nearest(conn, contracts: list[str], title: str, lead: str, requests: list[st
     wordings = [dict.fromkeys((" ".join(f"{title} {lead} {r}".split()), subject)) for r in asked] or [[subject]]
     ranked = [record.best([w for w in both if w]) for both in wordings]
     order = dict.fromkeys(r[n] for n in range(MOST) for r in ranked if n < len(r))
-    return [found[at] for at in list(order)[:MOST]]
+    return [found[at] for at in list(order)[:most]]

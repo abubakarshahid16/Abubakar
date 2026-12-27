@@ -398,3 +398,21 @@ def test_w_contract_documents_is_one_kind_not_every_document():
 
     assert corpus.named_roles("how many standards and contract documents") == ["COMPANY_STANDARD", "CONTRACT_DOCUMENT"]
     assert corpus.named_roles("how many documents and standards") == [None, "COMPANY_STANDARD"]
+
+
+def test_a_number_on_the_list_of_test_queries_is_not_counted(library, monkeypatch):
+    """27 Dec 2026: Chat said 149 queries where every page said 144: it did not read the number the list names."""
+    import json
+
+    from app import technical_query_records
+
+    monkeypatch.setattr(technical_query_records, "_read", (None, {}))
+    monkeypatch.setattr(technical_query_records, "_tests", set())
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET ref_number='90001' WHERE id='q2'")
+    (settings.data_dir / technical_query_records.FILE_NAME).write_text(
+        json.dumps({"records": [], "tests": ["CFC-90001"]}), "utf-8"
+    )
+    said = count("how many technical queries", {"ctr1"}, is_admin=True)
+    assert said.startswith("2 technical queries you may see")
+    assert "Not counted: 1 test record." in said

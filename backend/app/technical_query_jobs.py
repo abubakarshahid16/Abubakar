@@ -403,7 +403,13 @@ def _loop() -> None:
             continue
         with _lock:
             taken.add(nxt)
-        threading.Thread(target=_one, args=(nxt, taken), daemon=True, name="technical-query-prepare").start()
+        try:
+            threading.Thread(target=_one, args=(nxt, taken), daemon=True, name="technical-query-prepare").start()
+        except RuntimeError as exc:  # no thread to be had now: the job stays queued and is taken on a later turn
+            log.warning("technical query job: no thread for it now (%s)", type(exc).__name__)
+            with _lock:
+                taken.discard(nxt)
+            _stop.wait(15)
 
 
 def start() -> None:

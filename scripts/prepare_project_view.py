@@ -13,6 +13,10 @@ The original is not touched.
 
 puts one still picture behind the sign-in page. Everybody who opens the app sees it before signing in: it must hold no name, label,
 number or logo. What a camera or a program wrote into the file (place, names, a small copy) is left out. Both can be put with one command.
+
+    python scripts/prepare_project_view.py --name "PROJECT NAME" --data-dir /path/to/data
+
+puts the project's name on that page and above the view. It is shown before sign-in too.
 An earlier prepared file is kept beside the new one, with its time in its name.
 """
 
@@ -30,7 +34,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 
 from PIL import Image, ImageCms, ImageOps
 
-from app.project_view import FILE, JPEG, MARK, PICTURE_MOST, RULES, SIGN_IN_PICTURE
+from app.project_view import (
+    FILE,
+    JPEG,
+    MARK,
+    NAME,
+    NAME_MOST,
+    PICTURE_MOST,
+    RULES,
+    SIGN_IN_PICTURE,
+    a_name,
+)
 
 #: An empty film: the visual asks for the address of its film and must find one.
 NO_FILM = 'src="data:video/mp4;base64,AAAA"'
@@ -92,14 +106,20 @@ def main(argv: list[str] | None = None) -> int:
     ask = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ask.add_argument("visual", type=Path, nargs="?")
     ask.add_argument("--sign-in-picture", type=Path)
+    ask.add_argument("--name")
     ask.add_argument("--data-dir", type=Path, required=True)
     said = ask.parse_args(argv)
-    if not said.visual and not said.sign_in_picture:
-        ask.error("name a visual, a picture, or both")
+    if not (said.visual or said.sign_in_picture or said.name):
+        ask.error("give a visual, a picture or a name")
     try:
         # both are read and checked before anything is put
         ready = [(FILE, prepared(said.visual.read_text(encoding="utf-8")).encode("utf-8"))] if said.visual else []
         ready += [(SIGN_IN_PICTURE, picture(said.sign_in_picture))] if said.sign_in_picture else []
+        if said.name:
+            line = a_name(said.name)
+            if line is None:
+                raise NotAVisual(f"the name is no plain line of at most {NAME_MOST} letters")
+            ready.append((NAME, line.encode("utf-8")))
         for name, content in ready:
             print(f"Ready: {put(content, said.data_dir, name)} ({len(content) / 1e6:.1f} MB)")
     except (NotAVisual, OSError, UnicodeDecodeError, ImageCms.PyCMSError) as exc:

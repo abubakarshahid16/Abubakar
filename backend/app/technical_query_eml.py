@@ -201,12 +201,11 @@ def _newest_ids(ids: list[str]) -> list[str]:
 def _stored_message_id(message: dict[str, Any]) -> str | None:
     """The Message-ID of the original email as it is kept on this computer: the mailbox import never recorded it in the row (walk of 23 Dec
     2026), and without it the reply does not join the email's thread. None when the file is not there or is not the one that was stored."""
-    from .config import settings
+    from . import stored_paths
 
-    folder = (settings.data_dir / "technical_query_mail").resolve()
     try:
-        path = Path(message.get("raw_storage_ref") or "").resolve()
-        if not path.is_relative_to(folder) or not path.is_file():
+        path = stored_paths.stored_mail(message.get("raw_storage_ref"))
+        if path is None:
             return None
         raw = path.read_bytes()
     except (OSError, ValueError):

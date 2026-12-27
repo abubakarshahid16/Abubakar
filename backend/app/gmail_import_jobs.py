@@ -432,11 +432,9 @@ def mark_stored_inline_pictures(mailbox_id: str) -> int:
     attachments)."""
     import email
     from email import policy
-    from pathlib import Path
 
-    from .config import settings
+    from . import stored_paths
 
-    folder = (settings.data_dir / "technical_query_mail").resolve()
     with connect() as conn:
         rows = conn.execute(
             "SELECT DISTINCT m.id, m.raw_storage_ref FROM query_messages m JOIN query_attachments a ON a.message_id=m.id "
@@ -445,8 +443,8 @@ def mark_stored_inline_pictures(mailbox_id: str) -> int:
         ).fetchall()
     marked = 0
     for message_id, ref in rows:
-        path = Path(ref).resolve()
-        if not path.is_relative_to(folder) or not path.is_file():
+        path = stored_paths.stored_mail(ref)
+        if path is None:
             continue
         try:
             parts = email.message_from_bytes(

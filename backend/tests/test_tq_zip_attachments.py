@@ -132,6 +132,13 @@ def test_a_stored_mails_zip_is_opened_once_from_the_kept_original_and_its_query_
     assert Z.open_stored() == 0 and again == [query]
 
 
+def test_a_stored_mails_zip_is_opened_after_the_data_moved_to_another_mac(again):
+    query = _old(_Client({"papers.zip": _zip(ONE)}, f"{PRE}CFC-00901 Pipe"))
+    with db.connect() as conn:
+        conn.execute("UPDATE query_messages SET raw_storage_ref='/Users/old/data/technical_query_mail/' || raw_message_hash || '.eml'")
+    assert Z.open_stored() == 1 and _held(query) == {"form.docx", "form.pdf"} and again == [query]
+
+
 def test_a_stored_zip_stopped_before_its_query_was_prepared_is_taken_up_at_the_next_start(again, monkeypatch):
     query = _old(_Client({"papers.zip": _zip(ONE)}, f"{PRE}CFC-00901 Pipe"))
     with monkeypatch.context() as m:

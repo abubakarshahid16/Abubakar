@@ -3,6 +3,7 @@
     GET /api/project-view               may this person open it, and for an administrator who else may.
     GET /api/project-view/page          the visual itself, as text for the page's closed frame; 404 for who may not open it.
     GET /api/project-view/sign-in-picture   the still picture behind the sign-in page: open to everybody, it is shown before sign-in.
+    GET /api/project-view/name          the project's name, for the same page and as open: that one line and nothing else.
     PUT /api/project-view/people/{id}   an administrator lets one person open it, or takes it back.
 """
 
@@ -16,6 +17,11 @@ from .. import access, errors, project_view, schemas
 from ..api_utils import _require_identity_to_write, reject_unknown_params
 
 router = APIRouter()
+
+
+class ProjectNameOut(BaseModel):
+    #: None: this computer holds no name
+    name: str | None = None
 
 
 class ProjectViewPerson(BaseModel):
@@ -69,12 +75,19 @@ def project_view_page(request: Request, scope: access.AccessScope = Depends(acce
     responses={200: {"content": {"image/jpeg": {}}}, 204: {"description": "there is no picture"}},
 )
 def project_view_sign_in_picture(request: Request):
-    """The only answer here without a sign-in: one fixed picture with no name or figure in it. 204: there is none, which is no fault."""
+    """Answers without a sign-in, as the name does: one fixed picture with no name or figure in it. 204: there is none, which is no fault."""
     reject_unknown_params(request, set())
     picture = project_view.sign_in_picture()
     if picture is None:
         return Response(status_code=204, headers={"Cache-Control": "no-store"})
     return FileResponse(picture, media_type="image/jpeg", headers={"Cache-Control": "no-cache"})
+
+
+@router.get("/api/project-view/name", response_model=ProjectNameOut)
+def project_view_name(request: Request):
+    """Shown before sign-in (owner, 27 Dec 2026): the one line an administrator of this computer put there."""
+    reject_unknown_params(request, set())
+    return {"name": project_view.name()}
 
 
 @router.put("/api/project-view/people/{user_id}", response_model=ProjectViewOut, responses={**schemas.ERRORS_401})

@@ -1,7 +1,7 @@
 """Between two readings of a TQ / CFC reply the clause decides (`technical_query_chooser`, 27 Dec 2026). Invented papers; no model.
 
   T1 the fresh session is not told which answer the letter uses;
-  T2 another pick goes back also when it asks less, and the letter that asks less is said and holds;
+  T2 a stricter pick goes back; one that asks less is said, holds, and never reaches the letter by itself;
   T3 a pick without its words on the page, an open one and a point about safety hold; the letter's own answer closes the point;
   T4 no pick at all, an engineer's remark, or the switch off, is the way before."""
 
@@ -74,11 +74,16 @@ def test_t1_the_session_is_not_told_which_answer_the_letter_uses(library, on):
     assert len([s for s in seen if s["step"] == "tq-direct"]) == 1  # the letter's own answer: nothing goes back
 
 
-def test_t2_a_pick_that_asks_less_goes_back_and_is_said(library, on):
-    seen, made = play(library, [full(choice(readings=READINGS)), full(choice(readings=READINGS, used=2))], [LESS], "Plan 11")
+def test_t2_a_pick_that_asks_less_is_said_and_never_written(library, on):
+    seen, made = play(library, [full(choice(readings=READINGS))], [LESS], "Plan 11")
+    assert len([s for s in seen if s["step"] == "tq-direct"]) == 1 and any("Decided: Plan 11" in x and C.LESS in x for x in notes_of(made))
+
+
+def test_t2_a_stricter_pick_goes_back_and_is_said(library, on):
+    seen, made = play(library, [full(choice(readings=READINGS, used=2)), full(choice(readings=READINGS))], [], "Plan 53B")
     again = [s for s in seen if s["step"] == "tq-direct"][1]["task"]
-    assert "Decided: Plan 11 for clean service" in again and C.FOLLOW in again
-    assert any("It asks less" in x and "A fresh AI reader read the page so" in x for x in notes_of(made)) and not any("is not used" in x for x in notes_of(made))
+    assert "Decided: Plan 53B with a pressurised barrier" in again and C.FOLLOW in again
+    assert any("A fresh AI reader read the page so" in x for x in notes_of(made)) and not any("is not used" in x for x in notes_of(made))
 
 
 def test_t2_a_decided_point_the_second_letter_ignores_holds(library, on):
@@ -117,7 +122,7 @@ def test_t3_each_point_on_one_decision_is_a_question_and_a_safety_point_never_va
     gas = point(better="a gas detector with an alarm at the skid", decision="D1")
     _points, asked, out = rounds([choice(readings=READINGS)], [gas, LESS], ["Plan 11", "gas detector"])
     assert len([c for c in asked if c["points"]]) == 2 and any("gas detector" in x for x in out["hold"])
-    assert [c["theirs"]["says"] for c in out["changed"]] == ["a gas detector with an alarm at the skid"] and any("Decided: Plan 11" in x and C.LESS_SAFE in x for x in out["hold"])
+    assert [c["theirs"]["says"] for c in out["changed"]] == ["a gas detector with an alarm at the skid"] and any("Decided: Plan 11" in x and C.LESS in x for x in out["hold"])
 
 
 @pytest.mark.parametrize("one, two", [("a clearance of 3 m from the grade", "a clearance of 2 m from the grade"), ("a vent is required on the skid", "a vent is not required on the skid"),
@@ -194,9 +199,9 @@ def test_t3_a_side_point_settles_no_reading_of_the_letter():
 
 @pytest.mark.parametrize("now", ["a clearance of 4 m", "a clearance of 1 m", "a clearance"])
 def test_t2_a_third_value_in_the_second_letter_is_said_with_its_own_words(now):
-    _points, _asked, out = rounds([choice(readings=CLEARANCE)], [], ["2 m"])
+    _points, _asked, out = rounds([choice(readings=CLEARANCE, used=2)], [], ["3 m"])
     second = [choice(readings=[*CLEARANCE, {"says": now, "asks": "less"}], used=3)]
-    assert not C.followed(out["changed"], second) and C.after(out, second)[0] and now in C.R.changes([choice(readings=CLEARANCE)], second, {})["d1"]
+    assert not C.followed(out["changed"], second) and C.after(out, second)[0] and now in C.R.changes([choice(readings=CLEARANCE, used=2)], second, {})["d1"]
 
 
 def test_t2_an_easier_answer_nobody_decided_is_used_and_said_but_never_on_safety(library, on, monkeypatch):
@@ -214,8 +219,8 @@ def test_t1_a_decision_nobody_asked_is_no_question():
 
 def test_t5_an_answer_a_page_confirmed_is_kept_and_said_when_the_second_letter_turns_it(library, on):
     pit = choice(id="D2", question="How many pits?", readings=[{"says": "one pit for the pumps", "asks": "less"}, {"says": "two pits for the pumps", "asks": "more"}])
-    before = [choice(readings=READINGS), pit]
-    raw = [LESS]
+    before = [choice(readings=READINGS, used=2), pit]
+    raw = []
 
     def run(system, task, reader, *, step, **kw):
         reader.call("read_pages", {"document_id": "spec", "first_page": 1})
@@ -224,11 +229,11 @@ def test_t5_an_answer_a_page_confirmed_is_kept_and_said_when_the_second_letter_t
             tasks.append(task)
             text = letters.pop(0)
         elif step == C.STEP:
-            text = json.dumps([pick("one pit" if "pits" in c["question"] else "Plan 11", c) for c in put(task)])
+            text = json.dumps([pick("one pit" if "pits" in c["question"] else "Plan 53B", c) for c in put(task)])
         return claude_session.Answer(text=text, ended=claude_session.FINISHED, model="m", seconds=10.0)
 
     for used, held in ((2, True), (1, False)):
-        tasks, letters = [], [full(*before), full(choice(readings=READINGS, used=2), {**pit, "used": used})]
+        tasks, letters = [], [full(*before), full(choice(readings=READINGS), {**pit, "used": used})]
         made = draft(*library, run)
         text = made["result"]["answer"]
         assert "- How many pits?: one pit for the pumps" in tasks[1] and any("had read the page as the first letter did" in x for x in notes_of(made)) is held
@@ -238,7 +243,7 @@ def test_t5_an_answer_a_page_confirmed_is_kept_and_said_when_the_second_letter_t
 @pytest.mark.parametrize("one, two", [("a flame detector with an alarm", "a flame detector without an alarm"), ("a design of -20 C", "a design of 20 C"), ("a gap > 3 m", "a gap < 3 m"),
                                       ("the valve upstream of the strainer", "the strainer upstream of the valve")])  # fmt: skip
 def test_t2_a_near_miss_is_not_the_picked_answer(one, two):
-    readings = [{"says": one, "asks": "less"}, {"says": "none at all", "asks": "more"}]
+    readings = [{"says": one, "asks": "more"}, {"says": "none at all", "asks": "less"}]
     _points, _asked, out = rounds([choice(readings=readings, used=2)], [], [one])
     second = [choice(readings=[*readings, {"says": two, "asks": "less"}], used=3)]
     assert out["changed"] and not C.followed(out["changed"], second) and C.after(out, second)[0] and two in C.R.changes([choice(readings=readings, used=2)], second, {})["d1"]
@@ -339,41 +344,6 @@ def test_t8_a_long_answer_is_followed_and_an_open_question_is_said():
     assert C.settled(asked, C.picked('[{"id": "K1", "pick": "open", "why": "the edition is not held"}]', asked, lambda *a: True), [], [])["beside"]
 
 
-def test_t9_what_gives_way_needs_two_sessions_and_never_on_safety(library, on):
-    turned = [full(choice(readings=READINGS)), full(choice(readings=READINGS, used=2))]
-
-    def session(says):
-        says = list(says)
-
-        def run(system, task, reader, *, step, **kw):
-            seen.append((step, task))
-            reader.call("read_pages", {"document_id": "spec", "first_page": 1})
-            text = json.dumps([LESS]) if step == C.R.STEP else letters.pop(0) if step == "tq-direct" else json.dumps([pick(says.pop(0), c) for c in put(task)])
-            return claude_session.Answer(text=text, ended=claude_session.FINISHED, model="m", seconds=10.0)
-
-        return run
-
-    for says, letters_used in ((["Plan 11", "Plan 11"], 2), (["Plan 11", "Plan 53B"], 1), (["Plan 53B"], 1)):
-        seen, letters = [], list(turned)
-        made = draft(*library, session(says))
-        given = [task for step, task in seen if step == C.STEP]
-        assert len(given) == len(says) and len([s for s, _t in seen if s == "tq-direct"]) == letters_used
-        assert any(C.SPLIT in x for x in notes_of(made)) is (says == ["Plan 11", "Plan 53B"])
-    seen, letters = [], [full(choice(readings=READINGS, asked="hazard")), turned[1]]
-    made = draft(*library, session(["Plan 11", "Plan 11"]))
-    assert len(letters) == 1 and any("was not sent to the writer" in x for x in notes_of(made))
-
-
-def test_t9_a_letter_that_already_asks_less_is_confirmed_by_two():
-    asked = C.choices([choice(readings=READINGS, used=2)], [])
-    picks = C.picked(json.dumps([pick("Plan 11", asked[0])]), asked, lambda *a: True)
-    (again,) = C.giving_way(asked, picks)
-    assert [o["says"] for o in again["options"]] == [o["says"] for o in asked[0]["options"]][::-1]
-    same = C.picked(json.dumps([pick("Plan 11", again)]), [again], lambda *a: True)
-    assert C.agreed(picks, [again], same) == picks and C.agreed(picks, [again], {})["K1"]["option"] is None
-    assert C.settled(asked, C.agreed(picks, [again], {}), [], [])["hold"]
-
-
 def test_t9_an_id_given_to_another_question_is_not_followed():
     drain = choice(id="D1", question="Is a drain needed at the skid?", readings=[{"says": "It is required", "asks": "more"}])
     assert not C.followed([{"decision": "d1", "question": "Which way does the tank breathe?", "theirs": {"says": "It is required"}}], [drain])
@@ -386,7 +356,7 @@ def test_t10_an_easier_answer_never_wins_beside_an_unsafe_point():
         asked = C.choices([choice(readings=CLEARANCE)], points)
         picks = C.picked(json.dumps([pick("2 m", c) for c in asked if any("2 m" in o["says"] for o in c["options"])]), asked, lambda *a: True)
         out = C.settled(asked, picks, points, ["the unsafe point", "the other point"])
-        assert not out["changed"] and not out["back"] and "d1" not in out["decided"] and any(C.LESS_SAFE in x for x in out["hold"])
+        assert not out["changed"] and not out["back"] and "d1" not in out["decided"] and any(C.LESS in x for x in out["hold"])
 
 
 def test_t10_two_answers_for_one_decision_go_nowhere():
@@ -417,3 +387,21 @@ def test_t11_an_easier_answer_is_never_put_to_rest():
     asked = C.choices([choice(readings=READINGS, used=2)], points := C.R.objections(json.dumps([point(better="Plan 53B with a pressurised barrier", decision="D1", effect="wrong")]), lambda *a: True)[0])
     out = C.settled(asked, C.picked(json.dumps([pick("Plan 11", c) for c in asked]), asked, lambda *a: True), points, ["the point"])
     assert any(C.STRICTER in x for x in out["hold"]) and "the point" in out["hold"] and not out["beside"]
+
+
+def test_t12_one_point_is_one_line_and_says_what_is_not_in_the_letter(library, on, monkeypatch):
+    monkeypatch.setattr(settings, "technical_query_chooser_enabled", False)
+    raw = point(decision="D1", effect="unsafe", better="a wall for 2 psig on three sides")
+    for says, missing in (("a wall for 2 psig on three sides", False), ("a wall", True)):
+        after = choice(asked="hazard", readings=[*choice()["readings"], {"says": says, "asks": "more"}], used=3)
+        _seen, made = play(library, [full(choice(asked="hazard")), full(after, evaluation=f"COMPANY requires {says} [S1].")], [raw])
+        lines = [x for x in notes_of(made) if "may be unsafe" in x]
+        assert len(lines) == 1 and C.R.NOW.strip() in lines[0] and (f"{C.R.NOT_THERE}: 2" in lines[0]) is missing
+        assert not any("answers this question otherwise" in x for x in notes_of(made))
+
+
+def test_t12_not_there_reads_whole_figures_and_words():
+    unsafe = {"effect": "unsafe", "better": "a gap of 2 m"}
+    assert C.R.not_there(unsafe, "a gap of 12 m and 2.5 bar") and not C.R.not_there(unsafe, "a gap of 2 m.") and not C.R.not_there({**unsafe, "effect": "wrong"}, "")
+    vent = {"effect": "unsafe", "better": "route the vent to a safe place"}
+    assert C.R.not_there(vent, "The seal is double.") and not C.R.not_there(vent, "CONTRACTOR shall route the vent to a safe place outside.")

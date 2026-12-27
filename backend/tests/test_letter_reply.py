@@ -973,3 +973,37 @@ def test_the_id_of_a_paper_proves_no_number(ai, monkeypatch):
 def test_a_clause_whose_source_is_about_something_else_is_said(ai, sentence, clause, told):
     ai[1][:] = [_said(f"COMPANY answers.\n\n1. {sentence}\n\n2. The rest stands [S1].", sources=[_source(clause=clause)])]
     assert any("behind it does not show it" in f for f in _write()["text"]["faults"]) is told
+
+
+_TWO = ["May the second user enter [S1]? If yes: he may.", "Which day? If yes: Monday."]
+_FIRM = ["Is the refusal of the second user right? If yes: it stands. Letter stands: yes"]
+
+
+@pytest.mark.parametrize(("decision", "more", "decide", "sessions"), [
+    ("May the second user enter?", {}, _TWO, 3), ("may the second user enter", {}, _TWO, 3), ("Which day? If yes: Monday.", {}, _TWO, 3),
+    ("May the third user enter?", {}, _TWO, 2), ("May the second user enter?", {}, [], 2),  # no such choice
+    ("", {}, _TWO, 2), (None, {}, _TWO, 2), (["Which day?"], {}, _TWO, 2), ("?", {}, ["? If yes: x"], 2),
+    ("Is the refusal of the second user right?", {}, _FIRM, 2),  # the letter answers, a person only agrees
+    ("Is the refusal of the second user right?", {}, ["Is the refusal of the second user right? **Letter stands:** yes"], 2),
+    ("May the second user enter?", {"quote": "", "page": None}, _TWO, 2), ("May the second user enter?", {"quote": "words that stand on no page of this contract at all"}, _TWO, 2),
+    # refused by the rules while the doubt is listed
+    ("Does COMPANY accept the cost?", {}, ["Does COMPANY accept the cost? If no: the letter stays."], 2), ("May the second user enter?", {"question": "more time"}, _TWO, 2),
+    ("May the second user enter?", {"question": "to be paid for the crane"}, _TWO, 2),
+])  # fmt: skip
+def test_a_letter_firmer_than_its_own_open_choice_goes_back_with_a_page(ai, second, decision, more, decide, sessions):
+    ai[1][:] = [_said(decide=decide), json.dumps([_point(effect="too firm", decision=decision, **more)]), _said("[COMPANY to decide: the second user]", decide=decide)]
+    text = _write()["text"]
+    assert len(ai[0]) == sessions and text["letter"].startswith("[COMPANY to decide") == (sessions == 3)
+    if sessions == 3:  # the writer is told which choice, and what to do when a clause settles it
+        question = "Which day?" if decision.startswith("Which") else "May the second user enter?"
+        assert f"settles what its own list leaves to COMPANY: {question}" in ai[0][2][1] and "Only when nothing settles it, the letter holds the place" in ai[0][2][1]
+    else:
+        assert any("Better: COMPANY decides it" in f for f in text["faults"])
+
+
+def test_the_second_reader_and_the_writer_know_what_a_firm_letter_may_rest_on():
+    brief = letter_reply.letter_second_reader.BRIEF
+    assert '"decision": ""' in brief and "nothing settles that matter, copy the question of the entry word for word" in brief
+    for text in (brief, letter_reply.letter_second_reader.BACK):
+        for ground in ("a clause", "a letter COMPANY has sent", "the query that answers it", "people have prepared", "COMPANY's person wants changed", "a letter on the same request", "accepts no request for more cost or time", "a conditional yes whose papers were read"):
+            assert ground in text

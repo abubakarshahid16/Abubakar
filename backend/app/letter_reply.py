@@ -410,6 +410,7 @@ def _second_read(made: dict[str, Any], first: claude_session.Answer, whole: str,
 
         read = technical_query_second_reader.objections(looked.text, proven) if looked.ended == claude_session.FINISHED else None
         points, cut = read or ([], 0)
+        points = R.own_choice(points, made["decide"])
         code = R.by_code(made["answers"], bool(alone))
         doubts = [*([R.NOT_READ] if read is None else []), *([technical_query_second_reader.CUT.format(n=cut)] if cut else [])]
         back = [*code, *R.back(points, alone)]
