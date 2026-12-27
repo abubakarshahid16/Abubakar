@@ -52,7 +52,7 @@ def project_view_state(request: Request, scope: access.AccessScope = Depends(acc
     return _shown(scope)
 
 
-@router.get("/api/project-view/page", response_class=FileResponse, responses={**schemas.ERRORS_401})
+@router.get("/api/project-view/page", response_class=FileResponse, responses={200: {"content": {"text/plain": {}}}, **schemas.ERRORS_401})
 def project_view_page(request: Request, scope: access.AccessScope = Depends(access.current_scope)):
     _require_identity_to_write(scope)
     reject_unknown_params(request, set())
