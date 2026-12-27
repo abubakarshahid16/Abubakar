@@ -38,17 +38,18 @@ You have about three minutes. Your last message is only a JSON list with one ent
 [{"id": "K1", "pick": "A", "why": "the ground, in one or two short sentences", "clause": "7.1.9", "document_id": "...", "page": 12, "quote": "the exact words on that page that decide it, one unbroken passage of 6 to 60 words"}]
 "pick" is the letter of the answer, or "open" when no page settles it; then "why" says what is missing."""
 
-CHOSEN = "a fresh reader, who was not told which answer the letter uses, decided this question from the clause. Question: {question}. The letter: {mine}. Decided: {theirs}. Ground: {why}."
-NOW_LESS = "the letter now asks less of the contractor than the first version, because a clause decides so. See that you agree{hazard}. Question: {question}. Now: {theirs}. Before: {mine}. Ground: {why}."
+CHOSEN = "a fresh AI reader, who was not told which answer the letter uses, decided this question from the clause. Question: {question}. The first letter: {mine}. Decided: {theirs}. Ground: {why}."
+DECIDED = " A fresh AI reader read the page so: {why}."
 OPEN = "no page settles this question for certain. Question: {question}. The letter: {mine}. Also possible: {others}. {why}"
-AGREED = "a fresh reader, who was not told which answer the letter uses, came to the same one. Question: {question}. The letter: {mine}. Ground: {why}."
+AGREED = "a fresh AI reader, who was not told which answer the letter uses, came to the same one. Question: {question}. The letter: {mine}. Ground: {why}."
 #: In the task of the second writing, after the points.
-KEEP = "SETTLED BY A PAGE, LEAVE THEM AS THEY ARE in the letter and in the list, also when another point changes something beside them:\n{lines}"
-TURNED = "a page settled this question as the first letter had it, and the second letter answers it otherwise. Read that page before you approve. Question: {question}. Settled: {mine}. The second letter: {now}. Ground: {why}."
+KEEP = "SETTLED BY A PAGE, LEAVE THEM AS THEY ARE in the letter and in the list, also when another point changes something beside them (a hazard or a safety condition that a point names is still added):\n{lines}"
+TURNED = " A fresh AI reader had read the page as the first letter did: {why}."
 FOLLOW = ("The points that a fresh reader decided from the clause are settled. For these points only, this takes the place of the sentence above that you never go "
           "from a reading that asks more to one that asks less, and of every rule that the stricter reading stands or that a second reading stays a doubt in the "
           "notes: put the decided answer into the letter, the list of decisions (\"used\") and the notes, whether it asks more or less. A hazard, a safety "
-          "condition and what is said on cost and time stay. Only where you can name a page that shows the clause does not cover this case do you keep your "
+          "condition stays. Cost and time are never granted by such a point; where the ground of a refusal falls with it, give another ground from a page, or say "
+          "that this reply does not decide it. Only where you can name a page that shows the clause does not cover this case do you keep your "
           "decision, and then a \"Decide first:\" line says so.")
 
 
@@ -61,15 +62,9 @@ def _mixed(options: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return sorted(options, key=lambda o: hashlib.sha256(o["says"].encode("utf-8", "replace")).hexdigest())
 
 
-def _one(a: str, b: str) -> bool:
-    """Two answers are one only when they say the same words, figures and signs in the same order ("fail open" and "fail closed" are two)."""
-    one, two = (re.findall(r"\w+(?:\.\d+)?|[<>=+\u2264\u2265\u00b1-]", says.casefold()) for says in (a, b))
-    return one == two
-
-
 def _put(options: list[dict[str, Any]], says: str, rank: int) -> None:
     """One more answer, unless it is there already; `rank`: how much it asks of the contractor, compared with the others."""
-    if says and not any(_one(says, o["says"]) for o in options):
+    if says and not any(R.same_words(says, o["says"]) for o in options):
         options.append({"says": says, "rank": rank, "used": False})
 
 
@@ -154,7 +149,7 @@ def settled(asked: list[dict[str, Any]], picks: dict[str, dict[str, Any]], point
     "left": the numbers of the second reader's points that go the way before (nobody chose on them, or they are about safety and were not picked),
     "decided": the ids of the decisions a page settled whole}. `told`: each point as a note."""
     got = {n: (c, picks[c["id"]]["option"]) for c in asked if c["id"] in picks for n in c["points"]}
-    chosen = {n for n, (_c, option) in got.items() if points[n]["effect"] != "unsafe" or (option and _one(points[n]["better"], option["says"]))}
+    chosen = {n for n, (_c, option) in got.items() if points[n]["effect"] != "unsafe" or (option and R.same_words(points[n]["better"], option["says"]))}
     out: dict[str, Any] = {"back": [], "hold": [], "beside": [], "changed": [], "sources": {}, "kept": [], "left": [n for n in range(len(points)) if n not in chosen],
                            "decided": {c["decision"] for c in asked if c["own"] and c["id"] in picks and picks[c["id"]]["option"]} - {""}}  # fmt: skip
     for c in (c for c in asked if c["id"] in picks):
@@ -172,47 +167,44 @@ def settled(asked: list[dict[str, Any]], picks: dict[str, dict[str, Any]], point
         why = f"{ground} [S{number}]"
         if option["used"]:
             line = AGREED.format(question=question, mine=mine["says"], why=why)
-            out["kept"].append({"decision": c["decision"], "options": c["options"], "theirs": option, "question": question, "why": why, "line": line})
+            out["kept"].append({"decision": c["decision"], "theirs": option, "question": question, "why": why, "line": line})
             if c["points"] or c["less"]:
                 out["hold" if unsafe else "beside"] += [line, *(told[n] for n in c["points"])]
             continue
         # a point about safety is the engineer's to close, and so is one whose own answer was not the one picked
-        out["hold"] += [told[n] for n in c["points"] if unsafe or not _one(points[n]["better"], option["says"])]
-        out["back"].append(f"{CHOSEN.format(question=question, mine=mine['says'], theirs=option['says'], why=ground)} Open document {p['document_id']}, page {p['page']}.")
-        words = {"question": question, "mine": mine["says"], "theirs": option["says"], "why": why}
-        out["changed"].append({"decision": c["decision"], "options": c["options"], "theirs": option, "line": CHOSEN.format(**words), "less": NOW_LESS.format(**words, hazard=", it is a matter of safety" if unsafe else "") if option["rank"] < mine["rank"] else ""})
+        out["hold"] += [told[n] for n in c["points"] if unsafe or not R.same_words(points[n]["better"], option["says"])]
+        back = f"{CHOSEN.format(question=question, mine=mine['says'], theirs=option['says'], why=ground)} Open document {p['document_id']}, page {p['page']}."
+        out["back"].append((c["decision"], back))
+        out["changed"].append({"decision": c["decision"], "theirs": option, "why": why, "line": CHOSEN.format(question=question, mine=mine["says"], theirs=option["says"], why=why)})
+    return _in_step(out)
+
+
+def _in_step(out: dict[str, Any]) -> dict[str, Any]:
+    """One decision gets one order: two different answers picked for it hold and go nowhere, and what changes is not kept beside it."""
+    picks: dict[str, list[str]] = {}
+    for c in out["changed"]:
+        if c["decision"] and not any(R.same_words(c["theirs"]["says"], x) for x in picks.setdefault(c["decision"], [])):
+            picks[c["decision"]].append(c["theirs"]["says"])
+    twice = {k for k, says in picks.items() if len(says) > 1}
+    out["hold"] += [c["line"] for c in out["changed"] if c["decision"] in twice]
+    out["changed"] = [c for c in out["changed"] if c["decision"] not in twice]
+    out["back"] = [line for k, line in out["back"] if k not in twice]
+    out["kept"] = [c for c in out["kept"] if c["decision"] not in picks]
+    out["decided"] -= twice
     return out
 
 
-def _used(c: dict[str, Any], now: list | None) -> str | None:
-    """The reading the second list uses on this question."""
-    return next((R._plain(d["readings"][d["used"] - 1]["says"]) for d in ([] if R.NO_LIST in R.faults(now) else now or []) if c["decision"] and R._key(d) == c["decision"]), None)
+def followed(settled_ones: list[dict[str, Any]], now: list | None) -> frozenset[str]:
+    """The decisions that stand in the second list word for word as a page settled them: a near one may say the opposite ("with" and "without")."""
+    used = {} if R.NO_LIST in R.faults(now) else R._used(now or [])
+    return frozenset(c["decision"] for c in settled_ones if c["decision"] in used and R.same_words(used[c["decision"]]["says"], c["theirs"]["says"]))
 
 
-def _followed(c: dict[str, Any], now: list | None) -> bool:
-    """The second list uses the picked answer, word for word: a near one may say the opposite ("with" and "without an alarm")."""
-    says = _used(c, now)
-    return says is not None and _one(says, c["theirs"]["says"])
-
-
-def followed(changed: list[dict[str, Any]], now: list | None) -> frozenset[str]:
-    """The decisions that stand in the second list as the clause decided them."""
-    return frozenset(c["decision"] for c in changed if _followed(c, now))
-
-
-def turned(kept: list[dict[str, Any]], now: list | None) -> list[tuple[str, str]]:
-    """(the note that is no longer true, the one that holds in its place) for each question a page settled as the first letter had it and the
-    second list answers otherwise (trial of 27 Dec 2026: another point changed, and the writer turned a settled answer round with it)."""
-    return [(c["line"], TURNED.format(question=c["question"], mine=c["theirs"]["says"], now=_used(c, now), why=c["why"])) for c in kept if _used(c, now) is not None and not _followed(c, now)]
-
-
-def after(changed: list[dict[str, Any]], now: list | None) -> tuple[list[str], list[str]]:
-    """(what holds after the second writing: a decided question whose answer the second list does not show, and each one that now asks less;
-    the decided questions that were followed, as ordinary notes)."""
-    hold, beside = [], []
-    for c in changed:
-        if _followed(c, now):
-            (hold if c["less"] else beside).append(c["less"] or c["line"])
-        else:
-            hold.append(f"{c['line']} The second letter uses: {_used(c, now) or 'not named in its list'}.{R.WRITTEN_AGAIN}")
-    return hold, beside
+def after(chosen: dict[str, Any], now: list | None) -> tuple[list[str], dict[str, str], list[str]]:
+    """(what holds: a decided question whose answer the second list does not show, {id: what the page said} for the note on each change, the
+    notes that are no longer true: a question settled as the first letter had it, which the second one answers otherwise)."""
+    done, stands = followed(chosen["changed"], now), followed(chosen["kept"], now)
+    hold = [c["line"] + R.WRITTEN_AGAIN for c in chosen["changed"] if c["decision"] not in done]
+    turned = [c for c in chosen["kept"] if c["decision"] and c["decision"] not in stands]
+    grounds = {c["decision"]: DECIDED.format(why=c["why"]) for c in chosen["changed"] if c["decision"] in done} | {c["decision"]: TURNED.format(why=c["why"]) for c in turned}
+    return hold, grounds, [c["line"] for c in turned]

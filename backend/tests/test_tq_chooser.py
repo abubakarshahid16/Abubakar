@@ -67,7 +67,7 @@ def test_t2_a_pick_that_asks_less_goes_back_and_is_said(library, on):
     seen, made = play(library, [full(choice(readings=READINGS)), full(choice(readings=READINGS, used=2))], [LESS], "Plan 11")
     again = [s for s in seen if s["step"] == "tq-direct"][1]["task"]
     assert "Decided: Plan 11 for clean service" in again and C.FOLLOW in again
-    assert any("now asks less" in x for x in notes_of(made)) and not any("is not used" in x for x in notes_of(made))
+    assert any("It asks less" in x and "A fresh AI reader read the page so" in x for x in notes_of(made)) and not any("is not used" in x for x in notes_of(made))
 
 
 def test_t2_a_decided_point_the_second_letter_ignores_holds(library, on):
@@ -105,7 +105,8 @@ def rounds(decisions, raw, says):
 def test_t3_each_point_on_one_decision_is_a_question_and_a_safety_point_never_vanishes():
     gas = point(better="a gas detector with an alarm at the skid", decision="D1")
     _points, asked, out = rounds([choice(readings=READINGS)], [gas, LESS], ["Plan 11", "gas detector"])
-    assert len([c for c in asked if c["points"]]) == 2 and any("gas detector" in x for x in out["hold"]) and len(out["back"]) >= 2
+    assert len([c for c in asked if c["points"]]) == 2 and any("gas detector" in x for x in out["hold"])
+    assert not out["back"] and not out["changed"] and any("Decided: Plan 11" in x for x in out["hold"]) and "d1" not in out["decided"]  # two answers for one decision: none goes back
 
 
 @pytest.mark.parametrize("one, two", [("a clearance of 3 m from the grade", "a clearance of 2 m from the grade"), ("a vent is required on the skid", "a vent is not required on the skid"),
@@ -136,7 +137,7 @@ def test_t2_only_the_picked_answer_may_ask_less():
     before = [choice(readings=three, used=2)]
     _points, _asked, out = rounds(before, [], ["double seal"])
     single, double = [choice(readings=three, used=3)], [choice(readings=three, used=1)]
-    assert not C.followed(out["changed"], single) and C.after(out["changed"], single)[0] and not C.after(out["changed"], double)[0] and C.after(out["changed"], double)[1]
+    assert not C.followed(out["changed"], single) and C.after(out, single)[0] and not C.after(out, double)[0] and C.after(out, double)[1]
 
 
 def test_t3_a_point_about_safety_holds_also_when_the_letter_stands():
@@ -184,7 +185,7 @@ def test_t3_a_side_point_settles_no_reading_of_the_letter():
 def test_t2_a_third_value_in_the_second_letter_is_said_with_its_own_words(now):
     _points, _asked, out = rounds([choice(readings=CLEARANCE)], [], ["2 m"])
     second = [choice(readings=[*CLEARANCE, {"says": now, "asks": "less"}], used=3)]
-    assert not C.followed(out["changed"], second) and now in C.after(out["changed"], second)[0][0]
+    assert not C.followed(out["changed"], second) and C.after(out, second)[0] and now in C.R.changes([choice(readings=CLEARANCE)], second, {})["d1"]
 
 
 def test_t2_an_easier_answer_nobody_decided_is_used_and_said_but_never_on_safety(library, on, monkeypatch):
@@ -193,7 +194,7 @@ def test_t2_an_easier_answer_nobody_decided_is_used_and_said_but_never_on_safety
     for asked, used in (("yes", True), ("hazard", False)):
         _seen, made = play(library, [full(choice(asked=asked)), full(choice(asked=asked, used=2), evaluation="Plan 11 is accepted [S1].")], [side])
         assert ("Plan 11 is accepted" in made["result"]["answer"]) is used
-        assert any(("no clause was shown for it" if used else "is not used") in x for x in notes_of(made))
+        assert any(("answers this question otherwise" if used else "is not used") in x for x in notes_of(made))
 
 
 def test_t1_a_decision_nobody_asked_is_no_question():
@@ -220,7 +221,7 @@ def test_t5_an_answer_a_page_confirmed_is_kept_and_said_when_the_second_letter_t
         tasks, letters = [], [full(*before), full(choice(readings=READINGS, used=2), {**pit, "used": used})]
         made = draft(*library, run)
         text = made["result"]["answer"]
-        assert "- How many pits?: one pit for the pumps" in tasks[1] and any("answers it otherwise" in x for x in notes_of(made)) is held
+        assert "- How many pits?: one pit for the pumps" in tasks[1] and any("had read the page as the first letter did" in x for x in notes_of(made)) is held
         assert ("came to the same one. Question: How many pits" in text) is not held
 
 
@@ -230,11 +231,44 @@ def test_t2_a_near_miss_is_not_the_picked_answer(one, two):
     readings = [{"says": one, "asks": "less"}, {"says": "none at all", "asks": "more"}]
     _points, _asked, out = rounds([choice(readings=readings, used=2)], [], [one])
     second = [choice(readings=[*readings, {"says": two, "asks": "less"}], used=3)]
-    assert out["changed"] and not C.followed(out["changed"], second) and two in C.after(out["changed"], second)[0][0]
+    assert out["changed"] and not C.followed(out["changed"], second) and C.after(out, second)[0] and two in C.R.changes([choice(readings=readings, used=2)], second, {})["d1"]
     assert len(C.choices([choice(readings=[{"says": one, "asks": "more"}, {"says": two, "asks": "less"}])], [])) == 1
 
 
-def test_t2_a_hazard_that_cannot_be_compared_keeps_the_first_letter():
-    before = [choice(asked="hazard")]
-    assert C.R.given_way(before, [choice(asked="hazard", readings=[*before[0]["readings"], {"says": "no flush at all", "asks": "less"}], used=3)], [], frozenset())[1]
-    assert C.R.given_way([choice()], [choice(asked="hazard", used=2)], [], frozenset())[1]
+DETECTOR = [{"says": "one gas detector", "asks": "more"}, {"says": "no detector", "asks": "less"}]
+
+
+def test_t6_a_safer_second_letter_is_used_and_a_new_easier_one_is_not():
+    before, stays = [choice(asked="hazard", readings=DETECTOR)], C.R.first_stays
+    three = {"says": "three detectors with voting and a trip", "asks": "more"}
+    assert not stays(before, [choice(asked="hazard", readings=[three])], [], frozenset())
+    assert stays(before, [choice(asked="hazard", readings=[{"says": "a fence only", "asks": "less"}])], [], frozenset())
+    assert stays(before, None, [], frozenset()) and not stays([choice()], None, [], frozenset())
+    assert not stays(before, [choice(asked="hazard", readings=DETECTOR, used=2)], [], frozenset({"d1"}))  # a clause decided it: said by name
+
+
+def test_t6_every_question_answered_otherwise_is_named():
+    wall = choice(id="D2", question="Which wall?", asked="hazard", readings=[{"says": "a blast wall of 4 bar", "asks": "more"}])
+    lines = C.R.changes([choice(), wall], [choice(used=2), {**wall, "readings": [{"says": "a fence only", "asks": "more"}]}], {})
+    assert C.R.LESS in lines["d1"] and "a fence only" in lines["d2"] and C.R.SAFETY in lines["d2"]
+    assert C.R.changes([choice()], [choice()], {}) == {} and C.R.changes([choice()], None, {}) == {"": C.R.NOT_COMPARED}
+
+
+def test_t6_what_changes_is_not_kept_beside_it():
+    three = [{"says": "Plan 54", "asks": "more"}, *READINGS[:1], READINGS[1]]
+    raw = [point(asks="less", effect="asks too much", better=x, decision="D1", quote=QUOTE) for x in ("Plan 11 for clean service", "Plan 54")]
+    points = C.R.objections(json.dumps(raw), lambda *a: True)[0]
+    asked = C.choices([choice(readings=three, used=2)], points)
+    picks = [pick("Plan 11" if n == 0 else "Plan 53B", c) for n, c in enumerate(asked) if n < 2 and any("Plan 11" in o["says"] for o in c["options"])]
+    out = C.settled(asked, C.picked(json.dumps(picks), asked, lambda *a: True), points, ["", ""])
+    assert not (out["changed"] and out["kept"])
+
+
+def test_t6_a_sentence_turned_round_is_a_lost_one():
+    from app import technical_query_direct as D
+
+    letter = "Company evaluation\n{0}\n\nCompany resolution / instruction\nSubmit the data sheet.\n\nSources\n[]"
+    first = letter.format("COMPANY does not accept a bypass of the high level trip during start-up.")
+    assert D._gone(first, letter.format("COMPANY does accept a bypass of the high level trip during start-up [S1]."))
+    assert not D._gone(first, letter.format("COMPANY does not accept a bypass of the high level trip during start-up [S1]."))
+    assert D._unsourced(letter.format("COMPANY accepts Plan 53B. See [S1].")) == []

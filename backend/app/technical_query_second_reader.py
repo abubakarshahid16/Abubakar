@@ -8,8 +8,8 @@ alone and in one pass, its own note named the stricter one, and no check after t
      and its words, which code looks for on that page.
   4. What is proven and does not ask less of the contractor goes back to the writer once (first trial, 26 Dec 2026: a point that the letter
      "asks too much" talked the writer out of the right reading; a quote that stands on its page does not make the point right). That point
-     is an ordinary note. A second letter that takes an easier reading than the first says so in a note that holds;
-     on a matter of safety it is not used (`given_way`).
+     is an ordinary note. Every question the second letter answers otherwise is said in a note that holds
+     (`changes`); one that asks less on a matter of safety is not used (`first_stays`).
   5. The other points stay the first notes, in the words that hold approval, also after the second writing: only the engineer clears them. A
      second reading that did not finish holds as well.
 None of this changes a word of the letter. Way back: TECHNICAL_QUERY_SECOND_READER_ENABLED=false.
@@ -75,12 +75,13 @@ YOUR REPLY:
 NO_LIST = "the AI did not write down the readings it chose between, so the app could not compare its choice. Read the deciding page before you approve."
 NOT_READ = "the second reading of the decisions did not finish. Compare the decision with its page before you approve, or ask for the reply again."
 WRITTEN_AGAIN = " The letter was written again after this point was raised: see whether it now settles it."
-NOT_COMPARED = ("the letter was written a second time, and the app could not compare its readings with the first ones. See that it still uses the reading "
-                "that asks more.")
+NOT_COMPARED = ("the letter was written a second time, and the app could not compare its readings with the first ones. Compare each answer with the query "
+                "and its page.")
 UNSOURCED = "this sentence of the letter gives COMPANY's position and names no source. Give it the source of the page that carries it; where no page does, take it out and say in a note what COMPANY has to settle. A hazard or a safety condition stays, with its page. Sentence: "
 REMOVED = "this sentence of the first letter gave COMPANY's position without a source, and the second letter no longer has it. See whether the letter still says what is needed. Sentence: "
-GAVE_WAY = "the second letter asks less of the contractor here than the first one, and no clause was shown for it. Read the page before you approve. Question: {question}. Now: {now}. Before: {mine}."
-DROPPED = "a second letter was written after the second reading and is not used, because it was not whole or asked less on a matter of safety. See whether an open point is right: then ask for the reply again with a remark."
+CHANGED = "the second letter answers this question otherwise or in other words than the first one. Read the page before you approve. Question: {question}. Before: {mine}. Now: {now}.{more}"
+SAFETY, LESS = " It is a matter of safety.", " It asks less of the contractor."
+DROPPED = "a second letter was written after the second reading and is not used, because it was not whole, or asked less on a matter of safety, or could not be compared there. See whether an open point is right: then ask for the reply again with a remark."
 CUT = "{n} more point(s) of the second reader could not be read or are not shown here. Ask for the reply again, or compare the decisions with their pages."
 #: Two readings are taken for the same one from this share of common words and figures on.
 CLEAR = 0.3
@@ -340,21 +341,64 @@ def eased(before: list | None, after: list | None, points: list[dict[str, Any]] 
     return True if "less" in ways else None if ways else False
 
 
-def given_way(before: list | None, after: list | None, points: list[dict[str, Any]], decided: frozenset[str]) -> tuple[list[str], bool]:
-    """(one line for each question the second letter answers with an easier reading, whether one of them is about safety). Marks of 26 and 27 Dec
-    2026: the three letters that were not used for this were each the better one, so it is said to the engineer now; only an easier answer on
-    a hazard still leaves the first letter in place."""
+def same_words(a: str, b: str) -> bool:
+    """The same words, figures and signs in the same order ("fail open" and "fail closed" are two answers)."""
+    one, two = (re.findall(r"\w+(?:\.\d+)?|[<>=+\u2264\u2265\u00b1-]", _plain(x).casefold()) for x in (a, b))
+    return one == two
+
+
+def _hazard(d: Any) -> bool:
+    return isinstance(d, dict) and _plain(d.get("asked")).lower() == "hazard"
+
+
+def _used(decisions: list) -> dict[str, dict[str, Any]]:
+    """{id: {"says", "asks", "hazard"} of the reading in use}; an id that stands twice is not in it."""
+    keys = [_key(d) for d in decisions]
+    return {_key(d): {**d["readings"][d["used"] - 1], "hazard": _hazard(d)} for d in decisions if _key(d) and keys.count(_key(d)) == 1}
+
+
+def _now(d: dict[str, Any], after: list) -> dict[str, Any] | None:
+    """The reading the second list uses for this question: by its id, else by the same question under a new id. None: it is gone."""
+    asked = _plain(d.get("question"))
+    same = [{**n["readings"][n["used"] - 1], "hazard": _hazard(n)} for n in after if asked and _plain(n.get("question")) == asked]
+    return _used(after).get(_key(d)) or next(iter(same), None)
+
+
+def changes(before: list | None, after: list | None, grounds: dict[str, str]) -> dict[str, str]:
+    """{id: the note that holds} for each question the second letter answers with another reading than the first, whatever it asks (a decision that
+    is gone is said by `after_mending`). `grounds`: what a page said on it. Marks of 26 and 27 Dec 2026: the three second letters that an earlier
+    rule threw away because they asked less were each the better one, so the engineer is told now."""
     if NO_LIST in faults(before) or NO_LIST in faults(after):
-        return [], False
-    marked = {_key(d) for d in after if _plain(d.get("asked")).lower() == "hazard"}
+        return {"": NOT_COMPARED}
+    out = {}
+    for n, d in enumerate(before):
+        mine, theirs = d["readings"][d["used"] - 1], _now(d, after)
+        if theirs is None or same_words(mine["says"], theirs["says"]):
+            continue
+        asks = next((x["asks"] for x in d["readings"] if same_words(x["says"], theirs["says"])), theirs["asks"])
+        more = (SAFETY if _hazard(d) or theirs["hazard"] else "") + (LESS if _ASKS[asks] < _ASKS[mine["asks"]] else "") + grounds.get(_key(d), "")
+        out[_key(d) if _key(d) not in out else f"{_key(d)} {n}"] = CHANGED.format(question=_plain(d.get("question")) or "not named", mine=_plain(mine["says"]), now=_plain(theirs["says"]), more=more)
+    return out
 
+
+def first_stays(before: list | None, after: list | None, points: list[dict[str, Any]], decided: frozenset[str]) -> bool:
+    """The second letter asks less on a matter of safety and no clause was shown for it (`decided`), or its list is unreadable and the first one
+    had an easier answer to a hazard: the first letter stays."""
     def safety(d: dict[str, Any]) -> bool:
-        return _plain(d.get("asked")).lower() == "hazard" or _key(d) in marked - {""}
+        return _hazard(d) or _key(d) in marked or any(o["effect"] == "unsafe" and (not o["decision"] or _names(o, _key(d))) for o in points)
 
-    found = list(_easings(before, after, points, decided))
-    less = [(d, now) for way, d, now in found if way == "less"]
-    unsafe = any(safety(d) for _way, d, _now in found) or any(any(o["effect"] == "unsafe" and (not o["decision"] or _names(o, _key(d))) for o in points) for d, _now in less)
-    return [GAVE_WAY.format(question=_plain(d.get("question")) or "not named", now=_plain(now), mine=_plain(d["readings"][d["used"] - 1]["says"])) for d, now in less], unsafe
+    marked: set[str] = set()
+    if NO_LIST in faults(before):
+        return False
+    if NO_LIST in faults(after):
+        return any(safety(d) and any(_ASKS[x["asks"]] < _ASKS[d["readings"][d["used"] - 1]["asks"]] for x in d["readings"]) for d in before)
+    marked = {_key(d) for d in after if _hazard(d)} - {""}
+
+    def new_and_less(d: dict[str, Any]) -> bool:  # a new answer that the second list itself calls easier
+        mine, theirs = d["readings"][d["used"] - 1], _now(d, after)
+        return bool(theirs) and _key(d) not in decided and _ASKS[theirs["asks"]] < _ASKS[mine["asks"]] and not same_words(mine["says"], theirs["says"])
+
+    return any(way == "less" and safety(d) for way, d, _now in _easings(before, after, points, decided)) or any(safety(d) and new_and_less(d) for d in before)
 
 
 def notes(lines: list[str], again: bool = False) -> list[str]:

@@ -110,8 +110,8 @@ def test_s3_a_proven_objection_goes_back_once_and_stays_on_top(library, on):
     assert len(run.seen) == 3
     assert "YOUR REPLY WAS READ BY A SECOND ENGINEER" in run.seen[2]["task"] and "Open document spec, page 1" in run.seen[2]["task"]
     first = notes_of(made)
-    assert "second AI reader" in first[0] and "written again" in first[0] and "may be unsafe" in first[0]
-    assert "asks less" in first[1] and "Corrected note." in first[-1]
+    assert "answers this question otherwise" in first[0] and "It asks less" not in first[0] and "Corrected note." in first[-1]
+    assert "second AI reader" in first[1] and "written again" in first[1] and "may be unsafe" in first[1]
     assert held(made)
 
 
@@ -188,7 +188,9 @@ def test_s9_the_readings_are_compared_by_the_questions_id():
 def test_s9_a_second_letter_that_cannot_be_compared_is_used_and_says_so(library, on):
     run = sessions(full(choice()), json.dumps([point()]), full(choice(id="D7"), notes="- Corrected note."))
     lines = notes_of(draft(*library, run))
-    assert "could not compare" in lines[0] and "Corrected note." in lines[-1]
+    assert not any("answers this question otherwise" in x for x in lines) and "Corrected note." in lines[-1]  # the same question and answer under a new id
+    lines = notes_of(draft(*library, sessions(full(choice()), json.dumps([point()]), full(choice(id="D7", used=2, asked="yes")))))
+    assert any("answers this question otherwise" in x or "is not used" in x for x in lines)
 
 
 def test_s1_an_equal_reading_beside_a_stricter_one_is_no_fault():
@@ -386,7 +388,7 @@ def test_s18_only_the_decision_named_may_ask_less_and_nothing_else_speaks_agains
     run = sessions(full(choice()), json.dumps([point(**{**GONE, **m}) for m in more]), full(choice(used=2), evaluation="Plan 11 is accepted [S1]."))
     made = draft(*library, run)
     unused = "Plan 11 is accepted" not in made["result"]["answer"]
-    assert len(run.seen) == 3 and held(made) and (unused or any("no clause was shown for it" in x for x in notes_of(made)))
+    assert len(run.seen) == 3 and held(made) and (unused or any("answers this question otherwise" in x for x in notes_of(made)))
     assert unused or not any(m.get("effect") == "unsafe" for m in more)
 
 
