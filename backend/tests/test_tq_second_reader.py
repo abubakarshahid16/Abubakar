@@ -390,7 +390,7 @@ def test_s18_only_the_decision_named_may_ask_less_and_nothing_else_speaks_agains
 PAINT = choice(id="D2", question="Which paint?", asked="no", readings=[{"says": "Two coats", "asks": "same"}])
 
 
-@pytest.mark.parametrize("mark", ["no", "no, another query", False])
+@pytest.mark.parametrize("mark", ["no", "Not asked", False])
 def test_s19_a_point_nobody_asked_is_taken_out_and_holds_until_it_is_read(library, on, mark):
     run = sessions(full(choice(asked="yes"), {**PAINT, "asked": mark}), "[]", full(choice(asked="yes")))
     made = draft(*library, run)
@@ -427,18 +427,21 @@ def test_s20_a_preliminary_paper_needs_a_new_check(library, on):
     early = choice(rests_on="preliminary", again="")
     run = sessions(full(early), "[]", full(choice(rests_on="preliminary", again=CHECK)))
     made = draft(*library, run)
-    assert len(run.seen) == 3 and "checked again when the final data come" in run.seen[2]["task"] and not held(made)
+    assert len(run.seen) == 3 and "checked again when the final data come" in run.seen[2]["task"]
+    assert [x for x in notes_of(made) if R.SETTLE_FIRST in x] == [f"- {R.SETTLE_FIRST}{R.REWRITTEN}"] and held(made)  # nobody read the second letter
     for after in (early, choice(rests_on="final"), choice(rests_on="preliminary", again="Not needed for this item")):
-        assert held(draft(*library, sessions(full(early), "[]", full(after))))
+        made = draft(*library, sessions(full(early), "[]", full(after)))
+        assert any(R.NO_NEW_CHECK in x for x in notes_of(made)) and held(made)
 
 
-@pytest.mark.parametrize("again", ["None", "Not applicable to this one", "n/a", "later", 3, None])
+@pytest.mark.parametrize("again", ["None", "Not applicable to this one", "There is no further check needed here", "n/a", "later", 3, None])
 def test_s20_an_empty_new_check_goes_back(library, on, again):
     run = sessions(full(choice(rests_on="preliminary", again=again)), "[]", None)
     assert held(draft(*library, run)) and len(run.seen) == 3
 
 
-@pytest.mark.parametrize("more", [{}, {"asked": "hazard"}, {"asked": None, "rests_on": 3, "again": []}, {"rests_on": "final"}, {"rests_on": "preliminary", "again": CHECK}])
+@pytest.mark.parametrize("more", [{}, {"asked": "hazard"}, {"asked": None, "rests_on": 3, "again": []}, {"rests_on": "final"}, {"rests_on": "preliminary", "again": CHECK}, {"asked": "no, CFC-7 deals with it"},
+                                  {"rests_on": "preliminary", "again": "No order before the contractor has compared the loads with the final data."}])  # fmt: skip
 def test_s20_a_list_without_these_faults_costs_no_second_writing(library, on, more):
     run = sessions(full(choice(**more)), "[]")
     draft(*library, run)
@@ -448,3 +451,39 @@ def test_s20_a_list_without_these_faults_costs_no_second_writing(library, on, mo
 def test_s20_the_new_fields_of_a_broken_list_stay_out_of_the_reply():
     text = 'Decisions\n[{"id": "D1",\n"readings": [{"says": "a" "asks": "more"}],\n"asked": "no",\n"rests_on": "final",\n"again": "later data"}]\n\nCompany evaluation\nYes.\nSources\n[]'
     assert R.split(text)[0] is None and not any(x in R.split(text)[1] for x in ("asked", "rests_on", "later data"))
+
+
+@pytest.mark.parametrize("after", [
+    choice(id="D3", question="Which paint for the vent?", asked="yes"),  # the id is used again for something else
+    choice(id="D1", question="Which flush plan?"),
+])  # fmt: skip
+@pytest.mark.parametrize("same", ["D3", "D1"])  # ... or two questions had one id
+def test_s21_a_lost_hazard_is_named_whatever_the_ids_say(library, on, after, same):
+    vent = choice(id=same, question="Is the outlet safe for people?", asked="hazard", readings=[{"says": "To a safe place", "asks": "same"}])
+    made = draft(*library, sessions(full(choice(rests_on="preliminary"), vent), "[]", full(choice(rests_on="preliminary", again=CHECK), after)))
+    assert any(R.GONE in x and "outlet safe" in x for x in notes_of(made)) and held(made)
+
+
+def test_s21_a_number_as_id_and_a_new_id_for_the_same_question_are_read(library, on):
+    for new in ({"id": 1}, {"id": "D8"}, {"id": None}):
+        made = draft(*library, sessions(full(choice(id=1, rests_on="preliminary")), "[]", full(choice(rests_on="preliminary", again=CHECK, **new))))
+        assert not any(R.NO_NEW_CHECK in x or R.GONE in x for x in notes_of(made)) and held(made)
+
+
+def test_s21_a_new_fault_in_the_second_list_holds(library, on):
+    made = draft(*library, sessions(full(choice(rests_on="preliminary")), "[]", full(choice(rests_on="preliminary", again=CHECK), PAINT)))
+    assert any(R.UNASKED in x and "Which paint?" in x for x in notes_of(made)) and held(made)
+
+
+@pytest.mark.parametrize("mark, sessions_run", [("yes", 3), ("hazard", 2)])
+@pytest.mark.parametrize("effect", ["asks too much", "wrong", "gives away"])
+def test_s22_the_second_reader_may_say_that_nobody_asked(library, on, mark, sessions_run, effect):
+    told = point(about="not asked", effect=effect, asks="less", decision="D2", better="Leave the paint out", document_id="", page=None, quote="")
+    run = sessions(full(choice(), {**PAINT, "asked": mark}), json.dumps([told]), full(choice()))
+    made = draft(*library, run)
+    assert len(run.seen) == sessions_run and any("Leave the paint out" in x for x in notes_of(made)) and held(made)
+
+
+def test_s22_an_unsafe_point_is_never_taken_out_for_not_being_asked(library, on):
+    run = sessions(full(choice(), PAINT | {"asked": "yes"}), json.dumps([point(about="not asked", effect="unsafe", asks="less", decision="D2")]))
+    assert held(draft(*library, run)) and len(run.seen) == 2

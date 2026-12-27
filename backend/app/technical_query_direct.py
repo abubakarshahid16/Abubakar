@@ -520,7 +520,7 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     named = frozenset(o["document_id"] for o in points) & other.ids
     letter = replace(letter, seconds=answer.seconds + looked.seconds)
     mend = R.to_mend(decisions)
-    back = [*R.goes_back(found, points), *mend]
+    back = [*R.goes_back(found, points, decisions), *mend]
     if not back:
         return letter, [*R.notes(lines), *beside], sources, named
     once_more = R.BACK.format(points="\n".join(f"- {b}" for b in back), reply=answer.text)
@@ -531,6 +531,8 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     if new.ended != claude_session.FINISHED or not _written_whole(text, letter.text) or (eased := R.eased(decisions, after, points)):
         return letter, [*R.notes([*lines, *mend]), *beside], sources, named  # the first letter stands, with every point open
     still = [*(f for f in R.faults(after) if f not in found), *R.after_mending(decisions, after), *([R.NOT_COMPARED] if eased is None else [])]
+    if not lines and not still:  # nobody reads the second letter again, so it never goes out unread
+        still = [R.REWRITTEN]
     new = replace(new, text=text, seconds=letter.seconds + new.seconds, kept_back=answer.kept_back + new.kept_back)
     return new, [*R.notes(still), *R.notes(lines, again=True), *beside], sources, named
 
