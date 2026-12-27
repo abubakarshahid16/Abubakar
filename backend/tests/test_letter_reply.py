@@ -31,7 +31,7 @@ def _source(n=1, doc="contract", page=1, quote="shall send the pump data sheets 
 
 
 def _said(letter="COMPANY does not send the data sheets.\n\n1. CONTRACTOR sends them first (7.1.9). [S1]", **more):
-    form = {"subject": "Pump data sheets", "references": [f"{MINE}00015, dated 4 November 2031"], "letter": letter, "answers": [{"asked": "the data sheets", "answer": "no", "not_held": ""}], "decide": [], "notes": ["Keep a copy."], "sources": [_source()]}
+    form = {"subject": "Pump data sheets", "references": [f"{MINE}00015, dated 4 November 2031"], "letter": letter, "answers": [{"asked": "the data sheets", "answer": "no", "not_held": ""}], "decide": [], "notes": ["To know: Keep a copy."], "sources": [_source()]}
     return json.dumps({**form, **more})
 
 
@@ -350,7 +350,7 @@ def test_a_right_taken_back_while_the_letter_waits_stops_it(ai, monkeypatch):
 
 
 def test_a_point_parted_into_fields_loses_none_of_them(ai):
-    ai[1][:] = [_said(decide=[{"question": "Who pays?", "for COMPANY": "7.1.9"}], notes="Keep a copy.", references=[{"n": 1, "number": "Letter 9", "document_id": "d9", "date": "4 November 2031"}])]
+    ai[1][:] = [_said(decide=[{"question": "Who pays?", "for COMPANY": "7.1.9"}], notes="To know: Keep a copy.", references=[{"n": 1, "number": "Letter 9", "document_id": "d9", "date": "4 November 2031"}])]
     text = _write()["text"]
     assert text["decide"] == ["question: Who pays?; for COMPANY: 7.1.9"] and text["notes"] == ["Keep a copy."] and text["references"] == ["Letter 9; 4 November 2031"]
 
@@ -676,6 +676,19 @@ def test_a_refusal_passed_on_to_the_next_letter_is_not_called_unproven(ai):
     assert any(f.startswith(letter_reply.letter_reply_checks.CLAIM_WAY) for f in _write()["text"]["faults"])
     _write(next(r for r in api._list(ALL())["rows"] if r["side"] == "out")["letter"])
     assert "a draft, not sent:" in ai[0][-1][1] and "Not proven" not in ai[0][-1][1]
+
+
+def test_a_lost_step_is_handed_to_the_writer_of_the_next_letter_on_the_matter(ai):
+    _paper("o14", "XYZ-AB-PKG9-L-0014-31.pdf", _out())
+    letters.read_files()
+    ai[1][:] = [_said(notes=["Before this letter goes: The fee in paragraph 3 is a guess."])]
+    _write()
+    ai[0].clear()
+    ai[1][:] = [_said(notes=[])]
+    _write(remark="Shorter.")
+    ai[0].clear()
+    _write(next(r for r in api._list(ALL())["rows"] if r["side"] == "out")["letter"])
+    assert f"- {letter_reply.STEP_LOST}The fee in paragraph 3 is a guess." in ai[0][-1][1]
 
 
 def test_the_writer_hears_how_far_a_letter_of_ours_is_that_only_the_log_knows():
@@ -1340,9 +1353,103 @@ def test_a_tick_stands_only_for_the_points_that_were_shown(ai):
 
 
 def test_a_note_that_asks_for_a_decision_holds(ai):
-    ai[1][:] = [_said(notes=["COMPANY must decide whether the visit goes on.", "Before signing, confirm that the vendor list is the newest.", "Approval of him must be decided by a person first.", "This needs COMPANY's decision.", "The valve is open.", "Drawings must be approved by COMPANY.", "The contract says that COMPANY must approve drawings in 14 days.", "Keep a copy."])]
+    ai[1][:] = [_said(notes=[f"To know: {x}" for x in ("COMPANY must decide whether the visit goes on.", "Before signing, confirm that the vendor list is the newest.", "Approval of him must be decided by a person first.", "This needs COMPANY's decision.", "The valve is open.", "Drawings must be approved by COMPANY.", "The contract says that COMPANY must approve drawings in 14 days.", "Keep a copy.")])]
     fault = [f for f in _write()["text"]["faults"] if f.startswith(letter_reply_checks.NOTE_DECIDES)]
     assert len(fault) == 1 and "the visit goes on" in fault[0] and "vendor list" in fault[0] and "Approval of him" in fault[0] and "14 days" not in fault[0] and "needs COMPANY's" in fault[0] and "valve" not in fault[0] and "Drawings" not in fault[0] and "copy" not in fault[0]
+
+
+@pytest.mark.parametrize(("note", "shown", "holds"), [
+    ("Before this letter goes: Hold it until the bank has answered.", "Hold it until the bank has answered.", True), ("**Before this letter goes:** The fee in paragraph 3 is a guess.", "The fee in paragraph 3 is a guess.", True),
+    ("before this letter goes - Fill in the signatory's name.", "Fill in the signatory's name.", True), ("The fee in paragraph 3 is a guess.", "The fee in paragraph 3 is a guess.", True),
+    ("To know: The gate has two locks.", "The gate has two locks.", False), ("**To know:** Also look at: the older drawing.", "Also look at: the older drawing.", False), ("To know: [S1] The gate has two locks.", "[S1] The gate has two locks.", False),
+    ("To know: -5 \u00b0C is the lowest value.", "-5 \u00b0C is the lowest value.", False), ("**To know:** \u22655 bar is the limit.", "\u22655 bar is the limit.", False), ("To know \u2013 -5 is the value.", "-5 is the value.", False), ("To know -5 is the value.", "To know -5 is the value.", True),
+    ("To know: A manager has to approve the amount.", "A manager has to approve the amount.", True), ("To know whether it fits, ask the bank.", "To know whether it fits, ask the bank.", True)])  # fmt: skip
+def test_the_writers_own_mark_says_whether_a_note_holds_and_a_note_without_one_holds(ai, note, shown, holds):
+    """The re-check of 28 Dec 2026: 13 of 15 new wordings of a step before the letter goes held nothing."""
+    ai[1][:] = [_said(notes=[note])]
+    text = _write()["text"]
+    assert text["notes"] == [shown] and any(f.startswith(letter_reply_checks.NOTE_DECIDES) and letter_reply_checks.clean(shown) in f for f in text["faults"]) is holds
+    assert [f for f in letter_reply.shown(_row_now())["text"]["faults"]] == text["faults"]  # also after it was stored
+
+
+def test_notes_in_one_text_are_read_line_by_line(ai):
+    ai[1][:] = [_said(notes="To know: The gate has two locks.\nThe fee in paragraph 3 is a guess.")]
+    text = _write()["text"]
+    assert text["notes"] == ["The gate has two locks.", "The fee in paragraph 3 is a guess."] and text["faults"] == [f"{letter_reply_checks.NOTE_DECIDES}The fee in paragraph 3 is a guess."]
+
+
+STEP = "Before this letter goes: Hold it until the bank has answered."
+
+
+@pytest.mark.parametrize(("then", "said"), [([], True), (["To know: The bank has not answered yet."], True), (["Before this letter goes: Wait until the bank has answered; hold it."], False), (["Before this letter goes: Fill in the name."], True)])
+def test_a_step_that_the_second_writing_or_the_next_version_drops_is_said(ai, second, then, said):
+    ai[1][:] = [_said(notes=[STEP]), json.dumps([_point()]), _said("COMPANY keeps the first gate. [S1]", notes=then)]
+    assert any(f.startswith(letter_reply.letter_second_reader.STEP_GONE) and "the bank has answered" in f for f in _write()["text"]["faults"]) is said
+    ai[0].clear()
+    ai[1][:] = [_said(notes=[STEP]), "[]"]
+    _write()
+    ai[0].clear()
+    ai[1][:] = [_said(notes=then), "[]"]
+    assert any(f.startswith(letter_reply.STEP_LOST) and "the bank has answered" in f for f in _write(remark="Shorter.")["text"]["faults"]) is said
+
+
+def test_a_step_that_was_dropped_is_said_again_by_the_versions_after_until_one_is_approved(ai):
+    ai[1][:] = [_said(notes=[STEP])]
+    _write()
+    ai[1][:] = [_said(notes=[])]
+    for _version in (2, 3):
+        ai[0].clear()
+        text = _write(remark="Shorter.")["text"]
+        assert any(f.startswith(letter_reply.STEP_LOST) and "the bank has answered" in f for f in text["faults"])
+    letter_reply.approve(_row_now(), text["version"], True, None)
+    ai[0].clear()
+    assert not any(f.startswith(letter_reply.STEP_LOST) for f in _write(remark="Again.")["text"]["faults"])
+
+
+CHOICE = "Has the bank answered? If not, hold it until the bank has answered."
+
+
+@pytest.mark.parametrize("read_twice", [False, True])
+def test_a_step_that_moved_into_a_choice_is_still_known_the_version_after(ai, request, read_twice):
+    if read_twice:
+        request.getfixturevalue("second")
+    moved = _said(notes=[], decide=[CHOICE])
+    ai[1][:] = [_said(notes=[STEP]), json.dumps([_point()]), moved] if read_twice else [_said(notes=[STEP])]
+    _write()
+    if not read_twice:
+        ai[0].clear()
+        ai[1][:] = [moved]
+        assert not any(f.startswith(letter_reply.STEP_LOST) for f in _write(remark="Shorter.")["text"]["faults"])  # a choice asks it
+    ai[0].clear()
+    ai[1][:] = [_said(notes=[]), "[]"]
+    assert any(f.startswith(letter_reply.STEP_LOST) and "the bank has answered" in f for f in _write(remark="Again.")["text"]["faults"])
+
+
+def test_a_step_replaced_by_one_much_like_it_is_listed_with_the_first_writing(ai, second):
+    ai[1][:] = [_said(notes=["Before this letter goes: The fee in paragraph 3 is a guess."]), json.dumps([_point()]), _said("COMPANY keeps the gate. [S1]", notes=["Before this letter goes: The date in paragraph 3 is a guess."])]
+    listed = _write()["text"]["first_letter"]
+    assert f"{letter_reply.letter_second_reader.FIRST_STEPS}\n\nThe fee in paragraph 3 is a guess." in listed
+
+
+def test_a_lost_step_is_said_also_when_the_answers_cannot_be_compared():
+    before = {"answers": [], "decide": [], "letter": "", "notes": ["Hold it."], "first": ["Hold it."]}
+    said = letter_reply.letter_second_reader.changed(before, {**before, "notes": [], "first": []})
+    assert said == [f"{letter_reply.letter_second_reader.STEP_GONE}Hold it.", letter_reply.letter_second_reader.NOT_COMPARED]
+
+
+def test_the_first_writing_lists_every_change_also_of_the_subject_and_the_references(ai, second):
+    ai[1][:] = [_said("COMPANY agrees to the plan. [S1] The crane stays."), json.dumps([_point()]), _said("COMPANY agrees to the visit. [S1] The crane stays.", subject="Pump curves", references=["Invented letter 7"])]
+    listed = _write()["text"]["first_letter"].split("The first letter:")[0]
+    assert all(f"- {x}" in listed for x in ("COMPANY agrees to the plan.", "COMPANY agrees to the visit.", "Pump data sheets", "Pump curves", "Invented letter 7")) and "crane" not in listed
+
+
+def test_a_stored_reply_without_marks_is_read_by_its_words(ai):
+    said = {"letter": "COMPANY agrees.", "notes": ["A manager has to approve the amount.", "The gate has two locks."]}
+    assert letter_reply_checks.steps(said) == ["A manager has to approve the amount."] and letter_reply_checks.steps({**said, "first": [said["notes"][1]]}) == said["notes"]
+
+
+def test_the_writer_is_told_of_the_two_marks_and_the_checker_is_not():
+    assert all(x in letter_reply.BRIEF[letter_reply.REPLY] and x not in letter_reply.BRIEF[letter_reply.CHECK] for x in (letter_reply_checks.BEFORE, letter_reply_checks.KNOW))
 
 
 @pytest.mark.parametrize(("note", "holds"), [
@@ -1471,8 +1578,9 @@ def test_not_found_is_no_fact_while_a_held_paper_of_the_contract_is_not_read(ai)
     with db.connect() as conn:
         assert conn.execute("SELECT 1 FROM letter_reply_papers WHERE document_id='late'").fetchone() is None
         assert "late" not in json.loads(conn.execute("SELECT made FROM letter_replies ORDER BY version DESC").fetchone()[0])["rests"]
-    ai[1][:] = [_said()]
-    assert not any("could not be read by the AI" in f for f in _write()["text"]["faults"])
+    ai[1][:] = [lambda reader, _stop: reader.call("find_words", {"words": "clause 9.9"}) and _said()]
+    text = _write()["text"]  # the letter says nothing of it: the count stands as information and holds nothing
+    assert text["faults"] == [] and any(x.startswith("1 held paper(s) could not be read") for x in text["notes"]) and "Schedule Z" not in str(text)
 
 
 def test_words_of_a_table_are_said_to_come_from_a_table(ai):

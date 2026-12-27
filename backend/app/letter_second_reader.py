@@ -22,6 +22,8 @@ from typing import Any
 from . import letter_reply_checks, letter_sentences
 from . import technical_query_second_reader as Q
 
+FIRST_STEPS = "To be done before the letter goes, by the first writing, and not in these words in the second:"
+STEP_GONE = "The first writing had this to be done before the letter goes, the second does not name it: "
 STEP = "letter-second-reader"
 SECONDS = Q.SECONDS
 
@@ -140,11 +142,25 @@ def _no_longer_asked(before: list[str], after: list[str]) -> list[str]:
     return [f"{x}?" for q, x in enumerate(old) if q not in there]
 
 
+def steps_gone(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
+    """What the one writing held to be done before the letter goes, and the other neither holds nor leaves to a person: no step goes in silence."""
+    asked = [f"{x.replace('?', '.')}?" for x in dict.fromkeys([*before.get("owed", []), *letter_reply_checks.steps(before)])]
+    return [x[:-1] for x in _no_longer_asked(asked, [*letter_reply_checks.steps(after), *after["decide"]])]
+
+
+def owed(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
+    """What the next writing has to be compared with again: each step that no note of this one names. A choice that asks it answers for this version,
+    but the one after would not know of it."""
+    return steps_gone(before, {**after, "decide": []})
+
+
 def first_writing(before: dict[str, Any], after: dict[str, Any]) -> str:
-    """The first letter to read beside the second: before it every sentence that went or came, behind it the choices it left to a person."""
-    went, came = letter_sentences.compared(before["letter"], after["letter"])
-    parts = [f"{head}\n" + "\n".join(f"- {x}" for x in lines) for head, lines in (("Taken out by the second writing:", went), ("New in the second writing:", came)) if lines]
-    return "\n\n".join([*parts, *(["The first letter:"] if parts else []), before["letter"], *([LEFT, *before["decide"]] if before["decide"] else [])])
+    """The first letter to read beside the second: before it every sentence that is not the same in both, behind it the choices it left to a person."""
+    now = letter_reply_checks.steps(after)
+    steps = [x for x in letter_reply_checks.steps(before) if x not in now]  # every one: no guess which of them is the same step in other words
+    went, came = letter_sentences.differs(*("\n".join([x["subject"], *x["references"], x["letter"]]) for x in (before, after)))
+    parts = [f"{head}\n" + "\n".join(f"- {x}" for x in lines) for head, lines in (("Only in the first writing, gone or in other words now:", went), ("Only in the second writing, new or in other words:", came)) if lines]
+    return "\n\n".join([*parts, *(["The first letter:"] if parts else []), before["letter"], *([FIRST_STEPS, *steps] if steps else []), *([LEFT, *before["decide"]] if before["decide"] else [])])
 
 
 def same_words(before: dict[str, Any], after: dict[str, Any]) -> bool:
@@ -156,8 +172,9 @@ def same_words(before: dict[str, Any], after: dict[str, Any]) -> bool:
 def changed(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
     """What the second writing decides otherwise than the first or no longer holds, in plain words: a person sees only the second one."""
     was, now = ({_key(a["asked"]): a for a in x["answers"] if a["asked"] and a["answer"]} for x in (before, after))
+    steps = [f"{STEP_GONE}{' / '.join(x)}"] if (x := steps_gone(before, after)) else []
     if not was or not now:
-        return [NOT_COMPARED]
+        return [*steps, NOT_COMPARED]
     turns = [f"{a['asked']}: first {a['answer']}, now {now[k]['answer'] if k in now else 'not in the list'}" for k, a in was.items() if k not in now or _key(now[k]["answer"]) != _key(a["answer"])]
     turns += [f"{a['asked']}: the first said that this was not held: {a['not_held']}" for k, a in was.items() if a["not_held"] and k in now and not now[k]["not_held"]]
     turns += [f"{a['asked']}: now {a['answer']}, not in the first list" for k, a in now.items() if k not in was]
@@ -166,7 +183,7 @@ def changed(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
     old, new = letter_sentences.facts(before["letter"], after["letter"])
     old, new = [x for x in old if x not in went], [x for x in new if x not in came]
     other = [(x, y) for x, y in letter_sentences.turned(before["letter"], after["letter"]) if x not in [*went, *old] and y not in [*came, *new]]
-    return [*([f"A date, a number or who pays differs between the two writings. First: {' / '.join(old) or 'not there'}. Now: {' / '.join(new) or 'not there'}"] if old or new else []),
+    return [*steps, *([f"A date, a number or who pays differs between the two writings. First: {' / '.join(old) or 'not there'}. Now: {' / '.join(new) or 'not there'}"] if old or new else []),
             *([f"The second writing took this out, or says it otherwise: {' / '.join(went)}"] if went else []),
             *([f"The second writing newly says this, or says it otherwise: {' / '.join(came)}"] if came else []),
             *([f"The second writing sets another condition, permission or party here: {' / '.join(f'First: {x} Now: {y}' for x, y in other)}"] if other else []),

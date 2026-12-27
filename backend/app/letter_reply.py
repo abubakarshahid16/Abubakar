@@ -154,6 +154,7 @@ NOT_GIVEN = "These letters on the matter are held, but the AI could not read the
 OLD_NOT_GIVEN = "The AI could not be given the text that stood before, because one of its papers cannot be read now or its papers are not on record. Compare the two: a change made by a person may be missing."
 LOST = "The version before named these letters or dates, and the text the AI wrote after it does not: {names}. See in the history whether they still matter."
 _DAY = re.compile(r"\b\d{1,2} (?:January|February|March|April|May|June|July|August|September|October|November|December) \d{4}\b")
+STEP_LOST = "The version before had this to be done before the letter goes, and this one does not name it. Is it done? "
 OUT_OF_REACH = "The letter says that something was not found, but {n} held paper(s) could not be read by the AI or given to it{names}. When one of them could hold it, look there before you approve."
 CAME_LATER = "{n} {files} of this letter came in after this text was written, and the AI has not read it. Have the text written afresh before you use it."
 #: Characters of such texts after which one that is only named is left out; its letter is named in the list either way.
@@ -168,9 +169,12 @@ _NAMED = company_way_of_deciding.NAMED.split("{")[0]
 WAY_FOR_LETTERS = ("For a letter the instructions you have for letters win over the way of deciding above: the letter refuses cost and time only when the contractor's letter raises them, "
                    "the doubts on a cost, a time, a claim or a right that it raises are one entry of \"decide\", never only a note, and the letter names no channel, clause or form for a claim.")  # fmt: skip
 
+_MARKED = (f"Each note begins with one of two marks. \"{letter_reply_checks.BEFORE}\" when a person of COMPANY has to do, ask, check, fill in or decide something before the letter goes, or when the letter "
+           f"rests on something that the note calls a guess, not proven or not held. \"{letter_reply_checks.KNOW}\" when nothing has to happen first. \"Also look at:\" stands behind the mark. Do not mark to be safe: a person has to work through every note of the first kind.")
+
 BRIEF = {
     REPLY: "You are COMPANY's senior contract engineer on this project. The contractor wrote the letter below. Write COMPANY's reply. A person of COMPANY "
-           "checks it and COMPANY's Representative signs it; nothing is sent by you.\n\n" + _RULES + "\n\n" + _FORM.format(first=_ANSWERS),
+           "checks it and COMPANY's Representative signs it; nothing is sent by you.\n\n" + _RULES + "\n\n" + _FORM.format(first=_ANSWERS) + "\n\n" + _MARKED,
     CHECK: "You are COMPANY's senior contract engineer on this project and check a letter COMPANY itself wrote to the contractor, before it goes out or "
            "after. Read the contractor's letters it answers first, whole, and work out what the right answer is before you judge COMPANY's text. Check: is every "
            "request answered; does it answer what was asked, and not the opposite; is every clause, date and letter number right; does it take on, admit or "
@@ -386,6 +390,15 @@ def _lost(before: dict[str, Any] | None, made: dict[str, Any], rows: list[dict[s
     return LOST.format(names=", ".join([*gone, *days])) if gone or days else ""
 
 
+def _step_lost(before: dict[str, Any] | None, made: dict[str, Any]) -> str:
+    """What the version before held to be done before the letter goes and the new one does not name. It is kept with the new text ("owed"), so that
+    the version after it says it too, until a person approves one."""
+    gone = letter_second_reader.steps_gone(before["made"], made) if before and before["kind"] == REPLY and not before["approved_at"] else []
+    if before and before["kind"] == REPLY and not before["approved_at"] and (kept := letter_second_reader.owed(before["made"], made)):
+        made["owed"] = list(dict.fromkeys([*made.get("owed", []), *kept]))
+    return f"{STEP_LOST}{' / '.join(gone)}" if gone else ""
+
+
 def _gone(user_id: str | None) -> bool:
     """The account was switched off: its roles stay on record, but nothing is done in its name."""
     with connect() as conn:
@@ -487,13 +500,15 @@ def _write(job: Job) -> dict[str, Any]:
         made, seconds, more = _second_read(made, got, whole, "\n\n".join([*told, *beside_it]), reader, other, ask=ask, checked=checked, stop=job.stop, alone=job.document_id if alone else "")
         kept_back, opened, away = kept_back + more, reader.opened | other.opened, away | other.withheld
     made = letter_reply_checks.again({**made, "kept_back": kept_back, "alone": max(pages, 1) if alone else 0, "missing": papers.fault if job.kind == REPLY else "", "beside": unsaid}, rows)
-    if more := [x for x in (letter_vendors.FAILED if vendors is None else letter_vendors.unopened(vendors, opened) if job.kind == REPLY else "", _lost(before, made, rows) if job.kind == REPLY else "") if x]:
+    if more := [x for x in (letter_vendors.FAILED if vendors is None else letter_vendors.unopened(vendors, opened) if job.kind == REPLY else "", _lost(before, made, rows) if job.kind == REPLY else "", _step_lost(before, made) if job.kind == REPLY else "") if x]:
         made["beside"] = [*made["beside"], *more]
         made["faults"] = [*made["faults"], *more]
     away = len(away | reader.unread | reader.withheld)
     if away and technical_query_direct._not_found(made["letter"]):
         said = OUT_OF_REACH.format(n=away, names=reader.unread_called())
         made["beside"], made["faults"] = [*made["beside"], said], [*made["faults"], said]
+    elif away:  # words never catch every way to say it: the count stands with every text and holds nothing
+        made["notes"] = [*made["notes"], technical_query_direct.NOT_ALL_READ.format(n=away)]
     if named := company_way_of_deciding.named_in("\n".join([made["subject"], *made["references"], made["letter"], *made["findings"], *made["decide"], *made["notes"]]), examples, "\n".join([*told, remark])):
         made["decide"] = [named, *made["decide"]]
     if job.kind == CHECK:
@@ -545,7 +560,7 @@ def _second_read(made: dict[str, Any], first: claude_session.Answer, whole: str,
             return kept, seconds, 0  # the first letter stands, with every point open
         same = R.same_words(made, after)
         doubts += [*R.changed(made, after), *(f"A second AI reader: {R.said(o)}{R.WRITTEN_AGAIN}" for o in back if same or o.get("code"))]
-        return {**after, "second": doubts, "sent_back": [] if same else [R.said(o) for o in back if not o.get("code")], "first_letter": R.first_writing(made, after)}, seconds, new.kept_back
+        return {**after, "owed": R.owed(made, after), "second": doubts, "sent_back": [] if same else [R.said(o) for o in back if not o.get("code")], "first_letter": R.first_writing(made, after)}, seconds, new.kept_back
     except Exception as exc:  # noqa: BLE001 - logged by type; the first letter is kept and a person is told
         return errors.fell_back("letter_reply: the second reading failed; the first letter is kept", exc, (kept or {**made, "second": [R.NOT_READ]}, seconds, 0))
 
