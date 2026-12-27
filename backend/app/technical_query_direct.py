@@ -609,7 +609,7 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     lines, beside = [x for x in lines if x not in untrue], [x for x in beside if x.removeprefix("- ") not in untrue]
     still = [*hold, *R.changes(decisions, after, grounds).values(), *_gone(letter.text, text), *(f for f in _undecided(R.faults(after), after, settled) if f not in found),
              *R.after_mending(decisions, after), *left_out(after)]  # fmt: skip
-    agreed = {c["line"] for c in chosen["kept"]} if chosen else set()
+    agreed = {c["line"] for c in chosen["kept"] if c["decision"] in settled} if chosen else set()
     new = replace(new, text=text, seconds=letter.seconds + new.seconds, kept_back=answer.kept_back + new.kept_back)
     return new, [*R.notes(still), *R.notes([x for x in lines if x not in agreed], again=True), *R.notes([x for x in lines if x in agreed]), *R.notes([R.REWRITTEN]), *beside], sources, named  # nobody reads the second letter again: it always holds
 
@@ -643,7 +643,7 @@ def _undecided(found: list[str], decisions, decided) -> list[str]:
 
 def _sense(text: str) -> tuple[list[str], int]:
     """The figures of a sentence and how often it says no: what must stay when its other words change."""
-    bare = re.sub(r"\[[^\[\]]{0,60}\]", " ", text)
+    bare = re.sub(r"\[[^\[\]]{0,60}\]|\b(?:clause|section|paragraph|table|page)s?\s+[\d.]*\d", " ", text, flags=re.IGNORECASE)
     return sorted(re.findall(r"\d+(?:\.\d+)?", bare)), len(re.findall(r"\b(?:not|no|never|none|without|cannot|nor|neither|refuse[sd]?|reject(?:s|ed)?)\b", bare, re.IGNORECASE))
 
 
@@ -657,14 +657,13 @@ def _unsourced(letter: str) -> list[str]:
     except NotWritten:
         return []
     text = plain_marks("\n".join([*parts["evaluation"], *parts["resolution"]]))
-    named = re.compile(r"[ \t]*(?:This|That|It|The same)\b[^\n]{0,300}?\[S\d")  # "... This follows from clause 7.2 [S1]."
     found = positions_without_source(text, [text[x:y] for x, y in sentences(text)])  # "... See [S1]." names its source
-    return [" ".join(text[a:b].split()) for a, b in found if not named.match(text[b:].lstrip("."))]
+    return [" ".join(text[a:b].split()) for a, b in found]
 
 
 def _gone(first: str, second: str) -> list[str]:
-    """The unsourced sentences of the first letter that the second one no longer has, each as a note that holds: a refusal of cost or a safety
-    condition may have gone with them."""
+    """What the second letter no longer has, each as a note that holds: a sentence of the first one without a source (a refusal of cost or a safety
+    condition may have gone with it), and an order that names a page (unseen CFCs, 27 Dec 2026: a required lining went as "not asked")."""
     from .technical_query_unsupported import sentences
 
     parts = parts_of(second)  # read whole before (`_written_whole`)
@@ -673,9 +672,20 @@ def _gone(first: str, second: str) -> list[str]:
     R = technical_query_second_reader
 
     def there(said: str, x: str) -> bool:
-        return R._alike(said, x) >= 0.6 and set(_sense(said)[0]) <= set(_sense(x)[0]) and _sense(said)[1] == _sense(x)[1]
+        return R._alike(said, x) >= 0.6 and _sense(said) == _sense(x)
 
-    return [R.REMOVED + said for said in _unsourced(first) if not any(there(said, x) for x in now)]
+    def words(x: str) -> set[str]:
+        return set(re.findall(r"[a-z]{4,}|\d+(?:\.\d+)?", re.sub(r"\[[^\[\]]{0,60}\]", " ", x).casefold()))
+
+    def kept(said: str) -> bool:  # half of its words and figures stand together in one sentence
+        return any(2 * len(words(said) & words(x)) >= len(words(said)) for x in now)
+
+    try:
+        orders = plain_marks("\n".join(parts_of(first)["resolution"]))
+    except NotWritten:  # the first letter could not be read: nothing to compare
+        orders = ""
+    lost = [" ".join(orders[a:b].split()) for a, b in sentences(orders) if re.search(r"\[S\d", orders[a:b]) and not kept(orders[a:b])]
+    return [*(R.REMOVED + said for said in _unsourced(first) if not any(there(said, x) for x in now)), *(R.LEFT + said for said in lost)]
 
 
 def _written_whole(letter: str, first: str) -> bool:

@@ -39,7 +39,7 @@ ASKED = """BEFORE THE LETTER, AND AS THE FIRST PART OF YOUR LAST MESSAGE, write 
 Decisions
 (a JSON list, one entry for each question the letter decides: [{"id": "D1", "question": "...", "governs": "the paper and page that governs, and why it stands above the others", "readings": [{"says": "what this reading requires, with its value and what it is measured from", "asks": "more"}, {"says": "...", "asks": "less"}], "used": 1, "why": "the ground on a page for the reading used", "asked": "yes", "rests_on": "final", "again": ""}])
 
-Make this list before you write the letter, and write the letter from it. Under "readings" stands every value, level, limit, scope or meaning that an opened paper or its definition allows, also one you do not follow and one you name only in a note; "asks" is "more", "less" or "same", seen from what the contractor has to meet. "used" is the number of the reading the letter uses, counted from 1. For a level or a distance, first open the paper's own definition of what it is measured from. "asked" is "yes" when the contractor's query asks this or its answer cannot stand without it (the cost and time of what is asked, a clause it cites wrongly, two papers that differ on it, a request that another query deals with: there the decision only names that query and what the contractor works to meanwhile), "hazard" for any hazard, safety condition or value above the design that the letter speaks of, asked or not, else "no". What would be "no" does not belong in the letter, nor does its cost or time: leave it out of the letter and out of this list, one line in the notes at most. "rests_on" is "preliminary" when the decision accepts, for further work, a paper, value or result that calls itself preliminary, indicative, approximate or still to be verified, else "final" (a typical detail issued as a requirement is final, and so is a refusal); for a preliminary one "again" says what the contractor checks again, against which final data, and hands in, and the letter says so too. The letter and the notes never use or name another reading than this list. A sentence of the letter in which COMPANY accepts, refuses, allows or requires something rests on a page and carries its source; where no opened page carries it, it is not written, and what COMPANY has to settle goes to the notes; a hazard or a safety condition is always written."""
+Make this list before you write the letter, and write the letter from it. Under "readings" stands every value, level, limit, scope or meaning that an opened paper or its definition allows, also one you do not follow and one you name only in a note; "asks" is "more", "less" or "same", seen from what the contractor has to meet. "used" is the number of the reading the letter uses, counted from 1. For a level or a distance, first open the paper's own definition of what it is measured from. "asked" is "yes" when the contractor's query asks this or its answer cannot stand without it (the cost and time of what is asked, a clause it cites wrongly, two papers that differ on it, a request that another query deals with: there the decision only names that query and what the contractor works to meanwhile; a requirement of the governing clause for the very item asked about, without which it would be built wrong), "hazard" for any hazard, safety condition or value above the design that the letter speaks of, asked or not, else "no". What would be "no" does not belong in the letter, nor does its cost or time: leave it out of the letter and out of this list, one line in the notes at most. "rests_on" is "preliminary" when the decision accepts, for further work, a paper, value or result that calls itself preliminary, indicative, approximate or still to be verified, else "final" (a typical detail issued as a requirement is final, and so is a refusal); for a preliminary one "again" says what the contractor checks again, against which final data, and hands in, and the letter says so too. The letter and the notes never use or name another reading than this list. A sentence of the letter in which COMPANY accepts, refuses, allows or requires something rests on a page and carries its source; where no opened page carries it, it is not written, and what COMPANY has to settle goes to the notes; a hazard or a safety condition is always written."""
 
 BRIEF = """You are a second senior engineer of COMPANY. A colleague wrote the reply below to a contractor's query. Your task is to find where its DECISION is wrong, before it goes out. You did not write it and you trust nothing in it. Open the papers yourself: begin with the pages the decisions and their sources name and their neighbours, then look only where a decision could turn. A decision that no other page can change needs no further search.
 
@@ -79,8 +79,9 @@ NOT_COMPARED = ("the letter was written a second time, and the app could not com
                 "and its page.")
 UNSOURCED = "this sentence of the letter gives COMPANY's position and names no source. Give it the source of the page that carries it; where no page does, take it out and say in a note what COMPANY has to settle. A hazard or a safety condition stays, with its page if one is found; for cost or time write that this reply does not decide it. Sentence: "
 REMOVED = "this sentence of the first letter gave COMPANY's position without a source, and the second letter no longer has it. See whether the letter still says what is needed. Sentence: "
+LEFT = "this order of the first letter names a page, and the second letter no longer has it. See whether the contractor still needs it. Sentence: "
 CHANGED = "the second letter answers this question otherwise or in other words than the first one. Read the page before you approve. Question: {question}. Before: {mine}. Now: {now}.{more}"
-NEW = "the second letter decides a question the first one did not have. Read the page before you approve. Question: {question}. Answer: {now}.{more}"
+NEW = "the second letter decides a question that the list of the first one does not show. Read the page before you approve. Question: {question}. Answer: {now}.{more}"
 SAFETY, LESS = " It is a matter of safety.", " It asks less of the contractor."
 DROPPED = "a second letter was written after the second reading and is not used, because it was not whole, or asked less on a matter of safety, or could not be compared there. See whether an open point is right: then ask for the reply again with a remark."
 CUT = "{n} more point(s) of the second reader could not be read or are not shown here. Ask for the reply again, or compare the decisions with their pages."
@@ -359,12 +360,15 @@ def _used(decisions: list) -> dict[str, dict[str, Any]]:
 
 
 def _now(d: dict[str, Any], after: list) -> dict[str, Any] | None:
-    """The reading the second list uses for this question, by its words, else by its id when the question is alike (the ids may be numbered anew).
-    None: it is gone."""
-    asked = _plain(d.get("question"))
-    same = [{**n["readings"][n["used"] - 1], "hazard": _hazard(n)} for n in after if asked and _plain(n.get("question")) == asked]
-    alike = any(_key(n) == _key(d) and _alike(n.get("question"), asked) >= CLEAR for n in after)
-    return next(iter(same), None) or (_used(after).get(_key(d)) if alike else None)
+    """The reading the other list uses for this question: the same id and words, else the only one with its words, else its id when the question is
+    alike (ids may be numbered anew, and two decisions may ask in the same words). None: it is gone."""
+    asked, every = _plain(d.get("question")), [(_key(n), _plain(n.get("question")), {**n["readings"][n["used"] - 1], "hazard": _hazard(n)}) for n in after]
+    words = [(k, reading) for k, question, reading in every if asked and question == asked]
+    ids = [(question, reading) for k, question, reading in every if k and k == _key(d)]
+    exact = [reading for k, reading in words if k and k == _key(d)]
+    if len(exact) == 1 or len(words) == 1:
+        return (exact or [reading for _k, reading in words])[0]
+    return ids[0][1] if len(ids) == 1 and _alike(ids[0][0], asked) >= CLEAR else None
 
 
 def changes(before: list | None, after: list | None, grounds: dict[str, str]) -> dict[str, str]:
@@ -383,8 +387,7 @@ def changes(before: list | None, after: list | None, grounds: dict[str, str]) ->
         out[_key(d) if _key(d) not in out else f"{_key(d)} {n}"] = CHANGED.format(question=_plain(d.get("question")) or "not named", mine=_plain(mine["says"]), now=_plain(theirs["says"]), more=more)
     for n, d in enumerate(after):
         mine = d["readings"][d["used"] - 1]
-        said = mine["asks"] == "less" and any(x["asks"] != "less" for x in d["readings"])  # `faults` says it
-        if not said and _now(d, before) is None:
+        if _now(d, before) is None:
             out[f"new {n}"] = NEW.format(question=_plain(d.get("question")) or "not named", now=_plain(mine["says"]), more=(SAFETY if _hazard(d) else "") + (LESS if mine["asks"] == "less" else ""))
     return dict(sorted(out.items(), key=lambda x: (SAFETY not in x[1], LESS not in x[1])))
 

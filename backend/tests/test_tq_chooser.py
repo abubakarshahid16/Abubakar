@@ -267,7 +267,7 @@ def test_t6_what_changes_is_not_kept_beside_it():
 def test_t6_a_sentence_turned_round_is_a_lost_one():
     from app import technical_query_direct as D
 
-    letter = "Company evaluation\n{0}\n\nCompany resolution / instruction\nSubmit the data sheet.\n\nSources\n[]"
+    letter = "Company evaluation\n{0}\n\nResolution / instruction\nSubmit the data sheet.\n\nSources\n[]"
     first = letter.format("COMPANY does not accept a bypass of the high level trip during start-up.")
     assert D._gone(first, letter.format("COMPANY does accept a bypass of the high level trip during start-up [S1]."))
     assert not D._gone(first, letter.format("COMPANY does not accept a bypass of the high level trip during start-up [S1]."))
@@ -298,6 +298,32 @@ def test_t7_a_question_that_changes_leaves_no_note_that_it_stands():
 def test_t7_a_source_added_to_a_sentence_loses_nothing():
     from app import technical_query_direct as D
 
-    letter = "Company evaluation\n{0}\n\nCompany resolution / instruction\nSubmit the data sheet.\n\nSources\n[]"
+    letter = "Company evaluation\n{0}\n\nResolution / instruction\nSubmit the data sheet.\n\nSources\n[]"
     assert not D._gone(letter.format("COMPANY does not accept Plan 11 for this pump."), letter.format("COMPANY does not accept Plan 11 for this pump under clause 7.2 [S1]."))
-    assert D._unsourced(letter.format("COMPANY accepts Plan 53B. This follows from clause 7.2 [S1].")) == []
+    assert D._gone(letter.format("COMPANY accepts a gap of 50 mm."), letter.format("COMPANY accepts a gap of 40 mm, instead of 50 mm."))
+
+
+def test_t8_an_order_with_a_page_never_leaves_without_a_word():
+    from app import technical_query_direct as D
+
+    letter = "Company evaluation\nThe pit is accepted [S1].\n\nResolution / instruction\n{0}\n\nSources\n[]"
+    first = letter.format("Submit the data sheet [S1]. Line the pond with a double membrane and a leak detection layer [S2].")
+    (note,) = D._gone(first, letter.format("Submit the data sheet [S1]."))
+    assert note.startswith(C.R.LEFT) and "membrane" in note
+    assert not D._gone(first, letter.format("Submit the data sheet [S1]. The pond is lined with a double membrane, with a leak detection layer between [S2]."))
+
+
+def test_t8_two_decisions_in_the_same_words_stay_two():
+    one = choice(id="D1", question="Is the deviation accepted?", asked="hazard", readings=[{"says": "a trip", "asks": "more"}, {"says": "a fence only", "asks": "less"}])
+    two = {**one, "id": "D2"}
+    turned = [one, {**two, "used": 2}]
+    assert C.R.first_stays([one, two], turned, [], frozenset()) and list(C.R.changes([one, two], turned, {})) == ["d2"]
+    other = {**two, "readings": [{"says": "no", "asks": "same"}]}
+    assert C.R.changes([one, other], [one, other], {}) == {}
+
+
+def test_t8_a_long_answer_is_followed_and_an_open_question_is_said():
+    long = "a skid with every seal of its own " * 20
+    assert C.followed([{"decision": "d1", "theirs": {"says": C.R._plain(long)}}], [choice(readings=[{"says": long, "asks": "more"}])]) == {"d1"}
+    asked = C.choices([choice(readings=READINGS)], [])
+    assert C.settled(asked, C.picked('[{"id": "K1", "pick": "open", "why": "the edition is not held"}]', asked, lambda *a: True), [], [])["beside"]

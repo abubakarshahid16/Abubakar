@@ -144,7 +144,8 @@ def test_s5_a_second_writing_that_fails_leaves_the_first_letter(library, on, aga
 def test_s5_a_new_easier_reading_in_the_second_letter_is_said(library, on):
     vent = {"question": "Is a vent needed?", "used": 2, "why": "x", "readings": [{"says": "a vent of 50 mm", "asks": "more"}, {"says": "no vent", "asks": "less"}]}
     run = sessions(full(choice()), json.dumps([point()]), full(choice(), vent))
-    assert "Used: no vent" in notes_of(draft(*library, run))[0]
+    lines = notes_of(draft(*library, run))
+    assert "Answer: no vent" in lines[0] and any("Used: no vent" in x for x in lines)
 
 
 def test_s3_a_field_of_an_objection_brings_no_quote_or_mark_into_the_note():
