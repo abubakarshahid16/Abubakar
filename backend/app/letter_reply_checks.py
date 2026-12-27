@@ -38,6 +38,8 @@ _WAY = re.compile(
     r"\b(?:submit\w*|sends?|presents?|raises?|requests?|proposes?|notif\w+|notices?|entitle\w*|free to|(?-i:may)|can|pursue\w*|substantiat\w*|until|later|after|in due course|remains? open"
     r"|will (?:review|consider|assess|evaluate|state|look|decide))\b", re.IGNORECASE)  # fmt: skip
 _NOTICE = re.compile(r"\brights under\b|\bnotices?\b.{0,80}\b(?:within|under|days)\b|\bnotif\w+\b.{0,80}\bdays\b", re.IGNORECASE)
+#: COMPANY keeping its own rights shows nobody a way; with the contractor, a claim, a notice, cost or time in the sentence it is read as before.
+_OWN_RIGHTS = re.compile(r"^\W*(?:\d{1,2}[.)]\s*)?COMPANY (?:also |further )?(?:keeps|reserves|retains|waives none of|does not waive) (?:any of |all (?:of )?)?its rights\b(?!.*\b(?:contractor|request\w*|notices?|notif\w+|days|time)\b)", re.IGNORECASE)
 _REFUSED = re.compile(r"\b(?:no|not|nor|neither|never|refuse[sd]?|reject(?:s|ed)?)\b", re.IGNORECASE)
 _STILL_OPEN = re.compile(r"\b(?:unless|until|except|later|if|but|however|without|prevents?|objection to CONTRACTOR|CONTRACTOR (?:may|can)|again|will (?:review|consider|assess))\b", re.IGNORECASE)
 CLAIM_WAY = "Read whether this shows the contractor a way to a claim, or leaves cost or time open: "
@@ -51,7 +53,7 @@ NOTE_DECIDES = "To do before this letter goes, by its notes: "
 _DECIDES = re.compile(
     r"\b(?:COMPANY(?:'s (?:Representative|people))?|KJO|a person|somebody|the (?:engineer|Representative|signatory)|management|legal|the contracts? (?:team|department))\s+(?:still\s+)?"
     r"(?:must|has to|have to|needs? to|should)\s+(?:first\s+|still\s+)?(?:decide|confirm|settle|choose)\b|\b(?:must|has to|have to|needs? to|should) (?:first |still )?be (?:(?:decided|confirmed|settled|chosen) (?:first|by (?:a person|somebody|COMPANY|KJO))|(?:first )?approved (?:first )?by (?:a person|somebody))\b|"
-    r"\bmust (?:still )?approve (?:this|that|it)\b|\bthis (?:letter|reply) must be approved\b|\bneeds? (?:a|COMPANY.?s) decision\b|\bdecision needed\b|^\W*(?:settle|decide)\b|\b(?:who|whether|question|point|cost|time|date|price|schedule|approval)\b[^.]*\bis (?:still )?open(?=\W*$)|\bstill (?:to be decided|open for COMPANY)\b|"
+    r"\bmust (?:still )?approve (?:this|that|it)\b|\bthis (?:letter|reply) must be approved\b|\bcheck (?:that|whether|if)\b|\bneeds? (?:a|COMPANY.?s) decision\b|\bdecision needed\b|^\W*(?:settle|decide)\b|\b(?:who|whether|question|point|cost|time|date|price|schedule|approval)\b[^.]*\bis (?:still )?open(?=\W*$)|\bstill (?:to be decided|open for COMPANY)\b|"
     r"\bbefore (?:signing|signature|sending|(?:the|this) (?:letter|reply) (?:goes|is (?:signed|sent)|rests))\b", re.IGNORECASE)  # fmt: skip
 NO_SOURCE = "These sentences seem to settle cost, time or a permission, and the app saw no source behind them. Look for the clause: "
 _SENT = re.compile(r"\b(?:closed|open|issued|sent|transmitted|delivered)\b", re.IGNORECASE)
@@ -262,6 +264,8 @@ def _other_source(letter: str, listed: dict[int, dict], pages: dict[int, str]) -
 
 def _way_to_a_claim(sentence: str) -> bool:
     if _REFUSED.search(sentence) and not _STILL_OPEN.search(sentence):
+        return False
+    if _OWN_RIGHTS.search(sentence) and not _MONEY.search(sentence):
         return False
     return bool((_MONEY.search(sentence) and _WAY.search(sentence)) or _NOTICE.search(sentence))
 
