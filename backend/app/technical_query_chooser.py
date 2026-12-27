@@ -27,9 +27,6 @@ STEP = "tq-chooser"
 SECONDS, MOST = 4 * 60.0, 10
 #: The sources of the picks get numbers from here on.
 FIRST_SOURCE = 950
-#: Two answers with the same figures and the same "not" are one answer from this share of common words on.
-SAME = 0.8
-_NOT = re.compile(r"\b(?:not|no|never|none|without|cannot|nor|neither|un(?:necessary|acceptable))\b", re.IGNORECASE)
 #: An answer or a question that speaks of the reply itself would say which answer it uses.
 _TELLS = re.compile(r"\b(?:letter|reply|replies|draft|colleague|writer|evaluation)\b", re.IGNORECASE)
 
@@ -62,13 +59,13 @@ def _mixed(options: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return sorted(options, key=lambda o: hashlib.sha256(o["says"].encode("utf-8", "replace")).hexdigest())
 
 
-def _signs(says: str) -> tuple[list[str], bool]:
-    """What two answers must share to be one: their figures, and whether they say no."""
-    return sorted(re.findall(r"\d+(?:\.\d+)?", says)), bool(_NOT.search(says))
+def _words(says: str) -> frozenset[str]:
+    return frozenset(re.findall(r"\w+(?:\.\d+)?", says.casefold()))
 
 
 def _one(a: str, b: str) -> bool:
-    return _signs(a) == _signs(b) and R._alike(a, b) >= SAME
+    """Two answers are one only when no word and no figure differs ("fail open" and "fail closed" are two)."""
+    return _words(a) == _words(b)
 
 
 def _put(options: list[dict[str, Any]], says: str, rank: int) -> None:
@@ -77,21 +74,26 @@ def _put(options: list[dict[str, Any]], says: str, rank: int) -> None:
         options.append({"says": says, "rank": rank, "used": False})
 
 
-def _question(decision: str, question: str, options: list[dict[str, Any]], numbers: list[int], hazard: bool) -> dict[str, Any]:
+def _question(decision: str, question: str, options: list[dict[str, Any]], numbers: list[int], hazard: bool, own: bool = False) -> dict[str, Any]:
     mine = next(o["rank"] for o in options if o["used"])
-    return {"decision": decision, "question": question, "options": options, "points": numbers, "hazard": hazard, "less": any(o["rank"] > mine for o in options)}
+    # `own`: the answers are every reading the writer listed, so a pick decides the whole question
+    return {"own": own, "decision": decision, "question": question, "options": options, "points": numbers, "hazard": hazard, "less": any(o["rank"] > mine for o in options)}
 
 
 def choices(decisions: list | None, points: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The questions with more than one answer: those a point of the second reader names first, then the others of the writer's list. A decision
-    that several points name gives each point a question of its own: two points may both be right. What nobody asked is no question here."""
+    that several points name gives each point a question of its own: two points may both be right. What nobody asked is no question here, and neither is something the
+    letter leaves out: that comes on top of its answer and is no other answer."""
     out, taken = [], set()
-    fit = [n for n, o in enumerate(points) if o["about"] != "not asked" and (o["about"] != "beside" or o["effect"] == "unsafe")]
+    listed = [] if R.NO_LIST in R.faults(decisions) else decisions or []
+    unasked = [R._key(d) for d in listed if R._unasked(d)]
+    fit = [n for n, o in enumerate(points) if o["about"] != "not asked" and o["effect"] != "incomplete" and (o["about"] != "beside" or o["effect"] == "unsafe") and not any(R._names(o, k) for k in unasked)]
+    ids = [R._key(d) for d in listed]
 
     def step(o: dict[str, Any]) -> int:  # a point says how much it asks compared with the letter
         return R._ASKS.get(o["asks"], 1) - 1
 
-    for d in [] if R.NO_LIST in R.faults(decisions) else decisions or []:
+    for d in (d for d in listed if not R._unasked(d)):
         key, mine = R._key(d), d["readings"][d["used"] - 1]
         rank, question, hazard = R._ASKS[mine["asks"]], R._plain(d.get("question")), R._plain(d.get("asked")).lower() == "hazard"
         named = [n for n in fit if n not in taken and R._names(points[n], key)]
@@ -103,9 +105,9 @@ def choices(decisions: list | None, points: list[dict[str, Any]]) -> list[dict[s
             options = own if len(named) == 1 else own[:1].copy()
             _put(options, points[n]["better"], rank + step(points[n]))
             if len(options) > 1:
-                out.append(_question(key, question, options, [n], hazard or points[n]["effect"] == "unsafe"))
+                out.append(_question(key, question, options, [n], hazard or points[n]["effect"] == "unsafe", own=options is own and ids.count(key) == 1))
         if len(named) != 1 and len(own) > 1:
-            out.append(_question(key, question, own, [], hazard))
+            out.append(_question(key, question, own, [], hazard, own=ids.count(key) == 1))
     for n in fit:
         o = points[n]
         if n not in taken and o["letter"]:
@@ -150,11 +152,12 @@ def picked(text: str, asked: list[dict[str, Any]], proven) -> dict[str, dict[str
 
 def settled(asked: list[dict[str, Any]], picks: dict[str, dict[str, Any]], points: list[dict[str, Any]], told: list[str]) -> dict[str, Any]:
     """{"back": points for the writer, "hold": notes that hold, "beside": ordinary notes, "changed": the questions decided otherwise, "sources",
-    "left": the numbers of the second reader's points nobody chose on, "decided": the ids of the decisions a page settled or left open}. The first
-    three name every point that was chosen on. `told`: each point as a note."""
-    chosen = {n for c in asked if c["id"] in picks for n in c["points"]}
+    "left": the numbers of the second reader's points that go the way before (nobody chose on them, or they are about safety and were not picked),
+    "decided": the ids of the decisions a page settled whole}. `told`: each point as a note."""
+    got = {n: (c, picks[c["id"]]["option"]) for c in asked if c["id"] in picks for n in c["points"]}
+    chosen = {n for n, (_c, option) in got.items() if points[n]["effect"] != "unsafe" or (option and _one(points[n]["better"], option["says"]))}
     out: dict[str, Any] = {"back": [], "hold": [], "beside": [], "changed": [], "sources": {}, "left": [n for n in range(len(points)) if n not in chosen],
-                           "decided": {c["decision"] for c in asked if c["id"] in picks and len(c["options"]) > 1 and (c["less"] or c["points"])} - {""}}  # fmt: skip
+                           "decided": {c["decision"] for c in asked if c["own"] and c["id"] in picks and picks[c["id"]]["option"]} - {""}}  # fmt: skip
     for c in (c for c in asked if c["id"] in picks):
         p, mine = picks[c["id"]], next(o for o in c["options"] if o["used"])
         question, option = c["question"] or "not named", p["option"]
@@ -180,19 +183,31 @@ def settled(asked: list[dict[str, Any]], picks: dict[str, dict[str, Any]], point
     return out
 
 
+def _used(c: dict[str, Any], now: list | None) -> str | None:
+    """The reading the second list uses on this question."""
+    return next((R._plain(d["readings"][d["used"] - 1]["says"]) for d in ([] if R.NO_LIST in R.faults(now) else now or []) if c["decision"] and R._key(d) == c["decision"]), None)
+
+
 def _followed(c: dict[str, Any], now: list | None) -> bool:
-    """The second list uses the picked answer: of all the answers to this question it stands nearest to that one, with its figures and its "not"."""
-    says = next((d["readings"][d["used"] - 1]["says"] for d in ([] if R.NO_LIST in R.faults(now) else now or []) if c["decision"] and R._key(d) == c["decision"]), None)
-    if says is None:
+    """The second list uses the picked answer: the same figures, and nearer to it than to every other answer of this question."""
+    says, theirs = _used(c, now), c["theirs"]["says"]
+    if says is None or sorted(re.findall(r"\d+(?:\.\d+)?", says)) != sorted(re.findall(r"\d+(?:\.\d+)?", theirs)):
         return False
-    return max(c["options"], key=lambda o: (_signs(says) == _signs(o["says"]), R._alike(says, o["says"]))) is c["theirs"]
+    return _one(says, theirs) or R._alike(says, theirs) > max(max((R._alike(says, o["says"]) for o in c["options"] if o is not c["theirs"]), default=0.0), R.CLEAR)
 
 
-def may_ask_less(changed: list[dict[str, Any]], now: list | None) -> frozenset[str]:
-    """The decisions that ask less in the second letter because a clause decided so, and that use exactly the picked answer."""
-    return frozenset(c["decision"] for c in changed if c["less"] and _followed(c, now))
+def followed(changed: list[dict[str, Any]], now: list | None) -> frozenset[str]:
+    """The decisions that stand in the second list as the clause decided them."""
+    return frozenset(c["decision"] for c in changed if _followed(c, now))
 
 
-def after(changed: list[dict[str, Any]], now: list | None) -> list[str]:
-    """What holds after the second writing: a decided question whose answer the second list does not show, and each one that now asks less."""
-    return [x for c in changed for x in ("" if _followed(c, now) else c["line"] + R.WRITTEN_AGAIN, c["less"]) if x]
+def after(changed: list[dict[str, Any]], now: list | None) -> tuple[list[str], list[str]]:
+    """(what holds after the second writing: a decided question whose answer the second list does not show, and each one that now asks less;
+    the decided questions that were followed, as ordinary notes)."""
+    hold, beside = [], []
+    for c in changed:
+        if _followed(c, now):
+            (hold if c["less"] else beside).append(c["less"] or c["line"])
+        else:
+            hold.append(f"{c['line']} The second letter uses: {_used(c, now) or 'not named in its list'}.{R.WRITTEN_AGAIN}")
+    return hold, beside

@@ -166,7 +166,7 @@ def test_s8_a_point_that_would_ask_less_never_goes_back_and_is_an_ordinary_note(
     assert len(run.seen) == 2 and "not changed for this" in notes_of(made)[0] and "Plan 11 is enough" in notes_of(made)[0] and not held(made)
 
 
-def test_s9_a_second_letter_with_an_easier_reading_is_not_used(library, on):
+def test_s9_a_second_letter_with_an_easier_reading_on_safety_is_not_used(library, on):
     # the second list calls both readings "more", so its own choice looks like the strictest (first trial, 26 Dec 2026)
     turned = choice(used=2, readings=[{"says": "Plan 53B for all pumps", "asks": "more"}, {"says": "Plan 11 for small pumps only", "asks": "more"}])
     run = sessions(full(choice()), json.dumps([point()]), full(turned, evaluation="Plan 11 is accepted [S1]."))
@@ -385,7 +385,9 @@ def test_s18_without_the_later_papers_words_or_when_unsafe_it_does_not_go_back(l
 def test_s18_only_the_decision_named_may_ask_less_and_nothing_else_speaks_against_it(library, on, more):
     run = sessions(full(choice()), json.dumps([point(**{**GONE, **m}) for m in more]), full(choice(used=2), evaluation="Plan 11 is accepted [S1]."))
     made = draft(*library, run)
-    assert len(run.seen) == 3 and "Plan 11 is accepted" not in made["result"]["answer"] and held(made)
+    unused = "Plan 11 is accepted" not in made["result"]["answer"]
+    assert len(run.seen) == 3 and held(made) and (unused or any("no clause was shown for it" in x for x in notes_of(made)))
+    assert unused or not any(m.get("effect") == "unsafe" for m in more)
 
 
 PAINT = choice(id="D2", question="Which paint?", asked="no", readings=[{"says": "Two coats", "asks": "same"}])

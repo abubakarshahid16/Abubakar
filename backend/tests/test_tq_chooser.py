@@ -108,7 +108,8 @@ def test_t3_each_point_on_one_decision_is_a_question_and_a_safety_point_never_va
     assert len([c for c in asked if c["points"]]) == 2 and any("gas detector" in x for x in out["hold"]) and len(out["back"]) >= 2
 
 
-@pytest.mark.parametrize("one, two", [("a clearance of 3 m from the grade", "a clearance of 2 m from the grade"), ("a vent is required on the skid", "a vent is not required on the skid")])
+@pytest.mark.parametrize("one, two", [("a clearance of 3 m from the grade", "a clearance of 2 m from the grade"), ("a vent is required on the skid", "a vent is not required on the skid"),
+                                      ("the valve on the inlet line shall fail closed on loss of air", "the valve on the inlet line shall fail open on loss of air")])
 def test_t1_answers_that_differ_in_a_figure_or_a_not_stay_two(one, two):
     asked = C.choices([choice(readings=[{"says": one, "asks": "more"}, {"says": two, "asks": "less"}], used=2)], [])
     assert len(asked) == 1 and len(asked[0]["options"]) == 2 and asked[0]["less"]
@@ -135,7 +136,7 @@ def test_t2_only_the_picked_answer_may_ask_less():
     before = [choice(readings=three, used=2)]
     _points, _asked, out = rounds(before, [], ["double seal"])
     single, double = [choice(readings=three, used=3)], [choice(readings=three, used=1)]
-    assert C.may_ask_less(out["changed"], single) == frozenset() and C.after(out["changed"], single) and not C.after(out["changed"], double)
+    assert not C.followed(out["changed"], single) and C.after(out["changed"], single)[0] and not C.after(out["changed"], double)[0] and C.after(out["changed"], double)[1]
 
 
 def test_t3_a_point_about_safety_holds_also_when_the_letter_stands():
@@ -157,3 +158,43 @@ def test_t4_no_pick_is_the_way_before(library, on, monkeypatch):
     monkeypatch.setattr(settings, "technical_query_chooser_enabled", False)
     seen, two = play(library, [full(choice(readings=READINGS)), full(choice(readings=READINGS))], [more])
     assert notes_of(one) == notes_of(two) and C.STEP not in [s["step"] for s in seen]
+
+
+CLEARANCE = [{"says": "a clearance of 3 m", "asks": "more"}, {"says": "a clearance of 2 m", "asks": "less"}]
+
+
+def test_t3_something_left_out_is_no_other_answer_and_goes_its_way(library, on):
+    ladder = point(effect="incomplete", asks="more", better="add a ladder on the north side", decision="D1")
+    seen, _made = play(library, [full(choice(readings=READINGS))] * 2, [ladder], "Plan 53B")
+    assert "add a ladder" in [s for s in seen if s["step"] == "tq-direct"][1]["task"].split("THE POINTS:")[1]
+    asked = C.choices([choice(readings=READINGS)], C.R.objections(json.dumps([ladder]), lambda *a: True)[0])
+    assert "ladder" not in json.dumps(asked)
+
+
+def test_t3_a_side_point_settles_no_reading_of_the_letter():
+    decisions = [choice(readings=CLEARANCE, used=2)]
+    raw = [point(decision="D1", effect="wrong", better="paint it red"), point(decision="D1", effect="wrong", better="paint it blue")]
+    points = C.R.objections(json.dumps(raw), lambda *a: True)[0]
+    asked = C.choices(decisions, points)
+    side = [pick("clearance of 2 m", c) for c in asked if c["points"]]
+    assert len(side) == 2 and C.settled(asked, C.picked(json.dumps(side), asked, lambda *a: True), points, ["", ""])["decided"] == set()
+
+
+@pytest.mark.parametrize("now", ["a clearance of 4 m", "a clearance of 1 m", "a clearance"])
+def test_t2_a_third_value_in_the_second_letter_is_said_with_its_own_words(now):
+    _points, _asked, out = rounds([choice(readings=CLEARANCE)], [], ["2 m"])
+    second = [choice(readings=[*CLEARANCE, {"says": now, "asks": "less"}], used=3)]
+    assert not C.followed(out["changed"], second) and now in C.after(out["changed"], second)[0][0]
+
+
+def test_t2_an_easier_answer_nobody_decided_is_used_and_said_but_never_on_safety(library, on, monkeypatch):
+    monkeypatch.setattr(settings, "technical_query_chooser_enabled", False)
+    side = point(decision="D2", effect="wrong", question="Which paint?", better="two coats")
+    for asked, used in (("yes", True), ("hazard", False)):
+        _seen, made = play(library, [full(choice(asked=asked)), full(choice(asked=asked, used=2), evaluation="Plan 11 is accepted [S1].")], [side])
+        assert ("Plan 11 is accepted" in made["result"]["answer"]) is used
+        assert any(("no clause was shown for it" if used else "is not used") in x for x in notes_of(made))
+
+
+def test_t1_a_decision_nobody_asked_is_no_question():
+    assert C.choices([choice(asked="no")], C.R.objections(json.dumps([point(decision="D1")]), lambda *a: True)[0]) == []
