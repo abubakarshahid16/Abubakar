@@ -120,8 +120,16 @@ def piece(run: ET.Element, node: ET.Element, before: str) -> str:
 
 
 def squash(text: str) -> str:
-    """The letters and numbers alone, without the notes above: the same place of a file, whichever reader read it."""
-    return "".join(c for c in text.replace(STRUCK, "").replace(UNKNOWN, "").casefold() if c.isalnum())
+    """The letters and numbers alone, without the notes above: the same place of a file, whichever reader read it. Greek letters are left out
+    too: a page stored before 28 Dec 2026 lacks those of the Symbol font."""
+    return "".join(c for c in text.replace(STRUCK, "").replace(UNKNOWN, "").casefold() if c.isalnum() and not "\u0370" <= c <= "\u03ff")
+
+
+def page_holds(page: str, before: str) -> bool:
+    """The page holds these words of the file (the words before a part), whichever reader read the page; a few letters prove nothing."""
+    key = " ".join(before.split())[:80]
+    short = squash(before)[:80]
+    return len(key) >= 12 and (key in " ".join(page.split()) or (len(short) >= 12 and short in squash(page)))
 
 
 def in_wrappers(parent: ET.Element, tag: str):

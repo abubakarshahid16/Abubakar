@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import base64
 import io
+import re
 import zipfile
 
 import pytest
@@ -291,6 +292,7 @@ BOX = "<w:r><w:pict><v:shape><v:textbox><w:txbxContent>{}</w:txbxContent></v:tex
 
 @pytest.mark.parametrize("answer", [
     (_run("The invented lid shall be "), GE, _run(" 50 mm thick")),
+    (_run("The invented gap is 5 "), GE.replace("F0B3", "F06D"), _run("m")),
     (_run("The invented lid holds 10"), _run("6", UP), _run(" cycles")),
     (_run("The invented lid is 40 mm"), _run("50 mm", "<w:strike/>"), _run(".")),
 ])
@@ -309,6 +311,8 @@ def test_a_text_box_after_companys_answer_with_signs_in_it_stays_out(store, answ
     pages = docx_reader.read_structure(stored_paths.local(path)).pages
     _pages(doc, *pages)
     assert W.closed_parts(doc, pages) == {("picture", 1)}
+    stored_before = [re.sub(r"[\u2265\u03bc^]|\\[crossed out: |\\]", "", p) for p in pages]  # as the reader left it until 28 Dec 2026
+    assert W.closed_parts(doc, stored_before) == {("picture", 1)}
     with db.connect() as conn:
         U.read_by_code(conn, q)
     given = _material(q)
@@ -322,8 +326,10 @@ def test_companys_answer_beside_its_title_in_a_table_is_not_given():
     for row in ("| COMPANY Response | Agreed, use the purple lid. |", "| COMPANY Evaluation | \u2612 Accepted \u2610 Rejected |", "| 4 | COMPANY Response: | Purple. |"):
         pages = [head + row]
         assert W.separate("x.docx", pages, f"{PRE}CFC-908") is None
+        assert W.separate("Query form.docx", [pages[0].split("\n", 1)[1]], f"{PRE}CFC-908") is None  # no number anywhere
         assert "urple" not in (cut := W.before_the_boxes(pages)[0]) and "Accepted" not in cut and "which lid" in cut
-    for row in ("| COMPANY Response | (blank) |", "| COMPANY Response | |", "| COMPANY Evaluation | COMPANY Resolution |", "| Lid | COMPANY shall respond |"):
+    for row in ("| COMPANY Response | (blank) |", "| COMPANY Response | |", "| COMPANY Evaluation | COMPANY Resolution |", "| Lid | COMPANY shall respond |", "| COMPANY Evaluation | \u2610 Accepted \u2610 Not accepted |",
+                "| No | CONTRACTOR Query | COMPANY Response | Status |\n| 1 | Which lid is needed? | | Open |"):
         assert W.separate("x.docx", [head + row], f"{PRE}CFC-908") == [head + row], row
 
 
@@ -353,6 +359,7 @@ def test_a_part_after_words_with_a_sign_is_still_placed_on_its_page(tmp_path):
 
     pages = {1: "The first invented page.", 2: "The invented lid is \u2265 50 mm and holds 10^6 cycles", 3: "End"}
     assert part_reading.page_of("The invented lid is  50 mm and holds 106 cycles", pages) == 2
+    assert part_reading.page_of("Size: ............", {1: "The oversized lid", 2: "Size: ............"}) == 2
     assert unread._page_of("The invented lid is  50 mm and holds 106 cycles", SimpleNamespace(pages=pages), 1) == 2
 
 

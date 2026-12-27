@@ -266,7 +266,7 @@ def _body(part: dict[str, Any]) -> str:
             plain = plain or text
         else:
             rich = text or rich  # the last version is the fullest one
-    if plain.strip() and (_holds(plain, rich) and docx_signs.STRUCK not in rich or _hides(plain, rich)):
+    if plain.strip() and ((_holds(plain, rich) and docx_signs.STRUCK not in rich) or _hides(plain, rich)):
         return plain
     return rich or plain
 

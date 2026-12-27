@@ -34,11 +34,11 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "backend"))
 
 HELD_STATES = ("ready", "indexing_keyword", "partially_searchable")
-#: `old` is the text before this script ever touched the page; `new` what it put there.
+#: `old` is the text before this script ever touched the page, `prior` the one before its last run, `new` what that run put there.
 SCHEMA = """CREATE TABLE IF NOT EXISTS pages (document_id TEXT NOT NULL, page_no INTEGER NOT NULL, file_sha TEXT NOT NULL, old TEXT NOT NULL,
-new TEXT NOT NULL, PRIMARY KEY (document_id, page_no));"""
-#: Where a quote of a paper is kept.
-QUOTES = ("query_evidence", "review_findings")
+prior TEXT NOT NULL, new TEXT NOT NULL, PRIMARY KEY (document_id, page_no));"""
+#: Where quotes of a paper are kept, and the column that names the paper.
+QUOTES = {"query_evidence": "document_id", "review_findings": "document_id", "aim_runs": "paper_document_id", "standard_requirements": "standard_document_id"}
 
 
 def _look(db: Path, sql: str, args: tuple = ()) -> list[sqlite3.Row]:
@@ -60,8 +60,7 @@ def adds_only(old: str, new: str) -> bool:
 
 def _quoted(db: Path, doc_id: str) -> bool:
     held = {r[0] for r in _look(db, "SELECT name FROM sqlite_master WHERE type = 'table'")}
-    return any(_look(db, f"SELECT 1 FROM {table} WHERE document_id = ? LIMIT 1", (doc_id,)) for table in QUOTES if table in held) or (
-        "standard_requirements" in held and bool(_look(db, "SELECT 1 FROM standard_requirements WHERE standard_document_id = ? LIMIT 1", (doc_id,))))
+    return any(_look(db, f"SELECT 1 FROM {table} WHERE {column} = ? LIMIT 1", (doc_id,)) for table, column in QUOTES.items() if table in held)
 
 
 def _stored(db: Path, doc_id: str) -> dict[int, str]:
@@ -73,7 +72,7 @@ def _papers(db: Path) -> list[sqlite3.Row]:
                      "(SELECT document_id FROM query_attachments) ORDER BY id")  # fmt: skip
 
 
-def _changes(db: Path, work: sqlite3.Connection, counts: Counter):
+def _changes(db: Path, counts: Counter):
     """(paper, file, {page: (the text that stands, the new one)}) of each paper whose new reading only adds."""
     from app import extract, stored_paths
 
@@ -110,12 +109,12 @@ def _held(db: Path, work: sqlite3.Connection, counts: Counter):
         doc, now = _look(db, "SELECT sha256 FROM documents WHERE id = ?", (doc_id,)), _stored(db, doc_id)
         if doc and all(now.get(r["page_no"]) == r["old"] for r in rows):
             counts["papers that hold their old text"] += 1
-        elif not doc or doc[0]["sha256"] != rows[0]["file_sha"] or any(now.get(r["page_no"]) != r["new"] for r in rows):
+        elif not doc or doc[0]["sha256"] != rows[0]["file_sha"] or any(now.get(r["page_no"]) not in (r["new"], r["prior"], r["old"]) for r in rows):
             counts["papers changed since: left alone"] += 1
         elif _quoted(db, doc_id):
             counts["papers of which a quote is kept: left alone"] += 1
         else:
-            yield doc_id, rows[0]["file_sha"], {r["page_no"]: (r["new"], r["old"]) for r in rows}
+            yield doc_id, rows[0]["file_sha"], {r["page_no"]: (now[r["page_no"]], r["old"]) for r in rows if now[r["page_no"]] != r["old"]}
 
 
 def _one_paper(work: sqlite3.Connection, doc_id: str, sha: str, pages: dict[int, tuple[str, str]], back: bool) -> None:
@@ -123,8 +122,8 @@ def _one_paper(work: sqlite3.Connection, doc_id: str, sha: str, pages: dict[int,
 
     if not back:
         with work:  # safe before the first page is replaced; the first old text of a page is never written over
-            work.executemany("INSERT INTO pages VALUES (?,?,?,?,?) ON CONFLICT DO UPDATE SET old = CASE WHEN excluded.old = new THEN old ELSE excluded.old END, "
-                             "new = excluded.new, file_sha = excluded.file_sha", [(doc_id, n, sha, was, now) for n, (was, now) in pages.items()])  # fmt: skip
+            work.executemany("INSERT INTO pages VALUES (?,?,?,?,?,?) ON CONFLICT DO UPDATE SET old = CASE WHEN excluded.old IN (new, prior) THEN old ELSE excluded.old END, "
+                             "prior = excluded.prior, new = excluded.new, file_sha = excluded.file_sha", [(doc_id, n, sha, was, was, now) for n, (was, now) in pages.items()])  # fmt: skip
     conn = connect()
     with conn:
         conn.executemany("UPDATE pages SET text = ?, char_count = ? WHERE document_id = ? AND page_no = ? AND text = ?",
@@ -144,7 +143,7 @@ def bring(db: Path, work: sqlite3.Connection, back: bool, write: bool) -> dict:
         store.reset_connection()
         store.init_db(db)
     counts: Counter[str] = Counter()
-    for doc_id, sha, pages in (_held if back else _changes)(db, work, counts):
+    for doc_id, sha, pages in _held(db, work, counts) if back else _changes(db, counts):
         if write:
             _one_paper(work, doc_id, sha, pages, back)
         counts["papers"] += 1

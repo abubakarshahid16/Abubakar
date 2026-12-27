@@ -99,6 +99,14 @@ def test_a_paper_that_must_not_change_is_left_alone(tool, tmp_path, capsys, chan
     assert _go(tool, tmp_path, capsys, "apply", "--write") == {said: 1} and _state(doc_id) == before
 
 
+def test_every_place_that_keeps_quotes_is_a_real_table_and_column(tool):
+    from app import aim_review_store
+
+    aim_review_store.ensure_schema()
+    for table, column in tool.QUOTES.items():
+        assert column in {r[1] for r in _sql(f"PRAGMA table_info({table})")}, table
+
+
 def test_the_way_back_never_writes_over_what_came_later(tool, tmp_path, capsys):
     doc_id = _paper(tmp_path, OLD)
     _go(tool, tmp_path, capsys, "apply", "--write")
@@ -114,6 +122,29 @@ def test_a_second_better_reader_keeps_the_first_text(tool, tmp_path, capsys, mon
     _go(tool, tmp_path, capsys, "apply", "--write")
     monkeypatch.setattr(extract, "_non_pdf_rows", lambda _path: ([(1, NEW + " \u2713 seen")], None))
     assert _go(tool, tmp_path, capsys, "apply", "--write")["papers"] == 1
+    _go(tool, tmp_path, capsys, "undo", "--write")
+    assert _state(doc_id)[0] == OLD
+
+
+def test_a_second_run_cut_short_keeps_the_first_text_too(tool, tmp_path, capsys, monkeypatch):
+    from app import extract
+
+    doc_id = _paper(tmp_path, OLD)
+    _go(tool, tmp_path, capsys, "apply", "--write")
+    monkeypatch.setattr(extract, "_non_pdf_rows", lambda _path: ([(1, NEW + " \u2713 seen")], None))
+    whole, calls = db.connect, []
+
+    def cut_off():
+        calls.append(1)
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as m, pytest.raises(KeyboardInterrupt):
+        m.setattr(tool, "bring", lambda *a, _b=tool.bring, **k: (m.setattr(db, "connect", cut_off), _b(*a, **k))[1])
+        m.setattr(db, "init_db", lambda *_a: None)
+        _go(tool, tmp_path, capsys, "apply", "--write")
+    assert calls and db.connect is whole and _state(doc_id)[0] == NEW
+    _go(tool, tmp_path, capsys, "apply", "--write")
+    assert _state(doc_id)[0].endswith("seen")
     _go(tool, tmp_path, capsys, "undo", "--write")
     assert _state(doc_id)[0] == OLD
 

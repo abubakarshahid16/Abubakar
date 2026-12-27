@@ -19,7 +19,6 @@ from __future__ import annotations
 import json
 import logging
 import re
-from itertools import pairwise
 from typing import Any
 
 log = logging.getLogger(__name__)
@@ -61,14 +60,24 @@ def names_box(line: str) -> bool:
     return kind == T.EVALUATION or (kind == T.RESOLUTION and "resolution" in low) or (kind == T.REPLY and not re.match(r"\W*\d+\.\d", low))
 
 
+#: "\u2610 Accepted \u2610 Rejected": choices of one or two words, none of them ticked.
+_NOT_TICKED = re.compile(r"(?:\W*\u2610\W*\w+(?:[ -]\w+)?\W*)+$")
+
+
 def _beside(line: str) -> bool:
-    """A row of a Word table with a COMPANY box's title in one cell and words in the next: "| COMPANY Response | Agreed |"."""
+    """A row of a Word table with a COMPANY box's title in its first cell (a number may stand before it) and words in the next: "| COMPANY Response |
+    Agreed |". A title among other titles heads a column, and boxes nobody ticked are the form's own print."""
     from . import correspondence as C
     from . import tq_form_boxes as T
 
+    if "|" not in line or "company" not in line.casefold():
+        return False
     cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-    return any(names_box(title) and said and not (C._PLACEHOLDER.match(said) or T.is_prompt(said) or T.is_foot(said) or _SAID_EMPTY.match(said) or T.label_kind(said) or C._only_print([said]))
-               for title, said in pairwise(cells))
+    while len(cells) > 2 and not re.search(r"[^\W\d_]{2}", cells[0]):
+        cells = cells[1:]
+    said = cells[1] if len(cells) > 1 else ""
+    return bool(said and names_box(cells[0])) and not (
+        C._PLACEHOLDER.match(said) or T.is_prompt(said) or T.is_foot(said) or _SAID_EMPTY.match(said) or T.label_kind(said) or _NOT_TICKED.match(said) or C._only_print([said]))
 
 
 def _titles(pages: list[str]) -> list[list[int]]:
@@ -159,9 +168,9 @@ def separate(filename: str, pages: list[str], own: str | None) -> list[str] | No
             if at[0] and _open_titles(these) and not _asks(before_the_boxes(these)) and _once(these) != these:
                 return None  # COMPANY's answer on a further page with another number and no request of its own: whose it is, is not certain
             continue  # an earlier query's form is a ruling the contractor sent along
-        if not (printed or is_own or any(names_box(line) for page in these for line in page.splitlines())):
+        if not (printed or is_own or any(names_box(line) or _beside(line) for page in these for line in page.splitlines())):
             continue  # a paper of no number is a copy of the form only with COMPANY's own titles
-        titled = any(names_box(line) for page in these for line in page.splitlines())
+        titled = any(names_box(line) or _beside(line) for page in these for line in page.splitlines())
         bare = F.named_bare(filename)
         if not (printed or titled or bare) and not _open_titles(these):
             continue  # an enclosure with a numbered clause ("5.1 COMPANY Instructions")

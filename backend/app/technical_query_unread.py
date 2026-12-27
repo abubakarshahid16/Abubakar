@@ -55,11 +55,17 @@ def read_by_code(conn, query_id: str) -> None:
             sha = str(row[1] or "")
             have = DP.state_of(DP.of(conn, doc, sha))
             texts = {int(r[0]): str(r[1] or "") for r in conn.execute("SELECT page_no, text FROM pages WHERE document_id = ?", (doc,))}
-            new = [p for p in docx_unread.parts(str(stored_paths.local(row[0]))) if (p.kind, p.no) not in have]
+            found = docx_unread.parts(str(stored_paths.local(row[0])))
             with conn:
-                for p in new:
+                at = 1  # parts come in the order of the paper, the notes last
+                for p in found:
+                    note = p.kind in (docx_unread.FOOTNOTE, docx_unread.ENDNOTE)
+                    page = part_reading.page_of(p.before, texts, 1 if note else at)
+                    at = at if note else (page or at)
+                    if (p.kind, p.no) in have:
+                        continue
                     seen = {"text": p.text, "state": DP.READ} if p.text else {"reason": NOT_YET, "state": DP.REFUSED}
-                    DP.put(conn, doc, p.kind, p.no, method=DP.FILE, page_no=part_reading.page_of(p.before, texts), file_sha256=sha, **seen)
+                    DP.put(conn, doc, p.kind, p.no, method=DP.FILE, page_no=page, file_sha256=sha, **seen)
         except Exception as exc:  # noqa: BLE001 - by its class only
             log.warning("technical query: the parts of a Word file were not read (%s)", type(exc).__name__)
 

@@ -24,7 +24,12 @@ from dataclasses import dataclass
 from xml.etree import ElementTree as ET
 
 from . import docx_signs, omml_text
-from .datasheet_inputs import _parse_bounded, _run_text, check_zip_bounds, refuse_doctype
+from .datasheet_inputs import (
+    _parse_bounded,
+    _run_text,
+    check_zip_bounds,
+    refuse_doctype,
+)
 from .docx_pages import (
     _MC,
     _W,
