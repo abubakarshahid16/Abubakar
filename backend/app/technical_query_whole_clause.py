@@ -394,9 +394,9 @@ def added(first: list[str], second: list[str], asked: str, page_of: Callable[[in
         counts = {k: v for k, v in _counts(bare).items() if not _counted(*v, had) and not v[1] & _OF_THE_LETTER}
         if not (new or counts) or bare in old:
             continue
-        for look in ([int(n) for mark in _MARK.findall(sentence) for n in re.findall(r"\bS(\d{1,4})\b", mark)], every):  # its own page, then the others
+        for own, look in ((True, [int(n) for mark in _MARK.findall(sentence) for n in re.findall(r"\bS(\d{1,4})\b", mark)]), (False, every)):  # its own page, then the others
             pages = [p for n in look if (p := page_of(n))]
-            pairs, plain = {k for p in pages for k in values_of(p)}, {n for p in pages for n in R._figures(p)}  # a table keeps the unit in its heading
+            pairs, plain = {k for p in pages for k in values_of(p)}, {n for p in pages for n in R._figures(p) if own or "." in n}  # a table keeps the unit in its heading; on another page a bare "6" proves no 6 mm
             new = {k: v for k, v in new.items() if k not in pairs and not any(_rounded(f, plain) for f in R._figures(v))}
             counts = {k: v for k, v in counts.items() if not any(_counted(*v, p) for p in pages)}
         if missing := [*new.values(), *counts]:

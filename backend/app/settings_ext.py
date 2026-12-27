@@ -846,6 +846,9 @@ class SettingsExt(BaseModel):
     #: Code lays each clause the letter cites whole, and the bid answers that name its drawings, before the second readers and the second writing, and
     #: names what that writing added (27 Dec 2026). Off until a whole run is better with it. Env: TECHNICAL_QUERY_WHOLE_CLAUSES_ENABLED.
     technical_query_whole_clauses_enabled: bool = False
+    #: The second writing gives only its changes, and the program puts them into the first letter; every other word stays (`technical_query_changes`,
+    #: 28 Dec 2026). Off until it is measured better than writing the letter again. Env: TECHNICAL_QUERY_CHANGES_ONLY_ENABLED.
+    technical_query_changes_only_enabled: bool = False
     #: Before the letter, what is asked is listed and two sessions side by side collect the whole rule and what changes it on a sheet that code checks;
     #: the writer decides from it (`technical_query_sheet`, 27 Dec 2026). Needs the second reader. Off until it is measured better than the way
     #: above on the same queries. Env: TECHNICAL_QUERY_SHEET_ENABLED.

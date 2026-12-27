@@ -227,9 +227,14 @@ def _for_older_words(query_id: str) -> bool:
 
 def again_for_new_words(query_id: str, caller: dict) -> bool:
     """The reply is written once more when it answers an older wording; True when it is on the line."""
-    if not caller.get("user_id") or not _for_older_words(query_id):
+    from . import technical_query_redraft
+
+    if not _for_older_words(query_id):  # pressed again on the same words: the finished reply waits for its engineer
+        technical_query_redraft.left_drafting(query_id)
         return False
-    enqueue(query_id, {**caller, "reworded": True})
+    if not caller.get("user_id"):
+        return False
+    enqueue(query_id, {**{k: v for k, v in caller.items() if k != "follow_up"}, "reworded": True})
     return True
 
 

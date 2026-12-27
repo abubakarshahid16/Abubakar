@@ -29,6 +29,7 @@ from . import (
     company_way_of_deciding,
     library_reader,
     numparse,
+    technical_query_changes,
     technical_query_chooser,
     technical_query_clause_exists,
     technical_query_records,
@@ -293,7 +294,12 @@ def _page_text(conn, document_id: str, first: int, last: int) -> str:
 
 
 #: What must stand the same in a quote from a table: its words and numbers, and each sign that changes a value.
-_CELL_WORDS = re.compile(r"(?<!\d)[.,]\d+|\w+(?:[.,]\d+)*|[<>=+\u00b1\u2213\u2248~\u2260-\u226b\u2a7d-\u2a7e%\u00b0]|-(?=\s*[\d.])|/(?=\s*-)")
+_CELL_WORDS = re.compile(r"(?<!\d)[.,]\d+|\w+(?:[.,]\d+)*|[<>=+\"\'\u2032\u2033\u00b1\u2213\u2248~\u2260-\u226b\u2272\u2273\u2a7d\u2a7e%\u00b0]|-(?=\s*[\d.])|/(?=\s*-)")
+
+
+def _cells(value: Any) -> str:
+    """The words of stored tables in their order; an empty cell says nothing."""
+    return " ".join(_cells(v) for v in (value.values() if isinstance(value, dict) else value)) if isinstance(value, (list, dict)) else "" if value is None else str(value)
 
 
 def in_table(conn, quote: str, document_id: str, page: int) -> bool:
@@ -303,7 +309,7 @@ def in_table(conn, quote: str, document_id: str, page: int) -> bool:
     if row is None or not row[0] or len(quote.split()) < QUOTE_WORDS:
         return False
     with contextlib.suppress(ValueError):  # the cells' own words, without the signs of the stored form
-        table, wanted = (" ".join(_CELL_WORDS.findall(x.translate(_SAME).casefold())) for x in (json.dumps(json.loads(row[0]), ensure_ascii=False).replace("\\n", " "), quote))
+        table, wanted = (" ".join(_CELL_WORDS.findall(x.translate(_SAME).casefold())) for x in (_cells(json.loads(row[0])), quote))
         # a sign just outside the quote belongs to its value: "-29" cut out of "< -29"
         return len(wanted) >= 8 and bool(re.search(rf"(?:^|(?<=[\w%\u00b0] )){re.escape(wanted)}(?=$| [\w%\u00b0])", table))
     return False
@@ -434,8 +440,8 @@ def writer_facts() -> tuple[str, ...]:
 BID_NOT_SEARCHED = "COMPANY'S WRITTEN BID ANSWERS COULD NOT BE SEARCHED FOR THIS QUERY by code. Look for them yourself with find_words, and never write that none exists."
 BID_NOT_SEARCHED_NOTE = "the app could not search COMPANY's written bid answers for this query. Look whether one answers it, or ask for the reply again."
 #: The letter says that something does not stand in the papers, though some of them were out of reach.
-_NOT_FOUND = re.compile(r"\b(?:not|cannot be|could not be|no\b.{0,40}\b(?:is|was|are|were)) (?:found|located|identified)\b|\bnot (?:stated|given|contained) in\b|\b(?:is|are) silent\b", re.IGNORECASE)
-_PAPER = re.compile(r"\b(?:documents?|papers?|contract|clauses?|standards?|specifications?|drawings?|pages?|library|bid answers?|records?|schedules?|data ?sheets?|requirements?)\b", re.IGNORECASE)
+_NOT_FOUND = re.compile(r"\b(?:not|cannot be|could not be|no\b.{0,40}\b(?:is|was|are|were)) (?:found|located|identified)\b|\bnot (?:stated|given|contained) in\b|\b(?:is|are) silent\b|\b(?:not|never) (?:find|found)\b|\bno\b.{0,40}\b(?:exists?|stands?) in\b|\bdoes not (?:state|give|say)\b", re.IGNORECASE)
+_PAPER = re.compile(r"\b(?:documents?|papers?|contract|clauses?|standards?|specifications?|drawings?|pages?|library|bid answers?|records?|schedules?|data ?sheets?|requirements?|letters?|notices?|repl(?:y|ies)|answers?|editions?|revisions?|cop(?:y|ies)|attachments?|registers?|lists?|tables?|quer(?:y|ies)|tqs?|cfcs?|held)\b", re.IGNORECASE)
 
 
 def _not_found(text: str) -> bool:
@@ -707,7 +713,8 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     back = [*(chosen["back"] if chosen else []), *mended, *mend, *(R.UNSOURCED + x for x in _unsourced(letter.text))]
     if not back:
         return letter, [*R.notes(lines), *beside], sources, named
-    once_more = R.BACK.format(points="\n".join(f"- {b}" for b in back), reply=answer.text)
+    single = settings.technical_query_changes_only_enabled and not sheet and not chosen
+    once_more = technical_query_changes.task(back, answer.text) if single else R.BACK.format(points="\n".join(f"- {b}" for b in back), reply=answer.text)
     if chosen and chosen["back"]:
         once_more = f"{once_more}\n\n{technical_query_chooser.FOLLOW}"
     if chosen and chosen["kept"]:
@@ -721,6 +728,11 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     new = run(brief, f"{whole}\n\n{once_more}", reader, step=STEP, feature=claude_host.TECHNICAL_QUERY, seconds=SECONDS, stop=stop, heard=heard)
     if stop.is_set():
         raise NotWritten(claude_session.STOPPED)
+    put, single_holds, single_notes = None, [], []
+    if single and new.ended == claude_session.FINISHED:  # every word that no change names stays the first letter's
+        put = technical_query_changes.put_in(answer.text, new.text, back)
+        whole_again, single_holds, single_notes = put or ("", [], [])
+        new = replace(new, text=whole_again)
     after, text = R.split(new.text)
     C = technical_query_chooser
     done = C.followed(chosen["changed"], after) if chosen else frozenset()
@@ -736,10 +748,10 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     told_now = list(told_now.values())
     beside = [*beside, *(f"- {x}" for x in told_now if not R.weighs(x))]
     still = [*hold, *(x for x in told_now if R.weighs(x)), *_gone(letter.text, text), *(f for f in _undecided(R.faults(after), after, settled) if f not in found),
-             *R.after_mending(decisions, after), *left_out(after), *(_added(letter.text, text, query, sources, other.ids) if lay else [])]  # fmt: skip
+             *R.after_mending(decisions, after), *left_out(after), *(_added(letter.text, text, query, sources, other.ids) if lay or single else []), *single_holds]  # fmt: skip
     agreed = {c["line"] for c in chosen["kept"] if c["decision"] in settled} if chosen else set()
     new = replace(new, text=text, seconds=letter.seconds + new.seconds, kept_back=letter.kept_back + new.kept_back)
-    return new, [*R.notes(still), *R.notes([whole_lines.get(x, x) for x in lines if x not in agreed], again=True), *R.notes([whole_lines.get(x, x) for x in lines if x in agreed]), *R.notes([R.REWRITTEN]), *beside], sources, named  # nobody reads the second letter again: it always holds
+    return new, [*R.notes(still), *R.notes([whole_lines.get(x, x) for x in lines if x not in agreed], again=True), *R.notes([whole_lines.get(x, x) for x in lines if x in agreed]), *([] if single else R.notes([R.REWRITTEN])), *beside, *single_notes], sources, named  # nobody reads the second letter again: it always holds
 
 
 def _chosen(matter: str, decisions, points, told: list[str], reader, proven, *, run, stop, heard) -> tuple[dict[str, Any] | None, float]:
@@ -854,7 +866,7 @@ def _added(first: str, second: str, asked: str, sources: dict[int, dict], ids: f
         text = plain_marks("\n".join([*parts["evaluation"], *parts["resolution"]]))
         return [text[a:b] for a, b in sentences(text)]
 
-    if not settings.technical_query_whole_clauses_enabled:
+    if not (settings.technical_query_whole_clauses_enabled or settings.technical_query_changes_only_enabled):
         return []
     try:
         before, now = parts_of(first), parts_of(second)
@@ -975,6 +987,8 @@ def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[d
             name = _name(conn, s) if s["document_id"] in reader.ids else ""
             if s["seen"]:
                 numbers[n] = 0  # a picture shows it: no quote to find, said beside the reply
+                if s["table"] and s["document_id"] not in scope.authority:
+                    context.append(name)  # a table of the contractor's own paper is no source of COMPANY's position either
                 (tables if s["table"] else pictures).append(name)
                 basis.append((n, f"- {name}"))
                 continue
