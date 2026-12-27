@@ -108,6 +108,19 @@ def after_preparation(query_id: str, caller: dict) -> bool:
     return True
 
 
+def need_not_wait(query_id: str) -> bool:
+    """A new query's reply that opens the papers itself starts as soon as the question is known. One to another project's contractor is written from the
+    sources found, so where the number does not say who asks, it waits for the search."""
+    from . import technical_query_direct, technical_query_direction
+
+    if not (technical_query_direct.enabled() and _new(query_id)):
+        return False
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM technical_queries WHERE id=?", (query_id,)).fetchone()
+    direction = technical_query_direction.by_code(dict(row)) if row else None
+    return direction is not None and not technical_query_direction.is_interface(direction)
+
+
 def caller_of(scope) -> dict:
     """The caller record of a person's press (the same shape the evidence job stores)."""
     return {"allowed": sorted(scope.allowed_document_ids), "user_id": scope.user_id, "is_admin": bool(getattr(scope, "is_admin", False)),
@@ -204,6 +217,9 @@ def _search_again(query_id: str, caller: dict) -> None:
 
     before = None
     try:
+        with connect() as conn:
+            if (technical_query_jobs.latest(conn, query_id) or {}).get("state") == "running":
+                return  # its own search is on the way (`need_not_wait`)
         if technical_query_agent.enabled():
             technical_query_wording.renew(query_id)  # the wording first: the search is for it
         with connect() as conn:
