@@ -984,6 +984,9 @@ _FIRM = ["Is the refusal of the second user right? If yes: it stands. Letter sta
     ("May the third user enter?", "too firm", _TWO, 2), ("May the second user enter?", "too firm", [], 2),  # no such choice
     ("", "too firm", _TWO, 2), (None, "too firm", _TWO, 2), (["Which day?"], "too firm", _TWO, 2), ("?", "too firm", ["? If yes: x"], 2),
     ("Is the refusal of the second user right?", "too firm", _FIRM, 2),  # the letter answers, a person only agrees
+    ("Is the refusal of the second user right?", "too firm", ["Is the refusal of the second user right? **Letter stands:** yes"], 2),
+    ("Does COMPANY accept the cost?", "too firm", ["Does COMPANY accept the cost? If no: the letter stays."], 2),  # refused by the rules while the doubt is listed
+    ("Does COMPANY give more time?", "too firm", ["Does COMPANY give more time? If no: the letter stays."], 2),
     ("May the second user enter?", "wrong", _TWO, 2),  # any other point still needs its page
 ])  # fmt: skip
 def test_a_letter_firmer_than_its_own_open_choice_goes_back(ai, second, decision, effect, decide, sessions):
@@ -995,9 +998,18 @@ def test_a_letter_firmer_than_its_own_open_choice_goes_back(ai, second, decision
     assert ("settles what its own list leaves to COMPANY" in line) == (sessions == 3) == ("did not find the words" not in line)
     if sessions == 3:  # the writer is told which choice, and what to do when a clause settles it
         question = "Which day?" if decision.startswith("Which") else "May the second user enter?"
-        assert f"leaves to COMPANY: {question}" in ai[0][2][1] and "the letter keeps its answer with that clause" in ai[0][2][1]
+        assert f"leaves to COMPANY: {question}" in ai[0][2][1] and "Only when nothing settles it, the letter holds the place" in ai[0][2][1]
 
 
 def test_the_second_reader_is_asked_for_the_choice_and_knows_what_a_firm_letter_may_do():
     brief = letter_reply.letter_second_reader.BRIEF
-    assert '"decision": ""' in brief and "copy the question of the entry word for word" in brief and "refuses with a clause that settles the matter is right" in brief
+    assert '"decision": ""' in brief and "copy the question of the entry word for word" in brief 
+    for text in (brief, letter_reply.letter_second_reader.BACK):  # what may stay firm is the same for the reader and the writer
+        for ground in ("a clause", "people have prepared", "COMPANY's person wants changed", "a letter on the same request", "accepts no request for more cost or time", "a conditional yes whose papers were read"):
+            assert ground in text
+
+
+def test_words_that_were_not_found_are_said_also_beside_an_own_choice(ai, second):
+    point = _point(effect="too firm", decision="Which day?", quote="words that stand on no page of this contract at all")
+    ai[1][:] = [_said(decide=_TWO), json.dumps([point]), _said(decide=_TWO)]
+    assert any("settles what its own list" in f and "did not find the words" in f for f in _write()["text"]["faults"])
