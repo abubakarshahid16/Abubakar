@@ -74,6 +74,19 @@ def _go(tool, tmp_path, capsys, step: str, *more: str) -> dict:
     return next(iter(json.loads(capsys.readouterr().out).values()))
 
 
+@pytest.mark.parametrize(("before", "given"), [("", True), ("Sent to COMPANY for approval", False)])
+def test_ticks_held_back_in_a_paper_read_again_are_said_to_both(tool, tmp_path, capsys, before, given):
+    """Live, 28 Dec 2026: two forms lost all their ticks for the AI; the question had been prepared before the signs were read, so nobody was told."""
+    doc_id = _paper(tmp_path, OLD)
+    _sql("UPDATE pages SET text=? WHERE document_id=?", f"{before}\n{NEW}", doc_id)
+    with db.connect() as conn:
+        written = technical_query_material.material(conn, "q-form.docx", None, room=technical_query_material.SESSION_ROOM)[0]
+    told = "\n".join(r["line"] for r in technical_queries.get("q-form.docx", "u1", True, True)["attachment_reading"])
+    assert ("\u2612 Cost" in written) is given
+    assert ("Which boxes are ticked in this form is not given" in written) is not given
+    assert ("ticked boxes were not given to the AI" in told) is not given
+
+
 def test_the_signs_reach_the_writer_and_the_start_of_the_app_does_not_undo_them(tool, tmp_path, capsys):
     from fastapi.testclient import TestClient
 
