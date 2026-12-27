@@ -235,8 +235,8 @@ def _finished(conn, row: dict[str, Any]) -> dict[str, Any] | None:
     """The app's newest reply to this letter, when it is one that goes for a check."""
     if row["side"] == letters.OUT or row["state"] != letters.OPEN or not row["document_id"] or letter_reply.step(row["letter"]) or not letter_reply._has_table(conn):
         return None
-    kept = letter_reply._newest(conn, row["letter"])
-    fits = kept and kept["kind"] == letter_reply.REPLY and kept["document_id"] == row["document_id"] and not kept["approved_at"]
+    kept = letter_reply._of(conn, row)
+    fits = kept and kept["kind"] == letter_reply.REPLY and not kept["approved_at"]
     return kept if fits and not _on_register(conn, kept["made"]) else None
 
 

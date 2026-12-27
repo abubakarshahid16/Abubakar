@@ -369,7 +369,8 @@ def _named_only(line: dict) -> str | None:
 
 def _step(status: str | None) -> str | None:
     """A reply's own line in the log says it waits for a signature or is signed and not sent: it answers nothing yet."""
-    return WRITTEN if "sign" in (status or "").lower() else None
+    said = (status or "").lower()
+    return WRITTEN if "sign" in said and not re.search(r"(?<!not )(?<!not yet )(?<!to be )\bsent\b", said) else None
 
 
 def first_order(rows: list[dict]) -> list[dict]:
@@ -417,25 +418,29 @@ def _whole_subject(subject: str | None) -> str:
 
 def _came_after(rows: list[dict], files: dict, log: dict, linked: dict[str, dict[str, str]], today: date) -> None:
     """`newer`: for a letter whose reply is written and not sent, the contractor's later letters on the matter that this reply does not answer:
-    they name the letter or its reply, or have the same subject. Such a reply can be out of date before it goes (live, 27 Dec 2026)."""
+    they name the letter or its reply, or have the same subject. Such a reply can be out of date before it goes (live, 27 Dec 2026).
+    `later`: the same for every letter of the contractor, seen from its own date: the app's own text for it may not know them (`letter_reply`)."""
     names = {
         r["letter"]: {key(n) for n in (*(files.get(r["letter"]) or {}).get("answers", ()), *(files.get(r["letter"]) or {}).get("mentions", ()), *(log.get(r["letter"]) or {}).get("answers", ()))}
         for r in rows
     }  # fmt: skip
     for x in rows:
-        x["newer"] = []
-        if x["side"] == OUT or x["state"] != WRITTEN:
+        x["newer"], x["later"] = [], []
+        if x["side"] == OUT:
             continue
         waits = {r for r in linked.get(x["letter"], {}) if _step((log.get(r) or {}).get("status")) == WRITTEN}
         dates = [d for r in waits for f in (files.get(r) or {}, log.get(r) or {}) if (d := f.get("dated")) and not f.get("date_doubt") and (x["dated"] or "") <= d <= today.isoformat()]
         since, subject = min(dates, default=x["dated"]), _whole_subject(x["subject"])  # of two dates the earlier one: rather one letter too many
-        x["newer"] = [
-            {"letter": y["letter"], "reference": y["reference"]}
+        found = [
+            {"letter": y["letter"], "reference": y["reference"], "dated": y["dated"]}
             for y in rows
-            if since and y["side"] == IN and y["letter"] != x["letter"] and y["dated"] and not y["date_doubt"] and since < y["dated"] <= today.isoformat()
+            if y["side"] == x["side"] and y["letter"] != x["letter"] and y["dated"] and not y["date_doubt"] and (x["dated"] or since or "9999") < y["dated"] <= today.isoformat()
             and not (_parts(y["letter"])[0] == _parts(x["letter"])[0] and _parts(y["letter"]) < _parts(x["letter"]))  # a lower number of the series is no later letter
             and not waits & set(linked.get(y["letter"], {})) and (names[y["letter"]] & {x["letter"], *waits} or (subject and subject == _whole_subject(y["subject"])))
         ]  # fmt: skip
+        x["later"] = [{k: y[k] for k in ("letter", "reference")} for y in found]
+        if x["state"] == WRITTEN:
+            x["newer"] = [{k: y[k] for k in ("letter", "reference")} for y in found if since and since < y["dated"]]
 
 
 def _state(facts: dict, line: dict, replies: list[dict]) -> str:

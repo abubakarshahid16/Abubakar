@@ -1244,3 +1244,38 @@ def test_a_file_that_came_after_the_text_is_said_and_the_first_writing_can_be_re
     assert later[0].startswith("1 file of this letter came in after") and later[1:] == text["faults"]
     letter_reply.edit(row, letter_reply.shown(row)["text"]["version"], "S", [], "Changed. [S1]", None, [])
     assert sum("came in after" in f for f in letter_reply.shown(row)["text"]["faults"]) == 1
+
+
+def _row_now():
+    return next(r for r in api._list(ALL())["rows"] if r["letter"] == KEY)
+
+
+def test_a_second_file_of_the_same_letter_never_takes_the_reply_from_the_page(ai):
+    _write()
+    row = _row_now()
+    letter_reply.edit(row, letter_reply.shown(row)["text"]["version"], "S", [], "A person's words. [S1]", None, [])
+    _paper("p15", "Another paper.pdf", "Invented words.")
+    _paper("c15", f"{MINE}00015 copy.pdf", _in())
+    letters.read_files()
+    with db.connect() as conn:
+        conn.execute("UPDATE letter_replies SET document_id='p15'")
+    assert letter_reply.shown(_row_now())["text"] is None  # a file that is no copy of this letter
+    with db.connect() as conn:
+        conn.execute("UPDATE letter_replies SET document_id=(SELECT id FROM documents WHERE id IN ('d15','c15') AND id<>?)", (_row_now()["document_id"],))
+    text = letter_reply.shown(_row_now())["text"]
+    assert text["letter"].startswith("A person's words") and any("another file with the same letter number" in f for f in text["faults"])
+    assert letter_reply.states([_row_now()])[KEY] == "written" and letter_reply.kept(_row_now())
+
+
+def test_a_later_letter_that_the_text_did_not_know_is_said_and_holds(ai, monkeypatch):
+    monkeypatch.setattr("app.technical_query_inbox.today", lambda: date(2031, 12, 20))
+    _write()
+    assert not any("wrote again on this matter" in f for f in letter_reply.shown(_row_now())["text"]["faults"])
+    _paper("d16", f"{MINE}00016.pdf", _in("00016", dated="December 12th, 2031", subject=_row_now()["subject"]))
+    letters.read_files()
+    row = _row_now()
+    text = letter_reply.shown(row)["text"]
+    assert any("wrote again on this matter" in f and "00016" in f for f in text["faults"])
+    with pytest.raises(letter_reply.NotNow):
+        letter_reply.approve(row, text["version"], False, None)
+    assert not any("wrote again on this matter" in f for f in _write()["text"]["faults"])  # written afresh: now it had it
