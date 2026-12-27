@@ -50,8 +50,8 @@ Only what the present code uses (checked in the code on 27 Dec 2026). A program 
 | Old backups, test copies, old databases, other clones | Not used by the app |
 
 1. Clone the repository; the running copy stays on the branch `main` and is moved to OLD's commit with `git reset --hard <commit>`; then
-   `git rev-parse HEAD` must show that commit. Not `git checkout <commit>`: with `core.hooksPath` set, a hook puts the copy back on `main`
-   by itself. In every clone run `bash scripts/session_hooks.sh` once instead of setting `core.hooksPath`: it leaves that hook out.
+   `git rev-parse HEAD` must show that commit. Not `git checkout <commit>`: with `core.hooksPath` set, a hook tries to put the
+   copy back on `main` (where there is no `python` command it only fails). `reset --hard` drops uncommitted changes, so `git status` first. In every clone run `bash scripts/session_hooks.sh` once instead of setting `core.hooksPath`: it leaves that hook out.
 2. `python3.12 -m venv .venv`, then `backend/requirements.txt`. Compare with `pip freeze` of OLD: packages that come in through others are not
    pinned there, so take OLD's version wherever one differs, except packages the app no longer uses. Both Macs then run the same.
    Then the private files that sit beside the code and are in no clone. `git status --ignored --short` on OLD names them; needed are every
