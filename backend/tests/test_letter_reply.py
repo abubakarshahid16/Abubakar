@@ -13,7 +13,7 @@ from datetime import date
 import pytest
 from fastapi import HTTPException
 
-from app import access, claude_session, db, letter_reply, letters
+from app import access, claude_session, db, letter_reply, letter_reply_checks, letters
 from app.api import letters as api
 from app.config import settings
 from tests.test_letter_reader import MINE, _in, _out
@@ -1115,13 +1115,37 @@ def test_a_longer_file_of_the_letter_may_hold_its_papers(ai):
     assert "may stand in a longer file of this letter" in fault and "See whether" not in fault and "NO FILE OF IT IS HELD" not in ai[0][0][1]
 
 
+@pytest.mark.parametrize("foot", [
+    "Attachment(s):\n\u2610 No\n\u2612 Yes, 2 files", "Attachment(s):\n[ ] No\n[x] Yes: CV of A", "Attachment(s):\n\u2610 None\n\u2612 CV of A", "Attachment(s):\n\u2610 N/A\n\u2612 Yes",
+    "Attachments:\nNo.\n1\nCV of A\n2\nChart", "Attachments: No.\nAttachment 1 CV\nAttachment 2 chart", "Enclosures: nil, Attachments: CV of A",
+    "as per attachment.\nRegards,\nA. Person\nDear Sir,\nOur offer.\nYours faithfully,\nAttachments: None", "Attachment 1: CV of A\nRegards,\nDear Sir,\nYours faithfully,\nAttachments: None",
+    "Encl. CV of A\nThanking you,\n===== page 2 =====\nYours faithfully,\nAttachments: None",
+])  # fmt: skip
+def test_a_foot_that_is_read_wrongly_never_silences_the_old_warning(foot):
+    text = f"Dear Sir,\nPlease approve the persons.\n{foot}\nReply required: Yes\n"
+    assert letter_reply_checks.names_attachment(text) and letter_reply.letter_papers.names_one(text)
+
+
+def test_a_copy_of_equal_length_holds_no_papers(ai):
+    _paper("d16", f"{MINE}00016.pdf", _lists("1. CV of the first person"))
+    _paper("w16", f"{MINE}00016.docx", _lists("1. CV of the first person"))
+    with db.connect() as conn:
+        conn.execute("UPDATE documents SET page_count = 2")
+    letters.read_files()
+    faults = " ".join(_write(f"{MINE}16")["text"]["faults"])
+    assert "NO FILE OF IT IS HELD" in ai[0][0][1] and "longer file" not in faults and "See whether" in faults
+
+
 def test_a_list_of_one_very_long_line_is_read_at_once():
     start = time.perf_counter()
     letter_reply.letter_papers.listed("Attachments: " + "." * 50_000 + "a\nattachment" + " " * 50_000 + "x")
     assert time.perf_counter() - start < 1
 
 
-@pytest.mark.parametrize(("body", "names"), [("As in Attachment II of the contract.", False), ("The CV is attached.", True)])
+@pytest.mark.parametrize(("body", "names"), [
+    ("As in Attachment II of the contract.", False), ("See Schedule B Attachment IA and Attachment 3 to the Contract.", False), ("We attach great importance to it.", False),
+    ("The CV is attached.", True), ("See the attachment and approve.", True), ("Refer to Enclosures.", True), ("Attachment 1 shows the chart.", True), ("As per attachment II of the contract and the attachment.", True),
+])
 def test_a_list_that_says_none_is_believed_unless_the_letter_sends_something(body, names):
     assert letter_reply.letter_papers.names_one(_in(body=body)) is names
 

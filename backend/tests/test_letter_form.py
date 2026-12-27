@@ -51,6 +51,9 @@ def test_most_of_the_newest_letters_decide_and_the_file_reads_like_them():
 
     data = W.letter({"reference": "99001-ABCDE-XYZ-L-00015"}, {"made": made, "kind": "reply", "approved_at": None}, date(2031, 12, 17))
     with zipfile.ZipFile(io.BytesIO(data)) as z:
+        xml = z.read("word/document.xml").decode()
+        for words in ("Send the sheets by", "This letter is issued for", "Best Regards,"):  # no signature stands alone on a page
+            assert "<w:keepNext/>" in xml[xml.rindex("<w:p>", 0, xml.index(words)) : xml.index(words)]
         body, foot = (" ".join(re.sub(r"<[^>]+>", " ", z.read(f"word/{x}.xml").decode()).split()) for x in ("document", "footer1"))
     assert "Date December 17, 2031 Attention John Example Sample CONTRACTOR's Representative Sample Builders Company Ltd." in body
     assert "[COMPANY to fill in: date]" in body and foot.startswith("Page") and "|" not in foot

@@ -21,7 +21,8 @@ _ALONE = re.compile(r"[ \t]*\(?(\d{1,2})[ \t]*[.)\-:]?[ \t]*")
 _YES = re.compile(r"[ \t]*yes\b[ \t.,;:]*", re.IGNORECASE)
 #: "No", "None attached", "Not applicable (N/A)", "No, see our last letter", "No Reply required: Yes"; never "No objection form".
 _NONE = re.compile(r"\W{0,5}(?:no|none|nil|not applicable|n ?[/.]? ?a)\b(?:\W*$|\.? ?[,;(].*|\.? (?:attach\w*|enclos\w*)\W*$|\.? (?:reply|response) (?:required|date|by)\b.*)", re.IGNORECASE)
-_SENT = re.compile(r"\b(?:attach(?:ed|es|ing)?|enclos(?:ed|es|ing)|herewith)\b|\b(?:attachments?|enclosures?) (?:to|of|with) this letter\b", re.IGNORECASE)
+#: "Attachment II of the contract", "Schedule B Attachment IA": a part of the contract, no paper that came with the letter.
+_CONTRACT = re.compile(r"\b(?:schedule \w+,? (?:rev\.? ?\d+,? )?attachments?(?: \w+)?|attachments? (?:no\.? ?)?(?:[ivx]+[a-z]?|\w+ (?:of|to|in) (?:the |our |this )?(?:contract|agreement|schedule|scope|exhibit))\b)", re.IGNORECASE)
 _CLOSE = re.compile(r"^ ?(?:yours|(?:with )?(?:best|kind) regards|sincerely)\b", re.IGNORECASE | re.MULTILINE)
 _PAGE = re.compile(r"^ ?===== page\b", re.MULTILINE | re.IGNORECASE)
 _MOST = 120
@@ -135,10 +136,10 @@ def _on_one_line(item: str) -> list[str]:
 
 
 def names_one(text: str) -> bool:
-    """Something came with the letter, by its own list; without a list by its words. A list that says "none" is believed, unless the letter
-    itself says that it sends something ("Attachment II" of the contract is no such word)."""
+    """Something came with the letter: by its own list, or by the words the app always looked for. The list only adds to those words. One
+    that says "none" takes away no more than the parts of the contract that the letter names, so a list read wrongly never silences them."""
     said = listed(text)
-    return bool(said) or (letter_reply_checks.names_attachment(text) if said is None else bool(_SENT.search(_plain(text))))
+    return bool(said) or letter_reply_checks.names_attachment(text if said is None else _CONTRACT.sub(" ", _plain(text)))
 
 
 def papers(text: str, held: list[str], shut: int = 0, copies: Sequence[str] = (), bundle: bool = False) -> Papers:
