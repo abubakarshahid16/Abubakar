@@ -755,12 +755,27 @@ def test_s26_without_its_page_or_scope_or_on_safety_it_stays_with_the_engineer(l
     assert len(run.seen) == 2 and any("Plan 11 for small pumps" in x for x in notes_of(made))
 
 
-def test_s26_a_hazard_never_gets_the_easier_reading_this_way(library, on):
-    for first in (choice(asked="hazard"), choice()):
-        points = [point(**TOO_MUCH)] + ([point(decision="D1")] if first.get("asked") != "hazard" else [])
-        run = sessions(full(first), json.dumps(points), full({**first, "used": 2}, evaluation="Plan 11 is accepted [S1]."))
+@pytest.mark.parametrize("beside", [point(decision="D1"), point(decision=""), point(decision="D1", effect="incomplete")])
+def test_s26_a_point_that_asks_less_never_costs_the_letter_the_others_bring(library, on, beside):
+    # the same decision is called unsafe or asks more too: the easier answer stays with the engineer, the writer hears only of the other one
+    run = sessions(full(choice()), json.dumps([point(**TOO_MUCH), beside]), full(choice(), notes="- Corrected note."))
+    made = draft(*library, run)
+    assert R.EASES not in run.seen[2]["task"] and "Plan 11 for small pumps." not in run.seen[2]["task"].split("THE POINTS:")[1].split("YOUR REPLY:")[0]
+    assert any("Corrected note." in x for x in notes_of(made)) and any("Better: Plan 11 for small pumps" in x for x in notes_of(made)) and held(made)
+
+
+def test_s26_an_unsafe_point_on_another_decision_does_not_stand_in_the_way(library, on):
+    vent = choice(id="D2", question="Is a vent needed?", readings=[{"says": "a vent of 50 mm", "asks": "more"}])
+    run = sessions(full(choice(), vent), json.dumps([point(**TOO_MUCH), point(**VENT, decision="D2")]), full(choice(used=2), vent, evaluation="Plan 11 is accepted [S1]."))
+    made = draft(*library, run)
+    assert R.EASES in run.seen[2]["task"] and "Plan 11 is accepted" in made["result"]["answer"] and held(made)
+
+
+def test_s26_a_hazard_or_a_decision_the_list_lacks_never_gets_the_easier_reading_this_way(library, on):
+    for first, more in ((choice(asked="hazard"), {}), (choice(), {"decision": ""}), (choice(), {"decision": "D7"})):
+        run = sessions(full(first), json.dumps([point(**{**TOO_MUCH, **more})]))
         made = draft(*library, run)
-        assert "Plan 53B is required" in made["result"]["answer"] and "Plan 11 is accepted" not in made["result"]["answer"] and held(made)
+        assert len(run.seen) == 2 and any("Plan 11 for small pumps" in x for x in notes_of(made)) and held(made)
 
 
 def test_s26_what_falls_together_with_an_eased_requirement_is_shown_and_holds(library, on):

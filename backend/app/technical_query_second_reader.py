@@ -360,9 +360,17 @@ def goes_back(found: list[str], points: list[dict[str, Any]], decisions: list | 
     hazards = {_key(d) for d in decisions or [] if isinstance(d, dict) and _plain(d.get("asked")).lower() == "hazard"}
     extra = [said(o) for o in points if o["about"] == "not asked" and o["effect"] != "unsafe" and not any(_names(o, k) for k in hazards)]
     asked = [o for o in points if o["about"] != "not asked" and not advice_only(o)]
-    sure = [o for o in asked if o["proven"] and (o["asks"] == "same" or (o["asks"] == "more" and o["scoped"]) or _may_ask_less(o))]
+    sure = [o for o in asked if o["proven"] and (o["asks"] == "same" or (o["asks"] == "more" and o["scoped"]) or (_may_ask_less(o) and (o["removed"] or _free_to_ease(o, points, decisions))))]
     doubtful = [o for o in points if o["effect"] == "unsafe" and o["asks"] in ("more", "same") and o not in sure]
     return [*(f for f in found if f != NO_LIST), *extra, *(said(o) + _where(o) + (EASES if _may_ask_less(o) and not o["removed"] else "") for o in sure), *(said(o) + _where(o) + ("" if o["proven"] and (o["asks"] == "same" or o["scoped"]) else IN_DOUBT) for o in doubtful)]
+
+
+def _free_to_ease(o: dict[str, Any], points: list[dict[str, Any]], decisions: list | None) -> bool:
+    """The point names one decision, which is no hazard, and no other point calls that decision unsafe or asks more of it: only then is a second letter
+    that follows it also used (`first_stays`). Else the writer would do as told and the whole letter be thrown away for it (test of 27 Dec 2026)."""
+    named = [d for d in decisions or [] if isinstance(d, dict) and _names(o, _key(d))]
+    against = [x for x in points if x is not o and (x["effect"] == "unsafe" or x["asks"] == "more")]
+    return len(named) == 1 and not _hazard(named[0]) and not any(_names(x, _key(named[0])) or (x["effect"] == "unsafe" and not x["decision"]) for x in against)
 
 
 def _where(o: dict[str, Any]) -> str:
