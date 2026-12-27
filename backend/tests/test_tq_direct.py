@@ -107,6 +107,14 @@ def test_words_are_found_whatever_the_spacing_of_the_page(library):
     assert said(library_reader.Reader({"gaps"}).call("find_words", {"words": "blue valve shall stay closed"})).startswith("1 page(s)")
 
 
+def test_words_are_found_whatever_the_shape_of_a_dash_or_an_apostrophe(library):
+    _doc("signs", "INV-SIGNS-1.pdf", "The non\u2011return valve INV\u20137\u2013\n004 follows COMPANY\u2019s rule at 100%.")
+    reader = library_reader.Reader({"signs"})
+    for words in ("non-return valve", "INV-7-004", "COMPANY's rule", "COMPANY\u2019s rule at 100%", "non\u2013return"):
+        assert said(reader.call("find_words", {"words": words})).startswith("1 page(s)"), words
+    assert said(reader.call("find_words", {"words": "non return"})).startswith("0 page(s)") and said(reader.call("find_words", {"words": "INV-7-005"})).startswith("0 page(s)")
+
+
 def test_a_paper_asked_for_by_its_number_comes_first_and_a_cut_list_says_so(library):
     for n in range(6):
         _doc(f"noise{n}", f"INV-NOTE-60{n} barrier fluid seal plan.pdf", "x")

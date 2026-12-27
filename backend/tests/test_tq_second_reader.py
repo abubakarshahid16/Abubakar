@@ -195,6 +195,24 @@ def test_s9_a_second_letter_that_cannot_be_compared_is_used_and_says_so(library,
     assert any("answers this question otherwise" in x or "is not used" in x for x in lines)
 
 
+def test_s27_words_round_the_list_of_points_do_not_lose_it():
+    points = json.dumps([point()])
+    for text in (f"I found one point.\n{points}\nThat is all.", f"Here it is:\n```json\n{points}\n```"):
+        assert R.objections(text, lambda *a: True)[0][0]["better"] == "Plan 53B"
+    assert R.objections(f"{points} or {points}", lambda *a: True) is None and R.objections("No fault found.", lambda *a: True) is None and R.objections(f"x {points[:-3]}", lambda *a: True) is None
+
+
+def test_s26_a_duty_on_a_page_the_letter_cites_is_no_mere_advice():
+    o = {"removed": False, "about": "beside", "effect": "incomplete", "asks": "more", "proven": True, "document_id": "a", "page": 5, "quote": "The study is a prerequisite for the design."}
+    def held(cited=(("a", 5),), **more):
+        points = [{**o, **more}]
+        R.duties(points, set(cited))
+        return R.advice_only(points[0])
+
+    assert not held() and not held(cited=[("a", 4)]) and not held(quote="Only products approved by COMPANY are used.")
+    assert held(cited=[("a", 6)]) and held(cited=[("b", 5)]) and held(proven=False) and held(asks="less") and held(quote="The study has ten pages.")
+
+
 def test_s1_an_equal_reading_beside_a_stricter_one_is_no_fault():
     assert R.faults([choice(used=2, readings=[{"says": "a", "asks": "more"}, {"says": "b", "asks": "same"}])]) == []
 
@@ -346,7 +364,7 @@ def test_s16_a_whole_second_letter_is_used_when_the_first_could_not_be_read(libr
 
 @pytest.mark.parametrize("effect", ["incomplete", "wrong", "gives away"])
 def test_s17_a_true_point_nobody_asked_about_is_only_a_note(library, on, effect):
-    run = sessions(full(choice()), json.dumps([point(about="beside", effect=effect, better="Say the door width too")]))
+    run = sessions(full(choice()), json.dumps([point(quote="be Plan 53B for hazardous service", about="beside", effect=effect, better="Say the door width too")]))
     made = draft(*library, run)
     assert len(run.seen) == 2 and "Say the door width too" in notes_of(made)[0] and not held(made)
 
@@ -655,7 +673,7 @@ def two(first, one, other, *again):
 
     def run(system, task, reader, **kw):
         seen.append({"system": system, "task": task, "reader": reader, **kw})
-        text = one if system == R.CLAUSES + R.BRIEF else other if system == R.OTHER_END + R.BRIEF else left.pop(0)
+        text = one if system == R.CLAUSES + R.BRIEF else other if system in (R.OTHER_END + R.BRIEF, R.FIELDS[-1] + R.BRIEF) else "[]" if system.removesuffix(R.BRIEF) in R.FIELDS else left.pop(0)
         if isinstance(text, Exception):
             raise text
         reader.call("read_pages", {"document_id": "spec", "first_page": 1})
@@ -678,7 +696,7 @@ def test_s25_what_only_one_of_two_readings_finds_goes_back(library, both):
     for one, other in (("[]", json.dumps([point(**VENT)])), (json.dumps([point(**VENT)]), "[]")):
         run = two(full(choice()), one, other, full(choice()))
         made = draft(*library, run)
-        assert {x["step"] for x in run.seen[1:3]} == {R.STEP, R.STEP_TOO}
+        assert {x["step"] for x in run.seen[1:3]} == {R.STEP, f"{R.STEP}-2"}
         assert len(run.seen) == 4 and "vent of 50 mm" in run.seen[3]["task"] and held(made)
         readers = [x["reader"] for x in run.seen[:3]]
         assert len({id(r) for r in readers}) == 3 and all("secret" not in r.ids for r in readers)
@@ -699,6 +717,39 @@ def test_s25_one_reading_that_fails_is_said_and_costs_the_other_nothing(library,
 def test_s25_two_clean_readings_hold_nothing(library, both):
     made = draft(*library, two(full(choice()), "[]", "[]"))
     assert not held(made) and not any("second reading" in x for x in notes_of(made))
+
+
+def test_s27_four_readings_side_by_side_and_what_only_the_last_finds_goes_back(library, both, monkeypatch):
+    monkeypatch.setattr(settings, "technical_query_four_second_readers_enabled", True)
+    run = two(full(choice()), "[]", json.dumps([point(**VENT)]), full(choice()))
+    made = draft(*library, run)
+    readers = run.seen[1:5]
+    assert len(run.seen) == 6 and {x["step"] for x in readers} == {R.STEP, *(f"{R.STEP}-{n}" for n in (2, 3, 4))} and len({id(x["reader"]) for x in run.seen[:5]}) == 5
+    assert {x["system"] for x in readers} == {w + R.BRIEF for w in (R.CLAUSES, *R.FIELDS)} and all("secret" not in x["reader"].ids for x in readers)
+    assert "vent of 50 mm" in run.seen[5]["task"] and held(made)
+    failed = draft(*library, two(full(choice()), "[]", RuntimeError("invented"), full(choice())))
+    assert any(R.HALF_READ in x for x in notes_of(failed))
+
+
+def test_s27_points_of_one_page_and_decision_stand_together_each_with_its_question():
+    a, b, c = _read(point(decision="D1", question="How far from the fence?")), _read(point(decision="D2", better="A vent stays open")), _read(point(decision="D1", question="How far from the road?"))
+    points, _cut = R.join([a, b, c])
+    assert [p["decision"] for p in points] == ["D1", "D1", "D2"] and "from the road" in R.said(points[1]) and "from the fence" in R.said(points[0])
+
+
+def test_s27_words_beside_the_list_are_said_to_be_missing_and_an_odd_page_costs_nothing(library, both):
+    beside = json.dumps([point()]) + "\nNot in the list: the letter lets the contractor purge with air where gas may stand."
+    assert R.objections(beside, lambda *a: True)[1] == 1 and R.objections("No gas test. " + json.dumps([point()]), lambda *a: True)[1] == 1
+    made = draft(*library, two(full(choice()), beside, "[]", full(choice())))
+    assert held(made) and any("1 more point" in x for x in notes_of(made))
+    odd = draft(*library, two(full(choice()), json.dumps([point(page=[1])]), json.dumps([point(page={"a": 1})]), full(choice())))
+    assert not any("did not finish" in x for x in notes_of(odd))
+
+
+def test_s27_a_danger_that_leaves_the_evaluation_is_named(library, both):
+    first = full(choice(), evaluation="Plan 53B is required [S1]. A gas test comes before entry into the hazardous pit [S1].")
+    made = draft(*library, two(first, json.dumps([point()]), "[]", full(choice(), evaluation="Plan 53B is required [S1].")))
+    assert held(made) and any("hazardous pit" in x for x in notes_of(made))
 
 
 def _read(*points, good=True):

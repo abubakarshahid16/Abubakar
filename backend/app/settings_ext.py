@@ -840,6 +840,12 @@ class SettingsExt(BaseModel):
     #: Two second readings side by side, their points joined (27 Dec 2026: one reading found other points from run to run and missed a safety line that
     #: it had found before). The way-back switch: false reads once. Env: TECHNICAL_QUERY_TWO_SECOND_READERS_ENABLED.
     technical_query_two_second_readers_enabled: bool = True
+    #: Four second readings side by side instead of two (28 Dec 2026), each with a field of its own. Off until a whole run is
+    #: better than two: the first one was not. Needs the switch above. Env: TECHNICAL_QUERY_FOUR_SECOND_READERS_ENABLED.
+    technical_query_four_second_readers_enabled: bool = False
+    #: Code lays each clause the letter cites whole, and the bid answers that name its drawings, before the second readers and the second writing, and
+    #: names what that writing added (27 Dec 2026). Off until a whole run is better with it. Env: TECHNICAL_QUERY_WHOLE_CLAUSES_ENABLED.
+    technical_query_whole_clauses_enabled: bool = False
     #: Before the letter, what is asked is listed and two sessions side by side collect the whole rule and what changes it on a sheet that code checks;
     #: the writer decides from it (`technical_query_sheet`, 27 Dec 2026). Needs the second reader. Off until it is measured better than the way
     #: above on the same queries. Env: TECHNICAL_QUERY_SHEET_ENABLED.
