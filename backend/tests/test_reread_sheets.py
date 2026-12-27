@@ -300,3 +300,17 @@ def test_a_page_that_hangs_is_ended_and_the_next_one_gets_a_fresh_process(tool, 
     _run(tool, "read", work)
     with sqlite3.connect(work) as held:
         assert held.execute("SELECT state FROM sheets WHERE document_id = ?", (doc_id,)).fetchone()[0] == "failed" and len(ended) == 1
+
+
+def test_parts_side_by_side_read_every_page_once(tool, sheet):
+    pages = [(f"paper-{d}", n) for d in range(30) for n in range(1, 12)]
+    owners = [[i for i in range(1, 8) if tool._mine(d, n, (i, 7))] for d, n in pages]
+    assert all(len(o) == 1 for o in owners) and {o[0] for o in owners} == set(range(1, 8))
+    _doc_id, work, read = sheet
+    for i in (1, 2, 3):
+        assert _run(tool, "read", work, "--part", f"{i}/3") == 0
+    assert read["asked"] == 1
+    with sqlite3.connect(work) as held:
+        assert held.execute("SELECT COUNT(*) FROM sheets").fetchone()[0] == 2, "the sheet and the plain page"
+    with pytest.raises(SystemExit):
+        _run(tool, "read", work, "--part", "4/3")

@@ -3,13 +3,17 @@
 WHY (25 Dec 2026). The app never recognises a page twice, so a repair of the sheet reader (`app.sheet_ocr`) reaches no page that was read
 before it. On a plan 9 of 32 lines of notes had lost their beginning or stood in pieces; about 830 sheets were read the same way.
 
-    python scripts/reread_sheets.py read   --db LIVE --out WORK.sqlite [--hours 8] [--limit N]
+    python scripts/reread_sheets.py read   --db LIVE --out WORK.sqlite [--hours 8] [--limit N] [--part 1/16]
     python scripts/reread_sheets.py report --out WORK.sqlite
     python scripts/reread_sheets.py apply  --db DB --out WORK.sqlite [--write]
     python scripts/reread_sheets.py undo   --db DB --out WORK.sqlite [--write]
 
 READ writes nothing into the database: it opens it read only, for a moment for each paper, so the server may run. One page at a time in a
 process of its own. Run it under `nice -n 19`. It can be stopped at any time and goes on where it was. Local only, no AI.
+
+ON A SECOND MACHINE, from a checked copy of the data folder, with this repository at the commit the live reader has, the same packages and
+the same files of the reader: start one `read` for each part of `--part 1/16` to `16/16`, all with the same --out (one core and about 1 GB
+each). When the last one has ended, bring the one --out file back: APPLY leaves every page alone whose file or stored text is another one.
 
 NOTHING THAT WAS READ IS LOST. The new text of a page is the new reading, then every line of the old text that does not stand whole in one
 line of the new one. Such a line begins with "[other reading]": where the two differ, nobody knows which is right without the drawing.
@@ -143,7 +147,7 @@ def judged(new: str, old: str) -> tuple[str, str, int, int]:
 def _open_work(path: Path) -> sqlite3.Connection:
     if not path.exists():
         path.touch(mode=0o600)
-    work = sqlite3.connect(path)
+    work = sqlite3.connect(path, timeout=120)  # the parts write into one file
     work.row_factory = sqlite3.Row
     work.executescript(SCHEMA)
     return work
@@ -180,7 +184,12 @@ def _end(pool) -> None:
     pool.shutdown(wait=False)
 
 
-def read(db: Path, work: sqlite3.Connection, hours: float, limit: int | None) -> dict:
+def _mine(doc_id: str, page: int, part: tuple[int, int]) -> bool:
+    """Every page belongs to one part, and the pages of one paper to many."""
+    return int(hashlib.sha256(f"{doc_id} {page}".encode()).hexdigest(), 16) % part[1] == part[0] - 1
+
+
+def read(db: Path, work: sqlite3.Connection, hours: float, limit: int | None, part: tuple[int, int] = (1, 1)) -> dict:
     from app import ocr, stored_paths
     from app.config import settings
 
@@ -210,7 +219,7 @@ def read(db: Path, work: sqlite3.Connection, hours: float, limit: int | None) ->
             seen = {r["page_no"]: (r["file_sha"], r["old_hash"], r["model"]) for r in rows if r["state"] != "failed"}
             brought = {r["page_no"] for r in rows if r["applied"]}  # their old text stands in WORK: never written over
             old = {r["page_no"]: r["text"] for r in _look(db, "SELECT page_no, text FROM page_ocr WHERE document_id = ? AND error IS NULL AND char_count > 0 AND model != ?", (paper["id"], model))}
-            todo = [n for n, text in sorted(old.items()) if n not in brought and seen.get(n) != (paper["sha256"], _hash(text), model)]
+            todo = [n for n, text in sorted(old.items()) if _mine(paper["id"], n, part) and n not in brought and seen.get(n) != (paper["sha256"], _hash(text), model)]
             if not todo:
                 continue
             try:
@@ -376,8 +385,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--hours", type=float, default=8.0)
     ap.add_argument("--limit", type=int)
+    ap.add_argument("--part", default="1/1", help="read only this part of the pages: 3/16")
     ap.add_argument("--write", action="store_true", help="apply or undo for real; the server must be stopped")
     args = ap.parse_args(argv)
+    part = re.fullmatch(r"(\d+)/(\d+)", args.part)
+    if not part or not 1 <= int(part[1]) <= int(part[2]):
+        ap.error("--part is a number of a number: 3/16")
     if args.step != "report" and not (args.db and args.db.is_file()):
         ap.error("--db must name an existing database")
     if args.step != "read" and not args.out.is_file():
@@ -386,7 +399,7 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("--out holds document text: put it outside the repository")
     with contextlib.closing(_open_work(args.out)) as work:
         if args.step == "read":
-            said = read(args.db.resolve(), work, args.hours, args.limit)
+            said = read(args.db.resolve(), work, args.hours, args.limit, (int(part[1]), int(part[2])))
         elif args.step == "report":
             said = report(work)
         else:
