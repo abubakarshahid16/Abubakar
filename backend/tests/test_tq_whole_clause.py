@@ -295,3 +295,17 @@ def test_w9_the_writer_hears_of_a_deleted_item_before_it_follows_a_reader(librar
     run = sessions(full(choice()), json.dumps([point(better="Order the foam extinguishing unit for the hall")]), full(choice()))
     draft(*library, run)
     assert "BEFORE YOU FOLLOW THE OTHER POINTS" in run.seen[2]["task"] and "DN-0001" in run.seen[2]["task"]
+
+
+def test_w9_the_lines_of_a_clause_nobody_used_and_the_used_ones_not():
+    clause = {**W.cut(BOOK, "seal shall be of type K at 40 bar"), "document_id": "d"}
+    named = [x["line"] for x in W.unused([clause], "The seal is of type K at 40 bar for hot service of type M.", "Which seal for the dry pump?")]
+    assert named[0].startswith("Exception: a dry pump") or any("dry pump" in x for x in named)
+    assert not any("type K at 40 bar" in x for x in named) and all(x for x in named)
+    assert any("40 bar" in x["line"] for x in W.unused([clause], "The seal is of type K.", "")) and len(W.unused([clause] * 9, "", "")) <= W.LINES
+
+
+def test_w9_a_side_paper_that_was_open_is_not_asked_again():
+    answers = [{"document_id": "j", "page_start": n, "page_end": n, "text": f"{n} invented {word} for the pump"} for n, word in enumerate(("silencer", "gasket", "coating", "motor"), 1)]
+    assert W.beside([], answers, ["Supply a silencer"])[0]["page_start"] == 1
+    assert all(e["page_start"] != 1 for e in W.beside([], answers, ["Supply a silencer"], [("j", 1)]))
