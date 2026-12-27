@@ -6,6 +6,7 @@
   S4 an objection whose words are not on the page does not go back, and still holds;
   S5 a second reading that fails holds and loses no letter; a second writing that fails leaves the first letter;
   S6 the second reader opens no paper the person may not read, and gets no earlier decision as an example;
+  S25 two second readings side by side: what one alone finds goes back, one that fails is said, the same point stands once;
   S7 with the way-back switch off there is one session and the old brief."""
 
 # ruff: noqa: F811 - `library` is the shared fixture
@@ -646,3 +647,77 @@ def test_s24_a_doubt_alone_takes_no_order_out_of_the_letter(now, stays):
     assert D._weaker(first, first.replace("COMPANY accepts the larger pump seal of the bid [S1].", "See below."))
     assert not D._weaker(first, first.replace("COMPANY accepts the larger", "COMPANY does not accept the larger"))
     assert not D._weaker("no headings at all", first)
+
+
+def two(first, one, other, *again):
+    """`sessions` for two second readings side by side: each gets its own answer by its brief, whichever comes first."""
+    left, seen = [first, *again], []
+
+    def run(system, task, reader, **kw):
+        seen.append({"system": system, "task": task, "reader": reader, **kw})
+        text = one if system == R.BRIEF else other if system == R.OTHER_END + R.BRIEF else left.pop(0)
+        if isinstance(text, Exception):
+            raise text
+        reader.call("read_pages", {"document_id": "spec", "first_page": 1})
+        seconds = 9.0 if system.startswith(R.OTHER_END) else 1.0
+        return claude_session.Answer(text=text or "", ended=claude_session.FINISHED if text is not None else claude_session.TOO_LONG, model="claude-invented", seconds=seconds)
+
+    run.seen = seen
+    return run
+
+
+@pytest.fixture
+def both(on, monkeypatch):
+    monkeypatch.setattr(settings, "technical_query_two_second_readers_enabled", True)
+
+
+VENT = {"question": "Is a vent needed?", "better": "A vent of 50 mm stays open at the seal pot", "letter": "says nothing of it"}
+
+
+def test_s25_what_only_one_of_two_readings_finds_goes_back(library, both):
+    for one, other in (("[]", json.dumps([point(**VENT)])), (json.dumps([point(**VENT)]), "[]")):
+        run = two(full(choice()), one, other, full(choice()))
+        made = draft(*library, run)
+        assert len(run.seen) == 4 and "vent of 50 mm" in run.seen[3]["task"] and held(made)
+        readers = [x["reader"] for x in run.seen[:3]]
+        assert len({id(r) for r in readers}) == 3 and all("secret" not in r.ids for r in readers)
+        assert {x["system"] for x in run.seen[1:3]} == {R.BRIEF, R.OTHER_END + R.BRIEF} and run.seen[1]["task"] == run.seen[2]["task"]
+
+
+@pytest.mark.parametrize("bad", [None, "It looks fine to me.", RuntimeError("invented")])
+def test_s25_one_reading_that_fails_is_said_and_costs_the_other_nothing(library, both, bad):
+    for one, other in ((bad, json.dumps([point()])), (json.dumps([point()]), bad)):
+        run = two(full(choice()), one, other, full(choice()))
+        made = draft(*library, run)
+        assert len(run.seen) == 4 and any(R.HALF_READ in x for x in notes_of(made)) and not any("did not finish. Compare" in x for x in notes_of(made))
+    made = draft(*library, two(full(choice()), bad, bad))
+    assert "did not finish. Compare" in notes_of(made)[0] and held(made) and "Plan 53B" in made["result"]["answer"]
+
+
+def test_s25_two_clean_readings_hold_nothing(library, both):
+    made = draft(*library, two(full(choice()), "[]", "[]"))
+    assert not held(made) and not any("second reading" in x for x in notes_of(made))
+
+
+def _read(*points, good=True):
+    return R.objections(json.dumps(list(points)), lambda *a: good)
+
+
+def test_s25_the_same_point_stands_once_and_the_confirmed_one_stays():
+    doubt, sure = _read(point(better="Plan 53B for this pump"), good=False), _read(point(better="Plan 53B for this small pump"))
+    points, cut = R.join([doubt, sure])
+    assert len(points) == 1 and points[0]["proven"] and cut == 0
+    assert R.join([None, sure]) == sure and R.join([None, None]) is None
+
+
+def test_s25_points_that_differ_all_stay():
+    one, other = _read(point(better="Plan 53B for this pump")), _read(point(**VENT), point(better="Plan 53B for this pump", asks="less", effect="wrong"), point(better="Plan 53B for this pump", effect="incomplete"))
+    assert len(R.join([one, other])[0]) == 4
+
+
+def test_s25_what_does_not_fit_is_counted_and_a_hazard_comes_first():
+    words = ("alpha", "bravo", "delta", "gamma", "kappa", "sigma")
+    one = _read(*(point(better=f"{w} {w}one", effect="incomplete") for w in words))
+    other = _read(*(point(better=f"{w} {w}two", effect="unsafe") for w in words))
+    points, cut = R.join([one, other])
+    assert len(points) == R.MOST_JOINED and cut == 12 - R.MOST_JOINED and [p["effect"] for p in points[:6]] == ["unsafe"] * 6

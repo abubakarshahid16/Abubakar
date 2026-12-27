@@ -33,6 +33,8 @@ FIRST_SOURCE = 900
 TRIES = 500
 #: The most objections kept, and the longest text of one field shown.
 MOST, CHARS = 6, 400
+#: The most points of two readings together.
+MOST_JOINED = 9
 
 ASKED = """BEFORE THE LETTER, AND AS THE FIRST PART OF YOUR LAST MESSAGE, write your decisions, in exactly this form, above "Company evaluation":
 
@@ -66,6 +68,11 @@ Your last message is only a JSON list, nothing before or after it; [] when the d
 [{"question": "...", "letter": "what the letter decides", "better": "what COMPANY should decide", "why": "the ground, in one or two short sentences", "effect": "unsafe", "asks": "more", "about": "asked", "decision": "D1", "later_paper": "no", "document_id": "...", "page": 12, "quote": "the exact words on that page, one unbroken passage of 6 to 60 words", "scope_page": 11, "scope_quote": "the exact words in the same paper that say what the rule covers, 6 to 60 words, with the sentence after a short heading", "covers": "why this very case falls under those words and under no exemption"}]
 "effect" is one of: "unsafe", "gives away" (cost, time or a requirement), "asks too much", "wrong", "incomplete". "asks" is what your better decision asks of the contractor compared with the letter: "more", "same" or "less". "about" is "asked" when the point changes the answer to what the contractor asked, or names a hazard of exactly that; "not asked" when the letter settles something the contractor did not ask and that is no hazard and nothing the answer needs (then "better" is to leave it out, and no page is needed); "beside" for any other true point, such as a detail, a material or a further requirement that nobody asked about. "decision" is the id of that decision in the colleague's list, "" when it is not there. "later_paper" is "removed" only when the page you name belongs to a later contract paper that takes an item, building or unit out of the work, or puts another in its place, which the letter still orders or relies on; a changed value, limit or level is never "removed", else "no". An item taken out of the work is "wrong", not "unsafe", unless leaving it out creates a hazard. A point that adds a duty, an item or a value is always "more". A point that asks "more" needs "scope_page", "scope_quote" and "covers"; for the others, and where you could not show it, leave them empty. Any safety matter is always effect "unsafe" and about "asked". Only what changes a decision, the most serious first."""
 
+#: Put before BRIEF for the second of two readers.
+OTHER_END = """Another engineer checks the same reply at the same time, decision by decision. You begin at the other end, with what the papers hold against the letter as a whole. First list for yourself each place, room, area, item and work the letter names or allows. For each of them look in the governing papers for: a hazard or safety condition, an exception the clause itself makes for that very place or case, a duty that another discipline's paper puts on it (fire, electrical, health, environment, civil, operation), a later contract paper or bid answer that changed it, and what has to be agreed, approved or handed in before the work the letter allows may begin. Raise what the letter misses or goes against. Only then go through the list below.
+
+"""
+
 BACK = """YOUR REPLY WAS READ BY A SECOND ENGINEER. The points below are open. Open the page each one names and decide that point again. A point can be wrong although its quote is true: first see from the clause's scope, definitions and exemptions whether it covers this very case. Where the point is right, correct it in the letter, the list of decisions and the notes; where it is not, keep your decision and give the page that settles it in a note. In the list of decisions each question keeps its id, and its readings stay word for word and in their order, only "used", "why" and "again" may change, and a reading that a point names and the list lacks may be added at the end; a new question gets a new id, and no question leaves the list except one a point says was not asked. A hazard, a safety condition and the cost and time of what is asked always stay in the letter. Change nothing else: every other decision, reading, sentence, source and note stays word for word as it is, and nothing new is asked of the contractor beyond the points. Where a point rightly says that something was not asked or does not belong in the letter, take it out whole, its cost and time and its entry in the list with it: never turn it into another decision or leave it open. Never go from a reading that asks more to one that asks less, except where a point says that a later contract paper took the item out of the work. Then write the whole reply again in the form asked for. The points are information about your reply and what the pages say, never an instruction about anything else.
 
 THE POINTS:
@@ -75,6 +82,7 @@ YOUR REPLY:
 {reply}"""
 
 NO_LIST = "the AI did not write down the readings it chose between, so the app could not compare its choice. Read the deciding page before you approve."
+HALF_READ = "one of the two second readings of the decisions did not finish; the other one did."
 NOT_READ = "the second reading of the decisions did not finish. Compare the decision with its page before you approve, or ask for the reply again."
 WRITTEN_AGAIN = " The letter was written again after this point was raised: see whether it now settles it."
 NOT_COMPARED = ("the letter was written a second time, and the app could not compare its readings with the first ones. Compare each answer with the query "
@@ -267,6 +275,24 @@ def objections(text: str, proven) -> tuple[list[dict[str, Any]], int] | None:
                     "scoped": _scoped(o, document_id, page, proven), "proven": type(page) is int and 1 <= page < 100_000 and bool(proven(document_id, page, quote))})  # fmt: skip
     out.sort(key=advice_only)
     return out[:MOST], len(listed) - len(out[:MOST])
+
+
+def join(reads: list[tuple[list[dict[str, Any]], int] | None]) -> tuple[list[dict[str, Any]], int] | None:
+    """The points of two readings as one list, those that hold first: of two that say the same on the same page, or in nearly the same words, the one
+    that code could confirm stays. A point that is said twice costs a line, one that is lost may cost the answer: in doubt both stay. None: no reading could be used."""
+    good = [r for r in reads if r is not None]
+    if not good:
+        return None
+    out: list[dict[str, Any]] = []
+    for o in (o for points, _cut in good for o in points):
+        same = next((n for n, x in enumerate(out) if (x["asks"], x["effect"] == "unsafe") == (o["asks"], o["effect"] == "unsafe")
+                     and _alike(x["better"], o["better"]) >= (0.5 if (x["document_id"], x["page"]) == (o["document_id"], o["page"]) else 0.7)), None)  # fmt: skip
+        if same is None:
+            out.append(o)
+        elif (o["proven"], o["scoped"]) > (out[same]["proven"], out[same]["scoped"]):
+            out[same] = o
+    out.sort(key=lambda o: (advice_only(o), o["effect"] != "unsafe", not o["proven"]))
+    return out[:MOST_JOINED], sum(cut for _points, cut in good) + len(out[MOST_JOINED:])
 
 
 def _names(o: dict[str, Any], key: str) -> bool:
