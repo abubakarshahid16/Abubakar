@@ -43,8 +43,14 @@ def main() -> int:
         elif job.get("op") == "overlap":
             from app import pdf_guard, tq_form_overlap
 
-            with pdf_guard.open_pdf(stream=data, filetype="pdf") as doc:
-                reply = {"ok": True, "overlap": tq_form_overlap.of_document(doc, R.MAX_VIEW_PAGES)}
+            first = int(job["own"])  # the contractor's own PDF stands before the filled one; 0: none
+            with pdf_guard.open_pdf(stream=data[first:], filetype="pdf") as filled:
+                if first:
+                    with pdf_guard.open_pdf(stream=data[:first], filetype="pdf") as own:
+                        found = tq_form_overlap.pages(filled, own, R.MAX_VIEW_PAGES)
+                else:
+                    found = tq_form_overlap.pages(filled, None, R.MAX_VIEW_PAGES)
+            reply = {"ok": True, "overlap": found}
         elif job.get("op") == "word":
             from app import tq_word_copy
 

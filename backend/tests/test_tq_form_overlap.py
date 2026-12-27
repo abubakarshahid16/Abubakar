@@ -54,20 +54,43 @@ def test_a_clean_page_is_not_named(tmp_path, data):
     assert shown["overlap"] == [] and shown["note"] is None
 
 
+HEAD = [(60, 60, "Invented lid form"), (62, 62, "Issued for the shed")]
+
+
 def test_what_the_contractors_own_form_prints_over_itself_is_not_laid_at_the_replys_door(tmp_path, monkeypatch):
-    head = [(60, 60, "Invented lid form"), (62, 62, "Issued for the shed")]
-    monkeypatch.setattr(R, "_stored_bytes", lambda _document: _pdf(head))
-    assert _view(tmp_path, _pdf([*head, *_lines()]), document_id="d1")["overlap"] == []
-    assert _view(tmp_path, _pdf([*head, *_lines()], [*head, *_lines(), (62, 203, "Label Company")]), document_id="d1")["overlap"] == [2]
+    monkeypatch.setattr(R, "_stored_bytes", lambda _document: _pdf(HEAD))
+    assert _view(tmp_path, _pdf([*HEAD, *_lines()]), document_id="d1")["overlap"] == []
+    assert _view(tmp_path, _pdf([*HEAD, *_lines()], [*HEAD, *_lines(), (62, 203, "Label Company")]), document_id="d1")["overlap"] == [2]
 
 
-def test_a_failed_measure_never_takes_the_pages_away(tmp_path, monkeypatch):
-    def fails(_data):
-        raise R.FormError(R.PDF_NOT_SAFE)
+def test_a_page_that_moved_keeps_the_contractors_own_words_out_and_the_new_ones_in(tmp_path, monkeypatch):
+    monkeypatch.setattr(R, "_stored_bytes", lambda _document: _pdf(_lines(), HEAD))
+    low = [(x, y + 5.4, text) for x, y, text in HEAD]
+    assert _view(tmp_path, _pdf(_lines(), [*_lines(), (62, 203, "Label Company")], low), document_id="d1")["overlap"] == [2]
 
-    monkeypatch.setattr(R, "_overlap", fails)
-    shown = _view(tmp_path, _pdf(_lines()))
-    assert len(shown["pages"]) == 1 and shown["overlap"] == [] and shown["note"] is None
+
+def test_slanted_text_and_words_on_a_line_are_not_named(tmp_path):
+    doc = fitz.open()
+    page = doc.new_page()
+    at = fitz.Point(100, 500)
+    page.insert_text(at, "INVENTED STAMP FOR THE LID", fontsize=30, morph=(at, fitz.Matrix(35)))
+    page.insert_text((60, 200), "_" * 40)
+    page.insert_text((60, 200), "Name of the lid maker")
+    assert _view(tmp_path, doc.tobytes())["overlap"] == []
+
+
+@pytest.mark.parametrize(("why", "kept"), [(R.PDF_BUSY, False), (R.PDF_NOT_SAFE, True)])
+def test_a_failed_measure_never_takes_the_pages_away_and_a_busy_computer_measures_again(tmp_path, monkeypatch, why, kept):
+    data = _pdf([*_lines(), (62, 203, "Label Company")])
+
+    def fails(*_data):
+        raise R.FormError(why)
+
+    with monkeypatch.context() as m:
+        m.setattr(R, "_overlap", fails)
+        shown = _view(tmp_path, data)
+    assert len(shown["pages"]) == 1 and "overlap" not in shown and shown["note"] is None
+    assert ("overlap" not in _view(tmp_path, data)) is kept
 
 
 def test_the_sentence_names_every_page_and_joins_the_other_note():

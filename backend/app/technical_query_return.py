@@ -1592,26 +1592,13 @@ def _pdf_pages_here(data: bytes) -> tuple[list[str], int]:
     return pages, total
 
 
-def _overlap(data: bytes) -> dict[int, int]:
-    """Letters over letters per page (`tq_form_overlap`), measured in the PDF worker."""
-    reply, _body = _in_worker({"op": "overlap"}, data)
+def _overlap(filled: bytes, own: bytes = b"") -> list[int]:
+    """The pages on which words lie over words (`tq_form_overlap`), measured in the PDF worker; `own`: the contractor's PDF as it came."""
+    reply, _body = _in_worker({"op": "overlap", "own": len(own)}, own + filled)
     found = reply.get("overlap")
-    if not isinstance(found, dict):
+    if not isinstance(found, list) or not all(isinstance(n, int) for n in found):
         raise FormError(PDF_NOT_SAFE)
-    return {int(page): int(n) for page, n in found.items()}
-
-
-def _overlapped(result: dict[str, Any], pdf: bytes, is_pdf: bool) -> list[int]:
-    """The pages on which words lie over words; none when it cannot be measured, for this only adds a sentence to the pages shown."""
-    from . import tq_form_overlap
-
-    try:
-        filled = _overlap(pdf)
-        own = _stored_bytes(result["document_id"]) if filled and is_pdf and result.get("document_id") else None
-        return tq_form_overlap.pages(filled, _overlap(own) if own else None)
-    except Exception as exc:  # noqa: BLE001 - the pages are drawn already and stay shown
-        log.info("technical query: words over words not measured (%s)", type(exc).__name__)
-        return []
+    return found
 
 
 def _word_to_pdf(data: bytes) -> bytes | None:
@@ -1701,8 +1688,14 @@ def _view(result: dict[str, Any]) -> dict[str, Any]:
             return shown  # not kept: the next look tries again
         if shown["total_pages"] > len(shown["pages"]):
             shown["note"] = f"The first {len(shown['pages'])} of {shown['total_pages']} pages are shown. The download holds them all."
-        shown["overlap"] = _overlapped(result, pdf, path.suffix == ".pdf")
-        shown["note"] = " ".join(x for x in (tq_form_overlap.words(shown["overlap"]), shown["note"]) if x) or None
+        try:
+            own = _stored_bytes(result["document_id"]) if path.suffix == ".pdf" and result.get("document_id") else None
+            shown["overlap"] = _overlap(pdf, own or b"")
+        except (FormError, OSError) as exc:  # it only adds a sentence: the pages are shown all the same
+            log.info("technical query: words over words not measured (%s)", type(exc).__name__)
+            if str(exc) == PDF_BUSY:
+                return shown  # not kept: the next look measures again
+        shown["note"] = " ".join(x for x in (tq_form_overlap.words(shown.get("overlap") or []), shown["note"]) if x) or None
     else:
         shown["html"] = _word_text_html(data)
         shown["note"] = "This computer cannot draw the Word pages, so only the words are shown. Download the file to see the layout."

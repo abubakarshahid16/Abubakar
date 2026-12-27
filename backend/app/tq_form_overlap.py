@@ -1,6 +1,7 @@
 """Words over words on the pages of a filled form (owner, 27 Dec 2026: a label of the contractor's file lay over the reply on 20 forms and no check
 saw it). The drawn pages are measured, so it holds for any label, box or layout. It names the pages and blocks nothing: the person who opens the form
-reads one sentence. The contractor's own form may print words over words; for a PDF its own count is taken off first."""
+reads one sentence. The contractor's own PDF may print words over words; the same letters over each other, on whatever page the longer form has them,
+are left out. Slanted text (a stamp) is not measured, nor signs such as the line that a word is written on."""
 
 from __future__ import annotations
 
@@ -22,16 +23,20 @@ _MOST = 20_000
 _CELL = 20
 
 Letter = tuple[str, float, float, float, float]
+#: Two letters and how far the second stands from the first: the same on every page and in every copy of a form.
+Pair = tuple[str, str, int, int]
 
 
 def _letters(page) -> list[Letter]:
     found = []
     for block in page.get_text("rawdict", flags=0)["blocks"]:
         for line in block.get("lines", ()):
+            if min(abs(line["dir"][0]), abs(line["dir"][1])) > 0.01:
+                continue
             for span in line["spans"]:
                 for c in span["chars"]:
                     x0, y0, x1, y1 = c["bbox"]
-                    if c["c"].strip() and x1 > x0 and y1 > y0:
+                    if c["c"].isalnum() and x1 > x0 and y1 > y0:
                         high = y1 - y0
                         found.append((c["c"], x0, y0 + high * _ABOVE, x1, y1 - high * _BELOW))
     return found
@@ -46,37 +51,43 @@ def _over(a: Letter, b: Letter) -> bool:
     return wide > _WIDE * min(a[3] - a[1], b[3] - b[1]) and high > _HIGH * min(a[4] - a[2], b[4] - b[2])
 
 
-def covered(letters: list[Letter]) -> int:
-    """How many letters lie over another one."""
+def _pair(a: Letter, b: Letter) -> Pair:
+    a, b = sorted((a, b))
+    return a[0], b[0], round(b[1] - a[1]), round(b[2] - a[2])
+
+
+def _known(pair: Pair, own: set[Pair]) -> bool:
+    """The contractor's form has the same two letters over each other (a point more or less: the places are rounded)."""
+    a, b, x, y = pair
+    return any((a, b, x + i, y + j) in own for i in (0, -1, 1) for j in (0, -1, 1)) or (
+        a == b and any((a, b, i - x, j - y) in own for i in (0, -1, 1) for j in (0, -1, 1)))
+
+
+def _pairs(letters: list[Letter]) -> list[tuple[int, int]]:
     if len(letters) > _MOST:
-        return 0
+        return []
     near: dict[tuple[int, int], list[int]] = defaultdict(list)
     for i, c in enumerate(letters):
         for column in range(int(c[1] // _CELL), int(c[3] // _CELL) + 1):
             for row in range(int(c[2] // _CELL), int(c[4] // _CELL) + 1):
                 near[column, row].append(i)
-    hit: set[int] = set()
-    for cell in near.values():
-        for at, i in enumerate(cell):
-            for j in cell[at + 1:]:
-                if (i not in hit or j not in hit) and _over(letters[i], letters[j]):
-                    hit |= {i, j}
-    return len(hit)
+    return [(i, j) for cell in near.values() for at, i in enumerate(cell) for j in cell[at + 1:] if _over(letters[i], letters[j])]
 
 
 @pdf_guard.guarded
-def of_document(doc, most_pages: int) -> dict[int, int]:
-    """Page number (from 1) to the letters that lie over others, only the pages where some do."""
-    counts = {n + 1: covered(_letters(doc[n])) for n in range(min(doc.page_count, most_pages))}
-    return {page: n for page, n in counts.items() if n}
-
-
-def pages(filled: dict[int, int], own: dict[int, int] | None = None) -> list[int]:
-    """The pages to name. `own`: the same measure of the contractor's empty form. A grown form moves its pages, so whole counts are compared:
-    no more than the form's own words over words names no page."""
-    if own and sum(filled.values()) < sum(own.values()) + LEAST:
-        return []
-    return sorted(page for page, n in filled.items() if n >= LEAST and n > (own or {}).get(page, 0))
+def pages(filled, own, most_pages: int) -> list[int]:
+    """The pages (from 1) of the filled form on which letters lie over others. `own`: the contractor's PDF as it came, or None."""
+    theirs: set[Pair] = set()
+    for n in range(min(own.page_count, most_pages) if own is not None else 0):
+        letters = _letters(own[n])
+        theirs |= {_pair(letters[i], letters[j]) for i, j in _pairs(letters)}
+    found = []
+    for n in range(min(filled.page_count, most_pages)):
+        letters = _letters(filled[n])
+        hit = {k for i, j in _pairs(letters) if not _known(_pair(letters[i], letters[j]), theirs) for k in (i, j)}
+        if len(hit) >= LEAST:
+            found.append(n + 1)
+    return found
 
 
 def words(found: list[int]) -> str | None:
