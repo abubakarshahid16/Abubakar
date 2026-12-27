@@ -10,7 +10,7 @@ const MADE = [/^The question was proposed by the system/, /^The question is an e
 export const REVISION_MARK = /^The revision of .+ is not confirmed yet/;
 
 /** Points of the app's own run (`technical_query_run_notes`): shown since 28 Dec 2026, so an older approval was given without them. */
-export const RUN_POINT = /^(?:A new e-mail from the contractor came |(?:Number found on no page|Page not read whole|About this run): )/;
+export const RUN_POINT = /^(?:A new e-mail from the contractor came |The e-mails are longer than the AI is given|(?:Number found on no page|Page not read whole|About this run): )/;
 
 export function splitMarks(marks: string[], revisionShownBySource: boolean): { made: string[]; shown: string[] } {
   const made: string[] = [];

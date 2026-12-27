@@ -137,13 +137,12 @@ NEW_REPLY_COMES = "Wait for the new reply"
 
 
 def _changed(row: dict[str, Any], newest: dict[str, Any]) -> bool:
-    """The newest reply answers an earlier wording. `row` is a line of the list, or the page's item, whose drafts were compared with the
-    question before anything was hidden from this person."""
+    """The newest reply answers an earlier wording. `row` is a line of the list, or the page's item, which was compared before the
+    wording or the replies were hidden from this person."""
     from .technical_queries import earlier_wording
     from .technical_query_auto import working
 
-    shown = (row.get("drafts") or [{}])[-1]
-    return bool(shown["for_earlier_wording"] if "for_earlier_wording" in shown else earlier_wording(newest, working(row)[0]))
+    return bool(row["question_changed"] if "question_changed" in row else earlier_wording(newest, working(row)[0]))
 
 
 def _after_a_change(row: dict[str, Any], newest: dict[str, Any], under_way: bool) -> str:

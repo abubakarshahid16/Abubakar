@@ -108,6 +108,14 @@ describe("the query screen order and its one notes fold", () => {
     expect(within(way).getAllByRole("button").map((b) => b.textContent)).toEqual(["Edit the response"]);
   });
 
+  it("offers no second writing while the new reply is on its way", async () => {
+    const stale = { ...draft("d1", 1, { question: "Invented older wording" }), for_earlier_wording: true };
+    api.get.mockResolvedValue({ ok: true, data: { ...base, status: "drafting", drafts: [stale], ready: ready({ draft_fresh: false }), inbox: { status: "Draft", next_action: "Wait for the new reply" } } });
+    render(<TechnicalQueriesView queryId="q1" />);
+    await screen.findByTestId("reply-earlier-wording");
+    expect(screen.queryByTestId("reply-for-new-wording")).toBeNull();
+  });
+
   it("says once that nothing is found, and once that no reply exists", async () => {
     api.get.mockResolvedValue({ ok: true, data: { ...base, status: "drafting", evidence: [], drafts: [], ready: ready({ evidence: "none", draft: "none", marks: [] }) } });
     render(<TechnicalQueriesView queryId="q1" />);

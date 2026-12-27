@@ -296,8 +296,8 @@ def test_the_list_says_what_to_do_when_the_question_changed_after_the_reply(repl
     _whole_start(monkeypatch)
     assert step() == technical_query_inbox.QUESTION_CHANGED
     assert tq.get(replied, "u1", True, True)["drafts"][-1]["for_earlier_wording"] is True  # the page says the same
-    # a person who may not read the attached form is told the same: the drafts were compared before the wording was hidden
-    item = {**tq.get(replied, "u1", True, True), "proposed_question": None}
+    # a person who may not read the attached form is told the same: compared before the wording and the replies were hidden
+    item = {**tq.get(replied, "u1", True, True), "proposed_question": None, "drafts": []}
     with connect() as conn:
         assert technical_query_inbox.describe(conn, [item])[replied]["next_action"] == technical_query_inbox.QUESTION_CHANGED
     put(draft_note=D.WAITING_NOTE)  # it stands on the app's line
