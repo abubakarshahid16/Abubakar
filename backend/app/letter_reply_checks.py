@@ -132,7 +132,7 @@ def answers(found: Any) -> list[dict[str, str]]:
     return [{k: " ".join(" ".join(_entries(x.get(k))).split()) for k in ("asked", "answer", "decided_by", "not_held")} for x in (found if isinstance(found, list) else []) if isinstance(x, dict)]
 
 
-_FIRM = re.compile(r"\W*(?:yes|conditional|no)\b", re.IGNORECASE)
+_FIRM = re.compile(r"\W*(?:yes|conditional|no|given)\b", re.IGNORECASE)
 _ATTACHED = re.compile(r"\b(?:attach(?:ed|ments?)|enclos(?:ed|ures?)|encl\.|herewith)(?!\w)", re.IGNORECASE)
 _NOTHING = re.compile(r"\b(?:attachments?|enclosures?|encl\.)\s*(?:\(s\))?\s*[:\-]?\s*(?:nil|none|n/?a|no)\b", re.IGNORECASE)
 

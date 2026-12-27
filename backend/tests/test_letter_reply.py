@@ -741,7 +741,7 @@ def test_a_firm_answer_beside_a_paper_that_was_not_held_is_said(ai):
     ai[1][:] = [_said(answers=[{"asked": "approval of a coordinator", "answer": "Conditional", "not_held": "the CV"}, {"asked": "a list", "answer": "given", "not_held": "the newest list"}, {"asked": "a date", "answer": "no", "not_held": ""}, {"asked": "a visit", "answer": "open", "not_held": "the plan"}])]
     text = _write()["text"]
     (fault,) = [f for f in text["faults"] if "could change it was not held" in f]
-    assert "approval of a coordinator (not held: the CV)" in fault and "list" not in fault and "visit" not in fault and "a date" not in fault
+    assert "approval of a coordinator (not held: the CV)" in fault and "a list (not held: the newest list)" in fault and "visit" not in fault and "a date" not in fault
     assert not any("beside its answer" in f for f in text["faults"])
 
 
@@ -762,7 +762,7 @@ def test_the_letter_answers_what_was_asked_and_leaves_few_choices():
 
 
 def _point(**more):
-    return {"question": "the data sheets", "letter": "COMPANY sends none", "better": "COMPANY decides it", "why": "It is a free choice", "effect": "too firm", "document_id": "contract", "page": 1, "quote": "shall send the pump data sheets before the order is placed", **more}
+    return {"question": "the data sheets", "letter": "COMPANY sends none", "better": "COMPANY decides it", "why": "Nobody asked", "effect": "not asked", "document_id": "contract", "page": 1, "quote": "shall send the pump data sheets before the order is placed", **more}
 
 
 @pytest.fixture
@@ -777,7 +777,7 @@ def test_a_point_that_says_less_goes_back_once_and_the_second_letter_is_shown(ai
     assert len(ai[0]) == 3 and systems[1] == letter_reply.letter_second_reader.BRIEF and systems[0] == systems[2] == letter_reply.BRIEF["reply"]
     assert "EXAMPLE 1" not in ai[0][1][1] and "THE CONTRACTOR'S LETTER TO ANSWER" in ai[0][1][1] and "COMPANY does not send the data sheets." in ai[0][1][1]
     assert "COMPANY decides it" in ai[0][2][1] and text["letter"].startswith("[COMPANY to decide")
-    assert any("only COMPANY can decide" in f and "written again after this point" in f for f in text["faults"])  # it holds until a person has looked
+    assert any("nobody asked about" in f and "written again after this point" in f for f in text["faults"])  # it holds until a person has looked
 
 
 def test_a_point_that_settles_needs_its_words_on_a_page(ai, second):
@@ -803,7 +803,7 @@ def test_a_second_reading_that_did_not_finish_keeps_the_letter_and_says_so(ai, s
 def test_a_second_writing_that_fails_keeps_the_first_letter_with_the_point_open(ai, second, answer):
     ai[1][:] = [_said(), json.dumps([_point()]), answer]
     text = _write()["text"]
-    assert text["letter"].startswith("COMPANY does not send") and any("only COMPANY can decide" in f for f in text["faults"])
+    assert text["letter"].startswith("COMPANY does not send") and any("nobody asked about" in f for f in text["faults"])
 
 
 @pytest.mark.parametrize(("first", "then"), [("no", "yes"), ("open", "no")])
@@ -860,7 +860,16 @@ def test_a_firm_answer_to_a_letter_whose_attachment_is_not_held_is_said(ai, monk
     assert fault.endswith("approval of a person") and "NO FILE OF IT IS HELD" in ai[0][0][1]
 
 
-def test_too_firm_goes_back_only_with_its_page(ai, second):
-    ai[1][:] = [_said(), json.dumps([_point(document_id="", page=None, quote="")])]
-    text = _write()["text"]
-    assert len(ai[0]) == 2 and any("only COMPANY can decide" in f and "did not find the words" in f for f in text["faults"])
+@pytest.mark.parametrize(("alone", "sessions"), [(False, 2), (True, 3)])
+def test_too_firm_goes_back_only_beside_an_attachment_that_is_not_held(ai, second, monkeypatch, alone, sessions):
+    monkeypatch.setattr(letter_reply.letter_reply_checks, "names_attachment", lambda _t: alone)
+    ai[1][:] = [_said(), json.dumps([_point(effect="too firm")]), _said()]
+    assert any("only COMPANY can decide" in f for f in _write()["text"]["faults"]) and len(ai[0]) == sessions
+
+
+@pytest.mark.parametrize(("asked", "answer", "sessions"), [("approval of the coordinator", "conditional", 3), ("approval of the coordinator", "no", 2), ("approval of the coordinator", "open", 2), ("a date for the visit", "yes", 2)])
+def test_an_approval_beside_an_attachment_not_held_goes_back_by_code(ai, second, monkeypatch, asked, answer, sessions):
+    monkeypatch.setattr(letter_reply.letter_reply_checks, "names_attachment", lambda _t: True)
+    ai[1][:] = [_said(answers=[{"asked": asked, "answer": answer}]), "[]", _said(answers=[{"asked": asked, "answer": "open"}])]
+    _write()
+    assert len(ai[0]) == sessions and ("no file of it is held" in ai[0][-1][1].split("THE POINTS:")[-1]) == (sessions == 3)

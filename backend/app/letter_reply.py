@@ -82,8 +82,8 @@ CREATE TABLE IF NOT EXISTS letter_reply_left (letter TEXT PRIMARY KEY, at TEXT N
 
 _RULES = """Before you decide
 - List what the contractor's letter asks for, claims or reserves. Each of these gets an answer, or a plain statement of who gives it and by which route. A statement or a date gets a line only when it is wrong and it matters, or when silence would bind COMPANY.
-- A letter of COMPANY answers what was asked and stops. It holds no demand, date, warning, reminder, correction or refusal that the contractor's letter gives no cause for. It asks for a paper or a step only when the answer cannot be given without it; what else the contractor will have to do under the contract needs no line. Cost and time are named only when the contractor's letter raises them or asks for a change.
-- A request for a paper, a list or data: first find in the contract who provides it, also in the parts on what COMPANY provides and on lists of vendors and documents, before you leave it open or refuse it. A bid answer or an old list says how it was on its own day: alone it is no ground to refuse.
+- A letter of COMPANY answers what was asked and stops. It holds no demand, date, warning, reminder, correction or refusal that the contractor's letter gives no cause for. It asks for a paper or a step only when the answer cannot be given without it, and names the clause that asks for it; without such a clause it does not ask; what else the contractor will have to do under the contract needs no line. Cost and time are named only when the contractor's letter raises them or asks for a change.
+- A request for a paper, a list or data: read the contract's definitions first (the name of another company in a clause can stand for COMPANY), then find who provides it, also in the parts on what COMPANY provides and on lists of vendors and documents, before you leave it open or refuse it. A bid answer or an old list says how it was on its own day: alone it is no ground to refuse.
 - A technical point that the contractor has raised, or the contract makes it raise, as a technical query or a conflict clarification is answered there: the letter says so in one sentence, and what that answer says when COMPANY has given it. It is not left open here.
 - A paper that speaks for CONTRACTOR against COMPANY (a bid answer, an exception, a lower requirement) and that CONTRACTOR did not name is not named in the letter; the first note says it, with its page. The letter never states the opposite of it.
 - Search the project letters of both sides on the same matter, also later ones, and open them. Never contradict a letter COMPANY has sent without saying so under "decide".
@@ -376,7 +376,7 @@ def _write(job: Job) -> dict[str, Any]:
     made, seconds, kept_back = checked(got), got.seconds, got.kept_back
     if job.kind == REPLY and technical_query_second_reader.enabled():
         other = library_reader.Reader(readable, hand_over=gate)  # its own look into the library, through the same gate
-        made, seconds, more = _second_read(made, got, whole, "\n\n".join([*told, *beside_it]), reader, other, ask=ask, checked=checked, stop=job.stop)
+        made, seconds, more = _second_read(made, got, whole, "\n\n".join([*told, *beside_it]), reader, other, ask=ask, checked=checked, stop=job.stop, alone=alone)
         kept_back += more
     made = letter_reply_checks.again({**made, "kept_back": kept_back, "alone": max(pages, 1) if alone and pages <= SHORT else 0}, rows)
     if named := company_way_of_deciding.named_in("\n".join([made["subject"], *made["references"], made["letter"], *made["findings"], *made["decide"], *made["notes"]]), examples, "\n".join([*told, remark])):
@@ -393,7 +393,7 @@ def _pages_of(document_id: str) -> int:
     return int(found[0] or 0) if found else 0
 
 
-def _second_read(made: dict[str, Any], first: claude_session.Answer, whole: str, matter: str, reader, other, *, ask, checked, stop) -> tuple[dict[str, Any], float, int]:
+def _second_read(made: dict[str, Any], first: claude_session.Answer, whole: str, matter: str, reader, other, *, ask, checked, stop, alone: bool) -> tuple[dict[str, Any], float, int]:
     """(the reply after a second AI session has read its decisions, the seconds of all sessions, tool answers kept back in the second writing).
     A fault in here never costs the letter: it stays, and a person is told that its decisions were not read a second time."""
     R, seconds = letter_second_reader, first.seconds
@@ -407,8 +407,9 @@ def _second_read(made: dict[str, Any], first: claude_session.Answer, whole: str,
 
         read = technical_query_second_reader.objections(looked.text, proven) if looked.ended == claude_session.FINISHED else None
         points, cut = read or ([], 0)
+        code = R.by_code(made["answers"], alone)
         doubts = [*([R.NOT_READ] if read is None else []), *([technical_query_second_reader.CUT.format(n=cut)] if cut else [])]
-        back = R.back(points)
+        back = [*code, *R.back(points, alone)]
         doubts += [f"A second AI reader: {R.said(o)}" for o in points if o not in back]
         kept = {**made, "second": [*doubts, *(f"A second AI reader: {R.said(o)}" for o in back)]}
         if not back or stop.is_set():
