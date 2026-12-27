@@ -834,6 +834,9 @@ class SettingsExt(BaseModel):
     #: A new TQ / CFC reply is written by one Claude session that opens the papers itself (`technical_query_direct`, 24 Dec 2026: 7 of 9 weak queries
     #: right, 1 the way before). The way-back switch: off, the look-through and the decide-first reply above. Env: TECHNICAL_QUERY_DIRECT_ENABLED.
     technical_query_direct_enabled: bool = True
+    #: The decisions of such a reply are listed, compared by code and attacked by a second reader before it is stored
+    #: (`technical_query_second_reader`, 26 Dec 2026). The way-back switch. Env: TECHNICAL_QUERY_SECOND_READER_ENABLED.
+    technical_query_second_reader_enabled: bool = True
     #: THE ASSISTANT AS AN ANALYST (owner, 25 Dec 2026): a question in the side panel that code cannot count is answered by one Claude session that reads
     #: every contractor question the person may see and opens the papers itself (`chat_analyst`). Same send gate, USD 0. The way-back switch: off, such a
     #: question goes to Chat's own ways as before. Env: ASSISTANT_ANALYST_ENABLED.

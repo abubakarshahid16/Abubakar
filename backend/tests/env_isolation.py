@@ -127,6 +127,7 @@ TEST_PINS: dict[str, object] = {
     "technical_query_agent_enabled": False,
     # 24 Dec 2026: a reply written by one Claude session (ON in production) would start the Claude program; `test_tq_direct.py` turns it on.
     "technical_query_direct_enabled": False,
+    "technical_query_second_reader_enabled": False,
     # 16 Dec 2026: the AI reading of who asks whom (ON in production, behind the query lane) would be one app request before every
     # app draft a test plays; its own tests (`test_tq_query_direction.py`) turn it on.
     "technical_query_direction_ai_enabled": False,
@@ -261,6 +262,7 @@ EGRESS_SAFE: dict[str, object] = {
     # for one draft request is not asked investigation rounds first; its own tests turn it on
     "technical_query_agent_enabled": False,
     "technical_query_direct_enabled": False,
+    "technical_query_second_reader_enabled": False,
     "assistant_voice_enabled": True,  # a tool of this Mac in a process without network; its tests play the tool
     "assistant_learning_enabled": True,  # it calls nothing itself: a correction goes only with a question of the analyst, which is off here
     "assistant_morning_enabled": False,  # it starts such sessions by itself; its own tests turn it on
