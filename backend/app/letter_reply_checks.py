@@ -46,6 +46,11 @@ _AFTER_REVIEW = re.compile(r"\b(?:after|once|upon|following|on completion of|whe
 _WILL_ANSWER = re.compile(r"\bCOMPANY\b[^.;]{0,60}\b(?:(?:will|shall|is to)\b[^.;]{0,60}\b(?:answer|reply|respond|decide|decision|approval|position|advise|inform|confirm|state)|answers|replies|responds|decides|(?:gives|issues|confirms) (?:its|the|an?) (?:final )?(?:answer|decision|position|approval|reply)|answer follows)\b")
 _WHEN = re.compile(r"\b(?:by|before|on|no later than|not later than) (?:the )?\d{1,2} \w+ \d{4}\b|\b(?:\d+|two|three|five|seven|ten|fourteen|fifteen|twenty|thirty) (?:\w+ )?days?\b|\[[^\[\]]{0,200}COMPANY", re.IGNORECASE)
 NO_DATE = "The letter promises an answer later without a date: "
+NOTE_DECIDES = "A note says that somebody still has to decide or confirm this: "
+#: At most three doubts are choices; a further one stands in the notes and held nothing (audit of 28 Dec 2026).
+_DECIDES = re.compile(
+    r"\b(?:COMPANY(?:'s (?:Representative|people))?|KJO|a person|somebody|the (?:engineer|Representative|signatory)|management|legal|the contracts? (?:team|department))\s+(?:still\s+)?"
+    r"(?:must|has to|have to|needs? to|should)\s+(?:first\s+|still\s+)?(?:decide|confirm|settle|choose|approve|agree)\b|\bstill (?:to be decided|open for COMPANY)\b", re.IGNORECASE)  # fmt: skip
 NO_SOURCE = "These sentences settle cost, time or a permission and name no source. Look for the clause before you approve: "
 _SENT = re.compile(r"\b(?:closed|open|issued|sent|transmitted|delivered)\b", re.IGNORECASE)
 _NOT_SENT = re.compile(r"\b(?:not|to be|yet|unsent|sign|draft\w*|review|cancel\w*|hold|pending|await\w*|approv\w*|intern\w*)\b", re.IGNORECASE)
@@ -307,6 +312,8 @@ def again(said: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
         faults.append(f"{NO_SOURCE}{' / '.join(bare)}")
     if lone := [x for x in said.get("numbers", []) if re.search(rf"(?<![\w.]){re.escape(x)}(?![.,]?\d|\w)", _MARK.sub("", said["letter"]))]:
         faults.append(f"Numbers in the letter that stand on no page the AI opened: {', '.join(lone[:12])}. Check them.")
+    if open_notes := [x for x in said.get("notes") or [] if _DECIDES.search(x)]:
+        faults.append(f"{NOTE_DECIDES}{' / '.join(clean(x) for x in open_notes)}")
     if said.get("no_list"):
         faults.append("The AI did not list its answers in the form asked for, so the app could not check them. Read each decision before you approve.")
     if said.get("too_firm"):

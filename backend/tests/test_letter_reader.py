@@ -189,3 +189,14 @@ def test_a_very_long_line_is_read_quickly():
     began = time.monotonic()
     lr.read("Subject:\nReference:\n" + "a " * 100_000)
     assert time.monotonic() - began < 2
+
+
+def test_all_letters_of_a_long_reference_block_are_answered():
+    listed = "\n".join(f"{n}. {MINE}000{n}, dated 4 October 2031" for n in range(20, 29))
+    found = lr.read(_in(yours="").replace("Your Ref. No.:     \n", f"Your Ref. No.:\n{listed}\n"), None)
+    assert len(found.answers) == 9
+
+
+def test_the_own_number_is_the_one_of_the_file_name_when_the_letter_prints_it():
+    text = _in(own=f"{MINE}00009").replace("Attention to:", f"Letter No.: {MINE}00015\nAttention to:")
+    assert lr.read(text, f"{MINE}00015.pdf").number == 15

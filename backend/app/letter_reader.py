@@ -357,12 +357,12 @@ def read(text: str | None, filename: str | None = None) -> Letter:
     subject_at = _SUBJECT.search(text)
     head = text[: subject_at.start()] if subject_at else text[:1500]
     reference_lines = [
-        text[m.start() : m.end()] + _block(text, m.end())
+        text[m.start() : m.end()] + _block(text, m.end(), 25)
         for m in _REFERENCE.finditer(text)
     ]
     own_line = numbers(_value(_OWN, head))
     if own_line:  # a reminder may print the older letter's number beside its own: the file's name then says which is which
-        own = next((n for n in own_line if n in named), own_line[0])
+        own = next((n for n in own_line if n in named), None) or next((n for n in named if n in numbers(head) and n not in numbers("\n".join(reference_lines))), own_line[0])
     else:
         bare = head
         for block in reference_lines:

@@ -9,25 +9,30 @@ second writing took out and added. No AI and no change to a word: each finding i
 from __future__ import annotations
 
 import re
+from itertools import pairwise
 
 _SOURCE = re.compile(r"\[S\d{1,3}\]")
-_ABBREVIATED = re.compile(r"(?:\b(?:No|Nos|Art|Cl|Rev|Mr|Mrs|Ms|Dr|Eng|Ref|approx|e\.g|i\.e|vs|Sec|Fig|para)|^\W*\(?\w{1,2})\.$", re.IGNORECASE)
+_ABBREVIATED = re.compile(r"(?:\b(?:No|Nos|Art|Cl|Rev|Mr|Mrs|Ms|Dr|Sr|Jr|Eng|Ref|approx|e\.g|i\.e|vs|Sec|Fig|para|(?-i:[A-Z]))|^\W*\(?\w{1,2})\.$", re.IGNORECASE)
 #: What settles something between the two sides.
 _MONEY_TIME = re.compile(r"\b(?:costs?|expenses?|pa(?:y|ys|id|yable|yments?)|reimburs\w+|compensat\w+|prices?|fees?|charges?|free of charge|extension of time|more time|additional time|extra time|delay(?:s|ed)?)\b", re.IGNORECASE)
-_PERMITS = re.compile(r"\b(?:may|approv(?:es?|ed)|agree(?:s|d)?|accept(?:s|ed)?|no objection|permit(?:s|ted)?|allow(?:s|ed)?|consents?|waive[sd]?|releases?|can (?:proceed|start|begin|go ahead))\b", re.IGNORECASE)
+_PERMITS = re.compile(r"\b(?:may|approv(?:es?|ed)|agree(?:s|d)?|accept(?:s|ed)?|no objection|permitted|permits?(?= (?:CONTRACTOR|the|it|this|them)\b)|allow(?:s|ed)?|consents?|waive[sd]?|(?:prior|COMPANY.?s) (?:written )?approval|releases?|can (?:proceed|start|begin|go ahead))\b", re.IGNORECASE)
 _REFUSES = re.compile(r"\b(?:rejects?|rejected|refuses?|not (?:agreed?|accept(?:ed|able)?|approved?|entitled|allowed|permitted)|no (?:right|entitlement|claim)|bears?|at (?:its|CONTRACTOR'?s) own)\b", re.IGNORECASE)
 #: What only keeps COMPANY safe: it gives nothing away and needs no page.
 _KEEPS = re.compile(
-    r"\b(?:orders? no|(?:is|are|makes?|means?|gives?|contains?|constitutes?) (?:no|not an?)|accepts? no|approves? no|agrees? to no|waives? no\w*|releases? no\w*|"
+    r"\b(?:orders? no|(?:is|are|makes?|means?|gives?|contains?|constitutes?) (?:no|not an?)|accepts? no|approves? no(?:thing)?|no\b[^.;]{0,40}\b(?:is|are) approved|sole discretion|agrees? to no|waives? no\w*|releases? no\w*|"
     r"(?:does|do|shall|will) not (?:order|change|amend|approve|accept|waive|release|relieve|extend|constitute|mean|give)|without (?:any )?(?:change|prejudice|waiv\w+)|"
     r"(?:keeps?|reserves?|retains?)\b[^.;]{0,40}\brights?|rights? (?:remain|stay|are)\b[^.;]{0,20}\b(?:reserved|kept)|remains? (?:fully )?responsible)\b", re.IGNORECASE)  # fmt: skip
 #: A right, a condition or a limit: what the contractor may no longer have to keep when it goes.
-_LIMITS = re.compile(r"\b(?:rights?|reserv\w+|suspen\w+|deduct\w*|set[- ]off|provided that|on condition|conditional|subject to|only (?:after|when|if)|not (?:before|until)|until|unless|before|must|shall|no (?:change|order|approval|waiver)|own cost|bears?)\b", re.IGNORECASE)
-_GIVES = re.compile(r"\b(?:may|approves?|agrees?|accepts?|no objection|permits?|allows?|consents?|waives?|pays?|will (?:pay|provide|send|issue|give)|can (?:proceed|start|begin|go ahead))\b", re.IGNORECASE)
+_LIMITS = re.compile(r"\b(?:rights?|reserv\w+|suspen\w+|deduct\w*|set[- ]off|provided that|on condition|conditional|subject to|only (?:after|when|if)|not (?:before|until)|until|unless|before|must|shall|at least|minimum|no\b[^.;]{0,60}\b(?:may|can) be|(?:lower|less|later) than|no (?:change|order|approval|waiver)|own cost|bears?)\b", re.IGNORECASE)
+_GIVES = re.compile(r"\b(?:may|approves?|agrees?|accepts?|no objection|permits?(?= (?:CONTRACTOR|the|it|this|them)\b)|allows?|consents?|waives?|pays?|will (?:pay|provide|send|issue|give)|can (?:proceed|start|begin|go ahead))\b", re.IGNORECASE)
 _NOT = re.compile(r"\b(?:not|no|never|neither|without)\b", re.IGNORECASE)
+#: "the Approved Vendors List", "the Price Breakdown": a name settles nothing.
+_NAME = re.compile(r"(?<=[a-z,;] )(?:[A-Z][a-z]+[ -]){1,5}[A-Z][a-z]+")
 _SMALL = frozenset(["that", "this", "with", "from", "have", "been", "will", "shall", "company", "contractor", "letter", "under", "which", "their", "there", "these", "those"])
 #: Two sentences are alike when this share of the shorter one's words stands in the other; for "went" and "came" the words of the sentence itself count.
 LIKE = 0.5
+#: One sentence that became two: this share of its words stands in two neighbours together.
+BOTH = 0.8
 
 
 def split(letter: str) -> list[str]:
@@ -52,7 +57,8 @@ def split(letter: str) -> list[str]:
 
 def _words(text: str) -> set[str]:
     bare = _SOURCE.sub(" ", text).casefold()
-    return {w[:6] for w in re.findall(r"[^\W\d_]{4,}", bare) if w not in _SMALL} | set(re.findall(r"\d+(?:[.,]\d+)*", bare))
+    long = {w[:6] for w in re.findall(r"[^\W\d_]{4,}", bare) if w not in _SMALL} | set(re.findall(r"\d+(?:[.,]\d+)*", bare))
+    return long or set(re.findall(r"\w+", bare))
 
 
 def _share(one: str, other: str) -> float:
@@ -60,21 +66,32 @@ def _share(one: str, other: str) -> float:
     return len(words & _words(other)) / len(words) if words else 1.0
 
 
+def _against(text: str) -> bool:
+    """A "not" of the sentence itself; one in brackets speaks of something beside it."""
+    return bool(_NOT.search(re.sub(r"\([^()]*\)", " ", text)))
+
+
+def _behind(every: list[str], n: int) -> bool:
+    """The source stands right behind: in the list that this line opens, or for a refusal in the next sentence. For a permission that is not enough."""
+    following = n + 1 < len(every) and bool(_SOURCE.search(every[n + 1]))
+    return following and (every[n].endswith(":") or bool(_REFUSES.search(every[n]) or _against(every[n])))
+
+
 def alone(letter: str) -> list[str]:
     """The sentences that settle cost, time, a permission or a refusal without naming a source."""
     every = split(letter)
     marked = [x for x in every if _SOURCE.search(x)]
     out = []
-    for x in every:
-        if _SOURCE.search(x) or re.search(r"[\[(]\s*COMPANY\b", x):
+    for n, x in enumerate(every):
+        if _SOURCE.search(x) or _behind(every, n) or re.search(r"[\[(]\s*COMPANY\b", x):
             continue
-        bare = _KEEPS.sub(" ", x)
-        settles = bare if bare != x else x
-        if bare != x and not re.search(r"\b(?:pays?|paid|bears?|may|approves?|agrees?)\b", bare):
+        named = _NAME.sub(" ", x)
+        bare = settles = _KEEPS.sub(" ", named)
+        if bare != named and not re.search(r"\b(?:pays?|paid|bears?|may|approves?|agrees?)\b", bare):
             continue  # it only keeps COMPANY safe
         if not any(p.search(settles) for p in (_MONEY_TIME, _PERMITS, _REFUSES)):
             continue
-        if any(_share(x, y) >= LIKE and bool(_NOT.search(x)) == bool(_NOT.search(y)) for y in marked):
+        if any(_share(x, y) >= LIKE and _against(x) == _against(y) for y in marked):
             continue  # it sums up what a marked sentence says
         out.append(_plain(x))
     return out
@@ -85,14 +102,16 @@ def compared(first: str, second: str) -> tuple[list[str], list[str]]:
     was, now = split(first), split(second)
 
     def lone(some: list[str], others: list[str]) -> list[str]:
-        return [_plain(x) for x in some if not any(_share(x, y) >= LIKE and bool(_NOT.search(x)) == bool(_NOT.search(y)) for y in others)]
+        return [_plain(x) for x in some if not any(_share(x, y) >= LIKE and _against(x) == _against(y) for y in others)
+                and not any(_share(x, f"{y} {z}") >= BOTH for y, z in pairwise(others))]
 
     return lone(was, now), lone(now, was)
 
 
 def weighty(went: list[str], came: list[str]) -> tuple[list[str], list[str]]:
     """Of these the ones a person has to see: a right or a condition that went, a permission or a promise that came."""
-    return [x for x in went if _LIMITS.search(x)], [x for x in came if _GIVES.search(x) and not _NOT.search(x)]
+    return ([x for x in went if _LIMITS.search(x) and not x.endswith(":")],
+            [x for x in came if _GIVES.search(re.sub(r"\bCOMPANY may\b", " ", _NAME.sub(" ", x))) and not _against(x)])  # fmt: skip
 
 
 def _plain(sentence: str) -> str:
