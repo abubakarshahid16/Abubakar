@@ -2,7 +2,7 @@
 
 Written 27 Dec 2026 from `main` at `81351598`, in plain words. The September text that stood here is in the git history of this file.
 Every single module with its one job: [`system-map.md`](system-map.md) (checked by CI). Reasons behind decisions: [`adr/`](adr).
-Moving to another Mac: [`NEW-MACHINE-SETUP.md`](NEW-MACHINE-SETUP.md). Everyday operation: [`runbook.md`](runbook.md).
+Moving to another Mac: [`NEW-MACHINE-SETUP.md`](NEW-MACHINE-SETUP.md). Older notes on operation, partly for Windows: [`runbook.md`](runbook.md).
 
 ## The app in one minute
 

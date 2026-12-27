@@ -49,16 +49,19 @@ Only what the present code uses (checked in the code on 27 Dec 2026). A program 
 | The proof folder of OLD (`mirror/proof`), with its start and update scripts | Grown over many orders, tied to OLD's folders. NEW gets one short start file and one short update file, tried in the trial |
 | Old backups, test copies, old databases, other clones | Not used by the app |
 
-1. Clone the repository, check out OLD's commit, `git config core.hooksPath .githooks`.
+1. Clone the repository; the running copy stays on the branch `main` and is moved to OLD's commit with `git reset --hard <commit>`; then
+   `git rev-parse HEAD` must show that commit. Not `git checkout <commit>`: with `core.hooksPath` set, a hook puts the copy back on `main`
+   by itself. In every clone run `bash scripts/session_hooks.sh` once instead of setting `core.hooksPath`: it leaves that hook out.
 2. `python3.12 -m venv .venv`, then `backend/requirements.txt`. Compare with `pip freeze` of OLD: packages that come in through others are not
-   pinned there, so take OLD's version where one differs and a test or a page shows it.
+   pinned there, so take OLD's version wherever one differs, except packages the app no longer uses. Both Macs then run the same.
    Then the private files that sit beside the code and are in no clone. `git status --ignored --short` on OLD names them; needed are every
    `*.local.json` under `backend/app/reference` and `.githooks/client-identifiers.local` (without it the client-name check before a commit is
    skipped), and `scripts/register_facilities.local.json` (the register import reads it). Not the rest of that list.
 3. `python scripts/fetch_models.py`, then `--verify-only`. In `frontend`: `npm ci`.
 4. Folders on NEW, side by side in `~/project`: `Abubakar` (the running app, its one data folder is `backend/data`), `server` (start file, update file,
    logs), `backups`, `dev` (a second clone for development and tests, never with client data), `trial-data`. Nothing else.
-5. The update file is new and short: checked backup, stop, `git` to the wanted commit, packages, start, health check, and back to the old commit if that
+5. The update file is new and short, and it is called **`install_live.sh`**: the keeper knows an update only by the names in `INSTALLERS`
+   (`scripts/server_keeper.py`); under any other name it would start the app again in the middle of the update. Its steps: checked backup, stop, `git reset --hard` to the wanted commit and compare, packages, start, health check, and back to the old commit if that
    fails. One update is tried on NEW before NEW is called ready.
 
 ## 2. Trial (the live app keeps running on OLD)
@@ -112,8 +115,8 @@ Only when the owner's list is done (all papers in, TQ and CFC, letters and the a
 - The Claude connection has its own agent: `scripts/mcp_host_launch_agent.py install`, then the lines it prints.
 - To stop the app on purpose (also before `library_transfer.py --write`): `touch LIVE/backend/data/server_keeper/PAUSED` first, or the keeper starts
   it again within a minute. Remove the file afterwards.
-- The start file must also start the pages when only the pages are down. OLD's own start script stops early in that case; `scripts/start-system.sh` does it
-  right, but still looks for Ollama (step 1 of the tidying plan in `architecture.md`).
+- The start file must also start the pages when only the pages are down. OLD's own start script stops early in that case; `scripts/start-system.sh` is
+  written to do it, but it opens a browser window at every start and still looks for Ollama (step 1 of the tidying plan in `architecture.md`).
 - No sleep, and on again after a power cut (asks for the Mac's password): `sudo pmset -a sleep 0 disksleep 0 autorestart 1 womp 1`.
 - **Sign-in after a restart.** Claude's sign-in and the Gmail token open only when the user is signed in. So the owner chooses:
   automatic sign-in (the app comes back by itself, the disk is then not encrypted by FileVault, the Mac must stand in a locked room), or FileVault on
