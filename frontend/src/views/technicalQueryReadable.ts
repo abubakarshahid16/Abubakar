@@ -9,6 +9,9 @@ const MADE = [/^The question was proposed by the system/, /^The question is an e
  *  sentence per document beside the sources instead, when the page can name those documents itself. */
 export const REVISION_MARK = /^The revision of .+ is not confirmed yet/;
 
+/** Points of the app's own run (`technical_query_run_notes`): shown since 28 Dec 2026, so an older approval was given without them. */
+export const RUN_POINT = /^(?:Number found on no page|Page not read whole): /;
+
 export function splitMarks(marks: string[], revisionShownBySource: boolean): { made: string[]; shown: string[] } {
   const made: string[] = [];
   const shown: string[] = [];

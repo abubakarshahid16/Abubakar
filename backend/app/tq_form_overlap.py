@@ -5,10 +5,9 @@ are left out. Slanted text (a stamp) is not measured, nor signs such as the line
 
 from __future__ import annotations
 
-import unicodedata
 from collections import Counter, defaultdict
 
-from . import pdf_guard
+from . import pdf_guard, word_fold
 
 #: Letters that must lie over others before a page is named: tight print makes one or two touch by themselves.
 LEAST = 5
@@ -105,7 +104,7 @@ _MISSING = 2
 
 
 def _plain(text: str) -> str:
-    return "".join(c for c in unicodedata.normalize("NFKC", text).casefold() if c.isalnum())
+    return "".join(c for c in word_fold.fold_compat(text) if c.isalnum())
 
 
 @pdf_guard.guarded

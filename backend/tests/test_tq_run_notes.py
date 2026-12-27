@@ -46,9 +46,19 @@ def test_a_number_in_the_notes_for_the_engineer_alone_is_not_said():
 
 
 def test_how_it_was_made_is_apart_and_never_says_the_ai_product():
-    draft = _draft(notes=(WORK, PICTURE, D.CONTEXT_NOTE.format(names="Letter 1"), D.CLAUSE_NOTE.format(names="Book, clause 5")))
+    draft = _draft(LETTER + ", page 4\n- Letter 1\n- Book, clause 5, page 2", notes=(WORK, PICTURE, D.CONTEXT_NOTE.format(names="Letter 1"), D.CLAUSE_NOTE.format(names="Book, clause 5")))
     assert N.points(draft) == []
-    assert N.made(draft) == ["Read from a picture: Invented book, page 4.", "Named, but no authority: Letter 1.", "Clause number not seen on its page: Book, clause 5."]
+    assert N.made(draft) == ["Read from a picture: 1 paper that the reply does not name.", "Named, but no authority: Letter 1.", "Clause number not seen on its page: Book, clause 5."]
+
+
+def test_a_paper_the_reply_does_not_name_is_counted_never_named():
+    draft = _draft("**Company evaluation**\nFine.\n\n**Basis**\n- Open; book, page 4", notes=(D.PICTURE_NOTE.format(names="Open; book, page 4; Closed paper, page 7; Other, page 2"),))
+    assert N.made(draft) == ["Read from a picture: Open; book, page 4; 2 papers that the reply does not name."]
+
+
+def test_a_list_that_was_cut_at_twenty_says_so():
+    many = [str(n) for n in range(100, 120)]
+    assert "first 20 only" in N.points(_draft("Sizes " + ", ".join(many) + " mm.", notes=(D.NUMBERS_NOTE.format(numbers=", ".join(many)),)))[-1]
 
 
 def test_a_page_kept_back_and_other_exact_finds_are_points():

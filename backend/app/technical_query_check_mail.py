@@ -507,17 +507,17 @@ def _approved_parts(item: dict[str, Any], made: dict[str, Any]) -> tuple[list[st
     from . import technical_query_hold, technical_query_records
 
     known = (technical_query_records.for_email(item) or {}).get("state")
-    first = [ON_HOLD] if technical_query_hold.why(item) else []
+    first = [*_form_points(made), *([ON_HOLD] if technical_query_hold.why(item) else [])]
     first += [REPLACES.format(version=v) for v in passed_on_before(item)]
     if known:
         first.append({technical_query_records.COMPANY_TEXT: OWN_TEXT, technical_query_records.UNREADABLE: RECORD_UNREAD}.get(known, ON_RECORD))
     return ([f"{n}. {x}" for n, x in enumerate([*first, ASK_FIRST, PASS_ON, SAY_SO], 1)], [t for p in made["paras"] if (t := p.text().strip())])
 
 
-def _approved_subject(item: dict[str, Any]) -> str:
+def _approved_subject(item: dict[str, Any], made: dict[str, Any]) -> str:
     from . import technical_query_hold
 
-    return f"{'Approved, but on hold' if technical_query_hold.why(item) else 'Approved, for you to send'}: reply to {_name(item)}"
+    return f"{'Approved, but on hold' if technical_query_hold.why(item) else 'Approved, but the form is not ready' if _form_points(made) else 'Approved, for you to send'}: reply to {_name(item)}"
 
 
 def _approved_text(item: dict[str, Any], made: dict[str, Any]) -> str:
@@ -543,7 +543,7 @@ def compose(item: dict[str, Any], made: dict[str, Any], *, to: str, code: str) -
     kind, name = DECIDE if points else READY, _name(item)
     message = EmailMessage()
     message["To"] = to
-    said = _approved_subject(item) if passed_on else f"{'NEEDS YOUR DECISION' if points else 'Please check'}: reply to {name}"
+    said = _approved_subject(item, made) if passed_on else f"{'NEEDS YOUR DECISION' if points else 'Please check'}: reply to {name}"
     message["Subject"] = f"{said} [check {code}]".replace("=?", " ")
     message["Date"] = formatdate(localtime=True)
     message.set_content(_approved_text(item, made) if passed_on else as_text(kind, name, sections(item, made, points, check)))
@@ -758,7 +758,7 @@ def by_hand(item: dict[str, Any], user_id: str | None, *, is_admin: bool = True)
 def preview(item: dict[str, Any], made: dict[str, Any]) -> dict[str, str]:
     """The e-mail as the engineer gets it, for the person who sends it. No address, no code, nothing written down."""
     if made.get("approved"):
-        return {"subject": _approved_subject(item), "html": _approved_html(item, made), "attachment": R._header(made["filename"], 120)}
+        return {"subject": _approved_subject(item, made), "html": _approved_html(item, made), "attachment": R._header(made["filename"], 120)}
     points, check = open_points(item)
     points = [*_form_points(made), *points]
     kind = DECIDE if points else READY

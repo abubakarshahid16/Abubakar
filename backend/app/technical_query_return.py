@@ -1797,6 +1797,7 @@ def _view(result: dict[str, Any]) -> dict[str, Any]:
     else:
         shown["html"] = _word_text_html(data)
         shown["note"] = "This computer cannot draw the Word pages, so only the words are shown. Download the file to see the layout."
+        return shown  # not kept: drawn at the next look, when the converter answers again
     cache.write_text(json.dumps(shown))
     return shown
 

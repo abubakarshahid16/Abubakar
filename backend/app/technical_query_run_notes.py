@@ -26,6 +26,10 @@ CLAUSE = "Clause number not seen on its page: "
 MADE = (PICTURE, CONTEXT, CLAUSE)
 #: The most characters of a sentence that a point repeats.
 _LONGEST = 300
+#: Between two papers of a stored line: each ends with its page (`technical_query_direct._name`), and a title may hold a semicolon.
+_PAPERS = re.compile(r"(?<=\d); ")
+#: `technical_query_direct` stores at most so many numbers.
+_MOST = 20
 
 
 def _stored(draft: dict[str, Any] | None) -> list[str]:
@@ -90,6 +94,8 @@ def points(draft: dict[str, Any] | None) -> list[str]:
     letter = "\n".join(lines[: _basis_at(lines)])
     out = [f"{NUMBER}{n}. It may be worked out, or read from a picture. Compare it with the source before you approve. It stands in: \u201c{said}\u201d"
            for n in _numbers(stored) if (said := _sentence(letter, n))]  # fmt: skip
+    if len(_numbers(stored)) >= _MOST:
+        out.append(f"{NUMBER}the app names the first {_MOST} only. Check the other numbers of the reply too.")
     out += [f"{CUT}{n} answer(s) of the library were too long for the AI, so a page that it asked for may be missing. Have the reply written again."
             for n in _told(stored, KEPT_BACK_NOTE)]  # fmt: skip
     return [*out, *(m for m in stored if m in (LOOSE_NOTES, HALF, NOT_MADE))]
@@ -100,7 +106,16 @@ def made(draft: dict[str, Any] | None) -> list[str]:
     from .technical_query_direct import CLAUSE_NOTE, CONTEXT_NOTE, PICTURE_NOTE
 
     stored = _stored(draft)
-    return [f"{head}{names}." for head, note in ((PICTURE, PICTURE_NOTE), (CONTEXT, CONTEXT_NOTE), (CLAUSE, CLAUSE_NOTE)) for names in _told(stored, note)]
+    answer = str((draft or {}).get("answer") or "")
+
+    def said(names: str) -> str:
+        """The papers by the names the reply itself gives them; any other is counted, never named (a person may see the reply and not that paper)."""
+        found = _PAPERS.split(names)
+        named = [n for n in found if n in answer]
+        more = len(found) - len(named)
+        return "; ".join([*named, *([f"{more} paper{'s' if more > 1 else ''} that the reply does not name"] if more else [])])
+
+    return [f"{head}{said(names)}." for head, note in ((PICTURE, PICTURE_NOTE), (CONTEXT, CONTEXT_NOTE), (CLAUSE, CLAUSE_NOTE)) for names in _told(stored, note)]
 
 
 def beside_numbers(letter: dict[str, Any] | None, draft: dict[str, Any] | None) -> None:

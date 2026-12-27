@@ -501,11 +501,11 @@ def _clear_prompts(page, boxes: list[Box]) -> None:
                           text=pymupdf.PDF_REDACT_TEXT_REMOVE)
 
 
-@pdf_guard.guarded
 class FieldTooSmall(ValueError):
     """A fillable field of the form cannot show the whole part that belongs in it."""
 
 
+@pdf_guard.guarded
 def write(doc, boxes: list[Box], parts: dict[str, list[Any]]) -> dict[str, int]:
     """Write each box's paragraphs into it: as printed when they fit at a readable size, else with the box opened. Returns the page
     (from 1) each part starts on. Raises ValueError when a page cannot be laid out (the caller then adds the answer at the end)."""

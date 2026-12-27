@@ -139,3 +139,43 @@ def test_the_check_mail_says_it_as_the_first_point(tmp_path):
 
 def test_a_look_that_fails_says_nothing_and_breaks_nothing(tmp_path):
     assert R.cut_off({"path": str(tmp_path / "gone.pdf"), "placed": "in_form"}, draw=True) is False
+
+
+def _two_fields(high: float) -> bytes:
+    doc = pymupdf.open()
+    page = doc.new_page()
+    for n, title in enumerate(("COMPANY EVALUATION", "COMPANY RESOLUTION")):
+        page.insert_text((40, 200 + 250 * n), title, fontsize=10)
+        w = pymupdf.Widget()
+        w.field_type, w.field_name, w.rect = pymupdf.PDF_WIDGET_TYPE_TEXT, f"box_{n}", pymupdf.Rect(40, 206 + 250 * n, 559, 206 + 250 * n + high)
+        page.add_widget(w)
+    return doc.tobytes()
+
+
+def test_a_form_with_two_titled_fields_too_small_for_the_reply_gets_added_pages():
+    out, done = R.fill_pdf(_two_fields(30), _paras(12), False)
+    assert done["placed"] == "appended" and done["why"] == R.FIELD_TOO_SMALL and "LASTWORD" in _shown(out)
+
+
+def test_two_titled_fields_large_enough_are_filled():
+    out, done = R.fill_pdf(_two_fields(200), _paras(4), False)
+    assert done["placed"] == "in_form" and "LASTWORD" in _shown(out) and "Item4:" in _shown(out)
+
+
+def test_an_approved_reply_in_a_form_that_hides_words_is_not_passed_on_as_ready(tmp_path, monkeypatch):
+    from app import technical_query_check_mail as mail
+    from app import technical_query_hold
+
+    monkeypatch.setattr(technical_query_hold, "why", lambda _item: None)
+    monkeypatch.setattr(mail, "_name", lambda _item: "TQ-1")
+    cut, whole = _made(tmp_path, _page(ITEM.format(i=1))), {"placed": "appended"}
+    assert "not ready" in mail._approved_subject({}, cut) and "for you to send" in mail._approved_subject({}, whole)
+
+
+def test_a_word_form_that_could_not_be_drawn_is_drawn_again_at_the_next_look(tmp_path, monkeypatch):
+    path = tmp_path / "form.docx"
+    path.write_bytes(_row("atLeast"))
+    made = {**_made(tmp_path, b""), "path": str(path), "kind": "word"}
+    answers = [None, _page(ITEM.format(i=1))]
+    monkeypatch.setattr(R, "_word_to_pdf", lambda _data: answers.pop(0))
+    assert R.cut_off(made, draw=True) is False and R.cut_off(made, draw=True) is True
