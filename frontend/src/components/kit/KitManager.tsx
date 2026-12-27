@@ -2,6 +2,7 @@
  * THE SHARED KIT, fourth file: the parts of a manager's page (owner, 25 Dec 2026: the status board was "difficult for a manager"): how much
  * waits for us, what to decide, and one door to every list. A page gives the words and figures; nothing here knows a kind of work by name.
  */
+import { Film } from "./Film";
 import { useId, type CSSProperties, type ReactNode } from "react";
 
 import { Fold } from "./Kit";
@@ -186,7 +187,7 @@ export function ClosedFrame({ title, page }: { title: string; page: string }) {
 }
 /** A picture that is the card: the words stand on its calm left side (in a narrow page at its foot), and a press anywhere on it is a press on
  *  its one button. The box keeps its size while the picture loads, and without one it is a plain dark card. */
-export function Scene({ title, note, picture, action, testId }: { title: string; note: string; picture: string | null; action: ReactNode; testId?: string }) {
+export function Scene({ title, note, picture, film, action, testId }: { title: string; note: string; picture: string | null; /** Runs over the picture. */ film?: string; action: ReactNode; testId?: string }) {
   const id = useId();
   return (
     <section className="kit-scene" aria-labelledby={id} data-testid={testId}>
@@ -196,6 +197,7 @@ export function Scene({ title, note, picture, action, testId }: { title: string;
         <p>{note}</p>
         {action}
       </div>
+      {film ? <Film src={film} className="kit-scene__picture" /> : null}
     </section>
   );
 }

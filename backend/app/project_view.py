@@ -10,6 +10,9 @@ WHO MAY OPEN IT: administrators, and the people an administrator ticked (`projec
 THE PICTURE OF THE SIGN-IN PAGE (`SIGN_IN_PICTURE`; owner, 27 Dec 2026) is one still picture of the same view, seen before anybody signed in:
 it must hold no name, label, number or logo. Without it that page looks as before.
 
+THE FILM (`FILM`; owner, 27 Dec 2026: "like a video") is a short silent loop of the same view, over the still pictures of the sign-in page and
+the card. It is seen before sign-in too, so the same holds for it: no name, label, number or logo. Without it the still pictures stay.
+
 THE PROJECT'S NAME (`NAME`; owner, 27 Dec 2026) stands on the sign-in page, the card and the page of the view. It is one line of text in
 the data folder too: the repository is public and does not say it. It is the only word of a project that is shown before sign-in.
 
@@ -29,12 +32,16 @@ FILE = ("project_view", "view.html")
 SIGN_IN_PICTURE = ("project_view", "sign-in.jpg")
 #: The wide still picture on the Dashboard card: only for who may open the view.
 CARD_PICTURE = ("project_view", "card.jpg")
+FILM = ("project_view", "film.mp4")
 NAME = ("project_view", "name.txt")
 #: Letters: it has to stand on one line of a phone.
 NAME_MOST = 40
 #: The first bytes of a JPEG picture, and the most it may weigh: the page before sign-in must open at once.
 JPEG = b"\xff\xd8\xff"
 PICTURE_MOST = 600_000
+#: What stands at the fifth byte of an MP4 film, and the most it may weigh.
+MP4 = b"ftyp"
+FILM_MOST = 12_000_000
 #: The first bytes of a prepared file; a visual without them is not shown.
 MARK = b"<!doctype html><!-- prepared for the app: project view 1 -->"
 #: What the visual may do: run its own parts and draw its own pictures. Nothing is loaded from, or sent to, any address.
@@ -66,6 +73,18 @@ def still(which: tuple[str, str]) -> Path | None:
     try:
         with picture.open("rb") as f:
             return picture if f.read(len(JPEG)) == JPEG and picture.stat().st_size <= PICTURE_MOST else None
+    except FileNotFoundError:
+        return None
+
+
+def film() -> Path | None:
+    """The film; None: there is none, it is no film, or the view is switched off."""
+    found = settings.data_dir.joinpath(*FILM)
+    if not settings.project_3d_view_enabled:
+        return None
+    try:
+        with found.open("rb") as f:
+            return found if f.read(8)[4:] == MP4 and found.stat().st_size <= FILM_MOST else None
     except FileNotFoundError:
         return None
 

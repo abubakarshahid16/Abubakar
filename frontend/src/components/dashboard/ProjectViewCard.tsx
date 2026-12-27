@@ -2,7 +2,7 @@
  *  is opened. It stands right under the band: the band says what is urgent, so that stays the first thing on the page. */
 import { useEffect, useState } from "react";
 
-import { CARD_PICTURE, projectView } from "../../api/projectView";
+import { CARD_PICTURE, PROJECT_FILM, projectView } from "../../api/projectView";
 import { useProjectName } from "../../hooks/useProjectName";
 import { VIEW_3D } from "../../routing";
 import { Button } from "../kit/Kit";
@@ -22,7 +22,7 @@ export function useProjectCard() {
 export function ProjectViewCard({ card, onOpen }: { card: ReturnType<typeof useProjectCard>; onOpen: (to: Target) => void }) {
   if (!card.open) return null;
   return (
-    <Scene testId="project-3d" title={card.name ?? "The project in 3D"} note="Concept picture, not the approved layout." picture={card.picture}
+    <Scene testId="project-3d" title={card.name ?? "The project in 3D"} note="Concept picture, not the approved layout." picture={card.picture} film={PROJECT_FILM}
       action={<Button variant="primary" onClick={() => onOpen({ view: "dashboard", id: VIEW_3D })}>Open the 3D view</Button>} />
   );
 }
