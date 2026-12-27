@@ -32,6 +32,7 @@ from . import (
     technical_query_records,
     technical_query_remark,
     technical_query_second_reader,
+    technical_query_steps,
 )
 from .db import connect
 
@@ -462,6 +463,7 @@ def written(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
     asked = f"{item.get('subject') or ''}\n{question}"
     own_number = f"{item.get('ref_type')}-{item.get('ref_number')}"
     earlier, examples = company_way_of_deciding.examples(asked, own_number, admin=access.is_admin(user_id), leave_out=company_way_of_deciding.numbers_in(item.get("subject") or ""))
+    run = technical_query_steps.kept(query_id, run)
     stop = threading.Event()
     shown, heard = _progress(query_id, stop, time.monotonic())
     with shown():  # the look through the bid answers too: a second press waits for it, and "being written" is said
