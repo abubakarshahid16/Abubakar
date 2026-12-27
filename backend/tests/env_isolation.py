@@ -129,6 +129,8 @@ TEST_PINS: dict[str, object] = {
     "technical_query_direct_enabled": False,
     "technical_query_second_reader_enabled": False,
     "technical_query_two_second_readers_enabled": False,
+    "technical_query_four_second_readers_enabled": False,
+    "technical_query_whole_clauses_enabled": False,
     "technical_query_sheet_enabled": False,
     "technical_query_chooser_enabled": False,
     # 16 Dec 2026: the AI reading of who asks whom (ON in production, behind the query lane) would be one app request before every
@@ -267,6 +269,8 @@ EGRESS_SAFE: dict[str, object] = {
     "technical_query_direct_enabled": False,
     "technical_query_second_reader_enabled": False,
     "technical_query_two_second_readers_enabled": False,
+    "technical_query_four_second_readers_enabled": False,
+    "technical_query_whole_clauses_enabled": False,
     "technical_query_sheet_enabled": False,
     "technical_query_chooser_enabled": False,
     "assistant_voice_enabled": True,  # a tool of this Mac in a process without network; its tests play the tool
