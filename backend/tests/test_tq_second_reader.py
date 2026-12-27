@@ -116,13 +116,13 @@ def test_s3_a_proven_objection_goes_back_once_and_stays_on_top(library, on):
 
 
 def test_s4_an_objection_without_its_page_does_not_go_back(library, on):
-    run = sessions(full(choice()), json.dumps([point(quote="Plan 53B is never needed for any service at all.")]))
+    run = sessions(full(choice()), json.dumps([point(quote="Plan 53B is never needed for any service at all.", effect="wrong")]))
     made = draft(*library, run)
     assert len(run.seen) == 2 and "did not find the words" in notes_of(made)[0] and held(made)
 
 
 def test_s4_a_paper_the_person_may_not_read_proves_nothing(library, on):
-    run = sessions(full(choice()), json.dumps([point(document_id="secret")]))
+    run = sessions(full(choice()), json.dumps([point(document_id="secret", effect="wrong")]))
     made = draft(*library, run)
     assert len(run.seen) == 2 and held(made) and "secret" not in made["result"]["answer"]
 
@@ -220,8 +220,10 @@ def test_s11_odd_lists_never_cost_the_letter(library, on, odd):
 
 @pytest.mark.parametrize("page", [10**30, -1, None, 1.5, True, "x", "1" * 40])
 def test_s11_an_odd_page_proves_nothing(library, on, page):
-    run = sessions(full(choice()), json.dumps([point(page=page)]))
+    run = sessions(full(choice()), json.dumps([point(page=page, effect="wrong")]))
     assert held(draft(*library, run)) and len(run.seen) == 2
+    run = sessions(full(choice()), json.dumps([point(page=page)]), full(choice()))  # on safety it goes back, without a page to open
+    assert held(draft(*library, run)) and "Open document" not in run.seen[2]["task"]
 
 
 def test_s11_a_page_written_as_words_is_read(library, on):
@@ -512,12 +514,22 @@ def test_s21_every_second_letter_says_that_nobody_read_it_again(library, on):
 
 @pytest.mark.parametrize("more", [{"covers": ""}, {"covers": None}, {"covers": "yes"}, {"scope_quote": ""}, {"scope_quote": None}, {"scope_page": 99}, {"scope_page": "one"},
                                   {"scope_quote": "This rule covers every pump of the whole plant."}])  # fmt: skip
-@pytest.mark.parametrize("effect", ["unsafe", "wrong"])
+@pytest.mark.parametrize("effect", ["incomplete", "wrong"])
 def test_s23_a_point_that_asks_more_goes_back_only_when_its_rule_covers_the_case(library, on, more, effect):
     # trial of 27 Dec 2026: a true quote of a rule for another kind of floor made a right letter worse
     run = sessions(full(choice()), json.dumps([point(effect=effect, **more)]))
     made = draft(*library, run)
     assert len(run.seen) == 2 and "did not show that the rule covers this case" in notes_of(made)[0] and held(made)
+
+
+@pytest.mark.parametrize("more", [{"covers": ""}, {"scope_quote": None}, {"quote": "Plan 53B is never needed for any service at all."}, {"asks": "same", "quote": ""}])
+def test_s24_a_point_on_safety_that_is_not_confirmed_goes_back_as_a_doubt(library, on, more):
+    # 27 Dec 2026: such a point stood only in a note for the engineer, and the writer never looked for the rule
+    run = sessions(full(choice()), json.dumps([point(**more)]), full(choice()))
+    made = draft(*library, run)
+    assert len(run.seen) == 3 and R.IN_DOUBT in run.seen[2]["task"] and held(made) and any("may be unsafe" in x for x in notes_of(made))
+    sure = sessions(full(choice()), json.dumps([point()]), full(choice()))
+    assert draft(*library, sure) and R.IN_DOUBT not in sure.seen[2]["task"]
 
 
 def test_s23_a_point_that_shows_its_scope_goes_back_and_one_that_asks_the_same_needs_none(library, on):

@@ -994,3 +994,14 @@ def test_a_reply_that_may_not_be_written_over_is_said_before_the_ai_starts(libra
 ])  # fmt: skip
 def test_a_reply_that_was_sent_back_may_be_written_again(item):
     assert technical_query_auto.keeps_its_reply(item) is None
+
+
+def test_a_page_with_words_of_its_own_also_gives_what_only_the_picture_reading_saw():
+    # ECC check of 27 Dec 2026: on a drawing the session got the stamps and never heard of the words the search had found there
+    from app import library_reader as L
+
+    stamps = "Issued for design. Checked by the invented office. Sheet 1 of 2, revision B, not to scale."
+    page = L._page_words(stamps, f"{stamps}\nPIT 7 DEPTH 3.2 m\nSheet 1 of 2")
+    assert page.startswith(stamps) and page.endswith(f"{L.ALSO_SEEN}\nPIT 7 DEPTH 3.2 m")
+    assert L._page_words(stamps, "sheet 1 OF 2\nIssued for design") == stamps == L._page_words(stamps, None)
+    assert L._page_words("", "PIT 7") == f"{L.RECOGNISED}\nPIT 7" and L._page_words(None, None) == L.NO_TEXT

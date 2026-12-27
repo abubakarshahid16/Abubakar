@@ -41,7 +41,7 @@ from .db import connect
 log = logging.getLogger(__name__)
 
 STEP = "tq-direct"
-PROMPT_VERSION = "tq-direct-v12"
+PROMPT_VERSION = "tq-direct-v13"
 #: The longest one reply may take (seconds). The test's replies took 2 to 7 minutes.
 SECONDS = 20 * 60.0
 

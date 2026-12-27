@@ -37,6 +37,9 @@ PICTURE_BYTES = 3_500_000
 THIN_PAGE = 60
 NO_TEXT = "(no text on this page: look at it as a picture)"
 RECOGNISED = "(recognised from the picture of the page by this computer: check it on the picture)"
+#: On a page that has words of its own: the lines only the recognition read (a drawing whose text layer holds the stamps and little else).
+ALSO_SEEN = "(more on this page, recognised from its picture by this computer: check it on the picture)"
+_WORD = re.compile(r"\w+(?:[.,]\d+)?")
 NOT_OPEN = "No document with this id is open to you. Use find_documents or search_library to get an id."
 
 _INT, _NUM, _STR = {"type": "integer"}, {"type": "number"}, {"type": "string"}
@@ -319,11 +322,16 @@ class Reader:
 
 
 def _page_words(text: str | None, recognised: str | None) -> str:
-    """A page's own words; for a scan the recognised ones, said to be so."""
+    """A page's own words; for a scan the recognised ones, said to be so. A page with words of its own also gets the recognised lines that
+    say something its words do not: on a drawing the text layer is often only the stamps, and the search and the quote check know the rest."""
     words, seen = str(text or "").strip(), str(recognised or "").strip()
-    if len(words) >= THIN_PAGE or not seen:
+    if not seen:
         return words or NO_TEXT
-    return "\n".join(p for p in (words, RECOGNISED, seen) if p)
+    if len(words) < THIN_PAGE:
+        return "\n".join(p for p in (words, RECOGNISED, seen) if p)
+    known = set(_WORD.findall(words.casefold()))
+    more = [line for line in seen.splitlines() if set(_WORD.findall(line.casefold())) - known]
+    return "\n".join([words, ALSO_SEEN, *more]) if more else words
 
 
 def _whole(text: str) -> str:
