@@ -146,6 +146,26 @@ def test_of_two_versions_the_one_that_holds_the_text_is_read(plain, kept):
     assert "50 mm lid" in body and (body == plain) is kept
 
 
+@pytest.mark.parametrize("more", ["<table><tr><td>Lid A</td><td>80 mm</td></tr></table>", "<p>Only in red.</p>", "<p>Confirm 50 mm.</p>"])
+def test_what_only_the_html_version_says_is_not_lost(store, more):  # noqa: F811
+    same = "Please confirm the thickness of the invented lid is 50 mm as our drawing shows it, with kind regards"
+    mail = _read(_part("multipart/alternative", "", _part("text/plain", same), _part("text/html", f"<p>{same}</p>{more}")))
+    written = _material(_mail(f"{PRE}CFC-00901 Lid", {}, body=mail.body))
+    assert gmail_client.visible(more) in written and written.count(same) == 1
+
+
+def test_the_plain_version_stays_when_it_says_all_or_the_html_one_is_nearly_empty():
+    long = "Please confirm the thickness of the invented lid is 50 mm <https://x.example/a1b2c3?d=99>"
+    for html in ("<p>Please confirm the thickness of the invented lid is <a href='https://x.example/a1b2c3?d=99'>50 mm</a></p>", "<p>Please confirm the thickness now</p>"):
+        body = _read(_part("multipart/alternative", "", _part("text/plain", long), _part("text/html", html))).body
+        assert body == long
+
+
+def test_words_crossed_out_by_a_style_class_are_said():
+    html = "<html><head><STYLE>p.a, span.Old {color:red; text-decoration: line-through}\n.b{color:blue}</STYLE></head><p>Use <span class='x old'>50</span> <span class=b>40</span> mm</p>"
+    assert gmail_client.visible(html) == "Use [crossed out: 50] 40 mm"
+
+
 def test_crossed_out_words_powers_and_cells_of_an_html_mail():
     html = ("<p>Use <s>50</s> 40 mm, not <span style='text-decoration:line-through'>30</span>; 5x10<sup>6</sup> on 3 m<sup>2</sup></p>"
             "<table><tr><td>Lid A<td>10</tr><tr><td><p>Lid B</p></td><td></td><td><p>20</p></td></tr></table><p>End")  # fmt: skip

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import re
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -241,13 +242,24 @@ def _decode(data: str | None) -> str:
 SAME_TEXT = 0.6
 
 
+def _words(text: str) -> Counter[str]:
+    """The words and numbers of a text, each as often as it stands there; a link's address is not a word anybody reads."""
+    return Counter(re.findall(r"\w+", re.sub(r"<?(?:https?|mailto|cid):[^\s>]*>?", " ", text.casefold())))
+
+
+def _most_of(held: Counter[str], text: Counter[str]) -> bool:
+    return sum(w in held for w in text) >= SAME_TEXT * len(text)
+
+
 def _holds(plain: str, rich: str) -> bool:
-    words = set(re.findall(r"\w+", rich.casefold()))
-    return len(words & set(re.findall(r"\w+", plain.casefold()))) >= SAME_TEXT * len(words)
+    """The plain version is enough: it says every word and number of the other one, as often; one table row less is not enough. When the
+    other version lacks most of the plain one, the plain one is the mail."""
+    said, other = _words(plain), _words(rich)
+    return _most_of(said, other) and (not other - said or not _most_of(other, said))
 
 
 def _body(part: dict[str, Any]) -> str:
-    """The words of an e-mail. Of two versions of one text (multipart/alternative) the plain one, unless the other says clearly more or
+    """The words of an e-mail. Of two versions of one text (multipart/alternative) the plain one, unless the other says more or
     crosses words out, which plain text cannot show. Parts that stand one after the other are all read: a scanner's plain footer once
     replaced the whole question, which was in HTML."""
     mime = str(part.get("mimeType", "")).lower()
@@ -289,8 +301,9 @@ _DEEPEST = 200
 class _Tree(HTMLParser):
     """An e-mail's HTML as nested [tag, attributes, children]; a forgotten end tag of a cell or row is made good."""
 
-    def __init__(self) -> None:
+    def __init__(self, crossed: set[str]) -> None:
         super().__init__(convert_charrefs=True)
+        self.crossed = crossed
         self.root: list[Any] = ["", {}, []]
         self.open = [self.root]
 
@@ -308,6 +321,8 @@ class _Tree(HTMLParser):
         elif tag == "tr":
             self._close({"tr"}, {"table"})
         node = [tag, dict(attrs), []]
+        if self.crossed.intersection(str(node[1].get("class") or "").lower().split()):
+            node[1]["style"] = f"{node[1].get('style') or ''};text-decoration:line-through"
         self.open[-1][2].append(node)
         if tag not in _VOID and len(self.open) < _DEEPEST:
             self.open.append(node)
@@ -356,9 +371,20 @@ def _row(cells: list[str]) -> str:
     return " | ".join(" ".join(c.split()) for c in cells)
 
 
+def _crossed_classes(html: str) -> set[str]:
+    """The style classes of an e-mail that cross words out."""
+    found: set[str] = set()
+    for block in re.split(r"<style", html, flags=re.IGNORECASE)[1:]:
+        for rule in block.lower().split("</style", 1)[0].split("}"):
+            names, _, look = rule.partition("{")
+            if "line-through" in look:
+                found.update(m[1] for name in names.split(",") if (m := re.search(r"\.([\w-]+)\s*$", name)))
+    return found
+
+
 def visible(html: str) -> str:
     """What a reader sees of an e-mail in HTML: a line for each paragraph and table row, crossed-out words said to be so."""
-    tree = _Tree()
+    tree = _Tree(_crossed_classes(html))
     tree.feed(html)
     tree.close()
     return _tidy(_said(tree.root))
