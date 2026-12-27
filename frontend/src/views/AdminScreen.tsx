@@ -40,6 +40,7 @@ import { ReviewModelSection } from "./admin/ReviewModelSection";
 import { QualitySection } from "./admin/QualitySection";
 import { LibraryHealthSection } from "./admin/LibraryHealthSection";
 import { AppHealthSection } from "./AppHealth";
+import { RunningSection } from "../components/RunningState";
 import { TechnicalQueryReviewersSection } from "./admin/TechnicalQueryReviewersSection";
 import { CheckMailSection } from "./admin/CheckMailSection";
 import { ReplyApprovalModeSection } from "./admin/ReplyApprovalModeSection";
@@ -399,7 +400,7 @@ export function AdminScreen({
       reviewModelSection={owner ? <ReviewModelSection /> : undefined}
       qualitySection={<QualitySection />}
       libraryHealthSection={<LibraryHealthSection />}
-      appHealthSection={<><ClaudeConnection isAdmin /><AppHealthSection isAdmin /></>}
+      appHealthSection={<><RunningSection /><ClaudeConnection isAdmin /><AppHealthSection isAdmin /></>}
       technicalQueryReviewersSection={<><TechnicalQueryReviewersSection users={users} /><ReplyApprovalModeSection /></>}
       checkMailSection={<CheckMailSection />}
       projectFactsSection={<ProjectFactsSection />}

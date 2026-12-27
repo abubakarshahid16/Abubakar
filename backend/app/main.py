@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
 from . import agent_review_open_points as agent_open_points_mod
-from . import ai_words, request_times
+from . import ai_words, background_watch, request_times
 from .brand import APP_NAME
 from . import aim_review_dashboard as aim_review_dashboard_mod
 from . import aim_review_store as aim_review_store_mod
@@ -310,7 +310,9 @@ async def lifespan(app: FastAPI):
 
     morning.start()  # once a day after 07:00 PKT: public news, then the Dashboard's readings
     warmup_mod.start()
+    background_watch.start()  # last: a job that ends by itself is started again and told to an administrator
     yield
+    background_watch.stop()
     morning.stop()
     citations_ahead_mod.stop()
     gmail_sync_mod.stop()
