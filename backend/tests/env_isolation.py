@@ -268,6 +268,7 @@ EGRESS_SAFE: dict[str, object] = {
     "technical_query_sheet_enabled": False,
     "technical_query_chooser_enabled": False,
     "assistant_voice_enabled": True,  # a tool of this Mac in a process without network; its tests play the tool
+    "company_lessons_enabled": True,  # nothing teaches without the list of test questions and an administrator's press
     "assistant_learning_enabled": True,  # it calls nothing itself: a correction goes only with a question of the analyst, which is off here
     "assistant_morning_enabled": False,  # it starts such sessions by itself; its own tests turn it on
     "project_news_enabled": False,  # it searches the public web through one; its own tests turn it on

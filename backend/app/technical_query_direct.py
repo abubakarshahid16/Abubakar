@@ -464,7 +464,8 @@ def written(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
     # beside the task, never in it: what stands only in an example proves no number and no clause of the letter
     asked = f"{item.get('subject') or ''}\n{question}"
     own_number = f"{item.get('ref_type')}-{item.get('ref_number')}"
-    earlier, examples = company_way_of_deciding.examples(asked, own_number, admin=access.is_admin(user_id), leave_out=company_way_of_deciding.numbers_in(item.get("subject") or ""))
+    earlier, examples = company_way_of_deciding.examples(asked, own_number, admin=access.is_admin(user_id), leave_out=company_way_of_deciding.numbers_in(item.get("subject") or ""),
+                                                            may=lambda ids: gate(ids) if ids <= scope.readable | may_open else frozenset())
     run = technical_query_steps.kept(query_id, run)
     stop = threading.Event()
     shown, heard = _progress(query_id, stop, time.monotonic())

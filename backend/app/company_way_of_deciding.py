@@ -24,6 +24,7 @@ import math
 import re
 from collections import Counter
 from pathlib import Path
+from collections.abc import Callable
 from typing import Any
 
 from .config import settings
@@ -81,8 +82,9 @@ def _clean(value: Any) -> str:
     return text if len(text) <= PART_CHARS else f"{text[:PART_CHARS].rsplit(' ', 1)[0]} [cut here]"
 
 
-def _held() -> tuple[dict[str, dict[str, str]], dict[str, frozenset[str]]]:
-    """({number: its decision}, {number: the numbers it never gets}), read again only when the file changed. A file that cannot be read gives nothing."""
+def _held() -> tuple[dict[str, dict[str, str]], dict[str, frozenset[str]]] | None:
+    """({number: its decision}, {number: the numbers it never gets}), read again only when the file changed. None: a file that cannot be read, so nobody
+    knows who must not see which answer, and nothing is given at all."""
     global _read
     path = Path(settings.data_dir) / FILE_NAME
     try:
@@ -108,13 +110,19 @@ def _held() -> tuple[dict[str, dict[str, str]], dict[str, frozenset[str]]]:
         return {}, {}
     except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
         log.warning("%s could not be read: no earlier decision is given to a writer", FILE_NAME)
-        return {}, {}
+        return None
 
 
-def nearest(question: str, own: str | None, *, leave_out: frozenset[str] = frozenset(), most: int = MOST) -> list[tuple[str, dict[str, str]]]:
+def nearest(question: str, own: str | None, *, leave_out: frozenset[str] = frozenset(), most: int = MOST, may: Callable[[frozenset[str]], frozenset[str]] | None = None) -> list[tuple[str, dict[str, str]]]:
     """The earlier decisions whose question shares the most telling words with this one (a word few of them use tells more). `own`: the number of
-    the query the reply is for (None: a letter, which has none); its own answer, those kept from it and `leave_out` ("CFC-7") are never among them."""
-    held, apart = _held()
+    the query the reply is for (None: a letter, which has none); its own answer, those kept from it and `leave_out` ("CFC-7") are never among them. Beside the file stand the corrected replies in use (`company_lessons`): each of them only
+    when `may`, the send gate of the reply being written, lets out every paper behind it."""
+    from . import company_lessons
+
+    if (file := _held()) is None:
+        return []
+    learned = company_lessons.in_use()
+    held, apart = {**learned, **file[0]}, file[1]
     mine = numbers_in(own or "") | leave_out
     if own is not None and not numbers_in(own):  # nobody can say which answer is its own
         return []
@@ -125,12 +133,17 @@ def nearest(question: str, own: str | None, *, leave_out: frozenset[str] = froze
     asked = set(key_terms(question))
     points = {n: sum(math.log(1 + len(usable) / rare[w]) for w in asked & ws.keys()) / math.sqrt(len(ws) or 1) for n, ws in words.items()}
     best = sorted((n for n in usable if points[n] > 0), key=lambda n: (-points[n], n))
-    return [(n, usable[n]) for n in best[:most]]
+    out: list[tuple[str, dict[str, str]]] = []
+    for n in best:
+        behind = frozenset(usable[n].get("rests") or ())
+        if len(out) < most and (n in file[0] or (may is not None and behind and may(behind) == behind)):
+            out.append((n, {k: _clean(usable[n][k]) for k in ("asks", "evaluation", "resolution")}))
+    return out
 
 
-def examples(question: str, own: str | None, *, admin: bool, leave_out: frozenset[str] = frozenset()) -> tuple[str, frozenset[str]]:
+def examples(question: str, own: str | None, *, admin: bool, leave_out: frozenset[str] = frozenset(), may: Callable[[frozenset[str]], frozenset[str]] | None = None) -> tuple[str, frozenset[str]]:
     """(the text for the writer, the numbers in it); ("", none) when there is none, or when the person it is written for is no administrator."""
-    found = nearest(question, own, leave_out=leave_out) if admin else []
+    found = nearest(question, own, leave_out=leave_out, may=may) if admin else []
     if not found:
         return "", frozenset()
     shown = "\n\n".join(
@@ -141,5 +154,5 @@ def examples(question: str, own: str | None, *, admin: bool, leave_out: frozense
 
 def named_in(text: str, given: frozenset[str], known: str) -> str | None:
     """The line that holds approval when the letter names an example that the query itself does not name."""
-    names = sorted((numbers_in(text) & given) - numbers_in(known))
+    names = sorted(((numbers_in(text) & given) - numbers_in(known)) | {n for n in given if not numbers_in(n) and n in text and n not in known})
     return NAMED.format(names=", ".join(names)) if names else None
